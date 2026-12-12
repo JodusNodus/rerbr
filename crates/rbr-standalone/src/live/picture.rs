@@ -168,8 +168,8 @@ impl Picture {
 
 impl Picture {
     /// This picture (the parked NGP car's, for its static records) with our physical car's own records in place:
-    /// the frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force (the surface index kept), the sound's engine
-    /// and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
+    /// the frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force (the surface index kept), the sound's engine,
+    /// whine, water and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
     /// tyres' centres; the parked car's tyre temperatures stay).
     pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
         let no_offsets = hub::record([0.0; 4]);

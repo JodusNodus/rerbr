@@ -454,6 +454,8 @@ pub struct DriveState {
     pub clutch_engagement: f32,
     /// Effective throttle this step, for the read.
     pub throttle: f32,
+    /// The clutch's transmitted crank torque this step, N·m (positive engine-to-wheels), for the read.
+    pub clutch_torque: f32,
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -474,7 +476,20 @@ impl std::fmt::Debug for DriveState {
 impl DriveState {
     /// A drive state at rest in neutral, running `engine` as its engine model.
     pub fn new(engine: Box<dyn rbr_engine::Model>) -> DriveState {
-        DriveState { gear: 0, engine_speed: 0.0, clutch_engagement: 0.0, throttle: 0.0, shift: None, engine }
+        DriveState {
+            gear: 0,
+            engine_speed: 0.0,
+            clutch_engagement: 0.0,
+            throttle: 0.0,
+            clutch_torque: 0.0,
+            shift: None,
+            engine,
+        }
+    }
+
+    /// The engine model's state after the last step ([`rbr_engine::Model::telemetry`]).
+    pub fn telemetry(&self) -> rbr_engine::Telemetry {
+        self.engine.telemetry()
     }
 
     pub fn place(&mut self, idle_rad_s: f32) {
@@ -482,6 +497,7 @@ impl DriveState {
         self.engine_speed = idle_rad_s;
         self.clutch_engagement = 0.0;
         self.throttle = 0.0;
+        self.clutch_torque = 0.0;
         self.shift = None;
         self.engine.restart();
     }
@@ -660,9 +676,15 @@ impl DriveState {
         let pedal_brake = control.brake.clamp(0.0, 1.0);
         let pedal_hand = control.handbrake.clamp(0.0, 1.0);
         let mut spins_out = [0.0f32; 4];
+        // Each wheel's brake torque available and the other torques on it, for the drive below: a wheel the brake
+        // holds at rest (`held`) stays held while the brake can also take the drive's torque.
+        let mut brakes = [0.0f32; 4];
+        let mut others = [0.0f32; 4];
+        let mut held = [false; 4];
         for i in 0..4 {
             let brake = pedal_brake * brake_max[i] + if i >= 2 { pedal_hand * handbrake_rear * 0.5 } else { 0.0 };
             let other = -radii[i] * forward_forces[i] + rolling_moments[i];
+            (brakes[i], others[i]) = (brake, other);
             let spin = spins[i];
             let brake_torque = if spin > 0.0 {
                 -brake
@@ -675,6 +697,7 @@ impl DriveState {
             if spin != 0.0 && next * spin < 0.0 && other.abs() <= brake {
                 next = 0.0;
             }
+            held[i] = next == 0.0 && brake > 0.0 && other.abs() <= brake;
             spins_out[i] = next;
         }
 
@@ -701,13 +724,17 @@ impl DriveState {
             if slip < 0.0 && d.efficiency > 0.0 {
                 efficiency = 1.0 / d.efficiency;
             }
-            let share_mean = driven_indices.iter().map(|&i| shares[i] / wheel_inertias[i]).sum::<f32>()
-                / driven_indices.len() as f32;
+            // A wheel the brake holds does not turn under the clutch's impulse (static friction at the disc: an
+            // infinite inertia), so it adds nothing; with every driven wheel held the clutch stops the engine.
+            let share_mean =
+                driven_indices.iter().filter(|&&i| !held[i]).map(|&i| shares[i] / wheel_inertias[i]).sum::<f32>()
+                    / driven_indices.len() as f32;
             let output_coeff = total_ratio * total_ratio * efficiency * share_mean;
             clutch(slip, control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, dt)
         };
         self.engine_speed = (engine_pred - clutch_out.torque * dt / d.engine_inertia).max(0.0);
         let clutch_torque = clutch_out.torque;
+        self.clutch_torque = clutch_torque;
 
         // The transmitted torque at the wheels, split by layout through the shares above (open diffs
         // split an axle's evenly), added to the predicted spins.
@@ -715,7 +742,15 @@ impl DriveState {
         let mut drive = [0.0f32; 4];
         for i in 0..4 {
             drive[i] = shaft * shares[i];
-            spins_out[i] += drive[i] / wheel_inertias[i] * dt;
+            if held[i] {
+                // The brake holds the wheel at rest while it can take the drive with the other torques; past that it
+                // slides, opposing the net torque with all it has.
+                let net = others[i] + drive[i];
+                let slide = (net.abs() - brakes[i]).max(0.0);
+                spins_out[i] = net.signum() * slide / wheel_inertias[i] * dt;
+            } else {
+                spins_out[i] += drive[i] / wheel_inertias[i] * dt;
+            }
         }
 
         // The diffs' couplings, on the predicted spins: each passes torque from its faster output to its
@@ -983,6 +1018,37 @@ mod tests {
         assert!((0..=100).map(|k| at(k as f32 / 100.0)).collect::<Vec<_>>().windows(2).all(|w| w[1] >= w[0]));
         assert!(bite_fraction(0.3) > bite_fraction(0.4) && bite_fraction(0.4) > 0.0);
         assert_eq!(bite_fraction(0.5), 0.0, "still in the dead travel just before the bite");
+    }
+
+    #[test]
+    fn braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest() {
+        // First gear, clutch released, the brakes on at rest: the brakes hold the wheels against the idle hold's
+        // torque through the clutch, so the engine stops (0, not a creep speed shared with the wheels) and the
+        // wheels do not turn. Before, the drive was added after the brake's hold: the wheels turned a little each
+        // step and the engine ran at the speed they shared (tens of rpm at 1/720 s).
+        let d = test_driveline();
+        let dt = 1.0 / 720.0;
+        let run = |brake: f32, brake_max: f32, throttle: f32| {
+            let mut s = test_state(&d, 1, d.idle_rad_s);
+            let mut spins = [0.0f32; 4];
+            let c = CarControl { brake, throttle, ..CarControl::default() };
+            let mut most = 0.0f32;
+            for _ in 0..720 {
+                spins =
+                    s.step(&d, dt, &c, &spins, &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.31; 4], &[brake_max; 4], 0.0, 0.0);
+                most = spins.iter().fold(most, |m, w| m.max(w.abs()));
+            }
+            (s.engine_speed, most)
+        };
+        let (engine, most) = run(1.0, 2000.0, 0.0);
+        assert!(engine < 1e-3, "engine {engine} rad/s against held wheels");
+        assert_eq!(most, 0.0, "a held wheel turned");
+        // Full throttle against brakes too weak for it: the wheels slide through the brakes and turn.
+        let (_, most) = run(1.0, 20.0, 1.0);
+        assert!(most > 1.0, "weak brakes held {most}");
+        // No brake: the idle hold drives the wheels.
+        let (_, most) = run(0.0, 2000.0, 0.0);
+        assert!(most > 0.1, "free wheels {most}");
     }
 
     #[test]
