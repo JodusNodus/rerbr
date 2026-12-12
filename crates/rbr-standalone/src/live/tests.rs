@@ -1836,6 +1836,22 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // Left (positive yaw rate) and a positive torque, steering right: the wheel is pulled back to the centre.
         // NGP's force in left turns has the same sign (the autopilot's traces on RSF 504, `notes/physical-car.md`).
         assert!(ours.3 > 0.0 && ours.2 > 0.0, "a left turn's force centres the wheel: {ours:?}");
+        // The straight threw the 100 kg prop, and the picture's scenery shows it moved.
+        let thrown = live.physical().unwrap().prop_poses();
+        assert!(thrown.iter().any(|p| p.handle == 40677), "the prop on the straight stands: {thrown:?}");
+        // A restart puts the car back where it settled at the boot, the props at their placements, and the first
+        // frames hold it there: no jump or drop.
+        live.restart();
+        assert!(live.physical().unwrap().prop_poses().is_empty(), "a restart leaves props moved");
+        let again = car_of(&live.answer(&[0; CONTROL_BYTES]).unwrap());
+        for _ in 0..720 {
+            live.answer(&[0; CONTROL_BYTES]).unwrap();
+        }
+        let held = live.physical().unwrap().pose();
+        let gap = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+        eprintln!("restart: {:.4} m from the start, {:.4} m moved over 1 s", gap(again.position, start.position), gap(held.position, again.position));
+        assert!(gap(again.position, start.position) < 0.002, "the restart stands {again:?} against {start:?}");
+        assert!(gap(held.position, again.position) < 0.005, "the restarted car moves to {held:?}");
     })
     .unwrap();
 }

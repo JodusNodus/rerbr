@@ -307,11 +307,23 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
 - Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
   `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
-  only, with no auto gears or clutch help. Call for help does nothing. No jump-start hold is applied,
-  only the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
+  only, with no auto gears or clutch help. Call for help does nothing. In the countdown, with no throttle, the car
+  stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
+  jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
+  still takes the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
   fence cloth stays frozen and the car passes through it, as in the original.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
-  settle, idle → first → throttle → left turn, HUD, yaw and force signs).
+  settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at
+  the start with no prop moved and the car still over 1 s).
+- Live check (2026-12-12, lockstep captures against bare NGP, same scripted controls and autopilot; RSF 504 Fiesta
+  Rally2, RSF 345 C2): ride height, pitch under braking (nose down), roll, wheels in the arches and steering, cockpit
+  camera, HUD gear/rpm/speed, dust on gravel and the end of stage (504 by the autopilot: Finish 4:13.09, the result
+  page) as NGP's. Fixed: the particles' pose fallback (our car sends no PTC1) read 1.02's roll scale at 7 ms, so every
+  wheel "slipped" ~40-70 % of the speed (dust and marks on clean tarmac); a non-1.02 clock now reads radians over the
+  samples' own time (`particles::payloads_from_poses`). Open: the gearbox whine is silent (SND1's drivetrain words are
+  the parked car's; `rbr-sound --log` gearbox gain 0 against NGP's ~0.001), the dash's water reads the parked car's
+  95° (NGP 80° driving) and no boost, a stalled engine reads 13-59 rpm, not 0. Lockstep step + picture + viewer parse
+  per frame (autopilot, 30000 frames): ours 153-170 µs, NGP 420-617 µs on both stages.
 
 ## Body contacts (contract item 5, stage 1, `physics/car-contacts`)
 
@@ -735,8 +747,12 @@ yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips a
   Mk II: NGP steady only at 0.6, ours at 0.9; the "snap" rows, dr1 18.7 vs 0.07, were 0.9 against 0.6 of the limit).
   Ours now probes from NGP's accepted share down, and NGP re-runs at ours where ours is lower (`probe_lift`).
 - Bands: lift and brake-turn are ±20 % with floors of 1 deg/s (dr1) and 0.5 deg (db1); a share of NGP's near-nil
-  change left 0.013 deg/s. Left as they are: the 0.4 brake-turn pedal (both cars get the same pedal and the core's
-  same brakes; ISO 7975's equal deceleration is the alternative), roll (absolute from the pose, the same sign on both;
+  change left 0.013 deg/s. Brake-in-turn compares at one deceleration (ISO 7975, since
+  `physics/car-live-verify`): NGP brakes at 0.4, ours at the pedal (≤4 runs, secant) giving NGP's mean deceleration over
+  the first second within 2 %, row `decel1`. 8 cars (plain, flat, noise 0): ours' pedal 0.36-0.48 (NGP's 5.4-7.1 m/s²
+  matched within 1.9 %); dr1/db1 passes 2/16 before and after (C2 and Escort db1 → 208 dr1 and Escort db1). The FWD/AWD
+  rows stay far (Fiesta Rally2 dr1 −0.6 at 0.40, −22.2 at 0.45, NGP +3.7): the inside front's lock (below) is steep
+  in the pedal. Left as they are: roll (absolute from the pose, the same sign on both;
   travels from the straight datum), the understeer gradient in fraction of lock per g.
 - Engine (fixed, `rbr-engine` `curve`): the idle governor pulled at its clamp above idle, −0.35 peak torque on top of
   the coefficient's braking (C2 at 5450 rpm: −105 N·m against NGP's −35). It now only adds torque below idle.

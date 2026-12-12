@@ -35,6 +35,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::{col, ini, mat, stage_files};
+use rbr_recording::clock::StepClock;
 use rbr_recording::particles::{self as records, CarDamage, Event, TyreParticles};
 
 use crate::dirt::{self, Spray, Thrown};
@@ -60,7 +61,9 @@ const STEP: f32 = rbr_recording::STEP_SECONDS;
 pub const GAME_FRAME: f32 = 1.0 / 60.0;
 /// Frames replayed before a jump in the drive (a screenshot, a seek): 4 s.
 pub const WARM_UP: usize = (4.0 / STEP) as usize;
-/// Ours: the recorded anchors' roll per metre of travel (`rbr-render/README.md` (git 9c28c0b8), Playback).
+/// Ours: the recorded anchors' roll per metre of travel (`rbr-render/README.md` (git 9c28c0b8), Playback): 1.02's
+/// recordings. A drive on another step (our physical car's, `--physics physical`) rolls its wheels in radians, one
+/// per tyre radius of travel, the radius read as the anchor's height over the ground.
 const ROLL_PER_METRE: f32 = 2.2;
 /// Ours: the tyre's height over the ground when it touches, and the slack allowed, metres.
 const RIDE: f32 = 0.31;
@@ -159,6 +162,8 @@ pub struct Particles {
     live: VecDeque<Step>,
     /// Whether the live process sends payloads (from its first PTC1 on).
     live_tyres: bool,
+    /// The followed drive's step clock (the pose fallback's sample time and roll scale).
+    clock: StepClock,
     eye: Vec3,
     /// The pools whose life the helicopter's `Activate` cut, and its dust to throw: frame, pool, point, velocity.
     rescue_pools: std::collections::HashSet<usize>,
@@ -238,6 +243,7 @@ impl Particles {
             spray: Spray::default(),
             live: VecDeque::new(),
             live_tyres: false,
+            clock: StepClock::default(),
             eye: Vec3::ZERO,
             rescue_pools: Default::default(),
             smoke: VecDeque::new(),
@@ -303,6 +309,7 @@ impl Particles {
     pub fn follow(&mut self, playback: &Playback, eye: Vec3) {
         let samples = playback.samples();
         let index = playback.index();
+        self.clock = playback.step_clock();
         let eye = Vec3::new(eye.x, eye.z, eye.y);
         let first = match self.last {
             Some((last, step)) if last <= index && index - last <= WARM_UP && samples[last].step == step => last + 1,
@@ -463,8 +470,15 @@ impl Particles {
     /// The wheels' tyre values made from the recorded poses (ours): the patch under the wheel's anchor, the surface
     /// there ([`Ground`]), the contact by the anchor's height over it, and a mass flow from the slip speed: the wheel's
     /// ground speed against its rolling speed (the recorded roll's rate) and its sideways speed. The slip also stands
-    /// for the rubber the tyre marks take (ours: depth and dirt are 0, the poses hold neither).
+    /// for the rubber the tyre marks take (ours: depth and dirt are 0, the poses hold neither). The drive's clock
+    /// times the samples, and on 1.02's the roll runs [`ROLL_PER_METRE`].
     pub fn payloads_from_poses(&self, sample: &Sample, previous: Option<&Sample>) -> Vec<TyreParticles> {
+        let clock = self.clock;
+        let radians = clock.step != StepClock::default().step;
+        let seconds = match previous {
+            Some(p) if radians => sample.step.saturating_sub(p.step).max(1) as f32 * clock.step,
+            _ => STEP,
+        };
         let car = &sample.car;
         let car_velocity = Vec3::from(car.velocity);
         let forward = Vec3::from(car.forward());
@@ -480,14 +494,17 @@ impl Particles {
                     // The roll wraps at 20 pi.
                     let d = (d + 10.0 * std::f32::consts::PI).rem_euclid(20.0 * std::f32::consts::PI)
                         - 10.0 * std::f32::consts::PI;
-                    d / STEP / ROLL_PER_METRE
+                    match radians {
+                        true => d / seconds * (anchor.z - ground_z).clamp(0.15, 0.5),
+                        false => d / seconds / ROLL_PER_METRE,
+                    }
                 });
                 let along = car_velocity.dot(forward);
                 let slip = Vec3::new(along.abs() - rolling.abs(), car_velocity.dot(side), 0.0).length();
                 let at = Vec3::new(anchor.x, anchor.y, ground_z);
                 // The live payload's velocity is the patch's (within a few cm/s on tanner-damage): the anchor's.
-                let velocity =
-                    previous.map_or(car_velocity, |p| (anchor - Vec3::from(p.car.to_world(p.wheels[k].anchor))) / STEP);
+                let velocity = previous
+                    .map_or(car_velocity, |p| (anchor - Vec3::from(p.car.to_world(p.wheels[k].anchor))) / seconds);
                 let across = Vec3::new(side.x, side.y, 0.0).normalize_or_zero() * TYRE_HALF_WIDTH;
                 TyreParticles {
                     wheel: k as u32,

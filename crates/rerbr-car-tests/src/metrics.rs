@@ -516,6 +516,9 @@ pub struct Circle {
     pub beta1: f64,
     pub beta_peak: f64,
     pub spun: bool,
+    /// The mean longitudinal deceleration over the run's first second, m/s² (positive slowing): what brake-in-turn
+    /// matches between the cars (ISO 7975 compares at one deceleration, [`brake_pedal_toward`]).
+    pub decel1: f64,
 }
 
 /// `handling.analyse_circle`: `before` is the 2.5 s before the run; the baseline is its last 0.5 s.
@@ -568,7 +571,20 @@ pub fn analyse_circle(trace: &Trace) -> Result<Circle, String> {
         beta1: trace.at("beta", 1.0, 0.05),
         beta_peak: trace.peak_abs("beta", 0.0, 4.0),
         spun: trace.spun(0.0, Some(4.0)),
+        decel1: -trace.mean_run(0.0, 1.0, |s| s.gl) * G,
     })
+}
+
+/// The brake pedal for the next brake-in-turn run toward the deceleration `target` (m/s²), after runs at `tried`
+/// (pedal, deceleration): through the last two (secant), or from the origin through one; within (0, 1].
+pub fn brake_pedal_toward(tried: &[(f64, f64)], target: f64) -> f64 {
+    let pedal = match tried {
+        [.., (p0, d0), (p1, d1)] if (d1 - d0).abs() > 1e-6 => p1 + (target - d1) * (p1 - p0) / (d1 - d0),
+        [.., (p, d)] if *d > 1e-6 => p * target / d,
+        [.., (p, _)] => 2.0 * p,
+        [] => 0.5,
+    };
+    pedal.clamp(0.02, 1.0)
 }
 
 // ---------- rest ----------
@@ -613,6 +629,15 @@ mod tests {
 
     fn trace_of(samples: Vec<RawSample>) -> Trace {
         Trace::new(samples)
+    }
+
+    #[test]
+    fn the_brake_pedal_moves_toward_the_target_deceleration() {
+        // Proportional from one run, secant through two, clamped to the pedal's range.
+        assert!((brake_pedal_toward(&[(0.4, 4.0)], 5.0) - 0.5).abs() < 1e-12);
+        assert!((brake_pedal_toward(&[(0.4, 4.0), (0.5, 4.5)], 5.0) - 0.6).abs() < 1e-12);
+        assert_eq!(brake_pedal_toward(&[(0.4, 1.0)], 9.0), 1.0);
+        assert_eq!(brake_pedal_toward(&[(0.4, 0.0)], 5.0), 0.8);
     }
 
     #[test]
