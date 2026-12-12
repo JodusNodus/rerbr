@@ -75,7 +75,10 @@ impl CarPhysics for NgpRef<'_> {
 
     /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
     /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
-    /// longitudinal/lateral slips the contract names, and no read gives those plainly.
+    /// longitudinal/lateral slips the contract names, and no read gives those plainly. The lateral force, aligning
+    /// moment and contact forward speed stay 0 too: the scratch's `lateral_force`, `pneumatic_trail` and
+    /// `contact_velocity` are NGP's, in signs the contract's are not proved against (the force feedback from them is
+    /// `rbr_ffb::tyre_ffb::torque`'s, over the image).
     fn wheels(&self) -> [WheelRead; 4] {
         let runner = self.runner;
         let poses = rbr_physics::step::read::wheel_poses(runner);
@@ -94,6 +97,9 @@ impl CarPhysics for NgpRef<'_> {
                 lateral_slip: 0.0,
                 surface: tags[k],
                 on_ground: load > 0.0,
+                lateral_force: 0.0,
+                aligning_moment: 0.0,
+                contact_forward_speed: 0.0,
             }
         })
     }

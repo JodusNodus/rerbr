@@ -166,6 +166,32 @@ impl Picture {
     }
 }
 
+impl Picture {
+    /// This picture (the parked NGP car's, for its static records) with our physical car's own records in place:
+    /// the frame's car and wheel blocks, the HUD, the wheel force (the surface index kept), the sound's engine
+    /// and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
+    /// tyres' centres; the parked car's tyre temperatures stay).
+    pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
+        let no_offsets = hub::record([0.0; 4]);
+        let hub = [no_offsets.as_slice(), self.hub.get(no_offsets.len()..).unwrap_or_default()].concat();
+        let surface = Steering::from_payload(&self.steering).ok().and_then(|s| s.surface);
+        let sound =
+            Sound::from_bytes(&self.sound).map_or_else(|| self.sound.clone(), |idle| car.sound(idle).to_bytes());
+        let mut fmod_block = Vec::new();
+        records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
+        Self {
+            body: car.frame_bytes(),
+            hud: car.hud(race).to_bytes(),
+            steering: Steering { force: car.wheel_force(), surface }.to_bytes(),
+            sound,
+            gearbox: [car.gearbox().to_bytes(), car.shift_points().to_bytes()].concat(),
+            fmod_block,
+            hub,
+            ..self
+        }
+    }
+}
+
 /// Each wheel's tyre `HubOffset` ([`rbr_physics::step::read::hub_offsets`]); 0 for a wheel not built.
 pub fn hub_offsets(runner: &rbr_physics::step::runner::Runner) -> [f32; 4] {
     rbr_physics::step::read::hub_offsets(runner)

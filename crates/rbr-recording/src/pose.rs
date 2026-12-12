@@ -81,6 +81,30 @@ pub fn wheel_pose(wheel: &[u8]) -> Option<WheelPose> {
     })
 }
 
+/// Writes `values` as consecutive floats at `offset` in `block` (the block must hold them).
+fn put<const N: usize>(block: &mut [u8], offset: usize, values: [f32; N]) {
+    for (i, v) in values.iter().enumerate() {
+        block[offset + 4 * i..offset + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// Writes `pose` into a `CCar` block at the offsets [`car_pose`] reads (a frame for a car that has no image: our
+/// physical car's, `rbr-standalone --physics physical --live`).
+pub fn put_car_pose(car: &mut [u8], pose: &CarPose) {
+    put(car, CAR_POSITION, pose.position);
+    put(car, CAR_ORIENTATION, pose.orientation);
+    put(car, CAR_VELOCITY, pose.velocity);
+}
+
+/// Writes `pose` into a `CWheel` block at the offsets [`wheel_pose`] reads (its `hub_offset` is not in the block).
+pub fn put_wheel_pose(wheel: &mut [u8], pose: &WheelPose) {
+    put(wheel, WHEEL_ANCHOR, pose.anchor);
+    put(wheel, WHEEL_ORIENTATION, pose.orientation);
+    put(wheel, WHEEL_AXLE, pose.axle);
+    put(wheel, WHEEL_ROLL, [pose.roll]);
+    put(wheel, WHEEL_STRUT_TRAVEL, [pose.strut_travel]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +150,26 @@ mod tests {
         assert_eq!(pose.axle, [-1.0, 0.0, 0.0]);
         assert_eq!(pose.roll, 1.5);
         assert_eq!(pose.strut_travel, 0.12);
+    }
+
+    #[test]
+    fn written_poses_read_back() {
+        let car_pose_in =
+            CarPose { position: [1.0, 2.0, 3.0], orientation: [0.0, 0.0, 0.6, 0.8], velocity: [3.0, 4.0, 5.0] };
+        let mut car = vec![0; CAR_BYTES];
+        put_car_pose(&mut car, &car_pose_in);
+        assert_eq!(car_pose(&car), Some(car_pose_in));
+        let wheel_in = WheelPose {
+            anchor: [-0.8, -0.3, 1.4],
+            orientation: [0.7, 0.0, 0.0, 0.7],
+            axle: [-1.0, 0.0, 0.0],
+            hub_offset: 0.0,
+            roll: 1.5,
+            strut_travel: 0.12,
+        };
+        let mut wheel = vec![0; WHEEL_BYTES];
+        put_wheel_pose(&mut wheel, &wheel_in);
+        assert_eq!(wheel_pose(&wheel), Some(wheel_in));
     }
 
     #[test]

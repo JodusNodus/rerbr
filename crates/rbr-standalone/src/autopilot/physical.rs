@@ -26,171 +26,52 @@ use std::fmt::Write as _;
 
 use rbr_gameplay::control::QuantizedControl;
 use rbr_gameplay::race_clock::COUNTDOWN;
-use rbr_physics::engine_driveline::drive_line::DriveLinePoint;
-use rbr_physics::stage::typed::DriveLine;
 use rbr_physics::step::read::StageWorld;
-use rerbr_car_contract::{CarControl, CarPhysics, CarPose, WorldQuery};
+use rerbr_car_contract::{CarControl, CarPhysics};
 
 use super::drive::{specific_force, yaw_and_sideslip};
 use super::{distance, point, sub, Driver, Sense, SenseCar, StageSample, OFF_ROAD, OFF_ROAD_STEPS, TOP_SPEED};
 use crate::live::Live;
+use crate::physics::physical::{self, Physical, STEP};
 use crate::stage::StageData;
 
-/// The physical car's step (its `support::STEP`, the game's 7 ms).
-pub const STEP: f32 = rerbr_car_physics::support::STEP;
 /// Steps airborne and sinking before the drive ends as fallen through the ground (about 2 s).
 const FALL_STEPS: u32 = 300;
 /// The trace header, the NGP trace's columns (`drive.rs`'s `TRACE_HEADER` plus the past/yaw/beta columns).
 const TRACE_HEADER: &str =
     "# step time speed thr brk gear engine x y z off str locked wfl wfr wrl wrr ffb glong glat since yaw beta\n";
 
-/// The sense state the physical car needs beyond its contract reads: the world's drive line and the last
-/// progress (its hint), and the spec figures the geared engine speed takes (the total ratio per gear, the
-/// driven wheels and their radii).
-pub struct PhysicalSense {
-    line: DriveLine,
-    hint: f32,
-    /// Total ratio (gear × final drive) per forward gear, first first.
-    ratios: Vec<f32>,
-    driven: Vec<usize>,
-    radii: [f32; 4],
-}
+/// Our physical car behind [`SenseCar`]: the shared adapter ([`Physical`]), stepped by the loop between senses.
+pub type PhysicalCar = Physical;
 
-/// Our physical car behind [`SenseCar`], owning the car so the loop steps it between senses.
-pub struct PhysicalCar {
-    pub car: rerbr_car_physics::Car,
-    sense: PhysicalSense,
-}
-
-impl PhysicalCar {
-    /// The car from its spec (the geared figures from the spec's core) on `line`, its progress hint at
-    /// `start`.
-    pub fn new(car: rerbr_car_physics::Car, spec: &rbr_car_spec::car::Car, line: DriveLine, start: CarPose) -> Self {
-        let final_drive = spec.driveline.final_drive.unwrap_or(1.0) as f32;
-        let ratios: Vec<f32> = spec.driveline.gear_ratios.iter().map(|r| *r as f32 * final_drive).collect();
-        let driven = match spec.driveline.layout.unwrap_or(rbr_car_spec::Layout::Awd) {
-            rbr_car_spec::Layout::Fwd => vec![0, 1],
-            rbr_car_spec::Layout::Rwd => vec![2, 3],
-            rbr_car_spec::Layout::Awd => vec![0, 1, 2, 3],
-        };
-        let any_radius = spec.tyre_radius.unwrap_or(0.3) as f32;
-        let radii = std::array::from_fn(|i| {
-            spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius)
-        });
-        let hint = line.progress(start.position, 0.0);
-        PhysicalCar { car, sense: PhysicalSense { line, hint, ratios, driven, radii } }
-    }
-}
-
-impl SenseCar for PhysicalCar {
-    /// The sense through the contract: pose and wheels and drive as reads, progress from the world's drive
-    /// line at the pose. `held` is false (the loop's countdown is its own; no outside assistance is modelled).
-    /// `geared` is the driven wheels' mean spin times the gear's total ratio (0 out of a forward gear).
+impl SenseCar for Physical {
     fn sense(&mut self) -> Sense {
-        let pose = self.car.pose();
-        self.sense.hint = self.sense.line.progress(pose.position, self.sense.hint);
-        let drive = self.car.drive();
-        let wheels = self.car.wheels();
-        let geared = if drive.gear >= 1 {
-            let ratio = self.sense.ratios.get((drive.gear - 1) as usize).copied().unwrap_or(0.0);
-            let spin = self.sense.driven.iter().map(|&i| wheels[i].rim_speed / self.sense.radii[i]).sum::<f32>()
-                / self.sense.driven.len().max(1) as f32;
-            spin * ratio
-        } else {
-            0.0
-        };
-        Sense {
-            pose,
-            parameter: self.sense.hint,
-            gear: (drive.gear + 1).max(0) as u32,
-            engine: drive.engine_speed,
-            held: false,
-            wheels: wheels.map(|w| w.rim_speed.abs()),
-            geared,
-        }
+        sense(self)
     }
 }
 
-/// The typed drive line of the booted stage: the runner's held one where it holds it, else the line built
-/// from the stage's `.trk` records (the same entries).
-pub fn drive_line(live: &Live, stage: &StageData) -> DriveLine {
-    let held = live.runner().with_held(|t| t.and_then(|t| t.stage.line.as_ref().map(|(_, l)| l.clone())));
-    held.unwrap_or_else(|| {
-        // The `.trk` records as drive-line entries (`stage::drive_line_entries`, over the records directly).
-        let points: Vec<DriveLinePoint> = stage
-            .track
-            .iter()
-            .map(|r| {
-                let v = |k: usize| rbr_physics::math::vec::Vec4 {
-                    x: r.vectors[k].x,
-                    y: r.vectors[k].y,
-                    z: r.vectors[k].z,
-                    w: 0.0,
-                };
-                DriveLinePoint {
-                    position: v(0),
-                    tangent: v(1),
-                    distance: r.value,
-                    tag: u32::from(r.unknown_u16[0]) << 16 | u32::from(r.unknown_u16[1]),
-                }
-            })
-            .collect();
-        rbr_physics::stage::typed::Stage::build_drive_line(&points)
-    })
-}
-
-/// Place `car` at the start: the pose the boot gave NGP's car (position x/y and orientation), at its own
-/// init height over the ground sampled under it (the pad tests' placement).
-pub fn place_at_start(car: &mut rerbr_car_physics::Car, live: &Live) {
-    let boot = rbr_physics::step::read::car_pose(live.runner());
-    let world = StageWorld::new(live.runner());
-    let ground = world.ground([boot.position[0], boot.position[1], boot.position[2] + 5.0], [0.0, 0.0, -1.0], 10.0);
-    let pose = match ground {
-        Some(hit) => CarPose {
-            position: [boot.position[0], boot.position[1], hit.point[2] + car.origin_height_at_init()],
-            orientation: boot.orientation,
-            velocity: [0.0; 3],
-        },
-        None => CarPose { velocity: [0.0; 3], ..boot },
-    };
-    car.place(pose);
-}
-
-/// The chosen car's spec and pack files, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
-/// resolved into the race's `car_pack`) imported pack -> spec, or a `--car-spec` file read as it stands.
-/// A retail slot car has neither: refused, since the physical car builds from a spec's core.
-pub struct RaceCar {
-    pub spec: rbr_car_spec::car::Car,
-    pub files: Vec<rbr_ngp_car::PackFile>,
-}
-
-pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -> Result<RaceCar, String> {
-    if let Some(pack) = race.car_pack.as_ref().and_then(|cp| cp.pack.as_ref()) {
-        let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let files: Vec<rbr_ngp_car::PackFile> =
-            pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
-        let spec = rbr_ngp_car::import(&name, &files)?.car;
-        return Ok(RaceCar { spec, files });
+/// The sense through the contract: pose and wheels and drive as reads, progress from the world's drive line after
+/// the last step. `held` is false (the headless loop's countdown is its own; no outside assistance is modelled).
+/// `geared` is the driven wheels' mean spin times the gear's total ratio (0 out of a forward gear).
+pub fn sense(car: &Physical) -> Sense {
+    let drive = car.car.drive();
+    let wheels = car.car.wheels();
+    Sense {
+        pose: car.pose(),
+        parameter: car.parameter(),
+        gear: (drive.gear + 1).max(0) as u32,
+        engine: drive.engine_speed,
+        held: false,
+        wheels: wheels.map(|w| w.rim_speed.abs()),
+        geared: car.gearing.geared(drive.gear, &wheels),
     }
-    if let Some(path) = spec_path {
-        let spec = rbr_car_spec::car::Car::read(path).map_err(|e| format!("--car-spec {}: {e}", path.display()))?;
-        return Ok(RaceCar { spec, files: Vec::new() });
-    }
-    Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())
 }
 
-/// A `QuantizedControl` as the contract's `CarControl` for the physical car: the replay entry's mapping,
-/// with a gear select read in the HUD's numbers the driver emits (0 reverse, 1 neutral, 2 first) turned
-/// into the drive's gear number the driveline selects by (-1, 0, 1; -1 wraps, and the driveline's cast
-/// back to `i32` recovers it).
+/// A `QuantizedControl` as the contract's `CarControl` for the physical car: the replay entry's mapping, a gear
+/// select in the HUD's numbers the driver emits (0 reverse, 1 neutral, 2 first, NGP's) as the drive's
+/// ([`physical::car_control`]).
 fn control_of(q: &QuantizedControl) -> CarControl {
-    let mut c = q.car_control();
-    if c.flags & 0x04 != 0 {
-        if let Some(g) = c.gear {
-            c.gear = Some((g as i32 - 1) as u32);
-        }
-    }
-    c
+    physical::car_control(q.car_control())
 }
 
 /// How a physical stage drive ended.
@@ -200,7 +81,8 @@ pub struct PhysicalDrove {
     /// Reached the driveline's end (or `stop_distance`).
     pub reached: bool,
     pub samples: Vec<StageSample>,
-    /// The trace text (the `--trace-speed` columns; the ffb column 0: no NGP steering torque is read).
+    /// The trace text (the `--trace-speed` columns; the ffb column is our tyres' torque before the curve, NGP's
+    /// filtered torque's units, 0 without the car's force feedback set).
     pub trace: String,
 }
 
@@ -226,7 +108,7 @@ pub fn drive_physical(
     if let Some(period) = stage.period() {
         driver = driver.with_period(period);
     }
-    let rev_limit = car.car.drive().rev_limit * 30.0 / std::f32::consts::PI;
+    let rev_limit = car.rev_limit_rpm();
     if rev_limit > 0.0 {
         driver = driver.with_limit(rev_limit);
     }
@@ -275,7 +157,7 @@ pub fn drive_physical(
             sense.wheels[1],
             sense.wheels[2],
             sense.wheels[3],
-            0.0,
+            car.wheel_torque(),
             yaw,
         );
         if let Some(limit) = stop_distance {
@@ -329,7 +211,7 @@ pub fn drive_physical(
             driver.control(k + 1, &sense, finished)
         };
         prev_q = q;
-        car.car.step(STEP, &control_of(&q), &mut world);
+        car.step(STEP, control_of(&q), &mut world);
     }
     PhysicalDrove { steps: done, end, reached, samples, trace }
 }

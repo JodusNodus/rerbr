@@ -116,7 +116,7 @@ use rbr_gameplay::weather::{self, Season};
 use rbr_recording::replay::Replay;
 
 use args::{Args, USAGE};
-use physics::{payload, run_guarded};
+use physics::{payload, physical, run_guarded};
 use stage::{stage_data, StageData};
 
 /// Counts the allocations for `--boot`'s timing line.
@@ -241,9 +241,25 @@ fn run() -> ExitCode {
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
         let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
-        live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
-        if let Some(trail) = args.ffb_tyres {
-            live.set_ffb_tyres(trail, args.ffb_levers, args.ffb_surface);
+        if args.physics.is_physical() {
+            // Our physical car in place of NGP's (tarmac only: the brush runs on loose ground at the world's
+            // friction, the loose tyre is not wired yet); its force is its tyres' (decision 9).
+            if race.surface != "tarmac" {
+                return Err(format!(
+                    "--physics physical --live drives tarmac stages only, and {} is {}",
+                    args.stage, race.surface
+                ));
+            }
+            let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+            let car = physical::build(data, race, &chosen, args.physics.engine)?;
+            let trail = args.ffb_tyres.unwrap_or(rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+            live.set_physical_car(car, &chosen.spec, trail);
+            eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
+        } else {
+            live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
+            if let Some(trail) = args.ffb_tyres {
+                live.set_ffb_tyres(trail, args.ffb_levers, args.ffb_surface);
+            }
         }
         live.set_steering(args.steering);
         if let Some(dir) = &args.saves {
@@ -364,24 +380,13 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
 fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the physical autopilot", || {
         let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
-        let chosen = autopilot::physical::race_car(race, args.pack_car.spec.as_deref())?;
-        let prepared = if chosen.files.is_empty() {
-            crate::car_tests::prepare_tyres(None, &chosen.files, &chosen.spec.name, "brush-default", "tarmac.lsp")?
-        } else {
-            let tables = rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?;
-            crate::car_tests::prepare_tyres(
-                Some(tables),
-                &chosen.files,
-                &chosen.spec.name,
-                "brush-ngp",
-                &format!("{}.lsp", race.surface),
-            )?
-        };
-        let mut car = crate::car_tests::build_physical_car(&chosen.spec, &prepared, args.physics.engine, race.surface)?;
-        autopilot::physical::place_at_start(&mut car, &live);
-        let start = rbr_physics::step::read::car_pose(live.runner());
-        let line = autopilot::physical::drive_line(&live, stage);
-        let physical = autopilot::physical::PhysicalCar::new(car, &chosen.spec, line, start);
+        let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+        let car = physical::build(data, race, &chosen, args.physics.engine)?;
+        let start = physical::start_pose(&car, live.runner());
+        let line = physical::drive_line(live.runner(), &stage.track);
+        let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None);
+        // The trace's ffb column: the force feedback's torque from the tyres before the curve.
+        physical.set_ffb(physical::Ffb::of(&chosen.spec, live.runner(), rbr_ffb::tyre_ffb::SUGGESTED_TRAIL));
         let drove = autopilot::physical::drive_physical(
             &live,
             physical,

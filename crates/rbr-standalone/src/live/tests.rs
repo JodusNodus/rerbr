@@ -1727,3 +1727,112 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
         assert!(msg.contains("unimplemented"), "place refusal: {msg}");
     });
 }
+
+/// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
+/// (tarmac), placed and settled at the start where the boot put NGP's car; the frame's car and wheels are its pose,
+/// the HUD its drive; it drives off under the payloads, and its wheel force centres the wheel in a steady left turn
+/// (a positive torque, steering right; the viewer negates it as it does NGP's). Prints the wheel centres against the
+/// parked NGP car's and the step's cost.
+#[test]
+fn the_physical_car_drives_live_in_place_of_ngp_s() {
+    use rerbr_car_contract::CarPhysics;
+    let (Some(_), Some(root), Some(ngp)) = (
+        Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car = "Ford_Fiesta_Rally2_ngp7";
+    if !root.join("rsfdata/cars").join(car).is_dir() {
+        eprintln!("{car} not installed; skipped");
+        return;
+    }
+    let argv =
+        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        assert_eq!(race.surface, "tarmac");
+        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let ngp_wheels = rbr_physics::step::read::wheel_poses(live.runner());
+        let hubs = rbr_physics::step::read::hub_offsets(live.runner());
+        let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let built = crate::physics::physical::build(&data, &race, &chosen, "curve").unwrap();
+        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+        // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
+        // wheels where NGP's tyre centres are (within the hub offset our spec lacks, across).
+        let ours = live.physical().unwrap().wheels();
+        let ours_pose = live.physical().unwrap().pose();
+        for k in 0..4 {
+            let ngp_centre = rbr_recording::pose::WheelPose { hub_offset: hubs[k], ..ngp_wheels[k] }.centre();
+            let ours_centre = ours[k].pose.centre();
+            eprintln!(
+                "wheel {k}: NGP anchor {:?} hub offset {:.4} centre {:?}; ours {:?}",
+                ngp_wheels[k].anchor, hubs[k], ngp_centre, ours_centre
+            );
+            assert!((ngp_centre[0].abs() - ours_centre[0].abs()).abs() < 0.06, "wheel {k} across");
+            for i in 1..3 {
+                assert!((ngp_centre[i] - ours_centre[i]).abs() < 0.02, "wheel {k} axis {i}");
+            }
+        }
+        eprintln!("car: NGP {:?}, ours {:?}", ngp_pose.position, ours_pose.position);
+        let off = (0..3).map(|i| (ngp_pose.position[i] - ours_pose.position[i]).powi(2)).sum::<f32>().sqrt();
+        assert!(off < 0.05, "our settled car stands {off} m from NGP's");
+        // The countdown's frame and the settled start: the frame carries our pose.
+        let car_of = |answer: &[u8]| pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+        let first = live.answer(&[0; CONTROL_BYTES]).unwrap();
+        let start = car_of(&first);
+        // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
+        // Returns the distance, the speed, the mean force and the mean lateral acceleration (speed times yaw rate)
+        // over the turn's last second.
+        fn drive(live: &mut Live, start: [f32; 3], yaw_rate: impl Fn(&Live) -> f32) -> (f32, f32, f32, f32) {
+            let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+            let first_gear = QuantizedControl { flags: 0x01, ..go };
+            let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
+            let (mut forces, mut lateral) = (Vec::new(), Vec::new());
+            let mut end = rbr_recording::pose::CarPose { position: start, orientation: [0.0; 4], velocity: [0.0; 3] };
+            for k in 0..9000 {
+                let q = match k {
+                    0..700 => QuantizedControl::default(),
+                    700 => first_gear,
+                    701..4000 => go,
+                    _ => left,
+                };
+                let answer = live.answer(&payload(&q.car_control(), 0)).unwrap();
+                end = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+                let words = end.position.iter().chain(&end.orientation).chain(&end.velocity);
+                assert!(words.clone().all(|w| w.is_finite()), "step {k}: {end:?}");
+                if k >= 8280 {
+                    forces.push(live.wheel_force());
+                    lateral.push(end.speed() * yaw_rate(live));
+                }
+            }
+            let moved = (0..2).map(|i| (end.position[i] - start[i]).powi(2)).sum::<f32>().sqrt();
+            let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+            (moved, end.speed(), mean(&forces), mean(&lateral))
+        }
+        let begun = std::time::Instant::now();
+        let ours = drive(&mut live, start.position, |live| live.physical().unwrap().car.body().angular_velocity[2]);
+        let per_step = begun.elapsed().as_secs_f64() / 9000.0 * 1e6;
+        let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+        eprintln!(
+            "ours: moved {:.1} m, {:.1} m/s, HUD gear {} speed {:.1} engine {:.0}; left turn: force {:.3} at {:.2} m/s2; {per_step:.1} us/answer",
+            ours.0, ours.1, hud.gear, hud.speed, hud.engine_speed, ours.2, ours.3
+        );
+        assert!(ours.0 > 20.0, "the car moved {} m", ours.0);
+        assert!(hud.gear >= 2 && hud.speed > 1.0, "{hud:?}");
+        // Left (positive yaw rate) and a positive torque, steering right: the wheel is pulled back to the centre.
+        // NGP's force in left turns has the same sign (the autopilot's traces on RSF 504, `notes/physical-car.md`).
+        assert!(ours.3 > 0.0 && ours.2 > 0.0, "a left turn's force centres the wheel: {ours:?}");
+    })
+    .unwrap();
+}

@@ -22,20 +22,21 @@ use crate::stage::StageData;
 pub const DT: f32 = rbr_recording::STEP_SECONDS;
 mod layout;
 pub mod ngp_car;
+pub mod physical;
 
 pub use layout::{load_substeps, payload, torque_knots};
 
 /// The car state gameplay reads after a step, independent of its backend storage.
 #[derive(Clone, Copy, Debug)]
-struct CarState {
-    driveline_parameter: f32,
-    velocity: [f32; 3],
-    position: [f32; 3],
-    notify_a_speed: f32,
+pub(crate) struct CarState {
+    pub(crate) driveline_parameter: f32,
+    pub(crate) velocity: [f32; 3],
+    pub(crate) position: [f32; 3],
+    pub(crate) notify_a_speed: f32,
 }
 
 impl CarState {
-    fn sample(self, track: &[DriveLineRecord]) -> StepSample {
+    pub(crate) fn sample(self, track: &[DriveLineRecord]) -> StepSample {
         StepSample {
             driveline_parameter: self.driveline_parameter,
             notify_a_speed: self.notify_a_speed,
@@ -123,7 +124,7 @@ impl PhysicsStep for Runner<'_> {
 pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car) -> Result<(), String> {
     if profile.is_physical() {
         return Err(
-            "--physics physical steps our physical car against the booted world; it is not fitted into NGP's car (headless --autopilot only)"
+            "--physics physical steps our physical car against the booted world; it is not fitted into NGP's car"
                 .into(),
         );
     }

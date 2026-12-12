@@ -13,6 +13,13 @@ autopilot stage runs — our car stepped against `rbr_physics::step::read::Stage
 (`crates/rbr-physics/src/step/read/world.rs:20`), NGP's car idle in the booted world. This plan
 reuses that adapter/build if it lands; nothing below depends on its exact shape (risk R11).
 
+**State (`physics/car-live`): M0-M7 done**; the facts are in `notes/physical-car.md` "Live drive".
+M0 came with slice 4 (the pinned-drive test leaves `physical` out: it writes no records). M1/M2 reuse
+slice 4's build in `physics/physical.rs` (`Physical`, `PhysicalStep`). M4's sound is E1 (engine words
+over the parked car's record), not silence. M5's formula sign is `moment_up - trail·left` (the brush's
+`moment_up` is already `-pneumatic trail·left`), not `+`. M6 needed no fallback (1/720 s). M7 allows
+`--frames` (the viewer's lockstep captures need it; the digest compare reads our synthesised frame).
+
 ## 1. Live loop today
 
 ```

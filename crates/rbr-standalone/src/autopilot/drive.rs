@@ -32,8 +32,9 @@ impl<'a> Pilot<'a> {
             let (line, values) = stage.line();
             let driver = Driver::new(line, values.to_vec(), TOP_SPEED, None)
                 .with_step(live.step_clock().step)
-                .with_limit(rev_limit(live))
+                .with_limit(live.physical().map_or_else(|| rev_limit(live), |p| p.rev_limit_rpm()))
                 .with_obstacles(&stage.obstacles);
+            let driver = if live.physical().is_some() { driver.with_physical_car() } else { driver };
             let driver = match stage.period() {
                 Some(period) => driver.with_period(period),
                 None => driver,
@@ -56,11 +57,18 @@ impl<'a> Pilot<'a> {
                     QuantizedControl { brake: 255, ..QuantizedControl::default() }
                 } else {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
+                    // Our physical car's finish is the game's card (the image's time keeper follows NGP's parked car).
                     let finished = live.school().is_none()
-                        && rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some();
+                        && match live.physical() {
+                            Some(_) => live.game().time_card().finish_time.is_some(),
+                            None => rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some(),
+                        };
                     let (step, sense) = (live.next_step(), {
                         last?;
-                        NgpSense::new(live).sense()
+                        match live.physical() {
+                            Some(car) => physical::sense(car),
+                            None => NgpSense::new(live).sense(),
+                        }
                     });
                     if step >= *report {
                         *report = step + driver.steps(PILOT_REPORT);

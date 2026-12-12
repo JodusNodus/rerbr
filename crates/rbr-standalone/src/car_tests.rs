@@ -618,16 +618,15 @@ fn run_stage_one(
     live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
     let prepared = prepare_tyres(tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"))?;
-    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
-    crate::autopilot::physical::place_at_start(&mut pcar, &live);
-    let start_pose = rbr_physics::step::read::car_pose(live.runner());
-    let line = crate::autopilot::physical::drive_line(&live, stage_data);
+    let pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
+    let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
+    let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
     let hint = line.progress(start_pose.position, 0.0);
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
     let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
     let target = STAGE_TARGET_M.min((total - 1.0 - start_dist).max(0.0));
     let stop = (start_dist + target) as f32;
-    let physical = crate::autopilot::physical::PhysicalCar::new(pcar, &entry.spec, line, start_pose);
+    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None);
     let ours_out =
         crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, Some(stop));
     let ours_samples: Vec<MetricSample> = ours_out
@@ -1337,6 +1336,8 @@ fn run_physical_set(
     m: &mut CarMetrics,
     want: &HashSet<String>,
 ) {
+    // `--ct-step`: the physical car's step (its own 7 ms unless given; the live game steps it at 1/720 s).
+    let dt = args.ct_step.unwrap_or(PHYS_STEP);
     // In stage mode the world borrows a booted runner: boot one dedicated runner for this car
     // (its snapshot is only the stage; the physical car never steps it).
     let stage_car = if use_stage {
@@ -1360,20 +1361,20 @@ fn run_physical_set(
     // Rest.
     if has(want, &["rest"]) {
         if let Some((mut car, mut world)) = fresh("rest") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
             m.rest = r.rest();
         }
     }
     if has(want, &["accel", "top"]) {
         if let Some((mut car, mut world)) = fresh("pace") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
             m.pace = r.pace(0.0);
         }
     }
     if has(want, &["brake"]) {
         for (kmh, slot) in [(100.0, 0), (150.0, 1)] {
             if let Some((mut car, mut world)) = fresh("brake") {
-                let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+                let mut r = Runner2 { car: &mut car, world: &mut world, dt };
                 let b = r.brake(kmh, None, 0.0);
                 if slot == 0 {
                     m.brake100 = b;
@@ -1383,19 +1384,19 @@ fn run_physical_set(
             }
         }
         if let Some((mut car, mut world)) = fresh("brake-threshold") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
             m.brake100t = r.brake(100.0, Some(THRESHOLD_SLIP), 0.0);
         }
     }
     if has(want, &["coast"]) {
         if let Some((mut car, mut world)) = fresh("coast") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
             m.coast = r.coast(entry.drag_b, 0.0);
         }
     }
     if has(want, &["circle", "roll", "step", "lift", "brake-turn"]) {
         if let Some((mut car, mut world)) = fresh("ramp") {
-            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
             let trace = r.pad(manoeuvre(Kind::RampSteer, ENTRY_KMH, RAMP_RATE, 1.0), 0.0);
             m.ramp = analyse_ramp(&trace).ok();
             m.roll = Some(analyse_roll(&trace, 1.0));
@@ -1405,7 +1406,7 @@ fn run_physical_set(
                 for (slot, amp) in [(0, ramp.steer04), (1, ramp.steer09)] {
                     if let Some(amp) = amp {
                         if let Some((mut car, mut world)) = fresh("step") {
-                            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+                            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
                             let trace = r.pad(manoeuvre(Kind::StepSteer, ENTRY_KMH, amp, 1.0), 0.0);
                             let step = analyse_step(&trace, amp).ok();
                             if slot == 0 {
@@ -1425,7 +1426,7 @@ fn run_physical_set(
                     let Some(amp) = ramp.steer_at(f) else { continue };
                     last = Some(amp);
                     if let Some((mut car, mut world)) = fresh("lift probe") {
-                        let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+                        let mut r = Runner2 { car: &mut car, world: &mut world, dt };
                         let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0);
                         if let Ok(c) = analyse_circle(&trace) {
                             if c.steady {
@@ -1440,14 +1441,14 @@ fn run_physical_set(
                 if let Some(amp) = amp {
                     if has(want, &["lift"]) {
                         if let Some((mut car, mut world)) = fresh("lift") {
-                            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+                            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
                             let trace = r.pad(manoeuvre(Kind::LiftInTurn, ENTRY_KMH, amp, 1.0), 0.0);
                             m.lift = analyse_circle(&trace).ok();
                         }
                     }
                     if has(want, &["brake-turn"]) {
                         if let Some((mut car, mut world)) = fresh("brake-turn") {
-                            let mut r = Runner2 { car: &mut car, world: &mut world, dt: PHYS_STEP };
+                            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
                             let trace = r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, BRAKE_TURN_PEDAL), 0.0);
                             m.brake_turn = analyse_circle(&trace).ok();
                         }
