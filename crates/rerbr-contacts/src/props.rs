@@ -1,0 +1,678 @@
+//! The movable props (cones, posts, logs, signs: the stage's solids of inverse mass above 0) as rigid bodies of our
+//! own: gravity, contacts with the ground faces, the fixed scenery, each other and the car, solved with the car's
+//! contacts in one pass ([`Props::step`]), and sleep. A sleeping prop is filed in 8 m cells and costs nothing until a
+//! moving body's bounds reach its cell and it is touched; an awake one is checked against the others' bounds.
+//!
+//! Mass, inertia and the sleep settings are the world's (the solid's definition); a definition without an inertia
+//! takes a solid box's of the hull's bounds. The centre of mass is the solid's origin.
+
+use std::collections::HashMap;
+
+use glam::{Mat3, Quat, Vec3, Vec4};
+use rerbr_car_contract::WorldQuery;
+
+use super::{
+    cell, faces, ground_contact, ground_frictions, inside_hull, solve_pairs, Body, Contact, Hull, Pair, Placement,
+    Scenery, Source, MARGIN, SHALLOW,
+};
+
+/// Gravity, m/s² (standard).
+const GRAVITY: f32 = 9.80665;
+/// The sleep settings of a definition without them: the delay (s), the linear (m/s) and angular (rad/s) speeds
+/// (the solver's settings, under the world's smallest stated ones: 0.75 s, 0.5 m/s, 1 rad/s).
+const SLEEP: [f32; 3] = [0.75, 0.3, 0.5];
+/// A prop this far under its boot height fell out of the world: it is frozen there (m).
+const LOST_DEPTH: f32 = 30.0;
+
+/// One movable solid as the world placed it.
+#[derive(Clone, Copy, Debug)]
+pub struct PropObject<'a> {
+    pub placement: Placement<'a>,
+    pub inverse_mass: f32,
+    /// The inverse inertia diagonal in the solid's frame (zeros: the world states none).
+    pub inverse_inertia: [f32; 3],
+    /// The sleep delay (s) and the linear (m/s) and angular (rad/s) speeds under which it counts down; none: the
+    /// world never puts it to sleep, ours does at [`SLEEP`].
+    pub sleep: Option<[f32; 3]>,
+    /// The picture's key for it (the solid's animation handle).
+    pub handle: u32,
+}
+
+/// A prop's pose for the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PropPose {
+    pub handle: u32,
+    pub position: [f32; 3],
+    /// `[x, y, z, w]`.
+    pub orientation: [f32; 4],
+}
+
+#[derive(Clone, Debug)]
+struct Prop {
+    handle: u32,
+    /// Its hull in its own frame ([`Props::shapes`]).
+    shape: usize,
+    inv_mass: f32,
+    inv_inertia: Vec3,
+    sleep: [f32; 3],
+    boot: (Vec3, Quat),
+    position: Vec3,
+    orientation: Quat,
+    v: Vec3,
+    w: Vec3,
+    /// Its hull in the world now, and its vertices at the last step (for the crossings).
+    hull: Hull,
+    prev: Vec<Vec3>,
+    /// How deep a vertex behind a ground face still counts as touching it (its size: a prop stands sunk in the ground
+    /// at boot).
+    reach: f32,
+    timer: f32,
+    awake: bool,
+    lost: bool,
+    /// Moved since the boot (its pose goes to the picture until a restart).
+    moved: bool,
+    /// The solver's slot this step (`usize::MAX`: not in it).
+    slot: usize,
+}
+
+/// What a step of the props did, for traces and tests.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PropsStats {
+    pub awake: usize,
+    pub contacts: usize,
+    /// The total impulse between the car and the props, N s.
+    pub car_impulse: f32,
+}
+
+/// The stage's movable props.
+#[derive(Clone, Debug, Default)]
+pub struct Props {
+    shapes: Vec<Hull>,
+    props: Vec<Prop>,
+    /// The sleeping props by cell.
+    cells: HashMap<(i32, i32), Vec<u32>>,
+    awake: Vec<u32>,
+    pub last: PropsStats,
+    ground: Vec<[[f32; 3]; 3]>,
+}
+
+impl Props {
+    /// `objects` asleep at their poses (one whose points span no volume or plane is left out).
+    pub fn of<'a>(objects: impl IntoIterator<Item = PropObject<'a>>) -> Props {
+        let mut props = Props::default();
+        let mut shape_of: HashMap<u32, Option<usize>> = HashMap::new();
+        for o in objects {
+            let p = o.placement;
+            let shape = *shape_of.entry(p.key).or_insert_with(|| {
+                let points: Vec<Vec3> = p.vertices.iter().map(|v| Vec3::from_array(*v)).collect();
+                Hull::of(&points).map(|h| {
+                    props.shapes.push(h);
+                    props.shapes.len() - 1
+                })
+            });
+            let Some(shape) = shape else { continue };
+            if o.inverse_mass.is_nan() || o.inverse_mass <= 0.0 {
+                continue;
+            }
+            let local = &props.shapes[shape];
+            let size = local.high - local.low;
+            let inv_inertia = Vec3::from_array(o.inverse_inertia);
+            let inv_inertia = if inv_inertia.min_element() > 0.0 && inv_inertia.is_finite() {
+                inv_inertia
+            } else {
+                // A solid box of the hull's bounds about its origin.
+                let m = 1.0 / o.inverse_mass;
+                let s = size * size;
+                Vec3::new(s.y + s.z, s.x + s.z, s.x + s.y).map(|i| 12.0 / (m * i.max(1e-4)))
+            };
+            let at = (Vec3::from_array(p.position), Quat::from_array(p.orientation).normalize());
+            let hull = local.moved(at.1, at.0);
+            let k = props.props.len() as u32;
+            props.props.push(Prop {
+                handle: o.handle,
+                shape,
+                inv_mass: o.inverse_mass,
+                inv_inertia,
+                sleep: o.sleep.unwrap_or(SLEEP),
+                boot: at,
+                position: at.0,
+                orientation: at.1,
+                v: Vec3::ZERO,
+                w: Vec3::ZERO,
+                prev: hull.vertices.clone(),
+                hull,
+                reach: size.max_element().max(SHALLOW),
+                timer: 0.0,
+                awake: false,
+                lost: false,
+                moved: false,
+                slot: usize::MAX,
+            });
+            props.file(k);
+        }
+        props
+    }
+
+    pub fn len(&self) -> usize {
+        self.props.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.props.is_empty()
+    }
+
+    /// Every prop back to its boot pose, asleep.
+    pub fn reset(&mut self) {
+        self.cells.clear();
+        self.awake.clear();
+        self.last = PropsStats::default();
+        for k in 0..self.props.len() {
+            let p = &mut self.props[k];
+            (p.position, p.orientation) = p.boot;
+            p.hull = self.shapes[p.shape].moved(p.orientation, p.position);
+            p.prev = p.hull.vertices.clone();
+            (p.v, p.w, p.timer) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+            (p.awake, p.lost, p.moved) = (false, false, false);
+            self.file(k as u32);
+        }
+    }
+
+    /// The props moved since the boot or the last [`Props::reset`], at their poses now.
+    pub fn moved(&self) -> impl Iterator<Item = PropPose> + '_ {
+        self.props.iter().filter(|p| p.moved).map(|p| PropPose {
+            handle: p.handle,
+            position: p.position.to_array(),
+            orientation: p.orientation.to_array(),
+        })
+    }
+
+    /// The props (asleep or awake) whose bounds meet `low..high`, with their hulls in the world.
+    pub fn near(&self, low: Vec3, high: Vec3) -> Vec<(u32, &Hull)> {
+        let mut ids = self.near_ids(low, high);
+        ids.retain(|&k| !self.props[k as usize].lost);
+        ids.into_iter().map(|k| (k, &self.props[k as usize].hull)).collect()
+    }
+
+    fn near_ids(&self, low: Vec3, high: Vec3) -> Vec<u32> {
+        let (lo, hi) = (cell(low), cell(high));
+        let mut ids: Vec<u32> = Vec::new();
+        for x in lo.0..=hi.0 {
+            for y in lo.1..=hi.1 {
+                if let Some(list) = self.cells.get(&(x, y)) {
+                    ids.extend(list);
+                }
+            }
+        }
+        ids.extend(&self.awake);
+        ids.sort_unstable();
+        ids.dedup();
+        ids.retain(|&k| {
+            let h = &self.props[k as usize].hull;
+            h.low.cmple(high).all() && h.high.cmpge(low).all()
+        });
+        ids
+    }
+
+    /// Files the sleeping prop `k` in the cells its bounds cover.
+    fn file(&mut self, k: u32) {
+        let h = &self.props[k as usize].hull;
+        let (lo, hi) = (cell(h.low), cell(h.high));
+        for x in lo.0..=hi.0 {
+            for y in lo.1..=hi.1 {
+                self.cells.entry((x, y)).or_default().push(k);
+            }
+        }
+    }
+
+    /// Wakes the sleeping prop `k`: out of its cells, into the awake list.
+    fn wake(&mut self, k: u32) {
+        let p = &mut self.props[k as usize];
+        if p.awake || p.lost {
+            return;
+        }
+        p.awake = true;
+        p.timer = 0.0;
+        p.prev = p.hull.vertices.clone();
+        let (lo, hi) = (cell(p.hull.low), cell(p.hull.high));
+        for x in lo.0..=hi.0 {
+            for y in lo.1..=hi.1 {
+                if let Some(list) = self.cells.get_mut(&(x, y)) {
+                    list.retain(|&j| j != k);
+                }
+            }
+        }
+        self.awake.push(k);
+    }
+
+    fn body(&self, k: usize) -> Body {
+        let p = &self.props[k];
+        let r = Mat3::from_quat(p.orientation);
+        Body {
+            v: p.v,
+            w: p.w,
+            inv_mass: p.inv_mass,
+            inv_inertia: r * Mat3::from_diagonal(p.inv_inertia) * r.transpose(),
+            cg: p.position,
+        }
+    }
+
+    /// One step after the car's: the props the car's `car_contacts` touch wake; every awake prop takes gravity and
+    /// its contacts with the ground (`world`'s faces), the `scenery` and the other props (waking those it touches);
+    /// all of them and the car's contacts are solved together; the awake props move and may fall asleep. The car
+    /// (`car`, none: no car) is left with its velocities after the solve; the impulses on it (point, impulse; world)
+    /// are returned for the car to take.
+    pub fn step(
+        &mut self,
+        dt: f32,
+        car: Option<(&mut Body, &[Contact])>,
+        world: &dyn WorldQuery,
+        scenery: &Scenery,
+    ) -> Vec<(Vec3, Vec3)> {
+        let (car, car_contacts) = match car {
+            Some((body, contacts)) => (Some(body), contacts),
+            None => (None, &[][..]),
+        };
+        for c in car_contacts {
+            if let Source::Prop(k) = c.source {
+                self.wake(k);
+            }
+        }
+        // Slot 0 is the car (or nothing that moves); each awake prop takes the next.
+        let mut bodies = vec![car.as_deref().copied().unwrap_or(Body::FIXED)];
+        let mut pairs: Vec<Pair> = Vec::new();
+        let mut ground = std::mem::take(&mut self.ground);
+        // The awake list grows as props wake: each is taken once, its pairs with those taken before it are theirs.
+        let mut i = 0;
+        while i < self.awake.len() {
+            let k = self.awake[i] as usize;
+            i += 1;
+            self.props[k].v.z -= GRAVITY * dt;
+            self.props[k].slot = bodies.len();
+            bodies.push(self.body(k));
+            let mut found = self.contacts(k, world, scenery, &mut ground);
+            ground_frictions(&mut found, world);
+            // A sleeping prop it touches wakes only if this one moves faster than it may sleep at; else it holds
+            // as the fixed world does (a stack falls asleep together).
+            let p = &self.props[k];
+            let [_, linear, angular] = p.sleep;
+            let fast = p.v.length() >= linear || p.w.length() >= angular;
+            for c in found {
+                let b = match c.source {
+                    Source::Prop(j) if fast || self.props[j as usize].awake => {
+                        self.wake(j);
+                        Some(j as usize)
+                    }
+                    _ => None,
+                };
+                pairs.push(Pair { a: k, b, c });
+            }
+        }
+        self.ground = ground;
+        // Props to slots; the car's contacts on slot 0.
+        let slot = |props: &[Prop], k: usize| props[k].slot;
+        for p in &mut pairs {
+            p.a = slot(&self.props, p.a);
+            p.b = p.b.map(|j| slot(&self.props, j));
+        }
+        let first_prop_pair = pairs.len();
+        for &c in car_contacts {
+            let b = match c.source {
+                Source::Prop(j) => Some(slot(&self.props, j as usize)),
+                _ => None,
+            };
+            pairs.push(Pair { a: 0, b, c });
+        }
+        // The car's rows last: with no prop awake, the car's solve is the one it had alone.
+        let impulses = solve_pairs(&mut bodies, &pairs);
+        let mut car_out = Vec::new();
+        let mut car_impulse = Vec3::ZERO;
+        for (row, at, j) in impulses {
+            if row >= first_prop_pair {
+                if pairs[row].b.is_some() {
+                    car_impulse += j;
+                }
+                car_out.push((at, j));
+            }
+        }
+        if let Some(car) = car {
+            *car = bodies[0];
+        }
+        self.last = PropsStats {
+            awake: self.awake.len(),
+            contacts: pairs.len() - car_contacts.len(),
+            car_impulse: car_impulse.length(),
+        };
+        self.integrate(dt, &bodies, &pairs);
+        car_out
+    }
+
+    /// The contacts of the awake prop `k`: its vertices against the ground faces and the fixed hulls, and both ways
+    /// with the props near it (each pair once: with a prop taken earlier this step, the earlier one found them).
+    fn contacts(
+        &self,
+        k: usize,
+        world: &dyn WorldQuery,
+        scenery: &Scenery,
+        ground: &mut Vec<[[f32; 3]; 3]>,
+    ) -> Vec<Contact> {
+        let p = &self.props[k];
+        let was = p.prev.iter().copied().fold((p.hull.low, p.hull.high), |(l, h), v| (l.min(v), h.max(v)));
+        let (low, high) = (was.0 - Vec3::splat(MARGIN), was.1 + Vec3::splat(MARGIN));
+        world.ground_triangles(low.to_array(), high.to_array(), ground);
+        let tris = faces(ground);
+        let mut out = Vec::new();
+        let on = |c: Contact| Contact { body: Some(k as u32), ..c };
+        for (v, &now) in p.hull.vertices.iter().enumerate() {
+            out.extend(ground_contact(now, Some(p.prev[v]), &tris, p.reach).map(on));
+        }
+        for (index, hull) in scenery.near(low, high) {
+            out.extend(pierce(&p.hull, hull, Source::Hull(index)).into_iter().map(on));
+        }
+        for j in self.near_ids(low, high) {
+            let q = &self.props[j as usize];
+            if j as usize == k || q.lost || (q.awake && q.slot != usize::MAX && q.slot < p.slot) {
+                continue;
+            }
+            out.extend(pierce(&p.hull, &q.hull, Source::Prop(j)).into_iter().map(on));
+        }
+        out
+    }
+
+    /// The awake props take their solved velocities, move by them and may fall asleep (a prop counts down only while
+    /// it touches something and both speeds are under its settings).
+    fn integrate(&mut self, dt: f32, bodies: &[Body], pairs: &[Pair]) {
+        let mut touching = vec![false; bodies.len()];
+        for p in pairs {
+            touching[p.a] = true;
+            if let Some(b) = p.b {
+                touching[b] = true;
+            }
+        }
+        let mut asleep = Vec::new();
+        for &k in &self.awake {
+            let p = &mut self.props[k as usize];
+            let body = bodies[p.slot];
+            (p.v, p.w) = (body.v, body.w);
+            p.position += p.v * dt;
+            let spin = Quat::from_vec4((p.w * (0.5 * dt)).extend(0.0)) * p.orientation;
+            p.orientation = Quat::from_vec4(Vec4::from(p.orientation) + Vec4::from(spin)).normalize();
+            p.prev = std::mem::take(&mut p.hull.vertices);
+            p.hull = self.shapes[p.shape].moved(p.orientation, p.position);
+            p.moved = true;
+            let [delay, linear, angular] = p.sleep;
+            if p.v.length() >= linear || p.w.length() >= angular {
+                p.timer = 0.0;
+            } else if touching[p.slot] {
+                p.timer += dt;
+            }
+            p.lost = p.position.z < p.boot.0.z - LOST_DEPTH;
+            if p.timer > delay || p.lost {
+                (p.v, p.w, p.timer, p.awake) = (Vec3::ZERO, Vec3::ZERO, 0.0, false);
+                asleep.push(k);
+            }
+            p.slot = usize::MAX;
+        }
+        self.awake.retain(|k| !asleep.contains(k));
+        for k in asleep {
+            if !self.props[k as usize].lost {
+                self.file(k);
+            }
+        }
+    }
+}
+
+/// The contacts between the moving hull `a` and `b`, along the face normal (of either) that separates them by the
+/// least: `a`'s vertices inside `b` and `b`'s inside `a`, each as deep as it is past the other's extent along it (none
+/// inside: one contact between the two deepest vertices). `a` is pushed along the normal. One normal for the pair
+/// keeps a box resting on another's face up when the vertices sit near the other's side faces.
+pub(crate) fn pierce(a: &Hull, b: &Hull, source: Source) -> Vec<Contact> {
+    if !(a.low.cmple(b.high).all() && a.high.cmpge(b.low).all()) {
+        return Vec::new();
+    }
+    let span = |h: &Hull, n: Vec3| {
+        h.vertices.iter().fold((f32::MAX, f32::MIN), |(l, u), v| (l.min(n.dot(*v)), u.max(n.dot(*v))))
+    };
+    // The push on `a` along each candidate and the overlap it must clear.
+    let mut best: Option<(Vec3, f32)> = None;
+    for n in b.planes.iter().map(|p| p.0).chain(a.planes.iter().map(|p| -p.0)) {
+        let ((_, b_high), (a_low, _)) = (span(b, n), span(a, n));
+        let overlap = b_high - a_low;
+        if overlap <= 0.0 {
+            return Vec::new();
+        }
+        if best.is_none_or(|(_, o)| overlap < o) {
+            best = Some((n, overlap));
+        }
+    }
+    let Some((n, overlap)) = best else { return Vec::new() };
+    let ((_, b_high), (a_low, _)) = (span(b, n), span(a, n));
+    let mut out: Vec<Contact> = Vec::new();
+    for &p in &a.vertices {
+        if inside_hull(b, p).is_some() {
+            out.push(Contact::new(p, n, (b_high - n.dot(p)).max(0.0), source));
+        }
+    }
+    for &p in &b.vertices {
+        if inside_hull(a, p).is_some() {
+            out.push(Contact::new(p, n, (n.dot(p) - a_low).max(0.0), source));
+        }
+    }
+    if out.is_empty() {
+        let deepest =
+            |h: &Hull, s: f32| h.vertices.iter().copied().min_by(|x, y| (s * n.dot(*x)).total_cmp(&(s * n.dot(*y))));
+        if let (Some(p), Some(q)) = (deepest(a, 1.0), deepest(b, -1.0)) {
+            out.push(Contact::new((p + q) * 0.5, n, overlap, source));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::BoxShape;
+    use rerbr_car_contract::{GroundHit, SurfaceRead};
+
+    /// Flat tarmac at z = `0`, as faces and rays.
+    struct Plane;
+
+    impl WorldQuery for Plane {
+        fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+            let t = -from[2] / dir[2];
+            (dir[2] < 0.0 && (0.0..=len).contains(&t)).then(|| GroundHit {
+                point: (Vec3::from_array(from) + Vec3::from_array(dir) * t).to_array(),
+                normal: [0.0, 0.0, 1.0],
+                surface_tags: [2, 2],
+                surface_blend: 0.0,
+                wetness: 0.0,
+                soil_depth: 0.0,
+            })
+        }
+
+        fn surface(&self, tag: u32) -> SurfaceRead {
+            SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 1.0, wetness: 0.0 }
+        }
+
+        fn ground_triangles(&self, _: [f32; 3], _: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
+            out.clear();
+            out.push([[-100.0, -100.0, 0.0], [100.0, 100.0, 0.0], [100.0, -100.0, 0.0]]);
+            out.push([[-100.0, -100.0, 0.0], [-100.0, 100.0, 0.0], [100.0, 100.0, 0.0]]);
+        }
+    }
+
+    /// The box `half` about the origin, as a grid's vertices.
+    fn block(half: Vec3) -> Vec<[f32; 3]> {
+        let mut out = Vec::new();
+        for x in [-1.0, 1.0] {
+            for y in [-1.0, 1.0] {
+                for z in [-1.0, 1.0] {
+                    out.push((Vec3::new(x, y, z) * half).to_array());
+                }
+            }
+        }
+        out
+    }
+
+    fn prop<'a>(key: u32, vertices: &'a [[f32; 3]], at: Vec3, q: Quat, mass: f32) -> PropObject<'a> {
+        PropObject {
+            placement: Placement { key, vertices, orientation: q.to_array(), position: at.to_array() },
+            inverse_mass: 1.0 / mass,
+            inverse_inertia: [0.0; 3],
+            sleep: Some([0.75, 0.5, 1.0]),
+            handle: 40000 + key,
+        }
+    }
+
+    fn energy(props: &Props) -> f32 {
+        props
+            .props
+            .iter()
+            .map(|p| {
+                let i = Vec3::ONE / p.inv_inertia;
+                let wl = p.orientation.inverse() * p.w;
+                0.5 * p.v.length_squared() / p.inv_mass
+                    + 0.5 * (i * wl * wl).element_sum()
+                    + GRAVITY * p.position.z / p.inv_mass
+            })
+            .sum()
+    }
+
+    /// A post (0.1 × 0.1 × 1 m, 20 kg) dropped tilted from 0.5 m and a stack of two crates: they come to rest on the
+    /// ground and fall asleep, never sink more than a few centimetres, never gain energy; at both steps.
+    #[test]
+    fn props_dropped_on_the_ground_come_to_rest_and_sleep() {
+        for dt in [1.0 / 720.0, 0.007] {
+            let post = block(Vec3::new(0.05, 0.05, 0.5));
+            let crate_ = block(Vec3::splat(0.3));
+            let tilt = Quat::from_rotation_x(0.3);
+            let mut props = Props::of([
+                prop(1, &post, Vec3::new(0.0, 0.0, 1.0), tilt, 20.0),
+                prop(2, &crate_, Vec3::new(3.0, 0.0, 0.31), Quat::IDENTITY, 30.0),
+                prop(2, &crate_, Vec3::new(3.0, 0.0, 0.95), Quat::from_rotation_z(0.2), 30.0),
+            ]);
+            for k in 0..3 {
+                props.wake(k);
+            }
+            let e0 = energy(&props);
+            let mut deepest = 0.0f32;
+            let mut rise = f32::MIN;
+            let steps = (6.0 / dt) as usize;
+            for _ in 0..steps {
+                props.step(dt, None, &Plane, &Scenery::default());
+                for p in &props.props {
+                    deepest = deepest.max(-p.hull.low.z);
+                    assert!(p.position.is_finite() && p.v.length() < 20.0, "{dt}: {p:?}");
+                }
+                rise = rise.max(energy(&props) - e0);
+            }
+            assert!(
+                props.awake.is_empty(),
+                "{dt}: still awake {:?} {:?}",
+                props.awake,
+                props.props.iter().map(|p| (p.position, p.v, p.w, p.timer)).collect::<Vec<_>>()
+            );
+            // A post landing at 3.5 m/s goes one step's travel deep at most, and rests within the slop.
+            assert!(deepest < 0.05, "{dt}: sank {deepest} m");
+            let rest = props.props.iter().map(|p| -p.hull.low.z).fold(f32::MIN, f32::max);
+            assert!(rest < 0.01, "{dt}: rests {rest} m deep");
+            assert!(rise < 1.0, "{dt}: energy rose {rise} J");
+            // The post lies down; the crates stay stacked.
+            let [post, low, high] = [0, 1, 2].map(|k| &props.props[k]);
+            assert!(post.hull.high.z < 0.15, "{dt}: post top at {}", post.hull.high.z);
+            assert!(
+                (low.position.z - 0.3).abs() < 0.02 && (high.position.z - 0.9).abs() < 0.03,
+                "{dt}: stack {} {}",
+                low.position,
+                high.position
+            );
+            assert!(props.moved().count() == 3);
+        }
+    }
+
+    /// A 1200 kg box at 10 m/s into a 10 kg crate standing in its way (no ground near): the impulse between them
+    /// conserves momentum, the crate leaves faster than the car, and no kinetic energy is made.
+    #[test]
+    fn a_car_hitting_a_prop_conserves_momentum_and_throws_it() {
+        let crate_ = block(Vec3::splat(0.3));
+        let at = Vec3::new(0.0, -2.3, 100.0);
+        let mut props = Props::of([prop(1, &crate_, at, Quat::IDENTITY, 10.0)]);
+        let car_mass = 1200.0;
+        let half = Vec3::new(0.9, 2.0, 0.6);
+        let mut car = Body {
+            v: Vec3::new(0.0, -10.0, 0.0),
+            w: Vec3::ZERO,
+            inv_mass: 1.0 / car_mass,
+            inv_inertia: Mat3::from_diagonal(Vec3::new(1.0 / 2000.0, 1.0 / 600.0, 1.0 / 2200.0)),
+            cg: Vec3::new(0.0, 0.0, 100.0),
+        };
+        let dt = 0.007;
+        let mut prev: Option<BoxShape> = None;
+        let mut touched = 0;
+        for _ in 0..100 {
+            car.cg += car.v * dt;
+            let now = BoxShape { centre: car.cg, axes: Mat3::IDENTITY, half };
+            let (low, high) = crate::query_bounds(&now, prev.as_ref());
+            let near = props.near(low, high);
+            let contacts = crate::find(&now, prev.as_ref(), &[], &Scenery::default(), &near);
+            let before = (car.v * car_mass, props.props[0].v / props.props[0].inv_mass);
+            let ke = |car: &Body, props: &Props| {
+                0.5 * car_mass * car.v.length_squared()
+                    + 0.5 * props.props[0].v.length_squared() / props.props[0].inv_mass
+            };
+            let ke0 = ke(&car, &props);
+            let impulses = props.step(dt, Some((&mut car, &contacts)), &Plane, &Scenery::default());
+            if !contacts.is_empty() {
+                touched += 1;
+                let total: Vec3 = impulses.iter().map(|(_, j)| *j).sum();
+                assert!(((car.v * car_mass - before.0) - total).length() < 1e-2 * total.length().max(1.0));
+                // The prop's change: the opposite impulse and one step's gravity.
+                let prop = props.props[0].v / props.props[0].inv_mass;
+                let gravity = Vec3::new(0.0, 0.0, -GRAVITY * dt) / props.props[0].inv_mass;
+                let sum = (car.v * car_mass - before.0) + (prop - before.1 - gravity);
+                assert!(sum.length() < 1e-2 * total.length().max(1.0), "momentum {sum:?} of {total:?}");
+                assert!(ke(&car, &props) <= ke0 + 1.0, "energy made");
+            }
+            prev = Some(now);
+        }
+        assert!(touched > 0);
+        let p = &props.props[0];
+        assert!(p.v.y < car.v.y - 1.0, "the crate is thrown ahead: {} against {}", p.v.y, car.v.y);
+        // 10 kg against 1200 kg: the car keeps nearly all its speed.
+        assert!(car.v.y < -9.6 && car.v.y > -10.0, "{}", car.v.y);
+    }
+
+    /// A crate the box swallowed deep (its centre inside the box, near the floor): every contact pushes along one
+    /// normal, the box's floor's, the shortest way out.
+    #[test]
+    fn a_swallowed_prop_leaves_by_one_normal() {
+        let crate_ = block(Vec3::splat(0.3));
+        let props = Props::of([prop(1, &crate_, Vec3::new(0.2, -1.0, -0.45), Quat::from_rotation_z(0.4), 10.0)]);
+        let now = BoxShape { centre: Vec3::ZERO, axes: Mat3::IDENTITY, half: Vec3::new(0.9, 2.0, 0.6) };
+        let near = props.near(Vec3::splat(-3.0), Vec3::splat(3.0));
+        let contacts = crate::find(&now, None, &[], &Scenery::default(), &near);
+        assert!(!contacts.is_empty());
+        // The car is pushed up, the crate down.
+        assert!(contacts.iter().all(|c| c.normal.z > 0.999 && c.source == Source::Prop(0)), "{contacts:?}");
+    }
+
+    /// 808 props asleep cost a cell lookup when nothing comes near.
+    #[test]
+    fn sleeping_props_are_not_stepped() {
+        let crate_ = block(Vec3::splat(0.3));
+        let objects: Vec<PropObject> = (0..808)
+            .map(|k| {
+                prop(1, &crate_, Vec3::new((k % 30) as f32 * 9.0, (k / 30) as f32 * 9.0, 0.3), Quat::IDENTITY, 10.0)
+            })
+            .collect();
+        let mut props = Props::of(objects);
+        assert_eq!(props.len(), 808);
+        let t0 = std::time::Instant::now();
+        for _ in 0..1000 {
+            let near = props.near(Vec3::new(-50.0, -50.0, 0.0), Vec3::new(-45.0, -45.0, 2.0));
+            assert!(near.is_empty());
+            props.step(0.007, None, &Plane, &Scenery::default());
+        }
+        eprintln!("808 asleep: {:.2} us a step", t0.elapsed().as_secs_f64() * 1e3);
+        assert!(props.awake.is_empty() && props.moved().count() == 0);
+    }
+}

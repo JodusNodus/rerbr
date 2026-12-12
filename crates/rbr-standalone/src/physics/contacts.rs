@@ -1,26 +1,39 @@
 //! The glue between the world and `rerbr-contacts` for our physical car's body (contract item 5,
 //! `notes/physical-car.md` "Body contacts"): after each car step, the ground mesh's faces under the box
-//! ([`WorldQuery::ground_triangles`]) and the fixed scenery's hulls go to [`rerbr_contacts::find`], each ground
-//! contact takes the friction of the material under it (the world's class, [`rerbr_contacts::ground_friction`]),
-//! [`rerbr_contacts::solve`] gives the impulses and the car takes them through [`CarPhysics::apply_impulse`].
+//! ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the props near it go to [`rerbr_contacts::find`],
+//! each ground contact takes the friction of the material under it ([`rerbr_contacts::ground_frictions`]), the props
+//! step with the car's contacts in one solve ([`Props::step`]) and the car takes its impulses through
+//! [`CarPhysics::apply_impulse`].
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::Vec3;
 use rerbr_car_contract::{CarPhysics, WorldQuery};
-use rerbr_contacts::{BoxShape, Placement, Scenery, Source};
+use rerbr_contacts::{BoxShape, Placement, PropObject, PropPose, Props, Scenery};
 
-/// The booted stage's fixed scenery (the solids of inverse mass 0, at their boot poses) as hulls. Props (inverse
-/// mass above 0) are left out: they would need their own bodies stepped.
-pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> Arc<Scenery> {
+/// The booted stage's solids as our contacts take them: the fixed scenery (inverse mass 0) as hulls, the props
+/// (inverse mass above 0) as bodies asleep at their boot poses.
+#[derive(Clone, Debug, Default)]
+pub struct StageObjects {
+    pub fixed: Arc<Scenery>,
+    pub props: Props,
+}
+
+/// The booted stage's solids ([`StageObjects`]), read once.
+pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
+    fn placement(o: &rbr_physics::step::read::SceneryObject) -> Placement<'_> {
+        Placement { key: o.grid, vertices: &o.vertices, orientation: o.orientation, position: o.position }
+    }
     let objects = rbr_physics::step::read::scenery(runner);
-    Arc::new(Scenery::of(objects.iter().filter(|o| o.inverse_mass == 0.0).map(|o| Placement {
-        key: o.grid,
-        vertices: &o.vertices,
-        orientation: o.orientation,
-        position: o.position,
-    })))
+    StageObjects {
+        fixed: Arc::new(Scenery::of(objects.iter().filter(|o| o.inverse_mass == 0.0).map(placement))),
+        props: Props::of(objects.iter().filter(|o| o.inverse_mass > 0.0).map(|o| PropObject {
+            placement: placement(o),
+            inverse_mass: o.inverse_mass,
+            inverse_inertia: o.inverse_inertia,
+            sleep: o.sleep,
+            handle: o.handle,
+        })),
+    }
 }
 
 /// What a step's contacts did, for traces and tests.
@@ -30,30 +43,42 @@ pub struct StepContacts {
     pub deepest: f32,
     /// The total impulse's size, N s.
     pub impulse: f32,
+    /// The props awake after the step and the impulse between the car and them (N s).
+    pub props_awake: usize,
+    pub prop_impulse: f32,
 }
 
-/// The contact step for one car: the scenery, the box at the last step, and scratch.
+/// The contact step for one car: the stage's solids, the box at the last step, and scratch.
 #[derive(Clone, Debug, Default)]
 pub struct Contacts {
     scenery: Arc<Scenery>,
+    props: Props,
     prev: Option<BoxShape>,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
 }
 
 impl Contacts {
-    pub fn new(scenery: Arc<Scenery>) -> Contacts {
-        Contacts { scenery, ..Contacts::default() }
+    pub fn new(objects: StageObjects) -> Contacts {
+        Contacts { scenery: objects.fixed, props: objects.props, ..Contacts::default() }
     }
 
-    /// Forget the last step's box (after a placement: the car did not travel there).
+    /// Forget the last step's box (after a placement: the car did not travel there); the props back to their boot
+    /// poses.
     pub fn reset(&mut self) {
         self.prev = None;
+        self.props.reset();
         self.last = StepContacts::default();
     }
 
-    /// Finds `car`'s contacts with `world`'s ground and the scenery after its step and applies their impulses.
-    pub fn step(&mut self, car: &mut dyn CarPhysics, world: &dyn WorldQuery) -> StepContacts {
+    /// The props moved since the boot or the last reset, at their poses now (the picture's scenery).
+    pub fn moved_props(&self) -> impl Iterator<Item = PropPose> + '_ {
+        self.props.moved()
+    }
+
+    /// Finds `car`'s contacts with `world`'s ground, the scenery and the props after its step of `dt`, steps the
+    /// props with them and applies the car's impulses.
+    pub fn step(&mut self, dt: f32, car: &mut dyn CarPhysics, world: &dyn WorldQuery) -> StepContacts {
         let (body, pose) = (car.body(), car.pose());
         let Some(now) = BoxShape::of(&body, &pose) else {
             self.last = StepContacts::default();
@@ -62,38 +87,27 @@ impl Contacts {
         // The query box covers the swept box: a crossing since the last step is found too.
         let (low, high) = rerbr_contacts::query_bounds(&now, self.prev.as_ref());
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
-        let mut contacts = rerbr_contacts::find(&now, self.prev.as_ref(), &self.ground, &self.scenery);
-        // The material under each ground face touched, once per face: the world's ray down the face's normal.
-        let mut frictions: HashMap<u32, f32> = HashMap::new();
-        for c in &mut contacts {
-            if let Source::Ground(face) = c.source {
-                c.friction = *frictions.entry(face).or_insert_with(|| {
-                    let from = c.point + c.normal * 0.5;
-                    let dir = -c.normal;
-                    world.ground(from.to_array(), dir.to_array(), 1.0 + c.depth).map_or(c.friction, |hit| {
-                        let class = world.surface(hit.surface_tags[0]).class;
-                        rerbr_contacts::ground_friction(class, hit.soil_depth > 0.0)
-                    })
-                });
-            }
-        }
-        let mut stats = StepContacts {
-            count: contacts.len(),
-            deepest: contacts.iter().map(|c| c.depth).fold(0.0, f32::max),
-            impulse: 0.0,
+        let mut contacts = {
+            let props = self.props.near(low, high);
+            rerbr_contacts::find(&now, self.prev.as_ref(), &self.ground, &self.scenery, &props)
         };
-        if !contacts.is_empty() {
-            let mut solver = rerbr_contacts::Body::of(&body, &pose);
-            let mut total = Vec3::ZERO;
-            for (at, j) in rerbr_contacts::solve(&mut solver, &contacts) {
-                car.apply_impulse(at.to_array(), j.to_array());
-                total += j;
-            }
-            stats.impulse = total.length();
+        rerbr_contacts::ground_frictions(&mut contacts, world);
+        let mut solver = rerbr_contacts::Body::of(&body, &pose);
+        let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
+        let mut total = glam::Vec3::ZERO;
+        for (at, j) in impulses {
+            car.apply_impulse(at.to_array(), j.to_array());
+            total += j;
         }
         // The box after the impulses is where it is now: the next step's crossings start here.
         self.prev = Some(now);
-        self.last = stats;
-        stats
+        self.last = StepContacts {
+            count: contacts.len(),
+            deepest: contacts.iter().map(|c| c.depth).fold(0.0, f32::max),
+            impulse: total.length(),
+            props_awake: self.props.last.awake,
+            prop_impulse: self.props.last.car_impulse,
+        };
+        self.last
     }
 }

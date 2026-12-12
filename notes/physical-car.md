@@ -120,7 +120,8 @@ Missing now (each a slice of its own, bit-exact for NGP, `scripts/same-build.sh`
    `rerbr-car-tests` runs NGP through.
 5. The world step with a foreign car: the car's body as an entity the world's contacts see (shape, mass, inertia from
    `BodyRead`, response through `apply_impulse`). Stage 1 done (body against the ground mesh and the fixed scenery,
-   "Body contacts" below); movable props, fence posts and car-car open.
+   "Body contacts" below); stage 2 the movable props ("Props"); fence cloth left as the original's (no car contact);
+   car-car open.
 6. Car-neutral presentation reads: telemetry, dash, sound and FFB inputs as `WheelRead`/`DriveRead`/`SteerRead`, with
    NGP-only extras (FMOD block, damper payloads, damage) as `Option`s the physical car leaves `None`.
 
@@ -307,8 +308,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
   `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
   only, with no auto gears or clutch help. Call for help does nothing. No jump-start hold is applied,
-  only the penalty. The body collides with the ground and the fixed scenery ("Body contacts"); props pass
-  through and the scenery stays frozen.
+  only the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
+  fence cloth stays frozen and the car passes through it, as in the original.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs).
 
@@ -390,10 +391,58 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
     115-157 steps, at most 7 mm deep, and change by under 0.06 s.
   - The off-line maxima on 504 fall (5.0-5.7 m becomes 3.3-4.7 m) because the object stops the car. They now
     fail against NGP's.
-- Stage 2 (open): props (inverse mass > 0: cones, logs, signs, bales; 808 on RSF 504) need their own bodies
-  stepped against ours, with their sleep and wake. Fence posts are cell-filed dummies (`HeldDummy`) that the
-  cloth's fences hang on. Neither is the static solver's work. Both cars as bodies (car-car), damage and the
-  wall emits (`brake_wall_contact`, the outside-assistance code) are later still.
+- The 0.089 m off-road depth (stage 1's run): no finder error found. The stage-1 departure no longer happens (the 60°
+  wheel-face rule); off-road probes at 12 m/s on RSF 504 (4 headings, 8 s) give contact depths at most 0.04 m and the box
+  never more than 7 mm under the ground. `deepest` is the depth found before the solve: a crossing at closing speed
+  `v` is up to `v dt` deep (0.089 m is 12.7 m/s at 7 ms), worked off by the bias, not a sink.
+- Later: both cars as bodies (car-car), damage and the wall emits (`brake_wall_contact`, the outside-assistance code).
+
+## Props (contact stage 2, `physics/car-props`)
+
+- Read (`step::read::scenery`): each solid's inverse mass, the definition's inverse inertia diagonal
+  (`vecLocalInverseInertiaDiagonal`) and sleep settings (`Sleepable`, `SleepDelay`, linear/angular sleep speeds), and
+  its handle (`CSolid+0x30`, `rigid_body::layout::state_owner`, the SCN1 key). RSF 504: 808 props, all 8-vertex
+  grids: fence/log poles and logs (types 28-32) 2000 kg, inverse inertia 0.002 (I 500 kg m²), sleep 1 s under 2 m/s
+  and 3 rad/s; 142 thin stakes 10 kg, I 2, sleep 0.75 s under 0.5 m/s and 1 rad/s; 16 at 100 kg. Many stand sunk
+  0.1-0.5 m (stakes to 1.7 m). The world's values are used as stated; a definition without an inertia would take a
+  solid box of the hull's bounds. The centre of mass is the solid's origin (assumed).
+- `rerbr_contacts::Props` (pure): each prop a body with its hull (one per grid), asleep at boot in 8 m cells. A step
+  after the car's (`Props::step`, called by `physics/contacts.rs`):
+  - the props the car's contacts touch wake; each awake prop takes gravity, its vertices against the ground faces
+    (`world.ground_triangles` over its swept bounds; a vertex counts to its own size deep, so a sunk prop is pushed
+    out when woken), and the fixed hulls and other props by one separating normal per pair (`pierce`: the least
+    overlap over both hulls' face normals; the vertices inside either hull at their depth past the other's extent;
+    none inside: one contact between the deepest vertices);
+  - a sleeping prop touched by an awake one wakes only if that one is faster than its sleep speeds, else it holds
+    as fixed (a stack falls asleep together);
+  - the car's contacts (props by `pierce` against the box as a hull) and all the props' rows are solved together
+    (sequential impulses on relative velocity, the same restitution curve, friction 0.4 on hulls and props, the
+    ground's by material per face); with no prop involved the car's solve is the stage-1 solve;
+  - awake props move (semi-implicit Euler, quaternion step) and sleep after their delay while touching something
+    under both sleep speeds; one 30 m under its boot height is frozen out of the world.
+- No edge-edge contacts beyond `pierce`'s fallback; prop-prop contact is in (it is the same `pierce`).
+- Picture: `Physical::prop_poses` (the props moved since the boot or the last placement) replaces SCN1's list in
+  `Picture::with_physical`; the viewer keeps a prop's last pose and redraws all at their placements on a restart.
+  Nothing is written to the image.
+- Tests: `rerbr-contacts` (a post and a stack of two crates dropped at 1/720 s and 7 ms come to rest and sleep, under
+  5 cm transient and 1 cm at rest, no energy made; a 1200 kg box at 10 m/s into a 10 kg crate: momentum conserved
+  within 1 %, no energy made, the crate thrown ahead, the car keeps over 9.6 m/s; a swallowed crate leaves by one
+  normal; 808 asleep 0.16 µs a step). `physics::contact_runs::the_physical_car_throws_props` (RSF 504 Fiesta coasting at
+  15 m/s, traces `/tmp/rerbr-contacts/prop-*.txt`):
+  - 10 kg stake: car 14.6 → 14.5 m/s over 0.1 s (car-prop impulse 198-227 N s in all, 0.15-0.17 m/s of the car's
+    1300 kg), the stake thrown 8.7-11.8 m;
+  - 2000 kg fence pole and log (a pile of 6-8 at -1160,3021): car 14.2 → 2.9-7.6 m/s in 0.1 s, the hit prop moves
+    0.5-1.9 m, 6-8 props wake; never faster, no energy made.
+- Cost per car step (release, machine under load): 808 sleeping props add nothing measurable (the stage-1 test runs
+  give the same µs with and without props); during a hit with 6-8 awake props, contacts 13-35 µs against 11-19 µs
+  without.
+- Full stage `--autopilot` (7 ms): RSF 504 Fiesta finishes in 42208 steps against 42108 without props: at step 1142
+  (5.3 m/s) it meets a prop (5.3 → 4.0 m/s, +0.7 s), 3 props moved, 2 awake at most. RSF 345 Citroën C2 finishes
+  touching no prop.
+- Fence cloth (`.fnc`, ported `entities/layout/fence.rs`, posts are `HeldDummy` anchors): the original's cloth never
+  touches the car (`notes/physics.md` "Scenery"), so nothing is added. Options if wanted: thin fixed hulls per span
+  from the `.fnc` posts (stops the car at a tape, unlike the original); a clean-room cloth pushed by our box (the
+  ported cloth steps in the image). Recommended: none. Banner fences placed as solids (type 21) are props already.
 
 ## Loose tyre (`physics/car-loose-tyre`)
 

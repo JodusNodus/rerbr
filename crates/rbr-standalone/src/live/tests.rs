@@ -1793,9 +1793,10 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let start = car_of(&first);
         // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
         // Returns the distance, the speed, the mean force and the mean lateral acceleration (speed times yaw rate)
-        // over the turn's last second. The turn ends after 2.4 s: held longer, it leaves the road and meets the
-        // stage's scenery (the body's contacts, `notes/physical-car.md` "Body contacts").
-        const STEPS: usize = 5700;
+        // over the turn's last second. The straight throws a 100 kg prop standing on the road 20 m on (handle 40677,
+        // `notes/physical-car.md` "Props"); the turn ends after 1.95 s: held longer, it leaves the road and meets
+        // the stage's scenery (the body's contacts, "Body contacts").
+        const STEPS: usize = 5400;
         fn drive(live: &mut Live, start: [f32; 3], yaw_rate: impl Fn(&Live) -> f32) -> (f32, f32, f32, f32) {
             let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
             let first_gear = QuantizedControl { flags: 0x01, ..go };

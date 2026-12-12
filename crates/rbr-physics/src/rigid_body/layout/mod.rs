@@ -35,7 +35,7 @@ pub use scratch_state::{
     clear_vec, scratch_reset_after_entity, store_scratch_base_init, store_scratch_reset, walk_children, CELL_LINK,
     SCRATCH_VTABLE,
 };
-pub use sleep_body::{Body, Def, ParentFrame};
+pub use sleep_body::{state_owner, Body, Def, ParentFrame};
 pub use solid_ctor::{
     construct_def, construct_solid, construct_state, new_def, new_solid, place_solid, PlaceHost, SolidCtorHost,
     DEF_SIZE, SOLID_SIZE, SOLID_VTABLE,

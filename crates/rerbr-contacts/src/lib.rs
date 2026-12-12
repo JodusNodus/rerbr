@@ -12,11 +12,16 @@
 //!   closing speed ([`restitution`]), Coulomb friction per contact ([`ground_friction`], [`SCENERY_FRICTION`]), and
 //!   a capped velocity bias that works the penetration off in time, not in steps.
 //!
+//! - [`Props`] (`props`): the movable props as bodies of their own, stepped with the car's contacts in one solve.
+//!
 //! Material values: `notes/vehicle-dynamics-evidence.md` (source ids there); the solver's own settings are labelled
 //! as such.
 
 use glam::{Mat3, Quat, Vec3};
-use rerbr_car_contract::{BodyRead, CarPose};
+use rerbr_car_contract::{BodyRead, CarPose, WorldQuery};
+
+mod props;
+pub use props::{PropObject, PropPose, Props, PropsStats};
 
 /// Restitution below this closing speed is 0 (m/s): resting and grazing contacts do not bounce. The solver's
 /// setting, not a measurement (the measured fit starts at 1 m/s).
@@ -267,6 +272,28 @@ impl BoxShape {
         self.axes.transpose() * (p - self.centre)
     }
 
+    /// The box as a hull: its six planes and eight corners (the pairs of corners one axis apart its edges).
+    fn hull(&self) -> Hull {
+        let corners: Vec<[i32; 3]> = lattice().filter(|l| l.iter().all(|v| *v != 0)).collect();
+        let vertices: Vec<Vec3> = corners.iter().map(|&l| self.point(l)).collect();
+        let planes = (0..3)
+            .flat_map(|k| {
+                let n = self.axes.col(k);
+                [(n, n.dot(self.centre) + self.half[k]), (-n, -n.dot(self.centre) + self.half[k])]
+            })
+            .collect();
+        let mut edges = Vec::new();
+        for i in 0..corners.len() {
+            for j in i + 1..corners.len() {
+                if (0..3).filter(|&k| corners[i][k] != corners[j][k]).count() == 1 {
+                    edges.push((i, j));
+                }
+            }
+        }
+        let (low, high) = self.bounds();
+        Hull { planes, vertices, edges, low: low + Vec3::splat(MARGIN), high: high - Vec3::splat(MARGIN) }
+    }
+
     /// Its world bounds with the query margin.
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let reach = self.axes.abs() * self.half + Vec3::splat(MARGIN);
@@ -331,24 +358,44 @@ pub struct Contact {
     /// What the box met.
     pub source: Source,
     /// The Coulomb coefficient [`solve`] uses: [`SCENERY_FRICTION`] for a hull, tarmac's [`ground_friction`] for a
-    /// ground face until the caller sets the face's material's.
+    /// ground face until the caller sets the face's material's ([`ground_frictions`]).
     pub friction: f32,
+    /// The body pushed along the normal: the car (`None`) or a prop (its index in [`Props`]).
+    pub body: Option<u32>,
 }
 
-/// What a contact is with: a ground face (its index in `find`'s `ground`) or a scenery hull (its index).
+/// What a contact is with: a ground face (its index in the query's faces), a scenery hull (its index) or a prop (its
+/// index in [`Props`]), which takes the opposite impulse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Ground(u32),
     Hull(u32),
+    Prop(u32),
 }
 
 impl Contact {
     fn new(point: Vec3, normal: Vec3, depth: f32, source: Source) -> Contact {
         let friction = match source {
             Source::Ground(_) => ground_friction(2, false),
-            Source::Hull(_) => SCENERY_FRICTION,
+            Source::Hull(_) | Source::Prop(_) => SCENERY_FRICTION,
         };
-        Contact { point, normal, depth, source, friction }
+        Contact { point, normal, depth, source, friction, body: None }
+    }
+}
+
+/// Sets each ground contact's friction to the material's under its face ([`ground_friction`] of the world's class
+/// there, one ray down the face's normal per face). `contacts` must come from one query's faces.
+pub fn ground_frictions(contacts: &mut [Contact], world: &dyn WorldQuery) {
+    let mut frictions: std::collections::HashMap<u32, f32> = std::collections::HashMap::new();
+    for c in contacts {
+        if let Source::Ground(face) = c.source {
+            c.friction = *frictions.entry(face).or_insert_with(|| {
+                let from = c.point + c.normal * 0.5;
+                world.ground(from.to_array(), (-c.normal).to_array(), 1.0 + c.depth).map_or(c.friction, |hit| {
+                    ground_friction(world.surface(hit.surface_tags[0]).class, hit.soil_depth > 0.0)
+                })
+            });
+        }
     }
 }
 
@@ -363,47 +410,37 @@ pub fn query_bounds(now: &BoxShape, prev: Option<&BoxShape>) -> (Vec3, Vec3) {
 }
 
 /// The box's contacts with the `ground` faces (each `[v0, v1, v2]` with `(v2 - v0) x (v1 - v0)` outward) and the
-/// `scenery` this step (`prev`: the box at the last step, for the crossings).
-pub fn find(now: &BoxShape, prev: Option<&BoxShape>, ground: &[[[f32; 3]; 3]], scenery: &Scenery) -> Vec<Contact> {
+/// `scenery` (`prev`: the box at the last step, for the crossings), and with the `props` near it ([`Props::near`])
+/// this step.
+pub fn find(
+    now: &BoxShape,
+    prev: Option<&BoxShape>,
+    ground: &[[[f32; 3]; 3]],
+    scenery: &Scenery,
+    props: &[(u32, &Hull)],
+) -> Vec<Contact> {
     let (low, high) = query_bounds(now, prev);
-    let hulls = scenery.near(low, high);
+    let hulls: Vec<(Source, &Hull)> = scenery.near(low, high).into_iter().map(|(k, h)| (Source::Hull(k), h)).collect();
+    // The props, which move, along one separating normal a prop (`props::pierce`): a prop the box swallowed in a
+    // step still leaves by its shortest way out, not by whichever face each of its points is nearest.
     let mut out = Vec::new();
+    if !props.is_empty() {
+        let car = now.hull();
+        for &(k, hull) in props {
+            out.extend(props::pierce(&car, hull, Source::Prop(k)));
+        }
+    }
     // The box's points against the ground faces: the nearest face each is behind.
-    let tris: Vec<(Vec3, Vec3, Vec3, Vec3, Source)> = ground
-        .iter()
-        .enumerate()
-        .filter_map(|(k, t)| {
-            let [a, b, c] = t.map(Vec3::from_array);
-            let n = (c - a).cross(b - a);
-            (n.length() > 1e-9).then(|| (a, b, c, n.normalize(), Source::Ground(k as u32)))
-        })
-        .collect();
+    let tris = faces(ground);
     for l in lattice() {
         let p = now.point(l);
         let was = prev.map(|b| b.point(l));
-        let mut best: Option<Contact> = None;
-        for &(a, b, c, n, source) in &tris {
-            let d = n.dot(p - a);
-            if d >= 0.0 {
-                continue;
-            }
-            let crossed = was.is_some_and(|w| {
-                let dw = n.dot(w - a);
-                dw >= 0.0 && in_triangle(w + (p - w) * (dw / (dw - d)), a, b, c, n)
-            });
-            if ((-d < SHALLOW && in_triangle(p, a, b, c, n)) || crossed) && best.is_none_or(|q| -d < q.depth) {
-                best = Some(Contact::new(p, n, -d, source));
-            }
-        }
+        let mut best = ground_contact(p, was, &tris, SHALLOW);
         // ... and against the hulls: the face it is least deep behind, or the face it crossed.
-        for &(index, hull) in &hulls {
-            let source = Source::Hull(index);
-            let depths: Vec<f32> = hull.planes.iter().map(|(n, d)| n.dot(p) - d).collect();
-            if depths.iter().all(|&d| d < 0.0) {
-                let (k, &d) = depths.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).expect("planes");
-                let c = Contact::new(p, hull.planes[k].0, -d, source);
-                if best.is_none_or(|q| c.depth < q.depth) {
-                    best = Some(c);
+        for &(source, hull) in &hulls {
+            if let Some((n, depth)) = inside_hull(hull, p) {
+                if best.is_none_or(|q| depth < q.depth) {
+                    best = Some(Contact::new(p, n, depth, source));
                 }
             } else if let Some(w) = was {
                 if let Some((n, depth)) = crossed_hull(hull, w, p) {
@@ -431,17 +468,68 @@ pub fn find(now: &BoxShape, prev: Option<&BoxShape>, ground: &[[[f32; 3]; 3]], s
             }
         }
     }
-    for &(index, hull) in &hulls {
+    for &(source, hull) in &hulls {
         for &p in &hull.vertices {
-            inside(p, Source::Hull(index));
+            inside(p, source);
         }
         for &(i, j) in &hull.edges {
             if let Some(m) = now.clip(hull.vertices[i], hull.vertices[j]) {
-                inside(m, Source::Hull(index));
+                inside(m, source);
             }
         }
     }
     dedup(out)
+}
+
+/// A ground face: its corners, its outward normal and its source.
+type Face = (Vec3, Vec3, Vec3, Vec3, Source);
+
+/// The `ground` faces with their normals (degenerate ones left out).
+fn faces(ground: &[[[f32; 3]; 3]]) -> Vec<Face> {
+    ground
+        .iter()
+        .enumerate()
+        .filter_map(|(k, t)| {
+            let [a, b, c] = t.map(Vec3::from_array);
+            let n = (c - a).cross(b - a);
+            (n.length() > 1e-9).then(|| (a, b, c, n.normalize(), Source::Ground(k as u32)))
+        })
+        .collect()
+}
+
+/// The point `p` (at `was` the last step) against the ground faces: the nearest face it is behind inside its prism,
+/// either under `shallow` deep or having crossed it since the last step.
+fn ground_contact(p: Vec3, was: Option<Vec3>, tris: &[Face], shallow: f32) -> Option<Contact> {
+    let mut best: Option<Contact> = None;
+    for &(a, b, c, n, source) in tris {
+        let d = n.dot(p - a);
+        if d >= 0.0 {
+            continue;
+        }
+        let crossed = was.is_some_and(|w| {
+            let dw = n.dot(w - a);
+            dw >= 0.0 && in_triangle(w + (p - w) * (dw / (dw - d)), a, b, c, n)
+        });
+        if ((-d < shallow && in_triangle(p, a, b, c, n)) || crossed) && best.is_none_or(|q| -d < q.depth) {
+            best = Some(Contact::new(p, n, -d, source));
+        }
+    }
+    best
+}
+
+/// For a point inside every plane of `hull`: the outward normal of the plane it is least deep behind and its depth.
+fn inside_hull(hull: &Hull, p: Vec3) -> Option<(Vec3, f32)> {
+    let mut best: Option<(Vec3, f32)> = None;
+    for &(n, d) in &hull.planes {
+        let depth = d - n.dot(p);
+        if depth <= 0.0 {
+            return None;
+        }
+        if best.is_none_or(|(_, b)| depth < b) {
+            best = Some((n, depth));
+        }
+    }
+    best
 }
 
 /// Whether `p` (on or near the plane of `a b c`, normal `n`) projects inside the triangle.
@@ -519,6 +607,9 @@ impl Body {
         Body { v, w, inv_mass: 1.0 / body.mass, inv_inertia: r * inv_body * r.transpose(), cg }
     }
 
+    /// Nothing that moves: the other side of a contact with the fixed world.
+    const FIXED: Body = Body { v: Vec3::ZERO, w: Vec3::ZERO, inv_mass: 0.0, inv_inertia: Mat3::ZERO, cg: Vec3::ZERO };
+
     fn velocity_at(&self, p: Vec3) -> Vec3 {
         self.v + self.w.cross(p - self.cg)
     }
@@ -535,56 +626,89 @@ impl Body {
     }
 }
 
+/// One contact row between two of the solver's bodies: `a` is pushed along the normal, `b` (none: the fixed world)
+/// the other way.
+#[derive(Clone, Copy, Debug)]
+struct Pair {
+    a: usize,
+    b: Option<usize>,
+    c: Contact,
+}
+
 /// The impulses (point, impulse; world) that resolve `contacts` on `body`, which is left with the velocities they
 /// give it. The bias works off the depth in time, not in steps, so the result does not depend on the step.
 pub fn solve(body: &mut Body, contacts: &[Contact]) -> Vec<(Vec3, Vec3)> {
+    let mut bodies = [*body];
+    let pairs: Vec<Pair> = contacts.iter().map(|&c| Pair { a: 0, b: None, c }).collect();
+    let out = solve_pairs(&mut bodies, &pairs);
+    *body = bodies[0];
+    out.into_iter().map(|(_, p, j)| (p, j)).collect()
+}
+
+/// Sequential impulses over `bodies` and the contact `pairs` between them: a non-negative normal impulse on the
+/// relative velocity, restitution by the closing speed, Coulomb friction, the depth's bias. Each pair's total impulse
+/// on its `a` (its `b` took the opposite), with the pair's index.
+fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Vec3, Vec3)> {
     struct Row {
-        c: Contact,
+        p: Pair,
         t: [Vec3; 2],
         k: [f32; 3],
         target: f32,
         j: [f32; 3],
     }
-    let mut rows: Vec<Row> = contacts
+    let relative = |bodies: &[Body], p: &Pair| {
+        let va = bodies[p.a].velocity_at(p.c.point);
+        va - p.b.map_or(Vec3::ZERO, |b| bodies[b].velocity_at(p.c.point))
+    };
+    let mut rows: Vec<Row> = pairs
         .iter()
-        .map(|&c| {
+        .map(|&p| {
+            let c = p.c;
             let t0 = c.normal.any_orthonormal_vector();
             let t = [t0, c.normal.cross(t0)];
+            let other = p.b.map_or(Body::FIXED, |b| bodies[b]);
             let k = [c.normal, t[0], t[1]].map(|d| {
-                let inv = body.inverse_along(c.point, d);
+                let inv = bodies[p.a].inverse_along(c.point, d) + other.inverse_along(c.point, d);
                 if inv > 0.0 {
                     1.0 / inv
                 } else {
                     0.0
                 }
             });
-            let approach = body.velocity_at(c.point).dot(c.normal);
+            let approach = relative(bodies, &p).dot(c.normal);
             let bounce = -restitution(-approach) * approach;
             let push = ((c.depth - SLOP).max(0.0) / PUSH_TIME).min(PUSH_SPEED);
-            Row { c, t, k, target: bounce.max(push), j: [0.0; 3] }
+            Row { p, t, k, target: bounce.max(push), j: [0.0; 3] }
         })
         .collect();
+    let apply = |bodies: &mut [Body], p: &Pair, j: Vec3| {
+        bodies[p.a].apply(p.c.point, j);
+        if let Some(b) = p.b {
+            bodies[b].apply(p.c.point, -j);
+        }
+    };
     for _ in 0..ITERATIONS {
         for row in &mut rows {
-            let n = row.c.normal;
-            let vn = body.velocity_at(row.c.point).dot(n);
+            let n = row.p.c.normal;
+            let vn = relative(bodies, &row.p).dot(n);
             let total = (row.j[0] + row.k[0] * (row.target - vn)).max(0.0);
             let dj = total - row.j[0];
             row.j[0] = total;
-            body.apply(row.c.point, n * dj);
-            let limit = row.c.friction * row.j[0];
+            apply(bodies, &row.p, n * dj);
+            let limit = row.p.c.friction * row.j[0];
             for a in 0..2 {
-                let vt = body.velocity_at(row.c.point).dot(row.t[a]);
+                let vt = relative(bodies, &row.p).dot(row.t[a]);
                 let total = (row.j[1 + a] - row.k[1 + a] * vt).clamp(-limit, limit);
                 let dj = total - row.j[1 + a];
                 row.j[1 + a] = total;
-                body.apply(row.c.point, row.t[a] * dj);
+                apply(bodies, &row.p, row.t[a] * dj);
             }
         }
     }
     rows.iter()
-        .map(|r| (r.c.point, r.c.normal * r.j[0] + r.t[0] * r.j[1] + r.t[1] * r.j[2]))
-        .filter(|(_, j)| j.length_squared() > 0.0)
+        .enumerate()
+        .map(|(i, r)| (i, r.p.c.point, r.p.c.normal * r.j[0] + r.t[0] * r.j[1] + r.t[1] * r.j[2]))
+        .filter(|(_, _, j)| j.length_squared() > 0.0)
         .collect()
 }
 
@@ -608,6 +732,22 @@ mod tests {
     }
 
     #[test]
+    fn the_box_s_hull_is_its_hull() {
+        let now = BoxShape {
+            centre: Vec3::new(1.0, 2.0, 3.0),
+            axes: Mat3::from_quat(Quat::from_rotation_z(0.3) * Quat::from_rotation_x(0.2)),
+            half: Vec3::new(0.9, 2.0, 0.6),
+        };
+        let fast = now.hull();
+        let slow = Hull::of(&fast.vertices).unwrap();
+        assert_eq!((fast.planes.len(), fast.edges.len()), (slow.planes.len(), slow.edges.len()));
+        for &(n, d) in &fast.planes {
+            assert!(slow.planes.iter().any(|&(m, e)| m.dot(n) > 0.9999 && (e - d).abs() < 1e-4), "{n} {d}");
+        }
+        assert!((fast.low - slow.low).length() < 1e-4 && (fast.high - slow.high).length() < 1e-4);
+    }
+
+    #[test]
     fn a_flat_panel_is_thickened() {
         let panel = [Vec3::ZERO, Vec3::X, Vec3::new(1.0, 0.0, 1.0), Vec3::Z];
         let hull = Hull::of(&panel).unwrap();
@@ -626,7 +766,7 @@ mod tests {
         let tri_n = (Vec3::from_array(g[0][2]) - Vec3::from_array(g[0][0]))
             .cross(Vec3::from_array(g[0][1]) - Vec3::from_array(g[0][0]));
         assert!(tri_n.z > 0.0);
-        let contacts = find(&now, None, &g, &Scenery::default());
+        let contacts = find(&now, None, &g, &Scenery::default(), &[]);
         assert!(!contacts.is_empty());
         assert!(contacts.iter().all(|c| c.normal.z > 0.99 && (c.depth - 0.05).abs() < 1e-4), "{contacts:?}");
         // A thin post (0.1 m) standing through the box's side, away from every lattice point.
@@ -638,7 +778,7 @@ mod tests {
         let placed = Placement { key: 1, vertices: &post, orientation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] };
         let scenery = Scenery::of([placed]);
         assert_eq!(scenery.len(), 1);
-        let contacts = find(&now, None, &[], &scenery);
+        let contacts = find(&now, None, &[], &scenery, &[]);
         assert!(contacts.iter().all(|c| c.source == Source::Hull(0) && c.friction == SCENERY_FRICTION));
         assert!(!contacts.is_empty());
         assert!(contacts.iter().all(|c| c.normal.dot(Vec3::Y) < -0.99), "{contacts:?}");
