@@ -97,6 +97,8 @@ impl Renderer {
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
         // The instanced models' records and crowns are bound with the frame.
         let placed_storage = placed_gpu::Storage::new(&device, &stage.placed);
+        // The road surfaces' relief tiles ([`crate::relief`]).
+        let relief = crate::relief::texture(&device, &queue);
         let frames = [(); 3].map(|_| {
             let buffer = gpu_util::uniform_buffer(&device, "frame", size_of::<FrameUniform>());
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -146,6 +148,7 @@ impl Renderer {
                     },
                     wgpu::BindGroupEntry { binding: 21, resource: placed_storage.records.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 22, resource: placed_storage.crowns.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&relief) },
                 ],
             });
             FrameBinding { buffer, bind_group }

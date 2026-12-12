@@ -437,7 +437,7 @@ impl Context {
                             )),
                         ),
                         ("CUBE_SHIFT", f64::from(self.cube_shift)),
-                        // `RERBR_RELIEF` draws the near ground's relief (experimental; `relief_normal`).
+                        // `RERBR_RELIEF` draws the near ground's relief (experimental; `relief`).
                         ("RELIEF", f64::from(u8::from(std::env::var_os("RERBR_RELIEF").is_some()))),
                     ],
                     ..Default::default()
@@ -686,6 +686,15 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
                 },
                 count: None,
             },
+            // The road surfaces' relief tiles (`crate::relief`, `relief` in `terrain_detail.wgsl`).
+            texture_entry(
+                23,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

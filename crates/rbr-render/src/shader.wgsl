@@ -178,7 +178,7 @@ struct Mode {
 // `discard`, so a tiled GPU can drop the fragments it hides before shading them.
 override ALPHA_TEST: bool = true;
 override PERF_SHADE: f32 = 0.0;
-// The near ground's relief (`relief_normal`; ours, experimental: `RERBR_RELIEF`).
+// The near ground's relief (`relief`; ours, experimental: `RERBR_RELIEF`).
 override RELIEF: bool = false;
 // The pipeline's lit class (`renderer::textures::lit_class`, `mode.lit`): 0 the stage's, 1 to 4 the car's. Each
 // pipeline is built with only its class's code; the code of the others held registers (on an M1 Pro every pixel ran
@@ -316,6 +316,8 @@ struct Probes {
 // that every draw reads it; the vertex stage samples it (`vs_clouded`).
 @group(0) @binding(19) var cloud_shadow_map: texture_2d<f32>;
 @group(0) @binding(20) var cloud_shadow_sampler: sampler;
+// The road surfaces' relief tiles (`crate::relief`, `relief_tile` in `terrain_detail.wgsl`).
+@group(0) @binding(23) var relief_tiles: texture_2d_array<f32>;
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
@@ -958,11 +960,12 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         surface = surface * terrain_detail(v, steep);
     }
-    // The near ground's relief (`relief_normal`, `terrain_detail.wgsl`): its normal bent by its own colour's slopes, for
-    // the sun's and the lamps' light. Not where a normal map does it (`bumped`).
-    var relief = v.normal;
+    // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's and its
+    // own colour's slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker. Not where a normal map does it (`bumped`).
+    var raised = Relief(v.normal, 1.0, 1.0);
     if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u && !bump_draw()) {
-        relief = relief_normal(v, surface);
+        raised = relief(v, surface);
+        surface = surface * raised.colour;
     }
     let night = frame.night.x != 0.0;
     // With the computed occlusion the stage's light is ours (`own_light`), its sun shadowed by what hides the sun.
@@ -1042,7 +1045,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         // Lit in linear light (`own_light`), then back to the display colour the rest of the frame works in. A BTB
         // normal map's normal takes the light; the shadows keep the face's.
-        sun_normal = relief;
+        sun_normal = raised.normal;
+        sun_seen *= raised.sun;
         if (bump_draw()) {
             lit.normal = bumped(v);
         }
@@ -1084,8 +1088,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // with our light in lux (`lamp_lux`: over pi a white face's luminance, pre-exposed), added in linear light.
     var lamps = vec3<f32>(0.0);
     if (LAMPS && (night || frame.dusk.w > 0.01)) {
-        let has_normal = dot(relief, relief) > 1e-8;
-        let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(relief) * select(-1.0, 1.0, front), has_normal);
+        let has_normal = dot(raised.normal, raised.normal) > 1e-8;
+        let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(raised.normal) * select(-1.0, 1.0, front), has_normal);
         lamps = lamp_sum(v.world, n, mode.cutout != 0u);
         if (street_on()) {
             lamps += street_sum(v.world, n, mode.cutout != 0u);
@@ -1616,7 +1620,7 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     // A fence span lets `through` of the light on its other side through (`fences::THROUGH`): the sun's on that side,
     // and its sky and bounce taken as this side's (an upright film sees much the same either way).
     let through = select(0.0, v.specular.z, is_fence(v));
-    // The ground's relief turns the sun's light alone (`relief_normal`): the sky's is the whole face's.
+    // The ground's relief turns the sun's light alone (`relief`): the sky's is the whole face's.
     let facing = dot(select(n, normalize(sun_normal), RELIEF && !tuft && dot(sun_normal, sun_normal) > 1e-8), -frame.sun.xyz);
     var sun = sun_unit * (max(facing, 0.0) + through * max(-facing, 0.0)) * sun_seen;
     var bounce = BOUNCE * (sky_unit * v.bounce_sky + sun_unit * v.bounce_sun * (1.0 - under_cloud));
@@ -2168,7 +2172,7 @@ fn light(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>) -> vec
     return light_sum(n, sunlit, ambient, world, mode.light.xy);
 }
 
-// The stage face's normal the sun lights (`own_light`): the ground's relief (`relief_normal`), else none (zero).
+// The stage face's normal the sun lights (`own_light`): the ground's relief (`relief`), else none (zero).
 var<private> sun_normal: vec3<f32> = vec3<f32>(0.0);
 
 // How much of the ambient and bounce light the car's body lets reach the face being shaded (`body_occlusion`), 1 for

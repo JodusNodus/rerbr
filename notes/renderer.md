@@ -404,6 +404,21 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   `z*` atlases, past the upscaler's cap). Load 63-72 ms (52M, 417O); scene pass 1080p 417O rain fly-by 2.74 to 2.84
   ms (golden fly-by, 580 chase and 1440p similar; `RERBR_NO_TERRAIN_DETAIL` A/B). The windows are found over the
   load's threads (2026-10-31): 580's 0.51 s to about 0.05.
+- Ground relief (ours, experimental, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; only with
+  `RERBR_RELIEF` set, off byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
+  lit and shifted by a material tile for its collision surface (`Vertex::wet`: a loose road's 0.5 gravel, tarmac's 1,
+  the snow mark snow; gravel and dirt and the fine to coarse grades are not told apart yet). Tiles: three Poly Haven
+  displacement maps (CC0, `assets/relief/CREDITS.md`, `scripts/gen-relief-materials.py`), 1024 texels over 2 m, the
+  normal and the height in one JPEG (2.7 MB together), laid flat in stage space and mirrored; depths 3 cm, 6 mm and
+  4 cm. The normal bends the sun's and the lamps' light only (bent for the sky's, the ground only darkened: 580's
+  banks); within 10 to 20 m the view's ray is followed into the height (8 steps) and 4 steps toward the sun shade
+  it; the gaps 30 % darker than the tops; none past 30 to 60 m. With it the texture's own slopes at 8, 24 and 72 cm
+  (`relief_slope`, brighter as higher): alone they showed only under headlights, and a height from pixel-to-pixel
+  brightness (the first try) only grain. Seen (stills): Pirttikulma's gravel pebbled in the sun's patches and rough
+  under the headlights, 532's shaded gravel a little, Gabiria's tarmac a fine grain, Komarov's snow lumps and darker
+  blotches. Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms. Open: not seen in motion (shimmer under the TAA),
+  the tiling's repeat, wet roads (the film keeps the face's normal), BTB roads with a normal map (left out), a
+  switch.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the
