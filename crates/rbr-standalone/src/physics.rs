@@ -24,6 +24,7 @@ pub mod contacts;
 mod layout;
 pub mod ngp_car;
 pub mod physical;
+pub mod rescue;
 
 pub use layout::{load_substeps, payload, torque_knots};
 

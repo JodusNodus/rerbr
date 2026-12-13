@@ -744,7 +744,10 @@ impl<'a> Live<'a> {
                 particles::events_record(&rbr_physics::step::read::particle_state(&self.playback.runner));
         }
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        let signals = self.playback.runner.take_hud_signals();
+        let signals = match self.physical.as_mut() {
+            Some(car) => car.take_hud_signals(),
+            None => self.playback.runner.take_hud_signals(),
+        };
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);
         self.last.dash = self.dash(signals, &pace);
