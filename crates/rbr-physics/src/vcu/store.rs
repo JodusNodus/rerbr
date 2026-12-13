@@ -1,25 +1,11 @@
-//! The VCU's stores (`crate::store`): the unit's typed state, its definition and the objects its calls go to
-//! ([`VcuStore`]), and the drive's blocks it reads and writes ([`DriveBlocks`]). The drive's blocks are words of the
-//! drive's typed state (`engine_driveline::layout::DriveRef`); `layout.rs` implements both on `VcuView`.
+//! The drive's blocks the VCU reads and writes ([`DriveBlocks`]): words of the drive's typed state
+//! (`engine_driveline::layout::DriveRef`, on `VcuView` and on `DriveView`). The unit's own state is
+//! `VcuView`'s inherent methods (`layout.rs`); it has no second store.
 
-use super::layout::{Def, GearRatios, Gearbox, Outputs, Scratch, SimParts, State};
+use super::layout::{GearRatios, Gearbox, Outputs};
 
-/// One unit: its scratch's and state's changing words, its definition (read only: the image's) and the objects its
-/// calls go to (the image's pointers).
-pub trait VcuStore {
-    fn def(&self) -> Def;
-    fn scratch(&self) -> Scratch;
-    fn store_scratch(&mut self, value: &Scratch);
-    fn state(&self) -> State;
-    fn store_state(&mut self, value: &State);
-    /// The car's engine, drive and lights.
-    fn parts(&self) -> SimParts;
-    /// The state's car, which the car speed is read on.
-    fn car(&self) -> u32;
-}
-
-/// The drive's blocks, by the drive's address: its gear fields, its gear count and ratios, and the outputs the step's
-/// drive setters write.
+/// The drive's blocks, by the drive's address: its gear fields, its gear count and ratios, and the outputs the
+/// step's drive setters write.
 pub trait DriveBlocks {
     fn gearbox(&self, drive: u32) -> Gearbox;
     fn store_gearbox(&mut self, drive: u32, value: &Gearbox);

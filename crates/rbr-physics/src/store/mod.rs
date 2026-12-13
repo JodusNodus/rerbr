@@ -1,6 +1,6 @@
 //! The storage seam of the physics (Phase B, `notes/physics.md` "Store seam").
 //!
-//! Each subsystem declares a store trait (`TyreStore`, `StrutStore`, `VcuStore`, ...) whose methods are its layout's
+//! Each subsystem declares a store trait (`TyreStore`, `StrutStore`, ...) whose methods are its layout's
 //! `load_*`/`store_*` groups. [`Mem`] implements them with the layout bodies (the Mem store), but for the typed
 //! subsystems (the struts, the VCU, the tyres), whose stores are views over their typed state ([`typed::CarTyped`]); the sequence
 //! functions are generic over the trait.
