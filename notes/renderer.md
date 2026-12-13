@@ -407,22 +407,27 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
 - Ground relief (ours, experimental, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; only with
   `RERBR_RELIEF` set, off byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
   lit and shifted by a material tile for its collision surface (`Vertex::wet`: a loose road's 0.5 gravel, tarmac's 1,
-  the snow mark snow; gravel and dirt and the fine to coarse grades are not told apart yet). Tiles: three Poly Haven
-  displacement maps (CC0, `assets/relief/CREDITS.md`, `scripts/gen-relief-materials.py`), 1024 texels over 2 m, the
-  normal and the height in one JPEG (2.7 MB together), laid flat in stage space and mirrored; depths 3 cm, 6 mm and
-  4 cm. The normal bends the sun's and the lamps' light only (bent for the sky's, the ground only darkened: 580's
-  banks); within 10 to 20 m the view's ray is followed into the height (8 steps) and 4 steps toward the sun shade
-  it; the gaps 30 % darker than the tops; none past 30 to 60 m. With it the texture's own slopes at 8, 24 and 72 cm
-  (`relief_slope`, brighter as higher): alone they showed only under headlights, and a height from pixel-to-pixel
-  brightness (the first try) only grain. Seen (stills): Pirttikulma's gravel pebbled in the sun's patches and rough
-  under the headlights, 532's shaded gravel a little, Gabiria's tarmac a fine grain, Komarov's snow lumps and darker
-  blotches. Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms. Open: not seen in motion (shimmer under the TAA),
-  the tiling's repeat, wet roads (the film keeps the face's normal), a switch. The switch also marks the road
-  surfaces in dry weather (else only with the grass, a sheen or the wet: no mark, no material). On a road with its
-  own normal map (`bumped`) the relief's lean is added to the map's (2026-12-13; left out before, BTB Mattila's road,
-  whose maps are near flat, stayed flat). Converted and BTB stages (stills, chase): BTB Horkka's and Mattila's gravel
-  pebbled in the sun (Mattila's coarse, cobble-like: too strong), DiRT's snow stages lumped, AC Akina's and Créquy's
-  tarmac a faint grain, Créquy's gravel verge stones.
+  the snow mark snow; gravel and dirt and the fine to coarse grades are not told apart yet). The switch also marks
+  the road surfaces in dry weather (else only with the grass, a sheen or the wet: no mark, no material). Tiles: three
+  Poly Haven displacement maps (CC0, `assets/relief/CREDITS.md`, `scripts/gen-relief-materials.py`), 1024 texels over
+  2 m, the normal and the height in one JPEG, laid flat in stage space and mirrored; depths 1.5 cm, 6 mm and 4 cm.
+  The normal bends the sun's and the lamps' light only (bent for the sky's, the ground only darkened: 580's banks),
+  added to a road's own normal map's (`bumped`; BTB Mattila's near-flat maps); within 10 to 20 m the view's ray is
+  followed into the height (8 steps) and 4 steps toward the sun shade it; the gaps 20 % darker than the tops; none
+  past 30 to 60 m, none on green ground (`relief_green`). Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms (at
+  the first tuning).
+  Sweep (2026-12-13; 87 stages: 14 retail, 40 RSF, 26 BTB, 7 AC and DiRT conversions; chase, 17:00, dry, base, relief
+  and `RERBR_RELIEF=show`, which paints each material's share): nothing past the painted ground changes (pixels over
+  16/255 outside it: 0 to 0.1 %); the painted ground's mean luminance stays within 5 %. Found and fixed: the
+  texture's own slopes (the first try's term, brighter as higher) drew stripes across retail Shepherds Shield under
+  the lamps and changed ground off the road: removed; gravel 3 cm deep turned BTB Karankamäki's and Kuri Bush 2's
+  smooth roads coarse and 11 % darker: 1.5 cm, the shade and the gaps softer; BTB Spa's grass verges are tarmac and
+  gravel to the collision: none on green ground (`vegetation`'s test took the sandy gravel roads too: BTB Arula, RSF
+  154). Left: a road that is gravel to the collision and tarmac to the eye takes the gravel's stones (RSF 384
+  Svince); a stage whose road carries no mark takes none (RSF 476 La Mussara shakedown); pale or straw verges held as
+  road keep a share (Spa, Zarubka: nothing seen in the stills); Karankamäki's road still the most changed (fine
+  structure 5 times the base's, median 1.1). Open: not seen in motion (shimmer under the TAA), the tiling's repeat,
+  wet roads (the film keeps the face's normal), wet, night and cockpit views not swept, a switch.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the

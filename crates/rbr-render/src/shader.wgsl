@@ -180,6 +180,8 @@ override ALPHA_TEST: bool = true;
 override PERF_SHADE: f32 = 0.0;
 // The near ground's relief (`relief`; ours, experimental: `RERBR_RELIEF`).
 override RELIEF: bool = false;
+// Paints where each relief material lies (`Relief::shown`; `RERBR_RELIEF=show`, for surveys).
+override RELIEF_SHOW: bool = false;
 // The pipeline's lit class (`renderer::textures::lit_class`, `mode.lit`): 0 the stage's, 1 to 4 the car's. Each
 // pipeline is built with only its class's code; the code of the others held registers (on an M1 Pro every pixel ran
 // several times slower for it). Past 4, `mode.lit` says at run time.
@@ -960,9 +962,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         surface = surface * terrain_detail(v, steep);
     }
-    // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's and its
-    // own colour's slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
-    var raised = Relief(v.normal, 1.0, 1.0);
+    // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's
+    // slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
+    var raised = Relief(v.normal, 1.0, 1.0, vec4<f32>(0.0));
     if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
         raised = relief(v, surface);
         surface = surface * raised.colour;
@@ -1155,6 +1157,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
     }
     colour = backlit(colour, first.rgb, v.uv0, 1.0);
+    if (RELIEF_SHOW) {
+        return vec4<f32>(mix(graded(fogged(colour, v.world)), raised.shown.rgb, raised.shown.a), alpha);
+    }
     return vec4<f32>(graded(fogged(colour, v.world)), alpha);
 }
 
