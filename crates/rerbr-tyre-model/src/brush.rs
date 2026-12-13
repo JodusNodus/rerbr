@@ -402,8 +402,9 @@ pub fn thin_film(w: f64, v: f64, loss: f64) -> f64 {
 }
 
 /// The wet factor on friction against speed at the wetness `w`, the speed `v`, m/s, and the tread remaining `d`:
-/// the thin film's loss ([`thin_film`] at the tyre's `loss`, a new tyre's, as Reimpell's curves are) times the partial hydroplaning of the
-/// tread `d` relative to a new tread's ([`wet_loss`] at `d` over at 1). The thin film takes over the new tread's own
+/// the thin film's loss ([`thin_film`] at the tyre's `loss`, a new tyre's, as Reimpell's curves are) times the partial
+/// hydroplaning of the tread `d` relative to a new tread's ([`wet_loss`] at `d` over at 1). The thin film takes over
+/// the new tread's own
 /// partial hydroplaning (both count the patch's film above 60 km/h, so a new tyre takes [`thin_film`] alone), and a
 /// worn tread keeps its partial hydroplaning against new: [`wet_loss`]'s fit is to worn over new friction. `v`
 /// is the speed over the road (the contact point's), the speed the patch meets the film at, rolling or locked:
