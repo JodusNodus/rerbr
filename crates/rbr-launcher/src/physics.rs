@@ -69,6 +69,16 @@ impl PhysicsProfile {
         rbr_recording::physics::PhysicsId::current(self.name()).expect("every profile has a version")
     }
 
+    /// The tyre a drive on it runs for the game's tyre `kind`, as `rbr-standalone`'s `Profile::tyre_kind`: the brush
+    /// tyre has a dry and a wet tarmac tyre and no damp one, so the damp tarmac tyre (1) is the dry one (0).
+    pub fn tyre_kind(self, kind: u32) -> u32 {
+        use PhysicsProfile::{Experimental, ExperimentalPathFull, NgpBrush, Physical};
+        match (self, kind) {
+            (Experimental | NgpBrush | ExperimentalPathFull | Physical, 1) => 0,
+            _ => kind,
+        }
+    }
+
     /// Whether a drive on it logs its time and records a replay and a ghost: all but the physical car's preview.
     pub fn keeps_records(self) -> bool {
         self != PhysicsProfile::Physical
@@ -267,7 +277,12 @@ mod tests {
             assert_eq!(profile.offered(true), profile);
             assert_eq!(profile.keeps_championship(), profile == PhysicsProfile::Ngp);
             assert_eq!(profile.id().profile, profile.name());
+            assert_eq!([0, 2, 3, 4, 5, 6].map(|kind| profile.tyre_kind(kind)), [0, 2, 3, 4, 5, 6]);
         }
+        // The brush has no damp tarmac tyre: the dry one.
+        assert_eq!(PhysicsProfile::Experimental.tyre_kind(1), 0);
+        assert_eq!(PhysicsProfile::Ngp.tyre_kind(1), 1);
+        assert_eq!(PhysicsProfile::ExperimentalEngine.tyre_kind(1), 1);
         // The physical car's preview is not offered without `RBR_PHYSICAL`.
         assert_eq!(PhysicsProfile::Physical.offered(false), PhysicsProfile::Ngp);
         assert_eq!(PhysicsProfile::Experimental.offered(false), PhysicsProfile::Experimental);

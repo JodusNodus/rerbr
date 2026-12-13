@@ -1193,11 +1193,11 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
 fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
     /// `(profile, version, hash of the drive's answers)`.
     const PINNED: [(&str, &str, u64); 6] = [
-        ("experimental", "0.3.0", 0x90d0640ecc5eccce),
+        ("experimental", "0.3.1", 0x90d0640ecc5eccce),
         ("experimental-engine", "0.2.0", 0x1d0b286593f15ff5),
-        ("ngp-brush", "0.1.0", 0x48050103100dc2fa),
+        ("ngp-brush", "0.1.1", 0x48050103100dc2fa),
         ("ngp-path", "0.2.0", 0xf942aefa6cff7a5f),
-        ("experimental-path-full", "0.1.0", 0xf09b701199a6118b),
+        ("experimental-path-full", "0.1.1", 0xf09b701199a6118b),
         ("ngp-path-full", "0.1.0", 0x57ec43255e1448d9),
     ];
     fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {

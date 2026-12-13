@@ -23,7 +23,9 @@ Each ReRBR profile has a version number, and times, records and ghosts are kept 
 `experimental@0.2.0` ranks with one on 0.2.1, never with one on 0.3.0. A patch raise keeps the players' records, a minor or
 major raise starts them afresh. A replay plays only on the exact version that drove it. The first version with the tyre is 0.2.0; 0.1.0 was
 the engine alone, and its times stay under it. 0.2.1 starts the clutch help's band at the engine model's idle. 0.3.0
-adds the suspension force path (the former `experimental-path`, whose 0.2.0 times stay under it). A change that moves the car differently raises the profile's version. A test
+adds the suspension force path (the former `experimental-path`, whose 0.2.0 times stay under it). 0.3.1 gives the dry and
+the wet tarmac tyre each their own loss of grip with speed on a wet road, and runs the dry tarmac tyre in place of the
+damp one. A change that moves the car differently raises the profile's version. A test
 drives each profile with fixed inputs and pins the hash of the result to its version, so it fails until the version is
 raised (`crates/rbr-recording/src/physics.rs`) and the new hash pinned.
 

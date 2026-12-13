@@ -231,9 +231,10 @@ km/h), half of Reimpell & Sponagel's wet peak at the game's 0.7 mm (0.0074; 0.5 
 where the other drums are, "Wet papers"; their 0.2 mm film 0.0014: 0.987 / 0.967), a user decision (2026-11-11) for a
 rally's wet-weather tyres on a stage, the middle of what one wet rally day reads ("The same pairs by apex speed" and
 "The game's wet tarmac at the car", below). Since 2026-12-13 a tarmac tyre's loss goes by its type
-(`brush::tarmac_thin_film_loss` on the design wetness, a user decision): dry 0.0050, damp 0.0037, wet 0.0014 per m/s
+(`brush::tarmac_thin_film_loss` on the design wetness, a user decision): dry 0.0050, wet 0.0014 per m/s
 (Reimpell's 0.2 mm curve), on Rally de España 2018's full wets against the other tyres in the same rain ("Full wets
-against the others in the same rain", below); every other tyre keeps 0.0037. On NGP's levels at 60 / 100 / 150 km/h,
+against the others in the same rain", below); every other tyre keeps 0.0037 (the brush has no damp tarmac tyre: "No
+damp tarmac tyre", below). On NGP's levels at 60 / 100 / 150 km/h,
 over the dry tyre on a dry road: dry tyre 0.790 / 0.746 / 0.691 (was 0.790 / 0.758 / 0.717), wet tyre 0.850 / 0.837 /
 0.820 (was 0.850 / 0.815 / 0.771), wet over dry 1.076 / 1.122 / 1.187 (was 1.076 flat). v is the speed over the road, the
 speed the patch meets the film at, locked or rolling (the sliding speed at the peak, 1-3 m/s, does not grow with
@@ -3896,22 +3897,17 @@ stays the untuned brush's. The table's model column is the brush before the mode
   operational severity and its influence on performance", The Physics of Tire Traction (Plenum, 1974), doi
   10.1007/978-1-4757-1370-1_2 (paywalled: open against closed patterns at more speeds and depths). Heinz & Grosch
   (Rubber Chem. Technol. 80 (2007) 580-607) since read: T61's entry below.
-- Damp tarmac tyre (2026-11-09, T61, `tyre/damp-tyre`, a user decision, experimental-brush only): NGP's damp tarmac
-  tyre (kind 1, base 1, slope -0.075, design wetness 0.5 on class 2) ties the dry tyre on damp (both 0.98125) and is
-  never the best choice. On the tarmac class's share its factor is now the dry tyre's times R(W)
-  (`brush::damp_tyre_ratio`, linear through 0.98125 dry, 1/0.925 damp, 0.94375/0.925 wet; `damp_tyre_level` over NGP's
-  factor); the tyre type's surface words come on `rbr_tyre::Wheel` (`class_friction`, `class_wet_slope`,
-  `design_wetness`, read in `rbr-standalone`'s `physics/layout.rs`), the tyre told by design wetness 0.5 with tarmac its
-  best class (kind 4, the damp gravel tyre, has gravel best). Lab (`scorecard` on the track-41_M probe, `--tyre 1`,
-  wheel 0, 50 km/h, peak μ_y with against without): dry 1.019, damp 1.080, wet 0.981 (factors 1.0195 / 1.0811 /
-  0.9805): against the dry tyre on a dry road dry 0.981, damp 0.886 (0.82), wet 0.802 (0.818). Brake test, Fiesta
-  Rally2, track-41_M from 50 km/h declutched, `--tyre 1`, locked / best threshold g: dry 1.058 / 1.230 (was 1.041 / 1.212),
-  damp 0.935 / 1.134 (was 0.874 / 1.071),
-  wet 0.758 / 1.040 (was 0.773 / 1.061) (`--tyre 0` damp 0.872 /
-  1.066, `--tyre 2` 0.843 / 1.036: the damp tyre now best on damp). RSF 568 dry 1.063 / 1.264 (was 1.042 / 1.242); its
-  damp and wet are the class-0 fallback (no change). ngp, experimental, brush `--tyre 0` / `2` traces bit-equal,
-  scorecard unchanged. Heinz & Grosch (row above) give compound alone 95-120 % on wet roads, most within ±8 %: the
-  +8 % is inside, though their data are wet traction, not damp.
+- No damp tarmac tyre (2026-12-13, a user decision, every profile with the brush): tarmac has a dry and a wet tyre,
+  the two that rallies run (the WRC's hard and soft dry-pattern tyres and one full wet) and that the wet data are of
+  (España 2018, Deutschland 2017, AC EVO's wet and slick, above). NGP's damp tarmac tyre (kind 1: base 1, slope -0.075,
+  design wetness 0.5 on class 2) ties its dry tyre on damp (both 0.98125) and is never the best choice. Under the brush
+  `rbr-standalone` loads the dry tyre for kind 1, from `--tyre 1` or a recording's tyre word (`Profile::tyre_kind` in
+  `race::race`); the launcher's Tyres list leaves "Tarmac damp" out and Auto takes the dry tyre on a damp tarmac road
+  (`PhysicsProfile::tyre_kind`). The damp gravel tyre (kind 4, gravel's default) stays: the data are tarmac's. NGP's
+  own physics keeps its three tarmac tyres. The rule of 2026-11-09 (T61: the damp tyre's factor the dry tyre's times
+  R(W), 8 % over the dry tyre on damp) is gone with it. The pad (i20 Coupe WRC 2020, `experimental`, ramp peak g at
+  60 / 110 / 150 km/h): damp pad (38) dry tyre 0.948 / 1.017 / 1.094 (0.83 / 0.81 / 0.81 of the dry pad), `--tyre 1`
+  the same to the digit, wet tyre 0.905 / 0.984 / 1.067; wet pad (39) `--tyre 1` 0.892 / 0.913 / 0.944, the dry tyre's.
 - The brake test from 100 km/h: locked fronts cannot steer and the car leaves the line on every stage tried (568,
   320, 482); the TRL 100 km/h point is checked in the lab only. A straight, flat stretch or a held heading would
   fix it.

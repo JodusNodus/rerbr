@@ -557,15 +557,18 @@ impl Form {
         }
     }
 
+    /// The tyre the drive runs: the choice, Auto the game's for the surface and the road's wetness, as the drive's
+    /// physics runs it (`PhysicsProfile::tyre_kind`).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
-        match self.tyre {
+        let tyre = match self.tyre {
             TyreChoice::Auto => {
                 weather::tyre_kind(self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0), weather.wetness)
-                    .ok_or_else(|| "the map surface and wetness have no tyre mapping".into())
+                    .ok_or("the map surface and wetness have no tyre mapping")?
             }
-            TyreChoice::Fixed(id) if id <= 6 => Ok(id),
-            TyreChoice::Fixed(id) => Err(format!("tyre {id}: expected 0 through 6")),
-        }
+            TyreChoice::Fixed(id) if id <= 6 => id,
+            TyreChoice::Fixed(id) => return Err(format!("tyre {id}: expected 0 through 6")),
+        };
+        Ok(self.drive_physics().tyre_kind(tyre))
     }
 
     pub fn start(&mut self) {
@@ -1791,9 +1794,9 @@ mod tests {
             assert_eq!(form.physics == PhysicsProfile::Ngp, !line.starts_with("physics = experimental"), "{text}");
             assert_eq!(form.drive_physics() == PhysicsProfile::Ngp, wanted.is_none(), "{text}");
             let quick = form.start_args(&mut CrtRand::srand(1234)).unwrap();
-            // Every physics races and keeps its own best ghost (`--best-ghost`), under its id.
+            // Every physics races and keeps its own best ghost (`--best-ghost`), under its line (a patch keeps it).
             let at = quick.iter().position(|a| a == "--best-ghost").expect(&text);
-            let id = form.drive_physics().id().text();
+            let id = form.drive_physics().id().line().text();
             assert!(quick[at + 1].contains(&format!("ghosts/{id}/")), "{text}: {quick:?}");
             let (stage, weather) = form.selection().unwrap();
             let stage_args = vec!["--championship".to_owned(), "rookie".to_owned()];

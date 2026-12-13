@@ -246,8 +246,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   The tyre model (`rbr-tyre`): brush-v1 in place of NGP's model of the contact patch on hard surfaces down to
   standstill, loose-v1 on soil, NGP's grip level (gravel's 0.9 of it along the wheel and 1.10 sideways, falling with the
   loose layer's depth, with NGP's soil force held from 10 m/s of sideways speed, and a wet road's loss with speed half
-  the drums', a tarmac tyre's by its type (dry 0.0050, damp 0.0037, wet 0.0014 per m/s): user 2026-11-11 and
-  2026-12-13, the 1.10 the user's of 2026-11-12, the 10 m/s ours on the user's drives; snow's 0.782 of
+  the drums', a tarmac tyre's by its type (dry 0.0050, wet 0.0014 per m/s; no damp tarmac tyre, NGP's kind 1 runs
+  the dry one): user 2026-11-11 and 2026-12-13, the 1.10 the user's of 2026-11-12, the 10 m/s ours on the user's
+  drives; snow's 0.782 of
   it along the wheel and 0.878 sideways: user 2026-11-13 (closer to the Arctic's stages, 5 % above them at most, then
   1.02 of that after driving the snow pad by hand and 1.05 after RSF 615 by hand), the values ours on the 2017-21 World
   Rally Cars' snow telemetry, NGP's soil force on snow held from 6 m/s (ours, 2026-11-14: the fast slides within 5 % of

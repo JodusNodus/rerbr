@@ -50,14 +50,14 @@ them.
 
 - Braking and driving force peak at a slip ratio of 0.09 (NGP 0.15); measured 0.08-0.18.
 - Locked, the brush keeps 0.72 of its peak braking force and NGP 0.78; measured car tyres 0.58-0.885.
-- The damp tarmac tyre is the best choice on a damp road, where NGP's only ties the dry tyre: it gains 8 % over the dry
-  tyre there, what NGP's wet tyre gains over the dry one on a wet road, and loses 2 % to it on a dry road. Tread
-  compounds alone rate 95-120 % of a control on wet roads. From 50 km/h on damp tarmac the Fiesta Rally2 brakes
-  locked at 1.07 of the dry tyre (NGP 1.00).
-- On a wet road the brush loses 4 % of its grip from 60 to 100 km/h and 8 % to 140, half of what road tyres lose on
-  drums under the same water. One wet day of World Rally Car telemetry (Rallye Deutschland 2017) puts the loss from
-  60 to 100 km/h between none and 8 %. On wet tyres the i20 Coupe WRC corners at 0.85 of its dry limit at 60 km/h,
-  0.81 at 110 and 0.78 at 150 (NGP 0.85, 0.82 and 0.82).
+- Tarmac has a dry and a wet tyre, the two that rallies run and that the wet measurements are of. NGP's damp tarmac
+  tyre, which only ties its dry tyre on a damp road, is not offered: a drive asking for it runs the dry tyre. On a
+  damp road the dry tyre is the better choice.
+- On a wet road the dry tyre loses 6 % of its grip from 60 to 100 km/h and 11 % to 140, the wet tyre 2 % and 3 %.
+  Road tyres lose about 8 % and 17 % on drums under the game's water. In Rally de España 2018's rain the crews on full
+  wets kept their grip at every speed while the others lost 10 % from 69 to 138 km/h; Rallye Deutschland 2017's wet
+  day puts the loss from 60 to 100 km/h between none and 8 %. On wet tyres the i20 Coupe WRC corners at 0.85 of its
+  dry limit at 60 km/h, 0.83 at 110 and 0.82 at 150 (NGP 0.85, 0.82 and 0.82); on dry tyres at 0.78, 0.73 and 0.70.
 
 ### Gravel
 
