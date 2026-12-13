@@ -1,5 +1,6 @@
 //! The car's sun and contact shadow maps, the sun's cascades' casters and the headlights' shadow.
 
+use super::mesh_grid::MeshGrid;
 use super::meshes::{Bound, GpuDraw, GpuMesh, MeshBuffers};
 use super::uniforms::LampUniform;
 use super::{Renderer, DEPTH_FORMAT};
@@ -8,7 +9,7 @@ use crate::gpu_util;
 use crate::stage::{Layer, Lod};
 use crate::sun::{self, Cascades, SunShadow};
 use glam::camera::lh::{proj::directx, view};
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3, Vec4};
 
 /// The car's sun shadow (renderer choice; the game's car shadow uses the `Plane_*` meshes and is not traced): a depth
 /// map of the car's opaque lit draws seen along `SunDir`, `SHADOW_SIZE` texels square over the car's bounds plus
@@ -119,6 +120,8 @@ impl Renderer {
 /// that it can be recorded on another thread.
 pub(super) struct Casting<'a> {
     pub(super) meshes: &'a [GpuMesh],
+    /// The still meshes by place, when made over `meshes` ([`MeshGrid::ready`]): a layer looks at those near it.
+    pub(super) grid: Option<&'a MeshGrid>,
     pub(super) buffers: &'a [MeshBuffers],
     pub(super) sun: &'a SunShadow,
     pub(super) queue: &'a wgpu::Queue,
@@ -197,9 +200,16 @@ impl Casting<'_> {
     ) {
         let frustum = Frustum::from_view_projection(matrix);
         let mut casters = Vec::new();
-        for mesh in
-            self.meshes.iter().filter(|mesh| mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome && keep(mesh))
-        {
+        // The meshes whose box can reach the map's box on the ground ([`MeshGrid::near`]), else all.
+        let near = self.grid.map(|grid| {
+            let (low, high) = ground_box(matrix);
+            grid.near(low, high)
+        });
+        let meshes: Box<dyn Iterator<Item = &GpuMesh>> = match &near {
+            Some(near) => Box::new(near.iter().map(|&i| &self.meshes[i as usize])),
+            None => Box::new(self.meshes.iter()),
+        };
+        for mesh in meshes.filter(|mesh| mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome && keep(mesh)) {
             if mesh.bounds.is_some_and(|(centre, half)| !frustum.intersects_box(centre, half)) {
                 continue;
             }
@@ -255,6 +265,23 @@ impl Casting<'_> {
             }
         });
     }
+}
+
+/// The ground rectangle (x, z) under the box the map `matrix` covers (clip x and y -1 to 1, depth 0 to 1).
+fn ground_box(matrix: Mat4) -> (Vec2, Vec2) {
+    let inverse = matrix.inverse();
+    let (mut low, mut high) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
+    for corner in 0..8 {
+        let clip = Vec3::new(
+            if corner & 1 == 0 { -1.0 } else { 1.0 },
+            if corner & 2 == 0 { -1.0 } else { 1.0 },
+            if corner & 4 == 0 { 0.0 } else { 1.0 },
+        );
+        let world = inverse.project_point3(clip);
+        let at = Vec2::new(world.x, world.z);
+        (low, high) = (low.min(at), high.max(at));
+    }
+    (low, high)
 }
 
 /// Whether the box about `centre` with half extents `half` lies wholly to one side of the map `matrix` (past its clip x

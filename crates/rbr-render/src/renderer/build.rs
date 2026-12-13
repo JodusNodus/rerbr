@@ -642,6 +642,7 @@ impl Renderer {
             car_dirt: Default::default(),
             cabin_sun: None,
             car_body: None,
+            mesh_grid: Default::default(),
             cabin_mask: None,
             // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).
             outside_view: true,
