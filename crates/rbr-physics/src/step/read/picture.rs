@@ -133,15 +133,7 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
 
 /// The body record's words (`frame_bytes` as 4-byte words, -0.0 as 0.0 as in a recording frame).
 pub fn frame_words(runner: &Runner) -> Vec<u32> {
-    let bytes = frame_bytes(runner);
-    let (chunks, _) = bytes.as_chunks::<4>();
-    chunks
-        .iter()
-        .map(|c| match u32::from_le_bytes(*c) {
-            0x8000_0000 => 0,
-            w => w,
-        })
-        .collect()
+    crate::step::runner::to_words(&frame_bytes(runner))
 }
 
 /// The body record's digest (`replay_trace` and `live::realtime`).
