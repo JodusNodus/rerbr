@@ -27,6 +27,11 @@ const OVERCAST_HDR: f32 = 1.5;
 /// Finland 1.19, Germany 1.0) or reaches under [`HAZY_REACH`] metres (Turini 3000, Sweden 6000).
 const HAZY_BRIGHTNESS: f32 = 1.3;
 const HAZY_REACH: f32 = 6000.0;
+/// DiRT Rally 2.0's `ColourBalance.saturation` scaled to our chain (see [`Lighting::from_files`]): 0.75 to 0.85
+/// becomes 1.2 to 1.36. At 1.25 absolute the seven areas measured (Spain, Greece, Australia, Wales, Finland, New
+/// Zealand, USA at 1 and 3 km) sit in the colourfulness of DiRT Rally 2.0's own daytime frames, Australia's red
+/// dirt included, without going garish.
+const DR2_SATURATION: f32 = 1.6;
 /// Map 41's rows by their sections: overcast, hazy, and the rain a wet variant stands for.
 const OVERCAST: &str = "41O_M_norain_lightcloud";
 const HAZY: &str = "41M_hazy_clear";
@@ -85,8 +90,9 @@ impl Lighting {
 
     /// DiRT Rally 2.0's area: `lighting_midday_dry_00.xml` (plain XML, `<param name="value" />`), a wet variant when
     /// the area has a `rain` or `wet` file. Its post effect (`<location>_<area>_midday_dry_00` in `game_1.dat`'s
-    /// `postprocess/effects.xml`) has no `ToneMap` `targetLuminance` nor `ColourBalance` `colour`: the saturation and
-    /// exposure are the renderer's own; its palette is the grade (`grade::Grade::day`).
+    /// `postprocess/effects.xml`) has no `ToneMap` `targetLuminance` nor `ColourBalance` `colour`: its
+    /// `ColourBalance.saturation` (0.75 to 0.85) is read by [`Lighting::from_files`] and scaled there; its palette
+    /// is the grade (`grade::Grade::day`).
     fn day_2(route: &Route) -> Option<Lighting> {
         let files = route.area_names();
         let named = |keep: &dyn Fn(&str) -> bool| -> Vec<&String> {
@@ -96,7 +102,9 @@ impl Lighting {
         let any = named(&|n| n.starts_with("lighting_midday_"));
         let light = plain_params(&String::from_utf8(route.read_area(dry.first().or(any.first())?).ok()?).ok()?);
         let wet = !named(&|n| n.contains("_wet_") || n.contains("_rain_")).is_empty();
-        Some(Lighting::from_files(&light, None, "", wet))
+        let effects = route.read_data("postprocess/effects.xml").and_then(|bytes| binxml::parse(&bytes).ok());
+        let effect = format!("{}_{}_midday_dry_00", route.location, route.area);
+        Some(Lighting::from_files(&light, effects.as_ref(), &effect, wet))
     }
 
     /// `wet`: the area has a wet variant of its light, so its Bad weather is rain.
@@ -112,7 +120,13 @@ impl Lighting {
             .or_else(|| colour(light, "sunColour"))
             .map(|c| c.map(|v| v / luma(c).max(1e-3)));
         Lighting {
-            saturation: post("ColourBalance", "colour"),
+            // DiRT Rally's `colour` is its saturation as is. DiRT Rally 2.0's `saturation` is scaled by
+            // [`DR2_SATURATION`]: in its chain the 0.75 to 0.85 sits on an HDR scene behind its tonemap, where ours
+            // sits on the display-coded frame behind the renderer's photo curve and meter, which already hold a
+            // sunny day down; written as is, the converted stages measured against its own frames came out flat
+            // (Spain 01's open road: mean saturation 0.162 unscaled, 0.196 scaled.)
+            saturation: post("ColourBalance", "colour")
+                .or_else(|| post("ColourBalance", "saturation").map(|s| s * DR2_SATURATION)),
             exposure: post("ToneMap", "targetLuminance"),
             sun_tint,
             weather_good: if dr2 {
@@ -198,6 +212,36 @@ mod tests {
         assert!(l.ini().ends_with("sun_stops=0\n"));
         // Brightness 1.4 of the sun-side haze: hazy; a wet variant makes the Bad weather rain.
         assert_eq!(l.info_ini(), "weather_good=41M_hazy_clear\nweather_bad=41O_M_lightrain_heavycloud\n");
+    }
+
+    #[test]
+    fn dirt_rally_2_saturation_is_scaled_and_the_dry_effect_has_no_exposure() {
+        // The midday effect as dumped from the install: `ColourBalance.saturation` 0.8, no `ToneMap` group.
+        let param = |group: &str, key: &str, text: &str| Element {
+            name: "ParameterGroup".into(),
+            attrs: vec![("name".into(), group.into())],
+            children: vec![Element {
+                name: "Param".into(),
+                attrs: vec![("name".into(), key.into())],
+                text: Some(text.into()),
+                ..Element::default()
+            }],
+            ..Element::default()
+        };
+        let effects = Element {
+            children: vec![Element {
+                name: "Effect".into(),
+                attrs: vec![("name".into(), "spain_spain_rally_01_midday_dry_00".into())],
+                children: vec![param("ColourBalance", "saturation", "0.8")],
+                ..Element::default()
+            }],
+            ..Element::default()
+        };
+        let light = plain_params(r#"<param sunColour="1.0 0.9 0.8" />"#);
+        let l = Lighting::from_files(&light, Some(&effects), "spain_spain_rally_01_midday_dry_00", false);
+        assert_eq!(l.saturation, Some(0.8 * DR2_SATURATION));
+        assert_eq!(l.exposure, None);
+        assert!(l.ini().contains("saturation=1.280"));
     }
 
     #[test]

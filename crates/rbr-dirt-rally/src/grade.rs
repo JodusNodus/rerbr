@@ -23,13 +23,19 @@ pub struct Grade {
     pub lift: f32,
 }
 
-/// How much of DiRT Rally 2.0's palette is kept, the rest the identity: `jhs_usa_2_palette`, which 40 of its 42 areas
-/// take, pulls dark tones purple (a brown shadow 51/38/26 to 54/34/55) where our light colours the shade itself.
-const DR2_WEIGHT: f32 = 0.5;
+/// How much of DiRT Rally 2.0's palette is kept (its effect's `Palette.weight` is 1): the tone curve whole, the
+/// colour shifts half. `jhs_usa_2_palette`, which 40 of its 42 areas take, pulls dark tones purple (a brown shadow
+/// 51/38/26 to 54/34/55); DiRT Rally 2.0's own ambient is warm and near-neutral, ours is the clear sky's blue with
+/// `sky_tint` greyed only in part, so the purple at full weight doubles ours (Spain's road reads mauve) while the
+/// palette's contrast curve is what our renderer's photo curve lacks against its frames (measured on Spain 01:
+/// the luma range over a road view 169 at half weight, 181 at this, 182 at the palette whole).
+const DR2_TONE: f32 = 1.0;
+const DR2_CHROMA: f32 = 0.5;
 
-/// The table's RGBA texels (R, G, B, 255; row y = blue * 16 + red) from the palette's bytes (B, G, R, A), each node
-/// moved `weight` of the way from itself to the palette's colour.
-fn rgba(payload: &[u8], weight: f32) -> Option<Vec<u8>> {
+/// The table's RGBA texels (R, G, B, 255; row y = blue * 16 + red) from the palette's bytes (B, G, R, A): each node
+/// moved toward the palette's colour by `tone` of its luminance shift and `chroma` of the rest (both 1 the palette
+/// as is, both equal a plain weight).
+fn rgba(payload: &[u8], tone: f32, chroma: f32) -> Option<Vec<u8>> {
     let texels = payload.get(..BYTES)?;
     let node = |i: usize, n: usize| (i * 255 / (n - 1)) as f32;
     Some(
@@ -39,8 +45,11 @@ fn rgba(payload: &[u8], weight: f32) -> Option<Vec<u8>> {
             .flat_map(|(i, t)| {
                 let (g, r, b) = (i % AXES[0], i / AXES[0] % AXES[1], i / AXES[0] / AXES[1]);
                 let own = [node(r, AXES[1]), node(g, AXES[0]), node(b, AXES[2])];
-                let mix = |k: usize, v: u8| (own[k] + (f32::from(v) - own[k]) * weight).round() as u8;
-                [mix(0, t[2]), mix(1, t[1]), mix(2, t[0]), 255]
+                let delta = [f32::from(t[2]) - own[0], f32::from(t[1]) - own[1], f32::from(t[0]) - own[2]];
+                let shift = 0.2126 * delta[0] + 0.7152 * delta[1] + 0.0722 * delta[2];
+                let mix =
+                    |k: usize| (own[k] + shift * tone + (delta[k] - shift) * chroma).round().clamp(0., 255.) as u8;
+                [mix(0), mix(1), mix(2), 255]
             })
             .collect(),
     )
@@ -83,9 +92,10 @@ fn trim(area: &str) -> f32 {
 }
 
 impl Grade {
-    /// From a palette's bytes, `weight` of it kept (1 the palette as is); `None` when they are short.
-    pub fn from_palette(payload: &[u8], area: &str, weight: f32) -> Option<Grade> {
-        let table = rgba(payload, weight)?;
+    /// From a palette's bytes, its tone kept by `weights[0]` and its colour shifts by `weights[1]` (both 1 the
+    /// palette as is); `None` when they are short.
+    pub fn from_palette(payload: &[u8], area: &str, weights: [f32; 2]) -> Option<Grade> {
+        let table = rgba(payload, weights[0], weights[1])?;
         Some(Grade { png: png(&table).ok()?, lift: lift(&table, ROAD) / trim(area) })
     }
 
@@ -95,15 +105,15 @@ impl Grade {
         // DiRT Rally's `t~greece~ghymno_rally_01~day`; DiRT Rally 2.0's `greece_greece_rally_01_midday_dry_00` (40 of its 42
         // areas take `jhs_usa_2_palette`, Sweden `jhs_sweden_palette`).
         let palette = |effect: String| crate::lighting::effect_param(&effects, &effect, "Palette", "paletteName");
-        let (name, weight) = match palette(format!("t~{}~{}~day", route.location, route.area)) {
-            Some(name) => (name, 1.0),
-            None => (palette(format!("{}_{}_midday_dry_00", route.location, route.area))?, DR2_WEIGHT),
+        let (name, weights) = match palette(format!("t~{}~{}~day", route.location, route.area)) {
+            Some(name) => (name, [1.0, 1.0]),
+            None => (palette(format!("{}_{}_midday_dry_00", route.location, route.area))?, [DR2_TONE, DR2_CHROMA]),
         };
         let name = name.trim().to_owned();
         let palettes = Pssg::parse(route.read_data("postprocess/palettes.pssg")?).ok()?;
         let texture = palettes.find("TEXTURE").find(|t| t.id() == Some(name.as_str()))?;
         let block = texture.child("TEXTUREIMAGEBLOCK")?;
-        Grade::from_palette(block.child_payload("TEXTUREIMAGEBLOCKDATA"), &route.area, weight)
+        Grade::from_palette(block.child_payload("TEXTUREIMAGEBLOCKDATA"), &route.area, weights)
     }
 }
 
@@ -127,26 +137,38 @@ mod tests {
 
     #[test]
     fn the_palette_is_read_as_rgb_by_green_then_blue_and_red() {
-        let table = rgba(&identity(), 1.0).unwrap();
+        let table = rgba(&identity(), 1.0, 1.0).unwrap();
         // Texel x = 31 (green full), y = 2 * 16 + 5: blue 2, red 5.
         let i = ((2 * 16 + 5) * 32 + 31) * 4;
         assert_eq!(&table[i..i + 4], &[(5 * 255 / 15) as u8, 255, (2 * 255 / 15) as u8, 255]);
-        assert!(rgba(&identity()[..100], 1.0).is_none());
-        // Half of a black table: every node halfway to black.
+        assert!(rgba(&identity()[..100], 1.0, 1.0).is_none());
+        // Half of a black table (tone and chroma alike): every node halfway to black.
         let black: Vec<u8> = identity().chunks_exact(4).flat_map(|t| [0, 0, 0, t[3]]).collect();
-        let half = rgba(&black, 0.5).unwrap();
+        let half = rgba(&black, 0.5, 0.5).unwrap();
         assert_eq!(&half[i..i + 3], &[(5 * 255 / 15) as u8 / 2 + 1, 128, (2 * 255 / 15) as u8 / 2]);
-        assert_eq!(rgba(&black, 0.0).unwrap(), table);
+        assert_eq!(rgba(&black, 0.0, 0.0).unwrap(), table);
+        // Tone whole, chroma half (DiRT Rally 2.0's weights): the node's luminance shift is the palette's whole,
+        // its colour only half-way there (black's luma over the node, computed by hand).
+        let split = rgba(&black, 1.0, 0.5).unwrap();
+        let own = [85.0f32, 255.0, 34.0];
+        let delta: Vec<f32> = own.iter().map(|v| -v).collect();
+        let shift = 0.2126 * delta[0] + 0.7152 * delta[1] + 0.0722 * delta[2];
+        let want: Vec<u8> = own
+            .iter()
+            .zip(&delta)
+            .map(|(o, d)| (o + shift + (d - shift) * 0.5).round().clamp(0., 255.) as u8)
+            .collect();
+        assert_eq!(&split[i..i + 3], &want[..]);
     }
 
     #[test]
     fn an_identity_table_adds_no_light_and_a_brighter_one_does() {
-        let table = rgba(&identity(), 1.0).unwrap();
+        let table = rgba(&identity(), 1.0, 1.0).unwrap();
         assert!((lift(&table, ROAD) - 1.0).abs() < 0.03);
         let bright: Vec<u8> =
             table.iter().enumerate().map(|(i, &v)| if i % 4 == 3 { v } else { v.saturating_add(20) }).collect();
         assert!(lift(&bright, ROAD) > 1.2);
-        assert!(Grade::from_palette(&identity(), "x", 1.0).unwrap().png.starts_with(b"\x89PNG"));
+        assert!(Grade::from_palette(&identity(), "x", [1.0, 1.0]).unwrap().png.starts_with(b"\x89PNG"));
     }
 
     /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): every rally area's first route has a
