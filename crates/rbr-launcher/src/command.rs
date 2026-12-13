@@ -139,6 +139,7 @@ pub fn enhance_list(graphics: &Graphics) -> String {
         "blur" => graphics.motion_blur,
         "grass" => graphics.grass == Grass::Dense,
         "grass-light" => graphics.grass == Grass::Light,
+        "relief" => graphics.relief,
         "windscreen" => graphics.windscreen,
         "wet" => graphics.wet_roads != WetRoads::Off,
         _ => false,
@@ -1701,7 +1702,7 @@ mod tests {
     #[test]
     fn the_enhance_list_names_what_the_viewer_takes() {
         assert_eq!(enhance_list(&Quality::Low.graphics()), "");
-        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "grass,wet,windscreen");
+        assert_eq!(enhance_list(&DEFAULT_GRAPHICS), "grass,relief,wet,windscreen");
         // Ultra is every addition.
         assert_eq!(Enhance::parse(&enhance_list(&Quality::Ultra.graphics())), Enhance::parse("all,grass"));
         for preset in Quality::ALL {

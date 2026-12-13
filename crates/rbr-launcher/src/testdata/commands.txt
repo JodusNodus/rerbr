@@ -25,7 +25,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 10O_N_hazy_partcloud
 --codriver-mod
@@ -140,7 +140,7 @@ intermittent
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --best-ghost
 <here>/ghosts/ngp@7.4.778/Group_N4/wet/Best_54.ghc
 --ghost-weather
@@ -255,7 +255,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 10O_N_lightsnow_heavycloud
 --car-gearbox
@@ -366,7 +366,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 33N_crisp_clear
 --codriver-mod
@@ -475,7 +475,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --best-ghost
 <here>/ghosts/ngp@7.4.778/Group_N4/damp/Best_54.ghc
 --ghost-weather
@@ -594,7 +594,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --best-ghost
 <here>/ghosts/ngp@7.4.778/Group_N4/dry/Best_129.ghc
 --ghost-weather
@@ -713,7 +713,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -829,7 +829,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -948,7 +948,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1064,7 +1064,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1180,7 +1180,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1298,7 +1298,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1416,7 +1416,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1530,7 +1530,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1644,7 +1644,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1760,7 +1760,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1879,7 +1879,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -1998,7 +1998,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod
@@ -2117,7 +2117,7 @@ auto
 --cameras
 <here>/launcher-settings.ini
 --enhance
-grass,wet,windscreen
+grass,relief,wet,windscreen
 --sky
 54E_crisp_clear
 --codriver-mod

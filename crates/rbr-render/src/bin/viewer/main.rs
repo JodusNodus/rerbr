@@ -30,8 +30,8 @@
 //!
 //! The renderer always draws our lighting (our sky, haze, volumetric clouds and fog, sun shadows, ambient occlusion,
 //! reflection probes and the cabin's light). `--enhance LIST` turns on its options (`renderer::Enhance`): a
-//! comma-separated list of `wet` (the wet roads' film and puddles), `windscreen` (the windscreen as glass), `grass` or
-//! `grass-light` and `blur` (motion blur), or `all` (`wet` and `windscreen`); removed names (`lighting`, `cabin`,
+//! comma-separated list of `wet` (the wet roads' film and puddles), `windscreen` (the windscreen as glass), `relief` (the near roads'
+//! relief), `grass` or `grass-light` and `blur` (motion blur), or `all` (`relief`, `wet` and `windscreen`); removed names (`lighting`, `cabin`,
 //! `anisotropy`, `decals`, `water`, `contact`, `marks`, `particles`, `volumetrics`: always drawn) are accepted and
 //! ignored.
 //! Night is a time of day: `--clock HH:MM` after dusk (the stage lit by the moon and the car's lamps).

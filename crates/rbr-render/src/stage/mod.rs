@@ -226,7 +226,7 @@ pub struct Stage {
     pub start_digits: Option<Vec<u8>>,
     /// The off-road ground is snow's ([`crate::puddles::mark_ground`]); the grass field leaves it bare.
     pub snow_ground: bool,
-    /// Each road texture's relief strength ([`crate::puddles::relief_grains`]; experimental, `RERBR_RELIEF`), from
+    /// Each road texture's relief strength ([`crate::puddles::relief_grains`]; `Enhance::relief`), from
     /// [`Stage::mark_surfaces`]; empty before.
     pub relief_grains: std::collections::BTreeMap<TextureRef, f32>,
     /// A converted stage's grass (Assetto Corsa's `[GRASS_FX]`), grown on its marked materials in place of the grass
