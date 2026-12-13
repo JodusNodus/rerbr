@@ -23,7 +23,7 @@ const NOMINAL_LOAD: usize = 3;
 /// [`CORNERING_OVER_NGP`], the longitudinal stiffness [`crate::brush::HARD_KX_OVER_KY`] times the cornering one (so 1.3
 /// times that of NGP's slope as well), its friction solved for NGP's longitudinal peak, and the lateral Coulomb level
 /// solved for the slide grip ([`slide_grip`]: `tuning`'s, else [`SLIDE_GRIP_MODEL`]). `tuning`'s stiffness multiplies
-/// the slope; the peaks are solved again with each.
+/// the slope; the peaks are solved again with each. The thin-film loss is the type's ([`Wheel::thin_film_loss`]).
 pub fn calibration(w: &Wheel, tuning: &Tuning) -> Result<Calibration, String> {
     let (targets, point) = setup(w)?;
     let targets = CalTargets { fit_lat: targets.fit_lat * CORNERING_OVER_NGP * tuning.stiffness, ..targets };
@@ -41,7 +41,8 @@ pub fn calibration(w: &Wheel, tuning: &Tuning) -> Result<Calibration, String> {
         }
         cal = calibrate_with(&targets, &point, (lo + hi) / 2.0);
     }
-    Ok(cal)
+    // The point is dry: the type's wet loss with speed takes no part in the solve.
+    Ok(Calibration { thin_film_loss: w.thin_film_loss(), ..cal })
 }
 
 /// The lateral Coulomb level over the static one the slide grip is solved within: the fall's whole range

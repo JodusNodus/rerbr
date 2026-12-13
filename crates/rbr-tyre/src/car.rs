@@ -450,6 +450,25 @@ mod tests {
     }
 
     #[test]
+    fn the_thin_film_loss_goes_by_the_tarmac_tyre_s_type() {
+        let tarmac = |design_wetness: f32| Wheel {
+            class_friction: [0.925, 0.925, 1.0, 0.55, 0.925, 0.975],
+            design_wetness,
+            ..wheel()
+        };
+        assert_eq!(tarmac(0.0).thin_film_loss(), brush::THIN_FILM_LOSS_DRY);
+        assert_eq!(tarmac(0.5).thin_film_loss(), brush::THIN_FILM_LOSS);
+        assert_eq!(tarmac(1.0).thin_film_loss(), brush::THIN_FILM_LOSS_WET);
+        // A gravel tyre and a wheel without the surface words keep the one value.
+        let gravel = Wheel { class_friction: [1.0, 1.0, 0.85, 0.625, 1.0, 1.0], ..tarmac(1.0) };
+        assert_eq!(gravel.thin_film_loss(), brush::THIN_FILM_LOSS);
+        assert_eq!(wheel().thin_film_loss(), brush::THIN_FILM_LOSS);
+        // The calibration carries it into the brush.
+        let cal = fit::calibration(&tarmac(1.0), &Tuning::default()).unwrap();
+        assert_eq!(cal.thin_film_loss, brush::THIN_FILM_LOSS_WET);
+    }
+
+    #[test]
     fn the_damp_tarmac_tyre_takes_the_dry_tyre_s_factor_times_r_on_tarmac_only() {
         // NGP's tarmac tyres' surface words (probe `tyre_classes`): damp (kind 1), damp gravel (kind 4).
         let damp = Wheel {

@@ -101,6 +101,16 @@ impl Wheel {
         self.design_wetness == 0.5 && self.class_friction.iter().all(|&f| f <= tarmac)
     }
 
+    /// The type's thin-film loss on a wet hard surface: a tarmac tyre's (tarmac stated and its best class: kinds 0-2)
+    /// by its design wetness ([`brush::tarmac_thin_film_loss`]), any other tyre's [`brush::THIN_FILM_LOSS`].
+    pub fn thin_film_loss(&self) -> f64 {
+        let tarmac = self.class_friction[brush::TARMAC_CLASS as usize];
+        match tarmac > 0.0 && self.class_friction.iter().all(|&f| f <= tarmac) {
+            true => brush::tarmac_thin_film_loss(f64::from(self.design_wetness)),
+            false => brush::THIN_FILM_LOSS,
+        }
+    }
+
     /// Whether it is NGP's snow tyre (kind 6), which is studded: the only one better on snow than on tarmac.
     pub fn is_studded(&self) -> bool {
         self.class_friction[loose::SNOW_CLASS as usize] > self.class_friction[brush::TARMAC_CLASS as usize]
