@@ -116,7 +116,8 @@ pub struct Args {
     pub fog: Option<Fog>,
     /// `--clouds clear|partly|light|heavy`: our cloud cover over the section's (`Atmosphere::clouds`).
     pub clouds: Option<Clouds>,
-    /// `--ambient SHARE`: the sky's ambient light as a share of ours (`Atmosphere::ambient_share`), 0 to 2.
+    /// `--ambient SHARE`: the sky's ambient light as a share of the sky tables' (`Atmosphere::ambient_share`), 0 to 2;
+    /// the renderer's default is 0.5.
     pub ambient: Option<f32>,
     /// `--precipitation none|light|moderate|heavy`: our rain or snow over the section's (`Atmosphere::rain`), in the
     /// sky, the particles, the glass and the sound; without it the scene's rule (`scene::load`).
@@ -781,7 +782,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     Some(Sky::parse(&value).ok_or_else(|| format!("--sky {value}: not a weather section"))?);
             }
             "--ambient" => {
-                let value = args.next().ok_or("--ambient needs a share, 1 ours")?;
+                let value = args.next().ok_or("--ambient needs a share of the sky's light, 0 to 2")?;
                 a.ambient = Some(
                     value
                         .parse()

@@ -112,6 +112,11 @@ const SNOW_ALBEDO: f32 = 0.6;
 /// A snow stage's land against the others', which the exposure draws it brighter by (`post::SNOW_EXPOSURE`).
 pub(crate) const SNOW_KEY: f32 = SNOW_ALBEDO / GROUND_ALBEDO;
 const WET_DARKENING: f32 = 0.65;
+/// The sky's ambient light on the scene as a share of the tables' (`viewer --ambient` over it): at the tables' full
+/// light shade read too close to sunlit ground (flat stages, DiRT Rally 2.0 and RallySimFans alike); at half, forest
+/// and dappled shade deepen while the meter keeps the frame's middle (Odry chase 25/66/160 -> 22/60/166 at the 5th,
+/// 50th, 95th luma percentile), below it shaded foliage goes murky.
+const AMBIENT_SHARE: f32 = 0.5;
 /// Air (Rayleigh) scattering at sea level per km, and its scale height (Hillaire 2020).
 const RAYLEIGH: [f32; 4] = [5.802e-3, 13.558e-3, 33.1e-3, 8.0];
 /// The aerosol's (Mie) scale height, km, and its anisotropy.
@@ -301,7 +306,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
             0.0,
             atmosphere.cloud_cover(),
             1.0 - atmosphere.sky_tint.unwrap_or(1.0).clamp(0.0, 1.0),
-            atmosphere.ambient_share.unwrap_or(1.0).clamp(0.0, 2.0),
+            atmosphere.ambient_share.unwrap_or(AMBIENT_SHARE).clamp(0.0, 2.0),
         ],
         moon: moon
             .extend(if moon.max_element() > 0.0 { (-atmosphere.sun_direction.y).max(0.0) } else { 0.0 })
