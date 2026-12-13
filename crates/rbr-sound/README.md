@@ -37,5 +37,6 @@ The gameplay sound of RBR 1.02, and community cars' FMOD banks. Behaviour, faith
   to a stereo WAV and prints each one-shot's made and refused counts. Options are in the binary's doc comment.
 - `cargo run --release -p rbr-sound --example menu -- OUT [SECONDS] [VOLUME]`: service park ambience to a WAV.
 - `cargo run --release -p rbr-sound --example sweep [SECONDS]`: an rpm sweep on the audio device.
+- `cargo run --release -p rbr-sound --example listen -- DIR`: 1.02's sounds and ours as WAVs, for `scripts/sound-listen.sh` (the listening page).
 
 They read `RBR_DATA`, `RBR_PATCH` (for `audio.ini`) and, for community cars, `RBR_RSF`.

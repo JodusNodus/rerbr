@@ -718,6 +718,22 @@ sound for them, and the launcher switch went. `--default-bank` forces it on a ba
 slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
 (content of the install).
 
+## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
+
+`scripts/sound-listen.sh` dumps 1.02's `audio.dat` voices and ours to `$RBR_DEV/sound-listen` (`rbr-sound` example `listen`:
+`CarBank::load_with` without and with our set; WAVs, not in git) and serves a page on 127.0.0.1:8765 (`--port`): each voice's
+samples to play from both sets, measured level (RMS, loudest 50 ms, peak), length, centroid, dominant pitch and octave bands, a
+flag where ours is far from 1.02's, and a comment from `scripts/sound-listen-notes.tsv` with a status (not right yet, weak,
+kept by ear, not judged). The statuses are this note's verdicts and the measurements, nobody's ears beyond the dated ones. A voice
+both banks play the same (verge, water, knocks, scrape, glass, co-driver, tarmac squeal) is listed as ours only. The engine is
+1.02's `.eng` against each default bank over a sweep and a lift, in the car and outside, through the real mixer (no turbo, whine
+or tyres). `--redump` after a sound changes.
+- Measured, not heard: not right yet: fire (centroid 718 Hz against 1.02's 135), siren (587 Hz tone against 1204 and 903), squeaks
+  (20 dB more at 1 kHz than the chirps), start beep (993 Hz against 653, 4.8 dB under); weaker: gears, driveshafts, dog rings
+  and pops (ring 0.06-0.11 s against 0.02-0.05), snow roll (334 Hz against 189), stones (5.0 kHz against 3.8), grunts (0.36 s,
+  0.6 kHz against 0.95 s, 1.5 kHz), birds, bird hit, off-road knocks (2.6 dB under by RMS); the default engine banks sit 4 dB under
+  the `.eng` by RMS and darker (156-292 Hz against 419). Everything else is within the flags' limits or has no 1.02 counterpart.
+
 ## Open
 
 - Which mixer (DX, Prologic, EAX) runs; which resampler mode 2 is.
