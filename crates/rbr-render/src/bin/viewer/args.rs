@@ -116,6 +116,8 @@ pub struct Args {
     pub fog: Option<Fog>,
     /// `--clouds clear|partly|light|heavy`: our cloud cover over the section's (`Atmosphere::clouds`).
     pub clouds: Option<Clouds>,
+    /// `--ambient SHARE`: the sky's ambient light as a share of ours (`Atmosphere::ambient_share`), 0 to 2.
+    pub ambient: Option<f32>,
     /// `--precipitation none|light|moderate|heavy`: our rain or snow over the section's (`Atmosphere::rain`), in the
     /// sky, the particles, the glass and the sound; without it the scene's rule (`scene::load`).
     pub precipitation: Option<Rain>,
@@ -301,6 +303,7 @@ impl Default for Args {
             relight: true,
             fog: None,
             clouds: None,
+            ambient: None,
             precipitation: None,
             render_scale: 1.0,
             present: Present::default(),
@@ -362,7 +365,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
               --title TEXT  --pause-menu MOVES  --debug-view MODE
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
-              --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
+              --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
@@ -776,6 +779,16 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--sky needs a weather row (54O_E_lightrain_heavycloud)")?;
                 a.selection.sky =
                     Some(Sky::parse(&value).ok_or_else(|| format!("--sky {value}: not a weather section"))?);
+            }
+            "--ambient" => {
+                let value = args.next().ok_or("--ambient needs a share, 1 ours")?;
+                a.ambient = Some(
+                    value
+                        .parse()
+                        .ok()
+                        .filter(|v: &f32| (0.0..=2.0).contains(v))
+                        .ok_or(format!("--ambient {value}: 0 to 2"))?,
+                );
             }
             "--fog" => {
                 let value = args.next().ok_or("--fog needs off, light or heavy")?;

@@ -395,7 +395,6 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         });
         atmosphere.mist = air.mist;
         atmosphere.sky_tint = air.sky_tint;
-        atmosphere.ambient_share = air.ambient;
         atmosphere.saturation = air.saturation;
         atmosphere.exposure = air.exposure;
         atmosphere.sun_tint = air.sun_tint.map(Vec3::from);

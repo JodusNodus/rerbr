@@ -274,6 +274,7 @@ fn load_scene<'scope, 'env>(
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
             stage.atmosphere.fog = args.fog;
             stage.atmosphere.clouds = args.clouds;
+            stage.atmosphere.ambient_share = args.ambient;
             // The rain or snow, decided once: `--precipitation`, else ours by the road's wetness (`Rain::of_weather`).
             // The sky, the particles, the glass and the sound all take it ([`Scene::precipitation`]). Ours falls from
             // an overcast sky, whatever the section's (its sun stayed out over it), unless `--clouds` says otherwise.

@@ -281,9 +281,6 @@ pub struct TrackInfo {
 pub struct Air {
     pub mist: Option<f32>,
     pub sky_tint: Option<f32>,
-    /// The sky's ambient light on the stage as a share of the renderer's (`ambient`, 1 neutral): below 1 for stages whose
-    /// own look has deeper shade.
-    pub ambient: Option<f32>,
     pub north: Option<[f32; 3]>,
     /// The post grade's saturation and exposure scale (each 1 neutral, on top of the weather's), and the sun's colour as
     /// a tint of unit luminance (`saturation`, `exposure`, `sun_tint`).
@@ -315,7 +312,6 @@ impl Air {
         Some(Air {
             mist: number("mist"),
             sky_tint: number("sky_tint"),
-            ambient: number("ambient"),
             north: triple("north"),
             saturation: number("saturation"),
             exposure: number("exposure"),
