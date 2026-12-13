@@ -230,7 +230,12 @@ never below 0.05): the whole friction falls by 0.0037 W per m/s over 60 km/h (0.
 km/h), half of Reimpell & Sponagel's wet peak at the game's 0.7 mm (0.0074; 0.5 / 1 mm interpolated: 0.922 / 0.833,
 where the other drums are, "Wet papers"; their 0.2 mm film 0.0014: 0.987 / 0.967), a user decision (2026-11-11) for a
 rally's wet-weather tyres on a stage, the middle of what one wet rally day reads ("The same pairs by apex speed" and
-"The game's wet tarmac at the car", below); v is the speed over the road, the
+"The game's wet tarmac at the car", below). Since 2026-12-13 a tarmac tyre's loss goes by its type
+(`brush::tarmac_thin_film_loss` on the design wetness, a user decision): dry 0.0050, damp 0.0037, wet 0.0014 per m/s
+(Reimpell's 0.2 mm curve), on Rally de España 2018's full wets against the other tyres in the same rain ("Full wets
+against the others in the same rain", below); every other tyre keeps 0.0037. On NGP's levels at 60 / 100 / 150 km/h,
+over the dry tyre on a dry road: dry tyre 0.790 / 0.746 / 0.691 (was 0.790 / 0.758 / 0.717), wet tyre 0.850 / 0.837 /
+0.820 (was 0.850 / 0.815 / 0.771), wet over dry 1.076 / 1.122 / 1.187 (was 1.076 flat). v is the speed over the road, the
 speed the patch meets the film at, locked or rolling (the sliding speed at the peak, 1-3 m/s, does not grow with
 it). It takes over the new tread's own partial hydroplaning: the factor is thin_film × wet_loss(d) / wet_loss(new)
 (`brush::wet_speed_factor`), so a new tyre takes the thin film alone (no 1.5 % at 100 km/h on top) and a worn one its
@@ -258,8 +263,8 @@ the Fiesta's 2.0 bar (0.967) c_y is 2.3 % below NGP's and c_x 441 kN/m (was 435)
 
 Ours, not from papers: the friction curve's four values and the wet Coulomb loss and its speed scale (fits to one
 tyre's trailer data, two surfaces); the texture depth 0.7 mm and the 8 mm new groove depth (both within the
-published range), the wear gain's fade with W, the thin film's level (half the 0.7 mm film's: a user
-decision on one wet rally day, above) and its linearity in W (damp loses a quarter of wet's)
+published range), the wear gain's fade with W, the thin film's level (half the 0.7 mm film's, the tarmac tyres' by
+type since 2026-12-13: user decisions on two wet rally days, above) and its linearity in W (damp loses a quarter of wet's)
 and its product with the worn tread's hydroplaning against new; leaving out σ's speed term (2026-11-07, user: the measured slope is a passenger tyre's, with its
 excitation frequency mixed in, and puts a rally tyre above the cited 0.12-0.45 m, a motorcycle range);
 taking the longitudinal exponents
@@ -2201,8 +2206,40 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   tyre 0.978 / 1.146 = 0.85, 1.044 / 1.272 = 0.82, 1.097 / 1.334 = 0.82; the brush 0.981 / 1.160 = 0.85, 1.020 / 1.264
   = 0.81, 1.062 / 1.363 = 0.78, its thin film at half the 0.7 mm curve's loss (the user, 2026-11-11: raised as "more
   realistic for actual modern rally", then set in the middle of the stage's reading; at 110 km/h it held 0.968 /
-  1.264 = 0.77 on the 0.7 mm curve and 1.052 / 1.264 = 0.83 on the 0.2 mm one). Not measured: a dry-weather tyre on a
-  wet road, which takes the same loss.
+  1.264 = 0.77 on the 0.7 mm curve and 1.052 / 1.264 = 0.83 on the 0.2 mm one). A dry-weather tyre on a wet road took
+  the same loss until 2026-12-13 (the next items).
+- Full wets against the others in the same rain (2026-12-13; scratch: as "Wet tarmac against dry, the same road", the
+  reference the median over 2019's dry passes at the same apexes, 13 drives a road, apexes cornered at 0.8 g up dry;
+  `rally_wot.py fetch 2018|2019 Espa`). Rally de España 2018's Saturday morning, heavy rain on Querol 1 and El
+  Montmell 1: Toyota's three crews on full wets (Toyota's release, read), Ogier on none (quoted), Al Qassimi on soft
+  slicks (quoted), Mikkelsen crossed (stage-end comment, quoted; left out); what Loeb, Sordo, Evans and Suninen fitted
+  is not stated, only that the full wets were Toyota's call. Grip against the dry reference at 49 / 69 / 98 / 138 km/h
+  on the wet pass (29 / 85 / 55 / 5 apexes): full wets (Latvala on both roads, Lappi) 0.91 / 0.89 / 0.87 / 0.92; the
+  others (Loeb, Ogier, Suninen, Evans, Sordo) 0.85 / 0.87 / 0.80 / 0.78; the full wets over the others at the same
+  apex 1.05 (1.00-1.08) / 1.01 (0.99-1.03) / 1.10 (1.07-1.12) / 1.19 (0.92-1.20) (medians, 5-95 % bootstrap over
+  apexes). 2019's drives against their own reference read 0.97-1.04. So the full wet holds its grip to 140 km/h and
+  the other tyres lose 10 % from 69 to 138 km/h (0.0054 per m/s); under 80 km/h the two are within 5 %. Weak: one
+  morning; the second group's tyres partly unknown; the reference cars a year newer (cancels in the same-apex ratio);
+  Al Qassimi, off the limit, falls 0.79 → 0.47 with speed, so part of a fall is the driver's; the archive numbers
+  some crews' 2018 files one stage off (told apart by their positions), which leaves Querol 1 three drives; Tänak's El
+  Montmell 1 (wheel change) left out. The afternoon (rain and mud, tyres mixed and mostly unstated): Querol 2
+  0.80-0.91, El Montmell 2 0.77-0.84 over all apexes. Both levels read above the game's (wet tyre 0.85, dry tyre 0.79
+  under 60 km/h); not changed on one rally.
+- AC EVO's rain, a wet tyre and a slick on one car (2026-12-13; another simulator, context only; the user's laps, its
+  shared memory logged at the physics rate, `~/acevo-telemetry`). Mazda MX-5 ND Cup, Nordschleife, static rain preset,
+  green track: one lap on "Wet (W)", then 6 min on "Slicks (S)"; the dry reference the same car on slicks, 2026-11-13.
+  Tyre μ_y (fy over load, free rolling, slip angle 3.5-9°, 1.8-4.2 kN, p50) over the dry run's at 67 / 98 / 125 / 153
+  / 185 km/h: wet tyre 0.87 / 0.86 / 0.84 / 0.83 / 0.81, slick 0.81 / 0.80 / 0.75 / 0.64 / 0.60, the wet tyre over the
+  slick 1.07 / 1.08 / 1.13 / 1.29 / 1.35 (p90 1.12 / 1.09 / 1.13 / 1.24 / 1.24). The dry slick peaks at 5-7° (μ_y
+  1.32-1.34 at 2.2-3.4 kN) and holds its level from 70 to 190 km/h. EVO scales the whole curve in the rain: the
+  slick's force at 1-2° is 0.77 / 0.77 / 0.68 / 0.55 of dry at 50-90 / 90-130 / 130-170 / 170 km/h up. Measured wet
+  stiffness holds (Svendenius 2007, Table 7.1), so the brush keeps its own.
+- The loss by the tarmac tyre's type, at the car (2026-12-13, `tyre/wet-speed-by-tyre`; the pad runs of "The game's
+  wet tarmac at the car", experimental-brush, peak g at 60 / 110 / 150 km/h, the dry pad 1.144 / 1.248 / 1.351 before
+  and after). Wet tyre on wet (`--tyre 2`): 0.969 / 1.039 / 1.113 = 0.85 / 0.83 / 0.82 (was 0.967 / 1.006 / 1.052 =
+  0.85 / 0.81 / 0.78). Dry tyre on wet (`--tyre 0`): 0.892 / 0.913 / 0.944 = 0.78 / 0.73 / 0.70 (was 0.893 / 0.930 /
+  0.978 = 0.78 / 0.75 / 0.72). Wet tyre over dry tyre 1.09 / 1.14 / 1.18 (was 1.08 at each), against España's 1.01 /
+  1.10 / 1.19 at 69 / 98 / 138 km/h and EVO's 1.07 / 1.13 / 1.29 at 67 / 125 / 153.
 - The files' downforce against these (2026-11-10). No published downforce of a 2017-21 World Rally Car or a Rally2 found
   (searches; wrcwings.tech describes the devices without forces). Five indications that the real cars gain less grip
   with speed than the files' 3700 N at 150 km/h gives, none of them a measure: the tarmac lateral p95 falls with speed
@@ -3462,7 +3499,10 @@ Since then:
   `snow-peak-kappa` 0.250 (from 0.26), `snow-car-lateral-rally2` 0.858 (0.69-0.85); eleven ice rows (NGP's ice level and
   shape). With the thin film at half the loss (2026-11-11; the 16 wet and damp rows re-run, 14 PASS before and after):
   `-trl-wet-peak-100-over-32` 0.911 → 0.951 (0.76-1), `-trl-wet-locked-100-over-32` 0.680 → 0.711 (0.56-0.81),
-  `-wet-speed-loss` 0.979 → 0.989 (0.97-1).
+  `-wet-speed-loss` 0.979 → 0.989 (0.97-1). With the loss by the tarmac tyre's type (2026-12-13; the 33 wet, damp and TRL
+  rows re-run, the probe's wheel on the dry tyre, 19 → 18 of 21 PASS): `-trl-wet-peak-100-over-32` 0.952 → 0.938,
+  `-trl-wet-locked-100-over-32` 0.711 → 0.700, `-wet-speed-loss` 0.989 → 0.985, and `-trl-wet-locked-over-peak-100`
+  0.4902 → 0.4899 (0.49-0.52: MISS by 0.0001, was inside by 0.0002; the peak falls 0.05 % less than the locked wheel).
 - Hard-surface Kx (2026-11-13, `tyre/kx-closer`; `brush::HARD_KX_OVER_KY` = 1.1 × `KX_OVER_KY`, loose-v1 keeps 1.4):
   `tarmac-kx-per-fz` 26.6 → 28.2, `-kx-over-ky` 1.16 → 1.23, `-peak-kappa` 0.09 → 0.08 (the band's floor),
   `-brake-in-turn-a2-three-quarters` 0.906 → 0.934, `-kx-load-exponent` 1.098 → 1.087; 103/128 before and after,
@@ -3912,9 +3952,10 @@ stays the untuned brush's. The table's model column is the brush before the mode
   do. Rallies differ ± 12 % on each surface where the game's materials span 4-5 %. Of the data wanted above: wet gravel
   has a bound (Wales), and the real traction to 80 % of wheelspin gives no verdict on a driven fall. Left too
   (2026-11-11): the tarmac cornering limit gains 12-18 % from 81 to 180 km/h where the real cars' hardest second does
-  not ("Sustained cornering by speed"), the wet road's loss with speed rests on one wet rally day, which reads
-  between none and the drums' 8 % at 100 km/h ("The same pairs by apex speed"), and the catch's driver is not valid on
-  tarmac ("A driver's catch").
+  not ("Sustained cornering by speed"), the wet road's loss with speed rests on two wet rally days: Deutschland
+  2017 reads between none and the drums' 8 % at 100 km/h ("The same pairs by apex speed"), España 2018 none for the
+  full wet and 10 % from 69 to 138 km/h for the other tyres ("Full wets against the others in the same rain"),
+  and the catch's driver is not valid on tarmac ("A driver's catch").
 - Loose surfaces unmeasured: combined slip on gravel and snow (soft soil only, ibid.); the soil lateral force
   through the whole car is held past 10 m/s on gravel (2026-11-11) and on snow (2026-11-13), on the real cars' whole g
   by sideslip. NGP has no ploughing (the declutched brake test stops 10-17 % longer locked). loose-v1's whole berm (1.3 from a braking slip
