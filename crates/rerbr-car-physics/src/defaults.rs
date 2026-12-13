@@ -80,6 +80,11 @@ pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// 15 % of pedal travel as the fully-engaged region a released pedal rests in. Shape medium, ends low.
 pub const CLUTCH_BITE_START: f32 = 0.55;
 pub const CLUTCH_BITE_END: f32 = 0.85;
+/// The engine dies when the clutch drags it under this share of its idle speed: a four-stroke cannot hold combustion
+/// much below half its idle (a starter turns an engine over at about 150-250 rpm, against idles of 700-1000 rpm), so
+/// a clutch dumped on held or heavy wheels kills it before it reaches a standstill. Guess (low: no measured stall
+/// speed for a rally engine; the car's core has no field for it).
+pub const STALL_SPEED_FRACTION: f32 = 0.4;
 /// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
 /// hold the slip there (over this step, against the other torques) is under capacity, and slides at
 /// capacity otherwise. A few rad/s is numerically free at our steps (`notes/vehicle-dynamics-driveline.md`
