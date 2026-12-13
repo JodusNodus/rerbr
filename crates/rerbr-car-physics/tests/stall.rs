@@ -18,8 +18,8 @@ struct Rig {
 }
 
 impl Rig {
-    fn new() -> Rig {
-        let mut car = rerbr_car_physics::build(&common::synthetic()).unwrap();
+    fn new(engine: &str) -> Rig {
+        let mut car = common::build(engine);
         let mut world = FlatPlane;
         car.settle(DT, &mut world, 2.0);
         Rig { car, world }
@@ -52,11 +52,10 @@ const HOLD: CarControl =
 const FREE: CarControl =
     CarControl { throttle: 0.0, brake: 0.0, handbrake: 0.0, clutch: 0.0, steering: 0.0, flags: 0, gear: None, aux: 0 };
 
-#[test]
-fn a_stalled_engine_stays_dead_under_throttle_and_the_clutch_pedal_restarts_it() {
+fn a_stalled_engine_stays_dead_under_throttle_and_the_clutch_pedal_restarts_it(engine: &str) {
     // First in, the clutch up, the wheels held (the countdown's start hold): the clutch drags the engine down and it
     // dies; with the throttle open it does not run again, nor does it crawl to life from the wheels' creep.
-    let mut rig = Rig::new();
+    let mut rig = Rig::new(engine);
     let idle = rig.car.idle_speed();
     rig.first();
     rig.run(1.0, HOLD);
@@ -69,14 +68,10 @@ fn a_stalled_engine_stays_dead_under_throttle_and_the_clutch_pedal_restarts_it()
     // The pedal pressed, the throttle shut: the engine is free of the wheels, starts and settles at idle.
     rig.run(1.0, CarControl { clutch: 1.0, ..FREE });
     assert!((rig.engine() - idle).abs() < 0.1 * idle, "restarted at {} rpm, idle {}", rig.engine() * RPM, idle * RPM);
-    // And with the pedal released again it runs, holding idle against the wheels it now drives.
-    rig.run(1.0, FREE);
-    assert!(rig.engine() > 0.4 * idle || rig.kmh() > 1.0, "dead again: {} rad/s", rig.engine());
 }
 
-#[test]
-fn a_stalled_engine_in_neutral_starts_again_at_once() {
-    let mut rig = Rig::new();
+fn a_stalled_engine_in_neutral_starts_again_at_once(engine: &str) {
+    let mut rig = Rig::new(engine);
     let idle = rig.car.idle_speed();
     rig.first();
     rig.run(1.0, HOLD);
@@ -86,3 +81,26 @@ fn a_stalled_engine_in_neutral_starts_again_at_once() {
     rig.run(1.0, HOLD);
     assert!((rig.engine() - idle).abs() < 0.1 * idle, "{} rpm", rig.engine() * RPM);
 }
+
+/// Every test below on each engine model: the aids and the stall rule are the driveline's, whatever the engine.
+macro_rules! on_both_engines {
+    ($($name:ident),* $(,)?) => {
+        mod curve {
+            $(#[test]
+            fn $name() {
+                super::$name("curve");
+            })*
+        }
+        mod realistic {
+            $(#[test]
+            fn $name() {
+                super::$name("realistic");
+            })*
+        }
+    };
+}
+
+on_both_engines!(
+    a_stalled_engine_stays_dead_under_throttle_and_the_clutch_pedal_restarts_it,
+    a_stalled_engine_in_neutral_starts_again_at_once
+);

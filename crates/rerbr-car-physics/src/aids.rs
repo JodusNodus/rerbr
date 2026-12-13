@@ -58,6 +58,9 @@ const LOCK_SLIP: [f32; 2] = [0.7, 0.95];
 /// The gearbox input speeds, as shares of idle, between which the lock fades in: under the first the wheels cannot
 /// hold the engine over idle, so the clutch stays open; from the second they can. Guess.
 const LOCK_INPUT: [f32; 2] = [0.7, 1.0];
+/// An engine this close to its rev limit (as a share of it) is shifted up whatever the gear's race shift point is: a
+/// model whose speed stops short of the point (a limiter that cuts before it) would sit in the gear. Guess.
+const UPSHIFT_AT_LIMIT: f32 = 0.97;
 /// A downshift waits for the engine to fall under this share of the speed of peak torque (and never under 1.3 idle):
 /// well under the peak the engine pulls poorly and the next gear down is wanted. Guess.
 const DOWNSHIFT_OF_PEAK: f32 = 0.6;
@@ -126,6 +129,7 @@ impl Aids {
         auto_gear(
             &AutoGearCar {
                 top: car.top_gear(),
+                limit: drive.rev_limit,
                 idle: car.idle_speed(),
                 peak: car.peak_torque_speed(),
                 up_at: |gear| car.shift_rpm(gear),
@@ -159,6 +163,8 @@ pub fn take_up(engine: f32, input: f32, idle: f32, peak: f32) -> f32 {
 /// What the automatic gears read of the car.
 struct AutoGearCar<U: Fn(i32) -> f32, R: Fn(i32) -> f32> {
     top: i32,
+    /// The rev limit, rad/s.
+    limit: f32,
     idle: f32,
     peak: f32,
     /// The race shift point out of a gear, rad/s.
@@ -178,7 +184,7 @@ fn auto_gear<U: Fn(i32) -> f32, R: Fn(i32) -> f32>(
 ) -> Option<u32> {
     match gear {
         0 if speed < STANDSTILL => Some(GEAR_UP),
-        g if g >= 1 && g < car.top && engine >= (car.up_at)(g) => Some(GEAR_UP),
+        g if g >= 1 && g < car.top && engine >= (car.up_at)(g).min(UPSHIFT_AT_LIMIT * car.limit) => Some(GEAR_UP),
         g if g > 1 && engine < downshift_point(car, g) => Some(0x02),
         _ => None,
     }
@@ -214,7 +220,7 @@ mod tests {
     #[test]
     fn an_input_that_caught_up_locks_the_clutch_only_fast_enough_to_hold_the_engine_over_idle() {
         // Engine and input together at 1.2 idle: locked, there is nothing to slip.
-        assert_eq!(take_up(1.2 * IDLE, 1.2 * IDLE, IDLE, PEAK) > 0.99, true);
+        assert!(take_up(1.2 * IDLE, 1.2 * IDLE, IDLE, PEAK) > 0.99);
         // Together at 0.6 idle (the wheels slowing under it): open, the engine must not be dragged to a stall.
         assert_eq!(take_up(0.6 * IDLE, 0.6 * IDLE, IDLE, PEAK), 0.0);
         // The engine well ahead of the input at a launch: only the engine's take-up.
@@ -228,6 +234,7 @@ mod tests {
         // Ratios 4, 2.6, 1.9, 1.5, 1.2, 1.0; the race shift points at 700 rad/s, the limit's for the top gear.
         AutoGearCar {
             top,
+            limit: 800.0,
             idle: IDLE,
             peak: PEAK,
             up_at: move |gear| if gear >= top { 760.0 } else { 700.0 },
@@ -244,6 +251,10 @@ mod tests {
         assert_eq!(auto_gear(&c, 1, 650.0, 10.0), None);
         assert_eq!(auto_gear(&c, 1, 700.0, 10.0), Some(GEAR_UP));
         assert_eq!(auto_gear(&c, 6, 800.0, 60.0), None, "no gear above the top");
+        // A shift point the engine does not reach (the limiter cuts under it) is not waited for.
+        let c = AutoGearCar { top: 6, limit: 800.0, idle: IDLE, peak: PEAK, up_at: |_| 799.0, ratio: |_| 1.0 };
+        assert_eq!(auto_gear(&c, 2, 777.0, 40.0), Some(GEAR_UP), "97 % of the limit");
+        assert_eq!(auto_gear(&c, 2, 770.0, 40.0), None);
     }
 
     #[test]

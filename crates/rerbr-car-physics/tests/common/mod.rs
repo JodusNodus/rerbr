@@ -1,4 +1,5 @@
 //! The synthetic car the integration tests share: a plain AWD rally car in the core, built by hand.
+#![allow(dead_code)] // each test file uses part of it
 
 use rbr_car_spec::car::{Aero, Axis, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Steering};
 use rbr_car_spec::parts::{Diff, DiffKind, Diffs, InitPose, Suspension};
@@ -106,4 +107,10 @@ pub fn synthetic() -> SpecCar {
         };
     }
     car
+}
+
+/// The synthetic car built on the engine model `engine` (`curve` or `realistic`).
+pub fn build(engine: &str) -> rerbr_car_physics::Car {
+    let options = rerbr_car_physics::BuildOptions { engine: engine.to_string(), ..Default::default() };
+    rerbr_car_physics::build_with(&synthetic(), options).unwrap()
 }

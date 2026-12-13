@@ -22,8 +22,8 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(settings: Settings) -> Rig {
-        let mut car = rerbr_car_physics::build(&common::synthetic()).unwrap();
+    fn new(engine: &str, settings: Settings) -> Rig {
+        let mut car = common::build(engine);
         let mut world = FlatPlane;
         car.settle(DT, &mut world, 2.0);
         Rig { car, world, aids: Aids::new(settings), time: 0.0 }
@@ -67,9 +67,8 @@ const fn zero() -> CarControl {
     CarControl { throttle: 0.0, brake: 0.0, handbrake: 0.0, clutch: 0.0, steering: 0.0, flags: 0, gear: None, aux: 0 }
 }
 
-#[test]
-fn the_clutch_help_keeps_first_gear_at_idle_against_held_wheels_and_launches_at_the_go() {
-    let mut rig = Rig::new(Settings { clutch_help: true, auto_gears: false });
+fn the_clutch_help_keeps_first_gear_at_idle_against_held_wheels_and_launches_at_the_go(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: true, auto_gears: false });
     let idle = rig.car.idle_speed();
     rig.first();
     rig.run(2.0, HOLD);
@@ -98,12 +97,11 @@ fn the_clutch_help_keeps_first_gear_at_idle_against_held_wheels_and_launches_at_
     assert!(rig.kmh() > 60.0, "the launch reached {} km/h in 8 s", rig.kmh());
 }
 
-#[test]
-fn the_clutch_help_does_not_let_a_clutch_dump_stall_the_engine_where_the_bare_car_does() {
+fn the_clutch_help_does_not_let_a_clutch_dump_stall_the_engine_where_the_bare_car_does(engine: &str) {
     // First at idle, the foot off the throttle, full throttle with the wheels still held for half a second, then the
     // brakes off: without the aid the dump killed the engine before the go.
     let go = |settings: Settings| {
-        let mut rig = Rig::new(settings);
+        let mut rig = Rig::new(engine, settings);
         rig.first();
         rig.run(1.0, HOLD);
         rig.run(0.5, CarControl { throttle: 1.0, ..HOLD });
@@ -116,9 +114,8 @@ fn the_clutch_help_does_not_let_a_clutch_dump_stall_the_engine_where_the_bare_ca
     assert!(aided > 100.0 && aided_kmh > 1.0, "the aided car should be running: {aided} rad/s, {aided_kmh} km/h");
 }
 
-#[test]
-fn the_clutch_help_opens_in_a_hard_stop_in_gear_and_the_engine_keeps_running() {
-    let mut rig = Rig::new(Settings { clutch_help: true, auto_gears: false });
+fn the_clutch_help_opens_in_a_hard_stop_in_gear_and_the_engine_keeps_running(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: true, auto_gears: false });
     let idle = rig.car.idle_speed();
     rig.first();
     for _ in 0..(6.0 / DT) as usize {
@@ -140,9 +137,8 @@ fn the_clutch_help_opens_in_a_hard_stop_in_gear_and_the_engine_keeps_running() {
     assert!((rig.engine() - idle).abs() < 0.15 * idle, "{} rpm at rest", rig.engine() * RPM);
 }
 
-#[test]
-fn the_players_clutch_pedal_still_presses_over_the_aid() {
-    let mut rig = Rig::new(Settings { clutch_help: true, auto_gears: false });
+fn the_players_clutch_pedal_still_presses_over_the_aid(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: true, auto_gears: false });
     rig.first();
     rig.run(0.5, CarControl { throttle: 1.0, ..zero() });
     let kmh = rig.kmh();
@@ -152,9 +148,8 @@ fn the_players_clutch_pedal_still_presses_over_the_aid() {
     assert!(rig.car.drive().clutch < 0.01, "the clutch is {} in", rig.car.drive().clutch);
 }
 
-#[test]
-fn the_automatic_gears_launch_from_neutral_and_shift_themselves_through_the_gears() {
-    let mut rig = Rig::new(Settings { clutch_help: false, auto_gears: true });
+fn the_automatic_gears_launch_from_neutral_and_shift_themselves_through_the_gears(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: false, auto_gears: true });
     let idle = rig.car.idle_speed();
     let mut lowest = f32::INFINITY;
     let (mut t100, mut gears) = (None, vec![]);
@@ -179,9 +174,8 @@ fn the_automatic_gears_launch_from_neutral_and_shift_themselves_through_the_gear
     assert!(lowest > 0.8 * idle, "the engine fell to {} rpm, idle {}", lowest * RPM, idle * RPM);
 }
 
-#[test]
-fn the_automatic_gears_downshift_to_first_in_a_stop_and_pull_away_again() {
-    let mut rig = Rig::new(Settings { clutch_help: false, auto_gears: true });
+fn the_automatic_gears_downshift_to_first_in_a_stop_and_pull_away_again(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: false, auto_gears: true });
     let idle = rig.car.idle_speed();
     for _ in 0..(10.0 / DT) as usize {
         rig.step(CarControl { throttle: 1.0, ..zero() });
@@ -207,9 +201,8 @@ fn the_automatic_gears_downshift_to_first_in_a_stop_and_pull_away_again() {
     assert!(rig.kmh() > 30.0, "{} km/h four seconds from the stop", rig.kmh());
 }
 
-#[test]
-fn a_gear_key_the_player_presses_goes_through_the_automatic_gears() {
-    let mut rig = Rig::new(Settings { clutch_help: false, auto_gears: true });
+fn a_gear_key_the_player_presses_goes_through_the_automatic_gears(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: false, auto_gears: true });
     rig.run(1.0, zero());
     assert_eq!(rig.gear(), 1, "the aid takes first at a standstill");
     // The player asks for reverse: down through neutral at the standstill, and the aid does not fight it.
@@ -220,3 +213,31 @@ fn a_gear_key_the_player_presses_goes_through_the_automatic_gears() {
     rig.run(0.3, zero());
     assert_eq!(rig.gear(), -1, "reverse, not first again");
 }
+
+/// Every test below on each engine model: the aids and the stall rule are the driveline's, whatever the engine.
+macro_rules! on_both_engines {
+    ($($name:ident),* $(,)?) => {
+        mod curve {
+            $(#[test]
+            fn $name() {
+                super::$name("curve");
+            })*
+        }
+        mod realistic {
+            $(#[test]
+            fn $name() {
+                super::$name("realistic");
+            })*
+        }
+    };
+}
+
+on_both_engines!(
+    the_clutch_help_keeps_first_gear_at_idle_against_held_wheels_and_launches_at_the_go,
+    the_clutch_help_does_not_let_a_clutch_dump_stall_the_engine_where_the_bare_car_does,
+    the_clutch_help_opens_in_a_hard_stop_in_gear_and_the_engine_keeps_running,
+    the_players_clutch_pedal_still_presses_over_the_aid,
+    the_automatic_gears_launch_from_neutral_and_shift_themselves_through_the_gears,
+    the_automatic_gears_downshift_to_first_in_a_stop_and_pull_away_again,
+    a_gear_key_the_player_presses_goes_through_the_automatic_gears
+);

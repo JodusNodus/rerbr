@@ -9,8 +9,8 @@ mod common;
 
 /// Seconds from idle to 90 % of the rev limit at full throttle, and from there (the throttle shut at the limit) to
 /// 1.2 times idle.
-fn response(dt: f32) -> (f32, f32) {
-    let mut car = rerbr_car_physics::build(&common::synthetic()).unwrap();
+fn response(engine: &str, dt: f32) -> (f32, f32) {
+    let mut car = common::build(engine);
     let mut world = FlatPlane;
     car.settle(dt, &mut world, 2.0);
     let (idle, limit) = (car.idle_speed(), car.drive().rev_limit);
@@ -36,9 +36,16 @@ fn response(dt: f32) -> (f32, f32) {
 
 #[test]
 fn the_engine_revs_and_falls_back_alike_at_the_live_step_and_the_headless_step() {
-    let (live_up, live_down) = response(1.0 / 720.0);
-    let (slow_up, slow_down) = response(0.007);
-    eprintln!("live step: up {live_up:.3} s, down {live_down:.3} s; 7 ms: up {slow_up:.3} s, down {slow_down:.3} s");
-    assert!((live_up - slow_up).abs() < 0.03 * live_up + 0.01, "revving: {live_up} s against {slow_up} s");
-    assert!((live_down - slow_down).abs() < 0.03 * live_down + 0.01, "falling: {live_down} s against {slow_down} s");
+    for engine in ["curve", "realistic"] {
+        let (live_up, live_down) = response(engine, 1.0 / 720.0);
+        let (slow_up, slow_down) = response(engine, 0.007);
+        eprintln!(
+            "{engine}, live step: up {live_up:.3} s, down {live_down:.3} s; 7 ms: up {slow_up:.3} s, down {slow_down:.3} s"
+        );
+        assert!((live_up - slow_up).abs() < 0.03 * live_up + 0.01, "{engine} revving: {live_up} s against {slow_up} s");
+        assert!(
+            (live_down - slow_down).abs() < 0.03 * live_down + 0.01,
+            "{engine} falling: {live_down} s against {slow_down} s"
+        );
+    }
 }

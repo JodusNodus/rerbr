@@ -85,6 +85,12 @@ pub const CLUTCH_BITE_END: f32 = 0.85;
 /// a clutch dumped on held or heavy wheels kills it before it reaches a standstill. Guess (low: no measured stall
 /// speed for a rally engine; the car's core has no field for it).
 pub const STALL_SPEED_FRACTION: f32 = 0.4;
+/// The starter turns a dead engine over, once it is free of the wheels, until it reaches this speed, rad/s (250 rpm: a
+/// starter spins an engine at 150-250 rpm, `rbr_engine::ecu::FIRE_RPM`'s source `turboford`), and the engine's own
+/// idle control takes it from there. Its torque is a share of the engine's peak torque: it has to beat the compression
+/// and friction drag at cranking speed. Guess (low: no starter figure; the core has none).
+pub const CRANKING_SPEED: f32 = 250.0 * std::f32::consts::TAU / 60.0;
+pub const STARTER_TORQUE_FRACTION: f32 = 0.4;
 /// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
 /// hold the slip there (over this step, against the other torques) is under capacity, and slides at
 /// capacity otherwise. A few rad/s is numerically free at our steps (`notes/vehicle-dynamics-driveline.md`

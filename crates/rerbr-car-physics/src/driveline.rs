@@ -489,6 +489,9 @@ pub struct DriveState {
     /// pedal pressed, or the aid's open clutch); the starter's turning is not modelled, the idle hold lifts it. A
     /// dead engine passes no drive and no idle hold, only its own braking (`DriveState::step`).
     pub running: bool,
+    /// The starter turns the engine over: from a start (a dead engine free of the wheels) until it reaches
+    /// [`defaults::CRANKING_SPEED`].
+    cranking: bool,
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -516,6 +519,7 @@ impl DriveState {
             throttle: 0.0,
             clutch_torque: 0.0,
             running: true,
+            cranking: false,
             shift: None,
             engine,
         }
@@ -533,6 +537,7 @@ impl DriveState {
         self.throttle = 0.0;
         self.clutch_torque = 0.0;
         self.running = true;
+        self.cranking = false;
         self.shift = None;
         self.engine.restart();
     }
@@ -668,8 +673,12 @@ impl DriveState {
         // The engine is free of the wheels in neutral and with no clutch capacity (the pedal in the dead travel);
         // a dead engine starts again then, as a driver's starter would turn it over: the one way a stall ends.
         let free = self.gear == 0 || total_ratio == 0.0 || bite_fraction(control.clutch) == 0.0;
-        if free {
+        if free && !self.running {
             self.running = true;
+            self.cranking = true;
+        }
+        if self.cranking && self.engine_speed >= defaults::CRANKING_SPEED {
+            self.cranking = false;
         }
 
         // Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the
@@ -713,6 +722,13 @@ impl DriveState {
         // A dead engine has no idle hold and no drive: its own braking is all it passes (the model's idle valve
         // would otherwise lift it again, with the throttle shut, on any clutch state).
         let engine_torque = if running { engine_torque } else { engine_torque.min(0.0) };
+        // The starter, while it turns a restarted engine over to cranking speed (an engine that does not fire below
+        // it, as `realistic` does not under 150 rpm, would stay at rest without it).
+        let engine_torque = if self.cranking {
+            engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque
+        } else {
+            engine_torque
+        };
         let engine_pred = (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0);
 
         // The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
