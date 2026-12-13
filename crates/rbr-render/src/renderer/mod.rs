@@ -28,6 +28,7 @@ mod enhance;
 mod frame;
 mod gpu;
 mod gtao;
+mod mesh_grid;
 mod meshes;
 mod mirrors;
 mod motion;
@@ -83,6 +84,8 @@ pub struct Renderer {
     enhance: Enhance,
     frames: [FrameBinding; 3],
     meshes: Vec<GpuMesh>,
+    /// The still meshes by place, for the passes that draw only what is near ([`mesh_grid`]).
+    mesh_grid: mesh_grid::MeshGrid,
     /// The meshes with a draw that casts the car's shadow, in order ([`meshes::casters`]).
     casters: Vec<usize>,
     /// The meshes' shared vertex and index buffers ([`Packing`]).
@@ -469,9 +472,10 @@ impl Renderer {
     /// The car body's model space to stage space this frame.
     pub fn set_car_body(&mut self, model_to_stage: Mat4) {
         self.car_body = Some(model_to_stage);
-        for mesh in &mut self.meshes {
+        for (index, mesh) in self.meshes.iter_mut().enumerate() {
             if let Some(model) = mesh.in_car {
                 mesh.bounds = Some(meshes::placed_box(model_to_stage, model));
+                self.mesh_grid.moved(index);
             }
         }
     }

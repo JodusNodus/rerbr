@@ -326,6 +326,7 @@ impl Renderer {
         let mesh = &mut self.meshes[*slot];
         self.uploads.write(&self.buffers[mesh.slot.buffer].vertices, vertex_offset(mesh.slot), cast_slice(vertices));
         mesh.bounds = bounds.map(|b| (b.center, b.half_extent));
+        self.mesh_grid.moved(*slot);
         mesh.in_car = None;
         if let Some(motion) = &mut self.motion {
             motion.given(*slot, vertices);
@@ -344,6 +345,7 @@ impl Renderer {
         // An empty part draws nothing wherever it is.
         mesh.in_car = bounds.map(|b| (b.center, b.half_extent));
         mesh.bounds = mesh.in_car.map(|model| placed_box(self.car_body.unwrap_or_default(), model));
+        self.mesh_grid.moved(*slot);
         if let Some(motion) = &mut self.motion {
             motion.placed(*slot);
         }
@@ -364,6 +366,7 @@ impl Renderer {
                 let buffer = &self.buffers[mesh.slot.buffer].vertices;
                 self.uploads.write(buffer, vertex_offset(mesh.slot), cast_slice(&vertices));
                 mesh.bounds = mesh_bounds(&vertices).map(|b| (b.center, b.half_extent));
+                self.mesh_grid.moved(slot);
                 if let Some(motion) = &mut self.motion {
                     motion.given(slot, &vertices);
                 }
@@ -399,6 +402,7 @@ impl Renderer {
                 cast_slice(&vertices),
             );
             mesh.bounds = mesh_bounds(&vertices).map(|b| (b.center, b.half_extent));
+            self.mesh_grid.moved(slot);
             base.current_pose = Some(pose);
             if let Some(motion) = &mut self.motion {
                 motion.given(slot, &vertices);

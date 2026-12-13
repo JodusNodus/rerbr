@@ -2804,6 +2804,27 @@ stages (unbiased ground, dense textures, scenery off the road); retail and RSF g
 Not packaged: the download takes Real-ESRGAN v0.2.5.0's release zip (macOS universal, Linux and Windows x86_64; none for ARM Linux) and the
 model's ncnn files from upscayl/custom-models at 500e6a0, each checked by SHA-256.
 
+### Mesh grid and the car's moving parts (2026-12-13)
+
+DiRT Rally 2.0 Spain 01 live (autopilot, cockpit, i20, dry 10:00, every option at its most, 1688x1356 window, RX 9060 XT)
+was CPU-bound: GPU busy about 7.5 ms and idle 4 to 7 ms a frame, waiting for the main thread. Per frame the passes'
+mesh loops over all 37,000 meshes cost the main thread the surroundings cube face's 1.37 of its 1.48 ms, the main
+view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-log` spans, since removed).
+- `renderer/mesh_grid.rs`: the still meshes (bounds never given anew: the car's parts, crew, interactive props and
+  characters mark themselves moved and are always looked at) in 128 m ground cells by box centre, boxes over 256 m
+  always looked at. The surroundings cube, the probes and the mirrors look at the cells within their reach, the sun's
+  layers at those under their map's box; the main view tests the still boxes, kept side by side, against its frustum
+  before touching a mesh. The rule (every box reaching the rectangle is listed) has a unit test.
+- `Playback::apply` places the moving car parts (4 wheels of 6816 vertices, discs, steering wheel, hung doors: 39,000
+  vertices) in parallel (rayon): `scene update` 2.28 to 1.82 ms.
+- Replay spans, before -> after: surroundings cube face 1.60 -> 0.39 ms, sun cascades (shadow thread) 1.58 -> 0.74,
+  render 8.24 -> 7.42, scene update 2.28 -> 1.82. Live, one 90 s run each: 82.1 -> 94.6 fps (frame mean 12.19 -> 10.58
+  ms, median 11.84 -> 9.96). Frames identical (RMSE 0) with the grid on and off: the replay at 9 s cockpit and chase,
+  and the shots `day-621-i20-cockpit`, `golden-532-fiesta-chase`, `day-joux-verte-celica-chase`,
+  `golden-dr2-north-fork-i20-flyby`.
+- Left: the main view's draw encoding (`scene` 2.2 ms) and `finish scene commands` (1.2 ms) grow with the draws;
+  recording static draws once (render bundles) or on several threads is the next step, a larger change.
+
 ## Lighting sheet
 
 `scripts/light-sheet.py --a VIEWER [--b VIEWER] --out DIR [--quick]` (documents its views, hours, weathers and

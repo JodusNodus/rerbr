@@ -60,6 +60,7 @@ impl Renderer {
         frame_view: FrameView<'_>,
     ) -> FrameStats {
         self.scene_args_used.set(0);
+        self.mesh_grid.refresh(&self.meshes);
         let (view_projection, sky_view_projection) = frame_view.matrices();
         let first = frame_view.first;
         self.switch_view(frame_view.index);
@@ -153,6 +154,7 @@ impl Renderer {
             let casting = || {
                 first.then(|| Casting {
                     meshes: &self.meshes,
+                    grid: self.mesh_grid.ready(self.meshes.len()).then_some(&self.mesh_grid),
                     buffers: &self.buffers,
                     sun: &self.sun,
                     queue: &self.queue,
@@ -919,11 +921,39 @@ impl Renderer {
     /// The meshes `view` shows of `view_projection`, each with its distance for the level of detail: the distance to the
     /// box centre (`Lod`); a mesh with no bounds has no levels.
     fn shown(&self, view_projection: Mat4, view: View, stats: &mut FrameStats) -> Vec<(&GpuMesh, f32)> {
+        // The views with a reach look at the meshes near the eye alone ([`mesh_grid`]): the rest lie past it.
+        let reach = match view {
+            View::Surroundings | View::Probe => Some(CELL_REACH),
+            View::Mirror { .. } => Some(super::mirrors::REACH),
+            View::Main | View::Reflection => None,
+        };
+        let eye = camera::eye(view_projection);
+        match reach.filter(|_| self.mesh_grid.ready(self.meshes.len())) {
+            Some(reach) => {
+                let near = self.mesh_grid.around(eye, reach);
+                self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, stats)
+            }
+            None if self.mesh_grid.ready(self.meshes.len()) => {
+                let near = self.mesh_grid.in_frustum(&Frustum::from_view_projection(view_projection));
+                self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, stats)
+            }
+            None => self.shown_of(self.meshes.iter(), view_projection, view, stats),
+        }
+    }
+
+    /// [`Renderer::shown`] among `meshes`.
+    fn shown_of<'a>(
+        &'a self,
+        meshes: impl Iterator<Item = &'a GpuMesh>,
+        view_projection: Mat4,
+        view: View,
+        stats: &mut FrameStats,
+    ) -> Vec<(&'a GpuMesh, f32)> {
         let with_car = view.with_car();
         let eye = camera::eye(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let mut shown = Vec::new();
-        for mesh in self.meshes.iter().filter(|mesh| mesh.shown_in(view)) {
+        for mesh in meshes.filter(|mesh| mesh.shown_in(view)) {
             if !with_car && mesh.draws.iter().any(|draw| draw.bind.shade.is_some()) {
                 continue;
             }

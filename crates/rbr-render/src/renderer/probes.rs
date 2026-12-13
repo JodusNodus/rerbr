@@ -96,6 +96,7 @@ impl Renderer {
         if !self.has_probes() {
             return 0;
         }
+        self.mesh_grid.refresh(&self.meshes);
         let start = std::time::Instant::now();
         let r = &self.surroundings;
         let size = size_of::<FrameUniform>() as u64;

@@ -211,7 +211,7 @@ pub(super) fn bake(
     dispatch(&mut encoder, &clear, &clear_groups);
     queue.submit([encoder.finish()]);
     // Every vertex's share of the sun first: the surfaces drawn next reach into the tiles around theirs.
-    let casting = Casting { meshes, buffers, sun: &sun_maps, queue };
+    let casting = Casting { meshes, grid: None, buffers, sun: &sun_maps, queue };
     for batch in tiles.touched.chunks(BATCH) {
         let batch_matrices = batch_maps(batch, toward, sky_occlusion::SIZE, 0.0);
         let mut encoder = device.create_command_encoder(&Default::default());
