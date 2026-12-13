@@ -24,7 +24,8 @@ struct Sky {
     // x Mie's anisotropy g, y the aerial table's reach, km, z the tables' gain (they stay in half floats after dusk),
     // w 1 under an overcast sky (`Atmosphere::overcast`): then the sky is the cloud deck's (`overcast_light`).
     shape: vec4<f32>,
-    // y the cloud cover (0 to 1), z how far the stage's ambient sky light goes to grey (`Atmosphere::sky_tint`).
+    // y the cloud cover (0 to 1), z how far the stage's ambient sky light goes to grey (`Atmosphere::sky_tint`), w the
+    // ambient's share (`Atmosphere::ambient_share`).
     level: vec4<f32>,
     // Once the sun is down, the moon's light square on, lux, and w the sine of its elevation (`skylight::moon_light`);
     // the night sky's light on up-facing ground, lux (`moonlit`).
@@ -689,6 +690,7 @@ fn day_light(e_sky: vec3<f32>, e_horizon: vec3<f32>, sun: vec3<f32>) -> array<ve
     if (sky.level.z > 0.0) {
         shade = mix(shade, vec3<f32>(dot(shade, LUMA)), sky.level.z);
     }
+    shade *= sky.level.w;
     var sun_out = sun_light * balance * gain;
     if (sky.sun_tint.w > 0.0 && sky.to_sun.y >= 0.0) {
         sun_out *= sky.sun_tint.rgb;

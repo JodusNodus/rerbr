@@ -64,6 +64,8 @@ pub struct Atmosphere {
     /// How much of the sky's colour the stage's ambient keeps, 0 its luminance in grey to 1 ours (a converted stage's
     /// `[ReRbrAir]` `sky_tint`, for bakes that carry their own ambient), else 1.
     pub sky_tint: Option<f32>,
+    /// The sky's ambient light as a share of ours (a converted stage's `[ReRbrAir]` `ambient`), else 1.
+    pub ambient_share: Option<f32>,
     /// A converted stage's `[ReRbrAir]` grade, on top of the weather's (`post::conditions`): the saturation and the
     /// exposure scale, and the sun's tint of unit luminance (`skylight::sky_uniform`); absent leaves the frame as it was.
     pub saturation: Option<f32>,
@@ -296,6 +298,7 @@ impl Default for Atmosphere {
             climate: crate::skylight::Climate::default(),
             mist: None,
             sky_tint: None,
+            ambient_share: None,
             saturation: None,
             exposure: None,
             sun_tint: None,
