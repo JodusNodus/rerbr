@@ -219,7 +219,7 @@ fn lap_line(route: &Route) -> Result<(route::Lap, Line, f64, f64, Vec<f64>), Str
     Ok((lap, ring, start, finish, splits))
 }
 
-/// The hulls of the route's solid props (`objects::Shape::solid`) placed at their instances, as collision triangles with
+/// The hulls of the route's solid props (`objects::Entity::solid`) placed at their instances, as collision triangles with
 /// no surface yet; none where the route has no `objects.ens`.
 fn solid_props(route: &Route, control: &Control) -> Result<Vec<Triangle>, String> {
     if !route.has("objects.ens") {
@@ -229,9 +229,11 @@ fn solid_props(route: &Route, control: &Control) -> Result<Vec<Triangle>, String
     let mut out = Vec::new();
     let (mut solid, mut small, mut soft) = (0, 0, 0);
     for instance in &layout.instances {
-        for shape in &layout.entities[instance.entity].shapes {
-            let hull = if shape.solid() { solid::triangles(shape, &instance.matrix) } else { Vec::new() };
-            match (shape.solid(), hull.is_empty()) {
+        let entity = &layout.entities[instance.entity];
+        for shape in &entity.shapes {
+            let is_solid = entity.solid(shape);
+            let hull = if is_solid { solid::triangles(shape, &instance.matrix) } else { Vec::new() };
+            match (is_solid, hull.is_empty()) {
                 (true, false) => solid += 1,
                 (true, true) => small += 1,
                 (false, _) => soft += 1,
@@ -240,7 +242,7 @@ fn solid_props(route: &Route, control: &Control) -> Result<Vec<Triangle>, String
         }
     }
     control.say(&format!(
-        "{solid} solid hulls ({} triangles), {small} lower than {} m, {soft} that give way or are vegetation",
+        "{solid} solid hulls ({} triangles), {small} lower than {} m, {soft} that give way, are vegetation or bushes",
         out.len(),
         solid::MIN_RISE
     ));

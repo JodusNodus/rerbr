@@ -231,7 +231,7 @@ mod tests {
                     continue;
                 };
                 let hi = bounds.iter().map(|b| b.1).fold([f32::MIN; 3], |a, b| std::array::from_fn(|k| a[k].max(b[k])));
-                for shape in entity.shapes.iter().filter(|s| s.solid()) {
+                for shape in entity.shapes.iter().filter(|s| entity.solid(s)) {
                     let (v, _) = hull(&shape.hull, true);
                     let c = mesh::point(&shape.matrix, [0.; 3]);
                     checked += 1;
@@ -247,6 +247,41 @@ mod tests {
             }
             eprintln!("{}: {checked} solid hulls checked, {} off: {off:?}", route.id(), off.len());
             assert!(checked > 50 && off.len() * 50 <= checked, "{off:?}");
+        }
+    }
+
+    /// No bush of the sample routes (either game) is written solid, and their trees still are. Counts of placed hull
+    /// instances over `objects::read`, before (the shape's own rule) and after (the entity's).
+    #[test]
+    fn no_bush_of_the_sample_routes_is_solid_and_trees_still_are() {
+        for route in crate::objects::tests::sample_routes() {
+            let layout = crate::objects::read(&route).unwrap();
+            let mut inst = std::collections::HashMap::new();
+            for i in &layout.instances {
+                *inst.entry(i.entity).or_default() += 1;
+            }
+            let (mut bush_before, mut bush_after, mut tree_after) = (0usize, 0usize, 0usize);
+            for (ei, entity) in layout.entities.iter().enumerate() {
+                let n = inst.get(&ei).copied().unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                for shape in &entity.shapes {
+                    if shape.solid() && (entity.bush() || entity.small()) {
+                        bush_before += n;
+                    }
+                    if entity.solid(shape) {
+                        if entity.bush() || entity.small() {
+                            bush_after += n;
+                        } else {
+                            tree_after += n;
+                        }
+                    }
+                }
+            }
+            eprintln!("{}: bush hulls solid before {bush_before}, after {bush_after}; other solid hull instances {tree_after}", route.id());
+            assert_eq!(bush_after, 0, "{}: a bush is still solid", route.id());
+            assert!(tree_after > 100, "{}: trees lost their hulls", route.id());
         }
     }
 }

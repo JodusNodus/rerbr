@@ -59,6 +59,39 @@ impl Shape {
     }
 }
 
+impl Entity {
+    /// Whether this entity is a bush, hedge or shrub by its name (`fra_bush_large_01_a.max`, `spn_hedge.max`,
+    /// `ger_tree_bush_01_a.max`): the kind token the artists gave the model, whatever file it draws from.
+    pub fn bush(&self) -> bool {
+        let name = self.name.to_ascii_lowercase();
+        ["bush", "hedge", "shrub"].iter().any(|k| name.contains(k))
+    }
+
+    /// Whether this entity is a small tree by its name (`spn_pine_small.max`, `swe_small_fir_a.max`): a sapling whose
+    /// foliage reaches the ground and whose trunk is a few centimetres of stem the car should brush through.
+    pub fn small(&self) -> bool {
+        self.name.trim_end_matches(".max").split('_').any(|s| s == "small")
+            && self.parts.iter().any(|(f, _)| f.contains("trees"))
+    }
+
+    /// Whether `shape` is written as collision for this entity: [`Shape::solid`], and not a bush's woody hull.
+    ///
+    /// A handful of bush models carry a tree's hull instead of a vegetation one (`fra_bush_large_01_*` and
+    /// `gre_bush_round_01e` on `sSolidTreeBrown`, `ger_tree_bush_01_*` on `sSolidTreeLeafyShort` (DR2) resp.
+    /// `sSolidTreeWood`/`sWood` (DR1), `spn_hedge` on `sSolidTreeLeafy`): a trunk cylinder or a low ball or box the car
+    /// stops on, where every other bush of both games (hundreds of entities) takes a `*Vegetation` hull and is driven
+    /// through. Their foliage reaches the ground (from 0 to 0.8 m, against a real tree's 2 m and up), so they are
+    /// bushes that took a tree's hull, not trees: never solid. The material guard keeps a structural hull on a
+    /// bush-named thing solid (the `gre_rock_scrub_*` rocks are `sStone` whatever their name), and a `_small` sapling
+    /// (`spn_pine_small`, `swe_small_fir_*`: foliage from the ground, trunk r0.07–0.17) likewise. Real trees keep theirs:
+    /// `*_tree_*`, olive, peach, fern and fir trunks are single stems under a canopy that starts metres up.
+    pub fn solid(&self, shape: &Shape) -> bool {
+        shape.solid()
+            && !((self.bush() || self.small())
+                && (shape.material.starts_with("sSolidTree") || shape.material.starts_with("sWood")))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Instance {
     /// Index into [`Layout::entities`].
@@ -316,6 +349,78 @@ pub(crate) mod tests {
         assert_eq!(layout.entities.len(), 1);
         assert_eq!(layout.entities[0].name, "rock.max");
         assert_eq!(layout.instances.len(), 1);
+    }
+
+    #[test]
+    fn bushes_with_a_trees_hull_are_not_solid_and_real_trees_are() {
+        let shape = |material: &str, hull: Hull| Shape {
+            hull,
+            matrix: [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]],
+            material: material.into(),
+            impulse: None,
+        };
+        let entity = |name: &str, shapes: Vec<Shape>| Entity { name: name.into(), parts: Vec::new(), shapes };
+        // The bush models that took a tree's hull (both games): a trunk cylinder, a low ball, a hedge box.
+        for bush in [
+            entity(
+                "fra_bush_large_01_a.max",
+                vec![shape("sSolidTreeBrown", Hull::Cylinder { height: 3.65, radius: 0.37 })],
+            ),
+            entity("gre_bush_round_01e.max", vec![shape("sSolidTreeBrown", Hull::Sphere { radius: 1.7 })]),
+            entity(
+                "ger_tree_bush_01_a.max",
+                vec![shape("sSolidTreeLeafyShort", Hull::Cylinder { height: 5.02, radius: 0.50 })],
+            ),
+            entity("ger_tree_bush_01_b.max", vec![shape("sWood", Hull::Cylinder { height: 5.10, radius: 0.10 })]),
+            entity("spn_hedge.max", vec![shape("sSolidTreeLeafy", Hull::Box([4.05, 1.89, 1.75]))]),
+            Entity {
+                name: "spn_pine_small.max".into(),
+                parts: vec![("trees.pssg".into(), "default".into())],
+                shapes: vec![shape("sSolidTreeWood", Hull::Cylinder { height: 4.66, radius: 0.17 })],
+            },
+            Entity {
+                name: "swe_small_fir_b.max".into(),
+                parts: vec![("trees.pssg".into(), "default".into())],
+                shapes: vec![shape("sSolidTreeLeafyShort", Hull::Cylinder { height: 3.53, radius: 0.07 })],
+            },
+        ] {
+            assert!(bush.bush() || bush.small(), "{}", bush.name);
+            assert!(bush.shapes.iter().all(|s| !bush.solid(s)), "{}", bush.name);
+        }
+        // A bush on a vegetation hull was never solid, and a structural hull on a bush-named rock stays solid.
+        let veg = entity("spn_bush_round_01c.max", vec![shape("sSoftVegetation", Hull::Sphere { radius: 0.73 })]);
+        assert!(!veg.shapes[0].solid());
+        let rock = entity("gre_rock_scrub_small.max", vec![shape("sStone", Hull::Box([0.54, 0.32, 0.60]))]);
+        assert!(rock.shapes.iter().all(|s| rock.solid(s)));
+        // A small hut is not a sapling: drawn from objects, its walls stay solid.
+        let hut = Entity {
+            name: "fin_hut_small_a.max".into(),
+            parts: vec![("objects.pssg".into(), "default".into())],
+            shapes: vec![shape("sWood", Hull::Box([2., 2., 2.]))],
+        };
+        assert!(!hut.small() && hut.shapes.iter().all(|s| hut.solid(s)));
+        // Real trees keep their trunks: olive, peach, fern, fir.
+        for tree in [
+            entity(
+                "spn_tree_olive_a.max",
+                vec![shape("sSolidTreeLeafyShort", Hull::Cylinder { height: 3.98, radius: 0.25 })],
+            ),
+            entity(
+                "spn_tree_peach_a.max",
+                vec![shape("sSolidTreeLeafyShort", Hull::Cylinder { height: 0.90, radius: 0.16 })],
+            ),
+            entity(
+                "tree_fern_01_a.max",
+                vec![shape("sSolidPalmShortTree", Hull::Cylinder { height: 3.25, radius: 0.22 })],
+            ),
+            entity(
+                "fra_tree_medium_01_a.max",
+                vec![shape("sSolidTreeBrown", Hull::Cylinder { height: 4.95, radius: 0.20 })],
+            ),
+        ] {
+            assert!(!tree.bush(), "{}", tree.name);
+            assert!(tree.shapes.iter().all(|s| tree.solid(s)), "{}", tree.name);
+        }
     }
 
     #[test]
