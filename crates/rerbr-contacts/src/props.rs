@@ -363,7 +363,7 @@ impl Props {
         let mut out = Vec::new();
         let on = |c: Contact| Contact { body: Some(k as u32), ..c };
         for (v, &now) in p.hull.vertices.iter().enumerate() {
-            out.extend(ground_contact(now, Some(p.prev[v]), &tris, p.reach).map(on));
+            out.extend(ground_contact(now, Some(p.prev[v]), &tris, p.reach, None).map(on));
         }
         for (index, hull) in scenery.near(low, high) {
             out.extend(pierce(&p.hull, hull, Source::Hull(index)).into_iter().map(on));
@@ -448,12 +448,12 @@ pub(crate) fn pierce(a: &Hull, b: &Hull, source: Source) -> Vec<Contact> {
     let ((_, b_high), (a_low, _)) = (span(b, n), span(a, n));
     let mut out: Vec<Contact> = Vec::new();
     for &p in &a.vertices {
-        if inside_hull(b, p).is_some() {
+        if inside_hull(b, p, None).is_some() {
             out.push(Contact::new(p, n, (b_high - n.dot(p)).max(0.0), source));
         }
     }
     for &p in &b.vertices {
-        if inside_hull(a, p).is_some() {
+        if inside_hull(a, p, None).is_some() {
             out.push(Contact::new(p, n, (n.dot(p) - a_low).max(0.0), source));
         }
     }

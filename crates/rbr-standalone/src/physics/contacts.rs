@@ -54,6 +54,8 @@ pub struct Contacts {
     scenery: Arc<Scenery>,
     props: Props,
     prev: Option<BoxShape>,
+    /// The normals the box's points were pushed along at the last step: each keeps its side.
+    held: rerbr_contacts::Held,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
 }
@@ -67,6 +69,7 @@ impl Contacts {
     /// poses.
     pub fn reset(&mut self) {
         self.prev = None;
+        self.held = [None; 26];
         self.props.reset();
         self.last = StepContacts::default();
     }
@@ -89,8 +92,9 @@ impl Contacts {
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
         let mut contacts = {
             let props = self.props.near(low, high);
-            rerbr_contacts::find(&now, self.prev.as_ref(), &self.ground, &self.scenery, &props)
+            rerbr_contacts::find_held(&now, self.prev.as_ref(), &self.held, &self.ground, &self.scenery, &props)
         };
+        self.held = rerbr_contacts::held(&contacts);
         rerbr_contacts::ground_frictions(&mut contacts, world);
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
         let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
