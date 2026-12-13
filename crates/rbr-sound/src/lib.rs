@@ -121,8 +121,8 @@ pub struct Models {
     /// The car's FMOD bank, playing instead of the 1.02 engine, turbo and transmission voices (`fmod`, ours).
     /// A car without its own bank gets the default engine bank here instead (`default_bank`).
     pub fmod: Option<FmodCar>,
-    /// The extras' cues (ours, [`cues`]); `None` without their recordings (the install's bank), so nothing of them
-    /// is commanded.
+    /// The extras' cues (ours, [`cues`]); `None` without their recordings (`CarBank::install_only`, the pure 1.02 bank), so
+    /// nothing of them is commanded.
     pub cues: Option<Cues>,
     /// The frame's context ([`Models::set_context`]).
     context: Context,
@@ -669,8 +669,10 @@ mod tests {
             assert!(played(e), "{e:?}");
         }
         if data.audio_dat().is_some() {
-            let retail = CarBank::load_with(&data, 0, false).unwrap();
+            let retail = CarBank::install_only(&data, 0).unwrap();
             assert!(Models::new(&retail, Sky::default(), Vec::new()).cues.is_none());
+            let played = CarBank::load(&data, 0).unwrap();
+            assert!(Models::new(&played, Sky::default(), Vec::new()).cues.is_some(), "the install's bank plays the perfect extras");
         }
     }
 

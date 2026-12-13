@@ -15,7 +15,7 @@ fn every_car_bank_loads_with_the_codriver() {
     for car in 0..8 {
         let bank = CarBank::load(&data, car).unwrap_or_else(|e| panic!("car {car}: {e}"));
         assert!(bank.surfaces.iter().flatten().all(|w| !w.samples.is_empty()), "car {car}: a surface loop is empty");
-        assert_eq!((bank.offroad.len(), bank.ranged.len(), bank.screams.len()), (7, 20, 2));
+        assert_eq!((bank.offroad.len(), bank.ranged.len(), bank.screams.len()), (7, 20, 3));
         assert!(!bank.go.samples.is_empty());
         let counts =
             [&bank.grus, &bank.squeaks, &bank.bottomings, &bank.exhaust_pops, &bank.pops, &bank.bangs].map(Vec::len);

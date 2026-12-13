@@ -3,7 +3,8 @@
 Recordings embedded in `rbr-sound` (`data.rs`, `include_bytes!`) for the water sounds (`tyre::Water`), the
 windscreen's wipers, splats and in-car rain (`data::GlassBank`), the bump stops' knocks (`suspension.rs`), the body's
 scrape (`impact.rs`), the tyres' squeal on tarmac (`tyre.rs`) and the verge (`verge.rs`, from the ElevenLabs set),
-which play install or not; the disc-less fill of the retail voices when `audio.dat` is absent or `RERBR_OUR_SOUNDS=1`
+which play install or not, as do the voices the user labelled perfect (`data.rs` `replace_perfect`, `notes/sound.md`
+"Ours for everyone"); the disc-less fill of the retail voices when `audio.dat` is absent or `RERBR_OUR_SOUNDS=1`
 (`data.rs` `without_audio_dat`): the ElevenLabs set (`sounds/elevenlabs/`, below), plus the siren and the engine fire
 (`scripts/make-discless-world.py`); and the
 default engine banks (`default_bank.rs` `sounds/engines/`, OGG Vorbis, built by `scripts/engine-banks/render.py`).

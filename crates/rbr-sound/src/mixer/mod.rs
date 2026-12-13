@@ -1211,7 +1211,7 @@ mod tests {
         mixer.render(&mut out);
         assert!(out.iter().any(|s| s != &[0.0; 2]) && out.iter().flatten().all(|s| s.is_finite()));
         if data.audio_dat().is_some() {
-            let mut retail = Mixer::new(&CarBank::load_with(&data, 0, false).unwrap(), 44_100, 1.0);
+            let mut retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, 1.0);
             retail.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Thunder)]);
             assert!(retail.extra_loops.is_empty() && retail.extra_playing.is_empty());
         }
@@ -1234,7 +1234,7 @@ mod tests {
         mixer.apply(&[Command::Inside(true)]);
         assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
         if data.audio_dat().is_some() {
-            let retail = Mixer::new(&CarBank::load_with(&data, 0, false).unwrap(), 44_100, 1.0);
+            let retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, 1.0);
             assert!(retail.extra_loops.is_empty());
             assert!(retail.banks.grus_inside.is_empty());
         }

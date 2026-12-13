@@ -530,7 +530,7 @@ candidates the user has not chosen (not embedded).
 - `RERBR_OUR_SOUNDS=1` (`data::our_sounds`, read once): our set plays with `audio.dat` present; the install's
   `.eng` engine, the car's filter, the amps and `Ingame.ini` distances stay, and the school's voice and the service
   park still come from `audio.dat` (no replacement). The launcher's children inherit it.
-- With `audio.dat` and no switch the retail path is unchanged away from the verge: SHA256-identical renders main
+- Until 2026-12-13 ("Ours for everyone", below), with `audio.dat` and no switch the retail path was unchanged away from the verge: SHA256-identical renders main
   against the branch (60 s each: tanner-damage chase and cockpit, gravel impreza03 chase, wet corolla cockpit; no
   verge contacts). With nine scripted contacts (tanner-corolla, `--verge`) the renders match main up to the first
   contact; the verge alone (the render minus the drive without contacts) sits 15 to 30 dB under the mix before and
@@ -568,9 +568,9 @@ install's voices, and per file:
 
 ## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
 
-Sounds 1.02 has no voice for, on one path. Our set only: a bank from the install's `audio.dat` has no extras, runs no
-cue and plays as before (SHA256-identical renders main against the branch, tanner-damage in the car and gravel
-impreza03 chase, 60 s each).
+Sounds 1.02 has no voice for, on one path. Until 2026-12-13 our set only (a bank from the install's `audio.dat` had no extras, ran no
+cue and played as before: SHA256-identical renders main against the branch, tanner-damage in the car and gravel
+impreza03 chase, 60 s each); now the install's bank has them all but `Mud` ("Ours for everyone").
 
 - `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
   volume option). The files are embedded, so a row without its file does not build; a test holds every file to a
@@ -736,6 +736,21 @@ or tyres). `--redump` after a sound changes.
   and pops (ring 0.06-0.11 s against 0.02-0.05), snow roll (334 Hz against 189), stones (5.0 kHz against 3.8), grunts (0.36 s,
   0.6 kHz against 0.95 s, 1.5 kHz), birds, bird hit, off-road knocks (2.6 dB under by RMS); the default engine banks sit 4 dB under
   the `.eng` by RMS and darker (156-292 Hz against 419). Everything else is within the flags' limits or has no 1.02 counterpart.
+
+## Ours for everyone: the voices labelled perfect (2026-12-13)
+
+The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labelled yet). `CarBank::load` with the install's
+`audio.dat` and no switch plays ours in place of 1.02's for the perfect voices, and no fallback to 1.02's sample
+(`CarBank::replace_perfect`; `CarBank::install_only` is the pure install, the listening page's 1.02 column). Test
+`the_install_plays_ours_for_the_perfect_voices_only` lists both sides.
+- Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles, grunts,
+  wind, birds, bird hit; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
+  already); the extras but `Mud` (`extras::NOT_YET`, labelled bad), so their cues run on every install.
+- Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); blow-off valve, pops, bangs, engine fire, gravel and
+  snow loops, siren, helicopter, start beep (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
+  and the mix come from the install as before.
+- Labelled bad with nothing of 1.02's to play, so ours still plays: puddle splashes, body scrape, the wipers' glass strokes and the
+  windscreen splats. The `RERBR_OUR_SOUNDS=1` and disc-less banks are unchanged: our set for every voice.
 
 ## Open
 
