@@ -457,6 +457,17 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   stone walls to mush. A uv test (projected from above or not) failed: the banks' uvs follow their faces, the
   streaks are painted in. 135's cockpit bank loses its smears for mottled grass (Clio, 19:30, frame 4900; the gate
   keeps 92 to 100 % of it); scene pass 1080p 3.66 to 3.75 ms there; Sardian byte-identical, banks elsewhere calmer.
+  Upright faces (2026-12-13, #17 "vertical textures are not rendered properly"): the window's structure and the one-level
+  blur still ran on a facade's or a wall's vertical faces (`steep` 1: Sardian's window bands plaid, its cladding seams
+  smeared, dry-stone walls and house walls blurred). `terrain_keep` takes them off where the texture's bank share is
+  0: a face within about 6 degrees of vertical keeps none, past 17 all; a bank texture (share 1) and every leaning
+  face are untouched. Why not per texture: a survey of 20,238 near-ground textures over 542 stages (RSF and BTB) shows
+  no clean cut (buildings 0.3 to 1.0 of their area vertical, gravel and rock banks 0.1 to 0.4, pitched roofs between),
+  and ground atlases do hold 3 to 8 % vertical faces. The 49 reference shots against main's build: 30
+  byte-identical, 19 differ in small patches (Sardian RMSE 1.3 to 1.5 %, the rest under 0.7 %); diffs and crops of 8
+  of them (Sardian x2, 621, Gabiria x2, Semetin, Akina, Joux Verte) show facades, house and stone walls, fences and
+  barriers sharper, trunks and ground unchanged; Sardian's facade matches the detail-off render by eye. Pitched
+  roofs keep the bank path (share 1 where all their faces lean): not looked at.
 
 ## Atmosphere and sky
 
