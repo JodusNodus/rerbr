@@ -728,6 +728,9 @@ kept by ear, not judged). The statuses are this note's verdicts and the measurem
 both banks play the same (verge, water, knocks, scrape, glass, co-driver, tarmac squeal) is listed as ours only. The engine is
 1.02's `.eng` against each default bank over a sweep and a lift, in the car and outside, through the real mixer (no turbo, whine
 or tyres). `--redump` after a sound changes.
+- The user's labels (2026-12-13): each voice, and each default engine bank, takes perfect (replace the sound for everyone), ok (not
+  yet) or bad (needs a new sound), saved to `labels.json` beside the dump through the server (`POST /label`, JSON only) with a hash
+  of the sound it was given for; a label on a sound that changed since shows dashed and counts as none. `--report` lists them.
 - Measured, not heard: not right yet: fire (centroid 718 Hz against 1.02's 135), siren (587 Hz tone against 1204 and 903), squeaks
   (20 dB more at 1 kHz than the chirps), start beep (993 Hz against 653, 4.8 dB under); weaker: gears, driveshafts, dog rings
   and pops (ring 0.06-0.11 s against 0.02-0.05), snow roll (334 Hz against 189), stones (5.0 kHz against 3.8), grunts (0.36 s,

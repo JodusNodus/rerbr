@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
 """The listening page: 1.02's sounds against ours, measured, with comments, served locally.
 
-    scripts/sound-listen.py DIR [--host ADDR] [--port N] [--no-serve] [--table]
+    scripts/sound-listen.py DIR [--host ADDR] [--port N] [--no-serve] [--table] [--report]
 
 DIR is `cargo run --release -p rbr-sound --example listen -- DIR` (scripts/sound-listen.sh does both). Writes
 DIR/index.html from DIR/manifest.tsv, the WAVs and scripts/sound-listen-notes.tsv (the comments), then serves DIR on
 ADDR (default 127.0.0.1; an address of another interface, or 0.0.0.0, shows the install's samples to that network: no login). The measurements are on the WAVs: level (RMS, the loudest 50 ms, the peak), length, spectral centroid, the
 dominant pitch of a tonal sound and the octave bands' shares of the energy; a flag says where ours is far from 1.02's.
 Nobody's ears are in them: a voice the notes do not say was listened to stays "not judged by ear".
+
+Your labels: each voice (the engine: each default bank) takes one of perfect (replace the sound for everyone), ok (not
+yet) or bad (needs a new sound). The page saves them to DIR/labels.json through the server, with a hash of the sound
+they were given for, so a label on a sound that has changed since shows as old and counts as none. `--report` lists
+them by label.
 """
 
 import argparse
 import csv
+import datetime
 import functools
+import hashlib
 import html
 import http.server
 import json
 import math
+import re
 import sys
+import threading
 import wave
 from collections import defaultdict
 from pathlib import Path
@@ -32,6 +41,7 @@ STATUS = {
     "kept": "kept by ear",
     "unjudged": "not judged by ear",
 }
+LABELS = {"perfect": "replace the sound for everyone", "ok": "not yet", "bad": "needs a new sound"}
 # The engine's scenes in the order the page lists them, and the banks: the install's .eng first.
 SCENES = [
     ("inside-sweep", "In the car, idle to 8000 rpm and back"),
@@ -226,13 +236,23 @@ def chips(files, side):
     )
 
 
-def voice_html(vid, v, note):
+def revision(directory, files):
+    """A short hash of a voice's samples: a label is for this version of the sound."""
+    return hashlib.sha1(b"".join((directory / f).read_bytes() for _, f in files)).hexdigest()[:8]
+
+
+def label_buttons(vid, rev):
+    buttons = "".join(f'<button data-label="{k}" title="{html.escape(t)}">{k}</button>' for k, t in LABELS.items())
+    return f'<span class="labels" data-id="{html.escape(vid)}" data-rev="{rev}">{buttons}</span>'
+
+
+def voice_html(vid, v, note, rev):
     status, when, comment = note
     retail, ours = v["retail_m"], v["ours_m"]
     measured = flags(retail, ours) if retail and ours else []
     badge = "ours only, " * (not v["retail"]) + STATUS[status]
     out = [f'<article class="voice {status}" data-status="{status}" id="{html.escape(vid)}">']
-    out.append(f'<h3>{html.escape(v["title"])} <span class="badge {status}">{badge}</span></h3>')
+    out.append(f'<div class="head"><h3>{html.escape(v["title"])} <span class="badge {status}">{badge}</span></h3>{label_buttons(vid, rev)}</div>')
     if when:
         out.append(f'<p class="when">{html.escape(when)}</p>')
     if comment:
@@ -250,7 +270,7 @@ def voice_html(vid, v, note):
     return "".join(out)
 
 
-def engine_html(voices, note):
+def engine_html(voices, note, revs):
     """The engine as a table: a row a scene, a column the install's .eng and each default bank."""
     rows = []
     for index, label in SCENES:
@@ -268,7 +288,10 @@ def engine_html(voices, note):
             )
         rows.append(f"<tr><th>{html.escape(label)}</th>{''.join(cells)}</tr>")
     status, when, comment = note
-    head = "".join(f"<th>{html.escape(n)}</th>" for _, n in ENGINES)
+    head = "".join(
+        f"<th>{html.escape(n)}" + (f"<br>{label_buttons(vid, revs[vid])}" if vid in revs else "") + "</th>"
+        for vid, n in ENGINES
+    )
     return (
         f'<article class="voice {status}" data-status="{status}" id="engine"><h3>Engine <span class="badge {status}">{STATUS[status]}</span></h3>'
         f'<p class="when">{html.escape(when)}</p><p class="comment">{html.escape(comment)}</p>'
@@ -299,6 +322,10 @@ table.engine{border-collapse:collapse;margin-top:.6rem;width:100%}.engine th,.en
 .engine th{color:var(--dim);font-weight:600;font-size:.8rem}.engine .m{display:block}
 #bar{position:fixed;left:0;right:0;bottom:0;background:#0e1013;border-top:1px solid var(--line);padding:.5rem 1.5rem;display:flex;gap:1rem;align-items:center}
 #bar audio{flex:1;height:32px}#now{color:var(--dim);font-size:.85rem;min-width:18ch}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap}
+.labels{display:inline-flex;gap:.3rem}.labels button{background:#252b33;color:var(--text);border:1px solid var(--line);border-radius:4px;padding:.1rem .6rem;cursor:pointer;font:inherit;font-size:.8rem}
+.labels button.on{color:#001;font-weight:600}.labels [data-label=perfect].on{background:var(--kept)}.labels [data-label=ok].on{background:var(--weak)}.labels [data-label=bad].on{background:var(--off)}
+.labels.stale button.on{opacity:.45;outline:1px dashed var(--text)}.engine .labels{margin-top:.3rem}.legend{color:var(--dim);font-size:.85rem;margin:.2rem 0}
 @media(max-width:800px){.pair{grid-template-columns:1fr}}
 """
 
@@ -316,16 +343,48 @@ function play(chip) {
 }
 document.addEventListener('click', e => { const c = e.target.closest('.chip'); if (c) play(c); });
 audio.addEventListener('ended', () => { if (current) current.classList.remove('playing'); current = null; });
-document.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => {
-  b.classList.toggle('on');
-  const on = [...document.querySelectorAll('.filters button.on')].map(x => x.dataset.status);
-  document.querySelectorAll('.voice').forEach(v => v.hidden = on.length > 0 && !on.includes(v.dataset.status));
+let saved = {};
+const controls = () => [...document.querySelectorAll('.labels')];
+const effective = el => { const l = saved[el.dataset.id]; return l && l.rev === el.dataset.rev ? l.label : null; };
+function refilter() {
+  const on = k => new Set([...document.querySelectorAll(`.filters button.on[data-${k}]`)].map(x => x.dataset[k]));
+  const status = on('status'), lab = on('lab');
+  document.querySelectorAll('.voice').forEach(v => {
+    const labels = [...v.querySelectorAll('.labels')].map(el => effective(el) || 'none');
+    v.hidden = (status.size > 0 && !status.has(v.dataset.status)) || (lab.size > 0 && !labels.some(l => lab.has(l)));
+  });
   document.querySelectorAll('section').forEach(s => s.hidden = !s.querySelector('.voice:not([hidden])'));
-}));
+}
+function paint() {
+  const counts = {perfect: 0, ok: 0, bad: 0, none: 0};
+  for (const el of controls()) {
+    const entry = saved[el.dataset.id], cur = effective(el);
+    el.classList.toggle('stale', !!entry && !cur);
+    el.querySelectorAll('button').forEach(b => b.classList.toggle('on', !!entry && b.dataset.label === entry.label));
+    counts[cur || 'none']++;
+  }
+  for (const k in counts) document.getElementById('n-' + k).textContent = counts[k];
+  refilter();
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.labels button');
+  if (!b) return;
+  const el = b.parentElement, label = effective(el) === b.dataset.label ? null : b.dataset.label;
+  try {
+    const r = await fetch('label', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: el.dataset.id, rev: el.dataset.rev, label})});
+    if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 80));
+    saved = await r.json();
+    now.textContent = '';
+  } catch (err) { now.textContent = 'not saved: ' + err.message; return; }
+  paint();
+});
+document.querySelectorAll('.filters button').forEach(b => b.addEventListener('click', () => { b.classList.toggle('on'); refilter(); }));
+fetch('labels.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(l => { saved = l; paint(); });
 """
 
 
-def page(groups, notes):
+def page(directory, groups, notes):
     counts = defaultdict(int)
     sections = []
     for group, voices in groups.items():
@@ -335,20 +394,25 @@ def page(groups, notes):
         if group == "Engine":
             engine = notes.get("engine", ("unjudged", "", ""))
             counts[engine[0]] += 1
-            body.append(engine_html(voices, engine))
+            revs = {vid: revision(directory, v["ours"]) for vid, v in voices.items() if vid != "eng"}
+            body.append(engine_html(voices, engine, revs))
         else:
             for vid, v in voices.items():
                 n = notes.get(vid, ("unjudged", "", ""))
                 counts[n[0]] += 1
-                body.append(voice_html(vid, v, n))
+                body.append(voice_html(vid, v, n, revision(directory, v["ours"])))
         sections.append(f"<section><h2>{html.escape(group)}</h2>{''.join(body)}</section>")
     filters = "".join(f'<button data-status="{k}">{label} · {counts[k]}</button>' for k, label in STATUS.items())
+    mine = "".join(f'<button data-lab="{k}">{k} · <span id="n-{k}">0</span></button>' for k in (*LABELS, "none")).replace(">none ·", ">unlabelled ·")
     return f"""<!doctype html><meta charset="utf-8"><title>ReRBR sound: 1.02 against ours</title><style>{CSS}</style>
 <header><h1>ReRBR sound: 1.02's audio.dat against ours</h1>
 <p class="lead">Each voice, the install's samples (amber) and ours (blue). Click a button to play, again to stop. The numbers are measured on the
 files; the comments come from <code>notes/sound.md</code> and those measurements. Nobody has heard a voice unless it says "kept by ear": the
 comments are not ears. Short effects are compared by their loudest 50 ms, loops by RMS. 1.02's clipped, dense bursts (gears, pops, bangs) land
-up to about 6 dB above ours by the loudest 10 ms, the notes' own measure.</p><div class="filters">{filters}</div></header><main>{''.join(sections)}</main>
+up to about 6 dB above ours by the loudest 10 ms, the notes' own measure.</p>
+<p class="legend">Label each voice: <b>perfect</b> means replace the sound for everyone, <b>ok</b> not yet, <b>bad</b> it needs a new sound. Click a label again to clear it.
+Saved on the server. A label on a sound that has changed since shows dashed and counts as unlabelled.</p>
+<div class="filters">{mine}</div><div class="filters">{filters}</div></header><main>{''.join(sections)}</main>
 <div id="bar"><span id="now"></span><audio id="player" controls></audio></div><script>{JS}</script>"""
 
 
@@ -362,15 +426,81 @@ def table(groups):
                 print(f"{'':14s}   ! {f}")
 
 
+class LabelStore:
+    """Your labels, {id: {"label", "rev", "at"}}, kept in DIR/labels.json and written whole on every change."""
+
+    def __init__(self, path, known):
+        self.path, self.known, self.lock = path, known, threading.Lock()
+        self.labels = json.loads(path.read_text()) if path.exists() else {}
+        if not path.exists():
+            self.save()
+
+    def save(self):
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self.labels, indent=1, sort_keys=True) + "\n")
+        tmp.replace(self.path)
+
+    def set(self, vid, label, rev):
+        """Gives voice `vid` a label (None clears it) for the sound `rev`; returns every label."""
+        if vid not in self.known or label not in (*LABELS, None) or not (isinstance(rev, str) and re.fullmatch(r"[0-9a-f]{8}", rev)):
+            raise ValueError("unknown voice, label or revision")
+        with self.lock:
+            if label is None:
+                self.labels.pop(vid, None)
+            else:
+                self.labels[vid] = {"label": label, "rev": rev, "at": datetime.datetime.now().isoformat(timespec="seconds")}
+            self.save()
+            return dict(self.labels)
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
-    """The folder's files, never cached (the page is rebuilt in place)."""
+    """The folder's files, never cached (the page is rebuilt in place), and POST /label."""
+
+    def __init__(self, *args, store, **kwargs):
+        self.store = store
+        super().__init__(*args, **kwargs)
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def do_POST(self):
+        # Only JSON from the page itself: a cross-site form cannot send this type, and a fetch needs our consent.
+        if self.path != "/label":
+            return self.send_error(404)
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.send_error(415)
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 < size <= 4096:
+            return self.send_error(400)
+        try:
+            body = json.loads(self.rfile.read(size))
+            reply = json.dumps(self.store.set(body["id"], body["label"], body["rev"])).encode()
+        except (ValueError, KeyError, TypeError) as e:
+            return self.send_error(400, str(e)[:80])
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(reply)))
+        self.end_headers()
+        self.wfile.write(reply)
+
     def log_message(self, *args):
         pass
+
+
+def report(directory, groups, notes):
+    """Your labels by label, with the voice's note status and whether the sound changed since."""
+    path = directory / "labels.json"
+    labels = json.loads(path.read_text()) if path.exists() else {}
+    titles = {vid: (v["title"], v["ours"]) for voices in groups.values() for vid, v in voices.items() if vid != "eng"}
+    for label, meaning in LABELS.items():
+        mine = sorted((vid for vid, l in labels.items() if l["label"] == label and vid in titles), key=list(titles).index)
+        print(f"\n{label} ({meaning}): {len(mine)}")
+        for vid in mine:
+            title, files = titles[vid]
+            old = "  [sound changed since]" if labels[vid]["rev"] != revision(directory, files) else ""
+            print(f"  {vid:14s} {title}  ({notes.get(vid, ('unjudged',))[0]}, {labels[vid]['at']}){old}")
+    print(f"\nunlabelled: {len(titles) - sum(vid in titles for vid in labels)}")
 
 
 def main():
@@ -380,16 +510,23 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-serve", action="store_true", help="write the page and stop")
     parser.add_argument("--table", action="store_true", help="print the measurements and stop")
+    parser.add_argument("--report", action="store_true", help="print your labels by label and stop")
     args = parser.parse_args()
     groups = load(args.directory)
     measure_all(args.directory, groups)
     if args.table:
         table(groups)
         return
-    (args.directory / "index.html").write_text(page(groups, read_notes()))
+    notes = read_notes()
+    if args.report:
+        report(args.directory, groups, notes)
+        return
+    (args.directory / "index.html").write_text(page(args.directory, groups, notes))
     print(f"sound-listen: {args.directory / 'index.html'}", flush=True)
     if not args.no_serve:
-        handler = functools.partial(Handler, directory=str(args.directory))
+        known = {vid for voices in groups.values() for vid, v in voices.items() if v["ours"] and vid != "eng"}
+        store = LabelStore(args.directory / "labels.json", known)
+        handler = functools.partial(Handler, directory=str(args.directory), store=store)
         with http.server.ThreadingHTTPServer((args.host, args.port), handler) as server:
             print(f"sound-listen: http://{args.host}:{args.port}/ (Ctrl-C to stop)", flush=True)
             try:
