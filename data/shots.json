@@ -456,6 +456,22 @@
   "at": 4800
  },
  {
+  "name": "snow-dr-vargasen2-quattro-flyby",
+  "stage": 1091719,
+  "car": "Audi Sport quattro group B",
+  "view": "flyby",
+  "clock": "11:00",
+  "at": 4600
+ },
+ {
+  "name": "snow-dr-vargasen-gc8-cockpit",
+  "stage": 1091719,
+  "car": "Subaru Impreza GC8 555 GrpA",
+  "view": "cockpit-clean",
+  "clock": "12:00",
+  "at": 2500
+ },
+ {
   "name": "day-dr-hafren-i20r5-flyby",
   "stage": 1728441,
   "car": "Hyundai i20 R5",
