@@ -248,7 +248,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
             let car = physical::build(data, race, &chosen, args.physics.engine)?;
             let trail = args.ffb_tyres.unwrap_or(rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
-            live.set_physical_car(car, &chosen.spec, trail);
+            live.set_physical_car(car, &chosen.spec, trail, physical::aids(race));
             eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
         } else {
             live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;

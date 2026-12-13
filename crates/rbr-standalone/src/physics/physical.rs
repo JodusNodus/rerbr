@@ -25,6 +25,7 @@ use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
+use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::contacts::{Contacts, StageObjects, StepContacts};
 
@@ -168,6 +169,11 @@ fn at_cg(pose: CarPose, cg: [f32; 3], angular_velocity: [f32; 3]) -> CarPose {
     }
 }
 
+/// The aids the race's settings ask for (`race.options.aids`: the player's clutch help and automatic gears).
+pub fn aids(race: &crate::boot::Race) -> Settings {
+    Settings { clutch_help: race.options.aids.clutch_help, auto_gears: race.options.aids.auto_gears }
+}
+
 /// The game's control as the physical car's: NGP's live handler's control ([`rbr_gameplay::control::ngp`]) selects a
 /// gear in NGP's numbers (0 reverse, 1 neutral, 2 first); the driveline selects by the drive's (-1, 0, 1; -1 wraps,
 /// and the driveline's cast back to `i32` recovers it).
@@ -297,6 +303,9 @@ pub struct Physical {
     control: CarControl,
     /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
     contacts: Option<Contacts>,
+    /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
+    /// drives and the closeness tests step the bare car).
+    aids: Aids,
 }
 
 impl Physical {
@@ -321,9 +330,16 @@ impl Physical {
             ffb: None,
             control: CarControl::default(),
             contacts: None,
+            aids: Aids::new(Settings::default()),
         };
         physical.place(settle);
         physical
+    }
+
+    /// The player's driver aids (the race's clutch help and automatic gears) work in front of the car from here on.
+    pub fn with_aids(mut self, settings: Settings) -> Physical {
+        self.aids = Aids::new(settings);
+        self
     }
 
     /// The body collides with the stage from here on: `world`'s ground mesh, the fixed scenery and the props
@@ -378,11 +394,12 @@ impl Physical {
         }
         self.hint = self.line.progress(self.pose().position, self.start_hint);
         self.control = CarControl::default();
+        self.aids.reset();
     }
 
     /// Steps the car under the game's `control` (NGP's gear numbers) for `dt` against `world`; the progress after.
     pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
-        self.control = car_control(control);
+        self.control = self.aids.control(dt, car_control(control), &self.car);
         self.car.step(dt, &self.control, world);
         if let Some(contacts) = self.contacts.as_mut() {
             contacts.step(dt, &mut self.car, world);
@@ -531,11 +548,12 @@ impl Physical {
         state
     }
 
-    /// The input poll's car words: the gear in use in NGP's numbers (2 first); no automatic gearbox.
+    /// The input poll's car words: the gear in use in NGP's numbers (2 first); the automatic gearbox the player's
+    /// settings turned on (which, as NGP's, takes the direct gear actions out of the poll).
     pub fn poll_state(&self) -> rbr_physics::step::read::PollState {
         rbr_physics::step::read::PollState {
             car_missing: false,
-            vcu_enabled: 0,
+            vcu_enabled: u32::from(self.aids.settings().auto_gears),
             gear_in_use: (self.car.drive().gear + 1).max(0) as u32,
         }
     }

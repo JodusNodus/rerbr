@@ -724,8 +724,6 @@ impl Form {
             self.status = reason.to_owned();
             return None;
         }
-        // The physical car has a manual gearbox only (`rbr-standalone --physics physical` takes no auto gears).
-        options.aids.auto_gears &= physics.keeps_records();
         if self.bindings.shifter.advanced {
             let gearbox = self.gearboxes.of(&car.name);
             // Clutch help ignores the clutch pedal the advanced H-shifter needs; the lever, not the game, picks the
@@ -1842,8 +1840,8 @@ mod tests {
         }
     }
 
-    /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, manual
-    /// gears and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
+    /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
+    /// player's aids and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
     /// (saves, profile, setup, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
     /// standalone would (a gravel stage, a retail slot car, a circuit or a school lesson) before starting.
     #[test]
@@ -1878,7 +1876,8 @@ mod tests {
             let standalone = standalone_part(&args);
             let viewer = &args[..args.len() - standalone.len()];
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
-            assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("off"), "{args:?}");
+            // The player's automatic gears reach the physical car, whose aids act in front of it.
+            assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.ends_with("Ford_Fiesta_Rally2_ngp7")));
             for refused in [

@@ -30,7 +30,7 @@ pub enum PhysicsProfile {
     ExperimentalPathFull,
     NgpPathFull,
     /// Our physical car (`rerbr-car-physics`) in place of NGP's, a development preview (`notes/physical-car.md`
-    /// "Live drive"): tarmac and gravel stages and pack cars only, manual gears, nothing kept.
+    /// "Live drive"): tarmac and gravel stages and pack cars only, the player's clutch help and automatic gears, nothing kept.
     Physical,
 }
 

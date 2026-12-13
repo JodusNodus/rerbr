@@ -14,6 +14,8 @@ use std::io::Write;
 
 use rbr_recording::particles::PAYLOAD_BYTES;
 
+mod launch;
+
 /// One answer without its HUD and damage records: the header, the payload and the car and wheels.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * WHEEL_BYTES;
 
@@ -1759,15 +1761,18 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
         args.stage = rsf.stage(weather.letter_char());
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
         assert_eq!(race.surface, "tarmac");
+        // The bare car's drive (a clutch dump stalls it at the end): the aids have their own test
+        // (`launch::the_players_aids_reach_the_physical_car_live`).
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let ngp_wheels = rbr_physics::step::read::wheel_poses(live.runner());
         let hubs = rbr_physics::step::read::hub_offsets(live.runner());
         let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built = crate::physics::physical::build(&data, &race, &chosen, "curve").unwrap();
-        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, crate::physics::physical::aids(&race));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();
@@ -1861,7 +1866,9 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
         let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
         eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
-        assert!(hud.gear >= 2 && rpm < 0.5 && hud.speed * 3.6 < 0.05, "{hud:?}");
+        // The dead engine stands at the creep of its wheels times the ratio (0.2 rad/s at the start slope's 5 mm/s),
+        // far from the idle it would hold.
+        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
         // A restart puts the car back where it settled at the boot, the props at their placements, and the first
         // frames hold it there: no jump or drop.
         live.restart();
