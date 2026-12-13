@@ -266,8 +266,9 @@ fn load_scene<'scope, 'env>(
             progress(Step::Stage);
             let mut stage = stage::load(&maps, name, args.selection).map_err(|e| e.to_string())?;
             let grass = args.enhance.grass;
-            // The grass field needs the surfaces marked; so does a converted stage's road sheen (the roads only).
-            if grass.is_some() || stage.has_sheen() {
+            // The grass field needs the surfaces marked; so do a converted stage's road sheen (the roads only) and the
+            // ground relief (`RERBR_RELIEF`, experimental).
+            if grass.is_some() || stage.has_sheen() || std::env::var_os("RERBR_RELIEF").is_some() {
                 stage.mark_surfaces(&maps, grass.is_some());
             }
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");

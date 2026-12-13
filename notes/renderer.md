@@ -404,6 +404,39 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   `z*` atlases, past the upscaler's cap). Load 63-72 ms (52M, 417O); scene pass 1080p 417O rain fly-by 2.74 to 2.84
   ms (golden fly-by, 580 chase and 1440p similar; `RERBR_NO_TERRAIN_DETAIL` A/B). The windows are found over the
   load's threads (2026-10-31): 580's 0.51 s to about 0.05.
+- Ground relief (ours, experimental, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; only with
+  `RERBR_RELIEF` set, off byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
+  lit and shifted by a material tile for its collision surface (`Vertex::wet`: a loose road's 0.5 gravel, tarmac's 1,
+  the snow mark snow), at a strength by the surface's grade (`puddles::relief_grains`, a texture's mean over its road
+  triangles, `mode.bank.w`: dirt hard 0.3, medium 0.45, soft 0.6; gravel and tarmac fine 0.6, medium 0.8, coarse 1). The switch also marks
+  the road surfaces in dry weather (else only with the grass, a sheen or the wet: no mark, no material). Tiles: three
+  Poly Haven displacement maps (CC0, `assets/relief/CREDITS.md`, `scripts/gen-relief-materials.py`), 1024 texels over
+  2 m (the gravel laid at 1 m and half its depth: a road's stones), the normal and the height in one JPEG, laid flat
+  in stage space and mirrored; depths 7.5 mm, 6 mm and 2.5 cm. Under a low sun its light takes 40 % of the lean and
+  the shade (`RELIEF_LOW`).
+  The normal bends the sun's and the lamps' light only (bent for the sky's, the ground only darkened: 580's banks),
+  added to a road's own normal map's (`bumped`; BTB Mattila's near-flat maps); within 10 to 20 m the view's ray is
+  followed into the height (8 steps) and 4 steps toward the sun shade it; the gaps 20 % darker than the tops; none
+  past 30 to 60 m, none on green ground (`relief_green`). Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms (at
+  the first tuning).
+  Sweep (2026-12-13; 87 stages: 14 retail, 40 RSF, 26 BTB, 7 AC and DiRT conversions; chase, 17:00, dry, base, relief
+  and `RERBR_RELIEF=show`, which paints each material's share): nothing past the painted ground changes (pixels over
+  16/255 outside it: 0 to 0.1 %); the painted ground's mean luminance stays within 5 %. Found and fixed: the
+  texture's own slopes (the first try's term, brighter as higher) drew stripes across retail Shepherds Shield under
+  the lamps and changed ground off the road: removed; gravel 3 cm deep turned BTB Karankamäki's and Kuri Bush 2's
+  smooth roads coarse and 11 % darker: 1.5 cm, the shade and the gaps softer; BTB Spa's grass verges are tarmac and
+  gravel to the collision: none on green ground (`vegetation`'s test took the sandy gravel roads too: BTB Arula, RSF
+  154). RSF 384 Svince's smooth road is `Dirt_Hard_Dry` to the collision and took full gravel:
+  the grades' strengths. Left: a stage whose road carries no mark takes none (RSF 476 La Mussara shakedown: its road is `Undefined` or `Grass_Hard_Dry`); pale or straw verges held as
+  road keep a share (Spa, Zarubka: nothing seen in the stills); Karankamäki's road the most changed.
+  Second sweep (2026-12-13; 14 of those stages at night, from the cockpit, at golden hour and in heavy rain, 5 cockpit
+  drives of 10 frames): nothing outside the painted ground changes; rain and night near unchanged (fine structure 1.0
+  to 1.25 times the base's). Found and fixed: the golden hour's sun turned Karankamäki's road to cobbles (5.3 times:
+  2.5 with `RELIEF_LOW`, the 1 m gravel and the grades); the cockpit's grazing view drew the 2 m gravel as sand
+  ripples (Kuri Bush 3.2 to 2.3, Svince 3.0 to 1.5) and the 4 cm snow as crusted ridges (Autiovaara 1.95 to 1.7).
+  Frame to frame the road's luminance changes 1.0 (tarmac) to 1.3 (gravel) and 1.6 (snow) times the base's: detail
+  moving past, shimmer not told from it. Open: shimmer under the TAA judged by eye in a drive, the tiling's repeat,
+  mirrors and the reflection cubes, a switch.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the

@@ -19,7 +19,7 @@ use crate::particles::ground::{Ground, Hit};
 use crate::stage::{Draw, Layer, Mesh, TextureRef, Vertex};
 use glam::{Vec3, Vec3Swizzles};
 use rbr_formats::lsp_keys::{Class, KEYS};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// [`Vertex::edge`] of the off-road ground's vertices (ours, the grass field, [`mark_ground`]): the road's edge distance
@@ -53,6 +53,47 @@ fn film_by_name(name: &str) -> f32 {
     } else {
         0.0
     }
+}
+
+/// How strongly a road of surface `name` takes its relief material (ours, [`relief_grains`]): by its grade, a coarse
+/// gravel's or tarmac's stones all of it, a fine one's less, hard-packed dirt little (RSF Svince's hard dirt road,
+/// smooth to the eye, took the gravel's stones whole).
+fn grain_by_name(name: &str) -> f32 {
+    let name = name.trim_start_matches("US2_").trim_start_matches("BR2_");
+    let grade =
+        |grades: [(&str, f32); 3]| grades.into_iter().find(|(grade, _)| name.contains(grade)).map_or(1.0, |g| g.1);
+    if name.starts_with("Dirt_") {
+        grade([("_Hard", 0.3), ("_Medium", 0.45), ("_Soft", 0.6)])
+    } else {
+        grade([("_Fine", 0.6), ("_Medium", 0.8), ("_Coarse", 1.0)])
+    }
+}
+
+/// [`grain_by_name`] of each road surface id in the exe's `MaterialManager` table ([`film_by_name`] its roads); 0 for
+/// the others.
+static GRAIN: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    let mut by_id = [0.0; 256];
+    for key in KEYS.iter().filter(|k| k.class == Class::MaterialManager && film_by_name(k.key) > 0.0) {
+        if let Some(grain) = by_id.get_mut(key.offset as usize) {
+            *grain = grain_by_name(key.key);
+        }
+    }
+    by_id
+});
+
+/// Each road texture's relief strength ([`grain_by_name`]): the mean over the road triangles it is drawn on, by the
+/// collision surface under each (`mode.bank.w`, `relief` in `terrain_detail.wgsl`).
+pub(crate) fn relief_grains(ground: &[GroundTriangle]) -> BTreeMap<TextureRef, f32> {
+    let mut sums: BTreeMap<TextureRef, (f32, f32)> = BTreeMap::new();
+    for triangle in ground.iter().filter(|t| t.road) {
+        let (Some(texture), Some(hit)) = (triangle.texture, triangle.hit) else { continue };
+        let grain = GRAIN.get(hit.surface as usize).copied().unwrap_or(0.0);
+        if grain > 0.0 {
+            let sum = sums.entry(texture).or_default();
+            *sum = (sum.0 + grain, sum.1 + 1.0);
+        }
+    }
+    sums.into_iter().map(|(texture, (sum, count))| (texture, sum / count)).collect()
 }
 
 /// Whether a `MaterialManager` surface is snow (`SnowOnGravel_*`, `SnowOnIce_*`, `Snowwall*`): the snow scan's ground
