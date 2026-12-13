@@ -68,18 +68,6 @@ game's. Settings > Physics also offers ReRBR experimental physics, opt-in and bu
 model in place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to
 World Rally Car telemetry, and a brush tyre model; its times and records are kept apart from NGP's ([docs/experimental-physics.md](docs/experimental-physics.md)).
 
-Ours, not in 1.02:
-
-- The launcher in place of the game's menus, the HUD and the end screens.
-- The season's car (the game drives your team's).
-- The force-feedback graph of your steering load per car, in the pause menu.
-- The wiper switch, the look-back key and the "Best" ghost.
-- Our own lighting (a physically based sky, sun shadows, fog and clouds), night, working mirrors, and the renderer
-  additions on the Graphics & sound page, set by a quality preset or one by one. The stage's own meshes and textures
-  always draw in full; the preset sets how much detail the lighting and the additions draw at.
-- The crowd, marshals and rescue helicopter, on every stage, imported ones too.
-- The field of view of your seat on ultrawide, curved and triple screens ([docs/screens.md](docs/screens.md)).
-
 ### Known limitations
 
 - **Assetto Corsa tracks** are imported as RBR stages, so they don't look or drive exactly as they do in Assetto
