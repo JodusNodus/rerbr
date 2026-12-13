@@ -12,7 +12,7 @@ const TERRAIN_BLUR: f32 = 3.0;
 const TERRAIN_SCALE: f32 = 2.3;
 const TERRAIN_FLAT: f32 = 0.25;
 
-fn terrain_detail(v: VertexOut, steep: f32) -> f32 {
+fn terrain_detail(v: VertexOut, steep: f32, keep: f32) -> f32 {
     let dx = dpdx(v.world);
     let dy = dpdy(v.world);
     let face = cross(dx, dy);
@@ -24,7 +24,7 @@ fn terrain_detail(v: VertexOut, steep: f32) -> f32 {
     let native = min(length(dpdx(v.uv0) * size), length(dpdy(v.uv0) * size));
     // The flat (roads and verges) only a little: the window may be another material than the ground here (580's
     // tarmac took its atlas's gravel).
-    let strength = TERRAIN_DETAIL * mix(TERRAIN_FLAT, 1.0, steep) * (1.0 - smoothstep(0.5, 1.5, native));
+    let strength = TERRAIN_DETAIL * mix(TERRAIN_FLAT, 1.0, steep) * (1.0 - smoothstep(0.5, 1.5, native)) * keep;
     let window = mode.detail;
     if (strength <= 0.0 || window.z == 0.0) {
         return 1.0;
@@ -186,6 +186,16 @@ fn terrain_level(t: texture_2d<f32>, uv: vec2<f32>) -> f32 {
 fn terrain_steep(world: vec3<f32>) -> f32 {
     let face = cross(dpdx(world), dpdy(world));
     return 1.0 - smoothstep(0.6, 0.85, abs(face.y) / max(length(face), 1e-12));
+}
+
+// The share of the ground's detail (the blur, the window's structure) the face keeps. A facade's, a wall's or a fence's
+// texture (`bank_share` 0, `bank_shares`) takes none of it on a face that stands upright (1 within about 6 degrees of
+// vertical, 0 past about 17): the window tiled across a wall plaids its own pattern and the blur smears its seams.
+// A bank texture (`bank_share` 1) and any face that leans keep all of it.
+fn terrain_keep(world: vec3<f32>, bank_share: f32) -> f32 {
+    let face = cross(dpdx(world), dpdy(world));
+    let upright = 1.0 - smoothstep(0.1, 0.3, abs(face.y) / max(length(face), 1e-12));
+    return 1.0 - (1.0 - bank_share) * upright;
 }
 
 // Ground relief (ours; `RELIEF`, `Enhance::relief`): the near road is lit as a flat face, so a low sun and

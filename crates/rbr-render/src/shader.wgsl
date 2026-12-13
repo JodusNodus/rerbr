@@ -929,8 +929,12 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The near ground gets the fine structure its thinly spread texture lacks (`terrain_detail`).
     // (Not on layers at their own coordinates: the layered colour holds the steep ground's look and its own fine detail.)
     if (detail_draw() && stage_frame() && mode.cutout == 0u && mode.detail.z != 0.0 && !(layers_draw() && layer_uv())) {
-        // On the banks the texture's streaks are blurred out first (`terrain_even`); the flat keeps its filtering.
         let steep = terrain_steep(v.world);
+        // How far the textures' steep faces are banks (`mode.bank`: not a facade's, a wall's or a fence's), and the
+        // share of the detail this face keeps: a wall's upright face none (`terrain_keep`), every other face all.
+        let bank_share = select(mode.bank.x, mix(mode.bank.x, mode.bank.y, second.a * v.color.a), second_draw());
+        let keep = terrain_keep(v.world, bank_share);
+        // On the banks the texture's streaks are blurred out first (`terrain_even`); the flat keeps its filtering.
         let levels = vec2<f32>(terrain_level(texture0, v.uv0), terrain_level(texture1, v.uv1));
         let blur = steep * TERRAIN_EVEN;
         var even = surface;
@@ -939,13 +943,14 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
             if (second_draw()) {
                 even = mix(even, terrain_even(texture1, v.uv1, levels.y, blur).rgb, second.a * v.color.a);
             }
+            if (keep < 1.0) {
+                even = mix(surface, even, keep);
+            }
         }
         surface = even;
         // On the steep banks the texture painted from above streaks down the fall line: a triplanar sampling of the
-        // draw's own window takes its place (`terrain_bank`), weighted by the steepness and by how far the textures'
-        // steep faces are banks (`mode.bank`: not a facade's, a wall's or a fence's). The flat reads 0 steepness and
-        // keeps its texture bit for bit (the branch is skipped).
-        let bank_share = select(mode.bank.x, mix(mode.bank.x, mode.bank.y, second.a * v.color.a), second_draw());
+        // draw's own window takes its place (`terrain_bank`), weighted by the steepness and by `bank_share`. The flat
+        // reads 0 steepness and keeps its texture bit for bit (the branch is skipped).
         let bank_weight = steep * bank_share;
         let bank_dx = dpdx(v.world);
         let bank_dy = dpdy(v.world);
@@ -960,7 +965,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
                 bank_weight
             );
         }
-        surface = surface * terrain_detail(v, steep);
+        surface = surface * terrain_detail(v, steep, keep);
     }
     // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's
     // slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
