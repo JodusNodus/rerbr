@@ -119,6 +119,15 @@ impl Profile {
     pub fn is_physical(self) -> bool {
         self.car == CarKind::Physical
     }
+
+    /// The tyre a run on it loads for the game's tyre `kind`: the brush has a dry and a wet tarmac tyre and no damp
+    /// one (user 2026-12-13, `notes/tyre-model.md`), so NGP's damp tarmac tyre (1) is the dry one (0).
+    pub fn tyre_kind(self, kind: u32) -> u32 {
+        match (self.tyre, kind) {
+            ("brush", 1) => 0,
+            _ => kind,
+        }
+    }
 }
 
 impl Default for Profile {
@@ -161,5 +170,13 @@ mod tests {
             Profile { name: "physical", engine: "curve", tyre: "brush", car: CarKind::Physical, ..Profile::NGP }
         );
         assert!(!experimental.is_physical() && !ngp_brush.is_physical());
+    }
+
+    #[test]
+    fn the_brush_runs_the_dry_tarmac_tyre_for_the_damp_one() {
+        for profile in Profile::ALL {
+            let damp = if profile.tyre == "brush" { 0 } else { 1 };
+            assert_eq!((0..=6).map(|kind| profile.tyre_kind(kind)).collect::<Vec<_>>(), [0, damp, 2, 3, 4, 5, 6]);
+        }
     }
 }

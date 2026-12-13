@@ -9,7 +9,7 @@
 //! and the Coulomb over static ratio (`MU_C_OVER_S`) are published values, not
 //! solved.
 
-use crate::brush::{eval, Calibration, EvalInput, HARD_KX_OVER_KY, MU_C_OVER_S};
+use crate::brush::{eval, Calibration, EvalInput, HARD_KX_OVER_KY, MU_C_OVER_S, THIN_FILM_LOSS};
 
 /// The nominal operating point every factor is normalised to: the tread
 /// temperature, tread remaining, pressure and NGP's stiffness factor at it,
@@ -57,6 +57,7 @@ fn trial_cal(cy0: f64, mu_ys: f64, mu_xs: f64, c_y: f64, t: &CalTargets, p: &Cal
         surf_s_cal: p.surf_s_cal,
         surf_k_cal: p.surf_k_cal,
         temp_grip_cal: p.temp_grip_cal,
+        thin_film_loss: THIN_FILM_LOSS,
     }
 }
 

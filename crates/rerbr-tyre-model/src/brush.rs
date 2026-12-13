@@ -232,6 +232,9 @@ pub struct Calibration {
     pub surf_s_cal: f64,
     pub surf_k_cal: f64,
     pub temp_grip_cal: f64,
+    /// The tyre's thin-film loss, per m/s at W = 1 ([`THIN_FILM_LOSS`]; a tarmac tyre's by its type,
+    /// [`tarmac_thin_film_loss`]).
+    pub thin_film_loss: f64,
 }
 
 /// Bulk-temperature factor on stiffness: f_T = clamp(1 - 0.0045 (Tb -
@@ -364,30 +367,51 @@ pub fn wet_loss(w: f64, v: f64, d: f64) -> f64 {
 /// cornered at 0.8 g up, keeps 0.877 at both speeds (0.95 of the slower apexes' with a dry second pass's gain in fast
 /// corners taken off; 0.92 over other years' dry passes, their cars newer): between none and 8 %. Linear in W (ours):
 /// damp (W 0.25) loses a quarter of it. Flat to 60 km/h as Veith found the wet peak to ~50 km/h (ASTM STP 793, via
-/// Beautru 2012).
+/// Beautru 2012). Since 2026-12-13 the dry and the wet tarmac tyre have their own values
+/// ([`tarmac_thin_film_loss`]): this one stays every other tyre's.
 pub const THIN_FILM_LOSS: f64 = 0.0037;
+/// The dry tarmac tyre's thin-film loss, per m/s at W = 1 (a user decision, 2026-12-13): its grooves leave more of
+/// the film in the patch. Rally de España 2018's rain (Querol 1, El Montmell 1) over the same apexes dry in 2019,
+/// the crews not on full wets: 0.87 / 0.80 / 0.78 at 69 / 98 / 138 km/h, 0.0054 per m/s; the stops' 100 over
+/// 80 km/h (`tarmac-wet-speed-loss`, 0.97 up) holds to 0.0052; under the drum's 0.7 mm curve (0.0074, a road tyre).
+pub const THIN_FILM_LOSS_DRY: f64 = 0.0050;
+/// The wet tarmac tyre's thin-film loss, per m/s at W = 1 (a user decision, 2026-12-13): Reimpell & Sponagel's
+/// 0.2 mm curve. The same rain's full wets keep 0.89 / 0.87 / 0.92 at 69 / 98 / 138 km/h, no fall, as Rallye
+/// Deutschland 2017's (0.877 at 62 and 101 km/h): the full wets over the others 1.01 / 1.10 / 1.19 where the two
+/// values give 1.08 / 1.12 / 1.17 with NGP's 1.076.
+pub const THIN_FILM_LOSS_WET: f64 = 0.0014;
 /// The speed the thin-film loss starts from, m/s: 60 km/h, the curves' common point.
 pub const THIN_FILM_FROM: f64 = 60.0 / 3.6;
 
-/// The thin-film factor on friction at the wetness `w` and the speed `v`, m/s ([`THIN_FILM_LOSS`]), never below
-/// [`WET_KEPT`].
-pub fn thin_film(w: f64, v: f64) -> f64 {
-    (1.0 - THIN_FILM_LOSS * w * (v - THIN_FILM_FROM).max(0.0)).max(WET_KEPT)
+/// A tarmac tyre's thin-film loss by its design wetness: [`THIN_FILM_LOSS_DRY`] at 0 (the dry tyre) and
+/// [`THIN_FILM_LOSS_WET`] at 1 (the wet tyre), linear between. The brush has no damp tarmac tyre (a user decision,
+/// 2026-12-13: rallies run a dry and a wet tarmac tyre, the only two with measurements).
+pub fn tarmac_thin_film_loss(design_wetness: f64) -> f64 {
+    let d = design_wetness.clamp(0.0, 1.0);
+    // Exact at the two types.
+    THIN_FILM_LOSS_DRY * (1.0 - d) + THIN_FILM_LOSS_WET * d
+}
+
+/// The thin-film factor on friction at the wetness `w` and the speed `v`, m/s, for the tyre's `loss` per m/s
+/// ([`THIN_FILM_LOSS`]), never below [`WET_KEPT`].
+pub fn thin_film(w: f64, v: f64, loss: f64) -> f64 {
+    (1.0 - loss * w * (v - THIN_FILM_FROM).max(0.0)).max(WET_KEPT)
 }
 
 /// The wet factor on friction against speed at the wetness `w`, the speed `v`, m/s, and the tread remaining `d`:
-/// the thin film's loss ([`thin_film`], a new tyre's, as Reimpell's curves are) times the partial hydroplaning of the
-/// tread `d` relative to a new tread's ([`wet_loss`] at `d` over at 1). The thin film takes over the new tread's own
+/// the thin film's loss ([`thin_film`] at the tyre's `loss`, a new tyre's, as Reimpell's curves are) times the partial
+/// hydroplaning of the tread `d` relative to a new tread's ([`wet_loss`] at `d` over at 1). The thin film takes over
+/// the new tread's own
 /// partial hydroplaning (both count the patch's film above 60 km/h, so a new tyre takes [`thin_film`] alone), and a
 /// worn tread keeps its partial hydroplaning against new: [`wet_loss`]'s fit is to worn over new friction. `v`
 /// is the speed over the road (the contact point's), the speed the patch meets the film at, rolling or locked:
 /// Reimpell's curves are against travel speed, and the sliding speed at the peak (1-3 m/s) does not grow with it.
 /// 1 on a dry surface.
-pub fn wet_speed_factor(w: f64, v: f64, d: f64) -> f64 {
+pub fn wet_speed_factor(w: f64, v: f64, d: f64, loss: f64) -> f64 {
     if w <= 0.0 {
         return 1.0;
     }
-    thin_film(w, v) * wet_loss(w, v, d) / wet_loss(w, v, 1.0)
+    thin_film(w, v, loss) * wet_loss(w, v, d) / wet_loss(w, v, 1.0)
 }
 
 /// The wetness of NGP's damp tarmac (`WaterFactor` 0.25), where [`DAMP_LOSS`] is whole.
@@ -427,27 +451,6 @@ pub const BARE_ICE: f64 = 0.10;
 /// tyre on gravel (5.5-7 mm protrusion, 18-20 studs in contact), and road studs of 1.1-1.8 mm measure 0.21-0.30
 /// (`notes/tyre-model.md`, "Ice").
 pub const STUDDED_ICE: f64 = 0.85;
-
-/// The damp tarmac tyre's factor over the dry tyre's on the same tarmac road, R(W), linear in W through
-/// 1 - 0.075 × 0.25 dry (NGP's form with design wetness 0.25), 1 / 0.925 at damp ([`DAMP_W`]: what the wet tyre
-/// gains over the dry one on a wet road) and (1 - 0.075 × 0.75) / 0.925 wet (NGP's form with design wetness 0.25).
-/// A user decision (2026-11-09): NGP's damp tyre ties the dry one on damp and is never the best choice.
-pub fn damp_tyre_ratio(w: f64) -> f64 {
-    let (dry, damp, wet) = (1.0 - 0.075 * 0.25, 1.0 / 0.925, (1.0 - 0.075 * 0.75) / 0.925);
-    let w = w.clamp(0.0, 1.0);
-    match w <= DAMP_W {
-        true => dry + (damp - dry) * w / DAMP_W,
-        false => damp + (wet - damp) * (w - DAMP_W) / (1.0 - DAMP_W),
-    }
-}
-
-/// The damp tarmac tyre's level on the tarmac class at the wetness `w`: the dry tyre's factor there (NGP's `base` +
-/// `slope` W, design wetness 0) times [`damp_tyre_ratio`], over NGP's own factor of the tyre (`base` + `slope`
-/// |`design` - W|), which NGP's grip carries.
-pub fn damp_tyre_level(w: f64, base: f64, slope: f64, design: f64) -> f64 {
-    let w = w.clamp(0.0, 1.0);
-    (base + slope * w) * damp_tyre_ratio(w) / (base + slope * (design - w).abs())
-}
 
 /// Dry-wear gain on friction: 1 + 0.167 (1 - d), fading with wetness (times
 /// (1 - W)): worn tread grips more when dry (+10% peak mu at 60% worn, Singh
@@ -582,7 +585,7 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
     let s_abs = (sx * sx + sy * sy).sqrt();
     let vs = friction_sliding_speed(vr * s_abs, vr);
     let v = (x.vx * x.vx + x.vy * x.vy).sqrt();
-    let wet = if x.hydroplaning { wet_speed_factor(x.wetness, v, x.tread_remaining) } else { 1.0 };
+    let wet = if x.hydroplaning { wet_speed_factor(x.wetness, v, x.tread_remaining, cal.thin_film_loss) } else { 1.0 };
     let mu_x = mu_axis(
         cal.mu_xs,
         cal.mu_xk,
@@ -847,6 +850,7 @@ mod tests {
             surf_s_cal: 1.3,
             surf_k_cal: 1.0,
             temp_grip_cal: 1.0,
+            thin_film_loss: THIN_FILM_LOSS,
         }
     }
 
@@ -1175,42 +1179,44 @@ mod tests {
     }
 
     #[test]
-    fn the_damp_tyre_gains_on_damp_tarmac_what_the_wet_tyre_gains_on_wet() {
-        assert!((damp_tyre_ratio(0.0) - 0.98125).abs() < 1e-15);
-        assert!((damp_tyre_ratio(DAMP_W) - 1.0 / 0.925).abs() < 1e-15);
-        assert!((damp_tyre_ratio(1.0) - 0.94375 / 0.925).abs() < 1e-15);
-        assert!((damp_tyre_ratio(0.125) - (0.98125 + 1.0 / 0.925) / 2.0).abs() < 1e-15);
-        assert!((damp_tyre_ratio(0.625) - (1.0 / 0.925 + 0.94375 / 0.925) / 2.0).abs() < 1e-15);
-        // NGP's damp tarmac tyre (base 1, slope -0.075, design 0.5): the factor moves to the dry tyre's times R.
-        let level = |w: f64| damp_tyre_level(w, 1.0, -0.075, 0.5);
-        assert!((level(0.0) - 0.98125 / 0.9625).abs() < 1e-15);
-        assert!((level(DAMP_W) - 0.98125 / 0.925 / 0.98125).abs() < 1e-15);
-        assert!((level(1.0) - 0.94375 / 0.9625).abs() < 1e-15);
-        // Against the dry tyre on a dry road with the brush's damp loss (0.82 / 0.818 of dry today).
-        assert!((0.9625 * level(0.0) - 0.981).abs() < 0.001);
-        assert!((0.82 * level(DAMP_W) - 0.886).abs() < 0.001);
-        assert!((0.818 * level(1.0) - 0.802).abs() < 0.001);
-    }
-
-    #[test]
     fn the_wet_peak_falls_with_speed_as_reimpell_measured_and_a_worn_tread_keeps_its_loss_against_new() {
         let kmh = |v: f64| v / 3.6;
         // W 1 between Reimpell & Sponagel's 0.2 and 0.7 mm films: 0.987 / 0.967 and 0.922 / 0.833 of the 60 km/h peak
         // at 100 / 140 km/h; damp (W 0.25) loses a quarter of it.
-        assert_eq!(wet_speed_factor(1.0, kmh(60.0), 1.0), 1.0);
-        let (w100, w140) = (wet_speed_factor(1.0, kmh(100.0), 1.0), wet_speed_factor(1.0, kmh(140.0), 1.0));
+        let wet = |w: f64, v: f64, d: f64| wet_speed_factor(w, v, d, THIN_FILM_LOSS);
+        assert_eq!(wet(1.0, kmh(60.0), 1.0), 1.0);
+        let (w100, w140) = (wet(1.0, kmh(100.0), 1.0), wet(1.0, kmh(140.0), 1.0));
         assert!((0.922..=0.987).contains(&w100) && (0.833..=0.967).contains(&w140), "{w100} {w140}");
-        let d140 = wet_speed_factor(0.25, kmh(140.0), 1.0);
+        let d140 = wet(0.25, kmh(140.0), 1.0);
         assert!((1.0 - d140 - 0.25 * (1.0 - w140)).abs() < 1e-12, "{d140}");
         // Dry: nothing, bit for bit.
-        assert_eq!(wet_speed_factor(0.0, 50.0, 0.2), 1.0);
+        assert_eq!(wet(0.0, 50.0, 0.2), 1.0);
         // A new tread takes the thin film alone; a worn one its partial hydroplaning against new on top.
         for v in [10.0, 20.0, 27.8, 40.0, 60.0] {
-            assert!((wet_speed_factor(1.0, v, 1.0) - thin_film(1.0, v)).abs() < 1e-12);
-            let worn = wet_speed_factor(1.0, v, 0.2) / wet_speed_factor(1.0, v, 1.0);
+            assert!((wet(1.0, v, 1.0) - thin_film(1.0, v, THIN_FILM_LOSS)).abs() < 1e-12);
+            let worn = wet(1.0, v, 0.2) / wet(1.0, v, 1.0);
             assert!((worn - wet_loss(1.0, v, 0.2) / wet_loss(1.0, v, 1.0)).abs() < 1e-12);
         }
-        assert!((thin_film(1.0, 1000.0) - WET_KEPT).abs() < 1e-12);
+        assert!((thin_film(1.0, 1000.0, THIN_FILM_LOSS) - WET_KEPT).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_tarmac_tyre_s_thin_film_loss_goes_by_its_type() {
+        let kmh = |v: f64| v / 3.6;
+        assert_eq!(tarmac_thin_film_loss(0.0), THIN_FILM_LOSS_DRY);
+        assert_eq!(tarmac_thin_film_loss(1.0), THIN_FILM_LOSS_WET);
+        assert!((tarmac_thin_film_loss(0.5) - (THIN_FILM_LOSS_DRY + THIN_FILM_LOSS_WET) / 2.0).abs() < 1e-15);
+        // The wet tyre over the dry one on a wet road, on top of NGP's 1.076: España 2018's full wets over the
+        // others 1.10 (1.07-1.12) at 98 km/h and 1.19 at 138 (5 apexes), nothing below 60 km/h.
+        let gain = |v: f64| thin_film(1.0, kmh(v), THIN_FILM_LOSS_WET) / thin_film(1.0, kmh(v), THIN_FILM_LOSS_DRY);
+        assert_eq!(gain(50.0), 1.0);
+        assert!((1.07..=1.12).contains(&(1.076 * gain(98.0))), "{}", 1.076 * gain(98.0));
+        assert!((1.14..=1.20).contains(&(1.076 * gain(138.0))), "{}", 1.076 * gain(138.0));
+        // The dry tyre's stops (`tarmac-wet-speed-loss`): the mean factor of a stop from 100 km/h over one from 80.
+        let stop = |v0: f64| {
+            (0..=1000).map(|i| thin_film(1.0, kmh(v0) * f64::from(i) / 1000.0, THIN_FILM_LOSS_DRY)).sum::<f64>()
+        };
+        assert!(stop(100.0) / stop(80.0) >= 0.97, "{}", stop(100.0) / stop(80.0));
     }
 
     #[test]

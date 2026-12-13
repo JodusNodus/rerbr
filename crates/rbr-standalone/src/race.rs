@@ -110,7 +110,12 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         Some(rsf) => rsf.surface.map_or(boot::surface(stage.number), rsf::Surface::name),
         None => boot::surface(stage.number),
     });
-    let tyre = args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
+    let asked =
+        args.tyre.or_else(|| recording.and_then(|r| recorded_word(r, 3))).unwrap_or(boot::default_tyre(surface));
+    let tyre = args.physics.tyre_kind(asked);
+    if tyre != asked {
+        eprintln!("tyre: {} has no tyre {asked}, running tyre {tyre}", args.physics.name);
+    }
     let (data, car_pack) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
         (Some(key), _) => {
             let (data, pack) = rsf_car(data, key, surface)?;

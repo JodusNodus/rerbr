@@ -306,6 +306,7 @@ pub fn default_compound() -> BrushCompound {
         surf_s_cal: 1.15,
         surf_k_cal: 0.95,
         temp_grip_cal: 1.0,
+        thin_film_loss: brush::THIN_FILM_LOSS,
     };
     BrushCompound {
         calibration,

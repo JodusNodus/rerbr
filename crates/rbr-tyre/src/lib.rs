@@ -94,11 +94,15 @@ impl Wheel {
         }
     }
 
-    /// Whether it is NGP's damp tarmac tyre (kind 1): design wetness 0.5 and tarmac its best class (the damp gravel
-    /// tyre, kind 4, has design wetness 0.5 and gravel best).
-    pub fn is_damp_tarmac(&self) -> bool {
+    /// The type's thin-film loss on a wet hard surface: a tarmac tyre's (tarmac stated and its best class: the dry
+    /// tyre, kind 0, and the wet one, kind 2) by its design wetness ([`brush::tarmac_thin_film_loss`]), any other
+    /// tyre's [`brush::THIN_FILM_LOSS`].
+    pub fn thin_film_loss(&self) -> f64 {
         let tarmac = self.class_friction[brush::TARMAC_CLASS as usize];
-        self.design_wetness == 0.5 && self.class_friction.iter().all(|&f| f <= tarmac)
+        match tarmac > 0.0 && self.class_friction.iter().all(|&f| f <= tarmac) {
+            true => brush::tarmac_thin_film_loss(f64::from(self.design_wetness)),
+            false => brush::THIN_FILM_LOSS,
+        }
     }
 
     /// Whether it is NGP's snow tyre (kind 6), which is studded: the only one better on snow than on tarmac.

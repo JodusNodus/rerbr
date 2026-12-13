@@ -423,7 +423,7 @@ impl Form {
                 let wear = catalog::WEARS[weather.wear.min(2) as usize];
                 let tyre = match self.tyre {
                     TyreChoice::Auto => "Auto".to_owned(),
-                    TyreChoice::Fixed(t) => catalog::tyre_label(t).to_owned(),
+                    TyreChoice::Fixed(t) => catalog::tyre_label(self.drive_physics().tyre_kind(t)).to_owned(),
                 };
                 sentence(&format!("{} · {} · {tyre}", weather.mat_words().1, sentence(wear)))
             }
@@ -622,11 +622,15 @@ impl Form {
         }
 
         let default_tyre = self.selection().ok().and_then(|(_, weather)| self.tyre_id(&weather).ok());
+        // The tyres the drive's physics has (`PhysicsProfile::tyre_kind`): the brush has no damp tarmac tyre.
+        let physics = self.drive_physics();
+        let offered = |tyre: &TyreChoice| !matches!(tyre, TyreChoice::Fixed(kind) if physics.tyre_kind(*kind) != *kind);
+        let tyres: Vec<TyreChoice> = TYRES.into_iter().filter(offered).collect();
         labelled(rows, "Tyres", "Auto takes the game's tyre for the surface and the road's wetness", |ui| {
-            combo(ui, "tyre", DROPDOWN, &mut self.tyre, &TYRES, |tyre| match tyre {
+            combo(ui, "tyre", DROPDOWN, &mut self.tyre, &tyres, |tyre| match tyre {
                 TyreChoice::Auto => default_tyre
                     .map_or_else(|| "Auto".to_owned(), |tyre| format!("Auto — {}", catalog::tyre_label(tyre))),
-                TyreChoice::Fixed(fixed) => catalog::tyre_label(fixed).to_owned(),
+                TyreChoice::Fixed(fixed) => catalog::tyre_label(physics.tyre_kind(fixed)).to_owned(),
             });
         });
 
