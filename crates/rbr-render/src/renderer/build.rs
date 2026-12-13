@@ -223,6 +223,7 @@ impl Renderer {
             glows,
             detail,
             banks: terrain_detail::bank_shares(&stage.meshes),
+            grains: stage.relief_grains.clone(),
         };
         rbr_btb::phases::mark("gpu: texture parse + upload");
         let start_board = stage.start_board().and_then(|texture| {

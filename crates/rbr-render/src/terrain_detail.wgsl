@@ -192,7 +192,7 @@ fn terrain_steep(world: vec3<f32>) -> f32 {
 // the car's lamps show none of its stones. The road surface's material tile bends the normal the sun and the lamps
 // light (`relief`); the sky's light keeps the face's normal: bent, the ground only darkened.
 // The road surfaces' material tiles (`crate::relief`: gravel, tarmac, snow; red and green the normal across x and z,
-// blue the height), `RELIEF_TILE` metres a side, laid flat over the stage and mirrored from tile to tile, on the
+// blue the height), `RELIEF_TILE` metres a side (the gravel's set at half its size: a road's stones, not a track's), laid flat over the stage and mirrored from tile to tile, on the
 // ground whose collision surface is theirs (`v.wet.x`: a loose road's, tarmac's, snow's) within `RELIEF_NEAR` metres.
 // Each is `RELIEF_DEPTH` metres deep under the face. Within `RELIEF_SHIFT` metres the view's ray is followed down
 // into the height (`RELIEF_STEPS` steps, the crossing between two found by their heights), so the stones hide the
@@ -204,8 +204,11 @@ fn terrain_steep(world: vec3<f32>) -> f32 {
 const RELIEF_GRAVEL: i32 = 0;
 const RELIEF_TARMAC: i32 = 1;
 const RELIEF_SNOW: i32 = 2;
-const RELIEF_TILE: f32 = 2.0;
-const RELIEF_DEPTH: vec3<f32> = vec3<f32>(0.015, 0.006, 0.04);
+const RELIEF_TILE: vec3<f32> = vec3<f32>(1.0, 2.0, 2.0);
+const RELIEF_DEPTH: vec3<f32> = vec3<f32>(0.0075, 0.006, 0.025);
+// Under a sun lower than `RELIEF_LOW.y` its light takes less of the lean and the shade, `RELIEF_LOW.z` of them from
+// `RELIEF_LOW.x` down: a low sun on full lean turned a smooth gravel road to cobbles (BTB Karankamäki, golden hour).
+const RELIEF_LOW: vec3<f32> = vec3<f32>(0.1, 0.5, 0.4);
 const RELIEF_NEAR: vec2<f32> = vec2<f32>(30.0, 60.0);
 const RELIEF_SHIFT: vec2<f32> = vec2<f32>(10.0, 20.0);
 const RELIEF_STEPS: i32 = 8;
@@ -230,8 +233,9 @@ fn relief_tile(q: vec2<f32>, layer: i32, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f
 }
 
 struct Relief {
-    // The normal the sun and the lamps light.
+    // The normals the lamps and the sun light.
     normal: vec3<f32>,
+    sunward: vec3<f32>,
     // The share of the sun the stones about let through, and the colour's scale (the gaps darker).
     sun: f32,
     colour: f32,
@@ -241,10 +245,9 @@ struct Relief {
 
 // `v`'s relief (`v.normal` its face's own side, any length); `surface` its colour. In uniform control flow.
 fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
-    let q0 = v.world.xz / RELIEF_TILE;
-    let gx = dpdx(q0);
-    let gy = dpdy(q0);
-    var out = Relief(v.normal, 1.0, 1.0, vec4<f32>(0.0));
+    let across = dpdx(v.world.xz);
+    let down = dpdy(v.world.xz);
+    var out = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0));
     let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal), dot(v.normal, v.normal) > 1e-8);
     if (dot(v.normal, v.normal) < 1e-8) {
         return out;
@@ -260,9 +263,15 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         share = 1.0;
     }
     let far = distance(v.world, frame.eye.xyz);
-    share *= (1.0 - smoothstep(RELIEF_NEAR.x, RELIEF_NEAR.y, far)) * smoothstep(0.7, 0.9, n.y) * (1.0 - relief_green(surface));
+    // By the surface's grade (`mode.bank.w`): hard dirt little, a fine gravel or tarmac less than a coarse one.
+    share *= (1.0 - smoothstep(RELIEF_NEAR.x, RELIEF_NEAR.y, far)) * smoothstep(0.7, 0.9, n.y) * (1.0 - relief_green(surface))
+        * mode.bank.w;
     if (share > 0.0) {
-        let depth = RELIEF_DEPTH[layer] / RELIEF_TILE;
+        let side = RELIEF_TILE[layer];
+        let q0 = v.world.xz / side;
+        let gx = across / side;
+        let gy = down / side;
+        let depth = RELIEF_DEPTH[layer] / side;
         let shifting = 1.0 - smoothstep(RELIEF_SHIFT.x, RELIEF_SHIFT.y, far);
         var q = q0;
         if (shifting > 0.0) {
@@ -284,18 +293,20 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         }
         let tile = relief_tile(q, layer, gx, gy);
         let to_sun = -frame.sun.xyz;
+        let high = mix(RELIEF_LOW.z, 1.0, smoothstep(RELIEF_LOW.x, RELIEF_LOW.y, to_sun.y));
         if (shifting > 0.0 && to_sun.y > 0.01) {
             // Up the sun's ray from the point to the face's height: the most a stone stands over it.
             var reach = to_sun.xz / to_sun.y * depth * (1.0 - tile.z);
-            reach *= min(1.0, RELIEF_REACH / RELIEF_TILE / max(length(reach), 1e-6));
+            reach *= min(1.0, RELIEF_REACH / side / max(length(reach), 1e-6));
             var over = 0.0;
             for (var i = 1; i <= RELIEF_SHADE_STEPS; i++) {
                 let t = f32(i) / f32(RELIEF_SHADE_STEPS);
                 over = max(over, (relief_tile(q + reach * t, layer, gx, gy).z - mix(tile.z, 1.0, t)) / t);
             }
-            out.sun = 1.0 - share * shifting * clamp(RELIEF_SHADE * over, 0.0, 1.0);
+            out.sun = 1.0 - share * high * shifting * clamp(RELIEF_SHADE * over, 0.0, 1.0);
         }
         out.normal = normalize(n - share * vec3<f32>(tile.x, 0.0, tile.y));
+        out.sunward = normalize(n - share * high * vec3<f32>(tile.x, 0.0, tile.y));
         out.colour = 1.0 + share * RELIEF_CAVITY * (tile.z - 0.5);
         out.shown = vec4<f32>(select(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), layer == RELIEF_TARMAC), vec3<f32>(1.0, 0.0, 1.0), layer == RELIEF_SNOW), share);
     }

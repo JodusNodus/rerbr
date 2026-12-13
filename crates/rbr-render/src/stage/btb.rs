@@ -413,6 +413,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         textures: BTreeMap::new(),
         start_digits: None,
         snow_ground: false,
+        relief_grains: Default::default(),
         grass_fx,
         collision,
         start,

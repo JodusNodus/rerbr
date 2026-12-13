@@ -18,9 +18,10 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SIZE = 1024
-# The tile's side in metres (each set's own), and per material its Poly Haven set and its depth in metres.
+# The tile's side in metres (each set's own), and per material its Poly Haven set and its depth in metres. The
+# renderer lays the gravel at half the side and half the depth (`RELIEF_TILE`): the same slopes.
 TILE = 2.0
-MATERIALS = {'gravel': ('gravel_road', 0.015), 'tarmac': ('asphalt_track', 0.006), 'snow': ('snow_02', 0.04)}
+MATERIALS = {'gravel': ('gravel_road', 0.015), 'tarmac': ('asphalt_track', 0.006), 'snow': ('snow_02', 0.025)}
 URL = 'https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/{0}/{0}_disp_2k.png'
 
 

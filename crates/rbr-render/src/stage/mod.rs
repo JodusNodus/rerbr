@@ -226,6 +226,9 @@ pub struct Stage {
     pub start_digits: Option<Vec<u8>>,
     /// The off-road ground is snow's ([`crate::puddles::mark_ground`]); the grass field leaves it bare.
     pub snow_ground: bool,
+    /// Each road texture's relief strength ([`crate::puddles::relief_grains`]; experimental, `RERBR_RELIEF`), from
+    /// [`Stage::mark_surfaces`]; empty before.
+    pub relief_grains: std::collections::BTreeMap<TextureRef, f32>,
     /// A converted stage's grass (Assetto Corsa's `[GRASS_FX]`), grown on its marked materials in place of the grass
     /// field's choice by colour ([`crate::grass`]).
     pub grass_fx: Option<GrassFx>,
@@ -650,6 +653,7 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
         textures: BTreeMap::new(),
         start_digits: None,
         snow_ground: false,
+        relief_grains: Default::default(),
         grass_fx: None,
         collision,
         start,
@@ -721,6 +725,7 @@ impl Stage {
         }
         let Some(marking) = marking(self.collision.as_ref(), maps, &self.name, self.selection) else { return };
         let triangles = crate::puddles::ground_triangles(&self.meshes, &marking, self.roads.as_ref());
+        self.relief_grains = crate::puddles::relief_grains(&triangles);
         if self.selection.weather == Weather::Dry {
             crate::puddles::mark_roads(&mut self.meshes, &triangles, self.roads.is_none());
             mark_sheen(&mut self.meshes, self.roads.as_ref());

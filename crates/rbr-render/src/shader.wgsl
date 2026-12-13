@@ -151,7 +151,7 @@ struct Mode {
     // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`).
     lamp: vec4<f32>,
     // x and y texture 0's and texture 1's bank shares (`terrain_detail::bank_shares`; `terrain_bank`); z 1 for the near
-    // ground (`stage::DrawState::ground`, `detail_draw`).
+    // ground (`stage::DrawState::ground`, `detail_draw`); w texture 0's relief strength (`puddles::relief_grains`).
     bank: vec4<f32>,
     // x a BTB normal map in `normal_texture`: 0 none, 1 on `uv0`, 2 on `uv1` (`stage::Surface::normal`, `bumped`); y the
     // slope's scale once z is rebuilt (`stage::NormalMap::doubled`), zw the uv scale the map is read at
@@ -964,7 +964,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's
     // slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
-    var raised = Relief(v.normal, 1.0, 1.0, vec4<f32>(0.0));
+    var raised = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0));
     if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
         raised = relief(v, surface);
         surface = surface * raised.colour;
@@ -1047,13 +1047,13 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         // Lit in linear light (`own_light`), then back to the display colour the rest of the frame works in. A BTB
         // normal map's normal takes the light; the shadows keep the face's.
-        sun_normal = raised.normal;
+        sun_normal = raised.sunward;
         sun_seen *= raised.sun;
         if (bump_draw()) {
             lit.normal = bumped(v);
             // The relief's lean on top of the normal map's (Mattila's maps are near flat: alone they left its road so).
             if (RELIEF && dot(v.normal, v.normal) > 1e-8) {
-                sun_normal = normalize(lit.normal + raised.normal - normalize(v.normal));
+                sun_normal = normalize(lit.normal + raised.sunward - normalize(v.normal));
             }
         }
         colour = pow(own_light(lit, sun_seen, under_cloud) * albedo, vec3<f32>(1.0 / 2.2));
