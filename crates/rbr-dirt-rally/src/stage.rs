@@ -41,6 +41,11 @@ pub struct Material {
     pub specular: Option<Vec<u8>>,
     /// Ground the grass may grow on (`ReRbrGrass=1`, where the stage has [`Input::grass`]): the cover map decides where.
     pub grows: bool,
+    /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
+    /// draw); 0 takes the scenery cell ([`SCENERY_CELL`]).
+    pub cell: f64,
+    /// `ReRbrLight`'s ambient and diffuse factors (a far billboard's, [`crate::import::BILLBOARD_LIGHT`]).
+    pub light: Option<[f32; 2]>,
 }
 
 impl Material {
@@ -49,7 +54,7 @@ impl Material {
         let mut put = |dds: &Option<Vec<u8>>| dds.as_ref().map(|d| bank.put(d.clone(), "dds")).transpose();
         let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
         let highlight = specular.is_some().then_some(HIGHLIGHT);
-        Ok(Extras { normal, specular, highlight, ..Extras::default() })
+        Ok(Extras { normal, specular, highlight, light: self.light, ..Extras::default() })
     }
 }
 
@@ -372,9 +377,12 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // Drawn: each material's triangles in the draw corridor, by ReRBR's scenery cell.
     let mut tiles = BTreeMap::<(usize, (i64, i64)), Builder>::new();
     for (i, t) in input.drawn.iter().enumerate().filter(|(_, t)| draw.contains(&t.pos)) {
-        let cell =
-            |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / SCENERY_CELL).floor() as i64;
         let material = t.material.unwrap_or(0) as usize;
+        let side = match input.materials[material].cell {
+            side if side > 0. => side,
+            _ => SCENERY_CELL,
+        };
+        let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / side).floor() as i64;
         let layers = input.materials[material].layers.as_ref();
         let tile = tiles
             .entry((material, (cell(0), cell(1))))
