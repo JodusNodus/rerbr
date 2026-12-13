@@ -18,6 +18,12 @@ pub const PAPER_WHITE: f32 = 203.0;
 /// The peak, cd/m2, where the display does not report its own: HDR10's common mastering peak.
 pub const PEAK: f32 = 1000.0;
 
+/// Whether HDR is offered at all: always on macOS (extended dynamic range); on Windows and Linux (HDR10, scRGB), still
+/// experimental, only with `RERBR_HDR=1`.
+pub fn offered() -> bool {
+    cfg!(target_os = "macos") || std::env::var_os("RERBR_HDR").is_some_and(|v| v == "1")
+}
+
 /// How a window shows the frame ([`choose`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {

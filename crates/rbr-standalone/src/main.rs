@@ -252,8 +252,8 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
         } else {
             live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
-            if let Some(trail) = args.ffb_tyres {
-                live.set_ffb_tyres(trail, args.ffb_levers, args.ffb_surface);
+            if args.ffb_tyres.is_some() {
+                live.set_ffb_tyres(args.ffb_surface);
             }
         }
         live.set_steering(args.steering);

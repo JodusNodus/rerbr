@@ -173,7 +173,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   car ([physical-car.md](physical-car.md) "Live drive"). The command is
   the quick race's with `--physics physical` (and the car's group/year), `--auto-gears off`, `--ffb-tyres 25` only
   with From the tyres on (else the standalone's suggested trail), and without what it refuses: `--saves`/`--profile`,
-  `--setup`, `--ffb-levers`/`--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
+  `--setup`, `--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
   and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
   Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
   car, a snow stage (`Map::surface` 2; tarmac and gravel drive), a circuit, a lesson; championships refuse it as the experimental
@@ -515,11 +515,10 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   suggestion other than the sensitivity; "the most" at 500 %), Strength (every car, 0-100 % by 5, live through
   `Wheel::set_strength`, `[ffb] strength`), Smoothing (every car, off to 10 ms by 2, live through
   `Wheel::set_smoothing`, `[ffb] smoothing`), the force model (2026-11-23, `ffb::Model`: Force "NGP 7" / "From the
-  tyres", and with the tyres' Steering levers "25 mm, every car" / "The car's own" and Road texture off / on;
-  Left/Right switch; `[ffb] tyres`, `levers`, `surface`, the launcher's Experimental switches, re-read after the
+  tyres" (each car's own levers), and with the tyres' Road texture off / on;
+  Left/Right switch; `[ffb] tyres`, `surface`, the launcher's Experimental switches, re-read after the
   drive with the strength and smoothing; the viewer sends realtime FORCE with the bits, the standalone takes it in
-  the clock or replay loop before the next frame, `Live::set_ffb_model`, with the command's trail and texture weight
-  or 25 mm and 1, and logs it; the wheel's linearity follows, `Wheel::set_linearity`), "Use the global sensitivity"
+  the clock or replay loop before the next frame, `Live::set_ffb_model`, with the command's texture weight or 1, and logs it; the wheel's linearity follows, `Wheel::set_linearity`), "Use the global sensitivity"
   (the car's own dropped)
   and Done, with a line saying what the selected row does. Under them a 420×110 graph: the force at the percentage
   and the model's linearity (wheel force over steering load), the car's stored load on the surface plus this drive's as bars (square-root heights), the
@@ -653,8 +652,9 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   offers those two there (`Present::OFFERED`) and shows a saved mailbox as vsync (2026-11-02). `max_fps` (`viewer
   --max-fps`, one of `FRAME_CAPS`, 0 none) is the Frame cap: uncapped held at the display's rate.
 - `hdr` (`viewer --hdr`, Graphics > Display > HDR) defaults off: the highlights past an HDR display's SDR white (macOS
-  EDR; Windows and Linux HDR10 or scRGB since 2026-12-12; renderer note, `hdr` row). Offered on every platform, its hint
-  naming what it needs there (Windows: Use HDR on; Linux: a Wayland desktop with HDR on). On Windows and Linux, with
+  EDR; Windows and Linux HDR10 or scRGB since 2026-12-12; renderer note, `hdr` row). Offered on macOS; on Windows and Linux only with
+  `RERBR_HDR=1` (experimental, `hdr_output::offered`, 2026-12-12: without it the row is hidden and the viewer ignores
+  `--hdr`), its hint naming what it needs there (Windows: Use HDR on; Linux: a Wayland desktop with HDR on). On Windows and Linux, with
   it on, `hdr_paper_white` and `hdr_peak` (cd/m2, `HDR_PAPER_WHITES`, `HDR_PEAKS`; 0 the display's: Windows' SDR
   content brightness and reported peak, else HDR10's 203 and 1000) pass `--hdr-paper-white`, `--hdr-peak`; macOS's EDR
   follows the display's brightness and shows neither. Asked for and unavailable, the viewer draws SDR and its loading

@@ -556,7 +556,9 @@ impl Form {
                     .on_hover_text(tip);
             });
 
-            self.hdr_rows(rows);
+            if rbr_render::hdr_output::offered() {
+                self.hdr_rows(rows);
+            }
 
             rows.switch_row("FPS counter, top right", None, &mut self.hud.fps);
 
