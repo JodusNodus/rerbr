@@ -421,10 +421,11 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
                 let vista = m.node.starts_with("NONLOD");
                 // Where the file has its far ground, the detailed ground hands over to it (its thousands of materials
                 // a cell were most of a frame's draws); the vista stays as far as ReRBR sees.
+                let near_ground = if route.is_dirt2() { NEAR_GROUND2 } else { NEAR_GROUND };
                 let (lod_in, range) = match () {
-                    _ if low => (NEAR_GROUND, None),
+                    _ if low => (near_ground, None),
                     _ if transparent => (0., Some(DECAL_REACH)),
-                    _ if far && !vista => (0., Some(NEAR_GROUND)),
+                    _ if far && !vista => (0., Some(near_ground)),
                     _ => (0., None),
                 };
                 materials.push(stage::Material {
@@ -435,6 +436,10 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
                     lod_in,
                     layers,
                     grows: !transparent && !low,
+                    // DiRT Rally 2.0's ground (far, vista and detailed) is written in wide tiles: one draw a tile
+                    // instead of a draw a 128 m cell (its triangles are drawn whole when the tile is in view;
+                    // decals keep the cell, their reach is short). DiRT Rally 1's output is unchanged.
+                    cell: if !transparent && route.is_dirt2() { FAR_CELL } else { 0. },
                     ..stage::Material::default()
                 });
                 materials.len() as u32 - 1
@@ -466,10 +471,17 @@ fn terrain(route: &Route, control: &Control) -> Result<Terrain, String> {
 const FADES: u8 = 4;
 /// How far the detailed ground is drawn where its file has the far ground (`LOW`), which is drawn from there, metres
 /// (the renderer reaches half as far again, `btb::REACH`). At 2 km against the whole reach, Poland 01's frame from the
-/// road went 12.5-13.7 to 6.8-8.1 ms (9400 draws, 7300 of them past 3 km).
+/// road went 12.5-13.7 to 6.8-8.1 ms (9400 draws, 7300 of them past 3 km). DiRT Rally 2.0's hand-over is farther
+/// ([`NEAR_GROUND2`]): its wide ground tiles (below) bought back enough of the frame.
 const NEAR_GROUND: f64 = 2000.;
+/// [`NEAR_GROUND`] for DiRT Rally 2.0 (the hand-over is at 3.75 km as the renderer draws it).
+const NEAR_GROUND2: f64 = 2500.;
 /// How far the ground's decals (road edges, dirt) are drawn, metres.
 const DECAL_REACH: f64 = 500.;
+/// The tile side the ground (far, vista and detailed) is written in, metres: the renderer's solo threshold is a
+/// 150 m half extent, so a tile is one draw instead of a draw a 128 m scenery cell (the vista alone was 400 to 800
+/// of a road view's draws, Spain's detailed ground most of the rest). A tile draws whole when it is in view.
+const FAR_CELL: f64 = 512.;
 
 /// `meshes` with each decal split by the fade of its triangles: the decal shaders (`decal_ao_vc.fx`) multiply the
 /// texture's alpha by the vertex `Color`'s alpha (a tyre strip fades along and across, mean 0.33; splats 0.95), which
@@ -510,6 +522,9 @@ const PROP_REACH: f32 = 100.;
 /// A model of `t` triangles is drawn no farther than this over the square root of `t`: dense trees stand out to a few
 /// hundred metres, a rock to a kilometre. An instanced model costs its triangles in every view, not in memory.
 const PROP_COST: f64 = 60_000.;
+/// [`PROP_COST`] for DiRT Rally 2.0, whose props stand denser and smaller (Spain, USA): their pops showed at the
+/// shorter ranges, and the wide ground tiles paid for the longer ones.
+const PROP_COST2: f64 = 90_000.;
 /// The draw ranges a prop takes, metres, the least that holds its size ([`PROP_REACH`]) and its cost
 /// ([`PROP_COST`]); materials are split by them.
 const PROP_RANGES: [f64; 8] = [100., 150., 225., 340., 500., 750., 1000., 3000.];
@@ -523,10 +538,17 @@ const BILLBOARD_REACH: f64 = 1000.;
 /// half as far again, to 750 m). Nearer, the billboards read darker and denser than the models' thin needles in the haze
 /// (Turini 1 km, 340 m and 510 m swaps); at 750 m the frame matches (RMSE 1.1 against the full range, noise level).
 const TREE_REACH: f64 = 500.;
+/// The light factors a far billboard's material is written with (`ReRbrLight`): its atlas crown at the model's
+/// luminance (measured on road views: billboard crowns read about 1.6x the models' at the swap).
+const BILLBOARD_LIGHT: [f32; 2] = [0.62, 0.62];
 /// The triangles of tree models a view may hold: in a forest the models swap to their billboards nearer than
 /// [`TREE_REACH`] ([`tree_reach`]). USA 01 route_0's forest drew 9.7 M triangles a frame with the swap at 500 m, 8.7 ms
-/// of GPU at 1080p, 6.5 ms of it whatever the size.
-const TREE_BUDGET: f64 = 3_000_000.;
+/// of GPU at 1080p, 6.5 ms of it whatever the size. With the billboards darkened to the models' luminance
+/// ([`BILLBOARD_LIGHT`]) the swap itself is quieter, and the budget buys the densest stretches 340 m instead of
+/// 225 m (the renderer takes both half as far again).
+const TREE_BUDGET: f64 = 4_500_000.;
+/// [`TREE_BUDGET`] for DiRT Rally 1, whose billboards read darker than its models (Turini): its swap stays put.
+const TREE_BUDGET1: f64 = 3_000_000.;
 /// The trees within this far of the road, metres, give the tree density of a stretch of it.
 const TREE_NEAR: f64 = 200.;
 /// The stretches of road the tree density is taken over, metres: a stretch's is the mean of its own and its
@@ -537,9 +559,10 @@ const TREE_STRETCH: f64 = 250.;
 const TREE_VIEW: f64 = 85. / 360. * std::f64::consts::PI * 1.5 * 1.5;
 
 /// How far a tree with a billboard keeps its model, of [`PROP_RANGES`], on a stretch with `density` triangles of such
-/// trees a square metre by the road: the range whose view holds [`TREE_BUDGET`], 150 m to [`TREE_REACH`].
-fn tree_reach(density: f64) -> f64 {
-    let reach = (TREE_BUDGET / (TREE_VIEW * density.max(f64::MIN_POSITIVE))).sqrt().clamp(150., TREE_REACH);
+/// trees a square metre by the road: the range whose view holds [`TREE_BUDGET`], 225 m to [`TREE_REACH`].
+fn tree_reach(density: f64, dirt2: bool) -> f64 {
+    let (budget, floor) = if dirt2 { (TREE_BUDGET, 225.) } else { (TREE_BUDGET1, 150.) };
+    let reach = (budget / (TREE_VIEW * density.max(f64::MIN_POSITIVE))).sqrt().clamp(floor, TREE_REACH);
     PROP_RANGES.iter().copied().rev().find(|&range| range <= reach).unwrap_or(TREE_REACH)
 }
 /// The most triangles a stage writes (terrain, single props, far levels and each instanced model once) on the sample
@@ -649,11 +672,18 @@ impl Placer<'_> {
             found.filter(|_| !transparent).and_then(|f| f.textures.get(input)).and_then(|r| self.library.get(r))
         };
         let (bumped, shiny) = (solid("TNormalMap"), solid("TSpecularMap"));
+        // A tree's far billboard reads about 1.6x the model's luminance at the swap (Spain/USA road views: its
+        // up-tilted normal takes the full sky and sun, and the atlas crown is denser than the model's cards), so
+        // the swap showed as a pale silhouette. Darkened to the model's level it meets the model far less visibly.
+        let light = found
+            .filter(|f| self.route.is_dirt2() && f.shader.to_lowercase().contains("billboard"))
+            .map(|_| BILLBOARD_LIGHT);
         materials.push(stage::Material {
             name: format!("{file}:{material}@{}-{}", lod.0, lod.1),
             dds,
             transparent,
             range: Some(lod.1),
+            light,
             normal: bumped.as_ref().map(|t| t.normal_dds()),
             specular: shiny.as_ref().map(|t| t.specular_dds()),
             ..stage::Material::default()
@@ -723,7 +753,8 @@ impl Placer<'_> {
         let reach = if tile {
             DIST_REACH
         } else {
-            f64::from(size * PROP_REACH).min(PROP_COST / (triangles.max(1) as f64).sqrt())
+            f64::from(size * PROP_REACH)
+                .min((if self.route.is_dirt2() { PROP_COST2 } else { PROP_COST }) / (triangles.max(1) as f64).sqrt())
         };
         let here = frame::world([matrix[3][0], matrix[3][1], matrix[3][2]]);
         let (along, distance) = rbr_btb_writer::road::project(self.line, here);
@@ -1042,7 +1073,8 @@ fn props(
         control.say("reading trees.bin");
         let placed = trees::read(route)?;
         let density = placer.tree_density(&placed)?;
-        placer.tree_reach = density.iter().map(|&d| tree_reach(d)).collect();
+        let dirt2 = route.is_dirt2();
+        placer.tree_reach = density.iter().map(|&d| tree_reach(d, dirt2)).collect();
         let count = |range: f64| placer.tree_reach.iter().filter(|&&r| r == range).count();
         control.say(&format!(
             "tree triangles a square metre by the road: up to {:.1}; models to 150, 225, 340, 500 m on {}, {}, {}, {} stretches",
@@ -1078,7 +1110,8 @@ mod tests {
     #[test]
     fn a_forest_swaps_its_trees_to_billboards_nearer() {
         // Greece 01's scrub, USA 01's forest (their route means), and denser than any route.
-        assert_eq!([4.3, 22.3, 1000.].map(tree_reach), [500., 225., 150.]);
+        assert_eq!([4.3, 22.3, 1000.].map(|d| tree_reach(d, true)), [500., 340., 225.]);
+        assert_eq!([4.3, 22.3, 1000.].map(|d| tree_reach(d, false)), [500., 225., 150.]);
     }
 
     #[test]
