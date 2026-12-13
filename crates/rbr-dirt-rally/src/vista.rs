@@ -42,6 +42,10 @@ pub fn diffuse(m: &Material, library: &mut Library) -> Option<Vec<u8>> {
                 // earth; with DiRT Rally's reading the black went black).
                 let (r, g) = (f32::from(b[0]), f32::from(b[1]));
                 [(255. - r - g - f32::from(b[2])).max(0.), r, g]
+            } else if u32::from(b[0]) + u32::from(b[1]) + u32::from(b[2]) < 20 {
+                // Black (within the array test's threshold) is the first layer here too: Spain's vista_inner lies
+                // half on black texels of a map that is black only 3% overall, and they baked to holes of ground 0.
+                [255., 0., 0.]
             } else {
                 // Red is the first layer, blue the second, green the third.
                 [f32::from(b[0]), f32::from(b[2]), f32::from(b[1])]
