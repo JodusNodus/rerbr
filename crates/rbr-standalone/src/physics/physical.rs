@@ -338,8 +338,13 @@ impl Physical {
 
     /// The player's driver aids (the race's clutch help and automatic gears) work in front of the car from here on.
     pub fn with_aids(mut self, settings: Settings) -> Physical {
-        self.aids = Aids::new(settings);
+        self.set_aids(settings);
         self
+    }
+
+    /// [`Physical::with_aids`] on a car already made.
+    pub fn set_aids(&mut self, settings: Settings) {
+        self.aids = Aids::new(settings);
     }
 
     /// The body collides with the stage from here on: `world`'s ground mesh, the fixed scenery and the props

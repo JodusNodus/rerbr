@@ -35,6 +35,9 @@ pub(super) struct Sample {
     pub throttle: f32,
     pub clutch: f32,
     pub engagement: f32,
+    /// The dash's boost (Pa) and the sound record's boost over the air (SND1 engine word 3).
+    pub boost: f32,
+    pub boost_ratio: f32,
 }
 
 /// A run's trace from the go, and the upshift requests' times.
@@ -87,7 +90,9 @@ pub(super) fn drive(
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         if physical {
             let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-            let built = crate::physics::physical::build(&data, &race, &chosen, "curve").unwrap();
+            let built =
+                crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine)
+                    .unwrap();
             live.set_physical_car(
                 built,
                 &chosen.spec,
@@ -187,6 +192,9 @@ pub(super) fn drive(
                 throttle: word(0),
                 clutch: word(3),
                 engagement,
+                boost: rbr_recording::dash::Dash::from_bytes(&live.last.dash).map_or(0.0, |d| d.boost),
+                boost_ratio: rbr_recording::sound::Sound::from_bytes(&live.last.sound)
+                    .map_or(0.0, |s| f32::from_bits(s.engine[3])),
             };
             samples.push(s);
             if s.t > seconds || s.kmh > 125.0 {
@@ -315,6 +323,15 @@ fn the_players_aids_reach_the_physical_car_live() {
         "the engine fell under idle: {:.0} rpm, idle {:.0}",
         auto.samples.iter().map(|s| s.rpm).fold(f32::INFINITY, f32::min),
         auto.idle_rpm
+    );
+    // The Fiesta Rally2 is a turbo car: its dash shows the engine model's charge pressure over the air's, and the
+    // sound's boost word the ratio.
+    let most = auto.samples.iter().fold((0.0f32, 0.0f32), |m, s| (m.0.max(s.boost), m.1.max(s.boost_ratio)));
+    assert!(
+        most.0 > 1.2 * 101_325.0 && most.1 > 1.2,
+        "no boost read-out at full throttle: dash {} Pa, sound {}",
+        most.0,
+        most.1
     );
     let manual = drive(504, car, true, (false, false), Plan::Auto, 3.0).unwrap();
     let last = manual.samples.last().unwrap();

@@ -28,6 +28,7 @@ use rbr_gameplay::control::QuantizedControl;
 use rbr_gameplay::race_clock::COUNTDOWN;
 use rbr_physics::step::read::StageWorld;
 use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::aids;
 
 use super::drive::{specific_force, yaw_and_sideslip};
 use super::{distance, point, sub, Driver, Sense, SenseCar, StageSample, OFF_ROAD, OFF_ROAD_STEPS, TOP_SPEED};
@@ -100,6 +101,10 @@ pub fn drive_physical(
     stop_distance: Option<f32>,
 ) -> PhysicalDrove {
     let top = top.unwrap_or(TOP_SPEED);
+    // The autopilot drives with the clutch help, the game's default (`DriverAids::default`) and what it drives NGP's
+    // car with: it works the clutch only in its launch law and has no restart for a stalled engine (its NGP stall
+    // logic is off for this car), which a car with a stall rule needs once the engine dies in gear.
+    car.set_aids(aids::Settings { clutch_help: true, auto_gears: false });
     let (line, line_values) = stage.line();
     let mut driver = Driver::new(line, line_values.to_vec(), top, None)
         .with_step(STEP)

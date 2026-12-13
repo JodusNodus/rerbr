@@ -85,12 +85,12 @@ impl Profile {
     /// Our physical car (`rerbr-car-physics`) on the booted stage's world, a dev profile for headless
     /// `--autopilot` stage runs (slice 4): the stage, timing and progress are the booted world's, the car is
     /// built from the chosen pack car's spec core (the surface's variant and default setup, the calibrated
-    /// brush tyres, the `curve` engine) and stepped at the physics step against `StageWorld` through the
+    /// brush tyres, the `realistic` engine) and stepped at the physics step against `StageWorld` through the
     /// contract. NGP's car stays parked at the start in the booted world, never stepped (no contact between
     /// the cars exists yet: contract item 5). Not fitted into NGP's car (`fit_physics` refuses it); `--live`,
     /// recordings and replays refuse it in `args`.
     pub const PHYSICAL: Profile =
-        Profile { name: "physical", engine: "curve", tyre: "brush", car: CarKind::Physical, ..Profile::NGP };
+        Profile { name: "physical", engine: "realistic", tyre: "brush", car: CarKind::Physical, ..Profile::NGP };
     /// The profiles `--physics` takes.
     pub const ALL: [Profile; 8] = [
         Profile::NGP,
@@ -158,7 +158,7 @@ mod tests {
         assert!(physical.is_physical() && !physical.is_ngp());
         assert_eq!(
             physical,
-            Profile { name: "physical", engine: "curve", tyre: "brush", car: CarKind::Physical, ..Profile::NGP }
+            Profile { name: "physical", engine: "realistic", tyre: "brush", car: CarKind::Physical, ..Profile::NGP }
         );
         assert!(!experimental.is_physical() && !ngp_brush.is_physical());
     }
