@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The listening page: 1.02's sounds against ours, measured, with comments, served locally.
 
-    scripts/sound-listen.py DIR [--port N] [--no-serve] [--table]
+    scripts/sound-listen.py DIR [--host ADDR] [--port N] [--no-serve] [--table]
 
 DIR is `cargo run --release -p rbr-sound --example listen -- DIR` (scripts/sound-listen.sh does both). Writes
 DIR/index.html from DIR/manifest.tsv, the WAVs and scripts/sound-listen-notes.tsv (the comments), then serves DIR on
-127.0.0.1. The measurements are on the WAVs: level (RMS, the loudest 50 ms, the peak), length, spectral centroid, the
+ADDR (default 127.0.0.1; an address of another interface, or 0.0.0.0, shows the install's samples to that network: no login). The measurements are on the WAVs: level (RMS, the loudest 50 ms, the peak), length, spectral centroid, the
 dominant pitch of a tonal sound and the octave bands' shares of the energy; a flag says where ours is far from 1.02's.
 Nobody's ears are in them: a voice the notes do not say was listened to stays "not judged by ear".
 """
@@ -376,6 +376,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--host", default="127.0.0.1", help="the address to listen on (default: this PC only)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-serve", action="store_true", help="write the page and stop")
     parser.add_argument("--table", action="store_true", help="print the measurements and stop")
@@ -389,8 +390,8 @@ def main():
     print(f"sound-listen: {args.directory / 'index.html'}", flush=True)
     if not args.no_serve:
         handler = functools.partial(Handler, directory=str(args.directory))
-        with http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
-            print(f"sound-listen: http://127.0.0.1:{args.port}/ (Ctrl-C to stop)", flush=True)
+        with http.server.ThreadingHTTPServer((args.host, args.port), handler) as server:
+            print(f"sound-listen: http://{args.host}:{args.port}/ (Ctrl-C to stop)", flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:

@@ -721,7 +721,7 @@ slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Re
 ## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
 
 `scripts/sound-listen.sh` dumps 1.02's `audio.dat` voices and ours to `$RBR_DEV/sound-listen` (`rbr-sound` example `listen`:
-`CarBank::load_with` without and with our set; WAVs, not in git) and serves a page on 127.0.0.1:8765 (`--port`): each voice's
+`CarBank::load_with` without and with our set; WAVs, not in git) and serves a page on 127.0.0.1:8765 (`--port`; `--host ADDR` for another PC, no login): each voice's
 samples to play from both sets, measured level (RMS, loudest 50 ms, peak), length, centroid, dominant pitch and octave bands, a
 flag where ours is far from 1.02's, and a comment from `scripts/sound-listen-notes.tsv` with a status (not right yet, weak,
 kept by ear, not judged). The statuses are this note's verdicts and the measurements, nobody's ears beyond the dated ones. A voice
