@@ -886,8 +886,8 @@ const DUST_SIDE: f32 = 0.5;
 const DUST_SLANT: f32 = 2.5;
 // The most light the pane's dust, specks, spots and scratches add, of the view behind the glass (ours): their light
 // goes as the sun's on the pane, and facing a low sun past dark trees it veiled the view grey-white (BMW M3 E36,
-// Chevron, 2026-11-28). Below it they add as they are, toward it they ease off (`veil`); `VEIL_REACH` the share of
-// the screen's height the view behind is taken over.
+// Chevron, 2026-11-28). Below it they add as they are, toward it they ease off (`veil`); `VEIL_REACH` about the share
+// of the screen's height the view behind is blurred over.
 const VEIL_MOST: f32 = 0.4;
 const VEIL_REACH: f32 = 0.04;
 const SPECK_CELL: f32 = 0.008;
@@ -1095,19 +1095,28 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
 }
 
 // The pane's own light `light` at the pixel `pixel`, eased toward `VEIL_MOST` of the view behind it as seen through
-// the glass (`through` of the frame about the pixel, `VEIL_REACH` of the screen's height around, so the veil does not
-// follow the view's detail), its hue kept: `most (1 - exp(-l / most))` of its luminance `l`, as it is while small.
+// the glass (`through` of the frame about the pixel, blurred over about `VEIL_REACH` of the screen's height so the
+// veil does not follow the view's detail), its hue kept: `most (1 - exp(-l / most))` of its luminance `l`, as it is
+// while small. The view behind is the geometric mean of the luminance of 3 x 3 taps of the resolved frame's halvings
+// (the screen-space reflections' levels; without them the frame itself), each tap a texel of its level across and its
+// neighbours a texel on, so they cover the reach without gaps: taps of the sharp frame 4 % of the screen apart drew
+// the view again, shifted, where the veil held (whitish copies of the scenery facing the sun with a dusty pane,
+// 2026-12-13), and a plain mean let a sunlit patch lift the veil over the shade beside it in blocks.
 fn veil(light: vec3<f32>, pixel: vec2<f32>, through: f32) -> vec3<f32> {
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let l = dot(light, luma);
+    // A texel of level n is 2^n pixels: three span about the reach.
+    let level = clamp(round(log2(VEIL_REACH * frame.screen.y / 3.0)), 0.0, f32(textureNumLevels(scene) - 1u));
+    let texel = 1.0 / vec2<f32>(textureDimensions(scene, i32(level)));
     let uv = pixel * frame.screen.zw;
-    let reach = vec2<f32>(frame.screen.y * frame.screen.z, 1.0) * VEIL_REACH;
-    var behind = textureSampleLevel(scene, scene_sampler, uv, 0.0).rgb;
-    behind += textureSampleLevel(scene, scene_sampler, uv + reach, 0.0).rgb;
-    behind += textureSampleLevel(scene, scene_sampler, uv - reach, 0.0).rgb;
-    behind += textureSampleLevel(scene, scene_sampler, uv + vec2<f32>(reach.x, -reach.y), 0.0).rgb;
-    behind += textureSampleLevel(scene, scene_sampler, uv + vec2<f32>(-reach.x, reach.y), 0.0).rgb;
-    let most = VEIL_MOST * max(dot(behind, luma) * 0.2 * through, 1e-5);
+    var log_sum = 0.0;
+    for (var i = -1; i <= 1; i++) {
+        for (var j = -1; j <= 1; j++) {
+            let at = uv + vec2<f32>(f32(i), f32(j)) * texel;
+            log_sum += log(max(dot(textureSampleLevel(scene, scene_sampler, at, level).rgb, luma), 1e-5));
+        }
+    }
+    let most = VEIL_MOST * max(exp(log_sum / 9.0) * through, 1e-5);
     return light * (most * (1.0 - exp(-l / most)) / max(l, 1e-6));
 }
 
