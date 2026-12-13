@@ -51,7 +51,7 @@ pub struct Layers {
 pub struct Shader {
     details: HashMap<String, Option<Arc<Vec<u8>>>>,
     normals: HashMap<String, Option<Arc<Vec<u8>>>>,
-    blended: HashMap<(String, String), Option<Arc<Vec<u8>>>>,
+    blended: HashMap<String, Option<Arc<Vec<u8>>>>,
 }
 
 type V3 = [f64; 3];
@@ -125,6 +125,10 @@ struct Plan {
     normals: Vec<Option<String>>,
     /// Each layer's `Map<N>UVScaleAndOffset` scale relative to the first layer's, which the mesh's uv already carries.
     relative: Vec<[f32; 2]>,
+    /// Each layer's `Map<N>UVScaleAndOffset` offset the mesh's uv does not carry, in texture units: a layer is
+    /// sampled at the mesh's uv times its scale plus this (less the first layer's offset, which the mesh's uv
+    /// does carry into every layer's sample). Baked into the layer's texture by rolling it wrapped.
+    shift: Vec<[f32; 2]>,
     lightmap: String,
     colour: Option<String>,
     magic: f32,
@@ -149,16 +153,30 @@ fn plan(m: &Material, node: &str) -> Option<Plan> {
     };
     let normals = present.iter().map(|&l| m.textures.get(&format!("TNormalMap{}", l + 1)).cloned()).collect();
     let first = scale(present[0]);
-    let relative = present.iter().map(|&l| scale(l)).map(|s| [s[0] / first[0], s[1] / first[1]]).collect();
+    let relative: Vec<[f32; 2]> =
+        present.iter().map(|&l| scale(l)).map(|s| [s[0] / first[0], s[1] / first[1]]).collect();
+    // The offsets the mesh's uv does not carry: it carries the first layer's (`material::uv_transform`), which
+    // every layer's sample then reads scaled by that layer's relative repeat.
+    let offset = |l: usize| match m.constants.get(&format!("Map{}UVScaleAndOffset", l + 1)).map(Vec::as_slice) {
+        Some(&[_, _, ou, ov]) => [ou, ov],
+        _ => [0., 0.],
+    };
+    let first_off = offset(present[0]);
+    let shift: Vec<[f32; 2]> = present
+        .iter()
+        .zip(&relative)
+        .map(|(&l, r)| {
+            let o = offset(l);
+            [o[0] - first_off[0] * r[0], o[1] - first_off[1] * r[1]]
+        })
+        .collect();
     let colour = m.textures.get("TColourMap").cloned();
     // The diffuse holds the colour map as a multiplier of the layers' sum, halved (see `diffuse`).
     let magic = if colour.is_some() { 2. } else { 1. };
     // The road shader's blend (read from its DXBC): the height maps lie at their layer's coordinates, so they ride in the
-    // layers' alpha unless a map is offset. Other terrain shaders keep the plain weights.
-    let offset = |l: usize| {
-        m.constants.get(&format!("Map{l}UVScaleAndOffset")).is_some_and(|c| c.get(2..4).is_some_and(|o| o != [0., 0.]))
-    };
-    let blend = (m.shader == "terrain_road.fx" && present.starts_with(&[0, 1, 2]) && !offset(2) && !offset(3))
+    // layers' alpha (a layer's offset rides along: the blended texture is rolled by it). Other terrain shaders keep the
+    // plain weights.
+    let blend = (m.shader == "terrain_road.fx" && present.starts_with(&[0, 1, 2]))
         .then(|| {
             let scale = *m.constants.get("DetailBlendScale")?.first()?;
             Some((scale, [m.textures.get("TBlendMap2")?.clone(), m.textures.get("TBlendMap3")?.clone()]))
@@ -168,6 +186,7 @@ fn plan(m: &Material, node: &str) -> Option<Plan> {
         layers,
         normals,
         relative,
+        shift,
         lightmap: m.textures.get("TAmbientOcclusion")?.clone(),
         colour,
         magic,
@@ -502,17 +521,35 @@ fn finish_diffuse((size, mut image, tinted): (usize, Vec<f32>, bool), atlas: &Co
 }
 
 impl Shader {
-    fn detail(&mut self, library: &mut Library, reference: &str) -> Option<Arc<Vec<u8>>> {
+    fn detail(&mut self, library: &mut Library, reference: &str, shift: [f32; 2]) -> Option<Arc<Vec<u8>>> {
+        let key = if shift == [0., 0.] {
+            reference.to_lowercase()
+        } else {
+            format!("{}#{shift:?}", reference.to_lowercase())
+        };
         self.details
-            .entry(reference.to_lowercase())
-            .or_insert_with(|| library.get(reference).filter(|t| !t.is_placeholder()).map(|t| Arc::new(t.dds())))
+            .entry(key)
+            .or_insert_with(|| {
+                let t = library.get(reference).filter(|t| !t.is_placeholder())?;
+                if shift == [0., 0.] {
+                    Some(Arc::new(t.dds()))
+                } else {
+                    let (w, h, px) = (t.width as usize, t.height as usize, t.rgba());
+                    Some(Arc::new(rbr_image::encode_bc7(
+                        true,
+                        w as u32,
+                        h as u32,
+                        crate::texture::shift_wrap(&px, w, h, shift),
+                    )))
+                }
+            })
             .clone()
     }
 
-    /// A layer's texture as BC7 with its blend map's height (red) in the alpha, both read wrapped at the larger of their sizes.
-    /// A blend map the library lacks reads 1.
-    fn blended(&mut self, library: &mut Library, layer: &str, map: &str) -> Option<Arc<Vec<u8>>> {
-        let key = (layer.to_lowercase(), map.to_lowercase());
+    /// A layer's texture as BC7 with its blend map's height (red) in the alpha, both read wrapped at the larger of their sizes,
+    /// rolled by the layer's offset `shift`. A blend map the library lacks reads 1.
+    fn blended(&mut self, library: &mut Library, layer: &str, map: &str, shift: [f32; 2]) -> Option<Arc<Vec<u8>>> {
+        let key = format!("{}|{}|{shift:?}", layer.to_lowercase(), map.to_lowercase());
         if let Some(hit) = self.blended.get(&key) {
             return hit.clone();
         }
@@ -526,16 +563,26 @@ impl Shader {
             } else {
                 out.chunks_exact_mut(4).for_each(|o| o[3] = 255);
             }
+            if shift != [0., 0.] {
+                out = crate::texture::shift_wrap(&out, size.0, size.1, shift);
+            }
             Arc::new(rbr_image::encode_bc7(true, size.0 as u32, size.1 as u32, out))
         });
         self.blended.insert(key, made.clone());
         made
     }
 
-    fn normal(&mut self, library: &mut Library, reference: &str) -> Option<Arc<Vec<u8>>> {
+    fn normal(&mut self, library: &mut Library, reference: &str, shift: [f32; 2]) -> Option<Arc<Vec<u8>>> {
+        let key = if shift == [0., 0.] {
+            reference.to_lowercase()
+        } else {
+            format!("{}#{shift:?}", reference.to_lowercase())
+        };
         self.normals
-            .entry(reference.to_lowercase())
-            .or_insert_with(|| library.get(reference).filter(|t| !t.is_placeholder()).map(|t| Arc::new(t.normal_dds())))
+            .entry(key)
+            .or_insert_with(|| {
+                library.get(reference).filter(|t| !t.is_placeholder()).map(|t| Arc::new(t.normal_dds_shifted(shift)))
+            })
             .clone()
     }
 
@@ -584,8 +631,10 @@ impl Shader {
                     .iter()
                     .enumerate()
                     .map(|(l, layer)| match &plan.blend {
-                        Some((_, maps)) if l == 1 || l == 2 => self.blended(library, layer, &maps[l - 1]),
-                        _ => self.detail(library, layer),
+                        Some((_, maps)) if l == 1 || l == 2 => {
+                            self.blended(library, layer, &maps[l - 1], plan.shift[l])
+                        }
+                        _ => self.detail(library, layer, plan.shift[l]),
                     })
                     .collect();
                 if let Some(files) = files {
@@ -620,8 +669,9 @@ impl Shader {
                 if !shaded.layers.contains_key(&id) {
                     let n = plan.layers.len();
                     let scale = std::array::from_fn(|l| plan.relative.get(l).copied().unwrap_or([1., 1.]));
-                    let normal = Some(dominant(m, &triangles, n))
-                        .and_then(|layer| Some((self.normal(library, plan.normals[layer].as_ref()?)?, scale[layer])));
+                    let normal = Some(dominant(m, &triangles, n)).and_then(|layer| {
+                        Some((self.normal(library, plan.normals[layer].as_ref()?, plan.shift[layer])?, scale[layer]))
+                    });
                     shaded.layers.insert(
                         id.clone(),
                         Layers {
@@ -800,6 +850,38 @@ mod tests {
         assert_eq!(weights([10, 20, 30, 255], 4), [10, 20, 30]);
         assert_eq!(weights([10, 20, 30, 255], 2), [10, 0, 0]);
         assert_eq!(weights([10, 20, 30, 255], 1), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_road_with_a_second_layer_offset_blends_with_the_offset_baked_in() {
+        // Spain's rock-bank roads (`rkgry*_offset`): Map2's offset is half a tile in u. The blend (height maps in
+        // the layers' alpha) applies to them too, the offset rolled into the second layer's texture; the first
+        // layer's offset is the mesh's uv's own, so a third layer offset would roll by its own less the first's
+        // scaled by its relative repeat.
+        let mut m = Material { id: "r".into(), shader: "terrain_road.fx".into(), ..Material::default() };
+        for (k, v) in [
+            ("TDiffuseSpecMap1", "#a.tga"),
+            ("TDiffuseSpecMap2", "#b.tga"),
+            ("TDiffuseSpecMap3", "#c.tga"),
+            ("TBlendMap2", "#ab.tga"),
+            ("TBlendMap3", "#cb.tga"),
+            ("TAmbientOcclusion", "#lm.tga"),
+        ] {
+            m.textures.insert(k.into(), v.into());
+        }
+        m.constants.insert("DetailBlendScale".into(), vec![0.3]);
+        m.constants.insert("Map1UVScaleAndOffset".into(), vec![1., 1., 0., 0.]);
+        m.constants.insert("Map2UVScaleAndOffset".into(), vec![1., 1., 0.5, 0.]);
+        m.constants.insert("Map3UVScaleAndOffset".into(), vec![2., 1., 0., 0.]);
+        let p = plan(&m, "ROUTE").expect("planned");
+        assert_eq!(p.blend, Some((0.3, ["#ab.tga".into(), "#cb.tga".into()])));
+        assert_eq!(p.shift, [[0., 0.], [0.5, 0.], [0., 0.]]);
+        // With a first-layer offset, the mesh uv carries it into every layer: layer 3 (repeat 2 in u) rolls by
+        // its own offset less twice the first's.
+        m.constants.insert("Map1UVScaleAndOffset".into(), vec![1., 1., 0.25, 0.]);
+        m.constants.insert("Map3UVScaleAndOffset".into(), vec![2., 1., 0.75, 0.]);
+        let p = plan(&m, "ROUTE").expect("planned");
+        assert_eq!(p.shift, [[0., 0.], [0.25, 0.], [0.25, 0.]]);
     }
 
     #[test]

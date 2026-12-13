@@ -130,6 +130,17 @@ impl Texture {
         out
     }
 
+    /// Whether this is the wireframe-car placeholder some DiRT Rally 2.0 `tracksplit.pssg` files carry under a skid
+    /// diffuse's name (`skd_02_d.tga` on Spain 02 and USA 02, `skd_01_d.tga` on New Zealand): a green wireframe car
+    /// on black, repeated to fill the texture (4 % of texels pure green; a real skid diffuse, grey or brown streaks,
+    /// has none). The real skid textures ship in the area's `skids1/2/3.pssg` under the same names.
+    pub fn is_wireframe_car(&self) -> bool {
+        let rgba = self.rgba();
+        let texels = (rgba.len() / 4).max(1) as f64;
+        let green = rgba.chunks_exact(4).filter(|p| p[1] > 170 && p[0] < 110 && p[2] < 110).count() as f64;
+        green / texels > 0.01
+    }
+
     /// A normal map (`TNormalMap`) as the opaque `.dds` the renderer's bump reads: red x, green y along v (down the
     /// image), z rebuilt.
     ///
@@ -138,7 +149,17 @@ impl Texture {
     /// terrain maps are plain RGB in BC7 (and DXT5 where blue is not 0), x, y, z: 45 of 49 of Greece's correlate best
     /// with green down the image, as they are. A DXT5nm is told by its red channel averaging near 1 and its blue near 0.
     pub fn normal_dds(&self) -> Vec<u8> {
-        let mut rgba = self.rgba();
+        self.normal_dds_shifted([0., 0.])
+    }
+
+    /// [`Texture::normal_dds`] of the image rolled by `shift` texture units (wrapped), for a layer whose
+    /// `Map<N>UVScaleAndOffset` offset the meshes' coordinates do not carry (see `shade::plan`).
+    pub fn normal_dds_shifted(&self, shift: [f32; 2]) -> Vec<u8> {
+        let mut rgba = if shift == [0., 0.] {
+            self.rgba()
+        } else {
+            shift_wrap(&self.rgba(), self.width as usize, self.height as usize, shift)
+        };
         let texels = (rgba.len() / 4).max(1) as u64;
         let mean = |k: usize| rgba.chunks_exact(4).map(|p| u64::from(p[k])).sum::<u64>() / texels;
         let nm = mean(0) > 240 && mean(2) < 16;
@@ -157,6 +178,28 @@ impl Texture {
         rgba.chunks_exact_mut(4).for_each(|p| (p[1], p[2], p[3]) = (p[0], p[0], 255));
         rbr_image::encode(false, self.width, self.height, rgba)
     }
+}
+
+/// RGBA8 `pixels` of `width` by `height` rolled by `shift` texture units (wrapped, bilinear): texel `(x, y)` of the
+/// result is the source at `(x + shift.0 * width, y + shift.1 * height)`, so sampling the result at a coordinate
+/// reads the source at that coordinate plus the shift.
+pub(crate) fn shift_wrap(pixels: &[u8], width: usize, height: usize, shift: [f32; 2]) -> Vec<u8> {
+    let at = |x: usize, y: usize, k: usize| f32::from(pixels[((y % height) * width + x % width) * 4 + k]);
+    let mut out = Vec::with_capacity(width * height * 4);
+    for y in 0..height {
+        let sy = (y as f32 + shift[1] * height as f32).rem_euclid(height as f32);
+        let (y0, fy) = (sy as usize, sy.fract());
+        for x in 0..width {
+            let sx = (x as f32 + shift[0] * width as f32).rem_euclid(width as f32);
+            let (x0, fx) = (sx as usize, sx.fract());
+            for k in 0..4 {
+                let top = at(x0, y0, k) * (1. - fx) + at(x0 + 1, y0, k) * fx;
+                let bottom = at(x0, y0 + 1, k) * (1. - fx) + at(x0 + 1, y0 + 1, k) * fx;
+                out.push((top * (1. - fy) + bottom * fy).round() as u8);
+            }
+        }
+    }
+    out
 }
 
 /// The slices of the texture array `name` of the file (DiRT Rally 2.0's `terrain_array.fx` ground), each as a texture.
@@ -274,6 +317,14 @@ impl Library {
                 "route_patchup_ot.pssg",
                 "patchup_ot.pssg",
                 "tracksplit.pssg",
+                // The area's skid textures (`skd_*.tga`): `tracksplit.pssg` embeds its own copies, but in some
+                // DiRT Rally 2.0 areas its skid diffuse is a wireframe-car placeholder (see
+                // `Texture::is_wireframe_car`); the real textures are in these packages, the three degradation
+                // levels of `surface_deg.xml`. They hold nothing else, so their place in the search only ever
+                // matters for skid names.
+                "skids3.pssg",
+                "skids2.pssg",
+                "skids1.pssg",
                 "treestextures.pssg",
                 "route_objectstextures.pssg",
                 "objectstextures.pssg",
@@ -282,7 +333,10 @@ impl Library {
         );
         // The route's lightmap files also hold the `low_*` colour textures that are stubs in `tracksplit`.
         files.extend(lm.into_iter().filter(|_| !lightmap));
-        let mut placeholder = None;
+        // A skid diffuse found as the wireframe-car placeholder is only a last resort: keep looking (the skids
+        // packages, below `tracksplit.pssg` in the search) for the real texture.
+        let skid = stem.starts_with("skd_") || stem.starts_with("skid_");
+        let (mut placeholder, mut car) = (None, None);
         for file in files {
             let wanted = {
                 let (time, index) = (self.time.clone(), self.index);
@@ -300,12 +354,15 @@ impl Library {
                 written.and_then(|w| f.pssg.by_id(w)).and_then(|n| Texture::from_slice(n, slice))
             };
             match wanted {
+                Some(t) if !t.is_placeholder() && skid && t.is_wireframe_car() => {
+                    car = car.or(Some(Rc::new(t)));
+                }
                 Some(t) if !t.is_placeholder() => return Some(Rc::new(t)),
                 Some(t) => placeholder = placeholder.or(Some(Rc::new(t))),
                 None => {}
             }
         }
-        placeholder
+        placeholder.or(car)
     }
 }
 
@@ -346,6 +403,42 @@ mod tests {
         let grey = t.specular_dds();
         texpresso::Format::Bc1.decompress(&grey[128..136], 4, 4, &mut px);
         assert!(px[0].abs_diff(255) < 9 && px[0].abs_diff(px[1]) < 9 && px[0].abs_diff(px[2]) < 9);
+    }
+
+    #[test]
+    fn a_wireframe_car_is_told_from_a_skid_diffuse() {
+        // Green lines on black (the placeholder) against the grey streaks of a real skid diffuse.
+        let mut wire = vec![0u8; 8 * 8 * 4];
+        for p in wire.chunks_exact_mut(4) {
+            p[3] = 255;
+        }
+        for k in (0..32).step_by(4) {
+            wire[k * 4 + 1] = 255;
+            wire[k * 4 + 3] = 255;
+        }
+        let mut block = vec![0; 64];
+        texpresso::Format::Bc1.compress(&wire, 8, 8, texpresso::Params::default(), &mut block);
+        let car = Texture { name: "c".into(), width: 8, height: 8, format: Format::Dxt1, levels: 1, data: block };
+        assert!(car.is_wireframe_car(), "{:?}", &car.rgba()[..16]);
+        let mut block = vec![0; 64];
+        texpresso::Format::Bc1.compress(
+            &[120, 115, 110, 255].repeat(64),
+            8,
+            8,
+            texpresso::Params::default(),
+            &mut block,
+        );
+        let skid = Texture { name: "s".into(), width: 8, height: 8, format: Format::Dxt1, levels: 1, data: block };
+        assert!(!skid.is_wireframe_car());
+    }
+
+    #[test]
+    fn a_shift_rolls_the_image_wrapped() {
+        // One row of four texels with reds 0, 64, 128, 255: a quarter turn left brings 64 to the front.
+        let px: Vec<u8> = [0u8, 64, 128, 255].iter().flat_map(|&r| [r, 0, 0, 255]).collect();
+        let out = shift_wrap(&px, 4, 1, [0.25, 0.]);
+        assert_eq!(out.iter().step_by(4).copied().collect::<Vec<_>>(), [64, 128, 255, 0]);
+        assert_eq!(shift_wrap(&px, 4, 1, [0., 0.]), px);
     }
 
     #[test]
