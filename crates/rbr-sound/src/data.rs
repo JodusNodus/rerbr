@@ -304,8 +304,9 @@ impl SchoolBank {
 /// Everything one car's sound plays.
 #[derive(Debug, Clone)]
 pub struct CarBank {
-    /// Ours: the extras' recordings (`crate::extras`), our set's only; empty from the install's `audio.dat`, which
-    /// leaves the cues off.
+    /// Ours: the extras' recordings (`crate::extras`), the cues' sounds. The install's bank has all but
+    /// [`crate::extras::NOT_YET`] (replaced for everyone, [`CarBank::replace_perfect`]); its pure 1.02 form has none,
+    /// which leaves the cues off.
     pub extras: Vec<(crate::extras::Extra, Wave)>,
     /// NGP's road membership table, read from the player's plugin.
     pub road_surfaces: Vec<u32>,
@@ -443,7 +444,8 @@ fn our_sounds_from(value: Option<&std::ffi::OsStr>) -> bool {
 }
 
 impl CarBank {
-    /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]).
+    /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]), with the voices
+    /// labelled perfect ours in their place ([`CarBank::replace_perfect`]).
     /// Without `audio.dat` (a disc-less setup), or with [`our_sounds`], our embedded sounds fill the retail voices
     /// (tyre and contact loops, stones, world, ambience and effects; [`ROLL_GRAVEL`], [`WIND`] et al.) with the FMOD
     /// bank playing the engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]).
@@ -454,14 +456,13 @@ impl CarBank {
     /// [`load`](Self::load) with the switch given: `ours` plays our set with `audio.dat` present, keeping the
     /// install's engine (`.eng`, for retail cars without an FMOD bank), the car's filter and the mix settings.
     pub fn load_with(data: &Data, car: u32, ours: bool) -> Result<CarBank, String> {
-        let Some(path) = data.audio_dat() else {
+        if data.audio_dat().is_none() {
             eprintln!("sound: no Root/audio.dat: our embedded sounds play the retail voices");
             return Self::without_audio_dat(data);
-        };
-        let dat = AudioDat::open(&path)?;
-        let retail = CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())?;
+        }
+        let retail = Self::install_only(data, car)?;
         if !ours {
-            return Ok(retail);
+            return Ok(retail.replace_perfect(Self::without_audio_dat(data)?));
         }
         eprintln!("sound: our set (RERBR_OUR_SOUNDS)");
         Ok(CarBank {
@@ -475,6 +476,41 @@ impl CarBank {
             distances: retail.distances,
             ..Self::without_audio_dat(data)?
         })
+    }
+
+    /// Car `car`'s sounds as the install has them, every voice 1.02's own where `audio.dat` has one (the listening
+    /// page's 1.02 column, `examples/listen.rs`; the game plays [`CarBank::load`]).
+    pub fn install_only(data: &Data, car: u32) -> Result<CarBank, String> {
+        let path = data.audio_dat().ok_or("no Root/audio.dat")?;
+        let dat = AudioDat::open(&path)?;
+        CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())
+    }
+
+    /// The install's bank with the voices labelled perfect on the listening page (`scripts/sound-listen.sh`,
+    /// `notes/sound.md` "Listening page") ours in place of 1.02's, for everyone: no sample of the install's plays for
+    /// them. Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
+    fn replace_perfect(self, ours: CarBank) -> CarBank {
+        CarBank {
+            extras: ours.extras.into_iter().filter(|(e, _)| !crate::extras::NOT_YET.contains(e)).collect(),
+            turbo: ours.turbo,
+            gear_changes: ours.gear_changes,
+            drive_shafts: ours.drive_shafts,
+            dog_rings: ours.dog_rings,
+            ignition: ours.ignition,
+            cooler: ours.cooler,
+            surfaces: [
+                self.surfaces[0].clone(),
+                [ours.surfaces[1][0].clone(), self.surfaces[1][1].clone()],
+                self.surfaces[2].clone(),
+            ],
+            wetness: ours.wetness,
+            offroad: ours.offroad,
+            screams: ours.screams,
+            wind: ours.wind,
+            birds: ours.birds,
+            bird_hit: ours.bird_hit,
+            ..self
+        }
     }
 
     /// The bank of our embedded sounds (see [`load`]).
@@ -767,7 +803,7 @@ mod tests {
         if data.audio_dat().is_none() {
             return;
         }
-        let retail = CarBank::load_with(&data, 0, false).expect("retail bank");
+        let retail = CarBank::install_only(&data, 0).expect("retail bank");
         let ours = CarBank::load_with(&data, 0, true).expect("our bank");
         let embedded = |bytes| Wave::decode(bytes).unwrap();
         assert_eq!(ours.wind, embedded(WIND));
@@ -781,6 +817,59 @@ mod tests {
         assert!(!ours.engine.banks.is_empty());
         assert_eq!(ours.engine.banks.len(), retail.engine.banks.len());
         assert_eq!(ours.car.engine, retail.car.engine);
+    }
+
+    /// With the install and no switch, the voices labelled perfect are ours and everything else is 1.02's.
+    #[test]
+    fn the_install_plays_ours_for_the_perfect_voices_only() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        if data.audio_dat().is_none() {
+            return;
+        }
+        let (install, played, ours) = (
+            CarBank::install_only(&data, 0).unwrap(),
+            CarBank::load_with(&data, 0, false).unwrap(),
+            CarBank::load_with(&data, 0, true).unwrap(),
+        );
+        // Ours, whatever the install has (`replace_perfect`).
+        assert_eq!(played.turbo, ours.turbo);
+        assert_eq!(
+            (&played.gear_changes, &played.drive_shafts, &played.dog_rings),
+            (&ours.gear_changes, &ours.drive_shafts, &ours.dog_rings)
+        );
+        assert_eq!((&played.ignition, &played.cooler, &played.wetness), (&ours.ignition, &ours.cooler, &ours.wetness));
+        assert_eq!((&played.offroad, &played.screams, &played.birds), (&ours.offroad, &ours.screams, &ours.birds));
+        assert_eq!(
+            (&played.wind, &played.bird_hit, &played.surfaces[1]),
+            (&ours.wind, &ours.bird_hit, &ours.surfaces[1])
+        );
+        assert_ne!(played.turbo, install.turbo);
+        // The extras: all but the ones not yet good enough.
+        let names = |bank: &CarBank| bank.extras.iter().map(|(e, _)| *e).collect::<Vec<_>>();
+        assert!(names(&install).is_empty());
+        let expected: Vec<_> =
+            crate::extras::Extra::ALL.iter().copied().filter(|e| !crate::extras::NOT_YET.contains(e)).collect();
+        assert_eq!(names(&played), expected);
+        assert!(
+            !names(&played).contains(&crate::extras::Extra::Mud) && names(&ours).contains(&crate::extras::Extra::Mud)
+        );
+        // 1.02's, as before: the ones labelled ok or bad and the unlabelled.
+        assert_eq!(
+            (&played.transmission, &played.blow_off, &played.rumble),
+            (&install.transmission, &install.blow_off, &install.rumble)
+        );
+        assert_eq!(
+            (&played.exhaust_pops, &played.pops, &played.bangs, &played.fire),
+            (&install.exhaust_pops, &install.pops, &install.bangs, &install.fire)
+        );
+        assert_eq!(
+            (&played.surfaces[0], &played.surfaces[2], &played.siren),
+            (&install.surfaces[0], &install.surfaces[2], &install.siren)
+        );
+        assert_eq!((&played.helicopter, &played.go, &played.wiper), (&install.helicopter, &install.go, &install.wiper));
+        assert_eq!((&played.grus, &played.squeaks, &played.ranged), (&install.grus, &install.squeaks, &install.ranged));
+        assert!(played.grus_inside.is_empty());
+        assert_eq!((played.engine.banks.len(), &played.gains), (install.engine.banks.len(), &install.gains));
     }
 
     /// Disc-less, the built-in co-driver says the countdown's one to three and every damage call.

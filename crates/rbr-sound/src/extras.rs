@@ -4,8 +4,8 @@
 //! ([`Bus`]). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
 //! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
 //!
-//! The files are embedded, so a row without its file does not build. They belong to our set: a bank from the
-//! install's `audio.dat` has none ([`bank`] is not called), no cue runs, and the retail mix stays as it was.
+//! The files are embedded, so a row without its file does not build. The install's bank has them all but
+//! [`NOT_YET`] (replaced for everyone, `data::CarBank::replace_perfect`); only its pure 1.02 form has none, so no cue runs.
 
 use crate::data::Wave;
 
@@ -113,6 +113,10 @@ extras! {
     /// A tyre bursting (`cues::damage`).
     Puncture: Shot "puncture", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
 }
+
+/// The extras the install's bank leaves out: not good enough yet (labelled bad on the listening page, 2026-12-13,
+/// `notes/sound.md`). Our set (`RERBR_OUR_SOUNDS`, no `audio.dat`) plays them all.
+pub const NOT_YET: &[Extra] = &[Extra::Mud];
 
 /// Every extra's recording, decoded (our set's bank, `data::CarBank::extras`).
 pub fn bank() -> Result<Vec<(Extra, Wave)>, String> {
