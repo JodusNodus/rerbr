@@ -381,6 +381,12 @@ impl Physical {
         hermite_point_f32(&self.line, index as i32, t)
     }
 
+    /// The last step's contacts themselves, for the tests' traces.
+    #[cfg(test)]
+    pub fn found(&self) -> &[rerbr_contacts::Contact] {
+        self.contacts.as_ref().map_or(&[], |c| &c.found)
+    }
+
     /// The last step's contacts (none without [`Physical::with_contacts`]).
     pub fn contacts(&self) -> StepContacts {
         self.contacts.as_ref().map_or_else(StepContacts::default, |c| c.last)

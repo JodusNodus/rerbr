@@ -63,6 +63,9 @@ pub struct Contacts {
     held: rerbr_contacts::Held,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
+    /// The last step's contacts, for the tests' traces.
+    #[cfg(test)]
+    pub found: Vec<rerbr_contacts::Contact>,
 }
 
 impl Contacts {
@@ -114,6 +117,10 @@ impl Contacts {
         };
         self.held = rerbr_contacts::held(&contacts);
         rerbr_contacts::ground_frictions(&mut contacts, world);
+        #[cfg(test)]
+        {
+            self.found = contacts.clone();
+        }
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
         let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let mut total = glam::Vec3::ZERO;
