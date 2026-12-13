@@ -54,7 +54,7 @@ impl layout::RefreshCalls for Refresh<'_> {
 
     fn tyre_def(&mut self, scratch: u32) -> u32 {
         assert!(goes_direct(self.host, tyres::holds(&self.host.typed(), scratch)), "{HELD}");
-        tyre_layout::load_def_pointer(&self.mem, scratch)
+        tyres::def_pointer(&self.host.typed(), scratch)
     }
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
