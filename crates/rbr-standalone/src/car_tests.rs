@@ -1,12 +1,15 @@
 //! `--car-tests`: the closeness tests (`notes/physical-car.md`, decision 7): every installed NGP
 //! car (the RSF packs: `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`) runs the pad manoeuvres twice —
 //! NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
-//! built from the same pack's spec core — our car runs only our own engine and tyre models. Two
-//! comparisons (`--ct-pairing`, default both): `plain`, our car on our brush (`--ct-tyre
-//! brush-default|brush-ngp`, default `brush-ngp` as `examples/pace.rs` chooses) against bare NGP;
-//! and `brush`, the attribution pairing, our car on the calibrated brush (`brush-ngp`) against NGP
-//! on the same brush through the `ngp-brush` profile — where the two agree, the car's error is not
-//! the tyre's. Our engine model is `--ct-engine curve|realistic` (default `curve`). The report
+//! built from the same pack's spec core — our car runs only our own engine and tyre models.
+//! Usage: `--ct-pairing experimental|all|both|plain|brush` (default `experimental`, the bar): `experimental`,
+//! NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning, its aero, 17 %
+//! four-wheel-drive loss, rate-preserving path) against our car on the `realistic` engine and the calibrated
+//! brush (`brush-ngp`); `plain`, our car on our brush (`--ct-tyre brush-default|brush-ngp`, default `brush-ngp`)
+//! against bare NGP; `brush`, the attribution pairing, our car on the calibrated brush against NGP on the same
+//! brush through `ngp-brush` (`both` is plain+brush, `all` all three). `--ct-engine curve|realistic` overrides our
+//! engine in every pairing (otherwise `realistic` in `experimental`, `curve` in the others). The report's headline
+//! bar is the first pairing run's.
 //! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
 //!
 //! NGP has no placement path from `Playback` (`NgpCar::place` is unimplemented: no boot, pad-start
@@ -96,6 +99,8 @@ struct Pairing {
     label: &'static str,
     profile: crate::profile::Profile,
     tyre: String,
+    /// Our car's engine model: the pairing's (`realistic` in `experimental`), `--ct-engine` overriding.
+    engine: String,
 }
 
 /// Every metric one car measured with one car physics (NGP's, ours, or a perturbed NGP run).
@@ -752,20 +757,32 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let pad_surface = args.surface.unwrap_or("tarmac");
     let pad_tyre = args.tyre.unwrap_or_else(|| crate::boot::default_tyre(pad_surface));
     let engine: String = args.ct_engine.clone().unwrap_or_else(|| "curve".to_string());
-    let selected = args.ct_pairing.as_deref().unwrap_or("both");
+    let selected = args.ct_pairing.as_deref().unwrap_or("experimental");
     let mut pairings: Vec<Pairing> = Vec::new();
-    if selected == "both" || selected == "plain" {
+    // `experimental`: NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning,
+    // its aero, drive loss and force path) against our car on the same engine and the same calibrated brush.
+    if selected == "experimental" || selected == "all" {
+        pairings.push(Pairing {
+            label: "experimental",
+            profile: crate::profile::Profile::EXPERIMENTAL,
+            tyre: "brush-ngp".to_string(),
+            engine: args.ct_engine.clone().unwrap_or_else(|| crate::profile::Profile::EXPERIMENTAL.engine.to_string()),
+        });
+    }
+    if selected == "both" || selected == "all" || selected == "plain" {
         pairings.push(Pairing {
             label: "plain",
             profile: crate::profile::Profile::NGP,
             tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
+            engine: engine.clone(),
         });
     }
-    if selected == "both" || selected == "brush" {
+    if selected == "both" || selected == "all" || selected == "brush" {
         pairings.push(Pairing {
             label: "brush",
             profile: crate::profile::Profile::NGP_BRUSH,
             tyre: "brush-ngp".to_string(),
+            engine: engine.clone(),
         });
     }
     // The stage test (named in `--ct-tests`) only: the default all-tests run stays the pads (a stage run
@@ -990,7 +1007,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                 if let Some(prepared) = prepared {
                     // Probe the build once so a build error is one line, not one per run.
                     if attempt("build physical (probe)", &entry.name, || {
-                        build_physical_car(&entry.spec, &prepared, &engine, pad_surface)
+                        build_physical_car(&entry.spec, &prepared, &pairing.engine, pad_surface)
                     })
                     .is_some()
                     {
@@ -1028,7 +1045,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                             use_stage,
                             &prepared,
                             pad_surface,
-                            &engine,
+                            &pairing.engine,
                             pairing.profile,
                             &mut our_m,
                             &want,
@@ -1128,19 +1145,19 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         noise_note.push_str("; stage test: no perturbed runs yet, floor 0 (tolerance = band)");
     }
     let pairings_note = format!(
-        "{} (our engine: {}; our tyre per pairing: {}) [stage: plain pairing, our tyre brush-ngp]",
+        "{} [stage: plain pairing, our tyre brush-ngp, our engine {}]",
         pairings
             .iter()
             .map(|p| format!(
-                "{}: NGP profile {}, our tyre {}",
+                "{}: NGP profile {}, our tyre {}, our engine {}",
                 p.label,
-                if p.profile.is_ngp() { "ngp".to_owned() } else { "ngp-brush".to_owned() },
-                p.tyre
+                p.profile.name,
+                p.tyre,
+                p.engine
             ))
             .collect::<Vec<_>>()
             .join("; "),
-        engine,
-        pairings.iter().map(|p| p.tyre.as_str()).collect::<Vec<_>>().join(", ")
+        engine
     );
     let mut report = Report {
         rows,
@@ -1148,6 +1165,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         aids: aids_note,
         world: if world_note.is_empty() { "none (no car booted)".into() } else { world_note },
         noise: noise_note,
+        headline: pairings[0].label.to_owned(),
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
