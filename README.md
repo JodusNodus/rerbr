@@ -17,7 +17,7 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
   layout as a stage, with the road, scenery, trees, surfaces, pacenotes and timing from the AC files. Gravel and tarmac
   rallies from the AC community work, so the library of stages is far bigger than RBR's own
   ([how it works](docs/assetto-tracks.md)).
-- **DiRT Rally stages too.** Own DiRT Rally (2015) or DiRT Rally 2.0? Import converts their rally stages (and DiRT
+- **DiRT Rally stages too.** Own DiRT Rally (2015)? Import converts their rally stages (and DiRT
   Rally's Pikes Peak) from your install, with their scenery, surfaces and the co-driver's pace notes.
 - **A modern look.** A physically based sky and sun, HDR, sun shadows, rain and dust, a lit
   cockpit, windscreen glass and working mirrors.
