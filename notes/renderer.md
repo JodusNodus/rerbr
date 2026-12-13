@@ -1558,6 +1558,13 @@ not ported.
   taken over 5 taps 4 % of the screen's height apart: `most (1 - exp(-l / most))`. A cap on the sky's light instead
   did nothing at 0.008 (the shaded view is far darker than the sky's light). Cockpit shots RMSE 0.5 % at most (golden
   532 Clio: its milky film over the forest gone), the scratch arcs faint.
+  View behind blurred (2026-12-13, user: "the same environment but white a bit from it"): the 5 sharp taps drew whitish
+  copies of the scenery 4 % of the screen up-left and around where the veil held (911 SC RS cockpit, Embrun-Prunieres,
+  4K, facing the sun with dust: the difference from no `windscreen` best matched the frame shifted -96,-96 px; gone
+  with `windscreen` off, kept with TAA off). Now the geometric mean of the luminance of 3 x 3 taps a texel apart on the
+  screen-space reflections' halvings at about a third of the reach (level 5 at 4K; without them the frame itself): a
+  plain mean of one or four taps let a sunlit rock lift the veil over the shade beside it in 32 px blocks. That frame's
+  mean difference from no `windscreen` 8.3 to 3.7 of 255 over the screen's middle. Not rechecked on the Chevron view.
 - Dials in the reflection at night (2026-10-30, `backlit` in `shader.wgsl`; made for the windscreen's reflection,
   removed 2026-12-03, kept for the mirrors' passes): the windscreen sees the dash some 75
   degrees off its faces, and the flat dials of the meshes showed whole and at their full backlight (Audi quattro A2,
