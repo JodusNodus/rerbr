@@ -6,7 +6,6 @@
 //!   fan comes on in;
 //! - `damage-inside`, `damage-outside`: the windscreen cracks, a side window is hit, the bodywork (severe) rattles at
 //!   90 km/h on a rough road, a tyre bursts and its rim grinds on tarmac;
-//! - `mud-inside`, `mud-outside`: all four wheels in mud, from standstill to 70 km/h and back;
 //! - `weather-inside`, `weather-outside`: the cabin's air from standstill to 180 km/h, then heavy rain at
 //!   standstill with its thunder;
 //! - `woods-outside`: the woods at standstill;
@@ -122,11 +121,6 @@ fn damage(t: f32) -> Moment {
     Moment { speed, context, rough: 0.2, tarmac: true, impacts, ..Moment::default() }
 }
 
-fn mud(t: f32) -> Moment {
-    let speed = (20.0 - (t - 6.0).abs() * 20.0 / 6.0).max(0.0);
-    Moment { speed, context: Context { mud: [1.0; 4], ..Context::default() }, ..Moment::default() }
-}
-
 fn weather(t: f32) -> Moment {
     if t < 12.0 {
         Moment { speed: t / 10.0 * 50.0, ..Moment::default() }
@@ -165,7 +159,6 @@ fn main() -> Result<(), String> {
         let file = |name: &str| out.join(format!("{name}-{view}.wav"));
         render(&bank, &file("car"), 20.0, inside, car)?;
         render(&bank, &file("damage"), 20.0, inside, damage)?;
-        render(&bank, &file("mud"), 12.0, inside, mud)?;
         render(&bank, &file("weather"), 75.0, inside, weather)?;
         render(&bank, &file("crowd"), 95.0, inside, |t| crowd(&people, t))?;
     }

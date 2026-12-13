@@ -28,7 +28,6 @@ wetness	kept	A swish as a wheel runs through wet.	Your label: perfect (2026-12-1
 offroad	kept	Rattles when a wheel leaves the road.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 grus	weak	Stones thrown up, heard outside the car.	The take has nothing under 800 Hz and the boost stops at 12 dB (notes), so ours is brighter than 1.02's (5.0 kHz centroid against 3.8). Not judged by ear.
 grus_inside	unjudged	Stones heard in the car, through a 2.5 kHz filter.	Cut from the cabin-stones take at the retail lengths and levels; two of them (13 and 16) land 0.8 and 1.9 dB under (notes). Not judged by ear.
-splash	weak	Running into a puddle.	Your label: bad (2026-12-13), against your verdict of 2026-12-07 (kept). It still plays, as 1.02 has nothing here. Three recordings of a car through water.
 wet_road	kept	A wet road's roar, a loop.	Your verdict by ear (2026-12-07): kept, for every install.
 grass	kept	Tall grass along the body.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Replaced for every install (your verdict 2026-12-07). It plays only against tall vegetation (your decision 2026-11-12: no sound for short grass).
 brush	kept	Leaves brushing the body.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Replaced for every install (your verdict 2026-12-07).
@@ -36,10 +35,8 @@ branch	kept	A branch slapping the body.	Replaced for every install (your verdict
 squeak	off	Suspension squeaks, by strut speed.	Not right. 1.02's are 12 to 15 kHz chirps; ours are slices of two creaks around 1.6 kHz, 20 dB more energy at 1 kHz. The notes list it as left over (2026-12-07).
 knock	unjudged	A strut hitting its bump stop.	1.02 plays a clipped crash for every bump; ours are eight CC BY thuds in three strengths, 6 dB under 1.02's samples. No verdict yet (notes, 2026-12-07).
 ranged	weak	Crashes by impact power, a light knock (01) to a heavy hit (20).	You said on 2026-12-07 that impacts were poor. Re-cut from five takes by weight; by RMS and the loudest 50 ms within 1 dB of 1.02's. Not heard again.
-scrape	unjudged	Body scraping while a contact lasts, a loop.	1.02 plays one crash per step; ours loops metal dragged over concrete. No verdict yet, and no open recording of a scrape on tarmac or gravel was found.
 scream	kept	The driver's grunt on a hard hit, in the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 wipers	unjudged	1.02: motor, then up and down strokes on a 0.4 s timer. Ours: the motor and a wet or dry stroke as the glass model's blades move.	No verdict yet (notes). Our strokes are 3.7 dB over 1.02's by the loudest 50 ms.
-splat	unjudged	A puddle's splash landing on the windscreen.	1.02 has none. No verdict yet (notes).
 rain	kept	Rain heard inside the car: light, then heavy.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Recordings from inside parked cars replace 1.02's synthesised stream in the car. No verdict yet (notes).
 wind	kept	Wind, by speed in the car, by cloud outside.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used. Before the tone match it was 34 dB brighter than 1.02's (notes); now 271 Hz centroid against 276. Not judged by ear.
 bird	kept	Birdsong from cameras outside the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
@@ -56,7 +53,6 @@ forest	kept	Woods and their birds where the roadside is wooded; silent in rain o
 spectators	kept	Each group of spectators, by size and distance.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 rim_tarmac	kept	A lost wheel's rim on tarmac, by wheel speed.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 loose_bodywork	kept	Damaged panels rattling, by damage, speed and road roughness.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
-mud	unjudged	Tyres in wet dirt, by the mud under the wheels and speed.	
 cooling_fan	kept	The radiator fan, 3 s into a standstill after driving.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 brake_squeal	kept	Brake squeal on the way to a stop, 0.3 to 1.5 m/s.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.
 handbrake	kept	The handbrake lever, once per pull, in the car.	Your label: perfect (2026-12-13). Ours plays for everyone; 1.02's sample is not used.

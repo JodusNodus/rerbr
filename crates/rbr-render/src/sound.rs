@@ -113,13 +113,13 @@ pub fn scene(lens: &Lens, car: &CarPose, inside: bool, replay: bool, roadside: O
 }
 
 /// The frame's context for the sound (`rbr_sound::Context`, ours), everything it hears besides the steps' records,
-/// read from what the frame shows and never written: the water under the wheels ([`water`]), the mud ([`mud`]), the
+/// read from what the frame shows and never written: the water under the wheels ([`water`]), the
 /// windscreen ([`glass`]), the verge ([`verge`]) and the woods about the car ([`Roadside::woods`]), the drive's
 /// `sample` for the brake and handbrake controls, the HUD's car `status` for the damage, and the stage's `people`.
 /// Each part is left at its default without its source, which plays as 1.02 does.
 pub fn context(
     particles: Option<&Particles>,
-    glass: Option<&mut glass::Drawn>,
+    glass: Option<&glass::Drawn>,
     roadside: Option<&Roadside>,
     sample: Option<&Sample>,
     status: Option<CarStatus>,
@@ -131,39 +131,25 @@ pub fn context(
         verge: sample.and_then(|s| verge(particles, roadside, &s.car)),
         controls: sample.map_or_else(Controls::default, |s| Controls { brake: s.control[1], handbrake: s.control[2] }),
         damage: status.map(|s| Damage { body: f32::from(s.systems[BODYWORK]) / 4.0, tyres: s.tyres }),
-        mud: particles.map_or([0.0; 4], mud),
         woods: roadside.zip(sample).map_or(0.0, |(r, s)| r.woods(Vec3::from(s.car.position).truncate())),
         people: people.clone(),
     }
 }
 
-/// Each wheel's share in mud for the sound (`rbr_sound::cues::ground`, ours) from the particles' last frame: dirt
-/// under it, by its wetness (damp half, wet all) and more the softer it is.
-pub fn mud(particles: &Particles) -> [f32; 4] {
-    particles.wheel_water().map(|w| match w.ground.kind {
-        Kind::Dirt => w.ground.wet * (0.5 + 0.5 * w.ground.loose),
-        _ => 0.0,
-    })
-}
-
 /// Each wheel's water for the sound (`rbr_sound::tyre::Water`, ours) from the particles' last frame: the puddle depth
-/// the spray's plume takes ([`wheel_spray::puddle`]), whether it is wet tarmac's film, the ground's wetness and whether
-/// it is loose.
+/// the spray's plume takes ([`wheel_spray::puddle`]), the ground's wetness and whether it is loose.
 pub fn water(particles: &Particles) -> [rbr_sound::tyre::Water; 4] {
     particles.wheel_water().map(|w| rbr_sound::tyre::Water {
         puddle: wheel_spray::puddle(w.standing),
         wet: w.ground.wet,
         loose: matches!(w.ground.kind, Kind::Gravel | Kind::Dirt | Kind::Grass),
-        film: w.film,
     })
 }
 
 /// The windscreen for the sound (`rbr_sound::effects::Glass`, ours) from the glass's last frame: whether the blades
 /// are off the park, the strokes begun and the last one's way, the water under their sweep (the film's mean over the
-/// cells they sweep plus the share of the sweep the water, snow and trails cover; the whole glass without blades), and
-/// the splats since the last call.
-pub fn glass(drawn: &mut glass::Drawn) -> rbr_sound::effects::Glass {
-    let splats = drawn.take_splats();
+/// cells they sweep plus the share of the sweep the water, snow and trails cover; the whole glass without blades).
+pub fn glass(drawn: &glass::Drawn) -> rbr_sound::effects::Glass {
     let g = drawn.glass();
     let swept = |at: glam::Vec2| g.wipers.is_empty() || g.wipers.iter().any(|w| w.swept(at, 0.0, w.sweep, 0.0));
     let (film, cells) = (g.film.iter().enumerate())
@@ -177,7 +163,7 @@ pub fn glass(drawn: &mut glass::Drawn) -> rbr_sound::effects::Glass {
         .sum();
     let wet = if cells > 0 { film / cells as f32 + covered / area } else { 0.0 };
     let last = g.strokes[0];
-    rbr_sound::effects::Glass { moving: g.phase > 0.0, strokes: g.stroke_count, out: last.to > last.from, wet, splats }
+    rbr_sound::effects::Glass { moving: g.phase > 0.0, strokes: g.stroke_count, out: last.to > last.from, wet }
 }
 
 /// The car at the verge for the sound (`rbr_sound::verge::Verge`, ours): each wheel's share in bushes from the

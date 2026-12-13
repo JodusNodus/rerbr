@@ -29,8 +29,6 @@ pub enum Loop {
     /// `data::CarBank::brush`).
     Grass,
     Brush,
-    /// Ours (`crate::impact`): the body scraping along the road or a bank (`data::CarBank::scrape`).
-    Scrape,
     /// Ours (`crate::impact`): loose ground under a body sliding on it with no wheel down (the gravel skid loop).
     Slide,
 }
@@ -59,8 +57,6 @@ pub enum Shot {
     /// `CAR::SQUEEKS Sqe1-18` (`CTireSnd::M7700` 0x4d7700) and `CAR::SUSPENSION Sus1-4` (`M77c0` 0x4d77c0).
     Squeak(usize),
     Bottoming(usize),
-    /// Ours: a tyre running into a puddle (`tyre::Water`), one of the embedded splashes (`data::CarBank::splashes`).
-    Splash(usize),
     /// Ours: a branch slapping the body (`crate::verge`), one of the embedded hits (`data::CarBank::branches`).
     Branch(usize),
     /// `CAR::DRIVESHAFT DS1-13` (`CTireSnd::M7590` 0x4d7590), by index.
@@ -80,11 +76,9 @@ pub enum Shot {
     WiperEngine,
     WiperUp,
     WiperDown,
-    /// Ours: a wiper stroke on wet glass and on dry glass (`effects::Glass`, `data::GlassBank`), by index, and water
-    /// slapping the windscreen.
+    /// Ours: a wiper stroke on wet glass and on dry glass (`effects::Glass`, `data::GlassBank`), by index.
     WiperWet(usize),
     WiperDry(usize),
-    GlassSplat(usize),
 }
 
 /// The per-wheel loops of `CTireSnd` besides the surface voices.
