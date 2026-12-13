@@ -38,6 +38,14 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   most community stages) and upright photo panorama strips with alpha sky and white vertex colour (many community stages, 462
   Odry; "Panorama backdrops" below). Backdrop code may not take it as flat, facing up or reaching the horizon: the eye
   can see over a strip's top. Check changes on both (41M and 462M, 138M).
+- Output dither (ours, 2026-12-13, proof of concept, `quantised` in `post.wgsl`): the composite adds one step (1/255)
+  of interleaved gradient noise, fixed per pixel, to the display-coded colour before the 8-bit write; none on an HDR
+  display's float target. Without it a dark smooth gradient bands: 45O chase 23:00, sky crop at levels 10 to 20, equal
+  vertical neighbours 58 % and 64 % horizontal, 20 % and 13 % with it (stretched x10 the staircase is gone). Against the
+  same commit without it (`light-sheet.py`, 45O chase and 41M, 3 hours each): mean change 0.25 of 255, none over 2; 76 %
+  of the chase's pure-black pixels stay black (the rest are floats under half a step, not checked); post pass 0.56 ms
+  both (1080p, `--profile`, 2 runs). Reference shots stop being byte-identical (about half the pixels move by one
+  level). Not checked: the curved and triple views, video export bitrate, an OLED in the dark.
 
 ## Architecture
 
