@@ -310,8 +310,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
 - Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
-  `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
-  only, with no auto gears or clutch help. Call for help does nothing. In the countdown, with no throttle, the car
+  `--telemetry-udp`, `--ffb-levers` and `--ffb-surface`. The player's clutch help and automatic gears work in
+  front of the car ("Live engine round"). Call for help does nothing. In the countdown, with no throttle, the car
   stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
   jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
   still takes the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
@@ -332,6 +332,61 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   engine stops (0 rpm, 0.005 km/h; `braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest`). Open: no boost
   on the dash under `curve`. Lockstep step + picture + viewer parse
   per frame (autopilot, 30000 frames): ours 153-170 µs, NGP 420-617 µs on both stages.
+
+## Live engine round (`physics/car-live-engine`)
+
+Report: "slow engine" in the live drive (Fiesta Rally2 on RSF 504, C2 on RSF 345). Measured live, NGP's car and ours
+through the viewer's payload (`live::tests::launch`, ignored `live_launch_measurements`; `RERBR_LAUNCH_TRACE=DIR`
+writes the per-step CSVs). Both get the same `CarControl` from the game's filter and handler, so the input path is
+not the difference: the pedals, deadzones and filters are `Game`'s for both. Findings:
+- The engine's response is not slow: idle to 90 % of the limit 0.20 s (Fiesta) and 0.50 s (C2) against NGP's 0.20 and
+  0.51 s; a lift to 1.2 x idle 1.50 s and 3.36 s against 1.44 and 3.30 s. The response does not depend on the step
+  (1/720 s against 7 ms, within 1 %: `tests/engine_response.rs`).
+- A manual launch with the clutch dumped at the go is as quick as NGP's with its clutch help (Fiesta 0-60/0-100
+  2.46/5.09 s against 2.38/5.00; in gear 60-100 2.63 against 2.62). Our upshifts take 0.03-0.04 s without drive (Fiesta),
+  NGP's 0.06 s. Top speed per gear and the straight-line closeness are the straight-line round's, unchanged.
+- Fault 1: the launcher masked the player's automatic gears off for the physical car, and the car had no aid. With
+  auto gears on and no gear key the car stayed in neutral at 0 km/h (no 0-60 in 12 s), where NGP's auto gears reach
+  100 km/h in 4.85 s (Fiesta) and 8.89 s (C2). A manual player who stays in first stops at the limiter (Fiesta 60-65 km/h).
+- Fault 2: first gear put in during the countdown (`start_hold` brakes the wheels with the clutch up) stalled the
+  engine to 0 rpm before the go (Fiesta 11 rpm, C2 4 rpm at the go). The curve model gives a dead engine its full curve
+  torque once the wheels turn it, so the car pulled away on a dead engine and the tacho and sound climbed from 0 to
+  idle in 0.5 s (Fiesta) and 1.0 s (C2): the "slow engine". NGP's clutch help stops this by opening at idle.
+Fixes, each with its tests:
+- The stall is a rule of the driveline (`DriveState::running`, `defaults::STALL_SPEED_FRACTION` 0.4 of idle, guess):
+  the clutch dragging the engine under it kills it; a dead engine passes no drive and no idle hold (only its own
+  braking), under any throttle; it starts again when free of the wheels (neutral, or the clutch's capacity nil: the
+  pedal pressed, or the aid's open clutch). Before, the `curve` model's idle valve lifted a dead engine on a shut
+  throttle (a side effect) and a crawling car dragged it up on an open one (no change to `rbr-engine`).
+  `tests/stall.rs`.
+- Driver aids in `rerbr_car_physics::aids` (a control layer in front of the car; the car's physics is the same with
+  them off, and the closeness tests and the headless drives step the bare car): clutch help (open at idle, takes up with the
+  engine from idle to its peak-torque speed, locks once the gearbox input has caught up and holds the engine over idle,
+  takes up at most in 0.2 s and opens at once; the player's pedal still presses over it) and automatic gears (first from
+  neutral at a standstill; up at the car's race shift point; down under 0.6 of the peak-torque speed, held under 0.9
+  of where the upshift below lands the engine; 0.5 s between requests; a gear key of the player goes through and keeps
+  the aid quiet for 0.5 s; reverse is the player's; automatic gears imply the clutch help). Every number is the car's
+  own (idle, peak-torque speed, shift points, ratios) or a labelled guess. A stalled engine restarts at once under
+  the aid: its open clutch frees the engine. During a shift the driveline's own phases open the clutch whatever
+  the pedal is, so the aid adds nothing there. `tests/aids.rs`.
+- `Physical` takes `aids::Settings` from the race's options (`Live::set_physical_car`), reports `vcu_enabled` for the
+  automatic gears as NGP's poll does, and the launcher passes the player's settings (no longer `auto_gears &=
+  keeps_records`; `rbr-standalone` takes `--auto-gears on` with it). Not done: gear guard and neutral lock.
+Measured live after (ours aided; before in brackets; NGP; 0-60 / 0-100 s, the engine at the go):
+| | ours before | ours after | NGP (clutch help, auto gears) |
+| --- | --- | --- | --- |
+| RSF 504 Fiesta, first at the go | 2.46 / 5.09 | 2.47 / 5.05 | 2.38 / 5.00 |
+| 504, first in the countdown | 2.43 / 4.97, 11 rpm | 2.05 / 4.59, 1118 rpm (idle) | gear not taken by the countdown's key press in this harness |
+| 504, auto gears, no key | never moves | 2.05 / 4.59 | 2.23 / 4.85 |
+| RSF 345 C2, first at the go | 4.34 / 7.60 | 4.42 / 7.82 | bogs at 850 rpm in the harness |
+| 345, first in the countdown | 4.90 / 8.16, 4 rpm | 4.42 / 7.82, 969 rpm (idle) | gear not taken by the countdown's key press in this harness |
+| 345, auto gears, no key | never moves | 4.42 / 7.82 | 5.11 / 8.89 |
+Ours is no slower than NGP anywhere it launches; the C2 under NGP's clutch help does not launch from a manual first at
+full throttle in this harness (its band closes the clutch at 0.85 idle and the engine stalls near 850 rpm). The
+closeness tests, 8 cars (plain, flat, noise 0; accel, top, coast, lift): accel 14/32, top 12/16, coast 16/24, lift 4/16
+before and after, every row identical (bare car, no aids). Open for the user: the aids' feel on a wheel and pedals (the
+take-up window, the downshift point), and the gear guard and neutral lock. The clutch input is the game's action as for NGP:
+unbound it rests at 0 (up), an axis that rests pressed is the player's `invert axes = clutch`.
 
 ## Body contacts (contract item 5, stage 1, `physics/car-contacts`)
 

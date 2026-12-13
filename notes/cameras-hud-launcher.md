@@ -171,7 +171,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   Settings > Experimental's second Physics switch, "Physical car (dev preview)" (`PhysicsProfile::Physical`,
   `physics = physical`, `rerbr --physics physical`; one of the two Physics switches at a time), drives our physical
   car ([physical-car.md](physical-car.md) "Live drive"). The command is
-  the quick race's with `--physics physical` (and the car's group/year), `--auto-gears off`, `--ffb-tyres 25` only
+  the quick race's with `--physics physical` (and the car's group/year), the player's `--auto-gears` and `--clutch-help` (the car's aids, [physical-car.md](physical-car.md) "Live engine round"), `--ffb-tyres 25` only
   with From the tyres on (else the standalone's suggested trail), and without what it refuses: `--saves`/`--profile`,
   `--setup`, `--ffb-levers`/`--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
   and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
