@@ -1,6 +1,6 @@
 # Reference shots
 
-JPEGs of the 49 shots of [`data/shots.json`](../../data/shots.json), made by
+JPEGs of the 47 shots of [`data/shots.json`](../../data/shots.json), made by
 `scripts/render-shots.py` (every enhancement on, the autopilot driving). Regenerate them with
 `scripts/render-shots.py --previews docs/shots --gallery docs/shots/README.md`; the graphics workflow is in
 [development.md](../development.md#reference-shots).
@@ -272,18 +272,6 @@ Subaru Impreza GC8 555 GrpA, Peklo Snow (RSF 133), cockpit view
 Ford Fiesta Rally2, Pian del Colle Snow (RSF 420), chase view
 
 ![snow-pian-fiesta-chase](snow-pian-fiesta-chase.jpg)
-
-### snow-dr-vargasen2-quattro-flyby
-
-Audi Sport quattro group B, Vargasen 2 (DiRT Rally import 1091719), flyby view, 11:00
-
-![snow-dr-vargasen2-quattro-flyby](snow-dr-vargasen2-quattro-flyby.jpg)
-
-### snow-dr-vargasen-gc8-cockpit
-
-Subaru Impreza GC8 555 GrpA, Vargasen 2 (DiRT Rally import 1091719), cockpit view, 12:00
-
-![snow-dr-vargasen-gc8-cockpit](snow-dr-vargasen-gc8-cockpit.jpg)
 
 ## Night
 
