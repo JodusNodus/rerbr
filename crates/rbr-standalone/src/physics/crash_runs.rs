@@ -98,9 +98,11 @@ fn standing(p: &Physical, world: &dyn WorldQuery, centre: Vec3, forward: Vec3, s
 
 /// The deepest of the box's 27 lattice points under the ground, m (`f32::MIN`: none): a point is under it when the
 /// nearest ground face straight over it (within 3 m) shows it its back (the face's outward normal points up, away from
-/// the point); under an overhang or a bridge the face over it faces down to it.
-fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery) -> f32 {
+/// the point); under an overhang or a bridge the face over it faces down to it. Faces covering the point by less than
+/// 5 cm do not count.
+fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery, mut log: Option<&mut String>) -> f32 {
     let (body, pose) = (car.body(), car.pose());
+    const MARGIN: f32 = 0.05;
     let mut deepest = f32::MIN;
     let mut tris = Vec::new();
     for i in -1..=1 {
@@ -114,7 +116,7 @@ fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery) -> f32 {
                     (p + Vec3::new(0.01, 0.01, 3.0)).to_array(),
                     &mut tris,
                 );
-                let mut over: Option<(f32, f32)> = None;
+                let mut over: Option<(f32, f32, [Vec3; 3])> = None;
                 for t in &tris {
                     let [a, b, c] = t.map(Vec3::from_array);
                     let n = (c - a).cross(b - a);
@@ -122,16 +124,28 @@ fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery) -> f32 {
                         continue;
                     }
                     let up = n.dot(a - p) / n.z;
+                    // Inside its outline by 5 cm: the top of a thin wall the box touches (a sliver a few cm wide) is
+                    // over a point in the wall's contact depth, not over one under the ground.
                     let q = Vec2::new(p.x, p.y);
-                    let side = |u: Vec3, v: Vec3| (v.truncate() - u.truncate()).perp_dot(q - u.truncate());
-                    let (s0, s1, s2) = (side(a, b), side(b, c), side(c, a));
-                    let inside = (s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0);
-                    if inside && up > 0.0 && up < 3.0 && over.is_none_or(|(d, _)| up < d) {
-                        over = Some((up, n.z));
+                    let side = |u: Vec3, v: Vec3| {
+                        let e = v.truncate() - u.truncate();
+                        e.perp_dot(q - u.truncate()) / e.length().max(1e-6)
+                    };
+                    let sides = [side(a, b), side(b, c), side(c, a)];
+                    let inside = sides.iter().all(|s| *s <= -MARGIN) || sides.iter().all(|s| *s >= MARGIN);
+                    if inside && up > 0.0 && up < 3.0 && over.is_none_or(|(d, _, _)| up < d) {
+                        over = Some((up, n.z, [a, b, c]));
                     }
                 }
-                if let Some((d, nz)) = over.filter(|(_, nz)| *nz > 0.0) {
-                    let _ = nz;
+                if let Some((d, _, t)) = over.filter(|(_, nz, _)| *nz > 0.0) {
+                    if let Some(log) = log.as_deref_mut() {
+                        let _ = writeln!(
+                            log,
+                            "## under {l:?} at {:.2?} by {d:.3}: {:.2?}",
+                            p.to_array(),
+                            t.map(|v| v.to_array())
+                        );
+                    }
                     deepest = deepest.max(d);
                 }
             }
@@ -349,7 +363,7 @@ pub fn crash(
             out.energy_rise = out.energy_rise.max(energy(&p.car) - e0);
         }
         if k % 24 == 0 {
-            let below = below_ground(&p.car, world);
+            let below = below_ground(&p.car, world, None);
             match world.ground([cg.x, cg.y, cg.z + 1.0], [0.0, 0.0, -1.0], 500.0) {
                 // Off the stage's mesh: the fall rescue's case (the assistance below must bring it back).
                 None => out.fell = true,
@@ -413,7 +427,7 @@ pub fn crash(
                     }
                     out.engine_after_rest = p.car.drive().engine_speed;
                     out.up = pose.rotate([0.0, 0.0, 1.0])[2];
-                    let resting = below_ground(&p.car, world);
+                    let resting = below_ground(&p.car, world, Some(&mut trace));
                     if resting > 0.15 {
                         out.fault(format!("sunk {resting:.2} m"));
                     }
@@ -437,7 +451,8 @@ pub fn crash(
                     }
                 }
                 // Forward, then in reverse when something stands in the way (a post by the line).
-                _ => out.rescued_moved = out.rescued_moved.max((cg - start_of).truncate().length()),
+                5 | 6 => out.rescued_moved = out.rescued_moved.max((cg - start_of).truncate().length()),
+                _ => {}
             }
             if phase == 6 || (phase == 5 && out.rescued_moved >= 3.0) {
                 break;
@@ -762,8 +777,10 @@ fn one_crash() {
     let (rsf, car) = if stage == "345" { (345, "Citroen_C2_GT_S1600_ngp6") } else { (504, "Ford_Fiesta_Rally2_ngp7") };
     on_stage(rsf, car, |p, world, objects, line| {
         let hits = hits(world, objects, line, &speeds, &[0.0, 30.0, -60.0], 3);
-        let hit = hits.iter().find(|h| h.name == name).expect("no such hit");
-        let o = run_hit(p, world, hit, &format!("one-{stage}-{name}"), true);
-        eprintln!("{o:?}");
+        for name in name.split(',') {
+            let hit = hits.iter().find(|h| h.name == name).expect("no such hit");
+            let o = run_hit(p, world, hit, &format!("one-{stage}-{name}"), true);
+            eprintln!("{name}: {o:?}");
+        }
     });
 }
