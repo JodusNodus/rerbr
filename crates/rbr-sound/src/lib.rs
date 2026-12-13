@@ -672,7 +672,10 @@ mod tests {
             let retail = CarBank::install_only(&data, 0).unwrap();
             assert!(Models::new(&retail, Sky::default(), Vec::new()).cues.is_none());
             let played = CarBank::load(&data, 0).unwrap();
-            assert!(Models::new(&played, Sky::default(), Vec::new()).cues.is_some(), "the install's bank plays the perfect extras");
+            assert!(
+                Models::new(&played, Sky::default(), Vec::new()).cues.is_some(),
+                "the install's bank plays the perfect extras"
+            );
         }
     }
 
