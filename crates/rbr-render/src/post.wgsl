@@ -648,6 +648,14 @@ fn graded(shown: vec3<f32>) -> vec3<f32> {
     return textureSampleLevel(grade_lut, linear_sampler, at, 0.0).rgb + (shown - c);
 }
 
+// `shown` ready for an 8-bit target: interleaved gradient noise (Jimenez 2014, `dither` in `shader.wgsl` without its
+// frame phase, so a still frame is the same every time) of a step's width about the value, so a dark gradient rounds
+// both ways across a step instead of banding. An HDR display's float target takes none.
+fn quantised(shown: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let noise = fract(52.9829189 * fract(dot(floor(pixel), vec2<f32>(0.06711056, 0.00583715))));
+    return select(shown + (noise - 0.5) / 255.0, shown, HDR);
+}
+
 @fragment
 fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // The cabin debug view (`viewer --debug-view`): the cabin's pixels carry their debug grey (`cabin_debug` in
@@ -678,7 +686,7 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     let grey = dot(c, vec3<f32>(0.299, 0.587, 0.114));
     let shown = clamp(mix(vec3<f32>(grey), c, meter.grade.y), vec3<f32>(0.0), vec3<f32>(d.top));
     if (GRADE) {
-        return vec4<f32>(graded(shown), 1.0);
+        return vec4<f32>(quantised(graded(shown), v.clip.xy), 1.0);
     }
-    return vec4<f32>(shown, 1.0);
+    return vec4<f32>(quantised(shown, v.clip.xy), 1.0);
 }

@@ -1,4 +1,4 @@
-//! Ground relief (ours, experimental; `relief_normal` in `terrain_detail.wgsl`, `RERBR_RELIEF`): the road surfaces'
+//! Ground relief (ours; `relief` in `terrain_detail.wgsl`, `Enhance::relief`): the road surfaces'
 //! material tiles, one per kind of collision surface, which the near road is lit and shifted by. Each is a 2 m tile of
 //! a Poly Haven texture set's displacement (CC0, `assets/relief/CREDITS.md`, made by
 //! `scripts/gen-relief-materials.py`): red and green its normal across x and z, blue its height.

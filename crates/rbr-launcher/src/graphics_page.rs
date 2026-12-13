@@ -25,6 +25,8 @@ pub struct Graphics {
     pub grass: Grass,
     /// The windscreen as glass from inside (`windscreen`).
     pub windscreen: bool,
+    /// The near roads' relief (`relief`).
+    pub relief: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
     pub wet_roads: WetRoads,
@@ -134,7 +136,7 @@ impl Choice for Detail {
 /// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
-    /// Our lighting at low detail ([`Detail::Low`]), without grass, the wet roads, the windscreen's glass, the
+    /// Our lighting at low detail ([`Detail::Low`]), without grass, the roads' relief, the wet roads, the windscreen's glass, the
     /// mirrors or the live reflections ([`Rate::OFF`]: the car reflects the probes baked at load).
     Low,
     /// Our lighting, light grass and every addition but the windscreen's glass; the wet roads without the scenery's
@@ -153,6 +155,7 @@ impl Quality {
         let high = Graphics {
             grass: Grass::Light,
             windscreen: true,
+            relief: true,
             motion_blur: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
@@ -165,6 +168,7 @@ impl Quality {
                 detail: Detail::Low,
                 grass: Grass::Off,
                 windscreen: false,
+                relief: false,
                 wet_roads: WetRoads::Off,
                 mirrors: false,
                 reflection_rate: Rate::OFF,
@@ -751,6 +755,10 @@ impl Form {
             rows.row("Wet roads", |ui| {
                 combo(ui, "wet roads", None, &mut g.wet_roads, &WetRoads::ALL, WetRoads::label).on_hover_text(tip);
             });
+
+            let tip = "Stones, grain and snow lumps on the road near the car, by its surface: lit by the sun and the \
+                       headlights, the stones hiding the gaps behind them. About 0.1 ms a frame at 1080p";
+            rows.switch_row("Road surface relief", None, &mut g.relief).on_hover_text(tip);
 
             let tip = "In the cockpit: the windscreen as real glass, a faint dust film and specks the sun lights up, \
                        wiper scratches and dried water spots. A fraction of a millisecond a frame";

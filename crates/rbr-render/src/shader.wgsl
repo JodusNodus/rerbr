@@ -178,7 +178,7 @@ struct Mode {
 // `discard`, so a tiled GPU can drop the fragments it hides before shading them.
 override ALPHA_TEST: bool = true;
 override PERF_SHADE: f32 = 0.0;
-// The near ground's relief (`relief`; ours, experimental: `RERBR_RELIEF`).
+// The near ground's relief (`relief`; ours: `Enhance::relief`).
 override RELIEF: bool = false;
 // Paints where each relief material lies (`Relief::shown`; `RERBR_RELIEF=show`, for surveys).
 override RELIEF_SHOW: bool = false;

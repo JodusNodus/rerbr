@@ -276,6 +276,7 @@ impl Renderer {
             layout: layout.clone(),
             made_layout: made_layout.clone(),
             grass: enhance.grass.is_some(),
+            relief: enhance.relief,
             low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),

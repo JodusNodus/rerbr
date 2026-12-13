@@ -38,6 +38,14 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   most community stages) and upright photo panorama strips with alpha sky and white vertex colour (many community stages, 462
   Odry; "Panorama backdrops" below). Backdrop code may not take it as flat, facing up or reaching the horizon: the eye
   can see over a strip's top. Check changes on both (41M and 462M, 138M).
+- Output dither (ours, 2026-12-13, proof of concept, `quantised` in `post.wgsl`): the composite adds one step (1/255)
+  of interleaved gradient noise, fixed per pixel, to the display-coded colour before the 8-bit write; none on an HDR
+  display's float target. Without it a dark smooth gradient bands: 45O chase 23:00, sky crop at levels 10 to 20, equal
+  vertical neighbours 58 % and 64 % horizontal, 20 % and 13 % with it (stretched x10 the staircase is gone). Against the
+  same commit without it (`light-sheet.py`, 45O chase and 41M, 3 hours each): mean change 0.25 of 255, none over 2; 76 %
+  of the chase's pure-black pixels stay black (the rest are floats under half a step, not checked); post pass 0.56 ms
+  both (1080p, `--profile`, 2 runs). Reference shots stop being byte-identical (about half the pixels move by one
+  level). Not checked: the curved and triple views, video export bitrate, an OLED in the dark.
 
 ## Architecture
 
@@ -404,8 +412,9 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   `z*` atlases, past the upscaler's cap). Load 63-72 ms (52M, 417O); scene pass 1080p 417O rain fly-by 2.74 to 2.84
   ms (golden fly-by, 580 chase and 1440p similar; `RERBR_NO_TERRAIN_DETAIL` A/B). The windows are found over the
   load's threads (2026-10-31): 580's 0.51 s to about 0.05.
-- Ground relief (ours, experimental, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; only with
-  `RERBR_RELIEF` set, off byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
+- Ground relief (ours, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; `--enhance relief`, in `all`,
+  the launcher's "Road surface relief", `road_relief`, on but in the Low preset: user decision 2026-12-13; off
+  byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
   lit and shifted by a material tile for its collision surface (`Vertex::wet`: a loose road's 0.5 gravel, tarmac's 1,
   the snow mark snow), at a strength by the surface's grade (`puddles::relief_grains`, a texture's mean over its road
   triangles, `mode.bank.w`: dirt hard 0.3, medium 0.45, soft 0.6; gravel and tarmac fine 0.6, medium 0.8, coarse 1). The switch also marks
@@ -420,7 +429,7 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   past 30 to 60 m, none on green ground (`relief_green`). Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms (at
   the first tuning).
   Sweep (2026-12-13; 87 stages: 14 retail, 40 RSF, 26 BTB, 7 AC and DiRT conversions; chase, 17:00, dry, base, relief
-  and `RERBR_RELIEF=show`, which paints each material's share): nothing past the painted ground changes (pixels over
+  and `RERBR_RELIEF=show` (with the relief on), which paints each material's share): nothing past the painted ground changes (pixels over
   16/255 outside it: 0 to 0.1 %); the painted ground's mean luminance stays within 5 %. Found and fixed: the
   texture's own slopes (the first try's term, brighter as higher) drew stripes across retail Shepherds Shield under
   the lamps and changed ground off the road: removed; gravel 3 cm deep turned BTB Karankamäki's and Kuri Bush 2's
@@ -436,7 +445,7 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   ripples (Kuri Bush 3.2 to 2.3, Svince 3.0 to 1.5) and the 4 cm snow as crusted ridges (Autiovaara 1.95 to 1.7).
   Frame to frame the road's luminance changes 1.0 (tarmac) to 1.3 (gravel) and 1.6 (snow) times the base's: detail
   moving past, shimmer not told from it. Open: shimmer under the TAA judged by eye in a drive, the tiling's repeat,
-  mirrors and the reflection cubes, a switch.
+  mirrors and the reflection cubes.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the
@@ -1698,7 +1707,7 @@ Luceram rain cockpit, Gabiria night, 621 fog, Komarov snow, Pirttikulma mirrors 
 pixel-identical before and after (two baseline runs: one pixel of noise on Gabiria night). The screen-space
 reflections' fallback without the surroundings cube now reads the sky and the probes, as the stage does (it ran the
 retail sky: those pipelines never set `LIGHTING`); unseen at the presets. Left: `blur`, `grass`,
-`grass-light`, `wet`, `windscreen`. The launcher's Quality section (`graphics_page::Graphics`, user decisions
+`grass-light`, `relief`, `wet`, `windscreen`. The launcher's Quality section (`graphics_page::Graphics`, user decisions
 2026-10-29) sets them by preset (Low, Medium, High, Ultra by default; Low is our lighting at `--detail low`, below "Low
 preset") or one by one: 16x anisotropic filtering, the soft decals and the flowing water always on (free or next to it); the soft contact shadow and our tyre marks always drawn, with no switch (the launcher's toggles went 2026-11-19, the old keys are not read; the retail decal and skid marks and the `contact` and `marks` names 2026-12-03, `--enhance contact,marks` accepted and ignored for old replays), `wet` with `--reflections` as "Wet roads" (off; low: no screen-space rays;
 medium; high), `grass` as "Grass by the road", Off, Light (`grass-light`) or Dense (`grass`): Light on High, Dense on
