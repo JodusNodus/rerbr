@@ -14,6 +14,9 @@ pub struct Enhance {
     /// collision surface is road, and the ground about them soaked ([`crate::puddles`]; `wet_plus` in `water.wgsl`;
     /// ours); in damp weather a drying road, a thinner film without puddles. Off, the wet roads have no film or puddles.
     pub wet: bool,
+    /// The near roads' relief: a gravel, tarmac or snow material by the collision surface, lit and shifted by its
+    /// height ([`crate::relief`], `relief` in `terrain_detail.wgsl`; ours).
+    pub relief: bool,
     /// The windscreen seen from inside as glass (ours): its Fresnel loss, a thin dust film and specks lit by the sun,
     /// wiper scratches and dried water spots (`pane` in `glass.wgsl`).
     pub windscreen: bool,
@@ -224,9 +227,9 @@ impl DebugView {
 }
 
 impl Enhance {
-    pub const NAMES: [&str; 5] = ["blur", "grass", "grass-light", "wet", "windscreen"];
+    pub const NAMES: [&str; 6] = ["blur", "grass", "grass-light", "relief", "wet", "windscreen"];
 
-    /// A comma-separated list of [`Enhance::NAMES`], or `all` (every one but `grass` and `blur`). Removed names, of
+    /// A comma-separated list of [`Enhance::NAMES`], or `all` (every one but the grass and `blur`). Removed names, of
     /// additions always drawn now (our lighting, the cabin's light, the soft decals, the flowing water, the
     /// anisotropic filtering, the soft car shadow, our tyre marks, the particles, the volumetric fog), are taken and
     /// ignored, so that old replays' command lines still load.
@@ -234,10 +237,11 @@ impl Enhance {
         let mut enhance = Enhance::default();
         for name in list.split(',') {
             match name {
-                "all" => enhance = Enhance { wet: true, windscreen: true, ..enhance },
+                "all" => enhance = Enhance { relief: true, wet: true, windscreen: true, ..enhance },
                 "blur" => enhance.motion_blur = true,
                 "grass" => enhance.grass = Some(crate::grass::Level::Dense),
                 "grass-light" => enhance.grass = Some(crate::grass::Level::Light),
+                "relief" => enhance.relief = true,
                 "wet" => enhance.wet = true,
                 "windscreen" => enhance.windscreen = true,
                 // Removed switches, still in old replays' saved commands.

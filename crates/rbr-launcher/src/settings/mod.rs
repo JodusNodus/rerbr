@@ -146,6 +146,8 @@ pub struct Settings {
     pub grass: Option<Grass>,
     pub windscreen: Option<bool>,
     pub motion_blur: Option<bool>,
+    /// Kept as `road_relief`.
+    pub relief: Option<bool>,
     /// One of [`RENDER_SCALES`].
     pub render_scale: Option<u32>,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`): `taa` or `off`, the latter only with a 100% render
@@ -530,6 +532,7 @@ impl Settings {
             grass: launcher.choice("grass"),
             windscreen: launcher.on_off("windscreen"),
             motion_blur: launcher.on_off("motion_blur"),
+            relief: launcher.on_off("road_relief"),
             render_scale: launcher.number("render_scale").filter(|v| RENDER_SCALES.contains(v)),
             anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
             wet_roads: launcher.choice("wet_roads"),
@@ -700,6 +703,7 @@ impl Settings {
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
+            ("road_relief", on_off_text(self.relief)),
         ] {
             if let Some(v) = value {
                 out.push_str(&format!("{key} = {v}\n"));
@@ -798,6 +802,7 @@ mod tests {
             grass: Some(Grass::Dense),
             windscreen: Some(false),
             motion_blur: Some(true),
+            relief: Some(false),
             render_scale: Some(75),
             anti_aliasing: Some(AntiAliasing::Off),
             wet_roads: Some(WetRoads::Low),
@@ -968,7 +973,10 @@ mod tests {
         }
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
-        assert!(text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\n"), "{text}");
+        assert!(
+            text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
+            "{text}"
+        );
         // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
         // longer read, nor written back.
         let old =
@@ -1162,6 +1170,7 @@ mod tests {
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",
+                "road_relief = off\n",
                 "\n",
                 "[controls]\n",
                 "h-shifter = normal\n",

@@ -188,7 +188,7 @@ fn terrain_steep(world: vec3<f32>) -> f32 {
     return 1.0 - smoothstep(0.6, 0.85, abs(face.y) / max(length(face), 1e-12));
 }
 
-// Ground relief (ours, experimental; `RELIEF`, `RERBR_RELIEF`): the near road is lit as a flat face, so a low sun and
+// Ground relief (ours; `RELIEF`, `Enhance::relief`): the near road is lit as a flat face, so a low sun and
 // the car's lamps show none of its stones. The road surface's material tile bends the normal the sun and the lamps
 // light (`relief`); the sky's light keeps the face's normal: bent, the ground only darkened.
 // The road surfaces' material tiles (`crate::relief`: gravel, tarmac, snow; red and green the normal across x and z,

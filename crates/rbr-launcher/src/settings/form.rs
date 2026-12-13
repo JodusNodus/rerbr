@@ -350,6 +350,7 @@ impl Form {
             graphics: Graphics {
                 grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
                 windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
+                relief: settings.relief.unwrap_or(DEFAULT_GRAPHICS.relief),
                 motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
                 wet_roads: settings.wet_roads.unwrap_or(DEFAULT_GRAPHICS.wet_roads),
                 detail: settings.detail.unwrap_or(DEFAULT_GRAPHICS.detail),
@@ -498,6 +499,7 @@ impl Form {
             hud_layout: Some(self.hud.layout),
             grass: Some(self.graphics.grass),
             windscreen: Some(self.graphics.windscreen),
+            relief: Some(self.graphics.relief),
             motion_blur: Some(self.graphics.motion_blur),
             wet_roads: Some(self.graphics.wet_roads),
             detail: Some(self.graphics.detail),
