@@ -1,13 +1,13 @@
 //! The car's VCU on the step's held typed state (`Step`, `ReadPacket`, `CopyDef`, `unit_of` and `VcuCallees`).
 
 use crate::car_body::layout::{self as car_layout, slot as car_slot};
-use crate::engine_driveline::layout::car::{clutch_slip, engine_pedal};
+use crate::engine_driveline::layout::car::engine_pedal;
 use crate::engine_driveline::layout::{self as driveline, DriveView, EngineView};
 use crate::engine_driveline::{drive, store::DriveStore};
 use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
 use crate::store::typed::Typed;
-use crate::vcu::layout::{self, Packet, Tuning, Unit, VcuCalls, VcuImage, VcuView};
+use crate::vcu::layout::{self, Packet, ScratchObj, Tuning, Unit, VcuCalls, VcuView};
 
 /// The step holds the car's state for the VCU's callees: its drive, engine and unit.
 const HELD: &str = "the VCU runs on the held car";
@@ -66,15 +66,6 @@ impl<F: FnMut()> VcuCalls for VcuCallees<'_, F> {
         let speed = self.typed.car.own.read(car, car_slot::forward_speed).expect(HELD);
         (self.on_direct)();
         speed
-    }
-
-    fn set_diff_lock(&mut self, drive: u32, channel: u32, value: f32) -> u32 {
-        self.drive(drive, |d| driveline::set_diff_lock(d, channel, value))
-    }
-
-    fn set_clutch_slip(&mut self, drive: u32, value: f32) -> u32 {
-        self.drive(drive, |d| clutch_slip(d, value));
-        0
     }
 
     fn set_cut_flags(&mut self, engine: u32, flags: [u32; 4]) -> u32 {
@@ -155,10 +146,11 @@ pub fn unit_of(typed: &Typed, car: u32) -> Unit {
 /// trigger a premature typed lift of the car.
 pub fn copy_def(mem: &mut Mem, scratch: u32, setup: u32) {
     let flags = layout::copy_def(mem, scratch, setup);
-    let image = VcuImage::of(mem, scratch);
-    let mut unit = image.lift(mem);
-    unit.scratch = unit.scratch.with_setup(flags);
-    image.lower(&unit, mem);
+    ScratchObj::launch_enabled.store(mem, scratch, flags.launch);
+    ScratchObj::slip_gate_rpm.store(mem, scratch, flags.slip_gate_rpm);
+    ScratchObj::slip_gate_speed.store(mem, scratch, flags.slip_gate_speed);
+    ScratchObj::launch_mode.store(mem, scratch, flags.launch_mode());
+    ScratchObj::vcu_enabled.store(mem, scratch, flags.launch);
 }
 
 #[cfg(test)]

@@ -168,7 +168,6 @@ impl CarTyped {
     /// Writes every typed subsystem's state back to the image.
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower(mem);
-        self.vcu.lower(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
         self.tyres.borrow().lower(mem);

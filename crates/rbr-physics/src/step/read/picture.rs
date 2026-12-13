@@ -109,9 +109,31 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     })
 }
 
-/// The body record (car and wheel bytes) after the step.
+/// The body record (car and wheel bytes) after the step. The car's bytes carry the VCU's scratch inline
+/// (`car + 0x850`) and its state in the car's state object; the unit's changed words are no longer lowered to
+/// the image, so the held unit's are laid over them where the runner holds it.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
-    crate::step::runner::frame_bytes(runner.image())
+    use crate::car_body::layout::scratch_at;
+    let mem = runner.image();
+    let mut bytes = crate::step::runner::frame_bytes(mem);
+    let car = mem.u32(CAR_PTR);
+    let scratch = scratch_at(car);
+    runner.with_held(|held| {
+        if let Some(t) = held.filter(|t| t.car.vcu.is(scratch)) {
+            for (at, word) in t.car.vcu.image_words() {
+                let at = (at - car) as usize;
+                if at + 4 <= bytes.len() {
+                    bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                }
+            }
+        }
+    });
+    bytes
+}
+
+/// The body record's words (`frame_bytes` as 4-byte words, -0.0 as 0.0 as in a recording frame).
+pub fn frame_words(runner: &Runner) -> Vec<u32> {
+    crate::step::runner::to_words(&frame_bytes(runner))
 }
 
 /// The body record's digest (`replay_trace` and `live::realtime`).

@@ -168,7 +168,7 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 | --- | --- | --- |
 | `store::Raw` (supertrait: words, `mem()`) | `store/mod.rs` | `Mem`, the views |
 | `StrutStore` (handle `Strut`), `DamperBlocks` | `spring_damper/store.rs` | `StrutView`; `DamperBlocks` on every `Raw` (`spring_damper/layout.rs`) |
-| `VcuStore` (one unit, no handle), `DriveBlocks` | `vcu/store.rs` | `VcuView`; `DriveBlocks`: the drive's typed state (`DriveRef`) |
+| `DriveBlocks` (the VCU has no store trait: one unit, `VcuView`'s inherent methods) | `vcu/store.rs` | `DriveBlocks`: the drive's typed state (`DriveRef`), on `VcuView` and `DriveView` |
 | `TyreStore` (handle `Tyre`) | `tyre/store.rs` | `TyreView`; the callers' blocks: `tyre/layout/kernels.rs` |
 | `WheelStore` (by `Slot`; the image's words as default methods) | `wheel/layout/store.rs` | `Mem` (`wheel/layout/fields.rs`), `WheelView` |
 | `CarStore` | `car_body/store.rs` | every `CarFields` (`car_body/layout/car.rs`): `Mem`, `CarView` |
@@ -293,8 +293,10 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
   state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
-  the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes`,
-  `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed accessor,
+  the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes` lays
+  the VCU's owned words over from its typed unit, which is not lowered; the headless compare takes its words the
+  same way), `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word
+  typed accessor,
   and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
   recorded drives. Still on the image in `rbr-standalone`: the
   boot, `handles.rs` (the boot's exe tables), the headless image compare and tests.
@@ -376,7 +378,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | Typed state (storage) | What is typed | On the image, why |
 | --- | --- | --- |
 | Struts, `spring_damper::strut::Struts` (`RefCell`, per run) | controller mode, latch, signal; effective dampings; fade pair | definition, headers, pointers; NGP's strut words `strut+0x30..0x38`, wheel `+0xe80..+0xe8c` and the out pointers (the binding writes them) |
-| VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks` | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet |
+| VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks`; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarVcu::image_words`) | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet (boot constructors and the boot image only) |
 | Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures | setup, pointers, the wheel's contact angle; `Locate`, `TyreClamp`, the friction curve, getters (callers' words) |
 | Stage, `stage::typed::Stage` (read only, `Arc`) | drive line, material table, sheets | collision system and copies, `.col` tree, mesh grids, water meshes (heap graphs, per-query scratch) |
 | Wheels, `wheel::layout::Wheel` (field at a time) | refresh and axes pose, walk, probe, sectors, ground copies, spin, forces, flags, four reals' dirty words | pointers, damage record, reals' other header words, every word another subsystem reads at its address (angle, axle, hub, car force, ray blocks, NGP's strut words) |
