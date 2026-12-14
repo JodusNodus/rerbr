@@ -37,8 +37,8 @@ pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, poi
     super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, out, esp - 8))
 }
 
-/// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches and
-/// the box it queries in the frame's slots.
+/// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches in
+/// the frame's slot (the box it queries is a value).
 struct WallCorners<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -57,12 +57,8 @@ impl WallQueryHost for WallCorners<'_> {
     }
 
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
-        let f = self.frame;
-        for (at, value) in (f.bounds..).step_by(4).zip(bounds) {
-            self.mem.set_f32(at, value);
-        }
         self.host.ran_direct();
-        wall::query_box(&mut self.mem, wall, f.bounds, collector)
+        wall::query_box(&mut self.mem, wall, bounds, collector)
     }
 }
 
