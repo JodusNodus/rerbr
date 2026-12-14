@@ -12,7 +12,6 @@ mod passenger_step;
 mod slots;
 mod step_forward;
 
-use crate::step::rigid_body::WALKER;
 pub(crate) use detection::{dispatch_detector_vf04, kernel_collect_in};
 pub(crate) use mounted_body::{mounted_pose_update, mounted_vf64_at, mounted_vf6c_at};
 pub(crate) use passenger_step::step as passenger_step;

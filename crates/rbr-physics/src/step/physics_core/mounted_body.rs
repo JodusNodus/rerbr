@@ -6,7 +6,6 @@ use crate::physics_core::layout::CoreView;
 use crate::physics_core::layout::{self, mounted_pose};
 use crate::physics_core::layout::{MountedPullHost, MountedStepHost};
 
-use super::WALKER;
 use crate::step::{aligned_frame, Host};
 
 /// The calls of `CMountedRigidBody::Vf64` and `Vf6c`, holding the scratch base the port runs them in.
@@ -34,7 +33,7 @@ impl MountedPullHost for MountedCalls<'_> {
     }
 
     fn walk(&mut self, _sp: u32, src: u32, owner: u32, out: u32) {
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, owner, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);

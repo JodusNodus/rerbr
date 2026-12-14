@@ -7,7 +7,7 @@ use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP, WALKER};
+use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP};
 use crate::step::entities::dispatch;
 use crate::step::Host;
 
@@ -57,7 +57,7 @@ impl PoseHost for Pose<'_> {
         // The compose is placed at the original's out slot; nothing reads its words, the result is the value.
         let out_at = self.scratch + 0x20;
         let node = dispatch::frame_of(self.host, &self.mem, parent);
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         // ComposeA takes the three arguments the identity getter leaves on the original's stack.
         crate::step::entities::compose_a(self.host, &mut self.mem, node, local, walker, out_at)
     }

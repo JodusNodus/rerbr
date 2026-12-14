@@ -12,7 +12,7 @@ use crate::stage::layout as stage_layout;
 use crate::store::Raw;
 
 use super::force_pass::vcall_at;
-use super::{with_solids, SLOT_HOOK, WALKER};
+use super::{with_solids, SLOT_HOOK};
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
@@ -43,7 +43,7 @@ impl ImpulseHost for ImpulseCalls<'_> {
         let (src, out) = (self.scratch + 0x40, self.scratch + 0x30);
         v.store(&mut self.mem, src);
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
         done
@@ -53,7 +53,7 @@ impl ImpulseHost for ImpulseCalls<'_> {
     fn transform_by_walker(&mut self, v: Vec4) -> Vec4 {
         let (src, out) = (self.scratch + 0x50, self.scratch + 0x60);
         v.store(&mut self.mem, src);
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
@@ -67,7 +67,7 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
     }
 
     fn compose(&mut self, store: &mut SolidView, _sp: u32, point: u32, matrix: u32, out: u32) {
-        let walker = store.mem().u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.host, store.mem_mut(), point);
         let done = crate::step::entities::compose_a(self.host, store.mem_mut(), walker, row, matrix, out);
         crate::step::entities::store_row(self.host, store.mem_mut(), out, done);

@@ -10,7 +10,6 @@ use super::refresh_pose::{hub_path, DEF_IS_STEERED};
 use super::store::WheelStore;
 use super::typed::slot;
 use crate::car_body::layout as car_layout;
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::fpu::round_x87;
 use crate::math::vec::{Vec3, Vec4};
 use crate::physics_core::layout::SIGNAL_MANAGER;
@@ -194,7 +193,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let row2 = solid3(mem, this + MATRIX_ROW_2).extend(0.0);
     let row1 = solid3(mem, this + MATRIX_ROW_1);
     let world_hub = calls.world_compose(car, this);
-    let root = mem.u32(ROOT_IDENTITY);
+    let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
     mem.set(this, slot::probe_direction, car_walk(calls, car, row2, root).scale(-1.0));
     // The world axle's three lanes (lane 3 keeps its value, as the asm's three-lane store leaves it).
     let walked_axle = car_walk(calls, car, mem.get(this, slot::axle), root);
@@ -238,7 +237,7 @@ fn ground_contact<S: WheelStore>(
 ) -> Contact {
     mem.set(this, slot::on_ground, 1);
     let knuckle_world = calls.to_world(car, this);
-    let root = mem.u32(ROOT_IDENTITY);
+    let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
     let hub_walk = car_walk(calls, car, mem.solid_vec4(this + HUB_POSITION), root);
     // The hub's velocity: the car's spin across the hub, its linear velocity unless the car is the null object
     // (`car == -0x1b0`), and the strut's along the knuckle.

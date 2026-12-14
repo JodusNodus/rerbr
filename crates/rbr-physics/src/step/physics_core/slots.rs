@@ -8,7 +8,7 @@ use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::AccumHost;
 
-use super::{TEMPS, WALKER};
+use super::TEMPS;
 use crate::step::entities::dispatch;
 use crate::step::rigid_body::solid_word;
 use crate::step::Host;
@@ -111,7 +111,7 @@ pub(crate) fn box_cells_at(host: &dyn Host, mem: &mut Mem, a: u32, b: u32, out: 
 }
 
 /// The body's calls of `E46_Accum250`: the hook and the point's `S30` through its vtable, the base and the walk (on the
-/// walker, the global at `WALKER`), and the accumulate `S70`.
+/// walker, the identity-node global), and the accumulate `S70`.
 struct Accum<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -133,7 +133,7 @@ impl AccumHost for Accum<'_> {
     }
 
     fn walk(&mut self, copy: u32, point: u32, out: u32) {
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.host, &mut self.mem, copy);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, point, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);

@@ -10,7 +10,7 @@ use crate::rigid_body::store::RigidStore;
 use crate::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
-use super::{with_solids, SLOT_SAMPLE_HOOK, WALKER};
+use super::{with_solids, SLOT_SAMPLE_HOOK};
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
@@ -79,7 +79,7 @@ impl BodyCalls for ContactCalls<'_> {
         let at = self.scratch + 0x60;
         src.store(&mut self.mem, at);
         let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.this);
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, src, body, self.a);
         crate::step::entities::store_row(self.host, &mut self.mem, self.a, done);
         done
@@ -89,7 +89,7 @@ impl BodyCalls for ContactCalls<'_> {
 impl ContactHost for ContactCalls<'_> {
     /// `ComposeA (e+0x40, walker, frame point*)` on the body.
     fn compose(&mut self, _vector: Vec4) -> Vec4 {
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
         let done =
             crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.scratch + 0x40);

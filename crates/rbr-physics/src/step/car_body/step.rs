@@ -587,7 +587,7 @@ impl driveline::DriveStepEnv for DriveEnv<'_> {
     }
 
     fn transform_point(&mut self, mem: &mut Mem, a: u32, b: u32, out: u32) -> [f32; 4] {
-        let walker = mem.u32(crate::step::rigid_body::WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.0, mem, a);
         let done = crate::step::entities::mb560(self.0, mem, walker, row, b, out);
         crate::step::entities::store_row(self.0, mem, out, done);
