@@ -171,20 +171,6 @@ impl HeldOwn {
         HeldOwn { table, words: Cell::new(words), lifted: Cell::new(words) }
     }
 
-    /// As [`HeldSolid::lower`].
-    fn lower(&self, mem: &mut Mem, at: u32, changed: bool) {
-        let (words, image) = (self.words.get(), self.lifted.get());
-        if changed && words == image {
-            return;
-        }
-        for run in self.table.runs() {
-            if !changed || words[run.clone()] != image[run.clone()] {
-                mem.set_u32s(at + self.table.start + 4 * run.start as u32, &words[run]);
-            }
-        }
-        self.lifted.set(words);
-    }
-
     #[inline]
     fn cell(&self, off: u32) -> Option<&Cell<u32>> {
         self.table.slot(off).map(|i| &self.words.as_array_of_cells()[i])
@@ -195,8 +181,6 @@ impl HeldOwn {
 /// word, so a nested run reads and writes the same words; a word the table does not name is read and never used), and
 /// the span as the image holds it (as lifted, then as last lowered: the state stays held across steps). A hinged or a
 /// mounted body holds its own words too ([`OwnTable`]); `size` is its object's (a solid's, else its own table's).
-/// `dirty` is whether a word was stored since the lift or the last lower, so the lower skips the untouched solids
-/// (thousands of props a step never writes).
 #[derive(Clone, Debug)]
 pub struct HeldSolid {
     pub at: u32,
@@ -204,7 +188,6 @@ pub struct HeldSolid {
     size: u32,
     words: Cell<[u32; WORDS]>,
     lifted: Cell<[u32; WORDS]>,
-    dirty: Cell<bool>,
     own: Option<HeldOwn>,
 }
 
@@ -221,7 +204,7 @@ impl HeldSolid {
         let lifted = mem.u32s(at + HELD.start);
         let size = own.map_or(Solid::SIZE, |t| t.size);
         let own = own.map(|t| HeldOwn::lift(mem, at, t));
-        HeldSolid { at, name, size, words: Cell::new(lifted), lifted: Cell::new(lifted), dirty: Cell::new(false), own }
+        HeldSolid { at, name, size, words: Cell::new(lifted), lifted: Cell::new(lifted), own }
     }
 
     /// The fields of the body's own words its table names (none for a solid alone).
@@ -234,29 +217,32 @@ impl HeldSolid {
         self.size
     }
 
-    /// Writes back the named words, each run of them at once; with `changed`, only the runs that differ from the
-    /// image's copy (`lifted`): the image still holds the others, since nothing writes a held word on it while the solid
-    /// is held (the `poison` check). A solid stored nothing into since the lift or the last lower is skipped at one
-    /// branch. The copy is then what was written.
-    pub(crate) fn lower(&self, mem: &mut Mem, changed: bool) {
-        if changed && !self.dirty.take() {
-            return;
-        }
-        if let Some(own) = &self.own {
-            own.lower(mem, self.at, changed);
-        }
-        let (words, image) = (self.words.get(), self.lifted.get());
-        if changed && words == image {
-            return;
-        }
+    /// Each named word at its byte offset in the object, the solid's then its own, as (offset, typed value,
+    /// lifted value): the one encoder behind the boot lower (write where they differ, then
+    /// [`HeldSolid::sync_lifted`]) and the frame record's lay-over (the typed value).
+    pub fn each_word(&self, mut f: impl FnMut(u32, u32, u32)) {
+        let (words, lifted) = (self.words.get(), self.lifted.get());
         for &(from, to) in &RUNS[..RUNS_LEN] {
-            let run = from as usize..to as usize;
-            if !changed || words[run.clone()] != image[run.clone()] {
-                mem.set_u32s(self.at + HELD.start + 4 * from as u32, &words[run]);
+            for k in from as usize..to as usize {
+                f(HELD.start + 4 * k as u32, words[k], lifted[k]);
             }
         }
-        self.lifted.set(words);
-        self.dirty.set(false);
+        if let Some(own) = &self.own {
+            let (own_words, own_lifted) = (own.words.get(), own.lifted.get());
+            for run in own.table.runs() {
+                for k in run {
+                    f(own.table.start + 4 * k as u32, own_words[k], own_lifted[k]);
+                }
+            }
+        }
+    }
+
+    /// The lifted copy becomes the typed state (after the boot lower wrote the differing words).
+    pub(crate) fn sync_lifted(&self) {
+        self.lifted.set(self.words.get());
+        if let Some(own) = &self.own {
+            own.lifted.set(own.words.get());
+        }
     }
 
     /// Each named word in turn, the solid's then its own (for the typed-state hash).
@@ -291,13 +277,11 @@ impl HeldSolid {
         match slot(off) {
             Some(i) => {
                 self.cells()[i].set(value);
-                self.dirty.set(true);
                 true
             }
             None => match self.own.as_ref().and_then(|o| o.cell(off)) {
                 Some(c) => {
                     c.set(value);
-                    self.dirty.set(true);
                     true
                 }
                 None => false,
@@ -323,7 +307,6 @@ impl HeldSolid {
         for k in 0..T::LEN / 4 {
             self.cells()[first + k as usize].set(value.word(k).expect("a field of whole words"));
         }
-        self.dirty.set(true);
     }
 
     /// The own word at byte `at` of the body (a hinged or mounted body's [`OwnTable`] names it).
@@ -346,7 +329,6 @@ impl HeldSolid {
         for k in 0..T::LEN / 4 {
             self.own_cell(f.at + 4 * k).set(value.word(k).expect("a field of whole words"));
         }
-        self.dirty.set(true);
     }
 }
 
@@ -541,7 +523,7 @@ mod tests {
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
         assert!(!entities.write(hinged + 0x610, 1), "the walk's output is the image's");
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 0.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 2.0);
         assert!(entities.owned().iter().any(|(r, name)| r.start == hinged + 0x624 && name == "hinged0 solid solved"));
     }
@@ -568,7 +550,7 @@ mod tests {
         assert_eq!(entities.read(prop + POSITION), Some(1.0f32.to_bits()));
         assert!(entities.write(prop + LINEAR_VELOCITY, 2.0f32.to_bits()));
         assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 0.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 2.0);
         assert!(entities.owned().iter().any(|(r, name)| r.start == prop + 0x140 && name == "prop solid position"));
     }
@@ -593,11 +575,11 @@ mod tests {
         assert_eq!(view.u32(car + 0x34), 0x1234);
         assert_eq!(mem.f32(car + LINEAR_VELOCITY), 0.0);
         assert_eq!(mem.f32(other + LINEAR_VELOCITY), 6.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32s::<4>(car + LINEAR_VELOCITY), [2.0, 3.0, 4.0, 5.0]);
         // Held on: a word back at its lifted value is lowered too (the image holds the last lower's).
         SolidView::new(&mut mem, &entities).store_linear_velocity(car, crate::math::vec::Vec4::default());
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32s::<4>(car + LINEAR_VELOCITY), [0.0; 4]);
     }
 }

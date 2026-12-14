@@ -1416,7 +1416,12 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
             let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
-                let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
+                // The wheel slots are the entities' words (retired): the held table where held.
+                let wheel = runner
+                    .with_held(|held| {
+                        held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
+                    })
+                    .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
                 if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
                     continue;
                 }
@@ -1508,9 +1513,15 @@ fn ground_drive(
         }
         let mem = playback.runner.image();
         let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
-        let pos = [0x140, 0x144, 0x148].map(|o| mem.f32(car + o));
+        // The car's position and wheel slots are the entities' words (retired): the held table where held.
+        let pos = rbr_physics::step::read::car_pose(&playback.runner).position;
         for k in 0..4u32 {
-            let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
+            let wheel = playback
+                .runner
+                .with_held(|held| {
+                    held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
+                })
+                .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
             if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
                 continue;
             }

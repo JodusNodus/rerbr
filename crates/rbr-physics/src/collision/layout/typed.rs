@@ -5,9 +5,10 @@
 //! ([`CollisionView`]).
 //!
 //! The counts, every row and the grids' bytes are the only copy once the boot is done (`CarCollision::retired`): never
-//! lowered after it, the image's boot words poisoned. Per call (no step holds them) the view is the image. The rest stays
+//! lowered after it, the image's boot words poisoned; so are the pool events' body and partner words (heap events'
+//! are lowered still, and the cell links filed after the boot). Per call (no step holds them) the view is the image. The rest stays
 //! in the image: the grids' load-time words (the vertices the bodies' transforms read at their addresses, the edges,
-//! counts and sample tables), the solver's event list and the events, the bodies' offset-row link (`+0x3b0`), and each
+//! counts and sample tables), the solver's event list and the events' other words, the bodies' offset-row link (`+0x3b0`), and each
 //! contact row's composed point (`+0x40`): the rigid body's contact composes it, samples it and hands it to the body's
 //! hook at its address (`CSolid::BigA`'s `ComposeA`, `Sample` and slot-2 calls). The bodies' position, progress and
 //! contact-row link (`+0x140`, `+0x290`, `+0x274`) are the entities' words: held ones through
@@ -425,12 +426,13 @@ impl CarCollision {
         CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
     }
 
-    /// Writes the held state back to the image: the event records' entity words and the cell links filed since the
-    /// boot. What the boot owned is not written ([`CarCollision::retired`]); [`CarCollision::lower_boot`] does.
+    /// Writes the held state back to the image: the heap event records' entity words (the pool events'
+    /// are retired) and the cell links filed since the boot. What the boot owned is not written
+    /// ([`CarCollision::retired`]); [`CarCollision::lower_boot`] does.
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.links.lower_filed(mem);
         let t = self.typed.borrow();
-        for (&event, &ev) in &t.events {
+        for (&event, &ev) in t.events.iter().filter(|(&event, _)| !super::events::is_pool_event(event)) {
             let body = ev.body_addr(Some(entities));
             if mem.u32(event + EVENT_BODY) != body {
                 mem.set_u32(event + EVENT_BODY, body);
@@ -471,6 +473,7 @@ impl CarCollision {
         let mut retired = self.image.owned();
         retired.extend(self.cells.owned());
         retired.extend(self.links.retired());
+        retired.extend(super::events::pool_ref_ranges());
         retired
     }
 
@@ -479,6 +482,7 @@ impl CarCollision {
         let mut owned = self.image.owned();
         owned.extend(self.cells.owned());
         owned.extend(self.links.owned());
+        owned.extend(super::events::pool_ref_ranges());
         owned
     }
 
@@ -1030,10 +1034,15 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
-        CollisionStore::init_event(self.mem, event, kind, body, tag, payload);
-        if let Some(h) = self.held {
-            let partner = self.mem.u32(event + EVENT_PARTNER);
-            h.record_event(event, body, partner, self.entities);
+        match self.held {
+            // The held state records the refs (the pool events' words are retired: never written to the image;
+            // the partner is the payload's word 14, at the event's +0x98).
+            Some(h) => {
+                self.mem.init_event_words(event, kind, tag, payload, None);
+                let partner = self.mem.u32(payload + 4 * 14);
+                h.record_event(event, body, partner, self.entities);
+            }
+            None => CollisionStore::init_event(self.mem, event, kind, body, tag, payload),
         }
     }
 

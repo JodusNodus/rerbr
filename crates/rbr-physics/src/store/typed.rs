@@ -68,7 +68,6 @@ impl Typed {
     /// copy.
     pub fn lower(&self, mem: &mut Mem) {
         self.car.lower(mem, &self.entities);
-        self.entities.lower(mem);
     }
 
     /// Like [`Typed::lower`], with the struts', the drive's, the engine's and the car's own words too: at boot
@@ -77,7 +76,7 @@ impl Typed {
     pub fn lower_boot(&self, mem: &mut Mem) {
         self.car.lower_boot(mem, &self.entities);
         self.core.lower(mem);
-        self.entities.lower(mem);
+        self.entities.lower_boot(mem);
     }
 
     /// The byte ranges retired from the image, named: a retired subsystem's typed state is never lowered
@@ -86,6 +85,7 @@ impl Typed {
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = self.car.retired();
         retired.extend(self.core.owned());
+        retired.extend(self.entities.owned());
         retired
     }
 
@@ -184,8 +184,8 @@ impl CarTyped {
         }
     }
 
-    /// Writes the car's typed state back to the image where it is not the only copy: the collision's event words and
-    /// the cell links filed after the boot. Every subsystem's other words are the only copy ([`CarTyped::retired`]);
+    /// Writes the car's typed state back to the image where it is not the only copy: the collision's heap event
+    /// words and the cell links filed after the boot. Every subsystem's other words are the only copy ([`CarTyped::retired`]);
     /// the frame record lays the car's and the wheels' over ([`CarTyped::image_words`]). The wheels' probe world words
     /// (ray blocks, world hub, axle across, probe direction, hub velocity, carcass edges) are not owned and stay on
     /// the image: the probe's callees use them at their wheel addresses.
