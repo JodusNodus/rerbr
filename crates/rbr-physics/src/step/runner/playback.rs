@@ -24,7 +24,6 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, subste
         emit(runner, regs, slot, control);
     }
     runner.raw.clone().set_u32(slot + 4, substeps);
-    crate::step::call_memo::new_step();
     let entry = Regs { esp: slot, ..regs };
     let mut mem = runner.raw.clone();
     runner.with_frame(STEP_FORWARD, &entry, || {

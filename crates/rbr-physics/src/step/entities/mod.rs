@@ -73,7 +73,6 @@ const GRID_WALK: u32 = 0x51b410;
 pub const SIM_F950: u32 = 0x51f950;
 pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
-pub(crate) const ENTITY_VF118: u32 = 0x519ac0;
 
 /// Dispatch an entity (`CEntity`, `CEntityFrame`, `E43PairWalk`, `E33Mat34`, `CHingedRigidBody`) vtable call
 /// directly when `target` is one of its methods.

@@ -3,7 +3,6 @@
 //! words, runs the port, makes the original callees its port leaves to its caller through the [`Host`], and says
 //! what the original's `ret` leaves: eax, the x87 result and the bytes it pops.
 
-mod call_memo;
 pub mod car_body;
 pub mod collision;
 pub mod entities;
@@ -11,7 +10,6 @@ pub mod events;
 pub mod game_log;
 pub mod models;
 pub mod physics_core;
-mod probe_cache;
 pub mod read;
 pub mod rigid_body;
 pub mod runner;
