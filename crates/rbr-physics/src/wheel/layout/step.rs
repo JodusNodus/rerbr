@@ -1,11 +1,11 @@
 //! `E51Wheel::M3DD30` (0x53dd30), the wheel step: the ground contact, the strut's spring and the slip.
 
 use super::fields::{
-    BLEND_OPS, CAR, DAMAGE, DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF, DEF_ANTI_ROLL_BAR_ID,
-    DEF_ANTI_ROLL_BAR_SLOT, DEF_FLAGS, DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT,
-    DEF_TOP_MOUNT_DAMAGE_MAX_FORCE, DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, HUB_VELOCITY, MATRIX_ROW_1,
-    MATRIX_ROW_2, PROBE_DIRECTION, STRUT, STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK,
-    TYRE_SCRATCH, WHEEL_ANGLE_TWEAK, WHEEL_INDEX, WORLD_AXLE, WORLD_DEF, WORLD_HUB,
+    BLEND_OPS, DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT,
+    DEF_FLAGS, DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
+    DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, HUB_VELOCITY, MATRIX_ROW_1, MATRIX_ROW_2, PROBE_DIRECTION, STRUT,
+    STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK,
+    WORLD_AXLE, WORLD_DEF, WORLD_HUB,
 };
 use super::refresh_pose::{hub_path, DEF_IS_STEERED};
 use super::store::WheelStore;
@@ -161,8 +161,8 @@ fn solid3<S: WheelStore>(mem: &S, at: u32) -> Vec3 {
 /// `0x53ea2d`, `0x53ea45`). The original's frame slots are locals here. A fourth lane the original leaves as its
 /// unwritten stack word is 0.0, which is what the runner's stack holds there (`RESIDUE`).
 pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: u32, dt: f32, slip: [f32; 3]) {
-    let def = mem.u32(this + DEF);
-    let car = mem.u32(this + CAR);
+    let def = mem.load_def(this);
+    let car = mem.load_car(this);
 
     // The travel: the strut's two stops bound it between their limits (the travel at +0x5bc).
     let strut = this + STRUT;
@@ -200,7 +200,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     mem.set_solid_vec4(this + WORLD_AXLE, car_walk(calls, car, mem.get(this, slot::axle), root));
     calls.carcass_edges(this, world_hub);
     world_hub.store(mem, this + WORLD_HUB);
-    let spin = calls.spin_rate(car, mem.u32(this + WHEEL_INDEX));
+    let spin = calls.spin_rate(car, mem.load_index(this));
     mem.set(this, slot::spin_rate, spin);
 
     // The ground probe, when the world's flag is set, and the contact when it finds one.
@@ -369,7 +369,7 @@ fn spring_and_slip<S: WheelStore>(
     mem.set(this, slot::damper_force, p + breakpoint_offset);
 
     let hub_pos = solid3(mem, this + HUB_POSITION);
-    let wheel_index = mem.u32(this + WHEEL_INDEX);
+    let wheel_index = mem.load_index(this);
     let arm = Vec3 {
         x: hub_pos.x - mem.def_f32(def, DEF_TOP_MOUNT),
         y: hub_pos.y - mem.def_f32(def, DEF_TOP_MOUNT + 4),
@@ -417,7 +417,7 @@ fn spring_and_slip<S: WheelStore>(
     mem.set(this, slot::car_force, force_sum);
     mem.set(this, slot::car_scratch, scratch_sum);
 
-    let damage = mem.u32(this + DAMAGE);
+    let damage = mem.load_damage(this);
     let world = mem.u32(car_layout::WORLD);
     let damage_on = mem.u32(mem.u32(world + WORLD_DEF) + DEF_FLAGS) & FLAG_DAMAGE != 0;
     if damage_on {

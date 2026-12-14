@@ -87,8 +87,7 @@ pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
 /// car at the state's `+0x580`, passed by the caller), plus `+0x690`) or 0.5 (0x795e18) is not above the speed term (`+0x8c`) and the ready word (`+0x7c`)
 /// is set. Last, 0.2 must not be above the torque gain (`+0x84`), a NaN gain counting as not above. `engine_on` is
 /// `SimE980` on the engine at its address (the caller's store of the engine).
-pub fn drive_gate(mem: &Mem, this: u32, car: u32, engine_on: impl FnOnce(u32) -> bool) -> u32 {
-    let objects = DriveObjects::at(mem, this);
+pub fn drive_gate(mem: &Mem, objects: DriveObjects, car: u32, engine_on: impl FnOnce(u32) -> bool) -> u32 {
     let worker = objects.damage;
     let count = mem.u32(objects.def + 0x654);
     let above = (2..count).filter(|&i| mem.f32(worker + 0x48 + 4 * i) > 0.2).count();

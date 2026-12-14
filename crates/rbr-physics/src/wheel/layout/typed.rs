@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use super::fields::XFORM_CAR;
+use super::fields::{CAR, DAMAGE, DEF, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
 use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
@@ -150,12 +150,43 @@ wheel_state! {
     }
 }
 
+fn pointers_of(mem: &Mem, wheels: &[u32; 4]) -> [Option<WheelPointers>; 4] {
+    wheels.map(|at| (at != 0).then(|| WheelPointers::of(mem, at)))
+}
+
 /// The car's wheels in typed storage, by the car's wheel slot: each wheel's address and state. The state is in a
 /// `RefCell` borrowed for one field at a time, so the wheel's runs nest through the host (the step calls the refresh,
 /// the probe, the edge forces) on the same state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CarWheels {
     pub wheels: [Option<(u32, RefCell<Wheel>)>; 4],
+    /// Each wheel's constant pointers, read from the image once at boot.
+    pub pointers: [Option<WheelPointers>; 4],
+}
+
+/// The constant words of a wheel (set by its constructors and `UpdateA720`, never written by a step): the setup, the car,
+/// the damage record, the tyre setup and the wheel's index.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelPointers {
+    pub def: u32,
+    pub car: u32,
+    pub damage: u32,
+    pub tyre_def: u32,
+    pub index: u32,
+}
+
+impl WheelPointers {
+    /// The pointers of the wheel at `at`, as the image holds them.
+    pub fn of(mem: &Mem, at: u32) -> Self {
+        let word = |off| u32::load(mem, at + off);
+        WheelPointers {
+            def: word(DEF),
+            car: word(CAR),
+            damage: word(DAMAGE),
+            tyre_def: word(TYRE_DEF),
+            index: word(WHEEL_INDEX),
+        }
+    }
 }
 
 impl CarWheels {
@@ -253,13 +284,16 @@ impl CarWheels {
             };
             Some((at, RefCell::new(wheel)))
         });
-        CarWheels { wheels }
+        CarWheels { wheels, pointers: pointers_of(mem, &pointers) }
     }
 
     /// The wheels of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);
-        CarWheels { wheels: pointers.map(|at| (at != 0).then(|| (at, RefCell::new(Wheel::lift(mem, at))))) }
+        CarWheels {
+            wheels: pointers.map(|at| (at != 0).then(|| (at, RefCell::new(Wheel::lift(mem, at))))),
+            pointers: pointers_of(mem, &pointers),
+        }
     }
 
     /// Every wheel's owned words at their image addresses, in table order: the one mapping behind
@@ -284,6 +318,12 @@ impl CarWheels {
         for (at, word) in self.image_words() {
             mem.set_u32(at, word);
         }
+    }
+
+    /// The constant pointers of the wheel at `this`, if it is one of these.
+    pub fn pointers_of(&self, this: u32) -> Option<&WheelPointers> {
+        let k = self.wheels.iter().position(|w| w.as_ref().is_some_and(|(at, _)| *at == this))?;
+        self.pointers[k].as_ref()
     }
 
     /// The state of the wheel at `this`, if it is one of these.
@@ -360,6 +400,12 @@ impl<'a> WheelView<'a> {
     fn held(&self, this: u32) -> Option<&'a RefCell<Wheel>> {
         self.wheels.and_then(|w| w.held(this))
     }
+
+    fn pointers(&self, this: u32) -> &'a WheelPointers {
+        self.wheels
+            .and_then(|w| w.pointers_of(this))
+            .unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"))
+    }
 }
 
 impl Raw for WheelView<'_> {
@@ -406,6 +452,31 @@ impl WheelStore for WheelView<'_> {
     #[inline]
     fn load_xform_car(&self, this: u32) -> u32 {
         self.solid_u32(this + XFORM_CAR)
+    }
+
+    #[inline]
+    fn tyre_def(&self, this: u32) -> u32 {
+        self.pointers(this).tyre_def
+    }
+
+    #[inline]
+    fn load_car(&self, this: u32) -> u32 {
+        self.pointers(this).car
+    }
+
+    #[inline]
+    fn load_def(&self, this: u32) -> u32 {
+        self.pointers(this).def
+    }
+
+    #[inline]
+    fn load_damage(&self, this: u32) -> u32 {
+        self.pointers(this).damage
+    }
+
+    #[inline]
+    fn load_index(&self, this: u32) -> u32 {
+        self.pointers(this).index
     }
 
     #[inline]
@@ -546,7 +617,7 @@ mod tests {
     fn the_view_reads_and_writes_the_held_state_and_the_image_otherwise() {
         let mut mem = image(0);
         let held = RefCell::new(Wheel::lift(&mem, WHEEL_AT));
-        let wheels = CarWheels { wheels: [Some((WHEEL_AT, held)), None, None, None] };
+        let wheels = CarWheels { wheels: [Some((WHEEL_AT, held)), None, None, None], ..Default::default() };
         let mut view = wheels.view(&mut mem);
         let v = Vec4 { x: 1.0, y: 2.0, z: 3.0, w: 4.0 };
         view.set(WHEEL_AT, slot::strut_dir, v);
@@ -568,8 +639,10 @@ mod tests {
     #[test]
     fn set_dirty_sets_a_held_wheels_dirty_word_only() {
         let mut mem = image(0);
-        let wheels =
-            CarWheels { wheels: [Some((WHEEL_AT, RefCell::new(Wheel::lift(&mem, WHEEL_AT)))), None, None, None] };
+        let wheels = CarWheels {
+            wheels: [Some((WHEEL_AT, RefCell::new(Wheel::lift(&mem, WHEEL_AT)))), None, None, None],
+            ..Default::default()
+        };
         for tweak in [WHEEL_ANGLE_TWEAK, STRUT_TWEAK, STRUT_VEL_TWEAK, STEERING_ROD_TWEAK] {
             assert!(wheels.set_dirty(WHEEL_AT + tweak), "{tweak:#x}");
         }

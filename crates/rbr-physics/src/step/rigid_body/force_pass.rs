@@ -93,7 +93,7 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
         this,
         crate::step::entities::EntityWalk::Gated(crate::entities::tree::ChildCall::Torque),
     );
-    let def = Def::load(mem, mem.u32(this + 0x34));
+    let def = Def::load(mem, host.typed().car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)));
     let mut body = with_solids(host, mem, |s| s.body(this));
     let transforms =
         if body.body_flags & layout::CONTACT_LIST_FLAG != 0 { Transforms::List } else { Transforms::Force(0) };

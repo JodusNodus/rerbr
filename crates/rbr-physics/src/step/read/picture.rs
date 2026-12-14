@@ -232,10 +232,8 @@ pub fn sound_record(
     runner: &Runner,
     dampers: ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]),
 ) -> rbr_recording::sound::Sound {
-    use crate::car_body::layout::{drive_at, engine_at, sensor_brakes_and_battery};
-    use crate::engine_driveline::layout::{coolant_temperature, DriveImage, DriveObjects, DriveTyped, EngineObjects};
-    use crate::tyre::layout::is_built;
-    use crate::wheel::layout::TYRE_SCRATCH;
+    use crate::car_body::layout::{drive_at, sensor_brakes_and_battery};
+    use crate::engine_driveline::layout::{coolant_temperature, DriveImage, DriveTyped};
     use rbr_recording::sound::{BATTERY_SCALE, DRIVETRAIN_WORDS, ENGINE_WORDS, STATE_NOISE, TYRE_WORDS};
     let word = |mem: &crate::mem::Mem, at: u32| {
         mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -243,11 +241,11 @@ pub fn sound_record(
     state(runner, |s| {
         let water = s.engine(coolant_temperature, coolant_temperature) as f32;
         let speed = s.car(|view, car| view.speed(car));
-        let engine_state = EngineObjects::at(&s.mem, engine_at(s.car)).state;
+        let engine_state = s.engine_objects().state;
         let engine =
             std::array::from_fn::<u32, ENGINE_WORDS, _>(|i| word(&s.mem, engine_state + STATE_NOISE + 4 * i as u32));
         let drive_addr = drive_at(s.car);
-        let objects = DriveObjects::at(&s.mem, drive_addr);
+        let objects = s.drive_objects();
         let mut drivetrain = [0u32; DRIVETRAIN_WORDS];
         let mut read_drive = |d: &DriveTyped| {
             let gear = d.state.gear;
@@ -280,7 +278,7 @@ pub fn sound_record(
         let tyres = s.wheels().map(|wheel| {
             if wheel == 0 {
                 [0u32; TYRE_WORDS]
-            } else if is_built(&s.mem, wheel + TYRE_SCRATCH) {
+            } else if s.tyre_built(wheel) {
                 s.tyre(wheel).scratch.signal
             } else {
                 std::array::from_fn(|i| word(&s.mem, wheel + rbr_recording::sound::WHEEL_TYRE_NOISE + 4 * i as u32))
@@ -308,12 +306,12 @@ pub fn sound_record(
 /// the engine's noise and exhaust and the lamps, each with its payload.
 pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PARTICLE_EVENT_BYTES])> {
     use crate::car_body::layout::{engine_at, lamp_words};
-    use crate::engine_driveline::layout::{engine_noise, EngineObjects, ENGINE_SPEED_AT, STATE_FLOW_AT};
+    use crate::engine_driveline::layout::{engine_noise, ENGINE_SPEED_AT, STATE_FLOW_AT};
     use crate::store::Raw;
     let mut events = runner.take_particle_events();
     state(runner, |s| {
         let engine = engine_at(s.car);
-        let state = EngineObjects::at(&s.mem, engine).state;
+        let state = s.engine_objects().state;
         if state != 0 {
             if let Some(noise) = engine_noise(&s.mem, state) {
                 let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];

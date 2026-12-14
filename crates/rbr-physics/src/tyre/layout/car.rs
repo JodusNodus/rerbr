@@ -2,8 +2,8 @@
 //! and NGP's tyre step (its wrapper of `CScratch::Step`, 0x1005b660) around the ported `Step`.
 
 use super::{
-    entries, load_step, material_word, store_step, Outside, TyreView, DEF, DEF_CARCASS_RADIUS, DEF_CARCASS_THICKNESS,
-    DEF_DEBUG_ID, DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH, DEF_TREAD_WIDTH,
+    entries, load_step, material_word, store_step, Outside, TyreImage, TyreView, DEF_CARCASS_RADIUS,
+    DEF_CARCASS_THICKNESS, DEF_DEBUG_ID, DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH, DEF_TREAD_WIDTH,
 };
 use crate::car_body::layout::slot as car_slot;
 use crate::mem::Mem;
@@ -14,10 +14,6 @@ use crate::tyre::model::Model;
 use crate::tyre::step_scale::{self, SurfaceHeatPercent};
 use crate::tyre::tyres::{Tyre, TyreId};
 use crate::wheel::layout::slot as wheel_slot;
-
-/// The scratch's wheel (`+0x410`) and the wheel's car (`+0x7f4`).
-const WHEEL: u32 = 0x410;
-const WHEEL_CAR: u32 = 0x7f4;
 
 /// Runs `run` on the held tyre whose scratch is at `scratch`. Panics for a tyre that is not the car's.
 pub fn on_tyre<T>(typed: &Typed, mem: &mut Mem, scratch: u32, run: impl FnOnce(&mut TyreView, TyreId) -> T) -> T {
@@ -33,12 +29,17 @@ pub fn read<T>(typed: &Typed, scratch: u32, read: impl FnOnce(&Tyre) -> T) -> T 
     read(tyres.tyres.get(id))
 }
 
+/// Where the held tyre whose scratch is at `scratch` lives: its pointers, read once at boot.
+fn image_of(typed: &Typed, scratch: u32) -> TyreImage {
+    let tyres = typed.car.tyres.borrow();
+    let id = tyres.id_of(scratch).unwrap_or_else(|| panic!("the tyre at {scratch:#x} is not the car's"));
+    tyres.images[id.0].expect("a tyre in its slot")
+}
+
 /// The setup pointer of the held tyre whose scratch is at `scratch` (`TyreTail_Get10`): its typed image's, not
 /// the image's word.
 pub fn def_pointer(typed: &Typed, scratch: u32) -> u32 {
-    let tyres = typed.car.tyres.borrow();
-    let id = tyres.id_of(scratch).unwrap_or_else(|| panic!("the tyre at {scratch:#x} is not the car's"));
-    tyres.images[id.0].expect("a tyre in its slot").def
+    image_of(typed, scratch).def
 }
 
 /// Whether the step holds the tyre whose scratch is at `scratch`.
@@ -69,8 +70,8 @@ pub fn shape(mem: &Mem, def: u32) -> TyreShape {
 
 /// What NGP's thermal steps of the tyre whose scratch is at `scratch` read.
 pub fn thermal(typed: &Typed, mem: &Mem, scratch: u32, ngp: NgpWords) -> TyreThermal {
-    let (def, wheel) = (mem.u32(scratch + DEF), mem.u32(scratch + WHEEL));
-    let car = mem.u32(wheel + WHEEL_CAR);
+    let TyreImage { def, record: wheel, .. } = image_of(typed, scratch);
+    let car = typed.car.wheels.pointers_of(wheel).expect("a wheel of the car").car;
     let (in_contact, material) = read(typed, scratch, |t| (t.scratch.in_contact, material_word(&t.scratch, 0x0A)));
     let held = |slot| typed.car.wheels.read(wheel, slot).unwrap_or_else(|| f32::load(mem, wheel + slot.at));
     let car_speed = typed.car.own.read(car, car_slot::forward_speed);
@@ -130,7 +131,7 @@ pub fn ngp_step_typed<T>(
     settings: u32,
     step_with: impl FnOnce(&mut Mem) -> Result<T, Outside>,
 ) -> Result<T, Outside> {
-    let def = mem.u32(scratch + DEF);
+    let def = def_pointer(typed, scratch);
     let saved: [u32; 0x20] = mem.u32s(def + 0x204);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
     let percent = SurfaceHeatPercent {

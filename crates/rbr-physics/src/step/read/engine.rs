@@ -1,5 +1,4 @@
 use crate::car_body::layout::{drive_at, scratch_at};
-use crate::engine_driveline::layout::DriveObjects;
 use crate::vcu::layout::Def as VcuDef;
 
 use super::{state, State};
@@ -59,7 +58,7 @@ pub fn ratio_ring_newest(runner: &Runner) -> f32 {
         let drive = drive_at(s.car);
         let ring = match s.held.filter(|t| t.car.drive.is(drive)) {
             Some(t) => t.car.drive.view(&mut s.mem).ratio_ring(),
-            None => RatioRing::load(&s.mem, ratio_ring_at(DriveObjects::at(&s.mem, drive).state)),
+            None => RatioRing::load(&s.mem, ratio_ring_at(s.drive_objects().state)),
         };
         ring.values[ring.index as usize]
     })
@@ -94,7 +93,7 @@ pub fn hud_engine_speed(runner: &Runner) -> f32 {
 pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
     use crate::engine_driveline::layout::{DriveDef, GearBand, WorkerDef};
     state(runner, |s| {
-        let def = DriveObjects::at(&s.mem, drive_at(s.car)).def;
+        let def = s.drive_objects().def;
         let drive_speed_key = s.drive().drive_speed_key;
         match s.held.and_then(|t| t.defs.drive(def)) {
             Some(held) => rbr_recording::gearbox::Gearbox {

@@ -3,8 +3,8 @@
 //! where that holds it, else from the image through the owning subsystem's `layout` readers in `rbr-physics`
 //! ([`State`]).
 
-use crate::car_body::layout::{drive_at, engine_at, wheel_list_at, CarView};
-use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineView};
+use crate::car_body::layout::{engine_at, wheel_list_at, CarView};
+use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineObjects, EngineView};
 use crate::mem::Mem;
 use crate::spring_damper::layout::StrutImage;
 use crate::spring_damper::strut::Strut;
@@ -112,11 +112,30 @@ impl State<'_> {
 
     /// The car's drive state.
     pub fn drive(&mut self) -> DriveState {
-        let drive = drive_at(self.car);
-        match self.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.view(&mut self.mem).state(),
-            None => DriveState::load(&self.mem, DriveObjects::at(&self.mem, drive).state),
-        }
+        let held = self.held.expect("the car's drive is read from the held state");
+        held.car.drive.view(&mut self.mem).state()
+    }
+
+    /// The held state the car's constant pointers come from.
+    fn car_held(&self) -> &Typed {
+        self.held.expect("the car's pointers are read from the held state")
+    }
+
+    /// Whether the tyre of `wheel` is built: its captured pointers are all set.
+    pub fn tyre_built(&self, wheel: u32) -> bool {
+        let scratch = wheel + TYRE_SCRATCH;
+        let tyres = self.car_held().car.tyres.borrow();
+        tyres.images.iter().flatten().find(|i| i.scratch == scratch).is_some_and(|image| image.is_built())
+    }
+
+    /// The car's drive objects.
+    pub fn drive_objects(&self) -> DriveObjects {
+        self.car_held().car.drive.image.objects()
+    }
+
+    /// The car's engine objects.
+    pub fn engine_objects(&self) -> EngineObjects {
+        self.car_held().car.engine.image.objects()
     }
 
     /// The car's engine, read by `held` on the held engine's store or by `image` on the image (both get the engine's

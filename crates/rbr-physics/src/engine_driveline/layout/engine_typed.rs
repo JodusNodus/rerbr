@@ -17,7 +17,7 @@ use std::ops::Range;
 
 use super::drive_objects::{IntLane, Lane};
 use super::engine_definition::EngineDefinition;
-use super::engine_objects::ENGINE_STATE_PTR;
+use super::engine_objects::{EngineObjects, ENGINE_DEF_PTR, ENGINE_OPTIONS_PTR, ENGINE_STATE_PTR};
 use crate::mem::Mem;
 use crate::store::defs::{self, Defs, Held};
 use crate::store::{Object, Raw, Tabled};
@@ -104,17 +104,25 @@ fn object_words<T: Object>(obj: &T, base: u32, word_of: impl Fn(&T, u32) -> Opti
     }
 }
 
-/// Where an engine's typed state lives in the image: the engine and the state it points at.
+/// Where an engine's typed state lives in the image: the engine and the objects it points at (constant words, read once).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineImage {
     pub engine: u32,
     pub state: u32,
+    pub def: u32,
+    pub options: u32,
 }
 
 impl EngineImage {
-    /// The engine at `engine`, its state as its pointer gives it.
+    /// The engine at `engine`, its objects as its pointers give them.
     pub fn of(mem: &Mem, engine: u32) -> Self {
-        EngineImage { engine, state: mem.u32(engine + ENGINE_STATE_PTR) }
+        let objects = EngineObjects::at(mem, engine);
+        EngineImage { engine, state: objects.state, def: objects.def, options: objects.options }
+    }
+
+    /// The engine's objects: the pointers read at boot.
+    pub fn objects(&self) -> EngineObjects {
+        EngineObjects { def: self.def, state: self.state, options: self.options }
     }
 
     /// The engine's typed state, read from the image.
@@ -151,7 +159,13 @@ impl EngineImage {
     #[inline(always)]
     fn word(&self, typed: &RefCell<EngineTyped>, at: u32) -> Option<u32> {
         let (own, state) = (at.wrapping_sub(self.engine), at.wrapping_sub(self.state));
-        if own < EngineObj::SIZE {
+        if own == ENGINE_DEF_PTR {
+            Some(self.def)
+        } else if own == ENGINE_STATE_PTR {
+            Some(self.state)
+        } else if own == ENGINE_OPTIONS_PTR {
+            Some(self.options)
+        } else if own < EngineObj::SIZE {
             typed.borrow().own.word_of(own)
         } else if state < EngineStateObj::SIZE {
             typed.borrow().state.word_of(state)
@@ -389,7 +403,7 @@ mod tests {
         for (base, fields) in [(ENGINE, EngineObj::FIELDS), (STATE, EngineStateObj::FIELDS)] {
             for f in fields {
                 assert!(f.at % 4 == 0 && f.len % 4 == 0, "{}", f.name);
-                let img = EngineImage { engine: ENGINE, state: STATE };
+                let img = EngineImage { engine: ENGINE, state: STATE, def: 0, options: 0 };
                 for k in (0..f.len).step_by(4) {
                     assert!(img.word(&RefCell::new(e), base + f.at + k).is_some(), "{} +{k:#x}", f.name);
                 }

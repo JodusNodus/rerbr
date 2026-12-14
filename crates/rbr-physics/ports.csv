@@ -624,7 +624,6 @@ addr,module,rust_item
 0x52d960,ntweak/layout/mod.rs,ntweak::layout::clear_unsigned_value
 0x52da40,spring_damper/layout.rs,spring_damper::layout::set_fade_pointer
 0x52da50,spring_damper/layout.rs,spring_damper::layout::construct_state
-0x52db10,tyre/layout/kernels.rs,tyre::layout::kernels::load_name_object
 0x52dbd0,spring_damper/layout.rs,spring_damper::layout::apply_setup
 0x52dd70,spring_damper/strut.rs,spring_damper::strut::update_forces
 0x52df20,spring_damper/layout.rs,spring_damper::layout::construct_controller

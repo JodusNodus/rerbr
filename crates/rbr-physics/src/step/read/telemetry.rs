@@ -7,8 +7,8 @@ use crate::car_body::layout::{
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::layout::{engine_telemetry, EngineObjects, EngineTelemetry};
 use crate::rigid_body::layout::{car_motion, CarMotion};
-use crate::tyre::layout::{is_built, Frame};
-use crate::wheel::layout::{wheel_strut, WheelStrut, TYRE_SCRATCH};
+use crate::tyre::layout::Frame;
+use crate::wheel::layout::{wheel_strut, WheelStrut};
 
 use super::state;
 use crate::step::runner::Runner;
@@ -77,7 +77,7 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
                 };
             }
             let strut = s.strut(wheel);
-            let tyre = is_built(&s.mem, wheel + TYRE_SCRATCH).then(|| {
+            let tyre = s.tyre_built(wheel).then(|| {
                 let frame = s.tyre(wheel);
                 TelemetryTyre { frame, inner_air_temperature: frame.state.inner_air_temperature }
             });

@@ -13,7 +13,7 @@ use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use crate::tyre::tyres::TyreId;
 use crate::wheel::layout::{self, BlendCalls, CarXform, StrutCalls, WheelTuning};
-use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCRATCH, WHEEL_INDEX};
+use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCRATCH};
 
 use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
@@ -311,8 +311,9 @@ impl FrameWalk for WalkVec<'_> {
 
 impl layout::StepCalls for Step<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
-        assert!(goes_direct(self.host, struts::holds(&self.host.typed(), strut)), "{HELD}");
-        tyre_layout::load_name_object(&self.mem, strut)
+        let typed = self.host.typed();
+        assert!(goes_direct(self.host, struts::holds(&typed, strut)), "{HELD}");
+        struts::definition_of(&typed, strut)
     }
 
     fn set_dirty(&mut self, object: u32) {
@@ -506,7 +507,8 @@ impl layout::StepCalls for Step<'_> {
         // The tyre-particle payload as a typed event. An empty emit leaves nothing a later read sees: counted only.
         let payload = self.scratch + 0x1E0;
         normal.store(&mut self.mem, payload + 0x40);
-        self.mem.set_u32(payload, self.mem.u32(this + WHEEL_INDEX));
+        let index = self.host.typed().car.wheels.pointers_of(this).expect("a wheel of the car").index;
+        self.mem.set_u32(payload, index);
         let tags = super::read_wheel(self.host, &self.mem, this, wheel_slot::last_tags);
         self.mem.set_u32(payload + 0xA0, tags[0]);
         self.mem.set_u32(payload + 0xA4, tags[1]);
@@ -600,8 +602,8 @@ impl CarXform for Strut<'_> {
 
 impl StrutCalls for Strut<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
-        // `NTweak::CBase::GetName`, a leaf: the name object straight from the image.
-        tyre_layout::load_name_object(&self.mem, strut)
+        // `NTweak::CBase::GetName`, a leaf: the held strut's definition pointer.
+        struts::definition_of(&self.host.typed(), strut)
     }
 
     fn mark_dirty(&mut self, object: u32) {

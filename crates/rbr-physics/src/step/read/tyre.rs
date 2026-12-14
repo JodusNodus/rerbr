@@ -61,7 +61,7 @@ pub fn tyre_wheels(runner: &Runner) -> Vec<TyreWheelSpec> {
 pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
     state(runner, |s| {
         s.wheels().map(|wheel| {
-            if wheel == 0 || !crate::tyre::layout::is_built(&s.mem, wheel + TYRE_SCRATCH) {
+            if wheel == 0 || !s.tyre_built(wheel) {
                 return rbr_recording::tyre::Tyre::default();
             }
             let tyre = s.tyre(wheel);

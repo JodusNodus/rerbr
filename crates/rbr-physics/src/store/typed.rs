@@ -219,6 +219,14 @@ impl CarTyped {
         retired
     }
 
+    /// The setup pointer (`+0x34`) of the car or of one of its wheels at `body`, as read at boot.
+    pub fn body_def(&self, body: u32) -> Option<u32> {
+        if body == self.own.at {
+            return Some(self.own.def);
+        }
+        self.wheels.pointers_of(body).map(|p| p.def)
+    }
+
     /// Every retired subsystem's owned words at their image addresses, for the frame record's lay-over
     /// (`step::read::frame_bytes`; the VCU, drive, engine and own state where theirs are the car's at `car`).
     pub fn image_words(&self, car: u32) -> Vec<(u32, u32)> {
