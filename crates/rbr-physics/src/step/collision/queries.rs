@@ -29,7 +29,7 @@ impl CollectCalls<'_> {
     fn transform(&mut self, target: u32, receiver: u32, args: [u32; 3]) {
         let (host, sp) = (self.host, self.frame.transform_sp);
         let [from, matrix, to] = args;
-        let run = |mem: &mut Mem| crate::step::entities::transform_direct(host, mem, sp, target, receiver, args);
+        let run = |mem: &mut Mem| crate::step::entities::transform_direct(host, mem, target, receiver, args);
         let key = crate::step::call_memo::Key([sp, target, receiver, from, matrix, to]);
         assert!(crate::step::call_memo::call(host, &mut self.mem, key, run), "unknown collect transform {target:#x}");
     }

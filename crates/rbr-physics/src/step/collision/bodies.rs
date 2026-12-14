@@ -269,7 +269,7 @@ struct DirectVfCcCalls<'a> {
 impl CornerHost for DirectVfCcCalls<'_> {
     fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> u32 {
         let sp = (self.esp - 0x1000) & !0xf;
-        match crate::step::entities::fetch_x_direct(self.host, &mut self.mem, sp, matrix, out, worker) {
+        match crate::step::entities::fetch_x_direct(self.host, &mut self.mem, matrix, out, worker) {
             Some(eax) => eax,
             None => {
                 self.direct = false;
