@@ -311,3 +311,4 @@ summed over a hybrid CPU's PMUs; needs `perf_event_paranoid` at most 2). Elsewhe
 
 Detail (plugin modes, C++ transplant flow, timings): rbr-recomp `harness/README.md`.
 - Image survey (the imageless-step progress meter): build with `cargo build --profile gate --target-dir target/survey -p rbr-standalone --features rbr-physics/image-survey`, then run a drive with `RBR_IMAGE_SURVEY=<path>` set; every post-boot image access is appended once per (address, length, kind, caller) for grouping by owner.
+- Summary mode: with `RBR_IMAGE_SURVEY_SUMMARY=1` instead, accesses aggregate in memory per owner (the held `Typed`'s owned ranges) and caller and print at thread exit, persistent words only — scratch (the runner's heap window, the playback-registered stack and control ranges) is counted separately and excluded. The persistent table is the remaining "no persistent state on the image" list within the run's coverage.

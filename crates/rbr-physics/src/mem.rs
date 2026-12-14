@@ -57,16 +57,65 @@ pub struct Mem {
 #[cfg(feature = "image-survey")]
 struct Survey {
     on: std::sync::atomic::AtomicBool,
+    /// The summary mode was on at construction (cached: recorded accesses are too hot for env reads).
+    summary: bool,
 }
 
 #[cfg(feature = "image-survey")]
 impl Survey {
     fn from_env() -> Option<Arc<Self>> {
-        std::env::var_os("RBR_IMAGE_SURVEY")
-            .filter(|v| !v.is_empty())
-            .map(|_| Survey { on: std::sync::atomic::AtomicBool::new(false) })
+        let on = |key: &str| std::env::var_os(key).filter(|v| !v.is_empty()).is_some();
+        (on("RBR_IMAGE_SURVEY") || on("RBR_IMAGE_SURVEY_SUMMARY"))
+            .then(|| Survey { on: std::sync::atomic::AtomicBool::new(false), summary: on("RBR_IMAGE_SURVEY_SUMMARY") })
             .map(Arc::new)
     }
+}
+
+/// Whether the summary mode is on (`RBR_IMAGE_SURVEY_SUMMARY`): accesses aggregate per owner and
+/// caller in [`SURVEY_SUMMARY`] instead of appending lines to the survey file.
+#[cfg(feature = "image-survey")]
+fn survey_summary_on() -> bool {
+    std::env::var_os("RBR_IMAGE_SURVEY_SUMMARY").filter(|v| !v.is_empty()).is_some()
+}
+
+/// The summary mode's per-thread aggregates, printed at thread exit: the persistent (non-scratch)
+/// after-boot accesses by owner and caller, sorted by word count. Scratch is the runner's heap
+/// window and the stack/control ranges registered at playback construction (see `survey_scratch`);
+/// everything else is persistent state still on the image.
+#[cfg(feature = "image-survey")]
+#[derive(Default)]
+struct SurveySummary {
+    ranges: Vec<(u32, u32, String)>,
+    scratch: Vec<(u32, u32)>,
+    agg: std::collections::HashMap<(String, String), (u64, u64)>,
+    scratch_words: u64,
+    scratch_accesses: u64,
+}
+
+#[cfg(feature = "image-survey")]
+impl Drop for SurveySummary {
+    fn drop(&mut self) {
+        if self.agg.is_empty() && self.scratch_accesses == 0 {
+            return;
+        }
+        let mut rows: Vec<_> = self.agg.iter().collect();
+        rows.sort_by_key(|(_, &(words, _))| std::cmp::Reverse(words));
+        let words: u64 = rows.iter().map(|(_, &(w, _))| w).sum();
+        let accesses: u64 = rows.iter().map(|(_, &(_, a))| a).sum();
+        let thread = std::thread::current().name().unwrap_or("<unnamed>").to_string();
+        eprintln!(
+            "survey summary [{thread}]: {words} persistent words in {accesses} accesses; scratch excluded {} words in {} accesses",
+            self.scratch_words, self.scratch_accesses
+        );
+        for ((owner, caller), &(w, a)) in rows {
+            eprintln!("{w:>10} {a:>8} {owner} {caller}");
+        }
+    }
+}
+
+#[cfg(feature = "image-survey")]
+thread_local! {
+    static SURVEY_SUMMARY: std::cell::RefCell<Option<SurveySummary>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(feature = "image-survey")]
@@ -254,7 +303,37 @@ impl Mem {
 
     #[cfg(feature = "image-survey")]
     pub fn survey_begin(&self) {
-        self.survey.as_ref().map(|s| s.on.store(true, std::sync::atomic::Ordering::Relaxed));
+        if let Some(s) = &self.survey {
+            s.on.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Registers the owned ranges the summary mode attributes accesses to (the runner passes the
+    /// held `Typed`'s owned ranges at `survey_begin` time).
+    #[cfg(feature = "image-survey")]
+    pub fn survey_ranges(&self, ranges: Vec<(std::ops::Range<u32>, String)>) {
+        if !survey_summary_on() {
+            return;
+        }
+        let mut list: Vec<_> =
+            ranges.into_iter().filter(|(r, _)| r.start < r.end).map(|(r, n)| (r.start, r.end, n)).collect();
+        list.sort_by_key(|&(lo, _, _)| lo);
+        SURVEY_SUMMARY.with(|slot| slot.borrow_mut().get_or_insert_with(SurveySummary::default).ranges = list);
+    }
+
+    /// Registers scratch ranges the summary mode excludes (the stack and control ranges playback
+    /// registers from its slot; the runner's heap window needs no registration).
+    #[cfg(feature = "image-survey")]
+    pub fn survey_scratch(&self, ranges: &[std::ops::Range<u32>]) {
+        if !survey_summary_on() {
+            return;
+        }
+        SURVEY_SUMMARY.with(|slot| {
+            slot.borrow_mut()
+                .get_or_insert_with(SurveySummary::default)
+                .scratch
+                .extend(ranges.iter().filter(|r| r.start < r.end).map(|r| (r.start, r.end)))
+        });
     }
 
     /// Notes one access at `at` once per (address, length, kind, caller) to `$RBR_IMAGE_SURVEY`.
@@ -270,6 +349,30 @@ impl Mem {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (loc.file(), loc.line(), loc.column()).hash(&mut h);
         if SURVEY_SEEN.with(|seen| seen.borrow_mut().insert((at, len as u32, h.finish(), write))) {
+            if self.survey.as_ref().is_some_and(|s| s.summary) {
+                let caller = format!("{}:{}", loc.file(), loc.line());
+                SURVEY_SUMMARY.with(|slot| {
+                    let mut slot = slot.borrow_mut();
+                    let s = slot.get_or_insert_with(SurveySummary::default);
+                    let words = (len as u64).div_ceil(4);
+                    let heap = crate::step::runner::ALLOCATOR_HEAP_BASE..crate::step::runner::ALLOCATOR_HEAP_END;
+                    if heap.contains(&at) || s.scratch.iter().any(|&(lo, hi)| lo <= at && at < hi) {
+                        s.scratch_words += words;
+                        s.scratch_accesses += 1;
+                        return;
+                    }
+                    let owner = s
+                        .ranges
+                        .iter()
+                        .find(|&&(lo, hi, _)| lo <= at && at < hi)
+                        .map(|r| r.2.clone())
+                        .unwrap_or_else(|| "unowned".to_string());
+                    let entry = s.agg.entry((owner, caller)).or_default();
+                    entry.0 += words;
+                    entry.1 += 1;
+                });
+                return;
+            }
             let path = std::env::var("RBR_IMAGE_SURVEY").unwrap_or_default();
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                 let _ =
