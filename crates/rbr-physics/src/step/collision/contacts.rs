@@ -311,8 +311,8 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
     }
 
     fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) {
-        let done = crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, t, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        let done = crate::step::entities::fetch_x(self.host, self.mem, matrix, t, out);
+        crate::step::entities::store_row(self.host, self.mem, out, done);
     }
 
     fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool {
@@ -334,16 +334,16 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
 
     fn compose(&mut self, transform: u32, point: u32, out: u32) {
         let identity = self.mem.u32(layout::IDENTITY_WORKER_SLOT);
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, transform, row, identity, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        let row = crate::step::entities::load_row(self.host, self.mem, point);
+        let done = crate::step::entities::compose_a(self.host, self.mem, transform, row, identity, out);
+        crate::step::entities::store_row(self.host, self.mem, out, done);
     }
 
     fn compose_normal(&mut self, transform: u32, point: u32, out: u32) {
         let identity = self.mem.u32(layout::IDENTITY_WORKER_SLOT);
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        let done = crate::step::entities::compose_b(self.host, &mut self.mem, transform, row, identity, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        let row = crate::step::entities::load_row(self.host, self.mem, point);
+        let done = crate::step::entities::compose_b(self.host, self.mem, transform, row, identity, out);
+        crate::step::entities::store_row(self.host, self.mem, out, done);
     }
 }
 
