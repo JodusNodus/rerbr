@@ -204,9 +204,25 @@ impl CarOwn {
         CarOwn { at: car, state: RefCell::new(CarState::lift(mem, car)) }
     }
 
-    /// Writes the state back to the image.
+    /// Writes the state back to the image: the boot image and explicit captures only (a step never lowers it; the
+    /// frame record lays its words over from [`CarOwn::image_words`], and its ranges are retired from the image).
     pub fn lower(&self, mem: &mut Mem) {
         self.state.borrow().lower(mem, self.at);
+    }
+
+    /// Every owned word at its image address, in table order, through the same `word_of` mapping the table's
+    /// `lower` writes (the one mapping behind both): for a reader that lays the typed state over the image bytes
+    /// (the frame record: the car's own words sit inside the car's recorded bytes, and a step no longer lowers them).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        let state = self.state.borrow();
+        let mut out = Vec::new();
+        for f in CarState::FIELDS {
+            for off in (f.at..f.at + f.len).step_by(4) {
+                let word = state.word_of(off).unwrap_or_else(|| panic!("car own +{off:#x} holds no whole word"));
+                out.push((self.at + off, word));
+            }
+        }
+        out
     }
 
     /// The field `slot` of the car at `car`, if it is this one.
@@ -431,6 +447,17 @@ mod tests {
         let mut view = CarView::new(&mut other, Some(&held), None);
         view.set_override_timer(0x30000, 1.5);
         assert_eq!(other.f32(0x30000 + OVERRIDE_TIMER), 1.5);
+    }
+
+    #[test]
+    fn image_words_are_the_words_lower_writes() {
+        let a = image(0);
+        let own = CarOwn::lift(&a, CAR_AT);
+        let mut b = image(0x5a);
+        own.lower(&mut b);
+        for (at, word) in own.image_words() {
+            assert_eq!(b.u32(at), word, "{at:#x}");
+        }
     }
 
     #[test]

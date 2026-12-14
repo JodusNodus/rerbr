@@ -607,7 +607,6 @@ impl CarStruts {
         }
     }
 
-
     /// The fade pair's word at `at` (its test multiplier or amount), if `at` is one of them: the carried
     /// damage record reads the amounts from the typed struts, their image words being retired.
     pub fn fade_word(&self, at: u32) -> Option<u32> {

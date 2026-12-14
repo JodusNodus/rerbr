@@ -71,8 +71,8 @@ impl Typed {
         self.entities.lower(mem);
     }
 
-    /// Like [`Typed::lower`], with the struts', the drive's and the engine's words too: at boot construction
-    /// only, where the image is still being built frame by frame (`Runner::construct`'s scoped frames) and
+    /// Like [`Typed::lower`], with the struts', the drive's, the engine's and the car's own words too: at boot
+    /// construction only, where the image is still being built frame by frame (`Runner::construct`'s scoped frames) and
     /// later frames read the words earlier ones wrote there. Never after retirement.
     pub fn lower_boot(&self, mem: &mut Mem) {
         self.car.lower_boot(mem, &self.entities);
@@ -183,26 +183,26 @@ impl CarTyped {
     }
 
     /// Writes every typed subsystem's state back to the image, except an unlowered subsystem's (the struts',
-    /// VCU's, drive's, engine's and tyres': their typed state is the only copy; the boot image keeps its boot
-    /// words and the frame record lays their words over from the typed state; `tyre_probe_image` lowers the
-    /// tyres for a capture, and the drive's and engine's per-call path lowers per access).
+    /// VCU's, drive's, engine's, tyres' and the car's own: their typed state is the only copy; the boot image
+    /// keeps its boot words and the frame record lays their words over from the typed state; `tyre_probe_image`
+    /// lowers the tyres for a capture, and the drive's and engine's per-call path lowers per access).
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.wheels.lower(mem);
-        self.own.lower(mem);
         self.collision.lower(mem, entities);
     }
 
-    /// [`CarTyped::lower`] with the struts', the drive's and the engine's words too, at boot construction only
-    /// (see [`Typed::lower_boot`]; the VCU and tyres are not boot-lowered, as in `lower`).
+    /// [`CarTyped::lower`] with the struts', the drive's, the engine's and the car's own words too, at boot
+    /// construction only (see [`Typed::lower_boot`]; the VCU and tyres are not boot-lowered, as in `lower`).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower_boot(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
+        self.own.lower(mem);
         self.lower(mem, entities);
     }
 
     /// The byte ranges retired from the image, named: the unlowered subsystems' owned words (the struts',
-    /// the VCU's, the tyres', the drive's and the engine's; their typed copies are the only copy, `lower`
+    /// the VCU's, the tyres', the drive's, the engine's and the car's own; their typed copies are the only copy, `lower`
     /// does not write them and the `poison` gate keeps their image words poisoned permanently from the end
     /// of boot). Two documented exceptions read or write them behind the gate, never through it: the frame
     /// record's span read (`Runner::frame_record_image`, words laid over from here) and the tyre lab's
@@ -213,12 +213,13 @@ impl CarTyped {
         retired.extend(self.drive.owned());
         retired.extend(self.engine.owned());
         retired.extend(self.tyres.borrow().owned());
+        retired.extend(self.own.owned());
         retired
     }
 
     /// Every unlowered subsystem's owned words at their image addresses, for the frame record's lay-over
-    /// (`step::read::frame_bytes`): the struts', the VCU's, the tyres' state words, the drive's and the
-    /// engine's (the VCU, drive and engine where theirs are the car's at `car`).
+    /// (`step::read::frame_bytes`): the struts', the VCU's, the tyres' state words, the drive's, the engine's
+    /// and the car's own (the VCU, drive and engine where theirs are the car's at `car`).
     pub fn image_words(&self, car: u32) -> Vec<(u32, u32)> {
         use crate::car_body::layout::{drive_at, engine_at, scratch_at};
         let mut words = self.struts.borrow().image_words();
@@ -231,6 +232,9 @@ impl CarTyped {
         }
         if self.engine.is(engine_at(car)) {
             words.extend(self.engine.image_words());
+        }
+        if self.own.at == car {
+            words.extend(self.own.image_words());
         }
         words
     }
