@@ -168,7 +168,8 @@ impl CarTyped {
     /// Writes every typed subsystem's state back to the image.
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower(mem);
-        self.drive.lower(mem);
+        // The drive is not lowered: its typed state is the only copy (the boot image keeps its words; the
+        // per-call path lowers per access).
         self.engine.lower(mem);
         // The tyres are not lowered: their typed state is the only copy (the boot image keeps its words;
         // `tyre_probe_image` lowers them for a capture).

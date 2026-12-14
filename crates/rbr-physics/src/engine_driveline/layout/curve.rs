@@ -1,9 +1,9 @@
 //! The drive definition's curve rows and tables and the curve workers' state (`Worker4060`, `Hook4160`).
 
 use super::drive_objects::IntLane;
+use super::drive_typed::DriveView;
 use super::drive_typed::{DriveObj, DriveStateObj, WheelObj};
 use super::worker::{DriveWorker, GearWork};
-use crate::engine_driveline::store::DriveStore;
 use crate::mem::Mem;
 
 /// The E39 curve words of the def (`n`): the rows at `+0x4ec`, `0xb0` apart, and the three ten-knot tables at `+0x59c`,
@@ -178,7 +178,7 @@ impl BrakeBlock {
 }
 
 /// Runs `port` on a fresh load of the drive's worker and stores it back.
-pub fn with_worker<S: DriveStore, T>(store: &mut S, port: impl FnOnce(&mut DriveWorker) -> T) -> T {
+pub fn with_worker<T>(store: &mut DriveView, port: impl FnOnce(&mut DriveWorker) -> T) -> T {
     let mut w = store.worker();
     let out = port(&mut w);
     store.store_worker(&w);
@@ -186,7 +186,7 @@ pub fn with_worker<S: DriveStore, T>(store: &mut S, port: impl FnOnce(&mut Drive
 }
 
 /// `with_worker` with the gear's words too (the gear workers load them; stored after the worker).
-pub fn with_gear<S: DriveStore, T>(store: &mut S, port: impl FnOnce(&mut DriveWorker, &mut GearWork) -> T) -> T {
+pub fn with_gear<T>(store: &mut DriveView, port: impl FnOnce(&mut DriveWorker, &mut GearWork) -> T) -> T {
     let mut w = store.worker();
     let mut g = store.gear_work();
     let out = port(&mut w, &mut g);

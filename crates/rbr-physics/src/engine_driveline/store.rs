@@ -1,60 +1,16 @@
-//! The engine's and the drive's stores (`crate::store`). [`DriveStore`] is one drive's typed state (its records) and
-//! the words of its objects the original's index arithmetic reaches; `layout/drive_typed.rs` implements it on
-//! `DriveView`, over typed storage or per access on the image. [`EngineStore`] is the engine's records, [`EngineTables`]
-//! the tables and the callers' records at any address; every word store has both (`layout/mem_store.rs`), so the engine's
-//! view (`layout/engine_typed.rs`) serves them from its typed state where it holds the words.
+//! The engine's stores (`crate::store`). The drive has no store trait: one drive, its view
+//! (`layout/drive_typed.rs`'s `DriveView`, over typed storage or per access on the image). [`EngineStore`] is the
+//! engine's records, [`EngineTables`] the tables and the callers' records at any address; every word store has
+//! them (`layout/mem_store.rs`), so the engine's view (`layout/engine_typed.rs`) serves them from its typed state
+//! where it holds the words.
 
 use super::drive_line::DriveLinePoint;
 use super::layout::{
-    BlendKnot, CurveInput, CurveKnot, CurveState, Drive, DriveDef, DriveObjects, DriveState, DriveWorker, EngineDef,
-    EngineObjects, EngineOptions, EngineOwn, EngineState, GearWork, LoadDef, RatioRing, UnitSplit,
+    BlendKnot, CurveKnot, EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, LoadDef, UnitSplit,
 };
 use super::sim::BlendRec;
 use crate::spring_damper::store::DamperBlocks;
 use crate::store::Raw;
-
-/// Which of a drive's objects a word is in: the drive itself or its state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    Drive,
-    State,
-}
-
-/// One drive: its records, each load a view of its typed state and each store writing the words the original's
-/// writes. The definition, the damage handler's block and the pointers are the image's (`Raw`).
-pub trait DriveStore: Raw {
-    /// The drive's address (the original's `this`).
-    fn at(&self) -> u32;
-    /// Its definition, state and damage block (the image's pointers).
-    fn objects(&self) -> DriveObjects;
-    /// The definition's fields the accessors read.
-    fn def(&self) -> DriveDef;
-    fn lanes(&self) -> Drive;
-    fn store_lanes(&mut self, value: &Drive);
-    fn state(&self) -> DriveState;
-    fn store_state(&mut self, value: &DriveState);
-    /// The worker: the definition, the state, the drive's own words and the damage block.
-    fn worker(&self) -> DriveWorker;
-    fn store_worker(&mut self, value: &DriveWorker);
-    /// The words at the state's gear.
-    fn gear_work(&self) -> GearWork;
-    /// Writes the gear's scale and time step (at the gear `gear_work` read).
-    fn store_gear_work(&mut self, value: &GearWork);
-    fn ratio_ring(&self) -> RatioRing;
-    fn store_ratio_ring(&mut self, value: &RatioRing);
-    /// Wheel `wheel`'s curve state (`wheel < 4`).
-    fn curve_state(&self, wheel: u32) -> CurveState;
-    fn store_curve_state(&mut self, wheel: u32, value: &CurveState);
-    /// The curve workers' input block (the brake torque and the handbrake torque).
-    fn curve_input(&self) -> CurveInput;
-    /// Wheel `wheel`'s latch bound (`wheel < 4`).
-    fn latch_bound(&self, wheel: u32) -> f32;
-    fn store_latch_bound(&mut self, wheel: u32, value: f32);
-    /// The word at `offset` of the drive or its state, wherever the original's index arithmetic puts it (a typed
-    /// state's word, or the image's).
-    fn word(&self, part: Part, offset: u32) -> u32;
-    fn set_word(&mut self, part: Part, offset: u32, value: u32);
-}
 
 /// The engine's records, at the addresses of the engine and its objects (the definition, the state, the option block).
 /// Every word store has them (`layout/mem_store.rs`): a typed engine's view (`EngineView`) routes the words it holds

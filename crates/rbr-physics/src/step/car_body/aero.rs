@@ -30,7 +30,10 @@ pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
 /// holds it ([`crate::step::car_body::read_car`]); the sums (`+0x378`, the force accumulator's z, and `+0x310`, the solid's
 /// scratch) its solid's ([`crate::step::rigid_body::solid_f32`]).
 pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
-    let car = m.u32(m.u32(p + 8) + 0x580);
+    let car = {
+        let typed = host.typed();
+        crate::engine_driveline::layout::car::drive_car(&typed, m, p)
+    };
     let def = m.u32(car + 0x34);
     let dmg = m.u32(car + 0x9f4);
     // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the

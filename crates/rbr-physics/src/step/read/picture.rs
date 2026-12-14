@@ -116,9 +116,10 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
 /// (`car + 0x850`) and its state in the car's state object; the unit's changed words are no longer lowered to
 /// the image, so the held unit's are laid over them where the runner holds it. The tyres' state objects sit
 /// inside the wheels' bytes likewise (`wheel + 0x6b0`), and a step no longer lowers them either, so their owned
-/// state words are laid over the same way (the scratch and the wear table are outside the record).
+/// state words are laid over the same way (the scratch and the wear table are outside the record). The drive and
+/// its state sit inside the car's bytes (`car + 0x4b0`, and the state it points at), likewise laid over.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
-    use crate::car_body::layout::{scratch_at, wheel_list_at};
+    use crate::car_body::layout::{drive_at, scratch_at, wheel_list_at};
     let mem = runner.image();
     let mut bytes = crate::step::runner::frame_bytes(mem);
     let car = mem.u32(CAR_PTR);
@@ -147,6 +148,11 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
             }
             for (at, word) in t.car.tyres.borrow().state_image_words() {
                 lay(&mut bytes, at, word);
+            }
+            if t.car.drive.is(drive_at(car)) {
+                for (at, word) in t.car.drive.image_words() {
+                    lay(&mut bytes, at, word);
+                }
             }
         }
     });

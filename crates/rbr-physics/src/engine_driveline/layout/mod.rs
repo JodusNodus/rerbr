@@ -35,7 +35,7 @@ pub use curve::{
     CurveRow, CurveState, CurveTables,
 };
 pub use drive_calls::{
-    clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, mat4_mul_vec4, set_diff_lock,
+    clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, set_diff_lock,
     set_wheel_offset_and_bias, table_entry_field_at, wheel_prev_force, wheel_slip, DRIVE_SCRATCH,
 };
 pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
@@ -44,7 +44,8 @@ pub use drive_line::{
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{
-    wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView, WheelObj,
+    wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView, Part,
+    WheelObj,
 };
 pub use engine_calls::{
     abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,

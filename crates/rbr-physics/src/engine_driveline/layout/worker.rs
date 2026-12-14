@@ -132,6 +132,29 @@ impl Value for WheelTerm {
         mem.set_f32(at + 0xC, self.scale);
         mem.set_f32(at + 0x10, self.speed);
     }
+
+    fn word(&self, k: u32) -> Option<u32> {
+        Some(match k {
+            0 => self.value.to_bits(),
+            1 => self.term.to_bits(),
+            2 => self.sign as u32,
+            3 => self.scale.to_bits(),
+            4 => self.speed.to_bits(),
+            _ => return None,
+        })
+    }
+
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        match k {
+            0 => self.value = f32::from_bits(value),
+            1 => self.term = f32::from_bits(value),
+            2 => self.sign = value as i32,
+            3 => self.scale = f32::from_bits(value),
+            4 => self.speed = f32::from_bits(value),
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// One wheel block of the state (`200 i`, `i < 4`). `force` (`+0x88`) and `gate` (`+0x98`) are the lanes the wheels
@@ -350,7 +373,7 @@ pub struct DriveWorker {
 
 /// The words the gear workers read at the state's gear: the gear's band (`CDef`, `+0x688`), the gear's scale (the object's
 /// `+0x48` table) and the gear's time step (`this+0x174`). Only the gear workers load them, since the gear is an index
-/// the other workers never read at. `DriveStore::store_gear_work` writes the scale and the time step after the worker:
+/// the other workers never read at. `DriveView::store_gear_work` writes the scale and the time step after the worker:
 /// the scale can share a word with the object's rate (at gear 11), and the rate is written first.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GearWork {
@@ -380,6 +403,25 @@ impl Value for RatioRing {
         for (k, v) in self.values.iter().enumerate() {
             mem.set_f32(at + 8 + 4 * k as u32, *v);
         }
+    }
+
+    fn word(&self, k: u32) -> Option<u32> {
+        Some(match k {
+            0 => self.count,
+            1 => self.index,
+            2..=9 => self.values[(k - 2) as usize].to_bits(),
+            _ => return None,
+        })
+    }
+
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        match k {
+            0 => self.count = value,
+            1 => self.index = value,
+            2..=9 => self.values[(k - 2) as usize] = f32::from_bits(value),
+            _ => return false,
+        }
+        true
     }
 }
 
