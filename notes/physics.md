@@ -187,9 +187,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's and the ty
   not in `retired()` yet: their image words are still read whole-span and overlaid in the frame record). Under
   `poison`, `set_typed` (outside
   construct, i.e. from the end of boot) retires the ranges in the gate permanently: any image read or write of
-  them panics, between steps too, and the runs' poisoned clone carries them always. Whole-object readers that
-  span retired words (`Runner::frame_bytes`, the recording compare) read the spans in segments outside the
-  retired ranges and take those words from the typed state (the struts boot-lowered into a scratch image).
+  them panics, between steps too, and the runs' poisoned clone carries them always. The one whole-span reader
+  (the frame record, `step::read::frame_bytes`, also the recording compare's words) reads its spans behind
+  the gate (`Runner::frame_record_image`, for that read only) and lays every retired subsystem's words over
+  them from the typed state (`image_words`/`state_image_words`, the same encoding as their lowers).
   The image keeps the retired words' boot values; image identity against the base build then differs in
   exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;
@@ -306,9 +307,9 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's and the ty
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
   state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
   the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes` lays
-  the VCU's owned words over from its typed unit and the tyres' state words over from theirs, neither lowered;
-  the struts' retired ranges are read segmented from the typed struts by `Runner::frame_bytes`, which supplies
-  the spans; the headless compare takes its words the same way), `sound_record`, `fmod_block`, `particle_state`,
+  the VCU's owned words over from its typed unit, the tyres' state words over from theirs and the struts'
+  owned words over from theirs, none lowered, the spans read behind the gate; the headless compare takes its
+  words the same way), `sound_record`, `fmod_block`, `particle_state`,
   whose shared readers mix unheld words with no per-word typed accessor,
   and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
   recorded drives. Still on the image in `rbr-standalone`: the
@@ -390,7 +391,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 
 | Typed state (storage) | What is typed | On the image, why |
 | --- | --- | --- |
-| Struts, `spring_damper::strut::Struts` (`RefCell`, per run), retired from the image (not lowered, gate-poisoned permanently) | controller mode, latch, signal; effective dampings; fade pair; NGP diagnostics (strut scratch `+0x30..+0x38`, wheel copies `+0xe80..+0xe90`); the frame record takes them segmented from the typed struts | definition, headers, pointers (definition/state/fade pointers, the state's owner and the wheel's index, the name word) and the out pointers (the binding writes them); the definition's setup copy |
+| Struts, `spring_damper::strut::Struts` (`RefCell`, per run), retired from the image (not lowered, gate-poisoned permanently) | controller mode, latch, signal; effective dampings; fade pair; NGP diagnostics (strut scratch `+0x30..+0x38`, wheel copies `+0xe80..+0xe90`); the frame record lays them over from the typed struts | definition, headers, pointers (definition/state/fade pointers, the state's owner and the wheel's index, the name word) and the out pointers (the binding writes them); the definition's setup copy |
 | VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks`; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarVcu::image_words`) | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet (boot constructors and the boot image only) |
 | Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures; not lowered (the image keeps its boot words; the frame record lays the state words over from `TyreImage::state_image_words`, the state object sitting in the wheel's bytes) | setup, pointers, the wheel's contact angle; the callers' words (`Locate`, `TyreClamp`, the friction curve, getters) |
 | Stage, `stage::typed::Stage` (read only, `Arc`) | drive line, material table, sheets | collision system and copies, `.col` tree, mesh grids, water meshes (heap graphs, per-query scratch) |

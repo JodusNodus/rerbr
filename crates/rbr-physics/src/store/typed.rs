@@ -197,11 +197,7 @@ impl CarTyped {
     /// scoped lifts, while the image is still being built).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower_boot(mem);
-        self.drive.lower(mem);
-        self.engine.lower(mem);
-        self.wheels.lower(mem);
-        self.own.lower(mem);
-        self.collision.lower(mem, entities);
+        self.lower(mem, entities);
     }
 
     /// The byte ranges retired from the image, named: the struts' owned words (their typed copy is the only
