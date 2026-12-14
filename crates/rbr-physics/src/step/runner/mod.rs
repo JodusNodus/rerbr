@@ -255,6 +255,7 @@ impl Runner {
         #[cfg(feature = "image-survey")]
         if !self.constructing.get() {
             self.raw.survey_begin();
+            self.raw.survey_ranges(typed.owned());
         }
         *self.held.borrow_mut() = Some(typed);
         self.set_stale(false);

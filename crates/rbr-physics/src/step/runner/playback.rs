@@ -87,6 +87,13 @@ impl Playback {
     /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` entered from
     /// `slot` with `regs`, the control payload written at `control_at`.
     pub fn from_image(mem: Mem, regs: Regs, slot: u32, control_at: u32, keep_going: bool) -> Self {
+        // The summary mode's scratch: the call stack below the entry slot (0x1000 a nesting level,
+        // 1 MiB registered) and the per-step control payload buffer.
+        #[cfg(feature = "image-survey")]
+        mem.survey_scratch(&[
+            slot.wrapping_sub(0x10_0000)..slot.wrapping_add(0x1000),
+            control_at..control_at.wrapping_add(CONTROL_BYTES as u32),
+        ]);
         let ngp_base = crate::ngp::layout::address::base_in(&mem);
         Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot, control_at }
     }
