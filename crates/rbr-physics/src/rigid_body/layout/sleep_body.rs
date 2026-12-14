@@ -193,13 +193,13 @@ impl Body {
         let parent = w.word(this + PARENT);
         let body_flags = w.word(this + ENTITY_FLAGS) as u8;
         match w.held(this) {
-            Some(solid) => Self::from_held(solid, w.mem(), this, parent, body_flags),
+            Some(solid) => Self::from_held(solid, w, this, parent, body_flags),
             None => Self::read_words(w, this),
         }
     }
 
     /// [`Body::read_words`] with the solid held: its typed state's words at once, the rest the image's.
-    fn from_held(s: &HeldSolid, mem: &Mem, this: u32, parent: u32, body_flags: u8) -> Self {
+    fn from_held<W: SolidWords + ?Sized>(s: &HeldSolid, w: &W, this: u32, parent: u32, body_flags: u8) -> Self {
         let quat = |[x, y, z, w]: [f32; 4]| Quat { x, y, z, w };
         Body {
             linear_velocity: Vec4::from(s.get(Solid::linear_velocity)),
@@ -218,9 +218,9 @@ impl Body {
             parent,
             step_flags: s.get(Solid::step_flags),
             sampled: s.get(Solid::sampled),
-            sampled_dirty: mem.u32(this + 0x178),
+            sampled_dirty: w.mem().u32(this + 0x178),
             scratch: Vec4::from(s.get(Solid::scratch)),
-            scratch_scale: mem.f32(this + SCRATCH_SCALE),
+            scratch_scale: f32::from_bits(w.word(this + SCRATCH_SCALE)),
             angular_accel: Vec4::from(s.get(Solid::angular_accel)),
             linear_accel: Vec4::from(s.get(Solid::linear_accel)),
             prev_angular_velocity: Vec4::from(s.get(Solid::prev_angular_velocity)),
@@ -229,13 +229,20 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: mem.u32(this + 0x30),
+            state_owner: if std::ptr::eq(
+                s.own_fields(),
+                <crate::entities::layout::Hinged as crate::store::Object>::FIELDS,
+            ) {
+                w.word(this + 0x30)
+            } else {
+                w.mem().u32(this + 0x30)
+            },
             force: Vec4::from(s.get(Solid::force)),
-            tweak_a_dirty: mem.u32(this + 0x1D8),
-            tweak_b_dirty: mem.u32(this + 0x1E8),
+            tweak_a_dirty: s.get(Solid::dirty),
+            tweak_b_dirty: w.mem().u32(this + 0x1E8),
             very_soft: s.get(Solid::very_soft),
-            hook: mem.u32(this + HOOK),
-            ring_tail: mem.u32(this + RING_TAIL),
+            hook: w.word(this + HOOK),
+            ring_tail: w.mem().u32(this + RING_TAIL),
         }
     }
 
