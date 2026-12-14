@@ -105,6 +105,8 @@ impl IntegrateHost for Pose<'_> {
 pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) {
     host.ran_direct();
     let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
     e43vf6c_body(host, mem, esp, this, dt);
 }
 

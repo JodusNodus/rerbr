@@ -80,7 +80,7 @@ pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32,
 
 /// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
 pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
-    let host: &dyn Host = host;
+    let host: &dyn Host = &crate::step::car_body::Frame::new(host, esp);
     let frame = aligned_frame(esp) - 0x50;
     crate::step::entities::walk_at(
         host,

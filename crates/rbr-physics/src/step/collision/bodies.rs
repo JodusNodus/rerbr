@@ -170,6 +170,8 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
 pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
     host.ran_direct();
     let esp = host.call_esp(0);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
     layout::reset_body(&mut Vf40Callees { host, mem, sp: esp }, body)
 }
 

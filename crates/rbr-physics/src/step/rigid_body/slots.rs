@@ -98,6 +98,8 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
 pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, args: [u32; 8]) {
     host.ran_direct();
     let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
     let [point, impulse, ..] = args;
     let def = Def::load(&host.typed().defs.blocks, mem.u32(this + 0x34));
     let (mut body, point, impulse) = with_solids(host, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
