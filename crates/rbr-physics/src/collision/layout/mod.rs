@@ -78,6 +78,7 @@ pub use vec_ops::{bounds_union, scaled, vec3_add_stale, vec4_copy_from, vec4_nor
 pub(in crate::collision) use walls::probe_hits;
 pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
 pub use walls::{wall_ends_frame, WallBoxFrame};
+pub(crate) use walls::{SEG_COUNT, SEG_INDEX};
 
 /// The 16-aligned frame base of a function entered at `sp` (`push ebp; mov ebp, esp; and esp, -0x10`).
 fn aligned(sp: u32) -> u32 {

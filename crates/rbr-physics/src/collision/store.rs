@@ -2,11 +2,20 @@
 //! `layout/mem_store.rs`.
 
 use super::brake_wall::{EdgeCross, SegmentHit};
+use super::contact_solver::pick_material_tag;
 use super::contact_solver::{ContactMaterial, ContactRow, RowEvent};
 use super::face_sweep::{Bounds, Face};
+use super::layout::event_pool::{EVENT_MATERIAL_A, EVENT_MATERIAL_B};
 use super::obb::{ObbContact, ObbFrame, SphereContact};
 use super::overlap::SatBox;
+use crate::collision::layout::{
+    edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
+    edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
+    edge_edge_vertices, load_material_pair, load_sat_box, material_manager, shape_axis, shape_extent, ColGrid,
+    SEG_COUNT, SEG_INDEX,
+};
 use crate::math::vec::{Vec3, Vec4};
+use crate::physics_core::layout::material;
 use crate::store::Raw;
 
 /// A collision event's two sides, named by the body they belong to.
@@ -77,15 +86,16 @@ pub struct EventPlane {
 /// The solver, its event list, contact rows and offset rows, and the bodies and events they name. `solver`,
 /// `event`, `body`, `rows` and `row` are object addresses.
 ///
-/// Every method defaults to the image's ([`Mem`](crate::mem::Mem)'s, on [`Raw::mem`]): a store over typed state
-/// overrides those of the words it holds. `Mem` implements each one itself (one it lacked would call itself).
+/// Every method defaults to its body over [`Raw`] (the image's on `Mem`, the held words on a view): a store
+/// over typed state overrides those of the words it holds. `Mem` implements the ones that need the image
+/// itself (page tricks, copies) and inherits the rest.
 pub trait CollisionStore: Raw {
     /// A vector at `at`, and its store.
     fn vec4(&self, at: u32) -> Vec4 {
-        CollisionStore::vec4(self.mem(), at)
+        Vec4 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8), w: self.f32(at + 12) }
     }
     fn store_vec4(&mut self, at: u32, value: Vec4) {
-        CollisionStore::store_vec4(self.mem_mut(), at, value)
+        value.store(self, at)
     }
     /// The function at `object`'s virtual slot `slot`.
     fn vtable_slot(&self, object: u32, slot: u32) -> u32 {
@@ -155,7 +165,12 @@ pub trait CollisionStore: Raw {
     }
     /// Whether the material of the event's id on `side` has flag bit 3.
     fn side_suppresses(&self, event: u32, side: Side) -> bool {
-        CollisionStore::side_suppresses(self.mem(), event, side)
+        let id = match side {
+            Side::Body => EVENT_MATERIAL_B,
+            Side::Partner => EVENT_MATERIAL_A,
+        };
+        let entry = material::tag_entry(self, material_manager(self), self.u32(event + id));
+        self.u8(entry + 0x158) & 8 != 0
     }
     /// What `contact_rows` reads of the event.
     fn row_event(&self, event: u32) -> RowEvent {
@@ -163,7 +178,15 @@ pub trait CollisionStore: Raw {
     }
     /// The tag of the event's material and the reals of its entry.
     fn event_material(&self, event: u32) -> (u32, ContactMaterial) {
-        CollisionStore::event_material(self.mem(), event)
+        let tag = pick_material_tag(load_material_pair(self, event));
+        let entry = material::tag_entry(self, material_manager(self), tag);
+        let material = ContactMaterial {
+            friction_fast: self.f32(entry + 0x108),
+            friction_slow: self.f32(entry + 0x118),
+            restitution_fast: self.f32(entry + 0x128),
+            restitution_slow: self.f32(entry + 0x138),
+        };
+        (tag, material)
     }
     /// The address of the event's contact point `contact_rows` composes for `side` (0 the partner's, else the body's).
     fn event_other_point(&self, event: u32, side: u32) -> u32 {
@@ -267,7 +290,7 @@ pub trait CollisionStore: Raw {
     }
     /// Whether the grid is active.
     fn grid_active(&self, grid: u32) -> u8 {
-        CollisionStore::grid_active(self.mem(), grid)
+        ColGrid::new(grid).active(self)
     }
 
     // The body contact walks: the other entity, the world flags and the grids.
@@ -282,13 +305,13 @@ pub trait CollisionStore: Raw {
         CollisionStore::body_grid(self.mem(), body)
     }
     fn grid_edge_count(&self, grid: u32) -> u8 {
-        CollisionStore::grid_edge_count(self.mem(), grid)
+        ColGrid::new(grid).edge_count(self)
     }
     fn grid_pair_count(&self, grid: u32) -> u8 {
-        CollisionStore::grid_pair_count(self.mem(), grid)
+        ColGrid::new(grid).pair_count(self)
     }
     fn grid_status_flag(&self, grid: u32) -> u8 {
-        CollisionStore::grid_status_flag(self.mem(), grid)
+        ColGrid::new(grid).status_flag(self)
     }
     /// The address of the grid's edge vector `index`.
     fn grid_edge(&self, grid: u32, index: u32) -> u32 {
@@ -304,7 +327,7 @@ pub trait CollisionStore: Raw {
     }
     /// The six bytes of the grid's edge record `index`: the two vertices and the sample indices.
     fn grid_pair(&self, grid: u32, index: u32) -> [u8; 6] {
-        CollisionStore::grid_pair(self.mem(), grid, index)
+        ColGrid::new(grid).pair(self, index as usize)
     }
     /// The body's grid flag bytes, read and cleared.
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
@@ -325,7 +348,7 @@ pub trait CollisionStore: Raw {
     }
     /// A quadtree node's item count and link (the children, or the leaf's data).
     fn wall_node(&self, node: u32) -> (u32, u32) {
-        CollisionStore::wall_node(self.mem(), node)
+        (self.u32(node + 0x10), self.u32(node + 0x14))
     }
     /// The two children a node's link names.
     fn wall_children(&self, link: u32) -> [u32; 2] {
@@ -333,7 +356,7 @@ pub trait CollisionStore: Raw {
     }
     /// A node's box: the centre x and y, then the half extents.
     fn wall_box(&self, node: u32) -> [f32; 4] {
-        CollisionStore::wall_box(self.mem(), node)
+        [0, 4, 8, 12].map(|k| self.f32(node + k))
     }
     fn clear_collector(&mut self, collector: u32) {
         CollisionStore::clear_collector(self.mem_mut(), collector)
@@ -362,7 +385,7 @@ pub trait CollisionStore: Raw {
     }
     /// The wall manager's wall (0 without one).
     fn manager_wall(&self, manager: u32) -> u32 {
-        CollisionStore::manager_wall(self.mem(), manager)
+        self.u32(manager + 4)
     }
     /// The probe's point buffer at `at`: the point's x and y words.
     fn store_probe_point(&mut self, at: u32, xy: [u32; 2]) {
@@ -370,14 +393,18 @@ pub trait CollisionStore: Raw {
     }
     /// The four vertices of segment record `index`.
     fn wall_segment(&self, mesh: u32, index: u32) -> [[f32; 2]; 4] {
-        CollisionStore::wall_segment(self.mem(), mesh, index)
+        let base = mesh + 8 * index;
+        std::array::from_fn(|k| {
+            let at = base + 8 * k as u32;
+            [self.f32(at), self.f32(at + 4)]
+        })
     }
     /// A leaf's segment count, and the index word of its segment `j`.
     fn leaf_count(&self, leaf: u32) -> u32 {
-        CollisionStore::leaf_count(self.mem(), leaf)
+        self.u32(leaf + SEG_COUNT)
     }
     fn leaf_word(&self, leaf: u32, j: u32) -> u32 {
-        CollisionStore::leaf_word(self.mem(), leaf, j)
+        u32::from(self.u16(self.u32(leaf + SEG_INDEX) + 2 * j))
     }
     /// The penetration signal's emit object.
     fn penetration_emitter(&self) -> u32 {
@@ -397,14 +424,14 @@ pub trait CollisionStore: Raw {
 
     // The collision mesh: the node tree, the face lists and the hit records.
     fn sat_box(&self, at: u32) -> SatBox {
-        CollisionStore::sat_box(self.mem(), at)
+        load_sat_box(self, at)
     }
     fn tree_node(&self, node: u32) -> TreeNode {
-        CollisionStore::tree_node(self.mem(), node)
+        TreeNode { word: self.u32(node + 0x18), link: self.u32(node + 0x1c) }
     }
     /// The two children a node's link names: each one's address and flag word.
     fn child_pair(&self, link: u32) -> [(u32, u32); 2] {
-        CollisionStore::child_pair(self.mem(), link)
+        [(link, self.u32(link + 0x18)), (link + 0x20, self.u32(link + 0x38))]
     }
     /// The address of face `index` of a leaf whose link is `link`.
     fn tree_face(&self, link: u32, index: u32) -> u32 {
@@ -412,20 +439,20 @@ pub trait CollisionStore: Raw {
     }
     /// The tree root of a collider or system.
     fn tree_root(&self, owner: u32) -> u32 {
-        CollisionStore::tree_root(self.mem(), owner)
+        self.u32(owner + 8)
     }
     /// The collider's own list of records, used when the caller gives none.
     fn own_list(&self, owner: u32) -> u32 {
         CollisionStore::own_list(self.mem(), owner)
     }
     fn list_len(&self, list: u32) -> u32 {
-        CollisionStore::list_len(self.mem(), list)
+        self.u32(list)
     }
     fn list_record(&self, list: u32, index: u32) -> u32 {
-        CollisionStore::list_record(self.mem(), list, index)
+        self.u32(list + 4 * index)
     }
     fn store_list_record(&mut self, list: u32, index: u32, record: u32) {
-        CollisionStore::store_list_record(self.mem_mut(), list, index, record)
+        self.set_u32(list + 4 * index, record)
     }
     /// The address of a query box's half extents (its centre is at the box's address).
     fn query_box_half(&self, query: u32) -> u32 {
@@ -433,28 +460,30 @@ pub trait CollisionStore: Raw {
     }
     /// The vertex table `index` of a collider or system.
     fn mesh_table(&self, owner: u32, index: u32) -> u32 {
-        CollisionStore::mesh_table(self.mem(), owner, index)
+        self.u32(owner + 0xc + 4 * index)
     }
     /// The vertex in slot `slot` of a vertex table.
     fn mesh_vertex(&self, table: u32, slot: u16) -> Vec3 {
-        CollisionStore::mesh_vertex(self.mem(), table, slot)
+        let at = table + 12 * u32::from(slot);
+        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
     }
     /// The face record at `at`.
     fn face_bytes(&self, at: u32) -> [u8; 0x12] {
-        CollisionStore::face_bytes(self.mem(), at)
+        std::array::from_fn(|i| self.u8(at + i as u32))
     }
     fn mesh_flags(&self, object: u32) -> u32 {
-        CollisionStore::mesh_flags(self.mem(), object)
+        self.u32(object + 0x60)
     }
     /// A mesh's vertex block and its tags.
     fn mesh_block(&self, object: u32) -> u32 {
-        CollisionStore::mesh_block(self.mem(), object)
+        self.u32(object + 0xa0)
     }
     fn mesh_point(&self, block: u32, index: u32) -> Vec3 {
-        CollisionStore::mesh_point(self.mem(), block, index)
+        let at = block + 16 * index;
+        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
     }
     fn mesh_tag(&self, object: u32, index: u32) -> u32 {
-        CollisionStore::mesh_tag(self.mem(), object, index)
+        self.u32(object + 0xb0 + 4 * index)
     }
     /// A ray object's seeds cleared, and the addresses of its two vectors.
     fn clear_ray_seeds(&mut self, object: u32) {
@@ -489,56 +518,60 @@ pub trait CollisionStore: Raw {
 
     // The collision grid's face and edge-pair tables.
     fn grid_bounds(&self, grid: u32) -> Bounds {
-        CollisionStore::grid_bounds(self.mem(), grid)
+        edge_edge_bounds(self, grid)
     }
     fn grid_face_count(&self, grid: u32) -> u32 {
-        CollisionStore::grid_face_count(self.mem(), grid)
+        edge_edge_face_count(self, grid)
     }
     /// Whether the face's material is sampled (not the skipped value).
     fn grid_face_is_valid(&self, grid: u32, index: u32) -> bool {
-        CollisionStore::grid_face_is_valid(self.mem(), grid, index)
+        edge_edge_face_is_valid(self, grid, index)
     }
     fn grid_face(&self, grid: u32, index: u32) -> Face {
-        CollisionStore::grid_face(self.mem(), grid, index)
+        edge_edge_face(self, grid, index)
     }
     fn grid_face_samples(&self, grid: u32, index: u32) -> [u8; 3] {
-        CollisionStore::grid_face_samples(self.mem(), grid, index)
+        edge_edge_sample_indices(self, grid, index)
     }
     /// The triangle vertices of a face's three vertex indices.
     fn grid_face_vertices(&self, grid: u32, indices: [u8; 3]) -> [Vec3; 3] {
-        CollisionStore::grid_face_vertices(self.mem(), grid, indices)
+        edge_edge_vertices(self, grid, indices)
     }
     /// The grid's material tag, which a hit copies.
     fn grid_material(&self, grid: u32) -> u32 {
-        CollisionStore::grid_material(self.mem(), grid)
+        edge_edge_hit_word(self, grid)
     }
     /// The sample atlas' width and height, `None` for a grid without one.
     fn grid_sample_dimensions(&self, grid: u32) -> Option<(u16, u16)> {
-        CollisionStore::grid_sample_dimensions(self.mem(), grid)
+        edge_edge_sample_dimensions(self, grid)
     }
     fn grid_vertex_samples(&self, grid: u32, indices: [u8; 3]) -> [[u8; 2]; 3] {
-        CollisionStore::grid_vertex_samples(self.mem(), grid, indices)
+        edge_edge_vertex_samples(self, grid, indices)
     }
     fn grid_sample_bytes(&self, grid: u32, first: i32, second: i32) -> [u8; 2] {
-        CollisionStore::grid_sample_bytes(self.mem(), grid, first, second)
+        edge_edge_sample_bytes(self, grid, first, second)
     }
     /// The grid's sample result bytes.
     fn store_grid_sample_bytes(&mut self, grid: u32, bytes: [u8; 2]) {
-        CollisionStore::store_grid_sample_bytes(self.mem_mut(), grid, bytes)
+        self.set_u8(grid + 0x688, bytes[0]);
+        self.set_u8(grid + 0x689, bytes[1]);
     }
     /// The vertex in slot `slot` of the grid's vertex table.
     fn grid_vertex(&self, grid: u32, slot: u8) -> Vec3 {
-        CollisionStore::grid_vertex(self.mem(), grid, slot)
+        let at = grid + (u32::from(slot) + 4) * 0x10;
+        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
     }
     /// The two vertex slots of edge-pair row `index`.
     fn grid_pair_row(&self, grid: u32, index: u32) -> [u8; 2] {
-        CollisionStore::grid_pair_row(self.mem(), grid, index)
+        let row = grid + index.wrapping_mul(6);
+        [self.u8(row + 0x484), self.u8(row + 0x485)]
     }
     fn grid_sample_slot(&self, grid: u32, slot: u8) -> u8 {
-        CollisionStore::grid_sample_slot(self.mem(), grid, slot)
+        self.u8(grid + 0x690 + u32::from(slot))
     }
     fn grid_sample_pair(&self, grid: u32, sample: u8) -> [u8; 2] {
-        CollisionStore::grid_sample_pair(self.mem(), grid, sample)
+        let at = self.u32(grid + 0x400) + 2 * u32::from(sample);
+        [self.u8(at), self.u8(at + 1)]
     }
     /// Makes `grid` a copy of `src`.
     fn copy_grid(&mut self, grid: u32, src: u32) {
@@ -550,20 +583,23 @@ pub trait CollisionStore: Raw {
     }
     /// The scale the half extent takes.
     fn grid_half_scale(&self, grid: u32) -> f32 {
-        CollisionStore::grid_half_scale(self.mem(), grid)
+        self.f32(grid + 0x3c)
     }
     /// The grid's bounds: low, high, centre and half extent.
     fn store_grid_bounds(&mut self, grid: u32, low: Vec4, high: Vec4, centre: Vec4, half: Vec4) {
-        CollisionStore::store_grid_bounds(self.mem_mut(), grid, low, high, centre, half)
+        low.store(self, grid);
+        high.store(self, grid + 0x10);
+        centre.store(self, grid + 0x20);
+        half.store(self, grid + 0x30);
     }
 
     // Event creation and the events' calls on their bodies.
     /// A three-lane vector at `at`, and its store (the fourth lane is not written).
     fn vec3(&self, at: u32) -> Vec3 {
-        CollisionStore::vec3(self.mem(), at)
+        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
     }
     fn store_vec3(&mut self, at: u32, value: Vec3) {
-        CollisionStore::store_vec3(self.mem_mut(), at, value)
+        value.store(self, at)
     }
     /// The address of the event's contact point, the vector its bodies' calls take.
     fn event_point(&self, event: u32) -> u32 {
@@ -600,10 +636,13 @@ pub trait CollisionStore: Raw {
     }
     /// A grid's two hit flag bytes, which are cleared after the read.
     fn take_grid_hit_flags(&mut self, grid: u32) -> [u32; 2] {
-        CollisionStore::take_grid_hit_flags(self.mem_mut(), grid)
+        let flags = [u32::from(self.u8(grid + 0x688)), u32::from(self.u8(grid + 0x689))];
+        self.set_u8(grid + 0x688, 0);
+        self.set_u8(grid + 0x689, 0);
+        flags
     }
     fn grid_tag(&self, grid: u32) -> u32 {
-        CollisionStore::grid_tag(self.mem(), grid)
+        u32::from(ColGrid::new(grid).tag(self))
     }
     /// Sets all three of the event's body-side material words to `tag` (the last cleared).
     fn store_event_tag(&mut self, event: u32, tag: u32) {
@@ -655,20 +694,20 @@ pub trait CollisionStore: Raw {
     }
     /// A body's collision entry: its active shape, whether that shape is a sphere, and its tag.
     fn collision_shape(&self, collision: u32) -> u32 {
-        CollisionStore::collision_shape(self.mem(), collision)
+        self.u32(collision + 0x680)
     }
     fn collision_is_sphere(&self, collision: u32) -> bool {
-        CollisionStore::collision_is_sphere(self.mem(), collision)
+        self.u8(collision + 0x68a) & 4 != 0
     }
     fn collision_tag(&self, collision: u32) -> u8 {
-        CollisionStore::collision_tag(self.mem(), collision)
+        self.u8(collision + 0x68f)
     }
     /// A shape's OBB axis `axis` (0 to 2) and half-length.
     fn shape_axis(&self, shape: u32, axis: u32) -> Vec4 {
-        CollisionStore::shape_axis(self.mem(), shape, axis)
+        shape_axis(self, shape, axis as usize)
     }
     fn shape_extent(&self, shape: u32, axis: u32) -> f32 {
-        CollisionStore::shape_extent(self.mem(), shape, axis)
+        shape_extent(self, shape, axis as usize)
     }
     /// A cell list's first node, a node's next and its owning body.
     fn cell_first(&self, cell: u32) -> u32 {

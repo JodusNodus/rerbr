@@ -14,8 +14,8 @@ pub use crate::collision::wall::{query_wall_box, wall_probe, wall_raycast, wall_
 pub(super) const WALL_LATCH: u32 = 0x214;
 pub(super) const WALL_MESH: u32 = 0x218;
 /// The leaf's count (`seg[4]`) and index table (`seg[5]`); the query's list count is the word at 0x190 (`hits[100]`).
-pub(super) const SEG_COUNT: u32 = 0x10;
-pub(super) const SEG_INDEX: u32 = 0x14;
+pub(crate) const SEG_COUNT: u32 = 0x10;
+pub(crate) const SEG_INDEX: u32 = 0x14;
 pub(super) const HITS_COUNT: u32 = 0x190;
 /// The signal manager (global 0x893600) and the penetration emitter's offset in it (0xa780).
 pub(super) const PENETRATION_EMITTER: u32 = 0xa780;

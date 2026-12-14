@@ -48,7 +48,13 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, th
 /// image's.
 pub(crate) fn on_collision<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CollisionView) -> T) -> T {
     let typed = host.typed();
-    run(&mut typed.car.collision.view(mem).with_entities(Some(&typed.entities)).with_defs(Some(&typed.defs.blocks)))
+    run(&mut typed
+        .car
+        .collision
+        .view(mem)
+        .with_entities(Some(&typed.entities))
+        .with_defs(Some(&typed.defs.blocks))
+        .with_stage_blocks(Some(&typed.stage_blocks)))
 }
 
 /// [`on_collision`] for a call on the grid at `grid` (and `src`), whose held words are only a car grid's: the image's
@@ -58,7 +64,10 @@ fn on_grids<T>(host: &dyn Host, mem: &mut Mem, grids: &[u32], run: impl FnOnce(&
         on_collision(host, mem, run)
     } else {
         let typed = host.typed();
-        run(&mut CollisionView::image(mem).with_defs(Some(&typed.defs.blocks)))
+        run(&mut CollisionView::image(mem)
+            .with_defs(Some(&typed.defs.blocks))
+            .with_stage_blocks(Some(&typed.stage_blocks))
+            .with_bank_hits(Some(&typed.car.collision.typed)))
     }
 }
 

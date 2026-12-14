@@ -35,6 +35,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::rigid_body::contact::Contact;
+use crate::store::defs::Blocks;
 use crate::store::defs::DefBlocks;
 use crate::store::{Object, Raw};
 
@@ -365,6 +366,9 @@ pub struct CollisionTyped {
     pub offset_rows: Vec<HeldOffsetRow>,
     pub events: HashMap<u32, EventEntities>,
     pub grids: [[u8; 2]; CAR_GRIDS],
+    /// The captured bank grids' hit bytes (ids 10+, by grid address), beside the car grids': the one
+    /// mutable part of a read-only bank grid, held here so a snapshot clones it by value.
+    pub bank_hits: HashMap<u32, [u8; 2]>,
 }
 
 impl CollisionTyped {
@@ -398,6 +402,15 @@ impl CollisionTyped {
                 event = mem.u32(event + EVENT_NEXT);
             }
         }
+        // The bank grids' hit bytes, for the grids the stage capture holds read-only (ids 10+ populated:
+        // the same scan `stage::blocks::lift` captures by).
+        let mut bank_hits = HashMap::new();
+        for id in 10..0x2000u32 {
+            let grid = col_grid_at(id);
+            if mem.u8(grid + 0x68d) != 0 || mem.u32(grid + 0x680) != 0 {
+                bank_hits.insert(grid, [mem.u8(grid + 0x688), mem.u8(grid + 0x689)]);
+            }
+        }
         CollisionTyped {
             contact_count,
             offset_count,
@@ -405,6 +418,7 @@ impl CollisionTyped {
             offset_rows,
             events,
             grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
+            bank_hits,
         }
     }
 }
@@ -531,7 +545,7 @@ impl CarCollision {
 
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
-        CollisionView { mem, held: Some(self), entities: None, defs: None }
+        CollisionView { mem, held: Some(self), entities: None, defs: None, stage: None, bank: None }
     }
 
     /// The event record at `event`'s body and partner held as `EntityId`s: registered at the lift (the solver's
@@ -625,12 +639,15 @@ pub struct CollisionView<'a> {
     held: Option<&'a CarCollision>,
     entities: Option<&'a Entities>,
     defs: Option<&'a DefBlocks>,
+    stage: Option<&'a Blocks>,
+    /// The typed collision cell when the view holds no car (the image views' bank-grid hits).
+    bank: Option<&'a RefCell<CollisionTyped>>,
 }
 
 impl<'a> CollisionView<'a> {
     /// The image as the store (per call).
     pub fn image(mem: &'a mut Mem) -> Self {
-        CollisionView { mem, held: None, entities: None, defs: None }
+        CollisionView { mem, held: None, entities: None, defs: None, stage: None, bank: None }
     }
 
     /// The store with the step's held definitions (the world flags).
@@ -641,6 +658,58 @@ impl<'a> CollisionView<'a> {
     /// The store with the entity table held too (none: the bodies' words on the image).
     pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
         CollisionView { entities, ..self }
+    }
+
+    /// The store with the stage's held collision blocks too (none: the stage's data on the image).
+    pub fn with_stage_blocks(self, stage: Option<&'a Blocks>) -> Self {
+        CollisionView { stage, ..self }
+    }
+
+    /// The store with the typed collision cell for the bank grids' hit bytes (an image view's).
+    pub fn with_bank_hits(self, bank: Option<&'a RefCell<CollisionTyped>>) -> Self {
+        CollisionView { bank, ..self }
+    }
+
+    /// The bank grids' hit bytes' home: the held car's typed cell, else the given one.
+    fn bank_cell(&self) -> Option<&'a RefCell<CollisionTyped>> {
+        match self.held {
+            Some(h) => Some(&h.typed),
+            None => self.bank,
+        }
+    }
+
+    fn bank_hits(&self, grid: u32) -> Option<[u8; 2]> {
+        self.bank_cell().and_then(|c| c.borrow().bank_hits.get(&grid).copied())
+    }
+
+    fn set_bank_hits(&self, grid: u32, hits: [u8; 2]) -> bool {
+        self.bank_cell().is_some_and(|c| {
+            c.borrow_mut().bank_hits.get_mut(&grid).is_some_and(|held| {
+                *held = hits;
+                true
+            })
+        })
+    }
+
+    /// The held stage bytes at `at..at+len` where a block holds them whole (an error past a block's end).
+    #[inline]
+    fn stage_slice(&self, at: u32, len: usize) -> Option<&[u8]> {
+        self.stage.and_then(|s| s.slice(at, len))
+    }
+
+    /// A word: a held stage block's where one holds it, else a body's word.
+    #[inline]
+    fn held_word(&self, at: u32) -> u32 {
+        match self.stage_slice(at, 4) {
+            Some(b) => u32::from_le_bytes(b.try_into().expect("four bytes")),
+            None => self.body_word(at),
+        }
+    }
+
+    /// A held stage block holds `at..at+len` (for a write's refusal).
+    #[inline]
+    fn stage_owns(&self, at: u32, len: usize) -> bool {
+        self.stage_slice(at, len).is_some()
     }
 
     /// A body's word: a held entity's, else the image's.
@@ -686,14 +755,21 @@ impl<'a> CollisionView<'a> {
     fn hits(&self, grid: u32) -> [u8; 2] {
         match self.grid(grid) {
             Some((h, k)) => h.typed.borrow().grids[k],
-            None => GridHitsObj::hits.load(self.mem, grid),
+            None => match self.bank_hits(grid) {
+                Some(hits) => hits,
+                None => GridHitsObj::hits.load(self.mem, grid),
+            },
         }
     }
 
     fn set_hits(&mut self, grid: u32, hits: [u8; 2]) {
         match self.grid(grid) {
             Some((h, k)) => h.typed.borrow_mut().grids[k] = hits,
-            None => GridHitsObj::hits.store(self.mem, grid, hits),
+            None => {
+                if !self.set_bank_hits(grid, hits) {
+                    GridHitsObj::hits.store(self.mem, grid, hits);
+                }
+            }
         }
     }
 
@@ -771,10 +847,10 @@ impl<'a> CollisionView<'a> {
         let (wetness, soil_depth) = if mem.u32(material::PHYSICS_DEF) == 0 {
             (0.0, 0.0)
         } else {
-            let manager = material::manager(mem);
+            let manager = material::manager(self);
             let blended = |at: u32| {
-                let first = mem.f32(material::tag_entry(mem, manager, tags[0]) + at);
-                let second = mem.f32(material::tag_entry(mem, manager, tags[1]) + at);
+                let first = self.f32(material::tag_entry(self, manager, tags[0]) + at);
+                let second = self.f32(material::tag_entry(self, manager, tags[1]) + at);
                 first * (1.0 - weight) + second * weight
             };
             (blended(material::WATER_FACTOR_AT), blended(material::SOIL_AT))
@@ -847,6 +923,56 @@ impl Raw for CollisionView<'_> {
     }
     fn mem_mut(&mut self) -> &mut Mem {
         self.mem
+    }
+
+    /// A held stage block's byte where one holds it, else the image's.
+    #[inline]
+    fn u8(&self, at: u32) -> u8 {
+        self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0])
+    }
+
+    #[inline]
+    fn u32(&self, at: u32) -> u32 {
+        match self.stage_slice(at, 4) {
+            Some(b) => u32::from_le_bytes(b.try_into().expect("four bytes")),
+            None => self.mem.u32(at),
+        }
+    }
+
+    #[inline]
+    fn f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+
+    #[inline]
+    fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
+        match self.stage_slice(at, 4 * N) {
+            Some(b) => std::array::from_fn(|k| u32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("a word"))),
+            None => self.mem.u32s(at),
+        }
+    }
+
+    #[inline]
+    fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
+        self.u32s(at).map(f32::from_bits)
+    }
+
+    #[inline]
+    fn set_u8(&mut self, at: u32, value: u8) {
+        assert!(!self.stage_owns(at, 1), "a write to the held stage block at {at:#x}");
+        self.mem.set_u8(at, value)
+    }
+
+    #[inline]
+    fn set_u32(&mut self, at: u32, value: u32) {
+        assert!(!self.stage_owns(at, 4), "a write to the held stage block at {at:#x}");
+        self.mem.set_u32(at, value)
+    }
+
+    #[inline]
+    fn set_f32(&mut self, at: u32, value: f32) {
+        assert!(!self.stage_owns(at, 4), "a write to the held stage block at {at:#x}");
+        self.mem.set_f32(at, value)
     }
 }
 
@@ -1033,7 +1159,7 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn vec4(&self, at: u32) -> Vec4 {
-        Vec4::from([0, 4, 8, 12].map(|k| f32::from_bits(self.body_word(at + k))))
+        Vec4::from([0, 4, 8, 12].map(|k| f32::from_bits(self.held_word(at + k))))
     }
 
     fn store_vec4(&mut self, at: u32, value: Vec4) {
@@ -1047,11 +1173,11 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn mesh_flags(&self, object: u32) -> u32 {
-        self.body_word(object + 0x60)
+        self.held_word(object + 0x60)
     }
 
     fn mesh_block(&self, object: u32) -> u32 {
-        self.body_word(object + 0xa0)
+        self.held_word(object + 0xa0)
     }
 
     fn wall_latch(&self, wall: u32) -> u32 {
@@ -1132,6 +1258,16 @@ impl CollisionStore for CollisionView<'_> {
 
     fn copy_grid(&mut self, grid: u32, src: u32) {
         if self.grid(grid).is_none() && self.grid(src).is_none() {
+            if let Some(stage) = self.stage {
+                if let Some(bytes) = stage.slice(src, ColGrid::SIZE) {
+                    let bytes = bytes.to_vec();
+                    self.mem.map(grid, &bytes);
+                    if let Some(hits) = self.bank_hits(src) {
+                        self.mem.map(grid + 0x688, &hits);
+                    }
+                    return;
+                }
+            }
             return CollisionStore::copy_grid(self.mem, grid, src);
         }
         // The grid's bytes, the image's around the held ones (two grids never overlap, so the parts copy as one).
@@ -1148,6 +1284,11 @@ impl CollisionStore for CollisionView<'_> {
 
     fn clear_ray_seeds(&mut self, object: u32) {
         if self.grid(object).is_none() {
+            // A held grid's seeds clear only its hit bytes (its other words are read only); the seeds run on
+            // frame copies and ray objects, never on a held grid, so nothing else is cleared there.
+            if self.set_bank_hits(object, [0, 0]) {
+                return;
+            }
             return CollisionStore::clear_ray_seeds(self.mem, object);
         }
         // The seeds' clears in the original's order; the sample bytes are the held grid's.
@@ -1158,6 +1299,14 @@ impl CollisionStore for CollisionView<'_> {
         for field in [0x68b, 0x68c, 0x68d, 0x68e] {
             self.mem.set_u8(object + field, 0);
         }
+    }
+
+    // The stage's data: meshes, trees, walls, grids and material entries. These bodies read through `Raw`,
+    // which serves the held stage blocks first and the image for every other address (frame copies, scratch).
+
+    fn store_grid_bounds(&mut self, grid: u32, low: Vec4, high: Vec4, centre: Vec4, half: Vec4) {
+        assert!(!self.stage_owns(grid, 0x40), "bounds stored on the held grid at {grid:#x}");
+        CollisionStore::store_grid_bounds(self.mem, grid, low, high, centre, half);
     }
 }
 
@@ -1179,5 +1328,22 @@ mod tests {
         assert_eq!(OffsetRowObj::SIZE, SOLVER_OFFSET_ROW);
         assert_eq!(SOLVER_CONTACT_ROWS + SOLVER_CONTACT_ROW * ROWS as u32, SOLVER_OFFSET_COUNT);
         assert_eq!(ContactCountObj::contact_count.at, SOLVER_CONTACT_COUNT);
+    }
+
+    /// A snapshot's clone of the typed collision state carries the bank grids' hit bytes by value: hits
+    /// taken on the clone (a restore's live run, say) leave the snapshot's copy unchanged.
+    #[test]
+    fn bank_grid_hits_clone_by_value() {
+        let mut mem = Mem::new();
+        mem.map(col_grid_at(1), &vec![0; 0x2000 * ColGrid::SIZE]);
+        let grid = col_grid_at(10);
+        mem.set_u8(grid + 0x68d, 1);
+        mem.set_u8(grid + 0x688, 7);
+        mem.set_u8(grid + 0x689, 9);
+        let typed = CollisionTyped::lift(&mem, CollisionImage { solver: 0 }, None);
+        assert_eq!(typed.bank_hits.get(&grid), Some(&[7, 9]));
+        let mut cloned = typed.clone();
+        cloned.bank_hits.insert(grid, [0, 0]);
+        assert_eq!(typed.bank_hits.get(&grid), Some(&[7, 9]));
     }
 }

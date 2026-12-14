@@ -125,13 +125,15 @@ pub(crate) fn ray_clear_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
 /// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
 /// `None` where the binding declines (nothing changed on that path).
 pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
-    let count = u32::from(mem.u8(grid + 0x68d));
-    if count > 127 {
-        return None;
-    }
-    // The scratch below the caller's frame, at the placement a call here takes (the callers counted their enters).
-    let scratch = host.call_esp(0) - 0x800 - 16 * count;
-    Some(super::on_collision(host, mem, |s| layout::sync_grid(&mut Callees(host), s, grid, a, b, c, scratch)))
+    super::on_collision(host, mem, |s| {
+        let count = u32::from(s.u8(grid + 0x68d));
+        if count > 127 {
+            return None;
+        }
+        // The scratch below the caller's frame, at the placement a call here takes (the callers counted their enters).
+        let scratch = host.call_esp(0) - 0x800 - 16 * count;
+        Some(layout::sync_grid(&mut Callees(host), s, grid, a, b, c, scratch))
+    })
 }
 
 /// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
@@ -146,7 +148,7 @@ pub(crate) fn mesh_ray_query_in(
 ) -> u32 {
     host.ran_direct();
     let mut samples = Samples { mem: mem.clone(), host };
-    layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
+    super::on_collision(host, mem, |s| layout::mesh_ray_query(&mut samples, s, grid, start, end, out, list))
 }
 
 /// A material table sample (0x520240) on the held stage's table, counted as a run: texel on hit, else 0.
@@ -177,7 +179,7 @@ pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin
     let esp = crate::step::enter(host, 0);
     let frame = layout::system_frame(esp);
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
-    layout::segment_query(&mut calls, mem, system, origin, end, out, frame)
+    super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out, frame))
 }
 
 /// The lookups of `CCollisionSystem::Vf00` through the host.
@@ -309,8 +311,8 @@ impl AllocHost for Callees<'_> {
 }
 
 /// `E39_SegTest70` with `(a, b, out)` on the collider, as the binding runs it: the query box as values.
-pub(crate) fn segment_test_at(mem: &mut Mem, host: u32, a: Vec3, b: Vec3, out: u32) -> u32 {
-    layout::segment_test(mem, host, a, b, out)
+pub(crate) fn segment_test_at(host: &dyn Host, mem: &mut Mem, this: u32, a: Vec3, b: Vec3, out: u32) -> u32 {
+    super::on_collision(host, mem, |s| layout::segment_test(s, this, a, b, out))
 }
 
 /// `E38Ops::M_EBC0`'s material table samples (0x520240).
@@ -328,7 +330,7 @@ impl SampleHost for FaceQueryCalls<'_> {
 /// `E38Ops::M_EBC0` entered at `esp` with `(point, out, list)` on the collider, as the binding runs it: 1 on a hit.
 pub(crate) fn face_query_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point: u32, out: u32, list: u32) -> u32 {
     let mut calls = FaceQueryCalls { host, mem: mem.clone() };
-    layout::face_query(&mut calls, mem, host_arg, point, out, list)
+    super::on_collision(host, mem, |s| layout::face_query(&mut calls, s, host_arg, point, out, list))
 }
 
 /// The calls of `E37GridOps::M6610`: the seeds cleared where the binding stages them, the copies as matrix calls.
