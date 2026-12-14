@@ -66,7 +66,8 @@ fn on_grids<T>(host: &dyn Host, mem: &mut Mem, grids: &[u32], run: impl FnOnce(&
         let typed = host.typed();
         run(&mut CollisionView::image(mem)
             .with_defs(Some(&typed.defs.blocks))
-            .with_stage_blocks(Some(&typed.stage_blocks)))
+            .with_stage_blocks(Some(&typed.stage_blocks))
+            .with_bank_hits(Some(&typed.car.collision.typed)))
     }
 }
 

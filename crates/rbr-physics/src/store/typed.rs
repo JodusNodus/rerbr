@@ -18,7 +18,7 @@ use crate::ngp::layout::address::NgpAir;
 use crate::physics_core::layout::Core;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
-use crate::stage::StageBlocks;
+use crate::store::defs::Blocks;
 use crate::store::defs::Defs;
 use crate::tyre::layout::CarTyres;
 use crate::vcu::layout::CarVcu;
@@ -42,7 +42,7 @@ pub struct Typed {
     /// The stage's collision data a step reads (the `.col` image, the grid bank, the material entries),
     /// lifted once after the stage load and read only: a step reads it here only (the bank grids' hit bytes
     /// are its one mutable part, held there).
-    pub stage_blocks: Arc<StageBlocks>,
+    pub stage_blocks: Arc<Blocks>,
 }
 
 /// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
@@ -64,7 +64,7 @@ impl Typed {
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
-        let stage_blocks = Arc::new(StageBlocks::lift(mem, None));
+        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, None));
         Typed { car: car_typed, core: Core::lift(mem), stage, defs, entities, air: NgpAir::lift(mem), stage_blocks }
     }
 
@@ -82,7 +82,7 @@ impl Typed {
     ) -> Self {
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
-        let stage_blocks = Arc::new(StageBlocks::lift(mem, col));
+        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, col));
         Typed { car: car_typed, core, stage, defs, entities, air: NgpAir::lift(mem), stage_blocks }
     }
 
@@ -107,7 +107,7 @@ impl Typed {
         // by-load tables, held by their owners (`CarWheels::frames`, the held `TyreDef`s), not by `Defs`.
         retired.extend(self.car.wheels.def_frames_owned());
         retired.extend(self.defs.tyre_scaled_owned());
-        retired.extend(self.stage_blocks.retired());
+        retired.extend(self.stage_blocks.watched());
         retired
     }
 
@@ -120,7 +120,7 @@ impl Typed {
         owned.extend(self.air.retired());
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
-        owned.extend(self.stage_blocks.owned());
+        owned.extend(self.stage_blocks.watched());
         owned
     }
 

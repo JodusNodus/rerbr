@@ -17,7 +17,6 @@
 pub mod blocks;
 pub mod layout;
 pub mod material;
-pub use blocks::StageBlocks;
 pub mod store;
 pub mod typed;
 
