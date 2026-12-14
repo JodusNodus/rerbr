@@ -162,14 +162,14 @@ and control encoding stay in `rbr-standalone/src/physics/layout.rs`.
 
 One physics code over two storages. A subsystem's store trait names its layout's load and store groups; `Mem`
 implements the ones that need it with the layout's bodies, a view over the typed state is the path a step runs.
-Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `dyn`.
+Sequence functions are generic over the trait, never `dyn` (the VCU's and the tyres' sequences take their views concretely).
 
 | Trait | File | Implementors |
 | --- | --- | --- |
 | `store::Raw` (supertrait: words, `mem()`) | `store/mod.rs` | `Mem`, the views |
 | `StrutStore` (handle `Strut`), `DamperBlocks` | `spring_damper/store.rs` | `StrutView`; `DamperBlocks` on every `Raw` (`spring_damper/layout.rs`) |
 | `DriveBlocks` (the VCU has no store trait: one unit, `VcuView`'s inherent methods) | `vcu/store.rs` | `DriveBlocks`: the drive's typed state (`DriveRef`), on `VcuView` and `DriveView` |
-| `TyreStore` (handle `Tyre`) | `tyre/store.rs` | `TyreView`; the callers' blocks: `tyre/layout/kernels.rs` |
+| (no trait: `TyreView`'s inherent methods, handle `TyreId`) | `tyre/layout/typed.rs` | `TyreView`; the callers' blocks: `tyre/layout/kernels.rs` |
 | `WheelStore` (by `Slot`; the image's words as default methods) | `wheel/layout/store.rs` | `Mem` (`wheel/layout/fields.rs`), `WheelView` |
 | `CarStore` | `car_body/store.rs` | every `CarFields` (`car_body/layout/car.rs`): `Mem`, `CarView` |
 | `DriveStore` (one drive, no handle; `word`/`set_word` for the index arithmetic) | `engine_driveline/store.rs` | `DriveView` (`layout/drive_typed.rs`) |
@@ -294,14 +294,14 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
   state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
   the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes` lays
-  the VCU's owned words over from its typed unit, which is not lowered; the headless compare takes its words the
-  same way), `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word
+  the VCU's owned words over from its typed unit and the tyres' state words over from theirs, neither lowered; the
+  headless compare takes its words the same way), `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word
   typed accessor,
   and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
   recorded drives. Still on the image in `rbr-standalone`: the
   boot, `handles.rs` (the boot's exe tables), the headless image compare and tests.
 - The tyre lab's text probe reads held frames and unheld material words through `rbr_physics::step::read::tyre_probe`;
-  `tyre_probe_image` lowers for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
+  `tyre_probe_image` lowers the tyres explicitly (a step never lowers them) for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
   to the previous build on 9000-step snow, tarmac and gravel autopilot drives (2026-12-10); the held/image capture test
   passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 45 image reads, 26 `Mem` parameters.
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
@@ -379,7 +379,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | --- | --- | --- |
 | Struts, `spring_damper::strut::Struts` (`RefCell`, per run) | controller mode, latch, signal; effective dampings; fade pair | definition, headers, pointers; NGP's strut words `strut+0x30..0x38`, wheel `+0xe80..+0xe8c` and the out pointers (the binding writes them) |
 | VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks`; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarVcu::image_words`) | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet (boot constructors and the boot image only) |
-| Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures | setup, pointers, the wheel's contact angle; `Locate`, `TyreClamp`, the friction curve, getters (callers' words) |
+| Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures; not lowered (the image keeps its boot words; the frame record lays the state words over from `TyreImage::state_image_words`, the state object sitting in the wheel's bytes) | setup, pointers, the wheel's contact angle; the callers' words (`Locate`, `TyreClamp`, the friction curve, getters) |
 | Stage, `stage::typed::Stage` (read only, `Arc`) | drive line, material table, sheets | collision system and copies, `.col` tree, mesh grids, water meshes (heap graphs, per-query scratch) |
 | Wheels, `wheel::layout::Wheel` (field at a time) | refresh and axes pose, walk, probe, sectors, ground copies, spin, forces, flags, four reals' dirty words | pointers, damage record, reals' other header words, every word another subsystem reads at its address (angle, axle, hub, car force, ray blocks, NGP's strut words) |
 | Drive, `engine_driveline::layout::DriveTyped` (`RefCell`, per access) | lanes, pair, pack, bias, gear steps; locks, gains, ring, clutch and pair matrices, gear fields, wheel blocks | definition, damage block (its functors), pointers, state's car `+0x580` (NGP reads it raw), worker matrices (`E39_MatVec`) |

@@ -170,7 +170,8 @@ impl CarTyped {
         self.struts.borrow().lower(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
-        self.tyres.borrow().lower(mem);
+        // The tyres are not lowered: their typed state is the only copy (the boot image keeps its words;
+        // `tyre_probe_image` lowers them for a capture).
         self.wheels.lower(mem);
         self.own.lower(mem);
         self.collision.lower(mem, entities);
