@@ -91,6 +91,10 @@ pub struct Renderer {
     mesh_grid: mesh_grid::MeshGrid,
     /// The meshes with a draw that casts the car's shadow, in order ([`meshes::casters`]).
     casters: Vec<usize>,
+    /// The meshes with a draw the screen-space reflections may draw (water, a wet road under a wet sky, or the car's
+    /// paint as first built), in order: [`Renderer::draw_reflections`] looks at these alone, each draw still
+    /// filtered as it was. A superset of the meshes it draws in any frame.
+    reflecting: Vec<usize>,
     /// The meshes' shared vertex and index buffers ([`Packing`]).
     buffers: Vec<MeshBuffers>,
     /// The GPU mesh of each stage mesh, `None` for a mesh with no draws (not uploaded).

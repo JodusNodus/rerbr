@@ -15,9 +15,9 @@ use crate::coords::DEPTH_CLEAR;
 use crate::perf_log;
 use crate::post::SCENE_FORMAT;
 use crate::profile::Profiler;
-use crate::stage::{Layer, Lod};
+use crate::stage::Layer;
 use crate::sun;
-use crate::visibility::CELL_REACH;
+use crate::visibility::{self, CELL_REACH};
 use glam::{Mat4, Vec3};
 
 /// How far from the eye (to a mesh's box centre) the main view lays the alpha-tested draws' depth first
@@ -605,12 +605,19 @@ impl Renderer {
         // (`uniforms::BACKDROP_NEAR` at the least), over the sky and what lies farther: its faces hide each other by their
         // depth, not by their order (560 Nechanice's far tree-line strip painted over its near one), and the stage
         // within the game's reach is never covered.
-        let (sky, shown): (Vec<_>, Vec<_>) = shown.into_iter().partition(|(mesh, _)| mesh.layer == Layer::Sky);
-        let (backdrop, sky): (Vec<_>, Vec<_>) = sky.into_iter().partition(|(mesh, _)| !mesh.sky_dome);
-        let behind = shown
-            .iter()
-            .position(|(mesh, _)| mesh.draws.iter().any(|draw| draw.pipeline.blend || !draw.pipeline.depth_write))
-            .unwrap_or(shown.len());
+        // The first non-sky mesh that could show the sky through (above), counted over the non-sky meshes alone.
+        let mut behind = usize::MAX;
+        let mut non_sky = 0;
+        for (mesh, _) in &shown {
+            if mesh.layer == Layer::Sky {
+                continue;
+            }
+            if behind == usize::MAX && mesh.draws.iter().any(|draw| draw.pipeline.blend || !draw.pipeline.depth_write) {
+                behind = non_sky;
+            }
+            non_sky += 1;
+        }
+        let behind = if behind == usize::MAX { non_sky } else { behind };
         // The main view lays the alpha-tested draws' depth first ([`DrawPass`]), within [`PREPASS_REACH`]; with the
         // sun's mask all the opaque draws. Depth only, so in any order: by pipeline and bind group, for fewer switches.
         let laid = |distance: f32| view == View::Main && (masked || distance <= PREPASS_REACH);
@@ -619,23 +626,78 @@ impl Renderer {
         // traced ([`Renderer::draw_car_glass`]): where it covers the stage the frame's depth is the stage's, and a ray
         // that met it there read the glass's colour (the Lancer's red sun strip in the puddles far ahead).
         let glass_later = view == View::Main && inside && self.screen_reflection.is_some();
+        // The lit opaque draws (the car's, the characters') go in before the shaded stage draws, whose depth test
+        // (`Equal` to the prepass) then fails under them: the ground beneath the car is not shaded to be painted over.
+        // In a mirror's pass (no prepass) the cabin and the flank hide most of the stage seen from in the car.
+        let laid_first = view == View::Main || view.mirror();
+        let opaque_lit =
+            |draw: &GpuDraw| draw.bind.shade.is_some() && !draw.pipeline.blend && draw.pipeline.depth_write;
+        let lamps_light = self.lamps_light() && view != View::Probe;
+        // Every segment's items in one pass over the shown meshes' draws, each segment in the order it was
+        // gathered in before: the prepass (sorted below), the lit draws, the opaque draws before `behind` (sorted
+        // below), the sky's, the backdrop's and the rest. The sky's meshes are in neither the prepass nor the lit
+        // segment; a lit opaque draw of theirs goes nowhere, as before.
+        let (mut prepass, mut lit, mut opaque, mut sky_items, mut backdrop_items, mut rest) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut glass: Vec<(&GpuMesh, f32)> = Vec::new();
+        let push =
+            |dest: &mut Vec<Item<'a>>, mesh: &'a GpuMesh, draw: &'a GpuDraw, distance: f32, stats: &mut FrameStats| {
+                let after_prepass = draw.prepassed.is_some() && laid(distance);
+                let pipeline = pipeline_of(draw, inside, lamps_light, after_prepass);
+                // The pipelines that test against the prepass's depth: the second of each pair.
+                let after = |pair: &Option<[Pipe; 2]>| pair.as_ref().is_some_and(|pair| *pair[1] == *pipeline);
+                let free = after_prepass && (after(&draw.prepassed) || after(&draw.lamps));
+                dest.push(Item { mesh, draw, pipeline, free });
+                stats.draws += 1;
+                stats.triangles += draw.indices.len() / 3 * mesh.instances.as_ref().map_or(1, |r| r.len());
+            };
+        let mut index = 0;
+        for &(mesh, distance) in &shown {
+            let sky_mesh = mesh.layer == Layer::Sky;
+            if glass_later && !sky_mesh && mesh.draws.iter().any(|draw| car_glass(mesh, draw)) {
+                glass.push((mesh, distance));
+            }
+            for draw in &mesh.draws {
+                if !draw.lod.shows(distance) {
+                    continue;
+                }
+                // The prepass: the car's lit draws only outside it, but for the cabin's interior set inside it (its
+                // contact shading).
+                if !sky_mesh && laid(distance) && !(inside && draw.views.is_some() && !draw.pipeline.cabin()) {
+                    if let Some(prepassed) = &draw.prepassed {
+                        prepass.push(Item { mesh, draw, pipeline: &prepassed[0], free: true });
+                    }
+                }
+                if glass_later && car_glass(mesh, draw) {
+                    continue;
+                }
+                let lit_draw = laid_first && opaque_lit(draw);
+                if sky_mesh {
+                    if lit_draw {
+                        continue;
+                    }
+                    if mesh.sky_dome {
+                        push(&mut sky_items, mesh, draw, distance, &mut stats);
+                    } else {
+                        push(&mut backdrop_items, mesh, draw, distance, &mut stats);
+                    }
+                } else if lit_draw {
+                    push(&mut lit, mesh, draw, distance, &mut stats);
+                } else if index < behind {
+                    push(&mut opaque, mesh, draw, distance, &mut stats);
+                } else {
+                    push(&mut rest, mesh, draw, distance, &mut stats);
+                }
+            }
+            if !sky_mesh {
+                index += 1;
+            }
+        }
+        stats.meshes_drawn += shown.len();
         let mut bound = Bound::new(&self.buffers);
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
         // Runs of draws of one state go in one multi-draw each, their arguments in `args` ([`Renderer::record`]).
         let mut args = Runs { first: self.scene_args_used.get(), args: Vec::new(), boxes: Vec::new() };
-        let mut prepass: Vec<_> = shown
-            .iter()
-            .filter(|&&(_, distance)| laid(distance))
-            .flat_map(|&(mesh, distance)| {
-                // The car's lit draws only outside it, but for the cabin's interior set inside it (its contact shading).
-                let draws = mesh.draws.iter().filter(move |draw| {
-                    draw.lod.shows(distance) && !(inside && draw.views.is_some() && !draw.pipeline.cabin())
-                });
-                draws.filter_map(move |draw| {
-                    Some(Item { mesh, draw, pipeline: &draw.prepassed.as_ref()?[0], free: true })
-                })
-            })
-            .collect();
         prepass.sort_by(|a, b| a.state().cmp(&b.state()));
         self.record(&mut pass, &mut bound, &prepass, &mut args, false);
         if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
@@ -679,38 +741,9 @@ impl Renderer {
             pass.set_bind_group(2, self.sun_mask.group(), &[]);
             bound = Bound::new(&self.buffers);
         }
-        // The lit opaque draws (the car's, the characters') go in before the shaded stage draws, whose depth test
-        // (`Equal` to the prepass) then fails under them: the ground beneath the car is not shaded to be painted over.
-        // In a mirror's pass (no prepass) the cabin and the flank hide most of the stage seen from in the car.
-        let laid_first = view == View::Main || view.mirror();
-        let opaque_lit =
-            |draw: &GpuDraw| draw.bind.shade.is_some() && !draw.pipeline.blend && draw.pipeline.depth_write;
-        let lamps_light = self.lamps_light() && view != View::Probe;
-        let mut items = |meshes: &[(&'a GpuMesh, f32)], lit_first: bool| -> Vec<Item<'a>> {
-            stats.meshes_drawn += if lit_first { 0 } else { meshes.len() };
-            let mut items = Vec::new();
-            for &(mesh, distance) in meshes {
-                for draw in mesh.draws.iter().filter(|draw| draw.lod.shows(distance)) {
-                    if (laid_first && opaque_lit(draw)) != lit_first || (glass_later && car_glass(mesh, draw)) {
-                        continue;
-                    }
-                    let after_prepass = draw.prepassed.is_some() && laid(distance);
-                    let pipeline = pipeline_of(draw, inside, lamps_light, after_prepass);
-                    // The pipelines that test against the prepass's depth: the second of each pair.
-                    let after = |pair: &Option<[Pipe; 2]>| pair.as_ref().is_some_and(|pair| *pair[1] == *pipeline);
-                    let free = after_prepass && (after(&draw.prepassed) || after(&draw.lamps));
-                    items.push(Item { mesh, draw, pipeline, free });
-                    stats.draws += 1;
-                    stats.triangles += draw.indices.len() / 3 * mesh.instances.as_ref().map_or(1, |r| r.len());
-                }
-            }
-            items
-        };
         if laid_first {
-            let lit: Vec<_> = shown.iter().copied().filter(|(mesh, _)| mesh.draws.iter().any(opaque_lit)).collect();
-            self.record(&mut pass, &mut bound, &items(&lit, true), &mut args, occluded);
+            self.record(&mut pass, &mut bound, &lit, &mut args, occluded);
         }
-        let mut opaque = items(&shown[..behind], false);
         // The draws that test against the prepass's depth come out the same in any order: first, by state, so that
         // each state's are one run. The others keep their order after them.
         if self.scene_args.is_some() {
@@ -732,10 +765,10 @@ impl Renderer {
         pass.set_bind_group(0, &self.frames[1].bind_group, &[]);
         pass.set_bind_group(1, self.cloud_volume.sky_group(), &[]);
         pass.draw(0..3, 0..1);
-        self.record(&mut pass, &mut bound, &items(&sky, false), &mut args, false);
+        self.record(&mut pass, &mut bound, &sky_items, &mut args, false);
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
-        self.record(&mut pass, &mut bound, &items(&backdrop, false), &mut args, false);
-        self.record(&mut pass, &mut bound, &items(&shown[behind..], false), &mut args, occluded);
+        self.record(&mut pass, &mut bound, &backdrop_items, &mut args, false);
+        self.record(&mut pass, &mut bound, &rest, &mut args, occluded);
         // The marks lie on the ground, so the car's reflection cube shows them too (ours). Each cube face is its own
         // submission, so the marks' view written here is the face's.
         let (light, lamps) = (self.mark_light(), self.air_lamps());
@@ -769,9 +802,7 @@ impl Renderer {
                 }
             }
         }
-        let glass =
-            shown.into_iter().filter(|&(mesh, _)| glass_later && mesh.draws.iter().any(|draw| car_glass(mesh, draw)));
-        (stats, glass.collect())
+        (stats, glass)
     }
 
     /// Draws the car's glass [`draw_scene`](Renderer::draw_scene) left out of the main view in the car (`glass`, the
@@ -822,13 +853,24 @@ impl Renderer {
         args: &mut Runs,
         cullable: bool,
     ) {
+        // What the pass already holds from this call's last run: a run differing only in its buffers keeps the
+        // pipeline and bind groups it set (nothing between runs sets them).
+        let mut held: Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, usize)> = None;
         while let Some(first) = items.first() {
             let run = items.iter().take_while(|item| item.state() == first.state()).count();
             let (same, rest) = items.split_at(run);
             items = rest;
-            pass.set_bind_group(0, &self.frames[first.state().3].bind_group, &[]);
-            pass.set_pipeline(first.pipeline);
-            pass.set_bind_group(1, &first.draw.group, &[]);
+            let state = first.state();
+            if held.is_none_or(|(_, _, layer)| layer != state.3) {
+                pass.set_bind_group(0, &self.frames[state.3].bind_group, &[]);
+            }
+            if held.is_none_or(|(pipeline, _, _)| pipeline != state.0) {
+                pass.set_pipeline(state.0);
+            }
+            if held.is_none_or(|(_, group, _)| group != state.1) {
+                pass.set_bind_group(1, state.1, &[]);
+            }
+            held = Some((state.0, state.1, state.3));
             let at = args.first + args.args.len();
             // A cullable run of one goes indirect too, so the cull can skip it (`occlusion_cull`).
             let indirect = run > 1 || (cullable && self.occlusion.is_some());
@@ -1020,15 +1062,24 @@ impl Renderer {
         let eye = camera::eye(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let pixels = pixels_per_slope(view_projection, height);
+        // The visibility cells' reach test's terms ([`visibility::beyond_reach`]), taken once for the view.
+        let depth = view_projection.row(3);
+        let forward = depth.truncate();
+        let (forward_abs, forward_len) = (forward.abs(), forward.length());
+        let cell_hidden = |mesh: &GpuMesh| {
+            mesh.cell.is_some_and(|(center, half_extent)| {
+                (forward.dot(center) + depth.w - forward_abs.dot(half_extent)) / forward_len > visibility::DRAW_REACH
+            })
+        };
         let mut shown = Vec::new();
         for mesh in meshes.filter(|mesh| mesh.shown_in(view)) {
-            if !with_car && mesh.draws.iter().any(|draw| draw.bind.shade.is_some()) {
+            if !with_car && mesh.shade {
                 continue;
             }
             // The reflection cube draws what lies in the cells near its centre, and no interactive props, as the
             // game's (`visibility::near_cube`); the meshes without a cell keep the surroundings cube's reach (ours).
             // Nor the grass (`Lod::Close`, made on the GPU for the main view and the mirrors): under a texel of the cubes.
-            let grass = mesh.draws.iter().all(|draw| draw.lod == Lod::Close);
+            let grass = mesh.close;
             if (view == View::Reflection && mesh.cell_far_from(eye))
                 || (matches!(view, View::Reflection | View::Probe) && mesh.interactive.is_some())
                 || grass
@@ -1041,8 +1092,10 @@ impl Renderer {
                 stats.meshes_culled += 1;
                 continue;
             }
+            let mut distance = 0.0;
+            let mut radius = 0.0;
             if let Some((center, half_extent)) = mesh.bounds {
-                if !frustum.intersects_box(center, half_extent) || (with_car && mesh.cell_hidden(view_projection)) {
+                if !frustum.intersects_box(center, half_extent) || (with_car && cell_hidden(mesh)) {
                     stats.meshes_culled += 1;
                     continue;
                 }
@@ -1052,7 +1105,7 @@ impl Renderer {
                     View::Surroundings | View::Probe => Some(CELL_REACH),
                     View::Mirror { .. } => Some(super::mirrors::REACH),
                 };
-                let (distance, radius) = (center.distance(eye), half_extent.length());
+                (distance, radius) = (center.distance(eye), half_extent.length());
                 if reach.is_some_and(|reach| distance - radius > reach)
                     || (view.surroundings() && reflection::tiny(radius, distance))
                     || (matches!(view, View::Main | View::Mirror { .. }) && sub_pixel(radius, distance, pixels))
@@ -1061,14 +1114,12 @@ impl Renderer {
                     continue;
                 }
             }
-            let distance = mesh.bounds.map_or(0.0, |(center, _)| center.distance(eye));
             // The surroundings cube takes the far ground of the blocks around it (ours: it is only read blurred or
             // far), as if past every switch distance, where only the far and the always-drawn lists show
             // (`Lod::shows`). The block under the car keeps its near ground, which lights the car from below.
             // So do the mirrors.
-            let far = (view.surroundings() || view.mirror())
-                && mesh.bounds.is_some_and(|(_, half_extent)| distance > half_extent.length())
-                && mesh.draws.iter().any(|draw| draw.lod == Lod::Far);
+            let far =
+                (view.surroundings() || view.mirror()) && mesh.bounds.is_some_and(|_| distance > radius) && mesh.far;
             shown.push((mesh, if far { f32::INFINITY } else { distance }));
         }
         shown
