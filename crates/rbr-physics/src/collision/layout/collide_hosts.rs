@@ -2,10 +2,10 @@
 
 use crate::collision::grid_contact::ContactKind;
 
-/// Calls out of CBody::VfD0 (0x4e1eb0). The ones still entered at a stack pointer are the entity calls the
-/// implementation places from the binding's entry esp: the transforms and ops at their `call_sp`s, `collide_init`
-/// (VfD0 only, at its grid walk's `call_sp(4)`), `grid_active` and `active` (VfD0 only, `call_sp(1)`), and
-/// `second_transform` (VfDC only, at its pair walk's `call_sp(1)`); the rest the binding runs at its own placement.
+/// Calls out of CBody::VfD0 (0x4e1eb0). The ones taking `sp` are entered there (the matrix ops, the contact query,
+/// the grid copy and the events); the implementation places `collide_init` (VfD0 only, at its grid walk's
+/// `call_sp(4)`), `grid_active` and `active` (VfD0 only, `call_sp(1)`), and `second_transform` (VfDC only, at its
+/// pair walk's `call_sp(1)`) from the binding's entry esp; the rest run at their own placement.
 /// The vectors they take and write are in VfD0's frame; the slot calls are on the entity's vtable.
 pub trait GridContactHost {
     /// `E38RaySeeds` (0x4f6550) on a grid in the frame.
