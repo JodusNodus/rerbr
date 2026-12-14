@@ -296,12 +296,14 @@ struct Compose<'a> {
 
 impl FrameCompose for Compose<'_> {
     fn compose_frames(&mut self, entity: u32, a: u32, t: u32, out: u32) -> u32 {
-        self.host.with_image(&mut |mem| {
-            let row = crate::step::entities::load_row(self.host, mem, a);
-            let done = crate::step::entities::compose_a(self.host, mem, entity, row, t, out);
-            crate::step::entities::store_row(self.host, mem, out, done);
-            Some(out)
-        }).expect("compose_frames requires runner image")
+        self.host
+            .with_image(&mut |mem| {
+                let row = crate::step::entities::load_row(self.host, mem, a);
+                let done = crate::step::entities::compose_a(self.host, mem, entity, row, t, out);
+                crate::step::entities::store_row(self.host, mem, out, done);
+                Some(out)
+            })
+            .expect("compose_frames requires runner image")
     }
 }
 

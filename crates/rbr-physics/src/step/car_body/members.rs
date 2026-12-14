@@ -61,8 +61,6 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
 /// `CCar::Vf128x`'s frame: the composed point at -0x1c; the compose enters at -0x3c. The probe and the solid's
 /// impulse run on the host below the frame.
 const IMPULSE_POINT_BELOW: u32 = 0x1c;
-const IMPULSE_CALLS_SP_BELOW: u32 = 0x3c;
-
 struct Vf128xHost<'a> {
     host: &'a dyn Host,
     mem: Mem,

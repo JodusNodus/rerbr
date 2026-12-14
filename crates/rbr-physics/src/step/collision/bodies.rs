@@ -192,11 +192,13 @@ impl ClearGridHost for BodyCallees<'_> {
 
 impl CornerHost for BodyCallees<'_> {
     fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> u32 {
-        self.0.with_image(&mut |mem| {
-            let done = crate::step::entities::fetch_x(self.0, mem, matrix, worker, out);
-            crate::step::entities::store_row(self.0, mem, out, done);
-            Some(out)
-        }).expect("FetchX requires runner image")
+        self.0
+            .with_image(&mut |mem| {
+                let done = crate::step::entities::fetch_x(self.0, mem, matrix, worker, out);
+                crate::step::entities::store_row(self.0, mem, out, done);
+                Some(out)
+            })
+            .expect("FetchX requires runner image")
     }
 }
 

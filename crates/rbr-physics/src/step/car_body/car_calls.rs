@@ -53,14 +53,8 @@ impl Car<'_> {
         let (a_at, c_at) = (self.scratch + A, self.scratch + C);
         self.put(a_at, a);
         let w = crate::step::entities::load_row(self.host, &mut self.mem, a_at).w;
-        let done = crate::step::entities::mb560(
-            self.host,
-            &mut self.mem,
-            this,
-            Vec4 { x: a.x, y: a.y, z: a.z, w },
-            b,
-            c_at,
-        );
+        let done =
+            crate::step::entities::mb560(self.host, &mut self.mem, this, Vec4 { x: a.x, y: a.y, z: a.z, w }, b, c_at);
         Vec3 { x: done.x, y: done.y, z: done.z }
     }
 }

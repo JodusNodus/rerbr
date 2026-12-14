@@ -538,12 +538,7 @@ impl CarCollision {
     /// live list) or at the event's initialisation, dropped at its release. A miss is a missed registration, not a
     /// zero: the image's word is retired and cannot back it up.
     pub fn event_entities(&self, event: u32) -> EventEntities {
-        *self
-            .typed
-            .borrow()
-            .events
-            .get(&event)
-            .expect("an event is registered at the lift or its initialisation")
+        *self.typed.borrow().events.get(&event).expect("an event is registered at the lift or its initialisation")
     }
 
     /// The solid of `event` at `at` (`0xa0` body or `0x98` partner), resolved through the held `EntityId` table;

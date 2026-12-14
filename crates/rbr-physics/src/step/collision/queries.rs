@@ -254,8 +254,10 @@ impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
         self.0.with_image(&mut |mem| {
             let n = count as usize;
             assert!(n <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {n} exceed the buffer");
-            let (mut rows, mut done) =
-                ([Vec4::default(); crate::step::entities::ROWS_BUF], [Vec4::default(); crate::step::entities::ROWS_BUF]);
+            let (mut rows, mut done) = (
+                [Vec4::default(); crate::step::entities::ROWS_BUF],
+                [Vec4::default(); crate::step::entities::ROWS_BUF],
+            );
             crate::step::entities::load_rows(self.0, mem, edges, &mut rows[..n]);
             crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done[..n]);
             crate::step::entities::store_rows(self.0, mem, out, &done[..n]);
@@ -343,7 +345,16 @@ impl GridOps<'_> {
         let (mut rows, mut done) =
             ([Vec4::default(); crate::step::entities::ROWS_BUF], [Vec4::default(); crate::step::entities::ROWS_BUF]);
         crate::step::entities::load_rows(self.host, &mut self.mem, src, &mut rows[..n]);
-        crate::step::entities::copy_blocks(self.host, &mut self.mem, a, &rows[..n], o2, three_four, dst, &mut done[..n]);
+        crate::step::entities::copy_blocks(
+            self.host,
+            &mut self.mem,
+            a,
+            &rows[..n],
+            o2,
+            three_four,
+            dst,
+            &mut done[..n],
+        );
         crate::step::entities::store_rows(self.host, &mut self.mem, dst, &done[..n]);
     }
 }

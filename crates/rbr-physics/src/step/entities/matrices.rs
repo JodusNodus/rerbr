@@ -3,8 +3,7 @@
 //! [`copy_blocks`], [`fetch_y`]), node handles (`this`, `o2`, `arg`) as addresses, the destination address
 //! (`out_at`) named only where the carry's passage test needs the range the caller stores to. The walk models
 //! every passage on held state (the step-0 inventory found no back-out on the recorded drives), so there is one
-//! path: no walk in place, no frame of its own, no `Mem` clone. [`op`] is the address form's shim, deleted as
-//! its callers convert to the value calls.
+//! path: no walk in place, no frame of its own, no `Mem` clone.
 
 use std::cell::Ref;
 use std::ops::Range;
@@ -23,84 +22,7 @@ use super::walks::walk_depth;
 use crate::step::rigid_body::held_entities;
 use crate::step::Host;
 
-/// An op's address form, as values: `this` (the receiver) is the caller's, eax the result. The shim [`op`]
-/// loads its rows, runs the value call and stores; callers convert to the value calls ([`compose_a`] and
-/// friends) group by group, and this enum goes with the last of them.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Op {
-    /// `E43PairWalk::MB560` `(a, b, c)`: the row at `a` carried from `this`'s frame to `b`'s (Three-Four) into `c`;
-    /// eax `c`.
-    Mb560 { a: u32, b: u32, c: u32 },
-    /// `E33Mat34::M51B4C0` `(src, o2, out)`: the row at `src` from `this`'s frame to `o2`'s (One-Two) into `out`;
-    /// eax `out`.
-    ComposeA { src: u32, o2: u32, out: u32 },
-    /// `E33Mat34::ComposeB` (0x51b600) `(src, o2, out)`: `ComposeA` with Five-Six.
-    ComposeB { src: u32, o2: u32, out: u32 },
-    /// `E33Mat34::FetchX` on the transform `this` `(out, arg)`: its matrix row from its node's frame to `arg`'s
-    /// (One-Two) into `out`; eax `out`.
-    FetchX { out: u32, arg: u32 },
-    /// `E33Mat34::FetchY` on the transform `this` `(out, arg)`: its contact grid copied to `out`, the box tables from
-    /// its node's frame to `arg`'s (the grid walk `WB410`); eax `out`.
-    FetchY { out: u32, arg: u32 },
-    /// `E33Mat34::Combine` (0x51ab90) or its twin (0x51ab70) `(a, b)`: the pair stored at `this`; eax `this`.
-    Combine { a: u32, b: u32 },
-    /// `E43PairWalk::M51B460` (One-Two) or `M51B500` (`three_four`) `(src, o2, dst, n)`: the `n` rows at `src` from
-    /// `this`'s frame to `o2`'s into `dst`; eax `dst`.
-    CopyBlocks { src: u32, o2: u32, dst: u32, n: u32, three_four: bool },
-}
-
-/// The address form's shim: loads the rows at their addresses, runs the value call, stores at the destination.
-/// `sp` is ignored (the value walk writes no call words at any frame; kept until the last caller converts).
-/// Deleted with [`Op`] when the groups are converted.
-pub(crate) fn op(host: &dyn Host, _sp: u32, this: u32, op: Op) -> u32 {
-    host.with_image(&mut |mem| {
-        Some(match op {
-            Op::Mb560 { a, b, c } => {
-                let row = load_row(host, mem, a);
-                let done = mb560(host, mem, this, row, b, c);
-                store_row(host, mem, c, done);
-                c
-            }
-            Op::ComposeA { src, o2, out } => {
-                let row = load_row(host, mem, src);
-                let done = compose_a(host, mem, this, row, o2, out);
-                store_row(host, mem, out, done);
-                out
-            }
-            Op::ComposeB { src, o2, out } => {
-                let row = load_row(host, mem, src);
-                let done = compose_b(host, mem, this, row, o2, out);
-                store_row(host, mem, out, done);
-                out
-            }
-            Op::FetchX { out, arg } => {
-                let done = fetch_x(host, mem, this, arg, out);
-                store_row(host, mem, out, done);
-                out
-            }
-            Op::FetchY { out, arg } => {
-                let (mut first, mut second) = ([Vec4::default(); GRID_BOXES], [Vec4::default(); GRID_BOXES]);
-                let count = fetch_y(host, mem, this, out, arg, &mut first, &mut second);
-                store_rows(host, mem, out + GRID_FIRST_BOXES, &first[..count]);
-                store_rows(host, mem, out + GRID_SECOND_BOXES, &second[..count]);
-                out
-            }
-            Op::Combine { a, b } => mem.store_pair(this, a, b),
-            Op::CopyBlocks { src, o2, dst, n, three_four } => {
-                let n = n as usize;
-                assert!(n <= ROWS_BUF, "the shim's row buffer holds {ROWS_BUF} rows, asked {n}");
-                let (mut rows, mut out_rows) = ([Vec4::default(); ROWS_BUF], [Vec4::default(); ROWS_BUF]);
-                load_rows(host, mem, src, &mut rows[..n]);
-                copy_blocks(host, mem, this, &rows[..n], o2, three_four, dst, &mut out_rows[..n]);
-                store_rows(host, mem, dst, &out_rows[..n]);
-                dst
-            }
-        })
-    })
-    .expect("op requires runner image")
-}
-
-/// The shim's and the dispatch boundary's row buffer: a row count is a byte in the grids (at most 255).
+/// The row buffer a `CopyBlocks` caller sizes for: a row count is a byte in the grids (at most 255).
 pub(crate) const ROWS_BUF: usize = 256;
 
 /// The row at `at` through the held entities' view (a held solid's words read typed, the rest the image's).
@@ -208,10 +130,7 @@ pub(crate) fn fetch_y(
     assert!(out_at != 0, "FetchY with a null out grid");
     layout::copy_grid(mem, out_at, t.matrix);
     let count = mem.grid_count(out_at) as usize;
-    assert!(
-        count <= first.len() && count <= second.len(),
-        "FetchY boxes {count} exceed the caller's tables"
-    );
+    assert!(count <= first.len() && count <= second.len(), "FetchY boxes {count} exceed the caller's tables");
     let mut frames = HeldFrames {
         mem,
         esp: 0,
@@ -368,23 +287,14 @@ pub(crate) fn fetch_x_direct(host: &dyn Host, mem: &mut Mem, matrix: u32, out: u
 
 /// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`
 /// (`(a, b, c)`) run here on values; false (nothing done) for another target.
-pub(crate) fn transform_direct(
-    host: &dyn Host,
-    mem: &mut Mem,
-    target: u32,
-    this: u32,
-    args: [u32; 3],
-) -> bool {
+pub(crate) fn transform_direct(host: &dyn Host, mem: &mut Mem, target: u32, this: u32, args: [u32; 3]) -> bool {
     if !matches!(target, super::COPY16_WALK | super::MB560) {
         return false;
     }
     let [a, b, c] = args;
     let row = load_row(host, mem, a);
-    let done = if target == super::MB560 {
-        mb560(host, mem, this, row, b, c)
-    } else {
-        compose_a(host, mem, this, row, b, c)
-    };
+    let done =
+        if target == super::MB560 { mb560(host, mem, this, row, b, c) } else { compose_a(host, mem, this, row, b, c) };
     store_row(host, mem, c, done);
     true
 }

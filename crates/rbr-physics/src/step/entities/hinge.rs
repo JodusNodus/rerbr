@@ -16,7 +16,6 @@ use crate::rigid_body::layout::SolidView;
 
 use super::entity_slots;
 use crate::step::enter;
-use crate::step::entities::Op;
 use crate::step::rigid_body::with_solids;
 use crate::step::{aligned_frame, Host};
 
@@ -103,12 +102,10 @@ fn sim_ea80(host: &dyn Host, mem: &mut Mem, this: u32) -> f32 {
     with_hinged(host, mem, this, |s, body| layout::hinge_limit_sum(s, body))
 }
 
-/// The slip term's calls on the original's objects, at the depths below the frame: `E01Vec4::CopyFrom` (-0x78) and the
-/// walks (`E43PairWalk::MB560`, -0x80), as `SimCFF0`'s pushes put them.
+/// The slip term's calls on the original's objects.
 struct SlipHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
 }
 
 impl SlipCalls for SlipHost<'_> {
@@ -117,7 +114,9 @@ impl SlipCalls for SlipHost<'_> {
     }
 
     fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        crate::step::entities::op(self.host, self.frame - 0x80, receiver, Op::Mb560 { a, b, c: out });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
         layout::vec3(&self.mem, out)
     }
 
@@ -129,16 +128,14 @@ impl SlipCalls for SlipHost<'_> {
 /// `CHingedRigidBody::SimCFF0` (0x51cff0) entered at `esp`, the slip term.
 fn sim_cff0(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) -> f32 {
     let frame = aligned_frame(esp);
-    let mut calls = SlipHost { mem: mem.clone(), host, frame };
+    let mut calls = SlipHost { mem: mem.clone(), host };
     with_hinged(host, mem, this, |s, body| layout::slip_term_at(s, body, frame, &mut calls))
 }
 
-/// The pivot's calls on the original's objects, at the depths below the frame: the walks (`MB560`, -0x70) and
-/// `CCar::BodyCompose` (-0x6c).
+/// The pivot's calls on the original's objects.
 struct PivotHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
 }
 
 impl PivotCalls for PivotHost<'_> {
@@ -147,7 +144,9 @@ impl PivotCalls for PivotHost<'_> {
     }
 
     fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        crate::step::entities::op(self.host, self.frame - 0x70, receiver, Op::Mb560 { a, b, c: out });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
         layout::vec3(&self.mem, out)
     }
 
@@ -160,7 +159,7 @@ impl PivotCalls for PivotHost<'_> {
 /// `CHingedRigidBody::SimE1D0` (0x51e1d0) entered at `esp`, the pivot and settle.
 fn sim_e1d0(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     let frame = aligned_frame(esp);
-    let mut calls = PivotHost { mem: mem.clone(), host, frame };
+    let mut calls = PivotHost { mem: mem.clone(), host };
     with_hinged(host, mem, this, |s, body| layout::pivot_at(s, body, frame, &mut calls));
 }
 
@@ -187,7 +186,9 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
-        crate::step::entities::op(self.host, self.frame - 0x70, car, Op::Mb560 { a: vector, b: identity, c: out });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, vector);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, row, identity, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
     fn update_hinge_rotation(&mut self, body: u32) {
@@ -377,11 +378,15 @@ impl CarPathCalls for E4F0Host<'_> {
     }
 
     fn carry_pose(&mut self, x: u32, a: u32, b: u32, c: u32) {
-        crate::step::entities::op(self.host, self.frame - 0x50, x, Op::ComposeA { src: a, o2: b, out: c });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, x, row, b, c);
+        crate::step::entities::store_row(self.host, &mut self.mem, c, done);
     }
 
     fn carry(&mut self, x: u32, a: u32, b: u32, c: u32) {
-        crate::step::entities::op(self.host, self.frame - 0x50, x, Op::Mb560 { a, b, c });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, x, row, b, c);
+        crate::step::entities::store_row(self.host, &mut self.mem, c, done);
     }
 
     fn car_forward(&mut self, args: [u32; 6]) -> u32 {
@@ -513,8 +518,10 @@ impl DetachHost<'_> {
 impl layout::PoseToWorldCalls for DetachHost<'_> {
     fn compose_a(&mut self, car: u32, src: u32, o2: u32) -> Vec4 {
         let out = self.frame + self.slots.composed;
-        crate::step::entities::op(self.host, self.frame - 0x10, car, Op::ComposeA { src, o2, out });
-        Vec4::load(&self.mem, out)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, row, o2, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        done
     }
 
     fn quat_mul(&mut self, this: u32, b: u32) -> Vec4 {
@@ -670,12 +677,12 @@ struct D860Host<'a> {
 
 impl crate::entities::hinge_offset::OffsetCalls for D860Host<'_> {
     fn carry(&mut self, receiver: u32, a: [f32; 3], b: u32) -> [f32; 3] {
-        let (a_at, out) = (self.frame - 0x20, self.frame - 0x10);
-        for (k, x) in a.into_iter().enumerate() {
-            self.mem.set_f32(a_at + 4 * k as u32, x);
-        }
-        crate::step::entities::op(self.host, self.frame - 0x40, receiver, Op::Mb560 { a: a_at, b, c: out });
-        [0, 4, 8].map(|k| self.mem.f32(out + k))
+        // Lane 3 of the staged row is the frame word the original left there; lanes 0-2 come back.
+        let out = self.frame - 0x10;
+        let w = crate::step::entities::load_row(self.host, &mut self.mem, self.frame - 0x20).w;
+        let row = Vec4 { x: a[0], y: a[1], z: a[2], w };
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
+        [done.x, done.y, done.z]
     }
 }
 

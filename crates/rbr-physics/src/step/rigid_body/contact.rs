@@ -89,7 +89,8 @@ impl ContactHost for ContactCalls<'_> {
     fn compose(&mut self, _vector: Vec4) -> Vec4 {
         let walker = self.mem.u32(WALKER);
         let row = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.frame + 0x40);
+        let done =
+            crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.frame + 0x40);
         crate::step::entities::store_row(self.host, &mut self.mem, self.frame + 0x40, done);
         done
     }
