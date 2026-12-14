@@ -22,7 +22,7 @@ pub(crate) use bodies::{
 };
 pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
-pub(crate) use edge::edge_edge_at;
+pub(crate) use edge::{edge_edge_at, store_edge_hit};
 pub(crate) use queries::{
     collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
     segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
@@ -34,11 +34,11 @@ pub(crate) use solver::{
 pub(crate) use vectors::{copy_vec4, length};
 
 /// Dispatch a collision vtable call directly when `target` is one of `CBody` / `CCollisionSystem`'s methods.
-pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
+pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
     match target {
-        0x4fe810 => Some(system_vf00_at(host, mem, sp, this, args[0], args[1], args[2])),
-        0x4e1120 => Some(body_vf40_at(host, mem, sp, this)),
-        0x4e33e0 => Some(reset_state_at(host, mem, sp, this)),
+        0x4fe810 => Some(system_vf00_at(host, mem, this, args[0], args[1], args[2])),
+        0x4e1120 => Some(body_vf40_at(host, mem, this)),
+        0x4e33e0 => Some(reset_state_at(host, mem, this)),
         _ => None,
     }
 }

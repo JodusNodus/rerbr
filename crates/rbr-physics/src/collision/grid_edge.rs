@@ -4,10 +4,10 @@
 
 use super::cells;
 use super::edge_pair::{self as pair, PairGrid};
-use super::face_sweep::{self, Bounds, Face, FaceGrid, FaceHit};
+use super::face_sweep::{self, Bounds, Face, FaceGrid};
 use super::layout::grid_hosts::GridOpsHost;
 use super::store::CollisionStore;
-use crate::math::vec::Vec3;
+use crate::math::vec::{Vec3, Vec4};
 
 /// The reads a sweep makes of a grid, each asked at the sweep's branch point.
 struct GridReads<'a, S: CollisionStore> {
@@ -87,49 +87,32 @@ impl<S: CollisionStore> PairGrid for GridReads<'_, S> {
     }
 }
 
-/// Sweeps the segment through the grid's triangle faces and stores the first hit. True on a hit.
-pub fn edge_edge<S: CollisionStore>(
-    store: &mut S,
-    grid: u32,
-    [start_at, end_at, point_at, distance_at, normal_at, word_at]: [u32; 6],
-) -> bool {
-    let start = store.vec4(start_at);
-    let end = store.vec3(end_at);
-    let hit = face_sweep::sweep_faces(&mut GridReads { store: &*store, grid }, start, end);
-    if let Some(hit) = hit {
-        store_edge_edge_hit(store, grid, start_at, end_at, point_at, distance_at, normal_at, word_at, hit);
-    }
-    hit.is_some()
+/// The first hit of a segment sweep through a grid's faces, as values: the hit point (the start plus the segment
+/// scaled by the distance, in four lanes), the distance, the normal and the material word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeEdgeHit {
+    pub point: Vec4,
+    pub distance: f32,
+    pub normal: Vec4,
+    pub material: u32,
 }
 
-/// The output writes the sweep makes only after its first accepted face.
-#[allow(clippy::too_many_arguments)]
-pub fn store_edge_edge_hit<S: CollisionStore>(
-    store: &mut S,
-    grid: u32,
-    start_at: u32,
-    end_at: u32,
-    point_at: u32,
-    distance_at: u32,
-    normal_at: u32,
-    word_at: u32,
-    hit: FaceHit,
-) {
-    let start = store.vec4(start_at);
-    let end = store.vec3(end_at);
+/// Sweeps the segment `start`..`end` through the grid's triangle faces: the first hit as values, its sample bytes
+/// stored into the grid as the sweep leaves them. `None` on a miss (nothing stored).
+pub fn edge_edge<S: CollisionStore>(store: &mut S, grid: u32, start: Vec4, end: Vec3) -> Option<EdgeEdgeHit> {
+    let hit = face_sweep::sweep_faces(&mut GridReads { store: &*store, grid }, start, end)?;
     let delta = [end.x - start.x, end.y - start.y, end.z - start.z, 0.0];
-    store.set_f32(distance_at, hit.distance);
-    store.store_vec4(normal_at, hit.normal);
-    let t = store.f32(distance_at);
-    for (lane, step) in delta.into_iter().enumerate() {
-        let at = (lane as u32) * 4;
-        let value = store.f32(start_at + at) + step * t;
-        store.set_f32(point_at + at, value);
-    }
-    store.set_u32(word_at, hit.material);
+    let t = hit.distance;
+    let point = Vec4 {
+        x: start.x + delta[0] * t,
+        y: start.y + delta[1] * t,
+        z: start.z + delta[2] * t,
+        w: start.w + delta[3] * t,
+    };
     if let Some(samples) = hit.samples {
         store.store_grid_sample_bytes(grid, samples);
     }
+    Some(EdgeEdgeHit { point, distance: hit.distance, normal: hit.normal, material: hit.material })
 }
 
 /// Copies the source grid into `this` and moves its points through the transform `a` against `b`, rebinding them.

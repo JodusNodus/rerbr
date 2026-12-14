@@ -125,12 +125,13 @@ pub(crate) fn ray_clear_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
 
 /// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
 /// `None` where the binding declines (nothing changed on that path).
-pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
+pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
     let count = u32::from(mem.u8(grid + 0x68d));
     if count > 127 {
         return None;
     }
-    let scratch = esp - 0x800 - 16 * count;
+    // The scratch below the caller's frame, at the placement a call here takes (the callers counted their enters).
+    let scratch = host.call_esp(0) - 0x800 - 16 * count;
     Some(super::on_collision(host, mem, |s| layout::sync_grid(&mut Callees(host), s, grid, a, b, c, scratch)))
 }
 
@@ -172,17 +173,9 @@ impl SampleHost for Samples<'_> {
 }
 
 /// `CCollisionSystem::Vf00` (0x4fe810), the segment query on `system` (`layout::segment_query`); returns 1 on a hit.
-pub(crate) fn system_vf00_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    sp: u32,
-    system: u32,
-    origin: u32,
-    end: u32,
-    out: u32,
-) -> u32 {
+pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin: u32, end: u32, out: u32) -> u32 {
     layout::expect_collision_system(mem, system);
-    let esp = crate::step::enter(host, sp);
+    let esp = crate::step::enter(host, 0);
     let frame = layout::system_frame(esp);
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
     layout::segment_query(&mut calls, mem, system, origin, end, out, frame)
@@ -200,21 +193,53 @@ impl SampleHost for SystemCallsAt<'_> {
     }
 }
 
-/// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries.
-/// The query's `scratch` is below the caller's frame, as the binding stages it.
+/// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries,
+/// from `start` to `end` as values; a hit's distance and four tag words go to `distance` and `out`, in the order
+/// the sweep's test writes them (the distance, then the tags).
 pub(crate) fn segment_sweep_in(
     host: &dyn Host,
     mem: &mut Mem,
     scratch: u32,
-    start: u32,
-    end: u32,
+    start: Vec3,
+    end: Vec3,
     out: u32,
     distance: u32,
 ) {
     host.ran_direct();
-    super::on_collision(host, mem, |s| {
-        layout::segment_sweep(&mut Callees(host), s, scratch, start, end, out, distance)
-    });
+    let mut calls = SweepCells { host, stage: scratch };
+    let hit = super::on_collision(host, mem, |s| layout::segment_sweep(&mut calls, s, start, end));
+    if let Some((dist, tags)) = hit {
+        mem.set_f32(distance, dist);
+        for (k, tag) in tags.iter().enumerate() {
+            mem.set_u32(out + 4 * k as u32, *tag);
+        }
+    }
+}
+
+/// The segment sweep's cell queries, staging the box and heads at `stage` in the image for the address-taking
+/// cell query.
+struct SweepCells<'a> {
+    host: &'a dyn Host,
+    stage: u32,
+}
+
+impl CellQueryHost<CollisionView<'_>> for SweepCells<'_> {
+    fn query_cells(&mut self, store: &mut CollisionView, lo: Vec3, hi: Vec3) -> [u32; 4] {
+        let mem = store.mem_mut();
+        lo.store(mem, self.stage);
+        hi.store(mem, self.stage + 0x10);
+        let cells = self.stage + 0x20;
+        match super::box_cells_direct(self.host, mem, self.stage, self.stage + 0x10) {
+            Some(found) => {
+                crate::physics_core::layout::set_cells(mem, cells, found);
+                found
+            }
+            None => {
+                crate::step::physics_core::box_cells_at(self.host, mem, self.stage, self.stage + 0x10, cells);
+                [0, 1, 2, 3].map(|k| mem.u32(cells + 4 * k))
+            }
+        }
+    }
 }
 
 impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
@@ -251,20 +276,24 @@ impl RayHost for Callees<'_> {
     }
 }
 
-impl Callees<'_> {
-    /// `E45_M40C0` over the box `lo`..`hi` to `cells`: the held table's cells as values, else `box_cells_at`.
-    fn cell_query(&mut self, store: &mut CollisionView, _sp: u32, lo: u32, hi: u32, cells: u32) {
-        let mem = store.mem_mut();
-        match super::box_cells_direct(self.0, mem, lo, hi) {
-            Some(found) => crate::physics_core::layout::set_cells(mem, cells, found),
-            None => crate::step::physics_core::box_cells_at(self.0, mem, lo, hi, cells),
-        }
-    }
-}
-
 impl CellQueryHost<CollisionView<'_>> for Callees<'_> {
-    fn query_cells(&mut self, store: &mut CollisionView, lo: u32, hi: u32, cells: u32) {
-        self.cell_query(store, 0, lo, hi, cells);
+    fn query_cells(&mut self, store: &mut CollisionView, lo: Vec3, hi: Vec3) -> [u32; 4] {
+        // The cell query still takes its box by address: staged below the caller's placement (consumed by the
+        // query, its heads read back as values).
+        let stage = self.0.call_esp(0) - 0x60;
+        let (mem, cells) = (store.mem_mut(), stage + 0x20);
+        lo.store(mem, stage);
+        hi.store(mem, stage + 0x10);
+        match super::box_cells_direct(self.0, mem, stage, stage + 0x10) {
+            Some(found) => {
+                crate::physics_core::layout::set_cells(mem, cells, found);
+                found
+            }
+            None => {
+                crate::step::physics_core::box_cells_at(self.0, mem, stage, stage + 0x10, cells);
+                [0, 1, 2, 3].map(|k| mem.u32(cells + 4 * k))
+            }
+        }
     }
 }
 
@@ -274,11 +303,9 @@ impl AllocHost for Callees<'_> {
     }
 }
 
-/// `E39_SegTest70` with `(a, b, out)` on the collider, as the binding runs it: the query box as values (`esp` kept
-/// for the caller's frame, no longer staged).
-pub(crate) fn segment_test_at(mem: &mut Mem, _esp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
-    use crate::collision::store::CollisionStore;
-    layout::segment_test(mem, host, mem.vec3(a), mem.vec3(b), out)
+/// `E39_SegTest70` with `(a, b, out)` on the collider, as the binding runs it: the query box as values.
+pub(crate) fn segment_test_at(mem: &mut Mem, host: u32, a: Vec3, b: Vec3, out: u32) -> u32 {
+    layout::segment_test(mem, host, a, b, out)
 }
 
 /// `E38Ops::M_EBC0`'s material table samples (0x520240).
@@ -294,15 +321,7 @@ impl SampleHost for FaceQueryCalls<'_> {
 }
 
 /// `E38Ops::M_EBC0` entered at `esp` with `(point, out, list)` on the collider, as the binding runs it: 1 on a hit.
-pub(crate) fn face_query_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    _esp: u32,
-    host_arg: u32,
-    point: u32,
-    out: u32,
-    list: u32,
-) -> u32 {
+pub(crate) fn face_query_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point: u32, out: u32, list: u32) -> u32 {
     let mut calls = FaceQueryCalls { host, mem: mem.clone() };
     layout::face_query(&mut calls, mem, host_arg, point, out, list)
 }

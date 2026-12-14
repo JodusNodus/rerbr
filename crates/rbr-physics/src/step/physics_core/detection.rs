@@ -543,7 +543,7 @@ impl CollideHost for Passes<'_> {
         // `E38_004FCA20`'s port, counted as its run.
         let sp = self.collide_stack().call_sp();
         crate::step::enter(self.host, sp);
-        crate::step::collision::solve_due_events_at(self.host, &mut self.mem, sp, solver);
+        crate::step::collision::solve_due_events_at(self.host, &mut self.mem, solver);
     }
 
     fn solver_post(&mut self, _target: u32, solver: u32) {
@@ -622,7 +622,7 @@ pub(crate) fn dispatch_detector_vf04(
     }
 }
 
-/// `E46_Kernel5bd0` on `mem` without the call (a direct caller): the kernel's collect at the entry `sp`.
+/// `E46_Kernel5bd0` on `mem` without the call (a direct caller): the kernel's collect.
 pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: layout::KernelArgs) -> u32 {
     host.ran_direct();
     let mut calls = Detector { vf_cc: Some(None), ..Detector::new_at(host, mem.clone(), sp, layout::KERNEL_LOCALS) };

@@ -83,18 +83,16 @@ struct EdgeDirect<'a> {
 
 impl EdgeHost for EdgeDirect<'_> {
     fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
-        let t = self.temp;
-        let args = [a, b, t, t + 0x10, t + 0x20, t + 0x30];
         self.host.ran_direct();
-        if !crate::step::collision::edge_edge_at(self.host, &mut self.mem, pair, args) {
-            return None;
-        }
-        Some(EdgeHit {
-            point: Vec4::load(&self.mem, t),
-            dist: self.mem.f32(t + 0x10),
-            normal: Vec4::load(&self.mem, t + 0x20),
-            hit_word: self.mem.u32(t + 0x30),
-        })
+        let (start, end) = (Vec4::load(&self.mem, a), Vec3::load(&self.mem, b));
+        let hit = crate::step::collision::edge_edge_at(self.host, &mut self.mem, pair, start, end).map(|h| EdgeHit {
+            point: h.point,
+            dist: h.distance,
+            normal: h.normal,
+            hit_word: h.material,
+        });
+        let _ = self.temp;
+        hit
     }
 }
 
@@ -208,20 +206,9 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn segment_sweep(&mut self, a: Vec3, b: Vec3) -> (u32, f32) {
-        // The sweep still takes its segment by address: stage the values in the probe frame's mesh scratch; its
-        // output and distance at the probe's sweep words. The sweep's own scratch below the frame, as before.
-        a.store(&mut self.mem, self.frame);
-        b.store(&mut self.mem, self.frame + 0x10);
+        // The sweep's tags and distance at the probe's sweep words.
         let (out, dist) = (self.frame + layout::PROBE_SWEEP_OUT, self.frame + layout::PROBE_SWEEP_DIST);
-        crate::step::collision::segment_sweep_in(
-            self.host,
-            &mut self.mem,
-            self.frame - 0x820,
-            self.frame,
-            self.frame + 0x10,
-            out,
-            dist,
-        );
+        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b, out, dist);
         (0, self.mem.f32(dist))
     }
 

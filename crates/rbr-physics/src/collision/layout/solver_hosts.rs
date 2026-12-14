@@ -21,10 +21,10 @@ pub trait SampleHost {
     fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32;
 }
 
-/// Calls outside E38SegmentSweep (0x4fad90): the cell query E45 (0x5240c0) over the box `lo`..`hi`, which writes the
-/// four list heads to `cells`.
+/// Calls outside E38SegmentSweep (0x4fad90): the cell query E45 (0x5240c0) over the box `lo`..`hi`, giving the
+/// four list heads as values.
 pub trait CellQueryHost<S = Mem> {
-    fn query_cells(&mut self, mem: &mut S, lo: u32, hi: u32, cells: u32);
+    fn query_cells(&mut self, mem: &mut S, lo: Vec3, hi: Vec3) -> [u32; 4];
 }
 
 /// The due-event pass's wake of a body (0x4fca20): its two tests, then the wake when both are 0.

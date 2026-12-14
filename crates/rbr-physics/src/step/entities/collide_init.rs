@@ -31,13 +31,9 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {
-        // The gate boxes at `+0xc0` and `+0xb0`.
-        let (gate_a, gate_b) = (self.s + 0xc0, self.s + 0xb0);
-        a.store(&mut self.mem, gate_a);
-        b.store(&mut self.mem, gate_b);
         // `E39_SegTest70`'s port, counted as its run.
-        let esp = crate::step::enter(self.host, self.s - 0x10);
-        crate::step::collision::segment_test_at(&mut self.mem, esp, host, gate_a, gate_b, 0)
+        crate::step::enter(self.host, self.s - 0x10);
+        crate::step::collision::segment_test_at(&mut self.mem, host, a.xyz(), b.xyz(), 0)
     }
 
     fn transform(&mut self, body: u32) -> u32 {
@@ -67,8 +63,8 @@ impl CollideHost for CollideCalls<'_> {
 
     fn fallback_query(&mut self, sp: u32, host: u32, a: u32, out: u32) -> u32 {
         // `E38Ops::M_EBC0`'s port, counted as its run.
-        let esp = crate::step::enter(self.host, sp);
-        crate::step::collision::face_query_at(self.host, &mut self.mem, esp, host, a, out, 0)
+        crate::step::enter(self.host, sp);
+        crate::step::collision::face_query_at(self.host, &mut self.mem, host, a, out, 0)
     }
 
     fn ray_clear(&mut self) {
@@ -82,8 +78,8 @@ impl CollideHost for CollideCalls<'_> {
 
     fn alloc_event(&mut self, size: u32) -> u32 {
         // `E36AllocEvent`'s port, counted as its run.
-        let esp = crate::step::enter(self.host, self.s - 8);
-        crate::step::collision::alloc_event_at(self.host, &mut self.mem, esp, size)
+        crate::step::enter(self.host, self.s - 8);
+        crate::step::collision::alloc_event_at(self.host, &mut self.mem, size)
     }
 
     fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: u32, point: u32) -> u32 {
