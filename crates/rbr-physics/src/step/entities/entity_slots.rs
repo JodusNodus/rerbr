@@ -11,7 +11,6 @@ use crate::entities::store::EntityStore;
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
 
-use crate::step::entities::Op;
 use crate::step::rigid_body::with_solids;
 use crate::step::{aligned_frame, Host};
 
@@ -56,8 +55,9 @@ struct DummyCallsAt<'a> {
 impl DummyCalls for DummyCallsAt<'_> {
     fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
         [(a, self.frame + 0x1c), (b, self.frame + 0xc)].map(|(this, out)| {
-            crate::step::entities::op(self.host, self.frame - 0x10, this, Op::FetchX { out, arg });
-            Vec3::load(&self.mem, out)
+            let done = crate::step::entities::fetch_x(self.host, &mut self.mem, this, arg, out);
+            crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+            Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }
 
@@ -189,8 +189,9 @@ struct ProbeCallsAt<'a> {
 impl ground::ProbeCalls for ProbeCallsAt<'_> {
     fn transforms(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
         [(a, self.frame - 0x50), (b, self.frame - 0x60)].map(|(this, out)| {
-            crate::step::entities::op(self.host, self.frame - 0x7c, this, Op::FetchX { out, arg });
-            Vec3::load(&self.mem, out)
+            let done = crate::step::entities::fetch_x(self.host, &mut self.mem, this, arg, out);
+            crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+            Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }
 

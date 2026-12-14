@@ -8,7 +8,7 @@ use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
 use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP, WALKER};
-use crate::step::entities::{dispatch, Op};
+use crate::step::entities::dispatch;
 use crate::step::Host;
 
 /// The entity walk's callee entry, below the binding's entry stack pointer `esp`. `CSolid::E43Vf6C` (0x52cc30) makes its
@@ -59,8 +59,9 @@ impl PoseHost for Pose<'_> {
         let node = dispatch::frame_of(self.host, &self.mem, parent);
         let walker = self.mem.u32(WALKER);
         // ComposeA takes the three arguments the identity getter leaves on the original's stack.
-        crate::step::entities::op(self.host, 0, node, Op::ComposeA { src: local_at, o2: walker, out: out_at });
-        Vec4::load(&self.mem, out_at)
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, node, local, walker, out_at);
+        crate::step::entities::store_row(self.host, &mut self.mem, out_at, done);
+        done
     }
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {

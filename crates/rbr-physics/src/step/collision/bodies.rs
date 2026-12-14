@@ -10,7 +10,6 @@ use crate::mem::Mem;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 
 use super::Callees;
-use crate::step::entities::Op;
 use crate::step::Host;
 
 /// The original callees of `CBody::CState::Unk44`: the owner's slot 12 (thiscall, `+0x30` of its vtable), and the wall
@@ -193,7 +192,13 @@ impl ClearGridHost for BodyCallees<'_> {
 
 impl CornerHost for BodyCallees<'_> {
     fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> u32 {
-        crate::step::entities::op(self.0, 0, matrix, Op::FetchX { out, arg: worker })
+        self.0
+            .with_image(&mut |mem| {
+                let done = crate::step::entities::fetch_x(self.0, mem, matrix, worker, out);
+                crate::step::entities::store_row(self.0, mem, out, done);
+                Some(out)
+            })
+            .expect("FetchX requires runner image")
     }
 }
 
@@ -232,7 +237,7 @@ pub(crate) fn body_vf_cc_direct(
         }));
     }
     let scratch = sp - 0x800;
-    let mut calls = DirectVfCcCalls { mem: mem.clone(), host, esp: sp, direct: true };
+    let mut calls = DirectVfCcCalls { mem: mem.clone(), host, direct: true };
     let flag = super::on_collision(host, mem, |s| layout::aabb_pretest(&mut calls, s, body, first, second, scratch));
     *last = calls.direct.then(|| VfCcCorners {
         key: (sp, first, second, host.entered()),
@@ -257,23 +262,22 @@ impl VfCcCorners {
     }
 }
 
-/// [`body_vf_cc_direct`]'s `FetchX` calls, at the runner's placement below the entry `esp`; `direct` until one is
-/// run by the host.
+/// [`body_vf_cc_direct`]'s `FetchX` calls on values; `direct` until one is run by the host.
 struct DirectVfCcCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    esp: u32,
     direct: bool,
 }
 
 impl CornerHost for DirectVfCcCalls<'_> {
     fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> u32 {
-        let sp = (self.esp - 0x1000) & !0xf;
-        match crate::step::entities::fetch_x_direct(self.host, &mut self.mem, sp, matrix, out, worker) {
+        match crate::step::entities::fetch_x_direct(self.host, &mut self.mem, matrix, out, worker) {
             Some(eax) => eax,
             None => {
                 self.direct = false;
-                crate::step::entities::op(self.host, sp, matrix, Op::FetchX { out, arg: worker })
+                let done = crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, worker, out);
+                crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+                out
             }
         }
     }

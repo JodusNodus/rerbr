@@ -11,7 +11,6 @@ use crate::mem::Mem;
 use crate::store::Raw;
 
 use super::{on_collision, Callees};
-use crate::step::entities::Op;
 use crate::step::Host;
 
 /// `E37EvOps::Query4390` on the event with its five words, as the binding runs it: eax.
@@ -191,12 +190,22 @@ impl EventBodyHost for Callees<'_> {
         crate::step::call_or_trivial(self.0, sp, target, body, &[])
     }
 
-    fn pair_walk(&mut self, sp: u32, event: u32, a: u32, b: u32, c: u32) {
-        crate::step::entities::op(self.0, sp, event, Op::Mb560 { a, b, c });
+    fn pair_walk(&mut self, _sp: u32, event: u32, a: u32, b: u32, c: u32) {
+        self.0.with_image(&mut |mem| {
+            let row = crate::step::entities::load_row(self.0, mem, a);
+            let done = crate::step::entities::mb560(self.0, mem, event, row, b, c);
+            crate::step::entities::store_row(self.0, mem, c, done);
+            None
+        });
     }
 
-    fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32) {
-        crate::step::entities::op(self.0, sp, frame, Op::ComposeA { src: point, o2: body, out });
+    fn compose(&mut self, _sp: u32, frame: u32, point: u32, body: u32, out: u32) {
+        self.0.with_image(&mut |mem| {
+            let row = crate::step::entities::load_row(self.0, mem, point);
+            let done = crate::step::entities::compose_a(self.0, mem, frame, row, body, out);
+            crate::step::entities::store_row(self.0, mem, out, done);
+            None
+        });
     }
 
     fn dot_products(&mut self, sp: u32, _target: u32, body: u32, args: [u32; 6]) -> u32 {
@@ -219,13 +228,8 @@ struct RowCalls<'a> {
 impl ContactRowHost for RowCalls<'_> {
     fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4 {
         let f = layout::contact_row_frame(self.esp);
-        crate::step::entities::op(
-            self.host,
-            f.compose_sp,
-            frame,
-            Op::ComposeA { src: point, o2: body, out: f.composed },
-        );
-        Vec4::load(&self.mem, f.composed)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        crate::step::entities::compose_a(self.host, &mut self.mem, frame, row, body, f.composed)
     }
 }
 

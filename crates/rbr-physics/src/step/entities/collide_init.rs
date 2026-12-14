@@ -6,7 +6,6 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::ZERO_VEC4;
 
-use crate::step::entities::Op;
 use crate::step::Host;
 
 /// `E33Mat34::CollideInit`'s calls at the original's stack pointers; `s` is the frame base
@@ -72,8 +71,10 @@ impl CollideHost for CollideCalls<'_> {
         crate::step::collision::ray_clear_at(self.host, &mut self.mem, self.s + 0x190);
     }
 
-    fn compose(&mut self, sp: u32, identity: u32, point: u32, transform: u32, out: u32) {
-        crate::step::entities::op(self.host, sp, identity, Op::ComposeA { src: point, o2: transform, out });
+    fn compose(&mut self, _sp: u32, identity: u32, point: u32, transform: u32, out: u32) {
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, identity, row, transform, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {

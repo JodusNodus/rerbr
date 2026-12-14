@@ -13,7 +13,6 @@ use super::{on_car_in, Frame};
 use crate::car_body::store::CarStore;
 use crate::step::collision::BodyCallees;
 use crate::step::enter;
-use crate::step::entities::Op;
 use crate::step::rigid_body::set_solid_word;
 use crate::step::Host;
 
@@ -62,8 +61,6 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
 /// `CCar::Vf128x`'s frame: the composed point at -0x1c; the compose enters at -0x3c. The probe and the solid's
 /// impulse run on the host below the frame.
 const IMPULSE_POINT_BELOW: u32 = 0x1c;
-const IMPULSE_CALLS_SP_BELOW: u32 = 0x3c;
-
 struct Vf128xHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
@@ -73,13 +70,8 @@ struct Vf128xHost<'a> {
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
     fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
         let out = self.frame - IMPULSE_POINT_BELOW;
-        crate::step::entities::op(
-            self.host,
-            self.frame - IMPULSE_CALLS_SP_BELOW,
-            entity,
-            Op::ComposeA { src: a, o2: car, out },
-        );
-        Vec4::load(&self.mem, out)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        crate::step::entities::compose_a(self.host, &mut self.mem, entity, row, car, out)
     }
 
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2] {
@@ -268,5 +260,7 @@ pub(crate) fn body_to_world_pair_at(host: &dyn Host, mem: &Mem, car: u32, a: u32
     host.ran_direct();
     let own = crate::step::entities::dispatch::frame_of(host, mem, car);
     let receiver = crate::step::entities::dispatch::frame_of(host, mem, body);
-    crate::step::entities::op(host, 0, receiver, Op::Mb560 { a, b: own, c: b });
+    let row = crate::step::entities::load_row(host, &mut mem.clone(), a);
+    let done = crate::step::entities::mb560(host, &mut mem.clone(), receiver, row, own, b);
+    crate::step::entities::store_row(host, &mut mem.clone(), b, done);
 }

@@ -14,7 +14,6 @@ use crate::mem::Mem;
 
 use super::members::FLOW_OBJECT;
 use crate::car_body::store::CarStore;
-use crate::step::entities::Op;
 use crate::step::{aligned_frame, Host};
 
 /// Where the calls' vectors and words go: the free stack below the binding's entry, past the return slot. A nested run
@@ -48,16 +47,15 @@ impl Car<'_> {
         self.mem.set_f32(at + 8, v.z);
     }
 
-    fn get(&self, at: u32) -> Vec3 {
-        Vec3::load(&self.mem, at)
-    }
-
-    /// `E43PairWalk::MB560(this, a, b, c)`: the walk of `a` against `b` on `this`, into the scratch output.
+    /// `E43PairWalk::MB560(this, a, b, c)`: the walk of `a` against `b` on `this`
+    /// (lane 3 of the staged row is the scratch word the original left there; only lanes 0-2 come back).
     fn walk(&mut self, this: u32, a: Vec3, b: u32) -> Vec3 {
         let (a_at, c_at) = (self.scratch + A, self.scratch + C);
         self.put(a_at, a);
-        crate::step::entities::op(self.host, 0, this, Op::Mb560 { a: a_at, b, c: c_at });
-        self.get(c_at)
+        let w = crate::step::entities::load_row(self.host, &mut self.mem, a_at).w;
+        let done =
+            crate::step::entities::mb560(self.host, &mut self.mem, this, Vec4 { x: a.x, y: a.y, z: a.z, w }, b, c_at);
+        Vec3 { x: done.x, y: done.y, z: done.z }
     }
 }
 
@@ -73,7 +71,9 @@ impl FrameWalk for Car<'_> {
 
 impl FrameCompose for Car<'_> {
     fn compose_frames(&mut self, this: u32, a: u32, t: u32, out: u32) -> u32 {
-        crate::step::entities::op(self.host, 0, this, Op::ComposeA { src: a, o2: t, out });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, this, row, t, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
         out
     }
 }

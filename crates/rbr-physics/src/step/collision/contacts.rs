@@ -11,7 +11,6 @@ use crate::physics_core::layout::ZERO_VEC4;
 use super::edge::{edge_edge_at, edge_pair_at};
 use super::queries::{sample_a_at, sample_b_at};
 use super::solver::{alloc_event_at, init_full_at, make_event_at};
-use crate::step::entities::Op;
 use crate::step::Host;
 
 /// The calls of CBody::VfD8 through the host: the original callees at their own stack pointers (the host places them
@@ -30,7 +29,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn fetch_y(&mut self, matrix: u32, out: u32, worker: u32) {
-        crate::step::entities::op(self.host, 0, matrix, Op::FetchY { out, arg: worker });
+        crate::step::entities::fetch_y_at(self.host, &mut self.mem.clone(), matrix, out, worker);
     }
 
     fn other_second_transform(&mut self) -> u32 {
@@ -46,7 +45,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn combine(&mut self, out: u32, src: u32, worker: u32) {
-        crate::step::entities::op(self.host, 0, out, Op::Combine { a: src, b: worker });
+        use crate::entities::store::EntityStore;
+        self.mem.clone().store_pair(out, src, worker);
     }
 
     fn sub_block_init(&mut self, block: u32) {
@@ -73,7 +73,9 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
 
     fn compose(&mut self, out: u32, payload: u32, worker: u32) {
         let identity = self.mem.u32(layout::IDENTITY_WORKER_SLOT);
-        crate::step::entities::op(self.host, 0, identity, Op::ComposeA { src: payload, o2: worker, out });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem.clone(), payload);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem.clone(), identity, row, worker, out);
+        crate::step::entities::store_row(self.host, &mut self.mem.clone(), out, done);
     }
 
     fn alloc_event(&mut self) -> u32 {
@@ -163,28 +165,35 @@ impl GridContactHost for VfD0Calls<'_> {
         layout::list::insert(&mut self.mem, list + 4, event);
     }
 
-    fn fetch_y(&mut self, sp: u32, matrix: u32, out: u32, transform: u32) {
-        crate::step::entities::op(self.host, sp, matrix, Op::FetchY { out, arg: transform });
+    fn fetch_y(&mut self, _sp: u32, matrix: u32, out: u32, transform: u32) {
+        crate::step::entities::fetch_y_at(self.host, &mut self.mem, matrix, out, transform);
     }
 
-    fn fetch_x(&mut self, sp: u32, matrix: u32, out: u32, transform: u32) {
-        crate::step::entities::op(self.host, sp, matrix, Op::FetchX { out, arg: transform });
+    fn fetch_x(&mut self, _sp: u32, matrix: u32, out: u32, transform: u32) {
+        let done = crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, transform, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
-    fn combine(&mut self, sp: u32, desc: u32, point: u32, transform: u32) {
-        crate::step::entities::op(self.host, sp, desc, Op::Combine { a: point, b: transform });
+    fn combine(&mut self, _sp: u32, desc: u32, point: u32, transform: u32) {
+        use crate::entities::store::EntityStore;
+        self.mem.store_pair(desc, point, transform);
     }
 
-    fn combine_twin(&mut self, sp: u32, desc: u32, point: u32, transform: u32) {
-        crate::step::entities::op(self.host, sp, desc, Op::Combine { a: point, b: transform });
+    fn combine_twin(&mut self, _sp: u32, desc: u32, point: u32, transform: u32) {
+        use crate::entities::store::EntityStore;
+        self.mem.store_pair(desc, point, transform);
     }
 
-    fn compose(&mut self, sp: u32, transform: u32, point: u32, other: u32, out: u32) {
-        crate::step::entities::op(self.host, sp, transform, Op::ComposeA { src: point, o2: other, out });
+    fn compose(&mut self, _sp: u32, transform: u32, point: u32, other: u32, out: u32) {
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, transform, row, other, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
-    fn compose_normal(&mut self, sp: u32, transform: u32, point: u32, other: u32, out: u32) {
-        crate::step::entities::op(self.host, sp, transform, Op::ComposeB { src: point, o2: other, out });
+    fn compose_normal(&mut self, _sp: u32, transform: u32, point: u32, other: u32, out: u32) {
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        let done = crate::step::entities::compose_b(self.host, &mut self.mem, transform, row, other, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
@@ -302,7 +311,8 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
     }
 
     fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) {
-        crate::step::entities::op(self.host, self.sp - 12, matrix, Op::FetchX { out, arg: t });
+        let done = crate::step::entities::fetch_x(self.host, self.mem, matrix, t, out);
+        crate::step::entities::store_row(self.host, self.mem, out, done);
     }
 
     fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool {
@@ -324,12 +334,16 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
 
     fn compose(&mut self, transform: u32, point: u32, out: u32) {
         let identity = self.mem.u32(layout::IDENTITY_WORKER_SLOT);
-        crate::step::entities::op(self.host, self.sp - 0x10, transform, Op::ComposeA { src: point, o2: identity, out });
+        let row = crate::step::entities::load_row(self.host, self.mem, point);
+        let done = crate::step::entities::compose_a(self.host, self.mem, transform, row, identity, out);
+        crate::step::entities::store_row(self.host, self.mem, out, done);
     }
 
     fn compose_normal(&mut self, transform: u32, point: u32, out: u32) {
         let identity = self.mem.u32(layout::IDENTITY_WORKER_SLOT);
-        crate::step::entities::op(self.host, self.sp - 0x10, transform, Op::ComposeB { src: point, o2: identity, out });
+        let row = crate::step::entities::load_row(self.host, self.mem, point);
+        let done = crate::step::entities::compose_b(self.host, self.mem, transform, row, identity, out);
+        crate::step::entities::store_row(self.host, self.mem, out, done);
     }
 }
 

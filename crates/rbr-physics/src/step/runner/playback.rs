@@ -118,9 +118,13 @@ impl Playback {
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
         self.runner.with_frame(STEP_FORWARD, &entry, || {
-            let args = [car + 0x220, car, scratch];
-            let [a, b, c] = args;
-            crate::step::entities::op(self.runner.host(), 0, frame, crate::step::entities::Op::Mb560 { a, b, c });
+            let host = self.runner.host();
+            host.with_image(&mut |mem| {
+                let row = crate::step::entities::load_row(host, mem, car + 0x220);
+                let done = crate::step::entities::mb560(host, mem, frame, row, car, scratch);
+                crate::step::entities::store_row(host, mem, scratch, done);
+                None
+            });
         });
         self.runner.held_changed();
         mem.f32s(scratch)

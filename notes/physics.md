@@ -392,16 +392,15 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   calls in place would land elsewhere on the stack), `CopyCF30`, `M3D030` (boot's first step only, before the car's
   lift), `E45_M1980`, `ResetOutputs`/`UpdateAndReset` (`CWheel::Vf28` never runs in a step; `Runner::reset_strut_dampers`
   is the held reset), `VfE070` (writes the definition) and the hinge's walks and detaches.
-- Entities' matrix and pair-walk ops (map in "Entities"): `entities::{op, Op}` (`Op::{Mb560, ComposeA, ComposeB, FetchX,
-  FetchY, Combine, CopyBlocks}`, `rbr-step/src/entities/matrices.rs`) carry the stack words as values with the receiver;
-  on held state `op` runs them on the image `Host::with_image` lends, no call, no frame. The bindings (`mb560_run`, ...)
-  are the per-call adapter over the same `run`. The tree walks run as Rust calls at the call's entry esp
+- Entities' matrix and pair-walk ops (map in "Entities"): `entities::{compose_a, compose_b, mb560, fetch_x, fetch_y,
+  copy_blocks}` (`rbr-step/src/entities/matrices.rs`) carry rows as `Vec4` values in and out, with the receiver and
+  the destination's address (named only for the passage test's range); no call, no frame, no `Mem` clone. The walk
+  models every passage on held state (inventory: no back-out on the recorded drives); an unmodelled passage panics.
+  `Combine` is a direct `store_pair`. The tree walks run as Rust calls at the call's entry esp
   (`entities::walk_at`, `EntityWalk::{Gated, Integrate, PreOrder, Name}`: `CEntity::Vf40`, `E43_Walk1F0`, `E43Vf20`,
   `Vf48`, `Vf58`, `Vf5C`, `Vf64`, `Vf6C`), `CBody::CState::Unk44` (`collision::reset_state_at`),
   `E38RaySeeds`/`E38RayClear` (`collision::{ray_seeds_at, ray_clear_at}`) and `CollideInit` (`entities::collide_init`).
-  Back out to the walk in place (same result): a frame hook, gate or owner slot not in `entities::layout::passage`
-  (an unknown owner; a car body's scatter with its gate set), an output on the pose words the owner's loop reads,
-  overlapping rows, more than 16 rows (14 in the contact loops), a grid of more than 30 boxes.
+  `route_pair_grids_at` (WB410) stays a boundary entry at its caller's `sp`.
 - The cell grid: `E45_M40C0` reads `LookupTwin`'s link from the held `CellTable` (`collision::held_cell_link`; a cell
   with no link block yet goes through the binding, which allocates through the stand-in and fills the held slot);
   `E45_M40C0`, `E45_M46A0`, `M_D760X`, `CColGrid::SyncGrid`, `E37GridOps::M6610` and `CLink::Unlink` (0x47d160) run in

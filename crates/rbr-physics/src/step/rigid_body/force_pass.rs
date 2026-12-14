@@ -10,7 +10,7 @@ use crate::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
 use super::{with_solids, COLLECT_OBJECT, WALKER};
-use crate::step::entities::{dispatch, Op};
+use crate::step::entities::dispatch;
 use crate::step::events::Event as StepEvent;
 use crate::step::{aligned_frame, Host};
 
@@ -52,9 +52,10 @@ impl ResponseHost for ResponseCalls<'_> {
     fn compose(&mut self, parent: u32, _point: Vec4) -> Vec4 {
         let output = self.frame + 0x10;
         let walker = self.mem.u32(WALKER);
-        let op = Op::ComposeA { src: self.point, o2: parent, out: output };
-        crate::step::entities::op(self.host, self.frame.wrapping_sub(16), walker, op);
-        Vec4::load(&self.mem, output)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, self.point);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, row, parent, output);
+        crate::step::entities::store_row(self.host, &mut self.mem, output, done);
+        done
     }
 
     fn parent_transform(&mut self, parent: u32, value: Vec4) -> Vec4 {
@@ -62,13 +63,9 @@ impl ResponseHost for ResponseCalls<'_> {
         let output = self.frame + 0x30;
         let walker = self.mem.u32(WALKER);
         value.store(&mut self.mem, input);
-        crate::step::entities::op(
-            self.host,
-            self.frame.wrapping_sub(16),
-            parent,
-            Op::Mb560 { a: input, b: walker, c: output },
-        );
-        Vec4::load(&self.mem, output)
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output);
+        crate::step::entities::store_row(self.host, &mut self.mem, output, done);
+        done
     }
 }
 
@@ -160,10 +157,11 @@ impl BodyCalls for Calls<'_> {
         let walker = self.mem.u32(WALKER);
         let out = match self.transforms {
             Transforms::List => {
-                let src = self.put(SRC, v);
+                self.put(SRC, v);
                 let out = self.temp + DST;
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-                crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a: src, b: body, c: out });
+                let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, body, out);
+                crate::step::entities::store_row(self.host, &mut self.mem, out, done);
                 out
             }
             Transforms::Force(k) => {
@@ -172,8 +170,9 @@ impl BodyCalls for Calls<'_> {
                 let src = self.frame + 0x30 + 0x10 * k;
                 v.store(&mut self.mem, src);
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-                crate::step::entities::op(self.host, self.frame - 0x10, body, Op::Mb560 { a: src, b: walker, c: out });
-                return with_solids(self.host, &mut self.mem, |s| s.row(out));
+                let done = crate::step::entities::mb560(self.host, &mut self.mem, body, v, walker, out);
+                crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+                return done;
             }
         };
         Vec4::load(&self.mem, out)
