@@ -239,10 +239,10 @@ pub struct ModelEngineIn {
     pub engine_temperature: f32,
 }
 
-/// `CDrive::Step1E0` on the held drive at `drive`: the drive's step, with the gear change's payload at `payload_at`.
-pub fn step_drive<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32, payload_at: u32) {
+/// `CDrive::Step1E0` on the held drive at `drive`: the drive's step, with its nested calls placed at `esp` (the gear change's payload is a value).
+pub fn step_drive<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32, esp: u32) {
     env.ran_direct();
-    let mut calls = Step1Calls { typed, mem: mem.clone(), env, this: drive, payload_at };
+    let mut calls = Step1Calls { typed, mem: mem.clone(), env, this: drive, esp };
     let scale = typed.defs.ngp().drive_scale;
     on_drive(typed, mem, drive, |d| layout::step_drive(&mut calls, d, dt, scale));
 }
@@ -252,7 +252,7 @@ struct Step1Calls<'a, E> {
     mem: Mem,
     env: &'a mut E,
     this: u32,
-    payload_at: u32,
+    esp: u32,
 }
 
 /// `E39_MatVec` on values: the four columns of `m` (16 bytes each as stored) times `v`, lane by lane in the
@@ -298,9 +298,8 @@ impl<E: DriveStepEnv> GearHost for Step1Calls<'_, E> {
 impl<E: DriveStepEnv> DriveStepHost for Step1Calls<'_, E> {
     fn car_forwarder(&mut self, car: u32, dt: f32, speed: f32) -> f64 {
         let engine = crate::car_body::layout::engine_at(car);
-        let esp = (self.payload_at - 0x1000) & !0xf;
-        let torque =
-            engine_wrapper(self.typed, &mut self.mem, self.env, engine, esp, dt, speed).expect("NGP engine wrapper");
+        let torque = engine_wrapper(self.typed, &mut self.mem, self.env, engine, self.esp, dt, speed)
+            .expect("NGP engine wrapper");
         self.env.ran_direct();
         torque
     }

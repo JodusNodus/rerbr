@@ -43,9 +43,10 @@ impl<S: CarStore> ControlsCalls<S> for Car<'_> {
     }
 
     fn drive_step(&mut self, mem: &mut S, car: u32, dt: f32) {
-        let payload_at = self.scratch + SEND;
+        // The drive's nested calls enter 0x1000 below the car's send slot, as the original's did.
+        let esp = (self.scratch + SEND - 0x1000) & !0xf;
         let mut env = DriveEnv(self.host);
-        driveline::step_drive(&self.host.typed(), mem.mem_mut(), &mut env, layout::drive_at(car), dt, payload_at);
+        driveline::step_drive(&self.host.typed(), mem.mem_mut(), &mut env, layout::drive_at(car), dt, esp);
     }
 
     fn entity_step(&mut self, _mem: &mut S, car: u32, dt: f32) {
