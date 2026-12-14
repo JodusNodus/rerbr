@@ -201,6 +201,87 @@ pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f6
     out
 }
 
+/// A corner is watched where the road turns at least this far (degrees) over [`TURN_OVER`] m: a hairpin or a tight
+/// bend (a radius under about 35 m).
+const TURN_MIN: f64 = 50.;
+const TURN_OVER: f64 = 30.;
+/// Watched corners stand at least this far apart (m), and this far from the start and the finish.
+const CORNER_APART: f64 = 300.;
+const CORNER_ENDS: f64 = 120.;
+/// The inside's tape stands this far outside the paved edge (m) and reaches this far either side of the apex.
+const CORNER_TAPE: (f64, f64) = (3., 15.);
+
+/// The tight corners' spectators and straw (Spa Rally's hairpins, the event's photos): a taped crowd on the inside
+/// with a marshal, square bales on the outside past the apex. `start` and `finish` keep their zones free; a corner
+/// whose inside `edits` already furnish keeps its bales only.
+pub fn corners(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f64>, edits: &Edits) -> Furniture {
+    let mut out = Furniture::default();
+    let (first, last) = (line.at[0], line.at[line.at.len() - 1]);
+    let heading = |s: f64| {
+        let d = line_dir(line, s.clamp(first, last));
+        d[1].atan2(d[0])
+    };
+    // The turn (left positive) over the window about `s`, summed in 2 m steps so a hairpin's half turn is not wrapped.
+    let turn = |s: f64| {
+        let steps = (TURN_OVER / 2.) as usize;
+        let at = |k: usize| heading(s - TURN_OVER / 2. + TURN_OVER * k as f64 / steps as f64);
+        let pi = std::f64::consts::PI;
+        (1..=steps).map(|k| (at(k) - at(k - 1) + pi).rem_euclid(2. * pi) - pi).sum::<f64>().to_degrees()
+    };
+    let near_end = |s: f64| [start, finish].iter().flatten().any(|&e| (s - e).abs() < CORNER_ENDS);
+    let mut found: Vec<(f64, f64)> = Vec::new();
+    let mut s = first + TURN_OVER;
+    while s < last - TURN_OVER {
+        let t = turn(s);
+        if t.abs() >= TURN_MIN && !near_end(s) {
+            found.push((s, t));
+        }
+        s += 2.;
+    }
+    // The sharpest first, each keeping the others off its stretch.
+    found.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()).then(a.0.total_cmp(&b.0)));
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    for c in found {
+        if kept.iter().all(|k| (k.0 - c.0).abs() >= CORNER_APART) {
+            kept.push(c);
+        }
+    }
+    kept.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let beside = |s: f64, right: f64, off: f64| {
+        let (p, t, w) = station(line, half, s.clamp(first, last));
+        let o = [t[1] * right, -t[0] * right];
+        ([p[0] + o[0] * (w + off), p[1] + o[1] * (w + off)], o)
+    };
+    for (apex, t) in kept {
+        // A left turn's inside is on the left.
+        let inside = if t > 0. { -1. } else { 1. };
+        // Bales on the outside from the apex on, the long side to the road.
+        for k in 0..3 {
+            let (p, o) = beside(apex + 3. * k as f64, -inside, 1.5);
+            out.props.push(rally("bale_square", p, [-o[0], -o[1]]));
+        }
+        let (spot, o) = beside(apex, inside, CORNER_TAPE.0 + 1.5);
+        if furnished(edits, spot, 20.) {
+            out.hand += 1;
+            continue;
+        }
+        let (from, to) = (apex - CORNER_TAPE.1, apex + CORNER_TAPE.1);
+        out.fences
+            .push(tape((0..=6).map(|k| beside(from + (to - from) * k as f64 / 6., inside, CORNER_TAPE.0).0).collect()));
+        let seed = place_seed(spot[0], spot[1]);
+        let count = 6 + (hash(seed, 71) * 14.) as usize;
+        out.props.push(rally(&format!("crowd_{count}"), spot, [-o[0], -o[1]]));
+        let (post, o) = beside(apex - CORNER_TAPE.1 + 1., inside, CORNER_TAPE.0 + 0.8);
+        out.props.push(rally("marshal", post, [-o[0], -o[1]]));
+        if hash(seed, 72) < 0.5 {
+            let (cam, o) = beside(apex + CORNER_TAPE.1 - 2., inside, CORNER_TAPE.0 + 1.);
+            out.props.push(rally("photographer", cam, [-o[0], -o[1]]));
+        }
+        out.closed += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +351,51 @@ mod tests {
         assert!((12..=34).contains(&crowds), "{crowds}");
         assert_eq!(f.props, junctions(&roads, &Edits::default()).props);
         assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()), "every id is a rally item");
+    }
+
+    /// East 300 m along n = 0, a left hairpin of radius 12 m about (300, 12), back west 300 m along n = 24; 1 m points.
+    fn hairpin() -> Line {
+        let mut points = Vec::new();
+        for k in 0..300 {
+            points.push([f64::from(k), 0., 0.]);
+        }
+        for k in 0..38 {
+            let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * f64::from(k) / 38.;
+            points.push([300. + 12. * a.cos(), 12. + 12. * a.sin(), 0.]);
+        }
+        for k in 0..300 {
+            points.push([300. - f64::from(k), 24., 0.]);
+        }
+        let mut at = vec![0.];
+        for w in points.windows(2) {
+            at.push(at[at.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+        }
+        let n = points.len();
+        Line { points, at, width: vec![6.; n] }
+    }
+
+    #[test]
+    fn a_hairpin_gets_a_taped_crowd_inside_and_bales_outside() {
+        let line = hairpin();
+        let half = vec![3.; line.at.len()];
+        let f = corners(&line, &half, None, None, &Edits::default());
+        assert_eq!(f.closed, 1, "one corner: the straights are not watched");
+        let mid = [300., 12.];
+        let from_mid = |p: &Prop| (p.e - mid[0]).hypot(p.n - mid[1]);
+        let bales: Vec<&Prop> = f.props.iter().filter(|p| id(p) == "rally/bale_square").collect();
+        assert_eq!(bales.len(), 3);
+        // Outside: past the paved edge (12 + 3 m from the middle), inside: within the inner edge (9 m).
+        assert!(bales.iter().all(|p| from_mid(p) > 15.5), "{bales:?}");
+        let crowd = f.props.iter().find(|p| id(p).starts_with("rally/crowd_")).expect("a crowd");
+        assert!(from_mid(crowd) < 9. - 3., "{crowd:?}");
+        assert!(f.fences[0].line.iter().all(|p| ((p[0] - mid[0]).hypot(p[1] - mid[1]) - 6.).abs() < 0.5));
+        assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
+        // Near the start, or furnished by hand, the crowd is left out.
+        assert!(corners(&line, &half, Some(310.), None, &Edits::default()).props.is_empty());
+        let mut edits = Edits::default();
+        edits.props.push(rally("crowd_20", [300., 12.], [0., -1.]));
+        let hand = corners(&line, &half, None, None, &edits);
+        assert_eq!((hand.closed, hand.hand, hand.props.len()), (0, 1, 3));
     }
 
     #[test]

@@ -1206,10 +1206,18 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 crate::rallyauto::controls(&line, &half, ends[0].then_some(start), ends[1].then_some(finish));
             auto.props.extend(controls.props);
             auto.fences.extend(controls.fences);
+            let mut so_far = merged.clone();
+            so_far.props.extend(auto.props.iter().cloned());
+            so_far.fences.extend(auto.fences.iter().cloned());
+            let corners =
+                crate::rallyauto::corners(&line, &half, ends[0].then_some(start), ends[1].then_some(finish), &so_far);
+            auto.props.extend(corners.props);
+            auto.fences.extend(corners.fences);
             say!(
-                "rally furniture: {} side roads closed with a tape ({} left to the edits' own), {} props and {} tapes added",
+                "rally furniture: {} side roads closed with a tape ({} left to the edits' own), {} corners watched, {} props and {} tapes added",
                 auto.closed,
                 auto.hand,
+                corners.closed,
                 auto.props.len(),
                 auto.fences.len()
             );
