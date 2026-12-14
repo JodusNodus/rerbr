@@ -419,7 +419,7 @@ strut, cg height) holds NGP's own figures, which a filled core would put in plac
 - gives NGP our values where it has the slot: mass, inertia, the torque table (x the base's `MaxTorque` ratio), gears and final drive
   (tooth counts, so ratios to 0.2 %), springs, dampers, bump stops and the rear roll bar at the same wheel rate (`at_the_wheel` divides a
   source's element rates by its own motion ratio squared; an AC car's is 1), the beam as NGP's roll bar (`beam_as_bar`);
-- keeps the base pack's: suspension geometry and frame (cg height 0.28 in its frame), thermal and wear data, bump stop lengths, clutch and
+- keeps the base pack's: suspension geometry and frame (cg height 0.28 in its frame: the pack's frame origin is 0.2586 m over the ground at its init pose and the static sag is a result of its strut run, not a key, so our ground-referenced 0.47 m has no value to take; `ct` rest: NGP's Golf stands 0.4455 m, ours 0.4677 m, 2 cm), thermal and wear data, bump stop lengths, clutch and
   shift times, brake pads, tyre grip, lights.
 `frozen_namespace` renders the namespace once and the folder's `car.json` keeps it as plain text.
 

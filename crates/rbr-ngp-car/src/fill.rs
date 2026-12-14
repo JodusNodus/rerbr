@@ -1845,3 +1845,57 @@ mod adapter_tests {
         assert!(fill_ngp(&mut car, &[]).unwrap_err().contains("already has an ngp namespace"));
     }
 }
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use rbr_car_spec::parts::SuspensionKind;
+
+    fn car(ratio: Option<f64>) -> Car {
+        let mut car = Car::new("t");
+        for w in 0..4 {
+            car.suspension[w].motion_ratio_at_init = ratio;
+            car.corners[w].spring_rate = Some(90000.0);
+            car.corners[w].bump_damping = Some(8000.0);
+            car.corners[w].bump_stop_rate = Some(80000.0);
+        }
+        car.axles[0].anti_roll_bar = Some(17000.0);
+        car
+    }
+
+    /// The core's rates are the element's: the fill's source states them at the wheel, `k / MR^2`, so NGP's strut at its
+    /// own ratio gives the same wheel rate.
+    #[test]
+    fn a_sources_element_rates_go_to_the_fill_at_the_wheel() {
+        let c = at_the_wheel(car(Some(1.2)));
+        assert!((c.corners[0].spring_rate.unwrap() - 90000.0 / 1.44).abs() < 1e-9);
+        assert!((c.corners[3].bump_damping.unwrap() - 8000.0 / 1.44).abs() < 1e-9);
+        assert!((c.corners[1].bump_stop_rate.unwrap() - 80000.0 / 1.44).abs() < 1e-9);
+        assert!((c.axles[0].anti_roll_bar.unwrap() - 17000.0 / 1.44).abs() < 1e-9);
+        assert_eq!(c.axles[1].anti_roll_bar, None);
+    }
+
+    /// A ratio of 1 (an AC car's rates are at the wheel) or none stated leaves the rates as they are.
+    #[test]
+    fn a_unit_or_missing_ratio_changes_nothing() {
+        for ratio in [Some(1.0), None] {
+            assert_eq!(at_the_wheel(car(ratio)), car(ratio));
+        }
+    }
+
+    /// The beam is the roll bar NGP's pack has: `K_t / track^2 x MR^2`, over a separate bar's rate; the core keeps the two apart.
+    #[test]
+    fn a_twist_beam_axle_is_ngps_roll_bar_in_the_export() {
+        let mut c = car(Some(1.18));
+        c.axle_geometry[1].kind = Some(SuspensionKind::TwistBeam);
+        c.axle_geometry[1].beam_torsional_stiffness = Some(20000.0);
+        c.axle_geometry[1].track = Some(1.422);
+        let bar = 20000.0 / (1.422 * 1.422) * 1.18 * 1.18;
+        let with = crate::beam_as_bar(&c);
+        assert!((with.axles[1].anti_roll_bar.unwrap() - bar).abs() < 1e-6);
+        assert_eq!(with.axles[0].anti_roll_bar, Some(17000.0), "the front keeps its bar");
+        assert_eq!(c.axles[1].anti_roll_bar, None, "the core is not changed");
+        c.axles[1].anti_roll_bar = Some(5000.0);
+        assert!((crate::beam_as_bar(&c).axles[1].anti_roll_bar.unwrap() - bar - 5000.0).abs() < 1e-6);
+    }
+}
