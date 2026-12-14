@@ -85,9 +85,9 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   interactive props, the GPU grass, a draw testing no depth, or a mesh with no bounds; instanced meshes carry their
   placements' union box. Exact by construction (a culled draw's fragments all fail against the laid depth): 41M,
   352-Passo Valle, 580-Helette and the AC Joux Verte conversion at 1080p, `RBR_OCCLUSION` off against on, 0 differing
-  pixels (AE 0, byte-identical) while 1958 of 2982 draws (844k of 1539k triangles) were culled at Helette and 760 of
-  1201 (702k of 853k) at Joux Verte; the scene span there 4.74/4.61 to 3.61/3.10 ms (two `--profile` pairs, RX 9060 XT
-  class machine shared with other work). Not run on Metal; the unmasked split is dead code while the sun's mask is
+  pixels (AE 0, byte-identical) while 1951 of 2966 draws (844k of 1538k triangles) were culled at Helette and 760 of
+  1201 (702k of 853k) at Joux Verte; the scene span there 4.34/3.65 to 3.16/3.20 ms (two `--profile` pairs on the
+  fixed cascades base, machine shared with other work). Not run on Metal; the unmasked split is dead code while the sun's mask is
   always on, so only the masked path is exercised.
   Cost at 4K (2026-11-06, RX 9060 XT, offscreen, medians of 3 interleaved; LA wet 127 quattro chase, LAc its cockpit,
   B 450 heavy rain 131 cockpit, dry 21 chase): the composite writes the frame with its reflection in one pass (no copy
