@@ -11,7 +11,7 @@ use super::engine_definition::{
 };
 use super::engine_objects::{EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 
-use crate::engine_driveline::store::EngineStore;
+use crate::engine_driveline::store::EngineTables;
 use crate::engine_driveline::{engine, sim};
 use crate::fpu;
 use crate::math::le_or_unordered;
@@ -28,7 +28,7 @@ const CYCLE_FACTOR: f32 = 20.371_832;
 /// key, then the value) takes the key `y` plus the definition's lane word for `x` (`+0x108+0x40 x`). When that key
 /// is below the entry's old key, the entry is reset by the host first, and the change is taken from the reset value.
 /// The host writes the entry, so the old value is read again after the call.
-pub fn intake_entry_update<S: EngineStore>(
+pub fn intake_entry_update<S: EngineTables>(
     host: &mut impl engine::IntakeResetHost,
     mem: &mut S,
     this: u32,
@@ -57,7 +57,7 @@ pub fn intake_entry_update<S: EngineStore>(
 /// the entries divided by the delta. Then the misfire roll, the sound (`Emit`), the torque sum, the two averages at
 /// `+0x210` and `+0x220`, the graphs (when the options' bit 0x200 is set), and `Sim8890` and `Sim8B20` on every tenth and
 /// twentieth cycle. Returns the sum `g9 + b` the asm leaves in st0 (the reference C++ says `b`).
-pub fn engine_step<S: EngineStore>(
+pub fn engine_step<S: EngineTables>(
     host: &mut impl engine::EngineStepHost,
     mem: &mut S,
     this: u32,
@@ -191,7 +191,7 @@ fn magnitude(v: f32) -> f32 {
 /// `CEngine::Sim80D0` (0x5180d0, thiscall `(i)`): the table entry `i` (`state+0x88+0x38 i`) is recomputed from the
 /// damper, the torque curve and the rev gate, then slot `i` rolls (`slot_roll`). Returns that roll's eax. The asm takes
 /// an unordered compare as true (`le_or_unordered`), which only matters for NaN.
-pub fn intake_state_reset<S: EngineStore>(mem: &mut S, this: u32, i: u32, tuning: &EngineTuning) -> u32 {
+pub fn intake_state_reset<S: EngineTables>(mem: &mut S, this: u32, i: u32, tuning: &EngineTuning) -> u32 {
     let objects = EngineObjects::at(mem, this);
     let (d, s, o) = (objects.def, objects.state, objects.options);
     let inlet = InletDef::load(mem, d);
@@ -330,7 +330,14 @@ pub fn intake_state_reset<S: EngineStore>(mem: &mut S, this: u32, i: u32, tuning
 
 /// `CEngine::SimE060` (0x50e060, thiscall): the smoothed damper step (`engine::smooth_damper`) on the blend table at
 /// `table` and the block at `block_at` (name ours). `abc` is the key, the ratio and the scale; `dt` is the step. Returns the `g`.
-pub fn smooth_damper<S: EngineStore>(mem: &mut S, this: u32, abc: [f32; 3], table: u32, dt: f32, block_at: u32) -> f32 {
+pub fn smooth_damper<S: EngineTables>(
+    mem: &mut S,
+    this: u32,
+    abc: [f32; 3],
+    table: u32,
+    dt: f32,
+    block_at: u32,
+) -> f32 {
     let objects = EngineObjects::at(mem, this);
     let table = mem.blend_table(table);
     let mut block = DamperBlocks::load_blend_terms(mem, block_at);
@@ -344,7 +351,7 @@ pub fn smooth_damper<S: EngineStore>(mem: &mut S, this: u32, abc: [f32; 3], tabl
 /// `CEngine::SimE1F0` (0x50e1f0, thiscall): the solved damper step (`engine::solve_damper`) on the table at `table`
 /// and the relaxation block at `block_at` (name ours). `ab` is the key and the ratio; `dt` is the step. Returns the output. NGP
 /// retargets its `DamperSolve` (0x50e2f8) to the wrapper that solves against the air pressure.
-pub fn solve_damper<S: EngineStore>(
+pub fn solve_damper<S: EngineTables>(
     mem: &mut S,
     this: u32,
     ab: [f32; 2],
@@ -368,7 +375,7 @@ pub fn solve_damper<S: EngineStore>(
 /// energy over the definition's inertia (x87), clamped to 0..20943.951, or 0 when the energy is not positive. Returns eax:
 /// the definition's pointer when the energy is positive, the state's otherwise. The C++ and asm agree; NaN inputs
 /// take the other branch here where the original's unordered compares do (not reproduced).
-pub fn turbo_energy_step<S: EngineStore>(mem: &mut S, this: u32, x: f32, tuning: &EngineTuning) -> u32 {
+pub fn turbo_energy_step<S: EngineTables>(mem: &mut S, this: u32, x: f32, tuning: &EngineTuning) -> u32 {
     let air = tuning.air;
     let pressure = air.pressure;
     let objects = EngineObjects::at(mem, this);
@@ -448,7 +455,7 @@ pub fn turbo_energy_step<S: EngineStore>(mem: &mut S, this: u32, x: f32, tuning:
 /// twice), and adds the step to `this+0x58`. Its lerp is `InitRealLerp` (0x50f010): `(b - a) * c + a`
 /// with `a = def+0x27ac`, `b = def+0x27bc` and `c` the options' `1 - level` (`level` at `+0x54`) rounded to f32 (the x87 store). Returns the
 /// `eax` the original leaves: the options block when the gate is off, else the state.
-pub fn overheat_step<S: EngineStore>(mem: &mut S, this: u32, x: f32) -> u32 {
+pub fn overheat_step<S: EngineTables>(mem: &mut S, this: u32, x: f32) -> u32 {
     let objects = EngineObjects::at(mem, this);
     let (s, o) = (objects.state, objects.options);
     if mem.u32(o + 0x48) == 0 {
@@ -498,7 +505,7 @@ pub fn overheat_step<S: EngineStore>(mem: &mut S, this: u32, x: f32) -> u32 {
 
 /// `CEngine::SimE370` (0x50e370, thiscall `(a)`): the crank step at time `a`. Returns the cycle count and the delta the
 /// original stores through its two out pointers.
-pub fn crank_tick<S: EngineStore>(mem: &mut S, this: u32, a: f32) -> (i32, f32) {
+pub fn crank_tick<S: EngineTables>(mem: &mut S, this: u32, a: f32) -> (i32, f32) {
     let objects = EngineObjects::at(mem, this);
     let mut state = EngineState::load(mem, objects.state);
     let out = engine::crank_tick(&mut state, a);
@@ -508,7 +515,7 @@ pub fn crank_tick<S: EngineStore>(mem: &mut S, this: u32, a: f32) -> (i32, f32) 
 
 /// `CEngine::SimE520` (0x50e520, thiscall `(a)`): the misfire roll at `a` (`engine::misfire_roll`) (name ours). The LCG word is
 /// the options block's, and a misfire sets the engine's level.
-pub fn misfire_roll<S: EngineStore>(mem: &mut S, this: u32, a: f32) {
+pub fn misfire_roll<S: EngineTables>(mem: &mut S, this: u32, a: f32) {
     let objects = EngineObjects::at(mem, this);
     let seed_at = mem.u32(objects.options);
     let mut seed = mem.u32(seed_at);
@@ -524,7 +531,7 @@ pub fn misfire_roll<S: EngineStore>(mem: &mut S, this: u32, a: f32) {
 }
 
 /// `CEngine::SimE660` (0x50e660, thiscall `(a)`, st0): the torque sum at `a`.
-pub fn engine_torque<S: EngineStore>(mem: &mut S, this: u32, a: f32) -> f32 {
+pub fn engine_torque<S: EngineTables>(mem: &mut S, this: u32, a: f32) -> f32 {
     let objects = EngineObjects::at(mem, this);
     let def = LoadDef::load(mem, objects.def);
     let options = EngineOptions::load(mem, objects.options);
@@ -541,7 +548,7 @@ pub fn engine_torque<S: EngineStore>(mem: &mut S, this: u32, a: f32) -> f32 {
 /// it to (the host calls). Then `Sim8610` runs when `+0x28` is above the definition's `+0x2774`, both slots are clamped,
 /// and the engine's four outputs (`+0x198`, `+0x64`, `+0x68`, `+0x6c`) take the reciprocal of `x` times their terms.
 /// Returns the state, the `eax` the original leaves.
-pub fn heat_step<S: EngineStore>(
+pub fn heat_step<S: EngineTables>(
     host: &mut impl engine::CarWalkHost,
     mem: &mut S,
     this: u32,
@@ -593,7 +600,7 @@ pub fn heat_step<S: EngineStore>(
 
 /// `E43EngineSim::Sim8B20` (0x518b20, thiscall `(x)`, ret 4): the fuel and air terms from the abs-rpm term `Sim410`, and
 /// the throttle at `this+0x78` (name ours). Returns the options block, the `eax` the original leaves.
-pub fn fuel_air_terms<S: EngineStore>(mem: &mut S, this: u32, x: f32) -> u32 {
+pub fn fuel_air_terms<S: EngineTables>(mem: &mut S, this: u32, x: f32) -> u32 {
     let objects = EngineObjects::at(mem, this);
     let (d, s, o) = (objects.def, objects.state, objects.options);
     let abs_term = abs_rpm_term(mem, this);

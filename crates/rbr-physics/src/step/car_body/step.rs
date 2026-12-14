@@ -307,7 +307,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
 
     /// `CDrive::Get4540` on the held drive (a leaf on the drive's state, [`Host::ran_direct`]; [`HELD`]).
     fn drive_speed(&mut self, mem: &mut S, drive: u32) -> f32 {
-        use crate::engine_driveline::{drive, store::DriveStore};
+        use crate::engine_driveline::drive;
         let typed = self.host.typed();
         assert!(driveline::is_held(&typed, drive), "{HELD}");
         self.host.ran_direct();
@@ -324,7 +324,6 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     fn drive_engine_speed(&mut self, mem: &mut S, drive: u32) -> u32 {
-        use crate::engine_driveline::store::DriveStore;
         driveline::on_drive(&self.host.typed(), mem.mem_mut(), drive, |d| d.state().engine_speed.to_bits())
     }
 
@@ -569,7 +568,8 @@ impl RetireCheckCalls for Car<'_> {
                 crate::engine_driveline::layout::engine_running(e, engine) != 0
             })
         };
-        crate::engine_driveline::layout::drive_gate(&self.mem, obj, engine_on)
+        let car = crate::engine_driveline::layout::car::drive_car(&typed, &self.mem, obj);
+        crate::engine_driveline::layout::drive_gate(&self.mem, obj, car, engine_on)
     }
 
     fn engine_test(&mut self, obj: u32) -> u32 {

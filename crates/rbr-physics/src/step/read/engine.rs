@@ -50,6 +50,21 @@ pub fn drive_engine_speed(runner: &Runner) -> f32 {
     state(runner, |s| s.drive().engine_speed)
 }
 
+/// The drive's ratio ring's newest entry: the engine wrapper's last answer as the drive step took it
+/// (`drive_step::ratio_input`).
+pub fn ratio_ring_newest(runner: &Runner) -> f32 {
+    use crate::engine_driveline::layout::{ratio_ring_at, RatioRing};
+    use crate::store::Value;
+    state(runner, |s| {
+        let drive = drive_at(s.car);
+        let ring = match s.held.filter(|t| t.car.drive.is(drive)) {
+            Some(t) => t.car.drive.view(&mut s.mem).ratio_ring(),
+            None => RatioRing::load(&s.mem, ratio_ring_at(DriveObjects::at(&s.mem, drive).state)),
+        };
+        ring.values[ring.index as usize]
+    })
+}
+
 /// The car's VCU definition.
 fn vcu_def(s: &State) -> VcuDef {
     let def = s.mem.u32(scratch_at(s.car));
