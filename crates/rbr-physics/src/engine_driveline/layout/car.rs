@@ -170,7 +170,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         .own
         .read(car, car_slot::forward_speed)
         .unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at));
-    let air_temperature = ngp::data_f32(mem, 0x1017_1adc);
+    let air_temperature = typed.air.atmosphere().temperature;
     let own_input = x == curve_input_at(drive);
     let image_input = (!own_input).then(|| CurveInput::load(mem, x));
     let dt_f = f32::from_bits(dt);
@@ -415,8 +415,6 @@ impl<E: DriveStepEnv> FreeWheelHost for WheelCalls<'_, E> {
 const SPEED_RING: u32 = 0x1017_67b0;
 const IDLE_TABLE: u32 = 0x1017_67e8;
 const TABLE_LOOKUP: u32 = 0x1004_a700;
-const AIR_PRESSURE: u32 = 0x1017_1ad8;
-const AIR_TEMPERATURE: u32 = 0x1017_1adc;
 /// `E43PairWalk::MFc00` (0x519c00), the car's slot 12 identity getter.
 const NODE_OF: u32 = 0x519c00;
 
@@ -507,7 +505,7 @@ fn engine_wrapper<E: DriveStepEnv>(
         env.engine_fire();
     }
     env.apply_atmosphere(mem, car);
-    let tuning = typed.defs.ngp().engine(mem);
+    let tuning = typed.defs.ngp().engine(typed.air.atmosphere());
     let mut calls = EngineSimCalls { typed, mem: mem.clone(), env, scratch: esp - 0x800, tuning };
     let r_value = on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, engine, dt, speed, &tuning));
     if !alive || !engine_running(typed, mem, engine) {
@@ -533,7 +531,7 @@ fn engine_wrapper<E: DriveStepEnv>(
         max_torque: typed.defs.ngp().viscous_gain,
         stall_speed: typed.defs.ngp().wrapper_stall_speed,
         idle_band: typed.defs.ngp().idle_band,
-        density: ngp::data_f32(mem, 0x1017_1ae0),
+        density: typed.air.atmosphere().density,
         friction_torque,
         damage: EngineDamage {
             parts: [0x8, 0x18, 0x28, 0x38].map(|o| mem.f32(health_at + o)),
@@ -558,8 +556,8 @@ fn engine_wrapper<E: DriveStepEnv>(
             throttle: i.throttle,
             shift_cut: i.shift_cooldown > 0.0,
             damage: ngp_engine::damage_factor(&i.damage),
-            pressure: ngp::data_f32(mem, AIR_PRESSURE),
-            temperature: ngp::data_f32(mem, AIR_TEMPERATURE),
+            pressure: typed.air.atmosphere().pressure,
+            temperature: typed.air.atmosphere().temperature,
             friction: i.friction_torque,
             stalled,
             engine_temperature,

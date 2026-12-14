@@ -154,6 +154,11 @@ pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
         if let Some(t) = held {
             t.car.tyres.borrow().lower(&mut mem);
             t.car.wheels.lower(&mut mem);
+            // The atmosphere and drag factor are retired from the image: lay the typed words over the captured
+            // `.data` block below, as the frame record lays its spans over.
+            for (at, word) in t.air.image_words() {
+                mem.set_u32(at, word);
+            }
         }
     });
     let mem = &mem;

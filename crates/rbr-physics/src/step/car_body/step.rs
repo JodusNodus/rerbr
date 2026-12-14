@@ -137,7 +137,7 @@ pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
     let esp = enter(host, 0);
     let host_frame = Frame::new(host, esp);
     let mut calls = car_calls_at(&host_frame, mem, esp);
-    let factor = super::drag_factor(mem);
+    let factor = super::drag_factor(host);
     on_car_in(&host_frame, mem, |m| forces::apply_forces(&mut calls, m, car, factor));
 }
 

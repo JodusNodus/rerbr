@@ -6,22 +6,16 @@ use crate::car_body::downforce::{downforce, DownforceIn, Path};
 use crate::car_body::layout::slot as car_slot;
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
-use crate::ngp::layout::address as ngp;
 use crate::step::rigid_body::{set_solid_word, solid_f32};
 use crate::step::Host;
 use crate::wheel::layout::ARM;
 
-/// The words `0x1004b5a0` stores, in [`crate::car_body::atmosphere::Atmosphere`]'s order.
-const ATMOSPHERE_OUT: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0];
-
-/// `0x1004b5a0`'s work for `car`. The height is the car solid's position as `host` holds it
+/// `0x1004b5a0`'s work for `car`: the air at its height, stored in the held typed state (`Typed::air`), never
+/// lowered to the image in a step. The height is the car solid's position as `host` holds it
 /// ([`crate::step::rigid_body::solid_f32`]).
 pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
     let a = atmosphere(solid_f32(host, m, car + 0x148));
-    let values = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
-    for (addr, v) in ATMOSPHERE_OUT.into_iter().zip(values) {
-        m.set_f32(ngp::at(addr).expect("hooked only with NGP"), v);
-    }
+    host.typed().air.set_atmosphere(a);
 }
 
 /// `0x10047040`'s work for `p`; returns its eax. With an aero model set ([`crate::step::models::Models`], ours), the file's
@@ -46,7 +40,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         damage: (dmg != 0).then(|| [m.u32(dmg + 0x3db4), m.u32(dmg + 0x3dbc)]),
         front,
         rear,
-        density: ngp::data_f32(m, 0x1017_1ae0),
+        density: host.typed().air.atmosphere().density,
         speed: read_car(host, m, car, car_slot::forward_speed),
         wheel_arms: wheels.map(|wheel| m.f32(wheel + ARM)),
         force_sum: solid_f32(host, m, car + 0x378),
@@ -69,7 +63,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     m.set_f32(car + 0x4ac, o.rear_force);
     set_solid_word(host, m, car + 0x378, o.force_sum.to_bits());
     set_solid_word(host, m, car + 0x310, o.moment_sum.to_bits());
-    m.set_f32(ngp::at(0x1017_147c).expect("hooked only with NGP"), o.drag_factor);
+    host.typed().air.set_drag_factor(o.drag_factor);
     match o.path {
         Path::NoDownforce => 8,
         Path::NoSpeed(direction) => direction as u32,
@@ -77,7 +71,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     }
 }
 
-/// The drag factor `CCar::DragAndSpinDamp` reads: NGP's `1017147c`.
-pub(crate) fn drag_factor(mem: &Mem) -> f32 {
-    ngp::data_f32(mem, 0x1017_147c)
+/// The drag factor `CCar::DragAndSpinDamp` reads: NGP's `1017147c`, in the held typed state.
+pub(crate) fn drag_factor(host: &dyn Host) -> f32 {
+    host.typed().air.drag_factor()
 }

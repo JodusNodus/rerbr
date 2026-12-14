@@ -14,6 +14,7 @@ use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine};
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
+use crate::ngp::layout::address::NgpAir;
 use crate::physics_core::layout::Core;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
@@ -34,6 +35,9 @@ pub struct Typed {
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
     /// on it.
     pub entities: Entities,
+    /// NGP's `.data` words a step writes (the atmosphere and the drag factor), lifted from the image once after
+    /// `ngp_init` and retired from it: a step reads and writes them here only.
+    pub air: NgpAir,
 }
 
 impl Typed {
@@ -45,7 +49,14 @@ impl Typed {
         let grid = car_typed.collision.links.bodies(mem);
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
-        Typed { car: car_typed, core: Core::lift(mem), stage, defs: Defs::lift(mem, car), entities }
+        Typed {
+            car: car_typed,
+            core: Core::lift(mem),
+            stage,
+            defs: Defs::lift(mem, car),
+            entities,
+            air: NgpAir::lift(mem),
+        }
     }
 
     /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
@@ -60,7 +71,7 @@ impl Typed {
         boot: CarBoot,
     ) -> Self {
         let car_typed = CarTyped::from_boot(collision, boot);
-        Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
+        Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities, air: NgpAir::lift(mem) }
     }
 
     /// Writes the car's and the entities' state that is not retired back to the image (the stage's is never
@@ -86,6 +97,7 @@ impl Typed {
         let mut retired = self.car.retired();
         retired.extend(self.core.owned());
         retired.extend(self.entities.owned());
+        retired.extend(self.air.retired());
         retired
     }
 
@@ -95,6 +107,7 @@ impl Typed {
         owned.extend(self.core.owned());
         owned.extend(self.entities.owned());
         owned.extend(self.stage.owned());
+        owned.extend(self.air.owned());
         owned
     }
 
