@@ -72,8 +72,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
         let out = self.esp + 4;
-        let sp = self.sp(4);
-        let ret = super::members::motion_probe_at(self.host, &mut self.mem, sp, car, out);
+        let ret = super::members::motion_probe_at(self.host, &mut self.mem, car, out);
         (ret, self.mem.u32(out))
     }
 
@@ -83,8 +82,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn assist(&mut self, car: u32, words: [u32; 3]) {
-        let sp = self.sp(12);
-        super::assist::assist_at(self.host, &mut self.mem, sp, car, words);
+        super::assist::assist_at(self.host, &mut self.mem, car, words);
     }
 }
 /// `UpdateSeed` on `car` as the host's call at `sp`; returns eax.

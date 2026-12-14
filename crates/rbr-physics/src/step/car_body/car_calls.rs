@@ -218,7 +218,7 @@ impl ProbeCalls for Car<'_> {
     fn sample_surface(&mut self, car: u32) -> Sample {
         let big = self.scratch + 0x30;
         let small = self.scratch + 0x40;
-        let found = super::step::vote_probe_at(self.host, &mut self.mem, 0, [car + 0x140, big, small]);
+        let found = super::step::vote_probe_at(self.host, &mut self.mem, [car + 0x140, big, small]);
         Sample { found, first: self.mem.u32(big + 0x44), second: self.mem.u32(big + 0x48) }
     }
 }
@@ -237,42 +237,42 @@ fn set_vec(host: &dyn Host, mem: &mut Mem, at: u32, v: Vec3) {
 }
 
 /// `CCar::ToWorld` (0x4e68e0) on `car`: walks the vector at `a` against the world frame into `b`.
-pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
-    let esp = crate::step::enter(host, sp);
+    let esp = crate::step::enter(host, 0);
     let mut calls = car_calls_at(host, mem, esp);
     let v = car::transform::to_world(&mut calls, mem, car, vec_at(host, mem, a));
     set_vec(host, mem, b, v);
 }
 
 /// `CCar::WorldCompose` (0x4e6950) on `car`: `FrameCompose(S30(car), a, frame, b)`.
-pub(crate) fn world_compose_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+pub(crate) fn world_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
-    let esp = crate::step::enter(host, sp);
+    let esp = crate::step::enter(host, 0);
     let mut calls = car_calls_at(host, mem, esp);
     car::transform::world_compose(&mut calls, mem, car, a, b);
 }
 
 /// `CCar::BodyCompose` (0x4e6a30) on `car`: `FrameCompose(S30(body), a, S30(car), b)`.
-pub(crate) fn body_compose_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+pub(crate) fn body_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
     assert_ne!(mem.body(car), 0, "the body is unset (the original halts)");
-    let esp = crate::step::enter(host, sp);
+    let esp = crate::step::enter(host, 0);
     let mut calls = car_calls_at(host, mem, esp);
     car::transform::body_compose(&mut calls, mem, car, a, b);
 }
 
 /// `CCar::Xform8130` (0x4e8130) on `car`: the body frame into scratch `M1`, then `FrameCompose` with the frame global.
-pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
+pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
-    let esp = crate::step::enter(host, sp);
+    let esp = crate::step::enter(host, 0);
     let mut calls = car_calls_at(host, mem, esp);
     let m1 = calls.scratch + M1;
     car::world_placement::compose_body_into_world(&mut calls, mem, car, a, b, m1);
 }
 
 /// `CCar::RefreshEdge` (0x4e72d0): `PushGridEdge`, then `Vf20` on the car with `a`; returns eax.
-pub(crate) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+pub(crate) fn refresh_edge_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32) -> u32 {
+    let esp = crate::step::enter(host, 0);
     let host_frame = super::Frame::new(host, esp);
     let mut calls = car_calls_at(&host_frame, mem, esp);
     super::on_car_in(&host_frame, mem, |m| layout::refresh_edge(&mut calls, m, car, a))

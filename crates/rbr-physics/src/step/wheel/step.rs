@@ -595,7 +595,7 @@ impl CarXform for Strut<'_> {
             }
             None => 0,
         };
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, 0, car, src, out);
+        crate::step::car_body::body_compose_at(self.host, &mut self.mem, car, src, out);
         Vec4::load(&self.mem, out)
     }
 }

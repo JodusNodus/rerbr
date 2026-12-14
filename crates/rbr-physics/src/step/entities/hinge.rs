@@ -152,7 +152,7 @@ impl PivotCalls for PivotHost<'_> {
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, self.frame - 0x6c, car, a, out);
+        crate::step::car_body::body_compose_at(self.host, &mut self.mem, car, a, out);
         layout::vec3(&self.mem, out)
     }
 }
@@ -183,7 +183,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
-        crate::step::car_body::compose_body_into_world_at(self.host, &mut self.mem, self.frame - 0x6c, car, pose, out);
+        crate::step::car_body::compose_body_into_world_at(self.host, &mut self.mem, car, pose, out);
     }
 
     fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
@@ -320,7 +320,7 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, self.frame - 0x4c, car, a, out);
+        crate::step::car_body::body_compose_at(self.host, &mut self.mem, car, a, out);
     }
 
     fn update_pose(&mut self, this: u32) {
@@ -400,7 +400,7 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
     fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
         // The transformed axis at `-0x50`.
         let out = self.frame - 0x50;
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, self.frame - 0x7c, car, pose, out);
+        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, pose, out);
         Vec4::load(&self.mem, out)
     }
 
@@ -430,7 +430,7 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
-        crate::step::car_body::clear480_at(self.host, &mut self.mem, self.frame - 0x78, car, body);
+        crate::step::car_body::clear480_at(self.host, &mut self.mem, car, body);
     }
 
     fn exclude(&mut self, body: u32, car: u32) {
@@ -505,7 +505,7 @@ struct DetachHost<'a> {
 impl DetachHost<'_> {
     /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
     fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, self.frame - 0xc, car, local, self.frame + out);
+        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, local, self.frame + out);
         Vec4::load(&self.mem, self.frame + out)
     }
 }
@@ -608,7 +608,7 @@ impl layout::DetachCalls for DetachHost<'_> {
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
         let out = self.frame + self.slots.composed;
-        crate::step::car_body::world_compose_at(self.host, &mut self.mem, self.frame - 0xc, car, point, out);
+        crate::step::car_body::world_compose_at(self.host, &mut self.mem, car, point, out);
         Vec4::load(&self.mem, out)
     }
 

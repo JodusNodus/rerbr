@@ -137,7 +137,7 @@ impl Playback {
         let car = mem.u32(CAR_PTR);
         let entry = Regs { ecx: mem.u32(SIGNALS) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
-            crate::step::car_body::assist_at(self.runner.host(), &mut mem, 0, car, ASSIST_WORDS);
+            crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);
         });
     }
 

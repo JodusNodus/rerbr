@@ -31,8 +31,8 @@ impl MountedPullHost for MountedCalls<'_> {
         Some(crate::step::RESIDUE)
     }
 
-    fn world_compose(&mut self, sp: u32, owner: u32, point: u32, out: u32) {
-        crate::step::car_body::world_compose_at(self.host, &mut self.mem, sp, owner, point, out);
+    fn world_compose(&mut self, _sp: u32, owner: u32, point: u32, out: u32) {
+        crate::step::car_body::world_compose_at(self.host, &mut self.mem, owner, point, out);
     }
 
     fn walk(&mut self, sp: u32, src: u32, owner: u32, out: u32) {
@@ -100,7 +100,7 @@ impl<S> mounted_pose::PoseHost<S> for PoseCalls<'_> {
     }
 
     fn body_compose(&mut self, _: &mut S, owner: u32, a: u32, b: u32) {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, 0, owner, a, b);
+        crate::step::car_body::body_compose_at(self.host, &mut self.mem, owner, a, b);
     }
 
     fn copy_from(&mut self, _: &mut S, to: u32, src: u32) {
