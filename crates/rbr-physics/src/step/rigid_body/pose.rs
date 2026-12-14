@@ -54,14 +54,12 @@ impl PoseHost for Pose<'_> {
         let body = typed.entities.id(self.this).expect("body not in table");
         let parent = typed.entities.parent(body).map_or(0, |id| typed.entities.address(id));
         drop(typed);
-        let (local_at, out_at) = (self.scratch + 0x38, self.scratch + 0x20);
-        local.store(&mut self.mem, local_at);
+        // The compose is placed at the original's out slot; nothing reads its words, the result is the value.
+        let out_at = self.scratch + 0x20;
         let node = dispatch::frame_of(self.host, &self.mem, parent);
         let walker = self.mem.u32(WALKER);
         // ComposeA takes the three arguments the identity getter leaves on the original's stack.
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, node, local, walker, out_at);
-        crate::step::entities::store_row(self.host, &mut self.mem, out_at, done);
-        done
+        crate::step::entities::compose_a(self.host, &mut self.mem, node, local, walker, out_at)
     }
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
