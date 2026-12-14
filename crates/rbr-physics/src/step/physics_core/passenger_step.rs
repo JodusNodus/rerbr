@@ -5,7 +5,6 @@ use crate::mem::Mem;
 use crate::physics_core::layout::{self, passenger_ctor};
 use crate::physics_core::store::CoreStore;
 
-use super::WALKER;
 use crate::math::vec::Vec4;
 use crate::step::Host;
 
@@ -28,7 +27,7 @@ impl passenger_ctor::StepHost for StepCalls<'_> {
     fn walk(&mut self, point: [f32; 3], host: u32, out: u32) {
         // Lane 3 is RESIDUE: the original's holds what its stack held (the walk carries it to car `+0x8ec`).
         let row = Vec4 { x: point[0], y: point[1], z: point[2], w: f32::from_bits(crate::step::RESIDUE) };
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, host, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }

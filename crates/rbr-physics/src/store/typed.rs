@@ -147,6 +147,7 @@ impl Typed {
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,
             "drive line pointer".to_string(),
         ));
+        retired.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
         // Wheel 0's transfer slot, held on the drive's typed state outside every table (wheel 1's
         // slot is a terms word, already retired with the state).
         let slot = self.car.drive.image.state - 0x98;
@@ -172,6 +173,7 @@ impl Typed {
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,
             "drive line pointer".to_string(),
         ));
+        owned.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
         owned.extend(self.stage_blocks.watched());

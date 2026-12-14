@@ -9,7 +9,7 @@ use crate::rigid_body::response::ResponseHost;
 use crate::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
-use super::{with_solids, COLLECT_OBJECT, WALKER};
+use super::{with_solids, COLLECT_OBJECT};
 use crate::step::entities::dispatch;
 use crate::step::events::Event as StepEvent;
 use crate::step::{aligned_frame, Host};
@@ -51,7 +51,7 @@ impl ResponseHost for ResponseCalls<'_> {
 
     fn compose(&mut self, parent: u32, _point: Vec4) -> Vec4 {
         let output = self.scratch + 0x10;
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.host, &mut self.mem, self.point);
         let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, row, parent, output);
         crate::step::entities::store_row(self.host, &mut self.mem, output, done);
@@ -61,7 +61,7 @@ impl ResponseHost for ResponseCalls<'_> {
     fn parent_transform(&mut self, parent: u32, value: Vec4) -> Vec4 {
         let input = self.scratch + 0x20;
         let output = self.scratch + 0x30;
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         value.store(&mut self.mem, input);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output);
         crate::step::entities::store_row(self.host, &mut self.mem, output, done);
@@ -153,7 +153,7 @@ impl BodyCalls for Calls<'_> {
 
     /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame.
     fn transform(&mut self, v: Vec4) -> Vec4 {
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let out = match self.transforms {
             Transforms::List => {
                 self.put(SRC, v);

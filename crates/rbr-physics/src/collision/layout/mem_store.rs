@@ -14,7 +14,6 @@ use crate::collision::brake_wall::{EdgeCross, SegmentHit};
 use crate::collision::contact_solver::{ContactRow, RowEvent};
 use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
 use crate::collision::store::{CollisionStore, EntryFrame, EventIds, EventPlane, RayHit, Side, SurfaceRecord};
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::math::vec::{clear_vec4, Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::layout::{vtable_target, SIGNAL_MANAGER};
@@ -43,7 +42,7 @@ impl Mem {
         }
         // M_AFA0: the handle on the root identity, the count one more than the root's (two vtable stores, both
         // replaced).
-        let root = self.u32(ROOT_IDENTITY);
+        let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         self.set_u32(event + 4, root);
         let count = if root == 0 { 0 } else { self.u32(root + 8).wrapping_add(1) };
         self.set_u32(event + 8, count);
