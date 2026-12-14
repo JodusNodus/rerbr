@@ -34,13 +34,13 @@ struct ImpulseCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     body: u32,
-    frame: u32,
+    scratch: u32,
 }
 
 impl ImpulseHost for ImpulseCalls<'_> {
     /// `S30 (out*)`, then `MB560 (src*, pose, out*)` with the walker as ecx.
     fn transform_by_body(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.frame + 0x40, self.frame + 0x30);
+        let (src, out) = (self.scratch + 0x40, self.scratch + 0x30);
         v.store(&mut self.mem, src);
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         let walker = self.mem.u32(WALKER);
@@ -51,7 +51,7 @@ impl ImpulseHost for ImpulseCalls<'_> {
 
     /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx.
     fn transform_by_walker(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.frame + 0x50, self.frame + 0x60);
+        let (src, out) = (self.scratch + 0x50, self.scratch + 0x60);
         v.store(&mut self.mem, src);
         let walker = self.mem.u32(WALKER);
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
@@ -96,15 +96,17 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
 /// `CSolid::E43Vf128` (0x52a0e0) on `this` entered at `sp` with eight words: the impulse at the point, then the hook
 /// and the ring tail (`layout::impulse_tail`).
 pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, args: [u32; 8]) {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
     let [point, impulse, ..] = args;
     let def = Def::load(&host.typed().defs.blocks, mem.u32(this + 0x34));
-    let (mut body, point, impulse) = with_solids(&host_frame, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
-    let mut calls = ImpulseCalls { mem: mem.clone(), host: &host_frame, body: this, frame: aligned_frame(esp) - 0x80 };
+    let (mut body, point, impulse) = with_solids(host, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
+    let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, impulse, &mut calls);
-    let frame = calls.frame;
-    with_solids(&host_frame, mem, |s| {
+    let frame = calls.scratch;
+    with_solids(host, mem, |s| {
         s.store_body(this, &body);
         layout::impulse_tail(s, this, args, frame, &mut calls)
     });
@@ -219,16 +221,16 @@ pub(super) fn scale_add_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows:
 struct Step77Vote<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
     pos_at: u32,
 }
 
 impl VoteHost for Step77Vote<'_> {
     fn vote(&mut self, _pos: Vec4, point: Vec4) -> Result<Option<Vote>, HostUnavailable> {
-        let (local, out) = (self.frame - 0x50, self.frame - 0x40);
+        let (local, out) = (self.scratch - 0x50, self.scratch - 0x40);
         point.store(&mut self.mem, local);
         let system = stage_layout::CollisionQuery::BodyProbe.system(&self.mem);
-        let voted = vcall_at(&self.mem, self.host, self.frame - 0x70, system, 0, &[self.pos_at, local, out]).eax != 0;
+        let voted = vcall_at(&self.mem, self.host, self.scratch - 0x70, system, 0, &[self.pos_at, local, out]).eax != 0;
         Ok(voted.then(|| Vote { index: self.mem.u32(out + 0x20), scale: self.mem.f32(out + 0x30) }))
     }
 }
@@ -241,9 +243,10 @@ pub(crate) fn probe_ground_at(
     body: u32,
     drop: f32,
 ) -> crate::rigid_body::vote::GroundProbe {
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let pos_at = body + 0x140;
-    let mut vote = Step77Vote { mem: mem.clone(), host, frame: aligned_frame(esp), pos_at };
+    let mut vote = Step77Vote { mem: mem.clone(), host, scratch: aligned_frame(esp), pos_at };
     let pos = with_solids(host, mem, |s| s.row(pos_at));
     probe_ground(pos, drop, &mut vote).expect("an original callee is unavailable")
 }

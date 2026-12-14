@@ -20,7 +20,7 @@ struct VoteCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
-    frame: u32,
+    scratch: u32,
     range: u32,
 }
 
@@ -28,10 +28,11 @@ impl ContactVoteHost for VoteCalls<'_> {
     fn contact(&mut self, k: u32) -> Result<Option<Impulse>, HostUnavailable> {
         let this = self.this;
         let e = with_solids(self.host, &mut self.mem, |s| layout::contact_record(s, this, k));
-        let (a, b) = (self.frame + 0x20, self.frame + 0x30);
-        let args = [a, b, self.frame + 0x1c, self.frame + 0x18, e, self.range];
+        let (a, b) = (self.scratch + 0x20, self.scratch + 0x30);
+        let args = [a, b, self.scratch + 0x1c, self.scratch + 0x18, e, self.range];
         // `BigA`'s port, counted as its run.
-        let esp = crate::step::enter(self.host, self.frame - 0x1c);
+        self.host.ran_direct();
+        let esp = self.host.call_esp(self.scratch - 0x1c);
         let hit = big_a_at(self.host, &mut self.mem, esp, self.this, args) != 0;
         Ok(hit.then(|| Impulse { force: Vec4::load(&self.mem, a), torque: Vec4::load(&self.mem, b) }))
     }
@@ -39,9 +40,10 @@ impl ContactVoteHost for VoteCalls<'_> {
 
 /// `CSolid::Vf81x` (0x52c510) on `this`, entered at `sp` with `(a, b, range)`: the contact vote over the body's list.
 pub(crate) fn contact_vote_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 3]) -> u32 {
-    let esp = crate::step::enter(host, sp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
     let [a, b, range] = args;
-    let mut calls = VoteCalls { mem: mem.clone(), host, this, frame: aligned_frame(esp) - 0x40, range };
+    let mut calls = VoteCalls { mem: mem.clone(), host, this, scratch: aligned_frame(esp) - 0x40, range };
     let count = crate::step::collision::contact_count(host, mem, this);
     with_solids(host, mem, |s| layout::contact_vote(s, count, a, b, &mut calls)).expect("the host answers every call")
 }
@@ -53,7 +55,7 @@ struct ContactCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
-    frame: u32,
+    scratch: u32,
     e: u32,
     a: u32,
 }
@@ -65,16 +67,16 @@ impl BodyCalls for ContactCalls<'_> {
             self.host,
             &mut self.mem,
             self.this,
-            self.frame - 0xc,
-            self.frame + 0x40,
-            self.frame + 0x20,
+            self.scratch - 0xc,
+            self.scratch + 0x40,
+            self.scratch + 0x20,
         );
-        Vec4::load(&self.mem, self.frame + 0x20)
+        Vec4::load(&self.mem, self.scratch + 0x20)
     }
 
     /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker.
     fn transform(&mut self, src: Vec4) -> Vec4 {
-        let at = self.frame + 0x60;
+        let at = self.scratch + 0x60;
         src.store(&mut self.mem, at);
         let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.this);
         let walker = self.mem.u32(WALKER);
@@ -90,8 +92,8 @@ impl ContactHost for ContactCalls<'_> {
         let walker = self.mem.u32(WALKER);
         let row = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
         let done =
-            crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.frame + 0x40);
-        crate::step::entities::store_row(self.host, &mut self.mem, self.frame + 0x40, done);
+            crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.scratch + 0x40);
+        crate::step::entities::store_row(self.host, &mut self.mem, self.scratch + 0x40, done);
         done
     }
 
@@ -103,15 +105,23 @@ impl ContactHost for ContactCalls<'_> {
 
     /// The offset's lanes x, y, z go to `frame + 0x30` (its lane w is the stack's, as the original's).
     fn sample_hook(&mut self, h: &SampleHook) -> Result<(), HostUnavailable> {
-        let offset = self.frame + 0x30;
+        let offset = self.scratch + 0x30;
         for (k, v) in [h.offset.x, h.offset.y, h.offset.z].into_iter().enumerate() {
             self.mem.set_f32(offset + 4 * k as u32, v);
         }
         crate::step::fill_residue(&mut self.mem, offset + 0xc, 1);
         let hook = self.mem.u32(self.this + 0x3cc);
         let target = layout::vtable_target(&self.mem, hook, SLOT_SAMPLE_HOOK);
-        let args =
-            [h.first, h.second, h.id, h.length.to_bits(), h.reach.to_bits(), self.e + 0x40, self.frame + 0x40, offset];
+        let args = [
+            h.first,
+            h.second,
+            h.id,
+            h.length.to_bits(),
+            h.reach.to_bits(),
+            self.e + 0x40,
+            self.scratch + 0x40,
+            offset,
+        ];
         if target == 0x4ec140 {
             crate::step::car_body::damage_impact_scale_at(self.host, &mut self.mem, hook, args);
             return Ok(());
@@ -120,7 +130,7 @@ impl ContactHost for ContactCalls<'_> {
             crate::step::car_body::damage_slot1_at(self.host, &mut self.mem, hook, args);
             return Ok(());
         }
-        self.host.call_at(self.frame - 0x24, target, hook, &args);
+        self.host.call_at(self.scratch - 0x24, target, hook, &args);
         Ok(())
     }
 }
@@ -128,7 +138,7 @@ impl ContactHost for ContactCalls<'_> {
 /// `CSolid::BigA` entered at `esp` with `(a, b, force, depth, e, range)`, as the binding runs it: eax.
 pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args: [u32; 6]) -> u32 {
     let [a, b, force, depth, e, range] = args;
-    let mut calls = ContactCalls { mem: mem.clone(), host, this, frame: aligned_frame(esp) - 0x70, e, a };
+    let mut calls = ContactCalls { mem: mem.clone(), host, this, scratch: aligned_frame(esp) - 0x70, e, a };
     let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
     let contact = crate::step::collision::read_contact(host, mem, e);
     let range = f32::from_bits(range);

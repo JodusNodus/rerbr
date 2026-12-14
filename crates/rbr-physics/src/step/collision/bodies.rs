@@ -17,7 +17,6 @@ use crate::step::Host;
 struct StateCallees<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    sp: u32,
 }
 
 impl StateHost for StateCallees<'_> {
@@ -38,7 +37,7 @@ impl StateHost for StateCallees<'_> {
     }
 
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
-        crate::step::enter(self.host, self.sp);
+        self.host.ran_direct();
         super::sync_grid_at(self.host, &mut self.mem, wall, body, vec_a, vec_b)
             .expect("edge count above the scratch window")
     }
@@ -48,8 +47,8 @@ impl StateHost for StateCallees<'_> {
 /// binding runs it, its calls where they land below the call's entry, counted as a run ([`Host::ran_direct`]).
 pub(crate) fn reset_state_at(host: &dyn Host, mem: &Mem, state: u32) -> u32 {
     let mut mem = mem.clone();
-    let below = (crate::step::enter(host, 0) - 0x1000) & !0xf;
-    let mut calls = StateCallees { host, mem: mem.clone(), sp: below };
+    host.ran_direct();
+    let mut calls = StateCallees { host, mem: mem.clone() };
     layout::reset_bounds(&mut calls, &mut mem, state)
 }
 
@@ -168,9 +167,11 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
 
 /// `CBody::Vf40` (0x4e1120) on `body` entered at `sp`; returns the base walk's result.
 pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
-    let esp = crate::step::enter(host, 0);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    layout::reset_body(&mut Vf40Callees { host: &host_frame, mem, sp: esp }, body)
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    layout::reset_body(&mut Vf40Callees { host, mem, sp: esp }, body)
 }
 
 /// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and
@@ -179,7 +180,7 @@ pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
 
 impl ClearGridHost for BodyCallees<'_> {
     fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        crate::step::enter(self.0, 0);
+        self.0.ran_direct();
         let mut out = 0;
         self.0.with_image(&mut |mem| {
             out = super::sync_grid_at(self.0, mem, grid, source, lower, upper)

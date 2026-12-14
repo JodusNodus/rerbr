@@ -32,7 +32,7 @@ struct ResponseCalls<'a> {
     host: &'a dyn Host,
     point: u32,
     output: u32,
-    frame: u32,
+    scratch: u32,
 }
 
 impl ResponseHost for ResponseCalls<'_> {
@@ -42,7 +42,7 @@ impl ResponseHost for ResponseCalls<'_> {
             self.host,
             &mut self.mem,
             parent,
-            self.frame.wrapping_sub(12),
+            self.scratch.wrapping_sub(12),
             self.point,
             self.output,
         );
@@ -50,7 +50,7 @@ impl ResponseHost for ResponseCalls<'_> {
     }
 
     fn compose(&mut self, parent: u32, _point: Vec4) -> Vec4 {
-        let output = self.frame + 0x10;
+        let output = self.scratch + 0x10;
         let walker = self.mem.u32(WALKER);
         let row = crate::step::entities::load_row(self.host, &mut self.mem, self.point);
         let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, row, parent, output);
@@ -59,8 +59,8 @@ impl ResponseHost for ResponseCalls<'_> {
     }
 
     fn parent_transform(&mut self, parent: u32, value: Vec4) -> Vec4 {
-        let input = self.frame + 0x20;
-        let output = self.frame + 0x30;
+        let input = self.scratch + 0x20;
+        let output = self.scratch + 0x30;
         let walker = self.mem.u32(WALKER);
         value.store(&mut self.mem, input);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output);
@@ -74,14 +74,13 @@ impl ResponseHost for ResponseCalls<'_> {
 pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, point: u32, output: u32) -> u32 {
     let aligned = crate::step::aligned_frame(entry);
     let frame = aligned.wrapping_sub(0x34).wrapping_sub(12);
-    let mut calls = ResponseCalls { mem: mem.clone(), host, point, output, frame };
+    let mut calls = ResponseCalls { mem: mem.clone(), host, point, output, scratch: frame };
     super::with_solids(host, mem, |s| layout::solid_response(s, this, point, output, &mut calls))
 }
 
 /// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
 pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let host: &dyn Host = &host_frame;
+    let host: &dyn Host = &crate::step::car_body::Frame::new(host, esp);
     let frame = aligned_frame(esp) - 0x50;
     crate::step::entities::walk_at(
         host,
@@ -126,14 +125,14 @@ struct Calls<'a> {
     host: &'a dyn Host,
     body: u32,
     temp: u32,
-    frame: u32,
+    scratch: u32,
     transforms: Transforms,
     voted: bool,
 }
 
 impl<'a> Calls<'a> {
-    fn new(host: &'a dyn Host, mem: &Mem, body: u32, esp: u32, frame: u32, transforms: Transforms) -> Self {
-        Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, frame, transforms, voted: false }
+    fn new(host: &'a dyn Host, mem: &mut Mem, body: u32, esp: u32, scratch: u32, transforms: Transforms) -> Self {
+        Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, scratch, transforms, voted: false }
     }
 
     fn put(&mut self, at: u32, v: Vec4) -> u32 {
@@ -167,7 +166,7 @@ impl BodyCalls for Calls<'_> {
             Transforms::Force(k) => {
                 let out = self.body + if k == 0 { 0x380 } else { 0x320 };
                 self.transforms = Transforms::Force(k + 1);
-                let src = self.frame + 0x30 + 0x10 * k;
+                let src = self.scratch + 0x30 + 0x10 * k;
                 v.store(&mut self.mem, src);
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 let done = crate::step::entities::mb560(self.host, &mut self.mem, body, v, walker, out);
@@ -187,7 +186,8 @@ impl ListHost for Calls<'_> {
         self.mem.set_u32(count_cell, 0);
         let world = self.mem.u32(COLLECT_OBJECT);
         // `E36Collect`'s port, counted as its run.
-        let esp = crate::step::enter(self.host, 0);
+        self.host.ran_direct();
+        let esp = self.host.call_esp(0);
         let found =
             crate::step::collision::collect_at(self.host, &mut self.mem, esp, world, self.body, list_cell, count_cell);
         if found == 0 {
@@ -235,8 +235,8 @@ impl ForceHost for Calls<'_> {
 
     /// `Vf81x (frame+0x10, frame+0x20, 1.0)`.
     fn vote(&mut self) -> Result<Option<(Vec4, Vec4)>, HostUnavailable> {
-        let (a, b) = (self.frame + 0x10, self.frame + 0x20);
-        let (args, sp) = ([a, b, 1.0f32.to_bits()], self.frame - 0x10);
+        let (a, b) = (self.scratch + 0x10, self.scratch + 0x20);
+        let (args, sp) = ([a, b, 1.0f32.to_bits()], self.scratch - 0x10);
         self.voted = contact_vote_at(self.host, &mut self.mem, self.body, sp, args) != 0;
         Ok(self.voted.then(|| (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))))
     }

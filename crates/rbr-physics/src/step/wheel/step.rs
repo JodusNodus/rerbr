@@ -140,32 +140,43 @@ impl layout::GroundCalls for Ground<'_> {
         crate::collision::mesh::seg_test(&mut self.mem, object, centre, half, 0);
     }
 
-    fn ray_blocks_init(&mut self, rays: u32) {
+    fn ray_blocks_init(&mut self) {
+        // The binding's own ray-blocks scratch, as the probe's frame had it (the words are not read in the port).
+        let rays = self.frame + layout::PROBE_RAY_BLOCKS;
         for i in 0..8 {
             crate::step::collision::ray_seeds_at(self.host, &mut self.mem, rays + i * 0x6B0);
         }
     }
 
-    fn ray_blocks_fini(&mut self, rays: u32) {
+    fn ray_blocks_fini(&mut self) {
+        let rays = self.frame + layout::PROBE_RAY_BLOCKS;
         for i in (0..8).rev() {
             crate::step::collision::ray_clear_at(self.host, &mut self.mem, rays + i * 0x6B0);
         }
     }
 
-    fn collect_entities(&mut self, centre: Vec3, half: Vec3, out: u32) {
+    fn collect_entities(&mut self, centre: Vec3, half: Vec3) {
         // The kernel collect still takes its centre and half extents by address: stage the values in the probe
-        // frame's mesh scratch (consumed before the casts reuse it).
+        // frame's mesh scratch (consumed before the casts reuse it); its list goes to the binding's list scratch.
         centre.store(&mut self.mem, self.frame);
         half.store(&mut self.mem, self.frame + 0x10);
-        let args = KernelArgs { center: self.frame, half_size: self.frame + 0x10, mask: 8, excluded: 0, out };
+        let args = KernelArgs {
+            center: self.frame,
+            half_size: self.frame + 0x10,
+            mask: 8,
+            excluded: 0,
+            out: self.frame + layout::PROBE_RAYS,
+        };
         crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.frame - 0x20, args);
     }
 
-    fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3, out: u32) -> u32 {
-        // The mesh cast still takes its segment by address: stage the values below the probe's frame.
+    fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]) {
+        // The mesh cast still takes its segment by address: stage the values below the probe's frame; its record
+        // goes to the frame's mesh scratch and comes back as words.
         start.store(&mut self.mem, self.frame - 0x40);
         test.store(&mut self.mem, self.frame - 0x30);
-        crate::step::collision::mesh_ray_query_in(
+        let out = self.frame + layout::PROBE_MESH_OUT;
+        let hit = crate::step::collision::mesh_ray_query_in(
             self.host,
             &mut self.mem,
             object,
@@ -173,17 +184,28 @@ impl layout::GroundCalls for Ground<'_> {
             self.frame - 0x30,
             out,
             0,
-        )
+        );
+        (hit, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
     }
 
-    fn cast_ray(&mut self, a: Vec3, b: Vec3, list: u32, out: u32) -> u32 {
+    fn cast_ray(&mut self, a: Vec3, b: Vec3) -> (u32, [u32; 16]) {
         self.host.ran_direct();
         // The sweep still takes its segment by address: stage the values in the probe frame's mesh scratch (the
-        // mesh cast's record there is consumed), the edge temporaries below the frame as before.
+        // mesh cast's record there is consumed), the edge temporaries below the frame as before; its hit goes to
+        // the binding's hit scratch and comes back as words.
         a.store(&mut self.mem, self.frame);
         b.store(&mut self.mem, self.frame + 0x10);
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.frame - 0x120) & !0xF };
-        sweep_edge_pairs(&mut self.mem, &mut edges, self.frame, self.frame + 0x10, list, out)
+        let out = self.frame + layout::PROBE_HIT;
+        let obj = sweep_edge_pairs(
+            &mut self.mem,
+            &mut edges,
+            self.frame,
+            self.frame + 0x10,
+            self.frame + layout::PROBE_RAYS,
+            out,
+        );
+        (obj, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
     }
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
@@ -211,10 +233,13 @@ impl layout::GroundCalls for Ground<'_> {
         (0, self.mem.f32(dist))
     }
 
-    fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId, out: u32) {
+    fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {
         self.host.ran_direct();
+        // The pick still writes its point by address: stage it in the frame's mesh scratch (consumed) and read it back.
+        let out = self.frame + layout::PROBE_MESH_OUT;
         let (mem, host) = (&mut self.mem, self.host);
         on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot(), out));
+        Vec4::load(&self.mem, out)
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
@@ -224,9 +249,9 @@ impl layout::GroundCalls for Ground<'_> {
         on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z));
     }
 
-    fn load_binary(&mut self, to: u32, value: Vec4) {
+    fn counted(&mut self, value: Vec4) -> Vec4 {
         self.host.ran_direct();
-        value.store(&mut self.mem, to);
+        value
     }
 }
 
@@ -349,14 +374,23 @@ impl layout::StepCalls for Step<'_> {
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
         self.host.ran_direct();
         let f = self.scratch;
-        let (out, normal) = (f + 0x130, f + 0x140);
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(self.host, &self.mem);
         let mut calls = Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
-        let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
-        layout::GroundProbeOut { hit, point: Vec4::load(&self.mem, out), normal: Vec4::load(&self.mem, normal) }
+        let (hit, point, normal) = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, tuning));
+        if hit == 0 {
+            // The early return writes neither out slot: the miss's normal is what the step's scratch held (stack
+            // residue the contact-less branch reads; a NaN-fill evidence candidate).
+            let (out, normal) = (f + 0x130, f + 0x140);
+            return layout::GroundProbeOut {
+                hit,
+                point: Vec4::load(&self.mem, out),
+                normal: Vec4::load(&self.mem, normal),
+            };
+        }
+        layout::GroundProbeOut { hit, point, normal }
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
