@@ -77,7 +77,7 @@ impl Typed {
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
-        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, None));
+        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
         Typed {
@@ -106,11 +106,10 @@ impl Typed {
         collision: CarCollision,
         entities: Entities,
         boot: CarBoot,
-        col: Option<(u32, u32)>,
     ) -> Self {
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
-        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, col));
+        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
         Typed {

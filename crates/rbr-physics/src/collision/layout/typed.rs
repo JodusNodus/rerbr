@@ -56,6 +56,11 @@ const GROUND_SCRATCH_SIZE: usize = 0x1_0000;
 /// record on a hit), so a mapped scratch is reused as it stands across calls and this runs once (measured on
 /// booted stages: the zeroing was about 8.7 us of a 10.4 us ground call; without it the call is about 0.8-1.0 us).
 pub fn prepare_ground_scratch(mem: &mut Mem) {
+    // The ground query's callees take this buffer by address throughout (ray/box vectors, leaf
+    // lists, the hit record), so it stays image scratch by construction — registered as such for
+    // the survey summary rather than converted to a Rust buffer.
+    #[cfg(feature = "image-survey")]
+    mem.survey_scratch(std::slice::from_ref(&(GROUND_SCRATCH..GROUND_SCRATCH + GROUND_SCRATCH_SIZE as u32)));
     mem.map(GROUND_SCRATCH, &vec![0; GROUND_SCRATCH_SIZE]);
 }
 

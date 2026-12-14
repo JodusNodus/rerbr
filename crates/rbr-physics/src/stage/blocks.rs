@@ -31,8 +31,9 @@ const SHAPE_SPHERE: u32 = 0x20;
 const SHAPE_BOX: u32 = 0x50;
 
 /// Captures the stage's collision data from the post-load image into read-only blocks. `col` is the
-/// `.col` image's address and file size where the boot that placed it knows them (the boot-construction
-/// lift, which has no placement to name, passes `None` and holds no `.col` block).
+/// `.col` image's address and file size from the typed [`Stage`](super::typed::Stage), recorded once
+/// at the load (the image keeps the base but no length); a stage lifted from the image alone holds
+/// none and captures no `.col` block.
 pub fn lift(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
     let mut blocks = Blocks::default();
     if let Some((at, len)) = col {

@@ -118,6 +118,9 @@ impl Stage {
         Stage {
             line: line.and_then(|at| Some((at, lift_line(mem, at)?))),
             materials: lift_materials(mem, MATERIAL_TABLE).map(|m| (MATERIAL_TABLE, m)),
+            // The image keeps the .col base (the collision system's IMAGE word) but no length, so
+            // a lift from the image alone cannot name the extent; the load records it (see `Stage::col`).
+            col: None,
         }
     }
 
