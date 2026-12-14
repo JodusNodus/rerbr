@@ -116,7 +116,7 @@ pub struct OwnTable {
 }
 
 /// The words an own table spans at most.
-const OWN_WORDS: usize = 0x90;
+const OWN_WORDS: usize = 0xa0;
 
 const fn own_table(size: u32, fields: &'static [FieldInfo]) -> OwnTable {
     let start = fields[0].at;
@@ -542,7 +542,8 @@ mod tests {
         assert_eq!(entities.read(hinged + Hinged::angle.at), Some(0.5f32.to_bits()));
         assert_eq!(entities.read(hinged + 0x3f8), Some(7), "the angle block's second word is held with the block");
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
-        assert!(!entities.write(hinged + 0x610, 1), "the walk's output is the image's");
+        assert!(entities.write(hinged + 0x610, 1), "the walk's output is held");
+        assert!(entities.write(hinged + Hinged::link.at, 0x1234), "the link pointer is held");
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 0.0);
         entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 2.0);

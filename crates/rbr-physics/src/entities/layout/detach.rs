@@ -67,7 +67,7 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: [u32; 8]
         calls.car_impulse(mem.word(this + HINGE_OWNER), point, scaled, args[4], passed_dot, args[7]);
     }
     if clamped && mem.u32(def + 0x50c) == 0 {
-        let link = mem.u32(this + 0x650);
+        let link = mem.word(this + 0x650);
         mem.set_u32(link, 0);
         mem.set_u32(link + 4, 0);
         calls.clear_car(car, this);

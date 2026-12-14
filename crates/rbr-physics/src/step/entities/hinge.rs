@@ -145,7 +145,7 @@ impl PivotCalls for PivotHost<'_> {
         let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        layout::vec3(&self.mem, out)
+        [done.x, done.y, done.z]
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
