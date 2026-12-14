@@ -1417,9 +1417,12 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
                 let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
-                if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
-                    continue;
-                }
+                // The centre block is a typed wheel word (a step no longer lowers it).
+                let block = runner.with_held(|held| {
+                    use rbr_physics::wheel::layout::slot;
+                    held.and_then(|t| t.car.wheels.read(wheel, slot::ray_centre))
+                });
+                let Some(block) = block.filter(|block| block[0] != 0) else { continue };
                 probe_hits += 1;
                 // The probe's ray copies are typed wheel words (a step no longer lowers them).
                 let copies = runner.with_held(|held| {
@@ -1441,9 +1444,9 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
                 }
                 let dir = delta.map(|v| v / len);
                 let hit = world.ground(from, dir, len);
-                let point = [0x10, 0x14, 0x18].map(|o| mem.f32(wheel + 0xc20 + o));
-                let tags = [mem.u32(wheel + 0xc20 + 0x38), mem.u32(wheel + 0xc20 + 0x3c)];
-                let weight = mem.f32(wheel + 0xc20 + 0x34);
+                let point = [4, 5, 6].map(|i| f32::from_bits(block[i]));
+                let tags = [block[14], block[15]];
+                let weight = f32::from_bits(block[13]);
                 let remapped = [tags[0], if tags[1] == 254 { tags[0] } else { tags[1] }];
                 let same = hit.is_some_and(|h| {
                     h.point.iter().zip(point).all(|(a, b)| (a - b).abs() < 1e-3)
@@ -1511,7 +1514,12 @@ fn ground_drive(
         let pos = [0x140, 0x144, 0x148].map(|o| mem.f32(car + o));
         for k in 0..4u32 {
             let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
-            if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
+            // The centre ray block is a typed wheel word (a step no longer lowers it): its hit word gates the ray.
+            let centre_hit = playback.runner.with_held(|held| {
+                use rbr_physics::wheel::layout::slot;
+                held.and_then(|t| t.car.wheels.read(wheel, slot::ray_centre)).map(|block| block[0])
+            });
+            if wheel == 0 || centre_hit.unwrap_or(0) == 0 {
                 continue;
             }
             // The probe's ray copies are typed wheel words (a step no longer lowers them).
