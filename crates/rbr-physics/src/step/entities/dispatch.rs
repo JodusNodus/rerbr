@@ -109,7 +109,7 @@ pub fn force_to_accel(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32)
         Kind::Body(Body::Mounted) => crate::step::physics_core::mounted_vf64_at(host, mem, call_sp, entity),
         Kind::Body(Body::Solid | Body::Wheel) => {
             host.ran_direct();
-            let entry = call_sp;
+            let entry = host.call_esp(call_sp);
             crate::step::rigid_body::e43vf64_at(host, mem, entry, entity);
         }
         Kind::Body(Body::CarBody) | Kind::World(_) => {
@@ -342,7 +342,7 @@ pub fn box_test(
     last: u32,
 ) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_box_test_at(host, mem, this, entry, a, b, record, last),
         Kind::World(World::Ground) => crate::step::entities::ground_box_test_at(host, mem, this, entry, a, b, record),
@@ -355,7 +355,7 @@ pub fn box_test(
 /// functions the step has no port of.
 pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_edge_test_at(host, mem, this, entry, args),
         kind => panic!("slot 0xf4 (edge test) on {kind:?} at {this:#x}"),
@@ -378,7 +378,7 @@ pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, args: 
 #[allow(clippy::too_many_arguments)]
 pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_d8_at(host, mem, this, entry, a, b, other, list),
         kind => panic!("slot 0xd8 (edge hits) on {kind:?} at {this:#x}"),
@@ -390,7 +390,7 @@ pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 #[allow(clippy::too_many_arguments)]
 pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_dc_at(host, mem, this, entry, a, b, other, list),
         kind => panic!("slot 0xdc (pair pass) on {kind:?} at {this:#x}"),
@@ -402,7 +402,7 @@ pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 /// entities (ground, wall, dummy, mesh).
 pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, output: u32) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::CarBody)
         | Kind::World(World::Ground)
@@ -429,7 +429,7 @@ pub fn penetration_response(
     extra: u32,
 ) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_d0_at(host, mem, this, entry, pair, other, extra),
         Kind::World(_) => crate::entities::layout::penetration_response(),
@@ -441,7 +441,7 @@ pub fn penetration_response(
 /// hold functions the step has no port of.
 pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => {
             let done = crate::step::collision::body_box_direct(host, mem, entry, this, lo, hi);
@@ -502,7 +502,7 @@ pub fn overlaps_box(
         }
         Kind::World(World::Dummy) => {
             host.ran_direct();
-            let entry = sp;
+            let entry = host.call_esp(sp);
             crate::step::entities::dummy_overlaps_at(host, mem, this, entry, lo, hi)
         }
         Kind::World(World::Ground) => {
@@ -533,7 +533,7 @@ pub fn inverse_mass(host: &dyn Host, mem: &mut Mem, this: u32) -> f64 {
 /// (`ret 0x18`, `0x519e10`) for car bodies and world entities.
 pub fn dot_products(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 6]) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::Hinged) | Kind::Body(Body::Mounted) => {
             crate::step::entities::sim_e4f0_at(host, mem, entry, this, args)
@@ -550,7 +550,7 @@ pub fn dot_products(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u
 /// `CSolid::E43Vf128` for solids and wheels, and a no-op (`ret 0x20`, `0x519dd0`) for car bodies and world entities.
 pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::Car) => {
             crate::step::car_body::car_impulse_at(host, mem, entry, this, args);

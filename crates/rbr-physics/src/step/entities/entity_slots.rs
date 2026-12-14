@@ -68,7 +68,7 @@ impl DummyCalls for DummyCallsAt<'_> {
 /// `CDummyObject::VfCC` (0x6009b0) on `dummy` entered at `entry` with `(a, b)`: the overlap of the dummy's box with
 /// the span of the two origins. Returns 0 on every path.
 pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
-    let scratch = aligned_frame(entry).wrapping_sub(0x3c);
+    let scratch = aligned_frame(host.call_esp(entry)).wrapping_sub(0x3c);
     let mut calls = DummyCallsAt { host, mem: mem.clone(), scratch };
     if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(dummy) {
         let identity = mem.u32(crate::entities::layout::ROOT_IDENTITY);
@@ -155,7 +155,7 @@ impl FlagDispatch for FlagDispatchAt<'_> {
 /// the entity. `a`..`d` are staged at `entry + 4`..`entry + 0x10` so `a` and `c` can be passed by address.
 pub(crate) fn body_pair_response_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 7]) -> u32 {
     host.ran_direct();
-    let entry = sp;
+    let entry = host.call_esp(sp);
     for (i, word) in args[..4].iter().enumerate() {
         mem.set_u32(entry + 4 + 4 * i as u32, *word);
     }
@@ -174,7 +174,7 @@ pub(crate) fn ground_box_test_at(
     b: u32,
     record: u32,
 ) -> u32 {
-    let mut calls = ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(entry) };
+    let mut calls = ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(host.call_esp(entry)) };
     layout::box_probe(mem, ground, a, b, record, &mut calls)
 }
 

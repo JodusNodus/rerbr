@@ -83,7 +83,7 @@ fn with_hinged<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&m
 /// `crate::entities::hinge_advance`). The payload is written in the scratch slot the original uses (`scratch - 0x30`).
 pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) -> u32 {
     host.ran_direct();
-    let scratch = aligned_frame(sp);
+    let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = F950Host { mem: mem.clone(), host, scratch };
     with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, scratch - 0x30, &mut calls))
 }
@@ -263,7 +263,7 @@ impl SolveCalls for SolveHost<'_> {
 /// gets the force pass (`E43Vf64`) instead.
 pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     host.ran_direct();
-    let scratch = aligned_frame(sp);
+    let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = SolveHost { mem: mem.clone(), host, scratch, voted: false };
     let body = host.typed().entities.id(this).expect("hinged body not in table");
     match with_solids(host, mem, |s| layout::hinge_solve_at(s, body, scratch, &mut calls)) {
@@ -462,7 +462,7 @@ pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
     if !owned {
         return crate::step::rigid_body::dot_products_at(host, mem, this, args);
     }
-    let scratch = aligned_frame(entry);
+    let scratch = aligned_frame(host.call_esp(entry));
     let mut calls = E4F0Host { mem: mem.clone(), host, this, scratch };
     hinge_car_transform::forward_through_car(&mut calls, args, [scratch - 0x30, scratch - 0x20, scratch - 0x10])
 }
@@ -475,7 +475,7 @@ pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
         crate::step::rigid_body::solid_impulse_at(host, mem, entry, this, args);
         return 0;
     }
-    let scratch = aligned_frame(entry);
+    let scratch = aligned_frame(host.call_esp(entry));
     let mut calls = F350Host { mem: mem.clone(), host, scratch };
     with_solids(host, mem, |s| layout::apply_impulse_owned(s, this, args, &mut calls));
     0
@@ -630,7 +630,7 @@ impl layout::MountedDetachCalls for DetachHost<'_> {
 /// `CHingedRigidBody::SimFD00` (0x51fd00) on `this` entered at `sp`: the detach from the car (`layout::detach_from_car`).
 pub(crate) fn sim_fd00_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     host.ran_direct();
-    let scratch = aligned_frame(sp) - 0x90;
+    let scratch = aligned_frame(host.call_esp(sp)) - 0x90;
     let mut calls = DetachHost { mem: mem.clone(), host, scratch, slots: FD00_SLOTS };
     with_solids(host, mem, |s| layout::detach_from_car(s, this, &mut calls))
 }
@@ -639,7 +639,7 @@ pub(crate) fn sim_fd00_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) ->
 /// (`layout::mounted_detach`).
 pub(crate) fn step_big_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     host.ran_direct();
-    let scratch = aligned_frame(sp) - 0xb0;
+    let scratch = aligned_frame(host.call_esp(sp)) - 0xb0;
     let mut calls = DetachHost { mem: mem.clone(), host, scratch, slots: STEP_BIG_SLOTS };
     with_solids(host, mem, |s| layout::mounted_detach(s, this, &mut calls))
 }

@@ -17,7 +17,7 @@ impl E90BuildHost<'_> {
     /// `CFenceHandler::BuildPost` (0x602fe0) entered at `sp`.
     fn build_post_at(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32 {
         self.host.ran_direct();
-        let esp = sp;
+        let esp = self.host.call_esp(sp);
         let mut calls = E90SegmentHost { host: self.host, mem: self.mem.clone(), frame: esp };
         layout::build_fence_post(&mut self.mem, handler, segment, dummies, mem, &mut calls)
     }
@@ -202,7 +202,7 @@ impl crate::entities::layout::FenceSegmentCalls for E90SegmentHost<'_> {
 /// the group loop and its segment/dummy links run through the typed layout port.
 pub(super) fn build(host: &dyn Host, mem: &mut Mem, sp: u32, group: u32) {
     host.ran_direct();
-    let esp = sp;
+    let esp = host.call_esp(sp);
     layout::build_fence_group(mem, group, &mut E90BuildHost { host, mem: mem.clone(), frame: esp });
 }
 

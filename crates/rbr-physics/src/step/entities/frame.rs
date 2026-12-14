@@ -96,8 +96,9 @@ fn not_kept_on_held(host: &dyn Host, entities: &Entities, first: u32, rest: impl
 /// set; returns `a`.
 pub(super) fn frame_hook_direct(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: u32, b: u32, hook: Hook) -> u32 {
     host.ran_direct();
+    let esp = host.call_esp(sp);
     let frame = mem.load_entity_frame(this);
-    let mut owner = FrameOwner { mem, host, esp: sp };
+    let mut owner = FrameOwner { mem, host, esp };
     crate::entities::frame::entity_hook(&frame, hook, a, b, &mut owner)
 }
 
@@ -136,7 +137,8 @@ pub(super) fn old_frame_hook_direct(
     hook: Hook,
 ) -> u32 {
     host.ran_direct();
+    let esp = host.call_esp(sp);
     let frame = mem.load_entity_frame(this);
-    let mut owner = FrameOwner { mem, host, esp: sp };
+    let mut owner = FrameOwner { mem, host, esp };
     crate::entities::frame::old_hook(&frame, hook, a, b, &mut owner)
 }

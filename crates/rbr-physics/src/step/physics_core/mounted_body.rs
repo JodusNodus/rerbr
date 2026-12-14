@@ -50,7 +50,7 @@ fn with_mounted<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&
 /// `CMountedRigidBody::Vf64` (0x521740) on `this` entered at `sp`.
 pub(crate) fn mounted_vf64_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) {
     host.ran_direct();
-    let scratch = aligned_frame(sp) - 0x70;
+    let scratch = aligned_frame(host.call_esp(sp)) - 0x70;
     let mut calls = MountedCalls { mem: mem.clone(), host, scratch };
     with_mounted(host, mem, this, |core, body| layout::mounted_pull(core, &mut calls, body, scratch))
         .expect("the CDef's origin is the null sentinel");
@@ -79,7 +79,7 @@ impl MountedStepHost for MountedCalls<'_> {
 /// `CMountedRigidBody::Vf6c` (0x521d90) on `this` with `dt` entered at `sp`.
 pub(crate) fn mounted_vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) {
     host.ran_direct();
-    let scratch = aligned_frame(sp) - 0xa0;
+    let scratch = aligned_frame(host.call_esp(sp)) - 0xa0;
     let mut calls = MountedCalls { mem: mem.clone(), host, scratch };
     with_mounted(host, mem, this, |core, body| layout::mounted_position_step(core, &mut calls, body, dt, scratch));
 }

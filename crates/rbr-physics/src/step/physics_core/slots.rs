@@ -60,7 +60,7 @@ impl layout::RefileHost for EntityVf158<'_> {
 /// The list words go through the held lists (`on_core_in`).
 pub(crate) fn entity_vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, entity: u32) -> u32 {
     host.ran_direct();
-    let mut calls = EntityVf158 { host, mem: mem.clone(), sp };
+    let mut calls = EntityVf158 { host, mem: mem.clone(), sp: host.call_esp(sp) };
     super::on_core_in(host, mem, |core| layout::refile_through_parent(core, &mut calls, entity))
         .expect("entity slot-86 filing is not CSolid")
 }
@@ -147,7 +147,8 @@ impl AccumHost for Accum<'_> {
 /// `CSolid::E43Vf60` (0x529250, `E46_Accum250`).
 pub(crate) fn accumulate_forces_at(host: &dyn Host, mem: &mut Mem, sp: u32, solid: u32) {
     host.ran_direct();
+    let esp = host.call_esp(sp);
     let mut calls = Accum { mem: mem.clone(), host };
-    super::on_core_in(host, mem, |core| layout::accumulate_forces(core, &mut calls, solid, temps_at(sp)))
+    super::on_core_in(host, mem, |core| layout::accumulate_forces(core, &mut calls, solid, temps_at(esp)))
         .expect("the physics object's gravity pointer is the original's sentinel (its read is address 0)");
 }

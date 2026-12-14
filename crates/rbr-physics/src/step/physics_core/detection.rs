@@ -592,7 +592,7 @@ pub(crate) fn dispatch_detector_vf04(
 ) -> bool {
     let entry = || {
         host.ran_direct();
-        sp
+        host.call_esp(sp)
     };
     match target {
         0x5242c0 => {

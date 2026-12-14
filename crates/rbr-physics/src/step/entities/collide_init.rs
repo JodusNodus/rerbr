@@ -88,7 +88,7 @@ impl CollideHost for CollideCalls<'_> {
         // `CCollisionEvent::InitFull`'s port, counted as its run.
         let args = [kind, body, contact, ZERO_VEC4, point, 0];
         self.host.ran_direct();
-        let esp = sp;
+        let esp = self.host.call_esp(sp);
         crate::step::collision::init_full_at(self.host, &mut self.mem, esp, event, args)
     }
 
@@ -136,7 +136,7 @@ impl CollideHost for CollideCalls<'_> {
 /// `E33Mat34::CollideInit` on `this` with `(body, 0, sink)` from a caller, its eax.
 pub(crate) fn collide_init(host: &dyn Host, sp: u32, this: u32, body: u32, sink: u32) -> u32 {
     host.ran_direct();
-    let esp = sp;
+    let esp = host.call_esp(sp);
     let s = ((esp - 4) & !0xF) - 0x860;
     host.with_image(&mut |mem| {
         let mut calls = CollideCalls { host, mem: mem.clone(), s };

@@ -545,7 +545,8 @@ impl layout::StepCalls for Step<'_> {
 /// `CWheel::Vf28` (0x53f230, thiscall, plain `ret`): `layout::finish`, with the frame of the body (`push ebp; mov ebp,
 /// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`).
 pub(super) fn finish_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let frame = ((esp - 4) & !0xF) - 0xA0;
     let mut calls = Finish { host, mem: mem.clone() };
     layout::finish(mem, &mut calls, wheel, frame)
@@ -652,7 +653,8 @@ impl StrutCalls for Strut<'_> {
 /// `E51Wheel::M3D030` (0x53d030) on `wheel`: the strut's update after the car's frames (`layout::update_strut`).
 pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
     host.ran_direct();
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let mut calls = Strut { mem: mem.clone(), host, scratch: esp - SCRATCH_BELOW_ESP };
     let mut libm = Libm { host };
     super::on_wheel_store(host, mem, |m| layout::update_strut(&mut calls, &mut libm, m, wheel));

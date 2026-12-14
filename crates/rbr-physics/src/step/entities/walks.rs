@@ -112,7 +112,7 @@ impl PreOrder for Walk<'_> {
         if target == super::FUNCTOR_VF04X {
             assert_eq!(self.mem.u32(functor + 4), layout::SLOT16_FORWARD, "unknown entity walk callback");
             self.host.ran_direct();
-            let esp = sp;
+            let esp = self.host.call_esp(sp);
             super::dispatch::refresh_state(self.host, &mut self.mem, esp.wrapping_sub(8), child);
             return;
         }
@@ -176,7 +176,7 @@ impl EntityWalk {
 pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk) -> u32 {
     let mem = mem.clone();
     host.ran_direct();
-    let esp = sp;
+    let esp = host.call_esp(sp);
     run_walk(host, mem, esp, node, walk);
     0
 }
@@ -307,7 +307,7 @@ pub(super) fn walk_depth(which: Walker) -> u32 {
 /// `E43PairWalk::WB410` (0x51b410) entered at `sp`: the dispatcher to the grid walkers (`FetchY`'s grid walk).
 pub(super) fn route_pair_grids_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, o2: u32, a: u32, b: u32) -> u32 {
     host.ran_direct();
-    let esp = sp;
+    let esp = host.call_esp(sp);
     let mut pairs = PairWalk { mem, host, esp, walk_depth: walk_depth(Walker::RoutePairGrids) };
     walk::run(&mut pairs, Walker::RoutePairGrids, this, o2, a, b)
 }
