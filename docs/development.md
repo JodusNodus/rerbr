@@ -167,6 +167,10 @@ physics lives: [physics-map.md](physics-map.md).
 
 ## Checks
 
+When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". In short, `cargo check` and the touched
+tests while working, `scripts/gate.sh --quick` once on a finished worker branch, and the full checks below once per
+batch of merges, by whoever merges.
+
 Before a merge, from the repository root:
 
 ```sh
@@ -195,7 +199,7 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| physics, `rbr-standalone` or the step | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs standalone + poison on a short slice (`GATE_QUICK_STEPS`, default 3000) for inner-loop iteration; `--perf BASE_BIN` adds the step's cost against another build |
+| physics, `rbr-standalone` or the step | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs standalone + poison on a short slice (`GATE_QUICK_STEPS`, default 3000), a worker branch's one gate; `--perf BASE_BIN` adds the step's cost against another build |
 | a refactor of the physics, the step or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: the image after every step on the five full drives and what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`, cached per commit) |
 
 ## Physics changes
