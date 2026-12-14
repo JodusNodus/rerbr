@@ -247,6 +247,7 @@ impl CarTyped {
         if self.own.at == car {
             words.extend(self.own.image_words());
         }
+        words.extend(self.collision.image_words());
         words
     }
 

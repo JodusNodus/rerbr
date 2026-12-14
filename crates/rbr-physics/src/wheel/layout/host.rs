@@ -123,13 +123,6 @@ fn blend_word<S: WheelStore>(mem: &mut S, this: u32, a: u32, b: u32, at: u32, wa
     mem.set_f32(this + at, va * wa + vb * wb);
 }
 
-/// The call `CWheel::Unk96e0` (0x5396e0) makes on its local `CE36SubBlock`.
-pub trait SubBlockInit {
-    /// `CE36SubBlock::Init` (0x4f3e80, thiscall): zeroes the block's three words, which the sector pick then writes in
-    /// full.
-    fn init_sub_block(&mut self, block: u32);
-}
-
 /// The calls `E51Wheel::M3D030` (0x53d030) makes outside the wheel, one method each. The arguments and results are typed
 /// values; the host does its own memory.
 pub trait StrutCalls {

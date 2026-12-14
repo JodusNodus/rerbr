@@ -486,6 +486,13 @@ impl CarCollision {
         owned
     }
 
+    /// The held records' words at their addresses, for the frame record's lay-over (`CarTyped::image_words`):
+    /// the bodies' cell links inside the car and wheel spans. The counts, rows, grids' bytes and cell table lie
+    /// outside those spans (the frame record filters), and a row's composed point stays current in the image.
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        self.links.image_words()
+    }
+
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
         CollisionView { mem, held: Some(self), entities: None }
@@ -684,9 +691,6 @@ impl<'a> CollisionView<'a> {
         const START: u32 = GROUND_SCRATCH;
         const END: u32 = GROUND_SCRATCH + 0x10;
         const OUT: u32 = GROUND_SCRATCH + 0x20;
-        const CENTRE: u32 = GROUND_SCRATCH + 0x60;
-        const HALF: u32 = GROUND_SCRATCH + 0x70;
-        const TMP: u32 = GROUND_SCRATCH + 0x80;
         const LIST: u32 = GROUND_SCRATCH + 0x100;
         let end = std::array::from_fn(|k| dir[k] * len + from[k]);
         if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
@@ -698,12 +702,18 @@ impl<'a> CollisionView<'a> {
             }
         }
         // The broadphase box is the segment's: every face the ray can hit lies in it.
-        for k in 0..3 {
-            self.mem.set_f32(CENTRE + 4 * k as u32, from[k] + dir[k] * len * 0.5);
-            self.mem.set_f32(HALF + 4 * k as u32, (dir[k] * len * 0.5).abs());
-        }
+        let centre = crate::math::vec::Vec3 {
+            x: from[0] + dir[0] * len * 0.5,
+            y: from[1] + dir[1] * len * 0.5,
+            z: from[2] + dir[2] * len * 0.5,
+        };
+        let half = crate::math::vec::Vec3 {
+            x: (dir[0] * len * 0.5).abs(),
+            y: (dir[1] * len * 0.5).abs(),
+            z: (dir[2] * len * 0.5).abs(),
+        };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
-        query_box_faces(self, grid, CENTRE, HALF, LIST, TMP);
+        query_box_faces(self, grid, centre, half, LIST);
         let mut samples = GroundSamples(self.mem.clone());
         if mesh_ray_query(&mut samples, self, grid, START, END, OUT, LIST) == 0 {
             return None;
@@ -749,21 +759,22 @@ impl<'a> CollisionView<'a> {
         use crate::stage::layout::CollisionQuery;
 
         out.clear();
-        const CENTRE: u32 = GROUND_SCRATCH + 0x60;
-        const HALF: u32 = GROUND_SCRATCH + 0x70;
-        const TMP: u32 = GROUND_SCRATCH + 0x80;
         const LIST: u32 = GROUND_SCRATCH + 0x100;
         if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
             prepare_ground_scratch(self.mem);
         }
-        let centre: [f32; 3] = std::array::from_fn(|k| (low[k] + high[k]) * 0.5);
-        let half: [f32; 3] = std::array::from_fn(|k| (high[k] - low[k]).abs() * 0.5);
-        for k in 0..3 {
-            self.mem.set_f32(CENTRE + 4 * k as u32, centre[k]);
-            self.mem.set_f32(HALF + 4 * k as u32, half[k]);
-        }
+        let centre = crate::math::vec::Vec3 {
+            x: (low[0] + high[0]) * 0.5,
+            y: (low[1] + high[1]) * 0.5,
+            z: (low[2] + high[2]) * 0.5,
+        };
+        let half = crate::math::vec::Vec3 {
+            x: (high[0] - low[0]).abs() * 0.5,
+            y: (high[1] - low[1]).abs() * 0.5,
+            z: (high[2] - low[2]).abs() * 0.5,
+        };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
-        if query_box_faces(self, grid, CENTRE, HALF, LIST, TMP) == 0 {
+        if query_box_faces(self, grid, centre, half, LIST) == 0 {
             return;
         }
         for index in 1..=self.list_len(LIST) {

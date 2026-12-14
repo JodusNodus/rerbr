@@ -225,6 +225,17 @@ impl CellLinks {
         self.records.borrow().keys().copied().collect()
     }
 
+    /// Every held record's words at their addresses, for the frame record's lay-over: the bodies' links
+    /// (`body + 0x160`) are the collision words inside the car and wheel spans it reads; the heads lie in heap
+    /// blocks outside them and are filtered there. A record never written reads the image's current word.
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        self.records
+            .borrow()
+            .iter()
+            .flat_map(|(&at, r)| r.iter().enumerate().map(move |(k, &w)| (at + 4 * k as u32, w)))
+            .collect()
+    }
+
     /// The held records as the list code's store, the image's for the others.
     pub fn view<'a>(&'a self, image: &'a Mem) -> HeldLinks<'a> {
         HeldLinks { links: self, image }

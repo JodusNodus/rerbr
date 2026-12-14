@@ -95,8 +95,7 @@ impl ContactHost for ContactCalls<'_> {
 
     fn sample(&mut self) -> Result<(u32, u32), HostUnavailable> {
         let dir = Vec4::load(&self.mem, self.e + 0x40);
-        let [second, first] =
-            crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.frame - 0x10, self.this, dir);
+        let [second, first] = crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, dir);
         Ok((first, second))
     }
 
@@ -112,11 +111,11 @@ impl ContactHost for ContactCalls<'_> {
         let args =
             [h.first, h.second, h.id, h.length.to_bits(), h.reach.to_bits(), self.e + 0x40, self.frame + 0x40, offset];
         if target == 0x4ec140 {
-            crate::step::car_body::damage_impact_scale_at(self.host, &mut self.mem, self.frame - 0x24, hook, args);
+            crate::step::car_body::damage_impact_scale_at(self.host, &mut self.mem, hook, args);
             return Ok(());
         }
         if target == 0x4f12a0 {
-            crate::step::car_body::damage_slot1_at(self.host, &mut self.mem, self.frame - 0x24, hook, args);
+            crate::step::car_body::damage_slot1_at(self.host, &mut self.mem, hook, args);
             return Ok(());
         }
         self.host.call_at(self.frame - 0x24, target, hook, &args);

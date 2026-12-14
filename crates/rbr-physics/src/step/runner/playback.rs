@@ -40,8 +40,9 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     let entry = Regs { ecx: at, esp: slot, ..regs };
     let car = runner.raw.u32(CAR_PTR);
     let mut mem = runner.raw.clone();
+    let payload = crate::step::car_body::payload_words(&mem, control);
     runner.with_frame(EMIT, &entry, || {
-        crate::step::car_body::update_seed_at(runner.host(), &mut mem, 0, car, control);
+        crate::step::car_body::update_seed_at(runner.host(), &mut mem, car, payload);
     });
 }
 
@@ -137,7 +138,7 @@ impl Playback {
         let car = mem.u32(CAR_PTR);
         let entry = Regs { ecx: mem.u32(SIGNALS) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
-            crate::step::car_body::assist_at(self.runner.host(), &mut mem, 0, car, ASSIST_WORDS);
+            crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);
         });
     }
 

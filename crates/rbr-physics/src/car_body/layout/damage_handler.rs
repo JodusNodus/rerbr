@@ -2,7 +2,6 @@
 //! damage functors (`Dmg*`).
 
 use super::car::WORLD;
-use super::damage_ctor::{DAMAGE_EMIT_RESET, DAMAGE_SIGNALS};
 use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
 use crate::car_body::store::CarStore;
@@ -23,16 +22,22 @@ pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u3
     calls.call(target, this, scaled)
 }
 
-/// The calls the impact path (`Slot1`, `ApplyFunctors`, `EngineGate`, `RingStore`) makes out of the handler, each entered
-/// at `sp` (its return slot, where the original's frame puts it).
+/// The calls the impact path (`Slot1`, `ApplyFunctors`, `EngineGate`, `RingStore`) makes out of the handler.
 pub trait DamageHitCalls {
     /// A functor entry's function: thiscall on `this` with the four stack words (`ret 0x10`); returns its eax.
-    fn functor(&mut self, sp: u32, function: u32, this: u32, args: [u32; 4]) -> u32;
+    fn functor(&mut self, function: u32, this: u32, args: [u32; 4]) -> u32;
     /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on `dst`.
-    fn copy_vec4(&mut self, sp: u32, dst: u32, src: u32);
-    /// `CMultiSignal1<T>::Emit(signal)` (the template at `emit`) on `emitter`.
-    fn emit(&mut self, sp: u32, emit: u32, emitter: u32, signal: u32);
+    fn copy_vec4(&mut self, dst: u32, src: u32);
+    /// `CSigCarDamage`'s emit: the hit block's words (`HIT`, 0x40 bytes) as a value.
+    fn emit_damage(&mut self, payload: [u32; DAMAGE_PAYLOAD_WORDS]);
+    /// `CSigEngineFire`'s emit (its 1.0 argument is not read by any listener).
+    fn emit_engine_fire(&mut self);
+    /// `CSigCarDamageSpeech`'s emit with its code.
+    fn emit_speech(&mut self, code: u32);
 }
+
+/// The car-damage payload's words: the hit block from `HIT`, 0x40 bytes.
+pub const DAMAGE_PAYLOAD_WORDS: usize = 16;
 
 /// The handler's zones: 64 of 0x58 bytes from +0x2208, each with its engine share (+0), scale (+8), level (+0xc), four
 /// spread links (+0x18: a factor, then the zone) and four functor links (+0x38: a factor, then the table).
@@ -72,18 +77,11 @@ const HIT_FLOATS: u32 = 0x3ea0;
 const MANAGER_FLAGS: u32 = 0x160cc;
 const DAMAGE_ON: u32 = 0x80000;
 /// `EngineGate`'s emit (`CSigEngineFire`, +0xb840); `Slot1` passes it the limit (`DamageTuning`), 1.0f and 0.
-const ENGINE_FIRE_EMIT: u32 = 0x004e_f290;
-const ENGINE_FIRE_EMITTER: u32 = 0xb840;
 /// The speech ring (`RingStore`): ten pairs from +0x3e08 (a code, then the tag), the index at +0x3e58, and its emit
 /// (`CSigCarDamageSpeech`, +0xcf48) with the code 8.
 const RING: u32 = 0x3e08;
 const RING_INDEX: u32 = 0x3e58;
-const SPEECH_EMIT: u32 = 0x004a_e0d0;
-const SPEECH_EMITTER: u32 = 0xcf48;
 const SPEECH_CODE: u32 = 8;
-/// `CSigCarDamage`'s emitter on the signal object.
-const DAMAGE_EMITTER: u32 = 0x9f20;
-
 /// Zone `idx`'s address (the asm's unchecked `imul`).
 pub(super) fn zone(handler: u32, idx: u32) -> u32 {
     handler.wrapping_add(ZONE).wrapping_add(idx.wrapping_mul(ZONE_STRIDE))
@@ -127,19 +125,17 @@ pub fn zone_scaled<S: CarStore>(mem: &mut S, handler: u32, idx: u32, v: f32) -> 
     u32::from(raised)
 }
 
-/// `CCarDamageHandler::ApplyFunctors(idx, scale, best)` (0x4ec560, `ret 0xc`, entered at `sp`): each entry of table
-/// `idx` in turn steps the seed and calls its function with the drawn value (`damage::functor_value`) and its words.
-/// A non-zero result whose weight is at least the best (the float at `best`) becomes the hit (+0x3e60, its tag at
-/// +0x3e68) and its weight the best. The entries and the count are read again after each call. Returns the count
-/// (the asm's eax).
+/// `CCarDamageHandler::ApplyFunctors(idx, scale, best)` (0x4ec560, `ret 0xc`): each entry of table `idx` in turn
+/// steps the seed and calls its function with the drawn value (`damage::functor_value`) and its words. A non-zero
+/// result whose weight is at least the best becomes the hit (+0x3e60, its tag at +0x3e68) and its weight the best.
+/// The entries and the count are read again after each call. Returns the count (the asm's eax).
 pub fn apply_functors<S: CarStore>(
     calls: &mut impl DamageHitCalls,
     mem: &mut S,
     handler: u32,
-    sp: u32,
     idx: u32,
     scale: f32,
-    best: u32,
+    best: &mut f32,
 ) -> u32 {
     let table = handler.wrapping_add(FUNCTOR_TABLE).wrapping_add(idx.wrapping_mul(FUNCTOR_TABLE_STRIDE));
     let mut k = 0;
@@ -154,11 +150,11 @@ pub fn apply_functors<S: CarStore>(
             mem.u32(entry + 0x18),
         ];
         let this = handler.wrapping_add(mem.u32(entry + 4));
-        let result = calls.functor(sp - 0x24, mem.u32(entry), this, args);
-        if result != 0 && damage::functor_keeps(mem.f32(entry + 0x14), mem.f32(best)) {
+        let result = calls.functor(mem.u32(entry), this, args);
+        if result != 0 && damage::functor_keeps(mem.f32(entry + 0x14), *best) {
             mem.set_u32(handler + HIT, result);
             mem.set_u32(handler + HIT_TAG, mem.u32(entry + 0x18));
-            mem.set_u32(best, mem.u32(entry + 0x14));
+            *best = mem.f32(entry + 0x14);
         }
         k += 1;
     }
@@ -173,18 +169,11 @@ pub fn damage_rand<S: CarStore>(mem: &mut S, lo: f32, hi: f32, seed: u32) -> (f3
     (damage::rand(draw, lo, hi), next / 100_001)
 }
 
-/// `E36DamageOps::EngineGate(a, b, c, d)` (0x4ef680, `ret 0x10`, entered at `sp`): at level 3 or more, with `a > b`
-/// and the windshield word (+0x3b20) set, clears it, +0x3a94 and +0x3c00, sets +0x3b24, draws from the seed, and below
-/// 0.05 emits `CSigEngineFire` with 1.0 (written to its first argument's slot, as the asm). Returns 5 when the gate
-/// opens, else 0.
-pub fn engine_gate<S: CarStore>(
-    calls: &mut impl DamageHitCalls,
-    mem: &mut S,
-    handler: u32,
-    sp: u32,
-    a: f32,
-    b: f32,
-) -> u32 {
+/// `E36DamageOps::EngineGate(a, b, c, d)` (0x4ef680, `ret 0x10`): at level 3 or more, with `a > b` and the windshield
+/// word (+0x3b20) set, clears it, +0x3a94 and +0x3c00, sets +0x3b24, draws from the seed, and below 0.05 emits
+/// `CSigEngineFire` with 1.0 (written to its first argument's slot, as the asm; no listener reads it). Returns 5 when
+/// the gate opens, else 0.
+pub fn engine_gate<S: CarStore>(calls: &mut impl DamageHitCalls, mem: &mut S, handler: u32, a: f32, b: f32) -> u32 {
     let level = mem.u32(handler + DAMAGE_LEVEL);
     if !damage::gate_open(level, 3, a, b, mem.u32(handler + 0x3b20)) {
         return 0;
@@ -195,25 +184,16 @@ pub fn engine_gate<S: CarStore>(
     mem.set_u32(handler + 0x3b24, 1);
     let (r, _) = damage_rand(mem, 0.0, 1.0, handler + DAMAGE_SEED);
     if damage::engine_fires(r) {
-        let payload = sp + 4;
-        mem.set_f32(payload, 1.0);
-        let emitter = mem.u32(DAMAGE_SIGNALS) + ENGINE_FIRE_EMITTER;
-        calls.emit(sp - 8, ENGINE_FIRE_EMIT, emitter, payload);
+        calls.emit_engine_fire();
     }
     5
 }
 
-/// `E36DamageOps::RingStore(a, b, c, tag)` (0x4ef5f0, the speech functor, `ret 0x10`, entered at `sp`): at level 2 or
-/// more, with `a > b` and the speech word (+0x3a90) set, clears it, steps the ring's index, stores the code 2 and `tag`
-/// in its pair and emits `CSigCarDamageSpeech` with the code 8 (written to its first argument's slot, as the asm).
+/// `E36DamageOps::RingStore(a, b, c, tag)` (0x4ef5f0, the speech functor, `ret 0x10`): at level 2 or more, with
+/// `a > b` and the speech word (+0x3a90) set, clears it, steps the ring's index, stores the code 2 and `tag` in its
+/// pair and emits `CSigCarDamageSpeech` with the code 8 (written to its first argument's slot, as the asm).
 /// Returns 0.
-pub fn ring_store<S: CarStore>(
-    calls: &mut impl DamageHitCalls,
-    mem: &mut S,
-    handler: u32,
-    sp: u32,
-    args: [u32; 4],
-) -> u32 {
+pub fn ring_store<S: CarStore>(calls: &mut impl DamageHitCalls, mem: &mut S, handler: u32, args: [u32; 4]) -> u32 {
     let [a, b, _, tag] = args;
     let level = mem.u32(handler + DAMAGE_LEVEL);
     let open = damage::gate_open(level, 2, f32::from_bits(a), f32::from_bits(b), mem.u32(handler + 0x3a90));
@@ -224,27 +204,22 @@ pub fn ring_store<S: CarStore>(
         mem.set_u32(handler + RING + 8 * index, 2);
         let index = mem.u32(handler + RING_INDEX);
         mem.set_u32(handler + RING + 4 + 8 * index, tag);
-        let payload = sp + 4;
-        let emitter = mem.u32(DAMAGE_SIGNALS) + SPEECH_EMITTER;
-        mem.set_u32(payload, SPEECH_CODE);
-        calls.emit(sp - 0xc, SPEECH_EMIT, emitter, payload);
+        calls.emit_speech(SPEECH_CODE);
     }
     0
 }
 
 /// `E36DamageOps::Slot1(a1, a2, a3, dmg, a5, src_a, src_b, _)` (0x4f12a0, the handler's slot 1, `ret 0x20`; name ours:
-/// the impact), entered at
-/// `sp`): the impact of `dmg` on zone `a2`. With damage on (the manager's flag), the zone is raised (`zone_scaled`), and
-/// with a threshold above 0 the functor tables run with the threshold times `dmg`: table `a1`, then the zone's four
-/// functor links (each by its factor), the best weight a local at `sp - 8`; then `engine_gate` with the zone's engine
-/// share. A raised zone or an impact above `tuning.emit_impact` stores the hit and emits `CSigCarDamage`. Last the
-/// handler's last zone and table, its last impact and peak, and its inner id (`a3`, 0 above 0xff). Returns the asm's
-/// eax (0xff).
+/// the impact): the impact of `dmg` on zone `a2`. With damage on (the manager's flag), the zone is raised
+/// (`zone_scaled`), and with a threshold above 0 the functor tables run with the threshold times `dmg`: table `a1`,
+/// then the zone's four functor links (each by its factor), the best weight a local; then `engine_gate` with the
+/// zone's engine share. A raised zone or an impact above `tuning.emit_impact` stores the hit and emits
+/// `CSigCarDamage`. Last the handler's last zone and table, its last impact and peak, and its inner id (`a3`, 0 above
+/// 0xff). Returns the asm's eax (0xff).
 pub fn apply_impact<S: CarStore>(
     calls: &mut impl DamageHitCalls,
     mem: &mut S,
     handler: u32,
-    sp: u32,
     args: [u32; 8],
     tuning: DamageTuning,
 ) -> u32 {
@@ -259,12 +234,11 @@ pub fn apply_impact<S: CarStore>(
         }
         let threshold = mem.f32(handler + DAMAGE_THRESHOLD);
         if threshold > 0.0 {
-            let best = sp - 8;
-            mem.set_f32(best, 0.0);
+            let mut best = 0.0f32;
             let scaled = threshold * dmg;
             mem.set_u32(handler + HIT, 0);
             if damage::zone_index(a1) {
-                apply_functors(calls, mem, handler, sp - 0x2c, a1, scaled, best);
+                apply_functors(calls, mem, handler, a1, scaled, &mut best);
             }
             let at = zone(handler, a2);
             for k in 0..ZONE_LINKS {
@@ -272,11 +246,11 @@ pub fn apply_impact<S: CarStore>(
                 let table = mem.u32(link + 4);
                 if damage::zone_index(table) {
                     let value = mem.f32(link) * scaled;
-                    apply_functors(calls, mem, handler, sp - 0x2c, table, value, best);
+                    apply_functors(calls, mem, handler, table, value, &mut best);
                 }
             }
             let share = mem.f32(at) * scaled;
-            engine_gate(calls, mem, handler, sp - 0x30, share, tuning.engine_gate_limit);
+            engine_gate(calls, mem, handler, share, tuning.engine_gate_limit);
         }
     }
     if damage::impact_emits(raised, dmg, tuning.emit_impact) {
@@ -284,11 +258,11 @@ pub fn apply_impact<S: CarStore>(
         mem.set_u32(handler + HIT_STATE, 2);
         mem.set_u32(handler + HIT_WORD, a5);
         mem.set_u32(handler + HIT_INNER, a3);
-        calls.copy_vec4(sp - 0x24, handler + HIT_VEC_A, src_a);
-        calls.copy_vec4(sp - 0x24, handler + HIT_VEC_B, src_b);
+        calls.copy_vec4(handler + HIT_VEC_A, src_a);
+        calls.copy_vec4(handler + HIT_VEC_B, src_b);
         mem.set_u32(handler + HIT_FLOATS, handler + DAMAGE_FLOATS);
-        let emitter = mem.u32(DAMAGE_SIGNALS) + DAMAGE_EMITTER;
-        calls.emit(sp - 0x24, DAMAGE_EMIT_RESET, emitter, handler + HIT);
+        let payload = std::array::from_fn(|k| mem.u32(handler + HIT + 4 * k as u32));
+        calls.emit_damage(payload);
     }
     if a1 != 0 {
         mem.set_u32(handler + 0x3df4, a1);

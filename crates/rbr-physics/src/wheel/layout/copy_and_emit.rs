@@ -8,7 +8,7 @@ use super::fields::{
     SETUP_PLATFORM_HEIGHT, SETUP_PLATFORM_HEIGHT_HEADER, SETUP_STEERING_ROD_LENGTH, SETUP_STEERING_ROD_LENGTH_HEADER,
     SETUP_TOP_MOUNT, SETUP_TOP_MOUNT_POSITION, STATE, STRUT, TYRE_SCRATCH,
 };
-use super::host::{BlendCalls, EmbeddedCalls, SubBlockInit};
+use super::host::{BlendCalls, EmbeddedCalls};
 use super::probe::WheelTuning;
 use super::refresh_pose::{DEF_STEERING_ROD_LENGTH, DEF_STRUT_DIM_Z};
 use super::store::WheelStore;
@@ -152,23 +152,17 @@ pub fn pick_sector<S: WheelStore>(mem: &mut S, this: u32, p: u32, n: u32) -> u32
     pick.next_wraps
 }
 
-/// `CWheel::Unk96e0` (0x5396e0, thiscall, plain `ret`): `Init` on the local `li` (a host call), `pick_sector` with `n = 4`
-/// into `li`, then the two lerps of the damage record's sector tables. Table A goes to `this+0xd70` (weight 0.15), table
+/// `CWheel::Unk96e0` (0x5396e0, thiscall, plain `ret`): `Init` on the local `li` (a host call; its three words the
+/// sector pick then writes in full, so the pick is a value here and no block is staged), `pick_sector` with `n = 4`,
+/// then the two lerps of the damage record's sector tables. Table A goes to `this+0xd70` (weight 0.15), table
 /// B to `this+0xd74` (weight 0); both from the base 0.2. NGP makes the base and the first weight per-car (`tuning`).
 /// Returns the damage record pointer, the asm's last `eax`.
-pub fn table_lerp_pair<S: WheelStore>(
-    init: &mut impl SubBlockInit,
-    mem: &mut S,
-    this: u32,
-    li: u32,
-    tuning: WheelTuning,
-) -> u32 {
-    init.init_sub_block(li);
-    pick_sector(mem, this, li, 4);
+pub fn table_lerp_pair<S: WheelStore>(mem: &mut S, this: u32, tuning: WheelTuning) -> u32 {
+    let pick = sector::pick_sector(mem.load_angle(this), 4);
     let damage = mem.load_damage(this);
-    let first = mem.u32(li);
-    let next = mem.u32(li + 4);
-    let first_weight = mem.f32(li + 8);
+    let first = pick.first;
+    let next = pick.next;
+    let first_weight = pick.first_weight;
     let a = sector::interpolate(
         mem.f32(damage + DAMAGE_SECTORS_A + 4 * first),
         mem.f32(damage + DAMAGE_SECTORS_A + 4 * next),

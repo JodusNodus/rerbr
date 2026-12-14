@@ -62,12 +62,13 @@ pub fn start(
     }
 }
 
-/// Plays the community car's FMOD bank at `path` (`rbr_sound::fmod`) instead of its slot's 1.02 engine, turbo and
-/// transmission sounds; without it (the reason on stderr) those stay.
-pub fn use_fmod(player: &mut Player, path: &std::path::Path) {
+/// Plays the community car's FMOD bank at `path` (`rbr_sound::fmod`) at the player's `volumes` (`AudioFMOD.ini`)
+/// instead of its slot's 1.02 engine, turbo and transmission sounds; without it (the reason on stderr) those stay.
+pub fn use_fmod(player: &mut Player, path: &std::path::Path, volumes: rbr_formats::fmod_ini::Volumes) {
     match rbr_sound::fmod::FmodCar::load(path) {
-        Ok(car) => {
+        Ok(mut car) => {
             eprintln!("viewer: sound: {} ({} recordings)", path.display(), car.waves.len());
+            car.set_volumes(volumes);
             player.use_fmod(car);
         }
         Err(e) => eprintln!("viewer: sound: no FMOD bank: {e}"),

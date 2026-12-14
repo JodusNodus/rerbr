@@ -3,11 +3,10 @@
 //! `Mem` keeps every field on the image (`fields.rs`); [`WheelView`](super::WheelView) holds the step's wheels.
 
 use super::fields::{
-    BLOCK_DIFF, CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF,
-    DEF_AXIS_INCLINATION, DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE,
-    DEF_MAX_DEFORM_SIDE, DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, RAY_HIT,
-    RAY_NORMAL, RAY_OFFSET, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF,
-    XFORM_CAR,
+    CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF, DEF_AXIS_INCLINATION,
+    DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE, DEF_MAX_DEFORM_SIDE,
+    DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH,
+    TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF, XFORM_CAR,
 };
 use super::refresh_pose::{
     DEBUG_GLOBAL, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT,
@@ -19,7 +18,6 @@ use super::typed::{slot, Slot};
 use crate::math::vec::{Vec3, Vec4};
 use crate::store::{Raw, Value};
 use crate::wheel::axes::{AxleWobbleIn, HubDamageIn, HubDamageUpdate, Inclination, InclinedAxle, TopMountDeformIn};
-use crate::wheel::contact::RayBlock;
 use crate::wheel::refresh::SuspensionDef;
 
 pub trait WheelStore: Raw {
@@ -46,14 +44,6 @@ pub trait WheelStore: Raw {
 
     // The image's words.
 
-    /// Loads the ray block at `at` (the hit word is read first, as the original does).
-    fn load_ray_block(&self, at: u32) -> RayBlock {
-        RayBlock {
-            normal: (self.u32(at + RAY_HIT) != 0).then(|| Vec4::load(self, at + RAY_NORMAL)),
-            offset: self.f32(at + RAY_OFFSET),
-            difference: self.f32(at + BLOCK_DIFF),
-        }
-    }
     /// The tyre's setup: the pointer at `this+0xf10`.
     fn tyre_def(&self, this: u32) -> u32 {
         self.u32(this + TYRE_DEF)

@@ -5,7 +5,7 @@
 //!
 //! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
-//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]] [--solo LAYER] [--default-bank]
+//!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
@@ -156,7 +156,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--surface" => args.surface = Some(value()?),
             "--ngp-physics" => ngp_physics = Some(PathBuf::from(value()?)),
             "--rsf-car" => args.rsf_car = Some(value()?),
-            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-key") => {
+            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key") => {
                 let v = value()?;
                 assert!(args.pack_car.take(flag, &v));
             }
@@ -643,7 +643,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         }
     };
     if let Some(path) = bank {
-        let fmod = rbr_sound::fmod::FmodCar::load(&path)?;
+        let mut fmod = rbr_sound::fmod::FmodCar::load(&path)?;
+        fmod.set_volumes(args.pack_car.volumes.unwrap_or_default());
         eprintln!("rbr-sound: {} ({} slots, {} recordings)", path.display(), fmod.slots.len(), fmod.waves.len());
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
@@ -656,7 +657,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     {
         match default_params(args) {
             Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
-                Ok(car) => {
+                Ok(mut car) => {
+                    car.set_volumes(args.pack_car.volumes.unwrap_or_default());
                     eprintln!("rbr-sound: default engine bank ({params:?})");
                     mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
                     models.fmod = Some(car);

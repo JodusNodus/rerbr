@@ -660,6 +660,26 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
+## AudioFMOD.ini (ours, 2026-12-14)
+
+NGP's own assignment of banks to car slots (`rbr_formats::fmod_ini`): `[CarNN]` with `bankName` (`AudioFMOD/<name>.bank`) and
+`masterVolume` plus a volume per event group (`engine`, `turbo`, `transmission`, `gear`, `blowoff`, `backfire`,
+`ignition`, `wheel`, `wind`); the key names are in NGP.dll's strings. A player who copies `AudioFMOD.sample.ini` into
+`<player>/cars/AudioFMOD/` and names a bank expects ReRBR to play it (issue 18); it read no such file before.
+- Read at every launch from `<player>/cars/AudioFMOD/AudioFMOD.ini` only (`catalog::with_audio_ini`; never from an RSF
+  install's copy, which RSF rewrites with the last car it started). Only `[Car05]` counts: every pack car races in slot 5.
+  A `bankName` found in the player's `cars/AudioFMOD/`, else in the game folder's `AudioFMOD/` (an RSF install's banks),
+  replaces the car's own bank (empty keeps it); an archive car has no FMOD sound.
+- The launcher says what a start could not give the car, beside the sidebar's "viewer running" and, after it, "viewer exited": a `bankName` found nowhere
+  (the car's own plays), or a bank its entry names (`cars.ini` `bank =`, RSF's `audio`: `Car::missing_bank`) that is not
+  installed (the default bank plays). Both go to stderr too.
+- The volumes are linear gains on the events' gains (`FmodCar::set_volumes`: master times the group's, on the bank and the
+  default bank alike), after the `LOUDNESS` trims, which are measured at volume 1. A missing, negative or unreadable
+  volume is 1 (inferred: the keys' defaults are not in NGP's files). The launcher passes them as `--car-volumes` (ten
+  values, `fmod_ini::KEYS` order) to the viewer.
+- Not read: `[Settings]` (`enableFMOD`, `enableLiveUpdate`, `profilePort`), `rsfcarid`, the other slots.
+- Not checked against NGP: that its daemon's volumes are linear gains; by ear.
+
 ## Assetto Corsa banks (ours, 2026-12-09)
 
 An AC car added with `rbr-ac-cars add` plays its own `sfx/<car>.bank` (`notes/ac-cars.md`). Read as RSF's, with these

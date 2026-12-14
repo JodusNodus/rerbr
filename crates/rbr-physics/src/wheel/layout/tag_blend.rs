@@ -5,7 +5,7 @@ use crate::mem::Mem;
 use crate::physics_core::layout::material::tag_entry;
 use crate::wheel::layout::{
     BLOCK_BLEND, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, DEF_MATERIALS,
-    MAT_GAIN, MAT_LERP_A, MAT_LERP_B, MAT_PERIOD,
+    MAT_GAIN, MAT_LERP_A, MAT_LERP_B, MAT_PERIOD, RAY_BLOCK_WORDS,
 };
 use crate::wheel::tag_blend::{blend, Material};
 
@@ -24,23 +24,27 @@ fn load_material(mem: &Mem, entry: u32) -> Material {
     }
 }
 
-/// `0x1005e8a0` on the block at `blk`: the tag remap, the materials' lookup (the exe's `Tag520940`) and the blend,
+/// `0x1005e8a0` on the block's words: the tag remap, the materials' lookup (the exe's `Tag520940`) and the blend,
 /// stored at `+0x54` and `+0x58`. Its eax (the C runtime's leftovers) is not modelled.
-pub fn update(mem: &mut Mem, blk: u32) {
+pub fn update(mem: &mut Mem, blk: &mut [u32; RAY_BLOCK_WORDS]) {
     let def = mem.u32(PHYSICS_DEF);
     if def == 0 {
         return;
     }
     let manager = def + DEF_MATERIALS;
-    let tag_1 = mem.u32(blk + BLOCK_TAG_1);
-    let mut tag_2 = mem.u32(blk + BLOCK_TAG_2);
+    let tag_1 = blk[(BLOCK_TAG_1 / 4) as usize];
+    let mut tag_2 = blk[(BLOCK_TAG_2 / 4) as usize];
     if tag_2 == TAG_SAME {
         tag_2 = tag_1;
-        mem.set_u32(blk + BLOCK_TAG_2, tag_2);
+        blk[(BLOCK_TAG_2 / 4) as usize] = tag_2;
     }
     let materials = [tag_1, tag_2].map(|tag| load_material(mem, tag_entry(mem, manager, tag)));
-    let (blend, total) =
-        blend(materials, mem.f32(blk + BLOCK_WEIGHT), mem.f32(blk + BLOCK_INPUT), mem.f32(blk + BLOCK_PHASE));
-    mem.set_f32(blk + BLOCK_BLEND, blend);
-    mem.set_f32(blk + BLOCK_TOTAL, total);
+    let (blend, total) = blend(
+        materials,
+        f32::from_bits(blk[(BLOCK_WEIGHT / 4) as usize]),
+        f32::from_bits(blk[(BLOCK_INPUT / 4) as usize]),
+        f32::from_bits(blk[(BLOCK_PHASE / 4) as usize]),
+    );
+    blk[(BLOCK_BLEND / 4) as usize] = blend.to_bits();
+    blk[(BLOCK_TOTAL / 4) as usize] = total.to_bits();
 }

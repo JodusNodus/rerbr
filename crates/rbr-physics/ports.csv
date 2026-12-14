@@ -580,7 +580,7 @@ addr,module,rust_item
 0x529840,rigid_body/layout/solid_ctor.rs,rigid_body::layout::solid_ctor::construct_def
 0x529a50,rigid_body/rotation.rs,rigid_body::rotation::refresh_rotation
 0x529af0,rigid_body/layout/scratch_state.rs,rigid_body::layout::scratch_state::store_scratch_reset
-0x529c80,rigid_body/solid_rows.rs,rigid_body::solid_rows::point_velocity
+0x529c80,rigid_body/solid_rows.rs,rigid_body::solid_rows::point_velocity_at
 0x529d30,rigid_body/vote.rs,rigid_body::vote::probe_ground
 0x529dc0,rigid_body/solid_window.rs,rigid_body::solid_window::solid_window_start
 0x529e60,entities/layout/detach.rs,entities::layout::detach::clear_accumulators
