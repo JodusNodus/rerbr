@@ -65,7 +65,8 @@ impl Typed {
 
     /// Writes the car's and the entities' state that is not retired back to the image (the stage's is never
     /// written). A subsystem retired from the image ([`Typed::retired`]) is not written: its typed copy is the only
-    /// copy.
+    /// copy. The collision state is retired whole now (events' refs and cell links included), so this writes
+    /// nothing of it.
     pub fn lower(&self, mem: &mut Mem) {
         self.car.lower(mem, &self.entities);
     }

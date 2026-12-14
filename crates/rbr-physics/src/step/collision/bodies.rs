@@ -96,7 +96,7 @@ pub(crate) fn lookup_twin_at(host: &dyn Host, mem: &mut Mem, grid: u32, x: f32, 
     let mut alloc = Callees(host);
     let t = host.typed();
     let c = &t.car.collision;
-    let held = c.cells.link_or_build(&mut alloc, mem, grid, x, y, |block| c.links.add_block(block));
+    let held = c.cells.link_or_build(&mut alloc, mem, grid, x, y, |block, image| c.links.add_block(image, block));
     drop(t);
     held.unwrap_or_else(|| layout::cell_link_at(&mut alloc, mem, grid, x, y))
 }
