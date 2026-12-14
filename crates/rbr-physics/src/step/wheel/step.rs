@@ -18,7 +18,6 @@ use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCR
 use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
 use crate::step::car_body::on_held_car;
-use crate::step::entities::Op;
 use crate::step::events::{self, Event};
 use crate::step::Host;
 use crate::tyre::layout::car as tyres;
@@ -297,8 +296,12 @@ struct Compose<'a> {
 
 impl FrameCompose for Compose<'_> {
     fn compose_frames(&mut self, entity: u32, a: u32, t: u32, out: u32) -> u32 {
-        crate::step::entities::op(self.host, 0, entity, Op::ComposeA { src: a, o2: t, out });
-        out
+        self.host.with_image(&mut |mem| {
+            let row = crate::step::entities::load_row(self.host, mem, a);
+            let done = crate::step::entities::compose_a(self.host, mem, entity, row, t, out);
+            crate::step::entities::store_row(self.host, mem, out, done);
+            Some(out)
+        }).expect("compose_frames requires runner image")
     }
 }
 
@@ -314,15 +317,11 @@ struct WalkVec<'a> {
 
 impl FrameWalk for WalkVec<'_> {
     fn walk_vector(&mut self, entity: u32, a: Vec3, b: u32) -> Vec3 {
-        self.mem.set_f32(self.scratch, a.x);
-        self.mem.set_f32(self.scratch + 4, a.y);
-        self.mem.set_f32(self.scratch + 8, a.z);
-        crate::step::entities::op(self.host, 0, entity, Op::Mb560 { a: self.scratch, b, c: self.scratch + 0x10 });
-        Vec3 {
-            x: self.mem.f32(self.scratch + 0x10),
-            y: self.mem.f32(self.scratch + 0x14),
-            z: self.mem.f32(self.scratch + 0x18),
-        }
+        // Lane 3 of the staged row is the frame word the original left there; only lanes 0-2 of the result are read.
+        let w = crate::step::entities::load_row(self.host, &mut self.mem, self.scratch).w;
+        let row = Vec4 { x: a.x, y: a.y, z: a.z, w };
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, entity, row, b, self.scratch + 0x10);
+        Vec3 { x: done.x, y: done.y, z: done.z }
     }
 }
 
@@ -367,12 +366,7 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn pair_walk(&mut self, walker: u32, a: Vec4, b: u32) -> Vec4 {
-        // `a` and the out go in two slots no callee reads (`+0x210`, `+0x230`), so no live word is written over.
-        let f = self.scratch;
-        a.store(&mut self.mem, f + 0x210);
-        let c = f + 0x230;
-        crate::step::entities::op(self.host, f - 0x10, walker, Op::Mb560 { a: f + 0x210, b, c });
-        Vec4::load(&self.mem, c)
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, a, b, self.scratch + 0x230)
     }
 
     fn world_compose(&mut self, car: u32, this: u32) -> Vec4 {

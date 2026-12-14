@@ -20,7 +20,6 @@ mod tuning;
 pub(crate) use step::update_strut;
 pub(crate) use tuning::{probe_tuning_mem, step_slip};
 
-use crate::step::entities::Op;
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
@@ -325,16 +324,9 @@ pub(crate) struct Walk<'a> {
 
 impl WalkCalls for Walk<'_> {
     fn pair_walk(&mut self, walker: u32, a: Option<Vec4>, car: u32) -> Vec4 {
-        let a = match a {
-            Some(v) => {
-                v.store(&mut self.mem, self.scratch);
-                self.scratch
-            }
-            None => 0,
-        };
+        // None carried the row at address 0 (zero words): the zero row.
         let c = self.scratch + 0x10;
-        crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a, b: car, c });
-        Vec4::load(&self.mem, c)
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, a.unwrap_or_default(), car, c)
     }
 }
 
