@@ -7,6 +7,7 @@ use super::rows::{RowFrame, RowKind, RowMap};
 use super::store::RigidStore;
 use super::{impulse, response, rows};
 use crate::math::quat::Quat;
+use crate::math::vec::Vec3;
 use crate::rigid_body::layout::Vec4;
 
 /// The body's matrix times the `count` rows at `rows`, stored back in place.
@@ -94,18 +95,11 @@ pub fn response_combine_at<S: RigidStore>(store: &mut S, this: u32, [a, b, c, ga
     store.set_f32(e, e_out);
 }
 
-/// The response at `point`; the three returned lanes go to `output`.
-pub fn solid_response<S: RigidStore>(
-    store: &mut S,
-    this: u32,
-    point: u32,
-    output: u32,
-    host: &mut impl ResponseHost,
-) -> u32 {
+/// The response at `point`: the velocity of the body there (the original writes its three lanes to the caller's
+/// output; the fourth is the caller's).
+pub fn solid_response<S: RigidStore>(store: &mut S, this: u32, point: Vec4, host: &mut impl ResponseHost) -> Vec3 {
     let body = store.body(this);
-    let value = response::response(&body, store.row(point), host);
-    store.store_row3(output, value);
-    output
+    response::response(&body, point, host).xyz()
 }
 
 /// Clamps the velocity along `dir` with the impulse limits: the axis and accumulator share one word, and `dir`'s

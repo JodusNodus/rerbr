@@ -317,9 +317,9 @@ struct PlaneDiffCalls<'a> {
 impl PlaneDiffHost for PlaneDiffCalls<'_> {
     fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
         let f = layout::point_velocity_frame(self.esp);
-        // Slot 0x140 goes to the kind dispatch, so its targets are never reached by address.
-        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, point, f.body);
-        Vec3::load(&self.mem, f.body)
+        // Slot 0x140 goes to the kind dispatch.
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, row).0
     }
 }
 

@@ -6,7 +6,7 @@
 use crate::collision::layout as collision;
 use crate::entities::layout::{kind_of, zero_hook, Body, Kind, World};
 use crate::entities::tree::ChildCall;
-use crate::math::vec::Vec4;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::store::CoreStore;
 
@@ -398,9 +398,10 @@ pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 }
 
 /// Slot 0x140, the velocity at a point: the solid's response (`CSolid::E43Vf140`) for the car, a solid, a hinged
-/// or mounted body and a wheel; a clear of the output (`CEntity::E43Vf140`) for the car body and the world's
-/// entities (ground, wall, dummy, mesh).
-pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, output: u32) -> u32 {
+/// or mounted body and a wheel, whose three lanes the original writes to its output (`None` for the fourth: the
+/// output's own); a clear of the output (`CEntity::E43Vf140`) for the car body and the world's entities (ground,
+/// wall, dummy, mesh), whose fourth lane is cleared too (`Some(0.0)`).
+pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: Vec4) -> (Vec3, Option<f32>) {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_of(mem, this) {
@@ -408,11 +409,8 @@ pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, 
         | Kind::World(World::Ground)
         | Kind::World(World::Wall)
         | Kind::World(World::Dummy)
-        | Kind::World(World::Mesh) => {
-            crate::math::vec::clear_vec4().store(mem, output);
-            output
-        }
-        Kind::Body(_) => crate::step::rigid_body::response_at(host, mem, this, entry, point, output),
+        | Kind::World(World::Mesh) => (Vec3::default(), Some(0.0)),
+        Kind::Body(_) => (crate::step::rigid_body::response_at(host, mem, this, entry, point), None),
     }
 }
 

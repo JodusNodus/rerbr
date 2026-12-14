@@ -1,5 +1,6 @@
 //! The force pass (`CSolid::E43Vf64`) with its own contact list step, and the response (`E43Vf140`, `CMountedRigidBody::Vf128`).
 
+use crate::math::vec::Vec3;
 use crate::mem::Mem;
 use crate::rigid_body::contact_list::{Event, ListHost, Record};
 use crate::rigid_body::force::{force_pass, ForceHost};
@@ -30,30 +31,27 @@ const TEMPS: u32 = 0x100;
 struct ResponseCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    point: u32,
-    output: u32,
+    point: Vec4,
     scratch: u32,
 }
 
 impl ResponseHost for ResponseCalls<'_> {
     fn parent_response(&mut self, parent: u32, _point: Vec4) -> Vec4 {
-        // Slot 0x140 goes to the kind dispatch, so its targets are never reached by address.
-        crate::step::entities::dispatch::response(
+        // Slot 0x140 goes to the kind dispatch. Only the three lanes are read (the response sums x, y, z).
+        let (velocity, _) = crate::step::entities::dispatch::response(
             self.host,
             &mut self.mem,
             parent,
             self.scratch.wrapping_sub(12),
             self.point,
-            self.output,
         );
-        Vec4::load(&self.mem, self.output)
+        velocity.extend(0.0)
     }
 
     fn compose(&mut self, parent: u32, _point: Vec4) -> Vec4 {
         let output = self.scratch + 0x10;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, self.point);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, row, parent, output);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, self.point, parent, output);
         crate::step::entities::store_row(self.host, &mut self.mem, output, done);
         done
     }
@@ -69,13 +67,13 @@ impl ResponseHost for ResponseCalls<'_> {
     }
 }
 
-/// `CSolid::E43Vf140` on `this` entered at `entry` with `(point, output)`, as the binding runs it. The parent
-/// response goes to the kind dispatch.
-pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, point: u32, output: u32) -> u32 {
+/// `CSolid::E43Vf140` on `this` entered at `entry` with the `point`, as the binding runs it: the response's three
+/// lanes. The parent response goes to the kind dispatch.
+pub(crate) fn response_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, point: Vec4) -> Vec3 {
     let aligned = crate::step::aligned_frame(entry);
     let frame = aligned.wrapping_sub(0x34).wrapping_sub(12);
-    let mut calls = ResponseCalls { mem: mem.clone(), host, point, output, scratch: frame };
-    super::with_solids(host, mem, |s| layout::solid_response(s, this, point, output, &mut calls))
+    let mut calls = ResponseCalls { mem: mem.clone(), host, point, scratch: frame };
+    super::with_solids(host, mem, |s| layout::solid_response(s, this, point, &mut calls))
 }
 
 /// `CSolid::E43Vf64` entered at `esp` on `this`, as the binding runs it.
@@ -145,10 +143,10 @@ impl BodyCalls for Calls<'_> {
     /// Slot 80 `(point*, out*)`: the response, three floats into `out` (its fourth lane is the temporary's).
     /// Slot 0x140 goes to the kind dispatch.
     fn response(&mut self, point: Vec4) -> Vec4 {
-        let src = self.put(SRC, point);
+        // The fourth lane stays the temporary's.
         let out = self.temp + DST;
-        crate::step::entities::dispatch::response(self.host, &mut self.mem, self.body, 0, src, out);
-        Vec4::load(&self.mem, out)
+        let (velocity, w) = crate::step::entities::dispatch::response(self.host, &mut self.mem, self.body, 0, point);
+        velocity.extend(w.unwrap_or_else(|| self.mem.f32(out + 12)))
     }
 
     /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame.
