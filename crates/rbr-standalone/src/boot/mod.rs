@@ -945,7 +945,7 @@ mod tests {
         for (range, _) in &owned {
             direct.map(range.start, &vec![0; range.len()]);
         }
-        boot.struts.lower(&mut direct);
+        boot.struts.lower_boot(&mut direct);
         boot.vcu.lower(&mut direct);
         boot.drive.lower(&mut direct);
         boot.engine.lower(&mut direct);

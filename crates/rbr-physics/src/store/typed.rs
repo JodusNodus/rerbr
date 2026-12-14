@@ -63,11 +63,27 @@ impl Typed {
         Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
     }
 
-    /// Writes the car's and the core's state back to the image (the stage's is never written).
+    /// Writes the car's and the core's state back to the image (the stage's is never written). A subsystem
+    /// retired from the image ([`Typed::retired`]) is not written: its typed copy is the only copy.
     pub fn lower(&self, mem: &mut Mem) {
         self.car.lower(mem, &self.entities);
         self.core.lower(mem);
         self.entities.lower(mem);
+    }
+
+    /// Writes every subsystem's state back to the image, a retired subsystem's included: boot only
+    /// (`Runner::construct`'s scoped lifts, while the image is still being built). Never after retirement.
+    pub fn lower_boot(&self, mem: &mut Mem) {
+        self.car.lower_boot(mem, &self.entities);
+        self.core.lower(mem);
+        self.entities.lower(mem);
+    }
+
+    /// The byte ranges retired from the image, named: a retired subsystem's typed state is never lowered
+    /// ([`Typed::lower`]) and, under the `poison` feature, its image words stay poisoned permanently from the
+    /// end of boot (any image access panics, between steps too). Empty until a subsystem is retired.
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        self.car.retired()
     }
 
     /// Every owned byte range, named: the car's, the core's and the stage's.
@@ -165,9 +181,8 @@ impl CarTyped {
         }
     }
 
-    /// Writes every typed subsystem's state back to the image.
+    /// Writes every typed subsystem's state back to the image, except a retired subsystem's (the struts').
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
-        self.struts.borrow().lower(mem);
         self.vcu.lower(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
@@ -175,6 +190,25 @@ impl CarTyped {
         self.wheels.lower(mem);
         self.own.lower(mem);
         self.collision.lower(mem, entities);
+    }
+
+    /// Writes every typed subsystem's state back to the image, the retired struts' included: boot only
+    /// (`Runner::construct`'s scoped lifts, while the image is still being built).
+    pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
+        self.struts.borrow().lower_boot(mem);
+        self.vcu.lower(mem);
+        self.drive.lower(mem);
+        self.engine.lower(mem);
+        self.tyres.borrow().lower(mem);
+        self.wheels.lower(mem);
+        self.own.lower(mem);
+        self.collision.lower(mem, entities);
+    }
+
+    /// The byte ranges retired from the image, named: the struts' owned words (their typed copy is the only
+    /// copy; `lower` does not write them and the `poison` gate keeps their image words poisoned permanently).
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        self.struts.borrow().retired()
     }
 
     /// Every owned byte range, named.

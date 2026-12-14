@@ -150,6 +150,10 @@ pub struct Runner {
     held: RefCell<Option<Typed>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
+    /// The ranges retired from the image at the last [`Runner::set_typed`] (sorted): a whole-object image
+    /// read (the recording compare's frame bytes) takes these words from the typed state instead of the
+    /// image. (The merely owned ranges are lowered there and read as usual.)
+    retired_ranges: RefCell<Vec<(std::ops::Range<u32>, String)>>,
     /// Whether the run builds the car ([`Runner::construct`]): a binding that asks for the typed state lifts it for its
     /// own frame only ([`Runner::scoped`]), so the construction's writes between such bindings land in the image.
     constructing: Cell<bool>,
@@ -210,6 +214,7 @@ impl Runner {
             ngp_base: 0,
             held: RefCell::default(),
             stale: Cell::new(false),
+            retired_ranges: RefCell::default(),
             constructing: Cell::new(false),
             scoped: Cell::new(None),
             stage: Default::default(),
@@ -237,12 +242,33 @@ impl Runner {
     /// Installs pre-built typed state into the runner (poisoning its owned ranges under the `poison` feature) so
     /// stepping and restarts never lift from the image.
     pub fn set_typed(&self, typed: Typed) {
+        let owned = typed.owned();
+        let retired = typed.retired();
+        // A retired range is already owned (retired subsystems' words are held words): the union,
+        // overlaps dropped, sorted by start.
+        let mut ranges = owned.clone();
+        ranges.extend(retired.clone());
+        ranges.sort_by_key(|(r, _)| r.start);
+        let mut kept: Vec<(std::ops::Range<u32>, String)> = Vec::with_capacity(ranges.len());
+        for (r, n) in ranges {
+            if kept.last().is_none_or(|(p, _)| p.end <= r.start) {
+                kept.push((r, n));
+            }
+        }
+        let mut just_retired = retired.clone();
+        just_retired.sort_by_key(|(r, _)| r.start);
+        just_retired.dedup_by(|a, b| a.0 == b.0);
+        *self.retired_ranges.borrow_mut() = just_retired;
         #[cfg(feature = "poison")]
         {
-            let owned = typed.owned();
             self.gate.hold(&owned);
+            // A subsystem retired from the image stays poisoned permanently, from the end of boot: while
+            // constructing, the image is still being built and may be written.
+            if !self.constructing.get() {
+                self.gate.retire(&retired);
+            }
             let mut poisoned = self.raw.clone();
-            poisoned.poison(owned);
+            poisoned.poison(kept);
             poisoned.watch_writes(typed.watched());
             *self.poisoned.borrow_mut() = Some(poisoned);
         }
@@ -285,7 +311,14 @@ impl Runner {
     #[inline(never)]
     fn release_scoped(&self) {
         self.scoped.set(None);
-        self.lower_typed();
+        // Boot only: the scoped lift's writes (a retired subsystem's included) go back to the image being
+        // built, then the typed state is dropped.
+        #[cfg(feature = "poison")]
+        self.poisoned.borrow_mut().take();
+        if let Some(typed) = self.held.borrow_mut().take() {
+            typed.lower_boot(&mut self.raw.clone());
+        }
+        self.set_stale(false);
     }
 
     /// Runs `CCar::UpdateA720(seed)` on `car` at `sp`, constructing the car's setup and initial frames on the image.
