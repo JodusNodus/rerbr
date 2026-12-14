@@ -584,7 +584,58 @@ pub fn run_rest(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, s
         t += f64::from(dt);
         samples.push(sample(car, t, None, control));
     }
+    rest_dump(car, world);
     Trace::new(samples)
+}
+
+/// Diagnostics: with `RERBR_CT_TRACE_DIR` set, the settled rest writes `<n>-rest.csv` there: the body (origin and CG
+/// height over the ground, pitch and roll in rad as in the pad dump) and per wheel (index `k`) the centre in the car
+/// frame and over the ground, the contact point (the ground under the centre, world x and y), camber (deg, top out
+/// positive) and toe (deg, toe-in positive) from the axle, strut travel and load.
+fn rest_dump(car: &dyn CarPhysics, world: &dyn WorldQuery) {
+    use std::io::Write;
+    let Some(mut w) = trace_file("rest") else { return };
+    let (p, wh) = (car.pose(), car.wheels());
+    let ground = |at: [f32; 3]| {
+        world.ground([at[0], at[1], at[2] + 1.0], [0.0, 0.0, -1.0], 3.0).map_or(f32::NAN, |h| h.point[2])
+    };
+    let (f, left, up) = (p.forward(), p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]));
+    let (body, cg) = (car.body(), p.to_world(car.body().cg));
+    let _ = writeln!(w, "body,origin_h,cg_h,cg_x,cg_y,cg_z,roll,pitch,mass");
+    let _ = writeln!(
+        w,
+        "body,{:.5},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.1}",
+        p.position[2] - ground(p.position),
+        cg[2] - ground(cg),
+        body.cg[0],
+        body.cg[1],
+        body.cg[2],
+        left[2].atan2(up[2]),
+        f[2].asin(),
+        body.mass
+    );
+    let _ = writeln!(w, "wheel,k,cx,cy,cz,h_centre,patch_x,patch_y,camber,toe,travel,load");
+    for (k, x) in wh.iter().enumerate() {
+        let c = x.pose.centre();
+        let world_c = p.to_world(c);
+        let a = x.pose.axle;
+        let side = if c[0] >= 0.0 { 1.0 } else { -1.0 };
+        let patch = world.ground(world_c, [0.0, 0.0, -1.0], 2.0).map(|h| h.point);
+        let _ = writeln!(
+            w,
+            "wheel,{k},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.4},{:.4},{:.5},{:.1}",
+            c[0],
+            c[1],
+            c[2],
+            world_c[2] - ground(world_c),
+            patch.map_or(f32::NAN, |h| h[0]),
+            patch.map_or(f32::NAN, |h| h[1]),
+            (-a[2]).atan2(a[0].abs().hypot(a[1])).to_degrees(),
+            (-a[1] * side).atan2(a[0].abs()).to_degrees(),
+            x.pose.strut_travel,
+            x.load
+        );
+    }
 }
 
 #[cfg(test)]
