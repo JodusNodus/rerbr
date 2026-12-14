@@ -1607,7 +1607,7 @@ fn street_props(
         };
         if let (Some((id, scale)), Some(yaw), Some(models)) = (model, yaw, library) {
             if models.index().get(id).is_some() {
-                substituted.push(propmodel::Placed { id: id.to_owned(), e, n, yaw, scale });
+                substituted.push(propmodel::Placed::new(id, e, n, yaw, scale));
                 continue;
             }
         }
@@ -1666,6 +1666,8 @@ fn street_props(
         blocked: &blocked,
         rally_art: input.rally_art,
         rally_figures: input.rally_figures,
+        wrapped_bales: library
+            .is_some_and(|m| props::library::WRAPPED_BALES.iter().all(|id| m.index().get(id).is_some())),
     };
     let mut drawn = props::build(&specs, &lamp_poles, footprints, &ctx);
     // The edits' poles with a lamp carry its head wherever they stand.
@@ -1675,6 +1677,7 @@ fn street_props(
     });
     props::hand_lamps(&mut drawn, &hand_lamps, &ctx);
     drawn.dropped = dropped;
+    substituted.append(&mut drawn.models);
     (drawn, substituted, warnings)
 }
 

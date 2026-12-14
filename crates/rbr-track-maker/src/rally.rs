@@ -1167,6 +1167,7 @@ mod tests {
             blocked: &|_, n| (20. ..22.5).contains(&n),
             rally_art: None,
             rally_figures,
+            wrapped_bales: false,
         };
         // Facing the road (south).
         build(&[Spec { kind: Kind::Rally(item), e: 0., n, face: Some([0., -1.]), exact: true }], &[], &[], &ctx)
@@ -1343,6 +1344,7 @@ mod tests {
             blocked: &|_, _| false,
             rally_art: None,
             rally_figures: true,
+            wrapped_bales: false,
         };
         let two: Vec<Spec> = (0..2)
             .map(|_| Spec { kind: Kind::Rally(Item::Car), e: 0., n: 10., face: Some([0., -1.]), exact: true })

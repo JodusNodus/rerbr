@@ -1451,7 +1451,13 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   finish; STOP; the zone's end; yellow disc at the zone's beginning, red at the control, as the onboard video's own
   symbols) and `banner(word)`. Shapes in `strawbale` (round: 16 sides, worn rim, two bulges, sags flat where it lies;
   square: rounded long edges); straw bales are `props::textured` pieces, wrapped bales keep the flat palette on the
-  same shape. `props::weather` leans a prop's pictures with it (a board's upright face let its leaning back show
+  same shape unless the props index holds ReRBR's own wrapped bales: `scripts/track-maker/bale-wrapped.py` (Blender,
+  `blender -b --factory-startup -P ... -- OUT_DIR [--preview]`) writes `bale_wrapped_{white,green,black}[_lying]`
+  GLBs (1.25 x 1.2 m, soft shouldered film, crinkles and layer ridges in the shape, a mud line; 2640 triangles, CC0)
+  for `~/rerbr-tracks/assets/rerbr/` (indexed under source `rerbr`; `mat7/rerbr` links there). With all six indexed
+  `props::bales` puts them in `Drawn::models` (scale 0.96 to the 1.2 m layout, a pyramid's upper rows `lift`ed, ones
+  on end turned by place) and keeps its own colliders (`propmodel::Placed::collides` false). The 16-sided code bale
+  read as a faceted drum (user, 14 Dec); the hand data's anti-cut bales went from straw to white wrap the same day. `props::weather` leans a prop's pictures with it (a board's upright face let its leaning back show
   through). New ids: `rally/tc_start|tc_finish|tc_stop[_warning]`, `tc_zone_end`, `banner_start|finish`, `gazebo`.
   Figures: corner normals out of each limb's ring (leaning along a taper), heads in three bands of eight, one in nine
   standing spectators under an umbrella (about 150 triangles a figure). References: Spa Rally 2023 photos (wet

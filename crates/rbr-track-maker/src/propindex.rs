@@ -16,9 +16,10 @@ const SKIP_DIRS: &[&str] =
     &["src", "textures", "previews", "previews-online", "rbr-vanilla-previews", "tools", "wikimedia"];
 
 /// Sources whose models are taken: photoscans only, plus the fitted Sketchfab models (an allowlist of those the
-/// stage uses; the rest of the folders may stay in the library and are listed as skipped). Kenney, OpenGameArt and
-/// other stylised or cartoon packs are left out.
-const SOURCES: &[&str] = &["polyhaven", "sketchfab"];
+/// stage uses; the rest of the folders may stay in the library and are listed as skipped) and ReRBR's own (`rerbr/`,
+/// made by our Blender scripts, `scripts/track-maker/bale-wrapped.py`). Kenney, OpenGameArt and other stylised or
+/// cartoon packs are left out.
+const SOURCES: &[&str] = &["polyhaven", "sketchfab", "rerbr"];
 
 /// The fitted Sketchfab models (see `PROPS-TRIAGE.md` in the assets): `(folder, metres per model unit, editor
 /// category)`. Anything else under `sketchfab/` is skipped: kits, whole-scene atlases and scans past saving.

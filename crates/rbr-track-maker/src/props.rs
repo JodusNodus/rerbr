@@ -70,6 +70,28 @@ pub mod library {
     pub const MARKER: &str = "sketchfab/traffic__delineator__post_02";
     /// The model is 1.55 m with its base: this scale makes a 1 m post.
     pub const MARKER_SCALE: f64 = 0.65;
+    /// Wrapped round bales, standing on end and lying (ReRBR's own, `scripts/track-maker/bale-wrapped.py`).
+    pub const WRAPPED_BALES: [&str; 6] = [
+        "rerbr/bale_wrapped_white",
+        "rerbr/bale_wrapped_white_lying",
+        "rerbr/bale_wrapped_green",
+        "rerbr/bale_wrapped_green_lying",
+        "rerbr/bale_wrapped_black",
+        "rerbr/bale_wrapped_black_lying",
+    ];
+    /// The models are 1.25 m across: this scale makes the 1.2 m bale the stacks are laid out for.
+    pub const BALE_SCALE: f64 = 0.96;
+
+    /// The model of a `wrap` bale, lying or on end; `None` for straw.
+    pub fn wrapped_bale(wrap: super::Wrap, lying: bool) -> Option<&'static str> {
+        let k = match wrap {
+            super::Wrap::White => 0,
+            super::Wrap::Green => 2,
+            super::Wrap::Black => 4,
+            super::Wrap::Straw => return None,
+        };
+        Some(WRAPPED_BALES[k + usize::from(lying)])
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,6 +336,8 @@ pub struct Drawn {
     pub parked: Vec<[f64; 2]>,
     /// Sign faces by code (`--sign-faces`): one textured piece each, drawn instead of the flat plate.
     pub pieces: Vec<propmodel::Piece>,
+    /// Library models drawn in place of procedural parts ([`Context::wrapped_bales`]); their colliders stay here.
+    pub models: Vec<propmodel::Placed>,
 }
 
 /// What the props stand on: `ground(e, n)` the height, `clear` the distance outside the paved strip, `reach` the distance to
@@ -335,6 +359,9 @@ pub struct Context<'a> {
     /// Marshals, photographers and small crowds as the renderer's figures (`crowd.json`), not drawn
     /// ([`crate::rally::Item::figures`]; `--rally-people figures`).
     pub rally_figures: bool,
+    /// The props library holds the wrapped round bales ([`library::wrapped_bale`]): wrapped bales are drawn as those
+    /// models ([`Drawn::models`]), straw ones as before.
+    pub wrapped_bales: bool,
 }
 
 /// Every drawn list of `d` (not the collision or the textured pieces): the flat-coloured props.
@@ -763,16 +790,9 @@ fn bale_slots(b: Bales) -> Vec<(f64, usize)> {
     slots
 }
 
-/// A stack of round bales around `p`, each settled on the ground under it (a bale on top rests on the row below).
-fn bales(
-    d: &mut Drawn,
-    b: Bales,
-    p: P,
-    r: [f64; 2],
-    f: [f64; 2],
-    wall: Option<u32>,
-    ground: &dyn Fn(f64, f64) -> Option<f64>,
-) {
+/// A stack of round bales around `p`, each settled on the ground under it (a bale on top rests on the row below). With
+/// [`Context::wrapped_bales`] a wrapped bale is the library's model ([`Drawn::models`]), its collider still drawn here.
+fn bales(d: &mut Drawn, b: Bales, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) {
     let w = b.wrap as usize;
     // A pyramid's bales lie pointing at the road; a row's stand on their flat ends, as wrapped bales are set down in a
     // yard (lying in a row they read as rollers about to leave).
@@ -781,25 +801,37 @@ fn bales(
     } else {
         ([0., 0., 1.], [r[0], r[1], 0.], [f[0], f[1], 0.])
     };
+    let model = library::wrapped_bale(b.wrap, b.pyramid).filter(|_| ctx.wrapped_bales);
     for (x, layer) in bale_slots(b) {
         let (e, n) = (p[0] + r[0] * x, p[1] + r[1] * x);
         // The layer above sits in the notch of the two below: 0.87 of a bale higher.
-        let z = ground(e, n).unwrap_or(p[2]) - 0.05 + BALE / 2. + layer as f64 * BALE * 0.866;
-        let end = |k: f64| -> P { std::array::from_fn(|i| [e, n, z][i] + axis[i] * k * BALE / 2.) };
-        let shape =
-            crate::strawbale::round([e, n, z], axis, u, v, BALE / 2., BALE, wear::hash(wear::place_seed(e, n), 41));
-        if b.wrap == Wrap::Straw {
-            textured(d, "rally_straw_round", crate::rallyart::straw_round).extend(shape.side);
-            textured(d, "rally_straw_end", crate::rallyart::straw_end).extend(shape.end);
+        let lift = layer as f64 * BALE * 0.866;
+        let z = (ctx.ground)(e, n).unwrap_or(p[2]) - 0.05 + BALE / 2. + lift;
+        let turn = wear::hash(wear::place_seed(e, n), 41);
+        if let Some(id) = model {
+            // A lying bale's axis points at the road; one on end is turned by its place, so no two show the same film.
+            let yaw = f[0].atan2(f[1]).to_degrees() + if b.pyramid { 0. } else { 360. * turn };
+            d.models.push(propmodel::Placed {
+                lift,
+                collides: false,
+                ..propmodel::Placed::new(id, e, n, yaw, library::BALE_SCALE)
+            });
         } else {
-            // The film is one colour: the palette's texel, not the straw's picture.
-            let flat = |t: Triangle| Triangle { uv: [UV[0]; 3], ..t };
-            d.bale[w].extend(shape.side.into_iter().map(flat));
-            d.bale_end[w].extend(shape.end.into_iter().map(flat));
-            // The film's band seams: two thin rings in the end faces' darker tone, proud of the bale's bulges.
-            for k in [-0.4, 0.4] {
-                let (a, c) = (end(k - 0.025), end(k + 0.025));
-                tube(&mut d.bale_end[w], a, c, BALE / 2. + 0.03, BALE / 2. + 0.03, 12, false, None);
+            let end = |k: f64| -> P { std::array::from_fn(|i| [e, n, z][i] + axis[i] * k * BALE / 2.) };
+            let shape = crate::strawbale::round([e, n, z], axis, u, v, BALE / 2., BALE, turn);
+            if b.wrap == Wrap::Straw {
+                textured(d, "rally_straw_round", crate::rallyart::straw_round).extend(shape.side);
+                textured(d, "rally_straw_end", crate::rallyart::straw_end).extend(shape.end);
+            } else {
+                // The film is one colour: the palette's texel, not the straw's picture.
+                let flat = |t: Triangle| Triangle { uv: [UV[0]; 3], ..t };
+                d.bale[w].extend(shape.side.into_iter().map(flat));
+                d.bale_end[w].extend(shape.end.into_iter().map(flat));
+                // The film's band seams: two thin rings in the end faces' darker tone, proud of the bale's bulges.
+                for k in [-0.4, 0.4] {
+                    let (a, c) = (end(k - 0.025), end(k + 0.025));
+                    tube(&mut d.bale_end[w], a, c, BALE / 2. + 0.03, BALE / 2. + 0.03, 12, false, None);
+                }
             }
         }
         if let Some(m) = wall {
@@ -902,7 +934,7 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
             Kind::Marker => marker(&mut d, p, r, f, wall),
             Kind::LampPost => lamp_post(&mut d, p, r, f, wall),
             Kind::Logs(len) => logs(&mut d, len, p, r, f, wall),
-            Kind::Bales(b) => bales(&mut d, b, p, r, f, wall, ctx.ground),
+            Kind::Bales(b) => bales(&mut d, b, p, r, f, wall, ctx),
             Kind::Rally(item) => {
                 // Boards, posts and people never collide.
                 let wall = wall.filter(|_| matches!(item, Item::WaterBarrier { .. } | Item::SquareBale | Item::Car));
@@ -982,6 +1014,7 @@ mod tests {
             blocked: &|_, _| false,
             rally_art: None,
             rally_figures: false,
+            wrapped_bales: false,
         }
     }
 
@@ -1147,5 +1180,29 @@ mod tests {
         let d = build(&[Spec { kind, e: 0., n: 6., face: None, exact: true }], &[], &[], &context(&clear, &near));
         let piece = |key: &str| d.pieces.iter().find(|p| p.key == key).map_or(0, |p| p.triangles.len());
         assert_eq!((piece("rally_straw_round"), piece("rally_straw_end")), (2 * 96, 2 * 32));
+    }
+
+    #[test]
+    fn with_the_library_wrapped_bales_are_its_models_and_keep_their_colliders() {
+        let clear = |_: f64, n: f64| n - 3.;
+        let near = |_: f64, n: f64| n;
+        let ctx = Context { wrapped_bales: true, ..context(&clear, &near) };
+        let stack = |count, pyramid, wrap| {
+            let kind = Kind::Bales(Bales { count, pyramid, wrap });
+            build(&[Spec { kind, e: 0., n: 6., face: None, exact: true }], &[], &[], &ctx)
+        };
+        // A pyramid of three black: two lying on the ground, one a layer up; none drawn here, each still colliding.
+        let d = stack(3, true, Wrap::Black);
+        assert!(d.bale.iter().chain(&d.bale_end).all(Vec::is_empty));
+        assert_eq!(d.models.len(), 3);
+        assert!(d.models.iter().all(|m| m.id == "rerbr/bale_wrapped_black_lying" && !m.collides));
+        let lifts: Vec<f64> = d.models.iter().map(|m| m.lift).collect();
+        assert_eq!(lifts.iter().filter(|&&l| l == 0.).count(), 2);
+        assert!(lifts.iter().any(|&l| (l - 1.2 * 0.866).abs() < 1e-9), "{lifts:?}");
+        assert!(!d.collision.is_empty());
+        // One white on end; straw stays drawn.
+        assert_eq!(stack(1, false, Wrap::White).models[0].id, "rerbr/bale_wrapped_white");
+        let straw = stack(1, false, Wrap::Straw);
+        assert!(straw.models.is_empty() && !straw.pieces.is_empty());
     }
 }

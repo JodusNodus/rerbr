@@ -125,7 +125,7 @@ pub fn models(edits: &ed::Edits) -> Vec<propmodel::Placed> {
         .iter()
         .filter_map(|p| match &p.kind {
             ed::Kind::Model { id, scale } if crate::rally::Item::parse(id).is_none() => {
-                Some(propmodel::Placed { id: id.clone(), e: p.e, n: p.n, yaw: p.yaw, scale: *scale })
+                Some(propmodel::Placed::new(id, p.e, p.n, p.yaw, *scale))
             }
             _ => None,
         })
@@ -1181,9 +1181,6 @@ mod tests {
         });
         edits.props.push(ed::Prop { e: 0., n: 0., yaw: 0., kind: ed::Kind::Marker });
         assert_eq!(specs(&edits).len(), 1);
-        assert_eq!(
-            models(&edits),
-            [propmodel::Placed { id: "polyhaven/x".into(), e: 1., n: 2., yaw: 30., scale: 1.5 }]
-        );
+        assert_eq!(models(&edits), [propmodel::Placed::new("polyhaven/x", 1., 2., 30., 1.5)]);
     }
 }

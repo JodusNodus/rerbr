@@ -275,7 +275,8 @@ impl Models {
     }
 }
 
-/// One model to place: `yaw` degrees clockwise from north (where its front faces), `scale` over the index's size.
+/// One model to place: `yaw` degrees clockwise from north (where its front faces), `scale` over the index's size,
+/// `lift` metres above its footing (a bale on the row below), `collides` false where the caller gives its own collider.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
     pub id: String,
@@ -283,6 +284,15 @@ pub struct Placed {
     pub n: f64,
     pub yaw: f64,
     pub scale: f64,
+    pub lift: f64,
+    pub collides: bool,
+}
+
+impl Placed {
+    /// On its footing, colliding as its index entry says.
+    pub fn new(id: &str, e: f64, n: f64, yaw: f64, scale: f64) -> Placed {
+        Placed { id: id.to_owned(), e, n, yaw, scale, lift: 0., collides: true }
+    }
 }
 
 /// What the models stand on, as for [`crate::props::Context`].
@@ -383,7 +393,7 @@ pub fn draw(models: &Models, placed: &[Placed], ctx: &Context) -> Drawn {
             }
         };
         let info = models.index().get(&p.id).expect("baked from the index").clone();
-        let Some(z) = footing(baked.size, p.e, p.n, p.yaw, p.scale, ctx.ground) else {
+        let Some(z) = footing(baked.size, p.e, p.n, p.yaw, p.scale, ctx.ground).map(|z| z + p.lift) else {
             d.skipped.push((p.id.clone(), format!("no terrain at {:.0}, {:.0}", p.e, p.n)));
             continue;
         };
@@ -414,7 +424,10 @@ pub fn draw(models: &Models, placed: &[Placed], ctx: &Context) -> Drawn {
             }
         }
         let ring = corners(baked.size, p.e, p.n, p.yaw, p.scale);
-        if info.collides && (ctx.reach)(p.e, p.n) <= COLLIDE_REACH && ring.iter().all(|c| (ctx.clear)(c[0], c[1]) >= 0.)
+        if info.collides
+            && p.collides
+            && (ctx.reach)(p.e, p.n) <= COLLIDE_REACH
+            && ring.iter().all(|c| (ctx.clear)(c[0], c[1]) >= 0.)
         {
             collider(&mut d.collision, ring, [p.e, p.n], (z, baked.size[2] * p.scale), ctx.wall);
         }
@@ -531,7 +544,7 @@ mod tests {
     }
 
     fn at(e: f64, n: f64, yaw: f64) -> Placed {
-        Placed { id: "t/arrow".into(), e, n, yaw, scale: 1. }
+        Placed::new("t/arrow", e, n, yaw, 1.)
     }
 
     fn flat_context<'a>(
