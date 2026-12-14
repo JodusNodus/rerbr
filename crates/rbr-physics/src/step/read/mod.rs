@@ -3,7 +3,7 @@
 //! where that holds it, else from the image through the owning subsystem's `layout` readers in `rbr-physics`
 //! ([`State`]).
 
-use crate::car_body::layout::{drive_at, engine_at, wheel_list_at, CarView};
+use crate::car_body::layout::{engine_at, wheel_list_at, CarView};
 use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineObjects, EngineView};
 use crate::mem::Mem;
 use crate::spring_damper::layout::StrutImage;
@@ -112,41 +112,30 @@ impl State<'_> {
 
     /// The car's drive state.
     pub fn drive(&mut self) -> DriveState {
-        let drive = drive_at(self.car);
-        match self.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.view(&mut self.mem).state(),
-            None => DriveState::load(&self.mem, self.drive_objects().state),
-        }
+        let held = self.held.expect("the car's drive is read from the held state");
+        held.car.drive.view(&mut self.mem).state()
     }
 
-    /// Whether the tyre of `wheel` is built: the held tyre's captured pointers, else the image's.
+    /// The held state the car's constant pointers come from.
+    fn car_held(&self) -> &Typed {
+        self.held.expect("the car's pointers are read from the held state")
+    }
+
+    /// Whether the tyre of `wheel` is built: its captured pointers are all set.
     pub fn tyre_built(&self, wheel: u32) -> bool {
         let scratch = wheel + TYRE_SCRATCH;
-        match self
-            .held
-            .and_then(|t| t.car.tyres.borrow().images.iter().flatten().find(|i| i.scratch == scratch).copied())
-        {
-            Some(image) => image.is_built(),
-            None => crate::tyre::layout::is_built(&self.mem, scratch),
-        }
+        let tyres = self.car_held().car.tyres.borrow();
+        tyres.images.iter().flatten().find(|i| i.scratch == scratch).is_some_and(|image| image.is_built())
     }
 
-    /// The car's drive objects: the held drive's captured pointers, else the image's.
+    /// The car's drive objects.
     pub fn drive_objects(&self) -> DriveObjects {
-        let drive = drive_at(self.car);
-        match self.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.image.objects(),
-            None => DriveObjects::at(&self.mem, drive),
-        }
+        self.car_held().car.drive.image.objects()
     }
 
-    /// The car's engine objects: the held engine's captured pointers, else the image's.
+    /// The car's engine objects.
     pub fn engine_objects(&self) -> EngineObjects {
-        let engine = engine_at(self.car);
-        match self.held.filter(|t| t.car.engine.is(engine)) {
-            Some(t) => t.car.engine.image.objects(),
-            None => EngineObjects::at(&self.mem, engine),
-        }
+        self.car_held().car.engine.image.objects()
     }
 
     /// The car's engine, read by `held` on the held engine's store or by `image` on the image (both get the engine's

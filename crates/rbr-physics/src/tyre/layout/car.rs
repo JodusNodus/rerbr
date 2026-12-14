@@ -15,9 +15,6 @@ use crate::tyre::step_scale::{self, SurfaceHeatPercent};
 use crate::tyre::tyres::{Tyre, TyreId};
 use crate::wheel::layout::slot as wheel_slot;
 
-/// The wheel's car (`+0x7f4`).
-const WHEEL_CAR: u32 = 0x7f4;
-
 /// Runs `run` on the held tyre whose scratch is at `scratch`. Panics for a tyre that is not the car's.
 pub fn on_tyre<T>(typed: &Typed, mem: &mut Mem, scratch: u32, run: impl FnOnce(&mut TyreView, TyreId) -> T) -> T {
     let mut tyres = typed.car.tyres.borrow_mut();
@@ -74,7 +71,7 @@ pub fn shape(mem: &Mem, def: u32) -> TyreShape {
 /// What NGP's thermal steps of the tyre whose scratch is at `scratch` read.
 pub fn thermal(typed: &Typed, mem: &Mem, scratch: u32, ngp: NgpWords) -> TyreThermal {
     let TyreImage { def, record: wheel, .. } = image_of(typed, scratch);
-    let car = typed.car.wheels.pointers_of(wheel).map_or_else(|| mem.u32(wheel + WHEEL_CAR), |p| p.car);
+    let car = typed.car.wheels.pointers_of(wheel).expect("a wheel of the car").car;
     let (in_contact, material) = read(typed, scratch, |t| (t.scratch.in_contact, material_word(&t.scratch, 0x0A)));
     let held = |slot| typed.car.wheels.read(wheel, slot).unwrap_or_else(|| f32::load(mem, wheel + slot.at));
     let car_speed = typed.car.own.read(car, car_slot::forward_speed);

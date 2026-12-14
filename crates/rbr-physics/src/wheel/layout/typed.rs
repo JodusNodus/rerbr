@@ -187,12 +187,6 @@ impl WheelPointers {
             index: word(WHEEL_INDEX),
         }
     }
-
-    /// The pointer words at their image addresses.
-    pub fn words(&self, at: u32) -> [(u32, u32); 5] {
-        [(DEF, self.def), (CAR, self.car), (DAMAGE, self.damage), (TYRE_DEF, self.tyre_def), (WHEEL_INDEX, self.index)]
-            .map(|(off, word)| (at + off, word))
-    }
 }
 
 impl CarWheels {
@@ -407,8 +401,10 @@ impl<'a> WheelView<'a> {
         self.wheels.and_then(|w| w.held(this))
     }
 
-    fn pointers(&self, this: u32) -> Option<&'a WheelPointers> {
-        self.wheels.and_then(|w| w.pointers_of(this))
+    fn pointers(&self, this: u32) -> &'a WheelPointers {
+        self.wheels
+            .and_then(|w| w.pointers_of(this))
+            .unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"))
     }
 }
 
@@ -460,27 +456,27 @@ impl WheelStore for WheelView<'_> {
 
     #[inline]
     fn tyre_def(&self, this: u32) -> u32 {
-        self.pointers(this).map_or_else(|| self.u32(this + TYRE_DEF), |p| p.tyre_def)
+        self.pointers(this).tyre_def
     }
 
     #[inline]
     fn load_car(&self, this: u32) -> u32 {
-        self.pointers(this).map_or_else(|| self.u32(this + CAR), |p| p.car)
+        self.pointers(this).car
     }
 
     #[inline]
     fn load_def(&self, this: u32) -> u32 {
-        self.pointers(this).map_or_else(|| self.u32(this + DEF), |p| p.def)
+        self.pointers(this).def
     }
 
     #[inline]
     fn load_damage(&self, this: u32) -> u32 {
-        self.pointers(this).map_or_else(|| self.u32(this + DAMAGE), |p| p.damage)
+        self.pointers(this).damage
     }
 
     #[inline]
     fn load_index(&self, this: u32) -> u32 {
-        self.pointers(this).map_or_else(|| self.u32(this + WHEEL_INDEX), |p| p.index)
+        self.pointers(this).index
     }
 
     #[inline]

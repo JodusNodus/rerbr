@@ -253,13 +253,8 @@ pub fn ngp_environment(
     settings: u32,
     game: u32,
 ) -> super::suspension::Environment {
-    let owner = typed
-        .car
-        .struts
-        .borrow()
-        .image_at(controller)
-        .map_or_else(|| mem.u32(mem.u32(controller + 8) + 0x18), |image| image.owner);
-    let car_def = typed.car.wheels.pointers_of(owner).map_or_else(|| mem.u32(owner + 0x34), |p| p.def);
+    let owner = typed.car.struts.borrow().image_at(controller).expect("a strut of the car").owner;
+    let car_def = typed.car.wheels.pointers_of(owner).expect("a wheel of the car").def;
     super::suspension::Environment {
         progressive: mem.u32(settings + 0xe38) & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0,
         gap_offset: mem.f32(car_def + 0x41c),

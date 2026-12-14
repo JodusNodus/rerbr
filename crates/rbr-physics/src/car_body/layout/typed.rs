@@ -390,7 +390,7 @@ impl CarFields for CarView<'_> {
 
     #[inline]
     fn def_pointer(&self, car: u32) -> u32 {
-        self.held(car).map_or_else(|| self.u32(car + CAR_DEF), |own| own.def)
+        self.held(car).expect("the car is held").def
     }
 
     #[inline]
