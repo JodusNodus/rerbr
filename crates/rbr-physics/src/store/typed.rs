@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::car_body::layout::CarOwn;
 use crate::collision::layout::CarCollision;
-use crate::engine_driveline::layout::{CarDrive, CarEngine};
+use crate::engine_driveline::layout::{CarDrive, CarEngine, DamageOptions};
 use crate::entities::layout::{Entities, Fences};
 use crate::mem::Mem;
 use crate::ngp::layout::address::NgpAir;
@@ -46,6 +46,9 @@ pub struct Typed {
     /// The fence cloth a step keeps (each built group's base and segment flags), cloned by value with
     /// the rest of the typed state.
     pub fences: RefCell<Fences>,
+    /// The engine option block's typed home (the damage handler's engine block): both writers' words,
+    /// cloned by value with the rest of the typed state.
+    pub damage_options: RefCell<DamageOptions>,
 }
 
 /// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
@@ -68,6 +71,7 @@ impl Typed {
         car_typed.collision.links.bind_entities(mem, &entities);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, None));
+        let damage_base = car_typed.engine.image.options;
         Typed {
             car: car_typed,
             core: Core::lift(mem),
@@ -77,6 +81,7 @@ impl Typed {
             air: NgpAir::lift(mem),
             stage_blocks,
             fences: RefCell::new(Fences::default()),
+            damage_options: RefCell::new(DamageOptions::lift(mem, damage_base)),
         }
     }
 
@@ -95,6 +100,7 @@ impl Typed {
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, col));
+        let damage_base = car_typed.engine.image.options;
         Typed {
             car: car_typed,
             core,
@@ -104,6 +110,7 @@ impl Typed {
             air: NgpAir::lift(mem),
             stage_blocks,
             fences: RefCell::new(Fences::default()),
+            damage_options: RefCell::new(DamageOptions::lift(mem, damage_base)),
         }
     }
 

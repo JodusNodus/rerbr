@@ -95,6 +95,85 @@ pub struct EngineTyped {
 
 /// `obj`'s owned words at `base + offset`, in table order, through the same `word_of` the view reads (the one
 /// mapping `lower` writes and `words` lays over).
+/// The engine's option block (`EngineObjects::options`, the damage handler's engine block at its
+/// `+0x3aac`): the one typed home for the words its two writers share — the damage handler's seed word
+/// (`+0x0`, a pointer to the seed storage) and zone floats (the damage parts at the stall terms'
+/// `+0x8/+0x18/+0x28/+0x38`, the damage words at `+0x54/+0x5c/+0x60`), and the engine's roll gate
+/// (`+0x4`), stage and load terms, `first_gate` health (`+0x58`/`+0x5c`) and `rev_gate` alive word
+/// (`+0x74`). Held by value on `Typed` beside the engine's typed state, so a snapshot clones it; the
+/// engine's and the car's views serve its range from here and every other word as before.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DamageOptions {
+    base: u32,
+    words: [u32; 30],
+    /// The RNG seed storage the block's first word points at (the handler's `DAMAGE_SEED` word, stepped
+    /// by its functors and read by the engine's roll): address and value.
+    seed_at: u32,
+    seed: u32,
+}
+
+impl DamageOptions {
+    /// The block's size in bytes (its last word is the alive word at `+0x74`).
+    pub const SIZE: u32 = 0x78;
+
+    /// The block at `base` as the boot image holds it (empty where there is no engine).
+    pub fn lift(mem: &Mem, base: u32) -> Self {
+        let mut words = [0u32; 30];
+        let (seed_at, seed) = if base != 0 {
+            words = std::array::from_fn(|k| mem.u32(base + 4 * k as u32));
+            let seed_at = words[0];
+            (seed_at, if seed_at != 0 { mem.u32(seed_at) } else { 0 })
+        } else {
+            (0, 0)
+        };
+        DamageOptions { base, words, seed_at, seed }
+    }
+
+    /// The block's base address (0 without an engine).
+    pub fn base(&self) -> u32 {
+        self.base
+    }
+
+    /// The aligned word at `at`, where the block holds it.
+    #[inline]
+    pub fn word(&self, at: u32) -> Option<u32> {
+        if self.seed_at != 0 && at == self.seed_at {
+            return Some(self.seed);
+        }
+        let off = at.wrapping_sub(self.base);
+        (self.base != 0 && (off as usize) < self.words.len() * 4 && off.is_multiple_of(4))
+            .then(|| self.words[(off / 4) as usize])
+    }
+
+    /// Writes the aligned word at `at`; false where the block does not hold it.
+    #[inline]
+    pub fn set_word(&mut self, at: u32, value: u32) -> bool {
+        if self.seed_at != 0 && at == self.seed_at {
+            self.seed = value;
+            return true;
+        }
+        let off = at.wrapping_sub(self.base);
+        if self.base != 0 && (off as usize) < self.words.len() * 4 && off.is_multiple_of(4) {
+            self.words[(off / 4) as usize] = value;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The float at `at`, where the block holds it.
+    #[inline]
+    pub fn float(&self, at: u32) -> Option<f32> {
+        self.word(at).map(f32::from_bits)
+    }
+
+    /// Writes the float at `at`; false where the block does not hold it.
+    #[inline]
+    pub fn set_float(&mut self, at: u32, value: f32) -> bool {
+        self.set_word(at, value.to_bits())
+    }
+}
+
 fn object_words<T: Object>(obj: &T, base: u32, word_of: impl Fn(&T, u32) -> Option<u32>, out: &mut Vec<(u32, u32)>) {
     for f in T::FIELDS {
         for off in (f.at..f.at + f.len).step_by(4) {
@@ -261,7 +340,7 @@ impl CarEngine {
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> EngineView<'a> {
-        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None }
+        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None }
     }
 
     /// Every owned byte range, named.
@@ -280,12 +359,19 @@ pub struct EngineView<'a> {
     def: Option<&'a Held<EngineDefinition>>,
     /// The held definition blocks the engine definition's words not decoded in `def` are read from.
     blocks: Option<&'a DefBlocks>,
+    /// The damage options' typed home, where given (the option block's words are its writers').
+    damage: Option<&'a RefCell<DamageOptions>>,
 }
 
 impl<'a> EngineView<'a> {
     /// The view with the engine definition `defs` holds read from it (read only: a write goes to the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         EngineView { def: defs.and_then(|d| d.engine.as_ref()), blocks: defs.map(|d| &*d.blocks), ..self }
+    }
+
+    /// The view with the damage options held too (none: the option block on the image).
+    pub fn with_damage(self, damage: Option<&'a RefCell<DamageOptions>>) -> Self {
+        EngineView { damage, ..self }
     }
 
     /// The held engine's word at the aligned address `at`, where it holds it.
@@ -298,6 +384,9 @@ impl<'a> EngineView<'a> {
     /// The held engine's or the held definition's word at the aligned address `at`, where one holds it.
     #[inline(always)]
     fn held_word(&self, at: u32) -> Option<u32> {
+        if let Some(word) = self.damage.and_then(|d| d.borrow().word(at)) {
+            return Some(word);
+        }
         if let Some(word) = self.engine_word(at) {
             return Some(word);
         }
@@ -311,6 +400,9 @@ impl<'a> EngineView<'a> {
     /// Writes the held engine's word at the aligned address `at`; false where it does not hold it.
     #[inline(always)]
     fn set_held_word(&mut self, at: u32, value: u32) -> bool {
+        if self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value)) {
+            return true;
+        }
         let (image, typed) = self.held;
         image.set_word(typed, at, value)
     }
@@ -398,6 +490,29 @@ mod tests {
 
     const ENGINE: u32 = 0x1000;
     const STATE: u32 = 0x4000;
+    const OPTIONS: u32 = 0x8000;
+    const SEED_AT: u32 = 0x9000;
+
+    /// The option block's typed home holds its words and the seed storage its first word points at;
+    /// a word outside the block is not held.
+    #[test]
+    fn damage_options_hold_the_block_and_its_seed() {
+        let mut mem = Mem::new();
+        mem.map(OPTIONS, &vec![0; DamageOptions::SIZE as usize]);
+        mem.map(SEED_AT, &[0; 4]);
+        mem.set_u32(OPTIONS, SEED_AT);
+        mem.set_f32(OPTIONS + 0x58, 1.5);
+        mem.set_u32(SEED_AT, 77);
+        let mut held = DamageOptions::lift(&mem, OPTIONS);
+        assert_eq!(held.word(OPTIONS + 0x58), Some(1.5f32.to_bits()));
+        assert_eq!(held.word(SEED_AT), Some(77));
+        assert_eq!(held.word(OPTIONS + DamageOptions::SIZE), None);
+        assert!(held.set_word(OPTIONS + 0x74, 3));
+        assert!(held.set_word(SEED_AT, 78));
+        assert_eq!(held.word(OPTIONS + 0x74), Some(3));
+        assert_eq!(held.word(SEED_AT), Some(78));
+        assert!(!held.set_word(OPTIONS + DamageOptions::SIZE, 1));
+    }
 
     #[test]
     fn tables_are_ordered_and_fit_and_hold_whole_words() {

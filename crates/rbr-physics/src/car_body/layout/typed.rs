@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
+use crate::engine_driveline::layout::DamageOptions;
 use crate::entities::layout::Entities;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -264,12 +265,14 @@ pub struct CarView<'a> {
     defs: Option<&'a Defs>,
     core: Option<&'a Core>,
     entities: Option<&'a Entities>,
+    /// The damage options' typed home, where given (the handler's engine block words are its writers').
+    damage: Option<&'a RefCell<DamageOptions>>,
 }
 
 impl<'a> CarView<'a> {
     /// The store over `mem` with the car `own` and its `wheels` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, own: Option<&'a CarOwn>, wheels: Option<&'a CarWheels>) -> Self {
-        CarView { mem, own, wheels, defs: None, core: None, entities: None }
+        CarView { mem, own, wheels, defs: None, core: None, entities: None, damage: None }
     }
 
     /// The store with the step's typed definitions (none: the car's definition on the image).
@@ -287,6 +290,23 @@ impl<'a> CarView<'a> {
         CarView { entities, ..self }
     }
 
+    /// The store with the damage options held too (none: the option block on the image).
+    pub fn with_damage(self, damage: Option<&'a RefCell<DamageOptions>>) -> Self {
+        CarView { damage, ..self }
+    }
+
+    /// The damage options' word at the aligned `at`, where the block holds it.
+    #[inline]
+    fn damage_word(&self, at: u32) -> Option<u32> {
+        self.damage.and_then(|d| d.borrow().word(at))
+    }
+
+    /// Writes the damage options' word at the aligned `at`; false where the block does not hold it.
+    #[inline]
+    fn set_damage_word(&mut self, at: u32, value: u32) -> bool {
+        self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value))
+    }
+
     fn held(&self, car: u32) -> Option<&'a CarOwn> {
         self.own.filter(|own| own.at == car)
     }
@@ -300,6 +320,70 @@ impl Raw for CarView<'_> {
     #[inline]
     fn mem_mut(&mut self) -> &mut Mem {
         self.mem
+    }
+
+    /// Each byte the damage options hold is theirs, every other byte the image's (an unaligned word is
+    /// its bytes).
+    #[inline]
+    fn u8(&self, at: u32) -> u8 {
+        match self.damage_word(at & !3) {
+            Some(w) => w.to_le_bytes()[(at & 3) as usize],
+            None => self.mem.u8(at),
+        }
+    }
+
+    #[inline]
+    fn u32(&self, at: u32) -> u32 {
+        if at & 3 == 0 {
+            self.damage_word(at).unwrap_or_else(|| self.mem.u32(at))
+        } else {
+            u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
+        }
+    }
+
+    #[inline]
+    fn f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+
+    #[inline]
+    fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
+        std::array::from_fn(|k| self.u32(at.wrapping_add(4 * k as u32)))
+    }
+
+    #[inline]
+    fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
+        std::array::from_fn(|k| self.f32(at.wrapping_add(4 * k as u32)))
+    }
+
+    #[inline]
+    fn set_u8(&mut self, at: u32, value: u8) {
+        match self.damage_word(at & !3) {
+            Some(w) => {
+                let mut bytes = w.to_le_bytes();
+                bytes[(at & 3) as usize] = value;
+                self.set_damage_word(at & !3, u32::from_le_bytes(bytes));
+            }
+            None => self.mem.set_u8(at, value),
+        }
+    }
+
+    #[inline]
+    fn set_u32(&mut self, at: u32, value: u32) {
+        if at & 3 == 0 {
+            if !self.set_damage_word(at, value) {
+                self.mem.set_u32(at, value)
+            }
+        } else {
+            for (i, byte) in value.to_le_bytes().into_iter().enumerate() {
+                self.set_u8(at.wrapping_add(i as u32), byte);
+            }
+        }
+    }
+
+    #[inline]
+    fn set_f32(&mut self, at: u32, value: f32) {
+        self.set_u32(at, value.to_bits())
     }
 }
 

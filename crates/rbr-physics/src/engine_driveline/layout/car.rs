@@ -41,7 +41,7 @@ fn scaled_pedal(wheel: u32, pedal: f32) -> f32 {
 /// Runs `run` on the held engine at `engine`. Panics if `engine` is not the car's.
 pub fn on_engine<T>(typed: &Typed, mem: &mut Mem, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {
     assert!(typed.car.engine.is(engine), "the engine at {engine:#x} is not the car's");
-    run(&mut typed.car.engine.view(mem).with_defs(Some(&typed.defs)))
+    run(&mut typed.car.engine.view(mem).with_defs(Some(&typed.defs)).with_damage(Some(&typed.damage_options)))
 }
 
 /// Runs `run` on the held drive at `drive`. Panics if `drive` is not the car's.
@@ -477,8 +477,19 @@ fn engine_wrapper<E: DriveStepEnv>(
     let health_at = typed.car.engine.image.options;
     let defs = &*typed.defs.blocks;
     let rev_limit = ngp_engine::rev_limit(defs.float(typed.car.vcu.image.def + 0x188));
-    let was_alive = mem.u32(health_at + 0x74) != 0;
-    let health = ngp_engine::worn_health(mem.f32(health_at + 0x58), speed, rev_limit, dt);
+    let was_alive = typed
+        .damage_options
+        .borrow()
+        .word(health_at + 0x74)
+        .unwrap_or_else(|| panic!("the option block at {health_at:#x} holds no alive word"))
+        != 0;
+    let health = {
+        let options = typed.damage_options.borrow();
+        let at = health_at + 0x58;
+        let held =
+            options.float(at).unwrap_or_else(|| panic!("the option block at {health_at:#x} holds no health word"));
+        ngp_engine::worn_health(held, speed, rev_limit, dt)
+    };
     let dies = was_alive && ngp_engine::is_fatal(health);
     let alive = was_alive && !dies;
     let modes = mem.u32(ngp::at(0x1017_67d4).unwrap());
@@ -497,10 +508,10 @@ fn engine_wrapper<E: DriveStepEnv>(
         }
     }
     if was_alive {
-        mem.set_f32(health_at + 0x58, health);
+        typed.damage_options.borrow_mut().set_float(health_at + 0x58, health);
     }
     if dies {
-        mem.set_u32(health_at + 0x74, 0);
+        typed.damage_options.borrow_mut().set_word(health_at + 0x74, 0);
         env.ran_direct();
         env.engine_fire();
     }
@@ -533,12 +544,20 @@ fn engine_wrapper<E: DriveStepEnv>(
         idle_band: typed.defs.ngp().idle_band,
         density: typed.air.atmosphere().density,
         friction_torque,
-        damage: EngineDamage {
-            parts: [0x8, 0x18, 0x28, 0x38].map(|o| mem.f32(health_at + o)),
-            damage_a: mem.f32(health_at + 0x54),
-            health: mem.f32(health_at + 0x58),
-            condition: mem.f32(health_at + 0x5c),
-            damage_b: mem.f32(health_at + 0x60),
+        damage: {
+            let options = typed.damage_options.borrow();
+            let held = |off: u32| {
+                options
+                    .float(health_at + off)
+                    .unwrap_or_else(|| panic!("the option block at {health_at:#x} holds no word at +{off:#x}"))
+            };
+            EngineDamage {
+                parts: [0x8, 0x18, 0x28, 0x38].map(held),
+                damage_a: held(0x54),
+                health: held(0x58),
+                condition: held(0x5c),
+                damage_b: held(0x60),
+            }
         },
     };
     if env.engine_model_set() {
