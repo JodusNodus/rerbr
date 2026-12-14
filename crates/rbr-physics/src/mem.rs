@@ -79,6 +79,10 @@ thread_local! {
 #[derive(Debug)]
 struct Poison(Vec<(u32, u32, String)>);
 
+/// Whether this is a check build (`poison`): the retired words are not in the image then, so a test that reads the
+/// image for them has nothing to compare.
+pub const POISON: bool = cfg!(feature = "poison");
+
 #[cfg(feature = "poison")]
 impl Poison {
     #[cold]

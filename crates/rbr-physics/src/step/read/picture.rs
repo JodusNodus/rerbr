@@ -411,7 +411,9 @@ pub fn dash_state(runner: &Runner) -> DashState {
     use crate::car_body::layout::{drive_line_position_at, sensor_brakes_and_battery};
     state(runner, |s| {
         let car = s.car;
-        let (brakes, battery) = sensor_brakes_and_battery(&s.mem, car, |at| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| s.mem.u32(at)));
+        let (brakes, battery) = sensor_brakes_and_battery(&s.mem, car, |at| {
+            s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| s.mem.u32(at))
+        });
         let (water, engine, boost, engine_runs) = s.engine(dash_engine, dash_engine);
         DashState {
             parameter: s.solid_f32(drive_line_position_at(car)),

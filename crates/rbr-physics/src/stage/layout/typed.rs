@@ -251,6 +251,7 @@ pub struct StageView<'a> {
     lifted_line: Option<u32>,
     /// With `poison`, whether each typed answer is checked against the image's (off for a reader after the step, where
     /// the image is stale by design).
+    #[cfg_attr(not(feature = "poison"), allow(dead_code))]
     compare: bool,
 }
 
