@@ -298,7 +298,6 @@ struct F4CallsAt<'a> {
     mem: &'a mut Mem,
     host: &'a dyn Host,
     this: u32,
-    sp: u32,
 }
 
 impl F4CallsAt<'_> {}
@@ -372,7 +371,7 @@ pub(crate) fn body_box_test_at(
 /// to the kind dispatch.
 pub(crate) fn body_edge_test_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
     let frame = layout::box_edge_hit_frame(entry, args);
-    let mut calls = F4CallsAt { mem, host, this, sp: layout::box_edge_hit_sp(entry) };
+    let mut calls = F4CallsAt { mem, host, this };
     body_slots::box_edge_hit(&mut calls, &frame)
 }
 

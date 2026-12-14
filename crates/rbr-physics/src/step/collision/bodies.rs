@@ -17,7 +17,6 @@ use crate::step::Host;
 struct StateCallees<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    sp: u32,
 }
 
 impl StateHost for StateCallees<'_> {
@@ -48,8 +47,8 @@ impl StateHost for StateCallees<'_> {
 /// binding runs it, its calls where they land below the call's entry, counted as a run ([`Host::ran_direct`]).
 pub(crate) fn reset_state_at(host: &dyn Host, mem: &Mem, state: u32) -> u32 {
     let mut mem = mem.clone();
-    let below = (crate::step::enter(host, 0) - 0x1000) & !0xf;
-    let mut calls = StateCallees { host, mem: mem.clone(), sp: below };
+    host.ran_direct();
+    let mut calls = StateCallees { host, mem: mem.clone() };
     layout::reset_bounds(&mut calls, &mut mem, state)
 }
 

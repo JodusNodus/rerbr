@@ -103,7 +103,7 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
     let [point, impulse, ..] = args;
     let def = Def::load(&host.typed().defs.blocks, mem.u32(this + 0x34));
     let (mut body, point, impulse) = with_solids(host, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
-    let mut calls = ImpulseCalls { mem: mem.clone(), host: host, body: this, scratch: aligned_frame(esp) - 0x80 };
+    let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, impulse, &mut calls);
     let frame = calls.scratch;
     with_solids(host, mem, |s| {
