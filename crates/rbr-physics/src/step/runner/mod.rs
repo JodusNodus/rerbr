@@ -252,6 +252,10 @@ impl Runner {
             poisoned.watch_writes(typed.watched());
             *self.poisoned.borrow_mut() = Some(poisoned);
         }
+        #[cfg(feature = "image-survey")]
+        if !self.constructing.get() {
+            self.raw.survey_begin();
+        }
         *self.held.borrow_mut() = Some(typed);
         self.set_stale(false);
     }
