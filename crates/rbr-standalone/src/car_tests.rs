@@ -1150,10 +1150,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             .iter()
             .map(|p| format!(
                 "{}: NGP profile {}, our tyre {}, our engine {}",
-                p.label,
-                p.profile.name,
-                p.tyre,
-                p.engine
+                p.label, p.profile.name, p.tyre, p.engine
             ))
             .collect::<Vec<_>>()
             .join("; "),
