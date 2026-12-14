@@ -34,6 +34,12 @@ const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
 /// An entity's flags word (+0x60) and collision grid pointer (+0x64).
 const FLAGS_AT: u32 = 0x60;
 const GRID_AT: u32 = 0x64;
+/// A solid's definition pointer (+0x34), scale (+0xd0) and hook object (+0x3cc), held per entry (the census's
+/// read-only tail below and above the solid span); a hinged body's key (+0x30) likewise.
+const KEY_AT: u32 = 0x30;
+const DEF_AT: u32 = 0x34;
+const SCALE_AT: u32 = 0xd0;
+const HOOK_AT: u32 = 0x3cc;
 /// A body's AABB bounds: lower (+0x80..+0x90) and upper (+0x90..+0xa0), 8 words. Held for `Kind::Body(_)` only
 /// (world entities store other fields at +0x80..+0xa0, e.g. dummy's post/center and mesh's bounds).
 const BOUNDS_AT: u32 = 0x80;
@@ -613,6 +619,14 @@ struct Entity {
     owner: Cell<Option<EntityId>>,
     owner_lifted: Cell<Option<EntityId>>,
     excl_set: u32,
+    definition: Cell<u32>,
+    definition_lifted: Cell<u32>,
+    scale: Cell<u32>,
+    scale_lifted: Cell<u32>,
+    hook: Cell<u32>,
+    hook_lifted: Cell<u32>,
+    key: Cell<u32>,
+    key_lifted: Cell<u32>,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
     excl_dirty: Cell<bool>,
@@ -625,6 +639,16 @@ impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
+        let words = |s: &Self| {
+            (
+                s.definition.get(),
+                s.scale.get(),
+                s.hook.get(),
+                s.key.get(),
+                s.parent.get(),
+                s.owner.get(),
+            )
+        };
         (
             self.at,
             self.kind,
@@ -632,8 +656,7 @@ impl PartialEq for Entity {
             self.flags.get(),
             self.grid.get(),
             self.bounds.get(),
-            self.parent.get(),
-            self.owner.get(),
+            words(self),
             excl(self),
             self.solid.as_ref(),
             self.world.as_ref().map(Cell::get),
@@ -644,8 +667,7 @@ impl PartialEq for Entity {
             other.flags.get(),
             other.grid.get(),
             other.bounds.get(),
-            other.parent.get(),
-            other.owner.get(),
+            words(other),
             excl(other),
             other.solid.as_ref(),
             other.world.as_ref().map(Cell::get),
@@ -811,6 +833,16 @@ impl Entities {
                     let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
                     HeldSolid::lift(mem, at, name, own)
                 });
+                let (definition, scale, hook, key) = if solid.is_some() {
+                    (
+                        mem.u32(at + DEF_AT),
+                        mem.u32(at + SCALE_AT),
+                        mem.u32(at + HOOK_AT),
+                        (kind == Kind::Body(Body::Hinged)).then(|| mem.u32(at + KEY_AT)).unwrap_or(0),
+                    )
+                } else {
+                    (0, 0, 0, 0)
+                };
                 let world = match kind {
                     Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
                     Kind::Body(_) => None,
@@ -835,6 +867,14 @@ impl Entities {
                     owner: Cell::new(None),
                     owner_lifted: Cell::new(None),
                     excl_set,
+                    definition: Cell::new(definition),
+                    definition_lifted: Cell::new(definition),
+                    scale: Cell::new(scale),
+                    scale_lifted: Cell::new(scale),
+                    hook: Cell::new(hook),
+                    hook_lifted: Cell::new(hook),
+                    key: Cell::new(key),
+                    key_lifted: Cell::new(key),
                     excl_count: Cell::new(excl_count),
                     excl_members,
                     excl_dirty: Cell::new(false),
@@ -973,6 +1013,14 @@ impl Entities {
         }
         f(e.at + FLAGS_AT, e.flags.get(), e.flags_lifted.get());
         f(e.at + GRID_AT, e.grid.get(), e.grid_lifted.get());
+        if e.solid.is_some() {
+            f(e.at + DEF_AT, e.definition.get(), e.definition_lifted.get());
+            f(e.at + SCALE_AT, e.scale.get(), e.scale_lifted.get());
+            f(e.at + HOOK_AT, e.hook.get(), e.hook_lifted.get());
+            if e.kind == Kind::Body(Body::Hinged) {
+                f(e.at + KEY_AT, e.key.get(), e.key_lifted.get());
+            }
+        }
         if has_bounds(e.kind) {
             for (k, (&now, lifted)) in e.bounds.get().iter().zip(e.bounds_lifted.get()).enumerate() {
                 f(e.at + BOUNDS_AT + 4 * k as u32, now, lifted);
@@ -1026,6 +1074,10 @@ impl Entities {
             e.lifted.set(e.lists.get());
             e.flags_lifted.set(e.flags.get());
             e.grid_lifted.set(e.grid.get());
+            e.definition_lifted.set(e.definition.get());
+            e.scale_lifted.set(e.scale.get());
+            e.hook_lifted.set(e.hook.get());
+            e.key_lifted.set(e.key.get());
             e.bounds_lifted.set(e.bounds.get());
             e.parent_lifted.set(e.parent.get());
             e.owner_lifted.set(e.owner.get());
@@ -1064,6 +1116,14 @@ impl Entities {
             out.push((e.at + 0x48..e.at + 0x48 + 12, format!("entity {:#x} children", e.at)));
             out.push((e.at + FLAGS_AT..e.at + FLAGS_AT + 4, format!("entity {:#x} flags", e.at)));
             out.push((e.at + GRID_AT..e.at + GRID_AT + 4, format!("entity {:#x} grid", e.at)));
+            if e.solid.is_some() {
+                out.push((e.at + DEF_AT..e.at + DEF_AT + 4, format!("entity {:#x} definition", e.at)));
+                out.push((e.at + SCALE_AT..e.at + SCALE_AT + 4, format!("entity {:#x} scale", e.at)));
+                out.push((e.at + HOOK_AT..e.at + HOOK_AT + 4, format!("entity {:#x} hook", e.at)));
+                if e.kind == Kind::Body(Body::Hinged) {
+                    out.push((e.at + KEY_AT..e.at + KEY_AT + 4, format!("entity {:#x} key", e.at)));
+                }
+            }
             if has_bounds(e.kind) {
                 out.push((e.at + BOUNDS_AT..e.at + BOUNDS_END, format!("entity {:#x} bounds", e.at)));
             }
@@ -1394,6 +1454,17 @@ impl Entities {
             if off == OWNER_AT && has_owner(e.kind) {
                 return Some(self.address_of(e.owner.get()));
             }
+            if e.solid.is_some() {
+                match off {
+                    DEF_AT => return Some(e.definition.get()),
+                    SCALE_AT => return Some(e.scale.get()),
+                    HOOK_AT => return Some(e.hook.get()),
+                    _ => {}
+                }
+                if e.kind == Kind::Body(Body::Hinged) && off == KEY_AT {
+                    return Some(e.key.get());
+                }
+            }
             if off >= 0x100 {
                 if let Some(s) = &e.solid {
                     return s.word(off);
@@ -1440,6 +1511,27 @@ impl Entities {
             if off == OWNER_AT && has_owner(e.kind) {
                 e.owner.set(id_in(&self.starts, value));
                 return true;
+            }
+            if e.solid.is_some() {
+                match off {
+                    DEF_AT => {
+                        e.definition.set(value);
+                        return true;
+                    }
+                    SCALE_AT => {
+                        e.scale.set(value);
+                        return true;
+                    }
+                    HOOK_AT => {
+                        e.hook.set(value);
+                        return true;
+                    }
+                    _ => {}
+                }
+                if e.kind == Kind::Body(Body::Hinged) && off == KEY_AT {
+                    e.key.set(value);
+                    return true;
+                }
             }
             if off >= 0x100 {
                 if let Some(s) = &e.solid {
