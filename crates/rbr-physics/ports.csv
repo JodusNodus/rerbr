@@ -11,7 +11,6 @@ addr,module,rust_item
 0x46a530,stage/layout/files.rs,stage::layout::files::load_drive_line
 0x46e300,stage/layout/meshes.rs,stage::layout::meshes::load_collision_meshes
 0x46ed20,stage/layout/files.rs,stage::layout::files::load_trk
-0x473a70,ntweak/layout/parse.rs,ntweak::layout::parse::stack_alloc
 0x473b30,math/vec.rs,math::vec::length3
 0x473c90,math/vec.rs,math::vec::lerp
 0x473cd0,math/vec.rs,math::vec::scale
@@ -648,10 +647,8 @@ addr,module,rust_item
 0x52e6d0,spring_damper/layout.rs,spring_damper::layout::relax
 0x52e760,spring_damper/layout.rs,spring_damper::layout::solve
 0x52e8a0,spring_damper/layout.rs,spring_damper::layout::force
-0x52ec80,ntweak/layout/parse.rs,ntweak::layout::parse::tokenize
 0x52f090,ntweak/layout/mod.rs,ntweak::layout::construct_base
 0x52f0b0,ntweak/layout/mod.rs,ntweak::layout::name_or_null
-0x52f0c0,ntweak/layout/parse.rs,ntweak::layout::parse::parse
 0x52f450,ntweak/layout/mod.rs,ntweak::layout::set_dirty
 0x52f930,ntweak/plan.rs,ntweak::plan::bit_field
 0x52fea0,ntweak/layout/mod.rs,ntweak::layout::construct_real

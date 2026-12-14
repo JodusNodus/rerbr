@@ -10,35 +10,16 @@ use super::Unsupported;
 
 use crate::math::vec::clear_vec4;
 use crate::mem::Mem;
-use crate::physics_core::layout::{construct as physics, flags, material};
-
-mod parse;
-
-pub use parse::{parse, stack_alloc, tokenize, Frame, ParseHost, EMPTY_TOKENS, TOKEN_HEAP};
+use crate::physics_core::layout::material;
 
 pub use super::plan::{plan, Plan};
 
-/// The members' reader entries, by which the walk tells them apart.
-pub const REAL_PARSE: u32 = 0x52f770;
-pub const UNSIGNED_PARSE: u32 = 0x52f840;
-pub const INTEGER_PARSE: u32 = 0x52fab0;
-pub const VECTOR_PARSE: u32 = 0x52fb20;
-pub const VECTOR4_PARSE: u32 = 0x52fbe0;
-pub const BIT_FIELD_PARSE: u32 = 0x52f930;
-/// The base parse itself: a member object with keys of its own.
-pub const BASE_PARSE: u32 = 0x52f0c0;
 /// Under NGP, the brake-wear table of the drive's definition: NGP's copy of the unsigned's table with its own reader,
 /// which NGP's constructor makes and puts on the unsigned. The walk tells the reader by the table itself.
 pub const NGP_TABLE_VTABLE: u32 = 0x1017_6518;
 /// The words from the member's table start that NGP's reader's floats go to (past the 1.02 keys, which no 1.02 key
 /// reads).
 pub(crate) const NGP_TABLE: u32 = 0x10;
-/// The objects' inner-group entries, which take the walk's inner groups: the base's skips each item; the entity
-/// definitions' links the group's name; the definition manager's makes or finds the definition the item names and walks
-/// the item on it.
-pub(crate) const INNER_GROUP_SKIP: u32 = 0x52fe80;
-pub(crate) const INNER_GROUP_LINK: u32 = 0x5198b0;
-pub(crate) const INNER_GROUP_DEFINE: u32 = 0x501ef0;
 /// The token-heap block each item of an inner group is copied into.
 pub(crate) const ITEM_BLOCK: u32 = 0x20;
 /// An entity definition's links: their count, then the registry indices.
@@ -53,19 +34,6 @@ pub(crate) const VECTOR_VALUE: u32 = 0x10;
 const NAME: u32 = 0x04;
 /// The dirty flag of a tweak header, at +8.
 pub const DIRTY: u32 = 0x08;
-
-/// The dispatch-table slots the walk reads: slot 2 (+8), the parse entry, and slot 5 (+0x14, `Unk14`), the inner-group
-/// entry.
-const PARSE_SLOT: u32 = 0x08;
-const INNER_GROUP_SLOT: u32 = 0x14;
-
-/// The bit-field classes by table: their bit names' table and bit count.
-const BIT_FIELDS: [(u32, u32, u32); 4] = [
-    (physics::FLAGS_VTABLE, flags::DEF_FLAG_NAMES, flags::DEF_FLAG_BITS),
-    (physics::DBG_FLAGS_VTABLE, flags::DBG_NAMES, flags::DBG_BITS),
-    (physics::LOG_FLAGS_VTABLE, flags::LOG_NAMES, flags::LOG_BITS),
-    (material::FLAGS_VTABLE, flags::MATERIAL_NAMES, flags::MATERIAL_BITS),
-];
 
 /// The member a key names in the object at `this`: at its offset, or in the material manager the material of its tag
 /// (the manager's key words are `88 * tag + 3`; the key tables hold the tag).
@@ -102,15 +70,6 @@ pub trait ApplyHost {
     ) -> Result<(), Unsupported>;
 }
 
-/// The NUL-terminated string at `at`.
-fn c_string(mem: &Mem, at: u32) -> String {
-    let mut out = Vec::new();
-    while let Some(c) = Some(mem.u8(at + out.len() as u32)).filter(|&c| c != 0) {
-        out.push(c);
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 impl TweakStore for Mem {
     #[inline]
     fn word(&self, at: u32) -> u32 {
@@ -120,21 +79,6 @@ impl TweakStore for Mem {
     #[inline]
     fn vtable(&self, at: u32) -> u32 {
         self.u32(at)
-    }
-
-    #[inline]
-    fn reader(&self, vtable: u32) -> u32 {
-        self.u32(vtable + PARSE_SLOT)
-    }
-
-    #[inline]
-    fn inner_group_entry(&self, object: u32) -> u32 {
-        self.u32(self.u32(object) + INNER_GROUP_SLOT)
-    }
-
-    fn bit_names(&self, vtable: u32) -> Option<Vec<String>> {
-        let &(_, table, count) = BIT_FIELDS.iter().find(|(v, _, _)| *v == vtable)?;
-        Some((0..count).map(|k| c_string(self, flags::bit_name(self, table, k))).collect())
     }
 
     #[inline]
@@ -207,7 +151,7 @@ pub fn set_dirty<S: TweakStore>(store: &mut S, at: u32) {
 /// `NTweak::CBase`'s vtable (0x72e444), the base of every tweak header.
 pub const BASE_VTABLE: u32 = 0x0072_E444;
 /// `NTweak::CVector4`'s vtable (0x740644) and name word (0x740690).
-const VECTOR4_VTABLE: u32 = 0x0074_0644;
+pub(crate) const VECTOR4_VTABLE: u32 = 0x0074_0644;
 const VECTOR4_NAME: u32 = 0x0074_0690;
 /// `NTweak::CUnsigned`'s vtable (0x740534) and name word (0x740580).
 pub const UNSIGNED_VTABLE: u32 = 0x0074_0534;
@@ -247,7 +191,7 @@ pub fn clear_unsigned_value(mem: &mut Mem, at: u32) {
 }
 
 /// `NTweak::CInteger`'s vtable (0x740594) and name word (0x7405e0).
-const INTEGER_VTABLE: u32 = 0x0074_0594;
+pub(crate) const INTEGER_VTABLE: u32 = 0x0074_0594;
 pub(crate) const INTEGER_NAME: u32 = 0x0074_05E0;
 
 /// `NTweak::CInteger::CInteger` (0x52ff20) on the tweak at `at`: the header, and the value 0 at +0xc.
@@ -297,8 +241,6 @@ mod tests {
 
     const THIS: u32 = 0x1000;
     const NAME: u32 = 0x8000;
-    const REAL_VTABLE: u32 = 0x4000;
-    const UNSIGNED_VTABLE: u32 = 0x4100;
 
     #[derive(Default)]
     struct Host {
@@ -336,12 +278,6 @@ mod tests {
     fn spring_def() -> Mem {
         let mut mem = Mem::new();
         mem.map(THIS, &[0; 0x120]);
-        mem.set_u32(REAL_VTABLE + 8, REAL_PARSE);
-        mem.set_u32(UNSIGNED_VTABLE + 8, UNSIGNED_PARSE);
-        mem.set_u32(THIS + 0x0c, UNSIGNED_VTABLE);
-        for at in (0x1c..0x11c).step_by(0x10) {
-            mem.set_u32(THIS + at, REAL_VTABLE);
-        }
         mem
     }
 
@@ -388,12 +324,8 @@ mod tests {
     #[test]
     fn an_inner_group_links_its_name_once_per_item() {
         const DEF: u32 = 0x2000;
-        const VTABLE: u32 = 0x4400;
         let mut mem = Mem::new();
         mem.map(DEF, &[0; 0x100]);
-        mem.map(VTABLE, &[0; 0x20]);
-        mem.set_u32(DEF, VTABLE);
-        mem.set_u32(VTABLE + 0x14, INNER_GROUP_LINK);
         let mut host = Host::default();
         let items = group(
             "(\"CAR_ROOT\" (\"CAR_WHEEL_LF\" (\"CAR_WHEEL_LF\")) NULL_PPTOKEN (\"CAR_X\" (\"CAR_X\") (\"CAR_X\")))",
@@ -407,16 +339,8 @@ mod tests {
     #[test]
     fn a_member_object_walks_its_group_in_place() {
         const WHEEL: u32 = 0x2000;
-        const VECTOR_VTABLE: u32 = 0x4200;
-        const BASE_VTABLE: u32 = 0x4300;
         let mut mem = Mem::new();
         mem.map(WHEEL, &[0; 0x600]);
-        mem.set_u32(REAL_VTABLE + 8, REAL_PARSE);
-        mem.set_u32(VECTOR_VTABLE + 8, VECTOR_PARSE);
-        mem.set_u32(BASE_VTABLE + 8, BASE_PARSE);
-        mem.set_u32(WHEEL + 0x250, VECTOR_VTABLE);
-        mem.set_u32(WHEEL + 0x450, BASE_VTABLE);
-        mem.set_u32(WHEEL + 0x450 + 0x1c, REAL_VTABLE);
         let mut host = Host::default();
         let items = group(
             "(\"CAR_WHEEL_LF\" vecJointMount_VF +0.36 -2.47 SpringDamper (\"SpringDamper\" InnerBumpRubberPos 0.17))",
@@ -433,33 +357,20 @@ mod tests {
     #[test]
     fn a_bit_field_takes_the_signed_names_after_it() {
         const PHYS: u32 = 0x2000;
-        const NAMES: u32 = 0x5000;
         let mut mem = Mem::new();
         mem.map(PHYS, &[0; 0x16160]);
-        mem.map(flags::DEF_FLAG_NAMES, &[0; 0x50]);
-        mem.map(NAMES, b"FACE_COLL\0EDGE_COLL\0\0");
-        for k in 0..flags::DEF_FLAG_BITS {
-            mem.set_u32(flags::DEF_FLAG_NAMES + 4 * k, NAMES + [0, 10, 20][k.min(2) as usize]);
-        }
-        mem.set_u32(PHYS + 0x160c0, physics::FLAGS_VTABLE);
-        mem.map(physics::FLAGS_VTABLE, &[0; 0x20]);
-        mem.set_u32(physics::FLAGS_VTABLE + 8, BIT_FIELD_PARSE);
         mem.set_u32(PHYS + 0x160cc, 1);
         let mut host = Host::default();
         let items = group("(Flags -face_coll +EDGE_COLL +SETI MaxTimeStep)");
         apply(&mut mem, &mut host, PHYS, Class::PhysDef, &items).unwrap();
-        assert_eq!(mem.u32(PHYS + 0x160cc), 2);
+        assert_eq!(mem.u32(PHYS + 0x160cc), 2 | 1 << 8);
     }
 
     #[test]
     fn the_definition_manager_hands_each_definition_to_the_host() {
         const MANAGER: u32 = 0x2000;
-        const VTABLE: u32 = 0x4400;
         let mut mem = Mem::new();
         mem.map(MANAGER, &[0; 0x10]);
-        mem.map(VTABLE, &[0; 0x20]);
-        mem.set_u32(MANAGER, VTABLE);
-        mem.set_u32(VTABLE + 0x14, INNER_GROUP_DEFINE);
         let mut host = Host::default();
         let items = group("((\"Solid\" (\"GROUND\")) NULL_PPTOKEN (\"Ground\" (\"GROUND\" Width 3)))");
         apply(&mut mem, &mut host, MANAGER, Class::DefManager, &items).unwrap();

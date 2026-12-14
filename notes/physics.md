@@ -753,10 +753,7 @@ come from rbr-recomp's `scripts/tweak-keys.py`.
 
 `CBase::Parse` (0x52f0c0) runs at load (setup 0x48d940, tyres 0x48d9f0, `E46_InitPhysics` 0x5266d0, file emits of
 `CMultiSignal1<char *>` 0x47e840), in the season (0x5d6310, 0x5d6450) and in the tweak menus (bit-field menu
-0x530233). The load builds from the reader's items (`ntweak::plan`); the binding walks the token tables
-(`ntweak::layout::parse`): each group, and each inner or member group again, is cut in place by `Tokenize` into a
-0x4000-byte `operator new` table freed after it; its name and items go to the token heap (`E11_StackAlloc`,
-which logs and traps when full). The class is the object's vtable (RTTI; `CLASSES` in `rbr-step` `ntweak.rs`); the
+0x530233). The load builds from the reader's items (`ntweak::plan`); the token-table binding was dropped unused (the original's tokenizer, 0x52ec80, is described in `notes/formats.md`). The class is the object's vtable (RTTI; `CLASSES` in `rbr-step` `ntweak.rs`); the
 season's two classes have no key table and decline.
 
 ## Coverage gaps
