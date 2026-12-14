@@ -5,7 +5,6 @@ use crate::collision::layout::{self, WallBoxFrame};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
-use crate::step::entities::Op;
 use crate::step::events::Event;
 use crate::step::rigid_body::solid_word;
 use crate::step::Host;
@@ -53,8 +52,7 @@ impl WallQueryHost for WallCorners<'_> {
 
     fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4 {
         let f = self.frame;
-        crate::step::entities::op(self.host, f.fetch_sp, matrix, Op::FetchX { out: f.corner, arg: frame });
-        Vec4::load(&self.mem, f.corner)
+        crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, frame, f.corner)
     }
 
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
@@ -102,8 +100,7 @@ struct EndFetches<'a> {
 impl WallEndsHost for EndFetches<'_> {
     fn fetch_x(&mut self, matrix: u32, worker: u32) -> Vec4 {
         let f = layout::wall_ends_frame(self.esp);
-        crate::step::entities::op(self.host, f.fetch_sp, matrix, Op::FetchX { out: f.first, arg: worker });
-        Vec4::load(&self.mem, f.first)
+        crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, worker, f.first)
     }
 }
 
