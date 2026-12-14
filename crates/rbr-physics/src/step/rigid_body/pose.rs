@@ -103,9 +103,9 @@ impl IntegrateHost for Pose<'_> {
 
 /// `CSolid::E43Vf6C` (0x52cc30) on `this` with `dt` entered at `sp`.
 pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) {
-    let esp = crate::step::enter(host, sp);
-    let frame = crate::step::car_body::Frame::new(host, esp);
-    e43vf6c_body(&frame, mem, esp, this, dt);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    e43vf6c_body(host, mem, esp, this, dt);
 }
 
 fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
