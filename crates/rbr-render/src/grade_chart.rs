@@ -58,7 +58,7 @@ const CENTRE: [f32; 2] = [0.66, -0.6];
 /// The shallowest view onto the flat chart its depth is made up for (the sine of the eye's height over it), and its
 /// centre on the screen, higher than the upright one's: drawn deeper, its near rows come lower.
 const MOST_SLANT: f32 = 0.45;
-const CENTRE_FLAT: [f32; 2] = [0.66, -0.45];
+const CENTRE_FLAT: [f32; 2] = [0.5, -0.45];
 /// How far the frame sits behind the patches, metres.
 const FRAME_BEHIND: f32 = 0.005;
 /// The share of a patch's side, about its centre, that the measurement reads (clear of its edges' blur).
@@ -253,7 +253,10 @@ impl Chart {
             let [a, b, c, d] = corners.map(pixel);
             let centre = ((a.0 + b.0 + c.0 + d.0) / 4.0, (a.1 + b.1 + c.1 + d.1) / 4.0);
             let side = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).hypot(p.1 - q.1);
-            let least = side(a, b).min(side(b, c)).min(side(c, d)).min(side(d, a));
+            // Its height and width across (area over the side), not its sides: seen at a slant, a patch is a thin
+            // parallelogram whose slanted sides are much longer than it is high.
+            let area = 0.5 * ((a.0 - c.0) * (b.1 - d.1) - (b.0 - d.0) * (a.1 - c.1)).abs();
+            let least = (area / side(a, b).max(1e-3)).min(area / side(b, c).max(1e-3));
             let comma = if k + 1 < patches.len() { "," } else { "" };
             let _ = writeln!(
                 json,

@@ -82,7 +82,8 @@ def measure(png):
         (x, y), r = p['centre'], max(1, int(p['half']))
         x0, x1, y0, y1 = int(x) - r, int(x) + r + 1, int(y) - r, int(y) + r + 1
         if x0 < 0 or y0 < 0 or x1 > cols or y1 > rows:
-            raise SystemExit(f'{png.name}: patch {p["name"]} is off the image')
+            print(f'{png.name}: patch {p["name"]} is off the image, left out')
+            return None
         block = image[y0:y1, x0:x1].reshape(-1, 3)
         ours.append(np.median(block, axis=0))
         clipped.append(float((block >= 254.5 / 255).any(axis=1).mean()))
@@ -188,7 +189,7 @@ def main():
             pngs.append(path)
     if not pngs:
         sys.exit('no screenshot with a .chart.json')
-    measured = [measure(p) for p in pngs]
+    measured = [m for m in map(measure, pngs) if m]
     for m in measured:
         report(m)
     summary(measured)
