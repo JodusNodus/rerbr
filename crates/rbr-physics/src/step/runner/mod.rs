@@ -42,7 +42,7 @@ pub use compare::{
 };
 use heap::{Base, RunGuard, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
-pub use image::{app_state, clock, set_app_state, time_keeper, CAR_BYTES, CAR_PTR};
+pub use image::{app_state, set_app_state, time_keeper, CAR_BYTES, CAR_PTR};
 pub use playback::{step, Playback, SENTINEL};
 pub(crate) use stand_in::is_ret;
 pub use stand_in::{stand_in, StandIn};
