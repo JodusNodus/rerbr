@@ -2906,6 +2906,30 @@ summary) renders seven fixed views at 1920x1080 with `--enhance all` and writes 
 0.01% of pixels (a few up to 50 of 255: shadow and particle noise); judge by the mean and the shares, not the
 maximum. Quick with two binaries: about 2.5 to 4 minutes.
 
+## Colour chart (ours, 2026-12-14)
+
+`viewer --chart camera|up` (`grade_chart.rs`) puts the ColorChecker Classic's 24 patches (X-Rite's sRGB, D65) at their
+albedos 3 m ahead at the view's bottom right, lit as the crowd (the lit draws' day light: sun, sky, ground bounce,
+shadows), upright to the eye or lying flat (drawn deeper by the slant). A screenshot writes `<png>.chart.json`;
+`scripts/grade-chart.py` reads the grey card, white and black, the cast, the contrast (L* per stop from neutral 8 to
+3.5; the chart's own 16.7) and the saturation at the same grey (the chart exposed to ours), and leaves out unevenly lit
+charts. Outside views only (the in-car view lights lit draws with the cabin's light); the chart is in the meter.
+
+- The tone curve alone (offline, the chart metered to `KEY`): middle grey 106 of 255, the chart's white (+2.3 stops)
+  204, white at about +4.4 stops; colour-neutral without the vibrance (lightness-matched dE00 1.1). The vibrance works on
+  linear light, where nearly every real colour's saturation is above `VIBRANCE_MAX` 0.35, so it desaturates: chroma x0.90
+  at the same grey, orange and yellow x0.80.
+- In the engine (8 reference shots' outside views, 7 evenly lit; medians, upright / flat): saturation at the same grey
+  x0.83 / x0.89, x0.92 / x0.99 with `VIBRANCE` and `DESATURATE` 0 (a throwaway build), so the vibrance takes about a
+  tenth and the light the rest; contrast 11.9 / 13.8 L* per stop either way.
+- Open sun (Sipirkakim 52M, day): the grey card 196-204 of 255 (+1.5 stops over the chart's own 122), neutral 8 235-241
+  and white 240-245, so the top 1.5 stops share about 10 levels. Overcast and rain: 110-159.
+- Golden hour (532, Odry chase): the grey card b* -18 to -28, skin tones turned about 100 degrees toward blue; sun and
+  overcast within b* +-3.
+- Not settled: in the snow shots (Komarov 413O, 10_O) the chart's white reads 117-190 while the snow beside it looks
+  brighter; the lit draws and the stage's ground may not take the same light. Check before reading the chart's
+  absolute exposure as the ground's.
+
 ## Open
 
 - Nordschleife (2026-11-10): broad dry-terrain lighting/shadow changes matching the reported symptom are not yet
