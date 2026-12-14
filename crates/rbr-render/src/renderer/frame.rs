@@ -1,6 +1,7 @@
 //! Drawing a frame: the passes in order, from the shadow maps to the post pass.
 
 use super::meshes::{Bound, DrawArgs, GpuDraw, GpuMesh, SCENE_ARGS};
+use super::occlusion_cull::CullBox;
 use super::pipelines::Pipe;
 use super::reflection::{self, REFLECTION_REACH};
 use super::shadows::{Casting, Layers};
@@ -91,6 +92,9 @@ impl Renderer {
             // After the mask: the paint's reflections read its contact shading.
             if let Some(ssr) = &mut self.screen_reflection {
                 ssr.resize(&self.device, SCENE_FORMAT, size, &self.depth_view, self.sun_mask.contact());
+            }
+            if let Some(occlusion) = &mut self.occlusion {
+                occlusion.resize(&self.device, size, &self.depth_view);
             }
             if let (Some(taa), Some(motion)) = (&mut self.taa, &mut self.motion) {
                 motion.resize(&self.device, size);
@@ -265,6 +269,9 @@ impl Renderer {
             self.queue.submit(shadows.into_iter().chain([scene]));
             stats
         });
+        if let Some(occlusion) = &mut self.occlusion {
+            occlusion.print_stats(&self.device);
+        }
         if let Some(taa) = &mut self.taa {
             taa.prepare(&self.queue, view_projection, self.outside_view);
         }
@@ -555,6 +562,10 @@ impl Renderer {
         // With the sun's mask the main view's prepass is a pass of its own, whose depth the mask is worked out from
         // before the rest is drawn over it.
         let masked = view == View::Main && self.sun_mask.on();
+        // With the occlusion cull the main view's pass splits at the prepass either way, so the pyramid is built
+        // from its depth and the cull runs before the draws it may skip are recorded (`occlusion_cull`).
+        let occluded = view == View::Main && self.occlusion.is_some();
+        let depth_keep = if occluded { wgpu::StoreOp::Store } else { depth_store };
         // The clouds where they are due ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)).
         if view == View::Main {
             self.cloud_volume.draw(encoder, &self.frames[0].bind_group);
@@ -583,7 +594,7 @@ impl Renderer {
                 Self::stage_pass(encoder, self.sun_mask.normals(), depth, ops)
             }
             false => {
-                Self::stage_pass(encoder, frame.clone(), depth, wgpu::Operations { load: clear, store: depth_store })
+                Self::stage_pass(encoder, frame.clone(), depth, wgpu::Operations { load: clear, store: depth_keep })
             }
         };
         let shown = self.shown(view_projection, view, height, &mut stats);
@@ -611,7 +622,7 @@ impl Renderer {
         let mut bound = Bound::new(&self.buffers);
         pass.set_bind_group(2, self.sun_mask.group(), &[]);
         // Runs of draws of one state go in one multi-draw each, their arguments in `args` ([`Renderer::record`]).
-        let mut args = Runs { first: self.scene_args_used.get(), args: Vec::new() };
+        let mut args = Runs { first: self.scene_args_used.get(), args: Vec::new(), boxes: Vec::new() };
         let mut prepass: Vec<_> = shown
             .iter()
             .filter(|&&(_, distance)| laid(distance))
@@ -626,7 +637,7 @@ impl Renderer {
             })
             .collect();
         prepass.sort_by(|a, b| a.state().cmp(&b.state()));
-        self.record(&mut pass, &mut bound, &prepass, &mut args);
+        self.record(&mut pass, &mut bound, &prepass, &mut args, false);
         if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
             if let Some([pipeline, _]) = &draw.prepassed {
                 pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
@@ -636,12 +647,32 @@ impl Renderer {
                 bound.unbind();
             }
         }
-        if masked {
+        let mut culled = false;
+        let prepass_args = args.args.len();
+        if masked || occluded {
             drop(pass);
-            self.sun_mask.draw(encoder, &self.queue, &self.frames[0].bind_group, view_projection);
+            if masked {
+                self.sun_mask.draw(encoder, &self.queue, &self.frames[0].bind_group, view_projection);
+            }
+            if occluded {
+                if let Some(occlusion) = &self.occlusion {
+                    culled =
+                        occlusion.build(encoder, depth) && occlusion.cull(encoder, (args.first + prepass_args) as u32);
+                }
+            }
+            let colour = match occluded && !masked {
+                // The unmasked split keeps the colour the prepass pass cleared (its draws write none of it).
+                true => wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                },
+                false => frame,
+            };
             pass = Self::stage_pass(
                 encoder,
-                frame,
+                colour,
                 depth,
                 wgpu::Operations { load: wgpu::LoadOp::Load, store: depth_store },
             );
@@ -677,7 +708,7 @@ impl Renderer {
         };
         if laid_first {
             let lit: Vec<_> = shown.iter().copied().filter(|(mesh, _)| mesh.draws.iter().any(opaque_lit)).collect();
-            self.record(&mut pass, &mut bound, &items(&lit, true), &mut args);
+            self.record(&mut pass, &mut bound, &items(&lit, true), &mut args, occluded);
         }
         let mut opaque = items(&shown[..behind], false);
         // The draws that test against the prepass's depth come out the same in any order: first, by state, so that
@@ -685,7 +716,7 @@ impl Renderer {
         if self.scene_args.is_some() {
             opaque.sort_by(|a, b| (!a.free, a.free.then(|| a.state())).cmp(&(!b.free, b.free.then(|| b.state()))));
         }
-        self.record(&mut pass, &mut bound, &opaque, &mut args);
+        self.record(&mut pass, &mut bound, &opaque, &mut args, occluded);
         // The grass made on the GPU, with the opaque stage (in the main view over the depth its prepass laid).
         if let Some((made, slot, draw)) = grass {
             pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
@@ -701,10 +732,10 @@ impl Renderer {
         pass.set_bind_group(0, &self.frames[1].bind_group, &[]);
         pass.set_bind_group(1, self.cloud_volume.sky_group(), &[]);
         pass.draw(0..3, 0..1);
-        self.record(&mut pass, &mut bound, &items(&sky, false), &mut args);
+        self.record(&mut pass, &mut bound, &items(&sky, false), &mut args, false);
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
-        self.record(&mut pass, &mut bound, &items(&backdrop, false), &mut args);
-        self.record(&mut pass, &mut bound, &items(&shown[behind..], false), &mut args);
+        self.record(&mut pass, &mut bound, &items(&backdrop, false), &mut args, false);
+        self.record(&mut pass, &mut bound, &items(&shown[behind..], false), &mut args, occluded);
         // The marks lie on the ground, so the car's reflection cube shows them too (ours). Each cube face is its own
         // submission, so the marks' view written here is the face's.
         let (light, lamps) = (self.mark_light(), self.air_lamps());
@@ -718,6 +749,25 @@ impl Renderer {
             let offset = (args.first * size_of::<DrawArgs>()) as u64;
             self.queue.write_buffer(buffer, offset, bytemuck::cast_slice(&args.args));
             self.scene_args_used.set(args.first + args.args.len());
+        }
+        if occluded {
+            if let Some(occlusion) = &self.occlusion {
+                // The boxes and the cull's parameters go in beside the arguments, before the caller submits the
+                // encoder: the queue orders these writes before it, so the cull recorded after the prepass reads
+                // them as they stand here, whatever the draws recorded after it.
+                occlusion.write_boxes(&self.queue, args.first, &args.boxes);
+                occlusion.finish(
+                    &self.queue,
+                    (args.first + prepass_args) as u32,
+                    (args.args.len() - prepass_args) as u32,
+                    view_projection,
+                    (size.width, size.height),
+                );
+                if culled && occlusion.stats() {
+                    drop(pass);
+                    occlusion.record_stats_copy(&self.device, encoder);
+                }
+            }
         }
         let glass =
             shown.into_iter().filter(|&(mesh, _)| glass_later && mesh.draws.iter().any(|draw| car_glass(mesh, draw)));
@@ -764,7 +814,14 @@ impl Renderer {
     /// Records `items` in order, a run of draws of one state as one multi-draw, whose arguments go into `args` for
     /// [`Renderer::scene_args`]: wgpu's cost is per call, and a converted stage's frame holds thousands of draws of a
     /// few hundred states (a material's cells).
-    fn record(&self, pass: &mut wgpu::RenderPass<'_>, bound: &mut Bound<'_>, mut items: &[Item<'_>], args: &mut Runs) {
+    fn record(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        bound: &mut Bound<'_>,
+        mut items: &[Item<'_>],
+        args: &mut Runs,
+        cullable: bool,
+    ) {
         while let Some(first) = items.first() {
             let run = items.iter().take_while(|item| item.state() == first.state()).count();
             let (same, rest) = items.split_at(run);
@@ -773,10 +830,19 @@ impl Renderer {
             pass.set_pipeline(first.pipeline);
             pass.set_bind_group(1, &first.draw.group, &[]);
             let at = args.first + args.args.len();
+            // A cullable run of one goes indirect too, so the cull can skip it (`occlusion_cull`).
+            let indirect = run > 1 || (cullable && self.occlusion.is_some());
             match &self.scene_args {
-                Some(buffer) if run > 1 && at + run <= SCENE_ARGS => {
+                Some(buffer) if indirect && at + run <= SCENE_ARGS => {
                     bound.bind(pass, first.mesh);
                     args.args.extend(same.iter().map(|item| Bound::args(item.mesh, item.draw)));
+                    if self.occlusion.is_some() {
+                        if cullable {
+                            args.boxes.extend(same.iter().map(|item| CullBox::of(item.mesh, item.draw)));
+                        } else {
+                            args.boxes.resize(args.boxes.len() + run, CullBox::KEEP);
+                        }
+                    }
                     pass.multi_draw_indexed_indirect(buffer, (at * size_of::<DrawArgs>()) as u64, run as u32);
                 }
                 _ => same.iter().for_each(|item| bound.draw(pass, item.mesh, item.draw)),
@@ -1035,6 +1101,8 @@ fn car_glass(mesh: &GpuMesh, draw: &GpuDraw) -> bool {
 struct Runs {
     first: usize,
     args: Vec<DrawArgs>,
+    /// One box per argument, written beside them for the occlusion cull; empty without it.
+    boxes: Vec<CullBox>,
 }
 
 /// One draw of a stage pass.
