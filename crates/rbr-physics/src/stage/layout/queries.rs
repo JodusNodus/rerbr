@@ -1,7 +1,6 @@
 //! The stage's reads on the image: the collision-system selection, and `Mem`'s [`StageStore`].
 
 use super::material::SLOT_DATA;
-use super::DRIVE_LINE;
 use crate::engine_driveline::layout::{entry_at, COUNT_AT};
 use crate::entities::layout::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 use crate::entities::store::SlotLookup;
@@ -33,7 +32,7 @@ impl CollisionQuery {
 
 impl StageStore for Mem {
     fn drive_line(&self) -> u32 {
-        self.u32(DRIVE_LINE)
+        panic!("the Mem stage store has no lifted drive line; the step's StageView holds Typed's")
     }
 
     fn line_count(&self, line: u32) -> u32 {

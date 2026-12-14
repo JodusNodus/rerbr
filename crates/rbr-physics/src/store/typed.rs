@@ -143,7 +143,10 @@ impl Typed {
         retired.extend(self.air.retired());
         retired.extend(self.ngp_engine.borrow().retired());
         retired.extend(self.damage_options.borrow().retired());
-        // The drive line pointer word is lifted on Typed but not retired yet: the stage queries still read it from the image.
+        retired.push((
+            crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,
+            "drive line pointer".to_string(),
+        ));
         // Wheel 0's transfer slot, held on the drive's typed state outside every table (wheel 1's
         // slot is a terms word, already retired with the state).
         let slot = self.car.drive.image.state - 0x98;
@@ -165,6 +168,10 @@ impl Typed {
         owned.extend(self.air.retired());
         owned.extend(self.ngp_engine.borrow().retired());
         owned.extend(self.damage_options.borrow().retired());
+        owned.push((
+            crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,
+            "drive line pointer".to_string(),
+        ));
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
         owned.extend(self.stage_blocks.watched());
