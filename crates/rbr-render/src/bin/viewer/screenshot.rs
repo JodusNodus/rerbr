@@ -250,6 +250,9 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         };
         rbr_btb::phases::mark("screenshot frame (draw + read back)");
         write_png(&path, size, &pixels)?;
+        if let Some(chart) = &scene.chart {
+            chart.write(&path, screen)?;
+        }
         // `--sequence`: the next frame is the drive's next, `--sequence-step` frames on.
         if let Some(playback) = &mut scene.playback {
             playback.step(args.sequence_step);
