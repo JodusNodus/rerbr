@@ -194,6 +194,176 @@ impl NgpAir {
     }
 }
 
+/// NGP's engine-runtime words a step reads and writes (`engine_wrapper`'s and the starter's): the held
+/// starter time, the modes word, the speed ring (its header, map and blocks, held as typed entries),
+/// and the idle table built at init (its xs/ys pairs and the class word the wrapper checks). Lifted
+/// once after `ngp_init` beside [`NgpAir`], cloned by value with `Typed`; the ring's block allocations
+/// keep their call (and their heap bases), only the contents are typed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NgpEngine {
+    /// The starter's kept time word pair (`0x10176718`), in microseconds.
+    pub starter_held: u64,
+    /// The modes word (`0x101767d4`): written at `car_init`, read per engine step.
+    pub modes: u32,
+    /// The speed ring's typed contents.
+    pub ring: NgpRing,
+    /// The idle table captured at the lift (absent without one).
+    pub idle: IdleTable,
+    retired: Vec<(Range<u32>, String)>,
+}
+
+/// NGP's idle table (`0x101767e8`): the xs/ys f64 pairs the torque lookup interpolates, and the class
+/// word at `*table + 0x14` the wrapper checks against its lookup (`0x1004a700`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct IdleTable {
+    /// Whether a table was made.
+    pub present: bool,
+    /// The class word, compared with the lookup's address per step as the wrapper checks it.
+    pub lookup: u32,
+    /// The xs breakpoints.
+    pub xs: std::rc::Rc<[f64]>,
+    /// The ys values at the breakpoints.
+    pub ys: std::rc::Rc<[f64]>,
+}
+
+/// The speed ring (`0x101767b0`): a header (self word, map, map size, offset, size), a map of block
+/// pointers, and blocks of four floats. Held as flat typed entries by ring index (the map's mask keeps
+/// an index inside one block's four), with which blocks were allocated.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NgpRing {
+    /// Whether the header's self-check held at the lift (`**ring == ring`).
+    pub valid: bool,
+    /// The map's entry count (a power of two; the mask is count − 1).
+    pub map_size: u32,
+    /// The header's offset word (`+0xc`).
+    pub off: u32,
+    /// The header's size word (`+0x10`).
+    pub size_word: u32,
+    /// The entries by ring index (`map_size * 4` of them).
+    pub entries: Vec<f32>,
+    /// Which map blocks were allocated (their contents zero until then).
+    pub blocks: Vec<bool>,
+}
+
+impl NgpRing {
+    /// The ring slot the next shift takes: `(offset, size, index, block)`, or none when the ring would
+    /// grow its map (the original's `ring_slot` arithmetic on the header words).
+    pub fn slot(&self) -> Option<(u32, u32, u32, usize)> {
+        let size = self.size_word.wrapping_sub(1);
+        let off = if size == 0 { 0 } else { self.off.wrapping_add(1) };
+        if off.wrapping_add(size) & 3 == 0 && self.map_size <= size.wrapping_add(4) >> 2 {
+            return None;
+        }
+        let off = off & self.map_size.wrapping_mul(4).wrapping_sub(1);
+        let pos = off.wrapping_add(size);
+        Some((off, size, pos & 3, ((pos >> 2) & self.map_size.wrapping_sub(1)) as usize))
+    }
+
+    /// Whether map block `block` was allocated.
+    pub fn block_present(&self, block: usize) -> bool {
+        self.blocks.get(block).copied().unwrap_or(false)
+    }
+
+    /// Notes a block's allocation (its entries are already zero in the flat vec).
+    pub fn note_block(&mut self, block: usize) {
+        if let Some(slot) = self.blocks.get_mut(block) {
+            *slot = true;
+        }
+    }
+
+    /// Shifts `speed` into the ring at its slot and reports whether no entry exceeds `stall_speed`
+    /// (the original's `ring_shift` on the typed entries).
+    pub fn shift(&mut self, speed: f32, stall_speed: f32) -> bool {
+        let (off, size, index, block) = self.slot().expect("checked before any writes");
+        self.entries[block * 4 + index as usize] = speed;
+        self.off = off;
+        self.size_word = size.wrapping_add(1);
+        let mask = self.entries.len() - 1;
+        !(off..off.wrapping_add(size.wrapping_add(1))).any(|k| self.entries[k as usize & mask] > stall_speed)
+    }
+}
+
+impl NgpEngine {
+    /// NGP's engine-runtime words in `mem`, read once after `ngp_init` (the base as [`NgpAir::lift`]'s).
+    pub fn lift(mem: &Mem) -> Self {
+        let base = match BASE.get() {
+            0 => base_in(mem),
+            base => base,
+        };
+        if base == 0 {
+            return NgpEngine::default();
+        }
+        let at = |addr: u32| addr - FILE_BASE + base;
+        let word = |addr: u32| mem.u32(at(addr));
+        let mut retired: Vec<(Range<u32>, String)> = Vec::new();
+        let mut watch = |range: Range<u32>, name: &str| retired.push((range, name.to_string()));
+        let starter_held = u64::from(word(0x1017_6718)) | u64::from(word(0x1017_671c)) << 32;
+        watch(at(0x1017_6718)..at(0x1017_6718) + 8, "ngp starter held");
+        let modes = word(0x1017_67d4);
+        watch(at(0x1017_67d4)..at(0x1017_67d4) + 4, "ngp engine modes");
+        // The speed ring: header, map and present blocks' floats.
+        let ring_at = at(0x1017_67b0);
+        let head = mem.u32(ring_at);
+        let (map, map_size) = (mem.u32(ring_at + 4), mem.u32(ring_at + 8));
+        let valid = head != 0 && mem.u32(head) == ring_at;
+        let count = if map_size != 0 && map_size <= 1 << 20 { map_size as usize } else { 0 };
+        let mut entries = vec![0.0f32; count * 4];
+        let mut blocks = vec![false; count];
+        for (k, entry) in entries.chunks_mut(4).enumerate() {
+            let block = if map == 0 { 0 } else { mem.u32(map + 4 * k as u32) };
+            if block != 0 {
+                blocks[k] = true;
+                for (slot, value) in entry.iter_mut().enumerate() {
+                    *value = mem.f32(block + 4 * slot as u32);
+                }
+                watch(block..block + 16, "ngp speed ring block");
+            }
+        }
+        watch(ring_at..ring_at + 0x14, "ngp speed ring");
+        if map != 0 && count != 0 {
+            watch(map..map + 4 * count as u32, "ngp speed ring map");
+        }
+        let ring = NgpRing {
+            valid,
+            map_size: if count != 0 { map_size } else { 0 },
+            off: mem.u32(ring_at + 0xc),
+            size_word: mem.u32(ring_at + 0x10),
+            entries,
+            blocks,
+        };
+        // The idle table: its object words and the xs/ys pairs.
+        let table = word(0x1017_67e8);
+        watch(at(0x1017_67e8)..at(0x1017_67e8) + 4, "ngp idle table pointer");
+        let idle = if table == 0 {
+            IdleTable::default()
+        } else {
+            let lookup = mem.u32(mem.u32(table) + 0x14);
+            let (xs_at, end, ys_at) = (mem.u32(table + 8), mem.u32(table + 0xc), mem.u32(table + 0x14));
+            let n = (end.wrapping_sub(xs_at) / 8) as usize;
+            let pair = |base: u32| -> Vec<f64> {
+                (0..n)
+                    .map(|k| {
+                        let at = base.wrapping_add(8 * k as u32);
+                        f64::from_bits(u64::from(mem.u32(at)) | u64::from(mem.u32(at + 4)) << 32)
+                    })
+                    .collect()
+            };
+            watch(table..table + 0x18, "ngp idle table");
+            if n != 0 {
+                watch(xs_at..xs_at + 8 * n as u32, "ngp idle xs");
+                watch(ys_at..ys_at + 8 * n as u32, "ngp idle ys");
+            }
+            IdleTable { present: true, lookup, xs: pair(xs_at).into(), ys: pair(ys_at).into() }
+        };
+        NgpEngine { starter_held, modes, ring, idle, retired }
+    }
+
+    /// The words' byte ranges, named: retired from the image and held by the gate from the end of boot.
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        self.retired.clone()
+    }
+}
+
 /// The words of NGP's settings and game objects a step reads, constant after the boot's `ngp_init`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -344,5 +514,27 @@ impl CarTuning {
     /// The ground probe's tuning: its collision system is `mem`'s.
     pub fn probe(&self, mem: &Mem) -> ProbeTuning {
         ProbeTuning { collision: crate::stage::layout::CollisionQuery::WheelProbe.system(mem), wheel: self.probe }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NgpRing;
+
+    /// The typed ring's slot and shift walk its entries as the header arithmetic did: an unallocated
+    /// block is noted, and the scan stops at the first entry over
+    /// the stall speed.
+    #[test]
+    fn the_typed_ring_shifts_and_scans() {
+        let mut ring =
+            NgpRing { valid: true, map_size: 4, off: 0, size_word: 1, entries: vec![0.0; 16], blocks: vec![false; 4] };
+        let (_, _, _, block) = ring.slot().expect("a slot");
+        assert!(!ring.block_present(block));
+        ring.note_block(block);
+        assert!(ring.block_present(block));
+        assert!(ring.shift(1.0, 2.0));
+        assert_eq!(ring.size_word, 1);
+        assert!(!ring.shift(3.0, 2.0));
+        assert_eq!(ring.entries[0], 3.0);
     }
 }

@@ -14,7 +14,7 @@ use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine, DamageOptions};
 use crate::entities::layout::{Entities, Fences};
 use crate::mem::Mem;
-use crate::ngp::layout::address::NgpAir;
+use crate::ngp::layout::address::{NgpAir, NgpEngine};
 use crate::physics_core::layout::Core;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
@@ -39,6 +39,8 @@ pub struct Typed {
     /// NGP's `.data` words a step writes (the atmosphere and the drag factor), lifted from the image once after
     /// `ngp_init` and retired from it: a step reads and writes them here only.
     pub air: NgpAir,
+    /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
+    pub ngp_engine: RefCell<NgpEngine>,
     /// The stage's collision data a step reads (the `.col` image, the grid bank, the material entries),
     /// lifted once after the stage load and read only: a step reads it here only (the bank grids' hit bytes
     /// are its one mutable part, held there).
@@ -79,6 +81,7 @@ impl Typed {
             defs,
             entities,
             air: NgpAir::lift(mem),
+            ngp_engine: RefCell::new(NgpEngine::lift(mem)),
             stage_blocks,
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base)),
@@ -108,6 +111,7 @@ impl Typed {
             defs,
             entities,
             air: NgpAir::lift(mem),
+            ngp_engine: RefCell::new(NgpEngine::lift(mem)),
             stage_blocks,
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base)),
@@ -131,6 +135,7 @@ impl Typed {
         retired.extend(self.core.owned());
         retired.extend(self.entities.owned());
         retired.extend(self.air.retired());
+        retired.extend(self.ngp_engine.borrow().retired());
         // The words a step writes inside the definitions: the wheel definitions' frames and the tyre setups'
         // by-load tables, held by their owners (`CarWheels::frames`, the held `TyreDef`s), not by `Defs`.
         retired.extend(self.car.wheels.def_frames_owned());
@@ -146,6 +151,7 @@ impl Typed {
         owned.extend(self.entities.owned());
         owned.extend(self.stage.owned());
         owned.extend(self.air.retired());
+        owned.extend(self.ngp_engine.borrow().retired());
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
         owned.extend(self.stage_blocks.watched());

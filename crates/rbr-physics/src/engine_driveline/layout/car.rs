@@ -109,9 +109,8 @@ pub fn engine_running(typed: &Typed, mem: &mut Mem, engine: u32) -> bool {
 
 /// `0x100456c0`'s work, timed by simulation time (the hold kept at NGP's stamp) or by the wall clock set for the step.
 pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
-    const STARTER_HELD: u32 = 0x1017_6718;
-    let held_at = ngp::at(STARTER_HELD).expect("hooked only with NGP");
-    let kept = u64::from(mem.u32(held_at)) | u64::from(mem.u32(held_at + 4)) << 32;
+    ngp::at(0x1017_6718).expect("hooked only with NGP");
+    let kept = typed.ngp_engine.borrow().starter_held;
     let band = typed.defs.ngp().idle_band;
     let (v, kept) = on_drive(typed, mem, drive, |d| {
         with_worker(d, |w| {
@@ -127,8 +126,7 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
             (starter::starter(w, dt, band, held), kept)
         })
     });
-    mem.set_u32(held_at, kept as u32);
-    mem.set_u32(held_at + 4, (kept >> 32) as u32);
+    typed.ngp_engine.borrow_mut().starter_held = kept;
     v
 }
 
@@ -205,10 +203,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         d.store_curve_state(u, &wheel);
         o
     });
-    let row = ngp::at(0x1017_662c).unwrap() + 0x3c * u;
-    for (k, v) in o.telemetry.into_iter().enumerate() {
-        mem.set_f32(row + 4 * k as u32, v);
-    }
+    // The telemetry row (0x1017662c + 0x3c*wheel) has no reader; the brake step's values stay unrecorded.
     if let Some(t) = o.transfer {
         if u >= 2 {
             on_drive(typed, mem, drive, |d| d.store_latch_bound(u - 2, d.latch_bound(u - 2) + t));
@@ -412,8 +407,6 @@ impl<E: DriveStepEnv> FreeWheelHost for WheelCalls<'_, E> {
 }
 
 /// NGP's speed ring, idle table, lookup vtable entry and air words.
-const SPEED_RING: u32 = 0x1017_67b0;
-const IDLE_TABLE: u32 = 0x1017_67e8;
 const TABLE_LOOKUP: u32 = 0x1004_a700;
 /// `E43PairWalk::MFc00` (0x519c00), the car's slot 12 identity getter.
 const NODE_OF: u32 = 0x519c00;
@@ -492,19 +485,20 @@ fn engine_wrapper<E: DriveStepEnv>(
     };
     let dies = was_alive && ngp_engine::is_fatal(health);
     let alive = was_alive && !dies;
-    let modes = mem.u32(ngp::at(0x1017_67d4).unwrap());
-    let table = mem.u32(ngp::at(IDLE_TABLE).unwrap());
-    let ring = ngp::at(SPEED_RING).unwrap();
-    if alive && modes & ngp_engine::IDLE_MODEL_MODE != 0 && table != 0 {
-        if mem.u32(mem.u32(table) + 0x14) != ngp::at(TABLE_LOOKUP).unwrap() {
-            return Err("NGP's idle table is of another class");
-        }
-        let Some((.., block_at)) = ring_slot(mem, ring).filter(|_| mem.u32(mem.u32(ring)) == ring) else {
-            return Err("NGP's speed ring would grow its map");
-        };
-        if mem.u32(block_at) == 0 {
-            let block = env.alloc_ring_block();
-            mem.set_u32(block_at, block);
+    let modes = typed.ngp_engine.borrow().modes;
+    if alive && modes & ngp_engine::IDLE_MODEL_MODE != 0 {
+        let mut runtime = typed.ngp_engine.borrow_mut();
+        if runtime.idle.present {
+            if runtime.idle.lookup != ngp::at(TABLE_LOOKUP).unwrap() {
+                return Err("NGP's idle table is of another class");
+            }
+            let Some((.., block)) = runtime.ring.slot().filter(|_| runtime.ring.valid) else {
+                return Err("NGP's speed ring would grow its map");
+            };
+            if !runtime.ring.block_present(block) {
+                env.alloc_ring_block();
+                runtime.ring.note_block(block);
+            }
         }
     }
     if was_alive {
@@ -537,7 +531,7 @@ fn engine_wrapper<E: DriveStepEnv>(
         shift_idle_scale: torque_cut,
         stage_enabled: turbo,
         modes,
-        has_idle_table: table != 0,
+        has_idle_table: typed.ngp_engine.borrow().idle.present,
         braking: typed.defs.ngp().braking,
         max_torque: typed.defs.ngp().viscous_gain,
         stall_speed: typed.defs.ngp().wrapper_stall_speed,
@@ -562,7 +556,8 @@ fn engine_wrapper<E: DriveStepEnv>(
     };
     if env.engine_model_set() {
         let history = i.modes & ngp_engine::IDLE_MODEL_MODE != 0 && i.has_idle_table;
-        let stalled = history && ring_shift(mem, ring, speed, i.stall_speed) && i.stall_speed > speed;
+        let stalled =
+            history && typed.ngp_engine.borrow_mut().ring.shift(speed, i.stall_speed) && i.stall_speed > speed;
         let body_speed = typed
             .car
             .own
@@ -584,40 +579,12 @@ fn engine_wrapper<E: DriveStepEnv>(
         let v = env.model_torque(mem, car, input).expect("a model is set");
         return Ok(f64::from(v));
     }
-    let [xs, end, ys] = if table != 0 { [8, 0xc, 0x14].map(|o| mem.u32(table + o)) } else { [0; 3] };
-    let n = (end.wrapping_sub(xs) / 8) as usize;
-    let table_mem = mem.clone();
-    let double = move |at: u32| f64::from_bits(u64::from(table_mem.u32(at)) | u64::from(table_mem.u32(at + 4)) << 32);
-    let slot = |base: u32, k: isize| base.wrapping_add((8 * k) as u32);
+    let idle = typed.ngp_engine.borrow().idle.clone();
     let v = ngp_engine::torque(
         &i,
         r_value,
-        || ring_shift(mem, ring, speed, i.stall_speed),
-        |x| ngp_engine::idle_table_lookup(n, |k| double(slot(xs, k)), |k| double(slot(ys, k)), x) as f32,
+        || typed.ngp_engine.borrow_mut().ring.shift(speed, i.stall_speed),
+        |x| ngp_engine::idle_table_lookup(idle.xs.len(), |k| idle.xs[k as usize], |k| idle.ys[k as usize], x) as f32,
     );
     Ok(ngp_engine::output(v))
-}
-
-fn ring_slot(m: &Mem, ring: u32) -> Option<(u32, u32, u32, u32)> {
-    let (map, map_size) = (m.u32(ring + 4), m.u32(ring + 8));
-    let size = m.u32(ring + 0x10).wrapping_sub(1);
-    let off = if size == 0 { 0 } else { m.u32(ring + 0xc).wrapping_add(1) };
-    if off.wrapping_add(size) & 3 == 0 && map_size <= size.wrapping_add(4) >> 2 {
-        return None;
-    }
-    let off = off & map_size.wrapping_mul(4).wrapping_sub(1);
-    let pos = off.wrapping_add(size);
-    Some((off, size, pos & 3, map + 4 * ((pos >> 2) & map_size.wrapping_sub(1))))
-}
-
-fn ring_shift(m: &mut Mem, ring: u32, speed: f32, stall_speed: f32) -> bool {
-    let (off, size, index, block_at) = ring_slot(m, ring).expect("checked before any writes");
-    m.set_f32(m.u32(block_at) + 4 * index, speed);
-    m.set_u32(ring + 0xc, off);
-    m.set_u32(ring + 0x10, size + 1);
-    let (map, map_size) = (m.u32(ring + 4), m.u32(ring + 8));
-    !(off..off.wrapping_add(size + 1)).any(|k| {
-        let block = m.u32(map + 4 * ((k >> 2) & map_size.wrapping_sub(1)));
-        m.f32(block + 4 * (k & 3)) > stall_speed
-    })
 }
