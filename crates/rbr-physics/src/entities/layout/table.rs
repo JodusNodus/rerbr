@@ -481,25 +481,6 @@ impl HeldWorld {
         }
     }
 
-    fn lower(self, lifted: Self, mem: &mut Mem, at: u32) {
-        match (self, lifted) {
-            (HeldWorld::Wall(w), HeldWorld::Wall(l)) => {
-                if w.latch != l.latch {
-                    mem.set_u32(at + HeldWall::LATCH_AT, w.latch);
-                }
-            }
-            (HeldWorld::Dummy(d), HeldWorld::Dummy(l)) => {
-                if d.span != l.span {
-                    mem.set_u32(at + HeldDummy::SPAN_AT, d.span);
-                }
-                if d.post != l.post {
-                    mem.set_u32(at + HeldDummy::POST_AT, d.post);
-                }
-            }
-            _ => {}
-        }
-    }
-
     fn owned(self, at: u32, out: &mut Vec<(Range<u32>, String)>) {
         match self {
             HeldWorld::Ground => {}
@@ -518,31 +499,33 @@ impl HeldWorld {
         }
     }
 
-    /// Every owned word at its byte offset in the object (the frame record's lay-over; the words
-    /// [`Entities::lower_boot`] writes where they change, the rest as lifted).
-    fn each_word(self, mut f: impl FnMut(u32, u32)) {
-        match self {
-            HeldWorld::Ground => {}
-            HeldWorld::Wall(w) => {
-                f(HeldWall::LATCH_AT, w.latch);
-                f(HeldWall::MESH_AT, w.mesh);
+    /// Every owned word at its byte offset in the object, as (offset, typed value, lifted value): the one
+    /// encoder behind the boot lower and the frame record's lay-over. `lifted` is this entity's lifted copy
+    /// (the same variant).
+    fn each_word(self, lifted: Self, mut f: impl FnMut(u32, u32, u32)) {
+        match (self, lifted) {
+            (HeldWorld::Ground, _) => {}
+            (HeldWorld::Wall(w), HeldWorld::Wall(l)) => {
+                f(HeldWall::LATCH_AT, w.latch, l.latch);
+                f(HeldWall::MESH_AT, w.mesh, l.mesh);
             }
-            HeldWorld::Dummy(d) => {
-                f(HeldDummy::SPAN_AT, d.span);
-                f(HeldDummy::POST_AT, d.post);
+            (HeldWorld::Dummy(d), HeldWorld::Dummy(l)) => {
+                f(HeldDummy::SPAN_AT, d.span, l.span);
+                f(HeldDummy::POST_AT, d.post, l.post);
                 for k in 0..3 {
-                    f(HeldDummy::CENTER_AT + 4 * k as u32, d.center[k as usize]);
-                    f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize]);
+                    f(HeldDummy::CENTER_AT + 4 * k as u32, d.center[k as usize], l.center[k as usize]);
+                    f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize], l.half[k as usize]);
                 }
-                f(HeldDummy::GROUP_AT, d.group);
+                f(HeldDummy::GROUP_AT, d.group, l.group);
             }
-            HeldWorld::Mesh(m) => {
+            (HeldWorld::Mesh(m), HeldWorld::Mesh(l)) => {
                 for k in 0..4 {
-                    f(HeldMesh::LOWER_AT + 4 * k as u32, m.lower[k as usize]);
-                    f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize]);
+                    f(HeldMesh::LOWER_AT + 4 * k as u32, m.lower[k as usize], l.lower[k as usize]);
+                    f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize], l.upper[k as usize]);
                 }
-                f(HeldMesh::VERTICES_AT, m.vertices);
+                f(HeldMesh::VERTICES_AT, m.vertices, l.vertices);
             }
+            _ => {}
         }
     }
 
@@ -610,27 +593,25 @@ fn lift_exclusion(mem: &Mem, starts: &[u32], at: u32) -> (u32, u32, Box<[Cell<Op
 /// An entity in typed storage: its address and kind, its six list words as held and as the image holds them, its
 /// parent (+0x44, every entry) and owner (+0x3d0, hinged and mounted only) as ids with their lifted copies, its
 /// exclusion set (the array's address, its count and its member words as ids over the lifted count) and its
-/// solid's held words when it is one. `lists_dirty` is whether a list word was stored since the lift or the last
-/// lower, `rel_dirty` whether a relation was, `excl_dirty` whether the set was.
+/// solid's held words when it is one. Each held word's lifted copy is what the boot lower compares against
+/// (a word written only on the image during construction is never overwritten with the stale typed value);
+/// the exclusion array has no lifted copy, so `excl_dirty` is its only change signal.
 #[derive(Clone, Debug)]
 struct Entity {
     at: u32,
     kind: Kind,
     lists: Cell<EntityLinks>,
     lifted: Cell<EntityLinks>,
-    lists_dirty: Cell<bool>,
     flags: Cell<u32>,
     flags_lifted: Cell<u32>,
     grid: Cell<u32>,
     grid_lifted: Cell<u32>,
     bounds: Cell<[u32; 8]>,
     bounds_lifted: Cell<[u32; 8]>,
-    common_dirty: Cell<bool>,
     parent: Cell<Option<EntityId>>,
     parent_lifted: Cell<Option<EntityId>>,
     owner: Cell<Option<EntityId>>,
     owner_lifted: Cell<Option<EntityId>>,
-    rel_dirty: Cell<bool>,
     excl_set: u32,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
@@ -638,7 +619,6 @@ struct Entity {
     solid: Option<HeldSolid>,
     world: Option<Cell<HeldWorld>>,
     world_lifted: Option<Cell<HeldWorld>>,
-    world_dirty: Cell<bool>,
 }
 
 impl PartialEq for Entity {
@@ -735,7 +715,6 @@ pub struct Entities {
     /// The car's body slots as ids, with their lifted copy.
     slots: Cell<[Option<EntityId>; 12]>,
     slots_lifted: Cell<[Option<EntityId>; 12]>,
-    slots_dirty: Cell<bool>,
     /// The entry the last word found was in: runs read and write one entry's words in a row.
     last: Cell<usize>,
     /// The gap between two entries the last word not found was in.
@@ -845,19 +824,16 @@ impl Entities {
                     kind,
                     lists: Cell::new(lists),
                     lifted: Cell::new(lists),
-                    lists_dirty: Cell::new(false),
                     flags: Cell::new(flags),
                     flags_lifted: Cell::new(flags),
                     grid: Cell::new(grid),
                     grid_lifted: Cell::new(grid),
                     bounds: Cell::new(bounds),
                     bounds_lifted: Cell::new(bounds),
-                    common_dirty: Cell::new(false),
                     parent: Cell::new(None),
                     parent_lifted: Cell::new(None),
                     owner: Cell::new(None),
                     owner_lifted: Cell::new(None),
-                    rel_dirty: Cell::new(false),
                     excl_set,
                     excl_count: Cell::new(excl_count),
                     excl_members,
@@ -865,7 +841,6 @@ impl Entities {
                     solid,
                     world: world.map(Cell::new),
                     world_lifted: world.map(Cell::new),
-                    world_dirty: Cell::new(false),
                 }
             })
             .collect();
@@ -938,7 +913,6 @@ impl Entities {
             car_at: car,
             slots: Cell::new(slot_ids),
             slots_lifted: Cell::new(slot_ids),
-            slots_dirty: Cell::new(false),
             last: Cell::new(0),
             gap: Cell::new((0, 0)),
         }
@@ -989,8 +963,40 @@ impl Entities {
         })
     }
 
-    /// Writes back the heads, the relations, the body slots and the exclusion sets that differ, and the entries'
-    /// words: at boot construction only (a step's typed copy is the only copy, [`Entities::owned`] retired).
+    /// Each owned word of `e` at its image address, as (address, typed value, lifted value): the one encoder
+    /// behind [`Entities::lower_boot`] (write where they differ) and [`Entities::image_words_at`] (the typed
+    /// value). The exclusion array is not in it (it has no lifted copy; its dirty flag is the change signal).
+    fn each_word(&self, e: &Entity, mut f: impl FnMut(u32, u32, u32)) {
+        let (lists, lifted) = (e.lists.get(), e.lifted.get());
+        for (k, &off) in WORD_OFFSETS.iter().enumerate() {
+            f(e.at + off, lists.read(k, self), lifted.read(k, self));
+        }
+        f(e.at + FLAGS_AT, e.flags.get(), e.flags_lifted.get());
+        f(e.at + GRID_AT, e.grid.get(), e.grid_lifted.get());
+        if has_bounds(e.kind) {
+            for (k, (&now, lifted)) in e.bounds.get().iter().zip(e.bounds_lifted.get()).enumerate() {
+                f(e.at + BOUNDS_AT + 4 * k as u32, now, lifted);
+            }
+        }
+        f(e.at + PARENT_AT, self.address_of(e.parent.get()), self.address_of(e.parent_lifted.get()));
+        if has_owner(e.kind) {
+            f(e.at + OWNER_AT, self.address_of(e.owner.get()), self.address_of(e.owner_lifted.get()));
+        }
+        if e.excl_set != 0 {
+            f(e.at + EXCL_SET_AT, e.excl_set, e.excl_set);
+        }
+        if let Some(s) = &e.solid {
+            s.each_word(|off, now, lifted| f(e.at + off, now, lifted));
+        }
+        if let (Some(w), Some(l)) = (&e.world, &e.world_lifted) {
+            w.get().each_word(l.get(), |off, now, lifted| f(e.at + off, now, lifted));
+        }
+    }
+
+    /// Writes back the heads, the body slots and each entry's words that differ from their lifted copies
+    /// (compared against the lifted copy, never the image: a word a construct frame wrote only on the image
+    /// keeps the image's value), and the exclusion sets a removal changed: at boot construction only (a
+    /// step's typed copy is the only copy, [`Entities::owned`] retired).
     pub fn lower_boot(&self, mem: &mut Mem) {
         let (heads, image) = (self.heads.get(), self.lifted_heads.get());
         for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
@@ -1004,80 +1010,36 @@ impl Entities {
             }
         }
         self.lifted_heads.set(heads);
-        if self.slots_dirty.take() {
-            let (slots, lifted) = (self.slots.get(), self.slots_lifted.get());
-            for k in 0..SLOTS {
-                if slots[k as usize] != lifted[k as usize] {
-                    mem.set_u32(self.car_at + SLOTS_AT + 4 * k, self.address_of(slots[k as usize]));
-                }
+        let (slots, lifted) = (self.slots.get(), self.slots_lifted.get());
+        for k in 0..SLOTS {
+            if slots[k as usize] != lifted[k as usize] {
+                mem.set_u32(self.car_at + SLOTS_AT + 4 * k, self.address_of(slots[k as usize]));
             }
-            self.slots_lifted.set(slots);
         }
+        self.slots_lifted.set(slots);
         for e in &self.entries {
-            if e.lists_dirty.take() {
-                let (words, lifted) = (e.lists.get(), e.lifted.get());
-                if words != lifted {
-                    for (k, off) in WORD_OFFSETS.into_iter().enumerate() {
-                        let now = words.read(k, self);
-                        if now != lifted.read(k, self) {
-                            mem.set_u32(e.at + off, now);
-                        }
-                    }
-                    e.lifted.set(words);
+            self.each_word(e, &mut |addr, now, lifted| {
+                if now != lifted {
+                    mem.set_u32(addr, now);
                 }
+            });
+            e.lifted.set(e.lists.get());
+            e.flags_lifted.set(e.flags.get());
+            e.grid_lifted.set(e.grid.get());
+            e.bounds_lifted.set(e.bounds.get());
+            e.parent_lifted.set(e.parent.get());
+            e.owner_lifted.set(e.owner.get());
+            if let Some(s) = &e.solid {
+                s.sync_lifted();
             }
-            if e.common_dirty.take() {
-                let (flags, flags_image) = (e.flags.get(), e.flags_lifted.get());
-                if flags != flags_image {
-                    mem.set_u32(e.at + FLAGS_AT, flags);
-                    e.flags_lifted.set(flags);
-                }
-                let (grid, grid_image) = (e.grid.get(), e.grid_lifted.get());
-                if grid != grid_image {
-                    mem.set_u32(e.at + GRID_AT, grid);
-                    e.grid_lifted.set(grid);
-                }
-                if has_bounds(e.kind) {
-                    let (bounds, bounds_image) = (e.bounds.get(), e.bounds_lifted.get());
-                    if bounds != bounds_image {
-                        for k in 0..8 {
-                            if bounds[k] != bounds_image[k] {
-                                mem.set_u32(e.at + BOUNDS_AT + 4 * k as u32, bounds[k]);
-                            }
-                        }
-                        e.bounds_lifted.set(bounds);
-                    }
-                }
-            }
-            if e.rel_dirty.take() {
-                let (parent, parent_image) = (e.parent.get(), e.parent_lifted.get());
-                if parent != parent_image {
-                    mem.set_u32(e.at + PARENT_AT, self.address_of(parent));
-                    e.parent_lifted.set(parent);
-                }
-                let (owner, owner_image) = (e.owner.get(), e.owner_lifted.get());
-                if owner != owner_image {
-                    mem.set_u32(e.at + OWNER_AT, self.address_of(owner));
-                    e.owner_lifted.set(owner);
-                }
+            if let (Some(w), Some(l)) = (&e.world, &e.world_lifted) {
+                l.set(w.get());
             }
             if e.excl_dirty.take() {
                 mem.set_u32(e.excl_set, e.excl_count.get());
                 for (i, member) in e.excl_members.iter().enumerate() {
                     // The count, then the member words (addresses or 0), as the original leaves them.
                     mem.set_u32(e.excl_set + 4 * (i as u32 + 1), self.address_of(member.get()));
-                }
-            }
-            if let Some(s) = &e.solid {
-                s.lower(mem, true);
-            }
-            if e.world_dirty.take() {
-                if let (Some(w), Some(l)) = (&e.world, &e.world_lifted) {
-                    let (now, lifted) = (w.get(), l.get());
-                    if now != lifted {
-                        now.lower(lifted, mem, e.at);
-                        l.set(now);
-                    }
                 }
             }
         }
@@ -1141,29 +1103,7 @@ impl Entities {
         let Some(id) = self.id(at) else { return Vec::new() };
         let e = &self.entries[id.index()];
         let mut out = Vec::new();
-        for (k, &off) in WORD_OFFSETS.iter().enumerate() {
-            out.push((at + off, e.lists.get().read(k, self)));
-        }
-        out.push((at + PARENT_AT, self.address_of(e.parent.get())));
-        if has_owner(e.kind) {
-            out.push((at + OWNER_AT, self.address_of(e.owner.get())));
-        }
-        if e.excl_set != 0 {
-            out.push((at + EXCL_SET_AT, e.excl_set));
-        }
-        out.push((at + FLAGS_AT, e.flags.get()));
-        out.push((at + GRID_AT, e.grid.get()));
-        if has_bounds(e.kind) {
-            for (k, &word) in e.bounds.get().iter().enumerate() {
-                out.push((at + BOUNDS_AT + 4 * k as u32, word));
-            }
-        }
-        if let Some(s) = &e.solid {
-            s.each_word(|off, word| out.push((at + off, word)));
-        }
-        if let Some(w) = &e.world {
-            w.get().each_word(|off, word| out.push((at + off, word)));
-        }
+        self.each_word(e, &mut |addr, now, _lifted| out.push((addr, now)));
         if at == self.car_at && self.car_at != 0 {
             for k in 0..SLOTS {
                 out.push((at + SLOTS_AT + 4 * k, self.address_of(self.body_slot(k))));
@@ -1339,7 +1279,6 @@ impl Entities {
         let mut slots = self.slots.get();
         slots[i as usize] = body;
         self.slots.set(slots);
-        self.slots_dirty.set(true);
     }
 
     /// The hinged slot `i` (car+0x480 + 4 i) as an id, or None.
@@ -1482,29 +1421,24 @@ impl Entities {
         if let Some((e, off)) = self.find(at) {
             if off == FLAGS_AT {
                 e.flags.set(value);
-                e.common_dirty.set(true);
                 return true;
             }
             if off == GRID_AT {
                 e.grid.set(value);
-                e.common_dirty.set(true);
                 return true;
             }
             if has_bounds(e.kind) && (BOUNDS_AT..BOUNDS_END).contains(&off) && off.is_multiple_of(4) {
                 let mut bounds = e.bounds.get();
                 bounds[((off - BOUNDS_AT) / 4) as usize] = value;
                 e.bounds.set(bounds);
-                e.common_dirty.set(true);
                 return true;
             }
             if off == PARENT_AT {
                 e.parent.set(id_in(&self.starts, value));
-                e.rel_dirty.set(true);
                 return true;
             }
             if off == OWNER_AT && has_owner(e.kind) {
                 e.owner.set(id_in(&self.starts, value));
-                e.rel_dirty.set(true);
                 return true;
             }
             if off >= 0x100 {
@@ -1515,7 +1449,6 @@ impl Entities {
                     let mut val = w.get();
                     if val.write(off, value) {
                         w.set(val);
-                        e.world_dirty.set(true);
                         return true;
                     }
                 }
@@ -1525,7 +1458,6 @@ impl Entities {
                 let mut val = w.get();
                 if val.write(off, value) {
                     w.set(val);
-                    e.world_dirty.set(true);
                     return true;
                 }
             }
@@ -1535,7 +1467,6 @@ impl Entities {
             let mut words = e.lists.get();
             words.write(slot, value, &self.starts);
             e.lists.set(words);
-            e.lists_dirty.set(true);
             return true;
         }
         let Some((l, k)) = self.head_slot(at) else {
