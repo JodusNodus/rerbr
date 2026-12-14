@@ -4,6 +4,7 @@
 use rbr_physics::collision::layout::body_slots::{
     self, BoxEdgeHitCalls, BoxEdgeHitFrame, EdgeHitsCalls, EdgeHitsFrame, GridHitCalls,
 };
+use rbr_physics::math::vec::Vec4;
 
 const FRAME: EdgeHitsFrame = EdgeHitsFrame {
     a: 0x100,
@@ -258,12 +259,13 @@ impl BoxEdgeHitCalls for F4Script {
         0x600
     }
 
-    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) {
+    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) -> Vec4 {
         self.log.push(format!("fetch_x {matrix:#x} {out:#x} {t:#x}"));
+        Vec4 { x: out as f32, ..Vec4::default() }
     }
 
-    fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool {
-        self.log.push(format!("edge_edge {from:#x} {to:#x} {hit:#x} {t:#x} {normal:#x} {material:#x}"));
+    fn edge_edge(&mut self, from: Vec4, to: Vec4, hit: u32, t: u32, normal: u32, material: u32) -> bool {
+        self.log.push(format!("edge_edge {} {} {hit:#x} {t:#x} {normal:#x} {material:#x}", from.x, to.x));
         self.hit
     }
 
@@ -304,7 +306,7 @@ fn vf_f4_fetches_both_boxes_then_composes_on_a_hit() {
             "fetch_x 0x100 0x200 0x500",
             "vf30",
             "fetch_x 0x104 0x210 0x600",
-            "edge_edge 0x200 0x210 0x108 0x10c 0x110 0x118",
+            "edge_edge 512 528 0x108 0x10c 0x110 0x118",
             "store_hit 0x114 0x118 0x11c",
             "vf30",
             "compose 0x600 0x108 0x108",
