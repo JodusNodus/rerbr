@@ -128,9 +128,11 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapest check that answers the question.
 
 - While working: `cargo check -p <crate>` and the unit tests you touch (`cargo test -p <crate> <filter>`).
-- A worker branch, when its change is complete: `cargo fmt`, `cargo clippy -p <crate>` and `cargo test -p <crate>`
-  (its `tests/` too, not only the unit tests; with the dev env, `bash -c 'source scripts/dev-env.sh; cargo test …'`, or the
-  tests that need the game files skip) on the touched crates, once; for changes to the physics,
+- A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
+  `cargo test --no-fail-fast -p <crate>` (its `tests/` too, not only the unit tests; with the dev env,
+  `bash -c 'source scripts/dev-env.sh; cargo test …'`, or the tests that need the game files skip; without
+  `--no-fail-fast` cargo stops at the first failing test binary and the rest never run) on the touched crates, once;
+  a deleted or renamed port also updates `crates/rbr-physics/ports.csv`; for changes to the physics,
   `rbr-standalone` or the step, `scripts/gate.sh --quick` (the poison build alone on drive2, about 100 s), once. No
   `rust-check.sh` and no full gate: the merger runs them.
 - On merging into an integration branch (whoever merges): `scripts/rust-check.sh --batch` (clippy over the touched
