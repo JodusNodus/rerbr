@@ -1499,7 +1499,11 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   4.5 m at over a quarter of the places every 5 m is not used, the other side tried, else the place is skipped (v1
   without it stood people behind 2 m hedges, Theux s9190). Theux: 5 stretches. Where their crowds stand (footprint and
   0.8 m round, `rallyauto::trodden`) the seeded undergrowth and shrubs under 1 m are taken away; groups were 2-4 of
-  3-11 at first, too thin to read from the road (Chevron s4590, s8390).
+  3-11 at first, too thin to read from the road (Chevron s4590, s8390). Every crowd treads (the start's, the
+  junctions', the hand edits' too): Theux 475 to 504 people drawn, Chevron 895 to 919. The flying finish's crowd and
+  tape (`rallyauto::finish_watch`, with the stretches) take the first of 6 m and 35 m before the line, 25 m past it and
+  65 m before, left then right, whose verge no hedge screens; none where all are. Theux's finish runs between hedges:
+  its crowd stands 25 m past the line on the open left (s9540).
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the

@@ -1413,20 +1413,26 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                     .chain(ring.map(|a| [p.e + 1.3 * a.cos(), p.n + 1.3 * a.sin()]))
                     .any(paved_at)
         });
-        merged.props.extend(corners.props.iter().cloned());
+        merged.props.extend(corners.props);
         merged.fences.extend(corners.fences);
+        let ending = crate::rallyauto::finish_watch(&line, &half, finish, &screened);
+        merged.props.extend(ending.props);
+        merged.fences.extend(ending.fences);
         let watched = crate::rallyauto::stretches(&line, &half, start, finish, merged, &screened);
-        // Where their crowds stand the undergrowth is trodden down: the seeded shrubs and the LiDAR's low ones.
-        let people: Vec<_> = corners.props.iter().chain(&watched.props).cloned().collect();
+        // Where any crowd stands (these, the start's, the junctions', the hand-placed) the undergrowth is trodden
+        // down: the seeded shrubs and the LiDAR's low ones.
+        let crowd = |p: &&rbr_stage_edits::Prop| matches!(&p.kind, rbr_stage_edits::Kind::Model { id, .. } if id.starts_with("rally/crowd_"));
+        let people: Vec<_> = merged.props.iter().chain(&watched.props).filter(crowd).cloned().collect();
         let before = placements.len();
         placements.retain(|t| {
             let low = matches!(t.source, trees::Source::Understorey | trees::Source::Scatter) || t.height < 1.;
             !(t.kind == trees::Kind::Shrub && low && crate::rallyauto::trodden(&people, [t.e, t.n]))
         });
         say!(
-            "rally furniture: {} corners and {} stretches watched, {} shrubs trodden down",
+            "rally furniture: {} corners, {} stretches and {} finish watched, {} shrubs trodden down",
             corners.closed,
             watched.closed,
+            ending.closed,
             before - placements.len()
         );
         merged.props.extend(watched.props);

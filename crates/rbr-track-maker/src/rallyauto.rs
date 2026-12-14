@@ -220,9 +220,37 @@ pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f6
         let (car, t, _) = beside(stop - 12., 1., BOARD_OFF + 2.4);
         out.props.push(rally("car", car, t));
     }
-    let (crowd, _, toward) = beside(finish - 6., -1., TAPE_OFF + 0.8);
-    out.fences.push(taped(finish - 20., finish + 8., -1.));
-    out.props.push(rally("crowd_12", crowd, [-toward[0], -toward[1]]));
+    out
+}
+
+/// The places tried for the flying finish's watchers, in turn: (metres from the line, side). Before the line on the
+/// left first, then the right, then further back and past it.
+const FINISH_WATCH: [(f64, f64); 8] =
+    [(-6., -1.), (-6., 1.), (-35., -1.), (-35., 1.), (25., -1.), (25., 1.), (-65., -1.), (-65., 1.)];
+
+/// The flying finish's watchers once the hedges stand (`controls` places its boards before): a tape 28 m long and a
+/// crowd behind it at the first of [`FINISH_WATCH`] whose verge no hedge screens; none where all are (`closed` 0).
+pub fn finish_watch(line: &Line, half: &[f64], finish: Option<f64>, screened: &dyn Fn(f64, f64) -> bool) -> Furniture {
+    let mut out = Furniture::default();
+    let Some(finish) = finish else { return out };
+    let (first, last) = (line.at[0], line.at[line.at.len() - 1]);
+    let Some((at, side)) = FINISH_WATCH
+        .iter()
+        .map(|&(ds, side)| (finish + ds, side))
+        .filter(|&(at, _)| at - 14. >= first && at + 14. <= last)
+        .find(|&(at, side)| cut_share(line, half, at - 14., at + 14., side, screened) <= SCREENED_MAX)
+    else {
+        return out;
+    };
+    let beside = |s: f64, off: f64| {
+        let (p, t, w) = station(line, half, s);
+        let o = [t[1] * side, -t[0] * side];
+        ([p[0] + o[0] * (w + off), p[1] + o[1] * (w + off)], o)
+    };
+    out.fences.push(tape((0..=6).map(|k| beside(at - 14. + 28. * f64::from(k) / 6., TAPE_OFF).0).collect()));
+    let (crowd, o) = beside(at, TAPE_OFF + 0.8);
+    out.props.push(rally("crowd_12", crowd, [-o[0], -o[1]]));
+    out.closed = 1;
     out
 }
 
@@ -644,10 +672,33 @@ mod tests {
         // The lights face the car at the line, turned a little to the road.
         let lights = at("rally/start_lights")[0];
         assert!(lights.n > 3. && (lights.yaw - 270.).abs() < 40., "{lights:?}");
-        assert_eq!(f.fences.len(), 4);
+        assert_eq!(f.fences.len(), 3);
         let only = controls(&line, &vec![3.; n as usize], None, Some(1000.));
-        assert!(only.props.iter().all(|p| p.e > 800.) && only.fences.len() == 1);
+        assert!(only.props.iter().all(|p| p.e > 800.) && only.fences.is_empty());
         assert!(controls(&line, &vec![3.; n as usize], None, None).props.is_empty());
         assert!(f.fences.iter().flat_map(|t| &t.line).all(|p| (p[1].abs() - 4.6).abs() < 1e-9));
+    }
+
+    #[test]
+    fn the_finish_is_watched_from_a_side_no_hedge_screens() {
+        // East along n = 0, 6 m wide, the finish at 1000 m of 1040: travel east, the left is north.
+        let n = 1041;
+        let line = Line {
+            points: (0..n).map(|k| [f64::from(k), 0., 0.]).collect(),
+            at: (0..n).map(f64::from).collect(),
+            width: vec![6.; n as usize],
+        };
+        let half = vec![3.; n as usize];
+        let crowd = |f: &Furniture| f.props.iter().find(|p| id(p) == "rally/crowd_12").map(|p| [p.e, p.n]);
+        let open = finish_watch(&line, &half, Some(1000.), &|_, _| false);
+        assert_eq!((crowd(&open), open.fences.len()), (Some([994., 5.4]), 1));
+        // A hedge along the north verge: the south; hedges both sides up to 980 m: 965 m back, north.
+        let north = finish_watch(&line, &half, Some(1000.), &|_, n| (4. ..5.).contains(&n));
+        assert_eq!(crowd(&north), Some([994., -5.4]));
+        let lane = finish_watch(&line, &half, Some(1000.), &|e, n| e > 980. && (4. ..5.).contains(&n.abs()));
+        assert_eq!(crowd(&lane), Some([965., 5.4]));
+        let walled = finish_watch(&line, &half, Some(1000.), &|_, n| (4. ..5.).contains(&n.abs()));
+        assert_eq!((walled.closed, walled.props.len()), (0, 0));
+        assert!(finish_watch(&line, &half, None, &|_, _| false).props.is_empty());
     }
 }
