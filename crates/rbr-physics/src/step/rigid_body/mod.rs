@@ -139,7 +139,7 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
         }
         E43VF64 => {
             host.ran_direct();
-    let esp = host.call_esp(sp);
+            let esp = host.call_esp(sp);
             e43vf64_at(host, mem, esp, this);
             Some(0)
         }

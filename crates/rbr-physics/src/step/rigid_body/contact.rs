@@ -112,8 +112,16 @@ impl ContactHost for ContactCalls<'_> {
         crate::step::fill_residue(&mut self.mem, offset + 0xc, 1);
         let hook = self.mem.u32(self.this + 0x3cc);
         let target = layout::vtable_target(&self.mem, hook, SLOT_SAMPLE_HOOK);
-        let args =
-            [h.first, h.second, h.id, h.length.to_bits(), h.reach.to_bits(), self.e + 0x40, self.scratch + 0x40, offset];
+        let args = [
+            h.first,
+            h.second,
+            h.id,
+            h.length.to_bits(),
+            h.reach.to_bits(),
+            self.e + 0x40,
+            self.scratch + 0x40,
+            offset,
+        ];
         if target == 0x4ec140 {
             crate::step::car_body::damage_impact_scale_at(self.host, &mut self.mem, hook, args);
             return Ok(());

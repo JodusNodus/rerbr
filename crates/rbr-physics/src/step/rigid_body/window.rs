@@ -151,8 +151,7 @@ pub(crate) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> 
     host.ran_direct();
     let esp = host.call_esp(sp);
     let mut wake = Wake { host: host, mem: mem.clone(), scratch: aligned_frame(esp) - 0x64, eax: 0 };
-    with_solids(host, mem, |s| layout::solid_wake(s, &mut wake, this))
-        .expect("an original callee is unavailable");
+    with_solids(host, mem, |s| layout::solid_wake(s, &mut wake, this)).expect("an original callee is unavailable");
     wake.eax
 }
 
@@ -162,8 +161,7 @@ pub(crate) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> 
     host.ran_direct();
     let esp = host.call_esp(sp);
     let mut sleep = Wake { host: host, mem: mem.clone(), scratch: aligned_frame(esp) - 0x64, eax: 0 };
-    with_solids(host, mem, |s| layout::solid_sleep(s, &mut sleep, this))
-        .expect("an original callee is unavailable");
+    with_solids(host, mem, |s| layout::solid_sleep(s, &mut sleep, this)).expect("an original callee is unavailable");
     sleep.eax
 }
 

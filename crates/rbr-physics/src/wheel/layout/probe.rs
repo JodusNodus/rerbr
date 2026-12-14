@@ -87,19 +87,21 @@ pub trait GroundCalls {
     /// `E39_SegTest170` (0x4ff170) on `object` with the segment's centre (the world hub) and half extents (the fill
     /// vector), and a null output.
     fn query_box_faces(&mut self, object: u32, centre: Vec3, half: Vec3);
-    /// The eight rays' constructor iterator (`eh vector constructor iterator`, 0x70c408) over `blocks`.
-    fn ray_blocks_init(&mut self, blocks: u32);
-    /// The eight rays' destructor iterator (0x70c4da) over `blocks`.
-    fn ray_blocks_fini(&mut self, blocks: u32);
+    /// The eight rays' constructor iterator (`eh vector constructor iterator`, 0x70c408) over the binding's own
+    /// ray blocks scratch (nothing reads the blocks in the port; the calls count as runs as they did).
+    fn ray_blocks_init(&mut self);
+    /// The eight rays' destructor iterator (0x70c4da) over the binding's blocks scratch.
+    fn ray_blocks_fini(&mut self);
     /// `E46_Kernel5bd0` (0x525bd0, `physics_core::layout::detector_calls::kernel_collect`): the entities between
-    /// `centre` (the world hub) and `half` (the fill vector), mask 8, no exclusion, to `out`.
-    fn collect_entities(&mut self, centre: Vec3, half: Vec3, out: u32);
+    /// `centre` (the world hub) and `half` (the fill vector), mask 8, no exclusion, to the binding's list scratch
+    /// (which its casts then sweep).
+    fn collect_entities(&mut self, centre: Vec3, half: Vec3);
     /// `E38Ops::M_D760X` (0x4fd760, `collision::mesh::mesh_ray_query`) on `object` with `(start, test, 0)`: its
-    /// result; a hit's surface record goes to `out` (the probe's mesh scratch).
-    fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3, out: u32) -> u32;
-    /// `E45_M46A0` (0x5246a0) with `(a, b, list, out)`: the sweep of the collected edges from `a` to `b`, its hit
-    /// words to `out`; the hit object's pointer, or 0.
-    fn cast_ray(&mut self, a: Vec3, b: Vec3, list: u32, out: u32) -> u32;
+    /// result word and, on a hit, the surface record's first fifteen words (the block words copied from them).
+    fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]);
+    /// `E45_M46A0` (0x5246a0) with `(a, b, list, out)`: the sweep of the collected edges from `a` to `b`: the hit
+    /// object's pointer (or 0) and the hit words.
+    fn cast_ray(&mut self, a: Vec3, b: Vec3) -> (u32, [u32; 16]);
     /// The hit object's virtual at `+0x154` (ECX = `hit`): its eax.
     fn hit_flag(&mut self, hit: u32) -> u32;
     /// `E51Wheel::M3D460` (0x53d460, [`update_ray_block`](super::update_ray_block)) with `(block, limit, floor)`.
@@ -107,18 +109,14 @@ pub trait GroundCalls {
     /// `E38_004FAD90` (0x4fad90, stdcall): `(a, b, c, d)`: the sweep from `a` along `b`'s test vector: its eax and
     /// the distance it writes.
     fn segment_sweep(&mut self, a: Vec3, b: Vec3) -> (u32, f32);
-    /// `CWheel::Unk9290` (0x539290, [`pick_contact`](super::pick_contact)) on the wheel with `(a, b, out)`.
-    fn pick_contact(&mut self, wheel: u32, a: RayBlockId, b: RayBlockId, out: u32);
+    /// `CWheel::Unk9290` (0x539290, [`pick_contact`](super::pick_contact)) on the wheel with `(a, b)`: the picked
+    /// contact normal.
+    fn pick_contact(&mut self, wheel: u32, a: RayBlockId, b: RayBlockId) -> Vec4;
     /// `CWheel::Unk9900` (0x539900) on the wheel with `(x, y, z)`.
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32);
-    /// `NTweak::CFloat3::LoadBinary` (0x4f3d20) on `to` with the data `value`.
-    fn load_binary(&mut self, to: u32, value: Vec4);
-}
-
-/// `E01Vec4::CopyFrom` (0x43c5b0): the 16 bytes at `src` go to the wheel's field `to`.
-fn copy_into<S: WheelStore>(mem: &mut S, this: u32, to: Slot<Vec4>, src: u32) {
-    let v = Vec4::load(mem, src);
-    mem.set(this, to, v);
+    /// `NTweak::CFloat3::LoadBinary` (0x4f3d20) with the data `value`: counted as its run; the value is the
+    /// normal the caller keeps (the store to its slot was the only use).
+    fn counted(&mut self, value: Vec4) -> Vec4;
 }
 
 /// A ray block's word at `off` (a `RAY_*`/`BLOCK_*` offset).
@@ -155,12 +153,10 @@ fn blk_vec4<S: WheelStore>(mem: &S, this: u32, blk: RayBlockId, off: u32) -> Vec
 const MESH_BLOCK_WORDS: [usize; 14] = [4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
 
 /// Copies a cast's hit words from `src` (in the image, `count` words from its start) into `blk` at `RAY_HIT_POINT`.
-fn copy_hit_words<S: WheelStore>(mem: &mut S, this: u32, blk: RayBlockId, src: u32, count: usize) {
+fn copy_hit_words<S: WheelStore>(mem: &mut S, this: u32, blk: RayBlockId, words: &[u32; 16]) {
     let mut block = mem.get(this, blk.slot());
     let at = (RAY_HIT_POINT / 4) as usize;
-    for (k, word) in block[at..at + count].iter_mut().enumerate() {
-        *word = mem.u32(src + 4 * k as u32);
-    }
+    block[at..at + 16].copy_from_slice(words);
     mem.set(this, blk.slot(), block);
 }
 
@@ -176,13 +172,12 @@ fn ray_misses<S: WheelStore>(
     calls: &mut impl GroundCalls,
     this: u32,
     blk: RayBlockId,
-    buf: u32,
+    dist: f32,
     obj: u32,
 ) -> bool {
     obj == 0
         || calls.hit_flag(obj) != 0
-        || (blk_word(mem, this, blk, RAY_HIT) != 0
-            && !(blk_f32(mem, this, blk, RAY_DISTANCE) > mem.f32(buf + PROBE_HIT_DIST)))
+        || (blk_word(mem, this, blk, RAY_HIT) != 0 && !(blk_f32(mem, this, blk, RAY_DISTANCE) > dist))
 }
 
 /// Whether a hit takes the best so far: its flag byte has bit 4, and its distance is below `limit`.
@@ -192,26 +187,19 @@ fn hit_takes<S: WheelStore>(mem: &S, obj: u32, dist: f32, limit: f32) -> bool {
 
 /// `E51Wheel::M3D520` (0x53d520, thiscall, `ret 8`): the ground probe. Three ray casts along the probe direction (from
 /// the carcass edges `+0xa20` and `+0xa40` and the world hub `+0xa30`), each into its block (`+0xc90`, `+0xd00`,
-/// `+0xc20`) with `M3D460`, then the blend of the hits into `out` (the contact point) and `normal` (the contact normal).
-/// Returns 1 when the blend runs, 0 when no ray found a block to blend (the early return). `frame` is the body's `S`
-/// (the scratch is `PROBE_SCRATCH` bytes above it); `normal` is the second stack argument.
+/// `+0xc20`) with `M3D460`, then the blend of the hits. Returns `(1, point, normal)` when the blend runs,
+/// `(0, ..)` when no ray found a block to blend (the early return); the point and normal are the values the
+/// original wrote to its stack arguments.
 pub fn ground_probe<S: WheelStore>(
     mem: &mut S,
     calls: &mut impl GroundCalls,
     this: u32,
-    frame: u32,
-    out: u32,
-    normal: u32,
     tuning: ProbeTuning,
-) -> u32 {
+) -> (u32, Vec4, Vec4) {
     let o = this;
     let hub = mem.get(o, slot::world_hub);
     let dir = mem.get(o, slot::probe_direction);
     let (minus, centre, plus) = (RayBlockId::Minus, RayBlockId::Centre, RayBlockId::Plus);
-    let list = frame + PROBE_RAYS;
-    let blocks = frame + PROBE_RAY_BLOCKS;
-    let buf = frame + PROBE_HIT;
-    let mesh_out = frame + PROBE_MESH_OUT;
     let object = tuning.collision;
 
     let radius = calls.effective_radius(o + TYRE_SCRATCH);
@@ -223,25 +211,26 @@ pub fn ground_probe<S: WheelStore>(
     calls.table_lerp_pair(o);
     let fill = Vec3 { x: tuning.wheel.fill, y: tuning.wheel.fill, z: tuning.wheel.fill };
     calls.query_box_faces(object, hub.xyz(), fill);
-    calls.ray_blocks_init(blocks);
-    calls.collect_entities(hub.xyz(), fill, list);
+    calls.ray_blocks_init();
+    calls.collect_entities(hub.xyz(), fill);
 
     // Ray 1: from the minus edge, its test vector is the probe direction plus the start; the hit goes to its block.
     let start = mem.get(o, slot::carcass_edge_minus);
     let test = scaled_plus(dir, 1.0, start);
-    blk_set(mem, o, minus, RAY_HIT, calls.mesh_ray_query(object, start.xyz(), test.xyz(), mesh_out));
+    let (hit, record) = calls.mesh_ray_query(object, start.xyz(), test.xyz());
+    blk_set(mem, o, minus, RAY_HIT, hit);
     if blk_word(mem, o, minus, RAY_HIT) != 0 {
         let mut block = mem.get(o, minus.slot());
         for &at in &MESH_BLOCK_WORDS {
-            block[at] = mem.u32(mesh_out + 4 * (at - 4) as u32);
+            block[at] = record[(at - 4) as usize];
         }
         mem.set(o, minus.slot(), block);
     }
-    let obj = calls.cast_ray(start.xyz(), test.xyz(), list, buf);
-    if !ray_misses(mem, calls, o, minus, buf, obj) {
+    let (obj, words) = calls.cast_ray(start.xyz(), test.xyz());
+    let dist = f32::from_bits(words[(PROBE_HIT_DIST / 4) as usize]);
+    if !ray_misses(mem, calls, o, minus, dist, obj) {
         blk_set(mem, o, minus, RAY_HIT, 1);
-        copy_hit_words(mem, o, minus, buf, 16);
-        let dist = mem.f32(buf + PROBE_HIT_DIST);
+        copy_hit_words(mem, o, minus, &words);
         if hit_takes(mem, obj, dist, PROBE_LIMIT) {
             mem.set(o, slot::ground_body, obj);
             best = dist;
@@ -256,19 +245,20 @@ pub fn ground_probe<S: WheelStore>(
     // Ray 2: from the plus edge (the same test vector form).
     let start = mem.get(o, slot::carcass_edge_plus);
     let test = scaled_plus(dir, 1.0, start);
-    blk_set(mem, o, plus, RAY_HIT, calls.mesh_ray_query(object, start.xyz(), test.xyz(), mesh_out));
+    let (hit, record) = calls.mesh_ray_query(object, start.xyz(), test.xyz());
+    blk_set(mem, o, plus, RAY_HIT, hit);
     if blk_word(mem, o, plus, RAY_HIT) != 0 {
         let mut block = mem.get(o, plus.slot());
         for &at in &MESH_BLOCK_WORDS {
-            block[at] = mem.u32(mesh_out + 4 * (at - 4) as u32);
+            block[at] = record[(at - 4) as usize];
         }
         mem.set(o, plus.slot(), block);
     }
-    let obj = calls.cast_ray(start.xyz(), test.xyz(), list, buf);
-    if !ray_misses(mem, calls, o, plus, buf, obj) {
+    let (obj, words) = calls.cast_ray(start.xyz(), test.xyz());
+    let dist = f32::from_bits(words[(PROBE_HIT_DIST / 4) as usize]);
+    if !ray_misses(mem, calls, o, plus, dist, obj) {
         blk_set(mem, o, plus, RAY_HIT, 1);
-        copy_hit_words(mem, o, plus, buf, 16);
-        let dist = mem.f32(buf + PROBE_HIT_DIST);
+        copy_hit_words(mem, o, plus, &words);
         if hit_takes(mem, obj, dist, best) {
             mem.set(o, slot::ground_body, obj);
             best = dist;
@@ -285,20 +275,22 @@ pub fn ground_probe<S: WheelStore>(
     mem.set(o, slot::centre_ray_start, hub);
     mem.set(o, slot::centre_ray_end, test);
     mem.set(o, slot::probe_direction_copy, dir);
-    blk_set(mem, o, centre, RAY_HIT, calls.mesh_ray_query(object, hub.xyz(), test.xyz(), mesh_out));
+    let (hit, record) = calls.mesh_ray_query(object, hub.xyz(), test.xyz());
+    blk_set(mem, o, centre, RAY_HIT, hit);
     if blk_word(mem, o, centre, RAY_HIT) != 0 {
         let mut block = mem.get(o, centre.slot());
         for &at in &MESH_BLOCK_WORDS {
-            block[at] = mem.u32(mesh_out + 4 * (at - 4) as u32);
+            block[at] = record[(at - 4) as usize];
         }
         mem.set(o, centre.slot(), block);
     }
-    let obj = calls.cast_ray(hub.xyz(), test.xyz(), list, buf);
-    let miss = ray_misses(mem, calls, o, centre, buf, obj);
+    let (obj, words) = calls.cast_ray(hub.xyz(), test.xyz());
+    let dist = f32::from_bits(words[(PROBE_HIT_DIST / 4) as usize]);
+    let miss = ray_misses(mem, calls, o, centre, dist, obj);
     if !miss {
         blk_set(mem, o, centre, RAY_HIT, 1);
-        copy_hit_words(mem, o, centre, buf, 16);
-        if hit_takes(mem, obj, mem.f32(buf + PROBE_HIT_DIST), best) {
+        copy_hit_words(mem, o, centre, &words);
+        if hit_takes(mem, obj, dist, best) {
             mem.set(o, slot::ground_body, obj);
         }
     } else if blk_word(mem, o, centre, RAY_HIT) == 0 {
@@ -319,21 +311,19 @@ pub fn ground_probe<S: WheelStore>(
     }
     let edge_valid = valid(mem, o, minus) || valid(mem, o, plus);
     if !valid(mem, o, centre) && !edge_valid {
-        calls.ray_blocks_fini(blocks);
-        return 0;
+        calls.ray_blocks_fini();
+        return (0, Vec4::default(), Vec4::default());
     }
     // The asm stores the cross's three lanes only; lane 3 (+0xA9C) keeps its old value, and the stack copies read it.
     let cross = mem.get(o, slot::world_axle).cross3(dir);
     let axis = mem.get(o, slot::frame_axis);
     mem.set(o, slot::frame_axis, Vec4 { w: axis.w, ..cross });
-    let distance = if valid(mem, o, minus) && valid(mem, o, plus) {
+    let (normal, distance) = if valid(mem, o, minus) && valid(mem, o, plus) {
         let average = (blk_f32(mem, o, plus, BLOCK_DIFF) + blk_f32(mem, o, minus, BLOCK_DIFF)) * HALF;
         if !valid(mem, o, centre) || !(average > blk_f32(mem, o, centre, BLOCK_DIFF)) {
-            calls.pick_contact(o, minus, plus, normal);
-            average
+            (calls.pick_contact(o, minus, plus), average)
         } else {
-            calls.load_binary(normal, blk_vec4(mem, o, centre, RAY_NORMAL));
-            blk_f32(mem, o, centre, BLOCK_DIFF)
+            (calls.counted(blk_vec4(mem, o, centre, RAY_NORMAL)), blk_f32(mem, o, centre, BLOCK_DIFF))
         }
     } else {
         if !valid(mem, o, minus) {
@@ -345,21 +335,17 @@ pub fn ground_probe<S: WheelStore>(
         let centre_diff = blk_f32(mem, o, centre, BLOCK_DIFF);
         let edge_diff = blk_f32(mem, o, minus, BLOCK_DIFF);
         if !edge_valid {
-            calls.load_binary(normal, blk_vec4(mem, o, centre, RAY_NORMAL));
-            centre_diff
+            (calls.counted(blk_vec4(mem, o, centre, RAY_NORMAL)), centre_diff)
         } else if !valid(mem, o, centre) {
-            calls.load_binary(normal, blk_vec4(mem, o, minus, RAY_NORMAL));
-            (centre_diff + edge_diff) * HALF
+            (calls.counted(blk_vec4(mem, o, minus, RAY_NORMAL)), (centre_diff + edge_diff) * HALF)
         } else if centre_diff > edge_diff {
-            calls.pick_contact(o, centre, minus, normal);
-            (centre_diff + edge_diff) * HALF
+            (calls.pick_contact(o, centre, minus), (centre_diff + edge_diff) * HALF)
         } else {
-            calls.load_binary(normal, blk_vec4(mem, o, centre, RAY_NORMAL));
-            centre_diff
+            (calls.counted(blk_vec4(mem, o, centre, RAY_NORMAL)), centre_diff)
         }
     };
     mem.set(o, slot::speed_scale, distance);
-    scaled_plus(dir, distance, hub).store(mem, out);
+    let point = scaled_plus(dir, distance, hub);
     if blk_word(mem, o, centre, RAY_HIT) == 0 {
         let source = if blk_word(mem, o, minus, RAY_HIT) != 0 { minus } else { plus };
         mem.set(o, centre.slot(), mem.get(o, source.slot()));
@@ -371,7 +357,7 @@ pub fn ground_probe<S: WheelStore>(
         blk_f32(mem, o, centre, BLOCK_WEIGHT),
     );
     if blk_word(mem, o, centre, RAY_HIT) != 0 {
-        copy_into(mem, o, slot::contact_point_copy, out);
+        mem.set(o, slot::contact_point_copy, point);
     }
     if blk_word(mem, o, minus, RAY_HIT) != 0 {
         mem.set(o, slot::minus_hit_point_copy, blk_vec4(mem, o, minus, RAY_HIT_POINT));
@@ -379,6 +365,6 @@ pub fn ground_probe<S: WheelStore>(
     if blk_word(mem, o, plus, RAY_HIT) != 0 {
         mem.set(o, slot::plus_hit_point_copy, blk_vec4(mem, o, plus, RAY_HIT_POINT));
     }
-    calls.ray_blocks_fini(blocks);
-    1
+    calls.ray_blocks_fini();
+    (1, point, normal)
 }
