@@ -213,6 +213,15 @@ pub const ROADSIDE_BAND: f64 = 40.;
 pub const MESH_FULL: f64 = 100.;
 pub const MESH_REDUCED: f64 = 200.;
 pub const MESH_PACKED: f64 = 300.;
+/// Screened trees ([`Models::screen`]): a near-band tree whose crown stays over [`FRONT_ROW`] m from the paved edge with
+/// [`SCREENS`] or more crowns of [`SCREEN_RADIUS`] m or wider between its trunk and the road is drawn as its reduced mesh from
+/// the first metre: the road sees it only through the front rows, and it never swaps meshes in view. The whole meshes were
+/// 9-10 ms of a 25 ms GPU frame in Chevron's woods (3440x1440 Ultra, s 8400-13000, hidden against shown). Measured by the
+/// trunk (8 m) a screened crown hung over the road at the driver's eye with the reduced mesh's grown leaf quads (s 8400).
+pub const FRONT_ROW: f64 = 15.;
+pub const SCREENS: usize = 2;
+pub const SCREEN_RADIUS: f64 = 1.;
+const INNER_KEY: &str = "~inner";
 /// The distances as the writer takes them.
 pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED, packed: MESH_PACKED };
 /// Vertices in a part: indices are 16 bits.
@@ -1405,6 +1414,8 @@ struct Entry {
     cards_only: bool,
     /// The keys of its cut twins ([`cut`]) at levels 1 to [`CUT_MOST`], in order; none for a shrub.
     cuts: Vec<String>,
+    /// The key of its screened twin ([`Models::screen`]): its reduced mesh from the first metre; empty for a shrub.
+    inner: String,
 }
 
 /// The placed tree of `entry` (one of a candidate pool's groups) at `t` on ground height `z`: the model scaled to the
@@ -1513,6 +1524,16 @@ pub fn crossed_pair(p: &Prototype) -> Prototype {
     let mut p = p.clone();
     p.atlas = ((2 * side) as u32, h as u32, out);
     p.lod.cards = 2;
+    p
+}
+
+/// A screened tree's drawing ([`Models::screen`]): its reduced mesh to [`MESH_REDUCED`] (the band's reach scales it as a
+/// shrub's range), its cards beyond; a tree without a reduced mesh is unchanged.
+fn screened(mut p: Prototype) -> Prototype {
+    if !p.lod.reduced.is_empty() {
+        p.parts = std::mem::take(&mut p.lod.reduced);
+        p.lod.mesh_range = MESH_REDUCED;
+    }
     p
 }
 
@@ -2530,6 +2551,7 @@ impl Models {
             } else {
                 (1..=CUT_MOST).map(|level| format!("{key}{CUT_KEY}{level}")).collect()
             },
+            inner: if kind == Kind::Shrub { String::new() } else { format!("{key}{INNER_KEY}") },
         });
         self.prototypes.insert(key.to_owned(), p);
     }
@@ -2538,6 +2560,9 @@ impl Models {
     /// four baked views, the first and the one a quarter turn on, as its crossed pair of cards ([`crossed_pair`]).
     /// A cut twin ([`cut`]) is its tree's crossed pair, cut.
     pub fn banded_prototype(&self, key: &str) -> Option<Prototype> {
+        if let Some(base) = key.strip_suffix(INNER_KEY) {
+            return self.banded_prototype(base).map(screened);
+        }
         if let Some((entry, level)) = self.cut_of(key) {
             return self.prototype(&entry.key).map(|p| cut(&crossed_pair(p), level));
         }
@@ -2548,6 +2573,76 @@ impl Models {
         } else {
             self.drawn(key)
         }
+    }
+
+    /// Swaps each meshed tree of `placed` whose crown stays deeper than [`FRONT_ROW`] from the paved edge (`clearance`) behind
+    /// [`SCREENS`] or more crowns on its way to the road (`toward`: the unit direction to the road from a point) for its
+    /// screened twin ([`screened`]); every placement's crown screens. Returns the trees swapped.
+    pub fn screen<'a>(
+        &'a self,
+        placed: &mut [Placed<'a>],
+        clearance: &(dyn Fn(f64, f64) -> f64 + Sync),
+        toward: &(dyn Fn([f64; 2]) -> Option<[f64; 2]> + Sync),
+    ) -> usize {
+        use rayon::prelude::*;
+        const CELL: f64 = 10.;
+        let twins: HashMap<&str, &'a str> = self
+            .entries
+            .iter()
+            .filter(|e| !e.inner.is_empty() && self.prototype(&e.key).is_some_and(|p| !p.lod.reduced.is_empty()))
+            .map(|e| (e.key.as_str(), e.inner.as_str()))
+            .collect();
+        let radius: Vec<f64> =
+            placed.iter().map(|p| self.prototype(p.model).map_or(0., |q| q.span * p.size * p.width / 2.)).collect();
+        let cell = |x: f64, y: f64| ((x / CELL).floor() as i64, (y / CELL).floor() as i64);
+        let mut grid = HashMap::<(i64, i64), Vec<usize>>::new();
+        for (i, p) in placed.iter().enumerate().filter(|(i, _)| radius[*i] >= SCREEN_RADIUS) {
+            grid.entry(cell(p.position[0], p.position[1])).or_default().push(i);
+        }
+        let swap: Vec<Option<&'a str>> = placed
+            .par_iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let twin = twins.get(p.model)?;
+                let [x, y] = [p.position[0], p.position[1]];
+                let depth = clearance(x, y);
+                if depth - radius[i] <= FRONT_ROW {
+                    return None;
+                }
+                let d = toward([x, y])?;
+                // The crowns whose centre lies within their radius of the way from the trunk to the edge.
+                let mut seen = std::collections::HashSet::new();
+                let steps = (depth / (CELL / 2.)).ceil() as usize;
+                let mut screens = 0;
+                for k in 0..=steps {
+                    let t = depth * k as f64 / steps.max(1) as f64;
+                    let (cx, cy) = cell(x + d[0] * t, y + d[1] * t);
+                    for j in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (cx + a, cy + b))).filter_map(|c| grid.get(&c))
+                    {
+                        for &j in j {
+                            if j == i || !seen.insert(j) {
+                                continue;
+                            }
+                            let v = [placed[j].position[0] - x, placed[j].position[1] - y];
+                            let along = v[0] * d[0] + v[1] * d[1];
+                            let off = (v[0] * d[1] - v[1] * d[0]).abs();
+                            if along > 0. && along < depth && off < radius[j] {
+                                screens += 1;
+                            }
+                        }
+                    }
+                }
+                (screens >= SCREENS).then_some(*twin)
+            })
+            .collect();
+        let mut swapped = 0;
+        for (p, twin) in placed.iter_mut().zip(swap) {
+            if let Some(twin) = twin {
+                p.model = twin;
+                swapped += 1;
+            }
+        }
+        swapped
     }
 
     /// The tree and the level of a cut twin's key ([`Entry::cuts`]).
@@ -4810,6 +4905,7 @@ mod tests {
             fill: 1.,
             cards_only: false,
             cuts: Vec::new(),
+            inner: String::new(),
         };
         let t = tree(0., 0., 15., 3., Kind::Broadleaf);
         // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 15 m.
@@ -5239,6 +5335,47 @@ mod tests {
     }
 
     #[test]
+    fn a_tree_the_road_sees_only_through_two_crowns_is_drawn_as_its_reduced_mesh() {
+        let mut models = synthetic();
+        let part = |n: usize| shared::ModelPart {
+            texture: (1, 1, vec![255; 4]),
+            positions: vec![[0., 0., 0.]; n],
+            normals: vec![[0., 1., 0.]; n],
+            uvs: vec![[0., 0.]; n],
+            indices: vec![0; n],
+        };
+        let key = "synthetic/broadleaf";
+        let p = models.prototypes.get_mut(key).unwrap();
+        (p.parts, p.lod.reduced) = (vec![part(30)], vec![part(3)]);
+        let span = p.span;
+        // The road runs along x; the paved edge is y = 0, the trees stand north of it.
+        let tree = |x: f64, y: f64| Placed { model: key, position: [x, y, 100.], size: 1., width: 1., angle: 0. };
+        let mut placed = vec![
+            tree(0., 30.), // behind the two below
+            tree(0., 12.),
+            tree(0., 18.),
+            tree(60., 25.), // nothing in front
+            tree(120., 25.),
+            tree(120., 15.), // one crown only
+            tree(180., 6.),  // the front row
+            tree(180., 3.),
+            tree(180., 1.),
+            tree(240., 16.), // behind two, its crown reaching the front rows
+            tree(240., 4.),
+            tree(240., 9.),
+        ];
+        assert!(span / 2. >= SCREEN_RADIUS && 30. - span / 2. > FRONT_ROW && 16. - span / 2. <= FRONT_ROW, "{span}");
+        let swapped = models.screen(&mut placed, &|_, y| y, &|_| Some([0., -1.]));
+        let inner: Vec<_> = placed.iter().map(|p| p.model.ends_with(INNER_KEY)).collect();
+        assert_eq!(inner, [true, false, false, false, false, false, false, false, false, false, false, false]);
+        assert_eq!(swapped, 1);
+        // The twin draws the reduced mesh from the first metre to the reduced band's end, its cards beyond.
+        let twin = models.banded_prototype(placed[0].model).unwrap();
+        assert_eq!((twin.parts[0].indices.len(), twin.lod.reduced.len()), (3, 0));
+        assert_eq!(twin.lod.mesh_range, MESH_REDUCED);
+    }
+
+    #[test]
     fn a_bark_textured_trunk_in_the_coarse_table_keeps_its_near_model() {
         let trunk = |w: u32| shared::ModelPart {
             texture: (w, w, vec![255; (w * w * 4) as usize]),
@@ -5260,6 +5397,7 @@ mod tests {
             fill: 1.,
             cards_only: false,
             cuts: Vec::new(),
+            inner: String::new(),
         };
         let proto = |w: u32| Prototype {
             atlas: (2, 2, vec![0; 16]),

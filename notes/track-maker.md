@@ -852,6 +852,14 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   (4 triangles). Writer `write_banded(.., Bands)`, `Prototype.lod`. Cost: GPU scene 1.5-1.8x (woods 4.4 -> 7.8 ms at s 7500),
   frame triangles 2-3x. `crownmesh::toned` gives broadleaf meshes four stacked atlas copies (gain .55-1.5) by place in the crown
   and drops ~20 % of cards in noise hollows (the meshes were the dense blotchy wall at 15-100 m).
+- Screened trees (`Models::screen`, the user's rule 14 Dec: as little as possible may change in view): a near-band tree whose
+  crown stays over `FRONT_ROW` 15 m from the paved edge, with `SCREENS` 2 crowns of 1 m or wider between its trunk and the
+  road, is its reduced mesh from 0 to the reduced band's end (`~inner` twin), so it never swaps meshes in view. Chevron:
+  6050 trees. Chevron's woods, offscreen 3440x1440 Ultra, GPU ms at s 8400/10500/11300/13000: as built 25.4/24.6/26.0/21.3,
+  screened 23.2/20.8/23.3/20.0; whole meshes hidden 15.7/14.7/17.0/15.6, every tree hidden 11-12, reduced meshes or cards
+  hidden under 1.5 less, shrub meshes hidden 1-3.5 less, `lod_reach` 1 (not taken: switches nearer) 0-4 less. Measured by
+  the trunk (8 m, 9899 trees: 21.7/17.4/20.6/18.5) a screened crown hung over the road at eye height, its reduced mesh's
+  grown leaf quads in view (s 8400).
 - Woods cost (the user's drive, 3440x1440 x0.87, RX 9060 XT, its perf log and replay re-rendered offscreen over s 7100-7300 against
   edited object lists): live GPU frame 30 ms in the woods at 7.0-8.5 km against 10-11 open (scene 14.2, sun cascades 6.3,
   reflection cube 3.9). Reduced meshes to 200 m instead of 300 (`MESH_REDUCED` 200, `MESH_PACKED` 300): scene 14.1 -> 11.2, cube

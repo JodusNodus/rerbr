@@ -4210,6 +4210,14 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
                 "near band: {} trees still over the road within {BLOCKED_DROP} m of the edge left out",
                 before_drop - placed.len()
             ));
+            let screened = models.screen(&mut placed, &|e, n| clearance(&road_line, &shift_line, e, n), &|p| {
+                away(p).map(|a| [-a[0], -a[1]])
+            });
+            control.say(&format!(
+                "near band: {screened} trees, crowns deeper than {} m and behind {} crowns or more, drawn as their reduced mesh",
+                treeset::FRONT_ROW,
+                treeset::SCREENS
+            ));
             let after = tally(&placed);
             control.say(&format!(
                 "near band ({} m): cards by rule [cards-only, coarse trunk, over the road] {before:?} -> {after:?}; {moved} trees moved back to keep their mesh",
