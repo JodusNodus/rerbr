@@ -639,16 +639,8 @@ impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
-        let words = |s: &Self| {
-            (
-                s.definition.get(),
-                s.scale.get(),
-                s.hook.get(),
-                s.key.get(),
-                s.parent.get(),
-                s.owner.get(),
-            )
-        };
+        let words =
+            |s: &Self| (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.parent.get(), s.owner.get());
         (
             self.at,
             self.kind,
@@ -838,7 +830,7 @@ impl Entities {
                         mem.u32(at + DEF_AT),
                         mem.u32(at + SCALE_AT),
                         mem.u32(at + HOOK_AT),
-                        (kind == Kind::Body(Body::Hinged)).then(|| mem.u32(at + KEY_AT)).unwrap_or(0),
+                        if kind == Kind::Body(Body::Hinged) { mem.u32(at + KEY_AT) } else { 0 },
                     )
                 } else {
                     (0, 0, 0, 0)
