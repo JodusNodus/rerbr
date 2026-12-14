@@ -16,17 +16,10 @@ use crate::effects::EffectGains;
 use crate::scripted::ScriptedGains;
 use crate::world::WorldGains;
 
-/// Ours: the water recordings embedded from `sounds/` (`sounds/CREDITS.md`, CC0): three tyres running into a puddle
-/// ([`CarBank::splashes`]) and a wet road's tyre roar, a loop ([`CarBank::wet_road`]).
-const SPLASHES: [&[u8]; 3] = [
-    include_bytes!("../sounds/splash1.wav"),
-    include_bytes!("../sounds/splash2.wav"),
-    include_bytes!("../sounds/splash3.wav"),
-];
+/// Ours: a wet road's tyre roar embedded from `sounds/` (`sounds/CREDITS.md`, CC0), a loop ([`CarBank::wet_road`]).
 const WET_ROAD: &[u8] = include_bytes!("../sounds/wet_road.wav");
-/// Ours: the body's recordings (`sounds/CREDITS.md`): the bump stops' knocks, soft to hard
-/// ([`CarBank::bottomings`], `crate::suspension`), and the body scraping the road, a loop ([`CarBank::scrape`],
-/// `crate::impact`).
+/// Ours: the bump stops' knocks, soft to hard, embedded from `sounds/` (`sounds/CREDITS.md`)
+/// ([`CarBank::bottomings`], `crate::suspension`).
 const THUDS: [&[u8]; 8] = [
     include_bytes!("../sounds/thud1.wav"),
     include_bytes!("../sounds/thud2.wav"),
@@ -37,7 +30,6 @@ const THUDS: [&[u8]; 8] = [
     include_bytes!("../sounds/thud7.wav"),
     include_bytes!("../sounds/thud8.wav"),
 ];
-const SCRAPE: &[u8] = include_bytes!("../sounds/scrape.wav");
 /// Ours: a tyre squealing on tarmac (`sounds/CREDITS.md`), six seconds in place of `TIRE::SURFACES SkidTarmac`'s
 /// one ([`CarBank::surfaces`]).
 const SKID_TARMAC: &[u8] = include_bytes!("../sounds/skid_tarmac.wav");
@@ -80,11 +72,6 @@ const BRANCHES: [&[u8]; 8] = set!("branch"; 1 2 3 4 5 6 7 8);
 const WIPER_MOTOR: &[u8] = include_bytes!("../sounds/wiper_motor.wav");
 const WIPER_WET: [&[u8]; 2] = [include_bytes!("../sounds/wiper_wet1.wav"), include_bytes!("../sounds/wiper_wet2.wav")];
 const WIPER_DRY: [&[u8]; 2] = [include_bytes!("../sounds/wiper_dry1.wav"), include_bytes!("../sounds/wiper_dry2.wav")];
-const GLASS_SPLATS: [&[u8]; 3] = [
-    include_bytes!("../sounds/glass_splat1.wav"),
-    include_bytes!("../sounds/glass_splat2.wav"),
-    include_bytes!("../sounds/glass_splat3.wav"),
-];
 const CABIN_RAIN: [&[u8]; 2] = [include_bytes!("../sounds/rain_light.wav"), include_bytes!("../sounds/rain_heavy.wav")];
 /// Ours: the world's and the car's smaller voices (`sounds/CREDITS.md`): wind and ambience (`crate::world`:
 /// [`CarBank::wind`], [`CarBank::birds`], [`CarBank::siren`]), the scripted events' ([`CarBank::helicopter`],
@@ -124,8 +111,6 @@ pub struct GlassBank {
     /// park.
     pub wet: Vec<Wave>,
     pub dry: Vec<Wave>,
-    /// Water slapping the windscreen.
-    pub splats: Vec<Wave>,
     /// Rain on the roof and windscreen heard inside, light and heavy, loops.
     pub rain: [Wave; 2],
 }
@@ -138,7 +123,6 @@ impl GlassBank {
             motor: Wave::decode(WIPER_MOTOR)?,
             wet: all(&WIPER_WET)?,
             dry: all(&WIPER_DRY)?,
-            splats: all(&GLASS_SPLATS)?,
             rain: [light?, heavy?],
         })
     }
@@ -304,9 +288,8 @@ impl SchoolBank {
 /// Everything one car's sound plays.
 #[derive(Debug, Clone)]
 pub struct CarBank {
-    /// Ours: the extras' recordings (`crate::extras`), the cues' sounds. The install's bank has all but
-    /// [`crate::extras::NOT_YET`] (replaced for everyone, [`CarBank::replace_perfect`]); its pure 1.02 form has none,
-    /// which leaves the cues off.
+    /// Ours: the extras' recordings (`crate::extras`), the cues' sounds. The install's bank has them all (replaced for
+    /// everyone, [`CarBank::replace_perfect`]); its pure 1.02 form has none, which leaves the cues off.
     pub extras: Vec<(crate::extras::Extra, Wave)>,
     /// NGP's road membership table, read from the player's plugin.
     pub road_surfaces: Vec<u32>,
@@ -324,15 +307,12 @@ pub struct CarBank {
     /// disc-less, our embedded rumble and wetness loops ([`RUMBLE`], [`WETNESS`]).
     pub rumble: Wave,
     pub wetness: Wave,
-    /// Ours (`tyre::Water`): the embedded puddle splashes and wet-road loop ([`SPLASHES`], [`WET_ROAD`]).
-    pub splashes: Vec<Wave>,
+    /// Ours (`tyre::Water`): the embedded wet-road loop ([`WET_ROAD`]).
     pub wet_road: Wave,
     /// Ours (`crate::verge`): the embedded grass and brush loops and branch hits ([`GRASS`], [`BRUSH`], [`BRANCHES`]).
     pub grass: Wave,
     pub brush: Wave,
     pub branches: Vec<Wave>,
-    /// Ours (`crate::impact`): the embedded scrape loop ([`SCRAPE`]).
-    pub scrape: Wave,
     /// `IMPACT::GRUS Snd1-20` (the gravel hits; `LoadWaves` starts at 1, so `Snd0` is unused; disc-less, our
     /// embedded hits, [`GRUS`]), `CAR::SQUEEKS Sqe1-18`,
     /// the bump stops' knocks (ours, the embedded [`THUDS`] soft to hard; 1.02's are `CAR::SUSPENSION Sus1-4`, two
@@ -491,7 +471,7 @@ impl CarBank {
     /// them. Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
     fn replace_perfect(self, ours: CarBank) -> CarBank {
         CarBank {
-            extras: ours.extras.into_iter().filter(|(e, _)| !crate::extras::NOT_YET.contains(e)).collect(),
+            extras: ours.extras,
             turbo: ours.turbo,
             gear_changes: ours.gear_changes,
             drive_shafts: ours.drive_shafts,
@@ -543,12 +523,10 @@ impl CarBank {
             offroad: all(&OFFROAD)?,
             rumble: embedded(RUMBLE)?,
             wetness: embedded(WETNESS)?,
-            splashes: all(&SPLASHES)?,
             wet_road: embedded(WET_ROAD)?,
             grass: embedded(GRASS)?,
             brush: embedded(BRUSH)?,
             branches: all(&BRANCHES)?,
-            scrape: embedded(SCRAPE)?,
             grus: all(&GRUS)?,
             grus_inside: all(&GRUS_INSIDE)?,
             squeaks: all(&SQUEAKS)?,
@@ -674,7 +652,6 @@ impl CarBank {
             offroad: (1..=7).map(|k| wave("CAR::OTHER", &format!("Offroad{k}"))).collect::<Result<_, _>>()?,
             rumble: wave("CAR::RUMBLE", "Rumble")?,
             wetness: wave("TIRE::SURFACES", "SkidWater")?,
-            splashes: SPLASHES.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
             wet_road: Wave::decode(WET_ROAD)?,
             grass: Wave::decode(GRASS)?,
             brush: Wave::decode(BRUSH)?,
@@ -683,7 +660,6 @@ impl CarBank {
             grus_inside: Vec::new(),
             squeaks: from_one(&effects, "CAR::SQUEEKS", "Sqe")?,
             bottomings: THUDS.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
-            scrape: Wave::decode(SCRAPE)?,
             drive_shafts: from_one(&effects, "CAR::DRIVESHAFT", "DS")?,
             exhaust_pops: from_one(&effects, "CAR::EXHAUST", "Pop")?,
             pops: from_one(&effects, &format!("CAR{car}::EXHAUSTNEW"), "Pop")?,
@@ -722,20 +698,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_water_sounds_decode() {
-        for bytes in SPLASHES.iter().chain([&WET_ROAD]) {
-            let wave = Wave::decode(bytes).unwrap();
-            assert_eq!(wave.rate, 44100);
-            assert!((0.5..2.0).contains(&(wave.samples.len() as f32 / 44100.0)));
-        }
+    fn the_embedded_water_sound_decodes() {
+        let wave = Wave::decode(WET_ROAD).unwrap();
+        assert_eq!(wave.rate, 44100);
+        assert!((0.5..2.0).contains(&(wave.samples.len() as f32 / 44100.0)));
     }
 
     #[test]
     fn the_embedded_glass_sounds_decode() {
         let bank = GlassBank::embedded().unwrap();
-        let waves: Vec<&Wave> =
-            [&bank.motor].into_iter().chain(&bank.wet).chain(&bank.dry).chain(&bank.splats).chain(&bank.rain).collect();
-        assert_eq!(waves.len(), 10);
+        let waves: Vec<&Wave> = [&bank.motor].into_iter().chain(&bank.wet).chain(&bank.dry).chain(&bank.rain).collect();
+        assert_eq!(waves.len(), 7);
         for wave in waves {
             assert_eq!(wave.rate, 44100);
             assert!((0.4..4.0).contains(&(wave.samples.len() as f32 / 44100.0)));
@@ -844,15 +817,10 @@ mod tests {
             (&ours.wind, &ours.bird_hit, &ours.surfaces[1])
         );
         assert_ne!(played.turbo, install.turbo);
-        // The extras: all but the ones not yet good enough.
+        // The extras: all of them.
         let names = |bank: &CarBank| bank.extras.iter().map(|(e, _)| *e).collect::<Vec<_>>();
         assert!(names(&install).is_empty());
-        let expected: Vec<_> =
-            crate::extras::Extra::ALL.iter().copied().filter(|e| !crate::extras::NOT_YET.contains(e)).collect();
-        assert_eq!(names(&played), expected);
-        assert!(
-            !names(&played).contains(&crate::extras::Extra::Mud) && names(&ours).contains(&crate::extras::Extra::Mud)
-        );
+        assert_eq!(names(&played), crate::extras::Extra::ALL);
         // 1.02's, as before: the ones labelled ok or bad and the unlabelled.
         assert_eq!(
             (&played.transmission, &played.blow_off, &played.rumble),

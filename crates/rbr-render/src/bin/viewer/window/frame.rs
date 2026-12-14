@@ -273,7 +273,7 @@ impl App {
                 }
                 sound.set_context(rbr_render::sound::context(
                     self.scene.particles.as_ref().map(|p| &p.particles),
-                    self.scene.glass.as_mut(),
+                    self.scene.glass.as_ref(),
                     self.scene.roadside.as_ref(),
                     Some(playback.sample()),
                     self.scene.live.as_ref().and_then(|live| live.hud.car),

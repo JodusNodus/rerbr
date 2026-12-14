@@ -8,7 +8,6 @@ forest.wav	forest_ambience_01.wav	0.4	14.4	loop	rms	-28		120						300	500	Extra:
 spectators.wav	spectators_01.wav	0.4	7.4	loop	rms	-18		100						300	500	Extra: a group of spectators
 rim_tarmac.wav	rim_tarmac_01.wav	1.0	6.0	loop	rms	-14		60						300	500	Extra: a bare rim on the road
 loose_bodywork.wav	loose_bodywork_01.wav	1.6	6.6	loop	rms	-18		120						300	500	Extra: damaged panels rattling
-mud.wav	mud_01.wav	1.6	6.6	loop	rms	-20		60						300	500	Extra: tyres in wet dirt
 cooling_fan.wav	cooling_fan_01.wav	5.2	11.2	loop	rms	-26		80						300	500	Extra: radiator fan at a standstill
 brake_squeal.wav	brake_squeal_01.wav	5.5	8.5	loop	rms	-20		200						300	500	Extra: brake squeal
 handbrake.wav	handbrake_01.wav	0.22	0.8	shot	peak	-3		60				2	60			Extra: the handbrake lever

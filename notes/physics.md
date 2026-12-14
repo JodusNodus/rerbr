@@ -438,6 +438,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
   (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors by their table
   address (`damage_ops::functor_at`, only the speech functor still by address). Their bindings are deleted (42).
+- A slice replaces, it does not add beside: one path, not a second next to the first; one encoder per layout,
+  shared by the lowering and the frame record's words, never a second offset table; what it makes dead goes in the
+  same slice. A diff that is mostly additions states why.
 
 ### Checks
 

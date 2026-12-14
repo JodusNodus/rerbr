@@ -150,7 +150,7 @@ pub fn render(
             if let (Some(audio), Some(pending)) = (&mut audio, &mut pending) {
                 audio.player.set_context(rbr_render::sound::context(
                     scene.particles.as_ref().map(|p| &p.particles),
-                    scene.glass.as_mut(),
+                    scene.glass.as_ref(),
                     scene.roadside.as_ref(),
                     scene.playback.as_ref().map(|p| p.sample()),
                     scene.live.as_ref().and_then(|live| live.hud.car),

@@ -25,8 +25,7 @@
 //! Ours (realism): with the renderer's glass model ([`Glass`], `rbr_render::glass::model`) the wipers play as its
 //! blades move instead of on 1.02's timer and samples, in the car only: the motor loop while they are off the park,
 //! a stroke at each stroke the glass begins (its `stroke_count`), as recorded on wet glass by the water under the
-//! blades and on dry glass for the rest ([`stroke_gains`]), and water slapping the windscreen at each puddle splat
-//! the glass lands, louder for a bigger one. The recordings are embedded (`data::GlassBank`).
+//! blades and on dry glass for the rest ([`stroke_gains`]). The recordings are embedded (`data::GlassBank`).
 
 use rbr_recording::sound::Sound;
 
@@ -49,16 +48,9 @@ const STROKE_GAIN: f32 = 1.6;
 /// The water under the blades (the glass film's mean over their sweep plus the share the drops cover) at which a
 /// stroke sounds fully wet; below it the dry stroke takes over.
 const WET_FULL: f32 = 0.08;
-/// A splat's gain (ours, the effects' level; the recordings' loudest 0.1 s at -16 dBFS) for the smallest and the
-/// biggest splat ([`Glass::splats`] 0 to 1).
-const SPLAT_GAIN: [f32; 2] = [0.25, 0.5];
-/// Seconds between splats landed in one frame (ours: the glass lands a frame's at once), and the most kept waiting.
-const SPLAT_SPACING: f32 = 0.03;
-const SPLATS_WAITING: usize = 6;
 
-/// The windscreen as the renderer's glass model shows it after a frame (ours): the blades and the water under them,
-/// and the puddle splats it landed since the last frame.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// The windscreen as the renderer's glass model shows it after a frame (ours): the blades and the water under them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Glass {
     /// The blades are off the park.
     pub moving: bool,
@@ -67,8 +59,6 @@ pub struct Glass {
     pub out: bool,
     /// The water under the blades' sweep: the film's mean plus the share the drops cover (0 dry).
     pub wet: f32,
-    /// Each splat's size, 0 to 1.
-    pub splats: Vec<f32>,
 }
 
 /// A stroke's wet and dry gains (before the `Wiper` amp) with `wet` water under the blades ([`WET_FULL`]).
@@ -105,13 +95,9 @@ pub struct Effects {
     /// The wipers' time running and the direction last played.
     wiper_time: f32,
     wiper_played: Option<bool>,
-    /// The glass model's windscreen (ours; `None`: 1.02's timer; its splats moved to `splats`), the strokes last
-    /// heard, the splats not yet played and the next splat recording (the mixer takes it modulo its bank).
+    /// The glass model's windscreen (ours; `None`: 1.02's timer) and the strokes last heard.
     glass: Option<Glass>,
     strokes: Option<u32>,
-    splats: Vec<f32>,
-    next_splat: usize,
-    splat_wait: f32,
     /// The motor loop runs.
     motor: bool,
 }
@@ -121,14 +107,9 @@ impl Effects {
         Effects { gains, dog_rings, ..Effects::default() }
     }
 
-    /// The windscreen as the glass model shows it after a frame (ours); `None` plays 1.02's wipers. Its splats wait
-    /// for the next step.
-    pub fn set_glass(&mut self, mut glass: Option<Glass>) {
-        if let Some(g) = &mut glass {
-            self.splats.append(&mut g.splats);
-            let over = self.splats.len().saturating_sub(SPLATS_WAITING);
-            self.splats.drain(..over);
-        } else {
+    /// The windscreen as the glass model shows it after a frame (ours); `None` plays 1.02's wipers.
+    pub fn set_glass(&mut self, glass: Option<Glass>) {
+        if glass.is_none() {
             self.strokes = None;
         }
         self.glass = glass;
@@ -176,9 +157,8 @@ impl Effects {
         let cooler = if cooler >= COOLER_QUIET { cooler * self.gains.cooler } else { 0.0 };
         out.push(Command::Loop { voice: Loop::Cooler, gain: cooler, pitch: 1.0 });
 
-        // Its splats are taken: the clone allocates nothing.
-        if let Some(glass) = self.glass.clone() {
-            self.glass_step(&glass, inside, dt, &mut out);
+        if let Some(glass) = self.glass {
+            self.glass_step(&glass, inside, &mut out);
             return out;
         }
         if precipitation > 0.0 {
@@ -195,8 +175,8 @@ impl Effects {
         out
     }
 
-    /// The wipers and splats as the glass shows them (ours).
-    fn glass_step(&mut self, glass: &Glass, inside: bool, dt: f32, out: &mut Vec<Command>) {
+    /// The wipers as the glass shows them (ours).
+    fn glass_step(&mut self, glass: &Glass, inside: bool, out: &mut Vec<Command>) {
         let motor = inside && glass.moving;
         if motor || self.motor {
             let gain = if motor { self.gains.wiper_engine * MOTOR_GAIN } else { 0.0 };
@@ -214,17 +194,6 @@ impl Effects {
                     out.push(Command::Shot { shot, gain: gain * self.gains.wiper });
                 }
             }
-        }
-        // A splat at a time, [`SPLAT_SPACING`] apart; outside the car they are dropped.
-        self.splat_wait -= dt;
-        if !inside {
-            self.splats.clear();
-        } else if self.splat_wait <= 0.0 && !self.splats.is_empty() {
-            let size = self.splats.remove(0);
-            let gain = SPLAT_GAIN[0] + (SPLAT_GAIN[1] - SPLAT_GAIN[0]) * size.clamp(0.0, 1.0);
-            out.push(Command::Shot { shot: Shot::GlassSplat(self.next_splat), gain });
-            self.next_splat = self.next_splat.wrapping_add(1);
-            self.splat_wait = SPLAT_SPACING;
         }
     }
 }
@@ -316,7 +285,7 @@ mod tests {
     fn blades(k: usize, wet: f32) -> Glass {
         let t = k as f32 * 0.01;
         let strokes = (t / WIPER_STROKE).ceil() as u32;
-        Glass { moving: t > 0.0 && t < 1.6, strokes: strokes.min(4), out: strokes % 2 == 1, wet, splats: Vec::new() }
+        Glass { moving: t > 0.0 && t < 1.6, strokes: strokes.min(4), out: strokes % 2 == 1, wet }
     }
 
     #[test]
@@ -374,32 +343,5 @@ mod tests {
         let [wet, dry] = stroke_gains(0.02);
         assert!(wet > 0.0 && dry > wet);
         assert_eq!(stroke_gains(1.0)[1], 0.0);
-    }
-
-    #[test]
-    fn each_splat_slaps_once_in_the_car() {
-        let dry = sound(&[], 0.0);
-        let mut fx = Effects::new(EffectGains::default(), 8);
-        let gain = |c: &[Command]| -> Vec<(Shot, f32)> {
-            c.iter()
-                .filter_map(|c| match *c {
-                    Command::Shot { shot: shot @ Shot::GlassSplat(_), gain } => Some((shot, gain)),
-                    _ => None,
-                })
-                .collect()
-        };
-        // Two in a frame: one each, 30 ms apart; then none until the next frame's.
-        fx.set_glass(Some(Glass { splats: vec![0.0, 1.0], ..Glass::default() }));
-        let played: Vec<(usize, Vec<(Shot, f32)>)> = (0..10)
-            .map(|k| (k, gain(&fx.step(&dry, false, true, 0.0, 0.01, || 0))))
-            .filter(|(_, s)| !s.is_empty())
-            .collect();
-        assert_eq!(played, [(0, vec![(Shot::GlassSplat(0), 0.25)]), (3, vec![(Shot::GlassSplat(1), 0.5)])]);
-        fx.set_glass(Some(Glass { splats: vec![0.5], ..Glass::default() }));
-        assert_eq!(gain(&fx.step(&dry, false, true, 0.0, 0.01, || 0)), [(Shot::GlassSplat(2), 0.375)]);
-        // Outside the car they are dropped.
-        fx.set_glass(Some(Glass { splats: vec![0.5], ..Glass::default() }));
-        assert!(gain(&fx.step(&dry, false, false, 0.0, 0.01, || 0)).is_empty());
-        assert!(gain(&fx.step(&dry, false, true, 0.0, 0.01, || 0)).is_empty());
     }
 }

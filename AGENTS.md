@@ -114,25 +114,39 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - Commit small, logical batches on the worker branch. Do not push.
 - Never use `git stash`: the stash is shared by every worktree, so another worker can pop your entry. Set work aside
   with a WIP commit or a patch file.
-- Merge current `integration/handoff` into a worker branch before final verification when the branch has fallen
-  behind.
+- Merge the current integration branch into a worker branch that has fallen behind, before its final check.
 - Report conflicts, failing checks and unresolved questions.
 - Run heavy commands (wide `cargo test`, surveys, sweeps, release builds of many crates) through `scripts/heavy.sh
   COMMAND`: one at a time on the machine, in a memory-capped scope, so a run out of memory is killed alone, not the
-  agent manager it runs under. `rust-check.sh`, `gate.sh` and the sweeps already do.
+  agent manager it runs under. `rust-check.sh`, `gate.sh` and the sweeps already do. Queue at most one at a time.
+- Each worktree has its own `target/`, so a new one compiles everything (twice for the gate: normal and poison).
+  Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
+  remove worktrees when their line of work ends.
+
+## Checks: when and who
+
+Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapest check that answers the question.
+
+- While working: `cargo check -p <crate>` and the unit tests you touch (`cargo test -p <crate> <filter>`).
+- A worker branch, when its change is complete: `cargo fmt` and `cargo clippy -p <crate>` on the touched crates,
+  once; for changes to the physics, `rbr-standalone` or the step, `scripts/gate.sh --quick` (standalone + poison on a
+  short slice), once. No `rust-check.sh` and no full gate: the merger runs them.
+- On merging into the integration branch (whoever merges): `scripts/rust-check.sh` and `scripts/gate.sh`, once per
+  batch of merges, not per merged branch.
+- A failing check is diagnosed from the code and targeted tests, then run again once after the fix; never re-run
+  to probe.
+- Notes, docs and comments need no checks.
 
 ## Definition of done
 
-A Rust batch includes:
+A Rust batch, as merged, includes:
 
 - `scripts/rust-check.sh` from the repository root printing PASS, with `RBR_DATA`, `RBR_PATCH` and `RBR_RECORDINGS`
-  set in `dev.env` (read via `scripts/dev-env.sh`); use `--direct` during inner-loop iteration and run without flags
-  before merging;
+  set in `dev.env` (read via `scripts/dev-env.sh`);
 - for changes to the physics, `rbr-standalone` or the step: `scripts/gate.sh` printing PASS (drive2
   attempt 5 through `harness/rsf_compare.py`, physics PASS 84084/84084, with the poison build, an aids-on run and the
-  tarmac and gravel drives; `RBR_NGP_PHYSICS`, `RBR_RSF` set; `--quick` runs standalone + poison on a short slice
-  during inner-loop iteration). The recorded drives are the oracle: there is no per-call check against the
-  original;
+  tarmac and gravel drives; `RBR_NGP_PHYSICS`, `RBR_RSF` set). The recorded drives are the oracle: there is no
+  per-call check against the original;
 - for a format: a test that parses every retail file it covers;
 - for visible or audible systems: before/after captures or a short audio render;
 - short updates to the area's note for verified layouts and behaviour, and a report listing commits, checks and
