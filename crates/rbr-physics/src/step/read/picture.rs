@@ -91,12 +91,15 @@ pub fn drivable(runner: &Runner) -> bool {
     crate::car_body::damage::drivable(mem, handler)
 }
 
-/// The damage the car carries out of the stage.
+/// The damage the car carries out of the stage. The tyres' wear tables sit in the handler's carried words and
+/// are no longer lowered, so their words come from the held tyres where the runner holds them.
 pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamage {
-    let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
-    let handler = damage_handler(mem, car);
-    rbr_gameplay::car_damage::CarriedDamage::read(|at| mem.u32(handler + at))
+    state(runner, |s| {
+        let handler = damage_handler(&s.mem, s.car);
+        rbr_gameplay::car_damage::CarriedDamage::read(|at| {
+            s.held.and_then(|t| t.car.tyres.borrow().wear_word(handler + at)).unwrap_or_else(|| s.mem.u32(handler + at))
+        })
+    })
 }
 
 /// The damage record's zones after the step.

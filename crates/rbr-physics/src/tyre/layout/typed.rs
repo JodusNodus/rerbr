@@ -813,6 +813,17 @@ impl CarTyres {
         }
     }
 
+    /// The wear word at `at`, where a tyre's wear table holds it: the table's eight sector wears. The tables sit
+    /// in the damage handler, whose carried words a reader between steps takes from the image; a step no longer
+    /// lowers them, so that reader takes them here.
+    pub fn wear_word(&self, at: u32) -> Option<u32> {
+        self.images.iter().zip(&self.tyres.0).find_map(|(image, tyre)| {
+            let (image, tyre) = (image.as_ref()?, tyre.as_ref()?);
+            (image.wear != 0 && (at.wrapping_sub(image.wear)) < 0x20)
+                .then(|| tyre.scratch.wear[((at - image.wear) / 4) as usize].to_bits())
+        })
+    }
+
     /// Every tyre's owned state words at their image addresses ([`TyreImage::state_image_words`]).
     pub fn state_image_words(&self) -> Vec<(u32, u32)> {
         self.images
