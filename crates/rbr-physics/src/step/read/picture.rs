@@ -1,5 +1,5 @@
 use crate::car_body::store::CarStore;
-use crate::engine_driveline::store::EngineStore;
+use crate::engine_driveline::store::EngineTables;
 
 use super::{picture_steering_force, state};
 use crate::step::runner::{Runner, CAR_PTR};
@@ -117,9 +117,10 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
 /// the image, so the held unit's are laid over them where the runner holds it. The tyres' state objects sit
 /// inside the wheels' bytes likewise (`wheel + 0x6b0`), and a step no longer lowers them either, so their owned
 /// state words are laid over the same way (the scratch and the wear table are outside the record). The drive and
-/// its state sit inside the car's bytes (`car + 0x4b0`, and the state it points at), likewise laid over.
+/// its state sit inside the car's bytes (`car + 0x4b0`, and the state it points at), likewise laid over, and so do
+/// the engine and its state (`car + 0x690`, and the state it points at).
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
-    use crate::car_body::layout::{drive_at, scratch_at, wheel_list_at};
+    use crate::car_body::layout::{drive_at, engine_at, scratch_at, wheel_list_at};
     let mem = runner.image();
     let mut bytes = crate::step::runner::frame_bytes(mem);
     let car = mem.u32(CAR_PTR);
@@ -151,6 +152,11 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
             }
             if t.car.drive.is(drive_at(car)) {
                 for (at, word) in t.car.drive.image_words() {
+                    lay(&mut bytes, at, word);
+                }
+            }
+            if t.car.engine.is(engine_at(car)) {
+                for (at, word) in t.car.engine.image_words() {
                     lay(&mut bytes, at, word);
                 }
             }
@@ -363,7 +369,7 @@ pub struct DashState {
 }
 
 /// The dash's engine words: the water temperature, the options' first gate, the boost and whether it runs.
-fn dash_engine<S: EngineStore>(e: &S, engine: u32) -> (f32, f32, f32, bool) {
+fn dash_engine<S: EngineTables>(e: &S, engine: u32) -> (f32, f32, f32, bool) {
     use crate::engine_driveline::layout::{boost_pressure, coolant_temperature, engine_running, options_first_gate};
     (
         coolant_temperature(e, engine) as f32,
