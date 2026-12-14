@@ -1045,6 +1045,14 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
             }
         }
         Item::SquareBale => {
+            // No bale in a hedge, a house or against a trunk: it is left out.
+            let at = |x: f64, y: f64| [p[0] + r[0] * x + f[0] * y, p[1] + r[1] * x + f[1] * y];
+            if [at(0., 0.), at(-1.2, -0.6), at(1.2, -0.6), at(1.2, 0.6), at(-1.2, 0.6)]
+                .iter()
+                .any(|c| (ctx.blocked)(c[0], c[1]))
+            {
+                return 0;
+            }
             let shape = crate::strawbale::square(p, r, f, [1.2, 0.6], 0.9);
             crate::props::textured(d, "rally_straw_square", crate::rallyart::straw_square).extend(shape.side);
             crate::props::textured(d, "rally_straw_cut", crate::rallyart::straw_cut).extend(shape.end);
@@ -1240,6 +1248,11 @@ mod tests {
         for item in [Item::WaterBarrier { red: true }, Item::SquareBale] {
             let d = drawn(item, 5., &[]);
             assert!(!d.collision.is_empty() && d.collision.iter().all(|t| t.material == Some(7)), "{item:?}");
+        }
+        // A bale in the hedge is left out, one with a corner in it too.
+        for n in [21., 19.6] {
+            let d = drawn(Item::SquareBale, n, &[]);
+            assert!(d.collision.is_empty() && d.pieces.is_empty(), "{n}");
         }
     }
 
