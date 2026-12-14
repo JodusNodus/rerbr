@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use super::fields::{CAR, DAMAGE, DEF, RAY_BLOCK_WORDS, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
+use super::fields::{CAR, DAMAGE, DEF, DEF_FRAMES, RAY_BLOCK_WORDS, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
 use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
@@ -518,9 +518,13 @@ impl WheelStore for WheelView<'_> {
         }
     }
 
+    /// The held definition's word, but the frames the step writes (`DEF_FRAMES`): the image's.
     #[inline]
-    fn held_def_u32(&self, at: u32) -> u32 {
-        self.mem.def_word(at)
+    fn def_u32(&self, def: u32, off: u32) -> u32 {
+        match self.defs {
+            Some(d) if !DEF_FRAMES.contains(&off) => d.blocks.word(def + off),
+            _ => self.mem.u32(def + off),
+        }
     }
 
     #[inline]

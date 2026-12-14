@@ -42,8 +42,6 @@ pub trait Backend: Send + Sync + UnwindSafe + RefUnwindSafe {
 pub struct Mem {
     storage: Storage,
     ngp_runtime: Option<Arc<crate::ngp::layout::runtime::Runtime>>,
-    /// The definitions the step reads, set once after boot and shared by the clones ([`Mem::def_word`]).
-    defs: Arc<std::sync::OnceLock<Arc<crate::store::defs::DefBlocks>>>,
     /// The byte ranges another storage owns (`Mem::poison`, check builds with the `poison` feature only).
     #[cfg(feature = "poison")]
     poison: Option<Arc<Poison>>,
@@ -134,7 +132,6 @@ impl Mem {
         Self {
             storage,
             ngp_runtime: None,
-            defs: Arc::default(),
             #[cfg(feature = "poison")]
             poison: None,
             #[cfg(feature = "poison")]
@@ -150,45 +147,6 @@ impl Mem {
     /// Standalone settings, absent on captured memory used by the validation adapters.
     pub fn ngp_runtime(&self) -> Option<&Arc<crate::ngp::layout::runtime::Runtime>> {
         self.ngp_runtime.as_ref()
-    }
-
-    /// Shares `other`'s definitions (set later or now) with this memory.
-    pub fn share_defs(&mut self, other: &Mem) {
-        self.defs = other.defs.clone();
-    }
-
-    /// Holds the definitions the step reads, for this memory and its sharers: from now on [`Mem::def_word`] answers
-    /// from them. Once; the definitions are constant after boot.
-    pub fn hold_defs(&self, blocks: &Arc<crate::store::defs::DefBlocks>) {
-        let _ = self.defs.set(blocks.clone());
-    }
-
-    /// The definition word at `at`: from the held blocks once held, else the image (the boot's construction).
-    #[inline]
-    pub fn def_word(&self, at: u32) -> u32 {
-        match self.defs.get() {
-            Some(blocks) => blocks.get(at).unwrap_or_else(|| panic!("{at:#x} is no held definition word")),
-            None => self.u32(at),
-        }
-    }
-
-    /// [`Mem::def_word_or_image`] as a float.
-    #[inline]
-    pub fn def_float_or_image(&self, at: u32) -> f32 {
-        f32::from_bits(self.def_word_or_image(at))
-    }
-
-    /// [`Mem::def_word`] where a held definition has the word, else the image's: for the definitions of solids the
-    /// car's step does not hold (`CSolid::CDef` readers shared with the stage's solids).
-    #[inline]
-    pub fn def_word_or_image(&self, at: u32) -> u32 {
-        self.defs.get().and_then(|blocks| blocks.get(at)).unwrap_or_else(|| self.u32(at))
-    }
-
-    /// [`Mem::def_word`] as a float.
-    #[inline]
-    pub fn def_float(&self, at: u32) -> f32 {
-        f32::from_bits(self.def_word(at))
     }
 
     /// Memory kept by `backend` instead of the byte map.
@@ -265,9 +223,7 @@ impl Mem {
     /// write.
     #[cfg(feature = "poison")]
     pub fn unpoisoned(&self) -> Mem {
-        let mut mem = Self::of(self.storage.clone());
-        mem.share_defs(self);
-        mem
+        Self::of(self.storage.clone())
     }
 
     /// Panics when `at..at + len` touches a poisoned byte; nothing without the `poison` feature.

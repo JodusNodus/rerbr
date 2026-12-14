@@ -14,6 +14,7 @@ use crate::physics_core::contact::advanced_by_contact_step;
 use crate::physics_core::layout::TELEMETRY_GLOBAL;
 use crate::physics_core::math::{BodyMotion, Vec4};
 use crate::physics_core::store::CoreStore;
+use crate::rigid_body::layout::Def;
 use crate::rigid_body::layout::{HeldSolid, Solid};
 
 // The physics object.
@@ -69,7 +70,7 @@ const POSE_TARGET_AT: u32 = 0x2a0;
 impl<S: CoreFields> CoreStore for S {
     fn step_flags(&self) -> u32 {
         let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
-        self.mem().def_word(def + STEP_FLAGS_AT)
+        Def::word(self.defs(), self.mem(), def + STEP_FLAGS_AT)
     }
 
     fn debug_flags(&self) -> u32 {
@@ -454,7 +455,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn inverse_mass(&self, body: u32) -> f32 {
-        self.mem().def_float_or_image(self.body_def(body) + 0x16c)
+        Def::float(self.defs(), self.mem(), self.body_def(body) + 0x16c)
     }
 
     fn copy_gravity(&mut self, to: u32) {

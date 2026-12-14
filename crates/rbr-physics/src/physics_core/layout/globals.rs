@@ -97,7 +97,7 @@ pub fn set_cell_grid(mem: &mut Mem, grid: u32) {
 /// The CDef's flags word (`+0x160cc` of the CDef the physics global points to, at its `+0x24`).
 pub fn def_flags(mem: &Mem) -> u32 {
     let def = mem.u32(mem.u32(PHYSICS_GLOBAL_AT) + 0x24);
-    mem.def_word(def + 0x160cc)
+    mem.u32(def + 0x160cc)
 }
 
 /// The CDef's debug flags word (`+0x160e0`, `DbgFlags`'s value, of the CDef the physics global points to).

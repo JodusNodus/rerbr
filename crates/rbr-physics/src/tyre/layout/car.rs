@@ -7,6 +7,7 @@ use super::{
 };
 use crate::car_body::layout::slot as car_slot;
 use crate::mem::Mem;
+use crate::store::defs::DefBlocks;
 use crate::store::typed::Typed;
 use crate::store::Value;
 use crate::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
@@ -58,13 +59,13 @@ pub struct NgpWords {
 }
 
 /// The tyre's heat-exchanging dimensions from its definition at `def`.
-pub fn shape(mem: &Mem, def: u32) -> TyreShape {
+pub fn shape(defs: &DefBlocks, def: u32) -> TyreShape {
     TyreShape {
-        carcass_radius: mem.def_float(def + DEF_CARCASS_RADIUS),
-        tread_depth: mem.def_float(def + DEF_TREAD_DEPTH),
-        carcass_thickness: mem.def_float(def + DEF_CARCASS_THICKNESS),
-        tread_width: mem.def_float(def + DEF_TREAD_WIDTH),
-        sidewall_height: mem.def_float(def + DEF_SIDEWALL_HEIGHT),
+        carcass_radius: defs.float(def + DEF_CARCASS_RADIUS),
+        tread_depth: defs.float(def + DEF_TREAD_DEPTH),
+        carcass_thickness: defs.float(def + DEF_CARCASS_THICKNESS),
+        tread_width: defs.float(def + DEF_TREAD_WIDTH),
+        sidewall_height: defs.float(def + DEF_SIDEWALL_HEIGHT),
     }
 }
 
@@ -78,10 +79,10 @@ pub fn thermal(typed: &Typed, mem: &Mem, scratch: u32, ngp: NgpWords) -> TyreThe
     TyreThermal {
         air_temperature: ngp.air_temperature,
         relax_rate: ngp.relax_rate,
-        shape: shape(mem, def),
+        shape: shape(&typed.defs.blocks, def),
         airflow: Airflow {
             // NGP reads the definition's `DebugId` word as the tyre's kind.
-            kind: mem.def_word(def + DEF_DEBUG_ID),
+            kind: typed.defs.blocks.word(def + DEF_DEBUG_ID),
             spin: held(wheel_slot::end_spin_rate),
             car_speed: car_speed.unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at)),
             // The boost is the material block's word 10 (`+0x1c8`) while in contact (`+0x480`).
@@ -134,7 +135,7 @@ pub fn ngp_step_typed<T>(
     let def = def_pointer(typed, scratch);
     let saved: [u32; 0x20] = mem.u32s(def + 0x204);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
-    let scale = step_scale::surface_scale(mem.u32(patch + 0x148), mem.def_word(def + 0xc), percent);
+    let scale = step_scale::surface_scale(mem.u32(patch + 0x148), typed.defs.blocks.word(def + 0xc), percent);
     let loads = [0x48, 0x58, 0x78].map(|o| mem.u32(patch + o));
     for o in [0x48, 0x58, 0x78] {
         mem.set_f32(patch + o, k * mem.f32(patch + o));

@@ -60,7 +60,7 @@ pub fn force_scale(mem: &Mem, body: u32) -> f32 {
 
 /// The inverse mass of the body's object at `+0x34` (`+0x16c` of that object), the value `gravity_force` scales by.
 pub fn inverse_mass(mem: &Mem, body: u32) -> f32 {
-    mem.def_float_or_image(mem.u32(body + 0x34) + 0x16c)
+    mem.f32(mem.u32(body + 0x34) + 0x16c)
 }
 
 /// The word at `+0x1dc` (`CSolid::E43Vf80`), a solid's word (held or the image's). Cleared with the body's dirty flags;

@@ -5,8 +5,7 @@
 //!
 //! - [`DefBlocks`], one read-only copy of each definition object's bytes (the car's `CCar::CDef` with the VCU's, the
 //!   drive's and the engine's embedded in it, each wheel's with its strut's and tyre setup's, the physics definition's
-//!   flags word), served by address through [`Mem::def_word`]: every raw word a step reads of a definition comes from
-//!   here. A read outside the blocks, or in a masked range, is an error.
+//!   flags word), read by address ([`DefBlocks::word`]): every raw word a step reads of a definition comes from here. A read outside the blocks, or in a masked range, is an error.
 //! - the decoded definitions (the struts', the tyres', the VCU's, the drive's and the engine's), views the typed
 //!   subsystems read their fields from; each is [`checked`] against the image under the `poison` feature.
 //!
@@ -95,6 +94,18 @@ impl DefBlocks {
         Some(u32::from_le_bytes(b.bytes[o..o + 4].try_into().expect("a word")))
     }
 
+    /// The word at `at`: an error where no block holds it.
+    #[inline]
+    pub fn word(&self, at: u32) -> u32 {
+        self.get(at).unwrap_or_else(|| panic!("{at:#x} is no held definition word"))
+    }
+
+    /// [`DefBlocks::word`] as a float.
+    #[inline]
+    pub fn float(&self, at: u32) -> f32 {
+        f32::from_bits(self.word(at))
+    }
+
     /// The ranges the blocks stand for, named, without their masked ranges.
     fn watched(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         self.0.iter().flat_map(|b| {
@@ -118,7 +129,7 @@ pub type PerWheel<T> = [Option<Held<T>>; 4];
 /// raw words of every definition.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Defs {
-    /// The raw definition words ([`Mem::hold_defs`]).
+    /// The raw definition words.
     pub blocks: Arc<DefBlocks>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,

@@ -52,7 +52,7 @@ pub struct NgpWords {
 /// `UpdateForces`, then its diagnostics held in the typed strut (the image words are retired). `None` before
 /// NGP made its settings or game object.
 pub fn ngp_step(typed: &Typed, mem: &mut Mem, controller: u32, input: StepInput, ngp: NgpWords) -> Option<StepOutput> {
-    let environment = super::layout::ngp_environment(typed, mem, controller, ngp.progressive?);
+    let environment = super::layout::ngp_environment(typed, controller, ngp.progressive?);
     let out = on_strut(typed, mem, controller, |store, id| {
         let mut suspension = Suspension::load(store, id);
         let out = suspension.step(input, environment, ngp.step);

@@ -13,6 +13,7 @@ use crate::collision::layout::CarCollision;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
+use crate::store::defs::DefBlocks;
 use crate::store::typed::CarTyped;
 use crate::store::{Object, Raw, Tabled, Value};
 
@@ -256,12 +257,18 @@ pub struct CoreView<'a> {
     entities: Option<&'a Entities>,
     collision: Option<&'a CarCollision>,
     car: Option<&'a CarTyped>,
+    defs: Option<&'a DefBlocks>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, entities: None, collision: None, car: None }
+        CoreView { mem, core, entities: None, collision: None, car: None, defs: None }
+    }
+
+    /// The store with the step's held definitions.
+    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+        CoreView { defs, ..self }
     }
 
     /// The store with the entity table held too (none: the entities' words on the image).
@@ -306,6 +313,10 @@ impl super::entity_lists::EntityListStore for CoreView<'_> {
 
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
+    #[inline]
+    fn defs(&self) -> Option<&DefBlocks> {
+        self.defs
+    }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))

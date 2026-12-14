@@ -12,6 +12,7 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::layout::SolidWords;
 use crate::stage;
+use crate::store::defs::DefBlocks;
 
 const WALKER_COUNT: u32 = 8;
 /// The two walker marks of a CEntity (the walker, then its serial).
@@ -127,9 +128,9 @@ impl EntityStore for Mem {
         self.u32(self.u32(entity) + QUERY_SLOT)
     }
 
-    fn entity_flags(&self) -> (u32, u8) {
+    fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {
         let object = self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + FLAGS_OBJECT);
-        (object, self.def_word(object + FLAGS_BYTE) as u8)
+        (object, defs.word(object + FLAGS_BYTE) as u8)
     }
 
     fn dummy_extents(&self, this: u32) -> (Vec3, Vec3) {

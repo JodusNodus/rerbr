@@ -14,6 +14,7 @@ use crate::entities::layout::Entities;
 use crate::entities::layout::Hinged;
 use crate::mem::Mem;
 use crate::physics_core::layout::mounted_body::Mounted;
+use crate::store::defs::DefBlocks;
 use crate::store::{Field, FieldInfo, Object, Raw, Value};
 
 crate::object! {
@@ -354,12 +355,18 @@ impl HeldSolid {
 pub struct SolidView<'a> {
     mem: &'a mut Mem,
     entities: &'a Entities,
+    defs: Option<&'a DefBlocks>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities }
+        SolidView { mem, entities, defs: None }
+    }
+
+    /// The view with the step's held definitions.
+    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+        SolidView { defs, ..self }
     }
 
     /// The entity table the view reads held words through.
@@ -419,6 +426,11 @@ impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
 }
 
 impl SolidWords for SolidView<'_> {
+    #[inline]
+    fn defs(&self) -> Option<&DefBlocks> {
+        self.defs
+    }
+
     #[inline]
     fn image(&mut self) -> Option<&mut Mem> {
         None

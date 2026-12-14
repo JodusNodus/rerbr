@@ -301,11 +301,6 @@ pub const STRUT_OUTER_BUMP_POS: u32 = 0x38;
 /// The Mem store: every field of the wheel's state on the image, at its address (the per-call path).
 impl WheelStore for Mem {
     #[inline]
-    fn held_def_u32(&self, at: u32) -> u32 {
-        self.def_word(at)
-    }
-
-    #[inline]
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T {
         T::load(self, this + slot.at)
     }

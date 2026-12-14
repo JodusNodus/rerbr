@@ -17,6 +17,7 @@ use crate::physics_core::math::Mat;
 use crate::rigid_body::contact::{Contact, Input};
 use crate::rigid_body::rows::RowFrame;
 use crate::rigid_body::store::{HookPair, Motion, RigidStore, RingHeader, StateRotation};
+use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 
 /// The physics global (`g_1659b70`), whose `+0x24` is the settings object.
@@ -38,6 +39,11 @@ const STATE_MATRIX: u32 = 0x30;
 /// The solids' words as a rigid store finds them: the image's (`Mem`, per call) or, for a solid held in typed storage,
 /// its typed state's (`SolidView`). Every other word (pointers, flags, settings, rings) is read on the image.
 pub trait SolidWords: Raw {
+    /// The step's held definitions (none on the image: the per-call path).
+    #[inline]
+    fn defs(&self) -> Option<&DefBlocks> {
+        None
+    }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.mem().u32(at)
@@ -135,16 +141,16 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn definition(&self, this: u32) -> Def {
-        Def::load(self.mem(), self.u32(this + DEFINITION))
+        Def::load(self.defs(), self.mem(), self.u32(this + DEFINITION))
     }
 
     fn def_very_soft(&self, this: u32) -> bool {
-        self.mem().def_word_or_image(self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
+        Def::word(self.defs(), self.mem(), self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
     }
 
     fn inverse_mass(&self, this: u32) -> f32 {
         let definition = self.u32(this + DEFINITION);
-        self.mem().def_float_or_image(definition + DEF_INVERSE_MASS)
+        Def::float(self.defs(), self.mem(), definition + DEF_INVERSE_MASS)
     }
 
     fn row(&self, at: u32) -> Vec4 {
