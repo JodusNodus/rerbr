@@ -2679,6 +2679,31 @@ pixels over 2 %: a post and a spectator; Panzerplatte 11, Nordschleife 3, Ghymno
 faces and mirrors batch runs in their order only (surroundings cube face unchanged, 1.17 ms on USA 01).
 - A lookup for the grass ring's held tiles: under noise.
 
+CPU frame on a converted stage (2026-12-14, DiRT Rally 2.0 Spain 01 replay video at 3440x1440, the bench's
+arguments, medians of 3 interleaved ABBA runs; the machine was shared, load 5-15): render 9.19/22.67 to
+6.14/11.84 ms (mean/p99), scene update 3.35/14.08 to 3.21/10.86. Inside render: motion 0.75 to 0.01,
+screen reflections 0.67 to 0.02, scene 1.68 to 1.43, surroundings cube face 0.46 to 0.34, mirrors 0.95 to
+0.88, finish scene commands 1.42 to 1.37. Kept, each exact (Spain 01 cockpit at 24 s and 40 s and chase at
+30 s, Gabiria cockpit at 24 s and chase at 30 s, all byte-identical before/after):
+- The motion pass and the screen reflections scanned every mesh (37,000 on Spain 01) each frame, the motion
+  with a hash lookup per mesh. `Motion` keeps the meshes given or placed (`moving`, ascending; one that no
+  longer moves is passed over by the same test as before) and `draw_reflections` looks at `Renderer::reflecting`
+  alone (the meshes with a water, wet-road or paint draw as first built: a superset, each draw still filtered
+  as it was). `Motion::given` reuses its positions buffer.
+- `draw_scene` gathered each segment's items in separate walks over the shown meshes (the prepass fold, the
+  lit meshes, five segment lists and two partitions): one pass now, each segment in the same order, the same
+  stats. `shown_of`'s per-mesh draw scans are [flags](meshes) taken at build (`shade`, `close`, `far`), its
+  visibility-cell terms are taken once a view, and it no longer measures a box's centre twice.
+- `record` sets only the pipeline or bind group a run changes from the previous run's; the reflections' loop
+  likewise. A run's state is unchanged, so the draws are too.
+- The glass's `merge` and `flow` keep their scratch vectors between steps.
+Measured and dropped: skipping whole grid cells by their union box in the main view's frustum test
+(`mesh_grid::in_frustum`): scene 1.56 to 1.79 ms on Spain 01 (the brute-force early-exit test over the still
+boxes is cheaper there). Left: `finish scene commands` (~1.3 ms) is the scene encoder's `finish` over its
+commands; a render bundle would only move that cost unless the draw list repeats, which a moving car's does
+not. The glass's drops layout and film corners (~0.5 ms in heavy rain) recompute per frame from the car's
+pose; the model-space corner places are static and could be kept, for a few hundredths.
+
 ### Benchmark (2026-11-02)
 
 `scripts/bench.py`: the autopilot drives the worst case live, fullscreen, every option at its most, frame rate
