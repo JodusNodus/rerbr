@@ -3,8 +3,8 @@
 //! spec states. No NGP data is involved.
 
 use rbr_car_spec::car::Car as SpecCar;
-use rerbr_car_physics::support::{accelerate, settle, FlatPlane};
 use rerbr_car_contract::CarPhysics;
+use rerbr_car_physics::support::{accelerate, settle, FlatPlane};
 use rerbr_car_physics::BuildOptions;
 
 fn spec() -> SpecCar {
@@ -27,7 +27,12 @@ fn both_variants_resolve_and_build() {
         let weight = car.body().mass * 9.80665;
         assert!((rest.load_sum / weight - 1.0).abs() < 0.01);
         let stated = resolved.cg.unwrap()[2] as f32;
-        assert!((rest.cg_height - stated).abs() < 0.05, "{surface}: rests at {} m, the spec states {}", rest.cg_height, stated);
+        assert!(
+            (rest.cg_height - stated).abs() < 0.05,
+            "{surface}: rests at {} m, the spec states {}",
+            rest.cg_height,
+            stated
+        );
     }
 }
 
