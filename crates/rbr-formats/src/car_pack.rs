@@ -13,6 +13,7 @@
 
 use crate::cars::{self, CarEntry};
 use crate::data::Data;
+use crate::fmod_ini::Volumes;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -248,7 +249,7 @@ pub fn encrypted(bytes: &[u8]) -> bool {
 /// `--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]` (a v2 car spec in place of the pack;
 /// `notes/car-model.md` step 3), parsed and checked once here and shared by the viewer, `rbr-standalone` and
 /// `rbr-sound` (each binary forwards its unknown flags here and calls [`Flags::check`]).
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Flags {
     /// Its physics pack (`rsfdata/cars/<pack>/` or `<pack>.zip`).
     pub pack: Option<PathBuf>,
@@ -259,6 +260,8 @@ pub struct Flags {
     pub model: Option<PathBuf>,
     /// Its FMOD bank, when it has one and it is installed.
     pub bank: Option<PathBuf>,
+    /// The volumes the player's `AudioFMOD.ini` sets for its sound (`--car-volumes`), when it changes any.
+    pub volumes: Option<Volumes>,
     /// The key its setups, camera nudges, FFB sensitivities and ghosts are saved under.
     pub key: Option<String>,
     /// The skin chosen for the car, a retail car's too: none takes the pack car's from `.rsfconfig`, if any.
@@ -273,6 +276,7 @@ impl Flags {
             "--car-spec" => self.spec = Some(PathBuf::from(value)),
             "--car-model" => self.model = Some(PathBuf::from(value)),
             "--car-bank" => self.bank = Some(PathBuf::from(value)),
+            "--car-volumes" => self.volumes = Volumes::from_arg(value),
             "--car-key" => self.key = Some(value.to_owned()),
             "--car-skin" => {
                 self.skin = Some(if value == "none" { Skin::Original } else { Skin::Dir(PathBuf::from(value)) })
@@ -349,6 +353,9 @@ impl Flags {
         }
         if let Some(bank) = &self.bank {
             args.extend(["--car-bank".into(), bank.display().to_string()]);
+        }
+        if let Some(volumes) = &self.volumes {
+            args.extend(["--car-volumes".into(), volumes.to_arg()]);
         }
         if let Some(key) = &self.key {
             args.extend(["--car-key".into(), key.clone()]);
@@ -484,6 +491,15 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_volumes_forward_as_one_flag() {
+        let mut flags = Flags::default();
+        assert!(flags.take("--car-volumes", "0.58,1,1,2,1,1,0,1,1,0.2"));
+        assert_eq!(flags.volumes.map(|v| (v.master, v.transmission, v.backfire, v.wind)), Some((0.58, 2.0, 0.0, 0.2)));
+        assert_eq!(flags.argv(), ["--car-volumes", "0.58,1,1,2,1,1,0,1,1,0.2"]);
+        assert_eq!(Flags::default().argv(), Vec::<String>::new());
+    }
+
+    #[test]
     fn model_paths_split_into_the_root_and_the_entry() {
         let (root, entry) = model_of(Path::new("/r/Cars/evo/evo.sgc")).unwrap();
         assert_eq!(root, Path::new("/r"));
@@ -523,6 +539,7 @@ mod tests {
             spec: None,
             model: Some(model),
             bank: Some(dir.join("evo.bank")),
+            volumes: None,
             key: None,
             skin: None,
         };

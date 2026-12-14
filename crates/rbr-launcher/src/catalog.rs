@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use rbr_formats::{car_pack, cars, rbz, rsf, stage_files};
+use rbr_formats::{car_pack, cars, fmod_ini, rbz, rsf, stage_files};
 use rbr_gameplay::weather::{self, Preset, Season, Weather};
 
 use crate::car_packs::{self, StoredModel};
@@ -178,6 +178,27 @@ impl Car {
         }
         flags
     }
+}
+
+/// `car` with the sound the player's `AudioFMOD.ini` gives it (`cars/AudioFMOD/AudioFMOD.ini`, NGP's file,
+/// `rbr_formats::fmod_ini`; `cars` is the added cars' folder): its `[Car05]`, the slot every pack car races in, names a
+/// bank in `cars/AudioFMOD/` that plays in place of the car's own, and sets the volumes returned (none when it
+/// changes none). An archive car has no FMOD sound; a bank that is not there is left out, with the reason on stderr.
+pub fn with_audio_ini(car: Car, cars: &Path) -> (Car, Option<fmod_ini::Volumes>) {
+    let ini = cars::resolve(cars, "AudioFMOD\\AudioFMOD.ini").and_then(|p| std::fs::read(p).ok());
+    let slot = ini
+        .filter(|_| !matches!(car.physics, Physics::Archive))
+        .and_then(|text| fmod_ini::slot(&String::from_utf8_lossy(&text), car_pack::SLOT));
+    let Some(slot) = slot else { return (car, None) };
+    let named = slot.bank.and_then(|name| {
+        let bank = cars::resolve(cars, &format!("AudioFMOD\\{name}.bank"));
+        if bank.is_none() {
+            eprintln!("launcher: AudioFMOD.ini [Car05]: no {name}.bank in {}", cars.join("AudioFMOD").display());
+        }
+        bank
+    });
+    let volumes = (slot.volumes != fmod_ini::Volumes::default()).then_some(slot.volumes);
+    (Car { bank: named.or_else(|| car.bank.clone()), ..car }, volumes)
 }
 
 /// Why a model-less added car cannot start without the retail install (D3): it borrows the retail Car05 model
@@ -1294,6 +1315,39 @@ mod tests {
         assert!(remove_spec(&vehicles, &good).is_ok());
         assert!(!good.exists());
         assert!(remove_spec(&vehicles, &dir.join("outside")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The player's `AudioFMOD.ini` `[Car05]` swaps a pack car's bank and sets its volumes; a bank that is not
+    /// there, no `[Car05]`, no file and an archive car leave it alone.
+    #[test]
+    fn audio_fmod_ini_gives_a_pack_car_its_bank_and_volumes() {
+        let dir = crate::test_dir("catalog-audio-ini");
+        let audio = dir.join("AudioFMOD");
+        std::fs::create_dir_all(&audio).unwrap();
+        std::fs::write(audio.join("Clio_Williams_B.bank"), b"bank").unwrap();
+        let own = dir.join("AudioFMOD/own.bank");
+        let pack =
+            Car { name: "P".into(), physics: Physics::Pack("/p".into()), bank: Some(own.clone()), ..Car::default() };
+        // No file: nothing changes.
+        assert_eq!(with_audio_ini(pack.clone(), &dir), (pack.clone(), None));
+        let ini = |text: &str| std::fs::write(audio.join("audiofmod.ini"), text).unwrap();
+        ini("[Car05]\nbankName = clio_williams_b\nmasterVolume = 0.58\ngearVolume=2\n");
+        let (car, volumes) = with_audio_ini(pack.clone(), &dir);
+        assert_eq!(car.bank, Some(audio.join("Clio_Williams_B.bank")), "the name resolves without case");
+        let volumes = volumes.unwrap();
+        assert_eq!((volumes.master, volumes.gear, volumes.engine), (0.58, 2.0, 1.0));
+        // An empty `bankName` keeps the car's own bank, a missing bank too; volumes still apply.
+        ini("[Car05]\nbankName=\nwindVolume=0.2\n");
+        assert_eq!(with_audio_ini(pack.clone(), &dir).0.bank, Some(own.clone()));
+        ini("[Car05]\nbankName=Nowhere\n");
+        assert_eq!(with_audio_ini(pack.clone(), &dir), (pack.clone(), None));
+        // Other slots are not the pack cars'; an archive car has no FMOD sound.
+        ini("[Car00]\nbankName=Clio_Williams_B\n");
+        assert_eq!(with_audio_ini(pack, &dir).0.bank, Some(own));
+        ini("[Car05]\nbankName=Clio_Williams_B\n");
+        let retail = Car { slot: 5, ..Car::default() };
+        assert_eq!(with_audio_ini(retail.clone(), &dir), (retail, None));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use rbr_formats::car_pack;
+use rbr_formats::fmod_ini;
 use rbr_formats::pacenote::codriver;
 use rbr_formats::rsf::stage_list;
 use rbr_formats::saves::SaveDir;
@@ -253,6 +254,8 @@ pub struct ViewerLaunch {
     /// A rally school lesson (`--school N`): the lesson's tyre, and with car 5 its setup; without `--tyre`,
     /// `--setup`, `--surface`, `--championship` and `--season-row`.
     pub school: Option<Lesson>,
+    /// The volumes the player's `AudioFMOD.ini` sets for the car's sound ([`catalog::with_audio_ini`]; `--car-volumes`).
+    pub sound: Option<fmod_ini::Volumes>,
 }
 
 #[cfg(test)]
@@ -290,6 +293,7 @@ impl Default for ViewerLaunch {
             setup: None,
             skin: None,
             school: None,
+            sound: None,
         }
     }
 }
@@ -319,6 +323,7 @@ impl ViewerLaunch {
             setup,
             skin,
             school,
+            sound,
         } = self;
         // The folder the viewer loads: an archive car's own, a pack or spec car's model folder; then the flags
         // resolving it, empty for an archive car.
@@ -329,7 +334,7 @@ impl ViewerLaunch {
             catalog::Physics::Archive => car.name.clone(),
         };
         let mut args: Vec<String> = vec![stage.name.clone(), "--car".into(), folder];
-        args.extend(pack_car_args(car, skin.as_ref()));
+        args.extend(pack_car_args(car, skin.as_ref(), *sound));
         // The year picks the car's headlamp type.
         args.extend(car.year.iter().flat_map(|year| ["--car-year".to_owned(), year.to_string()]));
         args.extend(vec![
@@ -439,15 +444,16 @@ impl ViewerLaunch {
         if let (None, Some(path)) = (school, setup) {
             args.extend(["--setup".into(), path.display().to_string()]);
         }
-        args.extend(pack_car_args(car, None));
+        args.extend(pack_car_args(car, None, None));
         args
     }
 }
 
 /// The flags resolving a car in the viewer, `rbr-standalone` and `rbr-sound` ([`Car::flags`]): its pack or
-/// spec, model, bank and saved key; an archive car has only the `skin` chosen for it.
-pub fn pack_car_args(car: &Car, skin: Option<&car_pack::Skin>) -> Vec<String> {
-    car.flags(skin).argv()
+/// spec, model, bank and saved key; an archive car has only the `skin` chosen for it. The `sound` volumes are the
+/// viewer's and `rbr-sound`'s.
+pub fn pack_car_args(car: &Car, skin: Option<&car_pack::Skin>, sound: Option<fmod_ini::Volumes>) -> Vec<String> {
+    car_pack::Flags { volumes: sound, ..car.flags(skin) }.argv()
 }
 
 /// The viewer's `--save-replay` for a live start: the drive's replay in `replays/` of the player's folder `home`,
@@ -720,6 +726,7 @@ impl Form {
         mut viewer_extra: Vec<String>,
     ) -> Option<Vec<String>> {
         let LaunchCar { car, tyre, setup, school } = launch;
+        let (car, sound) = catalog::with_audio_ini(car, &self.cars_dir());
         let car = &car;
         let physics = self.drive_physics();
         let page = if school.is_some() { crate::pages::Page::School } else { self.page };
@@ -789,6 +796,7 @@ impl Form {
             setup,
             skin: self.skins.choice(car),
             school,
+            sound,
         }
         .args();
         // The viewer's `--live` command is the rest of the line.
@@ -1272,6 +1280,22 @@ mod tests {
         let standalone = standalone_part(&args);
         assert!(!standalone.contains(&"--car".to_owned()), "a pack car races in slot 5, named by its pack");
         assert!(standalone.contains(&"--car-pack".to_owned()));
+    }
+
+    /// The `AudioFMOD.ini` volumes go to the viewer, which plays the sound; `rbr-standalone` gets none.
+    #[test]
+    fn the_ini_volumes_go_to_the_viewer_only() {
+        let car = Car {
+            physics: catalog::Physics::Pack("/p".into()),
+            model_path: Some("/r/Cars/evo/evo.sgc".into()),
+            key: "k".into(),
+            ..Car::default()
+        };
+        let sound = fmod_ini::Volumes { master: 0.5, ..Default::default() };
+        let args = ViewerLaunch { car, sound: Some(sound), ..base() }.args();
+        assert_eq!(value(&args, "--car-volumes"), Some(sound.to_arg()));
+        assert!(!standalone_part(&args).contains(&"--car-volumes".to_owned()));
+        assert!(!base().args().contains(&"--car-volumes".to_owned()));
     }
 
     /// A spec car starts with `--car-spec` in place of `--car-pack`, in the viewer's flags and in
