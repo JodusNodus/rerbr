@@ -328,11 +328,13 @@ impl Mem {
 
     /// The word at `at` when the pages hold it and it is mapped; `None` otherwise (never a panic).
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn paged_u32(&self, at: u32) -> Option<u32> {
         self.pages_for(at, 4)?.word(at)
     }
 
     /// Maps `bytes` at address `at`. Overlapping mappings must hold the same bytes.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn map(&mut self, at: u32, bytes: &[u8]) {
         self.guard_write(at, bytes.len());
         match self.holder(at, bytes.len()) {
@@ -397,6 +399,7 @@ impl Mem {
 
     /// The little-endian halfword at `at`.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn u16(&self, at: u32) -> u16 {
         if at % 4 != 3 {
             if let Some(word) = self.pages_for(at, 2).and_then(|pages| pages.word(at & !3)) {
@@ -424,6 +427,7 @@ impl Mem {
     /// [`Mem::u32`] byte by byte: the byte map's read, and the panic that names a backend's first unmapped byte.
     #[cold]
     #[inline(never)]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     fn u32_bytes(&self, at: u32) -> u32 {
         u32::from_le_bytes([self.u8(at), self.u8(at + 1), self.u8(at + 2), self.u8(at + 3)])
     }
@@ -443,6 +447,7 @@ impl Mem {
 
     /// [`Mem::u32s`] into `out`.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn u32s_into<const N: usize>(&self, at: u32, out: &mut [u32; N]) {
         if !self.pages_for(at, 4 * N).is_some_and(|pages| pages.words_into(at, out)) {
             *out = self.u32s(at);
@@ -533,6 +538,7 @@ impl Mem {
     }
 
     /// The bytes at `at..at + len`, or `None` when any of them is not mapped.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn try_read(&self, at: u32, len: usize) -> Option<Vec<u8>> {
         self.guard(at, len);
         match &self.storage {
@@ -545,6 +551,7 @@ impl Mem {
     }
 
     /// The bytes at `at..at + len`, for comparing against a trace.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn read(&self, at: u32, len: usize) -> Vec<u8> {
         if let Some(backend) = self.holder(at, len) {
             let mut out = vec![0; len];
@@ -564,6 +571,7 @@ pub struct Block<const N: usize> {
 
 impl<const N: usize> Block<N> {
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn read(mem: &Mem, base: u32) -> Self {
         Self { base, words: mem.u32s(base) }
     }
