@@ -139,8 +139,8 @@ pub(crate) fn mesh_ray_query_in(
     host: &dyn Host,
     mem: &mut Mem,
     grid: u32,
-    start: u32,
-    end: u32,
+    start: Vec3,
+    end: Vec3,
     out: u32,
     list: u32,
 ) -> u32 {

@@ -372,7 +372,7 @@ fn collide_work_ends_the_window_above_the_overshoot() {
 #[test]
 fn kernel_collects_the_entities_that_pass() {
     let mut mem = world();
-    let (a, b, out, cell, node, grid) = (0x0300_0000, 0x0300_0010, 0x0310_0000, 0x0320_0000, 0x0320_0100, 0x0330_0000);
+    let (a, out, cell, node, grid) = (0x0300_0000, 0x0310_0000, 0x0320_0000, 0x0320_0100, 0x0330_0000);
     block(&mut mem, a, 0x20);
     block(&mut mem, out, 0x4000);
     block(&mut mem, cell, 0x200);
@@ -382,7 +382,7 @@ fn kernel_collects_the_entities_that_pass() {
     mem.set_u8(grid + 0x68d, 1);
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
-    let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
+    let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 8, excluded: 0, out };
     assert!(layout::kernel_collect(&mut mem, &mut host, args));
     assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
     assert_eq!(host.names(), ["cells", "118", "118", "ov", "record"]);
@@ -453,7 +453,7 @@ fn l1_collision_detector_fills_an_l2_detector() {
 fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     let mut mem = world();
     let mut host = Script::new(0);
-    let args = KernelArgs { center: 0, half_size: 0, mask: 0, excluded: 0, out: 0 };
+    let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 0, excluded: 0, out: 0 };
     assert!(!layout::kernel_collect(&mut mem, &mut host, args));
     assert!(host.log.is_empty());
 
@@ -472,7 +472,7 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     }
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
-    let args = KernelArgs { center: a, half_size: a + 0x10, mask: 0, excluded: 0, out };
+    let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 0, excluded: 0, out };
     assert!(layout::kernel_collect(&mut mem, &mut host, args));
     assert_eq!(mem.u32(out), 8);
     assert_eq!(host.names().iter().filter(|&&n| n == "record").count(), 8);

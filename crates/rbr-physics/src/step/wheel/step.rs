@@ -82,9 +82,8 @@ struct EdgeDirect<'a> {
 }
 
 impl EdgeHost for EdgeDirect<'_> {
-    fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit> {
+    fn edge_edge(&mut self, pair: u32, start: Vec4, end: Vec3) -> Option<EdgeHit> {
         self.host.ran_direct();
-        let (start, end) = (Vec4::load(&self.mem, a), Vec3::load(&self.mem, b));
         let hit = crate::step::collision::edge_edge_at(self.host, &mut self.mem, pair, start, end).map(|h| EdgeHit {
             point: h.point,
             dist: h.distance,
@@ -157,55 +156,27 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn collect_entities(&mut self, centre: Vec3, half: Vec3) {
-        // The kernel collect still takes its centre and half extents by address: stage the values in the probe
-        // frame's mesh scratch (consumed before the casts reuse it); its list goes to the binding's list scratch.
-        centre.store(&mut self.mem, self.frame);
-        half.store(&mut self.mem, self.frame + 0x10);
-        let args = KernelArgs {
-            center: self.frame,
-            half_size: self.frame + 0x10,
-            mask: 8,
-            excluded: 0,
-            out: self.frame + layout::PROBE_RAYS,
-        };
+        // The list goes to the binding's list scratch.
+        let args =
+            KernelArgs { center: centre, half_size: half, mask: 8, excluded: 0, out: self.frame + layout::PROBE_RAYS };
         crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.frame - 0x20, args);
     }
 
     fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]) {
-        // The mesh cast still takes its segment by address: stage the values below the probe's frame; its record
-        // goes to the frame's mesh scratch and comes back as words.
-        start.store(&mut self.mem, self.frame - 0x40);
-        test.store(&mut self.mem, self.frame - 0x30);
+        // The record goes to the frame's mesh scratch and comes back as words.
         let out = self.frame + layout::PROBE_MESH_OUT;
-        let hit = crate::step::collision::mesh_ray_query_in(
-            self.host,
-            &mut self.mem,
-            object,
-            self.frame - 0x40,
-            self.frame - 0x30,
-            out,
-            0,
-        );
+        let hit = crate::step::collision::mesh_ray_query_in(self.host, &mut self.mem, object, start, test, out, 0);
         (hit, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
     }
 
     fn cast_ray(&mut self, a: Vec3, b: Vec3) -> (u32, [u32; 16]) {
         self.host.ran_direct();
-        // The sweep still takes its segment by address: stage the values in the probe frame's mesh scratch (the
-        // mesh cast's record there is consumed), the edge temporaries below the frame as before; its hit goes to
-        // the binding's hit scratch and comes back as words.
-        a.store(&mut self.mem, self.frame);
-        b.store(&mut self.mem, self.frame + 0x10);
+        // The start's lane w is the frame's word (the probe point's lane, which the sweep carries into its hit);
+        // the hit goes to the binding's hit scratch and comes back as words.
+        let a = a.extend(self.mem.f32(self.frame + 12));
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.frame - 0x120) & !0xF };
         let out = self.frame + layout::PROBE_HIT;
-        let obj = sweep_edge_pairs(
-            &mut self.mem,
-            &mut edges,
-            self.frame,
-            self.frame + 0x10,
-            self.frame + layout::PROBE_RAYS,
-            out,
-        );
+        let obj = sweep_edge_pairs(&mut self.mem, &mut edges, a, b, self.frame + layout::PROBE_RAYS, out);
         (obj, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
     }
 
@@ -237,11 +208,8 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {
         self.host.ran_direct();
-        // The pick still writes its point by address: stage it in the frame's mesh scratch (consumed) and read it back.
-        let out = self.frame + layout::PROBE_MESH_OUT;
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot(), out));
-        Vec4::load(&self.mem, out)
+        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot()))
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {

@@ -4,6 +4,7 @@
 //! (0x523d60). The grid's `LookupTwin` (0x4e03b0) and the edge test `EdgeEdge` (0x4f8280) are the caller's (`GridHost`,
 //! `EdgeHost`).
 
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::{self, EdgeHit, Xy};
 use crate::physics_core::layout;
@@ -36,13 +37,13 @@ pub fn box_cells_of(mem: &Mem, defs: &DefBlocks, host: &mut impl GridHost, a: Xy
 /// The caller's side of the edge test: `E37GridOps::EdgeEdge` on the pair object at `pair` with the corners `a` and `b`
 /// (thiscall, six stack pointers). A hit returns its point, distance, normal and hit word; a miss returns `None`.
 pub trait EdgeHost {
-    fn edge_edge(&mut self, pair: u32, a: u32, b: u32) -> Option<EdgeHit>;
+    fn edge_edge(&mut self, pair: u32, a: Vec4, b: Vec3) -> Option<EdgeHit>;
 }
 
 /// `E45_M46A0` (0x5246a0, fastcall with ecx = self, which the port does not read; four stack arguments): sweeps the
 /// edge pairs of the list at `list` between the corners `a` and `b`, writes the result object `out`, and returns the
 /// best hit's id (0 when nothing hit). A null list returns 0 before anything is written.
-pub fn sweep_edge_pairs(mem: &mut Mem, host: &mut impl EdgeHost, a: u32, b: u32, list: u32, out: u32) -> u32 {
+pub fn sweep_edge_pairs(mem: &mut Mem, host: &mut impl EdgeHost, a: Vec4, b: Vec3, list: u32, out: u32) -> u32 {
     match sweep_edges_of(mem, host, a, b, list) {
         None => 0,
         Some(best) => {
@@ -57,8 +58,8 @@ pub fn sweep_edge_pairs(mem: &mut Mem, host: &mut impl EdgeHost, a: u32, b: u32,
 pub fn sweep_edges_of(
     mem: &Mem,
     host: &mut impl EdgeHost,
-    a: u32,
-    b: u32,
+    a: Vec4,
+    b: Vec3,
     list: u32,
 ) -> Option<Option<detect::EdgeBest>> {
     if list == 0 {

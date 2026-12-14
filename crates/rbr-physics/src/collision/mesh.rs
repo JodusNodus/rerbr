@@ -223,13 +223,12 @@ pub fn mesh_ray_query<S: CollisionStore>(
     host: &mut impl SampleHost,
     store: &mut S,
     grid: u32,
-    start_at: u32,
-    end_at: u32,
+    start: Vec3,
+    end: Vec3,
     out: u32,
     list: u32,
 ) -> u32 {
-    let start = store.vec3(start_at);
-    let direction = store.vec3(end_at) - start;
+    let direction = end - start;
     let half = direction.scale(0.5);
     let list = if list == 0 { store.own_list(grid) } else { list };
     let mut nearest =

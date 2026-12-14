@@ -58,6 +58,7 @@ impl CollideHost for CollideCalls<'_> {
 
     fn ray_query(&mut self, _sp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
         // `M_D760X` on the held grid, counted as its run (it writes no call words).
+        let (a, b) = (crate::math::vec::Vec3::load(&self.mem, a), crate::math::vec::Vec3::load(&self.mem, b));
         crate::step::collision::mesh_ray_query_in(self.host, &mut self.mem, host, a, b, out, 0)
     }
 

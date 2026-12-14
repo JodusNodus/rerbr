@@ -809,18 +809,11 @@ impl<'a> CollisionView<'a> {
         if !(len > 0.0) {
             return None;
         }
-        const START: u32 = GROUND_SCRATCH;
-        const END: u32 = GROUND_SCRATCH + 0x10;
         const OUT: u32 = GROUND_SCRATCH + 0x20;
         const LIST: u32 = GROUND_SCRATCH + 0x100;
-        let end = std::array::from_fn(|k| dir[k] * len + from[k]);
+        let end: [f32; 3] = std::array::from_fn(|k| dir[k] * len + from[k]);
         if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
             prepare_ground_scratch(self.mem);
-        }
-        for (at, v) in [(START, from), (END, end)] {
-            for (k, lane) in v.into_iter().enumerate() {
-                self.mem.set_f32(at + 4 * k as u32, lane);
-            }
         }
         // The broadphase box is the segment's: every face the ray can hit lies in it.
         let centre = crate::math::vec::Vec3 {
@@ -836,7 +829,16 @@ impl<'a> CollisionView<'a> {
         let grid = CollisionQuery::WheelProbe.system(self.mem);
         query_box_faces(self, grid, centre, half, LIST);
         let mut samples = GroundSamples(self.mem.clone());
-        if mesh_ray_query(&mut samples, self, grid, START, END, OUT, LIST) == 0 {
+        if mesh_ray_query(
+            &mut samples,
+            self,
+            grid,
+            crate::math::vec::Vec3 { x: from[0], y: from[1], z: from[2] },
+            crate::math::vec::Vec3 { x: end[0], y: end[1], z: end[2] },
+            OUT,
+            LIST,
+        ) == 0
+        {
             return None;
         }
         let mem = &*self.mem;

@@ -87,19 +87,16 @@ pub fn pick_contact<S: WheelStore>(
     this: u32,
     a: Slot<[u32; RAY_BLOCK_WORDS]>,
     b: Slot<[u32; RAY_BLOCK_WORDS]>,
-    out_at: u32,
-) {
+) -> Vec4 {
     let axis = mem.get(this, slot::frame_axis);
     let mix = contact::mix_contacts(
         axis,
         &contact::RayBlock::from_words(&mem.get(this, a)),
         &contact::RayBlock::from_words(&mem.get(this, b)),
     );
-    axis.scale(mix.axis_scale).store(mem, out_at);
-    let v = mem.get(this, slot::world_axle).scale(mix.second) + Vec4::load(mem, out_at);
-    v.store(mem, out_at);
-    let v = mem.get(this, slot::probe_direction).scale(mix.first) + Vec4::load(mem, out_at);
-    v.store(mem, out_at);
+    let v = axis.scale(mix.axis_scale);
+    let v = mem.get(this, slot::world_axle).scale(mix.second) + v;
+    mem.get(this, slot::probe_direction).scale(mix.first) + v
 }
 
 /// `M3A8A0` (0x53a8a0): the car's eight transforms into the CDef's axes. The car is `this+0x44` when that is set and its

@@ -11,6 +11,7 @@ use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::typed::CoreFields;
 use super::vectors::{set_vec4s, vec3s};
 use crate::collision::layout::Vec4Pair;
+use crate::math::vec::Vec3;
 use crate::mem::Mem;
 use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
@@ -132,9 +133,9 @@ pub fn l1_penetration_detect(store: &mut impl EntityListStore, host: &mut impl L
 /// The stack arguments of `E46_Kernel5bd0`.
 #[derive(Clone, Copy, Debug)]
 pub struct KernelArgs {
-    /// The probe box's center and half size (`detectors::probe_box`).
-    pub center: u32,
-    pub half_size: u32,
+    /// The probe box's center and half size (`detectors::probe_box`), as values.
+    pub center: Vec3,
+    pub half_size: Vec3,
     pub mask: u32,
     pub excluded: u32,
     pub out: u32,
@@ -155,8 +156,7 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl KernelHost, args: KernelArg
         return false;
     }
     mem.set_u32(out, 0);
-    let [va, vb] = [center, half_size].map(|at| vec3s::<1>(mem, at)[0]);
-    let (lo, hi) = probe_box(va, vb);
+    let (lo, hi) = probe_box(center, half_size);
     for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell == 0 {
             continue;

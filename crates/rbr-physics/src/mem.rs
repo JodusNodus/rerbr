@@ -90,6 +90,8 @@ struct SurveySummary {
     agg: std::collections::HashMap<(String, String), (u64, u64)>,
     scratch_words: u64,
     scratch_accesses: u64,
+    /// The scratch accesses by caller: words and accesses.
+    scratch_agg: std::collections::HashMap<String, (u64, u64)>,
 }
 
 #[cfg(feature = "image-survey")]
@@ -109,6 +111,11 @@ impl Drop for SurveySummary {
         );
         for ((owner, caller), &(w, a)) in rows {
             eprintln!("{w:>10} {a:>8} {owner} {caller}");
+        }
+        let mut scratch: Vec<_> = self.scratch_agg.iter().collect();
+        scratch.sort_by_key(|(_, &(words, _))| std::cmp::Reverse(words));
+        for (caller, &(w, a)) in scratch {
+            eprintln!("{w:>10} {a:>8} scratch {caller}");
         }
     }
 }
@@ -368,6 +375,22 @@ impl Mem {
                     if heap.contains(&at) || s.scratch.iter().any(|&(lo, hi)| lo <= at && at < hi) {
                         s.scratch_words += words;
                         s.scratch_accesses += 1;
+                        let kind = if heap.contains(&at) { "heap" } else { "stack" };
+                        // The stack rows are attributed to the first `step` frame above the accessor.
+                        let step = if kind == "stack" {
+                            let trace = std::backtrace::Backtrace::force_capture().to_string();
+                            trace
+                                .lines()
+                                .filter_map(|l| l.trim().strip_prefix("at "))
+                                .find(|l| l.contains("rbr-physics/src/step/") || l.contains("rbr-standalone/src"))
+                                .map(|l| l.rsplitn(3, ':').last().unwrap_or(l).to_string())
+                                .unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
+                        let entry = s.scratch_agg.entry(format!("{kind} {caller} {step}")).or_default();
+                        entry.0 += words;
+                        entry.1 += 1;
                         return;
                     }
                     let owner = s
