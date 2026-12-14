@@ -318,12 +318,7 @@ impl CarWheels {
             let def = held.def;
             if def != 0 && !frames.iter().flatten().any(|(at, _)| *at == def) {
                 let slot = frames.iter_mut().find(|slot| slot.is_none()).expect("four wheels at most");
-                let frames8: [Vec4; 8] =
-                    std::array::from_fn(|k| Vec4::load(mem, def + DEF_FRAMES.start + 16 * k as u32));
-                let mut words = [0u32; 32];
-                for (k, v) in frames8.iter().enumerate() {
-                    words[4 * k..4 * k + 4].copy_from_slice(&[v.x, v.y, v.z, v.w].map(f32::to_bits));
-                }
+                let words: [u32; 32] = mem.u32s(def + DEF_FRAMES.start);
                 *slot = Some((def, RefCell::new(words)));
             }
         }
@@ -336,12 +331,11 @@ impl CarWheels {
         words.borrow().get(((off - DEF_FRAMES.start) / 4) as usize).copied()
     }
 
-    /// Stores `word` at `off` of the frames of the held definition at `def`; false where no held definition matches.
-    pub fn set_def_frame(&self, def: u32, off: u32, word: u32) -> bool {
+    /// Stores the frame `v` at `off` of the held definition at `def`; false where no held definition matches.
+    pub fn set_def_frame(&self, def: u32, off: u32, v: Vec4) -> bool {
         let Some((_, words)) = self.frames.iter().flatten().find(|(at, _)| *at == def) else { return false };
-        let mut words = words.borrow_mut();
-        let Some(slot) = words.get_mut(((off - DEF_FRAMES.start) / 4) as usize) else { return false };
-        *slot = word;
+        let k = ((off - DEF_FRAMES.start) / 4) as usize;
+        words.borrow_mut()[k..k + 4].copy_from_slice(&[v.x, v.y, v.z, v.w].map(f32::to_bits));
         true
     }
 
@@ -597,19 +591,9 @@ impl WheelStore for WheelView<'_> {
     /// A frame of the definition at `def`: the held frames where the view holds that definition, else the image's.
     #[inline]
     fn store_def_vec4(&mut self, def: u32, off: u32, v: Vec4) {
-        if DEF_FRAMES.contains(&off) {
-            if let Some(wheels) = self.wheels {
-                let words = [v.x, v.y, v.z, v.w].map(f32::to_bits);
-                if wheels.set_def_frame(def, off, words[0])
-                    && wheels.set_def_frame(def, off + 4, words[1])
-                    && wheels.set_def_frame(def, off + 8, words[2])
-                    && wheels.set_def_frame(def, off + 12, words[3])
-                {
-                    return;
-                }
-            }
+        if !(DEF_FRAMES.contains(&off) && self.wheels.is_some_and(|w| w.set_def_frame(def, off, v))) {
+            v.store(self.mem, def + off);
         }
-        v.store(self.mem, def + off);
     }
 
     #[inline]
