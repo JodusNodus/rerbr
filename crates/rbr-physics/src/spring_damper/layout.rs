@@ -607,10 +607,6 @@ impl CarStruts {
         }
     }
 
-    /// The byte ranges retired from the image: every owned strut word (the typed copy is the only copy).
-    pub fn retired(&self) -> Vec<(std::ops::Range<u32>, String)> {
-        self.owned()
-    }
 
     /// The fade pair's word at `at` (its test multiplier or amount), if `at` is one of them: the carried
     /// damage record reads the amounts from the typed struts, their image words being retired.

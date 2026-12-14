@@ -208,7 +208,7 @@ impl CarTyped {
     /// record's span read (`Runner::frame_record_image`, words laid over from here) and the tyre lab's
     /// footprint capture (`tyre_probe_image`, which lowers the tyres explicitly for complete bytes).
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
-        let mut retired = self.struts.borrow().retired();
+        let mut retired = self.struts.borrow().owned();
         retired.extend(self.vcu.owned());
         retired.extend(self.drive.owned());
         retired.extend(self.engine.owned());
