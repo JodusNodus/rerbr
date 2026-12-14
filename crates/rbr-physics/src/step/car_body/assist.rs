@@ -7,8 +7,6 @@ use crate::mem::Mem;
 use crate::ntweak;
 
 use super::car_calls::{car_calls_at, Car};
-use super::Frame;
-use crate::step::enter;
 use crate::step::events::Event;
 use crate::step::Host;
 
@@ -66,11 +64,11 @@ impl RetireCalls for Car<'_> {
 /// `CCar::Assist8DF0` (0x4e8df0, thiscall `(a, b, c)`) on `car`: the outside-assistance worker
 /// (`layout::outside_assistance`), on the car's typed view.
 pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, car: u32, words: [u32; 3]) {
-    let esp = enter(host, 0);
-    let frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&frame, mem, esp);
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = car_calls_at(host, mem, esp);
     let [a, b, c] = words;
-    super::on_car_in(&frame, mem, |m| car::layout::outside_assistance(&mut calls, m, car, a, b, c));
+    super::on_car_in(host, mem, |m| car::layout::outside_assistance(&mut calls, m, car, a, b, c));
 }
 
 /// `CCar::Vf158x` (0x4e5ee0, slot 86): the car's slot 0 then the tail-call into `CSolid::E43Vf158`.
@@ -92,7 +90,8 @@ pub(crate) fn vf158x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
 
 /// `E34_RetireA` (0x4e8fa0) on `car`: the retire announcer (`layout::retire_announce`).
 pub(crate) fn retire_a_at(host: &dyn Host, mem: &mut Mem, car: u32) {
-    let esp = enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
     car::layout::retire_announce(&mut calls, mem, car);
 }

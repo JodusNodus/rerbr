@@ -502,7 +502,7 @@ pub fn overlaps_box(
         }
         Kind::World(World::Dummy) => {
             host.ran_direct();
-    let entry = sp;
+            let entry = sp;
             crate::step::entities::dummy_overlaps_at(host, mem, this, entry, lo, hi)
         }
         Kind::World(World::Ground) => {

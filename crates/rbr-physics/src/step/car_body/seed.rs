@@ -7,9 +7,7 @@ use crate::car_body::setup::{self, SetupCalls};
 use crate::car_body::wiring::{self, WiringCalls};
 use crate::mem::Mem;
 
-use super::Frame;
 use crate::car_body::store::CarStore;
-use crate::step::enter;
 use crate::step::events::Event;
 use crate::step::Host;
 
@@ -85,7 +83,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
 }
 /// `UpdateSeed` on `car` with its control payload's eight words by value; returns eax.
 pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, car: u32, payload: [u32; 8]) -> u32 {
-    enter(host, 0);
+    host.ran_direct();
     let mut calls = Seed { mem: mem.clone(), host };
     super::on_car_in(host, mem, |m| control::apply_control(&mut calls, m, car, payload))
 }
@@ -168,9 +166,8 @@ const MRR_BLOCK: u32 = 0x20;
 /// The asm keeps its wheel loop's counter in the argument's slot, which the loop leaves at 0; nothing reads the
 /// slot, so no word is left there.
 pub(crate) fn update_a720_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u32) {
-    let esp = crate::step::enter(host, 0);
-    let host_frame = super::Frame::new(host, esp);
-    let mut calls = Seeded { mem: mem.clone(), host: &host_frame, car, seed };
+    host.ran_direct();
+    let mut calls = Seeded { mem: mem.clone(), host, car, seed };
     setup::apply_setup(&mut calls, car);
 }
 
@@ -242,8 +239,8 @@ impl WiringCalls for Mrr<'_> {
 /// frames. The seed block is at the original's frame offset, so the block's unset word is the stack's as in the
 /// original.
 fn wire_damage_at(host: &dyn Host, mem: &mut Mem, car: u32) {
-    let esp = enter(host, 0);
-    let frame = Frame::new(host, esp);
-    let mut calls = Mrr { mem: mem.clone(), host: &frame };
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = Mrr { mem: mem.clone(), host };
     wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);
 }

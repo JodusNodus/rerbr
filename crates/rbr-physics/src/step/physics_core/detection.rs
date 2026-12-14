@@ -590,7 +590,10 @@ pub(crate) fn dispatch_detector_vf04(
     detector: u32,
     other: u32,
 ) -> bool {
-    let entry = || { host.ran_direct(); sp };
+    let entry = || {
+        host.ran_direct();
+        sp
+    };
     match target {
         0x5242c0 => {
             let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::GIANT_LOCALS);

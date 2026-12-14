@@ -13,19 +13,18 @@ use crate::mem::Mem;
 use crate::stage::layout::on_stage;
 
 use super::car_calls::{car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
-use super::{on_car_in, Frame};
+use super::on_car_in;
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::layout::car as driveline;
-use crate::step::enter;
 use crate::step::events::Event;
 use crate::step::{physics_core, Ctx, Host};
 use crate::vcu::car as vcu;
 
 /// `CCar::StepEngine` (0x4e9930): the steering and force-feedback step in its profiler scope.
 pub(crate) fn step_controls_at(host: &dyn Host, mem: &mut Mem, car: u32, dt: f32) -> u32 {
-    let esp = enter(host, 0);
-    let host_frame = Frame::new(host, esp);
-    let mut ctx = Ctx { mem: mem.clone(), host: &host_frame };
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut ctx = Ctx { mem: mem.clone(), host };
     physics_core::scope(&mut ctx, esp - 0x14, STEP_ENGINE_SAMPLE, STEP_ENGINE_NAME, esp - 0x2c, |ctx| {
         let mut calls = car_calls_at(ctx.host, &ctx.mem, esp);
         on_car_in(ctx.host, &mut ctx.mem, |m| car::controls::step_controls(&mut calls, m, car, dt));
@@ -64,10 +63,10 @@ impl<S: CarStore> ControlsCalls<S> for Car<'_> {
 
 /// `CCar::Snap9360` (0x4e9360, thiscall, no args) on `car`: the animated replay's car state (`layout::snapshot`).
 fn snapshot_at(host: &dyn Host, mem: &mut Mem, car: u32) {
-    let esp = enter(host, 0);
-    let frame = Frame::new(host, esp);
-    let mut calls = SnapshotHost { mem: mem.clone(), host: &frame, frame: ((esp - 4) & !0xf) - 0xa0 };
-    on_car_in(&frame, mem, |m| layout::snapshot(m, &mut calls, car))
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = SnapshotHost { mem: mem.clone(), host, scratch: ((esp - 4) & !0xf) - 0xa0 };
+    on_car_in(host, mem, |m| layout::snapshot(m, &mut calls, car))
 }
 
 /// Snap9360's frame below its entry: the composed vector at +0x10, the payload at +0x40 (its first 16 bytes the
@@ -75,12 +74,12 @@ fn snapshot_at(host: &dyn Host, mem: &mut Mem, car: u32) {
 struct SnapshotHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
     fn compose_body_into_world(&mut self, _mem: &mut S, car: u32, template: Vec4) -> Vec4 {
-        let (at, out) = (self.frame + 0x20, self.frame + 0x10);
+        let (at, out) = (self.scratch + 0x20, self.scratch + 0x10);
         Vec4::default().store(&mut self.mem, at);
         template.store(&mut self.mem, out);
         super::compose_body_into_world_at(self.host, &mut self.mem, car, at, out);
@@ -102,7 +101,8 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     }
 
     fn update_walked_vector(&mut self, _mem: &mut S, car: u32) {
-        let esp = enter(self.host, 0);
+        self.host.ran_direct();
+        let esp = self.host.call_esp(0);
         crate::step::rigid_body::e43vf64_at(self.host, &mut self.mem, esp, car);
     }
 
@@ -135,11 +135,11 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
 /// `CCar::Vf64x` (0x4e9020): the car's per-step forces composite (`forces.rs`).
 pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
-    let esp = enter(host, 0);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&host_frame, mem, esp);
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = car_calls_at(host, mem, esp);
     let factor = super::drag_factor(host);
-    on_car_in(&host_frame, mem, |m| forces::apply_forces(&mut calls, m, car, factor));
+    on_car_in(host, mem, |m| forces::apply_forces(&mut calls, m, car, factor));
 }
 
 /// The offsets of `Vf6cx`'s buffers in the scratch: the 28-byte brake-wall buffer (`BUF`), which the checkpoint
@@ -331,21 +331,21 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
 /// `CCar::Vf6cx` (0x4ea300): the car's per-step composite (`step.rs`).
 pub(crate) fn step_car_at(host: &dyn Host, mem: &mut Mem, car: u32, dt: f32) {
     assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
-    let esp = enter(host, 0);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&host_frame, mem, esp);
-    on_car_in(&host_frame, mem, |m| step::step_car(&mut calls, m, car, dt));
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = car_calls_at(host, mem, esp);
+    on_car_in(host, mem, |m| step::step_car(&mut calls, m, car, dt));
 }
 
 /// `CCar::Vf98x` (0x4e6dd0, slot 38): the countdown worker (`layout::run_countdown`).
 pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, car: u32) {
-    let esp = enter(host, 0);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = CountdownHost { mem: mem.clone(), host: &host_frame, frame: ((esp - 4) & !0xf) - 0x7c };
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = CountdownHost { mem: mem.clone(), host, scratch: ((esp - 4) & !0xf) - 0x7c };
     let image = mem.clone();
     let residue = Some(crate::step::RESIDUE);
     on_stage(&host.typed(), &image, |line| {
-        on_car_in(&host_frame, mem, |m| layout::run_countdown(m, line, &mut calls, car, residue))
+        on_car_in(host, mem, |m| layout::run_countdown(m, line, &mut calls, car, residue))
     });
 }
 
@@ -353,14 +353,14 @@ pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, car: u32) {
 /// vote's 1 or 0. The probe `a` is the car's position for `MotionProbe` (`car + 0x140`): read through the car's store,
 /// the held solid's.
 fn vote_probe_body(host: &dyn Host, mem: &mut Mem, esp: u32, [a, b, c]: [u32; 3]) -> u32 {
-    let frame = Frame::new(host, esp);
-    let mut calls = SamplerHost { mem: mem.clone(), host: &frame, frame: ((esp - 4) & !0xf) - 0x2c, raw: c };
-    on_car_in(&frame, mem, |m| layout::vote_probe_at(m, &mut calls, a, b))
+    let mut calls = SamplerHost { mem: mem.clone(), host, scratch: ((esp - 4) & !0xf) - 0x2c, raw: c };
+    on_car_in(host, mem, |m| layout::vote_probe_at(m, &mut calls, a, b))
 }
 
 /// `Sampler54A0` on the probes at `args`.
 pub(super) fn vote_probe_at(host: &dyn Host, mem: &mut Mem, args: [u32; 3]) -> u32 {
-    let esp = enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     vote_probe_body(host, mem, esp, args)
 }
 
@@ -369,13 +369,13 @@ pub(super) fn vote_probe_at(host: &dyn Host, mem: &mut Mem, args: [u32; 3]) -> u
 struct SamplerHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
     raw: u32,
 }
 
 impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
     fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
-        let (up_at, down_at) = (self.frame + 0x1c, self.frame + 0xc);
+        let (up_at, down_at) = (self.scratch + 0x1c, self.scratch + 0xc);
         up.store(&mut self.mem, up_at);
         down.store(&mut self.mem, down_at);
         let obj = crate::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
@@ -392,14 +392,14 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
 struct PoseHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
     fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
         assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x180 (respawn car)");
-        let worker = ((self.frame - 12 - 4) & !0xf) - 0x50;
-        let mut calls = WorkerHost { mem: self.mem.clone(), host: self.host, frame: worker };
+        let worker = ((self.scratch - 12 - 4) & !0xf) - 0x50;
+        let mut calls = WorkerHost { mem: self.mem.clone(), host: self.host, scratch: worker };
         layout::respawn_car(mem, &mut calls, car, out, quat);
     }
 }
@@ -409,7 +409,7 @@ impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
 struct WorkerHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
@@ -420,7 +420,7 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     }
 
     fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
-        let (at, out) = (self.frame + 0x20, self.frame + 0x10);
+        let (at, out) = (self.scratch + 0x20, self.scratch + 0x10);
         Vec4::default().store(&mut self.mem, at);
         super::compose_body_into_world_at(self.host, &mut self.mem, car, at, out);
         Vec4::load(&self.mem, out)
@@ -450,25 +450,25 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
 struct CountdownHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
     fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
-        let raw = self.frame + 0x3c;
+        let raw = self.scratch + 0x3c;
         // The vote writes three lanes of its output and the hit's copy reads four: the fourth is the residue
         // (notes/physics.md "Stack residue is behaviour"; it reaches car +0x14c through slot 97).
         self.mem.set_u32(raw + 0xc, crate::step::RESIDUE);
-        let sampler = ((self.frame - 20 - 4) & !0xf) - 0x2c;
-        SamplerHost { mem: self.mem.clone(), host: self.host, frame: sampler, raw }.vote(mem, up, down)
+        let sampler = ((self.scratch - 20 - 4) & !0xf) - 0x2c;
+        SamplerHost { mem: self.mem.clone(), host: self.host, scratch: sampler, raw }.vote(mem, up, down)
     }
 }
 
 impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
     fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
         assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x184 (respawn pose)");
-        let pose = ((self.frame - 16 - 4) & !0xf) - 0xc0;
-        let mut calls = PoseHost { mem: self.mem.clone(), host: self.host, frame: pose };
+        let pose = ((self.scratch - 16 - 4) & !0xf) - 0xc0;
+        let mut calls = PoseHost { mem: self.mem.clone(), host: self.host, scratch: pose };
         let sample = Vec3 { x: sample.x, y: sample.y, z: sample.z };
         let b_w = f32::from_bits(crate::step::RESIDUE);
         layout::respawn_pose(mem, &mut calls, car, sel, sample, b_w);
@@ -483,7 +483,7 @@ impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
     }
 
     fn start_window(&mut self, _mem: &mut S, car: u32) {
-        crate::step::entities::dispatch::init_pass(self.host, &mut self.mem, self.frame - 8, car);
+        crate::step::entities::dispatch::init_pass(self.host, &mut self.mem, self.scratch - 8, car);
     }
 }
 
@@ -498,7 +498,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn flow_holds(&mut self, obj: u32) -> u32 {
-        crate::step::enter(self.host, 0);
+        self.host.ran_direct();
         self.mem.flow_holds(obj)
     }
 
@@ -516,7 +516,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn damage_test(&mut self, obj: u32) -> u32 {
-        crate::step::enter(self.host, 0);
+        self.host.ran_direct();
         car::damage::drivable(&self.mem, obj) as u32
     }
 
@@ -553,14 +553,14 @@ impl RetireCheckCalls for Car<'_> {
 
 /// `CCar::Update9AF0` (thiscall `(arg)`), the car's per-step signal emitter, run on its entry `esp`.
 fn check_retire_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, arg: u32) {
-    let frame = Frame::new(host, esp);
-    let mut calls = car_calls_at(&frame, mem, esp);
-    on_car_in(&frame, mem, |m| retire::check_retire(&mut calls, m, car, arg));
+    let mut calls = car_calls_at(host, mem, esp);
+    on_car_in(host, mem, |m| retire::check_retire(&mut calls, m, car, arg));
 }
 
 /// `Update9AF0` on `car`.
 fn check_retire_at(host: &dyn Host, mem: &mut Mem, car: u32, arg: u32) {
-    let esp = enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     check_retire_body(host, mem, esp, car, arg);
 }
 
