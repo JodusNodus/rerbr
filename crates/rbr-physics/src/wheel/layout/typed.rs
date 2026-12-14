@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use super::fields::{CAR, DAMAGE, DEF, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
+use super::fields::{CAR, DAMAGE, DEF, RAY_BLOCK_WORDS, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
 use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
@@ -102,8 +102,21 @@ wheel_state! {
         car_force @ 0x9F0: Vec4,
         car_scratch @ 0xA00: Vec4,
         car_scratch_word @ 0xA10: u32,
+        /// The carcass edges (`Blend4`'s outputs: the world hub moved along the world axle by half the carcass
+        /// width, minus at `+0xa20`, plus at `+0xa40`; their copies are `carcass_edge_minus_copy`/`plus_copy`).
+        carcass_edge_minus @ 0xA20: Vec4,
+        /// The hub in the world (`M3DD30`'s compose of the hub position), the centre ray's start.
+        world_hub @ 0xA30: Vec4,
+        carcass_edge_plus @ 0xA40: Vec4,
         /// The spin rate the step stores (the drive's).
         spin_rate @ 0xA50: f32,
+        /// The hub's velocity in the world (`M3DD30`): the car's velocity at the hub plus the strut's along the
+        /// knuckle.
+        hub_velocity @ 0xA60: Vec4,
+        /// The wheel axle in the world (`M3DD30` through the car; lane 3 keeps its old value).
+        world_axle @ 0xA70: Vec4,
+        /// The ground probe's direction (`M3DD30`: the matrix's third row through the car, negated).
+        probe_direction @ 0xA80: Vec4,
         /// The world axle across the probe direction (the probe's, lanes 0 to 2).
         frame_axis @ 0xA90: Vec4,
         /// The contact distance (the probe's).
@@ -113,6 +126,11 @@ wheel_state! {
         last_tags @ 0xC04: [u32; 3],
         /// The steering walk's output (`M3AEF0`).
         walk_out @ 0xC10: Vec4,
+        /// The ground probe's three ray blocks (`M3D520`'s casts into them, `M3D460`'s per-block update): the
+        /// centre ray's (`+0xc20`), the minus edge's (`+0xc90`) and the plus edge's (`+0xd00`).
+        ray_centre @ 0xC20: [u32; RAY_BLOCK_WORDS],
+        ray_edge_minus @ 0xC90: [u32; RAY_BLOCK_WORDS],
+        ray_edge_plus @ 0xD00: [u32; RAY_BLOCK_WORDS],
         /// The two sector values (`Unk96e0`).
         sector_values @ 0xD70: [f32; 2],
         /// The sweep's residue and the ground body (the probe's).

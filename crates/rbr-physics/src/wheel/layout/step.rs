@@ -3,9 +3,8 @@
 use super::fields::{
     BLEND_OPS, DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT,
     DEF_FLAGS, DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
-    DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, HUB_VELOCITY, MATRIX_ROW_1, MATRIX_ROW_2, PROBE_DIRECTION, STRUT,
-    STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK,
-    WORLD_AXLE, WORLD_DEF, WORLD_HUB,
+    DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, MATRIX_ROW_1, MATRIX_ROW_2, STRUT, STRUT_INNER_BUMP_POS,
+    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK, WORLD_DEF,
 };
 use super::refresh_pose::{hub_path, DEF_IS_STEERED};
 use super::store::WheelStore;
@@ -196,10 +195,12 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let row1 = solid3(mem, this + MATRIX_ROW_1);
     let world_hub = calls.world_compose(car, this);
     let root = mem.u32(ROOT_IDENTITY);
-    car_walk(calls, car, row2, root).scale(-1.0).store(mem, this + PROBE_DIRECTION);
-    mem.set_solid_vec4(this + WORLD_AXLE, car_walk(calls, car, mem.get(this, slot::axle), root));
+    mem.set(this, slot::probe_direction, car_walk(calls, car, row2, root).scale(-1.0));
+    // The world axle's three lanes (lane 3 keeps its value, as the asm's three-lane store leaves it).
+    let walked_axle = car_walk(calls, car, mem.get(this, slot::axle), root);
+    mem.set(this, slot::world_axle, Vec4 { w: mem.get(this, slot::world_axle).w, ..walked_axle });
     calls.carcass_edges(this, world_hub);
-    world_hub.store(mem, this + WORLD_HUB);
+    mem.set(this, slot::world_hub, world_hub);
     let spin = calls.spin_rate(car, mem.load_index(this));
     mem.set(this, slot::spin_rate, spin);
 
@@ -247,7 +248,7 @@ fn ground_contact<S: WheelStore>(
     let s = mem.get(this, slot::strut_velocity);
     // The cross leaves the fourth lane as the stack had it (0.0), and the last sum runs over four.
     let hub_vel = (knuckle_world.xyz().scale(s) + hub_lin).extend(knuckle_world.w * s + 0.0);
-    hub_vel.store(mem, this + HUB_VELOCITY);
+    mem.set(this, slot::hub_velocity, hub_vel);
     calls.init_sub_block();
 
     // The hub's velocity against the ground body's at the contact, when there is one (three lanes: the fourth is
@@ -267,7 +268,7 @@ fn ground_contact<S: WheelStore>(
         debug_words: mem.get(this, slot::last_tags),
         copy_debug_words: crate::tyre::layout::load_step_flag(mem.mem()),
         normal: probe.normal,
-        axle: Vec4::load(mem, this + WORLD_AXLE),
+        axle: mem.get(this, slot::world_axle),
         velocity,
         contact_point: probe.point,
         torque_in: Vec4::default(),
@@ -383,7 +384,6 @@ fn spring_and_slip<S: WheelStore>(
         let v = v * mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack);
         calls.add_steer_torque(car, v);
         calls.steer_torque(&|| {
-            let at = |at: u32| mem.f32s::<3>(at);
             let lanes = |v: Vec3| [v.x, v.y, v.z];
             SteerTorque {
                 wheel: wheel_index,
@@ -392,7 +392,7 @@ fn spring_and_slip<S: WheelStore>(
                 torque: lanes(hub_torque),
                 arm: lanes(arm),
                 strut_dir: [dir.x, dir.y, dir.z],
-                axle: [lanes(mem.get(this, slot::axle).xyz()), at(this + WORLD_AXLE)],
+                axle: [lanes(mem.get(this, slot::axle).xyz()), lanes(mem.get(this, slot::world_axle).xyz())],
                 travel: [lanes(mem.get(this, slot::neg_knuckle_z).xyz()), lanes(contact.knuckle_world.xyz())],
                 normal: lanes(contact.normal.xyz()),
                 gain: mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack),

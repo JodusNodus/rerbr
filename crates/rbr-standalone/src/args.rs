@@ -1519,6 +1519,7 @@ mod tests {
                 spec: None,
                 model: Some(PathBuf::from("/R/Cars/evo/evo.sgc")),
                 bank: Some(PathBuf::from("B")),
+                volumes: None,
                 key: Some("rsf-24".into()),
                 skin: None,
             }

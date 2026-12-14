@@ -60,7 +60,7 @@ pub use damage_handler::{
     break_lamps_kind_6, cap_clutch, chip_windshield, crack_windshield, damage_radiator, damage_rand,
     drain_oil_pressure, engine_gate, fail_brake_circuit, fail_differential, fail_driveshaft, fail_hydraulics,
     fail_starter, fail_water_pump, grow_cooling_wear, impact_scale, leak_oil_cooler, ring_store, second_zero,
-    set_body_state, wear_gearbox, zone_scaled, DamageHitCalls, ImpactCalls,
+    set_body_state, wear_gearbox, zone_scaled, DamageHitCalls, ImpactCalls, DAMAGE_PAYLOAD_WORDS,
 };
 pub use lamps::lamp_words;
 pub use offsets::{

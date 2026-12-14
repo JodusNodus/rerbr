@@ -763,17 +763,6 @@ fn setup_flags(mem: &Mem, setup: u32) -> SetupFlags {
     }
 }
 
-/// The request packet at `at`.
-pub fn packet(mem: &Mem, at: u32) -> Packet {
-    Packet {
-        pedals: Pedals { throttle: mem.f32(at), brake: mem.f32(at + 0x04), handbrake: mem.f32(at + 0x08) },
-        fixed_clutch: mem.f32(at + 0x0c),
-        carried_word: mem.u32(at + 0x10),
-        flags: mem.u8(at + 0x14),
-        value: mem.u32(at + 0x18),
-    }
-}
-
 /// Where a unit's typed state lives in the image: its scratch, and the definition and state the scratch points at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VcuImage {

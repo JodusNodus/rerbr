@@ -77,7 +77,7 @@ pub fn solid_sleep<S: RigidStore + EntityListStore + crate::rigid_body::layout::
 pub trait VerySoftHost {
     /// The body's slot 0 (`CEntity::Vf00`, 0x519950, for every object so far: it reads the name). Its result is not
     /// used.
-    fn entity_name(&mut self, mem: &Mem, sp: u32, this: u32) -> Result<(), HostUnavailable>;
+    fn entity_name(&mut self, mem: &Mem, this: u32) -> Result<(), HostUnavailable>;
     /// `CEntity::E43Vf158` (0x519aa0), the entity's part of slot 86: a parentless entity is filed again, otherwise the
     /// parent's slot 86 runs.
     fn entity_refile(&mut self, mem: &mut Mem, sp: u32, this: u32) -> Result<(), HostUnavailable>;
@@ -94,7 +94,7 @@ pub fn solid_soften<S: RigidStore>(
 ) -> Result<u32, HostUnavailable> {
     let mut body = store.body(this);
     if body.parent == 0 {
-        host.entity_name(store.mem(), frame - 0x10, this)?;
+        host.entity_name(store.mem(), this)?;
         sleep::become_very_soft(&mut body);
     } else {
         body.sleep_armed = 0;

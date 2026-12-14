@@ -5,7 +5,6 @@
 use crate::mem::Mem;
 use crate::rigid_body::host::{EntityWalkHost, HostUnavailable};
 use crate::rigid_body::rotation::MulHost;
-use crate::rigid_body::store::RigidStore;
 
 use crate::entities::layout::Entities;
 use crate::rigid_body::layout::SolidView;
@@ -26,7 +25,7 @@ pub(crate) use contact::{contact_vote_at, e43vf70_at};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 pub(crate) use pose::e43vf6c_at;
 pub(crate) use slots::{
-    clamp_velocity_along_at, dot_products_at, e43vf74_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at, vf85_at,
+    clamp_velocity_along_at, dot_products_at, e43vf74_at, probe_ground_at, solid_impulse_at, vf20_jump_at, vf85_at,
 };
 use slots::{
     e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at, quat_transform_rows_at,
@@ -76,7 +75,6 @@ pub(crate) fn held_entities(host: &dyn Host) -> Ref<'_, Entities> {
 pub const VF20_JUMP: u32 = 0x529200;
 pub const VF16_HELPER: u32 = 0x52b6d0;
 pub const VF17X: u32 = 0x529a50;
-pub const E43VF74: u32 = 0x529ea0;
 pub const E43VFAC: u32 = 0x52ad40;
 pub const E43VFB0: u32 = 0x52add0;
 pub const E43VFA4: u32 = 0x52b110;
@@ -84,7 +82,6 @@ pub const E43VFA8: u32 = 0x52b1f0;
 pub const E43VFB4: u32 = 0x52b2e0;
 pub const E43VFB8: u32 = 0x52b380;
 pub const E43VFBC: u32 = 0x52aec0;
-pub const E43VF70: u32 = 0x529340;
 pub const E43VF64: u32 = 0x52cb20;
 pub const E43VF6C: u32 = 0x52cc30;
 pub const E43VFA0: u32 = 0x52ad10;
@@ -117,11 +114,6 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
             vf17x_at(host, mem, this);
             Some(0)
         }
-        E43VF74 => {
-            let torque = with_solids(host, mem, |s| s.row(args[0]));
-            e43vf74_at(host, mem, this, torque);
-            Some(0)
-        }
         E43VFAC => {
             transform_rows_at(host, mem, this, args[0], args[1]);
             Some(0)
@@ -144,10 +136,6 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
         E43VF6C => {
             e43vf6c_at(host, mem, sp, this, f32::from_bits(args[0]));
             Some(0)
-        }
-        E43VF70 => {
-            let force = with_solids(host, mem, |s| s.row(args[0]));
-            Some(e43vf70_at(host, mem, this, force))
         }
         E43VF64 => {
             let esp = crate::step::enter(host, sp);

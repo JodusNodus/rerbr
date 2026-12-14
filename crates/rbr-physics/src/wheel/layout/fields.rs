@@ -202,6 +202,8 @@ pub const CAR_SCRATCH_WORD: u32 = 0xA10;
 // The ground probe's three ray blocks (`M3D520`, 0x70 bytes each): the centre ray's from the world hub, and the two edge
 // rays' from the carcass edges. A block's `+0x10` takes the 16 hit words of a cast (`physics_core::layout`'s edge result:
 // the point, the normal, 1.0, 0.0, the hit's two words and its distance).
+/// A ray block's words: 0x70 bytes.
+pub const RAY_BLOCK_WORDS: usize = 0x70 / 4;
 /// The centre ray's block (`+0xc20`).
 pub const RAY_CENTRE: u32 = 0xC20;
 /// The block of the ray from `CARCASS_EDGE_MINUS` (`+0xc90`).

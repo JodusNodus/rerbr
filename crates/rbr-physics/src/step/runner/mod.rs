@@ -309,7 +309,7 @@ impl Runner {
             let mut mem = self.lend();
             let regs = Regs { ecx: car, esp: sp, ..Default::default() };
             self.with_frame(0x4ea720, &regs, || {
-                crate::step::car_body::update_a720_at(self.host(), &mut mem, sp, car, seed);
+                crate::step::car_body::update_a720_at(self.host(), &mut mem, car, seed);
             });
             self.give_back(mem);
             self.run_depth.fetch_sub(1, Ordering::Relaxed);

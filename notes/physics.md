@@ -181,7 +181,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 | `TweakStore` | `ntweak/store.rs` | `Mem` (`ntweak/layout/mod.rs`) |
 | `CollisionStore` (by address; every method defaults to the image's) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`), `CollisionView` (`layout/typed.rs`, the held words only) |
 
-- Retired from the image (the struts, the VCU, the tyres, the drive and the engine): a subsystem whose
+- Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels and the collision's boot state): a subsystem whose
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it;
   `lower_boot` still writes the struts', the drive's and the engine's words while `Runner::construct`'s scoped
   lifts build the image). Under
@@ -211,7 +211,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   breaks); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
-  vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
+  vtable slots and NGP wrappers, the signal emits, sin/cos, the boot transforms). The point velocity, the table
+  lerp's sector pick, the blend coefficients, the segment/box queries (centre and half extents as values) and the
+  tyre-particle payload (built as a value, its unwritten lanes `RESIDUE`) run with values; the probe's kernel
+  collect, edge tests and sweep still stage below its frame. The
   probe and its callees now go direct: the table lerp, the blend (the tyre's `BlendTable` plus the blend ops), the
   contact pick, the ray block and refresh, the spin cross, the carcass edges, the edge forces, the top mount, the
   hub torque, the world compose and to-world, the mesh ray, the box and segment tests, the edge sweep and the
@@ -266,7 +269,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   `Collide6000Host`) hold the frames. The countdown fills its vote's output lane 3 with the residue (it reaches car
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
   (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. The timekeeper record/update, the graph pushes, the gear request and gate tests, the body compose/to-world/edge adds, the seed nop and the car slot-12 getters run directly with no stack words. Still by
-  address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
+  address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike), and the seed. The car entries (the step, forces and controls, the members, the transforms, the assist and retire) take no caller's `sp`: each derives its frame from the host's call below its running frame, and the assist/retire models take their code and seed block as values (the block's words 0 and 7 are the residue 0; the binding stages them for the seed port).
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
   `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
@@ -395,7 +398,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   place on held state (`collision::call_grid`; `SyncGrid` declines only over 127 edges, `M6610` only a one-point
   source). `CellLinks` (`collision/layout/cell_links.rs`, beside `CellTable`) holds the cells' lists and bodies' cell
   links as records of three words (next or first, previous or last, the cell or the count) from their first write,
-  keyed by address, lowered where they differ from the image; the list code is `car_body::links::Links` (`HeldLinks`)
+  keyed by address (the boot's are the typed state's alone, those filed later lowered where they differ from the image); the list code is `car_body::links::Links` (`HeldLinks`)
   in the original's write order (`CBodyLink::Unlink`/`CLink::Unlink`, `MoveToCell`, `CCar::AppendA980`). Registration
   (`LookupTwin` + `AppendA980`) is `collision::register_cell_direct`; `E45_M40C0` returns its four cells as values
   (`collision::box_cells_direct`), `E45_M46A0`'s best hit is a value (`sweep_edges_of`) but its out-pointer result
@@ -412,12 +415,12 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks`; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarVcu::image_words`) | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet (boot constructors and the boot image only) |
 | Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures; not lowered (the image keeps its boot words; the frame record lays the state words over from `TyreImage::state_image_words`, the state object sitting in the wheel's bytes) | setup, pointers; the callers' words (`Locate`, `TyreClamp`, the friction curve, getters) |
 | Stage, `stage::typed::Stage` (read only, `Arc`) | drive line, material table, sheets | collision system and copies, `.col` tree, mesh grids, water meshes (heap graphs, per-query scratch) |
-| Wheels, `wheel::layout::Wheel` (field at a time) | refresh and axes pose, walk, probe, sectors, ground copies, spin, forces, flags, four reals' dirty words and values, knuckle axis, axle row, car force and scratch sums, last tag blend; not lowered and retired from the image (the image keeps its boot words; the frame record lays the owned words over from `CarTyped::image_words`; `tyre_probe_image` lowers them for a capture through the raw image) | pointers, damage record, reals' other header words; the probe's world words (the ray blocks, the world hub, axle across, probe direction, the hub velocity, the carcass edges) and NGP's strut words: the probe's callees (`mesh_ray_query`, the sweep, `collect_entities`) read and write them at their wheel addresses, so they stay on the image with the step's frame scratch |
+| Wheels, `wheel::layout::Wheel` (field at a time) | refresh and axes pose, walk, probe, sectors, ground copies, spin, forces, flags, four reals' dirty words and values, knuckle axis, axle row, car force and scratch sums, last tag blend; not lowered and retired from the image (the image keeps its boot words; the frame record lays the owned words over from `CarTyped::image_words`; `tyre_probe_image` lowers them for a capture through the raw image) | pointers, damage record, reals' other header words and NGP's strut words. The probe's world words (the ray blocks, the world hub, axle across, probe direction, the hub velocity, the carcass edges) are typed fields now: their callees that still take addresses (`mesh_ray_query`'s segment and record, the sweep's and the edge sweep's segments, the kernel collect's centre and half extents) stage the values in the probe's frame scratch in the binding |
 | Drive, `engine_driveline::layout::DriveTyped` (`RefCell`, per access) | lanes, pair, pack, bias, gear steps; locks, gains, ring, clutch and pair matrices, gear fields, wheel blocks; the state's car word, the worker step matrix/vector and the MatVec solution; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarDrive::image_words`) | definition, damage block (its functors, incl. the per-gear scale words), pointers |
 | Engine, `engine_driveline::layout::EngineTyped` (`RefCell`, per word; a word store via `word_of`) | crank, pedal, heat, stall, misfire; radiator, coolant, turbo, boost, dampers, intake, cut flags, torque terms; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarEngine::image_words`) | option block (damage handler's, NGP's wrapper writes it), roll table and seed, `EngineNoise` payload (listeners read it at its address; the misfire output word stays with it, written through the view) |
 | Car's own, `car_body::layout::CarState` (field at a time) | control update and kept controls, contact times, value cells (`CarStore::cell`), speeds, respawn, overload, assistance; not lowered (the image keeps its boot words, retired and gate-poisoned; the frame record lays the owned words over from `CarOwn::image_words`; the tyre probe reads the forward speed from the typed car) | pointers, parts, damage handler, cell headers (`SetDirty`), `+0xaa0`/`+0xac0`, `+0x1600`/`+0x1610` (hinged bodies read them at their address) |
 | Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals; not lowered after boot (`lower_boot` only) and retired from the image (gate-poisoned permanently; no frame-record overlay: its words lie outside the car and wheel spans; `step::read::clock` reads it) | pointers, the counter's NTweak header, the solver and its event list |
-| Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
+| Collision, `collision::layout::CarCollision` | solver counts, all 64 contact and 64 offset rows, car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`), `CellLinks`' records the boot filed; not lowered after boot (retired and gate-poisoned: `CarCollision::retired`; `lower_boot` writes them while the boot constructs; the frame record lays the held link records over from the typed state, `CarCollision::image_words` — the bodies' links at `+0x160` are the collision words inside its car and wheel spans). Lowered still: the events' body and partner words and the links filed after the boot (their words are in no retired range) | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
 | Definitions, `store::defs::Defs` (read only, watched) | `DefBlocks` (the bytes of the car's, each wheel's and the physics definition's flags word, read once after `ngp_init`, served by `Mem::def_word`), the decoded strut `Definition`, `TyreDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`; NGP's per-car `.data` floats and the settings and game words a step reads (`ngp::layout::address::CarTuning`, read once after `ngp_init`, watched) | NGP's step-written words (the atmosphere's `10171adc`/`ad8`/`ae0`/`67c8..67d0`, the drag factor `1017147c`), its tables and rings (`10176xxx`), the settings and game objects' contents; step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`: masked out of the blocks), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
 | Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid in `Entities`, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
 | Entity lists, `entities::layout::Entities` (per entity: six list words, one search with the solid's) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10/+0x14/+0x18) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
@@ -428,8 +431,8 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 - Borrow per access, never over a host call, where runs re-enter through the host (drive, engine, wheel, car, core);
   struts and tyres borrow per run. No lift or lower inside a step: image round trips around nested runs broke
   orderings (the force pass after `MB560`'s copy, `E43Vf70` after `E43Vf60`).
-- Lazy for large state: lift on touch (collision rows) or leave on the image (the exhaust table's lift cost +0.76 % a
-  step, an eager event pool +23.9 %).
+- Lazy for large state: leave on the image (the exhaust table's lift cost +0.76 % a step, an eager event pool
+  +23.9 %). A retired subsystem holds all of it (the collision's 128 rows), never lifts on touch.
 - Values over pointers: entries take the callers' blocks as values and return outputs the binding writes after
   (`RigidStore::contact_input` takes a `Contact`); a pointer into the subsystem's own words keeps its write.
 - Readers at an address (NGP's wrappers, hinged bodies, `CopyFrom`) show only under poison, rarely in the drive: each
@@ -447,8 +450,12 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   watched, not poisoned: a write panics (`Mem::watch_writes`).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
   step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
-  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors by their table
-  address (`damage_ops::functor_at`, only the speech functor still by address). Their bindings are deleted (42).
+  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors through a Rust
+  enum dispatch (`damage_ops::functor_at`'s match of table addresses to variants; the speech functor's ring store
+  runs on the held car). The control seed takes the payload's eight words by value (the neutral block is a word
+  array in the model) and the damage emits take their payloads by value; `apply_control`, `apply_impact`,
+  `ring_store` and `impact_scale` run on the held car in their bindings, so `CarStore`/`CarFields` on `Mem` has no
+  step-time user left (boot construction and tests still instantiate it). Their bindings are deleted (42).
 - A slice replaces, it does not add beside: one path, not a second next to the first; one encoder per layout,
   shared by the lowering and the frame record's words, never a second offset table; what it makes dead goes in the
   same slice. A diff that is mostly additions states why.
@@ -467,9 +474,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
   state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
   build against itself is the same.
-- `scripts/same-build.sh [BASE_REV]`: same-image on the five full drives plus presentation's reads on two (each
-  picture's field hashes, `RBR_PICTURE_HASH`; telemetry; steer breakdown; events) against BASE_REV's build (default
-  main). The check for a refactor: the gate alone missed dropped HUD and race-flow events (2026-12-09).
+- `scripts/same-build.sh [BASE_REV]`: presentation's reads on two full drives (each picture's field hashes, `RBR_PICTURE_HASH`; telemetry; steer breakdown; events) against BASE_REV's build (default
+  main). The check for a refactor: the gate alone missed dropped HUD and race-flow events (2026-12-09). The image is
+  no longer compared there (2026-12-14: retired words keep their boot values by design); same-image does it on demand.
 - `scripts/frame-reads.py` on a `frame-reads` build's dump (`--features rbr-physics/frame-reads`,
   `RBR_FRAME_READS=FILE`, `RBR_FRAME_READS_OWNERS=ADDR,...`): who writes and reads each word of a binding's stack
   frame, by native call path, and for a read where its value came from (`stale`: no write of this run). The map for

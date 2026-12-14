@@ -25,7 +25,7 @@ pub fn name(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn pre_step(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32, dt: f32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::Car) => {
-            crate::step::car_body::refresh_edge_at(host, mem, call_sp, entity, dt.to_bits());
+            crate::step::car_body::refresh_edge_at(host, mem, entity, dt.to_bits());
         }
         Kind::Body(Body::Wheel) => crate::step::wheel::clear_and_forward_at(host, mem, entity, dt.to_bits()),
         Kind::Body(Body::CarBody) | Kind::World(_) => {
@@ -66,7 +66,7 @@ pub fn init_pass(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
 pub fn post_contact(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::Car) => {
-            crate::step::car_body::reset_scratch_and_dispatch_at(host, mem, call_sp, entity);
+            crate::step::car_body::reset_scratch_and_dispatch_at(host, mem, entity);
         }
         Kind::Body(Body::Solid | Body::Hinged | Body::Mounted) => {
             crate::step::rigid_body::scratch_reset_after_entity_at(host, mem, call_sp, entity);
@@ -102,7 +102,7 @@ pub fn force_input(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
 /// Slot 0x64, the force-to-acceleration pass.
 pub fn force_to_accel(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
     match kind_of(mem, entity) {
-        Kind::Body(Body::Car) => crate::step::car_body::apply_forces_at(host, mem, call_sp, entity),
+        Kind::Body(Body::Car) => crate::step::car_body::apply_forces_at(host, mem, entity),
         Kind::Body(Body::Hinged) => {
             super::hinge::sim_ead0_at(host, mem, call_sp, entity);
         }
@@ -120,7 +120,7 @@ pub fn force_to_accel(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32)
 /// Slot 0x6c, the integration pass.
 pub fn integrate(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32, dt: f32) {
     match kind_of(mem, entity) {
-        Kind::Body(Body::Car) => crate::step::car_body::step_car_at(host, mem, call_sp, entity, dt),
+        Kind::Body(Body::Car) => crate::step::car_body::step_car_at(host, mem, entity, dt),
         Kind::Body(Body::Hinged) => {
             super::hinge::sim_f950_at(host, mem, call_sp, entity, dt);
         }
@@ -137,7 +137,7 @@ pub fn integrate(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32, dt: 
 pub fn child_walk(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32, dt: f32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::Car) => {
-            crate::step::car_body::step_controls_at(host, mem, call_sp, entity, dt);
+            crate::step::car_body::step_controls_at(host, mem, entity, dt);
         }
         Kind::Body(Body::Wheel) => {
             crate::step::wheel::hook_at(host, mem, call_sp, entity, dt.to_bits());
@@ -153,10 +153,10 @@ pub fn child_walk(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32, dt:
 pub fn refresh_state(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::Car) => {
-            crate::step::car_body::car_vf40x_at(host, mem, call_sp, entity);
+            crate::step::car_body::car_vf40x_at(host, mem, entity);
         }
         Kind::Body(Body::CarBody) => {
-            crate::step::car_body::body_vf40x_at(host, mem, call_sp, entity);
+            crate::step::car_body::body_vf40x_at(host, mem, entity);
         }
         Kind::Body(Body::Wheel) => {
             crate::step::wheel::refresh_solid_at(host, mem, entity);
@@ -193,7 +193,7 @@ pub fn wake(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
 /// Slot 0x158, refile or soften: the car's name and soften, the solid's soften, or the entity's parent forwarding.
 pub fn refile(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) -> u32 {
     match kind_of(mem, entity) {
-        Kind::Body(Body::Car) => crate::step::car_body::vf158x_at(host, mem, call_sp, entity),
+        Kind::Body(Body::Car) => crate::step::car_body::vf158x_at(host, mem, entity),
         Kind::Body(Body::CarBody) | Kind::World(_) => {
             crate::step::physics_core::entity_vf158_at(host, mem, call_sp, entity)
         }
