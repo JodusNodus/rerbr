@@ -382,12 +382,13 @@ impl CollisionTyped {
             )
         };
         // The solver's live events registered from the image's words at the lift (the only moment they are read
-        // there): every later event is recorded at its initialisation, and released ones are dropped.
+        // there): every later event is recorded at its initialisation, and released ones are dropped. The count
+        // word is the list's length (the passes drain exactly that many), so the walk is exactly it.
         let mut events = HashMap::new();
         if image.solver != 0 {
             let count = mem.u32(image.solver + SOLVER_EVENT_COUNT) as usize;
             let mut event = mem.u32(image.solver + SOLVER_EVENTS);
-            for _ in 0..count.max(1) {
+            for _ in 0..count {
                 if event == 0 {
                     break;
                 }
@@ -444,11 +445,6 @@ impl CarCollision {
         CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
     }
 
-    /// Writes nothing: the collision state a step holds is the only copy (the events' body and partner words and
-    /// the cell links' records included, [`CarCollision::retired`]); [`CarCollision::lower_boot`] writes at boot
-    /// construction, while the image is still being built. Kept for the store's uniform lowering call.
-    pub fn lower(&self, _mem: &mut Mem, _entities: &Entities) {}
-
     /// The heap events' entity words to the image, at boot construction only (the pool events' words are never
     /// written: retired from their prefill).
     fn lower_heap_events(&self, mem: &mut Mem, entities: &Entities) {
@@ -465,7 +461,7 @@ impl CarCollision {
         }
     }
 
-    /// [`CarCollision::lower`] plus everything the boot owns, while the boot construction's scoped frames build the
+    /// Everything the boot owns, while the boot construction's scoped frames build the
     /// image (the cell table, every link record, the counts, the rows and the grids' bytes).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.cells.lower(mem);
@@ -539,9 +535,15 @@ impl CarCollision {
     }
 
     /// The event record at `event`'s body and partner held as `EntityId`s: registered at the lift (the solver's
-    /// live list) or at the event's initialisation, dropped at its release. An event never registered holds no refs.
+    /// live list) or at the event's initialisation, dropped at its release. A miss is a missed registration, not a
+    /// zero: the image's word is retired and cannot back it up.
     pub fn event_entities(&self, event: u32) -> EventEntities {
-        self.typed.borrow().events.get(&event).copied().unwrap_or_default()
+        *self
+            .typed
+            .borrow()
+            .events
+            .get(&event)
+            .expect("an event is registered at the lift or its initialisation")
     }
 
     /// The solid of `event` at `at` (`0xa0` body or `0x98` partner), resolved through the held `EntityId` table;
