@@ -279,14 +279,10 @@ pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, probe
 }
 
 /// [`vote_probe`] as the motion probe calls it: the probe at `a` (the car's position, through the solids' store);
-/// on a hit `b` takes the hit. Returns 1 on a hit, else 0.
-pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32, b: u32) -> u32 {
+/// the hit on a hit.
+pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32) -> Option<Vec4> {
     let probe = solid_vec4(mem, a);
-    let Some(hit) = vote_probe(mem, calls, probe) else {
-        return 0;
-    };
-    hit.store(mem, b);
-    1
+    vote_probe(mem, calls, probe)
 }
 
 /// `CCar::Vf98x` (0x4e6dd0, thiscall, no args) (name ours). With the countdown `+0x15e4` at zero (ordered; NaN is not zero): the

@@ -205,10 +205,7 @@ impl ProbeCalls for Car<'_> {
     }
 
     fn sample_surface(&mut self, car: u32) -> Sample {
-        let big = self.scratch + 0x30;
-        let small = self.scratch + 0x40;
-        let found = super::step::vote_probe_at(self.host, &mut self.mem, [car + 0x140, big, small]);
-        Sample { found, first: self.mem.u32(big + 0x44), second: self.mem.u32(big + 0x48) }
+        super::step::sample_surface_at(self.host, &mut self.mem, car, self.scratch + 0x30)
     }
 }
 
