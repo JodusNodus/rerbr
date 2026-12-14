@@ -25,7 +25,7 @@ pub(crate) use contact::{contact_vote_at, e43vf70_at};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 pub(crate) use pose::e43vf6c_at;
 pub(crate) use slots::{
-    clamp_velocity_along_at, dot_products_at, e43vf74_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at, vf85_at,
+    clamp_velocity_along_at, dot_products_at, e43vf74_at, probe_ground_at, solid_impulse_at, vf20_jump_at, vf85_at,
 };
 use slots::{
     e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at, quat_transform_rows_at,

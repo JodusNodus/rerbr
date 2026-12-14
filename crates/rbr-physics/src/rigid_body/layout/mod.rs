@@ -16,7 +16,7 @@ pub use crate::rigid_body::solid_contacts::{
     contact_vote, contact_worker, impulse_tail, ring_append, ContactOut, ImpulseTailCalls,
 };
 pub use crate::rigid_body::solid_rows::{
-    body_rotate_rows, clamp_velocity_along, def_flag, fold_body_rows, point_velocity, quat_diff_body_rows,
+    body_rotate_rows, clamp_velocity_along, def_flag, fold_body_rows, point_velocity_at, quat_diff_body_rows,
     quat_plus_body_rows, quat_transform_body_rows, response_combine_at, rows_to_body, scale_add_rows,
     solid_inverse_mass, solid_response, transform_body_rows, transform_body_rows3,
 };

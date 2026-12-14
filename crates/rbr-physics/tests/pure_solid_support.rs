@@ -22,11 +22,11 @@ fn point_velocity_is_the_cross_with_w_plus_the_velocity_in_three_lanes() {
     }
     mem.set_f32(out + 0xC, 7.0);
 
-    layout::point_velocity(&mut mem, body, point, out);
+    let point = rbr_physics::math::vec::Vec4 { x: 2.0, y: 2.0, z: 3.0, w: 0.0 };
+    let v = layout::point_velocity_at(&mem, body, point);
 
     // (point - pos) = (1, 0, 0); (1, 0, 0) x (0, 0, 1) = (0, -1, 0); plus the velocity.
-    assert_eq!([mem.f32(out), mem.f32(out + 4), mem.f32(out + 8)], [0.5, -0.75, 0.125]);
-    assert_eq!(mem.f32(out + 0xC), 7.0, "the fourth lane is not written");
+    assert_eq!([v.x, v.y, v.z], [0.5, -0.75, 0.125]);
 }
 
 #[test]

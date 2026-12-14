@@ -65,12 +65,12 @@ pub fn solid_inverse_mass(store: &impl RigidStore, this: u32) -> f32 {
     store.inverse_mass(this)
 }
 
-/// `out` = `(point - pos) x w + v`, the velocity of the point at `point` on the body. The first three lanes of each
-/// are read and `out`'s are written (its fourth is not).
-pub fn point_velocity<S: RigidStore>(store: &mut S, this: u32, point: u32, out: u32) {
+/// `(point - pos) x w + v`, the velocity of `point` (a value) on the body: three lanes, as the address form read
+/// and wrote them.
+pub fn point_velocity_at<S: RigidStore>(store: &S, this: u32, point: Vec4) -> crate::math::vec::Vec3 {
     let motion = store.motion(this);
-    let d = store.vec3(point) - motion.position;
-    store.store_vec3(out, d.cross3(motion.angular_velocity) + motion.linear_velocity);
+    let d = point.xyz() - motion.position;
+    d.cross3(motion.angular_velocity) + motion.linear_velocity
 }
 
 /// Whether the body's definition is very soft.

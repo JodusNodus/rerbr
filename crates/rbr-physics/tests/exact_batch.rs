@@ -128,11 +128,11 @@ fn seg_test_builds_the_query_and_defaults_the_output() {
         mem.set_u32(b + 4 * lane, 20 + lane);
     }
     mem.set_u32(this + 0x1014, 3);
-    assert_eq!(seg_test(&mut mem, this, a, b, 0, query), 0);
+    let centre = rbr_physics::math::vec::Vec3 { x: f32::from_bits(10), y: f32::from_bits(11), z: f32::from_bits(12) };
+    let half = rbr_physics::math::vec::Vec3 { x: f32::from_bits(20), y: f32::from_bits(21), z: f32::from_bits(22) };
+    assert_eq!(seg_test(&mut mem, this, centre, half, 0), 0);
     assert_eq!(mem.u32(this + 0x1014), 0);
-    assert_eq!(mem.read(query, 24)[..4], 10u32.to_le_bytes());
-    assert_eq!(mem.u32(query + 12), 20);
-    assert_eq!(mem.u32(query + 20), 22);
+    assert_eq!(mem.read(query, 24), vec![0; 24], "no query scratch is staged");
 }
 
 /// The host writes the counter before the port reads it; here the test has already stored it.
