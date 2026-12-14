@@ -70,6 +70,15 @@ impl Typed {
         self.entities.lower(mem);
     }
 
+    /// Like [`Typed::lower`], with the drive's and the engine's words too: at boot construction only, where the
+    /// image is still being built frame by frame (`Runner::construct`'s scoped frames) and later frames read the
+    /// words earlier ones wrote there.
+    pub fn lower_boot(&self, mem: &mut Mem) {
+        self.car.lower_boot(mem, &self.entities);
+        self.core.lower(mem);
+        self.entities.lower(mem);
+    }
+
     /// Every owned byte range, named: the car's, the core's and the stage's.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let mut owned = self.car.owned();
@@ -172,6 +181,17 @@ impl CarTyped {
         // its words; the per-call path lowers per access).
         // The tyres are not lowered: their typed state is the only copy (the boot image keeps its words;
         // `tyre_probe_image` lowers them for a capture).
+        self.wheels.lower(mem);
+        self.own.lower(mem);
+        self.collision.lower(mem, entities);
+    }
+
+    /// [`CarTyped::lower`] with the drive's and the engine's words too, at boot construction only (see
+    /// [`Typed::lower_boot`]).
+    pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
+        self.struts.borrow().lower(mem);
+        self.drive.lower(mem);
+        self.engine.lower(mem);
         self.wheels.lower(mem);
         self.own.lower(mem);
         self.collision.lower(mem, entities);
