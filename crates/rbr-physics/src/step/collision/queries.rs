@@ -11,7 +11,6 @@ use crate::store::Raw;
 use super::{Callees, SAMPLE_TABLE};
 use crate::entities::layout::{sample_indexed, Indexed};
 use crate::stage::layout::on_stage;
-use crate::step::entities::Op;
 use crate::step::rigid_body::OPERATOR_NEW;
 use crate::step::Host;
 
@@ -252,12 +251,16 @@ impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
         out: u32,
         count: u32,
     ) {
-        crate::step::entities::op(
-            self.0,
-            0,
-            a,
-            Op::CopyBlocks { src: edges, o2: worker, dst: out, n: count, three_four: false },
-        );
+        self.0.with_image(&mut |mem| {
+            let n = count as usize;
+            assert!(n <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {n} exceed the buffer");
+            let (mut rows, mut done) =
+                ([Vec4::default(); crate::step::entities::ROWS_BUF], [Vec4::default(); crate::step::entities::ROWS_BUF]);
+            crate::step::entities::load_rows(self.0, mem, edges, &mut rows[..n]);
+            crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done[..n]);
+            crate::step::entities::store_rows(self.0, mem, out, &done[..n]);
+            None
+        });
     }
 
     fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, src: u32) {
@@ -326,12 +329,23 @@ pub(crate) fn face_query_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point
     layout::face_query(&mut calls, mem, host_arg, point, out, list)
 }
 
-/// The calls of `E37GridOps::M6610`, holding its entry esp: the seeds cleared where the binding stages them,
-/// the copies as matrix calls.
+/// The calls of `E37GridOps::M6610`: the seeds cleared where the binding stages them, the copies as matrix calls.
 struct GridOps<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    entry: u32,
+}
+
+impl GridOps<'_> {
+    /// `n` rows at `src` carried from `a`'s frame to `o2`'s into `dst`, on values.
+    fn copy_blocks(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32, three_four: bool) {
+        let n = n as usize;
+        assert!(n <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {n} exceed the buffer");
+        let (mut rows, mut done) =
+            ([Vec4::default(); crate::step::entities::ROWS_BUF], [Vec4::default(); crate::step::entities::ROWS_BUF]);
+        crate::step::entities::load_rows(self.host, &mut self.mem, src, &mut rows[..n]);
+        crate::step::entities::copy_blocks(self.host, &mut self.mem, a, &rows[..n], o2, three_four, dst, &mut done[..n]);
+        crate::step::entities::store_rows(self.host, &mut self.mem, dst, &done[..n]);
+    }
 }
 
 impl GridOpsHost for GridOps<'_> {
@@ -341,21 +355,11 @@ impl GridOpsHost for GridOps<'_> {
     }
 
     fn copy_blocks_one_two(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        crate::step::entities::op(
-            self.host,
-            self.entry - 0x28,
-            a,
-            Op::CopyBlocks { src, o2, dst, n, three_four: false },
-        );
+        self.copy_blocks(a, src, o2, dst, n, false);
     }
 
     fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        crate::step::entities::op(
-            self.host,
-            self.entry - 0x28,
-            a,
-            Op::CopyBlocks { src, o2, dst, n, three_four: true },
-        );
+        self.copy_blocks(a, src, o2, dst, n, true);
     }
 }
 
@@ -364,13 +368,13 @@ impl GridOpsHost for GridOps<'_> {
 pub(crate) fn copy_grid_at(
     host: &dyn Host,
     mem: &mut Mem,
-    entry: u32,
+    _entry: u32,
     grid: u32,
     src: u32,
     a: u32,
     b: u32,
 ) -> Option<u32> {
-    let mut calls = GridOps { host, mem: mem.clone(), entry };
+    let mut calls = GridOps { host, mem: mem.clone() };
     super::on_grids(host, mem, &[grid, src], |s| layout::copy_grid(&mut calls, s, grid, src, a, b))
 }
 

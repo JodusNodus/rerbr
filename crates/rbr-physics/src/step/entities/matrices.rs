@@ -100,8 +100,8 @@ pub(crate) fn op(host: &dyn Host, _sp: u32, this: u32, op: Op) -> u32 {
     .expect("op requires runner image")
 }
 
-/// The shim's row buffer (the grids' box tables hold [`GRID_BOXES`]; the contact loops carry fewer).
-pub(crate) const ROWS_BUF: usize = 64;
+/// The shim's and the dispatch boundary's row buffer: a row count is a byte in the grids (at most 255).
+pub(crate) const ROWS_BUF: usize = 256;
 
 /// The row at `at` through the held entities' view (a held solid's words read typed, the rest the image's).
 /// Counted as a run when the row is a held solid's ([`Host::ran_direct`]: the call memo sees only the image).
@@ -232,6 +232,16 @@ pub(crate) fn fetch_y(
         host.ran_direct();
     }
     count
+}
+
+/// [`fetch_y`] with the tables on the stack and stored at `out`'s box offsets: the address form's FetchY, for
+/// callers that already hold the destination. Returns `out` (eax).
+pub(crate) fn fetch_y_at(host: &dyn Host, mem: &mut Mem, this: u32, out: u32, arg: u32) -> u32 {
+    let (mut first, mut second) = ([Vec4::default(); GRID_BOXES], [Vec4::default(); GRID_BOXES]);
+    let count = fetch_y(host, mem, this, out, arg, &mut first, &mut second);
+    store_rows(host, mem, out + GRID_FIRST_BOXES, &first[..count]);
+    store_rows(host, mem, out + GRID_SECOND_BOXES, &second[..count]);
+    out
 }
 
 /// The frames of a carry on the runner: the frame words and vtables on the image, the owners' poses the held
