@@ -91,6 +91,8 @@ pub struct Car {
     pub drive_train: Option<String>,
     /// Its FMOD bank, when it has one and it is installed. None for an archive car.
     pub bank: Option<PathBuf>,
+    /// The name of the bank its entry names (`cars.ini`, RSF) when that is not installed: the default bank plays.
+    pub missing_bank: Option<String>,
     /// An added pack, not RSF's cache (display only).
     pub added: bool,
     /// The sources that have it, the one it is from first (`crate::sources`; display only, empty when unknown).
@@ -111,6 +113,7 @@ impl Default for Car {
             year: None,
             drive_train: None,
             bank: None,
+            missing_bank: None,
             added: false,
             found_in: Vec::new(),
         }
@@ -180,25 +183,43 @@ impl Car {
     }
 }
 
-/// `car` with the sound the player's `AudioFMOD.ini` gives it (`cars/AudioFMOD/AudioFMOD.ini`, NGP's file,
-/// `rbr_formats::fmod_ini`; `cars` is the added cars' folder): its `[Car05]`, the slot every pack car races in, names a
-/// bank in `cars/AudioFMOD/` that plays in place of the car's own, and sets the volumes returned (none when it
-/// changes none). An archive car has no FMOD sound; a bank that is not there is left out, with the reason on stderr.
-pub fn with_audio_ini(car: Car, cars: &Path) -> (Car, Option<fmod_ini::Volumes>) {
-    let ini = cars::resolve(cars, "AudioFMOD\\AudioFMOD.ini").and_then(|p| std::fs::read(p).ok());
-    let slot = ini
-        .filter(|_| !matches!(car.physics, Physics::Archive))
+/// What a launch plays for a car: the car with the bank to play, the volumes to play it at and why it plays another
+/// sound than the player or its entry asked for ([`with_audio_ini`]).
+#[derive(Debug, PartialEq)]
+pub struct Sound {
+    pub car: Car,
+    pub volumes: Option<fmod_ini::Volumes>,
+    pub problem: Option<String>,
+}
+
+/// `car` with the sound the player's `AudioFMOD.ini` gives it (`AudioFMOD/AudioFMOD.ini` in `cars`, the added cars'
+/// folder; NGP's file, `rbr_formats::fmod_ini`): its `[Car05]`, the slot every pack car races in, names a bank that
+/// plays in place of the car's own, found in `AudioFMOD/` of `cars`, else of the game folder `game`, and sets the
+/// volumes (none when it changes none). An archive car has no FMOD sound. The problem is a bank the file names that
+/// is in neither (the car's own plays), or the one its entry names that is not installed (the default bank plays).
+pub fn with_audio_ini(car: Car, cars: &Path, game: &Path) -> Sound {
+    if matches!(car.physics, Physics::Archive) {
+        return Sound { car, volumes: None, problem: None };
+    }
+    let slot = cars::resolve(cars, "AudioFMOD\\AudioFMOD.ini")
+        .and_then(|p| std::fs::read(p).ok())
         .and_then(|text| fmod_ini::slot(&String::from_utf8_lossy(&text), car_pack::SLOT));
-    let Some(slot) = slot else { return (car, None) };
-    let named = slot.bank.and_then(|name| {
-        let bank = cars::resolve(cars, &format!("AudioFMOD\\{name}.bank"));
-        if bank.is_none() {
-            eprintln!("launcher: AudioFMOD.ini [Car05]: no {name}.bank in {}", cars.join("AudioFMOD").display());
-        }
-        bank
+    let asked = slot.as_ref().and_then(|s| s.bank.as_deref());
+    let found = asked.and_then(|name| {
+        [cars, game]
+            .into_iter()
+            .filter(|root| !root.as_os_str().is_empty())
+            .find_map(|root| cars::resolve(root, &format!("AudioFMOD\\{name}.bank")))
     });
-    let volumes = (slot.volumes != fmod_ini::Volumes::default()).then_some(slot.volumes);
-    (Car { bank: named.or_else(|| car.bank.clone()), ..car }, volumes)
+    let problem = match (asked, &found) {
+        (Some(name), None) => {
+            Some(format!("AudioFMOD.ini [Car05]: no {name}.bank in AudioFMOD/ of the player's cars or the game folder"))
+        }
+        (None, _) => car.missing_bank.as_ref().map(|name| format!("{name}.bank is not installed")),
+        _ => None,
+    };
+    let volumes = slot.map(|s| s.volumes).filter(|v| *v != fmod_ini::Volumes::default());
+    Sound { car: Car { bank: found.or_else(|| car.bank.clone()), ..car }, volumes, problem }
 }
 
 /// Why a model-less added car cannot start without the retail install (D3): it borrows the retail Car05 model
@@ -235,6 +256,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
         .cars
         .iter()
         .map(|car| {
+            let bank = rsf.audio_bank(car);
             // The pack's files must be plain: `common.lsp` stands for them (we never decrypt RSF-protected files).
             let (path, model) = match rsf.pack(car) {
                 Ok(pack) => {
@@ -260,7 +282,8 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 group: car.group.clone(),
                 year: car.year,
                 drive_train: car.drive_train.clone(),
-                bank: rsf.audio_bank(car),
+                missing_bank: car.audio.clone().filter(|_| bank.is_none()),
+                bank,
                 added: false,
                 found_in: Vec::new(),
             }
@@ -417,6 +440,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         None => (root.join(&stored.pack), Err("not downloaded".into())),
     };
     let model_path = model.as_ref().ok().map(|m| car_pack::file_under(cars, &m.entry.file_name));
+    let bank = stored.audio.as_deref().and_then(|a| cars::resolve(cars, &format!("AudioFMOD\\{a}.bank")));
     Car {
         name: stored.name.clone(),
         slot: car_pack::SLOT,
@@ -428,7 +452,8 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         group: stored.group.clone(),
         year: stored.year,
         drive_train: stored.drive_train.clone(),
-        bank: stored.audio.as_deref().and_then(|a| rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{a}.bank"))),
+        missing_bank: stored.audio.clone().filter(|_| bank.is_none()),
+        bank,
         added: true,
         found_in: vec![crate::sources::PLAYER.to_owned()],
     }
@@ -1318,36 +1343,67 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The player's `AudioFMOD.ini` `[Car05]` swaps a pack car's bank and sets its volumes; a bank that is not
-    /// there, no `[Car05]`, no file and an archive car leave it alone.
+    /// The player's `AudioFMOD.ini` `[Car05]` swaps a pack car's bank (from the player's folder or the game's) and
+    /// sets its volumes; a bank that is nowhere, another slot, no file and an archive car leave the car alone, and
+    /// the problems say what the player asked for in vain.
     #[test]
     fn audio_fmod_ini_gives_a_pack_car_its_bank_and_volumes() {
         let dir = crate::test_dir("catalog-audio-ini");
-        let audio = dir.join("AudioFMOD");
-        std::fs::create_dir_all(&audio).unwrap();
-        std::fs::write(audio.join("Clio_Williams_B.bank"), b"bank").unwrap();
-        let own = dir.join("AudioFMOD/own.bank");
+        let (cars, game) = (dir.join("cars"), dir.join("game"));
+        for (root, bank) in [(&cars, "Clio_Williams_B"), (&game, "Escort")] {
+            std::fs::create_dir_all(root.join("AudioFMOD")).unwrap();
+            std::fs::write(root.join(format!("AudioFMOD/{bank}.bank")), b"bank").unwrap();
+        }
+        let own = cars.join("AudioFMOD/own.bank");
         let pack =
             Car { name: "P".into(), physics: Physics::Pack("/p".into()), bank: Some(own.clone()), ..Car::default() };
+        let sound = |car: &Car| with_audio_ini(car.clone(), &cars, &game);
+        let unchanged = |car: &Car, problem: Option<&str>| Sound {
+            car: car.clone(),
+            volumes: None,
+            problem: problem.map(str::to_owned),
+        };
         // No file: nothing changes.
-        assert_eq!(with_audio_ini(pack.clone(), &dir), (pack.clone(), None));
-        let ini = |text: &str| std::fs::write(audio.join("audiofmod.ini"), text).unwrap();
+        assert_eq!(sound(&pack), unchanged(&pack, None));
+        let ini = |text: &str| std::fs::write(cars.join("AudioFMOD/audiofmod.ini"), text).unwrap();
         ini("[Car05]\nbankName = clio_williams_b\nmasterVolume = 0.58\ngearVolume=2\n");
-        let (car, volumes) = with_audio_ini(pack.clone(), &dir);
-        assert_eq!(car.bank, Some(audio.join("Clio_Williams_B.bank")), "the name resolves without case");
+        let Sound { car, volumes, problem } = sound(&pack);
+        assert_eq!(car.bank, Some(cars.join("AudioFMOD/Clio_Williams_B.bank")), "the name resolves without case");
         let volumes = volumes.unwrap();
-        assert_eq!((volumes.master, volumes.gear, volumes.engine), (0.58, 2.0, 1.0));
-        // An empty `bankName` keeps the car's own bank, a missing bank too; volumes still apply.
+        assert_eq!((volumes.master, volumes.gear, volumes.engine, problem), (0.58, 2.0, 1.0, None));
+        // The game folder's banks (an RSF install's) are named too.
+        ini("[Car05]\nbankName=Escort\n");
+        assert_eq!(sound(&pack).car.bank, Some(game.join("AudioFMOD/Escort.bank")));
+        // An empty `bankName` keeps the car's own bank; the volumes still apply.
         ini("[Car05]\nbankName=\nwindVolume=0.2\n");
-        assert_eq!(with_audio_ini(pack.clone(), &dir).0.bank, Some(own.clone()));
+        let kept = sound(&pack);
+        assert_eq!((kept.car.bank, kept.volumes.map(|v| v.wind), kept.problem), (Some(own.clone()), Some(0.2), None));
+        // A bank that is nowhere keeps it too, and is the problem.
         ini("[Car05]\nbankName=Nowhere\n");
-        assert_eq!(with_audio_ini(pack.clone(), &dir), (pack.clone(), None));
+        let lost = sound(&pack);
+        assert_eq!(lost.car, pack);
+        assert!(lost.problem.is_some_and(|p| p.contains("Nowhere.bank")));
         // Other slots are not the pack cars'; an archive car has no FMOD sound.
         ini("[Car00]\nbankName=Clio_Williams_B\n");
-        assert_eq!(with_audio_ini(pack, &dir).0.bank, Some(own));
+        assert_eq!(sound(&pack), unchanged(&pack, None));
         ini("[Car05]\nbankName=Clio_Williams_B\n");
         let retail = Car { slot: 5, ..Car::default() };
-        assert_eq!(with_audio_ini(retail.clone(), &dir), (retail, None));
+        assert_eq!(sound(&retail), unchanged(&retail, None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A car whose entry names a bank that is not installed says so, unless the file names another that is.
+    #[test]
+    fn a_car_with_a_missing_bank_says_so() {
+        let dir = crate::test_dir("catalog-missing-bank");
+        let pack = Car { physics: Physics::Pack("/p".into()), missing_bank: Some("Gone".into()), ..Car::default() };
+        let sound = with_audio_ini(pack.clone(), &dir, Path::new(""));
+        assert_eq!(sound.problem.as_deref(), Some("Gone.bank is not installed"));
+        assert_eq!(sound.car, pack);
+        std::fs::create_dir_all(dir.join("AudioFMOD")).unwrap();
+        std::fs::write(dir.join("AudioFMOD/Here.bank"), b"bank").unwrap();
+        std::fs::write(dir.join("AudioFMOD/AudioFMOD.ini"), "[Car05]\nbankName=Here\n").unwrap();
+        assert_eq!(with_audio_ini(pack, &dir, Path::new("")).problem, None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

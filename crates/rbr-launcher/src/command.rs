@@ -726,7 +726,8 @@ impl Form {
         mut viewer_extra: Vec<String>,
     ) -> Option<Vec<String>> {
         let LaunchCar { car, tyre, setup, school } = launch;
-        let (car, sound) = catalog::with_audio_ini(car, &self.cars_dir());
+        let catalog::Sound { car, volumes: sound, problem } =
+            catalog::with_audio_ini(car, &self.cars_dir(), Path::new(&self.game_root()));
         let car = &car;
         let physics = self.drive_physics();
         let page = if school.is_some() { crate::pages::Page::School } else { self.page };
@@ -889,6 +890,7 @@ impl Form {
         if let Some(to) = crate::settings::udp_address(&self.telemetry_udp).filter(|_| !physical) {
             args.extend(["--telemetry-udp".to_owned(), to.to_owned()]);
         }
+        self.sound_problem = problem;
         Some(args)
     }
 
@@ -930,6 +932,9 @@ impl Form {
     /// Runs the viewer with `args`; whether it started.
     pub(crate) fn spawn(&mut self, args: Vec<String>) -> bool {
         eprintln!("launcher: {} {}", self.paths.viewer.display(), args.join(" "));
+        // The sound the start could not give the car (`catalog::with_audio_ini`), said beside the run's status, which
+        // the viewer's exit keeps ([`Form::poll`]): the player sees it when the game window closes.
+        let problem = self.sound_problem.clone().inspect(|p| eprintln!("launcher: sound: {p}"));
         let title = args.iter().position(|a| a == "--title").and_then(|n| args.get(n + 1)).cloned().unwrap_or_default();
         let mut command = self.viewer_command(&args);
         match self.crash.start(&self.logs_dir(), &title) {
@@ -940,7 +945,8 @@ impl Form {
         self.times_drive_started(&args);
         match command.spawn() {
             Ok(child) => {
-                self.status = format!("viewer running (pid {})", child.id());
+                let problem = problem.map(|p| format!("; sound: {p}")).unwrap_or_default();
+                self.status = format!("viewer running (pid {}){problem}", child.id());
                 self.child = Some(child);
                 true
             }
@@ -959,7 +965,8 @@ impl Form {
         if let Some(child) = &mut self.child {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    self.status = format!("viewer exited ({status})");
+                    let problem = self.sound_problem.take().map(|p| format!("; sound: {p}")).unwrap_or_default();
+                    self.status = format!("viewer exited ({status}){problem}");
                     self.crash.finished(status);
                     self.replays.finished(status.success());
                     self.child = None;
