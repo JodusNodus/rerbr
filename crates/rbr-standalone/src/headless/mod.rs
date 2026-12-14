@@ -159,7 +159,8 @@ impl PhaseSummaries {
 }
 
 /// Where `Game`'s time card and clock differ from the bound keeper's and the physics clock in `mem`, field by field.
-fn keeper_difference(game: &Game, mem: &rbr_physics::mem::Mem) -> Option<String> {
+fn keeper_difference(game: &Game, runner: &runner::Runner) -> Option<String> {
+    let mem = runner.image();
     let (ours, bound) = (game.time_card(), runner::time_keeper(mem).card);
     let mut out = vec![];
     let mut field = |name: &str, a: &dyn std::fmt::Debug, b: &dyn std::fmt::Debug| {
@@ -178,7 +179,7 @@ fn keeper_difference(game: &Game, mem: &rbr_physics::mem::Mem) -> Option<String>
     field("origin", &ours.origin, &bound.origin);
     field("finish_time", &ours.finish_time, &bound.finish_time);
     field("hold", &ours.hold, &bound.hold);
-    field("clock", &game.elapsed(), &runner::clock(mem));
+    field("clock", &game.elapsed(), &rbr_physics::step::read::clock(runner));
     (!out.is_empty() || ours != bound).then(|| out.join(", "))
 }
 
@@ -203,7 +204,12 @@ fn boot_start(
 ) -> Result<Start, String> {
     let (playback, image) = boot_playback(data, stage, name, race, true)?;
     let mem = playback.runner.image();
-    let compare = Compare::at_start_of(mem, image.regions.clone(), mask.to_vec(), frames);
+    let compare = Compare::at_start_of(
+        &rbr_physics::step::read::frame_words(&playback.runner),
+        image.regions.clone(),
+        mask.to_vec(),
+        frames,
+    );
     let dt = keeper_layout::max_time_step(mem);
     Ok(Start {
         playback,
@@ -280,19 +286,17 @@ pub fn run(
         substeps: 0,
         tyre_max: TyreMax::default(),
     };
+    let words = rbr_physics::step::read::frame_words(&playback.runner);
+    let boot_pointers = compare.kept_boot_pointers(&words);
     let mut out = Run {
         start,
         built,
         dt,
         dt_image: image_dt.is_some(),
         noise: compare.noise(),
-        noise_unmasked: compare.kept_words(playback.runner.image()).iter().filter(|&&i| !mask[i]).count(),
-        boot_pointer_candidates: compare.kept_boot_pointers(playback.runner.image()).len(),
-        boot_pointer_candidates_unmasked: compare
-            .kept_boot_pointers(playback.runner.image())
-            .iter()
-            .filter(|&&i| !mask[i])
-            .count(),
+        noise_unmasked: compare.kept_words(&words).iter().filter(|&&i| !mask[i]).count(),
+        boot_pointer_candidates: boot_pointers.len(),
+        boot_pointer_candidates_unmasked: boot_pointers.iter().filter(|&&i| !mask[i]).count(),
         ..Run::default()
     };
     let mut now = 0.0f64;
@@ -324,10 +328,11 @@ pub fn run(
                 }
             }
             if start == 0 && i > first {
-                let kept = compare.kept_words(playback.runner.image());
+                let words = rbr_physics::step::read::frame_words(&playback.runner);
+                let kept = compare.kept_words(&words);
                 noise_kept_through_driving = Some(kept.iter().copied().collect());
                 out.noise_kept_after_countdown = Some(kept);
-                let pointers = compare.kept_boot_pointers(playback.runner.image());
+                let pointers = compare.kept_boot_pointers(&words);
                 boot_pointers_kept_through_driving = Some(pointers.iter().copied().collect());
                 out.boot_pointers_kept_after_countdown = Some(pointers);
             }
@@ -365,7 +370,7 @@ pub fn run(
             continue;
         }
         if i == first {
-            out.keeper_diff = keeper_difference(&game, playback.runner.image()).map(|d| (None, d));
+            out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (None, d));
             let states = (game.stage().state().value(), runner::app_state(playback.runner.image()));
             out.state_diff = (states.0 != states.1).then_some(states);
         }
@@ -435,7 +440,7 @@ pub fn run(
             hash.step(mem)?;
         }
         if out.keeper_diff.is_none() {
-            out.keeper_diff = keeper_difference(&game, mem).map(|d| (Some(frame.pre), d));
+            out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (Some(frame.pre), d));
         }
         if let Some(log) = &mut steer_log {
             let controls: Vec<_> = events.substeps.iter().map(|s| s.control).collect();
@@ -443,7 +448,7 @@ pub fn run(
         }
         if let Some(trace) = &mut trace_out {
             let state = game.stage().state();
-            let body = trace.needs_body().then(|| rbr_physics::step::runner::frame_bytes(mem));
+            let body = trace.needs_body().then(|| rbr_physics::step::read::frame_bytes(&playback.runner));
             let car_bytes =
                 body.as_ref().map_or(0, |b| (b.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32);
             let trace_state = rbr_physics::step::read::trace_state(&playback.runner, frame.car);
@@ -466,7 +471,8 @@ pub fn run(
             };
             telemetry.write(&playback.runner, &game, &packet)?;
         }
-        let diff = compare.diff(mem, frame);
+        let have = rbr_physics::step::read::frame_words(&playback.runner);
+        let diff = compare.diff(&have, frame);
         out.pointers += diff.pointers;
         out.allocator_pointers += diff.allocator_pointers;
         for &i in &diff.stale {
@@ -482,7 +488,6 @@ pub fn run(
             }
         } else if out.first_diff.is_none() {
             let want = runner::recorded_words(frame);
-            let have = runner::frame_words(mem);
             out.first_diff_values = diff.words.iter().map(|&word| (word, want[word], have[word])).collect();
             out.first_diff = Some((frame.pre, diff.words));
             if hooks.stop_on_diff {
@@ -497,11 +502,11 @@ pub fn run(
         }
         if events.tick_state == State::Driving {
             if let Some(kept) = &mut noise_kept_through_driving {
-                let still_kept: BTreeSet<usize> = compare.kept_words(mem).into_iter().collect();
+                let still_kept: BTreeSet<usize> = compare.kept_words(&have).into_iter().collect();
                 kept.retain(|i| still_kept.contains(i));
             }
             if let Some(kept) = &mut boot_pointers_kept_through_driving {
-                let still_kept: BTreeSet<usize> = compare.kept_boot_pointers(mem).into_iter().collect();
+                let still_kept: BTreeSet<usize> = compare.kept_boot_pointers(&have).into_iter().collect();
                 kept.retain(|i| still_kept.contains(i));
             }
         }
@@ -526,11 +531,12 @@ pub fn run(
     if let Some(log) = steer_log {
         log.finish()?;
     }
-    out.noise_kept_at_stop = compare.kept_words(playback.runner.image());
+    let words = rbr_physics::step::read::frame_words(&playback.runner);
+    out.noise_kept_at_stop = compare.kept_words(&words);
     out.noise_released = compare.released_noise_words().len();
     out.noise_released_by_recording = compare.recorded_noise_released_words();
     out.noise_kept_through_driving = noise_kept_through_driving.map(|kept| kept.into_iter().collect());
-    out.boot_pointers_kept_at_stop = compare.kept_boot_pointers(playback.runner.image());
+    out.boot_pointers_kept_at_stop = compare.kept_boot_pointers(&words);
     out.boot_pointers_kept_through_driving = boot_pointers_kept_through_driving.map(|kept| kept.into_iter().collect());
     out.allocator_unwritten_reads = playback.runner.allocator_unwritten_reads();
     Ok(out)

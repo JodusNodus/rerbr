@@ -148,6 +148,19 @@ pub trait CarFields: CoreFields {
     fn set_field<T: Value>(&mut self, car: u32, slot: Slot<T>, value: T);
     /// The ground flag of the wheel at `wheel` (the wheel's typed state's).
     fn wheel_on_ground(&self, wheel: u32) -> u32;
+    /// The wheel angle of the wheel at `wheel` (the wheel's typed state's), read by the car's snapshot.
+    fn wheel_angle(&self, wheel: u32) -> f32 {
+        self.f32(wheel + wheel_slot::wheel_angle.at)
+    }
+    /// The strut travel of the wheel at `wheel` (the wheel's typed state's), read by the car's snapshot.
+    fn wheel_travel(&self, wheel: u32) -> f32 {
+        self.f32(wheel + wheel_slot::strut_length.at)
+    }
+    /// The car's setup (`CCar::CDef`) address: the pointer at `car+0x34` (the held car's definition's address, `CarView`).
+    #[inline]
+    fn def_pointer(&self, car: u32) -> u32 {
+        self.u32(car + CAR_DEF)
+    }
     /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's where it holds
     /// the word, `CarView`).
     #[inline]
@@ -177,36 +190,57 @@ impl CarFields for Mem {
     }
 }
 
+/// The car's setup pointer.
+const CAR_DEF: u32 = 0x34;
+
 /// The car's own state in typed storage: its address and state, in a `RefCell` borrowed for one field at a time, so
 /// the car's runs nest through the host (the controls step runs the drive, whose wheels add to the torque sum; the
 /// step runs the retire check) on the same state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarOwn {
     pub at: u32,
+    /// The car's setup (`CCar::CDef`) address (`car+0x34`): a constant word, read once at boot.
+    pub def: u32,
     pub state: RefCell<CarState>,
 }
 
 impl CarOwn {
     /// The constructor's zero-filled state after `UpdateMrr` sends its first neutral control packet. The clock
     /// has not stepped yet, so the first control mark is zero; NGP's init does not change these fields.
-    pub fn new_at_boot(car: u32) -> Self {
+    pub fn new_at_boot(mem: &Mem, car: u32) -> Self {
         let state = CarState {
             step_count: 1,
             step_mark_timers: [0, u32::MAX, u32::MAX, u32::MAX],
             override_timer: super::construct::OVERRIDE_TIMER_INITIAL,
             ..Default::default()
         };
-        CarOwn { at: car, state: RefCell::new(state) }
+        CarOwn { at: car, def: u32::load(mem, car + CAR_DEF), state: RefCell::new(state) }
     }
 
     /// The car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
-        CarOwn { at: car, state: RefCell::new(CarState::lift(mem, car)) }
+        CarOwn { at: car, def: u32::load(mem, car + CAR_DEF), state: RefCell::new(CarState::lift(mem, car)) }
     }
 
-    /// Writes the state back to the image.
+    /// Writes the state back to the image: the boot image and explicit captures only (a step never lowers it; the
+    /// frame record lays its words over from [`CarOwn::image_words`], and its ranges are retired from the image).
     pub fn lower(&self, mem: &mut Mem) {
         self.state.borrow().lower(mem, self.at);
+    }
+
+    /// Every owned word at its image address, in table order, through the same `word_of` mapping the table's
+    /// `lower` writes (the one mapping behind both): for a reader that lays the typed state over the image bytes
+    /// (the frame record: the car's own words sit inside the car's recorded bytes, and a step no longer lowers them).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        let state = self.state.borrow();
+        let mut out = Vec::new();
+        for f in CarState::FIELDS {
+            for off in (f.at..f.at + f.len).step_by(4) {
+                let word = state.word_of(off).unwrap_or_else(|| panic!("car own +{off:#x} holds no whole word"));
+                out.push((self.at + off, word));
+            }
+        }
+        out
     }
 
     /// The field `slot` of the car at `car`, if it is this one.
@@ -341,6 +375,25 @@ impl CarFields for CarView<'_> {
     }
 
     #[inline]
+    fn wheel_angle(&self, wheel: u32) -> f32 {
+        self.wheels
+            .and_then(|w| w.read(wheel, wheel_slot::wheel_angle))
+            .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::wheel_angle.at))
+    }
+
+    #[inline]
+    fn wheel_travel(&self, wheel: u32) -> f32 {
+        self.wheels
+            .and_then(|w| w.read(wheel, wheel_slot::strut_length))
+            .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::strut_length.at))
+    }
+
+    #[inline]
+    fn def_pointer(&self, car: u32) -> u32 {
+        self.held(car).expect("the car is held").def
+    }
+
+    #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
         let image = || self.mem.u32(def + off);
         match self.defs.and_then(|d| d.car(def)).and_then(|d| d.word_of(off)) {
@@ -431,6 +484,17 @@ mod tests {
         let mut view = CarView::new(&mut other, Some(&held), None);
         view.set_override_timer(0x30000, 1.5);
         assert_eq!(other.f32(0x30000 + OVERRIDE_TIMER), 1.5);
+    }
+
+    #[test]
+    fn image_words_are_the_words_lower_writes() {
+        let a = image(0);
+        let own = CarOwn::lift(&a, CAR_AT);
+        let mut b = image(0x5a);
+        own.lower(&mut b);
+        for (at, word) in own.image_words() {
+            assert_eq!(b.u32(at), word, "{at:#x}");
+        }
     }
 
     #[test]

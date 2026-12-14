@@ -1,16 +1,17 @@
 //! Owned suspension state and the complete per-strut update: the definition, the controller, the fade and the
 //! effective damping. The caller supplies travel and current settings; nothing here accesses a memory image or a call
-//! stack. A `Suspension` loads from a strut's store (`StrutStore`), runs one method, and stores back, so every
+//! stack. A `Suspension` loads from a strut's view (`StrutView`), runs one method, and stores back, so every
 //! dispatch path (bindings, host calls, pure leaves) runs this code.
 //!
 //! The step mirrors NGP's spring-damper step wrapper: the bump rubber softens the definition for
 //! this calculation alone, the high-speed latch overrides the effective damping and clears its break speed, the
 //! step runs on the adjusted definition, the definition is restored, and the force update recomputes the
 //! effective damping from the (possibly faded) fade state. The strut's scratch words and the
-//! car's copies capture the pre-step latch state; `Output` carries them as typed values
+//! wheel's copies capture the pre-step latch state; `Output` carries them as typed values
 //! so the memory edge can store them without reimplementing the logic.
 
-use super::store::StrutStore;
+use super::layout::StrutView;
+use super::strut::StrutId;
 use super::{Controller, DamperSignal, Definition, FadeState, NgpStep, SetupValues, State, StepInput, StepOutput};
 use crate::spring_damper::bump_stop::{bump_stop, latch, rebound_scale, BumpRubber, Latch};
 
@@ -47,8 +48,8 @@ pub struct Environment {
 }
 
 /// The pre-step values the original persists outside the definition and state: the strut's scratch words and the
-/// car's copies. Both hold the latched state before the force calculation.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// wheel's copies. Both hold the latched state before the force calculation.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Diagnostics {
     /// The bump engagement ratio (0 when the rubber is not engaged).
     pub bump_ratio: f32,
@@ -78,7 +79,7 @@ pub struct Suspension {
 
 impl Suspension {
     /// Loads the strut's state: its definition, controller, fade and effective damping.
-    pub fn load<S: StrutStore>(store: &S, strut: S::Strut) -> Self {
+    pub fn load(store: &StrutView, strut: StrutId) -> Self {
         Self {
             definition: store.definition(strut),
             controller: store.controller(strut),
@@ -88,7 +89,7 @@ impl Suspension {
     }
 
     /// Stores the controller, fade and effective damping. The definition is untouched by the step.
-    pub fn store_state<S: StrutStore>(&self, store: &mut S, strut: S::Strut) {
+    pub fn store_state(&self, store: &mut StrutView, strut: StrutId) {
         store.store_step_state(strut, self.controller);
         store.store_fade(strut, self.fade);
         store.store_damping(strut, self.damping);

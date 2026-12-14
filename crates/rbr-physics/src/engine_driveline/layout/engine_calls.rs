@@ -4,13 +4,13 @@
 use super::drive_objects::Lane;
 use super::engine_definition::{idle_speed_throttle, turbo};
 use super::engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning};
-use crate::engine_driveline::store::EngineStore;
+use crate::engine_driveline::store::EngineTables;
 use crate::engine_driveline::{engine, sim};
 use crate::math::trig::one_minus_x87_cos;
 use crate::spring_damper::{self, WeightedValue};
 
 /// `CEngine::SimEC40` (0x50ec40) at the exhaust row `i`, with the twelve words at `q` as its inputs.
-pub fn exhaust_blend_at<S: EngineStore>(mem: &S, this: u32, i: u32, q: u32) -> f64 {
+pub fn exhaust_blend_at<S: EngineTables>(mem: &S, this: u32, i: u32, q: u32) -> f64 {
     let def = EngineObjects::at(mem, this).def;
     let row = mem.exhaust_row(def, i);
     let s: [f32; 12] = mem.f32s(q);
@@ -20,7 +20,7 @@ pub fn exhaust_blend_at<S: EngineStore>(mem: &S, this: u32, i: u32, q: u32) -> f
 /// `CEngine::SimEBB0` (0x50ebb0, thiscall): the pedal's cosine response. The lane at `this+0x24` takes
 /// `1 - cos(angle)` and is set dirty (the angle is `engine::clamped_angle` of the pedal's value, `+0x20`, and the
 /// definition's floor).
-pub fn pedal_cosine<S: EngineStore>(mem: &mut S, this: u32) {
+pub fn pedal_cosine<S: EngineTables>(mem: &mut S, this: u32) {
     let objects = EngineObjects::at(mem, this);
     let angle = engine::clamped_angle(mem.f32(this + 0x20), idle_speed_throttle(mem, objects.def));
     let value = one_minus_x87_cos(angle);
@@ -29,14 +29,14 @@ pub fn pedal_cosine<S: EngineStore>(mem: &mut S, this: u32) {
 
 /// `CEngine::Set48` (0x50d310, thiscall `(v)`): the options pointer at `+0x48` takes `v` (name ours). Returns eax, which the asm
 /// leaves as `v`.
-pub fn set_options<S: EngineStore>(mem: &mut S, this: u32, v: u32) -> u32 {
+pub fn set_options<S: EngineTables>(mem: &mut S, this: u32, v: u32) -> u32 {
     mem.set_u32(this + 0x48, v);
     v
 }
 
 /// `CEngine::SetState4` (0x50d340, thiscall `(a, b, c, d)`): the four words at the state's `+0x168`..`+0x174`. Returns
 /// eax, which the asm leaves as the state pointer.
-pub fn set_cut_flags<S: EngineStore>(mem: &mut S, this: u32, words: [u32; 4]) -> u32 {
+pub fn set_cut_flags<S: EngineTables>(mem: &mut S, this: u32, words: [u32; 4]) -> u32 {
     let state = mem.u32(this + 8);
     for (k, w) in words.into_iter().enumerate() {
         mem.set_u32(state + 0x168 + 4 * k as u32, w);
@@ -46,7 +46,7 @@ pub fn set_cut_flags<S: EngineStore>(mem: &mut S, this: u32, words: [u32; 4]) ->
 
 /// `CEngine::Get48_58` (0x50d380, thiscall, x87 float): the options block's first gate (`EngineOptions::first_gate`,
 /// `+0x58`), or 0 when the block's pointer at `+0x48` is 0.
-pub fn options_first_gate<S: EngineStore>(mem: &S, this: u32) -> f32 {
+pub fn options_first_gate<S: EngineTables>(mem: &S, this: u32) -> f32 {
     let o = mem.u32(this + 0x48);
     if o != 0 {
         mem.f32(o + 0x58)
@@ -57,20 +57,20 @@ pub fn options_first_gate<S: EngineStore>(mem: &S, this: u32) -> f32 {
 
 /// `CEngine::SimE970` (0x50e970, thiscall, x87 float): the engine's coolant temperature in °C, `DamperBiasSub`
 /// (0x52e390, K to °C) of the state's float at `+0x28` (named by use: the dash's water gauge reads it).
-pub fn coolant_temperature<S: EngineStore>(mem: &S, this: u32) -> f64 {
+pub fn coolant_temperature<S: EngineTables>(mem: &S, this: u32) -> f64 {
     spring_damper::kelvin_to_celsius(mem.f32(mem.u32(this + 8) + 0x28))
 }
 
 /// `CEngine::SimE980` (0x50e980, thiscall): whether the engine runs, 1 when the engine speed (the state's `+0x188`,
 /// rad/s) is above 40 (a NaN gives 0), else 0.
-pub fn engine_running<S: EngineStore>(mem: &S, this: u32) -> u32 {
+pub fn engine_running<S: EngineTables>(mem: &S, this: u32) -> u32 {
     u32::from(mem.f32(mem.u32(this + 8) + 0x188) > 40.0)
 }
 
 /// `CEngine::SimEE60` (0x50ee60, thiscall, x87 float): the boost pressure, the state's float at `+0x68` when the
 /// definition's `Turbo` (`+0x26f8`) is set, else 0 (named by use: the turbo's inlet pressure in `intake_state_reset`,
 /// the dash's boost gauge).
-pub fn boost_pressure<S: EngineStore>(mem: &S, this: u32) -> f32 {
+pub fn boost_pressure<S: EngineTables>(mem: &S, this: u32) -> f32 {
     let objects = EngineObjects::at(mem, this);
     if turbo(mem, objects.def) {
         mem.f32(objects.state + 0x68)
@@ -80,7 +80,7 @@ pub fn boost_pressure<S: EngineStore>(mem: &S, this: u32) -> f32 {
 }
 
 /// `CEngine::GetState188` (0x50eb80, thiscall, x87 float): the state's float at `+0x188` (name ours).
-pub fn engine_state_speed<S: EngineStore>(mem: &S, this: u32) -> f32 {
+pub fn engine_state_speed<S: EngineTables>(mem: &S, this: u32) -> f32 {
     mem.f32(mem.u32(this + 8) + 0x188)
 }
 
@@ -88,7 +88,7 @@ pub fn engine_state_speed<S: EngineStore>(mem: &S, this: u32) -> f32 {
 pub const ROLL_TABLE: u32 = 0x007c_a668;
 
 /// `CEngine::SimE470` (0x50e470, thiscall): the rev-limit gate from the speed, the pedal and the options' gate (name ours).
-pub fn rev_gate<S: EngineStore>(mem: &S, this: u32, tuning: &EngineTuning) -> f64 {
+pub fn rev_gate<S: EngineTables>(mem: &S, this: u32, tuning: &EngineTuning) -> f64 {
     let objects = EngineObjects::at(mem, this);
     let state = EngineState::load(mem, objects.state);
     let options = EngineOptions::load(mem, objects.options);
@@ -96,7 +96,7 @@ pub fn rev_gate<S: EngineStore>(mem: &S, this: u32, tuning: &EngineTuning) -> f6
 }
 
 /// `CEngine::SimED70` (0x50ed70, thiscall `(x, q)`): the torque curve at `x`, written to the eight words at `q` (name ours).
-pub fn torque_curve<S: EngineStore>(mem: &mut S, this: u32, x: f32, q_at: u32) {
+pub fn torque_curve<S: EngineTables>(mem: &mut S, this: u32, x: f32, q_at: u32) {
     let def = EngineDef::load(mem, EngineObjects::at(mem, this).def);
     let mut q: [f32; 8] = mem.f32s(q_at);
     engine::torque_curve(&def, x, &mut q);
@@ -108,13 +108,13 @@ pub fn torque_curve<S: EngineStore>(mem: &mut S, this: u32, x: f32, q_at: u32) {
 /// NGP's head gasket edit of `SimD870` (`0x100e71f0`, with the ini's `headGasketDurability` from 2): `jmp` at
 /// 0x50d9c4 into the padding at 0x50da04, `mulss` by the float at `*0x50da08` and `addss` of the one at `*0x50da18`
 /// on the draw, and back. The two floats, when the edit is in (the boot's runtime holds them; 1.02 has no edit).
-fn head_gasket<S: EngineStore>(mem: &S) -> Option<[f32; 2]> {
+fn head_gasket<S: EngineTables>(mem: &S) -> Option<[f32; 2]> {
     mem.mem().ngp_runtime().and_then(|runtime| runtime.head_gasket)
 }
 
 /// `CEngine::SimD870` (0x50d870, thiscall `(i)`, slot `i < 4`): the roll of the slot (`engine::slot_roll`) (name ours). Returns
 /// the eax the original leaves: the quotient, the slot's term address, the options block, or 0.
-pub fn slot_roll<S: EngineStore>(mem: &mut S, this: u32, i: u32) -> u32 {
+pub fn slot_roll<S: EngineTables>(mem: &mut S, this: u32, i: u32) -> u32 {
     let objects = EngineObjects::at(mem, this);
     let state = EngineState::load(mem, objects.state);
     let mut options = EngineOptions::load(mem, objects.options);
@@ -146,7 +146,7 @@ pub fn slot_roll<S: EngineStore>(mem: &mut S, this: u32, i: u32) -> u32 {
 }
 
 /// `CEngine::Sim410` (0x50d410, thiscall, st0): the abs-rpm term, stored back into the state.
-pub fn abs_rpm_term<S: EngineStore>(mem: &mut S, this: u32) -> f32 {
+pub fn abs_rpm_term<S: EngineTables>(mem: &mut S, this: u32) -> f32 {
     let objects = EngineObjects::at(mem, this);
     let def = EngineDef::load(mem, objects.def);
     let mut state = EngineState::load(mem, objects.state);
@@ -157,7 +157,7 @@ pub fn abs_rpm_term<S: EngineStore>(mem: &mut S, this: u32) -> f32 {
 }
 
 /// `CEngine::SimE9F0` (0x50e9f0, thiscall): the compliance terms, stored back into the state (name ours).
-pub fn compliance<S: EngineStore>(mem: &mut S, this: u32) {
+pub fn compliance<S: EngineTables>(mem: &mut S, this: u32) {
     let objects = EngineObjects::at(mem, this);
     let def = EngineDef::load(mem, objects.def);
     let options = EngineOptions::load(mem, objects.options);
@@ -178,7 +178,7 @@ pub(super) fn clamp_keep_nan(v: f32, max: f32) -> f32 {
 }
 
 /// `DamperMerge` (0x52e460) on the weighted value at `target_at` (weight, then value), with `source` in registers.
-pub(super) fn merge_into<S: EngineStore>(mem: &mut S, source: WeightedValue, target_at: u32) {
+pub(super) fn merge_into<S: EngineTables>(mem: &mut S, source: WeightedValue, target_at: u32) {
     let mut target = WeightedValue { weight: mem.f32(target_at), value: mem.f32(target_at + 4) };
     spring_damper::merge_value(source, &mut target);
     mem.set_f32(target_at, target.weight);

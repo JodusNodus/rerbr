@@ -140,12 +140,12 @@ struct Calls<'a> {
 }
 
 impl CarSlotCalls for Calls<'_> {
-    fn accumulate_force(&mut self, car: u32, p: u32) {
-        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, p);
+    fn accumulate_force(&mut self, car: u32, v: Vec4) {
+        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, v);
     }
 
-    fn accumulate_scratch(&mut self, car: u32, p: u32) {
-        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, p);
+    fn accumulate_scratch(&mut self, car: u32, v: Vec4) {
+        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, v);
     }
 }
 

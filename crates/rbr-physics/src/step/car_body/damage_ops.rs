@@ -111,7 +111,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
 /// `E36DamageOps::Slot1` (0x4f12a0): the impact on a zone.
 pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, sp: u32, handler: u32, args: [u32; 8]) -> u32 {
     let esp = crate::step::enter(host, sp);
-    let tuning = damage_tuning(mem);
+    let tuning = damage_tuning(host, mem);
     layout::apply_impact(&mut DamageHit { host, mem: mem.clone() }, mem, handler, esp, args, tuning)
 }
 
@@ -158,9 +158,9 @@ pub(super) fn damage_level_fractions_at(host: &dyn Host, mem: &mut Mem, damage: 
 
 /// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The
 /// impact threshold is NGP's data word 0x1017130c.
-pub(crate) fn damage_tuning(mem: &Mem) -> crate::car_body::damage::DamageTuning {
+pub(crate) fn damage_tuning(host: &dyn Host, mem: &Mem) -> crate::car_body::damage::DamageTuning {
     crate::car_body::damage::DamageTuning {
         engine_gate_limit: mem.ngp_runtime().expect("an NGP image has the boot's runtime").damage_gate_limit(),
-        emit_impact: crate::ngp::layout::address::data_f32(mem, 0x1017_130c),
+        emit_impact: host.typed().defs.ngp().emit_impact,
     }
 }

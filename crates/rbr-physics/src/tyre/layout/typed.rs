@@ -1,6 +1,8 @@
 //! The tyre's typed state on the image: where a tyre's state lives ([`TyreImage`]) with its lift and lower, the car's
-//! tyres in typed storage ([`CarTyres`]) and their store ([`TyreView`]), the per-call path ([`with_tyre`]) and the round
-//! trip. The setup (`m_def`), the pointers and the wheel's contact angle stay in the image, read per call.
+//! tyres in typed storage ([`CarTyres`]) and their view ([`TyreView`]), the per-call path ([`with_tyre`]) and the round
+//! trip. The setup (`m_def`), the pointers and the wheel's contact angle stay in the image, read per call. A step
+//! does not lower the tyres: the typed state is the only copy from the first step (the lift and lower remain for
+//! the boot image, the per-call path and the tyre-image capture).
 
 use std::ops::Range;
 
@@ -16,7 +18,6 @@ use super::{
     DEF_TREAD_DEPTH, DEF_TREAD_WIDTH, LONG_SLIP_VELOCITY, SPEED, SPEED_SQ, SPIN, SPIN_SLIP, STATE,
     STATE_EFFECTIVE_RADIUS, STATE_INNER_AIR_TEMPERATURE, STATE_TREAD_COVERAGE,
 };
-use crate::tyre::store::TyreStore;
 use crate::tyre::surface::SurfaceInput;
 use crate::tyre::tyres::{Tyre, TyreId, Tyres};
 
@@ -59,6 +60,58 @@ fn material_ranges() -> Vec<Range<u32>> {
     out
 }
 
+/// A tyre state's owned words as (state-relative offset, word), in [`TyreImage::lower`]'s order: the one mapping
+/// both the lower and [`TyreImage::state_image_words`] use.
+fn state_words(st: &StateWords) -> Vec<(u32, u32)> {
+    let f = |off: u32, v: f32| (off, v.to_bits());
+    let vec4 = |off: u32, v: crate::math::vec::Vec4| {
+        [(off, v.x.to_bits()), (off + 4, v.y.to_bits()), (off + 8, v.z.to_bits()), (off + 12, v.w.to_bits())]
+    };
+    let segment = |off: u32, s: &Segment| [(off, s.lo), (off + 4, s.hi), (off + 8, s.frac.to_bits())];
+    let mut out = vec![
+        (0x0C, st.active),
+        (0x18, st.relax_dirty),
+        (0x1C, st.relax_count),
+        (0x28, st.started_dirty),
+        (0x2C, st.started),
+    ];
+    out.extend(vec4(0x30, st.last_point));
+    let words = [
+        st.lateral_deflection,
+        st.torsion_angle,
+        st.penetration_depth,
+        st.effective_radius,
+        st.vertical_stiffness,
+        st.tread_elasticity,
+        st.tread_coverage,
+    ];
+    out.extend(words.into_iter().enumerate().map(|(k, v)| f(0x40 + 4 * k as u32, v)));
+    out.push((0x5C, st.grip_clamped));
+    let air = [st.inner_air_mass, st.inner_air_temperature, st.air_pressure, st.inner_air_volume];
+    out.extend(air.into_iter().enumerate().map(|(k, v)| f(0x60 + 4 * k as u32, v)));
+    out.push((0x70, st.tread_engaged));
+    out.push((0x74, st.carcass_engaged));
+    out.extend(vec4(0x80, st.hold_direction));
+    let segments = [
+        (0x90, &st.pressure_segment),
+        (0x9C, &st.load_segment),
+        (0xA8, &st.surface_temperature_segment),
+        (0xB4, &st.tread_temperature_segment),
+        (0xC0, &st.contact_pressure_segment),
+    ];
+    for (at, seg) in segments {
+        out.extend(segment(at, seg));
+    }
+    out.extend(st.surface_temperature.iter().enumerate().map(|(k, t)| f(0xD0 + 12 * k as u32, *t)));
+    out.extend(
+        st.sector_spare.iter().enumerate().map(|(i, w)| f(0xD0 + 12 * (i as u32 / 2) + 4 + 4 * (i as u32 % 2), *w)),
+    );
+    out.push(f(0x12C, st.tread_temperature));
+    out.push(f(0x130, st.carcass_temperature));
+    out.push((0x134, st.sector));
+    out
+}
+
 /// Where a tyre's typed state lives in the image: its scratch, the setup, state, contact record and wear table it
 /// points at. A wear pointer of 0 (before the wheel sets it, `CScratch::Set414`) holds no wear: it lifts as zeros and
 /// lowers nothing.
@@ -81,6 +134,11 @@ impl TyreImage {
             record: mem.u32(scratch + RECORD),
             wear: mem.u32(scratch + WEAR_TABLE),
         }
+    }
+
+    /// Whether the scratch is built ([`is_built`](super::is_built)): its four pointers as the image gave them.
+    pub fn is_built(&self) -> bool {
+        [self.def, self.state, self.record, self.wear].iter().all(|&at| at != 0)
     }
 
     /// The tyre's typed state, read from the image (the scratch words 0x160..0x510 and the state words 0x0c..0x138 each
@@ -345,54 +403,16 @@ impl TyreImage {
         mem.set_u32(this + 0x1F4, s.kinetic_friction_dirty);
         mem.set_u32(this + 0x3C0, s.sector);
 
-        let st = &tyre.state;
-        mem.set_u32(state + 0x0C, st.active);
-        mem.set_u32(state + 0x18, st.relax_dirty);
-        mem.set_u32(state + 0x1C, st.relax_count);
-        mem.set_u32(state + 0x28, st.started_dirty);
-        mem.set_u32(state + 0x2C, st.started);
-        st.last_point.store(mem, state + 0x30);
-        let words = [
-            st.lateral_deflection,
-            st.torsion_angle,
-            st.penetration_depth,
-            st.effective_radius,
-            st.vertical_stiffness,
-            st.tread_elasticity,
-            st.tread_coverage,
-        ];
-        for (k, v) in words.into_iter().enumerate() {
-            mem.set_f32(state + 0x40 + 4 * k as u32, v);
+        for (off, word) in state_words(&tyre.state) {
+            mem.set_u32(state + off, word);
         }
-        mem.set_u32(state + 0x5C, st.grip_clamped);
-        let air = [st.inner_air_mass, st.inner_air_temperature, st.air_pressure, st.inner_air_volume];
-        for (k, v) in air.into_iter().enumerate() {
-            mem.set_f32(state + 0x60 + 4 * k as u32, v);
-        }
-        mem.set_u32(state + 0x70, st.tread_engaged);
-        mem.set_u32(state + 0x74, st.carcass_engaged);
-        st.hold_direction.store(mem, state + 0x80);
-        let segments = [
-            (0x90, st.pressure_segment),
-            (0x9C, st.load_segment),
-            (0xA8, st.surface_temperature_segment),
-            (0xB4, st.tread_temperature_segment),
-            (0xC0, st.contact_pressure_segment),
-        ];
-        for (at, seg) in segments {
-            mem.set_u32(state + at, seg.lo);
-            mem.set_u32(state + at + 4, seg.hi);
-            mem.set_f32(state + at + 8, seg.frac);
-        }
-        for (k, temperature) in st.surface_temperature.iter().enumerate() {
-            mem.set_f32(state + 0xD0 + 12 * k as u32, *temperature);
-        }
-        for (i, word) in st.sector_spare.iter().enumerate() {
-            mem.set_f32(state + 0xD0 + 12 * (i as u32 / 2) + 4 + 4 * (i as u32 % 2), *word);
-        }
-        mem.set_f32(state + 0x12C, st.tread_temperature);
-        mem.set_f32(state + 0x130, st.carcass_temperature);
-        mem.set_u32(state + 0x134, st.sector);
+    }
+
+    /// This tyre's owned state words at their image addresses: the words [`TyreImage::lower`] writes for the
+    /// state, for a reader that lays the typed state over the image bytes (the frame record: the state object
+    /// sits inside the wheel's recorded bytes, and a step no longer lowers it).
+    pub fn state_image_words(&self, tyre: &Tyre) -> Vec<(u32, u32)> {
+        state_words(&tyre.state).into_iter().map(|(off, w)| (self.state + off, w)).collect()
     }
 
     /// The tyre's setup, read from the image (the words 0x1c..0x314 at once).
@@ -400,22 +420,23 @@ impl TyreImage {
         setup_at(mem, self.def)
     }
 
-    /// The frame of the tyre whose state is `tyre`: its setup and the contact angle from the image.
-    pub fn frame(&self, mem: &Mem, tyre: &Tyre) -> Frame {
-        self.frame_with(mem, tyre, self.setup(mem))
+    /// The frame of the tyre whose state is `tyre`: its setup from the image and the contact angle `angle`, the
+    /// image's where the wheel's typed angle is not held.
+    pub fn frame(&self, mem: &Mem, tyre: &Tyre, angle: Option<f32>) -> Frame {
+        self.frame_with(mem, tyre, self.setup(mem), angle)
     }
 
-    /// The frame of the tyre whose state is `tyre` with `setup`, the contact angle from the image.
-    fn frame_with(&self, mem: &Mem, tyre: &Tyre, setup: Setup) -> Frame {
+    /// The frame of the tyre whose state is `tyre` with `setup` and the contact angle `angle` (else the image's).
+    fn frame_with(&self, mem: &Mem, tyre: &Tyre, setup: Setup, angle: Option<f32>) -> Frame {
         Frame {
             scratch: tyre.scratch,
             state: tyre.state,
             setup,
-            contact_angle: mem.f32(self.record + RECORD_CONTACT_ANGLE),
+            contact_angle: angle.unwrap_or_else(|| mem.f32(self.record + RECORD_CONTACT_ANGLE)),
         }
     }
 
-    /// The surface friction's inputs (see [`TyreStore::load_surface_input`]): the setup's tables at `+0x2c4` (base),
+    /// The surface friction's inputs: the setup's tables at `+0x2c4` (base),
     /// `+0x2e0` (wet slope) and `+0x2f8` (wear factor) at the class indices, which are words (so the address wraps as
     /// the original's), and its design wetness `+0x2dc`; the wear of the sector `tyre` names.
     /// `held` is the setup's typed definition, if the step holds it: a word it holds is its, any other the image's.
@@ -615,7 +636,7 @@ impl TyreDef {
 /// The frame of the tyre whose scratch is at `scratch`, read from the image: for the readers between steps.
 pub fn frame_of(mem: &Mem, scratch: u32) -> Frame {
     let image = TyreImage::of(mem, scratch);
-    image.frame(mem, &image.lift(mem))
+    image.frame(mem, &image.lift(mem), None)
 }
 
 /// Tyres in typed storage: where each lives in the image and its state, by slot ([`TyreId`]). A car's are by wheel
@@ -788,7 +809,8 @@ impl CarTyres {
         CarTyres { images, tyres: Tyres(images.map(|image| image.map(|image| image.lift(mem)))) }
     }
 
-    /// Writes every tyre's state back to the image.
+    /// Writes every tyre's state back to the image: the boot image, the per-call path and captured footprints
+    /// only (a step never lowers).
     pub fn lower(&self, mem: &mut Mem) {
         for (image, tyre) in self.images.iter().zip(&self.tyres.0) {
             if let (Some(image), Some(tyre)) = (image, tyre) {
@@ -797,19 +819,43 @@ impl CarTyres {
         }
     }
 
+    /// The wear word at `at`, where a tyre's wear table holds it: the table's eight sector wears. The tables sit
+    /// in the damage handler, whose carried words a reader between steps takes from the image; a step no longer
+    /// lowers them, so that reader takes them here.
+    pub fn wear_word(&self, at: u32) -> Option<u32> {
+        self.images.iter().zip(&self.tyres.0).find_map(|(image, tyre)| {
+            let (image, tyre) = (image.as_ref()?, tyre.as_ref()?);
+            (image.wear != 0 && (at.wrapping_sub(image.wear)) < 0x20)
+                .then(|| tyre.scratch.wear[((at - image.wear) / 4) as usize].to_bits())
+        })
+    }
+
+    /// Every tyre's owned state words at their image addresses ([`TyreImage::state_image_words`]).
+    pub fn state_image_words(&self) -> Vec<(u32, u32)> {
+        self.images
+            .iter()
+            .zip(&self.tyres.0)
+            .filter_map(|(image, tyre)| match (image, tyre) {
+                (Some(image), Some(tyre)) => Some(image.state_image_words(tyre)),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
     /// The slot of the tyre whose scratch is at `scratch`, if it is one of these.
     pub fn id_of(&self, scratch: u32) -> Option<TyreId> {
         self.images.iter().position(|image| image.is_some_and(|image| image.scratch == scratch)).map(TyreId)
     }
 
     /// The tyre in slot `id`'s frame.
-    pub fn frame(&self, mem: &Mem, id: TyreId) -> Frame {
-        self.images[id.0].expect("a tyre in its slot").frame(mem, self.tyres.get(id))
+    pub fn frame(&self, mem: &Mem, id: TyreId, angle: Option<f32>) -> Frame {
+        self.images[id.0].expect("a tyre in its slot").frame(mem, self.tyres.get(id), angle)
     }
 
-    /// The tyres as a store: their state here, their setups, pointers and contact angles in `mem`.
+    /// The tyres as a view: their state here, their setups, pointers and contact angles in `mem`.
     pub fn view<'a>(&'a mut self, mem: &'a Mem) -> TyreView<'a> {
-        TyreView { mem, images: &self.images, tyres: &mut self.tyres, defs: None }
+        TyreView { mem, images: &self.images, tyres: &mut self.tyres, defs: None, wheels: None }
     }
 
     /// Every owned byte range, named by its wheel slot and part.
@@ -829,19 +875,26 @@ pub fn with_tyre<T>(mem: &mut Mem, scratch: u32, run: impl FnOnce(&mut TyreView,
     out
 }
 
-/// Tyres in typed storage as a [`TyreStore`]: the state in [`CarTyres`], the setups the step's typed definitions hold
-/// ([`TyreView::with_defs`]); the other setups, the pointers and the wheels' contact angles read from the image.
+/// Tyres in typed storage as a view: the state in [`CarTyres`], the setups the step's typed definitions hold
+/// ([`TyreView::with_defs`]) and the wheels the step holds ([`TyreView::with_wheels`]); the other setups, the
+/// pointers and a wheel the view does not hold read from the image.
 pub struct TyreView<'a> {
     mem: &'a Mem,
     images: &'a [Option<TyreImage>; 4],
     tyres: &'a mut Tyres,
     defs: Option<&'a Defs>,
+    wheels: Option<&'a crate::wheel::layout::CarWheels>,
 }
 
 impl<'a> TyreView<'a> {
     /// The view with the step's typed definitions (`None`: every setup on the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         TyreView { defs, ..self }
+    }
+
+    /// The view with the step's held wheels (`None`: every wheel's contact angle on the image).
+    pub fn with_wheels(self, wheels: Option<&'a crate::wheel::layout::CarWheels>) -> Self {
+        TyreView { wheels, ..self }
     }
 }
 
@@ -854,28 +907,35 @@ impl TyreView<'_> {
     fn held(&self, tyre: TyreId) -> Option<&TyreDef> {
         self.defs?.tyre(self.image(tyre).def)
     }
-}
 
-impl TyreStore for TyreView<'_> {
-    type Tyre = TyreId;
-
-    fn load_frame(&self, tyre: TyreId) -> Frame {
+    /// The tyre's frame: its state, with its setup and the wheel's contact angle (read only: the held
+    /// wheel's typed angle where the view holds the wheels, else the image's).
+    pub fn load_frame(&self, tyre: TyreId) -> Frame {
         let image = self.image(tyre);
         let setup = match self.held(tyre) {
             Some(def) => defs::checked(def.setup(self.mem, image.def), || image.setup(self.mem)),
             None => image.setup(self.mem),
         };
-        image.frame_with(self.mem, self.tyres.get(tyre), setup)
+        let angle = self.wheels.and_then(|w| w.read(image.record, crate::wheel::layout::slot::wheel_angle));
+        image.frame_with(self.mem, self.tyres.get(tyre), setup, angle)
     }
 
-    fn store_frame(&mut self, tyre: TyreId, frame: &Frame) {
+    /// Stores the frame's state (the setup and the contact angle are not written).
+    pub fn store_frame(&mut self, tyre: TyreId, frame: &Frame) {
         let mut scratch = frame.scratch;
         // The scalars into the material block's words, as a lower and a lift leave them.
         settle_material(&mut scratch);
         *self.tyres.get_mut(tyre) = Tyre { scratch, state: frame.state };
     }
 
-    fn load_surface_input(&self, tyre: TyreId, classes: [u32; 2], wetness: [f32; 2]) -> Result<SurfaceInput, Outside> {
+    /// The surface friction's inputs for the two surface classes at `classes`, with their `wetness` (see
+    /// [`TyreImage::surface_input`]).
+    pub fn load_surface_input(
+        &self,
+        tyre: TyreId,
+        classes: [u32; 2],
+        wetness: [f32; 2],
+    ) -> Result<SurfaceInput, Outside> {
         self.image(tyre).surface_input(self.mem, self.held(tyre), self.tyres.get(tyre), classes, wetness)
     }
 }
@@ -934,6 +994,18 @@ mod tests {
             }
         }
         assert_eq!(TyreImage::of(&b, SCRATCH).lift(&b), tyre);
+    }
+
+    #[test]
+    fn state_image_words_are_the_words_lower_writes_for_the_state() {
+        let a = image(0);
+        let image_a = TyreImage::of(&a, SCRATCH);
+        let tyre = image_a.lift(&a);
+        let mut b = image(0x5a);
+        image_a.lower(&tyre, &mut b);
+        for (at, word) in image_a.state_image_words(&tyre) {
+            assert_eq!(b.u32(at), word, "{at:#x}");
+        }
     }
 
     #[test]

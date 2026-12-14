@@ -2,10 +2,11 @@
 //! 0xcac bytes), the unit's state (`CState`, 0x68 bytes) and the per-step scratch (`CScratchSim`).
 //! Offsets are the original's (rbr-recomp `notes/physics/renames/vcu.csv`, `notes/physics.md` "VCU"); this file alone
 //! knows them. The unit's typed state ([`Unit`]: the scratch's and the state's changing words) lifts from its image
-//! ([`VcuImage`]) and lowers back; [`VcuView`] is the store over it, with the definition and
+//! ([`VcuImage`], at boot only); [`VcuView`] is the store over it, with the definition and
 //! the pointers read on the image and the drive's blocks on the drive's typed state (`engine_driveline::layout`).
+//! A step's typed state is never lowered back: the image keeps its boot values.
 
-use super::store::{DriveBlocks, VcuStore};
+use super::store::DriveBlocks;
 use crate::engine_driveline::layout::{CarDrive, DriveRef};
 use crate::mem::Mem;
 use crate::store::defs::{self, Defs};
@@ -341,7 +342,7 @@ pub struct Packet {
 }
 
 /// The per-step scratch's changing words (`CScratchSim`, `car + 0x850`); its pointers stay the image's
-/// ([`VcuImage`], [`VcuStore::parts`]).
+/// ([`VcuImage`], `VcuView::parts`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Scratch {
     pub pedals: Pedals,
@@ -507,7 +508,8 @@ pub fn copy_maps(mem: &mut Mem, def: u32, setup: u32) {
 }
 
 /// `CScratchSim::CopyDef` (`CopySetup`, 0x537c90) up to the scratch's fields: the setup at `setup`'s knot maps into
-/// the CDef of the scratch at `scratch`, and the setup's flags, which [`copy_flags`] sets on the scratch after them. The
+/// the CDef of the scratch at `scratch`, and the setup's flags come back for the caller to set on the scratch (the
+/// boot image's scratch, at boot). The
 /// copies are dword moves, so the bytes are the original's whatever the values. The asm's order decides the writes
 /// (`notes/physics.md` "VCU"); the C++ in `src/rbr` has them in a different order, which the asm decides.
 pub fn copy_def(mem: &mut Mem, scratch: u32, setup: u32) -> SetupFlags {
@@ -515,22 +517,9 @@ pub fn copy_def(mem: &mut Mem, scratch: u32, setup: u32) -> SetupFlags {
     setup_flags(mem, setup)
 }
 
-/// CopyDef's last writes: the scratch's launch and slip fields from the setup's flags.
-pub fn copy_flags<S: VcuStore>(store: &mut S, flags: SetupFlags) {
-    let value = Scratch {
-        launch_enabled: flags.launch,
-        vcu_enabled: flags.launch,
-        launch_mode: flags.launch_mode(),
-        slip_gate_rpm: flags.slip_gate_rpm,
-        slip_gate_speed: flags.slip_gate_speed,
-        ..store.scratch()
-    };
-    store.store_scratch(&value);
-}
-
 /// `CScratchSim::ReadPacket` (0x537f20): copies the packet's pedals, fixed clutch and `carried_word` into the
 /// scratch. The asm tail-jumps into FlagDispatch, so the caller applies the packet with [`apply_packet`].
-pub fn read_packet<S: VcuStore>(store: &mut S, packet: Packet) {
+pub fn read_packet(store: &mut VcuView, packet: Packet) {
     let value = Scratch {
         pedals: packet.pedals,
         fixed_clutch: packet.fixed_clutch,
@@ -550,10 +539,6 @@ pub trait VcuCalls {
     fn lock_speed(&mut self, drive: u32) -> f32;
     /// `CCar::Get15F8`: the car speed.
     fn car_speed(&mut self, car: u32) -> f32;
-    /// `CDrive::Set4570 (channel, value)`, eax.
-    fn set_diff_lock(&mut self, drive: u32, channel: u32, value: f32) -> u32;
-    /// `CDrive::Set4820 (value)`: the clutch slip, eax.
-    fn set_clutch_slip(&mut self, drive: u32, value: f32) -> u32;
     /// `CEngine::SetState4`: the four cut flags, eax.
     fn set_cut_flags(&mut self, engine: u32, flags: [u32; 4]) -> u32;
     /// `CEngine::SetScratch08`: the pedal.
@@ -566,42 +551,12 @@ pub trait VcuCalls {
     fn query_slip(&mut self) -> bool;
 }
 
-// The VCU functions' sequences, one per original entry, generic over the store (moved from the bindings in
-// `rbr-step/src/vcu.rs`, which decode the registers and call these).
-
-/// `E49Proxy::VcuTableBlend (table, x, lo, hi, n)`, st0, for `n` from 2 (the VCU always passes 11): a map of the
-/// definition, read where it is.
-pub fn table_blend(mem: &Mem, table: u32, x: f32, lo: f32, hi: f32, n: u32) -> f64 {
-    super::tables::table_blend(&pedal_map(mem, table, n as usize), x, lo, hi)
-}
-
-/// `NPhysics::LookupPairTable (table, x, n)`, st0, for `n` from 1.
-pub fn lookup_pair_table(mem: &Mem, table: u32, x: f32, n: u32) -> f64 {
-    super::tables::lookup_pair_table(&speed_map(mem, table, n as usize), x)
-}
-
-/// `CScratchSim::LockMax (t1, t2, t3, f)`, st0: the largest of the throttle, brake and speed maps (the definition's,
-/// at `t`) at the scratch's `pedals`.
-pub fn lock_max(mem: &Mem, pedals: Pedals, t: [u32; 3], f: f32) -> f32 {
-    let [throttle, brake, speed] = t;
-    super::locks::lock_max(pedals, &pedal_knots(mem, throttle), &pedal_knots(mem, brake), &speed_knots(mem, speed), f)
-}
-
-/// `CScratchSim::DiffLocks`: the three diff locks, sent to the drive's `Set4570`; eax is the last send's.
-pub fn diff_locks<S: VcuStore>(store: &S, calls: &mut impl VcuCalls) -> u32 {
-    let drive = store.parts().drive;
-    let speed = calls.lock_speed(drive);
-    let values = super::locks::diff_locks(store.scratch().pedals, &store.def(), speed);
-    let mut eax = 0;
-    for (channel, value) in values.into_iter().enumerate() {
-        eax = calls.set_diff_lock(drive, channel as u32, value);
-    }
-    eax
-}
+// The VCU functions' sequences on the held unit (`VcuView`), moved from the bindings in `rbr-step/src/vcu.rs`,
+// which decode the registers and call these.
 
 /// `E50_QuerySlip`: the slip query before a downshift. The engine speed and the car speed come from their getters,
 /// each called only where its gate reads it, as the original does.
-pub fn query_slip<S: VcuStore + DriveBlocks>(store: &S, calls: &mut impl VcuCalls) -> bool {
+pub fn query_slip(store: &VcuView, calls: &mut impl VcuCalls) -> bool {
     let scratch = store.scratch();
     let drive = store.parts().drive;
     let gear = store.gearbox(drive).gear;
@@ -612,28 +567,9 @@ pub fn query_slip<S: VcuStore + DriveBlocks>(store: &S, calls: &mut impl VcuCall
     super::slip::query_slip(scratch.slip_gate_rpm, scratch.slip_gate_speed, gear, &gears, rpm_limit, engine, car_speed)
 }
 
-/// `CScratchSim::RevLimitCut`: the rev-limit cut flags, sent to the engine's `SetState4`; eax is its.
-pub fn rev_limit_cut<S: VcuStore>(store: &S, calls: &mut impl VcuCalls, margin: f32) -> u32 {
-    let parts = store.parts();
-    let engine_speed = calls.engine_speed(parts.drive);
-    let flags = super::cut::rev_limit_cut(engine_speed, &store.def(), &store.state(), margin);
-    calls.set_cut_flags(parts.engine, flags)
-}
-
-/// `CScratchSim::CheckSlip (x)`: the slip gate.
-pub fn check_slip<S: VcuStore + DriveBlocks>(store: &S, x: f32) -> bool {
-    let slip = store.gearbox(store.parts().drive).slip;
-    super::cut::check_slip(store.scratch().vcu_enabled, slip, x)
-}
-
 /// The engine speed and the car speed the gear logic reads, in its order (`CDrive::Get4520`, then `CCar::Get15F8` on
 /// the state's car), or None where it returns before reading them: the launch flag off, or a shift under way.
-fn gear_speeds<S: VcuStore>(
-    store: &S,
-    calls: &mut impl VcuCalls,
-    scratch: &Scratch,
-    gears: &Gearbox,
-) -> Option<(f32, f32)> {
+fn gear_speeds(store: &VcuView, calls: &mut impl VcuCalls, scratch: &Scratch, gears: &Gearbox) -> Option<(f32, f32)> {
     if scratch.launch_enabled == 0 || gears.gear != gears.commanded {
         return None;
     }
@@ -641,41 +577,10 @@ fn gear_speeds<S: VcuStore>(
     Some((engine, calls.car_speed(store.car())))
 }
 
-/// `CScratchSim::LaunchClutch (dt)`: the launch clutch, sent to the drive's `Set4820` (nothing with the launch mode
-/// off); eax is the send's, else 0.
-pub fn launch_clutch<S: VcuStore + DriveBlocks>(
-    store: &mut S,
-    calls: &mut impl VcuCalls,
-    dt: f32,
-    tuning: Tuning,
-) -> u32 {
-    let scratch = store.scratch();
-    if scratch.launch_mode == 0 {
-        return 0;
-    }
-    let drive = store.parts().drive;
-    let input =
-        super::clutch::Input { launch_mode: scratch.launch_mode, engine: calls.engine_speed(drive), dt, tuning };
-    let gears = store.gearbox(drive);
-    let def = store.def();
-    let mut state = store.state();
-    let sent = super::clutch::launch_clutch(input, &gears, &def, &mut state);
-    store.store_state(&state);
-    match sent {
-        Some(value) => calls.set_clutch_slip(drive, value),
-        None => 0,
-    }
-}
-
 /// FlagDispatch's body: the packet's flags as gear requests; whether anything was requested. The drive setters it
 /// calls (`Set47B0`, `M6840`) write the gear block it stores; the slip query reads the gear in use, the tables and the
 /// speeds, none of which an upshift request changes, so the stores can follow it.
-pub fn apply_packet<S: VcuStore + DriveBlocks>(
-    store: &mut S,
-    calls: &mut impl VcuCalls,
-    packet: Packet,
-    tuning: &Tuning,
-) -> bool {
+pub fn apply_packet(store: &mut VcuView, calls: &mut impl VcuCalls, packet: Packet, tuning: &Tuning) -> bool {
     let scratch = store.scratch();
     let drive = store.parts().drive;
     let mut gears = store.gearbox(drive);
@@ -711,8 +616,8 @@ pub fn set_commanded_gear<S: DriveBlocks>(store: &mut S, drive: u32, value: u32)
 
 /// `CScratchSim::Step (dt)` (`gear`, with the gear logic) or `StepBasic`. It writes the state, the drive's gear block
 /// and its outputs (the drive setters' writes); the engine and light setters are called in the port's order, after
-/// the stores. The original's eax at its ret is the state pointer ([`state_of`]).
-pub fn step<S: VcuStore + DriveBlocks>(store: &mut S, calls: &mut impl VcuCalls, dt: f32, gear: bool, tuning: Tuning) {
+/// the stores.
+pub fn step(store: &mut VcuView, calls: &mut impl VcuCalls, dt: f32, gear: bool, tuning: Tuning) {
     use super::step::Send;
     let scratch = store.scratch();
     let parts = store.parts();
@@ -757,11 +662,6 @@ pub fn step<S: VcuStore + DriveBlocks>(store: &mut S, calls: &mut impl VcuCalls,
     }
 }
 
-/// The state of the scratch at `scratch` (its `m_state`, an image pointer).
-pub fn state_of(mem: &Mem, scratch: u32) -> u32 {
-    ScratchObj::state.load(mem, scratch)
-}
-
 /// Knot `k` of the speed map at `at`.
 fn speed_knot(mem: &Mem, at: u32, k: u32) -> SpeedKnot {
     SpeedKnot { key: mem.f32(at + 0x20 * k + 0x0c), value: mem.f32(at + 0x20 * k + 0x1c) }
@@ -780,16 +680,6 @@ fn speed_knots(mem: &Mem, at: u32) -> [SpeedKnot; KNOTS] {
 /// The [`KNOTS`] knots of the pedal map at `at`.
 fn pedal_knots(mem: &Mem, at: u32) -> [Knot; KNOTS] {
     std::array::from_fn(|k| pedal_knot(mem, at, k as u32))
-}
-
-/// The speed map of `n` records at `at`.
-pub fn speed_map(mem: &Mem, at: u32, n: usize) -> Vec<SpeedKnot> {
-    (0..n as u32).map(|k| speed_knot(mem, at, k)).collect()
-}
-
-/// The pedal map of `n` knots at `at`.
-pub fn pedal_map(mem: &Mem, at: u32, n: usize) -> Vec<Knot> {
-    (0..n as u32).map(|k| pedal_knot(mem, at, k)).collect()
 }
 
 /// The bytes of the definition [`def`] reads, from the first gear's rpm to the last speed knot (the object's end):
@@ -940,28 +830,6 @@ impl VcuImage {
         }
     }
 
-    /// Writes the unit's typed state back: every owned word, nothing else.
-    pub fn lower(&self, unit: &Unit, mem: &mut Mem) {
-        let (s, st) = (self.scratch, self.state);
-        let (scratch, state) = (&unit.scratch, &unit.state);
-        ScratchObj::throttle.store(mem, s, scratch.pedals.throttle);
-        ScratchObj::brake.store(mem, s, scratch.pedals.brake);
-        ScratchObj::handbrake.store(mem, s, scratch.pedals.handbrake);
-        ScratchObj::carried_word.store(mem, s, scratch.carried_word);
-        ScratchObj::fixed_clutch.store(mem, s, scratch.fixed_clutch);
-        ScratchObj::launch_enabled.store(mem, s, scratch.launch_enabled);
-        ScratchObj::slip_gate_rpm.store(mem, s, scratch.slip_gate_rpm);
-        ScratchObj::slip_gate_speed.store(mem, s, scratch.slip_gate_speed);
-        ScratchObj::launch_mode.store(mem, s, scratch.launch_mode);
-        ScratchObj::vcu_enabled.store(mem, s, scratch.vcu_enabled);
-        mem.set_f32(st + SHIFT_LOCKOUT, state.shift_lockout);
-        mem.set_u32(st + LAUNCH_CLUTCH_DIRTY, state.launch_clutch_dirty);
-        mem.set_f32(st + LAUNCH_CLUTCH, state.launch_clutch);
-        mem.set_u32(st + PEDAL_SWAP, state.pedal_swap);
-        mem.set_f32(st + GEAR_TIMER, state.gear_timer);
-        mem.set_f32(st + SHIFT_COOLDOWN, state.shift_cooldown);
-    }
-
     /// The owned byte ranges with their names.
     pub fn owned(&self) -> impl Iterator<Item = (std::ops::Range<u32>, &'static str)> {
         let at =
@@ -1001,14 +869,37 @@ impl CarVcu {
         CarVcu { image, unit: std::cell::Cell::new(image.lift(mem)) }
     }
 
-    /// Writes the unit's state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.unit.get(), mem);
-    }
-
     /// Whether this is the unit whose scratch is at `scratch`.
     pub fn is(&self, scratch: u32) -> bool {
         self.image.scratch == scratch
+    }
+
+    /// Every owned word a step changes, as `(address, word)`: the scratch's pedals, carried word, fixed clutch
+    /// and launch and slip flags, and the state's lockout, launch clutch, pedal swap, gear timer and cooldown.
+    /// For readers of the car's frame bytes, whose recording carries the scratch inline at `car + 0x850` and the
+    /// state in the car's state object, while the typed state is no longer lowered there.
+    pub fn image_words(&self) -> [(u32, u32); 16] {
+        let unit = self.unit.get();
+        let (s, st) = (&unit.scratch, &unit.state);
+        let (cs, ct) = (self.image.scratch, self.image.state);
+        [
+            (cs + ScratchObj::throttle.at, s.pedals.throttle.to_bits()),
+            (cs + ScratchObj::brake.at, s.pedals.brake.to_bits()),
+            (cs + ScratchObj::handbrake.at, s.pedals.handbrake.to_bits()),
+            (cs + ScratchObj::carried_word.at, s.carried_word),
+            (cs + ScratchObj::fixed_clutch.at, s.fixed_clutch.to_bits()),
+            (cs + ScratchObj::launch_enabled.at, s.launch_enabled),
+            (cs + ScratchObj::slip_gate_rpm.at, s.slip_gate_rpm),
+            (cs + ScratchObj::slip_gate_speed.at, s.slip_gate_speed),
+            (cs + ScratchObj::launch_mode.at, s.launch_mode),
+            (cs + ScratchObj::vcu_enabled.at, s.vcu_enabled),
+            (ct + SHIFT_LOCKOUT, st.shift_lockout.to_bits()),
+            (ct + LAUNCH_CLUTCH_DIRTY, st.launch_clutch_dirty),
+            (ct + LAUNCH_CLUTCH, st.launch_clutch.to_bits()),
+            (ct + PEDAL_SWAP, st.pedal_swap),
+            (ct + GEAR_TIMER, st.gear_timer.to_bits()),
+            (ct + SHIFT_COOLDOWN, st.shift_cooldown.to_bits()),
+        ]
     }
 
     /// The unit as a store: its state here, its definition and pointers in `mem`; the drive's blocks `drive`'s where it
@@ -1023,7 +914,7 @@ impl CarVcu {
     }
 }
 
-/// A unit in typed storage as a [`VcuStore`]: the state in [`CarVcu`], the definition the step's typed definitions
+/// A unit in typed storage: the state in [`CarVcu`], the definition the step's typed definitions
 /// hold ([`VcuView::with_defs`], else the image's), the pointers read from the image; and the drive's blocks
 /// ([`DriveBlocks`]), the drive's typed state (held in `drive`, else per access on the image).
 pub struct VcuView<'a> {
@@ -1039,9 +930,7 @@ impl<'a> VcuView<'a> {
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         VcuView { defs, ..self }
     }
-}
 
-impl VcuStore for VcuView<'_> {
     fn def(&self) -> Def {
         let at = self.image.def;
         match self.defs.and_then(|d| d.vcu(at)) {
@@ -1078,9 +967,7 @@ impl VcuStore for VcuView<'_> {
     fn car(&self) -> u32 {
         StateObj::owner.load(self.mem, self.image.state)
     }
-}
 
-impl VcuView<'_> {
     fn drive(&self, drive: u32) -> DriveRef<'_> {
         DriveRef::of(self.mem, self.drive, drive).with_defs(self.defs)
     }
@@ -1143,29 +1030,32 @@ mod tests {
         mem
     }
 
-    /// The unit's owned bytes as `lower` writes them (a NaN payload compares as its bits).
-    fn bytes(unit: &Unit) -> Vec<u8> {
-        let (image, mut mem) = (VcuImage { scratch: SCRATCH, def: 0, state: STATE }, Mem::new());
-        image.lower(unit, &mut mem);
-        image.owned().flat_map(|(r, _)| mem.read(r.start, (r.end - r.start) as usize)).collect()
-    }
-
     #[test]
-    fn lower_writes_the_lifted_owned_words_and_nothing_else() {
+    fn lift_reads_the_owned_words() {
         let a = image(0);
         let image_a = VcuImage::of(&a, SCRATCH);
         assert_eq!(image_a, VcuImage { scratch: SCRATCH, def: 0x3000, state: STATE });
+        assert_eq!(image_a.owned().map(|(r, _)| r.end - r.start).sum::<u32>(), 16 * 4);
         let unit = image_a.lift(&a);
-        let mut b = image(0x5a);
-        image_a.lower(&unit, &mut b);
-        let owned: Vec<_> = image_a.owned().map(|(r, _)| r).collect();
-        assert_eq!(owned.iter().map(|r| r.end - r.start).sum::<u32>(), 16 * 4);
-        for (base, len) in [(SCRATCH, ScratchObj::SIZE), (STATE, StateObj::SIZE)] {
-            for at in base..base + len {
-                let want = if owned.iter().any(|r| r.contains(&at)) { &a } else { &image(0x5a) };
-                assert_eq!(b.u8(at), want.u8(at), "{at:#x}");
-            }
-        }
-        assert_eq!(bytes(&VcuImage::of(&b, SCRATCH).lift(&b)), bytes(&unit));
+        let word = |obj: u32, at: u32| a.u32(obj + at);
+        assert_eq!(unit.scratch.pedals.throttle.to_bits(), word(SCRATCH, ScratchObj::throttle.at));
+        assert_eq!(unit.scratch.pedals.brake.to_bits(), word(SCRATCH, ScratchObj::brake.at));
+        assert_eq!(unit.scratch.pedals.handbrake.to_bits(), word(SCRATCH, ScratchObj::handbrake.at));
+        assert_eq!(unit.scratch.carried_word, word(SCRATCH, ScratchObj::carried_word.at));
+        assert_eq!(unit.scratch.fixed_clutch.to_bits(), word(SCRATCH, ScratchObj::fixed_clutch.at));
+        assert_eq!(unit.scratch.launch_enabled, word(SCRATCH, ScratchObj::launch_enabled.at));
+        assert_eq!(unit.scratch.slip_gate_rpm, word(SCRATCH, ScratchObj::slip_gate_rpm.at));
+        assert_eq!(unit.scratch.slip_gate_speed, word(SCRATCH, ScratchObj::slip_gate_speed.at));
+        assert_eq!(unit.scratch.launch_mode, word(SCRATCH, ScratchObj::launch_mode.at));
+        assert_eq!(unit.scratch.vcu_enabled, word(SCRATCH, ScratchObj::vcu_enabled.at));
+        assert_eq!(unit.state.shift_lockout.to_bits(), word(STATE, SHIFT_LOCKOUT));
+        assert_eq!(unit.state.launch_clutch_dirty, word(STATE, LAUNCH_CLUTCH_DIRTY));
+        assert_eq!(unit.state.launch_clutch.to_bits(), word(STATE, LAUNCH_CLUTCH));
+        assert_eq!(unit.state.pedal_swap, word(STATE, PEDAL_SWAP));
+        assert_eq!(unit.state.gear_timer.to_bits(), word(STATE, GEAR_TIMER));
+        assert_eq!(unit.state.shift_cooldown.to_bits(), word(STATE, SHIFT_COOLDOWN));
+        // image_words carries every owned word at its image address.
+        let words = CarVcu { image: image_a, unit: std::cell::Cell::new(unit) }.image_words();
+        assert!(words.iter().all(|&(at, w)| w == a.u32(at)));
     }
 }

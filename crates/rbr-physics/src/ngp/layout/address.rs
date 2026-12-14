@@ -122,79 +122,136 @@ pub fn file_at(base: u32, addr: u32) -> u32 {
     }
 }
 
-/// The float at NGP.dll file address `addr` in its `.data` (as `10171ad8`, the air pressure).
+/// The float at NGP.dll file address `addr` in its `.data` (as `10171ad8`, the air pressure): a word a step writes.
 pub fn data_f32(mem: &Mem, addr: u32) -> f32 {
     mem.f32(at(addr).expect("hooked only with NGP"))
 }
 
-/// The words NGP's strut step reads: its settings and game objects and its per-car fade words.
-pub fn strut_words(mem: &Mem) -> strut_car::NgpWords {
-    let word = |addr| at(addr).expect("hooked only with NGP");
-    strut_car::NgpWords {
-        settings: mem.u32(mem.u32(word(SETTINGS))),
-        game: mem.u32(mem.u32(word(GAME))),
-        step: NgpStep { fade_threshold: mem.f32(word(0x1017_2ca8)), fade_scale: mem.f32(word(0x1017_2cac)) },
+/// NGP's per-car `.data` words that are constant after boot (`car_init` writes them), read once after the boot's
+/// `ngp_init` and held with the definitions ([`crate::store::defs::Defs`]). The words a step writes (the atmosphere's,
+/// the drag factor) stay on the image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CarTuning {
+    /// NGP's settings and game objects' addresses (0 until NGP made them).
+    pub settings: u32,
+    pub game: u32,
+    pub strut: NgpStep,
+    /// The tyre's relax rate and airflow factors.
+    pub relax_rate: f32,
+    pub factors: [f32; 2],
+    pub vcu: VcuTuning,
+    pub probe: WheelTuning,
+    pub step_slip: [f32; 3],
+    /// The engine stage's words (its air is the atmosphere's: [`CarTuning::engine`]).
+    pub band: [f32; 2],
+    pub rev_gate: [f32; 3],
+    pub misfire_speed: f32,
+    pub misfire_heat: f32,
+    pub stall_speed: f32,
+    /// The axle split, the viscous gain and the engine's maximum torque (one word), the handbrake factor, the drive's
+    /// speed scale, the idle band and the engine wrapper's braking and stall speed.
+    pub split: f32,
+    pub viscous_gain: f32,
+    pub handbrake_factor: f32,
+    pub drive_scale: f32,
+    pub idle_band: f32,
+    pub braking: f32,
+    pub wrapper_stall_speed: f32,
+    pub emit_impact: f32,
+    /// The running addresses of the words read: what a step must not write.
+    pub watched: Vec<u32>,
+}
+
+impl CarTuning {
+    /// The words in `mem`, `None` without NGP. The base is the run's ([`Scope`]) when set (the boot's construction
+    /// frames run before NGP patches its key dict), else the image's.
+    pub fn read(mem: &Mem) -> Option<Self> {
+        let base = match BASE.get() {
+            0 => base_in(mem),
+            base => base,
+        };
+        (base != 0).then(|| {
+            let run = |addr| addr - FILE_BASE + base;
+            let object = |word| match mem.u32(run(word)) {
+                0 => 0,
+                pointer => mem.u32(pointer),
+            };
+            let mut watched = Vec::new();
+            let mut d = |addr| {
+                watched.push(run(addr));
+                mem.f32(run(addr))
+            };
+            CarTuning {
+                settings: object(SETTINGS),
+                game: object(GAME),
+                strut: NgpStep { fade_threshold: d(0x1017_2ca8), fade_scale: d(0x1017_2cac) },
+                relax_rate: d(0x1017_1478),
+                factors: [d(0x1017_1470), d(0x1017_1474)],
+                vcu: VcuTuning {
+                    cooldown: d(0x1017_2db0),
+                    launch_rpm: d(0x1017_2db4),
+                    clutch_from: d(0x1017_1ae4),
+                    clutch_to: d(0x1017_2338),
+                    clutch_slope: d(0x1017_67c4),
+                    cut_margin: d(0x1017_1ab4),
+                },
+                probe: WheelTuning { fill: d(0x1017_1300), weight: d(0x1017_1304), pose: d(0x1017_1308) },
+                step_slip: [d(0x1017_2f58), d(0x1017_2f5c), d(0x1017_2f60)],
+                band: [d(0x1017_1ac4), d(0x1017_1ac8)],
+                rev_gate: [d(0x1017_1aa8), d(0x1017_1aac), d(0x1017_1ab0)],
+                misfire_speed: d(0x1017_1ab8),
+                misfire_heat: d(0x1017_1ac0),
+                stall_speed: d(0x1017_1abc),
+                split: d(SPLIT),
+                viscous_gain: d(0x1017_1aa0),
+                handbrake_factor: d(0x1017_1a94),
+                drive_scale: d(0x1017_1aa4),
+                idle_band: d(0x1017_1a98),
+                braking: d(0x1017_234c),
+                wrapper_stall_speed: d(0x1017_1a9c),
+                emit_impact: d(0x1017_130c),
+                watched,
+            }
+        })
     }
-}
 
-/// The words NGP's tyre steps read: its settings object, the air's temperature, the relax rate and the airflow
-/// factors.
-pub fn tyre_words(mem: &Mem) -> tyre_car::NgpWords {
-    let word = |addr| data_f32(mem, addr);
-    tyre_car::NgpWords {
-        settings: mem.u32(mem.u32(at(SETTINGS).expect("hooked only with NGP"))),
-        air_temperature: word(0x1017_1adc),
-        relax_rate: word(0x1017_1478),
-        factors: [word(0x1017_1470), word(0x1017_1474)],
+    /// The words NGP's strut step reads: its settings and game objects and its per-car fade words.
+    pub fn strut(&self) -> strut_car::NgpWords {
+        strut_car::NgpWords { settings: self.settings, game: self.game, step: self.strut }
     }
-}
 
-/// The VCU's shift cooldown, launch rpm and launch clutch band: NGP's per-car `.data`.
-pub fn vcu_tuning(mem: &Mem) -> VcuTuning {
-    let d = |a| data_f32(mem, a);
-    VcuTuning {
-        cooldown: d(0x1017_2db0),
-        launch_rpm: d(0x1017_2db4),
-        clutch_from: d(0x1017_1ae4),
-        clutch_to: d(0x1017_2338),
-        clutch_slope: d(0x1017_67c4),
-        cut_margin: d(0x1017_1ab4),
+    /// The words NGP's tyre steps read; the air's temperature is `mem`'s (the atmosphere's).
+    pub fn tyre(&self, mem: &Mem) -> tyre_car::NgpWords {
+        tyre_car::NgpWords {
+            settings: self.settings,
+            air_temperature: data_f32(mem, 0x1017_1adc),
+            relax_rate: self.relax_rate,
+            factors: self.factors,
+        }
     }
-}
 
-/// The engine stage's air and tuning words: NGP's `.data`.
-pub fn engine_tuning(mem: &Mem) -> EngineTuning {
-    let d = |a| data_f32(mem, a);
-    EngineTuning {
-        air: Atmosphere {
-            temperature: d(0x1017_1adc),
-            pressure: d(0x1017_1ad8),
-            density: d(0x1017_1ae0),
-            inv_pressure: d(0x1017_67c8),
-            pressure_115: d(0x1017_67cc),
-            pressure_0987: d(0x1017_67d0),
-        },
-        band: [d(0x1017_1ac4), d(0x1017_1ac8)],
-        rev_gate: [d(0x1017_1aa8), d(0x1017_1aac), d(0x1017_1ab0)],
-        misfire_speed: d(0x1017_1ab8),
-        misfire_heat: d(0x1017_1ac0),
-        stall_speed: d(0x1017_1abc),
+    /// The engine stage's words; the air is `mem`'s (the atmosphere's).
+    pub fn engine(&self, mem: &Mem) -> EngineTuning {
+        let air = |a| data_f32(mem, a);
+        EngineTuning {
+            air: Atmosphere {
+                temperature: air(0x1017_1adc),
+                pressure: air(0x1017_1ad8),
+                density: air(0x1017_1ae0),
+                inv_pressure: air(0x1017_67c8),
+                pressure_115: air(0x1017_67cc),
+                pressure_0987: air(0x1017_67d0),
+            },
+            band: self.band,
+            rev_gate: self.rev_gate,
+            misfire_speed: self.misfire_speed,
+            misfire_heat: self.misfire_heat,
+            stall_speed: self.stall_speed,
+        }
     }
-}
 
-/// NGP's axle split for `M9BC0`'s leaves.
-pub fn drive_split(mem: &Mem) -> f32 {
-    data_f32(mem, SPLIT)
-}
-
-/// NGP's per-car wheel constants (`10171300`, `10171304`, `10171308`) and the probe's collision system.
-pub fn probe_tuning(mem: &Mem) -> ProbeTuning {
-    ProbeTuning {
-        collision: crate::stage::layout::CollisionQuery::WheelProbe.system(mem),
-        wheel: WheelTuning {
-            fill: data_f32(mem, 0x1017_1300),
-            weight: data_f32(mem, 0x1017_1304),
-            pose: data_f32(mem, 0x1017_1308),
-        },
+    /// The ground probe's tuning: its collision system is `mem`'s.
+    pub fn probe(&self, mem: &Mem) -> ProbeTuning {
+        ProbeTuning { collision: crate::stage::layout::CollisionQuery::WheelProbe.system(mem), wheel: self.probe }
     }
 }

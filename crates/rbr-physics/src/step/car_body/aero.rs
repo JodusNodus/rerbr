@@ -30,12 +30,14 @@ pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
 /// holds it ([`crate::step::car_body::read_car`]); the sums (`+0x378`, the force accumulator's z, and `+0x310`, the solid's
 /// scratch) its solid's ([`crate::step::rigid_body::solid_f32`]).
 pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
-    let car = m.u32(m.u32(p + 8) + 0x580);
-    let def = m.u32(car + 0x34);
+    let car = {
+        let typed = host.typed();
+        crate::engine_driveline::layout::car::drive_car(&typed, m, p)
+    };
     let dmg = m.u32(car + 0x9f4);
     // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the
     // image's (the wheel's layout names the offset).
-    let wheels = super::on_car_in(host, m, |s| s.wheel_pointers(car));
+    let (def, wheels) = super::on_car_in(host, m, |s| (s.def_address(car), s.wheel_pointers(car)));
     let mut i = DownforceIn {
         damage: (dmg != 0).then(|| [m.u32(dmg + 0x3db4), m.u32(dmg + 0x3dbc)]),
         front: m.f32(def + 0x1fc),
@@ -47,7 +49,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         moment_sum: solid_f32(host, m, car + 0x310),
     };
     let model = host.models().and_then(|m| m.aero()).map(|model| {
-        let cd_area = m.drag_coefficient(car) * m.frontal_area(car);
+        let cd_area = super::on_car_in(host, m, |s| s.drag_coefficient(car) * s.frontal_area(car));
         model.factors(i.speed, read_car(host, m, car, car_slot::speed), i.front + i.rear, cd_area)
     });
     if let Some((front, rear, _)) = model {

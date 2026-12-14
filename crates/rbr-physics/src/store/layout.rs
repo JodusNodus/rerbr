@@ -138,6 +138,21 @@ impl Value for Vec3 {
     fn store(self, mem: &mut Mem, at: u32) {
         Vec3::store(self, mem, at)
     }
+    #[inline]
+    fn word(&self, k: u32) -> Option<u32> {
+        [self.x, self.y, self.z].get(k as usize).map(|v| v.to_bits())
+    }
+    #[inline]
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        let v = f32::from_bits(value);
+        match k {
+            0 => self.x = v,
+            1 => self.y = v,
+            2 => self.z = v,
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl Value for Vec4 {
@@ -149,6 +164,22 @@ impl Value for Vec4 {
     #[inline]
     fn store(self, mem: &mut Mem, at: u32) {
         Vec4::store(self, mem, at)
+    }
+    #[inline]
+    fn word(&self, k: u32) -> Option<u32> {
+        [self.x, self.y, self.z, self.w].get(k as usize).map(|v| v.to_bits())
+    }
+    #[inline]
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        let v = f32::from_bits(value);
+        match k {
+            0 => self.x = v,
+            1 => self.y = v,
+            2 => self.z = v,
+            3 => self.w = v,
+            _ => return false,
+        }
+        true
     }
 }
 

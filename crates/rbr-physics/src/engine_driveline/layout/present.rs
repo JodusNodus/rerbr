@@ -16,10 +16,3 @@ pub fn engine_noise(mem: &Mem, state: u32) -> Option<[u8; 48]> {
     let words = mem.try_read(state + STATE_NOISE_AT, NOISE_BYTES)?;
     Some(words.try_into().unwrap())
 }
-
-/// The exhaust flow and broken words, or `None` when either is unmapped.
-pub fn exhaust_words(mem: &Mem, state: u32, engine: u32) -> Option<([u8; 4], [u8; 4])> {
-    let flow = mem.try_read(state + STATE_FLOW_AT, 4)?;
-    let broken = mem.try_read(engine + ENGINE_SPEED_AT, 4)?;
-    Some((flow.try_into().unwrap(), broken.try_into().unwrap()))
-}

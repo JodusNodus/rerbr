@@ -1,6 +1,6 @@
 //! The definitions a step reads, held read only (`notes/physics.md` "Store seam"): [`Defs`], the typed definitions
 //! the car's typed subsystems read (the wheels', the struts' and the tyres' setups; the car's, the VCU's, the drive's
-//! and the engine's), lifted from the image before each step with the car's state and never lowered. A step does not write
+//! and the engine's; NGP's per-car `.data` words), lifted from the image before each step with the car's state and never lowered. A step does not write
 //! them; setup adoption, a respawn and a restart write them between steps, so each step lifts them anew. Each is keyed
 //! by its address (the handle its readers hold), and a definition or a word the step does not hold reads the image.
 //! The load builds the definitions on the image.
@@ -18,6 +18,7 @@ use crate::engine_driveline::layout::{
     DriveDefinition, DriveObjects, EngineDefinition, EngineObjects, DRIVE_DEF_BYTES, ENGINE_DEF_BYTES,
 };
 use crate::mem::Mem;
+use crate::ngp::layout::address::CarTuning;
 use crate::physics_core::layout::physics_global;
 use crate::spring_damper::layout::{self as strut, ControllerObj, DEFINITION_BYTES};
 use crate::spring_damper::Definition;
@@ -55,6 +56,8 @@ pub struct Defs {
     /// The physics definition's flags word, which the drive's workers read their gear guard bit from (held in
     /// [`DriveDefinition::worker`]): its address, watched with the definitions.
     pub flags_at: Option<u32>,
+    /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
+    pub ngp: Option<CarTuning>,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -90,7 +93,14 @@ impl Defs {
         }
         let engine = EngineObjects::at(mem, crate::car_body::layout::engine_at(car)).def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
+        defs.ngp = CarTuning::read(mem);
         defs
+    }
+
+    /// NGP's per-car words: only NGP's hooks ask.
+    #[inline]
+    pub fn ngp(&self) -> &CarTuning {
+        self.ngp.as_ref().expect("hooked only with NGP")
     }
 
     /// The wheel definition at `at`, if held.
@@ -159,6 +169,7 @@ impl Defs {
         out.extend(self.drive.iter().map(|h| (at(h.at, &DRIVE_DEF_BYTES), format!("drive def {:#x}", h.at))));
         out.extend(self.engine.iter().map(|h| (at(h.at, &ENGINE_DEF_BYTES), format!("engine def {:#x}", h.at))));
         out.extend(self.flags_at.map(|f| (f..f + 4, "physics def flags".to_string())));
+        out.extend(self.ngp.iter().flat_map(|t| &t.watched).map(|&a| (a..a + 4, format!("ngp word {a:#x}"))));
         out
     }
 }

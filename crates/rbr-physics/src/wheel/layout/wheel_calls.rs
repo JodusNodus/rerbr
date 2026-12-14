@@ -2,11 +2,10 @@
 //! `Unk94d0`, `Unk97a0`) and the slot forwards.
 
 use super::fields::{
-    AXLE, BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT,
-    CARCASS_EDGE_MINUS, CARCASS_EDGE_PLUS, CAR_FLAG_XFORM, CAR_FORCE, CAR_SCRATCH, CAR_SCRATCH_WORD, DEF_FLAGS,
-    DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, HUB_VELOCITY, PROBE_DIRECTION, RAY_DISTANCE, RAY_EDGE_MINUS,
-    RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS, STRUT_LENGTH, STRUT_OUTER_BUMP_POS, STRUT_TWEAK,
-    WORLD_AXLE, XFORM_PAIRS,
+    BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CARCASS_EDGE_MINUS,
+    CARCASS_EDGE_PLUS, CAR_FLAG_XFORM, DEF_FLAGS, DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, HUB_VELOCITY,
+    PROBE_DIRECTION, RAY_DISTANCE, RAY_EDGE_MINUS, RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS,
+    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, WORLD_AXLE, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
@@ -122,7 +121,7 @@ pub fn spin_cross<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u
 /// `M3AFB0` (0x53afb0) returning the spin cross vector directly.
 pub fn spin_cross_typed<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u32) -> Vec3 {
     let walk = steering_walk(host, mem, this);
-    walk::spin_cross(walk, Vec4::load(mem, this + AXLE), mem.get(this, slot::spin_rate))
+    walk::spin_cross(walk, mem.get(this, slot::axle), mem.get(this, slot::spin_rate))
 }
 
 /// `M3AB90` (0x53ab90): the deformed top mount, stored to `+0x570`.
@@ -165,7 +164,7 @@ pub fn update_strut<S: WheelStore>(
     let droop_stop = mem.f32(name + STRUT_OUTER_BUMP_POS);
     let travel = strut::rest_travel(bump_stop, droop_stop);
     host.mark_dirty(this + STRUT_TWEAK);
-    mem.set_f32(this + STRUT_LENGTH, travel);
+    mem.set(this, slot::strut_length, travel);
     host.refresh(this, travel);
     host.update_and_reset(strut);
 }
@@ -185,12 +184,12 @@ pub fn clear_and_forward<S: WheelStore>(host: &mut impl SlotCalls, mem: &mut S, 
 /// `+0xa10` is zeroed.
 pub fn forward_to_car_and_clear<S: WheelStore>(host: &mut impl CarSlotCalls, mem: &mut S, this: u32) {
     let car = mem.load_xform_car(this);
-    host.accumulate_force(car, this + CAR_FORCE);
+    host.accumulate_force(car, mem.get(this, slot::car_force));
     let car = mem.load_xform_car(this);
-    host.accumulate_scratch(car, this + CAR_SCRATCH);
-    Vec4::default().store(mem, this + CAR_FORCE);
-    Vec4::default().store(mem, this + CAR_SCRATCH);
-    mem.set_u32(this + CAR_SCRATCH_WORD, 0);
+    host.accumulate_scratch(car, mem.get(this, slot::car_scratch));
+    mem.set(this, slot::car_force, Vec4::default());
+    mem.set(this, slot::car_scratch, Vec4::default());
+    mem.set(this, slot::car_scratch_word, 0);
 }
 
 /// `CWheel::Unk94d0` (0x5394d0, thiscall on the wheel; stack `block`, `v`, `acc` and two words it does not read; `ret

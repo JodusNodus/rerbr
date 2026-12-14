@@ -52,11 +52,11 @@ impl Detector<'_> {
     }
 
     /// Slots 0x30 and 0x34: the entity's two frames, through the kind dispatch (the calls take no words).
-    fn frame_of(&mut self, _sp: u32, entity: u32) -> u32 {
+    fn frame_of(&mut self, entity: u32) -> u32 {
         crate::step::entities::dispatch::frame_of(self.host, &self.mem, entity)
     }
 
-    fn second_frame_of(&mut self, _sp: u32, entity: u32) -> u32 {
+    fn second_frame_of(&mut self, entity: u32) -> u32 {
         crate::step::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 
@@ -160,12 +160,12 @@ impl EntityGates for Detector<'_> {
 impl GiantHost for Detector<'_> {
     fn boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
         let b = self.b;
-        let other_frame = self.second_frame_of(b - 4, other);
-        let frame = self.second_frame_of(b - 8, owner);
+        let other_frame = self.second_frame_of(other);
+        let frame = self.second_frame_of(owner);
         let grid = self.grid_at(owner);
         self.fill_grid(b + 0x6f0, grid, frame, other_frame);
-        let other_frame = self.frame_of(b - 4, other);
-        let frame = self.frame_of(b - 8, owner);
+        let other_frame = self.frame_of(other);
+        let frame = self.frame_of(owner);
         let grid = self.grid_at(owner);
         self.fill_grid(b + 0x40, grid, frame, other_frame);
         // `E33Vec4::MinMaxA` (0x4e0ae0) on the pair at `b + 0x6f0`: its binding reads nothing but
@@ -255,10 +255,10 @@ impl L1CollHost for Detector<'_> {
     fn fill_grids(&mut self, other: u32) {
         let b = self.b;
         let identity = self.mem.u32(ROOT_IDENTITY);
-        let frame = self.second_frame_of(b - 8, other);
+        let frame = self.second_frame_of(other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0x730, grid, frame, identity);
-        let frame = self.frame_of(b - 8, other);
+        let frame = self.frame_of(other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0x80, grid, frame, identity);
     }
@@ -312,8 +312,8 @@ impl L2PenHost for Detector<'_> {
 
     fn owner_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
         let b = self.b;
-        let other_frame = self.frame_of(b - 4, other);
-        let owner_frame = self.frame_of(b - 8, owner);
+        let other_frame = self.frame_of(other);
+        let owner_frame = self.frame_of(owner);
         let grid = self.grid_at(owner);
         self.fill_grid(b + 0x700, grid, owner_frame, other_frame);
         let pair = self.pair(b + 0x18, b + 0x700, other);
@@ -322,8 +322,8 @@ impl L2PenHost for Detector<'_> {
 
     fn other_response(&mut self, owner: u32, other: u32, extra: u32) {
         let b = self.b;
-        let owner_frame = self.frame_of(b - 4, owner);
-        let other_frame = self.frame_of(b - 8, other);
+        let owner_frame = self.frame_of(owner);
+        let other_frame = self.frame_of(other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0x50, grid, other_frame, owner_frame);
         let pair = self.pair(b + 0x20, b + 0x50, owner);
@@ -350,22 +350,22 @@ impl L2CollHost for Detector<'_> {
         let b = self.b;
         let identity = self.mem.u32(ROOT_IDENTITY);
         let [second_grid, grid] = [0x18, 0x1c].map(|at| self.mem.u32(detector + at));
-        let second_frame = self.second_frame_of(b - 4, other);
+        let second_frame = self.second_frame_of(other);
         self.fill_grid(b + 0x1420, second_grid, identity, second_frame);
-        let frame = self.frame_of(b - 4, other);
+        let frame = self.frame_of(other);
         self.fill_grid(b + 0x6c0, grid, identity, frame);
         [b + 0x1420, b + 0x6c0]
     }
 
     fn other_grids(&mut self, owner: u32, other: u32) -> [u32; 2] {
         let b = self.b;
-        let owner_frame = self.second_frame_of(b - 4, owner);
-        let frame = self.second_frame_of(b - 8, other);
+        let owner_frame = self.second_frame_of(owner);
+        let frame = self.second_frame_of(other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0x10, grid, frame, owner_frame);
-        let owner_frame = self.frame_of(b - 4, owner);
+        let owner_frame = self.frame_of(owner);
         // Slot 0x30 with one argument (`E34Call12_1::S30`).
-        let frame = self.frame_of(b - 8, other);
+        let frame = self.frame_of(other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0xd70, grid, frame, owner_frame);
         [b + 0x10, b + 0xd70]
@@ -373,8 +373,7 @@ impl L2CollHost for Detector<'_> {
 
     // `M4250` enters at `-0x14`; its frame is 0x20 below.
     fn frames(&mut self, entity: u32) -> (u32, u32) {
-        let sp = self.b - 0x14 - 0x20 - 4;
-        (self.frame_of(sp, entity), self.second_frame_of(sp, entity))
+        (self.frame_of(entity), self.second_frame_of(entity))
     }
 
     fn body_pair_response(&mut self, entity: u32, args: [u32; 7]) {
@@ -416,9 +415,8 @@ impl KernelHost for Detector<'_> {
     }
 
     fn record(&mut self, entity: u32, record: u32) {
-        let b = self.b;
         let identity = self.mem.u32(ROOT_IDENTITY);
-        let frame = self.frame_of(b - 8, entity);
+        let frame = self.frame_of(entity);
         let grid = self.grid_at(entity);
         self.fill_grid(record, grid, frame, identity);
     }

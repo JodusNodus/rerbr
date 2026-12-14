@@ -40,10 +40,10 @@ pub trait SlotCalls {
 pub trait CarSlotCalls {
     /// The car's slot 28 (`CSolid::E43Vf70`, 0x529340, `rigid_body::force::accumulate_force`): adds the vector to the
     /// force.
-    fn accumulate_force(&mut self, car: u32, p: u32);
+    fn accumulate_force(&mut self, car: u32, v: Vec4);
     /// The car's slot 29 (`CSolid::E43Vf74`, 0x529ea0, `rigid_body::scratch::accumulate`): adds the vector to the
     /// scratch.
-    fn accumulate_scratch(&mut self, car: u32, p: u32);
+    fn accumulate_scratch(&mut self, car: u32, v: Vec4);
 }
 
 /// The call `CWheel::Hook` makes on the wheel itself: its vtable slot 96 (0x180), with the argument `p`.

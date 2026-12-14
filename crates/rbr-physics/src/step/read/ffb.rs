@@ -1,5 +1,5 @@
 use crate::car_body::store::CarStore;
-use crate::wheel::layout::{slot as wheel_slot, surface_classes, SteerTorque, WheelStore, TYRE_SCRATCH};
+use crate::wheel::layout::{slot as wheel_slot, surface_classes_typed, SteerTorque, WheelStore, TYRE_SCRATCH};
 
 use super::{state, State};
 use crate::step::runner::Runner;
@@ -103,7 +103,7 @@ fn synthetic(s: &State, wheel: u32) -> SyntheticInput {
     let wheel = s.wheel(wheel);
     (wheel != 0).then(|| {
         let tyre = s.tyre(wheel);
-        let (classes, blend) = surface_classes(&s.mem, wheel + TYRE_SCRATCH);
+        let (classes, blend) = surface_classes_typed(s.held.map(|t| &t.car.wheels), &s.mem, wheel + TYRE_SCRATCH);
         (tyre.state.vertical_stiffness, tyre.scratch.normal_force, classes, blend, tyre.scratch.soil_thickness)
     })
 }
@@ -161,7 +161,7 @@ pub fn steer_state(runner: &Runner) -> SteerState {
             if wheel == 0 || s.wheel_view().get(wheel, wheel_slot::on_ground) == 0 {
                 return None;
             }
-            let (classes, blend) = surface_classes(&s.mem, wheel + TYRE_SCRATCH);
+            let (classes, blend) = surface_classes_typed(s.held.map(|t| &t.car.wheels), &s.mem, wheel + TYRE_SCRATCH);
             Some(SteerWheel { scratch: s.tyre(wheel).scratch, classes, blend })
         });
         s.car(|view, car| SteerState {

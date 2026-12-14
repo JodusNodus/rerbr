@@ -131,15 +131,13 @@ impl<S: CarStore> DragCalls<S> for Car<'_> {
     }
 
     fn drag_force(&mut self, _mem: &mut S, car: u32, force: Vec3) {
-        let at = self.scratch + SEND;
-        self.put(at, force);
-        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, at);
+        let force = Vec4 { x: force.x, y: force.y, z: force.z, w: 0.0 };
+        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, force);
     }
 
     fn spin_damping(&mut self, _mem: &mut S, car: u32, damping: Vec3) {
-        let at = self.scratch + SEND;
-        self.put(at, damping);
-        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, at);
+        let torque = Vec4 { x: damping.x, y: damping.y, z: damping.z, w: 0.0 };
+        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, torque);
     }
 }
 

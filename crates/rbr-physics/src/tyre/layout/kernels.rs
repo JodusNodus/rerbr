@@ -205,11 +205,6 @@ pub fn load_def_pointer(mem: &Mem, this: u32) -> u32 {
     mem.u32(this + DEF)
 }
 
-/// `NTweak::CBase::GetName` (0x52db10, thiscall): the name object at `this+4`.
-pub fn load_name_object(mem: &Mem, this: u32) -> u32 {
-    mem.u32(this + 4)
-}
-
 /// The tyre-noise signal, at `g_signalManager + 0x6268` (`CSignalManager::CMultiSignal1<CSigTyreNoise>`).
 pub fn noise_signal(mem: &Mem) -> u32 {
     physics_core::layout::signal_manager(mem) + 0x6268

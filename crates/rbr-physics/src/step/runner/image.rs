@@ -3,7 +3,6 @@
 use crate::mem::Mem;
 use rbr_gameplay::timing::TimeKeeper;
 
-use crate::car_body::store::CarStore;
 use crate::step::timekeeper::layout as keeper_layout;
 
 /// `CCar *` of the player's car.
@@ -35,9 +34,4 @@ pub fn set_app_state(mem: &mut Mem, state: u32) {
 pub fn time_keeper(mem: &Mem) -> TimeKeeper {
     let keeper = mem.u32(mem.u32(keeper_layout::APP) + TIME_KEEPER);
     keeper_layout::load_keeper(mem, keeper)
-}
-
-/// The physics clock in `mem`: the state's double, which `Record` is given and `StepForward` advances.
-pub fn clock(mem: &Mem) -> f64 {
-    mem.timer_double()
 }

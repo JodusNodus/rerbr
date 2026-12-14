@@ -454,7 +454,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn inverse_mass(&self, body: u32) -> f32 {
-        self.f32(self.u32(body + 0x34) + 0x16c)
+        self.f32(self.body_def(body) + 0x16c)
     }
 
     fn copy_gravity(&mut self, to: u32) {

@@ -1,10 +1,11 @@
 //! The struts' typed state: what of a strut the step, the force update and the signal reset change (the controller's
-//! mode, latch and signal, the effective damping and the fade), per wheel, and the three updates on a [`StrutStore`].
-//! The definition is read where the car keeps it; the memory edge (`layout`) lifts this state from the image and
-//! lowers it back.
+//! mode, latch and signal, the effective damping, the fade and NGP's diagnostics words), per wheel, and the three
+//! updates on a [`StrutView`](super::layout::StrutView). The definition is read where the car keeps it; the memory
+//! edge (`layout`) lifts this state from the image at boot and writes it back there only while the boot's image is
+//! being built: the struts are retired from the image (`store::typed::Typed::retired`), so no step lowers them.
 
-use super::store::StrutStore;
-use super::suspension::{Damping, Suspension};
+use super::layout::StrutView;
+use super::suspension::{Damping, Diagnostics, Suspension};
 use super::{Controller, DamperSignal, FadeState, NgpStep, StepInput, StepOutput};
 
 /// A strut's changing state.
@@ -13,6 +14,9 @@ pub struct Strut {
     pub controller: Controller,
     pub damping: Damping,
     pub fade: FadeState,
+    /// NGP's step diagnostics (the strut's scratch words and its wheel's copies): written every step, read by
+    /// nothing in the port; held here so the words are retired from the image with the rest of the strut.
+    pub diagnostics: Diagnostics,
 }
 
 /// A strut by its slot in [`Struts`]: the index of its wheel on the car.
@@ -34,7 +38,7 @@ impl Struts {
 }
 
 /// Recomputes the strut's three effective damping values from its definition and fade.
-pub fn update_forces<S: StrutStore>(store: &mut S, strut: S::Strut) {
+pub fn update_forces(store: &mut StrutView, strut: StrutId) {
     let mut suspension = Suspension {
         definition: store.definition(strut),
         fade: store.fade(strut),
@@ -47,7 +51,7 @@ pub fn update_forces<S: StrutStore>(store: &mut S, strut: S::Strut) {
 
 /// Runs one spring-damper step on the strut, stores its changed state and returns its spring and stop force,
 /// breakpoint offset and damping coefficient.
-pub fn step<S: StrutStore>(store: &mut S, strut: S::Strut, input: StepInput, ngp: NgpStep) -> StepOutput {
+pub fn step(store: &mut StrutView, strut: StrutId, input: StepInput, ngp: NgpStep) -> StepOutput {
     let mut controller = store.controller(strut);
     let mut fade = store.fade(strut);
     let mut state = store.damping(strut).state();
@@ -59,7 +63,7 @@ pub fn step<S: StrutStore>(store: &mut S, strut: S::Strut, input: StepInput, ngp
 }
 
 /// Resets the strut's damper signal to its owner and returns the payload it held (the emit is the caller's).
-pub fn reset_outputs<S: StrutStore>(store: &mut S, strut: S::Strut) -> DamperSignal {
+pub fn reset_outputs(store: &mut StrutView, strut: StrutId) -> DamperSignal {
     let mut suspension = Suspension { controller: store.controller(strut), ..Default::default() };
     let emitted = suspension.reset_signal(store.owner_id(strut));
     store.store_signal(strut, suspension.controller.signal);

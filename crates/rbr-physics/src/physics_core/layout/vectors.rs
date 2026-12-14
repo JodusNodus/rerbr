@@ -13,7 +13,7 @@ pub trait AccumHost {
     fn base(&mut self, body: u32);
     fn point(&mut self, body: u32, out: u32) -> u32;
     fn walk(&mut self, copy: u32, point: u32, out: u32);
-    fn accumulate(&mut self, body: u32, force: u32);
+    fn accumulate(&mut self, body: u32, force: Vec4);
 }
 
 /// `n` consecutive 4-float rows at `at`.

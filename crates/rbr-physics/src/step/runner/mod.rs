@@ -37,12 +37,12 @@ use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
 /// The signal manager (`[0x893600]`).
 pub const SIGNALS: u32 = 0x893600;
 pub use compare::{
-    frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, word_name, Compare, Diff,
-    FRAME_WORDS, NGP_PADDING_WHEEL,
+    frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words, word_name, Compare,
+    Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
 };
 use heap::{Base, RunGuard, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
-pub use image::{app_state, clock, set_app_state, time_keeper, CAR_BYTES, CAR_PTR};
+pub use image::{app_state, set_app_state, time_keeper, CAR_BYTES, CAR_PTR};
 pub use playback::{step, Playback, SENTINEL};
 pub(crate) use stand_in::is_ret;
 pub use stand_in::{stand_in, StandIn};
@@ -239,8 +239,14 @@ impl Runner {
     pub fn set_typed(&self, typed: Typed) {
         #[cfg(feature = "poison")]
         {
+            // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns
+            // its owned ranges): poison the owned ranges as always, and retire the retired ones permanently
+            // from the end of boot — while constructing, the image is still being built and may be written.
             let owned = typed.owned();
             self.gate.hold(&owned);
+            if !self.constructing.get() {
+                self.gate.retire(&typed.retired());
+            }
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
             poisoned.watch_writes(typed.watched());
@@ -285,7 +291,9 @@ impl Runner {
     #[inline(never)]
     fn release_scoped(&self) {
         self.scoped.set(None);
-        self.lower_typed();
+        // At boot construction the image is still being built: the unlowered subsystems' words boot needs
+        // (the struts', the drive's, the engine's) go there too.
+        self.lower_typed(true);
     }
 
     /// Runs `CCar::UpdateA720(seed)` on `car` at `sp`, constructing the car's setup and initial frames on the image.
@@ -308,7 +316,7 @@ impl Runner {
     /// definitions the lift reads), with each binding that asks for the typed state on a lift of its own, lowered and
     /// dropped when its frame exits; nothing is held after it.
     pub fn construct<R>(&self, build: impl FnOnce() -> R) -> R {
-        self.lower_typed();
+        self.lower_typed(false);
         self.constructing.set(true);
         let out = build();
         self.constructing.set(false);
@@ -331,12 +339,16 @@ impl Runner {
 
     /// Lowers the held typed state into the image where it changed since the last lower, and drops it (the stage's
     /// stays as it is): the next step lifts again.
-    pub(crate) fn lower_typed(&self) {
+    pub(crate) fn lower_typed(&self, boot: bool) {
         #[cfg(feature = "poison")]
         self.poisoned.borrow_mut().take();
         if let Some(typed) = self.held.borrow_mut().take() {
             if self.stale.get() {
-                typed.lower(&mut self.raw.clone());
+                if boot {
+                    typed.lower_boot(&mut self.raw.clone());
+                } else {
+                    typed.lower(&mut self.raw.clone());
+                }
             }
         }
         self.set_stale(false);
@@ -450,10 +462,19 @@ impl Runner {
         &self.mem
     }
 
+    /// The image behind the gate, for two whole-span reads only: the frame record (`step::read::frame_bytes`)
+    /// and the tyre lab's footprint capture (`step::read::tyre_probe_image`, which lowers the tyres explicitly
+    /// for complete bytes). Their spans cross the retired words — laid over from the typed state right after,
+    /// or recorded whole by the capture — so reading them through the gate would panic at words no word reader
+    /// uses. Lower first ([`Runner::image`]); never for word readers — those go through the typed state.
+    pub(crate) fn frame_record_image(&self) -> &Mem {
+        &self.raw
+    }
+
     /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). With the typed
     /// state held across steps, it is lowered and dropped first, so the next step lifts what the writer left.
     pub fn image_mut(&self) -> Mem {
-        self.lower_typed();
+        self.lower_typed(false);
         self.mem.clone()
     }
 

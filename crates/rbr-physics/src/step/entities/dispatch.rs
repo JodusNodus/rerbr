@@ -6,6 +6,7 @@
 use crate::collision::layout as collision;
 use crate::entities::layout::{kind_of, zero_hook, Body, Kind, World};
 use crate::entities::tree::ChildCall;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::store::CoreStore;
 
@@ -201,7 +202,7 @@ pub fn refile(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) -> u32 
 }
 
 /// Slot 0x70, the solid's force accumulate. The entity's non-solid override has no standalone port.
-pub fn apply_force(host: &dyn Host, mem: &mut Mem, entity: u32, force: u32) {
+pub fn apply_force(host: &dyn Host, mem: &mut Mem, entity: u32, force: Vec4) {
     match kind_of(mem, entity) {
         Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x70 (force) on a non-solid at {entity:#x}"),
         Kind::Body(_) => {
@@ -211,7 +212,7 @@ pub fn apply_force(host: &dyn Host, mem: &mut Mem, entity: u32, force: u32) {
 }
 
 /// Slot 0x74, the solid's torque accumulate. The entity's non-solid override has no standalone port.
-pub fn apply_torque(host: &dyn Host, mem: &mut Mem, entity: u32, torque: u32) {
+pub fn apply_torque(host: &dyn Host, mem: &mut Mem, entity: u32, torque: Vec4) {
     match kind_of(mem, entity) {
         Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x74 (torque) on a non-solid at {entity:#x}"),
         Kind::Body(_) => crate::step::rigid_body::e43vf74_at(host, mem, entity, torque),
