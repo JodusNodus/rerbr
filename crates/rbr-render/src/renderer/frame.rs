@@ -1062,15 +1062,9 @@ impl Renderer {
         let eye = camera::eye(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let pixels = pixels_per_slope(view_projection, height);
-        // The visibility cells' reach test's terms ([`visibility::beyond_reach`]), taken once for the view.
-        let depth = view_projection.row(3);
-        let forward = depth.truncate();
-        let (forward_abs, forward_len) = (forward.abs(), forward.length());
-        let cell_hidden = |mesh: &GpuMesh| {
-            mesh.cell.is_some_and(|(center, half_extent)| {
-                (forward.dot(center) + depth.w - forward_abs.dot(half_extent)) / forward_len > visibility::DRAW_REACH
-            })
-        };
+        let cells = visibility::Reach::of(view_projection);
+        let cell_hidden =
+            |mesh: &GpuMesh| mesh.cell.is_some_and(|(center, half_extent)| cells.beyond(center, half_extent));
         let mut shown = Vec::new();
         for mesh in meshes.filter(|mesh| mesh.shown_in(view)) {
             if !with_car && mesh.shade {
