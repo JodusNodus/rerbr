@@ -107,7 +107,7 @@ impl Typed {
         owned.extend(self.core.owned());
         owned.extend(self.entities.owned());
         owned.extend(self.stage.owned());
-        owned.extend(self.air.owned());
+        owned.extend(self.air.retired());
         owned
     }
 
