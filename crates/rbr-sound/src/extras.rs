@@ -4,8 +4,8 @@
 //! ([`Bus`]). The cues (`crate::cues`) command them with [`Command::Extra`](crate::voice::Command::Extra) and the
 //! mixer plays every one the same way (`mixer::Mixer::extra`), so a new sound is a row here and a rule in a cue.
 //!
-//! The files are embedded, so a row without its file does not build. The install's bank has them all but
-//! [`NOT_YET`] (replaced for everyone, `data::CarBank::replace_perfect`); only its pure 1.02 form has none, so no cue runs.
+//! The files are embedded, so a row without its file does not build. The install's bank has them all (replaced for
+//! everyone, `data::CarBank::replace_perfect`); only its pure 1.02 form has none, so no cue runs.
 
 use crate::data::Wave;
 
@@ -92,8 +92,6 @@ extras! {
     RimTarmac: Loop "rim_tarmac", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
     /// Damaged panels rattling (`cues::damage`).
     LooseBodywork: Loop "loose_bodywork", Effects, Heard::Car { range: (2.0, 30.0), shell: None };
-    /// Tyres in wet dirt (`cues::ground`).
-    Mud: Loop "mud", Tyres, Heard::Car { range: (2.0, 30.0), shell: Some(1200.0) };
     /// The radiator fan at a standstill (`cues::car`).
     CoolingFan: Loop "cooling_fan", Effects, Heard::Car { range: (2.0, 20.0), shell: Some(600.0) };
     /// The brakes squealing at low speed (`cues::car`).
@@ -113,10 +111,6 @@ extras! {
     /// A tyre bursting (`cues::damage`).
     Puncture: Shot "puncture", Tyres, Heard::Car { range: (3.0, 60.0), shell: Some(2500.0) };
 }
-
-/// The extras the install's bank leaves out: not good enough yet (labelled bad on the listening page, 2026-12-13,
-/// `notes/sound.md`). Our set (`RERBR_OUR_SOUNDS`, no `audio.dat`) plays them all.
-pub const NOT_YET: &[Extra] = &[Extra::Mud];
 
 /// Every extra's recording, decoded (our set's bank, `data::CarBank::extras`).
 pub fn bank() -> Result<Vec<(Extra, Wave)>, String> {

@@ -141,11 +141,7 @@ impl Models {
         let g = bank.gains;
         Models {
             car: Car::new(g),
-            tyres: {
-                let mut tyres = Tyres::new(g.tyre, g.offroad, bank.grus.len(), bank.road_surfaces.clone());
-                tyres.splash_samples = bank.splashes.len();
-                tyres
-            },
+            tyres: Tyres::new(g.tyre, g.offroad, bank.grus.len(), bank.road_surfaces.clone()),
             verges: Verges::new(bank.branches.len()),
             impacts: Impacts::new(g.ranged, g.scream, bank.ranged.len(), bank.screams.len()),
             suspension: Suspension::new(
@@ -641,7 +637,6 @@ mod tests {
                                 body: 0.75,
                                 tyres: [0, 0, if step > 1000 { 4 } else { 0 }, 0],
                             }),
-                            mud: [0.8; 4],
                             people: people.as_slice().into(),
                             ..Context::default()
                         });
@@ -665,7 +660,7 @@ mod tests {
             with.iter().any(|c| matches!(c, Command::Extra { extra, gain, .. } if *extra == e && *gain > 0.0))
         };
         use extras::Extra::*;
-        for e in [Handbrake, LooseBodywork, Puncture, Mud, Spectators, OutsideRain] {
+        for e in [Handbrake, LooseBodywork, Puncture, Spectators, OutsideRain] {
             assert!(played(e), "{e:?}");
         }
         if data.audio_dat().is_some() {

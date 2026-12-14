@@ -172,8 +172,7 @@ struct Banks {
     grus_inside: Vec<Arc<Wave>>,
     squeaks: Vec<Arc<Wave>>,
     bottomings: Vec<Arc<Wave>>,
-    /// Ours: the embedded puddle splashes (`tyre::Water`) and branch hits (`crate::verge`).
-    splashes: Vec<Arc<Wave>>,
+    /// Ours: the embedded branch hits (`crate::verge`).
     branches: Vec<Arc<Wave>>,
     drive_shafts: Vec<Arc<Wave>>,
     exhaust_pops: Vec<Arc<Wave>>,
@@ -183,10 +182,9 @@ struct Banks {
     ignition: Vec<Arc<Wave>>,
     dog_rings: Vec<Arc<Wave>>,
     wiper: Vec<Arc<Wave>>,
-    /// Ours: the embedded wiper strokes on wet and dry glass and the windscreen splats (`data::GlassBank`).
+    /// Ours: the embedded wiper strokes on wet and dry glass (`data::GlassBank`).
     wiper_wet: Vec<Arc<Wave>>,
     wiper_dry: Vec<Arc<Wave>>,
-    glass_splats: Vec<Arc<Wave>>,
     surfaces: HashMap<(Material, bool), Arc<Wave>>,
     numbers: Vec<Arc<Wave>>,
     damage: Vec<Arc<Wave>>,
@@ -327,7 +325,7 @@ impl Volumes {
     /// A one-shot's option.
     fn shot(&self, shot: Shot) -> f32 {
         match shot {
-            Shot::Grus(_) | Shot::Splash(_) => self.tyres,
+            Shot::Grus(_) => self.tyres,
             Shot::Go => self.codriver,
             _ => self.effects,
         }
@@ -425,7 +423,6 @@ impl Mixer {
             (Loop::WiperMotor, voice(&bank.glass.motor)),
             (Loop::Grass, voice(&bank.grass)),
             (Loop::Brush, voice(&bank.brush)),
-            (Loop::Scrape, voice(&bank.scrape)),
             (Loop::Slide, voice(&bank.surfaces[0][1])),
         ]);
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
@@ -442,7 +439,6 @@ impl Mixer {
             grus_inside: shared(&bank.grus_inside),
             squeaks: shared(&bank.squeaks),
             bottomings: shared(&bank.bottomings),
-            splashes: shared(&bank.splashes),
             branches: shared(&bank.branches),
             drive_shafts: shared(&bank.drive_shafts),
             exhaust_pops: shared(&bank.exhaust_pops),
@@ -454,7 +450,6 @@ impl Mixer {
             wiper: shared(&bank.wiper),
             wiper_wet: shared(&bank.glass.wet),
             wiper_dry: shared(&bank.glass.dry),
-            glass_splats: shared(&bank.glass.splats),
             surfaces: materials
                 .iter()
                 .zip(&bank.surfaces)
@@ -792,8 +787,6 @@ impl Mixer {
             | Shot::Grus(_)
             | Shot::Squeak(_)
             | Shot::Bottoming(_)
-            | Shot::Splash(_)
-            | Shot::GlassSplat(_)
             | Shot::Branch(_)
             | Shot::DriveShaft(_)
             | Shot::ExhaustPop(_)
@@ -832,9 +825,6 @@ impl Mixer {
             Shot::Grus(i) => (&self.banks.grus, i, Place::Grus, None),
             Shot::Squeak(i) => (&self.banks.squeaks, i, Place::Default, None),
             Shot::Bottoming(i) => (&self.banks.bottomings, i, Place::Default, None),
-            Shot::Splash(i) => (&self.banks.splashes, i, Place::Tire, None),
-            // Ours: the windscreen, through the cabin as the hits are.
-            Shot::GlassSplat(i) => (&self.banks.glass_splats, i, Place::Flat, None),
             Shot::Branch(i) => (&self.banks.branches, i, Place::Tire, None),
             Shot::DriveShaft(i) => (&self.banks.drive_shafts, i, Place::Default, None),
             Shot::ExhaustPop(i) => (&self.banks.exhaust_pops, i, Place::ExhaustPop, Some(Family::ExhaustPop)),
@@ -988,16 +978,16 @@ impl Mixer {
             // Ours (`crate::verge`): at the car, as the tyres.
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
-            Loop::Scrape | Loop::Slide => Some(Place::Ranged),
+            Loop::Slide => Some(Place::Ranged),
             Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
-        // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the scrape rings the shell as
-        // the stones do, the verge's loops duller ([`VERGE_CUTOFF`]).
+        // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the body sliding rings the shell
+        // as the stones do, the verge's loops duller ([`VERGE_CUTOFF`]).
         let cutoff = match voice {
             Loop::Wind => Some(CABIN_CUTOFF),
             Loop::Grass | Loop::Brush => Some(VERGE_CUTOFF),
-            Loop::Scrape | Loop::Slide => Some(STONE_CUTOFF),
+            Loop::Slide => Some(STONE_CUTOFF),
             _ => None,
         };
         let cabin = cutoff.map(|c| self.inside.then(|| OnePole::new(self.rate, c)));

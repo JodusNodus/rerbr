@@ -14,16 +14,13 @@ use crate::{effects, tyre, verge};
 pub struct Context {
     /// Each wheel's water as the renderer sees it ([`tyre::Water`]); `None` plays 1.02's splash.
     pub water: Option<[tyre::Water; 4]>,
-    /// The windscreen as the renderer's glass model shows it ([`effects::Glass`]): the wipers and splats play from
-    /// it; `None` plays 1.02's wipers.
+    /// The windscreen as the renderer's glass model shows it ([`effects::Glass`]): the wipers play from it; `None` plays 1.02's wipers.
     pub glass: Option<effects::Glass>,
     /// The car at the verge ([`verge::Verge`]); `None` plays nothing of it.
     pub verge: Option<verge::Verge>,
     pub controls: Controls,
     /// The car's damage; `None` while the host has no status.
     pub damage: Option<Damage>,
-    /// Each wheel's share in mud, 0 to 1: wet dirt under it (`cues::ground`).
-    pub mud: [f32; 4],
     /// How wooded the roadside at the car is, 0 to 1 (`cues::weather`).
     pub woods: f32,
     /// The people standing along the stage (`cues::crowd`); shared, as they stay where they are.

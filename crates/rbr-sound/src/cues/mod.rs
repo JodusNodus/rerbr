@@ -18,7 +18,6 @@ pub mod cabin;
 pub mod car;
 pub mod crowd;
 pub mod damage;
-pub mod ground;
 pub mod weather;
 
 /// What the cues read at a step of `dt` seconds.
@@ -76,7 +75,6 @@ impl Cues {
         self.cabin.step(at, &mut out);
         self.car.step(at, &mut out);
         self.damage.step(at, &mut out);
-        ground::step(at, &mut out);
         self.weather.step(at, &mut out);
         self.crowd.step(at, &mut out);
         self.sent.resize(Extra::ALL.len(), None);
@@ -151,7 +149,6 @@ pub(crate) mod tests {
         let context = Context {
             controls: crate::context::Controls { brake: 1.0, handbrake: 1.0 },
             damage: Some(crate::context::Damage { body: 1.0, tyres: [4; 4] }),
-            mud: [1.0; 4],
             woods: 1.0,
             people: people.into(),
             ..Context::default()

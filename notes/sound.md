@@ -131,16 +131,15 @@ Mechanics in `exhaust.rs` (pops, bangs, runs, engine fire, anti-lag) and `effect
 wipers).
 
 - Only the wipers fire in the drives tried (check coverage, not in code).
-- Wipers and splats from the glass (ours, realism, 2026-11-05; `effects::Glass`, `rbr_render::sound::glass`,
+- Wipers from the glass (ours, realism, 2026-11-05; `effects::Glass`, `rbr_render::sound::glass`,
   `Player::set_glass`): with the renderer's glass model the wipers play as its blades move, in the car only, instead of
   1.02's 0.4 s timer under precipitation (kept without a glass: `rbr-sound`, a car without a windscreen chart). The
   motor loops while the blades are off the park; each stroke the glass begins (`Glass::stroke_count`) plays one stroke,
   wet by the water under the sweep (the film's mean over the swept cells plus the share the water, snow and trails
-  cover; fully wet from 0.08) and dry for the rest, by equal power, so the mud-driven auto wipers on dry glass scrape;
-  each puddle splat the glass lands (`Glass::splatted`, its big drop's size) slaps the windscreen once, 0.25 to 0.5,
-  through the cabin low-pass, 30 ms apart within a frame (at most 6 waiting). Splats warmed up after a seek are dropped.
-  Recordings embedded (`data::GlassBank`, `sounds/CREDITS.md`): in-car wipers (strokes and the motor from between them),
-  a dry-glass scrape, a bucket of water hitting a car; the retail `CAR::WIPER` samples stay for 1.02's path. Levels:
+  cover; fully wet from 0.08) and dry for the rest, by equal power, so the mud-driven auto wipers on dry glass scrape.
+  A slap for each puddle splat the glass landed (2026-11-05) was removed 2026-12-13 (labelled bad, 1.02 has none).
+  Recordings embedded (`data::GlassBank`, `sounds/CREDITS.md`): in-car wipers (strokes and the motor from between them)
+  and a dry-glass scrape; the retail `CAR::WIPER` samples stay for 1.02's path. Levels:
   the motor 0.5 of the `WiperEngine` amp, a stroke 1.6 of the `Wiper` amp (the recordings' loudest 50 ms at -15 and
   -18 dBFS). Autopilot on wet 52O, GC8, in the car (`/tmp/wipers-rain/`, not kept): with no rain and the wipers on
   continuous each stroke scrapes about -29 dBFS (20 ms), as loud as the whole mix at idle and 15 dB under it at speed.
@@ -161,17 +160,16 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   wheel plays instead (`wheel_spray::water`, the spray's own: puddles with `--enhance wet`, the wet tarmac film, the
   water surface; `rbr_render::sound::water`, `Player::set_water`; without it, 1.02's splash alone). The retail data
   has one water sample, `Surfaces/Normal/water.wav` (NormalWater and SkidWater, a steady swish), and no wet surface
-  loops, so two CC0 Freesound recordings are embedded (`crates/rbr-sound/sounds/CREDITS.md`): three runs of a car
-  through water (`Shot::Splash`) and a wet-road pass's peak as a loop (`WheelLoop::Hiss`). Puddle depth is the spray's
-  plume depth (`wheel_spray::puddle`, standing water 0.15 to 0.6; a rut's 0.08 film is 0); wet tarmac's film
-  (`Water::film`, standing 0.5 under `--enhance wet` in wet weather) swishes but never splashes (user decision). Running in: a splash once
-  the depth stops rising, if it rose by 0.15 or more times the speed term (2 to 15 m/s), picked in turn (no random
-  numbers); in it, the swish on `water.wav`; on a wet road the loop by wetness squared over 2 to 25 m/s, 0.6 of the
-  level and 0.78 of the pitch off tarmac. The gush (the rise, decaying as 1.02's wetness) overrides the swish and the
-  swish the hiss, at most 1 between them. Both loops take the tyres' distance gain (1.02's wetness: flat) and in the
-  car the cabin low-pass. The bottoming thud under the splash was dropped: the recordings carry the impact.
-  Autopilot drive on wet 54O, Corolla (`/tmp/water-sound/r6/`, not kept): the right-side puddle +2 to +4 dB on the
-  chase mix, +1 in the car; the wet gravel hiss 10-13 dB under the tyres; without water, output identical.
+  loops, so a CC0 Freesound recording is embedded (`crates/rbr-sound/sounds/CREDITS.md`): a wet-road pass's peak as a
+  loop (`WheelLoop::Hiss`). Puddle depth is the spray's plume depth (`wheel_spray::puddle`, standing water 0.15 to
+  0.6; a rut's 0.08 film is 0); wet tarmac's film (standing 0.5 under `--enhance wet` in wet weather) swishes by the
+  same depth. In a puddle, the swish on `water.wav` by the depth over 2 to 15 m/s; on a wet road the loop by wetness
+  squared over 2 to 25 m/s, 0.6 of the level and 0.78 of the pitch off tarmac. The swish overrides the hiss, at most 1
+  between them. Both loops take the tyres' distance gain (1.02's wetness: flat) and in the car the cabin low-pass.
+  Three recordings of a car through water played as a splash on running into a puddle, its gush ducking the swish and
+  hiss (2026-11-05); removed 2026-12-13 (labelled bad, 1.02 has none).
+  Autopilot drive on wet 54O, Corolla (`/tmp/water-sound/r6/`, not kept): the wet gravel hiss 10-13 dB under the
+  tyres; without water, output identical.
 - Tarmac skid loop (ours, 2026-11-12, on trial): `TIRE::SURFACES SkidTarmac` is a 0.98 s loop at a constant level
   (50 ms envelope std 0.18 dB, a 1335 Hz tone, -7.9 dBFS RMS); in its place six seconds of a real car's squeal
   (embedded, CC0, `CREDITS.md`: 930-1100 Hz with its octave coming and going, envelope std 1.3 dB, -12 dBFS RMS, so
@@ -298,7 +296,7 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
 
 - Input (2026-11-13): the step's `CSigCarDamage` emits (PEV1, `Inputs::impacts`), not a change of the handler's
   record, which stays after the emit and whose code and tag the functors rewrite without one. A frame of several
-  substeps plays its strongest emit; the scrape follows the last emit's power between emits. A longer answer's other
+  substeps plays its strongest emit. A longer answer's other
   periods carry no events (`Inputs::again`: no impacts, callouts, fires or speech codes). Equal output to the payload
   rule on drive-rcv-help-corolla-34, drive-tanner-damage and RSF drive2 attempt 5, none of which has an impact
   under NGP; a crash is not A/B'd yet.
@@ -307,21 +305,19 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
   code).
 - Level (ours, 2026-11-12): a ranged impact plays at `power / 1000`, full from there (1.02: full from 100); the
   sample follows the power as before. A body scrape holds about 765 (the Ventoux replay, not in code).
-- Scrape (ours, 2026-11-12): a contact that keeps emitting (held 4 steps past the last emit) scrapes
-  from its second step: a loop of metal dragged over concrete (embedded, CC BY, `CREDITS.md`; no open recording on
-  tarmac or gravel was found) at `2 * power / 1000` over 1-15 m/s, pitch 0.8-1.2, up in 30 ms and down in 150, at
-  the impacts' distance gain and in the car through the stones' 2.5 kHz shell filter. During the contact only an
-  impact 1.5 times harder than the last plays; the 0.15 s gap applies between contacts. The payload gives the
-  contact's point on the body ([0xc..]) but not what it touched, so the road and a bank scrape alike. The Ventoux
+- Contact (ours, 2026-11-12): a contact that keeps emitting (held 4 steps past the last emit) plays its first impact,
+  then only one 1.5 times harder than the last; the 0.15 s gap applies between contacts. The payload gives the
+  contact's point on the body ([0xc..]) but not what it touched, so the road and a bank sound alike. The Ventoux
   replay's contacts are a low front corner for 50 ms at 30 m/s (the nose on a compression) and two longer ones;
-  ranged impacts made 261 to 23 (not in code). Levels are set by measurement, not by ear.
+  ranged impacts made 261 to 23 (not in code). A loop of metal dragged over concrete (embedded, CC BY) carried the
+  contact in between; removed 2026-12-13 (labelled bad, 1.02 has none), so a scrape is silent between its impacts.
 - Body slide (ours, 2026-11-12, on trial; user: a flipped car scraping along is not believable): with no wheel on
-  the ground (`Tyres::slide`) the contact holds 30 steps, the scrape is twice as loud at 0.7 of its pitch, and on
-  loose ground (the wheels' last surface not tarmac-first) the gravel skid loop plays under it (`Loop::Slide`, level
-  2 by the speed, pitch 0.7-1.0; `impact.rs` `SLIDE_*`). Fiat 131 on its roof from 110 to 70 km/h (RSF 1075, in the
-  car, the user's replay): before, the mix held its driving level (-12.2 to -14.6 dBFS over 0.28 s windows, the
-  engine leading, the scrape dipping when the payload paused); after -10.9 to -11.6 dBFS, centroid 430-730 to
-  570-770 Hz. No open recording of a heavy body dragged over a road was found (drum, sheet and tool drags of under
+  the ground (`Tyres::slide`) the contact holds 30 steps, and on loose ground (the wheels' last surface not
+  tarmac-first) the gravel skid loop plays under it (`Loop::Slide`, level 2 by the speed, pitch 0.7-1.0; `impact.rs`
+  `SLIDE_*`). Fiat 131 on its roof from 110 to 70 km/h (RSF 1075, in the car, the user's replay), measured with the
+  scrape loop (removed since) twice as loud under it: before, the mix held its driving level (-12.2 to -14.6 dBFS over
+  0.28 s windows, the engine leading, the scrape dipping when the payload paused); after -10.9 to -11.6 dBFS, centroid
+  430-730 to 570-770 Hz; not measured again without it. No open recording of a heavy body dragged over a road was found (drum, sheet and tool drags of under
   1 s only). Not judged by ear yet.
 
 ## Co-driver
@@ -498,8 +494,8 @@ candidates the user has not chosen (not embedded).
   crashes, silent disc-less before (01-06 light knocks, 07-20 the heavy-impact take: `ranged_index` picks light to
   heavy).
 - User's verdicts (2026-12-07, by ear): kept for every install, ours and retail, the tarmac squeal
-  (`skid_tarmac.wav`) and the water (`splash1-3.wav`, `wet_road.wav`); the verge replaced for every install, not
-  behind the switch (below); no verdict yet on the scrape, the bump-stop thuds, the in-car rain and the wipers, which
+  (`skid_tarmac.wav`) and the water (`splash1-3.wav`, `wet_road.wav`; the splashes went 2026-12-13, below); the verge replaced for every install, not
+  behind the switch (below); no verdict yet on the scrape (removed 2026-12-13, below), the bump-stop thuds, the in-car rain and the wipers, which
   stay as they were (candidates on the listening page).
 - Verge (every install, `verge.rs` unchanged): `grass.wav` from the long-grass take (5 s loop, 250 Hz high-pass),
   `brush.wav` from the brush take, eight branch slaps from the one branch take (two start points, the crack and the
@@ -570,7 +566,7 @@ install's voices, and per file:
 
 Sounds 1.02 has no voice for, on one path. Until 2026-12-13 our set only (a bank from the install's `audio.dat` had no extras, ran no
 cue and played as before: SHA256-identical renders main against the branch, tanner-damage in the car and gravel
-impreza03 chase, 60 s each); now the install's bank has them all but `Mud` ("Ours for everyone").
+impreza03 chase, 60 s each); now the install's bank has them all ("Ours for everyone").
 
 - `extras.rs`: one table, a row per sound (file under `sounds/extras/`, loop or one-shot, where it is heard from, the
   volume option). The files are embedded, so a row without its file does not build; a test holds every file to a
@@ -589,8 +585,7 @@ impreza03 chase, 60 s each); now the install's bank has them all but `Mud` ("Our
 - `context.rs`: `Context`, everything the sound hears besides the step records, built once a frame by
   `rbr_render::sound::context` and handed to `Player::set_context` (replaces `set_water`, `set_glass`,
   `set_verge`): water, glass, verge, the brake and handbrake controls (`Sample::control[1]`, `[2]`), the damage
-  (the HUD's `CarStatus`: bodywork level / 4, each wheel's worst of wheel and tyre), each wheel's mud (dirt under it
-  times its wetness, more the softer), the woods (`Roadside::woods`: scenery 4 m tall or more within 30 m, 10 of
+  (the HUD's `CarStatus`: bodywork level / 4, each wheel's worst of wheel and tyre), the woods (`Roadside::woods`: scenery 4 m tall or more within 30 m, 10 of
   them full) and the people. The default plays as 1.02.
 - People (`rbr_render::people`, read at the stage's load): our figures on a 1.02 stage (`Characters::crowd`,
   marshals and photographers; track 54: 14 people in 8 groups) and a BTB stage's scenery people
@@ -606,7 +601,6 @@ impreza03 chase, 60 s each); now the install's bank has them all but `Mud` ("Our
 | `GlassCrack`, `GlassHit` | `cues::damage` | `CSigCarDamage` code 3 (windscreen), 4 (side or rear window); one per 0.4 s |
 | `LooseBodywork` | `cues::damage` | bodywork level over "light" (medium a third, lost full) x speed 3-25 m/s x road roughness (struts, as the rattle) |
 | `Puncture`, `RimTarmac` | `cues::damage` | a wheel reaching status 4 (lost) bursts once; lost and on tarmac, the rim by wheel speed 1-20 m/s |
-| `Mud` | `cues::ground` | the wheels' mud shares x speed 1-15 m/s, by power, two wheels full |
 | `CabinWind` (cabin) | `cues::weather` | 30-160 km/h, over 1.02's wind voice |
 | `OutsideRain` | `cues::weather` | with rain, by the square root of its amount; silent in the car |
 | `Thunder` | `cues::weather` | heavy rain only: first after 15-45 s, then every 30-90 s, seeded |
@@ -725,7 +719,7 @@ slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Re
 samples to play from both sets, measured level (RMS, loudest 50 ms, peak), length, centroid, dominant pitch and octave bands, a
 flag where ours is far from 1.02's, and a comment from `scripts/sound-listen-notes.tsv` with a status (not right yet, weak,
 kept by ear, not judged). The statuses are this note's verdicts and the measurements, nobody's ears beyond the dated ones. A voice
-both banks play the same (verge, water, knocks, scrape, glass, co-driver, tarmac squeal) is listed as ours only. The engine is
+both banks play the same (verge, water, knocks, glass, co-driver, tarmac squeal) is listed as ours only. The engine is
 1.02's `.eng` against each default bank over a sweep and a lift, in the car and outside, through the real mixer (no turbo, whine
 or tyres). `--redump` after a sound changes.
 - The user's labels (2026-12-13): each voice, and each default engine bank, takes perfect (replace the sound for everyone), ok (not
@@ -739,18 +733,21 @@ or tyres). `--redump` after a sound changes.
 
 ## Ours for everyone: the voices labelled perfect (2026-12-13)
 
-The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labelled yet). `CarBank::load` with the install's
+The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labelled yet; four of the bad are removed, below). `CarBank::load` with the install's
 `audio.dat` and no switch plays ours in place of 1.02's for the perfect voices, and no fallback to 1.02's sample
 (`CarBank::replace_perfect`; `CarBank::install_only` is the pure install, the listening page's 1.02 column). Test
 `the_install_plays_ours_for_the_perfect_voices_only` lists both sides.
 - Ours now: turbo, gear changes, driveshaft clunks, dog rings, ignition, cooler, tarmac roll, wetness, off-road rattles, grunts,
   wind, birds, bird hit; grass, brush, the tarmac squeal, the in-car rain and the countdown and damage calls (ours in both banks
-  already); the extras but `Mud` (`extras::NOT_YET`, labelled bad), so their cues run on every install.
+  already); the extras, so their cues run on every install.
 - Still 1.02's from `audio.dat`: transmission whine and underbody rumble (ok); blow-off valve, pops, bangs, engine fire, gravel and
   snow loops, siren, helicopter, start beep (bad); stones, squeaks and crashes (not labelled); the engine. The gains, distances
   and the mix come from the install as before.
-- Labelled bad with nothing of 1.02's to play, so ours still plays: puddle splashes, body scrape, the wipers' glass strokes and the
-  windscreen splats. The `RERBR_OUR_SOUNDS=1` and disc-less banks are unchanged: our set for every voice.
+- Labelled bad and not in 1.02, removed (2026-12-13, user: "first of the bad ones, that aren't in the original, just remove
+  them"): puddle splashes (with the gush that ducked the swish and hiss under them), body scrape (the loop; its impacts and the
+  body slide's gravel loop stay), windscreen splats (with the glass model's `splatted` queue) and the `Mud` extra (with
+  `cues::ground`, `Context::mud` and `rbr_render::sound::mud`). Their files, rows and listening-page entries went too, so no
+  bank plays them, `RERBR_OUR_SOUNDS=1` and disc-less included. The wipers' glass strokes stay: 1.02 has wipers.
 
 ## Open
 
