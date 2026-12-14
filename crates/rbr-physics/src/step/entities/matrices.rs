@@ -201,10 +201,15 @@ impl Frames for HeldFrames<'_> {
     type Mark = (u32, u32);
 
     fn node(&self, at: u32) -> Node {
-        self.mem.load_node(at)
+        self.entities.identity_node(at).unwrap_or_else(|| self.mem.load_node(at))
     }
 
     fn passage(&mut self, at: u32, hook: Hook) -> Option<Passage> {
+        // The root identity node: its hooks keep the rows (the walk's equal-node termination means
+        // no hook is called there; this answers without reading the node's words).
+        if self.entities.identity_node(at).is_some() {
+            return Some(Passage::Unchanged);
+        }
         // The hook's call, its gate's and its owner slot's as a walk in place enters them: none of their words
         // is written here. `Passage::Points` (`CCarBody`'s scatter) is a call of the walk in place too, but no
         // reader reads its words (the tyre noise payload's `+0x46c` is `RESIDUE`, see `to_world`), so they stay

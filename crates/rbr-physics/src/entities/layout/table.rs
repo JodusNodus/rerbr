@@ -733,6 +733,11 @@ pub struct Entities {
     last: Cell<usize>,
     /// The gap between two entries the last word not found was in.
     gap: Cell<(u32, u32)>,
+    /// The root identity node's address and first four words (vtable, child, depth, owner), lifted
+    /// once: boot-written (zero in the mapped .data) and constant after; the walks read its child
+    /// and depth when a chain reaches it.
+    identity_at: u32,
+    identity_words: [u32; 4],
 }
 
 impl PartialEq for Entities {
@@ -742,6 +747,8 @@ impl PartialEq for Entities {
             && self.car_at == other.car_at
             && self.slots.get() == other.slots.get()
             && self.entries == other.entries
+            && self.identity_at == other.identity_at
+            && self.identity_words == other.identity_words
     }
 }
 
@@ -932,7 +939,19 @@ impl Entities {
             (Some(lo), Some(hi)) => lo.at..hi.at + hi.extent(),
             _ => 0..0,
         };
+        // The pointer word is exe data; the node's words are the mapped .data's (zero where a
+        // synthetic image never mapped them).
+        let identity_at = rbr_formats::exe_data::u32(super::frames::ROOT_IDENTITY).unwrap_or(0);
+        let identity_words = if identity_at == 0 {
+            [0; 4]
+        } else {
+            mem.try_read(identity_at, 16)
+                .map(|bytes| std::array::from_fn(|k| u32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap())))
+                .unwrap_or([0; 4])
+        };
         Entities {
+            identity_at,
+            identity_words,
             state,
             heads: Cell::new(heads),
             lifted_heads: Cell::new(heads),
@@ -948,6 +967,17 @@ impl Entities {
             last: Cell::new(0),
             gap: Cell::new((0, 0)),
         }
+    }
+
+    /// The root identity node at `at`, where `at` is it: its child and depth as a walk node.
+    pub fn identity_node(&self, at: u32) -> Option<crate::entities::walk::Node> {
+        (self.identity_at != 0 && at == self.identity_at)
+            .then(|| crate::entities::walk::Node { child: self.identity_words[1], depth: self.identity_words[2] })
+    }
+
+    /// The root identity node's address (0 without one).
+    pub fn identity_at(&self) -> u32 {
+        self.identity_at
     }
 
     /// Setup runs after the boot constructors. Keep its known car bodies' computed poses and boxes, and the lists
