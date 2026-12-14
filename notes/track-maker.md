@@ -859,7 +859,9 @@ spikes on smooth tarmac, a crest, a junction and a fast kink right against the f
   screened 23.2/20.8/23.3/20.0; whole meshes hidden 15.7/14.7/17.0/15.6, every tree hidden 11-12, reduced meshes or cards
   hidden under 1.5 less, shrub meshes hidden 1-3.5 less, `lod_reach` 1 (not taken: switches nearer) 0-4 less. Measured by
   the trunk (8 m, 9899 trees: 21.7/17.4/20.6/18.5) a screened crown hung over the road at eye height, its reduced mesh's
-  grown leaf quads in view (s 8400).
+  grown leaf quads in view (s 8400). Tried and dropped: the same for shrubs (crown over 6 m off the edge, behind 2 crowns, as
+  cards from 0; Chevron 21.5 k shrubs): 22.6/20.3/22.4/19.1, under 1 ms more, and the bushes behind the fence at s 10500
+  read darker and flat. Theux: 2853 trees screened.
 - Woods cost (the user's drive, 3440x1440 x0.87, RX 9060 XT, its perf log and replay re-rendered offscreen over s 7100-7300 against
   edited object lists): live GPU frame 30 ms in the woods at 7.0-8.5 km against 10-11 open (scene 14.2, sun cascades 6.3,
   reflection cube 3.9). Reduced meshes to 200 m instead of 300 (`MESH_REDUCED` 200, `MESH_PACKED` 300): scene 14.1 -> 11.2, cube
