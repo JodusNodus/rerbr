@@ -231,9 +231,10 @@ fn vec_add_and_scale_rows_work_on_each_row() {
     assert_eq!(scaled, [1.0, 4.0, 9.0, 27.0]);
 }
 
-/// The calls of `accumulate_forces`, in order, and the walk and point of the test's mock (none: the walk's output is preset).
+/// The calls of `accumulate_forces`, in order, and the force it accumulates (the walk and point of the test's mock do
+/// nothing: the walk's output is preset).
 #[derive(Default)]
-struct Accum(Vec<&'static str>);
+struct Accum(Vec<&'static str>, Option<rbr_physics::math::vec::Vec4>);
 
 impl AccumHost for Accum {
     fn hook(&mut self, _body: u32) {
@@ -253,8 +254,9 @@ impl AccumHost for Accum {
         self.0.push("walk");
     }
 
-    fn accumulate(&mut self, _body: u32, _force: rbr_physics::math::vec::Vec4) {
+    fn accumulate(&mut self, _body: u32, force: rbr_physics::math::vec::Vec4) {
         self.0.push("accumulate");
+        self.1 = Some(force);
     }
 }
 
@@ -286,8 +288,8 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     assert_eq!(accumulate_forces(&mut mem, &mut calls, body, temp), Some(()));
     assert_eq!(calls.0, ["base", "point", "walk", "accumulate"]);
     assert_eq!(mem.f32(temp + 8), -4.0);
-    let force: Vec<f32> = (0..4).map(|k| mem.f32(temp + 0x10 + 4 * k)).collect();
-    assert_eq!(force, [2.0, 4.0, 6.0, 8.0]);
+    let force = calls.1.expect("the force is accumulated");
+    assert_eq!([force.x, force.y, force.z, force.w], [2.0, 4.0, 6.0, 8.0]);
 
     // The log flag on the physics object calls the hook first.
     let mut mem = setup(0.5, 0x4000);
