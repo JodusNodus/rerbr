@@ -3,8 +3,9 @@
 //! ([`Scope`]; 0 without NGP).
 
 use std::cell::Cell;
+use std::ops::Range;
 
-use crate::car_body::atmosphere::Atmosphere;
+use crate::car_body::atmosphere::{atmosphere, Atmosphere};
 use crate::engine_driveline::layout::EngineTuning;
 use crate::mem::Mem;
 use crate::spring_damper::{car as strut_car, NgpStep};
@@ -123,9 +124,114 @@ pub fn file_at(base: u32, addr: u32) -> u32 {
     }
 }
 
-/// The float at NGP.dll file address `addr` in its `.data` (as `10171ad8`, the air pressure): a word a step writes.
-pub fn data_f32(mem: &Mem, addr: u32) -> f32 {
-    mem.f32(at(addr).expect("hooked only with NGP"))
+/// The `.data` words a step writes, held typed on [`crate::store::typed::Typed`]: the atmosphere's six words
+/// (`10171adc` temperature, `10171ad8` pressure, `10171ae0` density, `101767c8`/`67cc`/`67d0` the derived
+/// pressure words, all recomputed by `apply_atmosphere` every engine step) and the drag factor `1017147c`
+/// (written by the downforce update every drive step). Lifted once from the image after the boot's `ngp_init`
+/// (which writes the atmosphere's initial words), never lowered during a step, and retired from the image at
+/// the end of boot: the image keeps its boot values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NgpAir {
+    /// NGP.dll's running base in the image (0 without NGP).
+    base: u32,
+    state: Cell<AirState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AirState {
+    air: Atmosphere,
+    drag_factor: f32,
+}
+
+impl NgpAir {
+    /// The words in `mem`, read once after `ngp_init`. The base is the run's ([`Scope`]) when set, else the image's.
+    pub fn lift(mem: &Mem) -> Self {
+        let base = match BASE.get() {
+            0 => base_in(mem),
+            base => base,
+        };
+        let state = if base == 0 {
+            AirState { air: atmosphere(0.0), drag_factor: 0.0 }
+        } else {
+            let run = |addr| addr - FILE_BASE + base;
+            let f = |addr| mem.f32(run(addr));
+            AirState {
+                air: Atmosphere {
+                    temperature: f(0x1017_1adc),
+                    pressure: f(0x1017_1ad8),
+                    density: f(0x1017_1ae0),
+                    inv_pressure: f(0x1017_67c8),
+                    pressure_115: f(0x1017_67cc),
+                    pressure_0987: f(0x1017_67d0),
+                },
+                drag_factor: f(0x1017_147c),
+            }
+        };
+        NgpAir { base, state: Cell::new(state) }
+    }
+
+    /// The air at the car's current height.
+    pub fn atmosphere(&self) -> Atmosphere {
+        self.state.get().air
+    }
+
+    /// The drag factor `CCar::DragAndSpinDamp` reads.
+    pub fn drag_factor(&self) -> f32 {
+        self.state.get().drag_factor
+    }
+
+    /// Replaces the air (the drag factor keeps its last written value).
+    pub fn set_atmosphere(&self, air: Atmosphere) {
+        self.state.set(AirState { air, ..self.state.get() });
+    }
+
+    /// Replaces the drag factor (the air keeps its last written value).
+    pub fn set_drag_factor(&self, drag_factor: f32) {
+        self.state.set(AirState { drag_factor, ..self.state.get() });
+    }
+
+    fn at(&self, file: u32) -> u32 {
+        file - FILE_BASE + self.base
+    }
+
+    /// The byte ranges of the words, named: retired from the image and held by the gate from the end of boot.
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        if self.base == 0 {
+            return Vec::new();
+        }
+        let range = |lo: u32, hi: u32, name: &str| (self.at(lo)..self.at(hi), name.to_string());
+        vec![
+            range(0x1017_1ad8, 0x1017_1ae0, "ngp air pressure+temperature"),
+            range(0x1017_1ae0, 0x1017_1ae4, "ngp air density"),
+            range(0x1017_67c8, 0x1017_67d4, "ngp air derived pressures"),
+            range(0x1017_147c, 0x1017_1480, "ngp drag factor"),
+        ]
+    }
+
+    /// [`NgpAir::retired`]: held by the gate while the typed state is held.
+    pub fn owned(&self) -> Vec<(Range<u32>, String)> {
+        self.retired()
+    }
+
+    /// The words at their running addresses, for a whole-block capture's lay-over (`step::read::tyre_probe_image`).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        if self.base == 0 {
+            return Vec::new();
+        }
+        let s = self.state.get();
+        [
+            (0x1017_1adc, s.air.temperature.to_bits()),
+            (0x1017_1ad8, s.air.pressure.to_bits()),
+            (0x1017_1ae0, s.air.density.to_bits()),
+            (0x1017_67c8, s.air.inv_pressure.to_bits()),
+            (0x1017_67cc, s.air.pressure_115.to_bits()),
+            (0x1017_67d0, s.air.pressure_0987.to_bits()),
+            (0x1017_147c, s.drag_factor.to_bits()),
+        ]
+        .into_iter()
+        .map(|(file, word)| (self.at(file), word))
+        .collect()
+    }
 }
 
 /// The words of NGP's settings and game objects a step reads, constant after the boot's `ngp_init`.
@@ -143,7 +249,7 @@ pub struct Settings {
 
 /// NGP's per-car `.data` words that are constant after boot (`car_init` writes them), read once after the boot's
 /// `ngp_init` and held with the definitions ([`crate::store::defs::Defs`]). The words a step writes (the atmosphere's,
-/// the drag factor) stay on the image.
+/// the drag factor) are [`NgpAir`], held typed state a step owns.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarTuning {
     /// The words of NGP's settings and game objects a step reads (`None` until NGP made the settings object).
@@ -253,28 +359,20 @@ impl CarTuning {
         strut_car::NgpWords { progressive: self.settings.and_then(|s| s.progressive), step: self.strut }
     }
 
-    /// The words NGP's tyre steps read; the air's temperature is `mem`'s (the atmosphere's).
-    pub fn tyre(&self, mem: &Mem) -> tyre_car::NgpWords {
+    /// The words NGP's tyre steps read; the air's temperature is the held atmosphere's (`air`).
+    pub fn tyre(&self, air: Atmosphere) -> tyre_car::NgpWords {
         tyre_car::NgpWords {
             surface_heat: self.settings.map(|s| s.surface_heat),
-            air_temperature: data_f32(mem, 0x1017_1adc),
+            air_temperature: air.temperature,
             relax_rate: self.relax_rate,
             factors: self.factors,
         }
     }
 
-    /// The engine stage's words; the air is `mem`'s (the atmosphere's).
-    pub fn engine(&self, mem: &Mem) -> EngineTuning {
-        let air = |a| data_f32(mem, a);
+    /// The engine stage's words; `air` is the held atmosphere.
+    pub fn engine(&self, air: Atmosphere) -> EngineTuning {
         EngineTuning {
-            air: Atmosphere {
-                temperature: air(0x1017_1adc),
-                pressure: air(0x1017_1ad8),
-                density: air(0x1017_1ae0),
-                inv_pressure: air(0x1017_67c8),
-                pressure_115: air(0x1017_67cc),
-                pressure_0987: air(0x1017_67d0),
-            },
+            air,
             band: self.band,
             rev_gate: self.rev_gate,
             misfire_speed: self.misfire_speed,

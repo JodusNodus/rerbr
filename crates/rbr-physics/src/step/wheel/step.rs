@@ -465,7 +465,7 @@ impl layout::StepCalls for Step<'_> {
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
         let typed = self.host.typed();
-        let ngp = tyres::thermal(&typed, &self.mem, scratch, typed.defs.ngp().tyre(&self.mem));
+        let ngp = tyres::thermal(&typed, &self.mem, scratch, typed.defs.ngp().tyre(typed.air.atmosphere()));
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -665,7 +665,7 @@ pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
 /// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly.
 fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32, args: &StepArgs) -> StepOut {
     let typed = host.typed();
-    let ngp = typed.defs.ngp().tyre(mem);
+    let ngp = typed.defs.ngp().tyre(typed.air.atmosphere());
     let heat = ngp.surface_heat.expect("NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem| {
         // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
