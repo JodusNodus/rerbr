@@ -44,7 +44,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
     use rbr_physics::entities::layout::Entities;
     use rbr_physics::mem::Mem;
 
-    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision, words: bool) {
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision) {
         let lifted_cells = CellTable::lift(mem);
         lifted_cells.finish_boot(mem);
         assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
@@ -54,8 +54,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
         let owned: Vec<_> = collision.links.owned().into_iter().map(|(range, _)| range).collect();
         let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
         assert!(owned == lifted_owned, "every filed link is held");
-        // The held words are the only copy once the boot is done (retired): the image is read before only.
-        for (range, name) in collision.links.owned().into_iter().filter(|_| words) {
+        for (range, name) in collision.links.owned() {
             for k in 0..3 {
                 assert_eq!(
                     collision.links.word(mem, range.start, k),
@@ -82,11 +81,11 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
             let stage = stage_data(data, &name, race.car).unwrap();
             let state = rbr_gameplay::stage::Stage::quick_race(stage.number, stage.car).load_ready().state();
             let image = boot::build(data, &name, state.value(), &race).unwrap();
-            check(&image.mem, image.car, &image.entities, &image.collision, true);
+            check(&image.mem, image.car, &image.entities, &image.collision);
             let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
             playback.runner.with_held(|held| {
                 let typed = held.expect("boot installs the typed world");
-                check(playback.runner.image(), image.car, &typed.entities, &typed.car.collision, false);
+                check(playback.runner.image(), image.car, &typed.entities, &typed.car.collision);
             });
         }
     });

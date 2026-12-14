@@ -828,7 +828,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     cells.finish_boot(&mem);
     let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
     let typed_collision =
-        collision::CarCollision::new_at_boot(&mem, collision::CollisionImage::of(&mem).solver, cells, links);
+        collision::CarCollision::new_at_boot(collision::CollisionImage::of(&mem).solver, cells, links);
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);

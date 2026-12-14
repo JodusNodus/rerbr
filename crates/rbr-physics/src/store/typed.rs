@@ -184,16 +184,16 @@ impl CarTyped {
         }
     }
 
-    /// Writes the car's typed state back to the image where it is not the only copy: the collision's event words and
-    /// the cell links filed after the boot. Every subsystem's other words are the only copy ([`CarTyped::retired`]);
-    /// the frame record lays the car's and the wheels' over ([`CarTyped::image_words`]). The wheels' probe world words
-    /// (ray blocks, world hub, axle across, probe direction, hub velocity, carcass edges) are not owned and stay on
-    /// the image: the probe's callees use them at their wheel addresses.
+    /// Writes the car's typed state that is not yet retired back to the image: the collision's. Every other
+    /// subsystem's typed state is the only copy ([`CarTyped::retired`]); the frame record lays their words over
+    /// ([`CarTyped::image_words`]). The wheels' probe world words (ray blocks, world hub, axle across, probe
+    /// direction, hub velocity, carcass edges) are not owned and stay on the image: the probe's callees use
+    /// them at their wheel addresses.
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
         self.collision.lower(mem, entities);
     }
 
-    /// [`CarTyped::lower`] plus the retired words the boot reads back (all but the VCU's and the tyres'), at
+    /// [`CarTyped::lower`] plus the retired subsystems the boot reads back (all but the VCU and the tyres), at
     /// boot construction only (see [`Typed::lower_boot`]).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower_boot(mem);
@@ -201,10 +201,10 @@ impl CarTyped {
         self.engine.lower(mem);
         self.own.lower(mem);
         self.wheels.lower(mem);
-        self.collision.lower_boot(mem, entities);
+        self.lower(mem, entities);
     }
 
-    /// The byte ranges retired from the image, named: every subsystem's owned words (the collision's the boot's). Their
+    /// The byte ranges retired from the image, named: every subsystem's owned words but the collision's. Their
     /// typed copies are the only copy and, under `poison`, their image words panic on any access from the end of
     /// boot. Two documented exceptions read or write them behind the gate: the frame record's span read
     /// (`Runner::frame_record_image`) and the tyre lab's footprint capture (`tyre_probe_image`).
@@ -216,7 +216,6 @@ impl CarTyped {
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
         retired.extend(self.wheels.owned());
-        retired.extend(self.collision.retired());
         retired
     }
 

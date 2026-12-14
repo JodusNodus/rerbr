@@ -4,14 +4,14 @@
 //! [`OffsetRowObj`], the counts, [`GridHitsObj`]), the storage a step holds ([`CarCollision`]), its store
 //! ([`CollisionView`]).
 //!
-//! The counts, every row and the grids' bytes are the only copy once the boot is done (`CarCollision::retired`): never
-//! lowered after it, the image's boot words poisoned. Per call (no step holds them) the view is the image. The rest stays
-//! in the image: the grids' load-time words (the vertices the bodies' transforms read at their addresses, the edges,
-//! counts and sample tables), the solver's event list and the events, the bodies' offset-row link (`+0x3b0`), and each
-//! contact row's composed point (`+0x40`): the rigid body's contact composes it, samples it and hands it to the body's
-//! hook at its address (`CSolid::BigA`'s `ComposeA`, `Sample` and slot-2 calls). The bodies' position, progress and
-//! contact-row link (`+0x140`, `+0x290`, `+0x274`) are the entities' words: held ones through
-//! [`CollisionView::with_entities`], else the image.
+//! The solver's rows are 59 KB and a step touches few of them (none in most steps), so a row is lifted whole when the
+//! step first touches it and only lifted rows are lowered; the counts and the grids' bytes are lifted with the rest.
+//! Per call (no step holds them) the view is the image. The rest stays in the image: the grids' load-time words (the
+//! vertices the bodies' transforms read at their addresses, the edges, counts and sample tables), the solver's event
+//! list and the events, the bodies' offset-row link (`+0x3b0`), and each contact row's composed point (`+0x40`): the
+//! rigid body's contact composes it, samples it and hands it to the body's hook at its address (`CSolid::BigA`'s
+//! `ComposeA`, `Sample` and slot-2 calls). The bodies' position, progress and contact-row link (`+0x140`, `+0x290`,
+//! `+0x274`) are the entities' words: held ones through [`CollisionView::with_entities`], else the image.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -33,7 +33,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::rigid_body::contact::Contact;
-use crate::store::{Object, Raw};
+use crate::store::{Object, Raw, Tabled};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
 const ROWS: usize = 64;
@@ -167,6 +167,14 @@ impl ContactRows {
     fn owned(at: u32) -> impl Iterator<Item = Range<u32>> {
         RowsHeadObj::owned(at).chain((0..CONTACT_ROWS).flat_map(move |j| ContactRowObj::owned(Self::row_at(at, j))))
     }
+
+    /// The tables of the rows at `at`, named after `k`.
+    fn tabled(k: usize, at: u32) -> impl Iterator<Item = Tabled> {
+        std::iter::once(Tabled::of::<RowsHeadObj>(format!("solver rows {k}"), at)).chain(
+            (0..CONTACT_ROWS)
+                .map(move |j| Tabled::of::<ContactRowObj>(format!("solver rows {k} row {j}"), Self::row_at(at, j))),
+        )
+    }
 }
 
 crate::object! {
@@ -292,6 +300,22 @@ impl CollisionImage {
         self.solver != 0 && solver == self.solver
     }
 
+    /// The tables of the held state at their addresses: the counts, every row, the car's grids.
+    pub fn tabled(&self) -> Vec<Tabled> {
+        let mut out: Vec<Tabled> = (0..CAR_GRIDS)
+            .map(|k| Tabled::of::<GridHitsObj>(format!("collision grid {}", k + 1), col_grid_at(k as u32 + 1)))
+            .collect();
+        if self.solver != 0 {
+            out.push(Tabled::of::<ContactCountObj>("solver contact count", self.solver));
+            out.push(Tabled::of::<OffsetCountObj>("solver offset count", self.solver + SOLVER_OFFSET_COUNT));
+            out.extend((0..ROWS).flat_map(|k| ContactRows::tabled(k, self.contact_rows_at(k))));
+            out.extend(
+                (0..ROWS).map(|k| Tabled::of::<OffsetRowObj>(format!("solver offset row {k}"), self.offset_row_at(k))),
+            );
+        }
+        out
+    }
+
     /// The owned byte ranges with their names: the counts, the rows (lifted or not) and the car's grids' bytes.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let mut out: Vec<_> = (0..CAR_GRIDS)
@@ -311,6 +335,36 @@ impl CollisionImage {
             out.push((self.offset_row_at(0)..self.offset_row_at(ROWS), "solver offset rows".to_string()));
         }
         out
+    }
+}
+
+/// The rows a step touched so far, by index, in the order it touched them (any other is still in the image). A step
+/// touches few, so they are found by a walk.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Touched<T>(Vec<(usize, T)>);
+
+impl<T> Default for Touched<T> {
+    fn default() -> Self {
+        Touched(Vec::new())
+    }
+}
+
+impl<T> Touched<T> {
+    /// Row `k`, `lift`ed first when the step had not touched it.
+    fn get(&mut self, k: usize, lift: impl FnOnce() -> T) -> &mut T {
+        let at = match self.0.iter().position(|(j, _)| *j == k) {
+            Some(at) => at,
+            None => {
+                self.0.push((k, lift()));
+                self.0.len() - 1
+            }
+        };
+        &mut self.0[at].1
+    }
+
+    /// The touched rows with their indices.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &T)> {
+        self.0.iter().map(|(k, t)| (*k, t))
     }
 }
 
@@ -351,42 +405,16 @@ impl EventEntities {
     }
 }
 
-/// The held state: the counts, every row of the solver and the car's grids' bytes (the only copy once the boot is
-/// done), and the event records' entity references (`+0xa0`, `+0x98`) held as `EntityId`s over a step.
+/// The held state: the counts and the car's grids' bytes, the rows a step touched so far, and the event records'
+/// entity references (`+0xa0`, `+0x98`) held as `EntityId`s over a step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CollisionTyped {
     pub contact_count: u32,
     pub offset_count: u32,
-    /// The solver's 64 contact rows and 64 offset rows (none without a solver).
-    pub contact_rows: Vec<ContactRows>,
-    pub offset_rows: Vec<HeldOffsetRow>,
+    pub contact_rows: Touched<ContactRows>,
+    pub offset_rows: Touched<HeldOffsetRow>,
     pub events: HashMap<u32, EventEntities>,
     pub grids: [[u8; 2]; CAR_GRIDS],
-}
-
-impl CollisionTyped {
-    /// The counts, the rows and the grids' bytes as `mem` holds them, bodies held as `EntityId`s where `entities`
-    /// has them.
-    fn lift(mem: &Mem, image: CollisionImage, entities: Option<&Entities>) -> Self {
-        let (contact_count, offset_count, contact_rows, offset_rows) = if image.solver == 0 {
-            (0, 0, Vec::new(), Vec::new())
-        } else {
-            (
-                ContactCountObj::contact_count.load(mem, image.solver),
-                OffsetCountObj::offset_count.load(mem, image.solver + SOLVER_OFFSET_COUNT),
-                (0..ROWS).map(|k| ContactRows::lift(mem, image.contact_rows_at(k), entities)).collect(),
-                (0..ROWS).map(|k| HeldOffsetRow::lift(mem, image.offset_row_at(k), entities)).collect(),
-            )
-        };
-        CollisionTyped {
-            contact_count,
-            offset_count,
-            contact_rows,
-            offset_rows,
-            events: HashMap::new(),
-            grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
-        }
-    }
 }
 
 /// The collision state in typed storage over a step: where it lives and the state, in a cell borrowed by each access
@@ -402,34 +430,73 @@ pub struct CarCollision {
 }
 
 impl CarCollision {
-    /// The collision state built at boot for `solver`, as `mem` holds it, with the cell grid's table and links built
-    /// alongside the boot's entities.
-    pub fn new_at_boot(mem: &Mem, solver: u32, cells: CellTable, links: CellLinks) -> Self {
+    /// Initialises a fresh [`CarCollision`] directly at boot for `solver` (counts and car-grid hit bytes start zero),
+    /// with the cell grid's table and links built alongside the boot's entities.
+    pub fn new_at_boot(solver: u32, cells: CellTable, links: CellLinks) -> Self {
         let image = CollisionImage { solver };
-        CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
+        let typed = CollisionTyped {
+            contact_count: 0,
+            offset_count: 0,
+            contact_rows: Touched::default(),
+            offset_rows: Touched::default(),
+            events: HashMap::new(),
+            grids: [[0; 2]; CAR_GRIDS],
+        };
+        CarCollision { image, typed: RefCell::new(typed), cells, links }
     }
 
-    /// `UpdateA720` may have moved the known car links and filled more slots after the initial boot construction: the
-    /// state is read from the finished boot image, which is the last time it is.
+    /// `UpdateA720` may have moved the known car links and filled more slots after the initial boot construction.
     pub fn finish_boot(&mut self, mem: &Mem, entities: &Entities) {
         self.cells.finish_boot(mem);
         self.links = CellLinks::new_at_boot(mem, &self.cells, entities);
-        *self.typed.get_mut() = CollisionTyped::lift(mem, self.image, Some(entities));
     }
 
-    /// The world's collision state, lifted from the image (the boot construction's scoped frames, tests).
+    /// The world's collision state for a step, lifted from the image: the counts and the grids' bytes (the rows when
+    /// touched).
     pub fn lift(mem: &Mem) -> Self {
         let image = CollisionImage::of(mem);
+        let (contact_count, offset_count) = if image.solver == 0 {
+            (0, 0)
+        } else {
+            (
+                ContactCountObj::contact_count.load(mem, image.solver),
+                OffsetCountObj::offset_count.load(mem, image.solver + SOLVER_OFFSET_COUNT),
+            )
+        };
+        let grids = std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1)));
+        let typed = CollisionTyped {
+            contact_count,
+            offset_count,
+            contact_rows: Touched::default(),
+            offset_rows: Touched::default(),
+            events: HashMap::new(),
+            grids,
+        };
         let cells = CellTable::lift(mem);
         let links = CellLinks::lift(mem, &cells);
-        CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
+        CarCollision { image, typed: RefCell::new(typed), cells, links }
     }
 
-    /// Writes the held state back to the image: the event records' entity words and the cell links filed since the
-    /// boot. What the boot owned is not written ([`CarCollision::retired`]); [`CarCollision::lower_boot`] does.
+    /// Writes the held state back: the counts, the grids' bytes and every lifted row.
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
-        self.links.lower_filed(mem);
+        self.cells.lower(mem);
+        self.links.lower(mem);
         let t = self.typed.borrow();
+        for (k, hits) in t.grids.iter().enumerate() {
+            GridHitsObj::hits.store(mem, col_grid_at(k as u32 + 1), *hits);
+        }
+        let image = self.image;
+        if image.solver == 0 {
+            return;
+        }
+        ContactCountObj::contact_count.store(mem, image.solver, t.contact_count);
+        OffsetCountObj::offset_count.store(mem, image.solver + SOLVER_OFFSET_COUNT, t.offset_count);
+        for (k, rows) in t.contact_rows.iter() {
+            rows.lower(mem, image.contact_rows_at(k), entities);
+        }
+        for (k, row) in t.offset_rows.iter() {
+            row.lower(mem, image.offset_row_at(k), entities);
+        }
         for (&event, &ev) in &t.events {
             let body = ev.body_addr(Some(entities));
             if mem.u32(event + EVENT_BODY) != body {
@@ -440,38 +507,6 @@ impl CarCollision {
                 mem.set_u32(event + EVENT_PARTNER, partner);
             }
         }
-    }
-
-    /// [`CarCollision::lower`] plus everything the boot owns, while the boot construction's scoped frames build the
-    /// image (the cell table, every link record, the counts, the rows and the grids' bytes).
-    pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
-        self.cells.lower(mem);
-        self.links.lower(mem);
-        let t = self.typed.borrow();
-        for (k, hits) in t.grids.iter().enumerate() {
-            GridHitsObj::hits.store(mem, col_grid_at(k as u32 + 1), *hits);
-        }
-        if self.image.solver != 0 {
-            ContactCountObj::contact_count.store(mem, self.image.solver, t.contact_count);
-            OffsetCountObj::offset_count.store(mem, self.image.solver + SOLVER_OFFSET_COUNT, t.offset_count);
-            for (k, rows) in t.contact_rows.iter().enumerate() {
-                rows.lower(mem, self.image.contact_rows_at(k), entities);
-            }
-            for (k, row) in t.offset_rows.iter().enumerate() {
-                row.lower(mem, self.image.offset_row_at(k), entities);
-            }
-        }
-        drop(t);
-        self.lower(mem, entities);
-    }
-
-    /// The byte ranges the typed state alone holds from the end of boot: the counts, the rows, the grids' bytes, the
-    /// cell table and the link records the boot filed.
-    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
-        let mut retired = self.image.owned();
-        retired.extend(self.cells.owned());
-        retired.extend(self.links.retired());
-        retired
     }
 
     /// Every owned byte range, named.
@@ -517,14 +552,24 @@ impl CarCollision {
         self.typed.borrow_mut().events.remove(&event);
     }
 
-    /// The contact rows `k`.
-    fn rows<T>(&self, k: usize, f: impl FnOnce(&mut ContactRows) -> T) -> T {
-        f(&mut self.typed.borrow_mut().contact_rows[k])
+    /// The contact rows `k`, lifted from `image` when the step had not touched them.
+    fn rows<T>(&self, image: &Mem, entities: Option<&Entities>, k: usize, f: impl FnOnce(&mut ContactRows) -> T) -> T {
+        let mut t = self.typed.borrow_mut();
+        let at = self.image.contact_rows_at(k);
+        f(t.contact_rows.get(k, || on_image(image, |m| ContactRows::lift(m, at, entities))))
     }
 
-    /// The offset row `k`.
-    fn offset_row<T>(&self, k: usize, f: impl FnOnce(&mut HeldOffsetRow) -> T) -> T {
-        f(&mut self.typed.borrow_mut().offset_rows[k])
+    /// The offset row `k`, lifted from `image` when the step had not touched it.
+    fn offset_row<T>(
+        &self,
+        image: &Mem,
+        entities: Option<&Entities>,
+        k: usize,
+        f: impl FnOnce(&mut HeldOffsetRow) -> T,
+    ) -> T {
+        let mut t = self.typed.borrow_mut();
+        let at = self.image.offset_row_at(k);
+        f(t.offset_rows.get(k, || on_image(image, |m| HeldOffsetRow::lift(m, at, entities))))
     }
 
     /// The contact record at `at` as the rigid body reads it, when it is a row of the held solver's (`None` for any
@@ -541,22 +586,22 @@ impl CarCollision {
             return None;
         }
         let composed = Vec4::load(mem, at + CONTACT_ROW_COMPOSED);
-        Some(self.rows(k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact(composed)))
+        Some(self.rows(mem, None, k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact(composed)))
     }
 
     /// The count of the contact rows at `rows`, when they are the held solver's.
-    pub fn row_count(&self, rows: u32) -> Option<u32> {
+    pub fn row_count(&self, mem: &Mem, rows: u32) -> Option<u32> {
         let k = self.image.contact_index(rows)?;
-        Some(self.rows(k, |r| r.head.count))
+        Some(self.rows(mem, None, k, |r| r.head.count))
     }
 
     /// Clears the body word of the contact rows at `rows` (the car's respawn), when they are the held solver's; false
     /// for any other address.
-    pub fn clear_row_body(&self, rows: u32) -> bool {
+    pub fn clear_row_body(&self, mem: &Mem, rows: u32) -> bool {
         let Some(k) = self.image.contact_index(rows) else {
             return false;
         };
-        self.rows(k, |r| {
+        self.rows(mem, None, k, |r| {
             r.body = None;
             r.head.body = 0;
         });
@@ -834,14 +879,14 @@ impl CollisionStore for CollisionView<'_> {
 
     fn solver_contact_body(&self, solver: u32, index: u32) -> u32 {
         match self.solver(solver).filter(|_| index < ROWS as u32) {
-            Some(h) => h.rows(index as usize, |r| r.body_addr(self.entities)),
+            Some(h) => h.rows(self.mem, self.entities, index as usize, |r| r.body_addr(self.entities)),
             None => CollisionStore::solver_contact_body(&*self.mem, solver, index),
         }
     }
 
     fn open_contact_row(&mut self, rows: u32, body: u32) {
         match self.contact_rows(rows) {
-            Some((h, k)) => h.rows(k, |r| {
+            Some((h, k)) => h.rows(self.mem, self.entities, k, |r| {
                 r.set_body(body, self.entities);
                 r.head.count = 0;
             }),
@@ -852,14 +897,14 @@ impl CollisionStore for CollisionView<'_> {
 
     fn contact_row_count(&self, rows: u32) -> u32 {
         match self.contact_rows(rows) {
-            Some((h, k)) => h.rows(k, |r| r.head.count),
+            Some((h, k)) => h.rows(self.mem, self.entities, k, |r| r.head.count),
             None => CollisionStore::contact_row_count(&*self.mem, rows),
         }
     }
 
     fn set_contact_row_count(&mut self, rows: u32, count: u32) {
         match self.contact_rows(rows) {
-            Some((h, k)) => h.rows(k, |r| r.head.count = count),
+            Some((h, k)) => h.rows(self.mem, self.entities, k, |r| r.head.count = count),
             None => CollisionStore::set_contact_row_count(self.mem, rows, count),
         }
     }
@@ -867,7 +912,7 @@ impl CollisionStore for CollisionView<'_> {
     fn store_contact_row(&mut self, rows: u32, index: u32, row: &ContactRow) {
         match self.contact_rows(rows).filter(|_| index < CONTACT_ROWS as u32) {
             Some((h, k)) => {
-                h.rows(k, |r| r.rows[index as usize] = ContactRowObj::of(row));
+                h.rows(self.mem, self.entities, k, |r| r.rows[index as usize] = ContactRowObj::of(row));
                 row.composed.store(self.mem, ContactRows::row_at(rows, index as usize) + CONTACT_ROW_COMPOSED);
             }
             None => CollisionStore::store_contact_row(self.mem, rows, index, row),
@@ -890,35 +935,35 @@ impl CollisionStore for CollisionView<'_> {
 
     fn offset_row_body(&self, row: u32) -> u32 {
         match self.offset_row(row) {
-            Some((h, k)) => h.offset_row(k, |r| r.body_addr(self.entities)),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.body_addr(self.entities)),
             None => CollisionStore::offset_row_body(&*self.mem, row),
         }
     }
 
     fn offset_row_count(&self, row: u32) -> u32 {
         match self.offset_row(row) {
-            Some((h, k)) => h.offset_row(k, |r| r.row.count),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.count),
             None => CollisionStore::offset_row_count(&*self.mem, row),
         }
     }
 
     fn set_offset_row_count(&mut self, row: u32, count: u32) {
         match self.offset_row(row) {
-            Some((h, k)) => h.offset_row(k, |r| r.row.count = count),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.count = count),
             None => CollisionStore::set_offset_row_count(self.mem, row, count),
         }
     }
 
     fn offset(&self, row: u32, index: u32) -> Vec4 {
         match self.offset_row(row).filter(|_| index < 8) {
-            Some((h, k)) => h.offset_row(k, |r| r.row.offsets[index as usize]),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.offsets[index as usize]),
             None => CollisionStore::offset(&*self.mem, row, index),
         }
     }
 
     fn store_offset(&mut self, row: u32, index: u32, value: Vec4) {
         match self.offset_row(row).filter(|_| index < 8) {
-            Some((h, k)) => h.offset_row(k, |r| r.row.offsets[index as usize] = value),
+            Some((h, k)) => h.offset_row(self.mem, self.entities, k, |r| r.row.offsets[index as usize] = value),
             None => CollisionStore::store_offset(self.mem, row, index, value),
         }
     }
@@ -926,7 +971,7 @@ impl CollisionStore for CollisionView<'_> {
     fn open_offset_row(&mut self, row: u32, body: u32) {
         match self.offset_row(row) {
             Some((h, k)) => {
-                h.offset_row(k, |r| {
+                h.offset_row(self.mem, self.entities, k, |r| {
                     r.set_body(body, self.entities);
                     r.row.count = 1;
                 });

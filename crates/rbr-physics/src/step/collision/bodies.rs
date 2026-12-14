@@ -116,7 +116,7 @@ pub(crate) fn register_cell_direct(
 ) -> bool {
     let typed = host.typed();
     let c = &typed.car.collision;
-    let Some(CellLink::Link(cell)) = c.cells.link_at(grid, x, y) else {
+    let Some(CellLink::Link(cell)) = c.cells.link_at(mem, grid, x, y) else {
         return false;
     };
     if !c.links.moves(mem, link, cell) || sp == 0 {
@@ -136,12 +136,13 @@ pub(crate) fn register_cell_direct(
 pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32) -> Option<[u32; 4]> {
     struct Held<'a> {
         cells: &'a crate::collision::layout::CellTable,
+        mem: &'a Mem,
         found: u32,
         all: bool,
     }
     impl GridHost for Held<'_> {
         fn cell_link_at(&mut self, grid: u32, x: f32, y: f32) -> u32 {
-            match self.cells.link_at(grid, x, y) {
+            match self.cells.link_at(self.mem, grid, x, y) {
                 Some(CellLink::Link(link)) => {
                     self.found += 1;
                     link
@@ -154,7 +155,7 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
         }
     }
     let typed = host.typed();
-    let mut held = Held { cells: &typed.car.collision.cells, found: 0, all: true };
+    let mut held = Held { cells: &typed.car.collision.cells, mem, found: 0, all: true };
     let cells = detect::box_cells_of(mem, &mut held, lo, hi);
     let (all, found) = (held.all, held.found);
     if !all {

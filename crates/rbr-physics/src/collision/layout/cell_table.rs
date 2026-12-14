@@ -36,8 +36,8 @@ impl CellTable {
         CellTable { grid, header, slots: RefCell::default() }
     }
 
-    /// Holds the filled slots of the grid as the boot image has them (including any `UpdateA720` filled). This reads
-    /// the flat table, never the lists hanging from its link blocks.
+    /// Keeps the filled slots of the grid built at boot, including any filled by `UpdateA720`.
+    /// This reads the flat table, never the lists hanging from its link blocks.
     pub fn finish_boot(&self, mem: &Mem) {
         let count = self.header.rows.wrapping_mul(self.header.columns).max(0);
         let mut slots = self.slots.borrow_mut();
@@ -58,16 +58,14 @@ impl CellTable {
         blocks
     }
 
-    /// The world's cell grid (the grid global's), its header and filled slots lifted from the image.
+    /// The world's cell grid (the grid global's), its header lifted from the image.
     pub fn lift(mem: &Mem) -> Self {
         let grid = cell_grid(mem);
         let header = match grid {
             0 => CellGrid { origin_x: 0.0, origin_y: 0.0, rows: 0, columns: 0, cells: 0 },
             _ => CellGrid::load(mem, grid),
         };
-        let table = CellTable { grid, header, slots: RefCell::default() };
-        table.finish_boot(mem);
-        table
+        CellTable { grid, header, slots: RefCell::default() }
     }
 
     fn slot_at(&self, cell: i32) -> u32 {
@@ -75,15 +73,17 @@ impl CellTable {
     }
 
     /// The link of the point `(x, y)` on the grid at `grid` (`CCellGrid::LookupTwin` without its lazy build), its slot
-    /// empty unless the boot or a lookup filled it; `None` for a grid that is not the held one.
-    pub fn link_at(&self, grid: u32, x: f32, y: f32) -> Option<CellLink> {
+    /// lifted from `image` when no lookup asked for it before; `None` for a grid that is not the held one.
+    pub fn link_at(&self, image: &Mem, grid: u32, x: f32, y: f32) -> Option<CellLink> {
         if grid == 0 || grid != self.grid {
             return None;
         }
         let h = self.header;
         let map = CellMap { origin_x: h.origin_x, origin_y: h.origin_y, columns: h.columns, rows: h.rows };
         let twin = cells::point_cell(map, x, y);
-        let block = self.slots.borrow().get(&twin.cell).map_or(0, |&(block, _)| block);
+        let at = self.slot_at(twin.cell);
+        let (block, _) =
+            *self.slots.borrow_mut().entry(twin.cell).or_insert_with(|| (on_image(image, |m| m.u32(at)), false));
         Some(match block {
             0 => CellLink::Empty(twin),
             _ => CellLink::Link(block.wrapping_add(twin.sub_cell.wrapping_mul(0x10) as u32)),
@@ -102,7 +102,7 @@ impl CellTable {
         y: f32,
         built: impl FnOnce(u32),
     ) -> Option<u32> {
-        Some(match self.link_at(grid, x, y)? {
+        Some(match self.link_at(mem, grid, x, y)? {
             CellLink::Link(link) => link,
             CellLink::Empty(twin) => {
                 let block = new_link_block(host, mem);
@@ -164,4 +164,12 @@ impl CellTable {
         }
         h
     }
+}
+
+/// `f` on `mem` without the poison of a check build (a lift reads the owned words).
+fn on_image<T>(mem: &Mem, f: impl FnOnce(&Mem) -> T) -> T {
+    #[cfg(feature = "poison")]
+    return f(&mem.unpoisoned());
+    #[cfg(not(feature = "poison"))]
+    f(mem)
 }
