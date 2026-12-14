@@ -84,8 +84,7 @@ fn solid_rows_in_place<S: RigidStore>(store: &mut S, target: u32, owner: u32, a:
 }
 
 /// Counts a run in place that reads or writes a held solid's words (at `first` or one of `rest`) as a run through the
-/// host ([`Host::ran_direct`]), so the call memo, which sees only the image, keeps no call around it
-/// (`crate::step::call_memo`).
+/// host ([`Host::ran_direct`]).
 fn not_kept_on_held(host: &dyn Host, entities: &Entities, first: u32, rest: impl IntoIterator<Item = u32>) {
     if entities.read(first).is_some() || rest.into_iter().any(|at| entities.read(at).is_some()) {
         host.ran_direct();

@@ -255,14 +255,6 @@ pub(crate) struct VfCcCorners {
     corners: [Vec4; 2],
 }
 
-impl VfCcCorners {
-    /// The corners, for a call at `sp` with the corner arguments `first` and `second` while the host has entered
-    /// `entered` runs: what that call's fetches would give.
-    pub(crate) fn for_call(&self, sp: u32, first: u32, second: u32, entered: u64) -> Option<[Vec4; 2]> {
-        (self.key == (sp, first, second, entered)).then_some(self.corners)
-    }
-}
-
 /// [`body_vf_cc_direct`]'s `FetchX` calls on values; `direct` until one is run by the host.
 struct DirectVfCcCalls<'a> {
     mem: Mem,

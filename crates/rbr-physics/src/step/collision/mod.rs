@@ -93,8 +93,6 @@ pub(crate) fn clear_row_body(host: &dyn Host, mem: &mut Mem, rows: u32) {
 
 const SAMPLE_TABLE: u32 = 0x16592b8;
 
-pub(crate) const BODY_GRID: u32 = 0x4e11f0;
-
 /// The original callees that E36Collect calls, run through the host. The virtual slots are thiscall on their owner, the
 /// E45 query is cdecl, and CFloat3::Length returns its result in st0.
 struct Callees<'a>(&'a dyn Host);

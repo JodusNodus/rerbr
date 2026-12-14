@@ -451,7 +451,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 - Values over pointers: entries take the callers' blocks as values and return outputs the binding writes after
   (`RigidStore::contact_input` takes a `Contact`); a pointer into the subsystem's own words keeps its write.
 - Readers at an address (NGP's wrappers, hinged bodies, `CopyFrom`) show only under poison, rarely in the drive: each
-  needs an accessor. A run in place on held words calls `ran_direct` (the call memo sees only the image).
+  needs an accessor. A run in place on held words calls `ran_direct`.
 - Per-word cost: a held word read was a span search, a borrow and a field lookup where the image read was one load
   (+12 % a step for the solids). Held solids keep their span as one cell array and a copy as lifted; lookups try the
   bounds, the last solid, the last gap, then a binary search over a dense vector of start addresses; lower writes only
@@ -729,7 +729,7 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
 4. Per-entity words typed: flags +0x60, grid +0x64, bounds +0x80; the world entities (ground, wall, dummy, mesh).
    Done for flags +0x60 and grid +0x64 (2026-12-10, `refactor/entity-flags`): `Entities` holds every entity's
    `flags` (+0x60) and `grid` (+0x64) words (owned, poisoned, lowered when dirty), routed through `Entities::read`/`write`
-   and `flags_at`/`grid_at` across `car_body`, `wheel`, `rigid_body`, `collision`, `physics_core`, `probe_cache`,
+   and `flags_at`/`grid_at` across `car_body`, `wheel`, `rigid_body`, `collision`, and `physics_core`,
    and `step::entities::dispatch`. Done for bounds +0x80..+0xa0 (2026-12-10, `refactor/entity-bounds`): `Entities`
    holds every body's (`Kind::Body(_)`) lower/upper AABB bounds (+0x80..+0xa0, owned, poisoned, lowered when dirty),
    served through `Entities::bounds_at` / `read` / `write` across `CollisionView` (`body_bounds`, `vec4`,

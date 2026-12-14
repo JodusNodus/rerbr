@@ -26,8 +26,6 @@ struct Detector<'a> {
     /// The probe kernel's last direct `CBody::VfCC` (`kernel_collect` writes none of the words its fetches read or
     /// write while it walks the cells), `None` elsewhere.
     vf_cc: Option<Option<crate::step::collision::VfCcCorners>>,
-    /// The probe kernel's entity tests from what is known of the entities (runner).
-    kernel: crate::step::probe_cache::KernelCall,
 }
 
 /// The detector at `detector` on `node` (its `Vf04`, slot 1), then on `walked`'s children (`CEntity::E43_Walk1F0`,
@@ -42,7 +40,7 @@ impl Detector<'_> {
     /// The calls of the detector entered at `entry`, with `locals` words of locals.
     fn new_at<'a>(host: &'a dyn Host, mem: Mem, entry: u32, locals: u32) -> Detector<'a> {
         let b = layout::detector_frame(entry, locals);
-        Detector { mem, host, b, vf_cc: None, kernel: Default::default() }
+        Detector { mem, host, b, vf_cc: None }
     }
 
     /// Slot 0x118: the entity's collision grid, dispatched on its kind (the probes ask each body in their
@@ -422,13 +420,9 @@ impl KernelHost for Detector<'_> {
         self.fill_grid(record, grid, frame, identity);
     }
 
-    fn tests(&mut self, mem: &mut Mem, node: u32, mask: u32, excluded: u32) -> Option<KernelTest> {
-        let last = self.vf_cc.as_ref()?;
-        let (ret, host, frame) = (crate::step::runner::CALL_RET, self.host, self.b);
-        let corners = || last.and_then(|c| c.for_call(frame - 0xc, frame + 0x28, frame + 0x20, host.entered()));
-        let next = |mem: &Mem, node| crate::step::collision::cell_word(host, mem, node);
-        let typed = host.typed();
-        self.kernel.tests(mem, Some(&typed.entities), ret, frame, node, (mask, excluded), (corners, next))
+    fn tests(&mut self, _mem: &mut Mem, _node: u32, _mask: u32, _excluded: u32) -> Option<KernelTest> {
+        // No shortcut: the kernel's own tests run (they write the frame words their callers leave).
+        None
     }
 
     fn cell_first(&self, mem: &Mem, cell: u32) -> u32 {
