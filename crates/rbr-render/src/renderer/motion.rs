@@ -49,6 +49,9 @@ pub(super) struct Motion {
     previous: Vec<Option<wgpu::Buffer>>,
     /// The meshes given in stage space, by their index in [`Renderer::meshes`].
     tracks: HashMap<usize, Track>,
+    /// Every mesh that has moved here since ([`Motion::given`], [`Motion::placed`]), ascending: the meshes to
+    /// look at. One that no longer moves ([`Motion::moves`]) may stay listed; it is passed over.
+    moving: Vec<usize>,
     /// The view-projection (unjittered) and the car's body the last frame was drawn with.
     last: Option<(Mat4, Mat4)>,
 }
@@ -127,6 +130,7 @@ impl Motion {
             target: target(device, (1, 1)),
             previous: (0..buffers).map(|_| None).collect(),
             tracks: HashMap::new(),
+            moving: Vec::new(),
             last: None,
         }
     }
@@ -141,16 +145,32 @@ impl Motion {
         self.target = target(device, size);
     }
 
+    /// Notes `index` among the meshes to look at ([`Motion::moving`]).
+    fn note(&mut self, index: usize) {
+        if let Err(at) = self.moving.binary_search(&index) {
+            self.moving.insert(at, index);
+        }
+    }
+
     /// Mesh `index` was given `vertices` in stage space.
     pub(super) fn given(&mut self, index: usize, vertices: &[Vertex]) {
-        let positions = vertices.iter().map(|v| v.position).collect();
+        if !self.tracks.contains_key(&index) {
+            self.note(index);
+        }
         let track = self.tracks.entry(index).or_insert(Track { shown: Vec::new(), given: None, settled: false });
-        track.given = Some(positions);
+        match &mut track.given {
+            Some(positions) => {
+                positions.clear();
+                positions.extend(vertices.iter().map(|v| v.position));
+            }
+            None => track.given = Some(vertices.iter().map(|v| v.position).collect()),
+        }
     }
 
     /// Mesh `index` is placed by the car's body from now on.
     pub(super) fn placed(&mut self, index: usize) {
         self.tracks.remove(&index);
+        self.note(index);
     }
 
     /// Whether the pass draws `mesh`, the mesh at `index`.
@@ -175,7 +195,9 @@ impl Motion {
         (view_projection, body): (Mat4, Mat4),
         meshes_moved: bool,
     ) {
-        for (index, mesh) in meshes.iter().enumerate().filter(|_| meshes_moved) {
+        for k in 0..if meshes_moved { self.moving.len() } else { 0 } {
+            let index = self.moving[k];
+            let Some(mesh) = meshes.get(index) else { continue };
             if !self.moves(index, mesh) {
                 continue;
             }
@@ -257,7 +279,8 @@ impl Renderer {
         let eye = crate::camera::eye(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let mut bound = None;
-        for (index, mesh) in self.meshes.iter().enumerate() {
+        for &index in &motion.moving {
+            let Some(mesh) = self.meshes.get(index) else { continue };
             if !mesh.shown_in(View::Main) || !motion.moves(index, mesh) {
                 continue;
             }

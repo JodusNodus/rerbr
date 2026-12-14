@@ -37,10 +37,29 @@ pub const DRAW_REACH: f32 = 3000.0;
 /// Whether the cell `center` +- `half_extent` lies wholly beyond [`DRAW_REACH`] along the view of the perspective
 /// `view_projection`, whose clip w is the view depth (`coords::perspective`).
 pub fn beyond_reach(view_projection: Mat4, center: Vec3, half_extent: Vec3) -> bool {
-    let depth = view_projection.row(3);
-    let forward = depth.truncate();
-    let length = forward.length();
-    (forward.dot(center) + depth.w - forward.abs().dot(half_extent)) / length > DRAW_REACH
+    Reach::of(view_projection).beyond(center, half_extent)
+}
+
+/// [`beyond_reach`] for one view, its terms taken once: the main view tests every mesh's cell with it.
+#[derive(Debug, Clone, Copy)]
+pub struct Reach {
+    forward: Vec3,
+    forward_abs: Vec3,
+    w: f32,
+    length: f32,
+}
+
+impl Reach {
+    pub fn of(view_projection: Mat4) -> Reach {
+        let depth = view_projection.row(3);
+        let forward = depth.truncate();
+        Reach { forward, forward_abs: forward.abs(), w: depth.w, length: forward.length() }
+    }
+
+    /// Whether the cell `center` +- `half_extent` lies wholly beyond [`DRAW_REACH`] along the view.
+    pub fn beyond(&self, center: Vec3, half_extent: Vec3) -> bool {
+        (self.forward.dot(center) + self.w - self.forward_abs.dot(half_extent)) / self.length > DRAW_REACH
+    }
 }
 
 /// How near the car's reflection cube's centre a cell's box must come for the cube to draw it, metres

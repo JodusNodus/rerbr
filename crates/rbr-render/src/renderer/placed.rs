@@ -396,6 +396,7 @@ impl Models {
     /// The mesh of `group` with its `draws` (of its model's indices at [`Models::first_index`]): its slot is in the
     /// model packs, to be moved on by [`Models::finish`].
     pub(super) fn mesh(&self, group: &Group, draws: Vec<GpuDraw>) -> GpuMesh {
+        let (shade, close, far) = super::meshes::mesh_flags(&draws);
         let b = |b: crate::stage::Bounds| (b.center, b.half_extent);
         GpuMesh {
             bounds: Some(b(group.bounds)),
@@ -412,6 +413,9 @@ impl Models {
             backdrop_bounds: None,
             sun_cascades: group.sun_cascades,
             instances: Some(group.instances.clone()),
+            shade,
+            close,
+            far,
         }
     }
 

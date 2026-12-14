@@ -46,6 +46,21 @@ pub(super) struct GpuMesh {
     /// An instanced mesh's placements ([`crate::stage::placed`]): its draws are drawn once for each, from the pack's
     /// instance buffer ([`MeshBuffers::instances`]); its vertices are the model's, in the model's space.
     pub(super) instances: Option<Range<u32>>,
+    /// Whether any draw is lit ([`BindKey::shade`]): the passes without the car's lit meshes skip such a mesh.
+    pub(super) shade: bool,
+    /// Whether every draw is the grass made on the GPU (`Lod::Close` alone). True of a mesh with no draws.
+    pub(super) close: bool,
+    /// Whether any draw is the far level of detail (`Lod::Far`).
+    pub(super) far: bool,
+}
+
+/// [`GpuMesh::shade`], [`GpuMesh::close`] and [`GpuMesh::far`] over `draws`.
+pub(super) fn mesh_flags(draws: &[GpuDraw]) -> (bool, bool, bool) {
+    (
+        draws.iter().any(|draw| draw.bind.shade.is_some()),
+        draws.iter().all(|draw| draw.lod == Lod::Close),
+        draws.iter().any(|draw| draw.lod == Lod::Far),
+    )
 }
 
 impl GpuMesh {
