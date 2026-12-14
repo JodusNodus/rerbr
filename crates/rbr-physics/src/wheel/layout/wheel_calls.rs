@@ -2,14 +2,13 @@
 //! `Unk94d0`, `Unk97a0`) and the slot forwards.
 
 use super::fields::{
-    BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CARCASS_EDGE_MINUS,
-    CARCASS_EDGE_PLUS, CAR_FLAG_XFORM, DEF_FLAGS, DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, HUB_VELOCITY,
-    PROBE_DIRECTION, RAY_DISTANCE, RAY_EDGE_MINUS, RAY_EDGE_PLUS, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS,
-    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, WORLD_AXLE, XFORM_PAIRS,
+    BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CAR_FLAG_XFORM,
+    DEF_FLAGS, DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT,
+    STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
-use super::typed::slot;
+use super::typed::{slot, Slot};
 use crate::car_body::layout::slot as car_slot;
 use crate::car_body::transform::FRAME;
 use crate::math::vec::{Vec3, Vec4};
@@ -22,23 +21,31 @@ use crate::wheel::{contact, hub, ray, strut, walk};
 /// both tags and a zero weight (written before `M3D230`). Then the blend runs, NGP's (`wheel::layout::tag_blend`, its call
 /// at `0x53d49d`; 1.02's `M3D230` is not run), and the difference `distance - total` is read (after the call) and stored
 /// at `+0x64`, limited by `ray::limit_ray` with `limit` and `floor`; its valid word and limit words follow.
-pub fn update_ray_block<S: WheelStore>(mem: &mut S, blk: u32, limit: f32, floor: f32) {
+pub fn update_ray_block<S: WheelStore>(
+    mem: &mut S,
+    this: u32,
+    blk: Slot<[u32; RAY_BLOCK_WORDS]>,
+    limit: f32,
+    floor: f32,
+) {
+    let mut block = mem.get(this, blk);
     let def = mem.world_def();
     if mem.u32(def + DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
         let tag = mem.u32(def + DEF_PAIR_TAG);
-        mem.set_u32(blk + BLOCK_TAG_1, tag);
-        mem.set_u32(blk + BLOCK_TAG_2, tag);
-        mem.set_f32(blk + BLOCK_WEIGHT, 0.0);
+        block[(BLOCK_TAG_1 / 4) as usize] = tag;
+        block[(BLOCK_TAG_2 / 4) as usize] = tag;
+        block[(BLOCK_WEIGHT / 4) as usize] = 0.0f32.to_bits();
     }
-    super::tag_blend::update(mem.mem_mut(), blk);
-    let d = mem.f32(blk + RAY_DISTANCE) - mem.f32(blk + BLOCK_TOTAL);
+    super::tag_blend::update(mem.mem_mut(), &mut block);
+    let d = f32::from_bits(block[(RAY_DISTANCE / 4) as usize]) - f32::from_bits(block[(BLOCK_TOTAL / 4) as usize]);
     let out = ray::limit_ray(d, limit, floor);
-    mem.set_f32(blk + BLOCK_DIFF, out.difference);
-    mem.set_u32(blk + RAY_VALID, u32::from(out.valid));
+    block[(BLOCK_DIFF / 4) as usize] = out.difference.to_bits();
+    block[(RAY_VALID / 4) as usize] = u32::from(out.valid);
     if out.reset_limits {
-        mem.set_f32(blk + BLOCK_CLAMP_A, 0.0);
-        mem.set_f32(blk + BLOCK_CLAMP_B, 0.0);
+        block[(BLOCK_CLAMP_A / 4) as usize] = 0.0f32.to_bits();
+        block[(BLOCK_CLAMP_B / 4) as usize] = 0.0f32.to_bits();
     }
+    mem.set(this, blk, block);
 }
 
 // The edge functions: each runs one original function in its order. They read the inputs and store the results between
@@ -53,8 +60,8 @@ pub fn carcass_edges<S: WheelStore>(mem: &mut S, this: u32, a_at: u32, b_at: u32
     c.store(mem, c_at);
     let d = hub::along_axle(Vec4::load(mem, a_at), 0.0 - k, Vec4::load(mem, b_at));
     d.store(mem, d_at);
-    d.store(mem, this + CARCASS_EDGE_MINUS);
-    c.store(mem, this + CARCASS_EDGE_PLUS);
+    mem.set(this, slot::carcass_edge_minus, d);
+    mem.set(this, slot::carcass_edge_plus, c);
     mem.set(this, slot::carcass_edge_plus_copy, c);
     mem.set(this, slot::carcass_edge_minus_copy, d);
 }
@@ -62,12 +69,12 @@ pub fn carcass_edges<S: WheelStore>(mem: &mut S, this: u32, a_at: u32, b_at: u32
 /// `Blend4` (0x539180): the carcass edges, `hub` moved along `WORLD_AXLE` by plus and minus half the tyre's
 /// `CarcassWidth`, stored directly into the wheel's edge slots without frame temporaries.
 pub fn carcass_edges_typed<S: WheelStore>(mem: &mut S, this: u32, hub: Vec4) {
-    let axle = Vec4::load(mem, this + WORLD_AXLE);
+    let axle = mem.get(this, slot::world_axle);
     let k = mem.load_carcass_width(this) * 0.5;
     let c = hub::along_axle(axle, k, hub);
     let d = hub::along_axle(axle, 0.0 - k, hub);
-    d.store(mem, this + CARCASS_EDGE_MINUS);
-    c.store(mem, this + CARCASS_EDGE_PLUS);
+    mem.set(this, slot::carcass_edge_minus, d);
+    mem.set(this, slot::carcass_edge_plus, c);
     mem.set(this, slot::carcass_edge_plus_copy, c);
     mem.set(this, slot::carcass_edge_minus_copy, d);
 }
@@ -75,13 +82,23 @@ pub fn carcass_edges_typed<S: WheelStore>(mem: &mut S, this: u32, hub: Vec4) {
 /// `Unk9290` (0x539290): the contact normal of the ray blocks `a_at` and `b_at`. `out` is `m * axis`, then `+ world_axle *
 /// second` and `+ probe_direction * first`. Each step is stored before the next reads `out`, which may overlap the
 /// vectors.
-pub fn pick_contact<S: WheelStore>(mem: &mut S, this: u32, a_at: u32, b_at: u32, out_at: u32) {
+pub fn pick_contact<S: WheelStore>(
+    mem: &mut S,
+    this: u32,
+    a: Slot<[u32; RAY_BLOCK_WORDS]>,
+    b: Slot<[u32; RAY_BLOCK_WORDS]>,
+    out_at: u32,
+) {
     let axis = mem.get(this, slot::frame_axis);
-    let mix = contact::mix_contacts(axis, &mem.load_ray_block(a_at), &mem.load_ray_block(b_at));
+    let mix = contact::mix_contacts(
+        axis,
+        &contact::RayBlock::from_words(&mem.get(this, a)),
+        &contact::RayBlock::from_words(&mem.get(this, b)),
+    );
     axis.scale(mix.axis_scale).store(mem, out_at);
-    let v = Vec4::load(mem, this + WORLD_AXLE).scale(mix.second) + Vec4::load(mem, out_at);
+    let v = mem.get(this, slot::world_axle).scale(mix.second) + Vec4::load(mem, out_at);
     v.store(mem, out_at);
-    let v = Vec4::load(mem, this + PROBE_DIRECTION).scale(mix.first) + Vec4::load(mem, out_at);
+    let v = mem.get(this, slot::probe_direction).scale(mix.first) + Vec4::load(mem, out_at);
     v.store(mem, out_at);
 }
 
@@ -196,11 +213,24 @@ pub fn forward_to_car_and_clear<S: WheelStore>(host: &mut impl CarSlotCalls, mem
 /// 0x14`): `axis_force::axis_force` of the `velocity` on the edge ray block `block` (its normal and its `+0x5c`
 /// scale), into the accumulator at `acc` and `this+0xe40` (name ours). `residue` is the remainder's lane 3, 0.0 where
 /// the original leaves its stack word unwritten (`crate::RESIDUE` on the runner). Returns eax, the copy's destination.
-pub fn edge_force<S: WheelStore>(mem: &mut S, this: u32, block: u32, velocity: Vec4, acc: u32, residue: f32) -> u32 {
+pub fn edge_force<S: WheelStore>(
+    mem: &mut S,
+    this: u32,
+    blk: Slot<[u32; RAY_BLOCK_WORDS]>,
+    velocity: Vec4,
+    acc: u32,
+    residue: f32,
+) -> u32 {
+    let block = mem.get(this, blk);
     let input = AxisForceIn {
-        axis: Vec4::load(mem, block + RAY_NORMAL),
-        scale: mem.f32(block + BLOCK_CLAMP_A),
-        probe_direction: Vec4::load(mem, this + PROBE_DIRECTION),
+        axis: Vec4 {
+            x: f32::from_bits(block[(RAY_NORMAL / 4) as usize]),
+            y: f32::from_bits(block[(RAY_NORMAL / 4 + 1) as usize]),
+            z: f32::from_bits(block[(RAY_NORMAL / 4 + 2) as usize]),
+            w: f32::from_bits(block[(RAY_NORMAL / 4 + 3) as usize]),
+        },
+        scale: f32::from_bits(block[(BLOCK_CLAMP_A / 4) as usize]),
+        probe_direction: mem.get(this, slot::probe_direction),
         velocity,
         force: Vec4::load(mem, acc),
         residue,
@@ -213,8 +243,18 @@ pub fn edge_force<S: WheelStore>(mem: &mut S, this: u32, block: u32, velocity: V
 
 /// Whether an edge ray block is gated on: its valid word is nonzero and its `+0x5c` scale is not zero (a NaN scale counts
 /// as nonzero, as the asm's `ucomiss` pair gives).
-fn gated_on<S: WheelStore>(mem: &S, block: u32) -> bool {
-    mem.u32(block + RAY_VALID) != 0 && mem.f32(block + BLOCK_CLAMP_A) != 0.0
+fn gated_on<S: WheelStore>(mem: &S, this: u32, blk: Slot<[u32; RAY_BLOCK_WORDS]>) -> bool {
+    let block = mem.get(this, blk);
+    block[(RAY_VALID / 4) as usize] != 0 && f32::from_bits(block[(BLOCK_CLAMP_A / 4) as usize]) != 0.0
+}
+
+/// The edge velocity of `Unk97a0`: the cross of the world axle and the probe direction scaled by the spin rate
+/// times 0.2, plus the hub's velocity (lane 3 zero, as [`edge_forces`] notes).
+fn edge_velocity<S: WheelStore>(mem: &S, this: u32) -> Vec4 {
+    let cross = mem.get(this, slot::world_axle).cross3(mem.get(this, slot::probe_direction));
+    let k = mem.get(this, slot::spin_rate) * 0.2;
+    let hub = mem.get(this, slot::hub_velocity);
+    Vec4 { x: hub.x + k * cross.x, y: hub.y + k * cross.y, z: hub.z + k * cross.z, w: 0.0 }
 }
 
 /// `CWheel::Unk97a0` (0x5397a0; returns 1 when an edge block is gated on) (name ours). The vector `v`, the velocity
@@ -224,53 +264,41 @@ fn gated_on<S: WheelStore>(mem: &S, block: u32) -> bool {
 /// the stack's old lane 3 through the cross into `v`, but `edge_force` reads only `v`'s first three lanes, so it has
 /// no effect.
 pub fn edge_forces<S: WheelStore>(mem: &mut S, this: u32, acc: u32) -> bool {
-    let plus = this + RAY_EDGE_PLUS;
-    let minus = this + RAY_EDGE_MINUS;
-    let on_plus = gated_on(mem, plus);
-    let on_minus = gated_on(mem, minus);
+    let on_plus = gated_on(mem, this, slot::ray_edge_plus);
+    let on_minus = gated_on(mem, this, slot::ray_edge_minus);
     if !on_plus && !on_minus {
         return false;
     }
-    let cross = Vec4::load(mem, this + WORLD_AXLE).cross3(Vec4::load(mem, this + PROBE_DIRECTION));
-    let k = mem.get(this, slot::spin_rate) * 0.2;
-    let v = Vec4 {
-        x: mem.f32(this + HUB_VELOCITY) + k * cross.x,
-        y: mem.f32(this + HUB_VELOCITY + 4) + k * cross.y,
-        z: mem.f32(this + HUB_VELOCITY + 8) + k * cross.z,
-        w: 0.0,
-    };
+    let v = edge_velocity(mem, this);
     if on_plus {
-        edge_force(mem, this, plus, v, acc, 0.0);
+        edge_force(mem, this, slot::ray_edge_plus, v, acc, 0.0);
     }
     if on_minus {
-        edge_force(mem, this, minus, v, acc, 0.0);
+        edge_force(mem, this, slot::ray_edge_minus, v, acc, 0.0);
     }
     true
 }
 
 /// [`edge_forces`] taking and returning `force` directly without staging through a stack slot.
 pub fn edge_forces_typed<S: WheelStore>(mem: &mut S, this: u32, mut force: Vec4) -> Vec4 {
-    let plus = this + RAY_EDGE_PLUS;
-    let minus = this + RAY_EDGE_MINUS;
-    let on_plus = gated_on(mem, plus);
-    let on_minus = gated_on(mem, minus);
+    let on_plus = gated_on(mem, this, slot::ray_edge_plus);
+    let on_minus = gated_on(mem, this, slot::ray_edge_minus);
     if !on_plus && !on_minus {
         return force;
     }
-    let cross = Vec4::load(mem, this + WORLD_AXLE).cross3(Vec4::load(mem, this + PROBE_DIRECTION));
-    let k = mem.get(this, slot::spin_rate) * 0.2;
-    let v = Vec4 {
-        x: mem.f32(this + HUB_VELOCITY) + k * cross.x,
-        y: mem.f32(this + HUB_VELOCITY + 4) + k * cross.y,
-        z: mem.f32(this + HUB_VELOCITY + 8) + k * cross.z,
-        w: 0.0,
-    };
-    for (on, block) in [(on_plus, plus), (on_minus, minus)] {
+    let v = edge_velocity(mem, this);
+    for (on, blk) in [(on_plus, slot::ray_edge_plus), (on_minus, slot::ray_edge_minus)] {
         if on {
+            let block = mem.get(this, blk);
             let input = AxisForceIn {
-                axis: Vec4::load(mem, block + RAY_NORMAL),
-                scale: mem.f32(block + BLOCK_CLAMP_A),
-                probe_direction: Vec4::load(mem, this + PROBE_DIRECTION),
+                axis: Vec4 {
+                    x: f32::from_bits(block[(RAY_NORMAL / 4) as usize]),
+                    y: f32::from_bits(block[(RAY_NORMAL / 4 + 1) as usize]),
+                    z: f32::from_bits(block[(RAY_NORMAL / 4 + 2) as usize]),
+                    w: f32::from_bits(block[(RAY_NORMAL / 4 + 3) as usize]),
+                },
+                scale: f32::from_bits(block[(BLOCK_CLAMP_A / 4) as usize]),
+                probe_direction: mem.get(this, slot::probe_direction),
                 velocity: v,
                 force,
                 residue: 0.0,

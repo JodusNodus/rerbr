@@ -61,14 +61,22 @@ pub struct TyreProbeFrame {
 pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
     state(runner, |s| TyreProbeFrame {
         car: s.car,
-        wheels: s.wheels().map(|wheel| {
+        wheels: std::array::from_fn(|k| {
+            let wheel = s.wheels()[k];
             let mem = &s.mem;
             let scratch = wheel + TYRE_SCRATCH;
             let definition = mem.u32(scratch + DEF);
             let def =
                 s.held.and_then(|t| t.defs.tyre(definition)).copied().unwrap_or_else(|| TyreDef::lift(mem, definition));
-            let block = wheel + RAY_CENTRE;
-            let block_tags = [mem.u32(block + BLOCK_TAG_1), mem.u32(block + BLOCK_TAG_2)];
+            // The centre block's words from the held wheel (its image words are retired), else the image's.
+            let centre = s
+                .held
+                .and_then(|t| t.car.wheels.wheels[k].as_ref().map(|(_, wheel)| wheel.borrow().ray_centre))
+                .unwrap_or_else(|| {
+                    let block = wheel + RAY_CENTRE;
+                    std::array::from_fn(|i| mem.u32(block + 4 * i as u32))
+                });
+            let block_tags = [centre[(BLOCK_TAG_1 / 4) as usize], centre[(BLOCK_TAG_2 / 4) as usize]];
             let manager = def_global(mem) + DEF_MATERIALS;
             let materials = [block_tags[0], block_tags[1], 0].map(|tag| {
                 let entry = material::entry(manager, tag);
@@ -86,7 +94,7 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
                 definition,
                 frame,
                 block_tags,
-                block_weight: mem.f32(block + BLOCK_WEIGHT),
+                block_weight: f32::from_bits(centre[(BLOCK_WEIGHT / 4) as usize]),
                 materials,
                 blended_material,
                 type_word: mem.u32(definition + 0xC),
