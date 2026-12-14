@@ -416,6 +416,13 @@ pub fn stretches(
         }
         let (post, o) = beside(from + 1., side, CORNER_TAPE.0 + 0.8);
         out.props.push(rally("marshal", post, [-o[0], -o[1]]));
+        // A few of their cars parked behind them, noses to the road (left out in the woods, where none can stand).
+        let cars = 2 + (hash(seed, 99) * 3.) as usize;
+        for j in 0..cars {
+            let at = s + (j as f64 - (cars - 1) as f64 / 2.) * 2.8 + 8. * (hash(seed, 100) - 0.5);
+            let (spot, o) = beside(at, side, CORNER_TAPE.0 + CORNER_PARK);
+            out.props.push(rally("car", spot, [-o[0], -o[1]]));
+        }
         out.closed += 1;
         s += STRETCH_EVERY;
     }
@@ -581,6 +588,8 @@ mod tests {
         assert_eq!((f.closed, f.fences.len()), (1, 1));
         let crowds: Vec<&Prop> = f.props.iter().filter(|p| id(p).starts_with("rally/crowd_")).collect();
         assert!((3..=5).contains(&crowds.len()));
+        let cars = f.props.iter().filter(|p| id(p) == "rally/car").count();
+        assert!((2..=4).contains(&cars), "{cars}");
         assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
         // Furnished within 200 m, or too near an end: nothing.
         let mut edits = Edits::default();

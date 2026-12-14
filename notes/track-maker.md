@@ -1493,7 +1493,7 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   along each watched lane past its tape (`PARK_FROM` 8 m, every 6 m, 1.1 m off its edge), the marshals' car at the stop.
   Watched stretches (`rallyauto::stretches`, after the Spa Rally woods photos: lines of people behind a tape on the
   banks): every `STRETCH_EVERY` 800 m with no rally furniture within 200 m, a 50 m tape 3 m off the edge with 3-5
-  groups of 6-19 and a marshal, on the inside of the bend over 80 m (a side by hash on a straight). Computed in `cli`
+  groups of 6-19, a marshal and 2-4 `car`s 9 m behind the tape, on the inside of the bend over 80 m (a side by hash on a straight). Computed in `cli`
   after the hedges and shrubs are placed: a side where a shrub of 1.3 m or more cuts the view from the road out to
   4.5 m at over a quarter of the places every 5 m is not used, the other side tried, else the place is skipped (v1
   without it stood people behind 2 m hedges, Theux s9190). Theux: 5 stretches. Where their crowds stand (footprint and
