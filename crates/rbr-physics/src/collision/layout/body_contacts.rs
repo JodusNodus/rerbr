@@ -18,8 +18,6 @@ impl GridWalkFrame {
     /// words `U` and `T`, and the normal.
     pub const MATERIAL: u32 = 0x1c;
     pub const HIT: u32 = 0x20;
-    /// The probe direction: its w lane is the stack's until the probe's normalisation writes it.
-    pub const DIR: u32 = 0x30;
     pub const NORMAL: u32 = 0x40;
     pub const DESC_A: u32 = 0x5c;
     pub const U: u32 = 0x64;
@@ -58,10 +56,7 @@ pub fn pair_walk_frame(sp: u32) -> PairWalkFrame {
 
 impl PairWalkFrame {
     const SIZE: u32 = 0x14e0;
-    /// The w lanes of the overlap box's centre and half extent, which nothing writes.
-    pub const CENTRE_W: u32 = 0x4c;
     pub const HIT: u32 = 0x50;
-    pub const HALF_W: u32 = 0x6c;
     pub const NORMAL: u32 = 0x70;
     pub const AT: u32 = 0xa0;
     /// This body's grid fetched through `b` and through `a`, and the other entity's copied grid.

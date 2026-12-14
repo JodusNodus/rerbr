@@ -56,17 +56,13 @@ pub fn edge_ratio(edge_length: f32, hit_length: f32) -> f32 {
 }
 
 /// The overlap box of an edge-pair search `[lo, hi]` as a centre and a half extent: `(hi + lo) * 0.5` and
-/// `(hi - lo) * 0.5`. The original sums (`addss`, `subss`) the three first lanes into locals whose fourth lane it never
-/// writes, then scales all four by 0.5 (`mulps`), so each `w` is that local's stale lane (`centre_w`, `half_w`) halved.
-pub fn overlap_centre_half(lo: Vec4, hi: Vec4, centre_w: f32, half_w: f32) -> (Vec4, Vec4) {
-    let halved = |x: f32, y: f32, z: f32, w: f32| Vec4 {
-        x: sse::mul(0.5, x),
-        y: sse::mul(0.5, y),
-        z: sse::mul(0.5, z),
-        w: sse::mul(0.5, w),
-    };
-    let centre = halved(sse::add(hi.x, lo.x), sse::add(hi.y, lo.y), sse::add(hi.z, lo.z), centre_w);
-    let half = halved(sse::sub(hi.x, lo.x), sse::sub(hi.y, lo.y), sse::sub(hi.z, lo.z), half_w);
+/// `(hi - lo) * 0.5` on x, y and z (`addss`/`subss`, then `mulps`). The original's lanes w are stack words halved, which
+/// the overlap test never reads: zero here.
+pub fn overlap_centre_half(lo: Vec4, hi: Vec4) -> (Vec4, Vec4) {
+    let halved =
+        |x: f32, y: f32, z: f32| Vec4 { x: sse::mul(0.5, x), y: sse::mul(0.5, y), z: sse::mul(0.5, z), w: 0.0 };
+    let centre = halved(sse::add(hi.x, lo.x), sse::add(hi.y, lo.y), sse::add(hi.z, lo.z));
+    let half = halved(sse::sub(hi.x, lo.x), sse::sub(hi.y, lo.y), sse::sub(hi.z, lo.z));
     (centre, half)
 }
 
@@ -99,11 +95,11 @@ mod tests {
     }
 
     #[test]
-    fn overlap_box_halves_all_four_lanes() {
+    fn overlap_box_halves_the_three_lanes() {
         let lo = Vec4 { x: -1.0, y: 2.0, z: 0.0, w: 9.0 };
         let hi = Vec4 { x: 3.0, y: 4.0, z: 1.0, w: 7.0 };
-        let (centre, half) = overlap_centre_half(lo, hi, 6.0, -2.0);
-        assert_eq!(centre, Vec4 { x: 1.0, y: 3.0, z: 0.5, w: 3.0 });
-        assert_eq!(half, Vec4 { x: 2.0, y: 1.0, z: 0.5, w: -1.0 });
+        let (centre, half) = overlap_centre_half(lo, hi);
+        assert_eq!(centre, Vec4 { x: 1.0, y: 3.0, z: 0.5, w: 0.0 });
+        assert_eq!(half, Vec4 { x: 2.0, y: 1.0, z: 0.5, w: 0.0 });
     }
 }

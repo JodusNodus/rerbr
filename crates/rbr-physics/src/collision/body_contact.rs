@@ -30,11 +30,10 @@ impl Held {
 }
 
 /// The grid walk's vectors that live across contacts: this grid's centre and the other grid's centre (`from` and
-/// `back`), and the slots the probes write in part.
+/// `back`), and the midpoints the probes write in part.
 struct Walk {
     from: Vec4,
     back: Vec4,
-    dir: Held,
     point_mid: Held,
     edge_mid: Held,
 }
@@ -84,7 +83,7 @@ pub fn grid_contacts<S: CollisionStore>(
     let src = host.grid(other);
     host.grid_copy(f.call_sp(4), other_grid, src, middle, last);
     let back = store.vec4(store.grid_centre(other_grid));
-    let mut walk = Walk { from, back, dir: Held::default(), point_mid: Held::default(), edge_mid: Held::default() };
+    let mut walk = Walk { from, back, point_mid: Held::default(), edge_mid: Held::default() };
     let away = host.active(other) != 0 || host.active(this) == 0;
     let mut result = 0;
     if store.world_flags() & WORLD_POINT_CONTACTS != 0 {
@@ -283,9 +282,8 @@ fn probe<S: CollisionStore>(
         Mid::Edge(at) => walk.edge_mid.set_xyz(store, at, centre),
     };
     let direction = collide_big::probe_direction(centre, walk.back.xyz(), walk.from.xyz(), away, kind);
-    let dir = walk.dir.set_xyz(store, f.at(GridWalkFrame::DIR), direction);
-    let dir = host.normalize(dir);
-    walk.dir.0 = Some(dir);
+    // The direction's lane w (the stack's, scaled by the normalisation) is read by nothing: the add takes x, y and z.
+    let dir = host.normalize(direction.extend(0.0));
     let probe = host.add(mid, dir);
     let hit = edge_test(host, f, probe, mid)?.point;
     let normal = dir.xyz().extend(collide_big::plane_offset(dir.xyz(), hit.xyz()));
@@ -361,7 +359,7 @@ struct Overlap {
 }
 
 /// The overlap box: the join of the two fetched grids' boxes, met with the other grid's box, as its centre and half
-/// extent. The lanes w of both are the frame's words, which nothing writes.
+/// extent.
 fn overlap_box<S: CollisionStore>(store: &S, f: &PairWalkFrame) -> Overlap {
     let (a_lo, a_hi) = store.grid_corners(f.at(PairWalkFrame::GRID_A));
     let (b_lo, b_hi) = store.grid_corners(f.at(PairWalkFrame::GRID_B));
@@ -370,12 +368,7 @@ fn overlap_box<S: CollisionStore>(store: &S, f: &PairWalkFrame) -> Overlap {
     let union_hi = store.vec4(a_hi).max_lanes(store.vec4(b_hi));
     let lo = store.vec4(other_lo).max_lanes(union_lo);
     let hi = store.vec4(other_hi).min_lanes(union_hi);
-    let (centre, half) = collide_big::overlap_centre_half(
-        lo,
-        hi,
-        store.f32(f.at(PairWalkFrame::CENTRE_W)),
-        store.f32(f.at(PairWalkFrame::HALF_W)),
-    );
+    let (centre, half) = collide_big::overlap_centre_half(lo, hi);
     Overlap { centre, half }
 }
 
