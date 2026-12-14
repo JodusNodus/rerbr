@@ -42,7 +42,15 @@ struct After {
 /// clutch-engaged speed `locked`, the clutch torque limit `b`.
 fn call(model: bool, engine: f32, locked: f32, a: f32, b: f32) -> After {
     let mut mem = Mem::new();
-    for (at, len) in [(THIS, 0x400), (DEF, 0x2000), (STATE - 0x1000, 0x1000), (STATE, 0x2000), (OBJ, 0x400), (WORLD, 0x100), (OPTIONS, 0x16100)] {
+    for (at, len) in [
+        (THIS, 0x400),
+        (DEF, 0x2000),
+        (STATE - 0x1000, 0x1000),
+        (STATE, 0x2000),
+        (OBJ, 0x400),
+        (WORLD, 0x100),
+        (OPTIONS, 0x16100),
+    ] {
         mem.map(at, &vec![0; len]);
     }
     mem.map(0x0165_9b70, &WORLD.to_le_bytes());
