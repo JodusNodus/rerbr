@@ -17,8 +17,8 @@
 #   Tanner, test3/1's controls), rwd-gravel (BMW M3 E30, map 21, drive2/2's), fwd-tarmac (Peugeot 208 R2, map 41,
 #   drive2/4's), awd-wet and rwd-wet (Evo IX N4 on map 41, Porsche 911 SC on map 43; rain, wet tyres; drive2/4's and
 #   drive2/3's);
-# - with --quick: a worker branch's one gate — builds and runs only the poison build on drive2/5 (default 3000
-#   steps, override with GATE_QUICK_STEPS), skipping the normal build and the full drive matrix;
+# - with --quick: a worker branch's one gate — builds and runs only the poison build on drive2/5 (the whole drive,
+#   ~100 s; GATE_QUICK_STEPS shortens it for probing), skipping the normal build and the other drives;
 # - with --perf BASE_BIN, after the others: the step's cost of this release build against BASE_BIN (scripts/perf-step.sh,
 #   3 runs), no verdict.
 # Prints one line per check and a final PASS/FAIL (exit 1). A check's full output is in /tmp/gate-<pid>-<name>.txt,
@@ -126,7 +126,7 @@ drive() {
 
 poison_drive() {
     local extra=()
-    [ "$quick" = 1 ] && extra=(--steps "${GATE_QUICK_STEPS:-3000}")
+    [ "$quick" = 1 ] && extra=(--steps "${GATE_QUICK_STEPS:-84084}")
     "$PY" -I -B harness/rsf_compare.py "$RBR_RECORDINGS/rsf/drive2" --attempt 5 --sections physics \
         --fast --stop-on-diff --out "$out/poison" --standalone "$poison_bin" --settings "$settings_bin" \
         ${extra[@]+"${extra[@]}"}
@@ -148,7 +148,7 @@ standalone() {
 if [ "$quick" = 1 ]; then
     # The poison build alone, one build in a fresh worktree: the feature only adds checks, so its PASS is the normal
     # build's too. The full gate runs both.
-    quick_steps=${GATE_QUICK_STEPS:-3000}
+    quick_steps=${GATE_QUICK_STEPS:-84084}
     settings_bin=target/poison/$profile_dir/rsf-settings
     start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone -p rbr-formats \
         --bin rbr-standalone --bin rsf-settings --features rbr-physics/poison
