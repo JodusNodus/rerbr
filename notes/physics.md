@@ -299,26 +299,32 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   word while stale, and at a retired word always ("Store seam"). A retired subsystem is not lowered by any of
   these (`Runner::image` included); its words come from the typed state. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
-  lower; live lowers once per answer (the body bytes, the SND1/FMB1 records and the particle payloads stay on `image()`).
+  lower; live does not lower per answer: the body bytes, the SND1/FMB1 records and the particle payloads answer
+  from the held state where it holds the word, else the unheld image.
 - Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read/`, a file per area): functions on
   `&Runner` that return plain values (the car's state, gear, engine and gearbox figures, tyre terms and
   temperatures, force feedback inputs, dampers, the picture's records, the dash, telemetry, poll, steer and trace
   inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
   no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
-  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
-  the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes` lays
-  every unlowered subsystem's owned words over from the typed state (`CarTyped::image_words`: the struts',
-  the VCU's, the tyres' state words, the drive's and the engine's; none lowered, the spans read behind the
-  gate; the headless compare takes its words the same way), `sound_record`, `fmod_block`, `particle_state`,
-  whose shared readers mix unheld words with no per-word typed accessor,
-  and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
-  recorded drives. Still on the image in `rbr-standalone`: the
+  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes
+  (by lowering, on their way out), the SND1/FMB1 records, the particle payloads and developer tyre-image
+  captures still lower into the runtime image (`frame_bytes` lowers the not-yet-retired subsystems through
+  `runner.image()` and lays every retired subsystem's owned words over from the typed state
+  (`CarTyped::image_words`: the struts', the VCU's, the tyres' state words, the drive's and the engine's; the
+  spans read behind the gate, `Runner::frame_record_image`); `sound_record`, `fmod_block` and
+  `particle_state` answer from the held state where they hold the word (the engine noise payload, the drive
+  word gaps and the damage, sensor and lamp blocks stay on the unheld image), and `tyre_probe_image` lowers
+  the tyres explicitly for the complete binary footprints). Checked by equal picture records, telemetry,
+  steer and event files against the build before on two recorded drives, and live
+  `presentation_records_match_the_lowered_image_at_every_frame` (the SND1/FMB1/particle records against an
+  explicit lower) at every frame. Still on the image in `rbr-standalone`: the
   boot, `handles.rs` (the boot's exe tables), the headless image compare and tests.
 - The tyre lab's text probe reads held frames and unheld material words through `rbr_physics::step::read::tyre_probe`;
   `tyre_probe_image` lowers the tyres explicitly (a step never lowers them) for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
   to the previous build on 9000-step snow, tarmac and gravel autopilot drives (2026-12-10); the held/image capture test
-  passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 45 image reads, 26 `Mem` parameters.
+  passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 60 image reads, 26 `Mem` parameters, by file (`boot/mod.rs` 36/5 and `boot/hosts.rs` 2/16 and
+  `handles.rs` 6/3 at boot, `headless/image_hash.rs` 0/1 the image-hash compare tool, `live/tests.rs` 16/1 tests; no runtime reader).
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).

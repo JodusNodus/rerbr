@@ -243,10 +243,10 @@ pub fn sound_record(
         let mut drivetrain = [0u32; DRIVETRAIN_WORDS];
         let mut read_drive = |d: &DriveTyped| {
             let gear = d.state.gear;
+            // Every word but the wheels' speeds is the typed drive's or its definition's: the image words
+            // between the drive's fields that a plain read of the drive would give (indices 1..=3) are
+            // overwritten below, so they are not read from the (unlowered) image at all.
             drivetrain[0] = d.own.speed_copy;
-            for (i, w) in drivetrain.iter_mut().enumerate().skip(1) {
-                *w = word(&s.mem, drive_addr + 0x1a4 + 4 * i as u32);
-            }
             drivetrain[4] = d.own.shift_speed.to_bits();
             drivetrain[5] = d.own.shift_trim;
             drivetrain[6] = d.own.clutch_magnitude.to_bits();
@@ -259,6 +259,9 @@ pub fn sound_record(
             for k in 0..4 {
                 if word(&s.mem, objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {
                     drivetrain[10 + k] = d.wheels[k].force.value.to_bits();
+                } else {
+                    // The word stays as it was: the image's, past the drive object's fields (`+0x1cc` on).
+                    drivetrain[10 + k] = word(&s.mem, drive_addr + 0x1cc + 4 * k as u32);
                 }
             }
         };
@@ -309,11 +312,11 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
                 payload[..48].copy_from_slice(&noise);
                 events.push((rbr_recording::particles::ENGINE_NOISE, payload));
             }
+            // The flow word is a held engine lane (`solved`'s value): the held engine's word where held
+            // (its state object is mapped wherever the engine was lifted or built), else the image's where
+            // mapped. Reading it back through the image would read the stale word (and panic under `poison`).
             let flow: Option<[u8; 4]> = s.engine(
-                |e, _| {
-                    let at = state + STATE_FLOW_AT;
-                    e.mem().try_read(at, 4).map(|_| e.u32(at).to_le_bytes())
-                },
+                |e, _| Some(e.u32(state + STATE_FLOW_AT).to_le_bytes()),
                 |m, _| m.try_read(state + STATE_FLOW_AT, 4).map(|b| b.try_into().unwrap()),
             );
             let broken: Option<[u8; 4]> = s.mem.try_read(engine + ENGINE_SPEED_AT, 4).map(|b| b.try_into().unwrap());
