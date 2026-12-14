@@ -181,7 +181,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 | `TweakStore` | `ntweak/store.rs` | `Mem` (`ntweak/layout/mod.rs`) |
 | `CollisionStore` (by address; every method defaults to the image's) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`), `CollisionView` (`layout/typed.rs`, the held words only) |
 
-- Retired from the image (the struts, the VCU, the tyres, the drive and the engine): a subsystem whose
+- Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels and the collision's boot state): a subsystem whose
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it;
   `lower_boot` still writes the struts', the drive's and the engine's words while `Runner::construct`'s scoped
   lifts build the image). Under
@@ -387,7 +387,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   place on held state (`collision::call_grid`; `SyncGrid` declines only over 127 edges, `M6610` only a one-point
   source). `CellLinks` (`collision/layout/cell_links.rs`, beside `CellTable`) holds the cells' lists and bodies' cell
   links as records of three words (next or first, previous or last, the cell or the count) from their first write,
-  keyed by address, lowered where they differ from the image; the list code is `car_body::links::Links` (`HeldLinks`)
+  keyed by address (the boot's are the typed state's alone, those filed later lowered where they differ from the image); the list code is `car_body::links::Links` (`HeldLinks`)
   in the original's write order (`CBodyLink::Unlink`/`CLink::Unlink`, `MoveToCell`, `CCar::AppendA980`). Registration
   (`LookupTwin` + `AppendA980`) is `collision::register_cell_direct`; `E45_M40C0` returns its four cells as values
   (`collision::box_cells_direct`), `E45_M46A0`'s best hit is a value (`sweep_edges_of`) but its out-pointer result
@@ -409,7 +409,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 | Engine, `engine_driveline::layout::EngineTyped` (`RefCell`, per word; a word store via `word_of`) | crank, pedal, heat, stall, misfire; radiator, coolant, turbo, boost, dampers, intake, cut flags, torque terms; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarEngine::image_words`) | option block (damage handler's, NGP's wrapper writes it), roll table and seed, `EngineNoise` payload (listeners read it at its address; the misfire output word stays with it, written through the view) |
 | Car's own, `car_body::layout::CarState` (field at a time) | control update and kept controls, contact times, value cells (`CarStore::cell`), speeds, respawn, overload, assistance; not lowered (the image keeps its boot words, retired and gate-poisoned; the frame record lays the owned words over from `CarOwn::image_words`; the tyre probe reads the forward speed from the typed car) | pointers, parts, damage handler, cell headers (`SetDirty`), `+0xaa0`/`+0xac0`, `+0x1600`/`+0x1610` (hinged bodies read them at their address) |
 | Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list |
-| Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
+| Collision, `collision::layout::CarCollision` | solver counts, all 64 contact and 64 offset rows, car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`), `CellLinks`' records the boot filed; not lowered after boot (retired and gate-poisoned: `CarCollision::retired`; `lower_boot` writes them while the boot constructs). Lowered still: the events' body and partner words and the links filed after the boot (their words are in no retired range) | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
 | Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word; NGP's per-car `.data` floats and its settings and game pointers (`ngp::layout::address::CarTuning`, read once after `ngp_init`, watched) | NGP's step-written words (the atmosphere's `10171adc`/`ad8`/`ae0`/`67c8..67d0`, the drag factor `1017147c`), its tables and rings (`10176xxx`), the settings and game objects' contents; step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
 | Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid in `Entities`, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
 | Entity lists, `entities::layout::Entities` (per entity: six list words, one search with the solid's) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10/+0x14/+0x18) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
@@ -420,8 +420,8 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 - Borrow per access, never over a host call, where runs re-enter through the host (drive, engine, wheel, car, core);
   struts and tyres borrow per run. No lift or lower inside a step: image round trips around nested runs broke
   orderings (the force pass after `MB560`'s copy, `E43Vf70` after `E43Vf60`).
-- Lazy for large state: lift on touch (collision rows) or leave on the image (the exhaust table's lift cost +0.76 % a
-  step, an eager event pool +23.9 %).
+- Lazy for large state: leave on the image (the exhaust table's lift cost +0.76 % a step, an eager event pool
+  +23.9 %). A retired subsystem holds all of it (the collision's 128 rows), never lifts on touch.
 - Values over pointers: entries take the callers' blocks as values and return outputs the binding writes after
   (`RigidStore::contact_input` takes a `Contact`); a pointer into the subsystem's own words keeps its write.
 - Readers at an address (NGP's wrappers, hinged bodies, `CopyFrom`) show only under poison, rarely in the drive: each
