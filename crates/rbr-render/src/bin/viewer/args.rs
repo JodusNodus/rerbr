@@ -354,7 +354,7 @@ impl Default for Args {
 /// `--help`'s text.
 pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [STAGE] [OPTIONS] [--live COMMAND...]
   STAGE: track-NN_X (default track-10_O), a RallySimFans stage folder, or the path of its files without the extension
-  car:        --car NAME [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-key KEY]] [--car-skin DIR|none]
+  car:        --car NAME [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes M,E,T,X,G,B,F,I,W,D] [--car-key KEY]] [--car-skin DIR|none]
               [--car-year YEAR]
               --damage ZONE:VALUE,...  --crack CODE:INDEX,...
   drive:      --drive RECORDING  --at STEP  --at-periods N  --at-drive RECORDING  --live COMMAND... (the rest of the line)
@@ -567,7 +567,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--car-year needs a year")?;
                 a.car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
             }
-            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-key" | "--car-skin") => {
+            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key"
+            | "--car-skin") => {
                 let value = args.next().ok_or(format!("{flag} needs a value"))?;
                 assert!(a.pack_car.take(flag, &value));
             }
@@ -1257,6 +1258,7 @@ mod tests {
                 spec: None,
                 model: Some(PathBuf::from("/r/Cars/evo/evo.sgc")),
                 bank: Some(PathBuf::from("/r/b.bank")),
+                volumes: None,
                 key: Some("k".into()),
                 skin: None,
             }

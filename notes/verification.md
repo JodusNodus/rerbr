@@ -277,14 +277,13 @@ playback's controls, not the wheel's (CTL1 word 4, steering, differs: e2e2 19183
 
 ## Rust checks
 
-`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with
-`integration/handoff` (or `main`), plus dependents. It must print `rust-check: PASS` with `RBR_DATA`, `RBR_PATCH` and
+`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, plus
+dependents; `--batch` (per batch of merges into an integration branch) tests the touched crates only. It must print `rust-check: PASS` with `RBR_DATA`, `RBR_PATCH` and
 `RBR_RECORDINGS` set. `RUST_CHECK_ALL=1` checks everything.
 
-`scripts/same-build.sh [BASE_REV]` compares a refactor with the base build: the image after every step (stack left
-out) and what presentation reads. The reads must be SAME; an image difference is advisory (2026-12-09,
-[status.md](status.md) decisions): accepted when the words are dead or garbage (a w lane, a page only the old build
-touched), the reason stated in the merge commit. It reports the first differing step only; `same-image.py` lists the
+`scripts/same-build.sh [BASE_REV]` compares a refactor with the base build: what presentation reads, which must be
+SAME. The image is advisory (2026-12-09, [status.md](status.md) decisions) and no longer compared there
+(2026-12-14: retired words keep their boot values by design); `same-image.py` compares it on demand and lists the
 words.
 
 ## Measuring cost

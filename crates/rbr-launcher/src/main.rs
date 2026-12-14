@@ -722,6 +722,8 @@ struct Form {
     /// The viewer's log, and the report of a run that failed.
     crash: crash::Watch,
     status: String,
+    /// Why the car started plays another sound than asked for ([`catalog::with_audio_ini`]), until the viewer exits.
+    sound_problem: Option<String>,
     bindings: Bindings,
     /// The wheel's force feedback in live mode (the settings file's `[ffb]` section).
     ffb: rbr_input::ffb::Options,

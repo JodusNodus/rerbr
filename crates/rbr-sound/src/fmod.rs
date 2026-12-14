@@ -52,6 +52,7 @@ use std::sync::Arc;
 use lewton::audio::{read_audio_packet, PreviousWindowRight};
 use lewton::header::{read_header_ident, read_header_setup};
 use rbr_formats::fmod::{self, interpolate, Bank, Bus, Layer, Property, Sample};
+use rbr_formats::fmod_ini::Volumes;
 use rbr_recording::sound::{FmodBlock, Inputs, Sound, MODEL_ANTI_LAG};
 
 use crate::car::{blow_off_volume, turbo_level, BLOW_OFF_CAP, BLOW_OFF_RISE};
@@ -440,6 +441,8 @@ pub struct FmodCar {
     quiet: f32,
     /// The gains that bring the bank's engine to [`LOUDNESS`], in the car and outside (ours).
     trims: [f32; 2],
+    /// The player's `AudioFMOD.ini` volumes ([`FmodCar::set_volumes`]).
+    volumes: Volumes,
     rng: Rng,
     /// The step plays an anti-lag pop of an engine model's (`crate::exhaust::Exhaust::model_pop`; ours): `exhaustpop`
     /// is [`MODEL_POP`] then and 0 on the other steps of the model's anti-lag, so the backfire plays the pops.
@@ -531,6 +534,7 @@ impl FmodCar {
             waves,
             turbo_flow: 0.0,
             trims: [1.0; 2],
+            volumes: Volumes::default(),
             rng: Rng::new(0xf30d),
             model_pop: false,
             model_voices,
@@ -597,12 +601,28 @@ impl FmodCar {
         self.trims
     }
 
-    /// An event's gain toward [`LOUDNESS`]: the in-car or outside trim, the events both play the two's mean (ours).
+    /// Scales every event by the player's `AudioFMOD.ini` volumes (`rbr_formats::fmod_ini`): the master one and the
+    /// event's group's. The trims toward [`LOUDNESS`] are not changed: they are measured at volume 1.
+    pub fn set_volumes(&mut self, volumes: Volumes) {
+        self.volumes = volumes;
+    }
+
+    /// An event's gain: toward [`LOUDNESS`], the in-car or outside trim, the events both play the two's mean (ours),
+    /// and the player's volumes.
     fn trim(&self, role: Role) -> f32 {
-        match role {
-            Role::Engine(o) | Role::Gear(o) | Role::BlowOff(o) | Role::Backfire(o) => self.trims[usize::from(o)],
-            _ => (self.trims[0] * self.trims[1]).sqrt(),
-        }
+        let (v, both) = (&self.volumes, (self.trims[0] * self.trims[1]).sqrt());
+        let (trim, group) = match role {
+            Role::Engine(o) => (self.trims[usize::from(o)], v.engine),
+            Role::Gear(o) => (self.trims[usize::from(o)], v.gear),
+            Role::BlowOff(o) => (self.trims[usize::from(o)], v.blowoff),
+            Role::Backfire(o) => (self.trims[usize::from(o)], v.backfire),
+            Role::Turbo => (both, v.turbo),
+            Role::Transmission => (both, v.transmission),
+            Role::Ignition => (both, v.ignition),
+            Role::Wind => (both, v.wind),
+            Role::Wheel(_) => (both, v.wheel),
+        };
+        trim * group * v.master
     }
 
     /// Each slot's loop playlist (its recordings, the first played first) and bus, for the mixer.
@@ -896,6 +916,7 @@ mod tests {
             last_gear: START_GEAR,
             quiet: 0.0,
             trims: [1.0; 2],
+            volumes: Volumes::default(),
             rng: Rng::new(1),
             model_pop: false,
             model_voices: [false; 2],
@@ -971,6 +992,29 @@ mod tests {
         let fast = sound(0.0, 0.0, 30.0);
         assert!(gain(car.step(&fast, &Scene::default(), false, true)) > 0.0);
         assert_eq!(gain(car.step(&fast, &Scene { inside: false, ..Scene::default() }, false, true)), 0.0);
+    }
+
+    #[test]
+    fn the_players_volumes_scale_their_events_and_the_master_all_of_them() {
+        let region = || vec![Region { param: 0, start: 0.0, end: 400.0 }];
+        let slots = vec![slot(Role::Wind, region()), slot(Role::Transmission, region())];
+        let mut car = car(slots, &["car_speed"], vec![Role::Wind, Role::Transmission]);
+        let fast = sound(0.0, 0.0, 30.0);
+        let gains = |car: &mut FmodCar| -> Vec<f32> {
+            car.step(&fast, &Scene::default(), false, true)
+                .iter()
+                .map(|c| match c {
+                    Command::FmodLoop { gain, .. } => *gain,
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        let plain = gains(&mut car);
+        assert!(plain.iter().all(|&g| g > 0.0));
+        car.set_volumes(Volumes { wind: 0.2, master: 0.5, ..Volumes::default() });
+        let scaled = gains(&mut car);
+        assert!((scaled[0] - plain[0] * 0.1).abs() < 1e-6, "wind: master and its own");
+        assert!((scaled[1] - plain[1] * 0.5).abs() < 1e-6, "transmission: master only");
     }
 
     #[test]
