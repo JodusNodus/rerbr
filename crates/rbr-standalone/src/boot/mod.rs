@@ -452,6 +452,8 @@ pub struct Image {
     pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
     /// The physics core's typed state built directly at boot.
     pub core: rbr_physics::physics_core::layout::Core,
+    /// The `.col` image's address and size, as placed from the stage file.
+    pub col: (u32, u32),
     /// The entities and collision cells constructed while loading this world.
     pub entities: rbr_physics::entities::layout::Entities,
     pub collision: rbr_physics::collision::layout::CarCollision,
@@ -849,6 +851,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
+        col: (col_image, col.len() as u32),
         stage: typed_stage,
         core: typed_core,
         entities: typed_entities,

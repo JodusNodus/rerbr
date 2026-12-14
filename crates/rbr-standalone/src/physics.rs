@@ -215,6 +215,7 @@ pub fn boot_playback(
         typed_collision,
         entities,
         car_boot,
+        Some(image.col),
     );
     playback.runner.set_typed(typed);
     Ok((playback, image))

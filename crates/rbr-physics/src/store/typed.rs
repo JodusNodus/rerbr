@@ -18,6 +18,7 @@ use crate::ngp::layout::address::NgpAir;
 use crate::physics_core::layout::Core;
 use crate::spring_damper::layout::CarStruts;
 use crate::stage::typed::Stage;
+use crate::stage::StageBlocks;
 use crate::store::defs::Defs;
 use crate::tyre::layout::CarTyres;
 use crate::vcu::layout::CarVcu;
@@ -38,6 +39,10 @@ pub struct Typed {
     /// NGP's `.data` words a step writes (the atmosphere and the drag factor), lifted from the image once after
     /// `ngp_init` and retired from it: a step reads and writes them here only.
     pub air: NgpAir,
+    /// The stage's collision data a step reads (the `.col` image, the grid bank, the material entries),
+    /// lifted once after the stage load and read only: a step reads it here only (the bank grids' hit bytes
+    /// are its one mutable part, held there).
+    pub stage_blocks: Arc<StageBlocks>,
 }
 
 /// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
@@ -59,7 +64,8 @@ impl Typed {
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
-        Typed { car: car_typed, core: Core::lift(mem), stage, defs, entities, air: NgpAir::lift(mem) }
+        let stage_blocks = Arc::new(StageBlocks::lift(mem, None));
+        Typed { car: car_typed, core: Core::lift(mem), stage, defs, entities, air: NgpAir::lift(mem), stage_blocks }
     }
 
     /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
@@ -72,10 +78,12 @@ impl Typed {
         collision: CarCollision,
         entities: Entities,
         boot: CarBoot,
+        col: Option<(u32, u32)>,
     ) -> Self {
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
-        Typed { car: car_typed, core, stage, defs, entities, air: NgpAir::lift(mem) }
+        let stage_blocks = Arc::new(StageBlocks::lift(mem, col));
+        Typed { car: car_typed, core, stage, defs, entities, air: NgpAir::lift(mem), stage_blocks }
     }
 
     /// Like [`Typed::lower`], with the struts', the drive's, the engine's and the car's own words too: at boot
@@ -99,6 +107,7 @@ impl Typed {
         // by-load tables, held by their owners (`CarWheels::frames`, the held `TyreDef`s), not by `Defs`.
         retired.extend(self.car.wheels.def_frames_owned());
         retired.extend(self.defs.tyre_scaled_owned());
+        retired.extend(self.stage_blocks.retired());
         retired
     }
 
@@ -111,12 +120,15 @@ impl Typed {
         owned.extend(self.air.retired());
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
+        owned.extend(self.stage_blocks.owned());
         owned
     }
 
-    /// The byte ranges a step must not write, named: the held definitions'.
+    /// The byte ranges a step must not write, named: the held definitions' and the stage blocks'.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
-        self.defs.watched()
+        let mut watched = self.defs.watched();
+        watched.extend(self.stage_blocks.watched());
+        watched
     }
 }
 

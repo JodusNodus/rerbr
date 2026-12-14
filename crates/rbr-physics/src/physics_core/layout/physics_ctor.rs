@@ -200,6 +200,6 @@ pub fn store_solver_def(mem: &mut Mem, at: u32, s: &SolverDefImage) {
 }
 
 /// A byte at `at`.
-pub fn byte(mem: &Mem, at: u32) -> u8 {
+pub fn byte(mem: &impl crate::store::Raw, at: u32) -> u8 {
     mem.u8(at)
 }

@@ -43,7 +43,12 @@ impl WorldQuery for StageWorld<'_> {
         let mut mem = self.image();
         self.runner.with_held(|held| {
             let mut view = match held {
-                Some(t) => t.car.collision.view(&mut mem).with_entities(Some(&t.entities)),
+                Some(t) => t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
             view.ground_hit(from, dir, len)
@@ -54,7 +59,12 @@ impl WorldQuery for StageWorld<'_> {
         let mut mem = self.image();
         self.runner.with_held(|held| {
             let mut view = match held {
-                Some(t) => t.car.collision.view(&mut mem).with_entities(Some(&t.entities)),
+                Some(t) => t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
             view.ground_triangles(low, high, out)

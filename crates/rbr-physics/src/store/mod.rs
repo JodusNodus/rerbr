@@ -35,6 +35,10 @@ pub trait Raw {
         self.mem().u32(at)
     }
     #[inline]
+    fn u16(&self, at: u32) -> u16 {
+        u16::from_le_bytes([self.u8(at), self.u8(at + 1)])
+    }
+    #[inline]
     fn f32(&self, at: u32) -> f32 {
         self.mem().f32(at)
     }

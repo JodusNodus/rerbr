@@ -32,7 +32,7 @@ impl CollideHost for CollideCalls<'_> {
     fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {
         // `E39_SegTest70`'s port, counted as its run.
         crate::step::enter(self.host, self.s - 0x10);
-        crate::step::collision::segment_test_at(&mut self.mem, host, a.xyz(), b.xyz(), 0)
+        crate::step::collision::segment_test_at(self.host, &mut self.mem, host, a.xyz(), b.xyz(), 0)
     }
 
     fn transform(&mut self, body: u32) -> u32 {
