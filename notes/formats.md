@@ -27,6 +27,7 @@ Parsers: `crates/rbr-formats/src/`; retail tests: `crates/rbr-formats/tests/` (`
 | menu sprites | `PC_Generic_<w>.bnk` | `bnk` | unit `retail_banks_parse` | yes |
 | sound | `audio.dat` inis, `.eng` | `audio`, `eng` | `audio.rs` | yes |
 | FMOD bank | community `.bank` | `fmod` | unit `every_rsf_bank_reads` | partial |
+| FMOD assignment | `AudioFMOD/AudioFMOD.ini` | `fmod_ini` | unit tests | `[CarNN]` only |
 | saves | `SavedGames/*` | `saves` | golden files (`RBR_SAVES`) | season partly raw |
 | ghosts | `.gho`, `.ghc` | `ghost` | `ghost.rs` | yes |
 | animated replay | `.arp` | `arp` | `arp.rs` | yes |
