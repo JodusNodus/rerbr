@@ -42,6 +42,41 @@ pub(super) fn open_rows_header(mem: &mut Mem, rows: u32, body: u32) {
     mem.set_u32(rows + 4, 0);
 }
 
+impl Mem {
+    /// `CCollisionEvent::InitFull`'s words: with `body` (`Some` on the image store), the body word (+0xa0) and
+    /// the payload's partner word (+0x98, its word 14) go to the image; without it (the held collision state,
+    /// whose pool events' ref words are retired) only the record is kept, by the caller.
+    pub(super) fn init_event_words(&mut self, event: u32, kind: u32, tag: u32, payload: u32, body: Option<u32>) {
+        for offset in [0x10, 0xc, 0x14] {
+            self.set_u32(event + offset, 0);
+        }
+        // M_AFA0: the handle on the root identity, the count one more than the root's (two vtable stores, both
+        // replaced).
+        let root = self.u32(ROOT_IDENTITY);
+        self.set_u32(event + 4, root);
+        let count = if root == 0 { 0 } else { self.u32(root + 8).wrapping_add(1) };
+        self.set_u32(event + 8, count);
+        self.set_u32(event, event_pool::EVENT_BASE_VTABLE);
+        clear_vec4().store(self, event + 0x40);
+        clear_vec4().store(self, event + 0x50);
+        for offset in [0x80, 0x84, 0x88, 0xac, 0xb0, 0xb4] {
+            self.set_u32(event + offset, 0);
+        }
+        self.set_u32(event + 0xe0, tag);
+        self.set_u32(event + 0xa8, 0);
+        self.set_u32(event + 0xa4, 0);
+        for k in 0..16 {
+            if body.is_some() || k != 14 {
+                self.set_u32(event + 0x60 + 4 * k, self.u32(payload + 4 * k));
+            }
+        }
+        if let Some(body) = body {
+            self.set_u32(event + EVENT_BODY, body);
+        }
+        self.set_u32(event + EVENT_FLAGS, kind);
+    }
+}
+
 impl CollisionStore for Mem {
     fn vec4(&self, at: u32) -> Vec4 {
         Vec4::load(self, at)
@@ -410,29 +445,7 @@ impl CollisionStore for Mem {
     }
 
     fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
-        for offset in [0x10, 0xc, 0x14] {
-            self.set_u32(event + offset, 0);
-        }
-        // M_AFA0: the handle on the root identity, the count one more than the root's (two vtable stores, both
-        // replaced).
-        let root = self.u32(ROOT_IDENTITY);
-        self.set_u32(event + 4, root);
-        let count = if root == 0 { 0 } else { self.u32(root + 8).wrapping_add(1) };
-        self.set_u32(event + 8, count);
-        self.set_u32(event, event_pool::EVENT_BASE_VTABLE);
-        clear_vec4().store(self, event + 0x40);
-        clear_vec4().store(self, event + 0x50);
-        for offset in [0x80, 0x84, 0x88, 0xac, 0xb0, 0xb4] {
-            self.set_u32(event + offset, 0);
-        }
-        self.set_u32(event + 0xe0, tag);
-        self.set_u32(event + 0xa8, 0);
-        self.set_u32(event + 0xa4, 0);
-        for k in 0..16 {
-            self.set_u32(event + 0x60 + 4 * k, self.u32(payload + 4 * k));
-        }
-        self.set_u32(event + EVENT_BODY, body);
-        self.set_u32(event + EVENT_FLAGS, kind);
+        self.init_event_words(event, kind, tag, payload, Some(body));
     }
 
     fn count_event(&mut self) {

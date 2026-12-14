@@ -92,6 +92,25 @@ const POOL_EVENT_COUNT: u32 = 0x80;
 /// The size of a `CCollisionEvent` (`E36AllocEvent`'s argument).
 pub const EVENT_SIZE: u32 = 0xf0;
 
+/// Whether `event` is one of the pool's (its body and partner words are the held collision state's alone).
+pub(crate) fn is_pool_event(event: u32) -> bool {
+    let off = event.wrapping_sub(POOL_EVENTS);
+    off < POOL_EVENT_COUNT * EVENT_SIZE && off.is_multiple_of(EVENT_SIZE)
+}
+
+/// The pool events' body (`+0xa0`) and partner (`+0x98`) words, named: retired from the image (heap events
+/// allocated past the pool keep theirs lowered).
+pub(crate) fn pool_ref_ranges() -> impl Iterator<Item = (std::ops::Range<u32>, String)> {
+    use super::event_pool::{EVENT_BODY, EVENT_PARTNER};
+    (0..POOL_EVENT_COUNT).flat_map(move |k| {
+        let at = POOL_EVENTS + EVENT_SIZE * k;
+        [
+            (at + EVENT_PARTNER..at + EVENT_PARTNER + 4, format!("pool event {at:#x} partner")),
+            (at + EVENT_BODY..at + EVENT_BODY + 4, format!("pool event {at:#x} body")),
+        ]
+    })
+}
+
 /// E37Prefill5340 (0x4f5340): `E37Flush5010`, then the pool's events pushed at the free list's head in address order
 /// (`list::insert`'s stores; the asm keeps the head in a register and stores it last). The load (`CPhysics::CPhysics`)
 /// finds the free list empty, where the flush does nothing; flushing a non-empty list is not ported.

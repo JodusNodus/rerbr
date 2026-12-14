@@ -518,6 +518,34 @@ impl HeldWorld {
         }
     }
 
+    /// Every owned word at its byte offset in the object (the frame record's lay-over; the words
+    /// [`Entities::lower_boot`] writes where they change, the rest as lifted).
+    fn each_word(self, mut f: impl FnMut(u32, u32)) {
+        match self {
+            HeldWorld::Ground => {}
+            HeldWorld::Wall(w) => {
+                f(HeldWall::LATCH_AT, w.latch);
+                f(HeldWall::MESH_AT, w.mesh);
+            }
+            HeldWorld::Dummy(d) => {
+                f(HeldDummy::SPAN_AT, d.span);
+                f(HeldDummy::POST_AT, d.post);
+                for k in 0..3 {
+                    f(HeldDummy::CENTER_AT + 4 * k as u32, d.center[k as usize]);
+                    f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize]);
+                }
+                f(HeldDummy::GROUP_AT, d.group);
+            }
+            HeldWorld::Mesh(m) => {
+                for k in 0..4 {
+                    f(HeldMesh::LOWER_AT + 4 * k as u32, m.lower[k as usize]);
+                    f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize]);
+                }
+                f(HeldMesh::VERTICES_AT, m.vertices);
+            }
+        }
+    }
+
     fn mix(self, mix: &mut impl FnMut(u32)) {
         match self {
             HeldWorld::Ground => mix(0),
@@ -962,8 +990,8 @@ impl Entities {
     }
 
     /// Writes back the heads, the relations, the body slots and the exclusion sets that differ, and the entries'
-    /// words.
-    pub fn lower(&self, mem: &mut Mem) {
+    /// words: at boot construction only (a step's typed copy is the only copy, [`Entities::owned`] retired).
+    pub fn lower_boot(&self, mem: &mut Mem) {
         let (heads, image) = (self.heads.get(), self.lifted_heads.get());
         for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
             if heads[l] != image[l] {
@@ -1102,6 +1130,44 @@ impl Entities {
         }
         if self.car_at != 0 {
             out.push((self.car_at + SLOTS_AT..self.car_at + SLOTS_AT + 4 * SLOTS, "car body slots".to_string()));
+        }
+        out
+    }
+
+    /// Every owned word of the entity at `at` at its image address, in [`Entities::owned`]'s terms (the frame
+    /// record's lay-over for the car and its wheels, whose spans it covers; the exclusion array's words lie
+    /// outside every span and are not laid over). For the car, its body slots too.
+    pub fn image_words_at(&self, at: u32) -> Vec<(u32, u32)> {
+        let Some(id) = self.id(at) else { return Vec::new() };
+        let e = &self.entries[id.index()];
+        let mut out = Vec::new();
+        for (k, &off) in WORD_OFFSETS.iter().enumerate() {
+            out.push((at + off, e.lists.get().read(k, self)));
+        }
+        out.push((at + PARENT_AT, self.address_of(e.parent.get())));
+        if has_owner(e.kind) {
+            out.push((at + OWNER_AT, self.address_of(e.owner.get())));
+        }
+        if e.excl_set != 0 {
+            out.push((at + EXCL_SET_AT, e.excl_set));
+        }
+        out.push((at + FLAGS_AT, e.flags.get()));
+        out.push((at + GRID_AT, e.grid.get()));
+        if has_bounds(e.kind) {
+            for (k, &word) in e.bounds.get().iter().enumerate() {
+                out.push((at + BOUNDS_AT + 4 * k as u32, word));
+            }
+        }
+        if let Some(s) = &e.solid {
+            s.each_word(|off, word| out.push((at + off, word)));
+        }
+        if let Some(w) = &e.world {
+            w.get().each_word(|off, word| out.push((at + off, word)));
+        }
+        if at == self.car_at && self.car_at != 0 {
+            for k in 0..SLOTS {
+                out.push((at + SLOTS_AT + 4 * k, self.address_of(self.body_slot(k))));
+            }
         }
         out
     }

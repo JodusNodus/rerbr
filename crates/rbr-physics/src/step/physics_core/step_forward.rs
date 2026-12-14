@@ -223,13 +223,13 @@ impl SolidHost for Solids<'_> {
 /// `CPhysics::Work5640` on the physics, as the binding runs it: its contact bodies back-stepped.
 pub(crate) fn advance_bodies_at(host: &dyn Host, mem: &mut Mem, physics: u32, worker_sp: u32) {
     let mut calls = Solids { host, mem: mem.clone(), worker_sp };
-    layout::advance_contact_bodies(mem, &mut calls, physics);
+    super::on_core_in(host, mem, |s| layout::advance_contact_bodies(s, &mut calls, physics));
 }
 
 /// `CPhysics::Work5760` on the physics with `window`, as the binding runs it.
 pub(crate) fn advance_bodies_remainder_at(host: &dyn Host, mem: &mut Mem, physics: u32, window: f32, worker_sp: u32) {
     let mut calls = Solids { host, mem: mem.clone(), worker_sp };
-    layout::advance_contact_bodies_remainder(mem, &mut calls, physics, window);
+    super::on_core_in(host, mem, |s| layout::advance_contact_bodies_remainder(s, &mut calls, physics, window));
 }
 
 /// The sample enter's unlink: `CLink::Unlink`'s port, counted as its run.

@@ -66,7 +66,7 @@ mod tests {
         assert_eq!(lists.node_next(a), Some(b));
         assert_eq!(lists.node_next(b), Some(0));
         assert_eq!(lists.second_head(state), Some(0));
-        lists.lower(&mut mem);
+        lists.lower_boot(&mut mem);
         assert_eq!(mem.u32(state + LIST_OFFSETS[0]), heads[0]);
         assert_eq!(mem.u32(a + 0x10), heads[1]);
         assert_eq!(mem.u32(b + 0x10), heads[2]);
@@ -79,7 +79,7 @@ mod tests {
         assert!(lists.write(state + LIST_OFFSETS[0], b));
         assert!(lists.write(a + LINK_OFFSETS[0], 0));
         assert!(!lists.write(0x12345, 1));
-        lists.lower(&mut mem);
+        lists.lower_boot(&mut mem);
         assert_eq!(mem.u32(state + LIST_OFFSETS[0]), b);
         assert_eq!(mem.u32(a + LINK_OFFSETS[0]), 0);
     }

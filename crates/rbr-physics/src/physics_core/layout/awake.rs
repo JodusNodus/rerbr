@@ -5,7 +5,8 @@ use crate::mem::Mem;
 
 use super::globals::{entity_list, physics_global, state_of};
 use super::lists::{item_next, list_head};
-use crate::rigid_body::layout::{Body, PARENT};
+use crate::entities::layout::Entities;
+use crate::rigid_body::layout::{Body, SolidView, PARENT};
 
 /// The list's count word (+8).
 const LIST_COUNT: u32 = 8;
@@ -43,6 +44,30 @@ pub fn awake_bodies(mem: &Mem) -> Vec<AwakeBody> {
         let body = Body::load(mem, node);
         out.push(AwakeBody { body, parent_cleared: mem.u32(node + PARENT) == 0 });
         node = item_next(mem, node);
+    }
+    out
+}
+
+/// [`awake_bodies`] on the held entity table: the +0x450 list's head and links and each body's words are the
+/// entities' (retired from the image), the rest the image's (`mem`, unheld). `mem` is borrowed per body.
+pub fn awake_bodies_held(mem: &mut Mem, entities: &Entities) -> Vec<AwakeBody> {
+    let physics = physics_global(mem);
+    if physics == 0 {
+        return Vec::new();
+    }
+    let state = state_of(mem, physics);
+    if state == 0 {
+        return Vec::new();
+    }
+    let Some(mut node) = entities.bodies_head(state) else { return Vec::new() };
+    let mut out = Vec::new();
+    while node != 0 && out.len() < 100_000 {
+        let body = {
+            let view = SolidView::new(mem, entities);
+            Body::read(&view, node)
+        };
+        node = entities.node_next(node).unwrap_or(0);
+        out.push(AwakeBody { parent_cleared: body.parent == 0, body });
     }
     out
 }

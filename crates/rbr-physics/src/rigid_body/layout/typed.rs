@@ -259,6 +259,25 @@ impl HeldSolid {
         self.dirty.set(false);
     }
 
+    /// Each named word at its byte offset in the object, the solid's then its own (the frame record's lay-over:
+    /// the words [`HeldSolid::lower`] writes, at their image addresses).
+    pub fn each_word(&self, mut f: impl FnMut(u32, u32)) {
+        let words = self.words.get();
+        for &(from, to) in &RUNS[..RUNS_LEN] {
+            for (k, &word) in words.iter().enumerate().take(to as usize).skip(from as usize) {
+                f(HELD.start + 4 * k as u32, word);
+            }
+        }
+        if let Some(own) = &self.own {
+            let own_words = own.words.get();
+            for run in own.table.runs() {
+                for k in run {
+                    f(own.table.start + 4 * k as u32, own_words[k]);
+                }
+            }
+        }
+    }
+
     /// Each named word in turn, the solid's then its own (for the typed-state hash).
     pub fn for_each_word(&self, mut f: impl FnMut(u32)) {
         let words = self.words.get();
@@ -541,7 +560,7 @@ mod tests {
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
         assert!(!entities.write(hinged + 0x610, 1), "the walk's output is the image's");
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 0.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 2.0);
         assert!(entities.owned().iter().any(|(r, name)| r.start == hinged + 0x624 && name == "hinged0 solid solved"));
     }
@@ -568,7 +587,7 @@ mod tests {
         assert_eq!(entities.read(prop + POSITION), Some(1.0f32.to_bits()));
         assert!(entities.write(prop + LINEAR_VELOCITY, 2.0f32.to_bits()));
         assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 0.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 2.0);
         assert!(entities.owned().iter().any(|(r, name)| r.start == prop + 0x140 && name == "prop solid position"));
     }
@@ -593,11 +612,11 @@ mod tests {
         assert_eq!(view.u32(car + 0x34), 0x1234);
         assert_eq!(mem.f32(car + LINEAR_VELOCITY), 0.0);
         assert_eq!(mem.f32(other + LINEAR_VELOCITY), 6.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32s::<4>(car + LINEAR_VELOCITY), [2.0, 3.0, 4.0, 5.0]);
         // Held on: a word back at its lifted value is lowered too (the image holds the last lower's).
         SolidView::new(&mut mem, &entities).store_linear_velocity(car, crate::math::vec::Vec4::default());
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32s::<4>(car + LINEAR_VELOCITY), [0.0; 4]);
     }
 }

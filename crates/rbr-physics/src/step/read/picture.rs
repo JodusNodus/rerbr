@@ -46,11 +46,24 @@ fn pose_of(body: &crate::rigid_body::layout::Body) -> ([f32; 3], [f32; 4]) {
     ([p.x, p.y, p.z], [q.x, q.y, q.z, q.w])
 }
 
+/// The already-stepped awake solids: the held entity table's bodies list where held (its words are retired
+/// from the image), else the image's walk (an unheld runner's).
+fn awake(runner: &Runner) -> Vec<crate::physics_core::layout::AwakeBody> {
+    use crate::physics_core::layout::{awake_bodies, awake_bodies_held};
+    runner.with_held(|held| match held {
+        Some(t) => {
+            let mut mem = runner.unheld_image().clone();
+            awake_bodies_held(&mut mem, &t.entities)
+        }
+        None => awake_bodies(runner.unheld_image()),
+    })
+}
+
 /// The awake interactive objects' poses (SCN1): the awake bodies whose animation handle is interactive
 /// (`INTERACTIVE_HANDLE_BASE` to `handle_end`, the stage's object count).
 pub fn interactive_poses(runner: &Runner, handle_end: u32) -> Vec<InteractivePose> {
-    use crate::physics_core::layout::{awake_bodies, INTERACTIVE_HANDLE_BASE};
-    awake_bodies(runner.unheld_image())
+    use crate::physics_core::layout::INTERACTIVE_HANDLE_BASE;
+    awake(runner)
         .into_iter()
         .filter(|awake| awake.body.is_active != 0)
         .filter(|awake| (INTERACTIVE_HANDLE_BASE..handle_end).contains(&awake.body.state_owner))
@@ -64,8 +77,7 @@ pub fn interactive_poses(runner: &Runner, handle_end: u32) -> Vec<InteractivePos
 /// The detached car parts that are awake (DET1): the awake bodies whose animation handle is a detachable part's
 /// (`detach`, the boot's handle to part map) and whose parent is cleared.
 pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recording::detach::PartPose> {
-    use crate::physics_core::layout::awake_bodies;
-    awake_bodies(runner.unheld_image())
+    awake(runner)
         .into_iter()
         .filter(|awake| awake.body.is_active != 0 && awake.parent_cleared)
         .filter_map(|awake| {
@@ -121,7 +133,8 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
 }
 
 /// The body record (car and wheel bytes) after the step: the image's spans, with the words of every subsystem
-/// no longer lowered laid over from the typed state (`CarTyped::image_words`). The spans are read behind the
+/// no longer lowered laid over from the typed state (`CarTyped::image_words`, then the car and wheel entities'
+/// words from `Entities::image_words_at`). The spans are read behind the
 /// gate (`Runner::frame_record_image`): under `poison` a retired word read there would panic, though it is
 /// overwritten right after.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
@@ -130,7 +143,15 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
     let mut bytes = crate::step::runner::frame_bytes(runner.frame_record_image());
     let car = mem.u32(CAR_PTR);
     let car_len = bytes.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES;
-    let wheels: [u32; rbr_recording::WHEELS] = std::array::from_fn(|k| mem.u32(wheel_list_at(car, k as u32)));
+    // The wheel slots are the entities' words (retired): the held table where held, else the image's.
+    let wheels: [u32; rbr_recording::WHEELS] = runner.with_held(|held| {
+        std::array::from_fn(|k| {
+            held.and_then(|t| t.entities.read(wheel_list_at(car, k as u32)))
+                // Behind the gate, as the spans are: an unheld runner's slots are the image's (stale after a
+                // stop dropped the typed state, as every retired subsystem's words then are).
+                .unwrap_or_else(|| runner.frame_record_image().u32(wheel_list_at(car, k as u32)))
+        })
+    });
     let lay = |bytes: &mut [u8], at: u32, word: u32| {
         let index = if at >= car && (at - car) as usize + 4 <= car_len {
             Some((at - car) as usize)
@@ -148,6 +169,16 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
         if let Some(t) = held {
             for (at, word) in t.car.image_words(car) {
                 lay(&mut bytes, at, word);
+            }
+            // The car and wheel entities' words lie in the spans (their solids, links, flags, bounds and, for
+            // the car, its body slots), and a step no longer lowers them: laid over last, as the old lower wrote
+            // them last.
+            for base in [car].into_iter().chain(wheels.iter().copied()) {
+                if base != 0 {
+                    for (at, word) in t.entities.image_words_at(base) {
+                        lay(&mut bytes, at, word);
+                    }
+                }
             }
         }
     });
