@@ -1393,10 +1393,22 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let half = paved_half(paved.as_ref(), &line);
         let (start, finish) = (ends[0].then_some(start), ends[1].then_some(finish));
         let corners = crate::rallyauto::corners(&line, &half, start, finish, merged, &screened);
-        merged.props.extend(corners.props);
+        merged.props.extend(corners.props.iter().cloned());
         merged.fences.extend(corners.fences);
         let watched = crate::rallyauto::stretches(&line, &half, start, finish, merged, &screened);
-        say!("rally furniture: {} corners and {} stretches watched", corners.closed, watched.closed);
+        // Where their crowds stand the undergrowth is trodden down: the seeded shrubs and the LiDAR's low ones.
+        let people: Vec<_> = corners.props.iter().chain(&watched.props).cloned().collect();
+        let before = placements.len();
+        placements.retain(|t| {
+            let low = matches!(t.source, trees::Source::Understorey | trees::Source::Scatter) || t.height < 1.;
+            !(t.kind == trees::Kind::Shrub && low && crate::rallyauto::trodden(&people, [t.e, t.n]))
+        });
+        say!(
+            "rally furniture: {} corners and {} stretches watched, {} shrubs trodden down",
+            corners.closed,
+            watched.closed,
+            before - placements.len()
+        );
         merged.props.extend(watched.props);
         merged.fences.extend(watched.fences);
     }

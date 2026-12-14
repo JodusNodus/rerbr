@@ -365,7 +365,7 @@ fn cut_share(line: &Line, half: &[f64], from: f64, to: f64, side: f64, screened:
 
 /// Spectators strung along the road between the junctions and corners (Spa Rally's woods: lines of people on the banks
 /// behind a tape): every [`STRETCH_EVERY`] m where nothing else is watched, a tape on the inside of the road's bend
-/// there (a side by the place's hash on a straight), else on the other side, with two to four groups behind it; a side
+/// there (a side by the place's hash on a straight), else on the other side, with three to five groups behind it; a side
 /// whose verge `screened` (a hedge or a tall shrub at a point) hides from the road is not watched.
 pub fn stretches(
     line: &Line,
@@ -407,11 +407,11 @@ pub fn stretches(
         };
         out.fences
             .push(tape((0..=10).map(|k| beside(from + (to - from) * k as f64 / 10., side, CORNER_TAPE.0).0).collect()));
-        let groups = 2 + (hash(seed, 92) * 3.) as usize;
+        let groups = 3 + (hash(seed, 92) * 3.) as usize;
         for g in 0..groups {
             let at = from + STRETCH_LONG * (g as f64 + 0.5) / groups as f64;
             let (spot, o) = beside(at, side, CORNER_TAPE.0 + 1.5);
-            let count = 3 + (hash(seed, 93 + g as u64) * 9.) as usize;
+            let count = 6 + (hash(seed, 93 + g as u64) * 14.) as usize;
             out.props.push(rally(&format!("crowd_{count}"), spot, [-o[0], -o[1]]));
         }
         let (post, o) = beside(from + 1., side, CORNER_TAPE.0 + 0.8);
@@ -420,6 +420,24 @@ pub fn stretches(
         s += STRETCH_EVERY;
     }
     out
+}
+
+/// The ground the crowds among `props` stand on, out this far past their footprints (m), as rectangles (middle, facing,
+/// half extents across and along it).
+const TRODDEN: f64 = 0.8;
+
+/// Whether `p` lies on the ground a crowd of `props` stands on (its footprint and [`TRODDEN`] round it): the
+/// undergrowth there is trodden down so the people can stand (the woods' banks were too full of it for any).
+pub fn trodden(props: &[Prop], p: [f64; 2]) -> bool {
+    props.iter().any(|q| {
+        let Kind::Model { id, .. } = &q.kind else { return false };
+        let Some(item @ crate::rally::Item::Crowd(_)) = crate::rally::Item::parse(id) else { return false };
+        let [across, along] = item.half_extent();
+        let yaw = q.yaw.to_radians();
+        let f = [yaw.sin(), yaw.cos()];
+        let v = [p[0] - q.e, p[1] - q.n];
+        (v[0] * f[1] - v[1] * f[0]).abs() <= across + TRODDEN && (v[0] * f[0] + v[1] * f[1]).abs() <= along + TRODDEN
+    })
 }
 
 #[cfg(test)]
@@ -545,6 +563,15 @@ mod tests {
     }
 
     #[test]
+    fn a_crowd_treads_down_its_footprint() {
+        // Ten facing south at (0, 10): 2.5 m either side across, 1.5 m deep, and 0.8 m round.
+        let props = [rally("crowd_10", [0., 10.], [0., -1.])];
+        assert!(trodden(&props, [3.2, 10.]) && trodden(&props, [0., 12.2]));
+        assert!(!trodden(&props, [3.4, 10.]) && !trodden(&props, [0., 12.4]));
+        assert!(!trodden(&[rally("marshal", [0., 10.], [0., -1.])], [0., 10.]));
+    }
+
+    #[test]
     fn stretches_are_watched_between_the_rest_on_the_inside_of_the_bend() {
         let line = hairpin();
         let half = vec![3.; line.at.len()];
@@ -553,7 +580,7 @@ mod tests {
         let f = stretches(&line, &half, None, None, &Edits::default(), &open);
         assert_eq!((f.closed, f.fences.len()), (1, 1));
         let crowds: Vec<&Prop> = f.props.iter().filter(|p| id(p).starts_with("rally/crowd_")).collect();
-        assert!((2..=4).contains(&crowds.len()));
+        assert!((3..=5).contains(&crowds.len()));
         assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
         // Furnished within 200 m, or too near an end: nothing.
         let mut edits = Edits::default();
