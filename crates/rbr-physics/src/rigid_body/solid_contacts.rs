@@ -69,13 +69,13 @@ const RING_BIT: u32 = 0x0100_0000;
 /// The impulse tail's callees, at their frame pointers.
 pub trait ImpulseTailCalls<S = Mem> {
     /// The body's pose query on `body`: returns the body's pose.
-    fn pose(&mut self, store: &mut S, sp: u32, body: u32, pushed: u32) -> u32;
+    fn pose(&mut self, store: &mut S, body: u32) -> u32;
     /// Composes `point` with the walker's `matrix` into `out`.
     fn compose(&mut self, store: &mut S, sp: u32, point: u32, matrix: u32, out: u32);
     /// The hook's call with its eight arguments.
     fn hook(&mut self, store: &mut S, sp: u32, hook: u32, args: [u32; 8]);
     /// Appends to the ring tail.
-    fn ring_append(&mut self, store: &mut S, sp: u32, ring: u32, args: [u32; 4]);
+    fn ring_append(&mut self, store: &mut S, ring: u32, args: [u32; 4]);
 }
 
 /// The impulse tail, after the velocities. With a hook, the hook gets the point composed with the body's pose and
@@ -92,7 +92,7 @@ pub fn impulse_tail<S: RigidStore>(
     let frame = layout::impulse_tail_frame(frame);
     let out = frame.composed;
     if store.hook(this) != 0 {
-        let pose = calls.pose(store, frame.pose_sp, this, out);
+        let pose = calls.pose(store, this);
         calls.compose(store, frame.compose_sp, point, pose, out);
         let pair = args[4];
         let pair = store.hook_pair(pair);
@@ -104,7 +104,7 @@ pub fn impulse_tail<S: RigidStore>(
     if core_layout::def_debug_flags(store.mem()) & RING_BIT != 0 && store.ring_tail(this) != 0 {
         calls.compose(store, frame.compose_sp, point, this, out);
         let ring = store.ring_tail(this);
-        calls.ring_append(store, frame.ring_sp, ring, [out, 0, 1.0f32.to_bits(), 0]);
+        calls.ring_append(store, ring, [out, 0, 1.0f32.to_bits(), 0]);
     }
 }
 
