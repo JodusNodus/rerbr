@@ -128,8 +128,8 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapest check that answers the question.
 
 - While working: `cargo check -p <crate>` and the unit tests you touch (`cargo test -p <crate> <filter>`).
-- A worker branch, when its change is complete: `cargo fmt` and `cargo clippy -p <crate>` on the touched crates,
-  once; for changes to the physics, `rbr-standalone` or the step, `scripts/gate.sh --quick` (standalone + poison on a
+- A worker branch, when its change is complete: `cargo fmt`, `cargo clippy -p <crate>` and `cargo test -p <crate>`
+  (its `tests/` too, not only the unit tests) on the touched crates, once; for changes to the physics, `rbr-standalone` or the step, `scripts/gate.sh --quick` (standalone + poison on a
   short slice), once. No `rust-check.sh` and no full gate: the merger runs them.
 - On merging into the integration branch (whoever merges): `scripts/rust-check.sh` and `scripts/gate.sh`, once per
   batch of merges, not per merged branch.
