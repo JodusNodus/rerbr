@@ -113,20 +113,12 @@ pub fn lane_test<S: CarStore>(
     Some(assist::lane_verdict(d, to_world))
 }
 
-/// `CCar::Assist8DF0(a, b, c)` (0x4e8df0, `ret 12`, thiscall on the car; name ours: the outside-assistance worker). `entry` is the entry esp: the frame is the
-/// original's aligned one (the code word at +0xc, the seed block at +0x20, below it). The probe is cleared into +0x1680,
+/// `CCar::Assist8DF0(a, b, c)` (0x4e8df0, `ret 12`, thiscall on the car; name ours: the outside-assistance worker).
+/// The code word (at the original frame's +0xc) and the seed block (at +0x20: words 1 to 6 and 8 zeroed, words 0
+/// and 7 unwritten, the residue 0) are values here. The probe is cleared into +0x1680,
 /// `b` and `c` go to +0x15e4 and +0x1670, and the partial-contact flag (+0x9f0) is `1.0 < +0x9e8` when `a` is nonzero.
 /// The code is 1 when the flag is set, else 3 less the lane test's result (2 or 3); its emit is on the outside signal.
-pub fn outside_assistance<S: CarStore>(
-    calls: &mut impl AssistCalls,
-    mem: &mut S,
-    car: u32,
-    entry: u32,
-    a: u32,
-    b: u32,
-    c: u32,
-) {
-    let frame = ((entry - 4) & !0xf) - 0x40;
+pub fn outside_assistance<S: CarStore>(calls: &mut impl AssistCalls, mem: &mut S, car: u32, a: u32, b: u32, c: u32) {
     mem.set_respawn_countdown(car, f32::from_bits(b));
     mem.set_override_timer(car, f32::from_bits(c));
     mem.clear_assistance_block(car);
@@ -136,21 +128,16 @@ pub fn outside_assistance<S: CarStore>(
         let partial = u32::from(1.0 < mem.partial_contact(car));
         mem.set_partial_contact_flag(car, partial);
         let code = if partial != 0 { 1 } else { 3 - u32::from(calls.lane_test(car) != 0) };
-        mem.set_u32(frame + 0xC, code);
-        calls.emit_outside(frame + 0xC);
+        calls.emit_outside(code);
     }
     calls.reset_car(car);
-    for word in [0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x20] {
-        mem.set_u32(frame + 0x20 + word, 0);
-    }
-    calls.apply_control(car, frame + 0x20);
+    calls.apply_control(car, [0; 9]);
     calls.set_dirty(super::cell_at(car, Cell::FfbTorque));
     mem.set_cell_value(car, Cell::FfbTorque, 0.0);
 }
 
 /// The two calls in `CCar::Vf158x`: slot 0 on the car (the name getter, `CEntity::Vf00`) and the tail-call to the solid's
-/// slot 86 (`CSolid::E43Vf158`, `rigid_body::layout::solid_soften`). The impl holds the soften's entry esp; the name
-/// enters 8 bytes below it, the solid's soften at it.
+/// slot 86 (`CSolid::E43Vf158`, `rigid_body::layout::solid_soften`).
 pub trait CarSoftenCalls<S = Mem> {
     fn entity_name(&mut self, mem: &S, target: u32, car: u32);
     fn solid_soften(&mut self, mem: &mut S, car: u32) -> u32;
@@ -166,11 +153,10 @@ pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, 
     calls.solid_soften(mem, car)
 }
 
-/// `E34_RetireA` (0x4e8fa0, `__fastcall` on the car, no args): the retire emit with the code 3 (its local, the word at
-/// `entry - 4`), then `Assist8DF0` with `(1, 0.5, 4.0)` when the flow holds, else `(0, 30.0, 4.0)`.
-pub fn retire_announce<S: CarStore>(calls: &mut impl RetireCalls, mem: &mut S, car: u32, entry: u32) {
-    mem.set_u32(entry - 4, 3);
-    calls.emit_retire(entry - 4);
+/// `E34_RetireA` (0x4e8fa0, `__fastcall` on the car, no args): the retire emit with the code 3, then
+/// `Assist8DF0` with `(1, 0.5, 4.0)` when the flow holds, else `(0, 30.0, 4.0)`.
+pub fn retire_announce<S: CarStore>(calls: &mut impl RetireCalls, mem: &mut S, car: u32) {
+    calls.emit_retire(3);
     if mem.flow_holds(mem.u32(FLOW_OBJECT)) != 0 {
         calls.assist(car, 1, 0x3F00_0000, 0x4080_0000);
     } else {

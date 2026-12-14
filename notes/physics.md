@@ -266,7 +266,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   `Collide6000Host`) hold the frames. The countdown fills its vote's output lane 3 with the residue (it reaches car
   `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
   (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. The timekeeper record/update, the graph pushes, the gear request and gate tests, the body compose/to-world/edge adds, the seed nop and the car slot-12 getters run directly with no stack words. Still by
-  address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike).
+  address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike), and the seed. The car entries (the step, forces and controls, the members, the transforms, the assist and retire) take no caller's `sp`: each derives its frame from the host's call below its running frame, and the assist/retire models take their code and seed block as values (the block's words 0 and 7 are the residue 0; the binding stages them for the seed port).
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and
   `rbr-step/src/entities/dispatch.rs` answers a slot with a `match` on it in place of a call by address: 0x80 takes
