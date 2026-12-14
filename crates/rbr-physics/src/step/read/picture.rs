@@ -118,11 +118,14 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
 /// inside the wheels' bytes likewise (`wheel + 0x6b0`), and a step no longer lowers them either, so their owned
 /// state words are laid over the same way (the scratch and the wear table are outside the record). The drive and
 /// its state sit inside the car's bytes (`car + 0x4b0`, and the state it points at), likewise laid over, and so do
-/// the engine and its state (`car + 0x690`, and the state it points at).
+/// the engine and its state (`car + 0x690`, and the state it points at). The struts likewise are not lowered
+/// (retired from the image), their owned words laid over the same way (`CarTyped::image_words` chains every
+/// unlowered subsystem's). The spans themselves are read behind the gate (`Runner::frame_record_image`), since
+/// the gate's permanent retirement would panic at the strut words the lay is about to overwrite.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
-    use crate::car_body::layout::{drive_at, engine_at, scratch_at, wheel_list_at};
+    use crate::car_body::layout::{scratch_at, wheel_list_at};
     let mem = runner.image();
-    let mut bytes = crate::step::runner::frame_bytes(mem);
+    let mut bytes = crate::step::runner::frame_bytes(runner.frame_record_image());
     let car = mem.u32(CAR_PTR);
     let scratch = scratch_at(car);
     let car_len = bytes.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES;
@@ -142,23 +145,8 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
     };
     runner.with_held(|held| {
         if let Some(t) = held {
-            if t.car.vcu.is(scratch) {
-                for (at, word) in t.car.vcu.image_words() {
-                    lay(&mut bytes, at, word);
-                }
-            }
-            for (at, word) in t.car.tyres.borrow().state_image_words() {
+            for (at, word) in t.car.image_words(car, scratch) {
                 lay(&mut bytes, at, word);
-            }
-            if t.car.drive.is(drive_at(car)) {
-                for (at, word) in t.car.drive.image_words() {
-                    lay(&mut bytes, at, word);
-                }
-            }
-            if t.car.engine.is(engine_at(car)) {
-                for (at, word) in t.car.engine.image_words() {
-                    lay(&mut bytes, at, word);
-                }
             }
         }
     });

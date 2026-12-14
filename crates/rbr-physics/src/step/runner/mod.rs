@@ -239,8 +239,14 @@ impl Runner {
     pub fn set_typed(&self, typed: Typed) {
         #[cfg(feature = "poison")]
         {
+            // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns
+            // its owned ranges): poison the owned ranges as always, and retire the retired ones permanently
+            // from the end of boot — while constructing, the image is still being built and may be written.
             let owned = typed.owned();
             self.gate.hold(&owned);
+            if !self.constructing.get() {
+                self.gate.retire(&typed.retired());
+            }
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
             poisoned.watch_writes(typed.watched());
@@ -285,7 +291,8 @@ impl Runner {
     #[inline(never)]
     fn release_scoped(&self) {
         self.scoped.set(None);
-        // At boot construction the image is still being built: the drive's and the engine's words go there too.
+        // At boot construction the image is still being built: the unlowered subsystems' words boot needs
+        // (the struts', the drive's, the engine's) go there too.
         self.lower_typed(true);
     }
 
@@ -453,6 +460,14 @@ impl Runner {
     /// reads those). With the `poison` feature, reading a held word through it while stale panics.
     pub fn unheld_image(&self) -> &Mem {
         &self.mem
+    }
+
+    /// The image behind the gate, for the frame record's whole-span read only (`step::read::frame_bytes`):
+    /// the recorded car/wheel spans cross the retired words, which are laid over from the typed state right
+    /// after, so reading them through the gate would panic at words no reader uses. Lower first
+    /// ([`Runner::image`]); never for word readers — those go through the typed state.
+    pub(crate) fn frame_record_image(&self) -> &Mem {
+        &self.raw
     }
 
     /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). With the typed

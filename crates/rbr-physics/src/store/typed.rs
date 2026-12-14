@@ -63,20 +63,28 @@ impl Typed {
         Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
     }
 
-    /// Writes the car's and the core's state back to the image (the stage's is never written).
+    /// Writes the car's and the core's state back to the image (the stage's is never written). A subsystem
+    /// retired from the image ([`Typed::retired`]) is not written: its typed copy is the only copy.
     pub fn lower(&self, mem: &mut Mem) {
         self.car.lower(mem, &self.entities);
         self.core.lower(mem);
         self.entities.lower(mem);
     }
 
-    /// Like [`Typed::lower`], with the drive's and the engine's words too: at boot construction only, where the
-    /// image is still being built frame by frame (`Runner::construct`'s scoped frames) and later frames read the
-    /// words earlier ones wrote there.
+    /// Like [`Typed::lower`], with the struts', the drive's and the engine's words too: at boot construction
+    /// only, where the image is still being built frame by frame (`Runner::construct`'s scoped frames) and
+    /// later frames read the words earlier ones wrote there. Never after retirement.
     pub fn lower_boot(&self, mem: &mut Mem) {
         self.car.lower_boot(mem, &self.entities);
         self.core.lower(mem);
         self.entities.lower(mem);
+    }
+
+    /// The byte ranges retired from the image, named: a retired subsystem's typed state is never lowered
+    /// ([`Typed::lower`]) and, under the `poison` feature, its image words stay poisoned permanently from the
+    /// end of boot (any image access panics, between steps too).
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        self.car.retired()
     }
 
     /// Every owned byte range, named: the car's, the core's and the stage's.
@@ -174,27 +182,48 @@ impl CarTyped {
         }
     }
 
-    /// Writes every typed subsystem's state back to the image.
+    /// Writes every typed subsystem's state back to the image, except an unlowered subsystem's (the struts',
+    /// VCU's, drive's, engine's and tyres': their typed state is the only copy; the boot image keeps its boot
+    /// words and the frame record lays their words over from the typed state; `tyre_probe_image` lowers the
+    /// tyres for a capture, and the drive's and engine's per-call path lowers per access).
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
-        self.struts.borrow().lower(mem);
-        // The drive and the engine are not lowered: their typed state is the only copy (the boot image keeps
-        // its words; the per-call path lowers per access).
-        // The tyres are not lowered: their typed state is the only copy (the boot image keeps its words;
-        // `tyre_probe_image` lowers them for a capture).
         self.wheels.lower(mem);
         self.own.lower(mem);
         self.collision.lower(mem, entities);
     }
 
-    /// [`CarTyped::lower`] with the drive's and the engine's words too, at boot construction only (see
-    /// [`Typed::lower_boot`]).
+    /// [`CarTyped::lower`] with the struts', the drive's and the engine's words too, at boot construction only
+    /// (see [`Typed::lower_boot`]; the VCU and tyres are not boot-lowered, as in `lower`).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
-        self.struts.borrow().lower(mem);
+        self.struts.borrow().lower_boot(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
-        self.wheels.lower(mem);
-        self.own.lower(mem);
-        self.collision.lower(mem, entities);
+        self.lower(mem, entities);
+    }
+
+    /// The byte ranges retired from the image, named: the struts' owned words (their typed copy is the only
+    /// copy; `lower` does not write them and the `poison` gate keeps their image words poisoned permanently).
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        self.struts.borrow().retired()
+    }
+
+    /// Every unlowered subsystem's owned words at their image addresses, for the frame record's lay-over
+    /// (`step::read::frame_bytes`): the struts', the VCU's (where its unit is the car's at `scratch`), the
+    /// tyres' state words, and the drive's and engine's (where theirs is the car's at `car`).
+    pub fn image_words(&self, car: u32, scratch: u32) -> Vec<(u32, u32)> {
+        use crate::car_body::layout::{drive_at, engine_at};
+        let mut words = self.struts.borrow().image_words();
+        if self.vcu.is(scratch) {
+            words.extend(self.vcu.image_words());
+        }
+        words.extend(self.tyres.borrow().state_image_words());
+        if self.drive.is(drive_at(car)) {
+            words.extend(self.drive.image_words());
+        }
+        if self.engine.is(engine_at(car)) {
+            words.extend(self.engine.image_words());
+        }
+        words
     }
 
     /// Every owned byte range, named.

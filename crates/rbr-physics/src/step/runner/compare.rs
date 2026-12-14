@@ -220,15 +220,14 @@ fn release_changed_noise(
 }
 
 impl Compare {
-    /// The compare for the image `mem` at step 0, which no recorded frame ends at, whose mapped ranges are `regions`. Its run
+    /// The compare for the words `start` at step 0, which no recorded frame ends at, whose mapped ranges are `regions`. Its run
     /// noise is the words the recorded load settle never changes (equal in every settle frame, the frames of
     /// `StepForward(40)` calls) where the image holds another value. Such a word is noise only while both the pure and
     /// recorded values keep their step-0 values; once either changes, it is compared with the recording.
     pub fn at_start_of(start: &[u32], regions: Vec<(u32, u32)>, mask: Vec<bool>, frames: &[Frame]) -> Self {
         let settle: Vec<Vec<u32>> =
             frames.iter().take_while(|f| f.substeps == SETTLE_SUBSTEPS[0]).map(recorded_words).collect();
-        let start = start.to_vec();
-        let (noise, boot_pointers) = split_boot_candidates(&start, &settle, &regions);
+        let (noise, boot_pointers) = split_boot_candidates(start, &settle, &regions);
         Compare {
             mask,
             stale: stale_mask(),
@@ -277,7 +276,7 @@ impl Compare {
     }
 
     pub fn diff(&mut self, have: &[u32], frame: &Frame) -> Diff {
-        let (want, have) = (recorded_words(frame), have);
+        let want = recorded_words(frame);
         release_changed_noise(&self.noise, &mut self.released_noise, &mut self.recorded_noise_released, have, &want);
         let mut out = Diff { words: vec![], pointers: 0, allocator_pointers: 0, stale: vec![] };
         for i in 0..FRAME_WORDS {
