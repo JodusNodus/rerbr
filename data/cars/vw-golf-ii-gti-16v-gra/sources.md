@@ -52,8 +52,12 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | corners.*.bump/droop stop gaps from static (wheel) | tarmac 50/55 mm bump, 60/65 mm droop; gravel 80/85, 100/110 mm [F/R] | m | guess; Group A tarmac lowered, gravel travel longer (Evo V Group A tarmac 160 mm total, evidence note stop-lengths row, tech-racingcars wiki) | G | weak |  |
 | corners.*.bump_stop_rate | 80000.0 | N/m | evidence note FALLBACK_BUMP_STOP_RATE (low confidence) | G | weak |  |
 | corners.*.spring_free_strut_length / platform_height / stop lengths datum | computed so the static load sits at the stated stop gaps; datum bump_stop_length 0.30 m | m | derived: spring free = static length + sprung corner load x MR / spring rate | D | none | the 0.30 m datum is arbitrary, only differences enter |
-| axles.*.anti_roll_bar tarmac | [17183.863707681812, 13771.930345129083] | N/m element diff | roll stiffness K_phi front 30, rear 20 kN m/rad as (K_phi / track^2) x MR^2; front bar 15-30 mm (techracingcars-vw-golf-mk2-gti-16v-group-a); the rear torsion beam's own twist is inside the 20; Rally4 bars 8-47 kN m/rad (evidence note) | G | weak |  |
-| axles.*.anti_roll_bar gravel | [6873.545483072725, 5508.772138051633] | N/m element diff | K_phi front 12, rear 8 kN m/rad; guess | G | weak |  |
+| axles.front.anti_roll_bar tarmac/gravel | [17183.863707681812, 6873.545483072725] | N/m element diff | roll stiffness K_phi front 30 (gravel 12) kN m/rad as (K_phi / track^2) x MR^2; front bar 15-30 mm (techracingcars-vw-golf-mk2-gti-16v-group-a); Rally4 bars 8-47 kN m/rad (evidence note) | G | weak |  |
+| axles.rear.anti_roll_bar | absent | | the rear has no separate bar in the spec: the beam's twist (below) is the rear's roll element on both surfaces (the group's form lists an adjustable bar; no rate found) | G | none |  |
+| axle_geometry.rear.kind | twist_beam | | `fia-1986-homologation-a5295-golf-gti-16v` and techracingcars: "torsion beam axle with trailing arm, coil springs, telescopic gas shock absorbers" | M | official |  |
+| axle_geometry.rear.beam_torsional_stiffness | 20000.0 | N m/rad | the earlier rear roll guess (K_phi rear 20 kN m/rad, now carried by the beam); beams alone measure 30.6 kN m/rad on a Rally4 (peugeot-sport-2021-208-rally4-user-guide via the evidence note, anti-roll bar row), a road Golf's is softer | G | weak | gravel's earlier 8 kN m/rad guess is gone: a beam does not change with the surface |
+| axle_geometry.rear.beam_shear_centre | [0.10, 0.0, 0.22] | m, ground-origin frame | beam 0.10 m ahead of the wheel centres, shear centre 45 mm below their height (0.2646 m): an open V section's shear centre lies below its centroid (Heissing and Ersoy, Chassis Handbook; Milliken, RCVD ch. 19); the figures are a guess and set the roll steer (0.26 deg of axle yaw for 60 mm of travel difference) | G | none |  |
+| suspension.[rear].lower_arm_pivot / lower_arm_axis | [0.42, +-0.37, 0.27] / [0, 1, 0] | m | trailing-arm bushes 0.42 m ahead of the wheel centre, 0.37 m off the centre line, 5 mm above the hub; the bush axes' plan-view angle is not modelled (the arms turn about the line through the two bushes) | G | none |  |
 | axles.*.static_camber_deg | [-1.0, -1.0] | deg | guess (tarmac); gravel -0.5 | G | none |  |
 
 ## Sources used (library folders under `~/rerbr-dev/references/vehicle/sources/`)
@@ -69,11 +73,11 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 ## What the physical car makes of this spec
 
 - Front: a strut, but the core gives no hardpoints (no source found: no lower-arm pivot, top mount, rack end), so `build.rs` falls to its straight kinematic table (hub, spin axis and motion ratio at init, steering arm from rack travel over the lock); the front strut's camber gain, caster and scrub are not modelled for this car.
-- Rear: a torsion-beam axle. `SuspensionKind` has no twist-beam kind; the spec says `other` with `axle_geometry.rear.kind_name`. `build.rs` refuses nothing: any corner that is not a strut with full hardpoints takes the same straight table, so the rear is two independent wheels on spring/damper elements joined by the anti-roll bar rate; the beam's own twist stiffness goes into that bar rate (guess) and there is no toe/camber change from the beam's roll steer and no coupling through the beam. This is the closest supported model, and it is not a beam.
+- Rear: a twist-beam axle (`SuspensionKind::TwistBeam`, `Kinematics::twist_beam`, `notes/physical-car.md` "Twist-beam axle"): each trailing arm turns about the line through the two bushes (the wheel centre on an arc, the spin axis turning with it), parallel bump twists nothing, roll twists the beam by the travel difference: its torsional stiffness is a bar at the wheels (`K_t / track^2 x MR^2`) and the shear-centre line's place against the wheel centres yaws the axle (roll steer).
 
 ## Spec fields missing (not added)
 
-- A twist-beam suspension kind and its parameters (beam torsional stiffness, trailing-arm pivot, roll centre).
+- The twist beam's bush angles in plan and its camber change in single-wheel bump (the arms turn about one axis through the bushes).
 - Strut hardpoints as a published-figure mode (caster, KPI, scrub radius as plain numbers when no hardpoints are known): `AxleGeometry` has the fields but `build.rs` does not read them.
 - A rack ratio with road-wheel angle for the straight table is derived from `road_wheel_lock_rad`; the two sources disagree (ratio gives 0.49 rad mean, the turning circle 0.6-0.7).
 - Per-corner brake `piston_area` semantics (clamp area per pad side vs total): the spec states `brakes.total_torque` and `front_share` instead.

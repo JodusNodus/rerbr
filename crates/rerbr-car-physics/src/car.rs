@@ -204,10 +204,20 @@ impl Car {
         ground_frame(spin, n, self.corners[i].side)
     }
 
+    /// The second argument of corner `i`'s kinematics: the rack, or for a twist-beam corner the other wheel of its
+    /// axle's travel (`travel_of`).
+    fn kin_arg(&self, i: usize, rack: f32, travel_of: impl Fn(usize) -> f32) -> f32 {
+        if self.corners[i].kin.is_twist_beam() {
+            travel_of(i ^ 1)
+        } else {
+            rack
+        }
+    }
+
     fn wheel_pose(&self, i: usize) -> WheelPose {
         let c = &self.corners[i];
         let w = &self.wheels[i];
-        let pose = c.kin.at(w.travel, self.rack);
+        let pose = c.kin.at(w.travel, self.kin_arg(i, self.rack, |j| self.wheels[j].travel));
         // Orientation: the wheel frame (rolling, left = the axle pointing left, up), rolled by the roll angle about
         // its left axis, axes expressed in the contract's body frame.
         let left = pose.spin_axis * c.side;
@@ -261,7 +271,7 @@ impl CarPhysics for Car {
                     self.pos_cg,
                     self.cg_iso,
                     self.prev_travel[i],
-                    rack,
+                    self.kin_arg(i, rack, |j| self.prev_travel[j]),
                     dt,
                     world,
                     loaded,
