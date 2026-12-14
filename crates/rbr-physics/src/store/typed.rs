@@ -201,10 +201,19 @@ impl CarTyped {
         self.lower(mem, entities);
     }
 
-    /// The byte ranges retired from the image, named: the struts' owned words (their typed copy is the only
-    /// copy; `lower` does not write them and the `poison` gate keeps their image words poisoned permanently).
+    /// The byte ranges retired from the image, named: the unlowered subsystems' owned words (the struts',
+    /// the VCU's, the tyres', the drive's and the engine's; their typed copies are the only copy, `lower`
+    /// does not write them and the `poison` gate keeps their image words poisoned permanently from the end
+    /// of boot). Two documented exceptions read or write them behind the gate, never through it: the frame
+    /// record's span read (`Runner::frame_record_image`, words laid over from here) and the tyre lab's
+    /// footprint capture (`tyre_probe_image`, which lowers the tyres explicitly for complete bytes).
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
-        self.struts.borrow().retired()
+        let mut retired = self.struts.borrow().retired();
+        retired.extend(self.vcu.owned());
+        retired.extend(self.drive.owned());
+        retired.extend(self.engine.owned());
+        retired.extend(self.tyres.borrow().owned());
+        retired
     }
 
     /// Every unlowered subsystem's owned words at their image addresses, for the frame record's lay-over

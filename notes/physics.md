@@ -184,14 +184,16 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 - Retired from the image (the struts, the VCU, the tyres, the drive and the engine): a subsystem whose
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it;
   `lower_boot` still writes the struts', the drive's and the engine's words while `Runner::construct`'s scoped
-  lifts build the image; the VCU's, tyres', drive's and engine's ranges are not in `retired()` yet: their image
-  words are still read whole-span and overlaid in the frame record). Under
+  lifts build the image). Under
   `poison`, `set_typed` (outside
   construct, i.e. from the end of boot) retires the ranges in the gate permanently: any image read or write of
   them panics, between steps too, and the runs' poisoned clone carries them always. The one whole-span reader
   (the frame record, `step::read::frame_bytes`, also the recording compare's words) reads its spans behind
   the gate (`Runner::frame_record_image`, for that read only) and lays every retired subsystem's words over
-  them from the typed state (`image_words`/`state_image_words`, the same encoding as their lowers).
+  them from the typed state (`image_words`/`state_image_words`, the same encoding as their lowers); the tyre
+  lab's footprint capture (`tyre_probe_image`) is the other behind-the-gate exception: it lowers the tyres
+  explicitly and records their whole footprints, typed values untouched. The drive's and engine's per-call
+  image path (held `None`) remains for tests and unheld readers only; no step runs it.
   The image keeps the retired words' boot values; image identity against the base build then differs in
   exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;

@@ -612,6 +612,21 @@ impl CarStruts {
         self.owned()
     }
 
+    /// The fade pair's word at `at` (its test multiplier or amount), if `at` is one of them: the carried
+    /// damage record reads the amounts from the typed struts, their image words being retired.
+    pub fn fade_word(&self, at: u32) -> Option<u32> {
+        self.images.iter().zip(&self.struts.0).find_map(|(image, strut)| {
+            let (image, strut) = (image.as_ref()?, strut.as_ref()?);
+            (image.fade != 0 && (at.wrapping_sub(image.fade)) < 0x8).then(|| {
+                if (at - image.fade) < 4 {
+                    strut.fade.test_multiplier.to_bits()
+                } else {
+                    strut.fade.amount.to_bits()
+                }
+            })
+        })
+    }
+
     /// Every strut's owned words at their image addresses ([`StrutImage::image_words`]).
     pub fn image_words(&self) -> Vec<(u32, u32)> {
         self.images

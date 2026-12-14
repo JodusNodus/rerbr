@@ -462,10 +462,11 @@ impl Runner {
         &self.mem
     }
 
-    /// The image behind the gate, for the frame record's whole-span read only (`step::read::frame_bytes`):
-    /// the recorded car/wheel spans cross the retired words, which are laid over from the typed state right
-    /// after, so reading them through the gate would panic at words no reader uses. Lower first
-    /// ([`Runner::image`]); never for word readers — those go through the typed state.
+    /// The image behind the gate, for two whole-span reads only: the frame record (`step::read::frame_bytes`)
+    /// and the tyre lab's footprint capture (`step::read::tyre_probe_image`, which lowers the tyres explicitly
+    /// for complete bytes). Their spans cross the retired words — laid over from the typed state right after,
+    /// or recorded whole by the capture — so reading them through the gate would panic at words no word reader
+    /// uses. Lower first ([`Runner::image`]); never for word readers — those go through the typed state.
     pub(crate) fn frame_record_image(&self) -> &Mem {
         &self.raw
     }

@@ -97,7 +97,15 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
     state(runner, |s| {
         let handler = damage_handler(&s.mem, s.car);
         rbr_gameplay::car_damage::CarriedDamage::read(|at| {
-            s.held.and_then(|t| t.car.tyres.borrow().wear_word(handler + at)).unwrap_or_else(|| s.mem.u32(handler + at))
+            s.held
+                .and_then(|t| {
+                    t.car
+                        .tyres
+                        .borrow()
+                        .wear_word(handler + at)
+                        .or_else(|| t.car.struts.borrow().fade_word(handler + at))
+                })
+                .unwrap_or_else(|| s.mem.u32(handler + at))
         })
     })
 }
