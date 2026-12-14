@@ -71,12 +71,12 @@ pub(crate) fn read_contact(host: &dyn Host, mem: &Mem, at: u32) -> Contact {
 /// else the image's; the list word is the solid's (`rigid_body::solid_word`). For the rigid body's vote.
 pub(crate) fn contact_count(host: &dyn Host, mem: &Mem, body: u32) -> Option<u32> {
     let list = crate::step::rigid_body::solid_word(host, mem, body + crate::rigid_body::layout::CONTACT_LIST);
-    (list != 0).then(|| host.typed().car.collision.row_count(mem, list).unwrap_or_else(|| mem.u32(list + 4)))
+    (list != 0).then(|| host.typed().car.collision.row_count(list).unwrap_or_else(|| mem.u32(list + 4)))
 }
 
 /// Clears the body word of the contact rows at `rows` (the car's respawn): a held solver row's, else on the image.
 pub(crate) fn clear_row_body(host: &dyn Host, mem: &mut Mem, rows: u32) {
-    if !host.typed().car.collision.clear_row_body(mem, rows) {
+    if !host.typed().car.collision.clear_row_body(rows) {
         mem.set_u32(rows, 0);
     }
 }
