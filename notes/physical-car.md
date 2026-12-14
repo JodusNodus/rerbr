@@ -191,7 +191,7 @@ the physical car is built from the same pack's spec core by one `build_physical_
 `car_tests.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
 `/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
 subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
-`--ct-tyre` and `--ct-engine` narrow a run. `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
+`--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; `data/cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
 arbitrary pose (the snapshot restart is bit-exact to the pad start only), so the noise floor's start-pose
 perturbation is omitted and the steering perturbation (one payload step, alternating sign, first 0.1 s of the
 run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2

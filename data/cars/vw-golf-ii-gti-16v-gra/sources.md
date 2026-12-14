@@ -81,3 +81,9 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 - Crew and fuel mass: `mass` is the empty car; a rally car runs ~160 kg heavier with crew and fuel and the spec has no field for a load case.
 - Differential bias ratio (the spec has `lock_power`/`lock_coast` as 0..1 fractions; a helical diff's torque-bias ratio 2.5:1 is entered as 0.43).
 - Engine torque as a published curve: the homologation has no curve, only two points.
+
+## Checks run
+
+- `crates/rerbr-car-physics/tests/golf_spec.rs`: the spec reads, resolves for the tarmac and gravel variants with their default setups, builds on the physical car, rests at the stated CG height (0.47 m tarmac; gravel 0.525 m against 0.5295 stated) with the loads summing to the weight, and accelerates (0-100 km/h 5.4 s on the flat plane, curve engine).
+- `rbr-standalone --car-tests --ct-spec data/cars/vw-golf-ii-gti-16v-gra/car.json --ct-cars golf --ct-pairing plain --ct-tyre brush-default --ct-noise 0` (pad-tarmac): 20 of 64 metrics within the bar against the installed NGP Golf pack; the pack-built physical Golf passes 46 of 64 on the same run. The comparison of values and results with NGP's pack is kept outside git (reference library `golf-spec-comparison.md`).
+- The stage run on RSF 504 could not run: the install on this machine has no stage 504 or 345 under `Maps`.
