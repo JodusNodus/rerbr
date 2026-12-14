@@ -76,6 +76,19 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   byte-identical; night lamp streaks on wet tarmac a little crisper, lakes' bank reflections fuller; 41M's roadside
   sign reflects shorter and one at the bend not at all (the pixel-exact march stops at the verge grass the linear
   steps stepped over). Not run on Metal (naga's SPIR-V check only).
+  GPU occlusion culling of the main view (`renderer::occlusion_cull.rs`, `occlusion_cull.wgsl`; ours, on by default,
+  `RBR_OCCLUSION=off` disables it, `=stats` prints the culled counts per frame): right after the prepass (and the
+  sun's mask) a farthest-depth pyramid (R32F, 8 levels from half the frame, out-of-frame texels depth 0) is built by
+  compute, and a cull pass over the multi-draw arguments recorded after the prepass zeroes the `instance_count` of a
+  draw whose mesh box projects inside the frame, in front of the near plane, and wholly behind the farthest depth
+  laid over the texels its rectangle spans at 2x2. No box for the sky, sky dome or backdrop, the car's meshes,
+  interactive props, the GPU grass, a draw testing no depth, or a mesh with no bounds; instanced meshes carry their
+  placements' union box. Exact by construction (a culled draw's fragments all fail against the laid depth): 41M,
+  352-Passo Valle, 580-Helette and the AC Joux Verte conversion at 1080p, `RBR_OCCLUSION` off against on, 0 differing
+  pixels (AE 0, byte-identical) while 1951 of 2966 draws (844k of 1538k triangles) were culled at Helette and 760 of
+  1201 (702k of 853k) at Joux Verte; the scene span there 4.34/3.65 to 3.16/3.20 ms (two `--profile` pairs on the
+  fixed cascades base, machine shared with other work). Not run on Metal; the unmasked split is dead code while the sun's mask is
+  always on, so only the masked path is exercised.
   Cost at 4K (2026-11-06, RX 9060 XT, offscreen, medians of 3 interleaved; LA wet 127 quattro chase, LAc its cockpit,
   B 450 heavy rain 131 cockpit, dry 21 chase): the composite writes the frame with its reflection in one pass (no copy
   and blend; the glass and effects after it, timed as "particles, glass, rain"), nothing is traced when nothing
@@ -359,6 +372,9 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   (`stage/btb.rs`, 2026-11-20): with cell = bounds the cells culled it at 3 km whatever its range, so Joux Verte's
   mountain (3.6 to 3.8 km, `LODOut` 10000) drew cut off as a cliff. Its range alone culls it now; scene 2.04 to
   2.06 ms at the reference shot.
+- Size, not distance, is the main view's and the mirrors' reach (ours, 2026-12-14; `MIN_PIXELS` in
+  `renderer/frame.rs`): a mesh whose bounding sphere spans under a pixel is not drawn (a 1 m one past about 2 km at
+  1080p), since the view has no far plane.
 - The backdrop's pieces have no bounds (no reach, no levels); each view culls them by their vertices' box
   (`GpuMesh::backdrop_bounds`, 2026-10-31): 580 chase 2.04M to 1.85M triangles, surroundings cube face 0.51 to
   0.35 ms, frames byte-identical.
@@ -556,6 +572,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   the near one and our 3 km stage's far trees showed through it. 1.3x for all left 560's backdrop terrain over the
   field and 580's teal valley over the far stage. Shots: Gabiria, Sipirkakim, Luceram lose layered pale bands
   (RMSE 0.009-0.024), 580 0.007, 27 of 36 under 0.002 (7 byte-identical).
+- No far plane (ours, 2026-12-14, issue 19; `coords::reversed`, infinite reversed depth): the pushed backdrop crossed
+  the game's 10 km plane and was cut, wedges or whole ridges (352 Passo Valle: 35 pieces, no normals, so all 3x, at 2.7
+  to 5.4 km; 298 of 404 RSF folders have backdrop triangles that cross it from some driveline point). 32 views on 16
+  stages: the ridges back (352, 515, 568, 564, 509, 560), nothing else changed (the rest RMSE under 0.0006). Depth 0
+  is at infinity (w 0): a ray's direction comes from `camera::ray` (the sun's cascades took NaN from it, black trees),
+  the TAA's kept distance is capped at 10 km (`taa::DISTANCE_CAP`).
 - Height fog (`height_fog.rs`): the mist at half `FogEnd` (`heavyfog`), three quarters
   (`lightfog`) or all of it at the low ground, thinning with height; the sky to 100 km. Fogged at its own distance,
   as the stage (an earlier 3 km floor left 122 Bruchsal's tree lines as ghosts and its flat backdrop a pale slab from

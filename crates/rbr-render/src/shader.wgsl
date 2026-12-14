@@ -3243,7 +3243,9 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
 fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     let far = frame.inverse_view_projection * vec4<f32>(v.ndc, 0.0, 1.0);
     let near = frame.inverse_view_projection * vec4<f32>(v.ndc, 1.0, 1.0);
-    let dir = normalize(far.xyz / far.w - near.xyz / near.w);
+    // `far` is at infinity (w 0, no far plane, `coords::reversed`): the difference of the two points in homogeneous
+    // form, with w > 0 at the near one.
+    let dir = normalize(far.xyz * near.w - near.xyz * far.w);
     // Below the horizon the physically based sky's tables hold the planet's ground, a grey band wherever the eye sees
     // past the backdrop (from a crest, or over the photo panoramas some stages stand round the stage, 462 Odry): the
     // horizon's light goes on there instead, as without them, and no stars, moon or sun.

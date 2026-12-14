@@ -33,6 +33,7 @@ mod meshes;
 mod mirrors;
 mod motion;
 mod occlusion;
+mod occlusion_cull;
 mod offscreen;
 mod pipelines;
 mod placed;
@@ -52,6 +53,8 @@ pub use frame::FrameStats;
 pub use gpu::{instance, request_gpu, Gpu, GpuError};
 pub(crate) use meshes::mesh_bounds;
 use meshes::{GpuMesh, MeshBuffers};
+#[cfg(test)]
+pub(crate) use occlusion_cull::SHADER as OCCLUSION_SHADER;
 pub use offscreen::ReadbackError;
 use pipelines::Context;
 pub(crate) use pipelines::{cutout, placed_layout, texture_entry, vertex_layout, SHADER, TEXTURE};
@@ -147,6 +150,8 @@ pub struct Renderer {
     scene_args: Option<wgpu::Buffer>,
     /// How many arguments the frame's passes so far put there.
     scene_args_used: std::cell::Cell<usize>,
+    /// The main view's GPU occlusion culling, where the device can multi-draw (`RBR_OCCLUSION` disables it).
+    occlusion: Option<occlusion_cull::OcclusionCull>,
     /// The car's shadow map's depth range per block, redrawn with it.
     shadow_range: shadows::ShadowRange,
     /// The sun's first cascade's depth range per block, redrawn with it.
