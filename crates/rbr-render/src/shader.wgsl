@@ -2903,11 +2903,32 @@ struct SunPoint {
 }
 
 fn sun_point(world: vec3<f32>, n: vec3<f32>) -> SunPoint {
-    let reach = distance(world, frame.eye.xyz);
+    return sun_point_in(world, n, sun_cascade(distance(world, frame.eye.xyz)));
+}
+
+// The cascade that holds a point `reach` metres from the eye, 3 (the far layer) past the last.
+fn sun_cascade(reach: f32) -> i32 {
     var i = select(select(2, 1, reach <= frame.sun_splits.y), 0, reach <= frame.sun_splits.x);
     if (reach > frame.sun_splits.z) {
         i = 3;
     }
+    return i;
+}
+
+// The last `CASCADE_BLEND` of each cascade's reach fades into the next layer (ours, as the common engines' cascade
+// transition), so the texels and the filter do not change at a line about the eye that moves with the car: the next
+// layer's share at `reach` metres in cascade `i`, 0 in the far layer.
+const CASCADE_BLEND: f32 = 0.2;
+
+fn sun_blend(reach: f32, i: i32) -> f32 {
+    if (i >= 3) {
+        return 0.0;
+    }
+    let split = frame.sun_splits[i];
+    return smoothstep((1.0 - CASCADE_BLEND) * split, split, reach);
+}
+
+fn sun_point_in(world: vec3<f32>, n: vec3<f32>, i: i32) -> SunPoint {
     let p = frame.sun_matrices[i] * vec4<f32>(lifted(world) + n * frame.sun_texels[i] * 1.5, 1.0);
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0) {
