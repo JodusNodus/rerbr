@@ -540,7 +540,7 @@ mod tests {
         mem.set_u32(hinged + 0x3f8, 7);
         let entities = Entities::lift(&mem, car, &[]);
         assert_eq!(entities.read(hinged + Hinged::angle.at), Some(0.5f32.to_bits()));
-        assert_eq!(entities.read(hinged + 0x3f8), None, "the angle's dirty word is the image's");
+        assert_eq!(entities.read(hinged + 0x3f8), Some(7), "the angle block's second word is held with the block");
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
         assert!(!entities.write(hinged + 0x610, 1), "the walk's output is the image's");
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 0.0);
