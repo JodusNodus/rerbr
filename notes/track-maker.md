@@ -1491,6 +1491,12 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   trunks, the paved strip and the cars already parked (`props::Drawn::parked`; two cars slid onto one spot showed as
   a white car with blue stripes), else left out; no wear lean; collides within 15 m of the road. Also parked: 1-3
   along each watched lane past its tape (`PARK_FROM` 8 m, every 6 m, 1.1 m off its edge), the marshals' car at the stop.
+  Watched stretches (`rallyauto::stretches`, after the Spa Rally woods photos: lines of people behind a tape on the
+  banks): every `STRETCH_EVERY` 800 m with no rally furniture within 200 m, a 50 m tape 3 m off the edge with 2-4
+  groups of 3-11 and a marshal, on the inside of the bend over 80 m (a side by hash on a straight). Computed in `cli`
+  after the hedges and shrubs are placed: a side where a shrub of 1.3 m or more cuts the view from the road out to
+  4.5 m at over a quarter of the places every 5 m is not used, the other side tried, else the place is skipped (v1
+  without it stood people behind 2 m hedges, Theux s9190). Theux: 5 stretches.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the

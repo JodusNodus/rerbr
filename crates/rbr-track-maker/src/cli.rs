@@ -1193,14 +1193,7 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         Some("auto") => {
             let (files, mut merged) = edits.unwrap_or_else(|| ("rally furniture".into(), Default::default()));
             let mut auto = crate::rallyauto::junctions(&side_roads, &merged);
-            // A piece of a stage has the stage's start or finish only where its own end is the stage's (`--rally-ends`).
-            let ends = match a.rally_ends.as_deref() {
-                None | Some("both") => [true, true],
-                Some("start") => [true, false],
-                Some("finish") => [false, true],
-                Some("none") => [false, false],
-                Some(other) => return Err(format!("--rally-ends: both, start, finish or none, not {other}")),
-            };
+            let ends = rally_ends(a.rally_ends.as_deref())?;
             let half = paved_half(paved.as_ref(), &line);
             let controls =
                 crate::rallyauto::controls(&line, &half, ends[0].then_some(start), ends[1].then_some(finish));
@@ -1388,6 +1381,35 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     if !side_roads.is_empty() || !tracks.is_empty() {
         say!("{} hedge shrubs across side roads and tracks dropped", off_roads(&mut placements, true));
+    }
+    // The watched stretches (`rallyauto::stretches`) once the hedges and shrubs stand: a verge a hedge screens is not
+    // watched.
+    let mut edits = edits;
+    if let (Some("auto"), Some((_, merged))) = (a.rally_furniture.as_deref(), edits.as_mut()) {
+        let mut tall: std::collections::HashMap<[i64; 2], Vec<[f64; 3]>> = Default::default();
+        let cell = |e: f64, n: f64| [(e / 4.).floor() as i64, (n / 4.).floor() as i64];
+        for t in placements.iter().filter(|t| t.kind == trees::Kind::Shrub && t.height >= 1.3) {
+            tall.entry(cell(t.e, t.n)).or_default().push([t.e, t.n, t.crown_radius.max(0.5)]);
+        }
+        let screened = |e: f64, n: f64| {
+            let c = cell(e, n);
+            (-1..=1)
+                .flat_map(|i| (-1..=1).map(move |j| [c[0] + i, c[1] + j]))
+                .any(|c| tall.get(&c).is_some_and(|l| l.iter().any(|p| (p[0] - e).hypot(p[1] - n) < p[2])))
+        };
+        let ends = rally_ends(a.rally_ends.as_deref())?;
+        let half = paved_half(paved.as_ref(), &line);
+        let watched = crate::rallyauto::stretches(
+            &line,
+            &half,
+            ends[0].then_some(start),
+            ends[1].then_some(finish),
+            merged,
+            &screened,
+        );
+        say!("rally furniture: {} stretches watched", watched.closed);
+        merged.props.extend(watched.props);
+        merged.fences.extend(watched.fences);
     }
     for w in &v2.warnings {
         say!("{w}");
@@ -2197,6 +2219,18 @@ fn assemble(url: &str, zoom: u8, lon: (f64, f64), lat: (f64, f64), cache: &Path)
 #[cfg(not(feature = "fetch"))]
 fn assemble(_url: &str, zoom: u8, lon: (f64, f64), lat: (f64, f64), cache: &Path) -> Result<Dem, String> {
     Dem::assemble(zoom, lon.0, lat.0, lon.1, lat.1, cache, None)
+}
+
+/// Which ends of the cut are the stage's (`--rally-ends`): a piece of a stage has the stage's start or finish only where
+/// its own end is the stage's.
+fn rally_ends(given: Option<&str>) -> Result<[bool; 2], String> {
+    match given {
+        None | Some("both") => Ok([true, true]),
+        Some("start") => Ok([true, false]),
+        Some("finish") => Ok([false, true]),
+        Some("none") => Ok([false, false]),
+        Some(other) => Err(format!("--rally-ends: both, start, finish or none, not {other}")),
+    }
 }
 
 #[cfg(test)]

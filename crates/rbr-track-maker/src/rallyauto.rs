@@ -238,23 +238,27 @@ const CORNER_TAPE: (f64, f64) = (3., 15.);
 /// The watchers' cars stand this far behind the tape (m).
 const CORNER_PARK: f64 = 9.;
 
+/// The turn of `line` (degrees, left positive) over `over` m about arc `s`, summed in 2 m steps so a hairpin's half
+/// turn is not wrapped.
+fn turn(line: &Line, s: f64, over: f64) -> f64 {
+    let (first, last) = (line.at[0], line.at[line.at.len() - 1]);
+    let heading = |s: f64| {
+        let d = line_dir(line, s.clamp(first, last));
+        d[1].atan2(d[0])
+    };
+    let steps = ((over / 2.) as usize).max(1);
+    let at = |k: usize| heading(s - over / 2. + over * k as f64 / steps as f64);
+    let pi = std::f64::consts::PI;
+    (1..=steps).map(|k| (at(k) - at(k - 1) + pi).rem_euclid(2. * pi) - pi).sum::<f64>().to_degrees()
+}
+
 /// The tight corners' spectators and straw (Spa Rally's hairpins, the event's photos): a taped crowd on the inside
 /// with a marshal, square bales on the outside past the apex. `start` and `finish` keep their zones free; a corner
 /// whose inside `edits` already furnish keeps its bales only.
 pub fn corners(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f64>, edits: &Edits) -> Furniture {
     let mut out = Furniture::default();
     let (first, last) = (line.at[0], line.at[line.at.len() - 1]);
-    let heading = |s: f64| {
-        let d = line_dir(line, s.clamp(first, last));
-        d[1].atan2(d[0])
-    };
-    // The turn (left positive) over the window about `s`, summed in 2 m steps so a hairpin's half turn is not wrapped.
-    let turn = |s: f64| {
-        let steps = (TURN_OVER / 2.) as usize;
-        let at = |k: usize| heading(s - TURN_OVER / 2. + TURN_OVER * k as f64 / steps as f64);
-        let pi = std::f64::consts::PI;
-        (1..=steps).map(|k| (at(k) - at(k - 1) + pi).rem_euclid(2. * pi) - pi).sum::<f64>().to_degrees()
-    };
+    let turn = |s: f64| turn(line, s, TURN_OVER);
     let near_end = |s: f64| [start, finish].iter().flatten().any(|&e| (s - e).abs() < CORNER_ENDS);
     let mut found: Vec<(f64, f64)> = Vec::new();
     let mut s = first + TURN_OVER;
@@ -318,6 +322,83 @@ pub fn corners(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f64
             out.props.push(rally("car", spot, [-o[0], -o[1]]));
         }
         out.closed += 1;
+    }
+    out
+}
+
+/// A watched stretch is looked for every so far along the stage (m), and kept where no rally furniture stands within
+/// [`STRETCH_CLEAR`] m; its tape is this long (m) and stands [`CORNER_TAPE`]'s 3 m off the paved edge.
+const STRETCH_EVERY: f64 = 800.;
+const STRETCH_CLEAR: f64 = 200.;
+const STRETCH_LONG: f64 = 50.;
+
+/// A side is watched where a hedge or tall shrub cuts the view from the road out past the tape at most at this share of
+/// its places.
+const SCREENED_MAX: f64 = 0.25;
+
+/// Spectators strung along the road between the junctions and corners (Spa Rally's woods: lines of people on the banks
+/// behind a tape): every [`STRETCH_EVERY`] m where nothing else is watched, a tape on the inside of the road's bend
+/// there (a side by the place's hash on a straight), else on the other side, with two to four groups behind it; a side
+/// whose verge `screened` (a hedge or a tall shrub at a point) hides from the road is not watched.
+pub fn stretches(
+    line: &Line,
+    half: &[f64],
+    start: Option<f64>,
+    finish: Option<f64>,
+    edits: &Edits,
+    screened: &dyn Fn(f64, f64) -> bool,
+) -> Furniture {
+    let mut out = Furniture::default();
+    let (first, last) = (line.at[0], line.at[line.at.len() - 1]);
+    let near_end = |s: f64| [start, finish].iter().flatten().any(|&e| (s - e).abs() < CORNER_ENDS + STRETCH_LONG);
+    let beside = |s: f64, right: f64, off: f64| {
+        let (p, t, w) = station(line, half, s.clamp(first, last));
+        let o = [t[1] * right, -t[0] * right];
+        ([p[0] + o[0] * (w + off), p[1] + o[1] * (w + off)], o)
+    };
+    let mut s = first + STRETCH_EVERY / 2.;
+    while s < last - STRETCH_LONG {
+        let middle = station(line, half, s).0;
+        if near_end(s) || furnished(edits, middle, STRETCH_CLEAR) {
+            s += STRETCH_EVERY / 4.;
+            continue;
+        }
+        let seed = place_seed(middle[0], middle[1]);
+        let bend = turn(line, s, 80.);
+        let first_side = match bend.abs() > 10. {
+            true => -bend.signum(),
+            false if hash(seed, 91) < 0.5 => -1.,
+            false => 1.,
+        };
+        let (from, to) = (s - STRETCH_LONG / 2., s + STRETCH_LONG / 2.);
+        // The share of the verge screened: of the places every 5 m along, those whose view from the road out past the
+        // tape (looked at every 0.25 m) a hedge or shrub cuts.
+        let share = |side: f64| {
+            let cut = |k: i32| {
+                (1..=18).any(|j| {
+                    let p = beside(from + 5. * f64::from(k), side, 0.25 * f64::from(j)).0;
+                    screened(p[0], p[1])
+                })
+            };
+            (0..=10).filter(|&k| cut(k)).count() as f64 / 11.
+        };
+        let Some(side) = [first_side, -first_side].into_iter().find(|&side| share(side) <= SCREENED_MAX) else {
+            s += STRETCH_EVERY / 4.;
+            continue;
+        };
+        out.fences
+            .push(tape((0..=10).map(|k| beside(from + (to - from) * k as f64 / 10., side, CORNER_TAPE.0).0).collect()));
+        let groups = 2 + (hash(seed, 92) * 3.) as usize;
+        for g in 0..groups {
+            let at = from + STRETCH_LONG * (g as f64 + 0.5) / groups as f64;
+            let (spot, o) = beside(at, side, CORNER_TAPE.0 + 1.5);
+            let count = 3 + (hash(seed, 93 + g as u64) * 9.) as usize;
+            out.props.push(rally(&format!("crowd_{count}"), spot, [-o[0], -o[1]]));
+        }
+        let (post, o) = beside(from + 1., side, CORNER_TAPE.0 + 0.8);
+        out.props.push(rally("marshal", post, [-o[0], -o[1]]));
+        out.closed += 1;
+        s += STRETCH_EVERY;
     }
     out
 }
@@ -439,6 +520,30 @@ mod tests {
         edits.props.push(rally("crowd_20", [300., 12.], [0., -1.]));
         let hand = corners(&line, &half, None, None, &edits);
         assert_eq!((hand.closed, hand.hand, hand.props.len()), (0, 1, 3));
+    }
+
+    #[test]
+    fn stretches_are_watched_between_the_rest_on_the_inside_of_the_bend() {
+        let line = hairpin();
+        let half = vec![3.; line.at.len()];
+        // 638 m: one stretch, its middle 400 m in (on the way back west, n = 24), the hairpin's left bend behind it.
+        let open = |_: f64, _: f64| false;
+        let f = stretches(&line, &half, None, None, &Edits::default(), &open);
+        assert_eq!((f.closed, f.fences.len()), (1, 1));
+        let crowds: Vec<&Prop> = f.props.iter().filter(|p| id(p).starts_with("rally/crowd_")).collect();
+        assert!((2..=4).contains(&crowds.len()));
+        assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
+        // Furnished within 200 m, or too near an end: nothing.
+        let mut edits = Edits::default();
+        edits.props.push(rally("crowd_20", [250., 24.], [0., -1.]));
+        assert_eq!(stretches(&line, &half, None, None, &edits, &open).closed, 0);
+        assert_eq!(stretches(&line, &half, None, Some(400.), &Edits::default(), &open).closed, 0);
+        // A hedge 2 m off the edge on the north side (n 29): the people stand on the south; hedges both sides: none.
+        let north = |_: f64, n: f64| (28.5..30.).contains(&n);
+        let south = stretches(&line, &half, None, None, &Edits::default(), &north);
+        assert!(south.fences[0].line.iter().all(|p| p[1] < 24.), "{:?}", south.fences[0].line);
+        let both = |_: f64, n: f64| (28.5..30.).contains(&n) || (17. ..19.6).contains(&n);
+        assert_eq!(stretches(&line, &half, None, None, &Edits::default(), &both).closed, 0);
     }
 
     #[test]
