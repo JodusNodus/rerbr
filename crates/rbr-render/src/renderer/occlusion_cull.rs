@@ -243,7 +243,9 @@ impl OcclusionCull {
     }
 
     /// Writes the cull's parameters for the `count` entries from `first`: called after the draws are recorded, and
-    /// ordered by the queue before the submission that runs them.
+    /// ordered by the queue before the submission that runs them. One uniform for the cull: a submission may hold
+    /// one main view's cull at most (a triple screen's views each submit their own), or the last write would serve
+    /// every cull in it.
     pub(super) fn finish(&self, queue: &wgpu::Queue, first: u32, count: u32, view_projection: Mat4, size: (u32, u32)) {
         let cell = 1 << LEVELS;
         let level0 = [size.0.max(1).next_multiple_of(cell) / 2, size.1.max(1).next_multiple_of(cell) / 2];
