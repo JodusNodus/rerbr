@@ -97,7 +97,7 @@ pub fn row_value_of(mem: &Mem, state: &mut CurveState, dt: f32, c: u32, n: u32, 
 
 /// `CEngine::SimECF0` on `engine`: whether it runs.
 pub fn engine_running(typed: &Typed, mem: &mut Mem, engine: u32) -> bool {
-    let stall_speed = ngp::engine_tuning(mem).stall_speed;
+    let stall_speed = typed.defs.ngp().stall_speed;
     on_engine(typed, mem, engine, |e| {
         let objects = EngineObjects::at(e, engine);
         let state = EngineState::load(e, objects.state);
@@ -111,7 +111,7 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
     const STARTER_HELD: u32 = 0x1017_6718;
     let held_at = ngp::at(STARTER_HELD).expect("hooked only with NGP");
     let kept = u64::from(mem.u32(held_at)) | u64::from(mem.u32(held_at + 4)) << 32;
-    let band = ngp::data_f32(mem, 0x1017_1a98);
+    let band = typed.defs.ngp().idle_band;
     let (v, kept) = on_drive(typed, mem, drive, |d| {
         with_worker(d, |w| {
             let gated = w.own.lane_gate != 0;
@@ -162,7 +162,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         layer_mass_share: mem.f32(c + 0x5c),
         vent_area: mem.f32(c + 0xac),
     };
-    let handbrake_factor = ngp::data_f32(mem, 0x1017_1a94);
+    let handbrake_factor = typed.defs.ngp().handbrake_factor;
     let released = front && mem.u32(DriveObjects::at(mem, drive).damage + 0x80) == 0;
     let speed_fade = mem.f32(settings + if front { 0xfe8 } else { 0x1168 });
     let car_speed = typed
@@ -255,7 +255,7 @@ pub struct ModelEngineIn {
 pub fn step_drive<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32, payload_at: u32) {
     env.ran_direct();
     let mut calls = Step1Calls { typed, mem: mem.clone(), env, this: drive, payload_at };
-    let scale = ngp::data_f32(mem, 0x1017_1aa4);
+    let scale = typed.defs.ngp().drive_scale;
     on_drive(typed, mem, drive, |d| layout::step_drive(&mut calls, d, dt, scale));
 }
 
@@ -355,8 +355,8 @@ fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, dri
             handbrake_release: mem.f32(locks + 0x198),
             max_torque: [0, 1, 2].map(|g| mem.f32(def + 0x58 + 0x60 * g)),
             enabled: [4, 0xc, 0x14].map(|o| mem.u32(obj + o)),
-            split: ngp::data_f32(mem, ngp::SPLIT),
-            viscous_gain: ngp::data_f32(mem, 0x1017_1aa0),
+            split: typed.defs.ngp().split,
+            viscous_gain: typed.defs.ngp().viscous_gain,
         }
     });
     on_drive(typed, mem, drive, |d| {
@@ -376,7 +376,7 @@ fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, dri
         return;
     }
     env.ran_direct();
-    let split = ngp::drive_split(mem);
+    let split = typed.defs.ngp().split;
     let mut wheel_host = WheelCalls { env };
     on_drive(typed, mem, drive, |d| with_worker(d, |w| drive_worker::wheel_worker(w, &mut wheel_host, dt, split)));
 }
@@ -506,7 +506,7 @@ fn engine_wrapper<E: DriveStepEnv>(
         env.engine_fire();
     }
     env.apply_atmosphere(mem, car);
-    let tuning = ngp::engine_tuning(mem);
+    let tuning = typed.defs.ngp().engine(mem);
     let mut calls = EngineSimCalls { typed, mem: mem.clone(), env, scratch: esp - 0x800, tuning };
     let r_value = on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, engine, dt, speed, &tuning));
     if !alive || !engine_running(typed, mem, engine) {
@@ -528,10 +528,10 @@ fn engine_wrapper<E: DriveStepEnv>(
         stage_enabled: turbo,
         modes,
         has_idle_table: table != 0,
-        braking: ngp::data_f32(mem, 0x1017_234c),
-        max_torque: ngp::data_f32(mem, 0x1017_1aa0),
-        stall_speed: ngp::data_f32(mem, 0x1017_1a9c),
-        idle_band: ngp::data_f32(mem, 0x1017_1a98),
+        braking: typed.defs.ngp().braking,
+        max_torque: typed.defs.ngp().viscous_gain,
+        stall_speed: typed.defs.ngp().wrapper_stall_speed,
+        idle_band: typed.defs.ngp().idle_band,
         density: ngp::data_f32(mem, 0x1017_1ae0),
         friction_torque,
         damage: EngineDamage {

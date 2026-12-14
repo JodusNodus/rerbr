@@ -205,6 +205,8 @@ pub fn boot_playback(
     entities.finish_boot(mem);
     let mut typed_collision = image.collision.clone();
     typed_collision.finish_boot(mem, &entities);
+    // The held definitions include NGP's per-car words, which are addressed from its base.
+    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::from_boot(
         mem,
         image.car,

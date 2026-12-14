@@ -5,7 +5,6 @@ use crate::engine_driveline::drive;
 use crate::engine_driveline::layout::car::engine_pedal;
 use crate::engine_driveline::layout::{self as driveline, DriveView, EngineView};
 use crate::mem::Mem;
-use crate::ngp::layout::address as ngp;
 use crate::store::typed::Typed;
 use crate::vcu::layout::{self, Packet, ScratchObj, Tuning, Unit, VcuCalls, VcuView};
 
@@ -103,7 +102,7 @@ fn with_unit<T, F: FnMut()>(
     on_direct: F,
     run: impl FnOnce(&mut VcuView, &mut VcuCallees<'_, F>, &Tuning) -> T,
 ) -> T {
-    let tuning = ngp::vcu_tuning(mem);
+    let tuning = typed.defs.ngp().vcu;
     let tuning = if engine_model { at_model_idle(tuning) } else { tuning };
     let mut calls = VcuCallees { typed, mem: mem.clone(), scratch, on_direct };
     assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");

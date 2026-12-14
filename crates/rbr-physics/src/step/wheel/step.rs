@@ -224,7 +224,7 @@ pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32,
     let frame = ((esp - 4) & !0xF) - 0x290;
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let mut calls = Step { mem: mem.clone(), host: &host_frame, scratch: frame };
-    let slip = super::step_slip(mem);
+    let slip = super::step_slip(host);
     on_wheel_store(&host_frame, mem, |m| layout::wheel_step(m, &mut calls, wheel, dt, slip));
 }
 
@@ -333,7 +333,7 @@ impl layout::StepCalls for Step<'_> {
         let (out, normal) = (f + 0x130, f + 0x140);
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
-        let tuning = super::probe_tuning_mem(&self.mem);
+        let tuning = super::probe_tuning_mem(self.host, &self.mem);
         let mut calls = Ground { mem: self.mem.clone(), host: self.host, sp: frame - 0x20, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
         let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
@@ -429,7 +429,7 @@ impl layout::StepCalls for Step<'_> {
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         let typed = self.host.typed();
         assert!(struts::holds(&typed, strut), "{HELD}");
-        let ngp = crate::ngp::layout::address::strut_words(&self.mem);
+        let ngp = typed.defs.ngp().strut();
         let forces =
             struts::ngp_step(&typed, &mut self.mem, strut, input, ngp).expect("NGP's settings and game object");
         self.host.ran_direct();
@@ -446,8 +446,8 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp =
-            tyres::thermal(&self.host.typed(), &self.mem, scratch, crate::ngp::layout::address::tyre_words(&self.mem));
+        let typed = self.host.typed();
+        let ngp = tyres::thermal(&typed, &self.mem, scratch, typed.defs.ngp().tyre(&self.mem));
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -634,7 +634,7 @@ pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
 /// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly.
 fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32, args: &StepArgs) -> StepOut {
     let typed = host.typed();
-    let ngp = crate::ngp::layout::address::tyre_words(mem);
+    let ngp = typed.defs.ngp().tyre(mem);
     assert!(ngp.settings != 0, "NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem| {
         // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
