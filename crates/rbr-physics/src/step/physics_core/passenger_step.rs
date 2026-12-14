@@ -6,34 +6,31 @@ use crate::physics_core::layout::{self, passenger_ctor};
 use crate::physics_core::store::CoreStore;
 
 use super::WALKER;
-use crate::step::entities::Op;
+use crate::math::vec::Vec4;
 use crate::step::Host;
 
 /// `CPassenger::Step` on the passenger at `passenger`, the car step's call, counted as a run. `store` is the car's
-/// (the walk's offset is the car's acceleration estimate, its solid's words); the walk's point goes to `temp`.
-pub(crate) fn step<S: CoreStore>(host: &dyn Host, store: &mut S, mem: &Mem, passenger: u32, dt: f32, temp: u32) {
+/// (the walk's offset is the car's acceleration estimate, its solid's words); the walk's point is a value.
+pub(crate) fn step<S: CoreStore>(host: &dyn Host, store: &mut S, mem: &Mem, passenger: u32, dt: f32) {
     host.ran_direct();
-    let mut calls = StepCalls { mem: mem.clone(), host, temp };
+    let mut calls = StepCalls { mem: mem.clone(), host };
     layout::passenger_step(store, &mut calls, passenger, dt)
         .expect("the physics object's gravity pointer is the original's sentinel (its read is address 0)");
 }
 
-/// The step's calls: the walk's point is written to a temporary the walk reads through its pointer.
+/// The step's calls.
 struct StepCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    temp: u32,
 }
 
 impl passenger_ctor::StepHost for StepCalls<'_> {
     fn walk(&mut self, point: [f32; 3], host: u32, out: u32) {
-        for (k, value) in point.into_iter().enumerate() {
-            self.mem.set_f32(self.temp + 4 * k as u32, value);
-        }
-        // Lane 3 is not written: the original's holds what its stack held (the walk carries it to car `+0x8ec`).
-        self.mem.set_u32(self.temp + 12, crate::step::RESIDUE);
+        // Lane 3 is RESIDUE: the original's holds what its stack held (the walk carries it to car `+0x8ec`).
+        let row = Vec4 { x: point[0], y: point[1], z: point[2], w: f32::from_bits(crate::step::RESIDUE) };
         let walker = self.mem.u32(WALKER);
-        crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a: self.temp, b: host, c: out });
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, host, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
     fn spring(&mut self, this: u32, dt: f32) {

@@ -157,7 +157,7 @@ impl BodyCalls for Calls<'_> {
         let walker = self.mem.u32(WALKER);
         let out = match self.transforms {
             Transforms::List => {
-                let src = self.put(SRC, v);
+                self.put(SRC, v);
                 let out = self.temp + DST;
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, body, out);

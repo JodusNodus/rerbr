@@ -172,7 +172,7 @@ const HELD: &str = "the car step holds the car's drive";
 /// buffers of the brake wall go through the scratch, since the original's callees write them in memory.
 impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'_> {
     fn passenger_step(&mut self, mem: &mut S, passenger: u32, dt: f32) {
-        physics_core::passenger_step(self.host, mem, &self.mem, passenger, dt, self.scratch + SEND);
+        physics_core::passenger_step(self.host, mem, &self.mem, passenger, dt);
     }
 
     fn scratch_idle(&mut self, _mem: &mut S, _scratch: u32, _dt: f32) {

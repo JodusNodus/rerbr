@@ -9,7 +9,7 @@ use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::AccumHost;
 
 use super::{TEMPS, WALKER};
-use crate::step::entities::{dispatch, Op};
+use crate::step::entities::dispatch;
 use crate::step::rigid_body::solid_word;
 use crate::step::Host;
 
@@ -134,7 +134,9 @@ impl AccumHost for Accum<'_> {
 
     fn walk(&mut self, copy: u32, point: u32, out: u32) {
         let walker = self.mem.u32(WALKER);
-        crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a: copy, b: point, c: out });
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, copy);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, point, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
     fn accumulate(&mut self, body: u32, force: Vec4) {
