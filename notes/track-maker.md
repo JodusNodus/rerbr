@@ -1486,7 +1486,8 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   photographer behind it, and 2-4 `car`s 9 m behind the tape (well out on the outside of a hairpin too tight to hold
   them). A corner whose inside is already furnished (20 m) keeps its bales only; on Theux 10 corners got bales, 2 a
   crowd (the rest are the hand edits' or the junctions'). A square bale in a hedge, house or against a trunk is left
-  out. `car` (`parkedcar`): a 4.2 x 1.8 x 1.5 m hatchback in flat colours (paint by place), on the ground's slope
+  out, and `cli` drops a corner bale within 1.3 m of a side road, a junction's surveyed paved ground
+  (`sideroads::Paved::covers`) or a yard (Theux 4815, Chevron 1280: bales stood on the mouth). `car` (`parkedcar`): a 4.2 x 1.8 x 1.5 m hatchback in flat colours (paint by place), on the ground's slope
   (none over 0.2 along or 0.15 across), moved back up to 6 m and 0.6 m across to stand free of hedges, houses,
   trunks, the paved strip and the cars already parked (`props::Drawn::parked`; two cars slid onto one spot showed as
   a white car with blue stripes), else left out; no wear lean; collides within 15 m of the road. Also parked: 1-3

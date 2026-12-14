@@ -1392,7 +1392,27 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         let ends = rally_ends(a.rally_ends.as_deref())?;
         let half = paved_half(paved.as_ref(), &line);
         let (start, finish) = (ends[0].then_some(start), ends[1].then_some(finish));
-        let corners = crate::rallyauto::corners(&line, &half, start, finish, merged, &screened);
+        let mut corners = crate::rallyauto::corners(&line, &half, start, finish, merged, &screened);
+        // No straw on a side road, its junction's surveyed paved ground or a yard (Theux 4815, Chevron 1280).
+        let mouths: Vec<_> = side_roads
+            .iter()
+            .filter(|r| !r.branch)
+            .filter_map(|r| crate::sideroads::Paved::new(r.points[0], &r.points, &borders, &road))
+            .collect();
+        let paved_at = |p: [f64; 2]| {
+            osmroads::beside(&side_roads, p, 0.) != p
+                || mouths.iter().any(|m| m.covers(p[0], p[1]))
+                || yards.as_ref().is_some_and(|y| y.surface(p).is_some())
+        };
+        corners.props.retain(|p| {
+            let bale = matches!(&p.kind, rbr_stage_edits::Kind::Model { id, .. } if id == "rally/bale_square");
+            // Its middle and a ring 1.3 m round it (a bale is 2.4 x 1.2 m).
+            let ring = (0..8).map(|k| f64::from(k) * std::f64::consts::FRAC_PI_4);
+            !bale
+                || !std::iter::once([p.e, p.n])
+                    .chain(ring.map(|a| [p.e + 1.3 * a.cos(), p.n + 1.3 * a.sin()]))
+                    .any(paved_at)
+        });
         merged.props.extend(corners.props.iter().cloned());
         merged.fences.extend(corners.fences);
         let watched = crate::rallyauto::stretches(&line, &half, start, finish, merged, &screened);
