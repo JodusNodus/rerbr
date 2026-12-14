@@ -173,6 +173,24 @@ time -0.01 %, `notes/physics.md` "Force path").
   autopilot calls them), the pads `rbr_btb::pad`, the metric definitions `harness/handling.py`, `car_pace.py`,
   `brake_test.py`, `coast_test.py` (ported, same definitions; the scripts stay until replaced).
 
+### The bar: closeness to NGP on the experimental physics (user, 2026-12-13)
+
+The bar is `experimental`, the default `--ct-pairing`: NGP through `NgpCar` on `Profile::EXPERIMENTAL` (the `realistic`
+engine, the brush tyre at `Tuning::MODEL`, `wings+downforce` aero, 17 % four-wheel-drive loss, rate-preserving path)
+against our car on the `realistic` engine and the calibrated brush (`brush-ngp`: the same `rbr_tyre::pack` wheel and
+`Tuning::MODEL`, the pad's tyre kind, brush plus loose-v1). `--ct-engine` overrides our engine; `plain`, `brush`,
+`both` (plain+brush) and `all` remain, and the report's headline is the first pairing run's. Our car takes its aero
+and drivetrain loss from its own spec, which the pairing does not align with the profile's.
+
+42 cars, `pad-tarmac`, flat, noise 0, pass by test, plain (bare NGP, `curve`) -> experimental: rest 404 -> 384/420,
+accel 81 -> 72/168, top 60 -> 52/84, brake100 0 -> 1/168, brake150 3 -> 8/210, brake-threshold 149 -> 156/168, coast
+105 -> 84/126, circle 165 -> 251/294, roll 171 -> 311/504, step-low 104 -> 145/168, step-high 107 -> 127/168, lift
+21 -> 66/84, brake-turn 56 -> 55/126; total 1426 -> 1712/2688 (53.1 -> 63.7 %). The 8 cars of the straight-line round on
+`pad-gravel`: 216/512 (42.2 %). Largest remaining gaps (median over failing cars; causes are likely, not bisected):
+accel t60/t100 (ours 0.5 s quick: drive loss or wheel power path), brake100/150 distance (ours 7-13 m long, 1.4 m/s^2
+low: locked-wheel deceleration of the brush), roll/pitch gradients (ours about 30 % low in roll), coast b_free (ours
+half NGP's: aero drag), brake-turn dr1/db1 (NGP yaws 23 deg/s, ours -2: trail-braking rotation).
+
 ## Slice 3 state: the closeness tests (built on `physics/car-slice3-tests`)
 
 `rerbr-car-tests` holds the pad manoeuvres (moved from `autopilot/pad.rs`; the autopilot calls them, gate and
