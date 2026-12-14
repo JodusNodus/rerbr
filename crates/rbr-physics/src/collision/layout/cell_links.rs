@@ -2,9 +2,11 @@
 //! [`CellTable`]: each cell's list head in its link block (first, last, count) and each body's link in a cell's list
 //! (next, previous, the cell). A record is the three words at its address. The address stays its key and its handle
 //! (`LinkRef`, `ListRef`): the image keeps it in the slots, in the other records, in the bodies and in the callers'
-//! frames, and the walks hand it on. A record is held from its first write and lowered where it differs from the image
-//! then; a record never written reads the image, which holds it. The fourth word (a link's body, a head's spare word)
-//! only the constructors write: it stays in the image.
+//! frames, and the walks hand it on. A record is held from when it is registered (a block built, a link listed at the
+//! lift, a first write) and is the typed state's alone from then: never read from or lowered to the image after, and
+//! retired with the rest. Only a record never registered (a link before its first filing, a non-cell list's record)
+//! reads the image's constructor words. The fourth word (a link's body, a head's spare word) only the constructors
+//! write: it stays in the image.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,9 +60,6 @@ pub struct CellLinks {
     records: RefCell<Records>,
     /// Each link's body (+12) held as an `EntityId`, bound once `Entities` is lifted.
     items: RefCell<Items>,
-    /// The records the boot filed (every head of its blocks and each link listed then), sorted: held for good, never
-    /// lowered after the boot.
-    boot: Vec<u32>,
 }
 
 impl CellLinks {
@@ -85,15 +84,7 @@ impl CellLinks {
             }
         }
         listed.sort_unstable();
-        let mut boot: Vec<u32> = records.keys().copied().collect();
-        boot.sort_unstable();
-        CellLinks {
-            blocks: RefCell::new(blocks),
-            listed,
-            records: RefCell::new(records),
-            items: RefCell::new(items),
-            boot,
-        }
+        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::new(records), items: RefCell::new(items) }
     }
 
     /// The grid's link blocks and the links in their lists, from the image; nothing held yet.
@@ -114,17 +105,23 @@ impl CellLinks {
         }
         listed.sort_unstable();
         listed.dedup();
-        CellLinks {
-            blocks: RefCell::new(blocks),
-            listed,
-            records: RefCell::default(),
-            items: RefCell::default(),
-            boot: Vec::new(),
+        // Every head and listed link is registered held now: the image's words at registration are the boot's.
+        let mut records = Records::default();
+        for &block in &blocks {
+            for head in (0..HEADS).map(|k| block + RECORD * k) {
+                records.insert(head, [0, 4, 8].map(|off| mem.u32(head + off)));
+            }
         }
+        for &link in &listed {
+            records.entry(link).or_insert_with(|| [0, 4, 8].map(|off| mem.u32(link + off)));
+        }
+        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::new(records), items: RefCell::default() }
     }
 
-    /// Resolves every listed link's body (+12) into an `EntityId` using `entities`. Called once `Entities` is lifted
-    /// from the bodies [`CellLinks::bodies`] reported.
+    /// Resolves every listed link's body (+12) into an `EntityId` using `entities`, and every constructed entity's
+    /// cell link with it: a link filed after the boot is bound before its first `item` lookup, so the body word is
+    /// never read from the image in a step. Called once `Entities` is lifted from the bodies [`CellLinks::bodies`]
+    /// reported (whose own reads are install-time, of the constructors' words).
     pub fn bind_entities(&self, image: &Mem, entities: &Entities) {
         let mut items = self.items.borrow_mut();
         items.clear();
@@ -132,6 +129,11 @@ impl CellLinks {
             let body = image.u32(link + BODY_AT);
             if let Some(id) = (body != 0).then(|| entities.id(body)).flatten() {
                 items.insert(link, id);
+            }
+        }
+        for (link, body) in entities.boot_cell_links() {
+            if let Some(id) = (body != 0).then(|| entities.id(body)).flatten() {
+                items.entry(link).or_insert(id);
             }
         }
     }
@@ -175,11 +177,18 @@ impl CellLinks {
         }
     }
 
-    /// A link block `LookupTwin` built (its first head).
-    pub fn add_block(&self, block: u32) {
-        let mut blocks = self.blocks.borrow_mut();
-        if let Err(k) = blocks.binary_search(&block) {
-            blocks.insert(k, block);
+    /// A link block `LookupTwin` built (its first head): registered with its heads lifted from the image the builder
+    /// just wrote, held from then.
+    pub fn add_block(&self, image: &Mem, block: u32) {
+        {
+            let mut blocks = self.blocks.borrow_mut();
+            if let Err(k) = blocks.binary_search(&block) {
+                blocks.insert(k, block);
+            }
+        }
+        let mut records = self.records.borrow_mut();
+        for head in (0..HEADS).map(|k| block + RECORD * k) {
+            records.insert(head, [0, 4, 8].map(|off| on_image(image, |m| m.u32(head + off))));
         }
     }
 
@@ -241,18 +250,9 @@ impl CellLinks {
         HeldLinks { links: self, image }
     }
 
-    /// Writes the held records where they differ from the image now: during the boot construction.
+    /// Writes the held records where they differ from the image now: during the boot construction only.
     pub fn lower(&self, mem: &mut Mem) {
-        self.lower_where(mem, |_| true);
-    }
-
-    /// [`CellLinks::lower`] without the records the boot filed, which are the typed state's alone.
-    pub fn lower_filed(&self, mem: &mut Mem) {
-        self.lower_where(mem, |at| self.boot.binary_search(&at).is_err());
-    }
-
-    fn lower_where(&self, mem: &mut Mem, lowered: impl Fn(u32) -> bool) {
-        for (&at, r) in self.records.borrow().iter().filter(|(at, _)| lowered(**at)) {
+        for (&at, r) in self.records.borrow().iter() {
             for (k, &w) in r.iter().enumerate() {
                 let word = at + 4 * k as u32;
                 if mem.u32(word) != w {
@@ -262,10 +262,17 @@ impl CellLinks {
         }
     }
 
-    /// The byte ranges the boot filed, named: the typed state's alone from the end of boot.
+    /// The byte ranges of every registered record, named: the typed state's alone from its registration (the boot's
+    /// filed ones from the end of boot, those filed after from their filing).
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
-        let name = |at| if self.listed.binary_search(&at).is_ok() { "cell link" } else { "cell list" };
-        self.boot.iter().map(|&at| (at..at + 4 * WORDS, name(at).to_string())).collect()
+        let mut at: Vec<u32> = self.records.borrow().keys().copied().collect();
+        at.sort_unstable();
+        at.into_iter()
+            .map(|at| {
+                let name = if self.is_cell(at) { "cell list" } else { "cell link" };
+                (at..at + 4 * WORDS, name.to_string())
+            })
+            .collect()
     }
 
     /// Every record that can be held: each known block's heads and each link listed at the lift, and those written

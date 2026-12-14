@@ -100,14 +100,14 @@ impl CellTable {
         grid: u32,
         x: f32,
         y: f32,
-        built: impl FnOnce(u32),
+        built: impl FnOnce(u32, &Mem),
     ) -> Option<u32> {
         Some(match self.link_at(grid, x, y)? {
             CellLink::Link(link) => link,
             CellLink::Empty(twin) => {
                 let block = new_link_block(host, mem);
                 self.slots.borrow_mut().insert(twin.cell, (block, true));
-                built(block);
+                built(block, mem);
                 block.wrapping_add(twin.sub_cell.wrapping_mul(0x10) as u32)
             }
         })

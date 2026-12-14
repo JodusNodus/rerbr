@@ -74,13 +74,6 @@ impl Typed {
         Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities, air: NgpAir::lift(mem) }
     }
 
-    /// Writes the car's and the entities' state that is not retired back to the image (the stage's is never
-    /// written). A subsystem retired from the image ([`Typed::retired`]) is not written: its typed copy is the only
-    /// copy.
-    pub fn lower(&self, mem: &mut Mem) {
-        self.car.lower(mem, &self.entities);
-    }
-
     /// Like [`Typed::lower`], with the struts', the drive's, the engine's and the car's own words too: at boot
     /// construction only, where the image is still being built frame by frame (`Runner::construct`'s scoped frames) and
     /// later frames read the words earlier ones wrote there. Never after retirement.
@@ -197,16 +190,7 @@ impl CarTyped {
         }
     }
 
-    /// Writes the car's typed state back to the image where it is not the only copy: the collision's heap event
-    /// words and the cell links filed after the boot. Every subsystem's other words are the only copy ([`CarTyped::retired`]);
-    /// the frame record lays the car's and the wheels' over ([`CarTyped::image_words`]). The wheels' probe world words
-    /// (ray blocks, world hub, axle across, probe direction, hub velocity, carcass edges) are not owned and stay on
-    /// the image: the probe's callees use them at their wheel addresses.
-    pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
-        self.collision.lower(mem, entities);
-    }
-
-    /// [`CarTyped::lower`] plus the retired words the boot reads back (all but the VCU's and the tyres'), at
+    /// The retired words the boot reads back (all but the VCU's and the tyres'), at
     /// boot construction only (see [`Typed::lower_boot`]).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower_boot(mem);

@@ -338,17 +338,14 @@ impl Runner {
     }
 
     /// Lowers the held typed state into the image where it changed since the last lower, and drops it (the stage's
-    /// stays as it is): the next step lifts again.
+    /// stays as it is): the next step lifts again. At boot (`boot`) the retired words are written back for the
+    /// construction frames; after it nothing is lowered (every held word is retired, its typed copy the only one).
     pub(crate) fn lower_typed(&self, boot: bool) {
         #[cfg(feature = "poison")]
         self.poisoned.borrow_mut().take();
         if let Some(typed) = self.held.borrow_mut().take() {
-            if self.stale.get() {
-                if boot {
-                    typed.lower_boot(&mut self.raw.clone());
-                } else {
-                    typed.lower(&mut self.raw.clone());
-                }
+            if boot && self.stale.get() {
+                typed.lower_boot(&mut self.raw.clone());
             }
         }
         self.set_stale(false);
@@ -443,9 +440,8 @@ impl Runner {
     #[inline(never)]
     fn lower_held(&self) {
         assert_eq!(self.run_depth.load(Ordering::Relaxed), 0, "the image is lowered between steps only");
-        if let Some(typed) = self.held.borrow().as_ref() {
-            typed.lower(&mut self.raw.clone());
-        }
+        // Nothing is lowered between steps any more: every held word is retired (its typed copy the only one),
+        // so only the staleness flag clears.
         self.set_stale(false);
     }
 
