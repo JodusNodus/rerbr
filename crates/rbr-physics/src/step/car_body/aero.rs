@@ -49,7 +49,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         moment_sum: solid_f32(host, m, car + 0x310),
     };
     let model = host.models().and_then(|m| m.aero()).map(|model| {
-        let cd_area = m.drag_coefficient(car) * m.frontal_area(car);
+        let cd_area = super::on_car_in(host, m, |s| s.drag_coefficient(car) * s.frontal_area(car));
         model.factors(i.speed, read_car(host, m, car, car_slot::speed), i.front + i.rear, cd_area)
     });
     if let Some((front, rear, _)) = model {
