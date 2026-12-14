@@ -92,7 +92,9 @@ impl State<'_> {
         self.held
             .and_then(|t| {
                 let tyres = t.car.tyres.borrow();
-                tyres.id_of(scratch).map(|id| tyres.frame(&self.mem, id))
+                tyres.id_of(scratch).map(|id| {
+                    tyres.frame(&self.mem, id, t.car.wheels.read(wheel, crate::wheel::layout::slot::wheel_angle))
+                })
             })
             .unwrap_or_else(|| frame_of(&self.mem, scratch))
     }

@@ -40,7 +40,7 @@ pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp,
 /// `E43Vf5C`, `E43Vf6C`, `M3B5B0`, `M3DD30`), returning `Some(eax)`. Returns `None` for any other target.
 pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, wheel: u32, args: &[u32]) -> Option<u32> {
     match target {
-        E43VF5C => Some(forward_to_car_and_clear_at(host, mem, wheel)),
+        E43VF5C => Some(forward_to_car_and_clear_at(host, mem, sp, wheel)),
         E43VF58 => Some(hook_at(host, mem, sp, wheel, args[0])),
         M3B5B0 => Some(refresh_solid_at(host, mem, wheel)),
         M3DD30 => {
@@ -137,23 +137,27 @@ pub(crate) fn wheel_speeds(host: &dyn Host, mem: &Mem, car: u32) -> [f32; 4] {
 struct Calls<'a> {
     mem: Mem,
     host: &'a dyn Host,
+    /// Below the call's frame, where a sum is staged for a slot that reads it at an address.
+    scratch: u32,
 }
 
 impl CarSlotCalls for Calls<'_> {
-    fn accumulate_force(&mut self, car: u32, p: u32) {
-        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, p);
+    fn accumulate_force(&mut self, car: u32, v: Vec4) {
+        v.store(&mut self.mem, self.scratch);
+        crate::step::entities::dispatch::apply_force(self.host, &mut self.mem, car, self.scratch);
     }
 
-    fn accumulate_scratch(&mut self, car: u32, p: u32) {
-        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, p);
+    fn accumulate_scratch(&mut self, car: u32, v: Vec4) {
+        v.store(&mut self.mem, self.scratch);
+        crate::step::entities::dispatch::apply_torque(self.host, &mut self.mem, car, self.scratch);
     }
 }
 
 /// `CWheel::E43Vf5C` (0x539a90): the car's slots 28 and 29 with `this+0x9f0` and `this+0xa00`, then the two blocks
 /// cleared; returns `this+0xa00`. The car word (`this+0x44`, the wheel's held parent) through the wheel's store.
-pub(crate) fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+pub(crate) fn forward_to_car_and_clear_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32) -> u32 {
     host.ran_direct();
-    let mut calls = Calls { mem: mem.clone(), host };
+    let mut calls = Calls { mem: mem.clone(), host, scratch: sp.wrapping_sub(SCRATCH_BELOW_ESP) };
     on_wheel_store(host, mem, |m| layout::forward_to_car_and_clear(&mut calls, m, wheel));
     wheel.wrapping_add(0xA00)
 }

@@ -1420,8 +1420,19 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
                     continue;
                 }
                 probe_hits += 1;
-                let from = [0xdb0, 0xdb4, 0xdb8].map(|o| mem.f32(wheel + o));
-                let to = [0xdc0, 0xdc4, 0xdc8].map(|o| mem.f32(wheel + o));
+                // The probe's ray copies are typed wheel words (a step no longer lowers them).
+                let copies = runner.with_held(|held| {
+                    use rbr_physics::wheel::layout::slot;
+                    held.and_then(|t| {
+                        Some((
+                            t.car.wheels.read(wheel, slot::centre_ray_start)?,
+                            t.car.wheels.read(wheel, slot::centre_ray_end)?,
+                        ))
+                    })
+                });
+                let Some((from_v, to_v)) = copies else { continue };
+                let from = [from_v.x, from_v.y, from_v.z];
+                let to = [to_v.x, to_v.y, to_v.z];
                 let delta = std::array::from_fn(|i| to[i] - from[i]);
                 let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
                 if len.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
@@ -1502,8 +1513,22 @@ fn ground_drive(
             if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
                 continue;
             }
-            let from = [0xdb0, 0xdb4, 0xdb8].map(|o| mem.f32(wheel + o));
-            let to = [0xdc0, 0xdc4, 0xdc8].map(|o| mem.f32(wheel + o));
+            // The probe's ray copies are typed wheel words (a step no longer lowers them).
+            let copies = playback.runner.with_held(|held| {
+                use rbr_physics::wheel::layout::slot;
+                held.and_then(|t| {
+                    Some((
+                        t.car.wheels.read(wheel, slot::centre_ray_start)?,
+                        t.car.wheels.read(wheel, slot::centre_ray_end)?,
+                    ))
+                })
+            });
+            let (from_v, to_v) = match copies {
+                Some((from, to)) => (from, to),
+                None => continue,
+            };
+            let from = [from_v.x, from_v.y, from_v.z];
+            let to = [to_v.x, to_v.y, to_v.z];
             let delta = std::array::from_fn(|i| to[i] - from[i]);
             let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
             if len > 0.0 && delta.iter().all(|v| v.is_finite()) {

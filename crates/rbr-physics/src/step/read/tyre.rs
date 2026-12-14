@@ -83,8 +83,12 @@ pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {
 /// Each wheel's first material tag as the last probe blend left it (`CWheel::Unk9900`'s stored first tag);
 /// `None` for a wheel not built.
 pub fn wheel_surface_tags(runner: &Runner) -> [Option<u32>; 4] {
-    use crate::wheel::layout::LAST_TAG_1;
-    state(runner, |s| s.wheels().map(|wheel| (wheel != 0).then(|| s.mem.u32(wheel + LAST_TAG_1))))
+    use crate::wheel::layout::{slot as wheel_slot, WheelStore};
+    state(runner, |s| {
+        let wheels = s.wheels();
+        let view = s.wheel_view();
+        wheels.map(|wheel| (wheel != 0).then(|| view.get(wheel, wheel_slot::last_tags)[0]))
+    })
 }
 
 /// Each wheel's spin rate the step stores (rad/s, the drive's word at `+0xa50`); 0 for a wheel not built.

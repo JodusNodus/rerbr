@@ -182,31 +182,30 @@ impl CarTyped {
         }
     }
 
-    /// Writes every typed subsystem's state back to the image, except an unlowered subsystem's (the struts',
-    /// VCU's, drive's, engine's, tyres' and the car's own: their typed state is the only copy; the boot image
-    /// keeps its boot words and the frame record lays their words over from the typed state; `tyre_probe_image`
-    /// lowers the tyres for a capture, and the drive's and engine's per-call path lowers per access).
+    /// Writes the car's typed state that is not yet retired back to the image: the collision's. Every other
+    /// subsystem's typed state is the only copy ([`CarTyped::retired`]); the frame record lays their words over
+    /// ([`CarTyped::image_words`]). The wheels' probe world words (ray blocks, world hub, axle across, probe
+    /// direction, hub velocity, carcass edges) are not owned and stay on the image: the probe's callees use
+    /// them at their wheel addresses.
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
-        self.wheels.lower(mem);
         self.collision.lower(mem, entities);
     }
 
-    /// [`CarTyped::lower`] with the struts', the drive's, the engine's and the car's own words too, at boot
-    /// construction only (see [`Typed::lower_boot`]; the VCU and tyres are not boot-lowered, as in `lower`).
+    /// [`CarTyped::lower`] plus the retired subsystems the boot reads back (all but the VCU and the tyres), at
+    /// boot construction only (see [`Typed::lower_boot`]).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower_boot(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
         self.own.lower(mem);
+        self.wheels.lower(mem);
         self.lower(mem, entities);
     }
 
-    /// The byte ranges retired from the image, named: the unlowered subsystems' owned words (the struts',
-    /// the VCU's, the tyres', the drive's, the engine's and the car's own; their typed copies are the only copy, `lower`
-    /// does not write them and the `poison` gate keeps their image words poisoned permanently from the end
-    /// of boot). Two documented exceptions read or write them behind the gate, never through it: the frame
-    /// record's span read (`Runner::frame_record_image`, words laid over from here) and the tyre lab's
-    /// footprint capture (`tyre_probe_image`, which lowers the tyres explicitly for complete bytes).
+    /// The byte ranges retired from the image, named: every subsystem's owned words but the collision's. Their
+    /// typed copies are the only copy and, under `poison`, their image words panic on any access from the end of
+    /// boot. Two documented exceptions read or write them behind the gate: the frame record's span read
+    /// (`Runner::frame_record_image`) and the tyre lab's footprint capture (`tyre_probe_image`).
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = self.struts.borrow().owned();
         retired.extend(self.vcu.owned());
@@ -214,15 +213,16 @@ impl CarTyped {
         retired.extend(self.engine.owned());
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
+        retired.extend(self.wheels.owned());
         retired
     }
 
-    /// Every unlowered subsystem's owned words at their image addresses, for the frame record's lay-over
-    /// (`step::read::frame_bytes`): the struts', the VCU's, the tyres' state words, the drive's, the engine's
-    /// and the car's own (the VCU, drive and engine where theirs are the car's at `car`).
+    /// Every retired subsystem's owned words at their image addresses, for the frame record's lay-over
+    /// (`step::read::frame_bytes`; the VCU, drive, engine and own state where theirs are the car's at `car`).
     pub fn image_words(&self, car: u32) -> Vec<(u32, u32)> {
         use crate::car_body::layout::{drive_at, engine_at, scratch_at};
         let mut words = self.struts.borrow().image_words();
+        words.extend(self.wheels.image_words());
         if self.vcu.is(scratch_at(car)) {
             words.extend(self.vcu.image_words());
         }

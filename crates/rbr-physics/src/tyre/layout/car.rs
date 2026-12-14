@@ -23,7 +23,7 @@ const WHEEL_CAR: u32 = 0x7f4;
 pub fn on_tyre<T>(typed: &Typed, mem: &mut Mem, scratch: u32, run: impl FnOnce(&mut TyreView, TyreId) -> T) -> T {
     let mut tyres = typed.car.tyres.borrow_mut();
     let id = tyres.id_of(scratch).unwrap_or_else(|| panic!("the tyre at {scratch:#x} is not the car's"));
-    run(&mut tyres.view(mem).with_defs(Some(&typed.defs)), id)
+    run(&mut tyres.view(mem).with_defs(Some(&typed.defs)).with_wheels(Some(&typed.car.wheels)), id)
 }
 
 /// `read` of the held tyre whose scratch is at `scratch`, as the step left it so far.

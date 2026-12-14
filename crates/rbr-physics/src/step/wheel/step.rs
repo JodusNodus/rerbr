@@ -13,9 +13,7 @@ use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use crate::tyre::tyres::TyreId;
 use crate::wheel::layout::{self, BlendCalls, CarXform, StrutCalls, WheelTuning};
-use crate::wheel::layout::{
-    BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX,
-};
+use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCRATCH, WHEEL_INDEX};
 
 use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
@@ -208,7 +206,8 @@ impl layout::GroundCalls for Ground<'_> {
         self.host.ran_direct();
         // The binding's out words below its return slot, where `BlendTable` stages the coefficients.
         let mut calls = DirectBlends { host: self.host, mem: self.mem.clone(), out: self.sp - SCRATCH_BELOW_ESP };
-        layout::blend_tags(&mut calls, &mut self.mem, wheel, x, y, z);
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z));
     }
 
     fn load_binary(&mut self, to: u32, data: u32) {
@@ -259,7 +258,7 @@ impl Step<'_> {
         let mut tyres = typed.car.tyres.borrow_mut();
         let id = tyres.id_of(scratch).expect(HELD);
         self.host.ran_direct();
-        run(&mut tyres.view(&self.mem).with_defs(Some(&typed.defs)), id)
+        run(&mut tyres.view(&self.mem).with_defs(Some(&typed.defs)).with_wheels(Some(&typed.car.wheels)), id)
     }
 
     /// `run` on the held drive of the car at `car` (`CCar::Fwd6DB0`, `Fwd6DD0` and `Fwd43C0` forward to it), counted
@@ -370,13 +369,9 @@ impl layout::StepCalls for Step<'_> {
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
         self.host.ran_direct();
         let f = self.scratch;
-        let (a, b) = (this + NEG_KNUCKLE_Z, f + 0x1C0);
-        // The knuckle's three lanes on the held solid, as the binding reads them.
-        let v = Vec3 {
-            x: crate::step::rigid_body::solid_f32(self.host, &self.mem, a),
-            y: crate::step::rigid_body::solid_f32(self.host, &self.mem, a + 4),
-            z: crate::step::rigid_body::solid_f32(self.host, &self.mem, a + 8),
-        };
+        let b = f + 0x1C0;
+        // The knuckle's three lanes: the held wheel's typed value, as the binding reads them.
+        let v = super::read_wheel(self.host, &self.mem, this, wheel_slot::neg_knuckle_z).xyz();
         let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
         let w = car_transform::to_world(&mut walk, &self.mem, car, v);
         // Three lanes written, the fourth untouched, as the binding leaves it; its word at `f + 0x1CC` is never
@@ -512,9 +507,10 @@ impl layout::StepCalls for Step<'_> {
         let payload = self.scratch + 0x1E0;
         normal.store(&mut self.mem, payload + 0x40);
         self.mem.set_u32(payload, self.mem.u32(this + WHEEL_INDEX));
-        self.mem.set_u32(payload + 0xA0, self.mem.u32(this + LAST_TAG_1));
-        self.mem.set_u32(payload + 0xA4, self.mem.u32(this + LAST_TAG_2));
-        self.mem.set_u32(payload + 0xA8, self.mem.u32(this + LAST_WEIGHT));
+        let tags = super::read_wheel(self.host, &self.mem, this, wheel_slot::last_tags);
+        self.mem.set_u32(payload + 0xA0, tags[0]);
+        self.mem.set_u32(payload + 0xA4, tags[1]);
+        self.mem.set_u32(payload + 0xA8, tags[2]);
         self.host.ran_direct();
         self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
     }
@@ -646,7 +642,7 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {
-                let surface = layout::surface_classes(mem, scratch);
+                let surface = layout::surface_classes_typed(Some(&typed.car.wheels), mem, scratch);
                 m.with_tyre(scratch, surface, |model| tyres::step_typed(&typed, mem, scratch, &args, &thermal, model))
             }
             None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None),

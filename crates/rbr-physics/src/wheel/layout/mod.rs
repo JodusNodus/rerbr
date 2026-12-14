@@ -16,7 +16,8 @@ mod typed;
 mod wheel_calls;
 
 pub use copy_and_emit::{
-    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, table_lerp_pair, DefCopyCalls, Ported,
+    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, surface_classes_typed, table_lerp_pair,
+    DefCopyCalls, Ported,
 };
 pub use ctors::{
     clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,

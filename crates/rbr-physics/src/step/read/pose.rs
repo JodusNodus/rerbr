@@ -1,8 +1,8 @@
 //! The car's and wheels' poses as the contract reads them (`rerbr_car_contract::{CarPose, WheelPose}`): from the
-//! held typed state where it holds the word (the car and wheel solids' pose words), else from the image words the
-//! typed state does not hold (the wheel's axle, angle and strut travel, whose values stay in the image,
-//! `wheel::layout::typed`). Bit-identical to the recording parse (`rbr_recording::pose` over `frame_bytes`): the
-//! same words, and `hub_offset` 0 as a recording carries none (the real offsets are [`hub_offsets`](super::hub_offsets)).
+//! held typed state where it holds the word (the car and wheel solids' pose words and the wheel's axle, angle
+//! and strut travel), else from the image (`wheel::layout::typed`). Bit-identical to the recording parse
+//! (`rbr_recording::pose` over `frame_bytes`): the same words, and `hub_offset` 0 as a recording carries none
+//! (the real offsets are [`hub_offsets`](super::hub_offsets)).
 
 use rerbr_car_contract::{CarPose, WheelPose};
 
@@ -21,10 +21,19 @@ pub fn car_pose(runner: &Runner) -> CarPose {
 /// parses to.
 pub fn wheel_poses(runner: &Runner) -> [WheelPose; 4] {
     use crate::rigid_body::layout::{ORIENTATION, POSITION};
-    use crate::wheel::layout::{AXLE, STRUT_LENGTH, WHEEL_ANGLE};
+    use crate::wheel::layout::{slot as wheel_slot, WheelStore};
     state(runner, |s| {
         let floats = |at: u32, n: usize| -> Vec<f32> { (0..n).map(|k| s.solid_f32(at + 4 * k as u32)).collect() };
-        s.wheels().map(|wheel| {
+        // The solids' words first (the wheel store below borrows the state mutably).
+        let solids: [(u32, Vec<f32>, Vec<f32>); 4] = s.wheels().map(|wheel| {
+            if wheel == 0 {
+                (wheel, Vec::new(), Vec::new())
+            } else {
+                (wheel, floats(wheel + POSITION, 3), floats(wheel + ORIENTATION, 4))
+            }
+        });
+        let view = s.wheel_view();
+        solids.map(|(wheel, anchor, orientation)| {
             if wheel == 0 {
                 return WheelPose {
                     anchor: [0.0; 3],
@@ -35,16 +44,14 @@ pub fn wheel_poses(runner: &Runner) -> [WheelPose; 4] {
                     strut_travel: 0.0,
                 };
             }
-            let anchor = floats(wheel + POSITION, 3);
-            let orientation = floats(wheel + ORIENTATION, 4);
-            let axle = [0, 4, 8].map(|k| s.mem.f32(wheel + AXLE + k));
+            let axle = view.get(wheel, wheel_slot::axle);
             WheelPose {
                 anchor: [anchor[0], anchor[1], anchor[2]],
                 orientation: [orientation[0], orientation[1], orientation[2], orientation[3]],
-                axle,
+                axle: [axle.x, axle.y, axle.z],
                 hub_offset: 0.0,
-                roll: s.mem.f32(wheel + WHEEL_ANGLE),
-                strut_travel: s.mem.f32(wheel + STRUT_LENGTH),
+                roll: view.get(wheel, wheel_slot::wheel_angle),
+                strut_travel: view.get(wheel, wheel_slot::strut_length),
             }
         })
     })

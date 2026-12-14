@@ -165,6 +165,10 @@ pub trait CarStore: SolidWords {
     fn set_grid_pushed(&mut self, car: u32, pushed: bool);
     /// Whether wheel `i` is in contact with the ground (nonzero), as the step counts the wheels that are on.
     fn wheel_contact(&self, car: u32, i: u32) -> u32;
+    /// The angle of the wheel at `wheel` (its typed state's while held), read by the car's snapshot.
+    fn wheel_angle(&self, wheel: u32) -> f32;
+    /// The strut travel of the wheel at `wheel` (its typed state's while held), read by the car's snapshot.
+    fn wheel_travel(&self, wheel: u32) -> f32;
     /// The time the car has been in contact with the wall, s.
     fn wall_contact(&self, car: u32) -> f32;
     fn set_wall_contact(&mut self, car: u32, v: f32);

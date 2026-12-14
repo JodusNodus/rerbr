@@ -87,7 +87,7 @@ pub fn finish_step(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
 pub fn force_input(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::Wheel) => {
-            crate::step::wheel::forward_to_car_and_clear_at(host, mem, entity);
+            crate::step::wheel::forward_to_car_and_clear_at(host, mem, call_sp, entity);
         }
         Kind::Body(Body::CarBody) | Kind::World(_) => {
             walk_at(host, mem, call_sp, entity, EntityWalk::Gated(ChildCall::Force));

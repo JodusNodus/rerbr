@@ -148,6 +148,14 @@ pub trait CarFields: CoreFields {
     fn set_field<T: Value>(&mut self, car: u32, slot: Slot<T>, value: T);
     /// The ground flag of the wheel at `wheel` (the wheel's typed state's).
     fn wheel_on_ground(&self, wheel: u32) -> u32;
+    /// The wheel angle of the wheel at `wheel` (the wheel's typed state's), read by the car's snapshot.
+    fn wheel_angle(&self, wheel: u32) -> f32 {
+        self.f32(wheel + wheel_slot::wheel_angle.at)
+    }
+    /// The strut travel of the wheel at `wheel` (the wheel's typed state's), read by the car's snapshot.
+    fn wheel_travel(&self, wheel: u32) -> f32 {
+        self.f32(wheel + wheel_slot::strut_length.at)
+    }
     /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's where it holds
     /// the word, `CarView`).
     #[inline]
@@ -354,6 +362,20 @@ impl CarFields for CarView<'_> {
     fn wheel_on_ground(&self, wheel: u32) -> u32 {
         let on_ground = wheel_slot::on_ground;
         self.wheels.and_then(|w| w.read(wheel, on_ground)).unwrap_or_else(|| self.mem.u32(wheel + on_ground.at))
+    }
+
+    #[inline]
+    fn wheel_angle(&self, wheel: u32) -> f32 {
+        self.wheels
+            .and_then(|w| w.read(wheel, wheel_slot::wheel_angle))
+            .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::wheel_angle.at))
+    }
+
+    #[inline]
+    fn wheel_travel(&self, wheel: u32) -> f32 {
+        self.wheels
+            .and_then(|w| w.read(wheel, wheel_slot::strut_length))
+            .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::strut_length.at))
     }
 
     #[inline]

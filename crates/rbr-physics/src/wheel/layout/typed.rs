@@ -65,7 +65,13 @@ wheel_state! {
         /// The dirty words of the reals of the wheel's angle (`+0x5a0`) and the strut's length (`+0x5b0`), whose
         /// values stay in the image; `SetDirty` sets them ([`CarWheels::set_dirty`]).
         wheel_angle_dirty @ 0x5A8: u32,
+        /// The wheel angle's value (`+0x5ac`), read by name at its address by the tyre step (its contact
+        /// angle) and the car's snapshot; see `TyreView::load_frame`, `CarFields::wheel_angle`.
+        wheel_angle @ 0x5AC: f32,
         strut_length_dirty @ 0x5B8: u32,
+        /// The strut's travel (`+0x5bc`), read at its address by the car's snapshot and the posed
+        /// readers (`CarFields::wheel_travel`, the pose and the telemetry).
+        strut_length @ 0x5BC: f32,
         /// The dirty word of the real at `+0x5c0` and its value, the strut's velocity.
         strut_velocity_dirty @ 0x5C8: u32,
         strut_velocity @ 0x5CC: f32,
@@ -79,18 +85,32 @@ wheel_state! {
         /// The inclined axle and its side vector (`M3AB00`).
         inclined_axle @ 0x600: Vec4,
         inclined_side @ 0x610: Vec4,
+        /// The knuckle's third axis, negated (`+0x990`; `refresh_pose::NEG_KNUCKLE_Z`): the step's split
+        /// direction, read at its address by the step's to-world call.
+        neg_knuckle_z @ 0x990: Vec4,
         /// The refresh's strut direction, wishbone tip, inverse moment arm and rack, and drive axle direction.
         strut_dir @ 0x9A0: Vec4,
         tip @ 0x9B0: Vec4,
         inv_arm @ 0x9C0: f32,
         inv_rack @ 0x9C4: f32,
         drive_axle_dir @ 0x9D0: Vec4,
+        /// The wheel axle, the rotation's first row (`+0x9e0`; `fields::AXLE`): stored in three lanes by the
+        /// refresh (lane 3 keeps its value), read by the spin cross and the pose.
+        axle @ 0x9E0: Vec4,
+        /// The force and torque sums the step accumulates for the car (`+0x9f0`, `+0xa00`) and the word
+        /// after them (`+0xa10`): `E43Vf5C` forwards the sums to the car's slots and clears them.
+        car_force @ 0x9F0: Vec4,
+        car_scratch @ 0xA00: Vec4,
+        car_scratch_word @ 0xA10: u32,
         /// The spin rate the step stores (the drive's).
         spin_rate @ 0xA50: f32,
         /// The world axle across the probe direction (the probe's, lanes 0 to 2).
         frame_axis @ 0xA90: Vec4,
         /// The contact distance (the probe's).
         speed_scale @ 0xAA0: f32,
+        /// The last tag blend's two tags and weight (`+0xc04..+0xc10`; `fields::LAST_TAG_1`): the step's
+        /// debug words, the emitted particle payload and the surface classes read them at their addresses.
+        last_tags @ 0xC04: [u32; 3],
         /// The steering walk's output (`M3AEF0`).
         walk_out @ 0xC10: Vec4,
         /// The two sector values (`Unk96e0`).
@@ -207,6 +227,9 @@ impl CarWheels {
             );
             let wheel = Wheel {
                 deformed_top_mount,
+                strut_length: input.travel,
+                neg_knuckle_z: frame.neg_knuckle_z,
+                axle: Vec4 { x: axle[0], y: axle[1], z: axle[2], w: 0.0 },
                 strut_length_dirty: 1,
                 steering_rod_dirty: 1,
                 steering_rod_length: geometry.steering_rod_length,
@@ -239,10 +262,27 @@ impl CarWheels {
         CarWheels { wheels: pointers.map(|at| (at != 0).then(|| (at, RefCell::new(Wheel::lift(mem, at))))) }
     }
 
-    /// Writes every wheel's state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
+    /// Every wheel's owned words at their image addresses, in table order: the one mapping behind
+    /// [`CarWheels::lower`] and the frame record's overlay (the words inside the recorded `0xa00` bytes).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
         for (at, wheel) in self.wheels.iter().flatten() {
-            wheel.borrow().lower(mem, *at);
+            let wheel = wheel.borrow();
+            for f in Wheel::FIELDS {
+                for off in (f.at..f.at + f.len).step_by(4) {
+                    let word = wheel.word_of(off).unwrap_or_else(|| panic!("Wheel +{off:#x} holds no whole word"));
+                    out.push((at + off, word));
+                }
+            }
+        }
+        out
+    }
+
+    /// Writes every wheel's state back to the image: the boot image and the per-call path only (a step never
+    /// lowers the wheels; the frame record lays their words over from [`CarWheels::image_words`]).
+    pub fn lower(&self, mem: &mut Mem) {
+        for (at, word) in self.image_words() {
+            mem.set_u32(at, word);
         }
     }
 
@@ -407,6 +447,13 @@ impl WheelStore for WheelView<'_> {
         })
     }
 
+    /// The wheel angle (`this+0x5ac`): the held wheel's typed value while held (the default reads the image's,
+    /// which a step no longer lowers), else the image's.
+    #[inline]
+    fn load_angle(&self, this: u32) -> f32 {
+        self.get(this, slot::wheel_angle)
+    }
+
     #[inline]
     fn load_carcass_width(&self, this: u32) -> f32 {
         let tyre_def = self.tyre_def(this);
@@ -436,6 +483,14 @@ mod tests {
         for (at, named) in [
             (slot::deformed_top_mount.at, DEFORMED_TOP_MOUNT),
             (slot::wheel_angle_dirty.at, WHEEL_ANGLE_TWEAK + DIRTY),
+            (slot::wheel_angle.at, WHEEL_ANGLE),
+            (slot::strut_length.at, STRUT_LENGTH),
+            (slot::neg_knuckle_z.at, super::super::refresh_pose::NEG_KNUCKLE_Z),
+            (slot::axle.at, AXLE),
+            (slot::car_force.at, CAR_FORCE),
+            (slot::car_scratch.at, CAR_SCRATCH),
+            (slot::car_scratch_word.at, CAR_SCRATCH_WORD),
+            (slot::last_tags.at, LAST_TAG_1),
             (slot::strut_length_dirty.at, STRUT_TWEAK + DIRTY),
             (slot::strut_velocity_dirty.at, STRUT_VEL_TWEAK + DIRTY),
             (slot::strut_velocity.at, STRUT_VEL),
@@ -474,7 +529,7 @@ mod tests {
             assert_eq!(at, named);
         }
         // The pointers, the strut and the tyre scratch are not owned.
-        for at in [DEF, XFORM_CAR, DAMAGE, CAR, WHEEL_INDEX, STRUT, TYRE_SCRATCH, STRUT_LENGTH, WHEEL_ANGLE] {
+        for at in [DEF, XFORM_CAR, DAMAGE, CAR, WHEEL_INDEX, STRUT, TYRE_SCRATCH] {
             assert!(Wheel::field_at(at).is_none(), "{at:#x}");
         }
     }

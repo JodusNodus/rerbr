@@ -415,18 +415,19 @@ impl TyreImage {
         setup_at(mem, self.def)
     }
 
-    /// The frame of the tyre whose state is `tyre`: its setup and the contact angle from the image.
-    pub fn frame(&self, mem: &Mem, tyre: &Tyre) -> Frame {
-        self.frame_with(mem, tyre, self.setup(mem))
+    /// The frame of the tyre whose state is `tyre`: its setup from the image and the contact angle `angle`, the
+    /// image's where the wheel's typed angle is not held.
+    pub fn frame(&self, mem: &Mem, tyre: &Tyre, angle: Option<f32>) -> Frame {
+        self.frame_with(mem, tyre, self.setup(mem), angle)
     }
 
-    /// The frame of the tyre whose state is `tyre` with `setup`, the contact angle from the image.
-    fn frame_with(&self, mem: &Mem, tyre: &Tyre, setup: Setup) -> Frame {
+    /// The frame of the tyre whose state is `tyre` with `setup` and the contact angle `angle` (else the image's).
+    fn frame_with(&self, mem: &Mem, tyre: &Tyre, setup: Setup, angle: Option<f32>) -> Frame {
         Frame {
             scratch: tyre.scratch,
             state: tyre.state,
             setup,
-            contact_angle: mem.f32(self.record + RECORD_CONTACT_ANGLE),
+            contact_angle: angle.unwrap_or_else(|| mem.f32(self.record + RECORD_CONTACT_ANGLE)),
         }
     }
 
@@ -630,7 +631,7 @@ impl TyreDef {
 /// The frame of the tyre whose scratch is at `scratch`, read from the image: for the readers between steps.
 pub fn frame_of(mem: &Mem, scratch: u32) -> Frame {
     let image = TyreImage::of(mem, scratch);
-    image.frame(mem, &image.lift(mem))
+    image.frame(mem, &image.lift(mem), None)
 }
 
 /// Tyres in typed storage: where each lives in the image and its state, by slot ([`TyreId`]). A car's are by wheel
@@ -843,13 +844,13 @@ impl CarTyres {
     }
 
     /// The tyre in slot `id`'s frame.
-    pub fn frame(&self, mem: &Mem, id: TyreId) -> Frame {
-        self.images[id.0].expect("a tyre in its slot").frame(mem, self.tyres.get(id))
+    pub fn frame(&self, mem: &Mem, id: TyreId, angle: Option<f32>) -> Frame {
+        self.images[id.0].expect("a tyre in its slot").frame(mem, self.tyres.get(id), angle)
     }
 
     /// The tyres as a view: their state here, their setups, pointers and contact angles in `mem`.
     pub fn view<'a>(&'a mut self, mem: &'a Mem) -> TyreView<'a> {
-        TyreView { mem, images: &self.images, tyres: &mut self.tyres, defs: None }
+        TyreView { mem, images: &self.images, tyres: &mut self.tyres, defs: None, wheels: None }
     }
 
     /// Every owned byte range, named by its wheel slot and part.
@@ -870,18 +871,25 @@ pub fn with_tyre<T>(mem: &mut Mem, scratch: u32, run: impl FnOnce(&mut TyreView,
 }
 
 /// Tyres in typed storage as a view: the state in [`CarTyres`], the setups the step's typed definitions hold
-/// ([`TyreView::with_defs`]); the other setups, the pointers and the wheels' contact angles read from the image.
+/// ([`TyreView::with_defs`]) and the wheels the step holds ([`TyreView::with_wheels`]); the other setups, the
+/// pointers and a wheel the view does not hold read from the image.
 pub struct TyreView<'a> {
     mem: &'a Mem,
     images: &'a [Option<TyreImage>; 4],
     tyres: &'a mut Tyres,
     defs: Option<&'a Defs>,
+    wheels: Option<&'a crate::wheel::layout::CarWheels>,
 }
 
 impl<'a> TyreView<'a> {
     /// The view with the step's typed definitions (`None`: every setup on the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         TyreView { defs, ..self }
+    }
+
+    /// The view with the step's held wheels (`None`: every wheel's contact angle on the image).
+    pub fn with_wheels(self, wheels: Option<&'a crate::wheel::layout::CarWheels>) -> Self {
+        TyreView { wheels, ..self }
     }
 }
 
@@ -895,14 +903,16 @@ impl TyreView<'_> {
         self.defs?.tyre(self.image(tyre).def)
     }
 
-    /// The tyre's frame: its state, with its setup and the wheel's contact angle (read only).
+    /// The tyre's frame: its state, with its setup and the wheel's contact angle (read only: the held
+    /// wheel's typed angle where the view holds the wheels, else the image's).
     pub fn load_frame(&self, tyre: TyreId) -> Frame {
         let image = self.image(tyre);
         let setup = match self.held(tyre) {
             Some(def) => defs::checked(def.setup(self.mem, image.def), || image.setup(self.mem)),
             None => image.setup(self.mem),
         };
-        image.frame_with(self.mem, self.tyres.get(tyre), setup)
+        let angle = self.wheels.and_then(|w| w.read(image.record, crate::wheel::layout::slot::wheel_angle));
+        image.frame_with(self.mem, self.tyres.get(tyre), setup, angle)
     }
 
     /// Stores the frame's state (the setup and the contact angle are not written).

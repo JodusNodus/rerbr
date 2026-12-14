@@ -694,6 +694,14 @@ impl<S: CarFields> CarStore for S {
         std::array::from_fn(|i| self.word(wheel_list_at(car, i as u32)))
     }
 
+    fn wheel_angle(&self, wheel: u32) -> f32 {
+        CarFields::wheel_angle(self, wheel)
+    }
+
+    fn wheel_travel(&self, wheel: u32) -> f32 {
+        CarFields::wheel_travel(self, wheel)
+    }
+
     /// The wheels' rim speeds (|ωR|, m/s): each wheel's speed scale (+0xaa0) times its spin rate (+0xa50).
     fn wheel_speeds(&self, car: u32) -> [f32; 4] {
         use crate::wheel::layout::{SPEED_SCALE, SPIN_RATE};
