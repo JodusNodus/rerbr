@@ -116,6 +116,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
                         .borrow()
                         .wear_word(handler + at)
                         .or_else(|| t.car.struts.borrow().fade_word(handler + at))
+                        .or_else(|| t.damage_options.borrow().word(handler + at))
                 })
                 .unwrap_or_else(|| s.mem.u32(handler + at))
         })
