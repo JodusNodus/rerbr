@@ -102,14 +102,26 @@ pub struct EngineTyped {
 /// (`+0x4`), stage and load terms, `first_gate` health (`+0x58`/`+0x5c`) and `rev_gate` alive word
 /// (`+0x74`). Held by value on `Typed` beside the engine's typed state, so a snapshot clones it; the
 /// engine's and the car's views serve its range from here and every other word as before.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DamageOptions {
     base: u32,
     words: [u32; 30],
+    /// The drive's damage block (`DriveObjects::damage`, the handler's at its `+0x3a18`): the diff
+    /// enables the handler's `fail_differential` clears, the released word and the `DriveDamage`
+    /// fields, held beside the engine block. The gear scales (`+0x48..+0x70`) are not held here (the
+    /// drive view's word path reads them).
+    drive_base: u32,
+    drive_words: [u32; 37],
     /// The RNG seed storage the block's first word points at (the handler's `DAMAGE_SEED` word, stepped
     /// by its functors and read by the engine's roll): address and value.
     seed_at: u32,
     seed: u32,
+}
+
+impl Default for DamageOptions {
+    fn default() -> Self {
+        DamageOptions { base: 0, words: [0; 30], drive_base: 0, drive_words: [0; 37], seed_at: 0, seed: 0 }
+    }
 }
 
 impl DamageOptions {
@@ -117,7 +129,7 @@ impl DamageOptions {
     pub const SIZE: u32 = 0x78;
 
     /// The block at `base` as the boot image holds it (empty where there is no engine).
-    pub fn lift(mem: &Mem, base: u32) -> Self {
+    pub fn lift(mem: &Mem, base: u32, drive_base: u32) -> Self {
         let mut words = [0u32; 30];
         let (seed_at, seed) = if base != 0 {
             words = std::array::from_fn(|k| mem.u32(base + 4 * k as u32));
@@ -126,7 +138,9 @@ impl DamageOptions {
         } else {
             (0, 0)
         };
-        DamageOptions { base, words, seed_at, seed }
+        let drive_words =
+            if drive_base != 0 { std::array::from_fn(|k| mem.u32(drive_base + 4 * k as u32)) } else { [0; 37] };
+        DamageOptions { base, words, seed_at, seed, drive_base, drive_words }
     }
 
     /// The block's base address (0 without an engine).
@@ -140,9 +154,23 @@ impl DamageOptions {
         if self.seed_at != 0 && at == self.seed_at {
             return Some(self.seed);
         }
+        if let Some(word) = self.drive_word(at) {
+            return Some(word);
+        }
         let off = at.wrapping_sub(self.base);
         (self.base != 0 && (off as usize) < self.words.len() * 4 && off.is_multiple_of(4))
             .then(|| self.words[(off / 4) as usize])
+    }
+
+    /// The drive block's word at `at`, where it holds it (the gear scales' range is not held).
+    #[inline]
+    fn drive_word(&self, at: u32) -> Option<u32> {
+        let off = at.wrapping_sub(self.drive_base);
+        (self.drive_base != 0
+            && (off as usize) < self.drive_words.len() * 4
+            && off.is_multiple_of(4)
+            && !(0x48..0x70).contains(&off))
+        .then(|| self.drive_words[(off / 4) as usize])
     }
 
     /// Writes the aligned word at `at`; false where the block does not hold it.
@@ -152,6 +180,15 @@ impl DamageOptions {
             self.seed = value;
             return true;
         }
+        let doff = at.wrapping_sub(self.drive_base);
+        if self.drive_base != 0
+            && (doff as usize) < self.drive_words.len() * 4
+            && doff.is_multiple_of(4)
+            && !(0x48..0x70).contains(&doff)
+        {
+            self.drive_words[(doff / 4) as usize] = value;
+            return true;
+        }
         let off = at.wrapping_sub(self.base);
         if self.base != 0 && (off as usize) < self.words.len() * 4 && off.is_multiple_of(4) {
             self.words[(off / 4) as usize] = value;
@@ -159,6 +196,23 @@ impl DamageOptions {
         } else {
             false
         }
+    }
+
+    /// The blocks' byte ranges, named: retired from the image and held by the gate from the end of
+    /// boot (the drive block's gear-scale range is not retired: the drive view's word path reads it).
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        let mut retired = Vec::new();
+        if self.base != 0 {
+            retired.push((self.base..self.base + Self::SIZE, "damage options".to_string()));
+        }
+        if self.seed_at != 0 {
+            retired.push((self.seed_at..self.seed_at + 4, "damage seed".to_string()));
+        }
+        if self.drive_base != 0 {
+            retired.push((self.drive_base..self.drive_base + 0x48, "drive damage".to_string()));
+            retired.push((self.drive_base + 0x70..self.drive_base + 0x94, "drive damage".to_string()));
+        }
+        retired
     }
 
     /// The float at `at`, where the block holds it.
@@ -503,7 +557,8 @@ mod tests {
         mem.set_u32(OPTIONS, SEED_AT);
         mem.set_f32(OPTIONS + 0x58, 1.5);
         mem.set_u32(SEED_AT, 77);
-        let mut held = DamageOptions::lift(&mem, OPTIONS);
+        mem.map(SEED_AT + 0x1000, &[0; 0x94]);
+        let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
         assert_eq!(held.word(OPTIONS + 0x58), Some(1.5f32.to_bits()));
         assert_eq!(held.word(SEED_AT), Some(77));
         assert_eq!(held.word(OPTIONS + DamageOptions::SIZE), None);
@@ -511,7 +566,16 @@ mod tests {
         assert!(held.set_word(SEED_AT, 78));
         assert_eq!(held.word(OPTIONS + 0x74), Some(3));
         assert_eq!(held.word(SEED_AT), Some(78));
-        assert!(!held.set_word(OPTIONS + DamageOptions::SIZE, 1));
+        // The drive block: enables and fields held, the gear scales' range not.
+        mem.set_u32(SEED_AT + 0x1000 + 4, 1);
+        mem.set_u32(SEED_AT + 0x1000 + 0x80, 1);
+        let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
+        assert_eq!(held.word(SEED_AT + 0x1000 + 4), Some(1));
+        assert_eq!(held.word(SEED_AT + 0x1000 + 0x80), Some(1));
+        assert_eq!(held.word(SEED_AT + 0x1000 + 0x48), None);
+        assert!(held.set_word(SEED_AT + 0x1000 + 0xc, 0));
+        assert_eq!(held.word(SEED_AT + 0x1000 + 0xc), Some(0));
+        assert!(!held.set_word(SEED_AT + 0x1000 + 0x48, 0));
     }
 
     #[test]

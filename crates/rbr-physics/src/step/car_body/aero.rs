@@ -26,7 +26,7 @@ pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
 pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     let car = {
         let typed = host.typed();
-        crate::engine_driveline::layout::car::drive_car(&typed, m, p)
+        crate::engine_driveline::layout::car::drive_car(&typed, p)
     };
     let dmg = m.u32(car + 0x9f4);
     // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the

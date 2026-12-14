@@ -2,7 +2,7 @@
 
 use super::drive_objects::IntLane;
 use super::drive_typed::DriveView;
-use super::drive_typed::{DriveObj, DriveStateObj, WheelObj};
+use super::drive_typed::{DriveStateObj, WheelObj};
 use super::worker::{DriveWorker, GearWork};
 use crate::mem::Mem;
 use crate::store::defs::DefBlocks;
@@ -121,17 +121,6 @@ impl CurveState {
 pub struct CurveInput {
     pub brake_torque: f32,
     pub handbrake_torque: f32,
-}
-
-impl CurveInput {
-    /// The block at `at` on the image (a drive's `+0x10`): for a pointer that is not a held drive's.
-    pub fn load(mem: &Mem, at: u32) -> Self {
-        let drive = at.wrapping_sub(CURVE_INPUT_AT);
-        CurveInput {
-            brake_torque: DriveObj::brake_torque.load(mem, drive).value,
-            handbrake_torque: DriveObj::lane_scaled.load(mem, drive).value,
-        }
-    }
 }
 
 /// A wheel's brake block of the def (`c`, the block `Hook4160` reads): the curve

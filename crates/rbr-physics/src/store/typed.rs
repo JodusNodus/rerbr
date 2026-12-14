@@ -41,6 +41,8 @@ pub struct Typed {
     pub air: NgpAir,
     /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
     pub ngp_engine: RefCell<NgpEngine>,
+    /// `DRIVE_LINE`'s word, lifted once: the stage's drive line the boot writes and a step only reads.
+    pub drive_line: u32,
     /// The stage's collision data a step reads (the `.col` image, the grid bank, the material entries),
     /// lifted once after the stage load and read only: a step reads it here only (the bank grids' hit bytes
     /// are its one mutable part, held there).
@@ -74,6 +76,7 @@ impl Typed {
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, None));
         let damage_base = car_typed.engine.image.options;
+        let drive_damage_base = car_typed.drive.image.damage;
         Typed {
             car: car_typed,
             core: Core::lift(mem),
@@ -82,9 +85,10 @@ impl Typed {
             entities,
             air: NgpAir::lift(mem),
             ngp_engine: RefCell::new(NgpEngine::lift(mem)),
+            drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
             stage_blocks,
             fences: RefCell::new(Fences::default()),
-            damage_options: RefCell::new(DamageOptions::lift(mem, damage_base)),
+            damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
         }
     }
 
@@ -104,6 +108,7 @@ impl Typed {
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, col));
         let damage_base = car_typed.engine.image.options;
+        let drive_damage_base = car_typed.drive.image.damage;
         Typed {
             car: car_typed,
             core,
@@ -112,9 +117,10 @@ impl Typed {
             entities,
             air: NgpAir::lift(mem),
             ngp_engine: RefCell::new(NgpEngine::lift(mem)),
+            drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
             stage_blocks,
             fences: RefCell::new(Fences::default()),
-            damage_options: RefCell::new(DamageOptions::lift(mem, damage_base)),
+            damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
         }
     }
 
@@ -136,6 +142,12 @@ impl Typed {
         retired.extend(self.entities.owned());
         retired.extend(self.air.retired());
         retired.extend(self.ngp_engine.borrow().retired());
+        retired.extend(self.damage_options.borrow().retired());
+        // The drive line pointer word is lifted on Typed but not retired yet: the stage queries still read it from the image.
+        // Wheel 0's transfer slot, held on the drive's typed state outside every table (wheel 1's
+        // slot is a terms word, already retired with the state).
+        let slot = self.car.drive.image.state - 0x98;
+        retired.push((slot..slot + 4, "transfer slot".to_string()));
         // The words a step writes inside the definitions: the wheel definitions' frames and the tyre setups'
         // by-load tables, held by their owners (`CarWheels::frames`, the held `TyreDef`s), not by `Defs`.
         retired.extend(self.car.wheels.def_frames_owned());
@@ -152,6 +164,7 @@ impl Typed {
         owned.extend(self.stage.owned());
         owned.extend(self.air.retired());
         owned.extend(self.ngp_engine.borrow().retired());
+        owned.extend(self.damage_options.borrow().retired());
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
         owned.extend(self.stage_blocks.watched());

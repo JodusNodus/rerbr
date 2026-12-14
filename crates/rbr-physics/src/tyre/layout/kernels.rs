@@ -57,16 +57,6 @@ pub struct StepArgs {
     pub torque_in: Vec4,
 }
 
-/// Where the tyre step stores its outputs.
-#[derive(Clone, Copy, Debug)]
-pub struct StepPtrs {
-    pub force: u32,
-    pub torque: u32,
-    pub reaction_torque: u32,
-    pub sticking_load: u32,
-    pub output_block: u32,
-}
-
 /// The outputs of the tyre step. The no-contact path sets the force, the torque and the reaction torque to zero and
 /// leaves the sticking load and the output block as they were, so those are `None` there.
 #[derive(Clone, Copy, Debug)]
@@ -158,40 +148,6 @@ pub fn store_output_block(mem: &mut Mem, out: u32, b: &OutputBlock) {
     mem.set_u32(out + 0x94, b.slip_phase_bits);
     mem.set_f32(out + 0x98, b.slip_area);
     mem.set_u32(out + 0xAC, b.valid);
-}
-
-/// Loads the sixteen stack words of the tyre step.
-pub fn load_step(mem: &Mem, w: &[u32]) -> (StepArgs, StepPtrs) {
-    let args = StepArgs {
-        spin: f32::from_bits(w[0]),
-        dt: f32::from_bits(w[1]),
-        hub_height: f32::from_bits(w[2]),
-        slip_area_scale: f32::from_bits(w[3]),
-        material: load_material(mem, w[4]),
-        debug_words: std::array::from_fn(|k| mem.u32(w[5] + 4 * k as u32)),
-        copy_debug_words: load_step_flag(mem),
-        normal: Vec4::load(mem, w[6]),
-        axle: Vec4::load(mem, w[8]),
-        velocity: Vec4::load(mem, w[9]),
-        contact_point: Vec4::load(mem, w[10]),
-        torque_in: Vec4::load(mem, w[12]),
-    };
-    let ptrs =
-        StepPtrs { force: w[11], torque: w[12], reaction_torque: w[13], sticking_load: w[14], output_block: w[15] };
-    (args, ptrs)
-}
-
-/// Stores the outputs of the tyre step (the `None` fields are not written).
-pub fn store_step(mem: &mut Mem, p: &StepPtrs, out: &StepOut) {
-    out.force.store(mem, p.force);
-    out.torque.store(mem, p.torque);
-    mem.set_f32(p.reaction_torque, out.reaction_torque);
-    if let Some(load) = out.sticking_load {
-        mem.set_f32(p.sticking_load, load);
-    }
-    if let Some(block) = &out.block {
-        store_output_block(mem, p.output_block, block);
-    }
 }
 
 /// Stores the surface friction through the caller's pointers `first` and `second`, in that order.

@@ -2,8 +2,8 @@
 //! and NGP's tyre step (its wrapper of `CScratch::Step`, 0x1005b660) around the ported `Step`.
 
 use super::{
-    entries, load_step, material_word, store_step, Outside, TyreImage, TyreView, DEF_CARCASS_RADIUS,
-    DEF_CARCASS_THICKNESS, DEF_DEBUG_ID, DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH, DEF_TREAD_WIDTH,
+    entries, material_word, Outside, TyreImage, TyreView, DEF_CARCASS_RADIUS, DEF_CARCASS_THICKNESS, DEF_DEBUG_ID,
+    DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH, DEF_TREAD_WIDTH,
 };
 use crate::car_body::layout::slot as car_slot;
 use crate::mem::Mem;
@@ -90,22 +90,6 @@ pub fn thermal(typed: &Typed, mem: &Mem, scratch: u32, ngp: NgpWords) -> TyreThe
             factors: ngp.factors,
         },
     }
-}
-
-/// `CScratch::Step` on the held tyre whose scratch is at `scratch`, with its sixteen stack words `stack`: the
-/// arguments loaded once, `Step` run on the tyre with `thermal`, its outputs stored through the pointers after it.
-pub fn step(
-    typed: &Typed,
-    mem: &mut Mem,
-    scratch: u32,
-    stack: &[u32],
-    thermal: &TyreThermal,
-    model: Option<Model>,
-) -> Result<(), Outside> {
-    let (args, ptrs) = load_step(mem, stack);
-    let out = on_tyre(typed, mem, scratch, |v, t| entries::step(v, t, &args, thermal, model))?;
-    store_step(mem, &ptrs, &out);
-    Ok(())
 }
 
 /// `CScratch::Step` on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly and
