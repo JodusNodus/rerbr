@@ -171,7 +171,7 @@ impl MulHost for Callees<'_> {
 
 impl crate::collision::layout::body_hosts::BodyResetHost for Callees<'_> {
     fn reset_state(&mut self, state: u32) -> u32 {
-        crate::step::collision::reset_state_at(self.host, &self.mem, 0, state)
+        crate::step::collision::reset_state_at(self.host, &self.mem, state)
     }
 
     fn reset_entity(&mut self, body: u32) -> u32 {

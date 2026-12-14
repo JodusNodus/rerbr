@@ -61,7 +61,7 @@ pub(in crate::collision) use events::{event_query_frame, init_event_sp, EventQue
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
-    edge_edge_vertices, edge_pair, grid_add_edge, store_edge_edge_hit, store_edge_edge_sample_bytes,
+    edge_edge_vertices, edge_pair, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
 };
 pub use mesh_query::{
     box_sat_overlap, expect_collision_system, face_query, load_material_pair, load_sat_box, material_manager,
@@ -69,7 +69,6 @@ pub use mesh_query::{
     query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
     store_point_triangle, store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
-pub(in crate::collision) use mesh_query::{sweep_scratch, SweepScratch};
 pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
 pub use typed::{
     prepare_ground_scratch, CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj,

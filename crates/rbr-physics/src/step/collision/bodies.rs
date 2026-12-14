@@ -39,17 +39,17 @@ impl StateHost for StateCallees<'_> {
     }
 
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
-        let esp = crate::step::enter(self.host, self.sp);
-        super::sync_grid_at(self.host, &mut self.mem, esp, wall, body, vec_a, vec_b)
+        crate::step::enter(self.host, self.sp);
+        super::sync_grid_at(self.host, &mut self.mem, wall, body, vec_a, vec_b)
             .expect("edge count above the scratch window")
     }
 }
 
 /// `CBody::CState::Unk44` (0x4e33e0) on `state` as a call at `sp` (0: placed by the host) makes it, run here as its
 /// binding runs it, its calls where they land below the call's entry, counted as a run ([`Host::ran_direct`]).
-pub(crate) fn reset_state_at(host: &dyn Host, mem: &Mem, sp: u32, state: u32) -> u32 {
+pub(crate) fn reset_state_at(host: &dyn Host, mem: &Mem, state: u32) -> u32 {
     let mut mem = mem.clone();
-    let below = (crate::step::enter(host, sp) - 0x1000) & !0xf;
+    let below = (crate::step::enter(host, 0) - 0x1000) & !0xf;
     let mut calls = StateCallees { host, mem: mem.clone(), sp: below };
     layout::reset_bounds(&mut calls, &mut mem, state)
 }
@@ -168,8 +168,8 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
 }
 
 /// `CBody::Vf40` (0x4e1120) on `body` entered at `sp`; returns the base walk's result.
-pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, sp: u32, body: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
+    let esp = crate::step::enter(host, 0);
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     layout::reset_body(&mut Vf40Callees { host: &host_frame, mem, sp: esp }, body)
 }
@@ -180,10 +180,10 @@ pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
 
 impl ClearGridHost for BodyCallees<'_> {
     fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        let esp = crate::step::enter(self.0, 0);
+        crate::step::enter(self.0, 0);
         let mut out = 0;
         self.0.with_image(&mut |mem| {
-            out = super::sync_grid_at(self.0, mem, esp, grid, source, lower, upper)
+            out = super::sync_grid_at(self.0, mem, grid, source, lower, upper)
                 .expect("edge count above the scratch window");
             None
         });
@@ -289,7 +289,7 @@ pub(crate) struct Vf40Callees<'a> {
 
 impl BodyResetHost for Vf40Callees<'_> {
     fn reset_state(&mut self, state: u32) -> u32 {
-        reset_state_at(self.host, self.mem, self.sp - 8, state)
+        reset_state_at(self.host, self.mem, state)
     }
 
     fn reset_entity(&mut self, body: u32) -> u32 {

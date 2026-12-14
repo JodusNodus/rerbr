@@ -40,12 +40,13 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     }
 
     fn edge_edge(&mut self, grid: u32, dir: Vec4, origin: Vec4) -> u32 {
-        let (v40, v50) = (self.body + 0x30, self.body + 0x20);
-        dir.store(&mut self.mem, v40);
-        origin.store(&mut self.mem, v50);
-        let args = [v40, v50, self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18];
         self.host.ran_direct();
-        u32::from(crate::step::collision::edge_edge_at(self.host, &mut self.mem, grid, args))
+        let found = crate::step::collision::edge_edge_at(self.host, &mut self.mem, grid, dir, origin.xyz());
+        crate::step::collision::store_edge_hit(
+            &mut self.mem,
+            found,
+            [self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18],
+        )
     }
 
     fn hits_grid(&mut self, car: u32) -> u32 {
@@ -138,7 +139,7 @@ pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
 pub(crate) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, body: u32) -> u32 {
     assert_eq!(kind_of(mem, body), Kind::Body(Body::CarBody));
     host.ran_direct();
-    crate::step::collision::body_vf40_at(host, mem, 0, body);
+    crate::step::collision::body_vf40_at(host, mem, body);
     state_vf44x_at(host, mem, body + 0xd0)
 }
 

@@ -2,7 +2,7 @@
 //! tree, the segment and ray casts, and the face query, generic over the store.
 
 use super::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
-use super::layout::{store_point_triangle, store_ray_triangle_result, sweep_scratch, SweepScratch, SystemFrame};
+use super::layout::{store_point_triangle, store_ray_triangle_result, SystemFrame};
 use super::mesh_hit::{
     self, channel_sum, face_samples, face_vertex, face_word, nibble_sum, CHANNEL_SCALE, FACE_BYTES, NIBBLE_SCALE,
 };
@@ -118,9 +118,7 @@ pub fn mesh_test<S: CollisionStore>(
     object: u32,
     origin: Vec3,
     direction: Vec3,
-    out: u32,
-    distance: u32,
-) -> u32 {
+) -> Option<(f32, [u32; 4])> {
     let block = store.mesh_block(object);
     let hit = {
         let view = &*store;
@@ -131,43 +129,28 @@ pub fn mesh_test<S: CollisionStore>(
             |i| view.mesh_tag(object, i as u32),
         )
     };
-    let Some(hit) = hit else {
-        return 0;
-    };
-    store.set_f32(distance, hit.distance);
-    for (index, tag) in hit.tags.iter().enumerate() {
-        store.set_u32(out + 4 * index as u32, *tag);
-    }
-    1
+    hit.map(|hit| (hit.distance, hit.tags))
 }
 
-/// Queries the grid cells overlapping the start's box (widened by `SWEEP_MARGIN`), giving four list heads in the
-/// scratch. Tests each flagged mesh object in those lists with [`mesh_test`] until one hits; the widened box stays
-/// in the scratch for the query.
+/// Queries the grid cells overlapping the start's box (widened by `SWEEP_MARGIN`), giving four list heads as
+/// values. Tests each flagged mesh object in those lists with [`mesh_test`] until one hits.
 pub fn segment_sweep<S: CollisionStore>(
     host: &mut impl CellQueryHost<S>,
     store: &mut S,
-    scratch: u32,
-    start_at: u32,
-    end_at: u32,
-    out: u32,
-    distance: u32,
-) {
-    let start = store.vec3(start_at);
-    let direction = store.vec3(end_at) - start;
-    let SweepScratch { lo, hi, cells } = sweep_scratch(scratch);
+    start: Vec3,
+    end: Vec3,
+) -> Option<(f32, [u32; 4])> {
+    let direction = end - start;
     let widen = |sign: f32| Vec3 {
         x: start.x + sign * SWEEP_MARGIN,
         y: start.y + sign * SWEEP_MARGIN,
         z: start.z + sign * SWEEP_MARGIN,
     };
-    store.store_vec3(lo, widen(-1.0));
-    store.store_vec3(hi, widen(1.0));
-    host.query_cells(store, lo, hi, cells);
+    let cells = host.query_cells(store, widen(-1.0), widen(1.0));
 
     let mut hit = 0;
-    for slot in 0..4 {
-        let head = store.u32(cells + 4 * slot);
+    let mut found = None;
+    for &head in &cells {
         if head == 0 {
             continue;
         }
@@ -175,7 +158,8 @@ pub fn segment_sweep<S: CollisionStore>(
         while node != 0 && hit == 0 {
             let object = store.node_owner(node);
             if object != 0 && store.mesh_flags(object) & 0x200 != 0 {
-                hit = mesh_test(store, object, start, direction, out, distance);
+                found = mesh_test(store, object, start, direction);
+                hit = u32::from(found.is_some());
             }
             node = store.node_next(node);
         }
@@ -183,6 +167,7 @@ pub fn segment_sweep<S: CollisionStore>(
             break;
         }
     }
+    found
 }
 
 /// The ray/triangle intersection of `origin` and `direction` with the triangle `v0`, `v1`, `v2`, stored at

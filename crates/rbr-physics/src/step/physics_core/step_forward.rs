@@ -163,13 +163,13 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     fn solver_step(&mut self, solver: u32) {
         // `E38_004FC590X`'s port, counted as its run.
         crate::step::enter(self.host, self.stack.loop_void());
-        crate::step::collision::correct_penetrations_at(self.host, &mut self.mem, self.stack.loop_void(), solver);
+        crate::step::collision::correct_penetrations_at(self.host, &mut self.mem, solver);
     }
 
     fn solver_pass(&mut self, solver: u32) {
         // `E38_004FCA20`'s port, counted as its run.
         crate::step::enter(self.host, self.stack.loop_void());
-        crate::step::collision::solve_due_events_at(self.host, &mut self.mem, self.stack.loop_void(), solver);
+        crate::step::collision::solve_due_events_at(self.host, &mut self.mem, solver);
     }
 
     fn solver_post(&mut self, _target: u32, solver: u32) {

@@ -14,7 +14,7 @@ use super::{on_collision, Callees};
 use crate::step::entities::Op;
 use crate::step::Host;
 
-/// `E37EvOps::Query4390` entered at `esp` on the event with its five words, as the binding runs it: eax.
+/// `E37EvOps::Query4390` on the event with its five words, as the binding runs it: eax.
 pub(crate) fn query_bodies_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 5]) -> u32 {
     on_collision(host, mem, |s| layout::query_event_bodies(&mut Callees(host), s, event, args, esp))
 }
@@ -38,7 +38,7 @@ impl EventImpulseHost for EmitCalls<'_> {
     }
 }
 
-/// `E37EvOps::Emit4DC0` entered at `esp` on the event with its impulse, as the binding runs it: eax.
+/// `E37EvOps::Emit4DC0` on the event with its impulse, as the binding runs it: eax.
 pub(crate) fn apply_impulse_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, impulse: Impulse) -> u32 {
     let mut calls = EmitCalls { host, mem: mem.clone(), esp };
     on_collision(host, mem, |s| layout::apply_event_impulse(&mut calls, s, event, impulse))
@@ -85,15 +85,16 @@ pub(crate) fn drain_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
         .expect("an event's slot 0x1c is not CCollisionEvent::Vf1Cx");
 }
 
-/// `E38_004FC590X` entered at `esp` on the solver, as the binding runs it: the offset-row count.
-pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) -> u32 {
+/// `E38_004FC590X` on the solver, as the binding runs it: the offset-row count.
+pub(crate) fn correct_penetrations_at(host: &dyn Host, mem: &mut Mem, solver: u32) -> u32 {
+    let esp = host.call_esp(0);
     let mut calls = PenetrationCalls { host, mem: mem.clone(), frame: ((esp - 4) & !0xF) - 0x80, entry: esp };
     on_collision(host, mem, |s| layout::correct_penetrations(&mut calls, s, solver))
 }
 
-/// `E38_004FCA20` entered at `esp` on the solver, as the binding runs it.
-pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, esp: u32, solver: u32) {
-    let mut calls = DueEventCalls { host, mem: mem.clone(), esp };
+/// `E38_004FCA20` on the solver, as the binding runs it.
+pub(crate) fn solve_due_events_at(host: &dyn Host, mem: &mut Mem, solver: u32) {
+    let mut calls = DueEventCalls { host, mem: mem.clone(), esp: host.call_esp(0) };
     on_collision(host, mem, |s| layout::solve_due_events(&mut calls, s, solver));
 }
 
@@ -295,10 +296,10 @@ pub(crate) fn contact_rows_at(
     on_collision(host, mem, |s| layout::contact_rows(&mut calls, s, solver, body, event, side))
 }
 
-/// `E38Ops::M_C1A0` entered at `esp` with the event, as the binding runs it: the impulse.
+/// `E38Ops::M_C1A0` with the event, as the binding runs it: the impulse.
 pub(crate) fn solve_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32) -> f32 {
     let mut calls = EventCalls { host, mem: mem.clone(), frame: layout::solve_event_frame(esp) };
-    layout::solve_event(&mut calls, mem, event)
+    on_collision(host, mem, |s| layout::solve_event(&mut calls, s, event))
 }
 
 /// The point velocities of `PlaneDiff` (0x4f40f0), holding its entry esp: each at the original's stack pointer, into
@@ -318,13 +319,13 @@ impl PlaneDiffHost for PlaneDiffCalls<'_> {
     }
 }
 
-/// `E37EvOps::PlaneDiff` entered at `esp` with `(out)` on the event, as the binding runs it: the relative velocity.
+/// `E37EvOps::PlaneDiff` on the event, as the binding runs it: the relative velocity.
 pub(crate) fn relative_velocity_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32) -> Vec3 {
     let mut calls = PlaneDiffCalls { host, mem: mem.clone(), esp };
     on_collision(host, mem, |s| layout::relative_point_velocity(&mut calls, s, event))
 }
 
-/// `E33MakeEvent` entered at `esp` with its nine words. Eax is the event, or 0.
+/// `E33MakeEvent` with its nine words. Eax is the event, or 0.
 pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u32; 9]) -> u32 {
     let mut calls = MakeEventCalls { host, mem: mem.clone(), s: layout::make_event_frame(esp) };
     // The payload's last word (the event's data[15]) is not written: `crate::step::RESIDUE`.
@@ -346,8 +347,8 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {
-        let esp = crate::step::enter(self.host, self.s - 8);
-        alloc_event_at(self.host, &mut self.mem, esp, size)
+        crate::step::enter(self.host, self.s - 8);
+        alloc_event_at(self.host, &mut self.mem, size)
     }
 
     fn init_full(
@@ -370,7 +371,7 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
 
 /// `E36AllocEvent`: the pool's head, or a block from the runner's heap when the pool is empty. The allocator
 /// needs no emulated stack frame.
-pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, _esp: u32, size: u32) -> u32 {
+pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, size: u32) -> u32 {
     event::alloc_event(mem, size, &mut AllocAt { host })
 }
 
@@ -384,8 +385,7 @@ impl event::AllocEventHost for AllocAt<'_> {
     }
 }
 
-/// `CCollisionEvent::InitFull` on `event` entered at `esp` with `(kind, body, point_a, point_b, payload, tag)`. Eax is
-/// the event.
+/// `CCollisionEvent::InitFull` on `event` with `(kind, body, point_a, point_b, payload, tag)`. Eax is the event.
 pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
     on_collision(host, mem, |s| layout::init_full(&mut Callees(host), s, event, args, esp))
 }

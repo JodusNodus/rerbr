@@ -344,9 +344,7 @@ pub fn box_test(
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_box_test_at(host, mem, this, entry, a, b, record, last),
         Kind::World(World::Ground) => crate::step::entities::ground_box_test_at(host, mem, this, entry, a, b, record),
-        Kind::World(World::Wall) => {
-            crate::step::collision::wall_box_test_at(host, mem, this, entry, [a, b, c, record, last])
-        }
+        Kind::World(World::Wall) => crate::step::collision::wall_box_test_at(host, mem, this, [a, b, c, record, last]),
         Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
     }
 }
@@ -364,9 +362,9 @@ pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32;
 /// Slot 0xf0, the contact query: a brake wall's segment contact (`CBrakeWall::VfF0`); none for a dummy object or
 /// a mesh (`CEntity::VfF0`, 0). Bodies and the ground hold functions the step has no port of.
 pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    crate::step::enter(host, sp);
     match kind_of(mem, this) {
-        Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, entry, args),
+        Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, args),
         Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
         kind => panic!("slot 0xf0 (contact query) on {kind:?} at {this:#x}"),
     }
@@ -491,8 +489,8 @@ pub fn overlaps_box(
         Kind::Body(_) => crate::step::collision::body_vf_cc_direct(host, mem, sp, this, lo, hi, last)
             .expect("body overlaps with a frame"),
         Kind::World(World::Wall) => {
-            let entry = crate::step::enter(host, sp);
-            crate::step::collision::wall_overlaps_at(host, mem, this, entry, lo, hi)
+            crate::step::enter(host, sp);
+            crate::step::collision::wall_overlaps_at(host, mem, this, lo, hi)
         }
         Kind::World(World::Dummy) => {
             let entry = crate::step::enter(host, sp);

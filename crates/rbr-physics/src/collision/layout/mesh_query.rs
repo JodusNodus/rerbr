@@ -42,19 +42,6 @@ pub fn expect_collision_system(mem: &Mem, system: u32) {
     assert!(vtable == COLLISION_SYSTEM_VTABLE, "collision system slot on vtable {vtable:#x} at {system:#x}");
 }
 
-/// `E38SegmentSweep`'s scratch: the widened box's low and high corners, and the four cell list heads the query
-/// writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SweepScratch {
-    pub lo: u32,
-    pub hi: u32,
-    pub cells: u32,
-}
-
-pub fn sweep_scratch(scratch: u32) -> SweepScratch {
-    SweepScratch { lo: scratch, hi: scratch + 0x10, cells: scratch + 0x20 }
-}
-
 /// Stores the ray/triangle result's fields: the normal (+12), `distance` (+32), `u` (+36) and `v` (+40). A miss
 /// leaves the fields it never reached untouched.
 pub fn store_ray_triangle_result<S: CollisionStore>(store: &mut S, at: u32, result: &RayTriangleResult) {

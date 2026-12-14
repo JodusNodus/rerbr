@@ -193,7 +193,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
         let at = self.scratch + BUF;
         self.put_bytes(at, &out.to_bytes());
         let manager = self.mem.u32(RAYCAST_MANAGER);
-        let hit = crate::step::collision::raycast_entry_at(self.host, &mut self.mem, 0, manager, car + 0x140, at);
+        let hit = crate::step::collision::raycast_entry_at(self.host, &mut self.mem, manager, car + 0x140, at);
         let mut bytes = [0u8; 28];
         self.get_bytes(at, &mut bytes);
         *out = WallHit::from_bytes(&bytes);
@@ -380,15 +380,7 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
         let obj = crate::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
         let target = mem.u32(mem.u32(obj));
         assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
-        let hit = crate::step::collision::system_vf00_at(
-            self.host,
-            &mut self.mem,
-            self.frame - 20,
-            obj,
-            up_at,
-            down_at,
-            self.raw,
-        ) != 0;
+        let hit = crate::step::collision::system_vf00_at(self.host, &mut self.mem, obj, up_at, down_at, self.raw) != 0;
         hit.then(|| Vec4::load(&self.mem, self.raw))
     }
 }

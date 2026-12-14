@@ -29,9 +29,9 @@ impl RaycastCalls for WallRaycast<'_> {
     }
 }
 
-/// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)` entered at `sp`.
-pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, sp: u32, manager: u32, point: u32, out: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+/// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)`.
+pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: u32) -> u32 {
+    let esp = crate::step::enter(host, 0);
     let xy = [point, point + 4].map(|at| solid_word(host, mem, at));
     let mut calls = WallRaycast { host, mem: mem.clone() };
     super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, out, esp - 8))
@@ -85,9 +85,9 @@ impl WallSegmentHost for WallSlotE8<'_> {
     }
 }
 
-/// `CBrakeWall::VfF0` on the wall entered at `entry` with its eight pointers.
-pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, args: [u32; 8]) -> u32 {
-    let mut calls = WallSlotE8 { mem: mem.clone(), host, esp: entry };
+/// `CBrakeWall::VfF0` on the wall with its eight pointers.
+pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, args: [u32; 8]) -> u32 {
+    let mut calls = WallSlotE8 { mem: mem.clone(), host, esp: host.call_esp(0) };
     layout::brake_wall_contact(&mut calls, mem, wall, args)
 }
 
@@ -107,15 +107,14 @@ impl WallEndsHost for EndFetches<'_> {
     }
 }
 
-/// `CBrakeWall::VfE8` on the wall entered at `entry` with `(a, b, c, out, flag)`.
-pub(crate) fn wall_box_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, args: [u32; 5]) -> u32 {
-    let mut calls = EndFetches { host, mem: mem.clone(), esp: entry };
+/// `CBrakeWall::VfE8` on the wall with `(a, b, c, out, flag)`.
+pub(crate) fn wall_box_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, args: [u32; 5]) -> u32 {
+    let mut calls = EndFetches { host, mem: mem.clone(), esp: host.call_esp(0) };
     super::on_collision(host, mem, |s| layout::wall_segment_hit(&mut calls, s, wall, args))
 }
 
-/// `E34WallVf::VfCC` (0x4e42f0) on `wall` entered at `entry` with `(a, b)`: 1 when the corners' box meets the wall's
-/// leaves.
-pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, entry: u32, a: u32, b: u32) -> u32 {
-    let mut calls = WallCorners { mem: mem.clone(), host, frame: layout::wall_box_frame(entry) };
+/// `E34WallVf::VfCC` (0x4e42f0) on `wall` with `(a, b)`: 1 when the corners' box meets the wall's leaves.
+pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, a: u32, b: u32) -> u32 {
+    let mut calls = WallCorners { mem: mem.clone(), host, frame: layout::wall_box_frame(host.call_esp(0)) };
     super::on_collision(host, mem, |s| layout::query_wall_box(&mut calls, s, wall, a, b))
 }

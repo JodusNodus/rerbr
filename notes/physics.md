@@ -239,6 +239,12 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   (`CollectHost`: grids, transforms, cells, lengths), the wall queries, the event's impulse (`EventImpulseHost`, one
   `Impulse` from the solver to the bodies), the point velocity, the contact row's compose and the solver's event
   (`ImpulseHost`). Still by address there: the event bodies' query (`EventBodyHost`) and the two body walks.
+  EdgeEdge, the segment sweep and the cell query take and return values (`EdgeEdgeHit`, the sweep's distance and
+  tags; the binding stages the sweep's box and heads in its scratch and writes the hit's words in the sweep's order),
+  and the contact walks' host calls that placed only take no `sp` (`GridContactHost`/`PairContactHost` minus the
+  entity ops and slots). A frame whose slots stay live across a nested call keeps its entry threaded (the body
+  walks, the box and edge tests, the solver event chain, the make-event payload): a fresh `call_esp(0)` placement
+  would stage the nested call's scratch over the live slots.
   The solver passes run their callees directly (clear, refresh, correct, due events, the solve; the query bodies,
   the impulse, the rows, the result notify), as do the contact walks' grid copy, the force pass's and `BigB`'s
   collect, the vote's `BigA`, the rays and the material samples (their bindings stay for unheld bodies, vtable
