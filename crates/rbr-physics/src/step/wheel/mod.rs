@@ -290,8 +290,9 @@ struct Slot96<'a> {
 
 impl HookCalls for Slot96<'_> {
     fn step(&mut self, wheel: u32, p: u32) {
-        use crate::entities::layout::{kind_of, Body, Kind};
-        assert_eq!(kind_of(&self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x180 (wheel step)");
+        use crate::entities::layout::{Body, Kind};
+        use crate::step::entities::kind_at;
+        assert_eq!(kind_at(self.host, &self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x180 (wheel step)");
         step::wheel_step_at(self.host, &mut self.mem, wheel, f32::from_bits(p));
     }
 }

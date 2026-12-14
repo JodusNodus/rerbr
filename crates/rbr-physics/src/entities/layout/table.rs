@@ -1293,6 +1293,11 @@ impl Entities {
         self.entries[id.index()].at
     }
 
+    /// The kind of the entity at `at`, from the entry's lifted kind; `None` for an address that is not an entry.
+    pub fn kind_at(&self, at: u32) -> Option<Kind> {
+        self.id(at).map(|id| self.kind(id))
+    }
+
     /// The kind of `id`.
     pub fn kind(&self, id: EntityId) -> Kind {
         self.entries[id.index()].kind
