@@ -39,12 +39,11 @@ pub fn brake_wall_contact(host: &mut impl WallSegmentHost, mem: &mut Mem, this: 
     1
 }
 
-/// `CBrakeWall::QueryBox`'s frame (`query_wall_box`, entered at `sp`): the fetched corner and the queried box, and the
+/// `CBrakeWall::QueryBox`'s frame (`query_wall_box`, entered at `sp`): the fetched corner's placement, and the
 /// entry stack pointers of the frame lookup, the fetches and the box query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WallBoxFrame {
     pub corner: u32,
-    pub bounds: u32,
     pub frame_sp: u32,
     pub fetch_sp: u32,
     pub query_sp: u32,
@@ -52,13 +51,7 @@ pub struct WallBoxFrame {
 
 pub fn wall_box_frame(sp: u32) -> WallBoxFrame {
     let base = super::aligned(sp) - 0x30;
-    WallBoxFrame {
-        corner: base + 0x20,
-        bounds: base + 0x10,
-        frame_sp: base - 4,
-        fetch_sp: base - 0xc,
-        query_sp: base - 0xc,
-    }
+    WallBoxFrame { corner: base + 0x20, frame_sp: base - 4, fetch_sp: base - 0xc, query_sp: base - 0xc }
 }
 
 /// The segment test's frame (`wall_segment_hit`, entered at `sp`): the two fetched ends, and the fetches' entry stack

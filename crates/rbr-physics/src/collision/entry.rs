@@ -1,16 +1,14 @@
 //! The collision entry: the sphere and box tests and the cell walk that collects contacts, generic over the store.
 
-use super::layout;
-use super::layout::entry::{collect_frame, COMPOSE, PAIR_WALK};
+use super::layout::entry::{COMPOSE, PAIR_WALK};
 use super::obb::{self, ObbFrame};
 use super::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
 
 /// A separated sphere writes nothing. Otherwise the contact at `index` takes the sphere as its input, then its
 /// depth, position, cleared kind, and normal.
-pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere_at: u32, index_at: u32) -> u32 {
+pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere: Vec4, radius: f32, index_at: u32) -> u32 {
     let frame: ObbFrame = store.obb_frame(object);
-    let (sphere, radius) = store.sphere_input(sphere_at);
     if !obb::sphere_overlaps(&frame, sphere, radius) {
         return 0;
     }
@@ -21,19 +19,11 @@ pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere_at: u32,
     1
 }
 
-/// The second vector of the box test's input at `vector_at`: the lengths of the other box's three axes, its half
-/// extents (the collector stores them there; the w lane stays as the frame held it).
-pub fn set_obb_extents<S: CollisionStore>(store: &mut S, vector_at: u32, lengths: [f32; 3]) {
-    for (at, length) in (layout::obb_input_extents(vector_at)..).step_by(4).zip(lengths) {
-        store.set_f32(at, length);
-    }
-}
-
 /// A separated pair writes nothing. Otherwise the contact at `index` takes its depth, the input vector, the
 /// position (the position's w lane is kept), the metric, and the normal.
-pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, vector_at: u32, index_at: u32) -> u32 {
+pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, input: [Vec4; 5], index_at: u32) -> u32 {
     let frame = store.obb_frame(object);
-    let [a, b, c, d, e] = store.obb_input(vector_at);
+    let [a, b, c, d, e] = input;
     if !obb::obb_overlaps(&frame, a, b, c, d, e) {
         return 0;
     }
@@ -68,17 +58,12 @@ pub trait CollectHost {
 /// the body virtuals, and the grid selector stay explicit host calls.
 pub fn collect<S: CollisionStore>(
     store: &mut S,
-    frame: u32,
     object: u32,
     body: u32,
     list_out: u32,
     count_out: u32,
     host: &mut impl CollectHost,
 ) -> u32 {
-    // The box and the sphere the tests read are frame words: a callee's free stack is below the frame, so they keep
-    // across the calls.
-    let f = collect_frame(frame);
-    let (box_at, sphere_at) = (f.box_input, f.sphere_input);
     let matrix = store.collide_matrix();
     let entry = store.entry_frame(object);
 
@@ -109,22 +94,18 @@ pub fn collect<S: CollisionStore>(
                     let receiver = host.transform_receiver(owner);
                     let position = host.transform_shape(receiver, hit, matrix);
                     let contact = if !store.collision_is_sphere(collision) {
-                        store.store_vec4(box_at, position);
                         let axes = [0u32, 1, 2].map(|axis| {
                             let scaled = store.shape_axis(hit, axis).scale(store.shape_extent(hit, axis));
                             host.transform_scaled(receiver, axis as usize, scaled, matrix)
                         });
                         let lengths = axes.map(|axis| host.length(axis));
-                        set_obb_extents(store, box_at, lengths);
-                        for ((at, axis), length) in f.axes.into_iter().zip(axes).zip(lengths) {
-                            store.store_vec4(at, axis.scale(1.0 / length));
-                        }
-                        obb_test(store, object, box_at, count_out) != 0
+                        // The box test's input: the centre, the half extents (the w lane is not read), the unit axes.
+                        let half = Vec4 { x: lengths[0], y: lengths[1], z: lengths[2], w: 0.0 };
+                        let [x, y, z] = [0, 1, 2].map(|k| axes[k].scale(1.0 / lengths[k]));
+                        obb_test(store, object, [position, half, x, y, z], count_out) != 0
                     } else {
-                        store.store_vec4(sphere_at, position);
                         let radius = store.shape_extent(hit, 0);
-                        store.set_f32(layout::sphere_input_radius(sphere_at), radius);
-                        sphere_box(store, object, sphere_at, count_out) != 0
+                        sphere_box(store, object, position, radius, count_out) != 0
                     };
                     if contact {
                         let output = store.u32(count_out);

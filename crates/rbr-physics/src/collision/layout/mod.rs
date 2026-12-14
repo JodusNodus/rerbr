@@ -31,7 +31,7 @@ mod vec_ops;
 pub mod wall_tree;
 mod walls;
 
-pub use crate::collision::entry::{obb_test, set_obb_extents, sphere_box};
+pub use crate::collision::entry::{obb_test, sphere_box};
 pub use crate::collision::solver_pass::{
     add_body_offset, apply_offsets, clear_contact_rows, contact_rows, correct_penetrations, drain_events, event_count,
     mark_suppressing_materials, min_contact_time, refresh_events, solve_due_events, solve_event,
@@ -50,7 +50,6 @@ pub use col_grids::{
     alloc_collision_id, build_col_grid, col_grid_at, collision_mesh_factory, edge_sample, load_col_grid,
     load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid, GridSyncHost,
 };
-pub(in crate::collision) use entry_box::{obb_input_extents, sphere_input_radius};
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContact};
 pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, make_event_payload, prefill_pool,

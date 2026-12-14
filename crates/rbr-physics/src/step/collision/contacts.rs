@@ -313,21 +313,22 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
         crate::step::entities::dispatch::frame_of(self.host, self.mem, self.this)
     }
 
-    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) {
-        let done = crate::step::entities::fetch_x(self.host, self.mem, matrix, t, out);
-        crate::step::entities::store_row(self.host, self.mem, out, done);
+    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) -> crate::math::vec::Vec4 {
+        crate::step::entities::fetch_x(self.host, self.mem, matrix, t, out)
     }
 
-    fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool {
+    fn edge_edge(
+        &mut self,
+        from: crate::math::vec::Vec4,
+        to: crate::math::vec::Vec4,
+        hit: u32,
+        t: u32,
+        normal: u32,
+        material: u32,
+    ) -> bool {
         let grid = Body::new(self.this).grid(self.mem);
         self.host.ran_direct();
-        let found = edge_edge_at(
-            self.host,
-            self.mem,
-            grid,
-            crate::math::vec::Vec4::load(self.mem, from),
-            crate::math::vec::Vec3::load(self.mem, to),
-        );
+        let found = edge_edge_at(self.host, self.mem, grid, from, to.xyz());
         super::edge::store_edge_hit(self.mem, found, [hit, t, normal, material]) != 0
     }
 

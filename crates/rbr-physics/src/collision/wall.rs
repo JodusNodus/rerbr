@@ -62,8 +62,8 @@ pub fn query_point<S: CollisionStore>(store: &mut S, wall: u32, point: u32, coll
 }
 
 /// Collects the leaf nodes overlapping a box.
-pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: u32, collector: u32) -> u32 {
-    let shape = Shape::Box(store.f32s(bounds));
+pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
+    let shape = Shape::Box(bounds);
     query(store, wall, shape, collector)
 }
 

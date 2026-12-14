@@ -18,6 +18,8 @@ pub struct EdgeHitsFrame {
     pub twin: u32,
 }
 
+use crate::math::vec::Vec4;
+
 /// The stride of the ray buffers' edge records (`rayX + 0x40 + 0x10 * i`).
 const EDGE_STRIDE: u32 = 0x10;
 /// Where the ray buffers' edge records start.
@@ -118,7 +120,8 @@ pub fn grid_hit(calls: &mut impl GridHitCalls, a: u32, b: u32, record: u32, last
 }
 
 /// The frame of CBody::VfF4 (`box_edge_hit`): its eight arguments in the original's order (its `a` to `h`), and the
-/// two box temporaries the FetchX calls write (`from` for `first`'s box, `to` for `second`'s).
+/// placements of the two box temporaries the FetchX calls write (`from` for `first`'s box, `to` for `second`'s); the
+/// boxes themselves are values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoxEdgeHitFrame {
     pub first: u32,
@@ -142,10 +145,11 @@ pub trait BoxEdgeHitCalls {
     fn second_transform(&mut self) -> u32;
     /// The body's slot 0x30 matrix (`Vf30`).
     fn transform(&mut self) -> u32;
-    /// `E33Mat34::FetchX` (0x51b6c0) on `matrix`, writing `out`, with the transform `t`.
-    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32);
-    /// `E37GridOps::EdgeEdge` (0x4f8280) on the body's grid with `(from, to, hit, t, normal, material)`; true on a hit.
-    fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool;
+    /// `E33Mat34::FetchX` (0x51b6c0) on `matrix`, placed at `out`, with the transform `t`: the box it writes.
+    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) -> Vec4;
+    /// `E37GridOps::EdgeEdge` (0x4f8280) on the body's grid with `(from, to, hit, t, normal, material)`, the boxes
+    /// as fetched (`to` read on three lanes); true on a hit.
+    fn edge_edge(&mut self, from: Vec4, to: Vec4, hit: u32, t: u32, normal: u32, material: u32) -> bool;
     /// The hit's record words: `material_out` takes `material`'s word, `cleared` is cleared to 0.0.
     fn store_hit(&mut self, cleared: u32, material: u32, material_out: u32);
     /// `E33Mat34::ComposeA` (0x51b4c0), thiscall on `transform` with `(point, the identity worker, out)`.
@@ -159,10 +163,10 @@ pub trait BoxEdgeHitCalls {
 /// test.
 pub fn box_edge_hit(calls: &mut impl BoxEdgeHitCalls, frame: &BoxEdgeHitFrame) -> u32 {
     let matrix_a = calls.second_transform();
-    calls.fetch_x(frame.first, frame.from, matrix_a);
+    let from = calls.fetch_x(frame.first, frame.from, matrix_a);
     let matrix_b = calls.transform();
-    calls.fetch_x(frame.second, frame.to, matrix_b);
-    if !calls.edge_edge(frame.from, frame.to, frame.hit, frame.t, frame.normal, frame.material) {
+    let to = calls.fetch_x(frame.second, frame.to, matrix_b);
+    if !calls.edge_edge(from, to, frame.hit, frame.t, frame.normal, frame.material) {
         return 0;
     }
     calls.store_hit(frame.cleared, frame.material, frame.material_out);

@@ -286,14 +286,6 @@ impl CollisionStore for Mem {
         EntryBox::new(object).frame(self)
     }
 
-    fn sphere_input(&self, at: u32) -> (Vec4, f32) {
-        (Vec4::load(self, at), self.f32(at + 0x10))
-    }
-
-    fn obb_input(&self, at: u32) -> [Vec4; 5] {
-        [0, 0x10, 0x20, 0x30, 0x40].map(|lane| Vec4::load(self, at + lane))
-    }
-
     fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
         EntryBox::new(object).contact(index).normal(self).w
     }
