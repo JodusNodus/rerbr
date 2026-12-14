@@ -5,27 +5,30 @@
 # tests) and runs the binaries side by side, each in its package's directory as cargo test does. Prints one line per
 # check and a final PASS/FAIL; the full output of a failing check is in /tmp/rust-check-<pid>-<name>.txt (per run, so
 # parallel runs by several workers don't overwrite each other).
-# The change is HEAD against its merge base with integration/handoff, or main when there is no integration branch (on
-# that branch itself: against HEAD^1, the merge's first parent), or against RUST_CHECK_BASE. A change to Cargo.toml or Cargo.lock checks every crate.
+# The change is HEAD against its merge base with main (on main itself: against HEAD^1, the merge's first parent), or
+# against RUST_CHECK_BASE. A change to Cargo.toml or Cargo.lock checks every crate.
 # A base, diff or cargo tree that fails is a FAIL, not an empty change.
 # RUST_CHECK_ALL=1 checks every crate (the daily full run).
 # The tests read RBR_DATA, RBR_PATCH, RBR_RECORDINGS and the others in docs/development.md "Set up"; unset, the tests
 # that need them skip, and the first line names them.
 # When rbr-input is checked, input_check replays every RSF session in $RBR_RECORDINGS/rsf that has a profile and car
 # control calls (notes/verification.md, "Input chain check").
-# Usage: scripts/rust-check.sh [--direct]
-# With --direct, checks only the crates directly touched by the diff (skipping reverse dependents), for fast inner-loop
-# iteration; run without flags before merging.
+# Usage: scripts/rust-check.sh [--direct | --batch]
+# With --direct, checks only the crates directly touched by the diff (skipping reverse dependents). With --batch (a
+# merger's run per batch of merges into a long-lived branch): clippy over the touched crates and their dependents, the
+# tests of the touched crates only. Without flags (before merging to main): clippy and tests over both.
 set -uo pipefail
 # One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
 source scripts/dev-env.sh
 direct=0
+batch=0
 while [ $# -gt 0 ]; do
     case $1 in
     --direct) direct=1 ;;
-    *) echo "usage: scripts/rust-check.sh [--direct]" >&2; exit 2 ;;
+    --batch) batch=1 ;;
+    *) echo "usage: scripts/rust-check.sh [--direct | --batch]" >&2; exit 2 ;;
     esac
     shift
 done
@@ -99,7 +102,7 @@ no_namespaces() {
 }
 
 if [ -z "${RUST_CHECK_BASE:-}" ]; then
-    for ref in integration/handoff origin/integration/handoff main origin/main; do
+    for ref in main origin/main; do
         git rev-parse -q --verify "$ref^{commit}" >/dev/null && break
     done
     RUST_CHECK_BASE=$(git merge-base HEAD "$ref") ||
@@ -115,12 +118,15 @@ grep -qx 'Cargo.toml' <<<"$changed" && all=1
 grep -qx 'Cargo.lock' <<<"$changed" && ! grep -qE '^crates/(rbr|rerbr)-[a-z-]+/Cargo\.toml$' <<<"$changed" && all=1
 
 crates=()
+touched=()
 if [ "$all" = 1 ]; then
     crates=(--workspace)
+    touched=(--workspace)
 else
     dependents=""
     for crate in $(sed -n 's|^crates/\([a-z]*-[a-z-]*\)/.*|\1|p' <<<"$changed" | sort -u); do
         [ -d "crates/$crate" ] || continue # a deleted crate has no dependents left to check
+        [[ $crate =~ ^(rbr|rerbr)- ]] && touched+=(-p "$crate")
         if [ "$direct" = 1 ]; then
             dependents+=$'\n'$crate
         else
@@ -135,11 +141,16 @@ fi
 unset_vars=$(for v in RBR_DATA RBR_PATCH RBR_RECORDINGS RBR_NGP_PHYSICS RBR_NGP RBR_RSF RBR_SAVES; do
     [ -n "${!v:-}" ] || echo "$v"; done | paste -sd' ' -)
 [ -z "$unset_vars" ] || echo "unset, their tests skip: $unset_vars"
+tested=(${crates[@]+"${crates[@]}"})
+[ "$batch" = 1 ] && tested=(${touched[@]+"${touched[@]}"})
 echo "scope: ${crates[*]:-no crates} against $(git rev-parse --short "$base")"
+[ "$batch" = 1 ] && echo "tests: ${tested[*]:-no crates}"
 check fmt cargo fmt --all --check
 if [ ${#crates[@]} -gt 0 ]; then
     check clippy cargo clippy -j "$jobs" "${crates[@]}" --all-targets -q -- -D warnings
-    check test tests "${crates[@]}"
+fi
+if [ ${#tested[@]} -gt 0 ]; then
+    check test tests "${tested[@]}"
 fi
 check no-rbr-physics no_rbr_physics
 check no-namespaces no_namespaces

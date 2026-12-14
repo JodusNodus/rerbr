@@ -75,6 +75,7 @@ pub mod embedded;
 pub mod eng;
 pub mod exe_data;
 pub mod fmod;
+pub mod fmod_ini;
 pub mod fnc;
 pub mod ghost;
 pub mod ini;

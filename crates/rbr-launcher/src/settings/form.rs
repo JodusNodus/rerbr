@@ -412,6 +412,7 @@ impl Form {
             child: None,
             crash: Default::default(),
             status: String::new(),
+            sound_problem: None,
             bindings: settings.bindings.clone(),
             ffb: settings.ffb.clone(),
             ffb_cars: settings.ffb_cars.clone(),
