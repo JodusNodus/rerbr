@@ -2,9 +2,10 @@
 # usage: scripts/same-build.sh [BASE_REV]
 #
 # Whether this checkout's rbr-standalone behaves as BASE_REV's (default main) for a change that must not change
-# behaviour: the image after every step (scripts/same-image.py, held typed state lowered, stack left out) on the five
-# full recorded drives, and what presentation reads on two of them: each live picture's fields ($RBR_PICTURE_HASH,
-# live/picture_hash.rs), the telemetry packets, the steer breakdown and the event records. Every line must end SAME;
+# behaviour: what presentation reads on two full recorded drives: each live picture's fields ($RBR_PICTURE_HASH,
+# live/picture_hash.rs), the telemetry packets, the steer breakdown and the event records. The image is not compared:
+# retired words keep their boot values by design (notes/status.md, 2026-12-09); scripts/same-image.py still compares
+# it on demand. Every line must end SAME;
 # prints PASS or FAIL. The base binary and its reference outputs are cached once per commit in /tmp/same-build (a
 # detached worktree, removed after). Builds use the `gate` profile (`codegen-units = 16` for fast rebuilds) when
 # BASE_REV defines it, falling back to `release` for older commits.
@@ -15,8 +16,6 @@ cd "$root" || exit 1
 source scripts/dev-env.sh
 work=/tmp/same-build
 mkdir -p "$work"
-python=$(git rev-parse --path-format=absolute --git-common-dir)/../.venv/bin/python
-[ -x "$python" ] || python=python3
 
 base_rev=$(git rev-parse "${1:-main}") || exit 1
 base_short=${base_rev:0:12}
@@ -36,7 +35,7 @@ if [ ! -x "$base_bin" ]; then
     git worktree remove --force "$tree"
     [ -x "$base_bin" ] || { echo "same-build: the base $base_short does not build"; exit 1; }
 fi
-cargo build --profile gate -q -p rbr-standalone -p rbr-formats --bin rbr-standalone --bin rsf-settings ||
+cargo build --profile gate -q -p rbr-standalone --bin rbr-standalone ||
     { echo "same-build: this checkout does not build"; exit 1; }
 new_bin=$work/bin-new-$$
 cp target/gate/rbr-standalone "$new_bin"
@@ -45,16 +44,8 @@ mkdir -p "$out"
 trap 'rm -rf "$out" "$new_bin"' EXIT
 echo "base $base_short, new $(git rev-parse --short=12 HEAD)$(git diff --quiet HEAD || echo ' (uncommitted changes)')"
 
-# Launch all image checks and presentation read checks in parallel without an intermediate wait barrier.
-# Base reference hashes and read outputs are cached per commit SHA under $ref so subsequent runs only simulate `new`.
-for run in "ap-fwd-gravel 1 19353" "ap-awd-wet 1 40392" "drive2 5 84084" "ap-rwd-gravel 1 45485" "ap-fwd-fast 1 40392"; do
-    set -- $run
-    "$python" scripts/same-image.py "$base_bin" "$new_bin" --session "$1" --attempt "$2" --steps "$3" \
-        --base-hash "$ref/$1.hash" --settings target/gate/rsf-settings \
-        > "$out/$1.image" 2>&1 &
-done
-
-# What presentation reads (cached for base per commit SHA; written atomically so partial runs aren't reused).
+# What presentation reads, in parallel (cached for base per commit SHA under $ref, written atomically so partial runs
+# aren't reused; later runs only simulate `new`).
 R=$RBR_RECORDINGS/rsf
 reads() { # tag binary dst name attempt steps stage flags...
     local tag=$1 bin=$2 dst=$3 name=$4 att=$5 steps=$6 stage=$7
@@ -93,15 +84,6 @@ done
 wait
 
 fail=0
-for name in ap-fwd-gravel ap-awd-wet drive2 ap-rwd-gravel ap-fwd-fast; do
-    if grep -q "^same image" "$out/$name.image"; then
-        echo "$name image SAME"
-    else
-        echo "$name image DIFFERENT"
-        head -8 "$out/$name.image" | cut -c1-300 | sed 's/^/    /'
-        fail=1
-    fi
-done
 for name in drive2 ap-awd-wet; do
     for kind in pic tel steer events; do
         a=$ref/$name.$kind b=$out/new/$name.$kind

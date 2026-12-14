@@ -17,8 +17,8 @@
 #   Tanner, test3/1's controls), rwd-gravel (BMW M3 E30, map 21, drive2/2's), fwd-tarmac (Peugeot 208 R2, map 41,
 #   drive2/4's), awd-wet and rwd-wet (Evo IX N4 on map 41, Porsche 911 SC on map 43; rain, wet tyres; drive2/4's and
 #   drive2/3's);
-# - with --quick: inner-loop mode — runs standalone + poison on drive2/5 (default 3000 steps, override with
-#   GATE_QUICK_STEPS) only, skipping the full drive matrix;
+# - with --quick: a worker branch's one gate — builds and runs only the poison build on drive2/5 (default 3000
+#   steps, override with GATE_QUICK_STEPS), skipping the normal build and the full drive matrix;
 # - with --perf BASE_BIN, after the others: the step's cost of this release build against BASE_BIN (scripts/perf-step.sh,
 #   3 runs), no verdict.
 # Prints one line per check and a final PASS/FAIL (exit 1). A check's full output is in /tmp/gate-<pid>-<name>.txt,
@@ -114,12 +114,7 @@ poison_bin=target/poison/$profile_dir/rbr-standalone
 out=$(mktemp -d /tmp/gate-XXXXXX)
 trap 'rm -rf "$out"' EXIT
 
-# Build the normal binaries and the poison binary in parallel (separate target dirs), then run the drives.
 built() { [ "$2" = 0 ] && echo "$profile" || { tail -1 "$1"; return 1; }; }
-start build cargo build --profile "$profile" -p rbr-standalone -p rbr-formats --bin rbr-standalone --bin rsf-settings
-start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone --features rbr-physics/poison
-finish build built
-[ "$fail" = 0 ] || { kill "$pid_poison_build" 2>/dev/null; echo "gate: FAIL"; exit 1; }
 
 drive() {
     local session=$1 attempt=$2
@@ -151,15 +146,24 @@ standalone() {
 }
 
 if [ "$quick" = 1 ]; then
+    # The poison build alone, one build in a fresh worktree: the feature only adds checks, so its PASS is the normal
+    # build's too. The full gate runs both.
     quick_steps=${GATE_QUICK_STEPS:-3000}
-    start_drive standalone drive drive2 5 --steps "$quick_steps"
+    settings_bin=target/poison/$profile_dir/rsf-settings
+    start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone -p rbr-formats \
+        --bin rbr-standalone --bin rsf-settings --features rbr-physics/poison
     finish poison_build built
     [ "$fail" = 0 ] && start_drive poison poison_drive
-    finish standalone standalone
     [ -n "${pid_poison:-}" ] && finish poison standalone
     [ "$fail" = 0 ] && echo "gate (quick, $quick_steps steps): PASS" || { echo "gate (quick): FAIL"; exit 1; }
     exit $fail
 fi
+
+# Build the normal binaries and the poison binary in parallel (separate target dirs), then run the drives.
+start build cargo build --profile "$profile" -p rbr-standalone -p rbr-formats --bin rbr-standalone --bin rsf-settings
+start poison_build cargo build --profile "$profile" --target-dir target/poison -p rbr-standalone --features rbr-physics/poison
+finish build built
+[ "$fail" = 0 ] || { kill "$pid_poison_build" 2>/dev/null; echo "gate: FAIL"; exit 1; }
 
 # Launch every drive (including aids, no longer blocked on standalone finishing) in parallel.
 start_drive standalone drive drive2 5 --keep-work
