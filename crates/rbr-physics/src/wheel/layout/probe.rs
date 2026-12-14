@@ -222,7 +222,7 @@ pub fn ground_probe<S: WheelStore>(
     if blk_word(mem, o, minus, RAY_HIT) != 0 {
         let mut block = mem.get(o, minus.slot());
         for &at in &MESH_BLOCK_WORDS {
-            block[at] = record[(at - 4) as usize];
+            block[at] = record[at - 4];
         }
         mem.set(o, minus.slot(), block);
     }
@@ -250,7 +250,7 @@ pub fn ground_probe<S: WheelStore>(
     if blk_word(mem, o, plus, RAY_HIT) != 0 {
         let mut block = mem.get(o, plus.slot());
         for &at in &MESH_BLOCK_WORDS {
-            block[at] = record[(at - 4) as usize];
+            block[at] = record[at - 4];
         }
         mem.set(o, plus.slot(), block);
     }
@@ -280,7 +280,7 @@ pub fn ground_probe<S: WheelStore>(
     if blk_word(mem, o, centre, RAY_HIT) != 0 {
         let mut block = mem.get(o, centre.slot());
         for &at in &MESH_BLOCK_WORDS {
-            block[at] = record[(at - 4) as usize];
+            block[at] = record[at - 4];
         }
         mem.set(o, centre.slot(), block);
     }
