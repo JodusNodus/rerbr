@@ -89,12 +89,12 @@ pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entr
             // `group_on_hit` (`E90Group::Build`) may have just populated `span` (+0x7c) and `post` (+0x80).
             let span_seg = host.typed().entities.word(mem, dummy + 0x7c);
             if span_seg != 0 {
-                let flags = mem.u32(span_seg + 0x5c);
-                mem.set_u32(span_seg + 0x5c, flags | 0x8);
+                host.typed().fences.borrow_mut().or_flags(span_seg, 8);
             }
             let post = host.typed().entities.word(mem, dummy + 0x80);
-            let flags = mem.u32(post + 0x5c);
-            mem.set_u32(post + 0x5c, flags | 0x8);
+            if post != 0 {
+                host.typed().fences.borrow_mut().or_flags(post, 8);
+            }
         }
         return 0;
     }

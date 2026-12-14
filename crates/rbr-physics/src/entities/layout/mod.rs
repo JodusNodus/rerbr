@@ -43,12 +43,7 @@ pub use detach::{
     MountedDetachCalls, PoseToWorldCalls,
 };
 pub use entity_slots::{overlaps_box, parent_address, penetration_response, zero_hook};
-pub use fence::{
-    add_bend, add_fixed, add_particle, add_pin, add_spring, build_fence_group, build_fence_post, build_fence_span,
-    construct_segment, d3dx_vec3_normalize, destroy_segment, init_bend_pool, init_particle_pool, init_pin_pool,
-    init_segment, init_segment_pool, init_spring_table, ClothPoolCalls, FenceGroupCalls, FenceSegmentCalls,
-    SegmentInitCalls, SegmentPoolCalls,
-};
+pub use fence::{build_fence_group, FenceGroupCalls, Fences};
 pub use frames::{construct_entity_frame, ROOT_IDENTITY};
 pub use functor::{call_stored, Calls as FunctorCalls, SLOT16_FORWARD};
 pub use hinge_state::{

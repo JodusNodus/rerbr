@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::car_body::layout::CarOwn;
 use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine};
-use crate::entities::layout::Entities;
+use crate::entities::layout::{Entities, Fences};
 use crate::mem::Mem;
 use crate::ngp::layout::address::NgpAir;
 use crate::physics_core::layout::Core;
@@ -43,6 +43,9 @@ pub struct Typed {
     /// lifted once after the stage load and read only: a step reads it here only (the bank grids' hit bytes
     /// are its one mutable part, held there).
     pub stage_blocks: Arc<Blocks>,
+    /// The fence cloth a step keeps (each built group's base and segment flags), cloned by value with
+    /// the rest of the typed state.
+    pub fences: RefCell<Fences>,
 }
 
 /// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
@@ -65,7 +68,16 @@ impl Typed {
         car_typed.collision.links.bind_entities(mem, &entities);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, None));
-        Typed { car: car_typed, core: Core::lift(mem), stage, defs, entities, air: NgpAir::lift(mem), stage_blocks }
+        Typed {
+            car: car_typed,
+            core: Core::lift(mem),
+            stage,
+            defs,
+            entities,
+            air: NgpAir::lift(mem),
+            stage_blocks,
+            fences: RefCell::new(Fences::default()),
+        }
     }
 
     /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
@@ -83,7 +95,16 @@ impl Typed {
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, col));
-        Typed { car: car_typed, core, stage, defs, entities, air: NgpAir::lift(mem), stage_blocks }
+        Typed {
+            car: car_typed,
+            core,
+            stage,
+            defs,
+            entities,
+            air: NgpAir::lift(mem),
+            stage_blocks,
+            fences: RefCell::new(Fences::default()),
+        }
     }
 
     /// Like [`Typed::lower`], with the struts', the drive's, the engine's and the car's own words too: at boot
