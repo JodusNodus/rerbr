@@ -77,14 +77,14 @@ pub fn store_point_triangle<S: CollisionStore>(store: &mut S, at: u32, result: &
 }
 
 /// Loads a separating-axis box: the centre at +0 and the half extents at +12.
-pub fn load_sat_box(mem: &impl Raw, at: u32) -> SatBox {
+pub fn load_sat_box<R: Raw + ?Sized>(mem: &R, at: u32) -> SatBox {
     let [x, y, z, hx, hy, hz] = mem.f32s(at);
     SatBox { center: Vec3 { x, y, z }, half_extent: Vec3 { x: hx, y: hy, z: hz } }
 }
 
 /// Loads the two tags and the weight that E38_004FB720 picks from. The table is at +0xac, or at +0x80 when bit 0x800 of
 /// the flags word at +0xe4 is set.
-pub fn load_material_pair(mem: &impl Raw, object: u32) -> MaterialPair {
+pub fn load_material_pair<R: Raw + ?Sized>(mem: &R, object: u32) -> MaterialPair {
     let table = if mem.u32(object + 0xe4) & 0x800 == 0 { 0xac } else { 0x80 };
     MaterialPair {
         low: mem.u32(object + table),
@@ -94,18 +94,18 @@ pub fn load_material_pair(mem: &impl Raw, object: u32) -> MaterialPair {
 }
 
 /// The material manager that `Tag520940` is called on: the application's +0x24 pointer, plus 0x18.
-pub fn material_manager(mem: &impl Raw) -> u32 {
+pub fn material_manager<R: Raw + ?Sized>(mem: &R) -> u32 {
     let application = mem.u32(0x0165_9b70);
     mem.u32(application + 0x24) + 0x18
 }
 
 /// The vertex base of a collision mesh (+0xa0). Vertex `i` is four floats at `base + 16 * i`.
-pub fn mesh_vertices(mem: &impl Raw, object: u32) -> u32 {
+pub fn mesh_vertices<R: Raw + ?Sized>(mem: &R, object: u32) -> u32 {
     mem.u32(object + 0xa0)
 }
 
 /// Mesh tag `index` (+0xb0 + 4 * index).
-pub fn mesh_tag(mem: &impl Raw, object: u32, index: usize) -> u32 {
+pub fn mesh_tag<R: Raw + ?Sized>(mem: &R, object: u32, index: usize) -> u32 {
     mem.u32(object + 0xb0 + index as u32 * 4)
 }
 

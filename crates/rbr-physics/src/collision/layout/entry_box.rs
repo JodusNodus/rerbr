@@ -95,13 +95,13 @@ impl EntryContact {
 }
 
 /// The OBB axis `axis` (0 to 2) of a collision shape: its direction vector at +0x20, +0x30, +0x40.
-pub fn shape_axis(mem: &impl Raw, shape: u32, axis: usize) -> Vec4 {
+pub fn shape_axis<R: Raw + ?Sized>(mem: &R, shape: u32, axis: usize) -> Vec4 {
     let at = shape + 0x20 + axis as u32 * 0x10;
     Vec4 { x: mem.f32(at), y: mem.f32(at + 4), z: mem.f32(at + 8), w: mem.f32(at + 12) }
 }
 
 /// The half-length of OBB axis `axis` (0 to 2) of a collision shape: the float at +0x10, +0x14, +0x18.
-pub fn shape_extent(mem: &impl Raw, shape: u32, axis: usize) -> f32 {
+pub fn shape_extent<R: Raw + ?Sized>(mem: &R, shape: u32, axis: usize) -> f32 {
     mem.f32(shape + 0x10 + axis as u32 * 4)
 }
 

@@ -108,62 +108,62 @@ impl ColGrid {
         Self { base }
     }
 
-    pub fn vector(self, mem: &impl Raw) -> Vec4 {
+    pub fn vector<R: Raw + ?Sized>(self, mem: &R) -> Vec4 {
         let at = self.base + 0x20;
         Vec4 { x: mem.f32(at), y: mem.f32(at + 4), z: mem.f32(at + 8), w: mem.f32(at + 12) }
     }
 
-    pub fn data(self, mem: &impl Raw) -> u32 {
+    pub fn data<R: Raw + ?Sized>(self, mem: &R) -> u32 {
         mem.u32(self.base + 0x400)
     }
 
-    pub fn width(self, mem: &impl Raw) -> u16 {
+    pub fn width<R: Raw + ?Sized>(self, mem: &R) -> u16 {
         mem.u16(self.base + 0x404)
     }
 
-    pub fn height(self, mem: &impl Raw) -> u16 {
+    pub fn height<R: Raw + ?Sized>(self, mem: &R) -> u16 {
         mem.u16(self.base + 0x406)
     }
 
-    pub fn sample_table_a(self, mem: &impl Raw) -> u32 {
+    pub fn sample_table_a<R: Raw + ?Sized>(self, mem: &R) -> u32 {
         mem.u32(self.base + 0x408)
     }
 
-    pub fn sample_table_b(self, mem: &impl Raw) -> u32 {
+    pub fn sample_table_b<R: Raw + ?Sized>(self, mem: &R) -> u32 {
         mem.u32(self.base + 0x40c)
     }
 
-    pub fn pair(self, mem: &impl Raw, index: usize) -> [u8; 6] {
+    pub fn pair<R: Raw + ?Sized>(self, mem: &R, index: usize) -> [u8; 6] {
         let at = self.base + 0x484 + index as u32 * 6;
         [mem.u8(at), mem.u8(at + 1), mem.u8(at + 2), mem.u8(at + 3), mem.u8(at + 4), mem.u8(at + 5)]
     }
 
-    pub fn sample_index(self, mem: &impl Raw, index: usize) -> u8 {
+    pub fn sample_index<R: Raw + ?Sized>(self, mem: &R, index: usize) -> u8 {
         mem.u8(self.base + 0x690 + index as u32)
     }
 
-    pub fn event_flags(self, mem: &impl Raw) -> (u8, u8) {
+    pub fn event_flags<R: Raw + ?Sized>(self, mem: &R) -> (u8, u8) {
         (mem.u8(self.base + 0x688), mem.u8(self.base + 0x689))
     }
 
     /// The status byte at +0x68a. Its meaning is not known yet (`collision/README.md` (git 9c28c0b8)).
-    pub fn status_flag(self, mem: &impl Raw) -> u8 {
+    pub fn status_flag<R: Raw + ?Sized>(self, mem: &R) -> u8 {
         mem.u8(self.base + GRID_STATUS_FLAG)
     }
 
-    pub fn active(self, mem: &impl Raw) -> u8 {
+    pub fn active<R: Raw + ?Sized>(self, mem: &R) -> u8 {
         mem.u8(self.base + GRID_ACTIVE)
     }
 
-    pub fn pair_count(self, mem: &impl Raw) -> u8 {
+    pub fn pair_count<R: Raw + ?Sized>(self, mem: &R) -> u8 {
         mem.u8(self.base + GRID_PAIR_COUNT)
     }
 
-    pub fn edge_count(self, mem: &impl Raw) -> u8 {
+    pub fn edge_count<R: Raw + ?Sized>(self, mem: &R) -> u8 {
         mem.u8(self.base + GRID_EDGE_COUNT)
     }
 
-    pub fn tag(self, mem: &impl Raw) -> u8 {
+    pub fn tag<R: Raw + ?Sized>(self, mem: &R) -> u8 {
         mem.u8(self.base + GRID_TAG)
     }
 

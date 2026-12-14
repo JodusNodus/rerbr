@@ -21,10 +21,10 @@ pub(crate) const FREE_LIST_COUNT: u32 = 0x008e_f7fc;
 
 /// The `CCollisionEvent` members the collision code reads and writes (rbr-recomp `notes/physics/contacts.md` 2a).
 pub(super) const EVENT_NEXT: u32 = 0x0c;
-pub(super) const EVENT_MATERIAL_A: u32 = 0x80;
+pub(crate) const EVENT_MATERIAL_A: u32 = 0x80;
 pub(super) const EVENT_PARTNER: u32 = 0x98;
 pub(super) const EVENT_BODY: u32 = 0xa0;
-pub(super) const EVENT_MATERIAL_B: u32 = 0xac;
+pub(crate) const EVENT_MATERIAL_B: u32 = 0xac;
 pub(super) const EVENT_FLAGS: u32 = 0xe4;
 
 fn refresh_side(mem: &mut Mem, event: u32, id0: u32, id1: u32, time: u32, body: u32, flags: u8, grid: u32) {

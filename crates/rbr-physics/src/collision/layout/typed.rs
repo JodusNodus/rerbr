@@ -22,20 +22,15 @@ use std::ops::Range;
 use super::cell_links::CellLinks;
 use super::cell_table::CellTable;
 use super::col_grids::{col_grid_at, ColGrid};
-use super::event_pool::{self, EVENT_BODY, EVENT_MATERIAL_A, EVENT_MATERIAL_B, EVENT_NEXT, EVENT_PARTNER};
-use super::grid_edges;
+use super::event_pool::{self, EVENT_BODY, EVENT_NEXT, EVENT_PARTNER};
 use super::mem_store::open_rows_header;
 use super::solver::{
     BODY_CONTACT_ROW, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS,
     SOLVER_EVENTS, SOLVER_EVENT_COUNT, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
 };
-use super::walls::{SEG_COUNT, SEG_INDEX};
 use crate::collision::contact_solver::ContactRow;
-use crate::collision::face_sweep::{Bounds, Face};
-use crate::collision::overlap::SatBox;
-use crate::collision::store::{CollisionStore, TreeNode};
+use crate::collision::store::CollisionStore;
 use crate::entities::layout::{Entities, EntityId};
-use crate::math::vec::Vec3;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
@@ -1126,10 +1121,6 @@ impl CollisionStore for CollisionView<'_> {
         Vec4::from([0, 4, 8, 12].map(|k| f32::from_bits(self.held_word(at + k))))
     }
 
-    fn vec3(&self, at: u32) -> Vec3 {
-        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
-    }
-
     fn store_vec4(&mut self, at: u32, value: Vec4) {
         for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
             self.set_body_word(at + 4 * k as u32, lane.to_bits());
@@ -1272,225 +1263,9 @@ impl CollisionStore for CollisionView<'_> {
     // The stage's data: meshes, trees, walls, grids and material entries. These bodies read through `Raw`,
     // which serves the held stage blocks first and the image for every other address (frame copies, scratch).
 
-    fn tree_node(&self, node: u32) -> TreeNode {
-        TreeNode { word: self.u32(node + 0x18), link: self.u32(node + 0x1c) }
-    }
-
-    fn child_pair(&self, link: u32) -> [(u32, u32); 2] {
-        [(link, self.u32(link + 0x18)), (link + 0x20, self.u32(link + 0x38))]
-    }
-
-    fn tree_root(&self, owner: u32) -> u32 {
-        self.u32(owner + 8)
-    }
-
-    fn list_len(&self, list: u32) -> u32 {
-        self.u32(list)
-    }
-
-    fn list_record(&self, list: u32, index: u32) -> u32 {
-        self.u32(list + 4 * index)
-    }
-
-    fn store_list_record(&mut self, list: u32, index: u32, record: u32) {
-        self.set_u32(list + 4 * index, record)
-    }
-
-    fn mesh_table(&self, owner: u32, index: u32) -> u32 {
-        self.u32(owner + 0xc + 4 * index)
-    }
-
-    fn mesh_vertex(&self, table: u32, slot: u16) -> Vec3 {
-        let at = table + 12 * u32::from(slot);
-        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
-    }
-
-    fn face_bytes(&self, at: u32) -> [u8; 0x12] {
-        match self.stage_slice(at, 0x12) {
-            Some(b) => b.try_into().expect("0x12 face bytes"),
-            None => std::array::from_fn(|i| self.u8(at + i as u32)),
-        }
-    }
-
-    fn mesh_point(&self, block: u32, index: u32) -> Vec3 {
-        let at = block + 16 * index;
-        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
-    }
-
-    fn mesh_tag(&self, object: u32, index: u32) -> u32 {
-        self.u32(object + 0xb0 + 4 * index)
-    }
-
-    fn sat_box(&self, at: u32) -> SatBox {
-        super::mesh_query::load_sat_box(self, at)
-    }
-
-    fn wall_node(&self, node: u32) -> (u32, u32) {
-        (self.u32(node + 0x10), self.u32(node + 0x14))
-    }
-
-    fn wall_box(&self, node: u32) -> [f32; 4] {
-        [0, 4, 8, 12].map(|k| self.f32(node + k))
-    }
-
-    fn manager_wall(&self, manager: u32) -> u32 {
-        self.u32(manager + 4)
-    }
-
-    fn wall_segment(&self, mesh: u32, index: u32) -> [[f32; 2]; 4] {
-        let base = mesh + 8 * index;
-        std::array::from_fn(|k| {
-            let at = base + 8 * k as u32;
-            [self.f32(at), self.f32(at + 4)]
-        })
-    }
-
-    fn leaf_count(&self, leaf: u32) -> u32 {
-        self.u32(leaf + SEG_COUNT)
-    }
-
-    fn leaf_word(&self, leaf: u32, j: u32) -> u32 {
-        u32::from(self.u16(self.u32(leaf + SEG_INDEX) + 2 * j))
-    }
-
-    fn collision_shape(&self, collision: u32) -> u32 {
-        self.u32(collision + 0x680)
-    }
-
-    fn collision_is_sphere(&self, collision: u32) -> bool {
-        self.u8(collision + 0x68a) & 4 != 0
-    }
-
-    fn collision_tag(&self, collision: u32) -> u8 {
-        self.u8(collision + 0x68f)
-    }
-
-    fn shape_axis(&self, shape: u32, axis: u32) -> Vec4 {
-        super::entry_box::shape_axis(self, shape, axis as usize)
-    }
-
-    fn shape_extent(&self, shape: u32, axis: u32) -> f32 {
-        super::entry_box::shape_extent(self, shape, axis as usize)
-    }
-
-    fn grid_edge_count(&self, grid: u32) -> u8 {
-        ColGrid::new(grid).edge_count(self)
-    }
-
-    fn grid_pair_count(&self, grid: u32) -> u8 {
-        ColGrid::new(grid).pair_count(self)
-    }
-
-    fn grid_status_flag(&self, grid: u32) -> u8 {
-        ColGrid::new(grid).status_flag(self)
-    }
-
-    fn grid_tag(&self, grid: u32) -> u32 {
-        u32::from(ColGrid::new(grid).tag(self))
-    }
-
-    fn grid_active(&self, grid: u32) -> u8 {
-        ColGrid::new(grid).active(self)
-    }
-
-    fn grid_pair(&self, grid: u32, index: u32) -> [u8; 6] {
-        ColGrid::new(grid).pair(self, index as usize)
-    }
-
-    fn grid_bounds(&self, grid: u32) -> Bounds {
-        grid_edges::edge_edge_bounds(self, grid)
-    }
-
-    fn grid_face_count(&self, grid: u32) -> u32 {
-        grid_edges::edge_edge_face_count(self, grid)
-    }
-
-    fn grid_face_is_valid(&self, grid: u32, index: u32) -> bool {
-        grid_edges::edge_edge_face_is_valid(self, grid, index)
-    }
-
-    fn grid_face(&self, grid: u32, index: u32) -> Face {
-        grid_edges::edge_edge_face(self, grid, index)
-    }
-
-    fn grid_face_samples(&self, grid: u32, index: u32) -> [u8; 3] {
-        grid_edges::edge_edge_sample_indices(self, grid, index)
-    }
-
-    fn grid_face_vertices(&self, grid: u32, indices: [u8; 3]) -> [Vec3; 3] {
-        grid_edges::edge_edge_vertices(self, grid, indices)
-    }
-
-    fn grid_material(&self, grid: u32) -> u32 {
-        grid_edges::edge_edge_hit_word(self, grid)
-    }
-
-    fn grid_sample_dimensions(&self, grid: u32) -> Option<(u16, u16)> {
-        grid_edges::edge_edge_sample_dimensions(self, grid)
-    }
-
-    fn grid_vertex_samples(&self, grid: u32, indices: [u8; 3]) -> [[u8; 2]; 3] {
-        grid_edges::edge_edge_vertex_samples(self, grid, indices)
-    }
-
-    fn grid_sample_bytes(&self, grid: u32, first: i32, second: i32) -> [u8; 2] {
-        grid_edges::edge_edge_sample_bytes(self, grid, first, second)
-    }
-
-    fn grid_vertex(&self, grid: u32, slot: u8) -> Vec3 {
-        let at = grid + (u32::from(slot) + 4) * 0x10;
-        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
-    }
-
-    fn grid_pair_row(&self, grid: u32, index: u32) -> [u8; 2] {
-        let row = grid + index.wrapping_mul(6);
-        [self.u8(row + 0x484), self.u8(row + 0x485)]
-    }
-
-    fn grid_sample_slot(&self, grid: u32, slot: u8) -> u8 {
-        self.u8(grid + 0x690 + u32::from(slot))
-    }
-
-    fn grid_sample_pair(&self, grid: u32, sample: u8) -> [u8; 2] {
-        let at = self.u32(grid + 0x400) + 2 * u32::from(sample);
-        [self.u8(at), self.u8(at + 1)]
-    }
-
-    fn grid_half_scale(&self, grid: u32) -> f32 {
-        self.f32(grid + 0x3c)
-    }
-
     fn store_grid_bounds(&mut self, grid: u32, low: Vec4, high: Vec4, centre: Vec4, half: Vec4) {
         assert!(!self.stage_owns(grid, 0x40), "bounds stored on the held grid at {grid:#x}");
         CollisionStore::store_grid_bounds(self.mem, grid, low, high, centre, half);
-    }
-
-    fn side_suppresses(&self, event: u32, side: crate::collision::store::Side) -> bool {
-        let id = match side {
-            crate::collision::store::Side::Body => EVENT_MATERIAL_B,
-            crate::collision::store::Side::Partner => EVENT_MATERIAL_A,
-        };
-        let entry = crate::physics_core::layout::material::tag_entry(
-            self,
-            super::mesh_query::material_manager(self),
-            self.u32(event + id),
-        );
-        // The entry's flags word (`MATERIAL_FLAGS` in `mem_store`).
-        self.u8(entry + 0x158) & 8 != 0
-    }
-
-    fn event_material(&self, event: u32) -> (u32, crate::collision::contact_solver::ContactMaterial) {
-        let tag =
-            crate::collision::contact_solver::pick_material_tag(super::mesh_query::load_material_pair(self, event));
-        let entry =
-            crate::physics_core::layout::material::tag_entry(self, super::mesh_query::material_manager(self), tag);
-        let material = crate::collision::contact_solver::ContactMaterial {
-            friction_fast: self.f32(entry + 0x108),
-            friction_slow: self.f32(entry + 0x118),
-            restitution_fast: self.f32(entry + 0x128),
-            restitution_slow: self.f32(entry + 0x138),
-        };
-        (tag, material)
     }
 }
 
