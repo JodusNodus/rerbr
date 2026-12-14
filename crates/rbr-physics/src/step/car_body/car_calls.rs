@@ -88,9 +88,7 @@ impl EdgeCalls for Car<'_> {
         let body = self.mem.body(car);
         assert_ne!(body, 0, "body_compose: the body is unset (the original halts here)");
         self.host.ran_direct();
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, body, a, car, out_at);
-        crate::step::entities::store_row(self.host, &mut self.mem, out_at, done);
-        done
+        crate::step::entities::compose_a(self.host, &mut self.mem, body, a, car, out_at)
     }
 
     fn add_edge(&mut self, grid: u32, edge: Vec4) {
