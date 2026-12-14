@@ -2929,6 +2929,19 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
 - Not settled: in the snow shots (Komarov 413O, 10_O) the chart's white reads 117-190 while the snow beside it looks
   brighter; the lit draws and the stage's ground may not take the same light. Check before reading the chart's
   absolute exposure as the ground's.
+- Whole frames (chart masked out) go the other way: most of a stage is muted (foliage, gravel, road, below 0.35), so
+  the vibrance adds colour there; without it the frames' mid-tone chroma is x0.90 (8 shots, x0.81 to x1.04).
+- Against photographs (2026-12-15; 32 Wikimedia Commons photos of rally roads and forest roads by condition,
+  `~/rerbr-dev/references/photos` with its manifest; against the 36 outside views of `docs/shots`; whole frame, lower
+  60 % alike): shadows (L* 5th percentile 12-14) and highlights (95th, 85-89) match; the mid-tones sit lower (L* median
+  39 against 47, 75th 56 against 68) and closer (middle-half spread 29 against 38), which agrees with the chart's
+  12-14 L* per stop; mid-tone chroma is x0.6 of the photos' in day, golden hour and fog alike (rain matches), more than
+  the chart's x0.83-0.89 under the same light and grade, so the rest is in what the chart leaves out (the stage's
+  textures, its lighting path, the haze over distance) and the cameras' own profiles (about x1.1-1.25). The photos'
+  EXIF puts clear noon at EV100 12.0-13.6, 1.5-3 stops over sunny 16, so the open sun's grey card at +1.5 stops is a
+  camera's exposure, not a fault. Snow is the outlier: the lower frame's median L* 48 against 66, its 95th 67 against
+  85, its spread 17 against 41. Caveats: landscapes without cars against chase and flyby views, compact cameras, 13
+  photos tagged edited, 3 golden-hour photos.
 
 ## Open
 
