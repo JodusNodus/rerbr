@@ -40,8 +40,8 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     let (def, wheels) = super::on_car_in(host, m, |s| (s.def_address(car), s.wheel_pointers(car)));
     let mut i = DownforceIn {
         damage: (dmg != 0).then(|| [m.u32(dmg + 0x3db4), m.u32(dmg + 0x3dbc)]),
-        front: m.f32(def + 0x1fc),
-        rear: m.f32(def + 0x20c),
+        front: m.def_float(def + 0x1fc),
+        rear: m.def_float(def + 0x20c),
         density: ngp::data_f32(m, 0x1017_1ae0),
         speed: read_car(host, m, car, car_slot::forward_speed),
         wheel_arms: wheels.map(|wheel| m.f32(wheel + ARM)),

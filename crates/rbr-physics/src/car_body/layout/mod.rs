@@ -14,7 +14,6 @@ mod damage_ctor;
 mod damage_handler;
 pub mod damage_handler_at;
 pub mod damage_tables;
-mod def;
 mod lamps;
 pub mod lights;
 mod offsets;
@@ -63,7 +62,6 @@ pub use damage_handler::{
     fail_starter, fail_water_pump, grow_cooling_wear, impact_scale, leak_oil_cooler, ring_store, second_zero,
     set_body_state, wear_gearbox, zone_scaled, DamageHitCalls, ImpactCalls,
 };
-pub use def::CarDef;
 pub use lamps::lamp_words;
 pub use offsets::{
     all_receivers_at, control, damage_source_at, drive_line_position_at, emitter_busy_at, emitter_source_at, handler,

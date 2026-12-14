@@ -637,7 +637,7 @@ pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
 fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32, args: &StepArgs) -> StepOut {
     let typed = host.typed();
     let ngp = typed.defs.ngp().tyre(mem);
-    assert!(ngp.settings != 0, "NGP's tyre step before NGP made its settings");
+    let heat = ngp.surface_heat.expect("NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem| {
         // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
         let args = StepArgs { material: tyre_layout::load_material(mem, patch), ..*args };
@@ -650,6 +650,5 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
             None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None),
         }
     };
-    tyres::ngp_step_typed(&typed, mem, scratch, patch, ngp.settings, step)
-        .expect("NGP's tyre step inside the tyre's frame")
+    tyres::ngp_step_typed(&typed, mem, scratch, patch, heat, step).expect("NGP's tyre step inside the tyre's frame")
 }

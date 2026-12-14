@@ -129,7 +129,7 @@ impl EntityStore for Mem {
 
     fn entity_flags(&self) -> (u32, u8) {
         let object = self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + FLAGS_OBJECT);
-        (object, self.u8(object + FLAGS_BYTE))
+        (object, self.def_word(object + FLAGS_BYTE) as u8)
     }
 
     fn dummy_extents(&self, this: u32) -> (Vec3, Vec3) {

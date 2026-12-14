@@ -334,7 +334,7 @@ impl Raw for EngineView<'_> {
     #[inline(always)]
     fn u32(&self, at: u32) -> u32 {
         if at & 3 == 0 {
-            self.held_word(at).unwrap_or_else(|| self.mem.u32(at))
+            self.held_word(at).unwrap_or_else(|| self.mem.def_word_or_image(at))
         } else {
             u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
         }

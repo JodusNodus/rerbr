@@ -139,12 +139,12 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn def_very_soft(&self, this: u32) -> bool {
-        self.u32(self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
+        self.mem().def_word_or_image(self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
     }
 
     fn inverse_mass(&self, this: u32) -> f32 {
         let definition = self.u32(this + DEFINITION);
-        self.f32(definition + DEF_INVERSE_MASS)
+        self.mem().def_float_or_image(definition + DEF_INVERSE_MASS)
     }
 
     fn row(&self, at: u32) -> Vec4 {

@@ -54,11 +54,11 @@ impl CurveRow {
     /// The row at `at` (see [`curve_row_at`]).
     pub fn load(mem: &Mem, at: u32) -> Self {
         CurveRow {
-            breaks: std::array::from_fn(|k| mem.u32(at + 0xC + 0x10 * k as u32)),
-            values: std::array::from_fn(|k| mem.f32(at + 0x6C + 0x10 * k as u32)),
-            gain: mem.f32(at + 0x4C),
-            rate: mem.f32(at + 0x5C),
-            limit: mem.u32(at + 0xAC),
+            breaks: std::array::from_fn(|k| mem.def_word(at + 0xC + 0x10 * k as u32)),
+            values: std::array::from_fn(|k| mem.def_float(at + 0x6C + 0x10 * k as u32)),
+            gain: mem.def_float(at + 0x4C),
+            rate: mem.def_float(at + 0x5C),
+            limit: mem.def_word(at + 0xAC),
         }
     }
 }
@@ -74,9 +74,9 @@ pub struct CurveTables {
 impl CurveTables {
     pub fn load(mem: &Mem, def: u32) -> Self {
         CurveTables {
-            a: mem.f32s(def + CURVE_TABLE_A_AT),
-            b: mem.f32s(def + CURVE_TABLE_B_AT),
-            c: mem.f32s(def + CURVE_TABLE_C_AT),
+            a: std::array::from_fn(|k| mem.def_float(def + CURVE_TABLE_A_AT + 4 * k as u32)),
+            b: std::array::from_fn(|k| mem.def_float(def + CURVE_TABLE_B_AT + 4 * k as u32)),
+            c: std::array::from_fn(|k| mem.def_float(def + CURVE_TABLE_C_AT + 4 * k as u32)),
         }
     }
 }
@@ -154,26 +154,26 @@ pub struct BrakeBlock {
 impl BrakeBlock {
     pub fn load(mem: &Mem, at: u32) -> Self {
         BrakeBlock {
-            index: mem.u32(at + 0xDC),
-            effective_radius: mem.f32(at + 0x6C),
-            ratio: mem.f32(at + 0xEC),
-            piston_area: mem.f32(at + 0xCC),
-            plate_area: mem.f32(at + 0x9C),
-            internal_convection: mem.f32(at + 0xBC),
-            heat_absorption: mem.f32(at + 0x8C),
-            specific_heat: mem.f32(at + 0x7C),
-            mass: mem.f32(at + 0x3C),
+            index: mem.def_word(at + 0xDC),
+            effective_radius: mem.def_float(at + 0x6C),
+            ratio: mem.def_float(at + 0xEC),
+            piston_area: mem.def_float(at + 0xCC),
+            plate_area: mem.def_float(at + 0x9C),
+            internal_convection: mem.def_float(at + 0xBC),
+            heat_absorption: mem.def_float(at + 0x8C),
+            specific_heat: mem.def_float(at + 0x7C),
+            mass: mem.def_float(at + 0x3C),
         }
     }
 
     /// The block's gain (`+0x6c`, the effective radius) that the curve workers scale by.
     pub fn gain(mem: &Mem, at: u32) -> f32 {
-        mem.f32(at + 0x6C)
+        mem.def_float(at + 0x6C)
     }
 
     /// The block's row index (`+0xdc`) that `drive_curve::row_value` picks the row by.
     pub fn row_index(mem: &Mem, at: u32) -> u32 {
-        mem.u32(at + 0xDC)
+        mem.def_word(at + 0xDC)
     }
 }
 

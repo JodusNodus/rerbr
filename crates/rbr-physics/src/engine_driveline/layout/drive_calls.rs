@@ -89,7 +89,7 @@ pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
 /// `SimE980` on the engine at its address (the caller's store of the engine).
 pub fn drive_gate(mem: &Mem, objects: DriveObjects, car: u32, engine_on: impl FnOnce(u32) -> bool) -> u32 {
     let worker = objects.damage;
-    let count = mem.u32(objects.def + 0x654);
+    let count = mem.def_word(objects.def + 0x654);
     let above = (2..count).filter(|&i| mem.f32(worker + 0x48 + 4 * i) > 0.2).count();
     if above == 0 || mem.u32(worker + 0x78) == 0 {
         return 0;

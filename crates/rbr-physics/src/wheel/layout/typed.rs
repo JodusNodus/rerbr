@@ -501,12 +501,8 @@ impl WheelStore for WheelView<'_> {
     }
 
     #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        let image = || self.mem.u32(def + off);
-        match self.defs.and_then(|d| d.wheel(def)).and_then(|d| d.word_of(off)) {
-            Some(word) => defs::checked(word, image),
-            None => image(),
-        }
+    fn held_def_u32(&self, at: u32) -> u32 {
+        self.mem.def_word(at)
     }
 
     #[inline]

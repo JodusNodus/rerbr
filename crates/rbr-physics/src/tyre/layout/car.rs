@@ -47,11 +47,11 @@ pub fn holds(typed: &Typed, scratch: u32) -> bool {
     typed.car.tyres.borrow().id_of(scratch).is_some()
 }
 
-/// NGP's words its tyre steps read: the settings object (0 until NGP made it), the air's temperature, the relax rate
-/// and the airflow factors.
+/// NGP's words its tyre steps read: the surface heat percentages (`None` until NGP made its settings object), the
+/// air's temperature, the relax rate and the airflow factors.
 #[derive(Clone, Copy, Debug)]
 pub struct NgpWords {
-    pub settings: u32,
+    pub surface_heat: Option<SurfaceHeatPercent>,
     pub air_temperature: f32,
     pub relax_rate: f32,
     pub factors: [f32; 2],
@@ -60,11 +60,11 @@ pub struct NgpWords {
 /// The tyre's heat-exchanging dimensions from its definition at `def`.
 pub fn shape(mem: &Mem, def: u32) -> TyreShape {
     TyreShape {
-        carcass_radius: mem.f32(def + DEF_CARCASS_RADIUS),
-        tread_depth: mem.f32(def + DEF_TREAD_DEPTH),
-        carcass_thickness: mem.f32(def + DEF_CARCASS_THICKNESS),
-        tread_width: mem.f32(def + DEF_TREAD_WIDTH),
-        sidewall_height: mem.f32(def + DEF_SIDEWALL_HEIGHT),
+        carcass_radius: mem.def_float(def + DEF_CARCASS_RADIUS),
+        tread_depth: mem.def_float(def + DEF_TREAD_DEPTH),
+        carcass_thickness: mem.def_float(def + DEF_CARCASS_THICKNESS),
+        tread_width: mem.def_float(def + DEF_TREAD_WIDTH),
+        sidewall_height: mem.def_float(def + DEF_SIDEWALL_HEIGHT),
     }
 }
 
@@ -81,7 +81,7 @@ pub fn thermal(typed: &Typed, mem: &Mem, scratch: u32, ngp: NgpWords) -> TyreThe
         shape: shape(mem, def),
         airflow: Airflow {
             // NGP reads the definition's `DebugId` word as the tyre's kind.
-            kind: mem.u32(def + DEF_DEBUG_ID),
+            kind: mem.def_word(def + DEF_DEBUG_ID),
             spin: held(wheel_slot::end_spin_rate),
             car_speed: car_speed.unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at)),
             // The boost is the material block's word 10 (`+0x1c8`) while in contact (`+0x480`).
@@ -128,18 +128,13 @@ pub fn ngp_step_typed<T>(
     mem: &mut Mem,
     scratch: u32,
     patch: u32,
-    settings: u32,
+    percent: SurfaceHeatPercent,
     step_with: impl FnOnce(&mut Mem) -> Result<T, Outside>,
 ) -> Result<T, Outside> {
     let def = def_pointer(typed, scratch);
     let saved: [u32; 0x20] = mem.u32s(def + 0x204);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
-    let percent = SurfaceHeatPercent {
-        class_2: mem.u32(settings + 0xe98),
-        class_1: mem.u32(settings + 0xea8),
-        class_3: mem.u32(settings + 0xeb8),
-    };
-    let scale = step_scale::surface_scale(mem.u32(patch + 0x148), mem.u32(def + 0xc), percent);
+    let scale = step_scale::surface_scale(mem.u32(patch + 0x148), mem.def_word(def + 0xc), percent);
     let loads = [0x48, 0x58, 0x78].map(|o| mem.u32(patch + o));
     for o in [0x48, 0x58, 0x78] {
         mem.set_f32(patch + o, k * mem.f32(patch + o));
@@ -159,19 +154,4 @@ pub fn ngp_step_typed<T>(
         }
     }
     ret
-}
-
-/// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, with the wrapper's sixteen stack
-/// words: the speed factor on the patch's three loads and NGP's surface heat scale on the definition's setup copies
-/// around [`step`], the copies restored after it. `step_with` runs [`step`] (with the caller's tyre model). On `Err`
-/// the memory is as it was.
-pub fn ngp_step(
-    typed: &Typed,
-    mem: &mut Mem,
-    scratch: u32,
-    stack: &[u32],
-    settings: u32,
-    step_with: impl FnOnce(&mut Mem) -> Result<(), Outside>,
-) -> Result<(), Outside> {
-    ngp_step_typed(typed, mem, scratch, stack[4], settings, step_with)
 }

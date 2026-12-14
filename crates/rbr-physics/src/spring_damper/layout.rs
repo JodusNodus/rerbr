@@ -243,22 +243,15 @@ pub fn construct_controller(mem: &mut Mem, at: u32, definition: u32, state: u32)
     at
 }
 
-/// The bump stop's settings for the strut whose controller is at `controller`: NGP's progressive flag (the settings'
-/// bit 0x20000 with the game object's `+0x69c` bit 0) and the car definition's gap (`+0x41c`) and rebound ratio
-/// (`+0x1fc`). `settings` and `game` are NGP's objects.
-pub fn ngp_environment(
-    typed: &Typed,
-    mem: &Mem,
-    controller: u32,
-    settings: u32,
-    game: u32,
-) -> super::suspension::Environment {
+/// The bump stop's settings for the strut whose controller is at `controller`: NGP's `progressive` flag and the wheel
+/// definition's gap (`+0x41c`) and rebound ratio (`+0x1fc`).
+pub fn ngp_environment(typed: &Typed, mem: &Mem, controller: u32, progressive: bool) -> super::suspension::Environment {
     let owner = typed.car.struts.borrow().image_at(controller).expect("a strut of the car").owner;
     let car_def = typed.car.wheels.pointers_of(owner).expect("a wheel of the car").def;
     super::suspension::Environment {
-        progressive: mem.u32(settings + 0xe38) & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0,
-        gap_offset: mem.f32(car_def + 0x41c),
-        rebound_ratio: mem.f32(car_def + 0x1fc),
+        progressive,
+        gap_offset: mem.def_float(car_def + 0x41c),
+        rebound_ratio: mem.def_float(car_def + 0x1fc),
     }
 }
 

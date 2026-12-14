@@ -9,6 +9,7 @@ use crate::engine_driveline::layout::EngineTuning;
 use crate::mem::Mem;
 use crate::spring_damper::{car as strut_car, NgpStep};
 use crate::tyre::layout::car as tyre_car;
+use crate::tyre::step_scale::SurfaceHeatPercent;
 use crate::vcu::layout::Tuning as VcuTuning;
 use crate::wheel::layout::{ProbeTuning, WheelTuning};
 
@@ -127,14 +128,26 @@ pub fn data_f32(mem: &Mem, addr: u32) -> f32 {
     mem.f32(at(addr).expect("hooked only with NGP"))
 }
 
+/// The words of NGP's settings and game objects a step reads, constant after the boot's `ngp_init`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// The drivetrain loss word (`+0xe88`).
+    pub loss: u32,
+    pub surface_heat: SurfaceHeatPercent,
+    /// The friction's speed fade of the front and the rear wheels (`+0xfe8`, `+0x1168`).
+    pub speed_fade: [f32; 2],
+    /// The strut's progressive bump stop: the settings' bit `0x20000` of `+0xe38` with the game object's `+0x69c` bit 0
+    /// (`None` until NGP made the game object).
+    pub progressive: Option<bool>,
+}
+
 /// NGP's per-car `.data` words that are constant after boot (`car_init` writes them), read once after the boot's
 /// `ngp_init` and held with the definitions ([`crate::store::defs::Defs`]). The words a step writes (the atmosphere's,
 /// the drag factor) stay on the image.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarTuning {
-    /// NGP's settings and game objects' addresses (0 until NGP made them).
-    pub settings: u32,
-    pub game: u32,
+    /// The words of NGP's settings and game objects a step reads (`None` until NGP made the settings object).
+    pub settings: Option<Settings>,
     pub strut: NgpStep,
     /// The tyre's relax rate and airflow factors.
     pub relax_rate: f32,
@@ -177,13 +190,33 @@ impl CarTuning {
                 pointer => mem.u32(pointer),
             };
             let mut watched = Vec::new();
+            let (settings, game) = (object(SETTINGS), object(GAME));
+            let settings = (settings != 0).then(|| {
+                let mut word = |off| {
+                    watched.push(settings + off);
+                    mem.u32(settings + off)
+                };
+                let flags = word(0xe38);
+                Settings {
+                    loss: word(0xe88),
+                    surface_heat: SurfaceHeatPercent {
+                        class_2: word(0xe98),
+                        class_1: word(0xea8),
+                        class_3: word(0xeb8),
+                    },
+                    speed_fade: [f32::from_bits(word(0xfe8)), f32::from_bits(word(0x1168))],
+                    progressive: (game != 0).then(|| {
+                        watched.push(game + 0x69c);
+                        flags & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0
+                    }),
+                }
+            });
             let mut d = |addr| {
                 watched.push(run(addr));
                 mem.f32(run(addr))
             };
             CarTuning {
-                settings: object(SETTINGS),
-                game: object(GAME),
+                settings,
                 strut: NgpStep { fade_threshold: d(0x1017_2ca8), fade_scale: d(0x1017_2cac) },
                 relax_rate: d(0x1017_1478),
                 factors: [d(0x1017_1470), d(0x1017_1474)],
@@ -217,13 +250,13 @@ impl CarTuning {
 
     /// The words NGP's strut step reads: its settings and game objects and its per-car fade words.
     pub fn strut(&self) -> strut_car::NgpWords {
-        strut_car::NgpWords { settings: self.settings, game: self.game, step: self.strut }
+        strut_car::NgpWords { progressive: self.settings.and_then(|s| s.progressive), step: self.strut }
     }
 
     /// The words NGP's tyre steps read; the air's temperature is `mem`'s (the atmosphere's).
     pub fn tyre(&self, mem: &Mem) -> tyre_car::NgpWords {
         tyre_car::NgpWords {
-            settings: self.settings,
+            surface_heat: self.settings.map(|s| s.surface_heat),
             air_temperature: data_f32(mem, 0x1017_1adc),
             relax_rate: self.relax_rate,
             factors: self.factors,

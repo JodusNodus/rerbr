@@ -69,7 +69,6 @@ impl State<'_> {
     pub fn car<'s, T>(&'s mut self, read: impl FnOnce(&CarView<'s>, u32) -> T) -> T {
         let held = self.held;
         let view = CarView::new(&mut self.mem, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
-            .with_defs(held.map(|t| &t.defs))
             .with_core(held.map(|t| &t.core))
             .with_entities(held.map(|t| &t.entities));
         read(&view, self.car)

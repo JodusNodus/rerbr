@@ -62,13 +62,16 @@ pub struct Def {
 impl Def {
     /// Reads the sleep settings of the definition at `at`.
     pub fn load(mem: &Mem, at: u32) -> Self {
+        let word = |off: u32| mem.def_word_or_image(at + off);
+        let f = |off: u32| f32::from_bits(word(off));
+        let [x, y, z, w] = [0, 4, 8, 12].map(|k| f(DEF_LOCAL_INVERSE_INERTIA + k));
         Def {
-            sleepable: mem.u32(at + DEF_SLEEPABLE),
-            sleep_delay: mem.f32(at + DEF_SLEEP_DELAY),
-            linear_sleep_velocity: mem.f32(at + DEF_LINEAR_SLEEP_VELOCITY),
-            angular_sleep_velocity: mem.f32(at + DEF_ANGULAR_SLEEP_VELOCITY),
-            inverse_mass: mem.f32(at + DEF_INVERSE_MASS),
-            local_inverse_inertia: Vec4::load(mem, at + DEF_LOCAL_INVERSE_INERTIA),
+            sleepable: word(DEF_SLEEPABLE),
+            sleep_delay: f(DEF_SLEEP_DELAY),
+            linear_sleep_velocity: f(DEF_LINEAR_SLEEP_VELOCITY),
+            angular_sleep_velocity: f(DEF_ANGULAR_SLEEP_VELOCITY),
+            inverse_mass: f(DEF_INVERSE_MASS),
+            local_inverse_inertia: Vec4 { x, y, z, w },
         }
     }
 }

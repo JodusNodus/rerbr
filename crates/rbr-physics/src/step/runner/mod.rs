@@ -237,6 +237,10 @@ impl Runner {
     /// Installs pre-built typed state into the runner (poisoning its owned ranges under the `poison` feature) so
     /// stepping and restarts never lift from the image.
     pub fn set_typed(&self, typed: Typed) {
+        // The definitions are constant after boot: held once, for every handle of the image.
+        if !self.constructing.get() {
+            self.raw.hold_defs(&typed.defs.blocks);
+        }
         #[cfg(feature = "poison")]
         {
             // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns
@@ -724,6 +728,7 @@ impl Runner {
 #[cfg(feature = "poison")]
 fn gated(gate: &Arc<gate::Gate>, mem: &Mem) -> Mem {
     let mut gated = Mem::with_backend(gate.clone());
+    gated.share_defs(mem);
     if let Some(runtime) = mem.ngp_runtime().cloned() {
         gated.set_ngp_runtime(runtime);
     }

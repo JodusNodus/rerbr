@@ -4,10 +4,10 @@
 
 use super::fields::{
     BLOCK_DIFF, CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF,
-    DEF_AXIS_INCLINATION, DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE,
-    DEF_MAX_DEFORM_SIDE, DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, RAY_HIT,
-    RAY_NORMAL, RAY_OFFSET, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF,
-    XFORM_CAR,
+    DEF_AXIS_INCLINATION, DEF_FRAMES, DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD,
+    DEF_INCLINATION_DAMAGE_ANGLE, DEF_MAX_DEFORM_SIDE, DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS,
+    DEF_TOP_MOUNT_UP_AXIS, RAY_HIT, RAY_NORMAL, RAY_OFFSET, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET,
+    WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF, XFORM_CAR,
 };
 use super::refresh_pose::{
     DEBUG_GLOBAL, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT,
@@ -66,11 +66,17 @@ pub trait WheelStore: Raw {
     fn load_carcass_width(&self, this: u32) -> f32 {
         self.f32(self.tyre_def(this) + TYRE_DEF_CARCASS_WIDTH)
     }
-    /// The word at `off` of the wheel definition at `def` (the image's; a typed store's held definition's where it
-    /// holds the word, `WheelView`).
+    /// The word at `off` of the wheel definition at `def`: the image's for the frames the step writes
+    /// ([`DEF_FRAMES`]), else the held definition's ([`WheelStore::held_def_u32`]).
     fn def_u32(&self, def: u32, off: u32) -> u32 {
-        self.u32(def + off)
+        if DEF_FRAMES.contains(&off) {
+            self.u32(def + off)
+        } else {
+            self.held_def_u32(def + off)
+        }
     }
+    /// The held definition word at `at` (the image's before the definitions are held).
+    fn held_def_u32(&self, at: u32) -> u32;
     fn def_f32(&self, def: u32, off: u32) -> f32 {
         f32::from_bits(self.def_u32(def, off))
     }

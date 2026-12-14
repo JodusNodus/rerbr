@@ -14,7 +14,6 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{self, Defs};
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
 
@@ -161,12 +160,8 @@ pub trait CarFields: CoreFields {
     fn def_pointer(&self, car: u32) -> u32 {
         self.u32(car + CAR_DEF)
     }
-    /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's where it holds
-    /// the word, `CarView`).
-    #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        self.u32(def + off)
-    }
+    /// The word at `off` of the car definition at `def` (the held definition's, once held).
+    fn def_u32(&self, def: u32, off: u32) -> u32;
     #[inline]
     fn def_f32(&self, def: u32, off: u32) -> f32 {
         f32::from_bits(self.def_u32(def, off))
@@ -174,6 +169,11 @@ pub trait CarFields: CoreFields {
 }
 
 impl CarFields for Mem {
+    #[inline]
+    fn def_u32(&self, def: u32, off: u32) -> u32 {
+        self.def_word(def + off)
+    }
+
     #[inline]
     fn field<T: Value>(&self, car: u32, slot: Slot<T>) -> T {
         T::load(self, car + slot.at)
@@ -262,7 +262,6 @@ pub struct CarView<'a> {
     mem: &'a mut Mem,
     own: Option<&'a CarOwn>,
     wheels: Option<&'a CarWheels>,
-    defs: Option<&'a Defs>,
     core: Option<&'a Core>,
     entities: Option<&'a Entities>,
 }
@@ -270,12 +269,7 @@ pub struct CarView<'a> {
 impl<'a> CarView<'a> {
     /// The store over `mem` with the car `own` and its `wheels` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, own: Option<&'a CarOwn>, wheels: Option<&'a CarWheels>) -> Self {
-        CarView { mem, own, wheels, defs: None, core: None, entities: None }
-    }
-
-    /// The store with the step's typed definitions (none: the car's definition on the image).
-    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
-        CarView { defs, ..self }
+        CarView { mem, own, wheels, core: None, entities: None }
     }
 
     /// The store with the physics core `core` held too.
@@ -395,11 +389,7 @@ impl CarFields for CarView<'_> {
 
     #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
-        let image = || self.mem.u32(def + off);
-        match self.defs.and_then(|d| d.car(def)).and_then(|d| d.word_of(off)) {
-            Some(word) => defs::checked(word, image),
-            None => image(),
-        }
+        self.mem.def_word(def + off)
     }
 }
 

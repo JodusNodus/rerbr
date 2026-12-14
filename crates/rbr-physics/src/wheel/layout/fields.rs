@@ -125,6 +125,8 @@ pub const AXLE: u32 = 0x9E0;
 /// `this+0xea0`: the spin rate read again at the end of the step (named by use).
 pub const END_SPIN_RATE: u32 = 0xEA0;
 
+/// The CDef's eight frames `M3A8A0` writes (the car's transforms of its points): words of the step, on the image.
+pub const DEF_FRAMES: std::ops::Range<u32> = 0x880..0x900;
 /// CDef `+0x8e0`, `+0x8a0`, `+0x8f0`: the lerp inputs of `M3AB90` (`RBR_E51_WheelA.cpp:126-137`).
 pub const DEF_TOP_MOUNT_UP_AXIS: u32 = 0x8E0;
 pub const DEF_TOP_MOUNT: u32 = 0x8A0;
@@ -296,6 +298,11 @@ pub const STRUT_INNER_BUMP_POS: u32 = 0x28;
 pub const STRUT_OUTER_BUMP_POS: u32 = 0x38;
 /// The Mem store: every field of the wheel's state on the image, at its address (the per-call path).
 impl WheelStore for Mem {
+    #[inline]
+    fn held_def_u32(&self, at: u32) -> u32 {
+        self.def_word(at)
+    }
+
     #[inline]
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T {
         T::load(self, this + slot.at)

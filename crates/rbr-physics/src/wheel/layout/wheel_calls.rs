@@ -24,7 +24,7 @@ use crate::wheel::{contact, hub, ray, strut, walk};
 /// at `+0x64`, limited by `ray::limit_ray` with `limit` and `floor`; its valid word and limit words follow.
 pub fn update_ray_block<S: WheelStore>(mem: &mut S, blk: u32, limit: f32, floor: f32) {
     let def = mem.world_def();
-    if mem.u32(def + DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
+    if mem.def_u32(def, DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
         let tag = mem.u32(def + DEF_PAIR_TAG);
         mem.set_u32(blk + BLOCK_TAG_1, tag);
         mem.set_u32(blk + BLOCK_TAG_2, tag);
