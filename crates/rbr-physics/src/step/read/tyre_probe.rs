@@ -155,9 +155,15 @@ pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
             t.car.tyres.borrow().lower(&mut mem);
             t.car.wheels.lower(&mut mem);
             // The atmosphere and drag factor are retired from the image: lay the typed words over the captured
-            // `.data` block below, as the frame record lays its spans over.
+            // `.data` block below, as the frame record lays its spans over. The wheels' lower above likewise
+            // lays the definition frames over; the tyre setups' by-load tables follow here.
             for (at, word) in t.air.image_words() {
                 mem.set_u32(at, word);
+            }
+            for held in t.defs.tyres.iter().flatten() {
+                for (at, word) in held.def.scaled_image_words(held.at) {
+                    mem.set_u32(at, word);
+                }
             }
         }
     });

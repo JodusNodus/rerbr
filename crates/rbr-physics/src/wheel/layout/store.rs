@@ -63,6 +63,11 @@ pub trait WheelStore: Raw {
     fn def_f32(&self, def: u32, off: u32) -> f32 {
         f32::from_bits(self.def_u32(def, off))
     }
+    /// Stores the vector at `off` of the definition at `def` (the image's; a typed store's held frames where it
+    /// holds them, `WheelView::store_def_vec4`).
+    fn store_def_vec4(&mut self, def: u32, off: u32, v: Vec4) {
+        v.store(self, def + off);
+    }
     /// The vector at `off` of the wheel definition at `def`, its lanes in order.
     fn def_vec4(&self, def: u32, off: u32) -> Vec4 {
         let [x, y, z, w] = [0, 4, 8, 12].map(|k| self.def_f32(def, off + k));

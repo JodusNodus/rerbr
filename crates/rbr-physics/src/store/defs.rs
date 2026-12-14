@@ -5,14 +5,15 @@
 //!
 //! - [`DefBlocks`], one read-only copy of each definition object's bytes (the car's `CCar::CDef` with the VCU's, the
 //!   drive's and the engine's embedded in it, each wheel's with its strut's and tyre setup's, the physics definition's
-//!   flags word), read by address ([`DefBlocks::word`]): every raw word a step reads of a definition comes from here. A read outside the blocks, or in a masked range, is an error.
+//!   flags word), read by address ([`DefBlocks::word`]): every raw word a step reads of a definition comes from here. A read outside the blocks is an error.
 //! - the decoded definitions (the struts', the tyres', the VCU's, the drive's and the engine's), views the typed
 //!   subsystems read their fields from; each is [`checked`] against the image under the `poison` feature.
 //!
-//! The words a step writes stay out of the blocks, masked: the wheel definitions' `+0x880..+0x900` (the frames
-//! `M3A8A0` writes) and the tyre setups' by-load tables `+0x204..+0x284` (NGP's step wrapper scales them around
-//! `Step`); their handling is the subsystems' own, on the image. With the `poison` feature the step watches the
-//! blocks' bytes ([`Defs::watched`], `Mem::watch_writes`): a write into them during a step fails the run.
+//! The words a step writes inside a definition (the wheel definitions' frames `+0x880..+0x900`, the tyre setups'
+//! by-load tables `+0x204..+0x284`) are typed state of their owners (the wheels', the tyres'), retired from the
+//! image; the blocks' copies of them are their boot values only, never read by a step. With the `poison` feature
+//! the step watches the blocks' bytes ([`Defs::watched`], `Mem::watch_writes`): a write into them during a step
+//! fails the run.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -38,9 +39,6 @@ const CAR_DEF_BYTES: u32 = 0x44E0;
 const WHEEL_DEF_BYTES: u32 = 0x980;
 const WHEEL_STRUT: u32 = 0x450;
 const WHEEL_TYRE: u32 = 0x56C;
-/// The words a step writes in a wheel definition: the tyre setup's by-load tables (`+0x204..+0x284` of the setup) and
-/// the eight frames.
-const WHEEL_STEP_WRITTEN: [Range<u32>; 2] = [WHEEL_TYRE + 0x204..WHEEL_TYRE + 0x284, wheel::DEF_FRAMES];
 
 /// A held definition and its address.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,13 +47,12 @@ pub struct Held<T> {
     pub def: T,
 }
 
-/// One definition object's bytes, read once, with the `masked` ranges a step writes.
+/// One definition object's bytes, read once.
 #[derive(Debug, PartialEq)]
 struct DefBlock {
     at: u32,
     name: &'static str,
     bytes: Box<[u8]>,
-    masked: Vec<Range<u32>>,
 }
 
 impl DefBlock {
@@ -69,11 +66,10 @@ impl DefBlock {
 pub struct DefBlocks(Vec<DefBlock>);
 
 impl DefBlocks {
-    /// Reads the `len` bytes at `at` (once; not at 0), `masked` being the ranges, relative to `at`, a step writes.
-    fn add(&mut self, mem: &Mem, at: u32, len: u32, name: &'static str, masked: &[Range<u32>]) {
+    /// Reads the `len` bytes at `at` (once; not at 0).
+    fn add(&mut self, mem: &Mem, at: u32, len: u32, name: &'static str) {
         if at != 0 && !self.0.iter().any(|b| b.at == at) {
-            let masked = masked.iter().map(|r| at + r.start..at + r.end).collect();
-            self.0.push(DefBlock { at, name, bytes: mem.read(at, len as usize).into(), masked });
+            self.0.push(DefBlock { at, name, bytes: mem.read(at, len as usize).into() });
             self.0.sort_by_key(|b| b.at);
         }
     }
@@ -83,13 +79,6 @@ impl DefBlocks {
     pub fn get(&self, at: u32) -> Option<u32> {
         let k = self.0.partition_point(|b| b.end() <= at);
         let b = self.0.get(k).filter(|b| b.at <= at && at + 4 <= b.end())?;
-        assert!(
-            !b.masked.iter().any(|m| at < m.end && m.start < at + 4),
-            "{at:#x} is a word a step writes ({} {:#x} +{:#x})",
-            b.name,
-            b.at,
-            at - b.at
-        );
         let o = (at - b.at) as usize;
         Some(u32::from_le_bytes(b.bytes[o..o + 4].try_into().expect("a word")))
     }
@@ -106,19 +95,9 @@ impl DefBlocks {
         f32::from_bits(self.word(at))
     }
 
-    /// The ranges the blocks stand for, named, without their masked ranges.
+    /// The ranges the blocks stand for, named.
     fn watched(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
-        self.0.iter().flat_map(|b| {
-            let mut masked = b.masked.clone();
-            masked.sort_by_key(|m| m.start);
-            let mut at = b.at;
-            let mut out = Vec::new();
-            for m in masked.into_iter().chain(std::iter::once(b.end()..b.end())) {
-                out.push((at..m.start, format!("{} {:#x}", b.name, b.at)));
-                at = m.end;
-            }
-            out
-        })
+        self.0.iter().map(|b| (b.at..b.end(), format!("{} {:#x}", b.name, b.at)))
     }
 }
 
@@ -166,17 +145,17 @@ impl Defs {
                 def == 0 || (strut_def == def + WHEEL_STRUT && tyre_def == def + WHEEL_TYRE),
                 "a wheel's strut definition and tyre setup lie in its definition"
             );
-            blocks.add(mem, def, WHEEL_DEF_BYTES, "wheel def", &WHEEL_STEP_WRITTEN);
+            blocks.add(mem, def, WHEEL_DEF_BYTES, "wheel def");
             add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
             add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
         }
-        blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def", &[]);
+        blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
         let unit = vcu::ScratchObj::def.load(mem, crate::car_body::layout::scratch_at(car));
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });
         let drive = DriveObjects::at(mem, crate::car_body::layout::drive_at(car)).def;
         if drive != 0 {
             defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(mem, drive) });
-            blocks.add(mem, mem.u32(physics_global(mem) + PHYSICS_DEF) + DEF_FLAGS, 4, "physics def flags", &[]);
+            blocks.add(mem, mem.u32(physics_global(mem) + PHYSICS_DEF) + DEF_FLAGS, 4, "physics def flags");
         }
         let engine = EngineObjects::at(mem, crate::car_body::layout::engine_at(car)).def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
@@ -219,6 +198,22 @@ impl Defs {
     #[inline]
     pub fn engine(&self, at: u32) -> Option<&EngineDefinition> {
         self.engine.as_ref().filter(|held| held.at == at).map(|held| &held.def)
+    }
+
+    /// The tyre setups' by-load tables a step scales (`+0x204..+0x284` of each held setup), named: retired
+    /// from the image, held in the tyres' definitions.
+    pub fn tyre_scaled_owned(&self) -> Vec<(Range<u32>, String)> {
+        self.tyres
+            .iter()
+            .flatten()
+            .map(|held| {
+                (
+                    held.at + crate::tyre::layout::SCALED_TABLES.start
+                        ..held.at + crate::tyre::layout::SCALED_TABLES.end,
+                    format!("tyre scaled tables {:#x}", held.at),
+                )
+            })
+            .collect()
     }
 
     /// The byte ranges the held definitions stand for, named: what a step must not write.
