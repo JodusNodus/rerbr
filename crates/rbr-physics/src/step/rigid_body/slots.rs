@@ -67,7 +67,7 @@ impl ImpulseHost for ImpulseCalls<'_> {
 }
 
 impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
-    fn pose(&mut self, store: &mut SolidView, _sp: u32, body: u32, _pushed: u32) -> u32 {
+    fn pose(&mut self, store: &mut SolidView, body: u32) -> u32 {
         crate::step::entities::dispatch::frame_of(self.host, store.mem(), body)
     }
 
@@ -88,7 +88,7 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &args);
     }
 
-    fn ring_append(&mut self, store: &mut SolidView, _sp: u32, ring: u32, args: [u32; 4]) {
+    fn ring_append(&mut self, store: &mut SolidView, ring: u32, args: [u32; 4]) {
         self.host.ran_direct();
         let [src, a, b, c] = args;
         layout::ring_append(store, ring, src, [a, b, c]);

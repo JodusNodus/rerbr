@@ -116,7 +116,7 @@ impl layout::RestHost for Wake<'_> {
 }
 
 impl layout::VerySoftHost for Wake<'_> {
-    fn entity_name(&mut self, mem: &Mem, _sp: u32, this: u32) -> Result<(), HostUnavailable> {
+    fn entity_name(&mut self, mem: &Mem, this: u32) -> Result<(), HostUnavailable> {
         dispatch::name(self.host, mem, this);
         Ok(())
     }
