@@ -93,7 +93,7 @@ pub(crate) fn collect_at(
 ) -> u32 {
     let frame = ((esp - 4) & !0xF) - 0xF0;
     let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
-    super::on_collision(host, mem, |s| layout::entry::collect(s, frame, world, body, list_out, count_out, &mut calls))
+    super::on_collision(host, mem, |s| layout::entry::collect(s, world, body, list_out, count_out, &mut calls))
 }
 
 /// `E38RaySeeds` on the ray object `ray` as a call makes it, counted as a run ([`Host::ran_direct`]), without the call's

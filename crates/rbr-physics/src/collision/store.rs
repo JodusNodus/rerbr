@@ -653,14 +653,6 @@ pub trait CollisionStore: Raw {
     fn obb_frame(&self, object: u32) -> ObbFrame {
         CollisionStore::obb_frame(self.mem(), object)
     }
-    /// The sphere query at `at`: its centre and radius.
-    fn sphere_input(&self, at: u32) -> (Vec4, f32) {
-        CollisionStore::sphere_input(self.mem(), at)
-    }
-    /// The five vectors an OBB query takes at `at`: the centre, the half extents and the three axes.
-    fn obb_input(&self, at: u32) -> [Vec4; 5] {
-        CollisionStore::obb_input(self.mem(), at)
-    }
     /// The w lane of the slot's previous normal, which the contact's normalisation scales.
     fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
         CollisionStore::contact_normal_w(self.mem(), object, index)
