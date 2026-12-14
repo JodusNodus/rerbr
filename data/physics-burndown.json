@@ -3,10 +3,10 @@
   "bind": 0,
   "frame": 0,
   "host": 3,
-  "layout": 299,
-  "model": 104,
-  "slot": 40,
-  "sp": 22
+  "layout": 292,
+  "model": 95,
+  "slot": 29,
+  "sp": 7
  },
  "collision": {
   "bind": 0,
@@ -59,7 +59,7 @@
   "host": 2,
   "layout": 83,
   "model": 33,
-  "slot": 46,
+  "slot": 44,
   "sp": 19
  },
  "spring_damper": {
@@ -93,7 +93,7 @@
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 45,
+  "layout": 38,
   "model": 0,
   "slot": 0,
   "sp": 0
