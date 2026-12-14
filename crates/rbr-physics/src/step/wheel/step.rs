@@ -209,7 +209,12 @@ impl layout::GroundCalls for Ground<'_> {
     fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {
         self.host.ran_direct();
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot()))
+        let picked = on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot()));
+        // The point goes to the frame's mesh scratch as the gated runs had it there: the next probe's stale reads land
+        // on it (the mesh record's words on a miss, the sweep start's lane w). Kept until the NaN-fill run says
+        // whether those reads are the original's.
+        picked.store(&mut self.mem, self.frame + layout::PROBE_MESH_OUT);
+        picked
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
