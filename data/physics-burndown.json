@@ -12,9 +12,9 @@
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 344,
+  "layout": 340,
   "model": 14,
-  "slot": 100,
+  "slot": 99,
   "sp": 77
  },
  "engine_driveline": {
@@ -58,9 +58,9 @@
   "frame": 0,
   "host": 2,
   "layout": 83,
-  "model": 36,
+  "model": 33,
   "slot": 46,
-  "sp": 20
+  "sp": 19
  },
  "spring_damper": {
   "bind": 0,
@@ -102,9 +102,9 @@
   "bind": 0,
   "frame": 0,
   "host": 2,
-  "layout": 186,
-  "model": 23,
-  "slot": 32,
-  "sp": 12
+  "layout": 182,
+  "model": 17,
+  "slot": 23,
+  "sp": 3
  }
 }
