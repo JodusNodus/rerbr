@@ -1562,16 +1562,35 @@ impl Entities {
         true
     }
 
+    /// A word of a held entity no span names reaches the image: a check build (`poison`) stops here, naming it. Every
+    /// word a step reads or writes of a held entity is typed, or the entity's own span names it.
+    #[inline]
+    fn image_word(&self, _at: u32, _write: bool) {
+        #[cfg(feature = "poison")]
+        if let Some((e, off)) = self.find(_at) {
+            panic!(
+                "image {} of a held entity word no span names: {:?} {:#x} (+{off:#x})",
+                if _write { "write" } else { "read" },
+                e.kind,
+                _at
+            );
+        }
+    }
+
     /// The word at `at` as a step leaves it: a held word's typed state, else `mem`'s.
     #[inline]
     pub fn word(&self, mem: &Mem, at: u32) -> u32 {
-        self.read(at).unwrap_or_else(|| mem.u32(at))
+        self.read(at).unwrap_or_else(|| {
+            self.image_word(at, false);
+            mem.u32(at)
+        })
     }
 
     /// Stores the word at `at`: into the held word where one names it, else into `mem`.
     #[inline]
     pub fn set_word(&self, mem: &mut Mem, at: u32, value: u32) {
         if !self.write(at, value) {
+            self.image_word(at, true);
             mem.set_u32(at, value)
         }
     }
@@ -1594,7 +1613,10 @@ impl Entities {
             Some((e, off)) => match e.solid.as_ref() {
                 Some(s) => std::array::from_fn(|k| {
                     let k = 4 * k as u32;
-                    s.word(off + k).unwrap_or_else(|| mem.u32(at.wrapping_add(k)))
+                    s.word(off + k).unwrap_or_else(|| {
+                        self.image_word(at.wrapping_add(k), false);
+                        mem.u32(at.wrapping_add(k))
+                    })
                 }),
                 None => std::array::from_fn(|k| mem.u32(at.wrapping_add(4 * k as u32))),
             },
@@ -1619,6 +1641,7 @@ impl Entities {
                 Some(s) => {
                     for (k, word) in (0..16).step_by(4).zip(words) {
                         if !s.set_word(off + k, word) {
+                            self.image_word(at.wrapping_add(k), true);
                             mem.set_u32(at.wrapping_add(k), word)
                         }
                     }
