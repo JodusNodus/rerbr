@@ -11,7 +11,6 @@ use crate::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
 use super::{with_solids, SLOT_SAMPLE_HOOK, WALKER};
-use crate::step::entities::Op;
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
@@ -79,8 +78,9 @@ impl BodyCalls for ContactCalls<'_> {
         src.store(&mut self.mem, at);
         let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.this);
         let walker = self.mem.u32(WALKER);
-        crate::step::entities::op(self.host, self.frame - 0x10, walker, Op::Mb560 { a: at, b: body, c: self.a });
-        Vec4::load(&self.mem, self.a)
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, src, body, self.a);
+        crate::step::entities::store_row(self.host, &mut self.mem, self.a, done);
+        done
     }
 }
 
@@ -88,9 +88,10 @@ impl ContactHost for ContactCalls<'_> {
     /// `ComposeA (e+0x40, walker, frame point*)` on the body.
     fn compose(&mut self, _vector: Vec4) -> Vec4 {
         let walker = self.mem.u32(WALKER);
-        let op = Op::ComposeA { src: self.e + 0x40, o2: walker, out: self.frame + 0x40 };
-        crate::step::entities::op(self.host, self.frame - 0x10, self.this, op);
-        Vec4::load(&self.mem, self.frame + 0x40)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.frame + 0x40);
+        crate::step::entities::store_row(self.host, &mut self.mem, self.frame + 0x40, done);
+        done
     }
 
     fn sample(&mut self) -> Result<(u32, u32), HostUnavailable> {

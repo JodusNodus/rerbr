@@ -13,7 +13,6 @@ use crate::store::Raw;
 
 use super::force_pass::vcall_at;
 use super::{with_solids, SLOT_HOOK, WALKER};
-use crate::step::entities::Op;
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
@@ -45,8 +44,9 @@ impl ImpulseHost for ImpulseCalls<'_> {
         v.store(&mut self.mem, src);
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         let walker = self.mem.u32(WALKER);
-        crate::step::entities::op(self.host, self.frame - 0x10, walker, Op::Mb560 { a: src, b: pose, c: out });
-        Vec4::load(&self.mem, out)
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        done
     }
 
     /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx.
@@ -55,8 +55,9 @@ impl ImpulseHost for ImpulseCalls<'_> {
         v.store(&mut self.mem, src);
         let walker = self.mem.u32(WALKER);
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-        crate::step::entities::op(self.host, self.frame - 0x10, pose, Op::Mb560 { a: src, b: walker, c: out });
-        Vec4::load(&self.mem, out)
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        done
     }
 }
 
@@ -65,8 +66,11 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         crate::step::entities::dispatch::frame_of(self.host, store.mem(), body)
     }
 
-    fn compose(&mut self, store: &mut SolidView, sp: u32, point: u32, matrix: u32, out: u32) {
-        crate::step::entities::op(self.host, sp, store.mem().u32(WALKER), Op::ComposeA { src: point, o2: matrix, out });
+    fn compose(&mut self, store: &mut SolidView, _sp: u32, point: u32, matrix: u32, out: u32) {
+        let walker = store.mem().u32(WALKER);
+        let row = crate::step::entities::load_row(self.host, store.mem_mut(), point);
+        let done = crate::step::entities::compose_a(self.host, store.mem_mut(), walker, row, matrix, out);
+        crate::step::entities::store_row(self.host, store.mem_mut(), out, done);
     }
 
     fn hook(&mut self, store: &mut SolidView, sp: u32, hook: u32, args: [u32; 8]) {
