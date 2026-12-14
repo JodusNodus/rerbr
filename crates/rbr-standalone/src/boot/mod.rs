@@ -946,17 +946,26 @@ mod tests {
             direct.map(range.start, &vec![0; range.len()]);
         }
         boot.struts.lower_boot(&mut direct);
-        boot.vcu.lower(&mut direct);
         boot.drive.lower(&mut direct);
         boot.engine.lower(&mut direct);
         boot.tyres.lower(&mut direct);
         boot.wheels.lower(&mut direct);
         boot.own.lower(&mut direct);
+        // The VCU's typed state is not lowered to its image words, so it is compared as a unit below, not as
+        // bytes: the image scratch holds only CopyDef's flags (the seed's neutral packet reached the typed
+        // state alone), the direct boot state the flags from the setup and that packet.
         for (range, name) in owned {
+            if name.starts_with("vcu") {
+                continue;
+            }
             for at in range.step_by(4) {
                 assert_eq!(direct.u32(at), mem.u32(at), "{name} at {at:#x}, car+{:#x}", at.wrapping_sub(boot.own.at));
             }
         }
+        let scratch = rbr_physics::car_body::layout::scratch_at(boot.own.at);
+        let mut want = rbr_physics::vcu::layout::VcuImage::of(mem, scratch).lift(mem);
+        want.scratch.pedals = rbr_physics::vcu::layout::Pedals { handbrake: 1.0, ..Default::default() };
+        assert_eq!(boot.vcu.unit.get(), want, "vcu unit");
     }
 
     #[test]

@@ -60,11 +60,10 @@ same paths.
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
 | `crates/rbr-ac-cars` | Assetto Corsa cars as car specs (experimental, proof of concept): the data reader (`data.acd` in memory) and the AC-to-core import; the NGP fill is `rbr-ngp-car`'s |
-| `crates/rbr-car-spec` | ReRBR's own car description (experimental, proof of concept): SI units, ReRBR's frame, JSON, the derivation rules; `notes/ac-cars.md` "Car spec" |
 | `crates/rbr-car-model` | The car model writer the car converters share (experimental): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
-| `crates/rbr-physics` | Physics ports (1.02 and NGP); `ports.csv` lists them |
+| `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
 | `crates/rerbr-car-contract` | The world–car contract (ours): `CarControl`, `CarPose`, `WheelPose` today; the `CarPhysics`/`WorldQuery` traits with slice 1 (`notes/physical-car.md`) |
 | `crates/rerbr-contacts` | Body contacts (ours, pure): the car's box against triangles and convex hulls, resolved as impulses (contract item 5, `notes/physical-car.md` "Body contacts") |
 | `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
@@ -72,7 +71,6 @@ same paths.
 | `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): part of `--physics experimental` (with the engine; `ngp-brush` the tyre alone) |
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours, experimental): `brush`, `loose`, `thermal`, `bore`, `calibrate`, `tuning` over their own inputs, no `rbr-physics`; `rbr-tyre` keeps NGP's hook on it |
 | `crates/rbr-tyre-lab` | Tyre research (ours, experimental): sweeps of NGP's tyre functions, NGP's surface values, the brush against NGP |
-| `crates/rbr-step` | The game's physics step (the runner) on the ports and the typed state |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
 | `crates/rbr-car-spec` | The car description (ours, design `notes/car-model.md`): v1 for AC cars, v2 with sources, curves, per-surface values and simulator namespaces |
@@ -97,7 +95,7 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 
 - Physics and gameplay stay bit-exact against the original's recordings.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
-  through `rbr_step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
+  through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only. Data parsers go in `rbr-formats` (DiRT Rally's stay in `rbr-dirt-rally`), one module per format, with a test over
@@ -130,7 +128,7 @@ A Rust batch includes:
 - `scripts/rust-check.sh` from the repository root printing PASS, with `RBR_DATA`, `RBR_PATCH` and `RBR_RECORDINGS`
   set in `dev.env` (read via `scripts/dev-env.sh`); use `--direct` during inner-loop iteration and run without flags
   before merging;
-- for changes to the physics, `rbr-standalone` or `rbr-step`: `scripts/gate.sh` printing PASS (drive2
+- for changes to the physics, `rbr-standalone` or the step: `scripts/gate.sh` printing PASS (drive2
   attempt 5 through `harness/rsf_compare.py`, physics PASS 84084/84084, with the poison build, an aids-on run and the
   tarmac and gravel drives; `RBR_NGP_PHYSICS`, `RBR_RSF` set; `--quick` runs standalone + poison on a short slice
   during inner-loop iteration). The recorded drives are the oracle: there is no per-call check against the

@@ -181,25 +181,24 @@ impl CarTyped {
         }
     }
 
-    /// Writes every typed subsystem's state back to the image, except a retired subsystem's (the struts').
+    /// Writes every typed subsystem's state back to the image, except a retired subsystem's (the struts',
+    /// the VCU's and the tyres': their typed state is the only copy; the boot image keeps its boot words and
+    /// the frame record lays their words over from the typed state).
     pub fn lower(&self, mem: &mut Mem, entities: &Entities) {
-        self.vcu.lower(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
-        self.tyres.borrow().lower(mem);
         self.wheels.lower(mem);
         self.own.lower(mem);
         self.collision.lower(mem, entities);
     }
 
-    /// Writes every typed subsystem's state back to the image, the retired struts' included: boot only
-    /// (`Runner::construct`'s scoped lifts, while the image is still being built).
+    /// Writes the typed subsystems' state back to the image as the boot's scoped lifts did, the retired
+    /// struts' included but the VCU's and the tyres' not (as `lower`): boot only (`Runner::construct`'s
+    /// scoped lifts, while the image is still being built).
     pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
         self.struts.borrow().lower_boot(mem);
-        self.vcu.lower(mem);
         self.drive.lower(mem);
         self.engine.lower(mem);
-        self.tyres.borrow().lower(mem);
         self.wheels.lower(mem);
         self.own.lower(mem);
         self.collision.lower(mem, entities);

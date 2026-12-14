@@ -33,6 +33,14 @@ pub fn read<T>(typed: &Typed, scratch: u32, read: impl FnOnce(&Tyre) -> T) -> T 
     read(tyres.tyres.get(id))
 }
 
+/// The setup pointer of the held tyre whose scratch is at `scratch` (`TyreTail_Get10`): its typed image's, not
+/// the image's word.
+pub fn def_pointer(typed: &Typed, scratch: u32) -> u32 {
+    let tyres = typed.car.tyres.borrow();
+    let id = tyres.id_of(scratch).unwrap_or_else(|| panic!("the tyre at {scratch:#x} is not the car's"));
+    tyres.images[id.0].expect("a tyre in its slot").def
+}
+
 /// Whether the step holds the tyre whose scratch is at `scratch`.
 pub fn holds(typed: &Typed, scratch: u32) -> bool {
     typed.car.tyres.borrow().id_of(scratch).is_some()

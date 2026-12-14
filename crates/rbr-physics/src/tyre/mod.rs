@@ -28,6 +28,5 @@ pub mod solve;
 pub mod state;
 pub mod step;
 pub mod step_scale;
-pub mod store;
 pub mod surface;
 pub mod tyres;

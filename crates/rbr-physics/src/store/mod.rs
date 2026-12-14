@@ -1,10 +1,10 @@
 //! The storage seam of the physics (Phase B, `notes/physics.md` "Store seam").
 //!
-//! Each subsystem declares a store trait (`TyreStore`, `VcuStore`, ...) whose methods are its layout's (the
-//! struts' store is the concrete `StrutView`: it had one implementor).
-//! `load_*`/`store_*` groups. [`Mem`] implements them with the layout bodies (the Mem store), but for the typed
-//! subsystems (the struts, the VCU, the tyres), whose stores are views over their typed state ([`typed::CarTyped`]); the sequence
-//! functions are generic over the trait.
+//! Each subsystem declares a store trait naming its layout's `load_*`/`store_*` groups, where it has more
+//! than one store; [`Mem`] implements them with the layout bodies (the Mem store), but for the typed
+//! subsystems (the struts, the VCU, the tyres), whose stores are views over their typed state
+//! ([`typed::CarTyped`]) — those three views take their sequences concretely, with inherent methods (their
+//! traits had one implementor); the sequence functions are generic over a trait where there is one.
 //!
 //! [`Raw`] is the word access every store has: on [`Mem`] it is the inherent accessors, elsewhere the inner image's.
 //! A sequence function reaches what its subsystem's trait does not name yet (the caller's out pointers, another

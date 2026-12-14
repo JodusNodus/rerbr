@@ -96,7 +96,7 @@ pub fn recorded_words(f: &Frame) -> Vec<u32> {
     to_words(&bytes)
 }
 
-fn to_words(bytes: &[u8]) -> Vec<u32> {
+pub fn to_words(bytes: &[u8]) -> Vec<u32> {
     let (chunks, _) = bytes.as_chunks::<4>();
     chunks
         .iter()
