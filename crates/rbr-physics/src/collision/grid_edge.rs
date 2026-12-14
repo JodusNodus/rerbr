@@ -151,13 +151,12 @@ pub fn copy_grid<S: CollisionStore>(
     Some(this)
 }
 
-/// Moves each of the grid's points by the vector at `vec` on three lanes; lane 3 is kept. The vector is read again
-/// for each point. Returns the number of points moved.
-pub fn grid_add_edge<S: CollisionStore>(store: &mut S, this: u32, vec: u32) -> u32 {
+/// Moves each of the grid's points by `vec` on three lanes; lane 3 is kept. Returns the number of points moved.
+pub fn grid_add_edge<S: CollisionStore>(store: &mut S, this: u32, vec: Vec3) -> u32 {
     let mut moved = 0;
     while moved < u32::from(store.grid_edge_count(this)) {
         let at = store.grid_edge(this, moved);
-        let sum = store.vec3(at) + store.vec3(vec);
+        let sum = store.vec3(at) + vec;
         store.store_vec3(at, sum);
         moved += 1;
     }

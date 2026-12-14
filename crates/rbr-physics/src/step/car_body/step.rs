@@ -3,6 +3,7 @@
 use crate::car_body::controls::ControlsCalls;
 use crate::car_body::drag::DragCalls;
 use crate::car_body::forces::{self, ForcesCalls};
+use crate::car_body::probe::Sample;
 use crate::car_body::retire::{self, RetireCheckCalls};
 use crate::car_body::step::{self, StepCalls, WallHit};
 use crate::car_body::transform::FRAME;
@@ -349,19 +350,15 @@ pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, car: u32) {
     });
 }
 
-/// `CCar::Sampler54A0` (thiscall `(a, b, c)`, 0x4e54a0), run on its entry `esp`. The car is not read; the result is the
-/// vote's 1 or 0. The probe `a` is the car's position for `MotionProbe` (`car + 0x140`): read through the car's store,
-/// the held solid's.
-fn vote_probe_body(host: &dyn Host, mem: &mut Mem, esp: u32, [a, b, c]: [u32; 3]) -> u32 {
-    let mut calls = SamplerHost { mem: mem.clone(), host, scratch: ((esp - 4) & !0xf) - 0x2c, raw: c };
-    on_car_in(host, mem, |m| layout::vote_probe_at(m, &mut calls, a, b))
-}
-
-/// `Sampler54A0` on the probes at `args`.
-pub(super) fn vote_probe_at(host: &dyn Host, mem: &mut Mem, args: [u32; 3]) -> u32 {
+/// `CCar::Sampler54A0` (thiscall `(a, b, c)`, 0x4e54a0) as the motion probe calls it, on the car's position
+/// (`car + 0x140`, read through the car's store, the held solid's): the vote's result and the two words it writes past
+/// the first 16 bytes of its output block, which the probe reads. `raw` is the binding's scratch for that block.
+pub(super) fn sample_surface_at(host: &dyn Host, mem: &mut Mem, car: u32, raw: u32) -> Sample {
     host.ran_direct();
     let esp = host.call_esp(0);
-    vote_probe_body(host, mem, esp, args)
+    let mut calls = SamplerHost { mem: mem.clone(), host, scratch: ((esp - 4) & !0xf) - 0x2c, raw };
+    let found = on_car_in(host, mem, |m| layout::vote_probe_at(m, &mut calls, car + 0x140)).is_some();
+    Sample { found: u32::from(found), first: calls.mem.u32(raw + 0x44), second: calls.mem.u32(raw + 0x48) }
 }
 
 /// `Sampler54A0`'s frame below its entry: the probes at +0x1c and +0xc; the vote enters 20 bytes below it and writes

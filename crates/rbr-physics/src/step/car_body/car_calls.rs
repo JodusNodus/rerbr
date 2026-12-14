@@ -23,10 +23,9 @@ pub(super) fn scratch_at(esp: u32) -> u32 {
 }
 
 /// Scratch offsets: the walk's output (`C`), a vector for a send (`SEND`), the `Vec4` pair of an edge
-/// (`EDGE_IN`, `EDGE_OUT`) and the 28-byte frame `M1` of `Xform8130`.
+/// (`EDGE_OUT`) and the 28-byte frame `M1` of `Xform8130`.
 pub(super) const C: u32 = 0x10;
 pub(super) const SEND: u32 = 0x20;
-const EDGE_IN: u32 = 0x40;
 const EDGE_OUT: u32 = 0x50;
 const M1: u32 = 0x60;
 
@@ -96,12 +95,8 @@ impl EdgeCalls for Car<'_> {
 
     fn add_edge(&mut self, grid: u32, edge: Vec4) {
         // `E37GridOps::AddEdge` (0x4f65b0) on the grid.
-        let at = self.scratch + EDGE_IN;
-        for (k, lane) in [edge.x, edge.y, edge.z, edge.w].into_iter().enumerate() {
-            self.mem.set_f32(at + 4 * k as u32, lane);
-        }
         self.host.ran_direct();
-        crate::collision::grid_edge::grid_add_edge(&mut self.mem, grid, at);
+        crate::collision::grid_edge::grid_add_edge(&mut self.mem, grid, edge.xyz());
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {
@@ -205,10 +200,7 @@ impl ProbeCalls for Car<'_> {
     }
 
     fn sample_surface(&mut self, car: u32) -> Sample {
-        let big = self.scratch + 0x30;
-        let small = self.scratch + 0x40;
-        let found = super::step::vote_probe_at(self.host, &mut self.mem, [car + 0x140, big, small]);
-        Sample { found, first: self.mem.u32(big + 0x44), second: self.mem.u32(big + 0x48) }
+        super::step::sample_surface_at(self.host, &mut self.mem, car, self.scratch + 0x30)
     }
 }
 

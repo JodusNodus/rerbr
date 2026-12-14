@@ -284,9 +284,8 @@ struct EfeHost<'a> {
     this: u32,
 }
 
-/// `SimEFE0`'s locals below its frame: `SimD860`'s output and `AddEdge`'s vector.
+/// `SimEFE0`'s local below its frame: `SimD860`'s output.
 const EFE0_D860_OUT: u32 = 0x20;
-const EFE0_EDGE: u32 = 0x10;
 
 impl RefreshCalls for EfeHost<'_> {
     fn load(&self) -> RefreshState {
@@ -332,13 +331,13 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn add_grid_edge(&mut self, grid: u32, vec: [f32; 4]) {
-        let at = self.scratch - EFE0_EDGE;
-        for (k, lane) in vec.into_iter().enumerate() {
-            self.mem.set_f32(at + 4 * k as u32, lane);
-        }
         // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run.
         self.host.ran_direct();
-        crate::collision::layout::grid_add_edge(&mut self.mem, grid, at);
+        crate::collision::layout::grid_add_edge(
+            &mut self.mem,
+            grid,
+            crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] },
+        );
     }
 }
 
