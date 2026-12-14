@@ -104,7 +104,7 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn end_step(&mut self, node: u32) {
-        dispatch::finish_step(self.host, &mut self.mem, self.stack.loop_void(), node);
+        dispatch::finish_step(self.host, &mut self.mem, node);
     }
 
     fn telemetry_substep(&mut self, receiver: u32, count: u32) {

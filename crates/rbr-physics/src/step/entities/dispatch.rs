@@ -76,7 +76,7 @@ pub fn post_contact(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32) {
 }
 
 /// Slot 0x98, the car's end-step countdown. The other kinds' overrides have no port.
-pub fn finish_step(host: &dyn Host, mem: &mut Mem, _call_sp: u32, entity: u32) {
+pub fn finish_step(host: &dyn Host, mem: &mut Mem, entity: u32) {
     match kind_of(mem, entity) {
         Kind::Body(Body::Car) => crate::step::car_body::run_countdown_at(host, mem, entity),
         kind => panic!("slot 0x98 (finish step) on {kind:?} at {entity:#x}"),
