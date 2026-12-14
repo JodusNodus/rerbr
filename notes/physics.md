@@ -110,7 +110,10 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
     holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19 0x0).
   - The respawn countdown (`CCar::Vf98x`, `car_body/layout/car_calls.rs`, `run_countdown`): the drive-line sample, the
     probe and the vote's output are written in three lanes and read in four (the vote, `Normalize`, the hit's copy,
-    slot 97 `Vf180`: car `+0x14c`); lane 3 of each is `RESIDUE`. The countdown also read `CollideWork`'s 0x499e90
+    slot 97 `Vf180`: car `+0x14c`); lane 3 of each is `RESIDUE`. Slot 97's basis `b` lane 3 (`respawn_pose`'s `b_w`:
+    the pose frame's `+0x3c`, never written) is `RESIDUE` too: a NaN fill there changed only masked words on drive2
+    attempt 5 (aids off full PASS, aids on time card equal full; the branch runs once there, holding `0xc48fa0d3`;
+    ap-awd-wet never reaches it). The countdown also read `CollideWork`'s 0x499e90
     return slot (the word at `StepForward`'s slot-0x74): that call leaves it unwritten (drive2 step 19211 differed
     when the frame's `0xfeed2000` stood there).
   - Payload and block words the original never writes are filled `RESIDUE` before the emit or call on the runner
@@ -273,8 +276,9 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   `Option<Vec4>`), the countdown, the respawn pose and worker and the replay snapshot (`SnapshotPayload`) take and
   return values; their impls (`CountdownHost`, `SamplerHost`, `PoseHost`, `WorkerHost`, `SnapshotHost`,
   `Collide6000Host`) hold the frames. The countdown fills its vote's output lane 3 with the residue (it reaches car
-  `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis keeps its stale lane 3 as a parameter
-  (`b_w`). No drive reaches the snapshot (its flag is never set) or the motion probe's vote: read only. The timekeeper record/update, the graph pushes, the gear request and gate tests, the body compose/to-world/edge adds, the seed nop and the car slot-12 getters run directly with no stack words. Still by
+  `+0x14c` through slot 97; drive2/5 step 19210); the respawn pose's basis lane 3 (`b_w`) is the residue too (see
+  "Stack residue is behaviour"). No drive reaches the snapshot (its flag is never set) or the motion probe's vote:
+  read only. The respawn branch runs once on drive2/5 and never on ap-awd-wet. The timekeeper record/update, the graph pushes, the gear request and gate tests, the body compose/to-world/edge adds, the seed nop and the car slot-12 getters run directly with no stack words. Still by
   address: the damage hit's calls (`DamageHitCalls`: its emit takes stack words and a heap block alike), and the seed. The car entries (the step, forces and controls, the members, the transforms, the assist and retire) take no caller's `sp`: each derives its frame from the host's call below its running frame, and the assist/retire models take their code and seed block as values (the block's words 0 and 7 are the residue 0; the binding stages them for the seed port).
 - Virtual slots by kind: `entities::layout::kind_of` gives an entity's kind from its vtable word (`Body`: car, solid,
   car body, hinged, mounted, wheel; `World`: ground, brake wall, dummy, mesh, open and water alike), and

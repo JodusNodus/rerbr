@@ -337,8 +337,8 @@ pub(crate) fn step_car_at(host: &dyn Host, mem: &mut Mem, car: u32, dt: f32) {
 }
 
 /// `CCar::Vf98x` (0x4e6dd0, slot 38): the countdown worker (`layout::run_countdown`).
-pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
-    let esp = enter(host, sp);
+pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, car: u32) {
+    let esp = enter(host, 0);
     let host_frame = Frame::new(host, esp);
     let mut calls = CountdownHost { mem: mem.clone(), host: &host_frame, frame: ((esp - 4) & !0xf) - 0x7c };
     let image = mem.clone();
@@ -385,33 +385,9 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
     }
 }
 
-/// `CCar::S184` (0x4e5270, slot 97): the respawn pose (`layout::respawn_pose`).
-fn respawn_pose_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, sel: u32, sample: u32) {
-    let esp = enter(host, sp);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = PoseHost { mem: mem.clone(), host: &host_frame, frame: ((esp - 4) & !0xf) - 0xc0 };
-    on_car_in(&host_frame, mem, |m| {
-        let sel = Vec4::load(m, sel);
-        let sample = Vec3::load(m, sample);
-        let b_w = calls.mem.f32(calls.frame + 0x3c);
-        layout::respawn_pose(m, &mut calls, car, sel, sample, b_w)
-    });
-}
-
-/// `CCar::Vf180` (0x4e9660, slot 96): the respawn worker (`layout::respawn_car`).
-fn respawn_car_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, a: u32, b: u32) {
-    let esp = enter(host, sp);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = WorkerHost { mem: mem.clone(), host: &host_frame, frame: ((esp - 4) & !0xf) - 0x50 };
-    on_car_in(&host_frame, mem, |m| {
-        let a = Vec4::load(m, a);
-        let b = Vec4::load(m, b);
-        layout::respawn_car(m, &mut calls, car, a, b)
-    });
-}
-
-/// `Slot97`'s frame below its entry: the output vector at +0x60, the quaternion at +0x50; slot 96 enters 12 bytes
-/// below it. The basis `b`'s stale lane 3 (+0x3c) is read, never written.
+/// `Slot97`'s frame below its entry: slot 96 enters 12 bytes below it, and the worker's frame sits below that
+/// entry. The basis `b`'s lane 3 is the residue (the original stages `b` in three lanes and reads four; it reaches
+/// car `+0x14c` through slot 96's store, `STALE_CAR`).
 struct PoseHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -419,12 +395,11 @@ struct PoseHost<'a> {
 }
 
 impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
-    fn respawn_car(&mut self, _mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
-        let (out_at, quat_at) = (self.frame + 0x60, self.frame + 0x50);
-        out.store(&mut self.mem, out_at);
-        quat.store(&mut self.mem, quat_at);
+    fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
         assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x180 (respawn car)");
-        respawn_car_at(self.host, &mut self.mem, self.frame - 12, car, out_at, quat_at);
+        let worker = ((self.frame - 12 - 4) & !0xf) - 0x50;
+        let mut calls = WorkerHost { mem: self.mem.clone(), host: self.host, frame: worker };
+        layout::respawn_car(mem, &mut calls, car, out, quat);
     }
 }
 
@@ -469,8 +444,8 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     }
 }
 
-/// `Vf98x`'s frame below its entry: the probe at +0x1c, the sample at +0xc, the voted block at +0x2c and the vote's
-/// output at +0x3c. The sampler's frame sits below it, entered 20 bytes under the countdown's.
+/// `Vf98x`'s frame below its entry: the vote's output at +0x3c. The sampler's frame sits below it, entered 20 bytes
+/// under the countdown's; slot 97 enters 16 bytes below it.
 struct CountdownHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -489,13 +464,13 @@ impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
 }
 
 impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
-    fn respawn_pose(&mut self, _mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
-        // On a miss the voted slot takes the probe copy; the callee takes the probe, so no reader reads it.
-        let (ans, at) = (self.frame + 0x2c, self.frame + 0xc);
-        sel.store(&mut self.mem, ans);
-        sample.store(&mut self.mem, at);
+    fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
         assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x184 (respawn pose)");
-        respawn_pose_at(self.host, &mut self.mem, self.frame - 16, car, ans, at);
+        let pose = ((self.frame - 16 - 4) & !0xf) - 0xc0;
+        let mut calls = PoseHost { mem: self.mem.clone(), host: self.host, frame: pose };
+        let sample = Vec3 { x: sample.x, y: sample.y, z: sample.z };
+        let b_w = f32::from_bits(crate::step::RESIDUE);
+        layout::respawn_pose(mem, &mut calls, car, sel, sample, b_w);
     }
 
     fn set_commanded_gear(&mut self, _mem: &mut S, drive: u32, value: u32) {

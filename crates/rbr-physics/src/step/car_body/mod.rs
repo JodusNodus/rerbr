@@ -147,7 +147,7 @@ impl Host for Frame<'_> {
 pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
     match target {
         0x4e6dd0 => {
-            run_countdown_at(host, mem, sp, this);
+            run_countdown_at(host, mem, this);
             Some(0)
         }
         0x4e5c60 => Some(physics_core::dispatch_vf5c_at(host, mem, sp, this)),
