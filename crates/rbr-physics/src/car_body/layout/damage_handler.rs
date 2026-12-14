@@ -1,7 +1,6 @@
 //! `CCarDamageHandler`: the impact scale, the zones, the functors, the engine gate, the speech ring, `Slot1` and the
 //! damage functors (`Dmg*`).
 
-use super::car::WORLD;
 use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
 use crate::car_body::store::CarStore;
@@ -73,8 +72,7 @@ const HIT_WORD: u32 = 0x3e74;
 const HIT_VEC_A: u32 = 0x3e90;
 const HIT_VEC_B: u32 = 0x3e80;
 const HIT_FLOATS: u32 = 0x3ea0;
-/// The world manager's flag word (+0x160cc) and its damage bit.
-const MANAGER_FLAGS: u32 = 0x160cc;
+/// The world manager's damage bit (`CarStore::manager_flags`).
 const DAMAGE_ON: u32 = 0x80000;
 /// `EngineGate`'s emit (`CSigEngineFire`, +0xb840); `Slot1` passes it the limit (`DamageTuning`), 1.0f and 0.
 /// The speech ring (`RingStore`): ten pairs from +0x3e08 (a code, then the tag), the index at +0x3e58, and its emit
@@ -226,9 +224,8 @@ pub fn apply_impact<S: CarStore>(
     let [a1, a2, a3, impact, a5, src_a, src_b, _] = args;
     let dmg = f32::from_bits(impact);
     mem.set_u32(handler + HIT, 0);
-    let manager = mem.u32(mem.u32(WORLD) + 0x24);
     let mut raised = false;
-    if mem.u32(manager + MANAGER_FLAGS) & DAMAGE_ON != 0 {
+    if mem.manager_flags() & DAMAGE_ON != 0 {
         if damage::zone_index(a2) {
             raised = zone_scaled(mem, handler, a2, dmg) != 0;
         }

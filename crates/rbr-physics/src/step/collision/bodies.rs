@@ -155,7 +155,7 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
     }
     let typed = host.typed();
     let mut held = Held { cells: &typed.car.collision.cells, found: 0, all: true };
-    let cells = detect::box_cells_of(mem, &mut held, lo, hi);
+    let cells = detect::box_cells_of(mem, &typed.defs.blocks, &mut held, lo, hi);
     let (all, found) = (held.all, held.found);
     if !all {
         return None;

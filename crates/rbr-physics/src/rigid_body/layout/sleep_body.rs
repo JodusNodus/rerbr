@@ -14,6 +14,7 @@ use super::{
 use crate::math::quat::Quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::store::defs::DefBlocks;
 
 /// The parent frame a body is attached to (`CSolid+0x44` non-null). Only the flag the pose step reads is here: bit
 /// 0x4 of the parent's flags byte at +0x60 makes the parent transform the child's position. The asm tests `0x60(%ecx)`
@@ -60,15 +61,31 @@ pub struct Def {
 }
 
 impl Def {
+    /// The word of a solid's definition at `at`: the held definition's where `defs` holds it (the car's and the wheels'),
+    /// else the image's (the props'). The one image arm for definitions a step reads.
+    #[inline]
+    pub fn word(defs: Option<&DefBlocks>, mem: &Mem, at: u32) -> u32 {
+        defs.and_then(|d| d.get(at)).unwrap_or_else(|| mem.u32(at))
+    }
+
+    /// [`Def::word`] as a float.
+    #[inline]
+    pub fn float(defs: Option<&DefBlocks>, mem: &Mem, at: u32) -> f32 {
+        f32::from_bits(Self::word(defs, mem, at))
+    }
+
     /// Reads the sleep settings of the definition at `at`.
-    pub fn load(mem: &Mem, at: u32) -> Self {
+    pub fn load(defs: Option<&DefBlocks>, mem: &Mem, at: u32) -> Self {
+        let word = |off: u32| Self::word(defs, mem, at + off);
+        let f = |off: u32| f32::from_bits(word(off));
+        let [x, y, z, w] = [0, 4, 8, 12].map(|k| f(DEF_LOCAL_INVERSE_INERTIA + k));
         Def {
-            sleepable: mem.u32(at + DEF_SLEEPABLE),
-            sleep_delay: mem.f32(at + DEF_SLEEP_DELAY),
-            linear_sleep_velocity: mem.f32(at + DEF_LINEAR_SLEEP_VELOCITY),
-            angular_sleep_velocity: mem.f32(at + DEF_ANGULAR_SLEEP_VELOCITY),
-            inverse_mass: mem.f32(at + DEF_INVERSE_MASS),
-            local_inverse_inertia: Vec4::load(mem, at + DEF_LOCAL_INVERSE_INERTIA),
+            sleepable: word(DEF_SLEEPABLE),
+            sleep_delay: f(DEF_SLEEP_DELAY),
+            linear_sleep_velocity: f(DEF_LINEAR_SLEEP_VELOCITY),
+            angular_sleep_velocity: f(DEF_ANGULAR_SLEEP_VELOCITY),
+            inverse_mass: f(DEF_INVERSE_MASS),
+            local_inverse_inertia: Vec4 { x, y, z, w },
         }
     }
 }

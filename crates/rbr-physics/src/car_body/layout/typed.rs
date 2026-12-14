@@ -14,7 +14,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{self, Defs};
+use crate::store::defs::{DefBlocks, Defs};
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
 
@@ -161,8 +161,7 @@ pub trait CarFields: CoreFields {
     fn def_pointer(&self, car: u32) -> u32 {
         self.u32(car + CAR_DEF)
     }
-    /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's where it holds
-    /// the word, `CarView`).
+    /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's, `CarView`).
     #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
         self.u32(def + off)
@@ -307,6 +306,10 @@ impl Raw for CarView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CarView<'_> {
     #[inline]
+    fn defs(&self) -> Option<&DefBlocks> {
+        self.defs.map(|d| &*d.blocks)
+    }
+    #[inline]
     fn word(&self, at: u32) -> u32 {
         self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))
     }
@@ -395,10 +398,9 @@ impl CarFields for CarView<'_> {
 
     #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
-        let image = || self.mem.u32(def + off);
-        match self.defs.and_then(|d| d.car(def)).and_then(|d| d.word_of(off)) {
-            Some(word) => defs::checked(word, image),
-            None => image(),
+        match self.defs {
+            Some(defs) => defs.blocks.word(def + off),
+            None => self.mem.u32(def + off),
         }
     }
 }

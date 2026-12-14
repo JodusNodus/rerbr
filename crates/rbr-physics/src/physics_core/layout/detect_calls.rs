@@ -7,6 +7,7 @@
 use crate::mem::Mem;
 use crate::physics_core::detect::{self, EdgeHit, Xy};
 use crate::physics_core::layout;
+use crate::store::defs::DefBlocks;
 
 /// The CDef flag that widens the cell lookup (`0x2000` of the CDef's flags, +0x160cc).
 const CELL_WIDEN_FLAG: u32 = 0x2000;
@@ -20,15 +21,15 @@ pub trait GridHost {
 /// `E45_M40C0` (0x5240c0, cdecl): the cells of the box between the corners at `a` and `b`, written to `out`. The grid
 /// is the cell grid global, and the box is widened when the CDef's flags have `0x2000` (the drive's flags do).
 /// The out-pointer form (the per-call adapter): [`box_cells_of`] written to `out`.
-pub fn box_cells(mem: &mut Mem, host: &mut impl GridHost, a: u32, b: u32, out: u32) {
-    let cells = box_cells_of(mem, host, a, b);
+pub fn box_cells(mem: &mut Mem, defs: &DefBlocks, host: &mut impl GridHost, a: u32, b: u32, out: u32) {
+    let cells = box_cells_of(mem, defs, host, a, b);
     layout::set_cells(mem, out, cells);
 }
 
 /// The four cells of the box between the corners at `a` and `b` as values (`E45_M40C0`'s result, the held path's).
-pub fn box_cells_of(mem: &Mem, host: &mut impl GridHost, a: u32, b: u32) -> [u32; 4] {
+pub fn box_cells_of(mem: &Mem, defs: &DefBlocks, host: &mut impl GridHost, a: u32, b: u32) -> [u32; 4] {
     let grid = layout::cell_grid(mem);
-    let widened = layout::def_flags(mem) & CELL_WIDEN_FLAG != 0;
+    let widened = layout::held_def_flags(mem, defs) & CELL_WIDEN_FLAG != 0;
     detect::box_cells(|x, y| host.cell_link_at(grid, x, y), layout::xy(mem, a), layout::xy(mem, b), widened)
 }
 

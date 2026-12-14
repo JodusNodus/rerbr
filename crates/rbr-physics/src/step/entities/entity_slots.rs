@@ -115,7 +115,7 @@ struct FlagDispatchAt<'a> {
 
 impl FlagDispatch for FlagDispatchAt<'_> {
     fn flags(&mut self) -> (u32, u8) {
-        self.mem.entity_flags()
+        self.mem.entity_flags(&self.host.typed().defs.blocks)
     }
 
     fn first_call(&mut self, args: [u32; 5]) -> u32 {

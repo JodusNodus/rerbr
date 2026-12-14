@@ -166,10 +166,10 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     // The travel: the strut's two stops bound it between their limits (the travel at +0x5bc).
     let strut = this + STRUT;
     let name = calls.strut_name(strut);
-    let low = mem.f32(name + STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
+    let low = mem.def_f32(name, STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
     let name = calls.strut_name(strut);
     let travel_old = mem.get(this, slot::strut_length);
-    let high = mem.f32(name + STRUT_OUTER_BUMP_POS) + TRAVEL_HIGH_MARGIN;
+    let high = mem.def_f32(name, STRUT_OUTER_BUMP_POS) + TRAVEL_HIGH_MARGIN;
     let travel = if low <= travel_old {
         if travel_old > high {
             high
@@ -206,7 +206,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
 
     // The ground probe, when the world's flag is set, and the contact when it finds one.
     let world = mem.u32(car_layout::WORLD);
-    let probing = mem.u32(mem.u32(world + WORLD_DEF) + DEF_FLAGS) & FLAG_PROBE != 0;
+    let probing = mem.def_u32(mem.u32(world + WORLD_DEF), DEF_FLAGS) & FLAG_PROBE != 0;
     let probe = probing.then(|| calls.ground_probe(this));
     let contact = match probe {
         Some(probe) if probe.hit != 0 => ground_contact(mem, calls, this, dt, car, (row1, path), probe),
@@ -419,7 +419,7 @@ fn spring_and_slip<S: WheelStore>(
 
     let damage = mem.load_damage(this);
     let world = mem.u32(car_layout::WORLD);
-    let damage_on = mem.u32(mem.u32(world + WORLD_DEF) + DEF_FLAGS) & FLAG_DAMAGE != 0;
+    let damage_on = mem.def_u32(mem.u32(world + WORLD_DEF), DEF_FLAGS) & FLAG_DAMAGE != 0;
     if damage_on {
         let v = mem.f32(damage + DAMAGE_FACTOR) * damper_sum;
         if v > mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_THRESHOLD) {

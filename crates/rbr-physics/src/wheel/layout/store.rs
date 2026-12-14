@@ -56,8 +56,7 @@ pub trait WheelStore: Raw {
     fn load_carcass_width(&self, this: u32) -> f32 {
         self.f32(self.tyre_def(this) + TYRE_DEF_CARCASS_WIDTH)
     }
-    /// The word at `off` of the wheel definition at `def` (the image's; a typed store's held definition's where it
-    /// holds the word, `WheelView`).
+    /// The word at `off` of the wheel definition at `def` (the image's; a typed store's held definition's, `WheelView`).
     fn def_u32(&self, def: u32, off: u32) -> u32 {
         self.u32(def + off)
     }

@@ -40,11 +40,11 @@ pub fn update_and_reset(typed: &Typed, mem: &mut Mem, controller: u32) -> u32 {
     })
 }
 
-/// NGP's words its strut step reads: the settings and game objects (0 until NGP made them) and the fade words.
+/// NGP's words its strut step reads: the progressive flag (`None` until NGP made its settings and game objects) and the
+/// fade words.
 #[derive(Clone, Copy, Debug)]
 pub struct NgpWords {
-    pub settings: u32,
-    pub game: u32,
+    pub progressive: Option<bool>,
     pub step: NgpStep,
 }
 
@@ -52,10 +52,7 @@ pub struct NgpWords {
 /// `UpdateForces`, then its diagnostics held in the typed strut (the image words are retired). `None` before
 /// NGP made its settings or game object.
 pub fn ngp_step(typed: &Typed, mem: &mut Mem, controller: u32, input: StepInput, ngp: NgpWords) -> Option<StepOutput> {
-    if ngp.settings == 0 || ngp.game == 0 {
-        return None;
-    }
-    let environment = super::layout::ngp_environment(typed, mem, controller, ngp.settings, ngp.game);
+    let environment = super::layout::ngp_environment(typed, controller, ngp.progressive?);
     let out = on_strut(typed, mem, controller, |store, id| {
         let mut suspension = Suspension::load(store, id);
         let out = suspension.step(input, environment, ngp.step);

@@ -34,6 +34,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::rigid_body::contact::Contact;
+use crate::store::defs::DefBlocks;
 use crate::store::{Object, Raw};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
@@ -495,7 +496,7 @@ impl CarCollision {
 
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
-        CollisionView { mem, held: Some(self), entities: None }
+        CollisionView { mem, held: Some(self), entities: None, defs: None }
     }
 
     /// The event record at `event`'s body and partner held as `EntityId`s (lifted from `image` on first touch).
@@ -590,12 +591,18 @@ pub struct CollisionView<'a> {
     mem: &'a mut Mem,
     held: Option<&'a CarCollision>,
     entities: Option<&'a Entities>,
+    defs: Option<&'a DefBlocks>,
 }
 
 impl<'a> CollisionView<'a> {
     /// The image as the store (per call).
     pub fn image(mem: &'a mut Mem) -> Self {
-        CollisionView { mem, held: None, entities: None }
+        CollisionView { mem, held: None, entities: None, defs: None }
+    }
+
+    /// The store with the step's held definitions (the world flags).
+    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+        CollisionView { defs, ..self }
     }
 
     /// The store with the entity table held too (none: the bodies' words on the image).
@@ -811,6 +818,13 @@ impl Raw for CollisionView<'_> {
 }
 
 impl CollisionStore for CollisionView<'_> {
+    fn world_flags(&self) -> u32 {
+        match self.defs {
+            Some(defs) => defs.word(self.mem.u32(self.mem.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc),
+            None => CollisionStore::world_flags(&*self.mem),
+        }
+    }
+
     fn body_progress(&self, body: u32) -> f32 {
         f32::from_bits(self.body_word(body + BODY_PROGRESS))
     }

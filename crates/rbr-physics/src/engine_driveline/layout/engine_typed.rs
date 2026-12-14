@@ -19,7 +19,7 @@ use super::drive_objects::{IntLane, Lane};
 use super::engine_definition::EngineDefinition;
 use super::engine_objects::{EngineObjects, ENGINE_DEF_PTR, ENGINE_OPTIONS_PTR, ENGINE_STATE_PTR};
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs, Held};
+use crate::store::defs::{self, DefBlocks, Defs, Held};
 use crate::store::{Object, Raw, Tabled};
 
 crate::object! {
@@ -261,7 +261,7 @@ impl CarEngine {
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> EngineView<'a> {
-        EngineView { mem, held: (self.image, &self.typed), def: None }
+        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None }
     }
 
     /// Every owned byte range, named.
@@ -278,12 +278,14 @@ pub struct EngineView<'a> {
     mem: &'a mut Mem,
     held: (EngineImage, &'a RefCell<EngineTyped>),
     def: Option<&'a Held<EngineDefinition>>,
+    /// The held definition blocks the engine definition's words not decoded in `def` are read from.
+    blocks: Option<&'a DefBlocks>,
 }
 
 impl<'a> EngineView<'a> {
     /// The view with the engine definition `defs` holds read from it (read only: a write goes to the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
-        EngineView { def: defs.and_then(|d| d.engine.as_ref()), ..self }
+        EngineView { def: defs.and_then(|d| d.engine.as_ref()), blocks: defs.map(|d| &*d.blocks), ..self }
     }
 
     /// The held engine's word at the aligned address `at`, where it holds it.
@@ -300,8 +302,10 @@ impl<'a> EngineView<'a> {
             return Some(word);
         }
         let held = self.def?;
-        let word = held.def.word(at.wrapping_sub(held.at))?;
-        Some(defs::checked(word, || self.mem.u32(at)))
+        match held.def.word(at.wrapping_sub(held.at)) {
+            Some(word) => Some(defs::checked(word, || self.mem.u32(at))),
+            None => self.blocks?.get(at),
+        }
     }
 
     /// Writes the held engine's word at the aligned address `at`; false where it does not hold it.

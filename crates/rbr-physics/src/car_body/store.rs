@@ -110,6 +110,8 @@ pub trait CarStore: SolidWords {
     /// The world settings' flag word: debug and option bits (the graphs, the keeper branch of the publish step, the
     /// damage handler's material name).
     fn settings_flags(&self) -> u32;
+    /// The world manager's flag word (`+0x160cc`, the physics definition's, held while the step holds the definitions).
+    fn manager_flags(&self) -> u32;
     /// The mounted body in slot `i` of the car's four, or 0.
     fn mounted_body(&self, car: u32, i: u32) -> u32;
     /// The brake-wall penetration, m: the wall drag acts only while it is above 0.

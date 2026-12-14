@@ -30,7 +30,7 @@ pub fn update_ray_block<S: WheelStore>(
 ) {
     let mut block = mem.get(this, blk);
     let def = mem.world_def();
-    if mem.u32(def + DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
+    if mem.def_u32(def, DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
         let tag = mem.u32(def + DEF_PAIR_TAG);
         block[(BLOCK_TAG_1 / 4) as usize] = tag;
         block[(BLOCK_TAG_2 / 4) as usize] = tag;

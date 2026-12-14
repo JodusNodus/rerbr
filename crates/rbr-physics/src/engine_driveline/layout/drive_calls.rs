@@ -8,6 +8,7 @@ use crate::math::le_or_unordered;
 use crate::mem::Mem;
 use crate::ntweak::DIRTY;
 use crate::stage::store::StageStore;
+use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 use crate::vcu::locks::lock_output;
 
@@ -87,9 +88,15 @@ pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
 /// car at the state's `+0x580`, passed by the caller), plus `+0x690`) or 0.5 (0x795e18) is not above the speed term (`+0x8c`) and the ready word (`+0x7c`)
 /// is set. Last, 0.2 must not be above the torque gain (`+0x84`), a NaN gain counting as not above. `engine_on` is
 /// `SimE980` on the engine at its address (the caller's store of the engine).
-pub fn drive_gate(mem: &Mem, objects: DriveObjects, car: u32, engine_on: impl FnOnce(u32) -> bool) -> u32 {
+pub fn drive_gate(
+    mem: &Mem,
+    defs: &DefBlocks,
+    objects: DriveObjects,
+    car: u32,
+    engine_on: impl FnOnce(u32) -> bool,
+) -> u32 {
     let worker = objects.damage;
-    let count = mem.u32(objects.def + 0x654);
+    let count = defs.word(objects.def + 0x654);
     let above = (2..count).filter(|&i| mem.f32(worker + 0x48 + 4 * i) > 0.2).count();
     if above == 0 || mem.u32(worker + 0x78) == 0 {
         return 0;

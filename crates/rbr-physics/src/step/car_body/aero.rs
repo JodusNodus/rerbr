@@ -38,10 +38,14 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the
     // image's (the wheel's layout names the offset).
     let (def, wheels) = super::on_car_in(host, m, |s| (s.def_address(car), s.wheel_pointers(car)));
+    let [front, rear] = {
+        let typed = host.typed();
+        [0x1fc, 0x20c].map(|off| typed.defs.blocks.float(def + off))
+    };
     let mut i = DownforceIn {
         damage: (dmg != 0).then(|| [m.u32(dmg + 0x3db4), m.u32(dmg + 0x3dbc)]),
-        front: m.f32(def + 0x1fc),
-        rear: m.f32(def + 0x20c),
+        front,
+        rear,
         density: ngp::data_f32(m, 0x1017_1ae0),
         speed: read_car(host, m, car, car_slot::forward_speed),
         wheel_arms: wheels.map(|wheel| m.f32(wheel + ARM)),

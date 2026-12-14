@@ -564,7 +564,7 @@ impl RetireCheckCalls for Car<'_> {
         };
         let car = crate::engine_driveline::layout::car::drive_car(&typed, &self.mem, obj);
         let objects = typed.car.drive.image.objects();
-        crate::engine_driveline::layout::drive_gate(&self.mem, objects, car, engine_on)
+        crate::engine_driveline::layout::drive_gate(&self.mem, &typed.defs.blocks, objects, car, engine_on)
     }
 
     fn engine_test(&mut self, obj: u32) -> u32 {

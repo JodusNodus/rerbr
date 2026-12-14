@@ -3,6 +3,7 @@
 
 use super::physics_ctor::PHYSICS_GLOBAL_AT;
 use crate::mem::Mem;
+use crate::store::defs::DefBlocks;
 
 /// The subsystem globals `E46_AppInit` reads: the wall manager, the collision def and the water table.
 pub const WALL_MANAGER_GLOBAL: u32 = 0x007c_63c8;
@@ -98,6 +99,11 @@ pub fn set_cell_grid(mem: &mut Mem, grid: u32) {
 pub fn def_flags(mem: &Mem) -> u32 {
     let def = mem.u32(mem.u32(PHYSICS_GLOBAL_AT) + 0x24);
     mem.u32(def + 0x160cc)
+}
+
+/// [`def_flags`] as a step reads it: the held definition's.
+pub fn held_def_flags(mem: &Mem, defs: &DefBlocks) -> u32 {
+    defs.word(mem.u32(mem.u32(PHYSICS_GLOBAL_AT) + 0x24) + 0x160cc)
 }
 
 /// The CDef's debug flags word (`+0x160e0`, `DbgFlags`'s value, of the CDef the physics global points to).
