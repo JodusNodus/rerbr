@@ -482,6 +482,13 @@ impl CarCollision {
         owned
     }
 
+    /// The held records' words at their addresses, for the frame record's lay-over (`CarTyped::image_words`):
+    /// the bodies' cell links inside the car and wheel spans. The counts, rows, grids' bytes and cell table lie
+    /// outside those spans (the frame record filters), and a row's composed point stays current in the image.
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        self.links.image_words()
+    }
+
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
         CollisionView { mem, held: Some(self), entities: None }
