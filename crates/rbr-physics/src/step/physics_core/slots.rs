@@ -107,7 +107,7 @@ impl GridHost for Cells<'_> {
 pub(crate) fn box_cells_at(host: &dyn Host, mem: &mut Mem, a: u32, b: u32, out: u32) {
     host.ran_direct();
     let mut cells = Cells { mem: mem.clone(), host };
-    detect::box_cells(mem, &mut cells, a, b, out);
+    detect::box_cells(mem, &host.typed().defs.blocks, &mut cells, a, b, out);
 }
 
 /// The body's calls of `E46_Accum250`: the hook and the point's `S30` through its vtable, the base and the walk (on the

@@ -404,6 +404,11 @@ impl<S: CarFields> CarStore for S {
         self.u32(car + 0x16ac)
     }
 
+    /// The world manager's flag word (the physics definition's `+0x160cc`).
+    fn manager_flags(&self) -> u32 {
+        self.def_u32(self.u32(self.u32(WORLD) + 0x24), 0x160cc)
+    }
+
     /// The keeper's word at +0x160e0 (`CCar::Vf64x` tests bit 0x10 of it).
     fn settings_flags(&self) -> u32 {
         let world = self.u32(WORLD);
