@@ -72,30 +72,27 @@ pub fn tyre_tail_setup(mem: &mut Mem, this: u32, a: u32, b: u32, c: u32) {
 }
 
 /// The calls `CWheel::Vf28` (0x53f230) makes that have an effect. Each is the original callee at its address, run at its
-/// entry stack pointer `sp`.
+/// directly; only the emit's payload is still by address (its words 1..=3 are frame residue, see `finish`).
 pub trait FinishCalls {
     /// `CSpringDamper::ResetOutputs` (0x52e010) on the strut.
-    fn reset_outputs(&mut self, strut: u32, sp: u32);
+    fn reset_outputs(&mut self, strut: u32);
     /// `TyreTail_Get10` (0x5326b0) on the tyre scratch: its setup. Its result feeds only the car transform's input, which
     /// the port does not run.
-    fn tyre_def(&mut self, scratch: u32, sp: u32);
-    /// `CSolid::Step77` (0x529d30, `rigid_body::vote::probe_ground`) on the wheel, with the two stack pointers `index`
-    /// and `drop` (the vote's out words).
-    fn probe_ground(&mut self, this: u32, index: u32, drop: u32, sp: u32);
+    fn tyre_def(&mut self, scratch: u32);
+    /// `CSolid::Step77` (0x529d30, `rigid_body::vote::probe_ground`) on the wheel with the drop as a value: the vote's
+    /// index and new drop feed only the transform the port does not run, so they are not returned.
+    fn probe_ground(&mut self, this: u32, drop: f32);
     /// `CSigSolidGeneralState`'s emit (`E51SigGeneral::Emit`, 0x53d0d0, the same code as the tire-particle emit) on `signal`,
     /// with the payload at `payload`.
-    fn emit(&mut self, signal: u32, payload: u32, sp: u32);
+    fn emit(&mut self, signal: u32, payload: u32);
     /// `CTyre::CScratch::EmitNoise` (0x535890) on the tyre scratch.
-    fn emit_noise(&mut self, scratch: u32, sp: u32);
+    fn emit_noise(&mut self, scratch: u32);
 }
 
 /// The wheel's key (+0x30): the payload's word 0.
 const KEY: u32 = 0x30;
-/// The payload (`CSigSolidGeneralState`, four words), and the ground vote's two stack arguments, its index (+0x90) and
-/// drop (+0x94).
+/// The payload (`CSigSolidGeneralState`, four words) in the frame.
 const FINISH_PAYLOAD: u32 = 0x40;
-const VOTE_INDEX: u32 = 0x90;
-const VOTE_DROP: u32 = 0x94;
 /// The drop the vote starts from (5.0, read from 0x72ae44).
 const VOTE_DROP_START: u32 = 0x0072_AE44;
 /// The signal manager (`g_signalManager`, a pointer) and the `E51SigGeneral` signal in it (+0x29e0).
@@ -107,13 +104,13 @@ const SIG_GENERAL: u32 = 0x29E0;
 /// are not written: they are the frame's residue, as the original leaves them. Ends with [`refresh_travel`] (`M3B880`),
 /// whose eax it returns.
 pub fn finish<S: WheelStore>(mem: &mut S, calls: &mut impl FinishCalls, this: u32, frame: u32) -> u32 {
-    calls.reset_outputs(this + STRUT, frame - 4);
-    calls.tyre_def(this + TYRE_SCRATCH, frame - 4);
+    calls.reset_outputs(this + STRUT);
+    calls.tyre_def(this + TYRE_SCRATCH);
     mem.set_u32(frame + FINISH_PAYLOAD, mem.u32(this + KEY));
-    mem.set_u32(frame + VOTE_DROP, mem.u32(VOTE_DROP_START));
-    calls.probe_ground(this, frame + VOTE_INDEX, frame + VOTE_DROP, frame - 12);
-    calls.emit(mem.u32(SIGNAL_MANAGER) + SIG_GENERAL, frame + FINISH_PAYLOAD, frame - 8);
-    calls.emit_noise(this + TYRE_SCRATCH, frame - 4);
+    let drop = f32::from_bits(mem.u32(VOTE_DROP_START));
+    calls.probe_ground(this, drop);
+    calls.emit(mem.u32(SIGNAL_MANAGER) + SIG_GENERAL, frame + FINISH_PAYLOAD);
+    calls.emit_noise(this + TYRE_SCRATCH);
     refresh_travel(mem, this)
 }
 

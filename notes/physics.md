@@ -211,7 +211,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   breaks); the `.col` tree, mesh grids and water meshes;
   props. The wheel step (`wheel/layout/step.rs`) runs on locals with value calls; its `StepCalls` impl
   (`rbr-step/src/wheel/step.rs`) keeps the original's frame as scratch for the callees still run by address (the
-  vtable slots and NGP wrappers, the signal emits, sin/cos, the dead point velocity, the boot transforms). The
+  vtable slots and NGP wrappers, the signal emits, sin/cos, the boot transforms). The point velocity, the table
+  lerp's sector pick, the blend coefficients, the segment/box queries (centre and half extents as values) and the
+  tyre-particle payload (built as a value, its unwritten lanes `RESIDUE`) run with values; the probe's kernel
+  collect, edge tests and sweep still stage below its frame. The
   probe and its callees now go direct: the table lerp, the blend (the tyre's `BlendTable` plus the blend ops), the
   contact pick, the ray block and refresh, the spin cross, the carcass edges, the edge forces, the top mount, the
   hub torque, the world compose and to-world, the mesh ray, the box and segment tests, the edge sweep and the

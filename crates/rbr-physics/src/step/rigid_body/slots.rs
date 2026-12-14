@@ -17,12 +17,6 @@ use crate::step::entities::Op;
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
-/// `CSolid::Step76` (0x529c80) on `this`: the velocity of `point` on the body written to `out`.
-pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, out: u32) {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::point_velocity(s, this, point, out));
-}
-
 /// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1).
 pub(crate) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
     host.ran_direct();
@@ -235,14 +229,17 @@ impl VoteHost for Step77Vote<'_> {
     }
 }
 
-/// `CSolid::Step77` (0x529d30) on `body` at `sp` with `(a*, b*)`: the vote for the body's position lowered by `*b`
-/// (`vote::probe_ground`).
-pub(crate) fn step77_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, a: u32, b: u32) {
-    let esp = crate::step::enter(host, sp);
+/// `CSolid::Step77` (0x529d30) on `body` with the drop `drop` as a value: the vote for the body's position lowered
+/// by it (`vote::probe_ground`), returning the index word and the new drop the address form wrote through `a*`/`b*`.
+pub(crate) fn probe_ground_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    body: u32,
+    drop: f32,
+) -> crate::rigid_body::vote::GroundProbe {
+    let esp = crate::step::enter(host, 0);
     let pos_at = body + 0x140;
     let mut vote = Step77Vote { mem: mem.clone(), host, frame: aligned_frame(esp), pos_at };
     let pos = with_solids(host, mem, |s| s.row(pos_at));
-    let out = probe_ground(pos, mem.f32(b), &mut vote).expect("an original callee is unavailable");
-    mem.set_u32(a, out.index);
-    mem.set_f32(b, out.drop);
+    probe_ground(pos, drop, &mut vote).expect("an original callee is unavailable")
 }

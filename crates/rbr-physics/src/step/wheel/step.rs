@@ -15,7 +15,7 @@ use crate::tyre::tyres::TyreId;
 use crate::wheel::layout::{self, BlendCalls, CarXform, StrutCalls, WheelTuning};
 use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCRATCH};
 
-use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
+use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
 use crate::step::car_body::on_held_car;
 use crate::step::entities::Op;
@@ -62,12 +62,13 @@ impl layout::RefreshCalls for Refresh<'_> {
     }
 }
 
-/// The original callees of the ground probe. `sp` is the first callee's return slot, below the probe's scratch;
-/// `tuning` is the probe's per-car wheel constants for the table lerp.
+/// The original callees of the ground probe. `frame` is the probe's frame `S`: the callees still run by address
+/// (the kernel collect's detector frame, the edge temporaries, the sweep's scratch) stage below it at the
+/// original's offsets; `tuning` is the probe's per-car wheel constants for the table lerp.
 struct Ground<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    sp: u32,
+    frame: u32,
     tuning: WheelTuning,
 }
 
@@ -96,12 +97,11 @@ impl EdgeHost for EdgeDirect<'_> {
     }
 }
 
-/// The calls of the material blend: `BlendTable` on the held tyre (its coefficients staged at `out`) and the
-/// blend ops on the image, as the binding runs them.
+/// The calls of the material blend: `BlendTable` on the held tyre (its coefficients as values) and the blend ops
+/// on the image, as the binding runs them.
 struct DirectBlends<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    out: u32,
 }
 
 impl BlendCalls for DirectBlends<'_> {
@@ -111,9 +111,7 @@ impl BlendCalls for DirectBlends<'_> {
             entries::surface_friction(v, t, [i, j], [a, b])
         })
         .expect("the blend's material class is outside the tyre's frame");
-        let (o1, o2) = (self.out, self.out + 4);
-        tyre_layout::store_surface_friction(&mut self.mem, o1, o2, out);
-        (self.mem.f32(o1), self.mem.f32(o2))
+        (out.first, out.second)
     }
 
     fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32) {
@@ -129,19 +127,19 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn table_lerp_pair(&mut self, wheel: u32) {
+        // The call, and `Init` on its local block (its words the pick writes in full): two counted runs, as the
+        // binding's host calls counted.
         self.host.ran_direct();
-        // The binding's local below its return slot, where `Init` and the sector pick stage.
-        let li = self.sp - 0x10;
-        let mut init = Init { host: self.host, mem: self.mem.clone() };
+        self.host.ran_direct();
         let (mem, host) = (&mut self.mem, self.host);
         let tuning = self.tuning;
-        on_wheel_store(host, mem, |m| layout::table_lerp_pair(&mut init, m, wheel, li, tuning));
+        on_wheel_store(host, mem, |m| layout::table_lerp_pair(m, wheel, tuning));
     }
 
     fn query_box_faces(&mut self, object: u32, a: u32, b: u32) {
         self.host.ran_direct();
-        // The query box below the call's words, as the binding stages it.
-        crate::collision::mesh::seg_test(&mut self.mem, object, a, b, 0, self.sp - 0x18);
+        let (centre, half) = (Vec3::load(&self.mem, a), Vec3::load(&self.mem, b));
+        crate::collision::mesh::seg_test(&mut self.mem, object, centre, half, 0);
     }
 
     fn ray_blocks_init(&mut self, rays: u32) {
@@ -158,7 +156,7 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn collect_entities(&mut self, a: u32, b: u32, out: u32) {
         let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
-        crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.sp, args);
+        crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.frame - 0x20, args);
     }
 
     fn mesh_ray_query(&mut self, object: u32, b: u32, c: u32, d: u32) -> u32 {
@@ -168,7 +166,7 @@ impl layout::GroundCalls for Ground<'_> {
     fn cast_ray(&mut self, a: u32, b: u32, list: u32, out: u32) -> u32 {
         self.host.ran_direct();
         // The edge temporaries below this call's words, as the binding stages them.
-        let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.sp - 0x100) & !0xF };
+        let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.frame - 0x120) & !0xF };
         sweep_edge_pairs(&mut self.mem, &mut edges, a, b, list, out)
     }
 
@@ -190,8 +188,8 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn segment_sweep(&mut self, a: u32, b: u32, c: u32, d: u32) -> u32 {
-        // The query's scratch below this call's words, as the binding stages it.
-        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.sp - 0x800, a, b, c, d);
+        // The sweep's scratch below the probe's frame, as the binding stages it.
+        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b, c, d);
         // The sweep's eax is not modelled: 0, as its binding returned.
         0
     }
@@ -204,8 +202,7 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
         self.host.ran_direct();
-        // The binding's out words below its return slot, where `BlendTable` stages the coefficients.
-        let mut calls = DirectBlends { host: self.host, mem: self.mem.clone(), out: self.sp - SCRATCH_BELOW_ESP };
+        let mut calls = DirectBlends { host: self.host, mem: self.mem.clone() };
         let (mem, host) = (&mut self.mem, self.host);
         on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z));
     }
@@ -216,14 +213,14 @@ impl layout::GroundCalls for Ground<'_> {
     }
 }
 
-/// `E51Wheel::M3DD30` (0x53dd30): the wheel step entered at `sp`.
-pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32, dt: f32) {
-    let esp = crate::step::enter(host, sp);
+/// `E51Wheel::M3DD30` (0x53dd30): the wheel step.
+pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
+    let esp = crate::step::enter(host, 0);
     // The body's frame: `push ebp; mov ebp, esp; and esp, -0x10; sub esp, 0x284; push ebx, esi, edi` (0x290 bytes below the
     // aligned `ebp`, which is the entry's `esp - 4`): the scratch of the callees that run by address.
     let frame = ((esp - 4) & !0xF) - 0x290;
     let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut calls = Step { mem: mem.clone(), host: &host_frame, scratch: frame };
+    let mut calls = Step { mem: mem.clone(), host: &host_frame, scratch: frame, particle_block: None };
     let slip = super::step_slip(host);
     on_wheel_store(&host_frame, mem, |m| layout::wheel_step(m, &mut calls, wheel, dt, slip));
 }
@@ -248,6 +245,8 @@ struct Step<'a> {
     mem: Mem,
     host: &'a dyn Host,
     scratch: u32,
+    /// The tyre step's output block, for `emit_tyre_particles` to build its payload as a value.
+    particle_block: Option<crate::tyre::output_block::OutputBlock>,
 }
 
 impl Step<'_> {
@@ -335,7 +334,7 @@ impl layout::StepCalls for Step<'_> {
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(self.host, &self.mem);
-        let mut calls = Ground { mem: self.mem.clone(), host: self.host, sp: frame - 0x20, tuning: tuning.wheel };
+        let mut calls = Ground { mem: self.mem.clone(), host: self.host, frame, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
         let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
         layout::GroundProbeOut { hit, point: Vec4::load(&self.mem, out), normal: Vec4::load(&self.mem, normal) }
@@ -420,10 +419,10 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3 {
-        let f = self.scratch;
-        point.store(&mut self.mem, f + 0x130);
-        crate::step::rigid_body::step76_at(self.host, &mut self.mem, body, f + 0x130, f + 0x1D0);
-        Vec3::load(&self.mem, f + 0x1D0)
+        self.host.ran_direct();
+        crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
+            crate::rigid_body::solid_rows::point_velocity_at(s, body, point)
+        })
     }
 
     // NGP's strut step (0x10059f70) on the held strut.
@@ -455,19 +454,13 @@ impl layout::StepCalls for Step<'_> {
     // NGP's wrapper (0x1005b660) on the held tyre: takes typed `StepArgs` directly, stores any output block into the
     // particle payload buffer (`f + 0x1E0`) for `emit_tyre_particles`, and returns `StepOut`.
     fn tyre_step(&mut self, scratch: u32, args: StepArgs) -> StepOut {
-        let f = self.scratch;
         let this = scratch.wrapping_sub(TYRE_SCRATCH);
         assert!(tyres::holds(&self.host.typed(), scratch), "{HELD}");
         let out = ngp_tyre_step_typed(self.host, &mut self.mem, scratch, this + BLEND_OPS, &args);
         self.host.ran_direct();
         self.host.tyre_stepped(scratch, args.dt);
-        // Seed the particle payload buffer's output block (the tail starts zeroed on the no-contact path).
-        let payload = f + 0x1E0;
-        Vec4::default().store(&mut self.mem, payload + 0x10);
-        Vec4::default().store(&mut self.mem, payload + 0x20);
-        if let Some(block) = &out.block {
-            tyre_layout::store_output_block(&mut self.mem, payload, block);
-        }
+        // Kept for `emit_tyre_particles`'s payload (the model reads no block from the return, as before).
+        self.particle_block = out.block;
         StepOut { sticking_load: Some(out.sticking_load.unwrap_or(0.0)), block: None, ..out }
     }
 
@@ -504,60 +497,78 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn emit_tyre_particles(&mut self, this: u32, normal: Vec4, _multi_tire: u32) {
-        // The tyre-particle payload as a typed event. An empty emit leaves nothing a later read sees: counted only.
-        let payload = self.scratch + 0x1E0;
-        normal.store(&mut self.mem, payload + 0x40);
+        // The tyre-particle payload as a typed event, built as a value. Lanes nothing writes (the gaps between
+        // the fields, and the block's lanes on the no-contact path, which no recorded drive reaches here) are
+        // `RESIDUE` (0), as the residue rule covers unwritten stack words: the original leaves frame residue
+        // there (the walk vectors at +0x30..+0x3f), which no payload reader reads.
+        let mut payload = [0u8; crate::step::runner::TYRE_PARTICLES_BYTES];
+        let mut put = |at: usize, words: &[u32]| {
+            for (k, w) in words.iter().enumerate() {
+                let o = at + 4 * k;
+                payload[o..o + 4].copy_from_slice(&w.to_le_bytes());
+            }
+        };
+        let vec4 = |v: Vec4| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()];
         let index = self.host.typed().car.wheels.pointers_of(this).expect("a wheel of the car").index;
-        self.mem.set_u32(payload, index);
+        put(0x00, &[index]);
+        if let Some(b) = &self.particle_block {
+            put(0x10, &vec4(b.edge_a));
+            put(0x20, &vec4(b.edge_b));
+            put(0x50, &vec4(b.motion));
+            put(0x80, &[b.mark_a.to_bits(), b.mark_b.to_bits(), b.soil_flow.to_bits(), b.sink_depth_bits]);
+            put(0x90, &[b.slip_phase_bits]);
+            put(0x98, &[b.slip_area.to_bits()]);
+            put(0xac, &[b.valid]);
+        }
+        put(0x40, &vec4(normal));
         let tags = super::read_wheel(self.host, &self.mem, this, wheel_slot::last_tags);
-        self.mem.set_u32(payload + 0xA0, tags[0]);
-        self.mem.set_u32(payload + 0xA4, tags[1]);
-        self.mem.set_u32(payload + 0xA8, tags[2]);
+        put(0xa0, &[tags[0], tags[1], tags[2]]);
         self.host.ran_direct();
-        self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
+        self.host.event(Event::TyreParticles(payload));
     }
 }
 
 /// `CWheel::Vf28` (0x53f230, thiscall, plain `ret`): `layout::finish`, with the frame of the body (`push ebp; mov ebp,
 /// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`).
-pub(super) fn finish_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+pub(super) fn finish_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
+    let esp = crate::step::enter(host, 0);
     let frame = ((esp - 4) & !0xF) - 0xA0;
     let mut calls = Finish { host, mem: mem.clone() };
     layout::finish(mem, &mut calls, wheel, frame)
 }
 
-/// The original callees `Vf28` makes (`sp` is the original's entry for the calls still run by address).
+/// The original callees `Vf28` makes, run directly (the emit's payload still by address, see `finish`).
 struct Finish<'a> {
     host: &'a dyn Host,
     mem: Mem,
 }
 
 impl layout::FinishCalls for Finish<'_> {
-    fn reset_outputs(&mut self, strut: u32, _sp: u32) {
+    fn reset_outputs(&mut self, strut: u32) {
         // `CSpringDamper::ResetOutputs` (0x52e010) on the held strut, its signal as a typed event.
         self.host.ran_direct();
         let signal = struts::reset_outputs(&self.host.typed(), &mut self.mem, strut);
         self.host.event(Event::Damper { strut, signal });
     }
 
-    fn tyre_def(&mut self, scratch: u32, _sp: u32) {
+    fn tyre_def(&mut self, scratch: u32) {
         // `TyreTail_Get10` (0x5326b0) returns the setup pointer, which the finish does not use.
         assert!(tyres::holds(&self.host.typed(), scratch), "the finish holds the car's tyres");
         self.host.ran_direct();
     }
 
-    fn probe_ground(&mut self, this: u32, index: u32, drop: u32, sp: u32) {
-        crate::step::rigid_body::step77_at(self.host, &mut self.mem, sp, this, index, drop);
+    fn probe_ground(&mut self, this: u32, drop: f32) {
+        // The vote's index and new drop feed only the transform the port does not run.
+        crate::step::rigid_body::probe_ground_at(self.host, &mut self.mem, this, drop);
     }
 
-    fn emit(&mut self, _signal: u32, payload: u32, _sp: u32) {
+    fn emit(&mut self, _signal: u32, payload: u32) {
         // The tyre-particle payload as a typed event (the finish never runs on the recorded drives).
         self.host.ran_direct();
         self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
     }
 
-    fn emit_noise(&mut self, _scratch: u32, _sp: u32) {
+    fn emit_noise(&mut self, _scratch: u32) {
         // `CScratch::EmitNoise` has no host consumer and never runs on the recorded drives: counted only.
         self.host.ran_direct();
     }

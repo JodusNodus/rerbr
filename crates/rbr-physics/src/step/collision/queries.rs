@@ -274,10 +274,11 @@ impl AllocHost for Callees<'_> {
     }
 }
 
-/// `E39_SegTest70` entered at `esp` with `(a, b, out)` on the collider, as the binding runs it: the query box is
-/// at `esp - 0x18`.
-pub(crate) fn segment_test_at(mem: &mut Mem, esp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
-    layout::segment_test(mem, host, a, b, out, esp - 0x18)
+/// `E39_SegTest70` with `(a, b, out)` on the collider, as the binding runs it: the query box as values (`esp` kept
+/// for the caller's frame, no longer staged).
+pub(crate) fn segment_test_at(mem: &mut Mem, _esp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
+    use crate::collision::store::CollisionStore;
+    layout::segment_test(mem, host, mem.vec3(a), mem.vec3(b), out)
 }
 
 /// `E38Ops::M_EBC0`'s material table samples (0x520240).

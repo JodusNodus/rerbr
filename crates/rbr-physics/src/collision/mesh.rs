@@ -70,17 +70,15 @@ impl Pending {
     }
 }
 
-/// Writes the leaves under `root` whose boxes overlap the query box at `query` (centre, then half extents) to
-/// `out`, after the leaf count. A leaf is a node that holds faces; a branch node pushes the children whose flag
-/// word is clear and whose boxes overlap the query; the last pushed is walked first. The walk reads only the tree and
-/// the query, so the query is read once, at the first branch, and each leaf is written as it is found, the count last.
-pub fn node_walk<S: CollisionStore>(store: &mut S, query: u32, root: u32, out: u32) {
+/// Writes the leaves under `root` whose boxes overlap the query box (`center`, then half `extent`) to `out`, after
+/// the leaf count. A leaf is a node that holds faces; a branch node pushes the children whose flag word is clear and
+/// whose boxes overlap the query; the last pushed is walked first. Each leaf is written as it is found, the count last.
+pub fn node_walk<S: CollisionStore>(store: &mut S, center: Vec3, extent: Vec3, root: u32, out: u32) {
     let mut pending = Pending::new();
     if root != 0 {
         pending.push(root);
     }
     let mut leaves = 0;
-    let mut query_box = None;
     while let Some(node) = pending.pop() {
         let tree = store.tree_node(node);
         if tree.faces() != 0 {
@@ -91,8 +89,6 @@ pub fn node_walk<S: CollisionStore>(store: &mut S, query: u32, root: u32, out: u
         if tree.link == 0 {
             continue;
         }
-        let (center, extent) =
-            *query_box.get_or_insert_with(|| (store.vec3(query), store.vec3(store.query_box_half(query))));
         for (child, word) in store.child_pair(tree.link) {
             if word & 0x20_0000 == 0 && overlap::world_axes_overlap(store.sat_box(child), center, extent) {
                 pending.push(child);
@@ -102,20 +98,13 @@ pub fn node_walk<S: CollisionStore>(store: &mut S, query: u32, root: u32, out: u
     store.set_u32(out, leaves);
 }
 
-/// Builds the query box from the centre `a` and the half extents `b` in the scratch `tmp`, and walks the object's
-/// face tree over it with [`node_walk`]. The matches go to `out`, or to the object's own list when `out` is 0.
-/// Returns 1 when the list has records, else 0.
-pub fn query_box_faces<S: CollisionStore>(store: &mut S, this: u32, a: u32, b: u32, out: u32, tmp: u32) -> u32 {
+/// Walks the object's face tree over the query box (`centre`, then half `extent`) with [`node_walk`]. The matches
+/// go to `out`, or to the object's own list when `out` is 0. Returns 1 when the list has records, else 0.
+pub fn query_box_faces<S: CollisionStore>(store: &mut S, this: u32, centre: Vec3, half: Vec3, out: u32) -> u32 {
     let lst = if out == 0 { store.own_list(this) } else { out };
     store.set_u32(lst, 0);
-    let half_at = store.query_box_half(tmp);
-    for k in 0..3 {
-        let (centre, half) = (store.f32(a + 4 * k), store.f32(b + 4 * k));
-        store.set_f32(tmp + 4 * k, centre);
-        store.set_f32(half_at + 4 * k, half);
-    }
     let root = store.tree_root(this);
-    node_walk(store, tmp, root, lst);
+    node_walk(store, centre, half, root, lst);
     u32::from(store.u32(lst) != 0)
 }
 
@@ -422,31 +411,23 @@ pub fn segment_query<S: CollisionStore>(
     1
 }
 
-/// Builds the query box (the centre `a`, then the half extents `b`, six floats at `query`), walks the tree and
-/// returns whether the walk found anything. A null `out` selects the object's own list.
-pub fn seg_test<S: CollisionStore>(store: &mut S, this: u32, a: u32, b: u32, out: u32, query: u32) -> u32 {
+/// Walks the tree over the query box (the centre `centre`, then the half extents `half`) and returns whether the
+/// walk found anything. A null `out` selects the object's own list.
+pub fn seg_test<S: CollisionStore>(store: &mut S, this: u32, centre: Vec3, half: Vec3, out: u32) -> u32 {
     let out = if out == 0 { store.own_list(this) } else { out };
     store.set_u32(out, 0);
-    let half_at = store.query_box_half(query);
-    for lane in 0..3 {
-        let (centre, half) = (store.u32(a + 4 * lane), store.u32(b + 4 * lane));
-        store.set_u32(query + 4 * lane, centre);
-        store.set_u32(half_at + 4 * lane, half);
-    }
     let root = store.tree_root(this);
-    node_walk(store, query, root, out);
+    node_walk(store, centre, half, root, out);
     (store.u32(out) != 0) as u32
 }
 
 /// As [`seg_test`], with the query box of the segment from `a` to `b` ([`overlap::segment_box`]).
-pub fn segment_test<S: CollisionStore>(store: &mut S, this: u32, a: u32, b: u32, out: u32, query: u32) -> u32 {
-    let segment = overlap::segment_box(store.vec3(a), store.vec3(b));
+pub fn segment_test<S: CollisionStore>(store: &mut S, this: u32, a: Vec3, b: Vec3, out: u32) -> u32 {
+    let segment = overlap::segment_box(a, b);
     let out = if out == 0 { store.own_list(this) } else { out };
-    store.store_vec3(query, segment.center);
-    store.store_vec3(store.query_box_half(query), segment.half_extent);
     store.set_u32(out, 0);
     let root = store.tree_root(this);
-    node_walk(store, query, root, out);
+    node_walk(store, segment.center, segment.half_extent, root, out);
     (store.u32(out) != 0) as u32
 }
 
