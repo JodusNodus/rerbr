@@ -586,7 +586,7 @@ impl Renderer {
                 Self::stage_pass(encoder, frame.clone(), depth, wgpu::Operations { load: clear, store: depth_store })
             }
         };
-        let shown = self.shown(view_projection, view, &mut stats);
+        let shown = self.shown(view_projection, view, height, &mut stats);
         // The sky lies behind everything, so it is drawn after the opaque meshes, where they left the clear depth (its
         // pipelines' `Equal` test at the viewport's depth 0): the frame is the same as with the sky first, but the
         // pixels they cover are not shaded. It goes in before the first mesh it could show through, one that blends or
@@ -918,9 +918,9 @@ impl Renderer {
             .map_or(Vec3::ONE, |r| (r.tint * r.ambient).lerp(Vec3::ONE, r.sun.max_element().min(1.0)))
     }
 
-    /// The meshes `view` shows of `view_projection`, each with its distance for the level of detail: the distance to the
-    /// box centre (`Lod`); a mesh with no bounds has no levels.
-    fn shown(&self, view_projection: Mat4, view: View, stats: &mut FrameStats) -> Vec<(&GpuMesh, f32)> {
+    /// The meshes `view` shows of `view_projection` in a frame `height` pixels high, each with its distance for the
+    /// level of detail: the distance to the box centre (`Lod`); a mesh with no bounds has no levels.
+    fn shown(&self, view_projection: Mat4, view: View, height: u32, stats: &mut FrameStats) -> Vec<(&GpuMesh, f32)> {
         // The views with a reach look at the meshes near the eye alone ([`mesh_grid`]): the rest lie past it.
         let reach = match view {
             View::Surroundings | View::Probe => Some(CELL_REACH),
@@ -931,13 +931,13 @@ impl Renderer {
         match reach.filter(|_| self.mesh_grid.ready(self.meshes.len())) {
             Some(reach) => {
                 let near = self.mesh_grid.around(eye, reach);
-                self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, stats)
+                self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, height, stats)
             }
             None if self.mesh_grid.ready(self.meshes.len()) => {
                 let near = self.mesh_grid.in_frustum(&Frustum::from_view_projection(view_projection));
-                self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, stats)
+                self.shown_of(near.iter().map(|&i| &self.meshes[i as usize]), view_projection, view, height, stats)
             }
-            None => self.shown_of(self.meshes.iter(), view_projection, view, stats),
+            None => self.shown_of(self.meshes.iter(), view_projection, view, height, stats),
         }
     }
 
@@ -947,11 +947,13 @@ impl Renderer {
         meshes: impl Iterator<Item = &'a GpuMesh>,
         view_projection: Mat4,
         view: View,
+        height: u32,
         stats: &mut FrameStats,
     ) -> Vec<(&'a GpuMesh, f32)> {
         let with_car = view.with_car();
         let eye = camera::eye(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
+        let pixels = pixels_per_slope(view_projection, height);
         let mut shown = Vec::new();
         for mesh in meshes.filter(|mesh| mesh.shown_in(view)) {
             if !with_car && mesh.draws.iter().any(|draw| draw.bind.shade.is_some()) {
@@ -987,6 +989,7 @@ impl Renderer {
                 let (distance, radius) = (center.distance(eye), half_extent.length());
                 if reach.is_some_and(|reach| distance - radius > reach)
                     || (view.surroundings() && reflection::tiny(radius, distance))
+                    || (matches!(view, View::Main | View::Mirror { .. }) && sub_pixel(radius, distance, pixels))
                 {
                     stats.meshes_culled += 1;
                     continue;
@@ -1004,6 +1007,22 @@ impl Renderer {
         }
         shown
     }
+}
+
+/// The fewest pixels across a mesh's bounding sphere the main view and the mirrors draw (ours): the frame's reach is
+/// what is big enough to see, not a distance (the view has no far plane, `coords::reversed`).
+const MIN_PIXELS: f32 = 1.0;
+
+/// The pixels a frame `height` high of `view_projection` gives a unit of size per unit of distance: half its height
+/// times the projection's vertical scale (the length of clip y's row, a little more for an off-axis view).
+fn pixels_per_slope(view_projection: Mat4, height: u32) -> f32 {
+    0.5 * height as f32 * view_projection.row(1).truncate().length()
+}
+
+/// Whether a mesh whose bounds reach `radius` from their centre, `distance` from the eye, spans under [`MIN_PIXELS`]
+/// at `pixels` ([`pixels_per_slope`]): about `2 radius / distance` of them. Never with the eye within the bounds.
+fn sub_pixel(radius: f32, distance: f32, pixels: f32) -> bool {
+    distance > radius && 2.0 * radius * pixels < MIN_PIXELS * distance
 }
 
 /// A draw of the car's or its crew's that writes colour and no depth: the glass, the interior set's sun strip.
@@ -1130,5 +1149,26 @@ pub(super) fn span(
 ) {
     if let Some(p) = profiler {
         p.span(encoder, label, start);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mesh_under_a_pixel_across_is_not_drawn() {
+        // 1080 pixels high at a vertical field of view of 2 atan(0.5): 1080 pixels a unit of slope.
+        let projection = crate::coords::reversed(2.0 * 0.5f32.atan(), 16.0 / 9.0, 0.15);
+        let view_projection = projection * crate::coords::view_matrix(Vec3::new(5.0, 2.0, -3.0), Vec3::X);
+        let pixels = pixels_per_slope(view_projection, 1080);
+        assert!((pixels - 1080.0).abs() < 0.01, "{pixels}");
+        // A 1 m sphere (radius) spans a pixel at 2160 m.
+        assert!(!sub_pixel(1.0, 2150.0, pixels));
+        assert!(sub_pixel(1.0, 2170.0, pixels));
+        // A mountain 2 km across at 50 km.
+        assert!(!sub_pixel(1000.0, 50_000.0, pixels));
+        // Never from within its bounds.
+        assert!(!sub_pixel(1e-4, 0.0, 0.0));
     }
 }
