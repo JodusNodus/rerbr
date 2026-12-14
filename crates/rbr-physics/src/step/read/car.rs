@@ -35,7 +35,7 @@ pub fn car_state(runner: &Runner) -> CarState {
 pub fn drive_line_point(runner: &Runner, distance: f32) -> [f32; 3] {
     use crate::stage::layout::StageView;
     state(runner, |s| {
-        let line = s.mem.u32(crate::car_body::layout::DRIVE_LINE);
+        let line = s.held.map(|t| t.drive_line).unwrap_or_else(|| s.mem.u32(crate::car_body::layout::DRIVE_LINE));
         let view = StageView::new(s.held.map(|t| &*t.stage), &s.mem);
         let p = crate::engine_driveline::layout::sample(&view, line, distance);
         [p.x, p.y, p.z]

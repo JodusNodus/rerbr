@@ -340,7 +340,8 @@ impl CollisionStore for Mem {
     }
 
     fn collide_matrix(&self) -> u32 {
-        self.u32(0x7CBB00)
+        // The identity-matrix pointer is exe data (`0x7cbb00`), constant in the image the boot maps.
+        rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity matrix pointer is exe data")
     }
 
     fn cell_first(&self, cell: u32) -> u32 {

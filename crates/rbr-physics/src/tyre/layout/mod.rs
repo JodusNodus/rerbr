@@ -30,9 +30,9 @@ pub use frame_inputs::{
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
 pub use kernels::{
-    clear_eight_floats, emit_noise, load_def_pointer, load_material, load_segment, load_step, load_step_flag,
-    noise_signal, read_table, scaled_sum, store_material, store_output_block, store_segment, store_step,
-    store_surface_friction, store_wear_table, word_at, StepArgs, StepOut, StepPtrs,
+    clear_eight_floats, emit_noise, load_def_pointer, load_material, load_segment, load_step_flag, noise_signal,
+    read_table, scaled_sum, store_material, store_output_block, store_segment, store_surface_friction,
+    store_wear_table, word_at, StepArgs, StepOut,
 };
 pub use objects::ScratchObj;
 pub use scratch_ctor::{construct_scratch, init_scratch, SCRATCH_SIZE};
