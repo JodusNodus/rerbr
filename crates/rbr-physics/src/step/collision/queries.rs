@@ -8,7 +8,7 @@ use crate::math::vec::{clear_vec4, Vec3, Vec4};
 use crate::mem::Mem;
 use crate::store::Raw;
 
-use super::{Callees, SAMPLE_TABLE};
+use super::Callees;
 use crate::entities::layout::{sample_indexed, Indexed};
 use crate::stage::layout::on_stage;
 use crate::step::rigid_body::OPERATOR_NEW;
@@ -152,7 +152,7 @@ pub(crate) fn mesh_ray_query_in(
 /// A material table sample (0x520240) on the held stage's table, counted as a run: texel on hit, else 0.
 pub(crate) fn sample_indexed_at(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> u32 {
     host.ran_direct();
-    let found = on_stage(&host.typed(), mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
+    let found = on_stage(&host.typed(), mem, |s| sample_indexed(s, host.typed().sample_table, byte as u8, low, high));
     match found {
         Indexed::Texel(texel) => texel,
         Indexed::OutOfRange | Indexed::NoTable => 0,

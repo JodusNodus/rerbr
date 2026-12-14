@@ -29,9 +29,8 @@ pub use crate::entities::layout::kind::{kind_of, Body, Kind, World};
 pub use crate::entities::material_table::Indexed;
 pub use crate::entities::slots::init_walker_marks;
 pub use classes::{
-    TweakKind, BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_NAME, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS,
-    GROUND_SINGLETON, GROUND_SIZE, GROUND_TWEAK_DICT, GROUND_TWEAK_MEMBERS, GROUND_VTABLE, HINGED_DEF_NAME,
-    HINGED_TWEAK_DICT, MATERIAL_TWEAK_DICT,
+    BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS, GROUND_SINGLETON, GROUND_SIZE,
+    GROUND_TWEAK_MEMBERS, GROUND_VTABLE,
 };
 pub use collide_init::{collide_init, CollideHost};
 pub use construct::{

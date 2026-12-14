@@ -43,6 +43,9 @@ pub struct Typed {
     pub ngp_engine: RefCell<NgpEngine>,
     /// `DRIVE_LINE`'s word, lifted once: the stage's drive line the boot writes and a step only reads.
     pub drive_line: u32,
+    /// The material table's address (`MATERIAL_TABLE`): the stage load builds the table at that fixed
+    /// address, lifted once beside `drive_line`; its contents are the typed stage's.
+    pub sample_table: u32,
     /// The stage's collision data a step reads (the `.col` image, the grid bank, the material entries),
     /// lifted once after the stage load and read only: a step reads it here only (the bank grids' hit bytes
     /// are its one mutable part, held there).
@@ -86,6 +89,7 @@ impl Typed {
             air: NgpAir::lift(mem),
             ngp_engine: RefCell::new(NgpEngine::lift(mem)),
             drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
+            sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
@@ -118,6 +122,7 @@ impl Typed {
             air: NgpAir::lift(mem),
             ngp_engine: RefCell::new(NgpEngine::lift(mem)),
             drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
+            sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
@@ -148,6 +153,11 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         retired.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
+        if self.entities.identity_at() != 0 {
+            let at = self.entities.identity_at();
+            retired.push((at..at + 0x10, "identity node".to_string()));
+        }
+        retired.push((self.sample_table..self.sample_table + 0x808, "material table".to_string()));
         // Wheel 0's transfer slot, held on the drive's typed state outside every table (wheel 1's
         // slot is a terms word, already retired with the state).
         let slot = self.car.drive.image.state - 0x98;
@@ -174,6 +184,7 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         owned.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
+        owned.push((self.sample_table..self.sample_table + 0x808, "material table".to_string()));
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
         owned.extend(self.stage_blocks.watched());
