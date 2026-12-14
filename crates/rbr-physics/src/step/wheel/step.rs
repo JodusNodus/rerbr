@@ -55,8 +55,9 @@ impl layout::RefreshCalls for Refresh<'_> {
     }
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
-        use crate::entities::layout::{kind_of, Body, Kind};
-        assert_eq!(kind_of(&self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x40 (wheel refresh)");
+        use crate::entities::layout::{Body, Kind};
+        use crate::step::entities::kind_at;
+        assert_eq!(kind_at(self.host, &self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x40 (wheel refresh)");
         refresh_solid_at(self.host, &mut self.mem, wheel)
     }
 }
@@ -209,8 +210,9 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
-        use crate::entities::layout::{kind_of, Body, Kind};
-        match kind_of(&self.mem, hit) {
+        use crate::entities::layout::{Body, Kind};
+        use crate::step::entities::kind_at;
+        match kind_at(self.host, &self.mem, hit) {
             // `CEntity::E43Vf154` (0x519ff0) returns zero for every non-solid kind.
             Kind::Body(Body::CarBody) | Kind::World(_) => {
                 self.host.ran_direct();

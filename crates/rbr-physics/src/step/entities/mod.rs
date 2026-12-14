@@ -168,3 +168,9 @@ pub(crate) fn dispatch_entity(
         _ => None,
     }
 }
+
+/// The kind of the entity at `entity`: its table entry's, lifted once. The vtable word on the image is read only
+/// for an address that is not an entry (an object the table does not hold).
+pub(crate) fn kind_at(host: &dyn Host, mem: &crate::mem::Mem, entity: u32) -> crate::entities::layout::Kind {
+    host.typed().entities.kind_at(entity).unwrap_or_else(|| crate::entities::layout::kind_of(mem, entity))
+}

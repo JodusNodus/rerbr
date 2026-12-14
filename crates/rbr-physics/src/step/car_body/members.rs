@@ -3,10 +3,11 @@
 use crate::car_body::body_grid::GridCalls;
 use crate::car_body::probe::{self};
 use crate::car_body::{self as car, layout};
-use crate::entities::layout::{kind_of, Body, Kind};
+use crate::entities::layout::{Body, Kind};
 use crate::math::quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::step::entities::kind_at;
 
 use super::car_calls::{probe_scratch, scratch_at, Car, CarVf54};
 use super::on_car_in;
@@ -119,7 +120,7 @@ pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 
 /// `CCar::Vf40x` (0x4e7fb0): `CSolid::Vf40` and then slot 17 of `+0xa00`.
 pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
-    assert_eq!(kind_of(mem, car), Kind::Body(Body::Car));
+    assert_eq!(kind_at(host, mem, car), Kind::Body(Body::Car));
     host.ran_direct();
     crate::step::rigid_body::vf16_helper_at(host, mem, car);
     // `CCar::CState` inherits the empty `NTweak::CBase::Unk44` hook.
@@ -129,7 +130,7 @@ pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
 
 /// `CCarBody::Vf40x` (0x4eb960): `CBody::Vf40` (0x4e1120) and then slot 17 of `+0xd0`.
 pub(crate) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, body: u32) -> u32 {
-    assert_eq!(kind_of(mem, body), Kind::Body(Body::CarBody));
+    assert_eq!(kind_at(host, mem, body), Kind::Body(Body::CarBody));
     host.ran_direct();
     crate::step::collision::body_vf40_at(host, mem, body);
     state_vf44x_at(host, mem, body + 0xd0)
@@ -167,7 +168,7 @@ pub(crate) fn vf24x_at(host: &dyn Host, car: u32) -> u32 {
 
 /// Slot 0x90 on a solid-derived body: wake it through `CSolid::E43Vf90`.
 pub(super) fn wake_at(host: &dyn Host, mem: &mut Mem, body: u32) {
-    match kind_of(mem, body) {
+    match kind_at(host, mem, body) {
         Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x90 (wake) on a non-solid at {body:#x}"),
         Kind::Body(_) => {
             crate::step::rigid_body::e43vf90_at(host, mem, 0, body);

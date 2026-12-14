@@ -8,10 +8,11 @@ use crate::car_body::retire::{self, RetireCheckCalls};
 use crate::car_body::step::{self, StepCalls, WallHit};
 use crate::car_body::transform::FRAME;
 use crate::car_body::{self as car, layout};
-use crate::entities::layout::{kind_of, Body, Kind};
+use crate::entities::layout::{Body, Kind};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::stage::layout::on_stage;
+use crate::step::entities::kind_at;
 
 use super::car_calls::{car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
 use super::on_car_in;
@@ -395,7 +396,7 @@ struct PoseHost<'a> {
 
 impl<S: CarStore> layout::RespawnPoseCalls<S> for PoseHost<'_> {
     fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4) {
-        assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x180 (respawn car)");
+        assert_eq!(kind_at(self.host, &self.mem, car), Kind::Body(Body::Car), "slot 0x180 (respawn car)");
         let worker = ((self.scratch - 12 - 4) & !0xf) - 0x50;
         let mut calls = WorkerHost { mem: self.mem.clone(), host: self.host, scratch: worker };
         layout::respawn_car(mem, &mut calls, car, out, quat);
@@ -464,7 +465,7 @@ impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
 
 impl<S: CarStore> layout::CountdownCalls<S> for CountdownHost<'_> {
     fn respawn_pose(&mut self, mem: &mut S, car: u32, sel: Vec4, sample: Vec4) {
-        assert_eq!(kind_of(&self.mem, car), Kind::Body(Body::Car), "slot 0x184 (respawn pose)");
+        assert_eq!(kind_at(self.host, &self.mem, car), Kind::Body(Body::Car), "slot 0x184 (respawn pose)");
         let pose = ((self.scratch - 16 - 4) & !0xf) - 0xc0;
         let mut calls = PoseHost { mem: self.mem.clone(), host: self.host, scratch: pose };
         let sample = Vec3 { x: sample.x, y: sample.y, z: sample.z };
