@@ -111,7 +111,7 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
 
 /// The body record (car and wheel bytes) after the step.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
-    crate::step::runner::frame_bytes(runner.image())
+    runner.frame_bytes()
 }
 
 /// The body record's digest (`replay_trace` and `live::realtime`).

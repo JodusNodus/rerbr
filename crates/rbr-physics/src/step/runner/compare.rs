@@ -123,6 +123,76 @@ pub fn frame_words(mem: &Mem) -> Vec<u32> {
     to_words(&frame_bytes(mem))
 }
 
+impl super::Runner {
+    /// The car and wheel bytes as a recording frame holds them, from this runner: the image's spans with
+    /// the retired ranges' words taken from the typed state (the struts', boot-lowered into a scratch
+    /// image), so no retired word is read from the image. Without a held typed state, the image's spans
+    /// whole (its words are then the only copy).
+    pub fn frame_bytes(&self) -> Vec<u8> {
+        // Lower the held state first (the retired words excluded: they come from the overlay below), so the
+        // spans are the step's, as `Runner::image`'s readers always saw them.
+        let mem = self.image().clone();
+        let car = mem.u32(CAR_PTR);
+        let overlay = self.with_held(|held| {
+            held.map(|t| {
+                let struts = t.car.struts.borrow();
+                let mut scratch = Mem::new();
+                for (image, strut) in struts.images.iter().zip(&struts.struts.0) {
+                    if let (Some(image), Some(strut)) = (image, strut) {
+                        for (r, _) in image.owned() {
+                            scratch.map(r.start, &vec![0; (r.end - r.start) as usize]);
+                        }
+                        image.lower_boot(strut, &mut scratch);
+                    }
+                }
+                scratch
+            })
+        });
+        let retired = self.retired_ranges.borrow().clone();
+        let mut bytes = Vec::with_capacity(CAR_BYTES + WHEELS * WHEEL_BYTES);
+        let read_span = |base: u32, len: u32, out: &mut Vec<u8>| {
+            let Some(overlay) = &overlay else {
+                out.extend(mem.read(base, len as usize));
+                return;
+            };
+            let end = base + len;
+            let mut at = base;
+            for (r, _) in &retired {
+                if r.end <= base || r.start >= end {
+                    continue;
+                }
+                let lo = r.start.max(base);
+                let hi = r.end.min(end);
+                if lo > at {
+                    out.extend(mem.read(at, (lo - at) as usize));
+                }
+                if hi > lo {
+                    out.extend(overlay.read(lo, (hi - lo) as usize));
+                    at = hi;
+                }
+            }
+            if at < end {
+                out.extend(mem.read(at, (end - at) as usize));
+            }
+        };
+        read_span(car, CAR_BYTES as u32, &mut bytes);
+        for k in 0..WHEELS as u32 {
+            let w = mem.u32(crate::car_body::layout::wheel_list_at(car, k));
+            if w == 0 {
+                bytes.extend(vec![0; WHEEL_BYTES]);
+            } else {
+                read_span(w, WHEEL_BYTES as u32, &mut bytes);
+            }
+        }
+        bytes
+    }
+
+    /// The car and wheel words as a recording frame holds them, from this runner ([`Runner::frame_bytes`]).
+    pub fn frame_words(&self) -> Vec<u32> {
+        to_words(&self.frame_bytes())
+    }
+}
+
 /// Frame word `i` as car+off or wheel k+off.
 pub fn word_name(i: usize) -> String {
     let at = 4 * i;
@@ -220,15 +290,14 @@ fn release_changed_noise(
 }
 
 impl Compare {
-    /// The compare for the image `mem` at step 0, which no recorded frame ends at, whose mapped ranges are `regions`. Its run
+    /// The compare for the words `start` at step 0, which no recorded frame ends at, whose mapped ranges are `regions`. Its run
     /// noise is the words the recorded load settle never changes (equal in every settle frame, the frames of
     /// `StepForward(40)` calls) where the image holds another value. Such a word is noise only while both the pure and
     /// recorded values keep their step-0 values; once either changes, it is compared with the recording.
-    pub fn at_start_of(mem: &Mem, regions: Vec<(u32, u32)>, mask: Vec<bool>, frames: &[Frame]) -> Self {
+    pub fn at_start_of(start: &[u32], regions: Vec<(u32, u32)>, mask: Vec<bool>, frames: &[Frame]) -> Self {
         let settle: Vec<Vec<u32>> =
             frames.iter().take_while(|f| f.substeps == SETTLE_SUBSTEPS[0]).map(recorded_words).collect();
-        let start = frame_words(mem);
-        let (noise, boot_pointers) = split_boot_candidates(&start, &settle, &regions);
+        let (noise, boot_pointers) = split_boot_candidates(start, &settle, &regions);
         Compare {
             mask,
             stale: stale_mask(),
@@ -247,8 +316,7 @@ impl Compare {
 
     /// The boot-noise candidates that still hold their step-0 value.
     /// A changed word is compared with the recording from then on.
-    pub fn kept_words(&self, mem: &Mem) -> Vec<usize> {
-        let have = frame_words(mem);
+    pub fn kept_words(&self, have: &[u32]) -> Vec<usize> {
         self.noise
             .iter()
             .filter_map(|(&i, &(value, _))| (!self.released_noise.contains(&i) && have[i] == value).then_some(i))
@@ -273,14 +341,13 @@ impl Compare {
     }
 
     /// Boot-time relocated pointers that still hold their image address.
-    pub fn kept_boot_pointers(&self, mem: &Mem) -> Vec<usize> {
-        let have = frame_words(mem);
+    pub fn kept_boot_pointers(&self, have: &[u32]) -> Vec<usize> {
         self.boot_pointers.iter().filter_map(|(&i, &value)| (have[i] == value).then_some(i)).collect()
     }
 
-    pub fn diff(&mut self, mem: &Mem, frame: &Frame) -> Diff {
-        let (want, have) = (recorded_words(frame), frame_words(mem));
-        release_changed_noise(&self.noise, &mut self.released_noise, &mut self.recorded_noise_released, &have, &want);
+    pub fn diff(&mut self, have: &[u32], frame: &Frame) -> Diff {
+        let want = recorded_words(frame);
+        release_changed_noise(&self.noise, &mut self.released_noise, &mut self.recorded_noise_released, have, &want);
         let mut out = Diff { words: vec![], pointers: 0, allocator_pointers: 0, stale: vec![] };
         for i in 0..FRAME_WORDS {
             let (h, w) = (have[i], want[i]);
@@ -339,7 +406,7 @@ mod tests {
             regions: vec![(car, CAR_BYTES as u32)],
         };
 
-        let diff = compare.diff(&mem, &frame);
+        let diff = compare.diff(&frame_words(&mem), &frame);
         assert!(diff.words.is_empty());
         assert_eq!(diff.pointers, 0);
         assert_eq!(diff.allocator_pointers, 1);

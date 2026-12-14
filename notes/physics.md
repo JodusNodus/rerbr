@@ -167,7 +167,7 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 | Trait | File | Implementors |
 | --- | --- | --- |
 | `store::Raw` (supertrait: words, `mem()`) | `store/mod.rs` | `Mem`, the views |
-| `StrutStore` (handle `Strut`), `DamperBlocks` | `spring_damper/store.rs` | `StrutView`; `DamperBlocks` on every `Raw` (`spring_damper/layout.rs`) |
+| `DamperBlocks` | `spring_damper/store.rs` | `DamperBlocks` on every `Raw` (`spring_damper/layout.rs`); the struts' groups are inherent methods on `StrutView` (their trait had one implementor) |
 | `VcuStore` (one unit, no handle), `DriveBlocks` | `vcu/store.rs` | `VcuView`; `DriveBlocks`: the drive's typed state (`DriveRef`) |
 | `TyreStore` (handle `Tyre`) | `tyre/store.rs` | `TyreView`; the callers' blocks: `tyre/layout/kernels.rs` |
 | `WheelStore` (by `Slot`; the image's words as default methods) | `wheel/layout/store.rs` | `Mem` (`wheel/layout/fields.rs`), `WheelView` |
@@ -181,6 +181,15 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 | `TweakStore` | `ntweak/store.rs` | `Mem` (`ntweak/layout/mod.rs`) |
 | `CollisionStore` (by address; every method defaults to the image's) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`), `CollisionView` (`layout/typed.rs`, the held words only) |
 
+- Retired from the image (the struts, the first slice, 2026-12-10): a subsystem whose `Typed::retired()`
+  ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it; `lower_boot` still
+  writes it while `Runner::construct`'s scoped lifts build the image). Under `poison`, `set_typed` (outside
+  construct, i.e. from the end of boot) retires the ranges in the gate permanently: any image read or write of
+  them panics, between steps too, and the runs' poisoned clone carries them always. Whole-object readers that
+  span retired words (`Runner::frame_bytes`, the recording compare) read the spans in segments outside the
+  retired ranges and take those words from the typed state (the struts boot-lowered into a scratch image).
+  The image keeps the retired words' boot values; image identity against the base build then differs in
+  exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;
   what a trait does not name yet goes through `Raw`. Generic sequences sit outside the layouts
   (`rigid_body::{solid_rows, solid_contacts, solid_window}`, `physics_core::{step, contact_loop, passenger_step, pose,
@@ -283,7 +292,8 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `Playback::emit`, `reset_strut_dampers`) run on the held state and mark it stale. A held solid's image copy follows
   each lower (else a word back at its lifted value stays unlowered: drive2 frame 920). Every reader and writer
   between steps goes through the gate (`Runner`'s image is private); with `poison` every image clone panics at a held
-  word while stale. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
+  word while stale, and at a retired word always ("Store seam"). A retired subsystem is not lowered by any of
+  these (`Runner::image` included); its words come from the typed state. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
   lower; live lowers once per answer (the body bytes, the SND1/FMB1 records and the particle payloads stay on `image()`).
 - Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read/`, a file per area): functions on
@@ -292,7 +302,8 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
   no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
-  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
+  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes
+  (the word spans from the image, a retired subsystem's words overlaid from the typed state: `Runner::frame_bytes`),
   the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes`,
   `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed accessor,
   and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
@@ -375,7 +386,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 
 | Typed state (storage) | What is typed | On the image, why |
 | --- | --- | --- |
-| Struts, `spring_damper::strut::Struts` (`RefCell`, per run) | controller mode, latch, signal; effective dampings; fade pair | definition, headers, pointers; NGP's strut words `strut+0x30..0x38`, wheel `+0xe80..+0xe8c` and the out pointers (the binding writes them) |
+| Struts, `spring_damper::strut::Struts` (`RefCell`, per run), retired from the image | controller mode, latch, signal; effective dampings; fade pair; NGP diagnostics (strut scratch `+0x30..+0x38`, wheel copies `+0xe80..+0xe90`) | definition, headers, pointers (definition/state/fade pointers, the state's owner and the wheel's index, the name word) and the out pointers (the binding writes them); the definition's setup copy |
 | VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks` | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet |
 | Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures | setup, pointers, the wheel's contact angle; `Locate`, `TyreClamp`, the friction curve, getters (callers' words) |
 | Stage, `stage::typed::Stage` (read only, `Arc`) | drive line, material table, sheets | collision system and copies, `.col` tree, mesh grids, water meshes (heap graphs, per-query scratch) |
@@ -422,6 +433,8 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   `layout` files apart), stack-pointer arguments, calls by address and bindings left, and the image's readers
   outside the physics (2026-12-08 morning: frame 174, image 2907, sp 512, host 329, bind 458; evening: frame 19,
   model 384, layout 2473, sp 238, host 316, bind 454, 168 reads outside); `--against FILE` fails when a count grows.
+  The image-retirement baseline is `data/physics-burndown.json` (saved on `refactor/image-retire`, 2026-12-10:
+  spring_damper layout 56); every retirement slice must pass `--against` it (no count grows).
 - `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]`: for a change that must not change
   behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
   state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
