@@ -70,7 +70,7 @@ const POSE_TARGET_AT: u32 = 0x2a0;
 impl<S: CoreFields> CoreStore for S {
     fn step_flags(&self) -> u32 {
         let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
-        Def::word(self.defs(), self.mem(), def + STEP_FLAGS_AT)
+        Def::word(self.defs(), def + STEP_FLAGS_AT)
     }
 
     fn debug_flags(&self) -> u32 {
@@ -455,7 +455,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn inverse_mass(&self, body: u32) -> f32 {
-        Def::float(self.defs(), self.mem(), self.body_def(body) + 0x16c)
+        Def::float(self.defs(), self.body_def(body) + 0x16c)
     }
 
     fn copy_gravity(&mut self, to: u32) {

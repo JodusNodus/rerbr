@@ -1050,10 +1050,10 @@ mod tests {
                         writable: true,
                     }));
                     ngp_init(&mut inputs, &image, &mut direct);
-                    let defs = rbr_physics::store::defs::Defs::lift(&inputs, image.car);
+                    let defs = rbr_physics::store::defs::Defs::lift(&inputs, image.car, &[]);
                     let mem = runner.image();
                     assert_car_matches(mem, &direct);
-                    assert_eq!(defs, rbr_physics::store::defs::Defs::lift(mem, image.car));
+                    assert_eq!(defs, rbr_physics::store::defs::Defs::lift(mem, image.car, &[]));
                 }
             }
         })

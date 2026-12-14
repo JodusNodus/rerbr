@@ -133,8 +133,9 @@ fn add<T>(list: &mut PerWheel<T>, k: usize, at: u32, lift: impl FnOnce(u32) -> T
 
 impl Defs {
     /// The definitions of the car at `car` (its wheels', their struts' and tyres', its own, its VCU's, its drive's and its
-    /// engine's), from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
+    /// engine's) and of the bodies at `bodies` (their `CSolid::CDef`s, the props' included: one block each,
+    /// deduped by address against the car's and wheels' blocks), from the image.
+    pub fn lift(mem: &Mem, car: u32, bodies: &[u32]) -> Self {
         let mut defs = Defs::default();
         let mut blocks = DefBlocks::default();
         for (k, at) in mem.wheel_pointers(car).into_iter().enumerate().filter(|&(_, at)| at != 0) {
@@ -150,6 +151,15 @@ impl Defs {
             add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
         }
         blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
+        // After the car's and wheels' blocks: a car's or wheel's solid definition is its own block's start.
+        for at in bodies {
+            blocks.add(
+                mem,
+                mem.u32(at + crate::rigid_body::layout::DEFINITION),
+                crate::rigid_body::layout::DEF_SIZE,
+                "solid def",
+            );
+        }
         let unit = vcu::ScratchObj::def.load(mem, crate::car_body::layout::scratch_at(car));
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });
         let drive = DriveObjects::at(mem, crate::car_body::layout::drive_at(car)).def;

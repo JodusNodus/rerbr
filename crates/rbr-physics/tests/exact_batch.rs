@@ -9,8 +9,9 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::{
-    accumulate_forces, mat_scale_rows, prof_chan_enter, prof_enter, prof_exit, vec_add,
+    accumulate_forces, mat_scale_rows, prof_chan_enter, prof_enter, prof_exit, vec_add, CoreView,
 };
+use rbr_physics::store::defs::Defs;
 
 const BASE: u32 = 0x10000;
 
@@ -263,7 +264,8 @@ impl AccumHost for Accum {
 #[test]
 fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     let _pc24 = Precision::Pc24.scope();
-    let (globals, physics, def, body, object, temp) = (0x1659000, 0x1659100, 0x200000, 0x300000, 0x310000, 0x320000);
+    let (globals, physics, def, body, object, temp, car) =
+        (0x1659000, 0x1659100, 0x200000, 0x300000, 0x310000, 0x320000, 0x400000);
     let setup = |inverse_mass: f32, flags: u32| {
         let mut mem = Mem::new();
         mem.map(globals, &[0; 0x1000]);
@@ -271,6 +273,11 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
         mem.map(body, &[0; 0x100]);
         mem.map(object, &[0; 0x200]);
         mem.map(temp, &[0; 0x100]);
+        // A car-shaped region (its vtable, its zero slots) and the word `CarTuning::read` probes for NGP's
+        // base, so the body's held definitions lift from this image.
+        mem.map(car, &[0; 0x1000]);
+        mem.map(0x8ef000, &[0; 0x1000]);
+        mem.set_u32(car, 0x0073_8b44);
         mem.set_u32(0x1659b70, physics);
         mem.set_u32(physics + 0x24, def);
         mem.set_u32(physics + 0x38, flags);
@@ -284,8 +291,12 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     };
 
     let mut mem = setup(0.5, 0);
+    let blocks = Defs::lift(&mem, car, &[body]).blocks;
     let mut calls = Accum::default();
-    assert_eq!(accumulate_forces(&mut mem, &mut calls, body, temp), Some(()));
+    assert_eq!(
+        accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp),
+        Some(())
+    );
     assert_eq!(calls.0, ["base", "point", "walk", "accumulate"]);
     assert_eq!(mem.f32(temp + 8), -4.0);
     let force = calls.1.expect("the force is accumulated");
@@ -293,13 +304,15 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
 
     // The log flag on the physics object calls the hook first.
     let mut mem = setup(0.5, 0x4000);
+    let blocks = Defs::lift(&mem, car, &[body]).blocks;
     let mut calls = Accum::default();
-    accumulate_forces(&mut mem, &mut calls, body, temp);
+    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0[..2], ["hook", "base"]);
 
     // A zero inverse mass stops after the base.
     let mut mem = setup(0.0, 0);
+    let blocks = Defs::lift(&mem, car, &[body]).blocks;
     let mut calls = Accum::default();
-    accumulate_forces(&mut mem, &mut calls, body, temp);
+    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0, ["base"]);
 }

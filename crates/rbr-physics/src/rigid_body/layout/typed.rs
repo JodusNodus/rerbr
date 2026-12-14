@@ -409,8 +409,8 @@ impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
 
 impl SolidWords for SolidView<'_> {
     #[inline]
-    fn defs(&self) -> Option<&DefBlocks> {
-        self.defs
+    fn defs(&self) -> &DefBlocks {
+        self.defs.expect("the view holds the step's definitions")
     }
 
     #[inline]

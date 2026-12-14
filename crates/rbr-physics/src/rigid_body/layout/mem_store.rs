@@ -39,10 +39,11 @@ const STATE_MATRIX: u32 = 0x30;
 /// The solids' words as a rigid store finds them: the image's (`Mem`, per call) or, for a solid held in typed storage,
 /// its typed state's (`SolidView`). Every other word (pointers, flags, settings, rings) is read on the image.
 pub trait SolidWords: Raw {
-    /// The step's held definitions (none on the image: the per-call path).
+    /// The step's held definitions. A store without them (the per-call image path) reads no definition: the
+    /// default panics, as a definition read outside a held run would read stale image words.
     #[inline]
-    fn defs(&self) -> Option<&DefBlocks> {
-        None
+    fn defs(&self) -> &DefBlocks {
+        panic!("a definition read holds its blocks")
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
@@ -141,16 +142,16 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn definition(&self, this: u32) -> Def {
-        Def::load(self.defs(), self.mem(), self.u32(this + DEFINITION))
+        Def::load(self.defs(), self.u32(this + DEFINITION))
     }
 
     fn def_very_soft(&self, this: u32) -> bool {
-        Def::word(self.defs(), self.mem(), self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
+        Def::word(self.defs(), self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
     }
 
     fn inverse_mass(&self, this: u32) -> f32 {
         let definition = self.u32(this + DEFINITION);
-        Def::float(self.defs(), self.mem(), definition + DEF_INVERSE_MASS)
+        Def::float(self.defs(), definition + DEF_INVERSE_MASS)
     }
 
     fn row(&self, at: u32) -> Vec4 {

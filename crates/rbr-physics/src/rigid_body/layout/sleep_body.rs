@@ -61,22 +61,23 @@ pub struct Def {
 }
 
 impl Def {
-    /// The word of a solid's definition at `at`: the held definition's where `defs` holds it (the car's and the wheels'),
-    /// else the image's (the props'). The one image arm for definitions a step reads.
+    /// The word of a solid's definition at `at`, from the held definitions (`defs` holds the car's, the wheels'
+    /// and every body's in the table at `Typed`'s lift): a word they do not hold is an error, and no definition
+    /// word is read from the image in a step.
     #[inline]
-    pub fn word(defs: Option<&DefBlocks>, mem: &Mem, at: u32) -> u32 {
-        defs.and_then(|d| d.get(at)).unwrap_or_else(|| mem.u32(at))
+    pub fn word(defs: &DefBlocks, at: u32) -> u32 {
+        defs.word(at)
     }
 
     /// [`Def::word`] as a float.
     #[inline]
-    pub fn float(defs: Option<&DefBlocks>, mem: &Mem, at: u32) -> f32 {
-        f32::from_bits(Self::word(defs, mem, at))
+    pub fn float(defs: &DefBlocks, at: u32) -> f32 {
+        f32::from_bits(Self::word(defs, at))
     }
 
     /// Reads the sleep settings of the definition at `at`.
-    pub fn load(defs: Option<&DefBlocks>, mem: &Mem, at: u32) -> Self {
-        let word = |off: u32| Self::word(defs, mem, at + off);
+    pub fn load(defs: &DefBlocks, at: u32) -> Self {
+        let word = |off: u32| Self::word(defs, at + off);
         let f = |off: u32| f32::from_bits(word(off));
         let [x, y, z, w] = [0, 4, 8, 12].map(|k| f(DEF_LOCAL_INVERSE_INERTIA + k));
         Def {

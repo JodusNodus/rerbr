@@ -314,8 +314,8 @@ impl super::entity_lists::EntityListStore for CoreView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
     #[inline]
-    fn defs(&self) -> Option<&DefBlocks> {
-        self.defs
+    fn defs(&self) -> &DefBlocks {
+        self.defs.expect("the view holds the step's definitions")
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {

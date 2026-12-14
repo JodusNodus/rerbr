@@ -1,5 +1,7 @@
 use rbr_physics::mem::Mem;
+use rbr_physics::physics_core::layout::CoreView;
 use rbr_physics::rigid_body::layout;
+use rbr_physics::store::defs::Defs;
 
 #[test]
 fn point_velocity_is_the_cross_with_w_plus_the_velocity_in_three_lanes() {
@@ -32,12 +34,19 @@ fn point_velocity_is_the_cross_with_w_plus_the_velocity_in_three_lanes() {
 #[test]
 fn def_flag_reads_the_definitions_word_at_plus_1ec() {
     let mut mem = Mem::new();
-    let (body, def) = (0x1000, 0x2000);
+    let (body, def, car) = (0x1000, 0x2000, 0x400000);
     mem.map(body, &[0; 0x400]);
     mem.map(def, &[0; 0x200]);
+    mem.map(car, &[0; 0x1000]);
+    mem.map(0x8ef000, &[0; 0x1000]);
+    mem.set_u32(car, 0x0073_8b44);
     mem.set_u32(body + 0x34, def);
+    let flag = |mem: &mut Mem| {
+        let blocks = Defs::lift(mem, car, &[body]).blocks;
+        layout::def_flag(&CoreView::new(mem, None).with_defs(Some(&blocks)), body)
+    };
 
-    assert!(!layout::def_flag(&mem, body));
+    assert!(!flag(&mut mem));
     mem.set_u32(def + 0x1EC, 4);
-    assert!(layout::def_flag(&mem, body));
+    assert!(flag(&mut mem));
 }

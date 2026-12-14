@@ -306,8 +306,8 @@ impl Raw for CarView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CarView<'_> {
     #[inline]
-    fn defs(&self) -> Option<&DefBlocks> {
-        self.defs.map(|d| &*d.blocks)
+    fn defs(&self) -> &DefBlocks {
+        &self.defs.expect("the view holds the step's definitions").blocks
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {

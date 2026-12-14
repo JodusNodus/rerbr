@@ -95,7 +95,7 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     );
     let def = {
         let typed = host.typed();
-        Def::load(Some(&typed.defs.blocks), mem, typed.car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)))
+        Def::load(&typed.defs.blocks, typed.car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)))
     };
     let mut body = with_solids(host, mem, |s| s.body(this));
     let transforms =

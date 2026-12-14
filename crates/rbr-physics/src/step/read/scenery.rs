@@ -1,6 +1,6 @@
 use crate::collision::layout::load_col_grid;
 use crate::entities::layout::{Body, Kind};
-use crate::rigid_body::layout::{state_owner, Solid};
+use crate::rigid_body::layout::{state_owner, Solid, SolidView};
 use crate::rigid_body::store::RigidStore;
 use crate::step::runner::Runner;
 
@@ -36,6 +36,8 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
     runner.with_held(|held| {
         let Some(t) = held else { return Vec::new() };
         let e = &t.entities;
+        let mut image = mem.clone();
+        let view = SolidView::new(&mut image, e).with_defs(Some(&t.defs.blocks));
         e.ids()
             .filter(|&id| e.kind(id) == Kind::Body(Body::Solid))
             .filter_map(|id| {
@@ -51,7 +53,7 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
                 }
                 let p = solid.get(Solid::position);
                 let address = e.address(id);
-                let def = RigidStore::definition(mem, address);
+                let def = view.definition(address);
                 let i = def.local_inverse_inertia;
                 Some(SceneryObject {
                     position: [p[0], p[1], p[2]],

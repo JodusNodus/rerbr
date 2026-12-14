@@ -40,6 +40,15 @@ pub struct Typed {
     pub air: NgpAir,
 }
 
+/// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
+fn body_addresses(entities: &Entities) -> Vec<u32> {
+    entities
+        .ids()
+        .filter(|&id| matches!(entities.kind(id), crate::entities::layout::Kind::Body(_)))
+        .map(|id| entities.address(id))
+        .collect()
+}
+
 impl Typed {
     /// The car at `car`'s, its entities', the physics core's and the definitions' typed state, lifted from the image, on
     /// `stage`.
@@ -49,14 +58,8 @@ impl Typed {
         let grid = car_typed.collision.links.bodies(mem);
         let entities = Entities::lift(mem, car, &grid);
         car_typed.collision.links.bind_entities(mem, &entities);
-        Typed {
-            car: car_typed,
-            core: Core::lift(mem),
-            stage,
-            defs: Defs::lift(mem, car),
-            entities,
-            air: NgpAir::lift(mem),
-        }
+        let defs = Defs::lift(mem, car, &body_addresses(&entities));
+        Typed { car: car_typed, core: Core::lift(mem), stage, defs, entities, air: NgpAir::lift(mem) }
     }
 
     /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
@@ -71,7 +74,8 @@ impl Typed {
         boot: CarBoot,
     ) -> Self {
         let car_typed = CarTyped::from_boot(collision, boot);
-        Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities, air: NgpAir::lift(mem) }
+        let defs = Defs::lift(mem, car, &body_addresses(&entities));
+        Typed { car: car_typed, core, stage, defs, entities, air: NgpAir::lift(mem) }
     }
 
     /// Like [`Typed::lower`], with the struts', the drive's, the engine's and the car's own words too: at boot
