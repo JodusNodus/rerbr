@@ -163,23 +163,15 @@ pub fn grid_add_edge<S: CollisionStore>(store: &mut S, this: u32, vec: Vec3) -> 
     moved
 }
 
-/// The edge-pair test of the two edges through the grid's rows. `t` is always written (1.01 when no row beat it);
-/// the hit, normal and sample bytes only on a hit. Returns 1 on a hit, else 0.
-pub fn edge_pair<S: CollisionStore>(store: &mut S, grid: u32, args: [u32; 10]) -> u32 {
-    let [a0_at, a1_at, b0_at, b1_at, hit_at, t_at, normal_at, ..] = args;
-    let result = {
-        let view = GridReads { store: &*store, grid };
-        let [a0, a1, b0, b1] = [a0_at, a1_at, b0_at, b1_at].map(|at| store.vec4(at));
-        pair::edge_pair(&view, a0, a1, b0, b1)
-    };
-    store.set_f32(t_at, result.t);
+/// The edge-pair test of the two edges `[a0, a1, b0, b1]` through the grid's rows. `t` is always given (1.01 when no
+/// row beat it); the hit and normal only on a hit, whose sample bytes are stored into the grid.
+pub fn edge_pair<S: CollisionStore>(store: &mut S, grid: u32, [a0, a1, b0, b1]: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
+    let result = pair::edge_pair(&GridReads { store: &*store, grid }, a0, a1, b0, b1);
     let Some(hit) = result.hit else {
-        return 0;
+        return (result.t, None);
     };
-    store.store_vec4(hit_at, hit.point);
-    store.store_vec4(normal_at, hit.normal);
     if let Some(bytes) = hit.samples {
         store.store_grid_sample_bytes(grid, bytes);
     }
-    1
+    (result.t, Some([hit.point, hit.normal]))
 }

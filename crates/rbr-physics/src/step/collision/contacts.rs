@@ -1,10 +1,12 @@
 //! `CBody`'s contact slots (`VfD0`, `VfD8`, `VfDC`, `VfE8`, `VfF4`; `crate::collision::layout::{body_slots, collide_hosts}`).
 
 use crate::collision::grid_contact::ContactKind;
+use crate::collision::grid_edge::EdgeEdgeHit;
 use crate::collision::layout::body_slots::{self, BoxEdgeHitCalls, EdgeHitsCalls, GridHitCalls};
 use crate::collision::layout::collide_hosts::{GridContactHost, PairContactHost};
 use crate::collision::layout::{self, Body};
 use crate::collision::store::CollisionStore;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::layout::ZERO_VEC4;
 
@@ -155,8 +157,13 @@ impl GridContactHost for VfD0Calls<'_> {
         crate::step::entities::dispatch::takes_part(self.host, &mut self.mem, entity)
     }
 
-    fn contact_query(&mut self, sp: u32, entity: u32, args: [u32; 8]) -> u32 {
-        crate::step::entities::dispatch::contact_query(self.host, &mut self.mem, entity, sp, args)
+    fn contact_query(&mut self, sp: u32, entity: u32, [desc_a, desc_b]: [u32; 2]) -> Option<[Vec4; 2]> {
+        use layout::GridWalkFrame as F;
+        let f = layout::grid_walk_frame(self.esp);
+        let (hit, normal, material) = (f.at(F::HIT), f.at(F::NORMAL), f.at(F::MATERIAL));
+        let args = [desc_a, desc_b, hit, f.at(F::U), normal, f.at(F::T), material, material];
+        let found = crate::step::entities::dispatch::contact_query(self.host, &mut self.mem, entity, sp, args) != 0;
+        found.then(|| [hit, normal].map(|at| Vec4::load(&self.mem, at)))
     }
 
     fn append(&mut self, list: u32, event: u32) {
@@ -170,9 +177,8 @@ impl GridContactHost for VfD0Calls<'_> {
         crate::step::entities::fetch_y_at(self.host, &mut self.mem, matrix, out, transform);
     }
 
-    fn fetch_x(&mut self, _sp: u32, matrix: u32, out: u32, transform: u32) {
-        let done = crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, transform, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+    fn fetch_x(&mut self, _sp: u32, matrix: u32, out: u32, transform: u32) -> Vec4 {
+        crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, transform, out)
     }
 
     fn combine(&mut self, _sp: u32, desc: u32, point: u32, transform: u32) {
@@ -185,16 +191,12 @@ impl GridContactHost for VfD0Calls<'_> {
         self.mem.store_pair(desc, point, transform);
     }
 
-    fn compose(&mut self, _sp: u32, transform: u32, point: u32, other: u32, out: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, transform, row, other, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+    fn compose(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4 {
+        crate::step::entities::compose_a(self.host, &mut self.mem, transform, point, other, out)
     }
 
-    fn compose_normal(&mut self, _sp: u32, transform: u32, point: u32, other: u32, out: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        let done = crate::step::entities::compose_b(self.host, &mut self.mem, transform, row, other, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+    fn compose_normal(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4 {
+        crate::step::entities::compose_b(self.host, &mut self.mem, transform, point, other, out)
     }
 
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
@@ -204,31 +206,44 @@ impl GridContactHost for VfD0Calls<'_> {
             .expect("a grid with one point, or none with a source");
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn edge_edge(&mut self, grid: u32, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> u32 {
+    fn edge_edge(&mut self, grid: u32, from: Vec4, to: Vec3) -> Option<EdgeEdgeHit> {
         self.host.ran_direct();
-        let (start, end) = (crate::math::vec::Vec4::load(&self.mem, from), crate::math::vec::Vec3::load(&self.mem, to));
-        let found = edge_edge_at(self.host, &mut self.mem, grid, start, end);
-        super::edge::store_edge_hit(&mut self.mem, found, [hit, t, normal, material])
+        edge_edge_at(self.host, &mut self.mem, grid, from, to)
     }
 
-    fn normalize(&mut self, vector: u32) {
+    fn normalize(&mut self, vector: Vec4) -> Vec4 {
         self.host.ran_direct();
-        layout::vec4_normalize(&mut self.mem, vector);
+        vector.normalize()
     }
 
-    fn add(&mut self, a: u32, out: u32, b: u32) -> u32 {
+    fn add(&mut self, a: Vec4, b: Vec4) -> Vec4 {
         self.host.ran_direct();
-        layout::vec3_add_stale(&mut self.mem, a, out, b, crate::step::RESIDUE)
+        (b.xyz() + a.xyz()).extend(f32::from_bits(crate::step::RESIDUE))
     }
 
-    fn sub(&mut self, a: u32, out: u32, b: u32) -> u32 {
+    fn sub(&mut self, a: Vec4, b: Vec4) -> Vec4 {
         self.host.ran_direct();
-        layout::vec4_sub_stale(&mut self.mem, a, out, b, crate::step::RESIDUE)
+        (a.xyz() - b.xyz()).extend(f32::from_bits(crate::step::RESIDUE))
     }
 
-    fn make_event(&mut self, sp: u32, kind: ContactKind, hit: u32, body: u32, other: u32, at: u32, normal: u32) -> u32 {
-        let args = [kind as u32, hit, 0, body, other, at, ZERO_VEC4, normal, 0];
+    fn make_event(
+        &mut self,
+        sp: u32,
+        kind: ContactKind,
+        hit: Vec4,
+        body: u32,
+        other: u32,
+        at: Vec4,
+        normal: Vec4,
+    ) -> u32 {
+        use layout::GridWalkFrame as F;
+        let f = layout::grid_walk_frame(self.esp);
+        let at_slot = f.at(if kind == ContactKind::Point { F::AT } else { F::EDGE_MID });
+        let (hit_at, normal_at) = (f.at(F::HIT), f.at(F::NORMAL));
+        for (at, value) in [(hit_at, hit), (at_slot, at), (normal_at, normal)] {
+            value.store(&mut self.mem, at);
+        }
+        let args = [kind as u32, hit_at, 0, body, other, at_slot, ZERO_VEC4, normal_at, 0];
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
         make_event_at(self.host, &mut self.mem, esp, args)
@@ -251,13 +266,19 @@ impl PairContactHost for VfD0Calls<'_> {
         crate::step::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 
-    fn edge_pair(&mut self, grid: u32, args: [u32; 10]) -> u32 {
+    fn edge_pair(&mut self, grid: u32, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
         self.host.ran_direct();
-        edge_pair_at(self.host, &mut self.mem, grid, args)
+        edge_pair_at(self.host, &mut self.mem, grid, ends)
     }
 
-    fn pair_event(&mut self, sp: u32, hit: u32, t: u32, body: u32, other: u32, at: u32, normal: u32) -> u32 {
-        let args = [1, hit, t, body, other, at, ZERO_VEC4, normal, 0];
+    fn pair_event(&mut self, sp: u32, hit: Vec4, t: u32, body: u32, other: u32, at: Vec4, normal: Vec4) -> u32 {
+        use layout::PairWalkFrame as F;
+        let f = layout::pair_walk_frame(self.esp);
+        let (hit_at, at_at, normal_at) = (f.at(F::HIT), f.at(F::AT), f.at(F::NORMAL));
+        for (at, value) in [(hit_at, hit), (at_at, at), (normal_at, normal)] {
+            value.store(&mut self.mem, at);
+        }
+        let args = [1, hit_at, t, body, other, at_at, ZERO_VEC4, normal_at, 0];
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
         make_event_at(self.host, &mut self.mem, esp, args)

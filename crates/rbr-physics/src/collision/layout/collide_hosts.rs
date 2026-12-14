@@ -1,12 +1,15 @@
 //! The host calls of the body-contact walks (`grid_contacts`, `pair_contacts`).
 
 use crate::collision::grid_contact::ContactKind;
+use crate::collision::grid_edge::EdgeEdgeHit;
+use crate::math::vec::{Vec3, Vec4};
 
 /// Calls out of CBody::VfD0 (0x4e1eb0). The ones taking `sp` are entered there (the matrix ops, the contact query,
 /// the grid copy and the events); the implementation places `collide_init` (VfD0 only, at its grid walk's
 /// `call_sp(4)`), `grid_active` and `active` (VfD0 only, `call_sp(1)`), and `second_transform` (VfDC only, at its
 /// pair walk's `call_sp(1)`) from the binding's entry esp; the rest run at their own placement.
-/// The vectors they take and write are in VfD0's frame; the slot calls are on the entity's vtable.
+/// The vectors they take and return are values; the ones the original's callees take by address are staged by the
+/// implementation in VfD0's frame. The slot calls are on the entity's vtable.
 pub trait GridContactHost {
     /// `E38RaySeeds` (0x4f6550) on a grid in the frame.
     fn ray_seeds(&mut self, grid: u32);
@@ -26,39 +29,50 @@ pub trait GridContactHost {
     /// Slot 0x80 (`E43Vf80`), thiscall on an entity: eax. VfD0's grid walk only; the implementation places it
     /// at its `call_sp(1)`.
     fn active(&mut self, entity: u32) -> u32;
-    /// Slot 0xf0, thiscall on the other entity with `(desc_a, desc_b, hit, u, normal, t, material, material)`: eax,
-    /// non-zero for a contact.
-    fn contact_query(&mut self, sp: u32, entity: u32, args: [u32; 8]) -> u32;
+    /// Slot 0xf0, thiscall on the other entity with the descriptors `[a, b]` (and the frame's output words): the
+    /// contact's hit and normal, or `None` for no contact.
+    fn contact_query(&mut self, sp: u32, entity: u32, descs: [u32; 2]) -> Option<[Vec4; 2]>;
     /// Slot 1 (`Append`), thiscall on the event list with the event.
     fn append(&mut self, list: u32, event: u32);
     /// `E33Mat34::FetchY` (0x51b780), thiscall on `matrix` with `(out, transform)`.
     fn fetch_y(&mut self, sp: u32, matrix: u32, out: u32, transform: u32);
-    /// `E33Mat34::FetchX` (0x51b6c0), thiscall on `matrix` with `(out, transform)`.
-    fn fetch_x(&mut self, sp: u32, matrix: u32, out: u32, transform: u32);
+    /// `E33Mat34::FetchX` (0x51b6c0), thiscall on `matrix` with `(out, transform)`: the fetched row (`out` is its
+    /// placement).
+    fn fetch_x(&mut self, sp: u32, matrix: u32, out: u32, transform: u32) -> Vec4;
     /// `E33Mat34::Combine` (0x51ab90), thiscall on `desc` with `(point, transform)`.
     fn combine(&mut self, sp: u32, desc: u32, point: u32, transform: u32);
     /// `E33Mat34::CombineTwin` (0x51ab70), thiscall on `desc` with `(point, transform)`.
     fn combine_twin(&mut self, sp: u32, desc: u32, point: u32, transform: u32);
-    /// `ComposeA` (0x51b4c0), thiscall on `transform` with `(point, other, out)`.
-    fn compose(&mut self, sp: u32, transform: u32, point: u32, other: u32, out: u32);
+    /// `ComposeA` (0x51b4c0), thiscall on `transform` with `(point, other, out)`: the composed row (`out` is its
+    /// placement).
+    fn compose(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4;
     /// `ComposeB` (0x51b600), thiscall on `transform` with `(point, other, out)`; name ours, by use (the walks pass
     /// normals).
-    fn compose_normal(&mut self, sp: u32, transform: u32, point: u32, other: u32, out: u32);
+    fn compose_normal(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4;
     /// `E37GridOps::M6610` (0x4f6610), thiscall on the frame's grid with `(src, a, b)`.
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32);
     /// `E37GridOps::EdgeEdge` (0x4f8280), thiscall on the frame's grid with `(from, to, hit, t, normal, material)`:
-    /// eax, non-zero for a hit.
+    /// the hit, or `None` for a miss.
+    fn edge_edge(&mut self, grid: u32, from: Vec4, to: Vec3) -> Option<EdgeEdgeHit>;
+    /// `E01Vec4::Normalize` (0x43c6a0), thiscall on the vector: all four lanes.
+    fn normalize(&mut self, vector: Vec4) -> Vec4;
+    /// `E21Vec3::Add` (0x4a19e0), thiscall on `a` with `(out, b)`: `b + a` on x, y and z, w the stale word.
+    fn add(&mut self, a: Vec4, b: Vec4) -> Vec4;
+    /// `E09Vec4::Sub` (0x465da0), thiscall on `a` with `(out, b)`: `a - b` on x, y and z, w the stale word.
+    fn sub(&mut self, a: Vec4, b: Vec4) -> Vec4;
+    /// `E33MakeEvent` (0x4e0d00), cdecl `(kind, hit, 0, body, other, at, &g_8ef7e0, normal, 0)`: the event. The
+    /// vectors are staged in the frame (`at` in the point walk's or the edge walk's slot, by `kind`).
     #[allow(clippy::too_many_arguments)]
-    fn edge_edge(&mut self, grid: u32, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> u32;
-    /// `E01Vec4::Normalize` (0x43c6a0), thiscall on the vector.
-    fn normalize(&mut self, vector: u32);
-    /// `E21Vec3::Add` (0x4a19e0), thiscall on `a` with `(out, b)`: eax (`out`).
-    fn add(&mut self, a: u32, out: u32, b: u32) -> u32;
-    /// `E09Vec4::Sub` (0x465da0), thiscall on `a` with `(out, b)`: eax (`out`).
-    fn sub(&mut self, a: u32, out: u32, b: u32) -> u32;
-    /// `E33MakeEvent` (0x4e0d00), cdecl `(kind, hit, 0, body, other, at, &g_8ef7e0, normal, 0)`: the event.
-    #[allow(clippy::too_many_arguments)]
-    fn make_event(&mut self, sp: u32, kind: ContactKind, hit: u32, body: u32, other: u32, at: u32, normal: u32) -> u32;
+    fn make_event(
+        &mut self,
+        sp: u32,
+        kind: ContactKind,
+        hit: Vec4,
+        body: u32,
+        other: u32,
+        at: Vec4,
+        normal: Vec4,
+    ) -> u32;
     /// `CColGrid::SampleB` (0x4e0950), thiscall on the grid with `(index, out_a, out_b)`.
     fn vertex_sample(&mut self, grid: u32, index: u32, out_a: u32, out_b: u32);
     /// `CColGrid::SampleA` (0x4e0840), thiscall on the grid with `(index, t, out_a, out_b)`.
@@ -70,11 +84,11 @@ pub trait PairContactHost: GridContactHost {
     /// Slot 0x34 (`Vf34`), thiscall on an entity: its second transform. VfDC's pair walk only; the
     /// implementation places it at its `call_sp(1)`.
     fn second_transform(&mut self, entity: u32) -> u32;
-    /// `E37GridOps::EdgePair` (0x4f8560), thiscall on the frame's grid with ten words (two edges' ends, the hit, t, the
-    /// normal, a scratch word, the grid again and 0): eax, non-zero for a hit.
-    fn edge_pair(&mut self, grid: u32, args: [u32; 10]) -> u32;
+    /// `E37GridOps::EdgePair` (0x4f8560), thiscall on the frame's grid with the two edges' ends: `t` (always written)
+    /// and, on a hit, the hit and the normal.
+    fn edge_pair(&mut self, grid: u32, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>);
     /// `E33MakeEvent` (0x4e0d00), cdecl `(1, hit, t, body, other, at, &g_8ef7e0, normal, 0)`: the event. `t` is the
-    /// word EdgePair left.
+    /// word EdgePair left; the vectors are staged in the frame.
     #[allow(clippy::too_many_arguments)]
-    fn pair_event(&mut self, sp: u32, hit: u32, t: u32, body: u32, other: u32, at: u32, normal: u32) -> u32;
+    fn pair_event(&mut self, sp: u32, hit: Vec4, t: u32, body: u32, other: u32, at: Vec4, normal: Vec4) -> u32;
 }

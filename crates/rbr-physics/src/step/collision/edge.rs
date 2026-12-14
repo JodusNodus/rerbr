@@ -29,7 +29,7 @@ pub(crate) fn store_edge_hit(
     1
 }
 
-/// `E37GridOps::EdgePair` on `grid` with its ten words: 1 on a hit.
-pub(super) fn edge_pair_at(host: &dyn Host, mem: &mut Mem, grid: u32, args: [u32; 10]) -> u32 {
-    on_grids(host, mem, &[grid], |s| layout::edge_pair(s, grid, args))
+/// `E37GridOps::EdgePair` on `grid` with the two edges' ends: `t` and, on a hit, the hit and the normal.
+pub(super) fn edge_pair_at(host: &dyn Host, mem: &mut Mem, grid: u32, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
+    on_grids(host, mem, &[grid], |s| layout::edge_pair(s, grid, ends))
 }
