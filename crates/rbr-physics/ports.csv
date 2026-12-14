@@ -416,7 +416,6 @@ addr,module,rust_item
 0x519c00,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::node_of
 0x519c10,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::old_frame_of
 0x519d60,entities/layout/entity_slots.rs,entities::layout::entity_slots::zero_hook
-0x519db0,entities/layout/store_mem.rs,entities::layout::store_mem::query_slot_target
 0x519e20,math/vec.rs,math::vec::clear_vec4
 0x519e90,entities/layout/entity_slots.rs,entities::layout::entity_slots::overlaps_box
 0x519ea0,entities/layout/entity_slots.rs,entities::layout::entity_slots::penetration_response

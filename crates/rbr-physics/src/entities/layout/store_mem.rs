@@ -48,9 +48,6 @@ const SEGMENT_HIT: u32 = 0x8;
 const FLAGS_OBJECT: u32 = 0x24;
 const FLAGS_BYTE: u32 = 0x160CC;
 
-/// The entity's vtable slot 71 (+0x11c), whose target the query reads.
-const QUERY_SLOT: u32 = 0x11c;
-
 /// Clears the solid's force and then its torque accumulator (`CSolid::E43ClearAcc`), held or on the image. Returns the
 /// torque accumulator's address.
 pub fn clear_solid_accumulators<W: SolidWords + ?Sized>(solids: &mut W, this: u32) -> u32 {
@@ -122,10 +119,6 @@ impl EntityStore for Mem {
 
     fn load_transform(&self, at: u32) -> Transform {
         Transform { matrix: self.u32(at), node: self.u32(at + 4) }
-    }
-
-    fn query_slot_target(&self, entity: u32) -> u32 {
-        self.u32(self.u32(entity) + QUERY_SLOT)
     }
 
     fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {

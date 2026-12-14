@@ -3,7 +3,7 @@
 //! own solids (the car, its wheels and its hinged and mounted bodies) and the stage's props (one entity table,
 //! keyed by the solid's address), and their store ([`SolidView`]: a held word is the typed state's, any other
 //! the image's). The pointers, the flags byte, the NTweak headers and dirty words (`SetDirty`), the scale `+0xd0`, the
-//! state's diagonal and gate and the scratch block's other words stay in the image. The step holds them
+//! state's diagonal and gate and the scratch block's pointers and unlisted words stay in the image. The step holds them
 //! (`Typed::lift`); their readers at their addresses in other subsystems run on `SolidWords` stores (notes).
 
 use std::cell::Cell;
@@ -24,9 +24,11 @@ crate::object! {
         orientation @ 0x100: [f32; 4],
         matrix @ 0x110: [f32; 10],
         position @ 0x140: [f32; 4],
+        extent @ 0x150: [f32; 4],
         sampled @ 0x17c: f32,
         angular_velocity @ 0x190: [f32; 4],
         linear_velocity @ 0x1c0: [f32; 4],
+        dirty @ 0x1d8: u32,
         is_active @ 0x1dc: u32,
         very_soft @ 0x1ec: u32,
         prev_angular_velocity @ 0x200: [f32; 4],
@@ -40,12 +42,19 @@ crate::object! {
         progress @ 0x290: f32,
         start_orientation @ 0x2a0: [f32; 4],
         start_angular_velocity @ 0x2e0: [f32; 4],
+        scratch_v70 @ 0x2f0: [f32; 4],
+        scratch_v80 @ 0x300: [f32; 4],
         scratch @ 0x310: [f32; 4],
         angular_accel @ 0x320: [f32; 4],
         start_position @ 0x330: [f32; 4],
         start_linear_velocity @ 0x340: [f32; 4],
+        scratch_vd0 @ 0x350: [f32; 4],
+        scratch_ve0 @ 0x360: [f32; 4],
         force @ 0x370: [f32; 4],
         linear_accel @ 0x380: [f32; 4],
+        scratch_w110 @ 0x390: u32,
+        scratch_v120 @ 0x3a0: [f32; 4],
+        scratch_w130 @ 0x3b0: u32,
         step_flags @ 0x3b4: u32,
     }
 }
@@ -531,7 +540,7 @@ mod tests {
         mem.set_u32(hinged + 0x3f8, 7);
         let entities = Entities::lift(&mem, car, &[]);
         assert_eq!(entities.read(hinged + Hinged::angle.at), Some(0.5f32.to_bits()));
-        assert_eq!(entities.read(hinged + 0x3f8), None, "the angle's dirty word is the image's");
+        assert_eq!(entities.read(hinged + 0x3f8), Some(7), "the angle block's second word is held with the block");
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
         assert!(!entities.write(hinged + 0x610, 1), "the walk's output is the image's");
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 0.0);

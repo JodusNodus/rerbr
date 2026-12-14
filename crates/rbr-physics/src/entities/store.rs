@@ -127,9 +127,6 @@ pub trait EntityStore: Raw {
     fn store_pair(&mut self, node: u32, first: u32, second: u32) -> u32;
     fn load_entity_frame(&self, at: u32) -> EntityFrame;
     fn load_transform(&self, at: u32) -> Transform;
-    /// The entity's query slot target.
-    fn query_slot_target(&self, entity: u32) -> u32;
-
     /// The flags object and its flag byte.
     fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8);
     /// The dummy's box centre and half extents.

@@ -129,12 +129,14 @@ const STATE_SIGNAL: u32 = 0xE438;
 
 crate::object! {
     /// The hinged body's own words a step writes (beyond its solid's; names the model's): the limit springs'
-    /// positions, the angle and the rate (the values of their NTweak reals; the headers, dirty words with them, stay on
-    /// the image), the pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
+    /// positions, the angle block and the angle and the rate (the values of their NTweak reals and the block's two
+    /// words — the second is the angle tweak's dirty word, held with the block; the headers stay on the image), the
+    /// pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
     /// value. Held with the body's solid (`rigid_body::layout::Solids`). On the image: the owner, link and definition
     /// pointers, and the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0` and `+0x610`).
     pub struct Hinged, size 0x660 {
         spring_position @ 0x3e8: [f32; 2],
+        angle_block @ 0x3f4: [u32; 2],
         angle @ 0x3fc: f32,
         rate @ 0x40c: f32,
         orientation_matrix @ 0x550: [[f32; 3]; 3],
