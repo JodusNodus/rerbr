@@ -17,7 +17,6 @@ use super::{on_car_in, Frame};
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::layout::car as driveline;
 use crate::step::enter;
-use crate::step::entities::Op;
 use crate::step::events::Event;
 use crate::step::{physics_core, Ctx, Host};
 use crate::vcu::car as vcu;
@@ -109,8 +108,10 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
 
     fn walk_car_vector(&mut self, car: u32) -> Vec4 {
         let (out, frame) = (self.scratch + C, self.mem.u32(FRAME));
-        crate::step::entities::op(self.host, 0, frame, Op::Mb560 { a: car + 0x380, b: car, c: out });
-        Vec4::load(&self.mem, out)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, car + 0x380);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, frame, row, car, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        done
     }
 
     fn push_graph(&mut self, obj: u32, first: f32, second: f32) {
@@ -588,7 +589,10 @@ impl driveline::DriveStepEnv for DriveEnv<'_> {
     }
 
     fn transform_point(&mut self, mem: &mut Mem, a: u32, b: u32, out: u32) -> [f32; 4] {
-        crate::step::entities::op(self.0, 0, mem.u32(crate::step::rigid_body::WALKER), Op::Mb560 { a, b, c: out });
+        let walker = mem.u32(crate::step::rigid_body::WALKER);
+        let row = crate::step::entities::load_row(self.0, mem, a);
+        let done = crate::step::entities::mb560(self.0, mem, walker, row, b, out);
+        crate::step::entities::store_row(self.0, mem, out, done);
         mem.f32s(out)
     }
 
