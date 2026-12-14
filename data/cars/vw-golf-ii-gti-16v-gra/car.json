@@ -1,0 +1,554 @@
+{
+ "version": 5,
+ "name": "VW Golf II GTI 16V Group A (public sources)",
+ "group": "Group A",
+ "year": 1987,
+ "source": "guess",
+ "mass": 960.0,
+ "inertia": [
+  290.5,
+  1176.6,
+  1275.9
+ ],
+ "cg": [
+  1.5345,
+  0.0,
+  0.47
+ ],
+ "wheelbase": 2.475,
+ "reference": {
+  "rear_axle_x": 0.0,
+  "origin_height_at_init": 0.0362
+ },
+ "tyre_radius": 0.2975,
+ "aero": {
+  "drag_coefficient": 0.34,
+  "frontal_area": 1.95
+ },
+ "engine": {
+  "torque": {
+   "x": {
+    "name": "engine speed",
+    "unit": "rpm"
+   },
+   "y": {
+    "name": "torque",
+    "unit": "N m"
+   },
+   "points": [
+    [
+     1100,
+     118
+    ],
+    [
+     2000,
+     128
+    ],
+    [
+     3000,
+     152
+    ],
+    [
+     4000,
+     184
+    ],
+    [
+     4800,
+     200
+    ],
+    [
+     6000,
+     200
+    ],
+    [
+     7200,
+     192
+    ],
+    [
+     8000,
+     172
+    ]
+   ]
+  },
+  "idle_rpm": 1100.0,
+  "rev_limit_rpm": 8000.0,
+  "inertia": 0.1,
+  "displacement": 0.001781,
+  "turbo": false
+ },
+ "driveline": {
+  "layout": "fwd",
+  "efficiency": 0.92,
+  "gear_ratios": [
+   2.727,
+   2.063,
+   1.684,
+   1.429,
+   1.261
+  ],
+  "reverse_ratio": 3.167,
+  "final_drive": 3.667,
+  "gearbox_kind": "h_pattern",
+  "diffs": {
+   "front": {
+    "kind": "torque_biasing",
+    "preload_torque": 10.0,
+    "lock_power": 0.43,
+    "lock_coast": 0.25
+   }
+  }
+ },
+ "brakes": {
+  "total_torque": 5257.0,
+  "front_share": 0.771,
+  "disc_radius": [
+   0.14,
+   0.12
+  ],
+  "disc_mass": [
+   5.0,
+   2.2
+  ],
+  "wheels": [
+   {},
+   {},
+   {},
+   {}
+  ],
+  "max_pressure": [
+   null,
+   null
+  ]
+ },
+ "steering": {
+  "steering_wheel_lock_rad": 10.2102,
+  "rack_travel_per_turn": 0.039,
+  "ratio": 20.8,
+  "road_wheel_lock_rad": 0.6
+ },
+ "corners": [
+  {
+   "unsprung_mass": 40.0,
+   "spring_rate": 90000.0,
+   "bump_damping": 8320.3,
+   "rebound_damping": 11440.4,
+   "spring_free_strut_length": 0.37661,
+   "bump_stop_length": 0.3,
+   "droop_stop_length": 0.40185,
+   "bump_stop_rate": 80000.0,
+   "bump_stop_damping": 0.0
+  },
+  {
+   "unsprung_mass": 40.0,
+   "spring_rate": 90000.0,
+   "bump_damping": 8320.3,
+   "rebound_damping": 11440.4,
+   "spring_free_strut_length": 0.37661,
+   "bump_stop_length": 0.3,
+   "droop_stop_length": 0.40185,
+   "bump_stop_rate": 80000.0,
+   "bump_stop_damping": 0.0
+  },
+  {
+   "unsprung_mass": 35.0,
+   "spring_rate": 70000.0,
+   "bump_damping": 6064.6,
+   "rebound_damping": 8338.8,
+   "spring_free_strut_length": 0.37098,
+   "bump_stop_length": 0.3,
+   "droop_stop_length": 0.40169,
+   "bump_stop_rate": 80000.0,
+   "bump_stop_damping": 0.0
+  },
+  {
+   "unsprung_mass": 35.0,
+   "spring_rate": 70000.0,
+   "bump_damping": 6064.6,
+   "rebound_damping": 8338.8,
+   "spring_free_strut_length": 0.37098,
+   "bump_stop_length": 0.3,
+   "droop_stop_length": 0.40169,
+   "bump_stop_rate": 80000.0,
+   "bump_stop_damping": 0.0
+  }
+ ],
+ "suspension": [
+  {
+   "kind": "strut",
+   "platform_height": 0.0,
+   "at_init": {
+    "hub": [
+     2.475,
+     0.7135,
+     0.2613
+    ],
+    "contact": [
+     2.475,
+     0.7135,
+     -0.0362
+    ],
+    "spin_axis": [
+     0.0,
+     0.999848,
+     0.017452
+    ],
+    "strut_axis": [
+     -0.043618,
+     -0.173643,
+     0.983842
+    ],
+    "camber": -0.017453,
+    "toe": 0.0
+   },
+   "motion_ratio_at_init": 1.08
+  },
+  {
+   "kind": "strut",
+   "platform_height": 0.0,
+   "at_init": {
+    "hub": [
+     2.475,
+     -0.7135,
+     0.2613
+    ],
+    "contact": [
+     2.475,
+     -0.7135,
+     -0.0362
+    ],
+    "spin_axis": [
+     0.0,
+     -0.999848,
+     0.017452
+    ],
+    "strut_axis": [
+     -0.043618,
+     0.173643,
+     0.983842
+    ],
+    "camber": -0.017453,
+    "toe": 0.0
+   },
+   "motion_ratio_at_init": 1.08
+  },
+  {
+   "kind": "other",
+   "platform_height": 0.0,
+   "at_init": {
+    "hub": [
+     0.0,
+     0.711,
+     0.2646
+    ],
+    "contact": [
+     0.0,
+     0.711,
+     -0.0329
+    ],
+    "spin_axis": [
+     0.0,
+     0.999848,
+     0.017452
+    ],
+    "strut_axis": [
+     -0.0,
+     -0.087156,
+     0.996195
+    ],
+    "camber": -0.017453,
+    "toe": 0.0
+   },
+   "motion_ratio_at_init": 1.18
+  },
+  {
+   "kind": "other",
+   "platform_height": 0.0,
+   "at_init": {
+    "hub": [
+     0.0,
+     -0.711,
+     0.2646
+    ],
+    "contact": [
+     0.0,
+     -0.711,
+     -0.0329
+    ],
+    "spin_axis": [
+     0.0,
+     -0.999848,
+     0.017452
+    ],
+    "strut_axis": [
+     -0.0,
+     0.087156,
+     0.996195
+    ],
+    "camber": -0.017453,
+    "toe": 0.0
+   },
+   "motion_ratio_at_init": 1.18
+  }
+ ],
+ "axles": [
+  {
+   "anti_roll_bar": 17183.9,
+   "static_camber_deg": -1.0
+  },
+  {
+   "anti_roll_bar": 13771.9,
+   "static_camber_deg": -1.0
+  }
+ ],
+ "tyres": [
+  {
+   "width": 0.21,
+   "radius": 0.2975,
+   "rim_radius": 0.1905,
+   "spin_inertia": 0.98,
+   "vertical_stiffness": 250000.0
+  },
+  {
+   "width": 0.21,
+   "radius": 0.2975,
+   "rim_radius": 0.1905,
+   "spin_inertia": 0.98,
+   "vertical_stiffness": 250000.0
+  }
+ ],
+ "axle_geometry": [
+  {
+   "kind": "strut",
+   "kind_name": "MacPherson strut, lower wishbone",
+   "track": 1.427
+  },
+  {
+   "kind": "other",
+   "kind_name": "torsion-beam (twist) axle with trailing arms, strut-type spring/damper, anti-roll bar",
+   "track": 1.422
+  }
+ ],
+ "variants": {
+  "tarmac": {
+   "surfaces": [
+    "tarmac"
+   ],
+   "patch": {}
+  },
+  "gravel": {
+   "surfaces": [
+    "gravel",
+    "snow"
+   ],
+   "patch": {
+    "suspension.LF.at_init": {
+     "hub": [
+      2.475,
+      0.7135,
+      0.27815
+     ],
+     "contact": [
+      2.475,
+      0.7135,
+      -0.05185
+     ],
+     "spin_axis": [
+      0.0,
+      0.999962,
+      0.008727
+     ],
+     "strut_axis": [
+      -0.043618,
+      -0.173643,
+      0.983842
+     ],
+     "camber": -0.008727,
+     "toe": 0.0
+    },
+    "corners.LF.bump_stop_length": 0.3,
+    "corners.LF.droop_stop_length": 0.46667,
+    "suspension.RF.at_init": {
+     "hub": [
+      2.475,
+      -0.7135,
+      0.27815
+     ],
+     "contact": [
+      2.475,
+      -0.7135,
+      -0.05185
+     ],
+     "spin_axis": [
+      0.0,
+      -0.999962,
+      0.008727
+     ],
+     "strut_axis": [
+      -0.043618,
+      0.173643,
+      0.983842
+     ],
+     "camber": -0.008727,
+     "toe": 0.0
+    },
+    "corners.RF.bump_stop_length": 0.3,
+    "corners.RF.droop_stop_length": 0.46667,
+    "suspension.LR.at_init": {
+     "hub": [
+      0.0,
+      0.711,
+      0.2776
+     ],
+     "contact": [
+      0.0,
+      0.711,
+      -0.0524
+     ],
+     "spin_axis": [
+      0.0,
+      0.999962,
+      0.008727
+     ],
+     "strut_axis": [
+      -0.0,
+      -0.087156,
+      0.996195
+     ],
+     "camber": -0.008727,
+     "toe": 0.0
+    },
+    "corners.LR.bump_stop_length": 0.3,
+    "corners.LR.droop_stop_length": 0.46525,
+    "suspension.RR.at_init": {
+     "hub": [
+      0.0,
+      -0.711,
+      0.2776
+     ],
+     "contact": [
+      0.0,
+      -0.711,
+      -0.0524
+     ],
+     "spin_axis": [
+      0.0,
+      -0.999962,
+      0.008727
+     ],
+     "strut_axis": [
+      -0.0,
+      0.087156,
+      0.996195
+     ],
+     "camber": -0.008727,
+     "toe": 0.0
+    },
+    "corners.RR.bump_stop_length": 0.3,
+    "corners.RR.droop_stop_length": 0.46525,
+    "tyres.front": {
+     "width": 0.155,
+     "radius": 0.33,
+     "rim_radius": 0.1905,
+     "spin_inertia": 1.21,
+     "vertical_stiffness": 190000.0
+    },
+    "tyres.rear": {
+     "width": 0.155,
+     "radius": 0.33,
+     "rim_radius": 0.1905,
+     "spin_inertia": 1.21,
+     "vertical_stiffness": 190000.0
+    },
+    "tyre_radius": 0.33,
+    "driveline.final_drive": 4.2,
+    "cg": [
+     1.5345,
+     0.0,
+     0.5295
+    ]
+   }
+  }
+ },
+ "setups": {
+  "default-tarmac": {
+   "variant": "tarmac",
+   "patch": {}
+  },
+  "default-gravel": {
+   "variant": "gravel",
+   "patch": {
+    "corners.LF.spring_rate": 60000.0,
+    "corners.LF.bump_damping": 6793.5,
+    "corners.LF.rebound_damping": 9341.0,
+    "corners.LF.spring_free_strut_length": 0.41955,
+    "corners.RF.spring_rate": 60000.0,
+    "corners.RF.bump_damping": 6793.5,
+    "corners.RF.rebound_damping": 9341.0,
+    "corners.RF.spring_free_strut_length": 0.41955,
+    "corners.LR.spring_rate": 40000.0,
+    "corners.LR.bump_damping": 4584.4,
+    "corners.LR.rebound_damping": 6303.5,
+    "corners.LR.spring_free_strut_length": 0.41468,
+    "corners.RR.spring_rate": 40000.0,
+    "corners.RR.bump_damping": 4584.4,
+    "corners.RR.rebound_damping": 6303.5,
+    "corners.RR.spring_free_strut_length": 0.41468,
+    "axles.front.anti_roll_bar": 6873.5,
+    "axles.rear.anti_roll_bar": 5508.8,
+    "axles.front.static_camber_deg": -0.5,
+    "axles.rear.static_camber_deg": -0.5
+   }
+  }
+ },
+ "provenance": {
+  "aero.drag_coefficient": "published",
+  "aero.frontal_area": "guess",
+  "axles.*.anti_roll_bar": "guess",
+  "brakes.disc_radius": "published",
+  "brakes.max_pressure": "guess",
+  "brakes.pad_friction": "guess",
+  "brakes.total_torque": {
+   "derived": "homologated calipers and discs, guessed pressure and mu"
+  },
+  "cg": {
+   "derived": "62/38 distribution, CG height a guess"
+  },
+  "corners.*.bump_damping": "guess",
+  "corners.*.rebound_damping": "guess",
+  "corners.*.spring_rate": {
+   "derived": "forum report of a maker guideline (weak)"
+  },
+  "corners.*.unsprung_mass": {
+   "derived": "other cars measured"
+  },
+  "driveline.diffs.front": "guess",
+  "driveline.efficiency": "guess",
+  "driveline.final_drive": "published",
+  "driveline.gear_ratios": "published",
+  "engine.displacement": "published",
+  "engine.idle_rpm": "guess",
+  "engine.inertia": "guess",
+  "engine.rev_limit_rpm": "guess",
+  "engine.torque": "guess",
+  "inertia": {
+   "derived": "box formula"
+  },
+  "mass": {
+   "derived": "secondary digest of A-5295 and a dealer page"
+  },
+  "steering.rack_travel_per_turn": "guess",
+  "steering.ratio": "published",
+  "steering.road_wheel_lock_rad": "guess",
+  "steering.steering_wheel_lock_rad": {
+   "derived": "3.25 turns lock to lock"
+  },
+  "suspension.*.at_init": {
+   "derived": "static hub at loaded tyre radius, init pose by the stop gaps; strut angles guessed"
+  },
+  "suspension.*.motion_ratio_at_init": "guess",
+  "tyres": {
+   "derived": "210/595-15 tarmac, 155/90-15 gravel from a digest of the homologation"
+  },
+  "wheelbase": "published"
+ }
+}
