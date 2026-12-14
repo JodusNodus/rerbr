@@ -2127,6 +2127,12 @@ Lighting, in pieces (each measured on its own before the merge):
   the view, but the chase car came out darker: parts of it cast into that cascade and shaded it a frame late). The first
   cascade's depth ranges (`ShadowRange::sun`) cost 0.21 ms a frame at 4096 (reading the layer); caster culling by the
   view's slice cannot be exact: the surroundings and reflection cubes and the mirrors read the cascades all round.
+- Cascade blend (2026-12-14, `CASCADE_BLEND` in `shader.wgsl`, `mask_sun`): the main view's mask fades the last 20% of
+  each cascade's reach (11.2-14, 36-45, 120-150 m) into the next layer, as the common engines' cascade transition, so the
+  first cascade's soft penumbrae and leaf flecks no longer turn into the second's hard texel-filtered edges at a line
+  14 m about the eye that moves with the car (user: shadows changing a little ahead of the car). The other readers
+  (`sun_lit` without the mask, the car's and crowns' lookups) pick one layer as before. DR2 Spain 01 start 1440p Ultra,
+  alternated x3: scene 6.36-6.56 ms before, 6.35-6.38 after; the start views' frames change only in the bands.
 - Clouds: the main view's clouds are volumetric (`renderer/cloud_volume.rs`, `cloud_volume.wgsl`; by night lit by the
   moon) and the game's cloud faces are not drawn (2026-10-25). The layer's kind by the cover: clear cumulus 1.2 km up
   under cirrus, partly 2.2 km thick, light stratocumulus 1.1 km up, overcast a closed deck 0.9 km up. A sunlit layer's
