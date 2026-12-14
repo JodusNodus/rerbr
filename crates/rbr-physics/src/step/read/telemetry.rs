@@ -1,7 +1,9 @@
 //! NGP's UDP telemetry packet's inputs: [`TelemetryState`] is what `live/telemetry.rs::packet` takes as plain values
 //! (one call per frame), filled by [`telemetry_state`].
 
-use crate::car_body::layout::{brake_disc, brake_pressures, drive_line_position_at, BrakeDisc};
+use crate::car_body::layout::{
+    brake_disc, brake_pressures, drive_at, drive_line_position_at, BrakeDisc, BrakePressures,
+};
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::layout::{engine_telemetry, EngineObjects, EngineTelemetry};
 use crate::rigid_body::layout::{car_motion, CarMotion};
@@ -51,7 +53,19 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
         let (eff_wheel_radius, motion) = s.car(|view, car| (view.eff_wheel_radius(car), car_motion(view, car)));
         let wheels = std::array::from_fn(|i| {
             let wheel = s.wheel(i as u32);
-            let brake = brake_disc(&s.mem, car, i as u32);
+            // The disc layer/core temperatures and the wear counter are the drive wheel blocks' typed
+            // `pos`/`lane`/`counter` values (no longer lowered).
+            let brake = match s.held.filter(|t| t.car.drive.is(drive_at(car))) {
+                Some(t) => {
+                    let w = &t.car.drive.typed.borrow().wheels[i];
+                    BrakeDisc {
+                        layer: w.pos.value as u32,
+                        temperature: w.lane.value as u32,
+                        wear: w.counter.value as u32,
+                    }
+                }
+                None => brake_disc(&s.mem, car, i as u32),
+            };
             if wheel == 0 {
                 return TelemetryWheel {
                     exists: false,
@@ -82,7 +96,14 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
             eff_wheel_radius,
             gear: drive.gear as u32,
             motion,
-            pressures: brake_pressures(&s.mem, car),
+            // The foot/handbrake pressures are the drive's typed brake-torque and lane-scaled lanes.
+            pressures: match s.held.filter(|t| t.car.drive.is(drive_at(car))) {
+                Some(t) => {
+                    let own = &t.car.drive.typed.borrow().own;
+                    BrakePressures { foot: own.brake_torque.value, hand: own.lane_scaled.value }
+                }
+                None => brake_pressures(&s.mem, car),
+            },
             engine: s.engine(
                 |e, engine| engine_telemetry(e, EngineObjects::at(e, engine).state),
                 |mem, engine| engine_telemetry(mem, EngineObjects::at(mem, engine).state),
