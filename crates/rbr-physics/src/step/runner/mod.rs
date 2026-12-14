@@ -323,6 +323,8 @@ impl Runner {
     pub fn construct<R>(&self, build: impl FnOnce() -> R) -> R {
         self.lower_typed(false);
         self.constructing.set(true);
+        #[cfg(feature = "image-survey")]
+        self.raw.survey_end();
         let out = build();
         self.constructing.set(false);
         self.release_scoped();

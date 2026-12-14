@@ -301,6 +301,15 @@ impl Mem {
         Self::of(self.storage.clone())
     }
 
+    /// Pauses recording (the runner calls it as a construct begins, so boot lifts on a reused
+    /// image never count as after-boot accesses).
+    #[cfg(feature = "image-survey")]
+    pub fn survey_end(&self) {
+        if let Some(s) = &self.survey {
+            s.on.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     #[cfg(feature = "image-survey")]
     pub fn survey_begin(&self) {
         if let Some(s) = &self.survey {
