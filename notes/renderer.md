@@ -2704,6 +2704,19 @@ commands; a render bundle would only move that cost unless the draw list repeats
 not. The glass's drops layout and film corners (~0.5 ms in heavy rain) recompute per frame from the car's
 pose; the model-space corner places are static and could be kept, for a few hundredths.
 
+GPU scene and sun-map pass breakdown (2026-12-14, offscreen `--frames 60 --profile` at 3440x1440, bench options, Fiat 131 cockpit
+mid-drive `--at 6000 --at-periods 5`, RX 9060 XT radv). The GPU runs in two clock states run to run, not by build: the same
+build gives scene 3.6 / sun cascades 0.86 ms or 6.7 / 1.3 (every pass about 1.85x, motion 0.10 or 0.14); interleaving does not
+cancel it, so compare only runs in the same state (volumetrics 0.12 ms is the fast one) and take enough runs to get several. Fast
+state, Gabiria 450 rain: scene 3.6 ms = stage and car shading 1.8 (a one-texture shading path: scene 1.8), the sun mask 0.29, GTAO
+0.25, the occlusion pyramid under 0.04, the rest prepass and geometry. Sun cascades 0.86: the first cascade's depth range
+(`ShadowRange::sun`, 4096) about 0.14 (cells 0.09, the two spreads 0.05), the rest the depth draws.
+Tried and dropped (all screenshots byte-identical on 450 rain cockpit and DR2 Spain 01, but no gain): the range at 8-texel
+cells and worked out over the first cascade's projected slice alone (the slice fills most of its own map: -0.04 ms in the
+slow state, within noise); the mask's range shortcut also before `overcast_filter` (the range's reach covers its 9 texel taps:
+scene 3.59 against 3.61, noise; the bench has no overcast path to hit). Not tried: trades on the mask or GTAO (half-size mask,
+fewer slices), stage shading registers.
+
 ### Benchmark (2026-11-02)
 
 `scripts/bench.py`: the autopilot drives the worst case live, fullscreen, every option at its most, frame rate
