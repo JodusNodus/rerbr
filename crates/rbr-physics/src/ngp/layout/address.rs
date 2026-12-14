@@ -221,9 +221,9 @@ pub struct IdleTable {
     /// The class word, compared with the lookup's address per step as the wrapper checks it.
     pub lookup: u32,
     /// The xs breakpoints.
-    pub xs: std::rc::Rc<[f64]>,
+    pub xs: std::sync::Arc<[f64]>,
     /// The ys values at the breakpoints.
-    pub ys: std::rc::Rc<[f64]>,
+    pub ys: std::sync::Arc<[f64]>,
 }
 
 /// The speed ring (`0x101767b0`): a header (self word, map, map size, offset, size), a map of block
@@ -306,7 +306,8 @@ impl NgpEngine {
         let head = mem.u32(ring_at);
         let (map, map_size) = (mem.u32(ring_at + 4), mem.u32(ring_at + 8));
         let valid = head != 0 && mem.u32(head) == ring_at;
-        let count = if map_size != 0 && map_size <= 1 << 20 { map_size as usize } else { 0 };
+        assert!(map_size <= 1 << 20, "the speed ring's map size {map_size:#x} is implausible");
+        let count = map_size as usize;
         let mut entries = vec![0.0f32; count * 4];
         let mut blocks = vec![false; count];
         for (k, entry) in entries.chunks_mut(4).enumerate() {
