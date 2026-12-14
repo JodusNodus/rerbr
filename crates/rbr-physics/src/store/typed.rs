@@ -98,6 +98,10 @@ impl Typed {
         retired.extend(self.core.owned());
         retired.extend(self.entities.owned());
         retired.extend(self.air.retired());
+        // The words a step writes inside the definitions: the wheel definitions' frames and the tyre setups'
+        // by-load tables, held by their owners (`CarWheels::frames`, the held `TyreDef`s), not by `Defs`.
+        retired.extend(self.car.wheels.def_frames_owned());
+        retired.extend(self.defs.tyre_scaled_owned());
         retired
     }
 
@@ -108,6 +112,8 @@ impl Typed {
         owned.extend(self.entities.owned());
         owned.extend(self.stage.owned());
         owned.extend(self.air.retired());
+        owned.extend(self.car.wheels.def_frames_owned());
+        owned.extend(self.defs.tyre_scaled_owned());
         owned
     }
 

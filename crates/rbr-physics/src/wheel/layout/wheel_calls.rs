@@ -112,7 +112,7 @@ pub fn car_frames<S: WheelStore>(host: &mut impl CarXform, mem: &mut S, this: u3
         let def = mem.load_def(this);
         let a = (def.wrapping_add(guard) != 0).then(|| mem.def_vec4(def, src));
         let v = transform_call(host, i, car, a);
-        v.store(mem, def + out);
+        mem.store_def_vec4(def, out, v);
     }
 }
 

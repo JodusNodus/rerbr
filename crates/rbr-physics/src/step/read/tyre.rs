@@ -41,7 +41,7 @@ pub fn tyre_wheels(runner: &Runner) -> Vec<TyreWheelSpec> {
                 let scratch = wheel + TYRE_SCRATCH;
                 let def = mem.u32(scratch + DEF);
                 let (def, setup) = match s.held.and_then(|t| t.defs.tyre(def)) {
-                    Some(held) => (*held, held.setup(mem, def)),
+                    Some(held) => (*held, held.setup()),
                     None => (TyreDef::lift(mem, def), TyreImage::of(mem, scratch).setup(mem)),
                 };
                 TyreWheelSpec {

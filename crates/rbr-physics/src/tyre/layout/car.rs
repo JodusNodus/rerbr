@@ -109,7 +109,8 @@ pub fn step(
 }
 
 /// `CScratch::Step` on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly and
-/// returning [`StepOut`] without staging through a stack frame.
+/// returning [`StepOut`] without staging through a stack frame. `scale` is NGP's step wrapper's surface scale on
+/// the setup's stiffness tables for this run ([`TyreDef::setup_scaled`]; `None` outside the wrapper).
 pub fn step_typed(
     typed: &Typed,
     mem: &mut Mem,
@@ -117,38 +118,34 @@ pub fn step_typed(
     args: &super::StepArgs,
     thermal: &TyreThermal,
     model: Option<Model>,
+    scale: Option<f32>,
 ) -> Result<super::StepOut, Outside> {
-    on_tyre(typed, mem, scratch, |v, t| entries::step(v, t, args, thermal, model))
+    on_tyre(typed, mem, scratch, |v, t| {
+        v.set_scale(scale);
+        entries::step(v, t, args, thermal, model)
+    })
 }
 
 /// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch` with material patch at `patch`: the
-/// speed factor on the patch's three loads and NGP's surface heat scale on the definition's setup copies around
-/// `step_with`, the copies restored after it. On `Err` the memory is as it was.
+/// speed factor on the patch's three loads in the image, and the surface scale on the setup's stiffness tables
+/// handed to `step_with` (the tables are typed state, never scaled on the image). On `Err` the patch loads are
+/// restored.
 pub fn ngp_step_typed<T>(
     typed: &Typed,
     mem: &mut Mem,
     scratch: u32,
     patch: u32,
     percent: SurfaceHeatPercent,
-    step_with: impl FnOnce(&mut Mem) -> Result<T, Outside>,
+    step_with: impl FnOnce(&mut Mem, Option<f32>) -> Result<T, Outside>,
 ) -> Result<T, Outside> {
     let def = def_pointer(typed, scratch);
-    let saved: [u32; 0x20] = mem.u32s(def + 0x204);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
     let scale = step_scale::surface_scale(mem.u32(patch + 0x148), typed.defs.blocks.word(def + 0xc), percent);
     let loads = [0x48, 0x58, 0x78].map(|o| mem.u32(patch + o));
     for o in [0x48, 0x58, 0x78] {
         mem.set_f32(patch + o, k * mem.f32(patch + o));
     }
-    if let Some(s) = scale {
-        for o in (0x204..0x244).step_by(4) {
-            mem.set_f32(def + o, mem.f32(def + o) * s);
-        }
-    }
-    let ret = step_with(mem);
-    for (o, w) in (0x204..0x284).step_by(4).zip(saved) {
-        mem.set_u32(def + o, w);
-    }
+    let ret = step_with(mem, scale);
     if ret.is_err() {
         for (o, w) in [0x48, 0x58, 0x78].into_iter().zip(loads) {
             mem.set_u32(patch + o, w);

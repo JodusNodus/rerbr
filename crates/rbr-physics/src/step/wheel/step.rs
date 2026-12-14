@@ -667,16 +667,18 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
     let typed = host.typed();
     let ngp = typed.defs.ngp().tyre(typed.air.atmosphere());
     let heat = ngp.surface_heat.expect("NGP's tyre step before NGP made its settings");
-    let step = |mem: &mut Mem| {
+    let step = |mem: &mut Mem, scale: Option<f32>| {
         // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
         let args = StepArgs { material: tyre_layout::load_material(mem, patch), ..*args };
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {
                 let surface = layout::surface_classes_typed(Some(&typed.car.wheels), mem, scratch);
-                m.with_tyre(scratch, surface, |model| tyres::step_typed(&typed, mem, scratch, &args, &thermal, model))
+                m.with_tyre(scratch, surface, |model| {
+                    tyres::step_typed(&typed, mem, scratch, &args, &thermal, model, scale)
+                })
             }
-            None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None),
+            None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None, scale),
         }
     };
     tyres::ngp_step_typed(&typed, mem, scratch, patch, heat, step).expect("NGP's tyre step inside the tyre's frame")

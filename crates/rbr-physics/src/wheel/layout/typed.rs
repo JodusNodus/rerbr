@@ -180,6 +180,11 @@ pub struct CarWheels {
     pub wheels: [Option<(u32, RefCell<Wheel>)>; 4],
     /// Each wheel's constant pointers, read from the image once at boot.
     pub pointers: [Option<WheelPointers>; 4],
+    /// The eight frames of each wheel definition a step writes (`M3A8A0`'s transforms into `def+0x880..0x900`),
+    /// by definition address (a definition two wheels share is held once, as on the image), retired from the
+    /// image. Lifted from the image at boot; not part of [`CarWheels::owned`] (the boot constructors read the
+    /// definition's initial frames as inputs).
+    pub frames: [Option<(u32, RefCell<[u32; 32]>)>; 4],
 }
 
 /// The constant words of a wheel (set by its constructors and `UpdateA720`, never written by a step): the setup, the car,
@@ -302,15 +307,65 @@ impl CarWheels {
             };
             Some((at, RefCell::new(wheel)))
         });
-        CarWheels { wheels, pointers: pointers_of(mem, &pointers) }
+        let held_pointers = pointers_of(mem, &pointers);
+        CarWheels { wheels, pointers: held_pointers, frames: Self::lift_frames(mem, &held_pointers) }
+    }
+
+    /// The definitions' frames (`def+0x880..0x900`) in `mem`, once per distinct definition.
+    fn lift_frames(mem: &Mem, pointers: &[Option<WheelPointers>; 4]) -> [Option<(u32, RefCell<[u32; 32]>)>; 4] {
+        let mut frames: [Option<(u32, RefCell<[u32; 32]>)>; 4] = Default::default();
+        for held in pointers.iter().flatten() {
+            let def = held.def;
+            if def != 0 && !frames.iter().flatten().any(|(at, _)| *at == def) {
+                let slot = frames.iter_mut().find(|slot| slot.is_none()).expect("four wheels at most");
+                let frames8: [Vec4; 8] =
+                    std::array::from_fn(|k| Vec4::load(mem, def + DEF_FRAMES.start + 16 * k as u32));
+                let mut words = [0u32; 32];
+                for (k, v) in frames8.iter().enumerate() {
+                    words[4 * k..4 * k + 4].copy_from_slice(&[v.x, v.y, v.z, v.w].map(f32::to_bits));
+                }
+                *slot = Some((def, RefCell::new(words)));
+            }
+        }
+        frames
+    }
+
+    /// The word at `off` of the frames of the held definition at `def` (`DEF_FRAMES` only).
+    pub fn def_frame(&self, def: u32, off: u32) -> Option<u32> {
+        let (_, words) = self.frames.iter().flatten().find(|(at, _)| *at == def)?;
+        words.borrow().get(((off - DEF_FRAMES.start) / 4) as usize).copied()
+    }
+
+    /// Stores `word` at `off` of the frames of the held definition at `def`; false where no held definition matches.
+    pub fn set_def_frame(&self, def: u32, off: u32, word: u32) -> bool {
+        let Some((_, words)) = self.frames.iter().flatten().find(|(at, _)| *at == def) else { return false };
+        let mut words = words.borrow_mut();
+        let Some(slot) = words.get_mut(((off - DEF_FRAMES.start) / 4) as usize) else { return false };
+        *slot = word;
+        true
+    }
+
+    /// The frames' byte ranges, named by their slot: retired from the image (see [`CarWheels::frames`]).
+    pub fn def_frames_owned(&self) -> Vec<(Range<u32>, String)> {
+        self.frames
+            .iter()
+            .enumerate()
+            .filter_map(|(k, frame)| {
+                frame
+                    .as_ref()
+                    .map(|(def, _)| (def + DEF_FRAMES.start..def + DEF_FRAMES.end, format!("wheel{k} def frames")))
+            })
+            .collect()
     }
 
     /// The wheels of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        let held = pointers_of(mem, &pointers);
         CarWheels {
             wheels: pointers.map(|at| (at != 0).then(|| (at, RefCell::new(Wheel::lift(mem, at))))),
-            pointers: pointers_of(mem, &pointers),
+            frames: Self::lift_frames(mem, &held),
+            pointers: held,
         }
     }
 
@@ -325,6 +380,13 @@ impl CarWheels {
                     let word = wheel.word_of(off).unwrap_or_else(|| panic!("Wheel +{off:#x} holds no whole word"));
                     out.push((at + off, word));
                 }
+            }
+        }
+        // The definitions' frames sit outside the frame record's spans (laid over nowhere); they ride along
+        // for the lowers and the tyre lab's whole-block capture, the one encoder for all of them.
+        for (def, words) in self.frames.iter().flatten() {
+            for (k, word) in words.borrow().iter().enumerate() {
+                out.push((def + DEF_FRAMES.start + 4 * k as u32, *word));
             }
         }
         out
@@ -518,13 +580,36 @@ impl WheelStore for WheelView<'_> {
         }
     }
 
-    /// The held definition's word, but the frames the step writes (`DEF_FRAMES`): the image's.
+    /// The held definition's word; the frames a step writes (`DEF_FRAMES`) are the held wheel's typed frames
+    /// where the view holds that definition, else the image's (the per-call path).
     #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
-        match self.defs {
-            Some(d) if !DEF_FRAMES.contains(&off) => d.blocks.word(def + off),
-            _ => self.mem.u32(def + off),
+        if DEF_FRAMES.contains(&off) {
+            if let Some(word) = self.wheels.and_then(|w| w.def_frame(def, off)) {
+                return word;
+            }
+        } else if let Some(d) = self.defs {
+            return d.blocks.word(def + off);
         }
+        self.mem.u32(def + off)
+    }
+
+    /// A frame of the definition at `def`: the held frames where the view holds that definition, else the image's.
+    #[inline]
+    fn store_def_vec4(&mut self, def: u32, off: u32, v: Vec4) {
+        if DEF_FRAMES.contains(&off) {
+            if let Some(wheels) = self.wheels {
+                let words = [v.x, v.y, v.z, v.w].map(f32::to_bits);
+                if wheels.set_def_frame(def, off, words[0])
+                    && wheels.set_def_frame(def, off + 4, words[1])
+                    && wheels.set_def_frame(def, off + 8, words[2])
+                    && wheels.set_def_frame(def, off + 12, words[3])
+                {
+                    return;
+                }
+            }
+        }
+        v.store(self.mem, def + off);
     }
 
     #[inline]
