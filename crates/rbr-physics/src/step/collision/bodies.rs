@@ -38,7 +38,7 @@ impl StateHost for StateCallees<'_> {
     }
 
     fn sync_grid(&mut self, wall: u32, body: u32, vec_a: u32, vec_b: u32) -> u32 {
-        crate::step::enter(self.host, self.sp);
+        self.host.ran_direct();
         super::sync_grid_at(self.host, &mut self.mem, wall, body, vec_a, vec_b)
             .expect("edge count above the scratch window")
     }
@@ -168,9 +168,9 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32)
 
 /// `CBody::Vf40` (0x4e1120) on `body` entered at `sp`; returns the base walk's result.
 pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
-    let esp = crate::step::enter(host, 0);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    layout::reset_body(&mut Vf40Callees { host: &host_frame, mem, sp: esp }, body)
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    layout::reset_body(&mut Vf40Callees { host, mem, sp: esp }, body)
 }
 
 /// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and
@@ -179,7 +179,7 @@ pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
 
 impl ClearGridHost for BodyCallees<'_> {
     fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        crate::step::enter(self.0, 0);
+        self.0.ran_direct();
         let mut out = 0;
         self.0.with_image(&mut |mem| {
             out = super::sync_grid_at(self.0, mem, grid, source, lower, upper)

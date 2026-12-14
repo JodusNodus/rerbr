@@ -30,7 +30,8 @@ impl RaycastCalls for WallRaycast<'_> {
 
 /// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)`.
 pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: u32) -> u32 {
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let xy = [point, point + 4].map(|at| solid_word(host, mem, at));
     let mut calls = WallRaycast { host, mem: mem.clone() };
     super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, out, esp - 8))
@@ -60,7 +61,7 @@ impl WallQueryHost for WallCorners<'_> {
         for (at, value) in (f.bounds..).step_by(4).zip(bounds) {
             self.mem.set_f32(at, value);
         }
-        crate::step::enter(self.host, f.query_sp);
+        self.host.ran_direct();
         wall::query_box(&mut self.mem, wall, f.bounds, collector)
     }
 }

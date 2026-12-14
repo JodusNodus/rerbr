@@ -116,7 +116,7 @@ impl SolverHost for PenetrationCalls<'_> {
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
         // `E38Ops::M_BD30`'s port, counted as its run.
         let esp = self.frame - 0x10;
-        crate::step::enter(self.host, esp);
+        self.host.ran_direct();
         super::contact_rows_at(self.host, &mut self.mem, esp, solver, body, event, side);
     }
 
@@ -131,7 +131,7 @@ impl SolverHost for PenetrationCalls<'_> {
         // `E38Ops::M_C1A0`'s port, counted as its run. `esp` is where the original's frame stack placed the
         // call: below the pass's entry esp, as the binding's call did.
         let esp = (self.entry - 0x1000) & !0xf;
-        crate::step::enter(self.host, esp);
+        self.host.ran_direct();
         super::solve_event_at(self.host, &mut self.mem, esp, event);
     }
 }
@@ -166,7 +166,7 @@ impl SolverHost for DueEventCalls<'_> {
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
         // `E38Ops::M_BD30`'s port, counted as its run.
         let esp = self.esp - 0x1c;
-        crate::step::enter(self.host, esp);
+        self.host.ran_direct();
         super::contact_rows_at(self.host, &mut self.mem, esp, solver, body, event, side);
     }
 
@@ -180,7 +180,7 @@ impl SolverHost for DueEventCalls<'_> {
     fn solve_event(&mut self, _solver: u32, event: u32) {
         // `E38Ops::M_C1A0`'s port, counted as its run.
         let esp = self.esp - 0x1c;
-        crate::step::enter(self.host, esp);
+        self.host.ran_direct();
         super::solve_event_at(self.host, &mut self.mem, esp, event);
     }
 }
@@ -246,7 +246,7 @@ impl EventCalls<'_> {
     fn response(&mut self, event: u32, [along, other]: [u32; 2], slips: u32, outs: [u32; 2]) -> [f32; 2] {
         // `E37EvOps::Query4390`'s port, counted as its run.
         let args = [along, other, slips, outs[0], outs[1]];
-        crate::step::enter(self.host, self.frame.response_sp);
+        self.host.ran_direct();
         super::query_bodies_at(self.host, &mut self.mem, self.frame.response_sp, event, args);
         outs.map(|at| self.mem.f32(at))
     }
@@ -256,7 +256,7 @@ impl ImpulseHost for EventCalls<'_> {
     fn relative_velocity(&mut self, event: u32) -> Vec3 {
         // `E37EvOps::PlaneDiff`'s port, counted as its run.
         let f = self.frame;
-        crate::step::enter(self.host, f.velocity_sp);
+        self.host.ran_direct();
         super::relative_velocity_at(self.host, &mut self.mem, f.velocity_sp, event)
     }
 
@@ -280,7 +280,7 @@ impl ImpulseHost for EventCalls<'_> {
         let f = self.frame;
         impulse.vector.store(&mut self.mem, f.impulse);
         impulse.slip.store(&mut self.mem, f.slip);
-        crate::step::enter(self.host, f.impulse_sp);
+        self.host.ran_direct();
         super::apply_impulse_at(self.host, &mut self.mem, f.impulse_sp, event, impulse);
     }
 }
@@ -351,7 +351,7 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {
-        crate::step::enter(self.host, self.s - 8);
+        self.host.ran_direct();
         alloc_event_at(self.host, &mut self.mem, size)
     }
 
@@ -368,7 +368,8 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
         let payload = layout::make_event_payload(self.s);
         layout::store_payload(mem.mem_mut(), payload, data);
         let args = [kind, body_a, aux_a, aux_b, payload, 0];
-        let esp = crate::step::enter(self.host, self.s - 0x1c);
+        self.host.ran_direct();
+        let esp = self.host.call_esp(self.s - 0x1c);
         init_full_at(self.host, mem.mem_mut(), esp, event, args)
     }
 }
