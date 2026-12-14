@@ -20,6 +20,12 @@ pub fn holds(typed: &Typed, controller: u32) -> bool {
     typed.car.struts.borrow().id_of(controller).is_some()
 }
 
+/// `NTweak::CBase::GetName` (0x52db10) on the strut at `controller`: its definition pointer, the held strut's.
+pub fn definition_of(typed: &Typed, controller: u32) -> u32 {
+    let struts = typed.car.struts.borrow();
+    struts.image_at(controller).unwrap_or_else(|| panic!("the strut at {controller:#x} is not the car's")).definition
+}
+
 /// `CSpringDamper::ResetOutputs` (0x52e010): the damper signal the strut held, reset to its owner.
 pub fn reset_outputs(typed: &Typed, mem: &mut Mem, controller: u32) -> DamperSignal {
     on_strut(typed, mem, controller, strut::reset_outputs)
@@ -49,7 +55,7 @@ pub fn ngp_step(typed: &Typed, mem: &mut Mem, controller: u32, input: StepInput,
     if ngp.settings == 0 || ngp.game == 0 {
         return None;
     }
-    let environment = super::layout::ngp_environment(mem, controller, ngp.settings, ngp.game);
+    let environment = super::layout::ngp_environment(typed, mem, controller, ngp.settings, ngp.game);
     let out = on_strut(typed, mem, controller, |store, id| {
         let mut suspension = Suspension::load(store, id);
         let out = suspension.step(input, environment, ngp.step);

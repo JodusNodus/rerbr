@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use super::curve::{CurveInput, CurveState};
 use super::drive_def::{brake_scale_at, gear_count_at, gear_ratios_at, lock_max_torque_at, DriveDefinition};
-use super::drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane, DRIVE_DEF_PTR, DRIVE_STATE_PTR};
+use super::drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane, DRIVE_DEF_PTR};
 use super::worker::{
     DriveDamage, DriveOwn, DriveWorker, GearBand, GearWork, RatioRing, WheelBlock, WheelTerm, WorkerDef, WorkerState,
     SOLUTION_AT,
@@ -589,17 +589,25 @@ fn set_word_bytes(d: &mut DriveTyped, image: &DriveImage, mem: &mut Mem, part: P
     *d = image.lift(&held);
 }
 
-/// Where a drive's typed state lives in the image: the drive and the state it points at.
+/// Where a drive's typed state lives in the image: the drive and the objects it points at (constant words, read once).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DriveImage {
     pub drive: u32,
     pub state: u32,
+    pub def: u32,
+    pub damage: u32,
 }
 
 impl DriveImage {
-    /// The drive at `drive`, its state as its pointer gives it.
+    /// The drive at `drive`, its objects as its pointers give them.
     pub fn of(mem: &Mem, drive: u32) -> Self {
-        DriveImage { drive, state: mem.u32(drive + DRIVE_STATE_PTR) }
+        let objects = DriveObjects::at(mem, drive);
+        DriveImage { drive, state: objects.state, def: objects.def, damage: objects.damage }
+    }
+
+    /// The drive's objects: the pointers read at boot.
+    pub fn objects(&self) -> DriveObjects {
+        DriveObjects { def: self.def, state: self.state, damage: self.damage }
     }
 
     fn base(&self, part: Part) -> u32 {
@@ -840,8 +848,8 @@ impl<'a> DriveRef<'a> {
         }
     }
 
-    fn objects(&self, mem: &Mem) -> DriveObjects {
-        DriveObjects::at(mem, self.image.drive)
+    fn objects(&self) -> DriveObjects {
+        self.image.objects()
     }
 
     pub fn gearbox(&self, mem: &Mem) -> Gearbox {
@@ -863,12 +871,12 @@ impl<'a> DriveRef<'a> {
     }
 
     /// The drive's definition (its pointer alone: the VCU's gear setter reads no other).
-    fn def(&self, mem: &Mem) -> u32 {
-        mem.u32(self.image.drive + DRIVE_DEF_PTR)
+    fn def(&self) -> u32 {
+        self.image.def
     }
 
     pub fn gear_count(&self, mem: &Mem) -> u32 {
-        let def = self.def(mem);
+        let def = self.def();
         match self.held_def(def) {
             Some(d) => defs::checked(d.accessors.gear_count, || gear_count_at(mem, def)),
             None => gear_count_at(mem, def),
@@ -876,7 +884,7 @@ impl<'a> DriveRef<'a> {
     }
 
     pub fn gear_ratios(&self, mem: &Mem) -> GearRatios {
-        let def = self.def(mem);
+        let def = self.def();
         match self.held_def(def) {
             Some(d) => defs::checked(d.ratios, || gear_ratios_at(mem, def)),
             None => gear_ratios_at(mem, def),
@@ -884,7 +892,7 @@ impl<'a> DriveRef<'a> {
     }
 
     pub fn outputs(&self, mem: &Mem) -> Outputs {
-        let objects = self.objects(mem);
+        let objects = self.objects();
         let (max_torque, brake_scale) = match self.held_def(objects.def) {
             Some(d) => defs::checked((d.lock_max_torque, d.accessors.max_footbrake_pressure), || {
                 (lock_max_torque_at(mem, objects.def), brake_scale_at(mem, objects.def))
@@ -968,7 +976,7 @@ impl DriveView<'_> {
     }
 
     pub fn objects(&self) -> DriveObjects {
-        self.at.objects(self.mem)
+        self.at.objects()
     }
 
     pub fn def(&self) -> DriveDef {
@@ -1123,6 +1131,7 @@ impl DriveBlocks for DriveView<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::drive_objects::DRIVE_STATE_PTR;
     use super::*;
     use crate::store::check_table;
 

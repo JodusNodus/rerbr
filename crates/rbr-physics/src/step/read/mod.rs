@@ -4,7 +4,7 @@
 //! ([`State`]).
 
 use crate::car_body::layout::{drive_at, engine_at, wheel_list_at, CarView};
-use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineView};
+use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineObjects, EngineView};
 use crate::mem::Mem;
 use crate::spring_damper::layout::StrutImage;
 use crate::spring_damper::strut::Strut;
@@ -115,7 +115,37 @@ impl State<'_> {
         let drive = drive_at(self.car);
         match self.held.filter(|t| t.car.drive.is(drive)) {
             Some(t) => t.car.drive.view(&mut self.mem).state(),
-            None => DriveState::load(&self.mem, DriveObjects::at(&self.mem, drive).state),
+            None => DriveState::load(&self.mem, self.drive_objects().state),
+        }
+    }
+
+    /// Whether the tyre of `wheel` is built: the held tyre's captured pointers, else the image's.
+    pub fn tyre_built(&self, wheel: u32) -> bool {
+        let scratch = wheel + TYRE_SCRATCH;
+        match self
+            .held
+            .and_then(|t| t.car.tyres.borrow().images.iter().flatten().find(|i| i.scratch == scratch).copied())
+        {
+            Some(image) => image.is_built(),
+            None => crate::tyre::layout::is_built(&self.mem, scratch),
+        }
+    }
+
+    /// The car's drive objects: the held drive's captured pointers, else the image's.
+    pub fn drive_objects(&self) -> DriveObjects {
+        let drive = drive_at(self.car);
+        match self.held.filter(|t| t.car.drive.is(drive)) {
+            Some(t) => t.car.drive.image.objects(),
+            None => DriveObjects::at(&self.mem, drive),
+        }
+    }
+
+    /// The car's engine objects: the held engine's captured pointers, else the image's.
+    pub fn engine_objects(&self) -> EngineObjects {
+        let engine = engine_at(self.car);
+        match self.held.filter(|t| t.car.engine.is(engine)) {
+            Some(t) => t.car.engine.image.objects(),
+            None => EngineObjects::at(&self.mem, engine),
         }
     }
 

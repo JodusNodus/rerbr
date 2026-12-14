@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use crate::car_body::layout::slot as car_slot;
+use crate::car_body::layout::{scratch_at, slot as car_slot};
 use crate::engine_driveline::brake::{brake_step, Brake, BrakeIn};
 use crate::engine_driveline::drive_step::DriveStepHost;
 use crate::engine_driveline::drive_worker::{self, FreeWheelHost, GearHost, MatInverseHost, MatVecHost};
@@ -52,6 +52,33 @@ pub fn on_drive<T>(typed: &Typed, mem: &mut Mem, drive: u32, run: impl FnOnce(&m
 /// Whether `drive` is the drive a step holds.
 pub fn is_held(typed: &Typed, drive: u32) -> bool {
     typed.car.drive.is(drive)
+}
+
+/// The drive's objects: the held drive's captured pointers where it is the car's, else the image's.
+pub fn drive_objects(typed: &Typed, mem: &Mem, drive: u32) -> DriveObjects {
+    if typed.car.drive.is(drive) {
+        typed.car.drive.image.objects()
+    } else {
+        DriveObjects::at(mem, drive)
+    }
+}
+
+/// The engine's objects: the held engine's captured pointers where it is the car's, else the image's.
+fn engine_objects(typed: &Typed, mem: &Mem, engine: u32) -> EngineObjects {
+    if typed.car.engine.is(engine) {
+        typed.car.engine.image.objects()
+    } else {
+        EngineObjects::at(mem, engine)
+    }
+}
+
+/// The VCU's definition of the car at `car` (`car+0x850`'s first word): the held unit's captured pointer, else the image's.
+fn vcu_def(typed: &Typed, mem: &Mem, car: u32) -> u32 {
+    if typed.car.vcu.is(scratch_at(car)) {
+        typed.car.vcu.image.def
+    } else {
+        mem.u32(scratch_at(car))
+    }
 }
 
 /// The car the drive at `drive`'s state names (`+0x580`): the held drive's typed word where it is the car's, else
@@ -134,7 +161,7 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
 /// `0x10046880`'s work; `Err` (before any writes) without NGP's settings or for a state that isn't a wheel's.
 pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> Result<f32, &'static str> {
     let [a1, c, n, x, dt] = args;
-    let state = DriveObjects::at(mem, drive).state;
+    let state = drive_objects(typed, mem, drive).state;
     let car = drive_car(typed, mem, drive);
     let u = a1.wrapping_sub(state).wrapping_sub(0x48) / 200;
     if u > 3 || wheel_at(state, u) != a1 {
@@ -146,8 +173,9 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
     }
     let front = u < 2;
     let handbrake = vcu_car::unit_of(typed, car).scratch.pedals.handbrake;
-    let rear_split =
-        diff::diff_types(mem.u32(n + 0x640))[0] == 3 && !front && mem.f32(mem.u32(car + 0x850) + 0x198) >= handbrake;
+    let rear_split = diff::diff_types(mem.u32(n + 0x640))[0] == 3
+        && !front
+        && mem.f32(vcu_def(typed, mem, car) + 0x198) >= handbrake;
     let block = BrakeBlock::load(mem, c);
     let brake = Brake {
         ratio: block.ratio,
@@ -163,7 +191,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         vent_area: mem.f32(c + 0xac),
     };
     let handbrake_factor = ngp::data_f32(mem, 0x1017_1a94);
-    let released = front && mem.u32(DriveObjects::at(mem, drive).damage + 0x80) == 0;
+    let released = front && mem.u32(drive_objects(typed, mem, drive).damage + 0x80) == 0;
     let speed_fade = mem.f32(settings + if front { 0xfe8 } else { 0x1168 });
     let car_speed = typed
         .car
@@ -332,7 +360,7 @@ impl<E: DriveStepEnv> DriveStepHost for Step1Calls<'_, E> {
 }
 
 fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32) {
-    let objects = DriveObjects::at(mem, drive);
+    let objects = drive_objects(typed, mem, drive);
     let (def, obj) = (objects.def, objects.damage);
     let word = mem.u32(def + 0x640);
     let kind = diff::drive_type(word);
@@ -348,7 +376,7 @@ fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, dri
     let loss = env.loss(kind, mem.u32(settings + 0xe88));
     let tuning = (4..8).contains(&kind).then(|| {
         let car = drive_car(typed, mem, drive);
-        let locks = mem.u32(car + 0x850);
+        let locks = vcu_def(typed, mem, car);
         diff::DiffTuning {
             locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| mem.f32(locks + o))),
             handbrake: vcu_car::unit_of(typed, car).scratch.pedals.handbrake,
@@ -475,9 +503,9 @@ fn engine_wrapper<E: DriveStepEnv>(
     dt: f32,
     speed: f32,
 ) -> Result<f64, &'static str> {
-    let car = mem.u32(engine + 0x44);
-    let health_at = mem.u32(engine + 0x48);
-    let rev_limit = ngp_engine::rev_limit(mem.f32(mem.u32(car + 0x850) + 0x188));
+    let car = typed.car.own.at;
+    let health_at = engine_objects(typed, mem, engine).options;
+    let rev_limit = ngp_engine::rev_limit(mem.f32(vcu_def(typed, mem, car) + 0x188));
     let was_alive = mem.u32(health_at + 0x74) != 0;
     let health = ngp_engine::worn_health(mem.f32(health_at + 0x58), speed, rev_limit, dt);
     let dies = was_alive && ngp_engine::is_fatal(health);

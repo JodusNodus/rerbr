@@ -10,6 +10,7 @@ use super::{
 use crate::mem::{Block, Mem};
 use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
 use crate::store::defs::{self, Defs};
+use crate::store::typed::Typed;
 use crate::store::{Raw, Real};
 
 const DEFINITION_VTABLE: u32 = 0x0074_0124; // 0x52d750
@@ -245,9 +246,20 @@ pub fn construct_controller(mem: &mut Mem, at: u32, definition: u32, state: u32)
 /// The bump stop's settings for the strut whose controller is at `controller`: NGP's progressive flag (the settings'
 /// bit 0x20000 with the game object's `+0x69c` bit 0) and the car definition's gap (`+0x41c`) and rebound ratio
 /// (`+0x1fc`). `settings` and `game` are NGP's objects.
-pub fn ngp_environment(mem: &Mem, controller: u32, settings: u32, game: u32) -> super::suspension::Environment {
-    let car = mem.u32(mem.u32(controller + 8) + 0x18);
-    let car_def = mem.u32(car + 0x34);
+pub fn ngp_environment(
+    typed: &Typed,
+    mem: &Mem,
+    controller: u32,
+    settings: u32,
+    game: u32,
+) -> super::suspension::Environment {
+    let owner = typed
+        .car
+        .struts
+        .borrow()
+        .image_at(controller)
+        .map_or_else(|| mem.u32(mem.u32(controller + 8) + 0x18), |image| image.owner);
+    let car_def = typed.car.wheels.pointers_of(owner).map_or_else(|| mem.u32(owner + 0x34), |p| p.def);
     super::suspension::Environment {
         progressive: mem.u32(settings + 0xe38) & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0,
         gap_offset: mem.f32(car_def + 0x41c),
@@ -413,14 +425,17 @@ fn store_setup_values(mem: &mut Mem, definition_at: u32, definition: &Definition
     write_real_body(mem, definition_at + DEFINITION_HS_DAMP_BUMP, definition.hs_damp_bump);
 }
 
-/// Where a strut's typed state lives in the image: its controller, the definition and state it points at, and its fade
-/// pair (0 before `E51Wheel::UnkA860` sets it).
+/// Where a strut's typed state lives in the image: its controller, the definition and state it points at, its fade
+/// pair (0 before `E51Wheel::UnkA860` sets it), and the wheel that owns it with that wheel's index (the damper signal's
+/// owner id). Constant words, read once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StrutImage {
     pub controller: u32,
     pub definition: u32,
     pub state: u32,
     pub fade: u32,
+    pub owner: u32,
+    pub owner_id: u32,
 }
 
 /// The words a strut's typed state owns: the controller's from the mode to the last scratch word, the state's three
@@ -433,11 +448,15 @@ const OWNED_WHEEL_DIAGNOSTICS: std::ops::Range<u32> = WHEEL_DIAGNOSTICS..WHEEL_D
 impl StrutImage {
     /// The strut whose controller is at `controller`, its objects as its pointers give them.
     pub fn of(mem: &Mem, controller: u32) -> Self {
+        let state = ControllerObj::state.load(mem, controller);
+        let owner = StateObj::owner.load(mem, state);
         StrutImage {
             controller,
             definition: ControllerObj::definition.load(mem, controller),
-            state: ControllerObj::state.load(mem, controller),
+            state,
             fade: ControllerObj::fade.load(mem, controller),
+            owner,
+            owner_id: mem.u32(owner + OWNER_WHEEL_INDEX),
         }
     }
 
@@ -635,6 +654,11 @@ impl CarStruts {
             .collect()
     }
 
+    /// The image of the strut whose controller is at `controller`, if it is one of these.
+    pub fn image_at(&self, controller: u32) -> Option<&StrutImage> {
+        self.images.iter().flatten().find(|image| image.controller == controller)
+    }
+
     /// The slot of the strut whose controller is at `controller`, if it is one of these.
     pub fn id_of(&self, controller: u32) -> Option<StrutId> {
         self.images.iter().position(|image| image.is_some_and(|image| image.controller == controller)).map(StrutId)
@@ -703,11 +727,9 @@ impl StrutView<'_> {
         self.struts.get_mut(strut).diagnostics = value;
     }
 
-    /// The damper signal's owner id (the owner wheel's index): read from the image, whose owner pointer and
-    /// wheel index words are not retired (headers and pointers stay there).
+    /// The damper signal's owner id (the owner wheel's index).
     pub fn owner_id(&self, strut: StrutId) -> u32 {
-        let owner = StateObj::owner.load(self.mem, self.image(strut).state);
-        self.mem.u32(owner + OWNER_WHEEL_INDEX)
+        self.image(strut).owner_id
     }
 
     pub fn controller(&self, strut: StrutId) -> Controller {
@@ -846,6 +868,7 @@ mod tests {
     const CONTROLLER: u32 = 0x1000;
     const STATE: u32 = 0x2000;
     const FADE: u32 = 0x3000;
+    const OWNER: u32 = 0x5000;
     const DEFINITION: u32 = 0x4000;
     /// The wheel diagnostics at `controller - STRUT + 0xe80`.
     const WHEEL_DIAGNOSTICS_AT: u32 = CONTROLLER - crate::wheel::layout::STRUT + 0xe80;
@@ -869,6 +892,8 @@ mod tests {
         ControllerObj::definition.store(&mut mem, CONTROLLER, DEFINITION);
         ControllerObj::state.store(&mut mem, CONTROLLER, STATE);
         ControllerObj::fade.store(&mut mem, CONTROLLER, FADE);
+        StateObj::owner.store(&mut mem, STATE, OWNER);
+        mem.map(OWNER + OWNER_WHEEL_INDEX, &2u32.to_le_bytes());
         mem
     }
 
@@ -876,7 +901,17 @@ mod tests {
     fn lower_boot_writes_the_lifted_owned_words_and_nothing_else() {
         let a = image(0);
         let image_a = StrutImage::of(&a, CONTROLLER);
-        assert_eq!(image_a, StrutImage { controller: CONTROLLER, definition: DEFINITION, state: STATE, fade: FADE });
+        assert_eq!(
+            image_a,
+            StrutImage {
+                controller: CONTROLLER,
+                definition: DEFINITION,
+                state: STATE,
+                fade: FADE,
+                owner: OWNER,
+                owner_id: 2
+            }
+        );
         let strut = image_a.lift(&a);
         let mut b = image(0x5a);
         // Same pointers, so the same image.
@@ -911,9 +946,6 @@ mod tests {
     #[test]
     fn the_reset_emits_the_held_signal_and_takes_its_owner_from_the_image() {
         let mut mem = image(0);
-        let owner = 0x5000;
-        StateObj::owner.store(&mut mem, STATE, owner);
-        mem.map(owner + OWNER_WHEEL_INDEX, &2u32.to_le_bytes());
         let lifted = |mem: &Mem| StrutImage::of(mem, CONTROLLER).lift(mem);
         let held = lifted(&mem);
         assert_eq!(

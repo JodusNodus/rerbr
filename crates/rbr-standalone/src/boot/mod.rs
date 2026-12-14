@@ -883,7 +883,7 @@ pub fn car_typed(mem: &Mem, image: &Image, race: &Race) -> rbr_physics::store::t
             damage_word,
         ),
         wheels: rbr_physics::wheel::layout::CarWheels::new_at_boot(mem, image.car, damage_word),
-        own: car_body::layout::CarOwn::new_at_boot(image.car),
+        own: car_body::layout::CarOwn::new_at_boot(mem, image.car),
     }
 }
 

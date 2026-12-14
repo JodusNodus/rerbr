@@ -13,6 +13,7 @@ use crate::collision::layout::CarCollision;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
+use crate::store::typed::CarTyped;
 use crate::store::{Object, Raw, Tabled, Value};
 
 crate::object! {
@@ -123,6 +124,10 @@ pub trait CoreFields: SolidWords {
     /// The collision state a step holds, for reading event solid ids. None on the image (the per-call path).
     fn collision(&self) -> Option<&CarCollision> {
         None
+    }
+    /// The setup pointer (`+0x34`) of the body at `body`: the held car's or wheel's captured one, else the image's.
+    fn body_def(&self, body: u32) -> u32 {
+        self.u32(body + 0x34)
     }
 }
 
@@ -245,12 +250,13 @@ pub struct CoreView<'a> {
     core: Option<&'a Core>,
     entities: Option<&'a Entities>,
     collision: Option<&'a CarCollision>,
+    car: Option<&'a CarTyped>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, entities: None, collision: None }
+        CoreView { mem, core, entities: None, collision: None, car: None }
     }
 
     /// The store with the entity table held too (none: the entities' words on the image).
@@ -261,6 +267,11 @@ impl<'a> CoreView<'a> {
     /// The store with the collision state held too (for event solid ids).
     pub fn with_collision(self, collision: Option<&'a CarCollision>) -> Self {
         CoreView { collision, ..self }
+    }
+
+    /// The store with the car held too: the setup pointers of its bodies ([`CoreFields::body_def`]).
+    pub fn with_car(self, car: Option<&'a CarTyped>) -> Self {
+        CoreView { car, ..self }
     }
 }
 
@@ -322,6 +333,11 @@ impl SolidWords for CoreView<'_> {
 }
 
 impl CoreFields for CoreView<'_> {
+    #[inline]
+    fn body_def(&self, body: u32) -> u32 {
+        self.car.and_then(|c| c.body_def(body)).unwrap_or_else(|| self.u32(body + 0x34))
+    }
+
     #[inline]
     fn core_field<T: Value>(&self, base: u32, slot: Slot<T>) -> T {
         self.core.and_then(|c| c.read(base, slot)).unwrap_or_else(|| T::load(self.mem, base + slot.at))

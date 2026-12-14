@@ -290,6 +290,14 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 - `store::typed::Typed`: `car: CarTyped` (`struts`, `vcu`, `drive`, `engine`, `tyres`, `wheels`, `own`, `collision`),
   `core` (one per world), `stage` (an `Arc`, one per loaded stage), `defs` (read only) and `solids` (with the hinged
   and mounted bodies' own words).
+- The car's constant pointer words (set by the boot's constructors and `UpdateA720`, never written by a step) are captured
+  once at boot into the subsystem that uses them, and step-time readers take them from there, not from the image:
+  `CarOwn::def` (`car+0x34`), `CarWheels::pointers` (`WheelPointers`: wheel `+0x34`, `+0x7f0`, `+0x7f4`, `+0xf10`, `+0xeb4`),
+  `DriveImage`/`EngineImage` (`def`, `damage`/`options`; `EngineView` serves the engine's pointer words), `StrutImage`
+  (`owner`, `owner_id`), `TyreImage`, `VcuImage`; `CarTyped::body_def` answers `+0x34` of the car and its wheels for the core.
+  Checked by logging every image read of these words over 400 steps of drive2/5 (a local experiment): only the frame
+  record's span reads (`frame_bytes`: the `car+0x470` wheel list and the words inside its spans) still read them; the boot
+  and the setup copies between steps (`seed.rs`, `copy_and_emit`) also stay on the image.
 - The bindings always run on it: a step lifts it when nothing is held, runs on it and leaves it held (stale); they
   reach it through `Host::typed()`. The stage is lifted once (`OnceLock`), the definitions every step (setup, respawn
   and restart write them between steps); neither is lowered.

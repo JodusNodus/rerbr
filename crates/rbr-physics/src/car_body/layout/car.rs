@@ -343,7 +343,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The car's setup (`CCar::CDef`) address: the pointer at +0x34.
     fn def_address(&self, car: u32) -> u32 {
-        self.u32(car + 0x34)
+        self.def_pointer(car)
     }
 
     /// The setup word at `def + 0x23c`, `SteeringRackRatio` (the value of the key's CReal at `+0x230`).
