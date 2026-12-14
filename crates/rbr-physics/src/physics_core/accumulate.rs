@@ -22,8 +22,7 @@ pub fn accumulate_forces<S: CoreStore>(store: &mut S, host: &mut impl AccumHost,
     let point = host.point(body, out);
     host.walk(temp, point, out);
     if let Some(force) = gravity_force(Vec4::load(store, out), store.inverse_mass(body)) {
-        force.store(store, out);
-        host.accumulate(body, out);
+        host.accumulate(body, force);
     }
     Some(())
 }
