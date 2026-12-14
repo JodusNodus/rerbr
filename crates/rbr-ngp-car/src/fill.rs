@@ -521,7 +521,9 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     }
     let want = Want::from_core(car)?;
     let peer = nearest_to(peers, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())?;
-    let source = car.clone();
+    // A twist-beam axle's beam is NGP's roll bar (`beam_as_bar`); the filled core keeps the beam and the bar apart.
+    let original_bars = [car.axles[0].anti_roll_bar, car.axles[1].anti_roll_bar];
+    let source = at_the_wheel(crate::beam_as_bar(car));
     let fresh = || {
         let files = peer.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
         PackEdit { files, report: FillReport::default() }
@@ -560,7 +562,17 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         .map(|k| (k.clone(), out.provenance.get(&k).cloned()))
         .collect();
     overlay(&mut out, &source);
+    for (a, bar) in original_bars.into_iter().enumerate() {
+        if source.axle_geometry[a].beam_torsional_stiffness.is_some() {
+            out.axles[a].anti_roll_bar = bar;
+        }
+    }
     mark(&mut out, &source, &report);
+    for (a, bar) in original_bars.into_iter().enumerate() {
+        if source.axle_geometry[a].beam_torsional_stiffness.is_some() && bar.is_none() {
+            out.provenance.remove(&format!("axles.{}.anti_roll_bar", ["front", "rear"][a]));
+        }
+    }
     for field in &stated {
         if out.provenance.contains_key(field) {
             out.provenance.insert(
@@ -582,6 +594,37 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     report.reference = peer.name.clone();
     *car = out;
     Ok(report)
+}
+
+/// The car with its strut rates at the wheel: the core's element rates over the corner's motion ratio squared (virtual
+/// work), the axle's bar over the axle's mean. The fill treats a source's rates as the wheel's (an AC car's motion ratio is
+/// 1, so they stand); a source with its own motion ratio gives NGP the same wheel rate this way.
+fn at_the_wheel(mut car: Car) -> Car {
+    let ratio = |w: usize| {
+        car.suspension[w].motion_ratio_at_init.filter(|r| r.is_finite() && *r > 0.2 && *r < 3.0).unwrap_or(1.0)
+    };
+    let ratios: [f64; 4] = std::array::from_fn(ratio);
+    for (w, c) in car.corners.iter_mut().enumerate() {
+        let k = 1.0 / (ratios[w] * ratios[w]);
+        for v in [
+            &mut c.spring_rate,
+            &mut c.bump_damping,
+            &mut c.rebound_damping,
+            &mut c.fast_bump_damping,
+            &mut c.fast_rebound_damping,
+            &mut c.helper_spring_rate,
+            &mut c.bump_stop_rate,
+            &mut c.bump_stop_damping,
+            &mut c.bump_stop_damping_rebound,
+        ] {
+            *v = v.map(|x| x * k);
+        }
+    }
+    for (a, axle) in car.axles.iter_mut().enumerate() {
+        let mr = (ratios[2 * a] + ratios[2 * a + 1]) / 2.0;
+        axle.anti_roll_bar = axle.anti_roll_bar.map(|x| x / (mr * mr));
+    }
+    car
 }
 
 /// The rate fields the source states (`strut_rates::FIELDS`).
@@ -1800,5 +1843,59 @@ mod adapter_tests {
         let mut car = Car::new("t");
         car.namespaces.insert(crate::NAMESPACE.into(), rbr_car_spec::car::Namespace::default());
         assert!(fill_ngp(&mut car, &[]).unwrap_err().contains("already has an ngp namespace"));
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    use rbr_car_spec::parts::SuspensionKind;
+
+    fn car(ratio: Option<f64>) -> Car {
+        let mut car = Car::new("t");
+        for w in 0..4 {
+            car.suspension[w].motion_ratio_at_init = ratio;
+            car.corners[w].spring_rate = Some(90000.0);
+            car.corners[w].bump_damping = Some(8000.0);
+            car.corners[w].bump_stop_rate = Some(80000.0);
+        }
+        car.axles[0].anti_roll_bar = Some(17000.0);
+        car
+    }
+
+    /// The core's rates are the element's: the fill's source states them at the wheel, `k / MR^2`, so NGP's strut at its
+    /// own ratio gives the same wheel rate.
+    #[test]
+    fn a_sources_element_rates_go_to_the_fill_at_the_wheel() {
+        let c = at_the_wheel(car(Some(1.2)));
+        assert!((c.corners[0].spring_rate.unwrap() - 90000.0 / 1.44).abs() < 1e-9);
+        assert!((c.corners[3].bump_damping.unwrap() - 8000.0 / 1.44).abs() < 1e-9);
+        assert!((c.corners[1].bump_stop_rate.unwrap() - 80000.0 / 1.44).abs() < 1e-9);
+        assert!((c.axles[0].anti_roll_bar.unwrap() - 17000.0 / 1.44).abs() < 1e-9);
+        assert_eq!(c.axles[1].anti_roll_bar, None);
+    }
+
+    /// A ratio of 1 (an AC car's rates are at the wheel) or none stated leaves the rates as they are.
+    #[test]
+    fn a_unit_or_missing_ratio_changes_nothing() {
+        for ratio in [Some(1.0), None] {
+            assert_eq!(at_the_wheel(car(ratio)), car(ratio));
+        }
+    }
+
+    /// The beam is the roll bar NGP's pack has: `K_t / track^2 x MR^2`, over a separate bar's rate; the core keeps the two apart.
+    #[test]
+    fn a_twist_beam_axle_is_ngps_roll_bar_in_the_export() {
+        let mut c = car(Some(1.18));
+        c.axle_geometry[1].kind = Some(SuspensionKind::TwistBeam);
+        c.axle_geometry[1].beam_torsional_stiffness = Some(20000.0);
+        c.axle_geometry[1].track = Some(1.422);
+        let bar = 20000.0 / (1.422 * 1.422) * 1.18 * 1.18;
+        let with = crate::beam_as_bar(&c);
+        assert!((with.axles[1].anti_roll_bar.unwrap() - bar).abs() < 1e-6);
+        assert_eq!(with.axles[0].anti_roll_bar, Some(17000.0), "the front keeps its bar");
+        assert_eq!(c.axles[1].anti_roll_bar, None, "the core is not changed");
+        c.axles[1].anti_roll_bar = Some(5000.0);
+        assert!((crate::beam_as_bar(&c).axles[1].anti_roll_bar.unwrap() - bar - 5000.0).abs() < 1e-6);
     }
 }

@@ -232,7 +232,7 @@
    "motion_ratio_at_init": 1.08
   },
   {
-   "kind": "other",
+   "kind": "twist_beam",
    "platform_height": 0.0,
    "at_init": {
     "hub": [
@@ -258,10 +258,21 @@
     "camber": -0.017453,
     "toe": 0.0
    },
-   "motion_ratio_at_init": 1.18
+   "motion_ratio_at_init": 1.18,
+   "lower_arm_pivot": [
+    0.42,
+    0.37,
+    0.27
+   ],
+   "lower_arm_axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower_arm_length": 0.42
   },
   {
-   "kind": "other",
+   "kind": "twist_beam",
    "platform_height": 0.0,
    "at_init": {
     "hub": [
@@ -287,7 +298,18 @@
     "camber": -0.017453,
     "toe": 0.0
    },
-   "motion_ratio_at_init": 1.18
+   "motion_ratio_at_init": 1.18,
+   "lower_arm_pivot": [
+    0.42,
+    -0.37,
+    0.27
+   ],
+   "lower_arm_axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower_arm_length": 0.42
   }
  ],
  "axles": [
@@ -296,7 +318,6 @@
    "static_camber_deg": -1.0
   },
   {
-   "anti_roll_bar": 13771.9,
    "static_camber_deg": -1.0
   }
  ],
@@ -323,9 +344,15 @@
    "track": 1.427
   },
   {
-   "kind": "other",
+   "kind": "twist_beam",
    "kind_name": "torsion-beam (twist) axle with trailing arms, strut-type spring/damper, anti-roll bar",
-   "track": 1.422
+   "track": 1.422,
+   "beam_torsional_stiffness": 20000.0,
+   "beam_shear_centre": [
+    0.1,
+    0.0,
+    0.22
+   ]
   }
  ],
  "variants": {
@@ -494,7 +521,6 @@
     "corners.RR.rebound_damping": 6303.5,
     "corners.RR.spring_free_strut_length": 0.41468,
     "axles.front.anti_roll_bar": 6873.5,
-    "axles.rear.anti_roll_bar": 5508.8,
     "axles.front.static_camber_deg": -0.5,
     "axles.rear.static_camber_deg": -0.5
    }
@@ -503,7 +529,9 @@
  "provenance": {
   "aero.drag_coefficient": "published",
   "aero.frontal_area": "guess",
-  "axles.*.anti_roll_bar": "guess",
+  "axle_geometry.*.beam_shear_centre": "guess",
+ "axle_geometry.*.beam_torsional_stiffness": "guess",
+ "axles.*.anti_roll_bar": "guess",
   "brakes.disc_radius": "published",
   "brakes.max_pressure": "guess",
   "brakes.pad_friction": "guess",

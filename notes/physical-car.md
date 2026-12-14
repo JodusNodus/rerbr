@@ -513,6 +513,30 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   7.4-7.7: loose-v1's berm, which NGP's tyre has not), distance 76-78 → 46.5-48.3 m (NGP 50.4-52.2); threshold
   braking 6.4-7.7 → 7.3-7.8 m/s² (NGP 6.6-7.2).
 
+## Twist-beam axle (`physics/golf-three-modes`)
+
+`SuspensionKind::TwistBeam` (`rbr-car-spec` `parts.rs`): trailing arms joined by a torsion beam, as the Golf II's rear. The spec says it
+with `suspension[w].kind = twist_beam`, the arm's pivot axis in `lower_arm_pivot` and `lower_arm_axis` (the line through the two
+bushes), and per axle `axle_geometry[a].beam_torsional_stiffness` (N m/rad, the beam alone) and `beam_shear_centre` (a point on the
+shear-centre line, parallel to the pivot axis). Sources: Heissing and Ersoy, *Chassis Handbook* (the twist-beam axle, roll steer from
+the shear-centre height), Milliken and Milliken, *Race Car Vehicle Dynamics* ch. 19 (the beam's shear centre); the library has no
+twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover the kind). `Kinematics::twist_beam` (`kinematics.rs`):
+- Each wheel centre moves on an arc about its pivot axis (the rise fixes the angle; the spin axis turns with the arm), J from a central
+  difference, in the table's travel scaled to the element by `motion_ratio_at_init` as the strut's.
+- Parallel bump turns both arms alike and twists nothing. Roll twists the beam by the arms' angle difference: its torsional stiffness is a
+  bar at the wheels, `K_t / track^2 x MR^2` N/m of element-travel difference (`build.rs`, added to a separate `anti_roll_bar`).
+- Roll steer: the end sections turn by half the angle difference each way about the shear-centre line, the wheel centres shift along the
+  car opposite ways by `(difference/2) x (height over that line)`, and the rigid beam yaws by `-(shift_left - shift_right) / track`;
+  that yaw is applied to both spin axes (the centres' small shift is not applied). Zero with the line at the centres' height, flipping
+  sign across it, linear in the travel difference. The table's second argument is the other wheel's travel (`Car::kin_arg`: the previous
+  step's for the probe, the current for the pose); a strut or straight table reads a rack there.
+- Tests (`kinematics.rs`): arc about the pivot (radius and rise), parallel bump gives no roll steer and mirrored sides, roll gives one axle
+  yaw from both wheels and flips with the roll, vanishes at the centres' height and flips across it, single-wheel bump equals the same
+  difference as a roll and is linear, J against a finite difference; `tests/golf_spec.rs` builds the Golf's rear as a twist beam.
+- Not modelled: the bushes' plan-view angle, the beam's camber change in single-wheel bump beyond the arc's, compliance.
+- Golf II values (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
+  (20 kN m/rad, G); the gravel variant no longer has its own rear bar (a beam does not change with the surface).
+
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
 A surface file's restated mass, centre of gravity, inertia and per-corner unsprung mass are now its

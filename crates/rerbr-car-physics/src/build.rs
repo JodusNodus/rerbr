@@ -6,7 +6,7 @@ use crate::aero::Aero;
 use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
-use crate::kinematics::{Kinematics, StrutPoints};
+use crate::kinematics::{BeamPoints, Kinematics, StrutPoints};
 use crate::suspension::Corner;
 use crate::BuildOptions;
 use glam::{DVec3, Vec3};
@@ -108,13 +108,22 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // to the wheel (`motion_ratio_at_init`), which for an NGP pack is the linkage's own (the centre's rise per
         // metre of strut travel, within the derivation's 10 mm difference) and for AC's rates at the wheel is 1.
         let stated = spec.suspension[i].motion_ratio_at_init.filter(|r| *r > 0.2 && *r < 3.0);
-        let kin = strut_points(spec, i, centre, spin)
-            .and_then(|p| {
-                let kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
-                let Some(ratio) = stated else { return Some(kin) };
-                let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
-                let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+        let beam = beam_points(spec, i, centre, spin).and_then(|p| {
+            let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
+            let Some(ratio) = stated else { return Some(kin) };
+            let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+            let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+            Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
+        });
+        let kin = beam
+            .or_else(|| {
+                strut_points(spec, i, centre, spin).and_then(|p| {
+                    let kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                    let Some(ratio) = stated else { return Some(kin) };
+                    let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+                    let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+                    Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+                })
             })
             .unwrap_or_else(|| {
                 Kinematics::straight(
@@ -179,7 +188,20 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
     let roll_stiffness =
         if loose { defaults::ANTI_ROLL_STIFFNESS_GRAVEL } else { defaults::ANTI_ROLL_STIFFNESS_TARMAC };
     let anti_roll_bars: [f32; 2] = std::array::from_fn(|a| {
-        spec.axles[a].anti_roll_bar.map(|v| v as f32).unwrap_or_else(|| {
+        // A twist-beam axle's beam adds its torsional stiffness as a bar at the wheels: `K_t / t^2` through the
+        // sides' motion ratio, whatever a separate bar adds.
+        let (l, r) = (corners[2 * a].kin.at(0.0, 0.0), corners[2 * a + 1].kin.at(0.0, 0.0));
+        let track = (l.centre.y - r.centre.y).abs().max(0.5);
+        let mr = 0.5 * (l.j.z + r.j.z);
+        let beam = if corners[2 * a].kin.is_twist_beam() {
+            spec.axle_geometry[a].beam_torsional_stiffness.map_or(0.0, |k| k as f32 / (track * track) * mr * mr)
+        } else {
+            0.0
+        };
+        beam + spec.axles[a].anti_roll_bar.map(|v| v as f32).unwrap_or_else(|| {
+            if beam > 0.0 {
+                return 0.0;
+            }
             let (l, r) = (corners[2 * a].kin.at(0.0, 0.0), corners[2 * a + 1].kin.at(0.0, 0.0));
             let track = (l.centre.y - r.centre.y).abs().max(0.5);
             let mr = 0.5 * (l.j.z + r.j.z);
@@ -235,6 +257,23 @@ fn strut_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<
         ball_joint: v(pose.lower_ball_joint?),
         slide_axis: v(pose.strut_slide_axis?),
         rod_outer: v(pose.tie_rod_outer?),
+        centre,
+        spin_axis: spin,
+    })
+}
+
+/// A twist-beam corner's points from the core: the trailing arm's pivot axis (`lower_arm_pivot`, `lower_arm_axis`) and
+/// the axle's shear-centre line. `None` for a corner the core does not describe as a twist-beam arm that far.
+fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<BeamPoints> {
+    let s = &spec.suspension[i];
+    if s.kind? != rbr_car_spec::parts::SuspensionKind::TwistBeam {
+        return None;
+    }
+    let v = |p: [f64; 3]| DVec3::from_array(p);
+    Some(BeamPoints {
+        arm_pivot: v(s.lower_arm_pivot?),
+        arm_axis: v(s.lower_arm_axis?).normalize(),
+        shear_centre: v(spec.axle_geometry[i / 2].beam_shear_centre?),
         centre,
         spin_axis: spin,
     })

@@ -43,3 +43,14 @@ fn accelerates_on_tarmac() {
     eprintln!("Golf 0-100 {:?} s, 0-60 {:?}", report.t100, report.t60);
     assert!(report.finite && report.t100.is_some());
 }
+
+#[test]
+fn the_rear_is_a_twist_beam_with_the_beam_as_its_roll_bar() {
+    let car = rerbr_car_physics::build(&spec()).expect("builds");
+    for w in [2, 3] {
+        assert_eq!(car.kinematics(w).source, rerbr_car_physics::kinematics::Source::TwistBeam, "wheel {w}");
+    }
+    for w in [0, 1] {
+        assert_ne!(car.kinematics(w).source, rerbr_car_physics::kinematics::Source::TwistBeam, "wheel {w}");
+    }
+}
