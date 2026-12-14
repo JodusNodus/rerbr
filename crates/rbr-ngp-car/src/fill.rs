@@ -562,14 +562,14 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         .map(|k| (k.clone(), out.provenance.get(&k).cloned()))
         .collect();
     overlay(&mut out, &source);
-    for a in 0..2 {
+    for (a, bar) in original_bars.into_iter().enumerate() {
         if source.axle_geometry[a].beam_torsional_stiffness.is_some() {
-            out.axles[a].anti_roll_bar = original_bars[a];
+            out.axles[a].anti_roll_bar = bar;
         }
     }
     mark(&mut out, &source, &report);
-    for a in 0..2 {
-        if source.axle_geometry[a].beam_torsional_stiffness.is_some() && original_bars[a].is_none() {
+    for (a, bar) in original_bars.into_iter().enumerate() {
+        if source.axle_geometry[a].beam_torsional_stiffness.is_some() && bar.is_none() {
             out.provenance.remove(&format!("axles.{}.anti_roll_bar", ["front", "rear"][a]));
         }
     }
