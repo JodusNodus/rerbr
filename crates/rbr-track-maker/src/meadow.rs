@@ -146,6 +146,19 @@ impl Cover {
         }
     }
 
+    /// Blocks the texels in `rect` (`[west, south, east, north]`) whose middle `inside` holds: a crowd's trodden ground.
+    pub fn block_where(&mut self, rect: [f64; 4], inside: &dyn Fn(f64, f64) -> bool) {
+        let texel = |v: f64, k: usize| (((v - self.corner[k]) / TEXEL).floor().max(0.) as usize).min(self.size[k]);
+        for ty in texel(rect[1], 1)..(texel(rect[3], 1) + 1).min(self.size[1]) {
+            for tx in texel(rect[0], 0)..(texel(rect[2], 0) + 1).min(self.size[0]) {
+                let c = [self.corner[0] + (tx as f64 + 0.5) * TEXEL, self.corner[1] + (ty as f64 + 0.5) * TEXEL];
+                if inside(c[0], c[1]) {
+                    self.blocked[ty * self.size[0] + tx] = true;
+                }
+            }
+        }
+    }
+
     /// Sets the roadside's sward from `cells` (south-west corner, size in metres, sward), as `crate::sward::Map::cells`
     /// gives them: [`Cover::png`] classes the grass there by the kind in place of the distance off the strip.
     pub fn sward_cells(&mut self, cells: impl Iterator<Item = ([f64; 2], f64, crate::sward::Side)>) {
@@ -1269,6 +1282,18 @@ mod tests {
         reader.next_frame(&mut texels).unwrap();
         assert_eq!(texels, [255, 255, 255, 255, 0, 0, 0, 0].repeat(8));
         assert_eq!(cover.rect(), [0., 0., 4., 4.]);
+    }
+
+    #[test]
+    fn a_crowds_trodden_ground_is_blocked_inside_its_rectangle_only() {
+        let mut cover = Cover::new([0., 0., 20., 20.]);
+        // A disc of 2 m about (10, 10), asked over a rectangle reaching past the cover's corner.
+        cover.block_where([7., 7., 30., 13.], &|e, n| (e - 10.).hypot(n - 10.) < 2.);
+        let at = |c: &Cover, e: f64, n: f64| c.blocked[(n / TEXEL) as usize * c.size[0] + (e / TEXEL) as usize];
+        assert!(at(&cover, 10., 10.) && at(&cover, 11.4, 10.) && !at(&cover, 12.3, 10.) && !at(&cover, 5., 10.));
+        // Outside the rectangle nothing, whatever `inside` says.
+        cover.block_where([0., 0., 1., 1.], &|_, _| true);
+        assert!(at(&cover, 0.2, 0.2) && !at(&cover, 1.8, 1.8));
     }
 
     #[test]

@@ -3683,6 +3683,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             // Nor on a hand patch of gravel or dirt.
             meadow.block_faces(&cover[0], 0.3);
             meadow.block_faces(&cover[1], 0.3);
+            // Nor where a crowd stands: the people trod it down (they stood knee-deep in it).
+            for crowd in input.edits.map_or(&[][..], |a| &a.edits.props[..]) {
+                if let Some(rect) = crate::rallyauto::trodden_box(crowd) {
+                    meadow.block_where(rect, &|e, n| crate::rallyauto::trodden_by(crowd, [e, n]));
+                }
+            }
             // Rank grass along the hedges and walls, and under a fence's wire.
             let (fences, others): (Vec<_>, Vec<_>) = barrier_ways
                 .iter()
@@ -4322,7 +4328,12 @@ fn write(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
             bridge: &|e, n| bridge_lines.iter().any(|(line, half)| yards::distance(line, [e, n]) < half + 3.),
         };
         let mut tufts = crate::grass::place(&grass_stations, &cx);
-        let gone = |e: f64, n: f64| input.edits.is_some_and(|a| a.edits.drops(rbr_stage_edits::Class::Grass, e, n));
+        // The edits' discs, and the ground the crowds trod down.
+        let gone = |e: f64, n: f64| {
+            input.edits.is_some_and(|a| {
+                a.edits.drops(rbr_stage_edits::Class::Grass, e, n) || crate::rallyauto::trodden(&a.edits.props, [e, n])
+            })
+        };
         let before = tufts.len();
         tufts.retain(|t| !gone(t.position[0], t.position[1]));
         grass_dropped += before - tufts.len();

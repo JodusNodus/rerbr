@@ -464,15 +464,28 @@ const TRODDEN: f64 = 0.8;
 /// Whether `p` lies on the ground a crowd of `props` stands on (its footprint and [`TRODDEN`] round it): the
 /// undergrowth there is trodden down so the people can stand (the woods' banks were too full of it for any).
 pub fn trodden(props: &[Prop], p: [f64; 2]) -> bool {
-    props.iter().any(|q| {
-        let Kind::Model { id, .. } = &q.kind else { return false };
-        let Some(item @ crate::rally::Item::Crowd(_)) = crate::rally::Item::parse(id) else { return false };
-        let [across, along] = item.half_extent();
-        let yaw = q.yaw.to_radians();
-        let f = [yaw.sin(), yaw.cos()];
-        let v = [p[0] - q.e, p[1] - q.n];
-        (v[0] * f[1] - v[1] * f[0]).abs() <= across + TRODDEN && (v[0] * f[0] + v[1] * f[1]).abs() <= along + TRODDEN
-    })
+    props.iter().any(|q| trodden_by(q, p))
+}
+
+/// Where `crowd` (a crowd prop, anything else treads nothing) treads, as a rectangle `[west, south, east, north]` that
+/// holds its [`trodden`] ground.
+pub fn trodden_box(crowd: &Prop) -> Option<[f64; 4]> {
+    let Kind::Model { id, .. } = &crowd.kind else { return None };
+    let Some(item @ crate::rally::Item::Crowd(_)) = crate::rally::Item::parse(id) else { return None };
+    let [across, along] = item.half_extent();
+    let r = (across + TRODDEN).hypot(along + TRODDEN);
+    Some([crowd.e - r, crowd.n - r, crowd.e + r, crowd.n + r])
+}
+
+/// Whether `p` lies in the ground `q` treads ([`trodden`]).
+pub fn trodden_by(q: &Prop, p: [f64; 2]) -> bool {
+    let Kind::Model { id, .. } = &q.kind else { return false };
+    let Some(item @ crate::rally::Item::Crowd(_)) = crate::rally::Item::parse(id) else { return false };
+    let [across, along] = item.half_extent();
+    let yaw = q.yaw.to_radians();
+    let f = [yaw.sin(), yaw.cos()];
+    let v = [p[0] - q.e, p[1] - q.n];
+    (v[0] * f[1] - v[1] * f[0]).abs() <= across + TRODDEN && (v[0] * f[0] + v[1] * f[1]).abs() <= along + TRODDEN
 }
 
 #[cfg(test)]
@@ -604,6 +617,10 @@ mod tests {
         assert!(trodden(&props, [3.2, 10.]) && trodden(&props, [0., 12.2]));
         assert!(!trodden(&props, [3.4, 10.]) && !trodden(&props, [0., 12.4]));
         assert!(!trodden(&[rally("marshal", [0., 10.], [0., -1.])], [0., 10.]));
+        // Its box holds the trodden ground, a marshal has none.
+        let b = trodden_box(&props[0]).unwrap();
+        assert!(b[0] <= -3.3 && b[2] >= 3.3 && b[1] <= 7.7 && b[3] >= 12.3, "{b:?}");
+        assert!(trodden_box(&rally("marshal", [0., 10.], [0., -1.])).is_none());
     }
 
     #[test]
