@@ -3,8 +3,6 @@
 use super::typed::slot;
 use super::WheelStore;
 
-use super::fields::STRUT_LENGTH;
-
 /// A wheel's strut figures in the image's units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelStrut {
@@ -19,7 +17,7 @@ pub struct WheelStrut {
 /// The strut figures of `wheel`.
 pub fn wheel_strut<S: WheelStore>(store: &S, wheel: u32) -> WheelStrut {
     WheelStrut {
-        deflection: store.f32(wheel + STRUT_LENGTH),
+        deflection: store.get(wheel, slot::strut_length),
         rollbar: store.get(wheel, slot::roll_bar_force),
         spring: store.get(wheel, slot::spring_force),
         damper: store.get(wheel, slot::damper_force),

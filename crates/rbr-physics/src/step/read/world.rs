@@ -82,6 +82,11 @@ pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
     crate::step::runner::time_keeper(runner.unheld_image())
 }
 
+/// The physics clock after the step: the held core's.
+pub fn clock(runner: &Runner) -> f64 {
+    runner.with_held(|held| held.expect("a booted run holds its typed state").core.clock())
+}
+
 /// The load budget: NGP's when the image holds its runtime, else 1.02's.
 pub fn load_substeps(runner: &Runner) -> u32 {
     match runner.unheld_image().ngp_runtime() {

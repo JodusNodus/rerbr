@@ -2,12 +2,13 @@
 //! `E39` matrix helpers.
 
 use super::drive_objects::{DriveObjects, Lane};
+use super::drive_typed::{DriveView, Part};
 use crate::engine_driveline::mat4;
-use crate::engine_driveline::store::{DriveStore, Part};
 use crate::math::le_or_unordered;
 use crate::mem::Mem;
 use crate::ntweak::DIRTY;
 use crate::stage::store::StageStore;
+use crate::store::Raw;
 use crate::vcu::locks::lock_output;
 
 /// The lanes `E39_ClearLanes` clears, from its `this`.
@@ -24,7 +25,7 @@ pub fn clear_lanes(mem: &mut Mem, this: u32) {
 }
 
 /// `E39_ClearLanes` on a drive's scratch member ([`DRIVE_SCRATCH`]): its lanes are the throttle and the clutch slip.
-pub fn clear_drive_lanes<S: DriveStore>(store: &mut S) {
+pub fn clear_drive_lanes(store: &mut DriveView) {
     let mut lanes = store.lanes();
     lanes.throttle_in = Lane { dirty: 1, value: 0.0 };
     lanes.clutch_slip = Lane { dirty: 1, value: 0.0 };
@@ -40,20 +41,20 @@ pub fn distance_at<S: StageStore + ?Sized>(line: &S, x: f32) -> Option<f32> {
 
 /// `CDrive::M6DB0` (0x506db0): wheel `a`'s previous force, the float at `+0x64` of block `a` (0xc8 bytes) of the state at
 /// `this+8` (`WheelBlock::prev_force`'s value), for any `a`.
-pub fn wheel_prev_force<S: DriveStore>(store: &S, a: u32) -> f32 {
+pub fn wheel_prev_force(store: &DriveView, a: u32) -> f32 {
     f32::from_bits(store.word(Part::State, a.wrapping_mul(0xc8).wrapping_add(0x64)))
 }
 
 /// `CDrive::M6DD0` (0x506dd0): wheel `a`'s slip, the float at `+0x54` of block `a` (0xc8 bytes) of the state at `this+8`
 /// (`WheelBlock::slip`'s value), for any `a`.
-pub fn wheel_slip<S: DriveStore>(store: &S, a: u32) -> f32 {
+pub fn wheel_slip(store: &DriveView, a: u32) -> f32 {
     f32::from_bits(store.word(Part::State, a.wrapping_mul(0xc8).wrapping_add(0x54)))
 }
 
 /// `CDrive::SetTwo` (0x5043c0): wheel `a`'s offset and bias (`DriveOwn::wheel_offset`, `wheel_bias`): sets the `+0xc`
 /// of the two sub-objects at `this + a * 0x10 + 0xe8` (to `x`) and `this + a * 0x10 + 0x128` (to `y`), each dirtied
 /// first, for any `a`. Returns the eax the original leaves (`a * 0x10`).
-pub fn set_wheel_offset_and_bias<S: DriveStore>(store: &mut S, a: u32, x: f32, y: f32) -> u32 {
+pub fn set_wheel_offset_and_bias(store: &mut DriveView, a: u32, x: f32, y: f32) -> u32 {
     let base = a.wrapping_mul(0x10);
     for (at, v) in [(base.wrapping_add(0xe8), x), (base.wrapping_add(0x128), y)] {
         store.set_word(Part::Drive, at.wrapping_add(DIRTY), 1);
@@ -67,7 +68,7 @@ pub fn set_wheel_offset_and_bias<S: DriveStore>(store: &mut S, a: u32, x: f32, y
 /// at `+0xc` and the maximum torque at `+0x58` of def entry `a` (0x60 bytes at `this+4`). It is enabled when the word
 /// at `[this+0x170]+0x90` is nonzero; otherwise the lock is 0. Returns the eax the original leaves: the state pointer
 /// when disabled, `a * 0x60` when enabled.
-pub fn set_diff_lock<S: DriveStore>(store: &mut S, a: u32, value: f32) -> u32 {
+pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
     let objects = store.objects();
     let rec = a.wrapping_mul(0x14);
     if store.u32(objects.damage.wrapping_add(0x90)) == 0 {
@@ -82,36 +83,23 @@ pub fn set_diff_lock<S: DriveStore>(store: &mut S, a: u32, value: f32) -> u32 {
 
 /// `CDrive::Test4840` (0x504840): 1 when the drive's gate holds, else 0 (name ours). It counts the gear scales from the second
 /// (the words at worker `+0x48`, indices 2 up to the gear count at def `+0x654`) above 0.2 (0x72f428). With a count,
-/// the worker's enable word (`+0x78`) must be set, and then either the car's engine is on (`SimE980` of the car at the
-/// state's `+0x580`, plus `+0x690`) or 0.5 (0x795e18) is not above the speed term (`+0x8c`) and the ready word (`+0x7c`)
+/// the worker's enable word (`+0x78`) must be set, and then either the car's engine is on (`SimE980` of `car` (the
+/// car at the state's `+0x580`, passed by the caller), plus `+0x690`) or 0.5 (0x795e18) is not above the speed term (`+0x8c`) and the ready word (`+0x7c`)
 /// is set. Last, 0.2 must not be above the torque gain (`+0x84`), a NaN gain counting as not above. `engine_on` is
 /// `SimE980` on the engine at its address (the caller's store of the engine).
-pub fn drive_gate(mem: &Mem, this: u32, engine_on: impl FnOnce(u32) -> bool) -> u32 {
-    let objects = DriveObjects::at(mem, this);
+pub fn drive_gate(mem: &Mem, objects: DriveObjects, car: u32, engine_on: impl FnOnce(u32) -> bool) -> u32 {
     let worker = objects.damage;
     let count = mem.u32(objects.def + 0x654);
     let above = (2..count).filter(|&i| mem.f32(worker + 0x48 + 4 * i) > 0.2).count();
     if above == 0 || mem.u32(worker + 0x78) == 0 {
         return 0;
     }
-    let engine = mem.u32(objects.state + 0x580) + 0x690;
+    let engine = car + 0x690;
     let engine_on = engine_on(engine);
     if !engine_on && (0.5 > mem.f32(worker + 0x8c) || mem.u32(worker + 0x7c) == 0) {
         return 0;
     }
     u32::from(le_or_unordered(0.2, mem.f32(worker + 0x84)))
-}
-
-/// `E39_MgrD` (0x502400, name ours): the matrix at `m` (its four columns, 16 bytes each) times the vector at `v`,
-/// `out = c0 * v.x + c1 * v.y + c2 * v.z + c3 * v.w` lane by lane in the asm's order. Returns eax, the output pointer.
-pub fn mat4_mul_vec4(mem: &mut Mem, m: u32, v: u32, out: u32) -> u32 {
-    let c: [[f32; 4]; 4] = std::array::from_fn(|k| mem.f32s(m + 0x10 * k as u32));
-    let s: [f32; 4] = mem.f32s(v);
-    let lanes: [f32; 4] = std::array::from_fn(|i| c[0][i] * s[0] + c[1][i] * s[1] + c[2][i] * s[2] + c[3][i] * s[3]);
-    for (i, lane) in lanes.into_iter().enumerate() {
-        mem.set_f32(out + 4 * i as u32, lane);
-    }
-    out
 }
 
 /// `E39_Step4990` (0x504990, name ours): the matrix at `obj` (16 floats) through `mat4::inverse_transposed` into `out`. The

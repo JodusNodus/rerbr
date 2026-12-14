@@ -53,7 +53,8 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
 ## How NGP changes the exe
 
 - Repointed constants are fixed (NGP `.rdata`, `0x1014fbxx`) or state (`.data`, `0x10171xxx`-`0x101767xx`: per-car
-  init values, per-step atmosphere). Rust adapters read those data words directly.
+  init values, per-step atmosphere). The 33 per-car init floats the step reads are held typed after boot
+  (`address::CarTuning`, `notes/physics.md` "Per subsystem"); the atmosphere words, the drag factor and the tables stay on the image.
 - `.rdata`: `CBase::Parse` replaced in 8 `NTweak` vtables (key parsers); no physics vtable slot changes
   (`StepForward`'s `0x73f994` untouched, the harness hook coexists).
 - NGP reaches the original through `0x101109d0` (exe VA -> pristine code). Its trampolines and emit wrappers run

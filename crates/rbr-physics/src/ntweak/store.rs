@@ -6,14 +6,8 @@ use crate::store::Raw;
 pub trait TweakStore: Raw {
     /// The word at `at`: a member's value, as the walk sees it before its own stores.
     fn word(&self, at: u32) -> u32;
-    /// The dispatch-table word of the tweak or object at `at`.
+    /// The table word of the member at `at`, by which the walk tells the type of a member the key tables do not.
     fn vtable(&self, at: u32) -> u32;
-    /// The parse entry of `table`, by which the walk tells the members apart.
-    fn reader(&self, vtable: u32) -> u32;
-    /// The object's inner-group entry, which takes the walk's inner groups.
-    fn inner_group_entry(&self, object: u32) -> u32;
-    /// The names of the bits of the bit-field class whose dispatch table is `vtable`, or `None` for a class not ported.
-    fn bit_names(&self, vtable: u32) -> Option<Vec<String>>;
     /// The dirty flag of the tweak header at `at`.
     fn store_dirty(&mut self, at: u32, value: u32);
 }

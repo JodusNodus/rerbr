@@ -17,7 +17,7 @@ mod scratch_ctor;
 mod typed;
 
 pub use crate::tyre::slip::ContactAxes;
-pub use built::{inner_air_temperature, is_built};
+pub use built::is_built;
 pub use construct::{
     construct_def, construct_options, construct_setup, construct_state, construct_tyre_type, copy_def_from,
     copy_setup_into_def, def_axes, set_setup_type, SetupCopies,
@@ -30,9 +30,9 @@ pub use frame_inputs::{
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
 pub use kernels::{
-    clear_eight_floats, emit_noise, load_def_pointer, load_material, load_name_object, load_segment, load_step,
-    load_step_flag, noise_signal, read_table, scaled_sum, store_material, store_output_block, store_segment,
-    store_step, store_surface_friction, store_wear_table, word_at, StepArgs, StepOut, StepPtrs,
+    clear_eight_floats, emit_noise, load_def_pointer, load_material, load_segment, load_step, load_step_flag,
+    noise_signal, read_table, scaled_sum, store_material, store_output_block, store_segment, store_step,
+    store_surface_friction, store_wear_table, word_at, StepArgs, StepOut, StepPtrs,
 };
 pub use objects::ScratchObj;
 pub use scratch_ctor::{construct_scratch, init_scratch, SCRATCH_SIZE};

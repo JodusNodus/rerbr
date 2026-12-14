@@ -6,7 +6,8 @@ use super::fields::{
     BLOCK_DIFF, CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF,
     DEF_AXIS_INCLINATION, DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE,
     DEF_MAX_DEFORM_SIDE, DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, RAY_HIT,
-    RAY_NORMAL, RAY_OFFSET, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WORLD_DEF, XFORM_CAR,
+    RAY_NORMAL, RAY_OFFSET, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF,
+    XFORM_CAR,
 };
 use super::refresh_pose::{
     DEBUG_GLOBAL, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT,
@@ -105,6 +106,10 @@ pub trait WheelStore: Raw {
     /// A vector of the CDef at `off` (`DEF_*`).
     fn load_def_vec(&self, this: u32, off: u32) -> Vec4 {
         self.def_vec4(self.load_def(this), off)
+    }
+    /// The wheel's index (`this+0xeb4`).
+    fn load_index(&self, this: u32) -> u32 {
+        self.u32(this + WHEEL_INDEX)
     }
     /// The damage record pointer (`this+0x7f0`).
     fn load_damage(&self, this: u32) -> u32 {

@@ -135,9 +135,20 @@ fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
 }
 
 /// Captures the tyre lab's raw footprints. Unlike the text probe, this needs every byte, including headers and
-/// unused words, so it lowers the held state before copying the ranges. It never changes simulation values.
+/// unused words, so it lowers the held state before copying the ranges (the tyres and the wheels explicitly: a
+/// step no longer lowers them with the rest). It never changes simulation values. The one documented exception to
+/// their retirement: the lowering and the reads run behind the gate (`Runner::frame_record_image`), since the gate
+/// would panic at the retired words this developer capture exists to record whole.
 pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
-    let mem = runner.image();
+    let _ = runner.image();
+    let mut mem = runner.frame_record_image().clone();
+    runner.with_held(|held| {
+        if let Some(t) = held {
+            t.car.tyres.borrow().lower(&mut mem);
+            t.car.wheels.lower(&mut mem);
+        }
+    });
+    let mem = &mem;
     let car = try_u32(mem, CAR_PTR).ok_or("the car's pointer is unmapped")?;
     let mut bytes = Vec::new();
     let mut wheels = [TyreProbeImageWheel::default(); 4];

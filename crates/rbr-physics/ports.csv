@@ -11,7 +11,6 @@ addr,module,rust_item
 0x46a530,stage/layout/files.rs,stage::layout::files::load_drive_line
 0x46e300,stage/layout/meshes.rs,stage::layout::meshes::load_collision_meshes
 0x46ed20,stage/layout/files.rs,stage::layout::files::load_trk
-0x473a70,ntweak/layout/parse.rs,ntweak::layout::parse::stack_alloc
 0x473b30,math/vec.rs,math::vec::length3
 0x473c90,math/vec.rs,math::vec::lerp
 0x473cd0,math/vec.rs,math::vec::scale
@@ -313,11 +312,11 @@ addr,module,rust_item
 0x4ffc60,stage/layout/files.rs,stage::layout::files::load_col
 0x501d90,physics_core/layout/physics_ctor.rs,physics_core::layout::physics_ctor::def_manager
 0x501ef0,load/layout/files.rs,load::layout::files::define
-0x501fa0,engine_driveline/layout/mem_store.rs,engine_driveline::layout::mem_store::table_manager_word
-0x501fb0,engine_driveline/layout/mem_store.rs,engine_driveline::layout::mem_store::table_manager_entry
+0x501fa0,engine_driveline/store.rs,engine_driveline::store::table_manager_word
+0x501fb0,engine_driveline/store.rs,engine_driveline::store::table_manager_entry
 0x502060,engine_driveline/layout/drive_calls.rs,engine_driveline::layout::drive_calls::table_entry_field_at
 0x502070,physics_core/layout/notify.rs,physics_core::layout::notify::create_entity
-0x502400,engine_driveline/layout/drive_calls.rs,engine_driveline::layout::drive_calls::mat4_mul_vec4
+0x502400,engine_driveline/layout/car.rs,engine_driveline::layout::car::mat_vec
 0x502c00,engine_driveline/layout/drive_calls.rs,engine_driveline::layout::drive_calls::clear_lanes
 0x503870,engine_driveline/drive_worker.rs,engine_driveline::drive_worker::free_wheel_step
 0x503ad0,engine_driveline/layout/construct.rs,engine_driveline::layout::construct::construct_drive_part
@@ -625,7 +624,6 @@ addr,module,rust_item
 0x52d960,ntweak/layout/mod.rs,ntweak::layout::clear_unsigned_value
 0x52da40,spring_damper/layout.rs,spring_damper::layout::set_fade_pointer
 0x52da50,spring_damper/layout.rs,spring_damper::layout::construct_state
-0x52db10,tyre/layout/kernels.rs,tyre::layout::kernels::load_name_object
 0x52dbd0,spring_damper/layout.rs,spring_damper::layout::apply_setup
 0x52dd70,spring_damper/strut.rs,spring_damper::strut::update_forces
 0x52df20,spring_damper/layout.rs,spring_damper::layout::construct_controller
@@ -648,10 +646,8 @@ addr,module,rust_item
 0x52e6d0,spring_damper/layout.rs,spring_damper::layout::relax
 0x52e760,spring_damper/layout.rs,spring_damper::layout::solve
 0x52e8a0,spring_damper/layout.rs,spring_damper::layout::force
-0x52ec80,ntweak/layout/parse.rs,ntweak::layout::parse::tokenize
 0x52f090,ntweak/layout/mod.rs,ntweak::layout::construct_base
 0x52f0b0,ntweak/layout/mod.rs,ntweak::layout::name_or_null
-0x52f0c0,ntweak/layout/parse.rs,ntweak::layout::parse::parse
 0x52f450,ntweak/layout/mod.rs,ntweak::layout::set_dirty
 0x52f930,ntweak/plan.rs,ntweak::plan::bit_field
 0x52fea0,ntweak/layout/mod.rs,ntweak::layout::construct_real

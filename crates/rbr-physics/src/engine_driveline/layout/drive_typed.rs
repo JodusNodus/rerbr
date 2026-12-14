@@ -2,9 +2,10 @@
 //! words; [`DriveStateObj`], its state's; [`WheelObj`], each wheel's block of the state), where they live
 //! ([`DriveImage`]) with their lift and lower, the car's drive in typed storage ([`CarDrive`]), its store
 //! ([`DriveView`]; [`with_drive`] per call). The definition, the damage handler's block (its
-//! functors write it too) and the pointers stay in the image, read per call; so do the state's car and the wheel
-//! worker's matrix words (the step matrix and vector, the solution), which it writes there for the original's
-//! `E39_MatVec`. The records the ports take ([`DriveWorker`], [`CurveState`], ...) are views of these words: a word two
+//! functors write it too) and the pointers stay in the image, read per call. A step does not lower the drive: the
+//! typed state is the only copy from the first step (the lift and lower remain for the boot image and the
+//! per-call path); the state's car, the wheel worker's matrix words (the step matrix and vector) and the solution
+//! are typed fields like the rest. The records the ports take ([`DriveWorker`], [`CurveState`], ...) are views of these words: a word two
 //! records name (term 3 and wheel 0's slip, the throttle and the gate level) is one field here.
 
 use std::cell::RefCell;
@@ -12,17 +13,31 @@ use std::ops::Range;
 
 use super::curve::{CurveInput, CurveState};
 use super::drive_def::{brake_scale_at, gear_count_at, gear_ratios_at, lock_max_torque_at, DriveDefinition};
-use super::drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane, DRIVE_DEF_PTR, DRIVE_STATE_PTR};
+use super::drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane, DRIVE_DEF_PTR};
 use super::worker::{
     DriveDamage, DriveOwn, DriveWorker, GearBand, GearWork, RatioRing, WheelBlock, WheelTerm, WorkerDef, WorkerState,
-    SOLUTION_AT, STEP_MATRIX_AT, STEP_VEC_AT,
+    SOLUTION_AT,
 };
-use crate::engine_driveline::store::{DriveStore, Part};
 use crate::mem::Mem;
 use crate::store::defs::{self, Defs};
 use crate::store::{Object, Raw, Real, Tabled};
 use crate::vcu::layout::{GearRatios, Gearbox, Locks, Outputs, Reals};
 use crate::vcu::store::DriveBlocks;
+
+/// `obj`'s owned words at `base + offset`, in table order, through the same `word_of` the views read (the one
+/// mapping the objects' `lower` writes and `words` lays over).
+macro_rules! object_words {
+    ($obj:expr, $base:expr, $ty:ty, $out:expr) => {
+        for f in <$ty as Object>::FIELDS {
+            for off in (f.at..f.at + f.len).step_by(4) {
+                let word = $obj
+                    .word_of(off)
+                    .unwrap_or_else(|| panic!("{} +{off:#x} holds no whole word", <$ty as Object>::NAME));
+                $out.push(($base + off, word));
+            }
+        }
+    };
+}
 
 crate::object! {
     /// `CDrive`'s own words a step changes (the car's `+0x4b0`; names by use in [`Drive`] and [`DriveOwn`]). The
@@ -38,6 +53,7 @@ crate::object! {
         brake_torque @ 0x6c: Lane,
         lane_scaled @ 0x7c: Lane,
         value_rate @ 0x8c: Lane,
+        solution @ 0xa0: [f32; 4],
         pack_out @ 0xc0: [f32; 4],
         pair_pack @ 0xd0: [f32; 2],
         pair_solution @ 0xd8: [f32; 2],
@@ -70,11 +86,13 @@ crate::object! {
         engine_speed @ 0x45c: f32,
         pack_gain @ 0x460: f32,
         clutch_matrix @ 0x470: [f32; 16],
+        step_matrix @ 0x4b0: [f32; 16],
         lane_active @ 0x4f0: [u32; 4],
         pair_matrix @ 0x500: [f32; 4],
         pair_inverse @ 0x510: [f32; 4],
         pair_active @ 0x520: [u32; 2],
         pair_words @ 0x528: [u32; 2],
+        step_vec @ 0x530: [f32; 4],
         shift_from @ 0x544: [u32; 2],
         gear @ 0x54c: u32,
         gear_flag @ 0x558: IntLane,
@@ -84,6 +102,7 @@ crate::object! {
         trim_accum @ 0x574: f32,
         trigger @ 0x578: u32,
         rng @ 0x57c: u32,
+        car @ 0x580: u32,
         step_count @ 0x58c: Lane,
         reset_count @ 0x59c: Lane,
         latch_count @ 0x5a4: u32,
@@ -194,6 +213,13 @@ impl WheelObj {
     }
 }
 
+/// Which of a drive's objects a word is in: the drive itself or its state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Drive,
+    State,
+}
+
 /// The drive's typed state: its own words, its state's and its wheels' blocks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DriveTyped {
@@ -245,8 +271,8 @@ impl DriveTyped {
         }
     }
 
-    /// The worker's state; the matrix words and the car from the image at `state`.
-    fn worker_state(&self, mem: &Mem, state: u32) -> WorkerState {
+    /// The worker's state.
+    fn worker_state(&self) -> WorkerState {
         let s = &self.state;
         WorkerState {
             drive: self.drive_state(),
@@ -255,8 +281,8 @@ impl DriveTyped {
             drive_gain_neg: s.drive_gain_neg,
             pack_gain: s.pack_gain,
             clutch_matrix: s.clutch_matrix,
-            step_matrix: mem.f32s(state + STEP_MATRIX_AT),
-            step_vec: mem.f32s(state + STEP_VEC_AT),
+            step_matrix: s.step_matrix,
+            step_vec: s.step_vec,
             lane_active: s.lane_active,
             pair_matrix: s.pair_matrix,
             pair_inverse: s.pair_inverse,
@@ -269,7 +295,7 @@ impl DriveTyped {
             trim_accum: s.trim_accum,
             trigger: s.trigger,
             rng: s.rng,
-            car: mem.u32(state + STATE_CAR),
+            car: s.car,
             step_count: s.step_count,
             reset_count: s.reset_count,
             latch_count: s.latch_count,
@@ -286,8 +312,8 @@ impl DriveTyped {
 
     /// Writes the worker's state back, as the original's store does: term 3's sign and scale are wheel 0's slip lane, so
     /// each of the two is written only when the port changed it, and each wheel's slip likewise (a stale copy of the
-    /// other must not overwrite the change); the matrix words and the car on the image at `state`.
-    fn set_worker_state(&mut self, v: &WorkerState, mem: &mut Mem, state: u32) {
+    /// other must not overwrite the change).
+    fn set_worker_state(&mut self, v: &WorkerState) {
         let (old_term3, old_slips) = (self.term3(), self.wheels.map(|w| w.slip));
         self.set_drive_state(&v.drive);
         let s = &mut self.state;
@@ -296,12 +322,8 @@ impl DriveTyped {
         s.drive_gain_neg = v.drive_gain_neg;
         s.pack_gain = v.pack_gain;
         s.clutch_matrix = v.clutch_matrix;
-        for (k, x) in v.step_matrix.iter().enumerate() {
-            mem.set_f32(state + STEP_MATRIX_AT + 4 * k as u32, *x);
-        }
-        for (k, x) in v.step_vec.iter().enumerate() {
-            mem.set_f32(state + STEP_VEC_AT + 4 * k as u32, *x);
-        }
+        s.step_matrix = v.step_matrix;
+        s.step_vec = v.step_vec;
         s.lane_active = v.lane_active;
         s.pair_matrix = v.pair_matrix;
         s.pair_inverse = v.pair_inverse;
@@ -314,7 +336,7 @@ impl DriveTyped {
         s.trim_accum = v.trim_accum;
         s.trigger = v.trigger;
         s.rng = v.rng;
-        mem.set_u32(state + STATE_CAR, v.car);
+        s.car = v.car;
         s.step_count = v.step_count;
         s.reset_count = v.reset_count;
         s.latch_count = v.latch_count;
@@ -343,12 +365,12 @@ impl DriveTyped {
         }
     }
 
-    /// The drive's own words of the worker; the solution from the image at `drive`.
-    fn own(&self, mem: &Mem, drive: u32) -> DriveOwn {
+    /// The drive's own words of the worker.
+    fn own(&self) -> DriveOwn {
         let o = &self.own;
         DriveOwn {
             value_rate: o.value_rate,
-            solution: mem.f32s(drive + SOLUTION_AT),
+            solution: o.solution,
             lane_scale: o.lane_scale,
             lane_scaled: o.lane_scaled,
             lane_gate: o.lane_gate,
@@ -370,12 +392,10 @@ impl DriveTyped {
         }
     }
 
-    fn set_own(&mut self, v: &DriveOwn, mem: &mut Mem, drive: u32) {
+    fn set_own(&mut self, v: &DriveOwn) {
         let o = &mut self.own;
         o.value_rate = v.value_rate;
-        for (k, x) in v.solution.iter().enumerate() {
-            mem.set_f32(drive + SOLUTION_AT + 4 * k as u32, *x);
-        }
+        o.solution = v.solution;
         o.lane_scale = v.lane_scale;
         o.lane_scaled = v.lane_scaled;
         o.lane_gate = v.lane_gate;
@@ -406,6 +426,9 @@ impl DriveTyped {
         let index = |at: u32, n: u32| offset.checked_sub(at).filter(|d| d % 4 == 0 && d / 4 < n).map(|d| d / 4);
         match part {
             Part::Drive => {
+                if let Some(k) = index(SOLUTION_AT, 4) {
+                    return Some(self.own.solution[k as usize].to_bits());
+                }
                 if let Some(k) = index(GEAR_DT_AT, 10) {
                     return Some(self.own.gear_dt[k as usize].to_bits());
                 }
@@ -420,6 +443,15 @@ impl DriveTyped {
                 }
             }
             Part::State => {
+                if offset == STATE_CAR {
+                    return Some(self.state.car);
+                }
+                if let Some(k) = index(DriveStateObj::step_matrix.at, 16) {
+                    return Some(self.state.step_matrix[k as usize].to_bits());
+                }
+                if let Some(k) = index(DriveStateObj::step_vec.at, 4) {
+                    return Some(self.state.step_vec[k as usize].to_bits());
+                }
                 if let Some(k) = index(DriveStateObj::terms.at, 15) {
                     let t = self.state.terms[k as usize / 5];
                     return Some(
@@ -448,6 +480,10 @@ impl DriveTyped {
         let index = |at: u32, n: u32| offset.checked_sub(at).filter(|d| d % 4 == 0 && d / 4 < n).map(|d| d / 4);
         match part {
             Part::Drive => {
+                if let Some(k) = index(SOLUTION_AT, 4) {
+                    self.own.solution[k as usize] = f32::from_bits(value);
+                    return true;
+                }
                 if let Some(k) = index(GEAR_DT_AT, 10) {
                     self.own.gear_dt[k as usize] = f32::from_bits(value);
                     return true;
@@ -471,6 +507,18 @@ impl DriveTyped {
                 }
             }
             Part::State => {
+                if offset == STATE_CAR {
+                    self.state.car = value;
+                    return true;
+                }
+                if let Some(k) = index(DriveStateObj::step_matrix.at, 16) {
+                    self.state.step_matrix[k as usize] = f32::from_bits(value);
+                    return true;
+                }
+                if let Some(k) = index(DriveStateObj::step_vec.at, 4) {
+                    self.state.step_vec[k as usize] = f32::from_bits(value);
+                    return true;
+                }
                 if let Some(k) = index(DriveStateObj::terms.at, 15) {
                     let t = &mut self.state.terms[k as usize / 5];
                     match k % 5 {
@@ -500,7 +548,7 @@ impl DriveTyped {
 }
 
 /// The objects of a part's word at `offset` as a byte image: each byte the typed state owns from its tables lowered at
-/// their image addresses, the rest from `mem`. The slow path of [`DriveStore::word`] (an index no record names).
+/// their image addresses, the rest from `mem`. The slow path of [`DriveView::word`] (an index no record names).
 fn word_bytes(d: &DriveTyped, image: &DriveImage, mem: &Mem, part: Part, offset: u32) -> [u8; 4] {
     let base = image.base(part);
     let at = base.wrapping_add(offset);
@@ -541,17 +589,25 @@ fn set_word_bytes(d: &mut DriveTyped, image: &DriveImage, mem: &mut Mem, part: P
     *d = image.lift(&held);
 }
 
-/// Where a drive's typed state lives in the image: the drive and the state it points at.
+/// Where a drive's typed state lives in the image: the drive and the objects it points at (constant words, read once).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DriveImage {
     pub drive: u32,
     pub state: u32,
+    pub def: u32,
+    pub damage: u32,
 }
 
 impl DriveImage {
-    /// The drive at `drive`, its state as its pointer gives it.
+    /// The drive at `drive`, its objects as its pointers give them.
     pub fn of(mem: &Mem, drive: u32) -> Self {
-        DriveImage { drive, state: mem.u32(drive + DRIVE_STATE_PTR) }
+        let objects = DriveObjects::at(mem, drive);
+        DriveImage { drive, state: objects.state, def: objects.def, damage: objects.damage }
+    }
+
+    /// The drive's objects: the pointers read at boot.
+    pub fn objects(&self) -> DriveObjects {
+        DriveObjects { def: self.def, state: self.state, damage: self.damage }
     }
 
     fn base(&self, part: Part) -> u32 {
@@ -568,6 +624,17 @@ impl DriveImage {
             state: DriveStateObj::lift(mem, self.state),
             wheels: std::array::from_fn(|k| WheelObj::lift(mem, wheel_at(self.state, k as u32))),
         }
+    }
+
+    /// Every owned word of `d` at its image address, in the tables' order ([`CarDrive::image_words`]).
+    pub fn words(&self, d: &DriveTyped) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        object_words!(&d.own, self.drive, DriveObj, &mut out);
+        object_words!(&d.state, self.state, DriveStateObj, &mut out);
+        for (k, wheel) in d.wheels.iter().enumerate() {
+            object_words!(wheel, wheel_at(self.state, k as u32), WheelObj, &mut out);
+        }
+        out
     }
 
     /// Writes the drive's typed state back: every owned word, nothing else.
@@ -624,6 +691,8 @@ impl CarDrive {
         let drive = crate::car_body::layout::drive_at(car);
         let image = DriveImage::of(mem, drive);
         let real = Real { label: REAL_VTABLE, name: REAL_NAME, dirty: 0, value: 0.0 };
+        // The solution is cleared by the part constructor, the matrices by the state's; the car word is the
+        // owner the car constructor sets when there is a definition (it reads no owned word).
         let own = DriveObj {
             throttle: Lane { dirty: 1, value: 0.0 },
             clutch_slip: Lane { dirty: 1, value: 0.0 },
@@ -646,6 +715,7 @@ impl CarDrive {
             commanded_aux: INTEGER_NAME,
             commanded: IntLane { dirty: 1, value: 1 },
             rng: 0x0013_0807,
+            car: if mem.u32(drive + DRIVE_DEF_PTR) != 0 { car } else { 0 },
             step_count: Lane { dirty: 1, value: 0.0 },
             branch: 2,
             pending: 1,
@@ -686,9 +756,22 @@ impl CarDrive {
         CarDrive { image, typed: RefCell::new(image.lift(mem)) }
     }
 
-    /// Writes the drive's state back to the image.
+    /// Writes the drive's state back to the image: the boot image and the per-call path only (a step never
+    /// lowers it; the frame record lays its words over from [`CarDrive::image_words`]).
     pub fn lower(&self, mem: &mut Mem) {
         self.image.lower(&self.typed.borrow(), mem);
+    }
+
+    /// The car its state's `+0x580` names (the owner `construct_drive` set there).
+    pub fn car(&self) -> u32 {
+        self.typed.borrow().state.car
+    }
+
+    /// Every owned word at its image address, in the tables' order: the words [`DriveImage::lower`] writes, for a
+    /// reader that lays the typed state over the image bytes (the frame record: the drive and its state sit inside
+    /// the car's recorded bytes, and a step no longer lowers them).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        self.image.words(&self.typed.borrow())
     }
 
     /// Whether this is the drive at `drive`.
@@ -765,8 +848,8 @@ impl<'a> DriveRef<'a> {
         }
     }
 
-    fn objects(&self, mem: &Mem) -> DriveObjects {
-        DriveObjects::at(mem, self.image.drive)
+    fn objects(&self) -> DriveObjects {
+        self.image.objects()
     }
 
     pub fn gearbox(&self, mem: &Mem) -> Gearbox {
@@ -788,12 +871,12 @@ impl<'a> DriveRef<'a> {
     }
 
     /// The drive's definition (its pointer alone: the VCU's gear setter reads no other).
-    fn def(&self, mem: &Mem) -> u32 {
-        mem.u32(self.image.drive + DRIVE_DEF_PTR)
+    fn def(&self) -> u32 {
+        self.image.def
     }
 
     pub fn gear_count(&self, mem: &Mem) -> u32 {
-        let def = self.def(mem);
+        let def = self.def();
         match self.held_def(def) {
             Some(d) => defs::checked(d.accessors.gear_count, || gear_count_at(mem, def)),
             None => gear_count_at(mem, def),
@@ -801,7 +884,7 @@ impl<'a> DriveRef<'a> {
     }
 
     pub fn gear_ratios(&self, mem: &Mem) -> GearRatios {
-        let def = self.def(mem);
+        let def = self.def();
         match self.held_def(def) {
             Some(d) => defs::checked(d.ratios, || gear_ratios_at(mem, def)),
             None => gear_ratios_at(mem, def),
@@ -809,7 +892,7 @@ impl<'a> DriveRef<'a> {
     }
 
     pub fn outputs(&self, mem: &Mem) -> Outputs {
-        let objects = self.objects(mem);
+        let objects = self.objects();
         let (max_torque, brake_scale) = match self.held_def(objects.def) {
             Some(d) => defs::checked((d.lock_max_torque, d.accessors.max_footbrake_pressure), || {
                 (lock_max_torque_at(mem, objects.def), brake_scale_at(mem, objects.def))
@@ -855,9 +938,9 @@ impl<'a> DriveRef<'a> {
     }
 }
 
-/// A drive as a [`DriveStore`] (and the VCU's [`DriveBlocks`]): its typed state ([`CarDrive::view`], or per access on
-/// the image, [`with_drive`]); the definition, the damage block, the pointers and the words named in the module doc
-/// read and written on the image.
+/// A drive over its typed state ([`CarDrive::view`], or per access on the image, [`with_drive`]), and a
+/// [`DriveBlocks`] for the VCU: the definition, the damage block, the pointers and the words named in the module
+/// doc read and written on the image.
 pub struct DriveView<'a> {
     mem: &'a mut Mem,
     at: DriveRef<'a>,
@@ -887,16 +970,16 @@ impl Raw for DriveView<'_> {
     }
 }
 
-impl DriveStore for DriveView<'_> {
-    fn at(&self) -> u32 {
+impl DriveView<'_> {
+    pub fn at(&self) -> u32 {
         self.at.image.drive
     }
 
-    fn objects(&self) -> DriveObjects {
-        self.at.objects(self.mem)
+    pub fn objects(&self) -> DriveObjects {
+        self.at.objects()
     }
 
-    fn def(&self) -> DriveDef {
+    pub fn def(&self) -> DriveDef {
         let at = self.objects().def;
         match self.at.held_def(at) {
             Some(d) => defs::checked(d.accessors, || DriveDef::load(self.mem, at)),
@@ -904,24 +987,24 @@ impl DriveStore for DriveView<'_> {
         }
     }
 
-    fn lanes(&self) -> Drive {
+    pub fn lanes(&self) -> Drive {
         self.at.read(self.mem, DriveTyped::lanes)
     }
 
-    fn store_lanes(&mut self, value: &Drive) {
+    pub fn store_lanes(&mut self, value: &Drive) {
         self.at.write(self.mem, |d, _| d.set_lanes(value))
     }
 
-    fn state(&self) -> DriveState {
+    pub fn state(&self) -> DriveState {
         self.at.read(self.mem, DriveTyped::drive_state)
     }
 
-    fn store_state(&mut self, value: &DriveState) {
+    pub fn store_state(&mut self, value: &DriveState) {
         self.at.write(self.mem, |d, _| d.set_drive_state(value))
     }
 
-    fn worker(&self) -> DriveWorker {
-        let (image, objects) = (self.at.image, self.objects());
+    pub fn worker(&self) -> DriveWorker {
+        let objects = self.objects();
         let mem = &*self.mem;
         let def = match self.at.held_def(objects.def) {
             Some(held) => defs::checked(held.worker, || WorkerDef::load(mem, objects.def)),
@@ -929,17 +1012,17 @@ impl DriveStore for DriveView<'_> {
         };
         self.at.read(mem, |d| DriveWorker {
             def,
-            state: d.worker_state(mem, image.state),
-            own: d.own(mem, image.drive),
+            state: d.worker_state(),
+            own: d.own(),
             damage: DriveDamage::load(mem, objects.damage),
         })
     }
 
-    fn store_worker(&mut self, value: &DriveWorker) {
-        let (image, objects) = (self.at.image, self.objects());
+    pub fn store_worker(&mut self, value: &DriveWorker) {
+        let objects = self.objects();
         self.at.write(self.mem, |d, mem| {
-            d.set_worker_state(&value.state, mem, image.state);
-            d.set_own(&value.own, mem, image.drive);
+            d.set_worker_state(&value.state);
+            d.set_own(&value.own);
             value.damage.store(mem, objects.damage);
         })
     }
@@ -947,7 +1030,7 @@ impl DriveStore for DriveView<'_> {
     /// The gear's words: its band, its scale in the damage block (`+0x48`, a word per gear) and its time step (the
     /// drive's `+0x174`, a word per gear), each at the state's gear whatever its value (a word the typed state holds
     /// is its).
-    fn gear_work(&self) -> GearWork {
+    pub fn gear_work(&self) -> GearWork {
         let objects = self.objects();
         let gear = self.at.read(self.mem, |d| d.state.gear);
         let shift = gear.wrapping_mul(4);
@@ -963,45 +1046,45 @@ impl DriveStore for DriveView<'_> {
     }
 
     /// Writes the gear's scale and time step (at the gear `gear_work` read), the scale first.
-    fn store_gear_work(&mut self, value: &GearWork) {
+    pub fn store_gear_work(&mut self, value: &GearWork) {
         let shift = value.gear.wrapping_mul(4);
         let scale_at = self.gear_scale_offset(self.objects().damage, shift);
         self.set_word(Part::Drive, scale_at, value.scale.to_bits());
         self.set_word(Part::Drive, GEAR_DT_AT.wrapping_add(shift), value.dt.to_bits());
     }
 
-    fn ratio_ring(&self) -> RatioRing {
+    pub fn ratio_ring(&self) -> RatioRing {
         self.at.read(self.mem, |d| d.state.ring)
     }
 
-    fn store_ratio_ring(&mut self, value: &RatioRing) {
+    pub fn store_ratio_ring(&mut self, value: &RatioRing) {
         self.at.write(self.mem, |d, _| d.state.ring = *value)
     }
 
-    fn curve_state(&self, wheel: u32) -> CurveState {
+    pub fn curve_state(&self, wheel: u32) -> CurveState {
         self.at.read(self.mem, |d| d.wheels[wheel as usize].curve())
     }
 
-    fn store_curve_state(&mut self, wheel: u32, value: &CurveState) {
+    pub fn store_curve_state(&mut self, wheel: u32, value: &CurveState) {
         self.at.write(self.mem, |d, _| d.wheels[wheel as usize].set_curve(value))
     }
 
-    fn curve_input(&self) -> CurveInput {
+    pub fn curve_input(&self) -> CurveInput {
         self.at.read(self.mem, |d| CurveInput {
             brake_torque: d.own.brake_torque.value,
             handbrake_torque: d.own.lane_scaled.value,
         })
     }
 
-    fn latch_bound(&self, wheel: u32) -> f32 {
+    pub fn latch_bound(&self, wheel: u32) -> f32 {
         self.at.read(self.mem, |d| d.wheels[wheel as usize].latch_bound)
     }
 
-    fn store_latch_bound(&mut self, wheel: u32, value: f32) {
+    pub fn store_latch_bound(&mut self, wheel: u32, value: f32) {
         self.at.write(self.mem, |d, _| d.wheels[wheel as usize].latch_bound = value)
     }
 
-    fn word(&self, part: Part, offset: u32) -> u32 {
+    pub fn word(&self, part: Part, offset: u32) -> u32 {
         let image = self.at.image;
         self.at.read(self.mem, |d| {
             d.held_word(part, offset)
@@ -1009,7 +1092,7 @@ impl DriveStore for DriveView<'_> {
         })
     }
 
-    fn set_word(&mut self, part: Part, offset: u32, value: u32) {
+    pub fn set_word(&mut self, part: Part, offset: u32, value: u32) {
         let image = self.at.image;
         self.at.write(self.mem, |d, mem| {
             if !d.set_held_word(part, offset, value) {
@@ -1048,6 +1131,7 @@ impl DriveBlocks for DriveView<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::drive_objects::DRIVE_STATE_PTR;
     use super::*;
     use crate::store::check_table;
 
@@ -1089,16 +1173,8 @@ mod tests {
                 assert_eq!(b.u8(at), want.u8(at), "{at:#x}");
             }
         }
-        // The pointers and the image's words are not owned.
-        for at in [
-            DRIVE + DRIVE_STATE_PTR,
-            DRIVE + SOLUTION_AT,
-            STATE + STEP_MATRIX_AT,
-            STATE + STEP_VEC_AT,
-            STATE + STATE_CAR,
-        ] {
-            assert!(!owned.iter().any(|r| r.contains(&at)), "{at:#x}");
-        }
+        // The pointers are not owned.
+        assert!(!owned.iter().any(|r| r.contains(&(DRIVE + DRIVE_STATE_PTR))));
         assert_eq!(DriveImage::of(&b, DRIVE).lift(&b), d);
     }
 
@@ -1126,18 +1202,32 @@ mod tests {
     }
 
     #[test]
+    fn image_words_are_the_words_lower_writes() {
+        let a = image(0);
+        let image_a = DriveImage::of(&a, DRIVE);
+        let d = image_a.lift(&a);
+        let mut b = image(0x5a);
+        b.set_u32(DRIVE + DRIVE_STATE_PTR, STATE);
+        image_a.lower(&d, &mut b);
+        let car = CarDrive { image: image_a, typed: RefCell::new(d) };
+        for (at, word) in car.image_words() {
+            assert_eq!(b.u32(at), word, "{at:#x}");
+        }
+    }
+
+    #[test]
     fn term_three_is_wheel_zeros_slip() {
-        let mut mem = image(0);
+        let mem = image(0);
         let mut d = DriveImage::of(&mem, DRIVE).lift(&mem);
-        let mut w = d.worker_state(&mem, STATE);
+        let mut w = d.worker_state();
         w.terms[3].scale = 2.5;
-        d.set_worker_state(&w, &mut mem, STATE);
-        assert_eq!(d.worker_state(&mem, STATE).blocks[0].slip.value, 2.5);
-        let mut w = d.worker_state(&mem, STATE);
+        d.set_worker_state(&w);
+        assert_eq!(d.worker_state().blocks[0].slip.value, 2.5);
+        let mut w = d.worker_state();
         w.set_slip(0, 4.0);
         w.terms[3].scale = 9.0;
-        d.set_worker_state(&w, &mut mem, STATE);
+        d.set_worker_state(&w);
         // Both changed: the slip's store comes last, as in the original's.
-        assert_eq!(d.worker_state(&mem, STATE).terms[3].scale, 4.0);
+        assert_eq!(d.worker_state().terms[3].scale, 4.0);
     }
 }

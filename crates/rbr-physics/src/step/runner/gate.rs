@@ -13,12 +13,15 @@ pub(super) struct Gate {
     inner: Mem,
     /// The held words, sorted by start, with their owners' names.
     held: RwLock<Vec<(u32, u32, String)>>,
+    /// Words retired from the image (`Typed::retired`): their typed copy is the only copy, so every access
+    /// through the image panics at any time, stale or not, from the moment they are retired (the end of boot).
+    retired: RwLock<Vec<(u32, u32, String)>>,
     stale: AtomicBool,
 }
 
 impl Gate {
     pub(super) fn new(inner: Mem) -> Self {
-        Gate { inner, held: RwLock::default(), stale: AtomicBool::new(false) }
+        Gate { inner, held: RwLock::default(), retired: RwLock::default(), stale: AtomicBool::new(false) }
     }
 
     /// The held words of the state just lifted.
@@ -28,15 +31,29 @@ impl Gate {
         *self.held.write().unwrap() = held;
     }
 
+    /// Retires `ranges` from the image permanently (until the next retirement): no access through the image,
+    /// stale or not.
+    pub(super) fn retire(&self, ranges: &[(Range<u32>, String)]) {
+        let mut retired: Vec<_> = ranges.iter().map(|(r, n)| (r.start, r.end, n.clone())).collect();
+        retired.sort_unstable_by_key(|&(lo, _, _)| lo);
+        *self.retired.write().unwrap() = retired;
+    }
+
     pub(super) fn set_stale(&self, stale: bool) {
         self.stale.store(stale, Ordering::Relaxed);
     }
 
     fn check(&self, at: u32, len: usize) {
+        let end = at as u64 + len as u64;
+        let retired = self.retired.read().unwrap();
+        let k = retired.partition_point(|&(_, hi, _)| u64::from(hi) <= at as u64);
+        if let Some((lo, _, name)) = retired.get(k).filter(|&&(lo, _, _)| u64::from(lo) < end) {
+            panic!("retired image access at {at:#x}: {name} ({lo:#x}) lives only in the typed state");
+        }
+        drop(retired);
         if !self.stale.load(Ordering::Relaxed) {
             return;
         }
-        let end = at as u64 + len as u64;
         let held = self.held.read().unwrap();
         let k = held.partition_point(|&(_, hi, _)| u64::from(hi) <= at as u64);
         if let Some((lo, _, name)) = held.get(k).filter(|&&(lo, _, _)| u64::from(lo) < end) {

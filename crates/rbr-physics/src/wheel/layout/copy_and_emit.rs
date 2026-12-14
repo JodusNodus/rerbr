@@ -116,19 +116,30 @@ pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: 
         mem.f32(s2 + MAT_WATER_FACTOR),
     );
     host.blend_materials(this + BLEND_OPS, s1, s2, a, b, z);
-    mem.set_u32(this + LAST_TAG_1, x);
-    mem.set_u32(this + LAST_TAG_2, y);
-    mem.set_f32(this + LAST_WEIGHT, z);
+    mem.set(this, slot::last_tags, [x, y, z.to_bits()]);
 }
 
 /// The surface classes (`+0x148`) of the two materials the last `blend_tags` blended on the wheel whose tyre scratch is
 /// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only (ours, for a tyre
 /// model: `rbr_physics::tyre::model::ForceInput::surface_classes`).
 pub fn surface_classes(mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
+    surface_classes_tags(mem, None, scratch)
+}
+
+/// [`surface_classes`] where the wheels are typed: the last blend's tags and weight from the held wheel
+/// where it holds them (a step no longer lowers them), else the image's.
+pub fn surface_classes_typed(wheels: Option<&super::typed::CarWheels>, mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
+    surface_classes_tags(mem, wheels, scratch)
+}
+
+fn surface_classes_tags(mem: &Mem, wheels: Option<&super::typed::CarWheels>, scratch: u32) -> ([u32; 2], f32) {
     let this = scratch.wrapping_sub(TYRE_SCRATCH);
     let manager = mem.world_def() + DEF_MATERIALS;
     let class = |tag: u32| mem.u32(material::tag_entry(mem, manager, tag) + MAT_CLASS);
-    ([class(mem.u32(this + LAST_TAG_1)), class(mem.u32(this + LAST_TAG_2))], mem.f32(this + LAST_WEIGHT))
+    let tags = wheels.and_then(|w| w.read(this, slot::last_tags)).unwrap_or_else(|| {
+        [mem.u32(this + LAST_TAG_1), mem.u32(this + LAST_TAG_2), mem.f32(this + LAST_WEIGHT).to_bits()]
+    });
+    ([class(tags[0]), class(tags[1])], f32::from_bits(tags[2]))
 }
 
 /// `CWheel::Unk9660` (0x539660, thiscall with `p` and `n`): `sector::pick_sector` of `this+0x5ac`, written to `p` in the

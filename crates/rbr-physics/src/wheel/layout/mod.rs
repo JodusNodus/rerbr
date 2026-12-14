@@ -16,7 +16,8 @@ mod typed;
 mod wheel_calls;
 
 pub use copy_and_emit::{
-    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, table_lerp_pair, DefCopyCalls, Ported,
+    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, surface_classes_typed, table_lerp_pair,
+    DefCopyCalls, Ported,
 };
 pub use ctors::{
     clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,
@@ -66,7 +67,7 @@ pub use step::{wheel_step, ForcePath, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
 pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};
-pub use typed::{slot, CarWheels, Slot, Wheel, WheelView};
+pub use typed::{slot, CarWheels, Slot, Wheel, WheelPointers, WheelView};
 pub use wheel_calls::{
     apply_hub_torque, car_frames, carcass_edges, carcass_edges_typed, clear_and_forward, deform_top_mount, edge_force,
     edge_forces, edge_forces_typed, forward_to_car_and_clear, pick_contact, spin_cross, spin_cross_typed,

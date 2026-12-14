@@ -96,7 +96,7 @@ pub fn recorded_words(f: &Frame) -> Vec<u32> {
     to_words(&bytes)
 }
 
-fn to_words(bytes: &[u8]) -> Vec<u32> {
+pub fn to_words(bytes: &[u8]) -> Vec<u32> {
     let (chunks, _) = bytes.as_chunks::<4>();
     chunks
         .iter()
@@ -220,15 +220,14 @@ fn release_changed_noise(
 }
 
 impl Compare {
-    /// The compare for the image `mem` at step 0, which no recorded frame ends at, whose mapped ranges are `regions`. Its run
+    /// The compare for the words `start` at step 0, which no recorded frame ends at, whose mapped ranges are `regions`. Its run
     /// noise is the words the recorded load settle never changes (equal in every settle frame, the frames of
     /// `StepForward(40)` calls) where the image holds another value. Such a word is noise only while both the pure and
     /// recorded values keep their step-0 values; once either changes, it is compared with the recording.
-    pub fn at_start_of(mem: &Mem, regions: Vec<(u32, u32)>, mask: Vec<bool>, frames: &[Frame]) -> Self {
+    pub fn at_start_of(start: &[u32], regions: Vec<(u32, u32)>, mask: Vec<bool>, frames: &[Frame]) -> Self {
         let settle: Vec<Vec<u32>> =
             frames.iter().take_while(|f| f.substeps == SETTLE_SUBSTEPS[0]).map(recorded_words).collect();
-        let start = frame_words(mem);
-        let (noise, boot_pointers) = split_boot_candidates(&start, &settle, &regions);
+        let (noise, boot_pointers) = split_boot_candidates(start, &settle, &regions);
         Compare {
             mask,
             stale: stale_mask(),
@@ -247,8 +246,7 @@ impl Compare {
 
     /// The boot-noise candidates that still hold their step-0 value.
     /// A changed word is compared with the recording from then on.
-    pub fn kept_words(&self, mem: &Mem) -> Vec<usize> {
-        let have = frame_words(mem);
+    pub fn kept_words(&self, have: &[u32]) -> Vec<usize> {
         self.noise
             .iter()
             .filter_map(|(&i, &(value, _))| (!self.released_noise.contains(&i) && have[i] == value).then_some(i))
@@ -273,14 +271,13 @@ impl Compare {
     }
 
     /// Boot-time relocated pointers that still hold their image address.
-    pub fn kept_boot_pointers(&self, mem: &Mem) -> Vec<usize> {
-        let have = frame_words(mem);
+    pub fn kept_boot_pointers(&self, have: &[u32]) -> Vec<usize> {
         self.boot_pointers.iter().filter_map(|(&i, &value)| (have[i] == value).then_some(i)).collect()
     }
 
-    pub fn diff(&mut self, mem: &Mem, frame: &Frame) -> Diff {
-        let (want, have) = (recorded_words(frame), frame_words(mem));
-        release_changed_noise(&self.noise, &mut self.released_noise, &mut self.recorded_noise_released, &have, &want);
+    pub fn diff(&mut self, have: &[u32], frame: &Frame) -> Diff {
+        let want = recorded_words(frame);
+        release_changed_noise(&self.noise, &mut self.released_noise, &mut self.recorded_noise_released, have, &want);
         let mut out = Diff { words: vec![], pointers: 0, allocator_pointers: 0, stale: vec![] };
         for i in 0..FRAME_WORDS {
             let (h, w) = (have[i], want[i]);
@@ -339,7 +336,7 @@ mod tests {
             regions: vec![(car, CAR_BYTES as u32)],
         };
 
-        let diff = compare.diff(&mem, &frame);
+        let diff = compare.diff(&frame_words(&mem), &frame);
         assert!(diff.words.is_empty());
         assert_eq!(diff.pointers, 0);
         assert_eq!(diff.allocator_pointers, 1);

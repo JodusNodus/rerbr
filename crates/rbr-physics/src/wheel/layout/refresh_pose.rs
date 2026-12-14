@@ -1,6 +1,6 @@
 //! `E51Wheel::M3B900` (0x53b900), the pose refresh, and the CDef words it reads.
 
-use super::fields::{AXLE, DAMAGE_STEERING, HUB_POSITION, ORIENTATION, TYRE_SCRATCH};
+use super::fields::{DAMAGE_STEERING, HUB_POSITION, ORIENTATION, TYRE_SCRATCH};
 use super::store::WheelStore;
 use super::typed::slot;
 use crate::car_body::layout::slot as car_slot;
@@ -87,17 +87,19 @@ pub fn refresh<S: WheelStore>(mem: &mut S, calls: &mut impl RefreshCalls, this: 
     let steer_target = if def.is_steered { mem.car_field(mem.u32(CAR_GLOBAL), car_slot::steer_target) } else { 0.0 };
     let frame = refresh::hub_frame(&input, &strut, &linkage, steer_target, strut.steering_rod_length);
     mem.set_solid_vec4(this + HUB_POSITION, frame.hub_position);
-    (Vec3 { x: frame.rotation[0][0], y: frame.rotation[0][1], z: frame.rotation[0][2] }).store(mem, this + AXLE);
+    // The axle's first row, three lanes (lane 3 keeps its value, as the asm's three-lane store leaves it).
+    let row0 = frame.rotation[0];
+    mem.set(this, slot::axle, Vec4 { x: row0[0], y: row0[1], z: row0[2], w: mem.get(this, slot::axle).w });
     let tyre_def = calls.tyre_def(this + TYRE_SCRATCH);
     let (hub_position, drive_axle_dir) = refresh::place_hub(
-        Vec4::load(mem, this + AXLE),
+        mem.get(this, slot::axle),
         mem.hub_offset_of(tyre_def),
         frame.hub_position,
         def.drive_axle_mount_offset,
         def.drive_axle_joint,
     );
     mem.set_solid_vec4(this + HUB_POSITION, hub_position);
-    frame.neg_knuckle_z.store(mem, this + NEG_KNUCKLE_Z);
+    mem.set(this, slot::neg_knuckle_z, frame.neg_knuckle_z);
     mem.set(this, slot::strut_dir, frame.strut_dir);
     mem.set(this, slot::tip, frame.tip);
     mem.set(this, slot::rod_mount, frame.rod_mount);

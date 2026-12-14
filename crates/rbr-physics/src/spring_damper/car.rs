@@ -2,7 +2,6 @@
 //! step (its wrapper of `CSpringDamper::Step`) with the settings it reads.
 
 use super::layout::StrutView;
-use super::store::StrutStore;
 use super::strut::{self, StrutId};
 use super::suspension::Suspension;
 use super::{DamperSignal, NgpStep, StepInput, StepOutput};
@@ -21,9 +20,15 @@ pub fn holds(typed: &Typed, controller: u32) -> bool {
     typed.car.struts.borrow().id_of(controller).is_some()
 }
 
+/// `NTweak::CBase::GetName` (0x52db10) on the strut at `controller`: its definition pointer, the held strut's.
+pub fn definition_of(typed: &Typed, controller: u32) -> u32 {
+    let struts = typed.car.struts.borrow();
+    struts.image_at(controller).unwrap_or_else(|| panic!("the strut at {controller:#x} is not the car's")).definition
+}
+
 /// `CSpringDamper::ResetOutputs` (0x52e010): the damper signal the strut held, reset to its owner.
 pub fn reset_outputs(typed: &Typed, mem: &mut Mem, controller: u32) -> DamperSignal {
-    on_strut(typed, mem, controller, |store, id| strut::reset_outputs(store, id))
+    on_strut(typed, mem, controller, strut::reset_outputs)
 }
 
 /// `CSpringDamper::UpdateAndReset` (0x52e060): the force update, then the reset; returns the owner's id.
@@ -44,19 +49,19 @@ pub struct NgpWords {
 }
 
 /// NGP's strut step (0x10059f70) on the strut at `controller`: the bump stop around the ported `Step` and
-/// `UpdateForces`, then its diagnostics written where the original keeps them. `None` before NGP made its settings or
-/// game object.
+/// `UpdateForces`, then its diagnostics held in the typed strut (the image words are retired). `None` before
+/// NGP made its settings or game object.
 pub fn ngp_step(typed: &Typed, mem: &mut Mem, controller: u32, input: StepInput, ngp: NgpWords) -> Option<StepOutput> {
     if ngp.settings == 0 || ngp.game == 0 {
         return None;
     }
-    let environment = super::layout::ngp_environment(mem, controller, ngp.settings, ngp.game);
+    let environment = super::layout::ngp_environment(typed, mem, controller, ngp.settings, ngp.game);
     let out = on_strut(typed, mem, controller, |store, id| {
         let mut suspension = Suspension::load(store, id);
         let out = suspension.step(input, environment, ngp.step);
         suspension.store_state(store, id);
+        store.store_diagnostics(id, out.diagnostics);
         out
     });
-    super::layout::store_diagnostics(mem, controller, &out.diagnostics);
     Some(out.forces)
 }

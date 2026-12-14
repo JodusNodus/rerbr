@@ -1,6 +1,7 @@
 //! The small functions: the `CSolid` and `CEntity` slots that forward, the link lists, the material tag, the box
 //! cells and edge tests, and the `E46` vector, matrix and force helpers.
 
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
@@ -136,7 +137,7 @@ impl AccumHost for Accum<'_> {
         crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a: copy, b: point, c: out });
     }
 
-    fn accumulate(&mut self, body: u32, force: u32) {
+    fn accumulate(&mut self, body: u32, force: Vec4) {
         dispatch::apply_force(self.host, &mut self.mem, body, force);
     }
 }

@@ -343,7 +343,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The car's setup (`CCar::CDef`) address: the pointer at +0x34.
     fn def_address(&self, car: u32) -> u32 {
-        self.u32(car + 0x34)
+        self.def_pointer(car)
     }
 
     /// The setup word at `def + 0x23c`, `SteeringRackRatio` (the value of the key's CReal at `+0x230`).
@@ -692,6 +692,14 @@ impl<S: CarFields> CarStore for S {
     /// (`CCar::UpdateA720` calls each one).
     fn wheel_pointers(&self, car: u32) -> [u32; 4] {
         std::array::from_fn(|i| self.word(wheel_list_at(car, i as u32)))
+    }
+
+    fn wheel_angle(&self, wheel: u32) -> f32 {
+        CarFields::wheel_angle(self, wheel)
+    }
+
+    fn wheel_travel(&self, wheel: u32) -> f32 {
+        CarFields::wheel_travel(self, wheel)
     }
 
     /// The wheels' rim speeds (|ωR|, m/s): each wheel's speed scale (+0xaa0) times its spin rate (+0xa50).

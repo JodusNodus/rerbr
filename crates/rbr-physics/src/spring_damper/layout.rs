@@ -1,8 +1,8 @@
 //! Spring-damper game-memory boundary. This file alone knows object offsets.
 
-use super::store::{DamperBlocks, StrutStore};
+use super::store::DamperBlocks;
 use super::strut::{Strut, StrutId, Struts};
-use super::suspension::Damping;
+use super::suspension::{Damping, Diagnostics};
 use super::{
     BlendTerms, ClampParameters, Controller, DamperSignal, Definition, FadeState, ForceTerms, HeatAccumulator,
     HeatCapacity, RealValue, Relaxation, SetupValues, UpdateTerms, WeightedValue,
@@ -10,6 +10,7 @@ use super::{
 use crate::mem::{Block, Mem};
 use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
 use crate::store::defs::{self, Defs};
+use crate::store::typed::Typed;
 use crate::store::{Raw, Real};
 
 const DEFINITION_VTABLE: u32 = 0x0074_0124; // 0x52d750
@@ -20,8 +21,8 @@ const BASE_SECOND_VTABLE: u32 = 0x0074_0174;
 
 crate::object! {
     /// `CSpringDamper` (the controller; the wheel's strut at `wheel+0xec4`). The size is the end of the last known
-    /// field.
-    pub struct ControllerObj, size 0x30 {
+    /// field: the scratch words at +0x30 are NGP's step diagnostics, held in the typed strut.
+    pub struct ControllerObj, size 0x3c {
         vtable @ 0x00: u32,
         definition @ 0x04: u32,
         state @ 0x08: u32,
@@ -34,8 +35,15 @@ crate::object! {
         signal_bump @ 0x24: f32,
         signal_droop @ 0x28: f32,
         signal_valid @ 0x2c: i32,
+        bump_ratio @ 0x30: f32,
+        bump_stiffness @ 0x34: f32,
+        bump_damping @ 0x38: f32,
     }
 }
+
+/// The owner wheel's copies of the latched effective damping and break speeds (`wheel+0xe80..0xe90`), the other
+/// half of NGP's strut diagnostics.
+const WHEEL_DIAGNOSTICS: u32 = 0xe80;
 
 crate::object! {
     /// `CSpringDamper::CState` (rbr-recomp `notes/physics/renames/spring-damper.csv`; the strut's at `wheel+0x670`).
@@ -238,25 +246,20 @@ pub fn construct_controller(mem: &mut Mem, at: u32, definition: u32, state: u32)
 /// The bump stop's settings for the strut whose controller is at `controller`: NGP's progressive flag (the settings'
 /// bit 0x20000 with the game object's `+0x69c` bit 0) and the car definition's gap (`+0x41c`) and rebound ratio
 /// (`+0x1fc`). `settings` and `game` are NGP's objects.
-pub fn ngp_environment(mem: &Mem, controller: u32, settings: u32, game: u32) -> super::suspension::Environment {
-    let car = mem.u32(mem.u32(controller + 8) + 0x18);
-    let car_def = mem.u32(car + 0x34);
+pub fn ngp_environment(
+    typed: &Typed,
+    mem: &Mem,
+    controller: u32,
+    settings: u32,
+    game: u32,
+) -> super::suspension::Environment {
+    let owner = typed.car.struts.borrow().image_at(controller).expect("a strut of the car").owner;
+    let car_def = typed.car.wheels.pointers_of(owner).expect("a wheel of the car").def;
     super::suspension::Environment {
         progressive: mem.u32(settings + 0xe38) & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0,
         gap_offset: mem.f32(car_def + 0x41c),
         rebound_ratio: mem.f32(car_def + 0x1fc),
     }
-}
-
-/// NGP's strut step's diagnostics where the original keeps them: the strut's scratch words (`+0x30..+0x38`) and the
-/// car's copies of the latched damping and break speeds (`+0xe80..+0xe8c`).
-pub fn store_diagnostics(mem: &mut Mem, controller: u32, d: &super::suspension::Diagnostics) {
-    let car = mem.u32(mem.u32(controller + 8) + 0x18);
-    mem.set_f32(controller + 0x30, d.bump_ratio);
-    mem.set_f32(controller + 0x34, d.bump_stiffness);
-    mem.set_f32(controller + 0x38, d.bump_damping);
-    let words = [d.effective_damping[0], d.effective_damping[1], d.break_speeds[0], d.break_speeds[1]];
-    mem.set_u32s(car + 0xe80, &words.map(f32::to_bits));
 }
 
 /// Runs DamperAccumA (heat accumulation) on its capacity pair and running temperature. 0x52e3a0.
@@ -417,37 +420,49 @@ fn store_setup_values(mem: &mut Mem, definition_at: u32, definition: &Definition
     write_real_body(mem, definition_at + DEFINITION_HS_DAMP_BUMP, definition.hs_damp_bump);
 }
 
-/// Where a strut's typed state lives in the image: its controller, the definition and state it points at, and its fade
-/// pair (0 before `E51Wheel::UnkA860` sets it).
+/// Where a strut's typed state lives in the image: its controller, the definition and state it points at, its fade
+/// pair (0 before `E51Wheel::UnkA860` sets it), and the wheel that owns it with that wheel's index (the damper signal's
+/// owner id). Constant words, read once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StrutImage {
     pub controller: u32,
     pub definition: u32,
     pub state: u32,
     pub fade: u32,
+    pub owner: u32,
+    pub owner_id: u32,
 }
 
-/// The words a strut's typed state owns: the controller's from the mode to the signal's last word, the state's three
-/// effective dampings, the fade pair.
-const OWNED_CONTROLLER: std::ops::Range<u32> = ControllerObj::mode.at..ControllerObj::signal_valid.at + 4;
+/// The words a strut's typed state owns: the controller's from the mode to the last scratch word, the state's three
+/// effective dampings, the fade pair and the wheel's diagnostics copies.
+const OWNED_CONTROLLER: std::ops::Range<u32> = ControllerObj::mode.at..ControllerObj::bump_damping.at + 4;
 const OWNED_STATE: std::ops::Range<u32> = StateObj::damp_bump_eff.at..StateObj::hs_damp_bump_eff.at + 4;
 const OWNED_FADE: std::ops::Range<u32> = FadeObj::test_multiplier.at..FadeObj::amount.at + 4;
+const OWNED_WHEEL_DIAGNOSTICS: std::ops::Range<u32> = WHEEL_DIAGNOSTICS..WHEEL_DIAGNOSTICS + 0x10;
 
 impl StrutImage {
     /// The strut whose controller is at `controller`, its objects as its pointers give them.
     pub fn of(mem: &Mem, controller: u32) -> Self {
+        let state = ControllerObj::state.load(mem, controller);
+        let owner = StateObj::owner.load(mem, state);
         StrutImage {
             controller,
             definition: ControllerObj::definition.load(mem, controller),
-            state: ControllerObj::state.load(mem, controller),
+            state,
             fade: ControllerObj::fade.load(mem, controller),
+            owner,
+            owner_id: mem.u32(owner + OWNER_WHEEL_INDEX),
         }
     }
 
     /// The strut's typed state, read from the image. Without a fade pair the fade is zero (nothing reads it: the
-    /// view panics where the original would read address 0).
+    /// view panics where the original would read address 0). Boot and unheld-image reads only: a step never lifts
+    /// the struts (they are retired from the image).
     pub fn lift(&self, mem: &Mem) -> Strut {
         let (c, state, fade) = (self.controller, self.state, self.fade);
+        let wheel = c - crate::wheel::layout::STRUT;
+        let copies = Block::<4>::read(mem, wheel + WHEEL_DIAGNOSTICS);
+        let [effective_bump, effective_rebound, break_bump, break_rebound] = copies.f32s(wheel + WHEEL_DIAGNOSTICS);
         Strut {
             controller: Controller {
                 mode: ControllerObj::mode.load(mem, c),
@@ -472,38 +487,79 @@ impl StrutImage {
                     amount: FadeObj::amount.load(mem, fade),
                 },
             },
+            diagnostics: Diagnostics {
+                bump_ratio: ControllerObj::bump_ratio.load(mem, c),
+                bump_stiffness: ControllerObj::bump_stiffness.load(mem, c),
+                bump_damping: ControllerObj::bump_damping.load(mem, c),
+                effective_damping: [effective_bump, effective_rebound],
+                break_speeds: [break_bump, break_rebound],
+            },
         }
     }
 
-    /// Writes the strut's typed state back: every owned word, nothing else.
-    pub fn lower(&self, strut: &Strut, mem: &mut Mem) {
+    /// The strut's owned words at their image addresses, in the order [`StrutImage::lower_boot`] writes them:
+    /// the one encoding both use.
+    fn words(&self, strut: &Strut) -> Vec<(u32, u32)> {
         let (c, state, fade) = (self.controller, self.state, self.fade);
+        let wheel = c - crate::wheel::layout::STRUT;
         let controller = &strut.controller;
-        ControllerObj::mode.store(mem, c, controller.mode);
-        ControllerObj::high_speed_hold.store(mem, c, controller.high_speed_hold);
-        ControllerObj::signal_id.store(mem, c, controller.signal.owner_id);
-        ControllerObj::signal_peak.store(mem, c, controller.signal.peak_velocity);
-        ControllerObj::signal_bump.store(mem, c, controller.signal.bump_velocity);
-        ControllerObj::signal_droop.store(mem, c, controller.signal.droop_velocity);
-        ControllerObj::signal_valid.store(mem, c, controller.signal.valid);
-        StateObj::damp_bump_eff.store(mem, state, strut.damping.bump);
-        StateObj::damp_rebound_eff.store(mem, state, strut.damping.rebound);
-        StateObj::hs_damp_bump_eff.store(mem, state, strut.damping.high_speed_bump);
+        let d = &strut.diagnostics;
+        let f = |v: f32| v.to_bits();
+        let mut words = vec![
+            (c + ControllerObj::mode.at, controller.mode as u32),
+            (c + ControllerObj::high_speed_hold.at, controller.high_speed_hold as u32),
+            (c + ControllerObj::signal_id.at, controller.signal.owner_id),
+            (c + ControllerObj::signal_peak.at, f(controller.signal.peak_velocity)),
+            (c + ControllerObj::signal_bump.at, f(controller.signal.bump_velocity)),
+            (c + ControllerObj::signal_droop.at, f(controller.signal.droop_velocity)),
+            (c + ControllerObj::signal_valid.at, controller.signal.valid as u32),
+            (c + ControllerObj::bump_ratio.at, f(d.bump_ratio)),
+            (c + ControllerObj::bump_stiffness.at, f(d.bump_stiffness)),
+            (c + ControllerObj::bump_damping.at, f(d.bump_damping)),
+        ];
+        let copies = [d.effective_damping[0], d.effective_damping[1], d.break_speeds[0], d.break_speeds[1]];
+        words.extend(copies.into_iter().enumerate().map(|(k, v)| (wheel + WHEEL_DIAGNOSTICS + 4 * k as u32, f(v))));
+        words.push((state + StateObj::damp_bump_eff.at, f(strut.damping.bump)));
+        words.push((state + StateObj::damp_rebound_eff.at, f(strut.damping.rebound)));
+        words.push((state + StateObj::hs_damp_bump_eff.at, f(strut.damping.high_speed_bump)));
         if fade != 0 {
-            FadeObj::test_multiplier.store(mem, fade, strut.fade.test_multiplier);
-            FadeObj::amount.store(mem, fade, strut.fade.amount);
+            words.push((fade + FadeObj::test_multiplier.at, f(strut.fade.test_multiplier)));
+            words.push((fade + FadeObj::amount.at, f(strut.fade.amount)));
+        }
+        words
+    }
+
+    /// The strut's owned words at their image addresses: the words [`StrutImage::lower_boot`] writes, for a
+    /// reader that lays the typed state over the image bytes (the frame record: the controller and state sit
+    /// inside the wheel's recorded bytes, and a step no longer lowers them; the fade pair lies outside the
+    /// record and the lay ignores it).
+    pub fn image_words(&self, strut: &Strut) -> Vec<(u32, u32)> {
+        self.words(strut)
+    }
+
+    /// Writes the strut's typed state back: every owned word, nothing else. Boot only, while
+    /// `Runner::construct`'s scoped lifts build the image; a step never lowers the struts (they are retired
+    /// from the image, `Typed::retired`).
+    pub fn lower_boot(&self, strut: &Strut, mem: &mut Mem) {
+        for (at, word) in self.words(strut) {
+            mem.set_u32(at, word);
         }
     }
 
-    /// The owned byte ranges with their names (the fade pair's only when the strut has one).
+    /// The owned byte ranges with their names (the fade pair's only when the strut has one). Every owned range
+    /// is retired from the image with the struts.
     pub fn owned(&self) -> impl Iterator<Item = (std::ops::Range<u32>, &'static str)> {
         let at = |base: u32, r: &std::ops::Range<u32>| base + r.start..base + r.end;
-        let parts = [
+        let wheel = self.controller - crate::wheel::layout::STRUT;
+        let mut parts = vec![
             (at(self.controller, &OWNED_CONTROLLER), "strut controller"),
             (at(self.state, &OWNED_STATE), "strut damping"),
-            (at(self.fade, &OWNED_FADE), "strut fade"),
+            (at(wheel, &OWNED_WHEEL_DIAGNOSTICS), "strut wheel diagnostics"),
         ];
-        parts.into_iter().take(if self.fade == 0 { 2 } else { 3 })
+        if self.fade != 0 {
+            parts.push((at(self.fade, &OWNED_FADE), "strut fade"));
+        }
+        parts.into_iter()
     }
 }
 
@@ -538,7 +594,7 @@ impl CarStruts {
                 ..Default::default()
             };
             suspension.update_and_reset(k as u32);
-            Some(Strut { controller: suspension.controller, damping: suspension.damping, fade })
+            Some(Strut { controller: suspension.controller, damping: suspension.damping, fade, ..Default::default() })
         });
         CarStruts { images: images.map(Some), struts: Struts(struts) }
     }
@@ -555,13 +611,47 @@ impl CarStruts {
         CarStruts { images, struts: Struts(images.map(|image| image.map(|image| image.lift(mem)))) }
     }
 
-    /// Writes every strut's state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
+    /// Writes every strut's state back to the image. Boot only, while the image is being built
+    /// (`Runner::construct`'s scoped lifts); a step never lowers the struts.
+    pub fn lower_boot(&self, mem: &mut Mem) {
         for (image, strut) in self.images.iter().zip(&self.struts.0) {
             if let (Some(image), Some(strut)) = (image, strut) {
-                image.lower(strut, mem);
+                image.lower_boot(strut, mem);
             }
         }
+    }
+
+    /// The fade pair's word at `at` (its test multiplier or amount), if `at` is one of them: the carried
+    /// damage record reads the amounts from the typed struts, their image words being retired.
+    pub fn fade_word(&self, at: u32) -> Option<u32> {
+        self.images.iter().zip(&self.struts.0).find_map(|(image, strut)| {
+            let (image, strut) = (image.as_ref()?, strut.as_ref()?);
+            (image.fade != 0 && (at.wrapping_sub(image.fade)) < 0x8).then(|| {
+                if (at - image.fade) < 4 {
+                    strut.fade.test_multiplier.to_bits()
+                } else {
+                    strut.fade.amount.to_bits()
+                }
+            })
+        })
+    }
+
+    /// Every strut's owned words at their image addresses ([`StrutImage::image_words`]).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        self.images
+            .iter()
+            .zip(&self.struts.0)
+            .filter_map(|(image, strut)| match (image, strut) {
+                (Some(image), Some(strut)) => Some(image.image_words(strut)),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// The image of the strut whose controller is at `controller`, if it is one of these.
+    pub fn image_at(&self, controller: u32) -> Option<&StrutImage> {
+        self.images.iter().flatten().find(|image| image.controller == controller)
     }
 
     /// The slot of the strut whose controller is at `controller`, if it is one of these.
@@ -581,7 +671,7 @@ impl CarStruts {
     }
 }
 
-/// Struts in typed storage as a [`StrutStore`]: the state in [`CarStruts`], the definitions the step's typed
+/// Struts in typed storage as their store: the state in [`CarStruts`], the definitions the step's typed
 /// definitions hold ([`StrutView::with_defs`]), the other definitions and the owners' ids read from the image.
 pub struct StrutView<'a> {
     mem: &'a Mem,
@@ -608,10 +698,10 @@ impl StrutView<'_> {
     }
 }
 
-impl StrutStore for StrutView<'_> {
-    type Strut = StrutId;
-
-    fn definition(&self, strut: StrutId) -> Definition {
+impl StrutView<'_> {
+    /// The strut's definition (read only: its setup copy is the image's; read through the step's typed
+    /// definitions where they hold it, watched against the image).
+    pub fn definition(&self, strut: StrutId) -> Definition {
         let at = self.image(strut).definition;
         match self.defs.and_then(|defs| defs.strut(at)) {
             Some(def) => defs::checked(*def, || definition(self.mem, at)),
@@ -619,24 +709,30 @@ impl StrutStore for StrutView<'_> {
         }
     }
 
-    fn damping(&self, strut: StrutId) -> Damping {
+    pub fn damping(&self, strut: StrutId) -> Damping {
         self.struts.get(strut).damping
     }
 
-    fn store_damping(&mut self, strut: StrutId, value: Damping) {
+    pub fn store_damping(&mut self, strut: StrutId, value: Damping) {
         self.struts.get_mut(strut).damping = value;
     }
 
-    fn owner_id(&self, strut: StrutId) -> u32 {
-        let owner = StateObj::owner.load(self.mem, self.image(strut).state);
-        self.mem.u32(owner + OWNER_WHEEL_INDEX)
+    /// NGP's diagnostics of the last step on the strut, held in its typed state with the rest of it.
+    pub fn store_diagnostics(&mut self, strut: StrutId, value: Diagnostics) {
+        self.struts.get_mut(strut).diagnostics = value;
     }
 
-    fn controller(&self, strut: StrutId) -> Controller {
+    /// The damper signal's owner id (the owner wheel's index).
+    pub fn owner_id(&self, strut: StrutId) -> u32 {
+        self.image(strut).owner_id
+    }
+
+    pub fn controller(&self, strut: StrutId) -> Controller {
         self.struts.get(strut).controller
     }
 
-    fn store_step_state(&mut self, strut: StrutId, value: Controller) {
+    /// Stores the words the step changes: the mode, the hold and the three velocities.
+    pub fn store_step_state(&mut self, strut: StrutId, value: Controller) {
         let controller = &mut self.struts.get_mut(strut).controller;
         controller.mode = value.mode;
         controller.high_speed_hold = value.high_speed_hold;
@@ -645,16 +741,16 @@ impl StrutStore for StrutView<'_> {
         controller.signal.droop_velocity = value.signal.droop_velocity;
     }
 
-    fn store_signal(&mut self, strut: StrutId, value: DamperSignal) {
+    pub fn store_signal(&mut self, strut: StrutId, value: DamperSignal) {
         self.struts.get_mut(strut).controller.signal = value;
     }
 
-    fn fade(&self, strut: StrutId) -> FadeState {
+    pub fn fade(&self, strut: StrutId) -> FadeState {
         self.has_fade(strut);
         self.struts.get(strut).fade
     }
 
-    fn store_fade(&mut self, strut: StrutId, value: FadeState) {
+    pub fn store_fade(&mut self, strut: StrutId, value: FadeState) {
         self.has_fade(strut);
         self.struts.get_mut(strut).fade = value;
     }
@@ -767,7 +863,10 @@ mod tests {
     const CONTROLLER: u32 = 0x1000;
     const STATE: u32 = 0x2000;
     const FADE: u32 = 0x3000;
+    const OWNER: u32 = 0x5000;
     const DEFINITION: u32 = 0x4000;
+    /// The wheel diagnostics at `controller - STRUT + 0xe80`.
+    const WHEEL_DIAGNOSTICS_AT: u32 = CONTROLLER - crate::wheel::layout::STRUT + 0xe80;
 
     #[test]
     fn tables_are_ordered_and_fit() {
@@ -784,50 +883,68 @@ mod tests {
         mem.map(STATE, &bytes(StateObj::SIZE, 2));
         mem.map(FADE - 8, &bytes(0x18, 3));
         mem.map(DEFINITION, &bytes(0x120, 4));
+        mem.map(WHEEL_DIAGNOSTICS_AT, &bytes(0x10, 5));
         ControllerObj::definition.store(&mut mem, CONTROLLER, DEFINITION);
         ControllerObj::state.store(&mut mem, CONTROLLER, STATE);
         ControllerObj::fade.store(&mut mem, CONTROLLER, FADE);
+        StateObj::owner.store(&mut mem, STATE, OWNER);
+        mem.map(OWNER + OWNER_WHEEL_INDEX, &2u32.to_le_bytes());
         mem
     }
 
     #[test]
-    fn lower_writes_the_lifted_owned_words_and_nothing_else() {
+    fn lower_boot_writes_the_lifted_owned_words_and_nothing_else() {
         let a = image(0);
         let image_a = StrutImage::of(&a, CONTROLLER);
-        assert_eq!(image_a, StrutImage { controller: CONTROLLER, definition: DEFINITION, state: STATE, fade: FADE });
+        assert_eq!(
+            image_a,
+            StrutImage {
+                controller: CONTROLLER,
+                definition: DEFINITION,
+                state: STATE,
+                fade: FADE,
+                owner: OWNER,
+                owner_id: 2
+            }
+        );
         let strut = image_a.lift(&a);
         let mut b = image(0x5a);
         // Same pointers, so the same image.
-        image_a.lower(&strut, &mut b);
+        image_a.lower_boot(&strut, &mut b);
         let owned: Vec<_> = image_a.owned().map(|(r, _)| r).collect();
-        assert_eq!(owned.iter().map(|r| r.end - r.start).sum::<u32>(), 12 * 4);
-        for (base, len) in [(CONTROLLER, ControllerObj::SIZE + 0x10), (STATE, StateObj::SIZE), (FADE - 8, 0x18)] {
+        assert_eq!(owned.iter().map(|r| r.end - r.start).sum::<u32>(), 19 * 4);
+        for (base, len) in [
+            (CONTROLLER, ControllerObj::SIZE + 0x10),
+            (STATE, StateObj::SIZE),
+            (FADE - 8, 0x18),
+            (WHEEL_DIAGNOSTICS_AT, 0x10),
+        ] {
             for at in base..base + len {
                 let want = if owned.iter().any(|r| r.contains(&at)) { &a } else { &image(0x5a) };
                 assert_eq!(b.u8(at), want.u8(at), "{at:#x}");
             }
         }
         assert_eq!(StrutImage::of(&b, CONTROLLER).lift(&b), strut);
+        for (at, word) in image_a.image_words(&strut) {
+            assert_eq!(b.u32(at), word, "image word at {at:#x}");
+        }
     }
 
-    /// `run` on the strut at `controller` lifted into a store of its own, lowered after it.
+    /// `run` on the strut at `controller` lifted into a store of its own, written back after it (boot).
     fn with_strut<T>(mem: &mut Mem, controller: u32, run: impl FnOnce(&mut StrutView, StrutId) -> T) -> T {
         let mut one = CarStruts::lift_controllers(mem, [Some(controller), None, None, None]);
         let out = run(&mut one.view(mem), StrutId(0));
-        one.lower(mem);
+        one.lower_boot(mem);
         out
     }
 
     #[test]
     fn the_reset_emits_the_held_signal_and_takes_its_owner_from_the_image() {
         let mut mem = image(0);
-        let owner = 0x5000;
-        StateObj::owner.store(&mut mem, STATE, owner);
-        mem.map(owner + OWNER_WHEEL_INDEX, &2u32.to_le_bytes());
         let lifted = |mem: &Mem| StrutImage::of(mem, CONTROLLER).lift(mem);
         let held = lifted(&mem);
         assert_eq!(
-            with_strut(&mut mem, CONTROLLER, |v, id| crate::spring_damper::strut::reset_outputs(v, id)),
+            with_strut(&mut mem, CONTROLLER, crate::spring_damper::strut::reset_outputs),
             held.controller.signal
         );
         let after = lifted(&mem);
@@ -841,7 +958,7 @@ mod tests {
     fn the_view_panics_on_a_strut_without_its_fade_pair() {
         let mut mem = image(0);
         ControllerObj::fade.store(&mut mem, CONTROLLER, 0);
-        assert_eq!(StrutImage::of(&mem, CONTROLLER).owned().count(), 2);
-        with_strut(&mut mem, CONTROLLER, |v, id| crate::spring_damper::strut::update_forces(v, id));
+        assert_eq!(StrutImage::of(&mem, CONTROLLER).owned().count(), 3);
+        with_strut(&mut mem, CONTROLLER, crate::spring_damper::strut::update_forces);
     }
 }

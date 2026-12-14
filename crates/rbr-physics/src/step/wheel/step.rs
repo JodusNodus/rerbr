@@ -13,9 +13,7 @@ use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use crate::tyre::tyres::TyreId;
 use crate::wheel::layout::{self, BlendCalls, CarXform, StrutCalls, WheelTuning};
-use crate::wheel::layout::{
-    BLEND_OPS, HUB_POSITION, LAST_TAG_1, LAST_TAG_2, LAST_WEIGHT, NEG_KNUCKLE_Z, TYRE_SCRATCH, WHEEL_INDEX,
-};
+use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCRATCH};
 
 use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Init, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
@@ -54,7 +52,7 @@ impl layout::RefreshCalls for Refresh<'_> {
 
     fn tyre_def(&mut self, scratch: u32) -> u32 {
         assert!(goes_direct(self.host, tyres::holds(&self.host.typed(), scratch)), "{HELD}");
-        tyre_layout::load_def_pointer(&self.mem, scratch)
+        tyres::def_pointer(&self.host.typed(), scratch)
     }
 
     fn refresh_solid(&mut self, wheel: u32) -> u32 {
@@ -208,7 +206,8 @@ impl layout::GroundCalls for Ground<'_> {
         self.host.ran_direct();
         // The binding's out words below its return slot, where `BlendTable` stages the coefficients.
         let mut calls = DirectBlends { host: self.host, mem: self.mem.clone(), out: self.sp - SCRATCH_BELOW_ESP };
-        layout::blend_tags(&mut calls, &mut self.mem, wheel, x, y, z);
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z));
     }
 
     fn load_binary(&mut self, to: u32, data: u32) {
@@ -225,7 +224,7 @@ pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32,
     let frame = ((esp - 4) & !0xF) - 0x290;
     let host_frame = crate::step::car_body::Frame::new(host, esp);
     let mut calls = Step { mem: mem.clone(), host: &host_frame, scratch: frame };
-    let slip = super::step_slip(mem);
+    let slip = super::step_slip(host);
     on_wheel_store(&host_frame, mem, |m| layout::wheel_step(m, &mut calls, wheel, dt, slip));
 }
 
@@ -259,7 +258,7 @@ impl Step<'_> {
         let mut tyres = typed.car.tyres.borrow_mut();
         let id = tyres.id_of(scratch).expect(HELD);
         self.host.ran_direct();
-        run(&mut tyres.view(&self.mem).with_defs(Some(&typed.defs)), id)
+        run(&mut tyres.view(&self.mem).with_defs(Some(&typed.defs)).with_wheels(Some(&typed.car.wheels)), id)
     }
 
     /// `run` on the held drive of the car at `car` (`CCar::Fwd6DB0`, `Fwd6DD0` and `Fwd43C0` forward to it), counted
@@ -312,8 +311,9 @@ impl FrameWalk for WalkVec<'_> {
 
 impl layout::StepCalls for Step<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
-        assert!(goes_direct(self.host, struts::holds(&self.host.typed(), strut)), "{HELD}");
-        tyre_layout::load_name_object(&self.mem, strut)
+        let typed = self.host.typed();
+        assert!(goes_direct(self.host, struts::holds(&typed, strut)), "{HELD}");
+        struts::definition_of(&typed, strut)
     }
 
     fn set_dirty(&mut self, object: u32) {
@@ -334,7 +334,7 @@ impl layout::StepCalls for Step<'_> {
         let (out, normal) = (f + 0x130, f + 0x140);
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
-        let tuning = super::probe_tuning_mem(&self.mem);
+        let tuning = super::probe_tuning_mem(self.host, &self.mem);
         let mut calls = Ground { mem: self.mem.clone(), host: self.host, sp: frame - 0x20, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
         let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
@@ -370,13 +370,9 @@ impl layout::StepCalls for Step<'_> {
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
         self.host.ran_direct();
         let f = self.scratch;
-        let (a, b) = (this + NEG_KNUCKLE_Z, f + 0x1C0);
-        // The knuckle's three lanes on the held solid, as the binding reads them.
-        let v = Vec3 {
-            x: crate::step::rigid_body::solid_f32(self.host, &self.mem, a),
-            y: crate::step::rigid_body::solid_f32(self.host, &self.mem, a + 4),
-            z: crate::step::rigid_body::solid_f32(self.host, &self.mem, a + 8),
-        };
+        let b = f + 0x1C0;
+        // The knuckle's three lanes: the held wheel's typed value, as the binding reads them.
+        let v = super::read_wheel(self.host, &self.mem, this, wheel_slot::neg_knuckle_z).xyz();
         let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
         let w = car_transform::to_world(&mut walk, &self.mem, car, v);
         // Three lanes written, the fourth untouched, as the binding leaves it; its word at `f + 0x1CC` is never
@@ -434,7 +430,7 @@ impl layout::StepCalls for Step<'_> {
     fn spring_step(&mut self, strut: u32, input: StepInput) -> StepOutput {
         let typed = self.host.typed();
         assert!(struts::holds(&typed, strut), "{HELD}");
-        let ngp = crate::ngp::layout::address::strut_words(&self.mem);
+        let ngp = typed.defs.ngp().strut();
         let forces =
             struts::ngp_step(&typed, &mut self.mem, strut, input, ngp).expect("NGP's settings and game object");
         self.host.ran_direct();
@@ -451,8 +447,8 @@ impl layout::StepCalls for Step<'_> {
 
     // NGP's relaxation, as the binding runs it, with NGP's thermal words.
     fn relax_count(&mut self, scratch: u32, x: f32) {
-        let ngp =
-            tyres::thermal(&self.host.typed(), &self.mem, scratch, crate::ngp::layout::address::tyre_words(&self.mem));
+        let typed = self.host.typed();
+        let ngp = tyres::thermal(&typed, &self.mem, scratch, typed.defs.ngp().tyre(&self.mem));
         self.on_tyre(scratch, |t, id| entries::relax_and_count(t, id, x, &ngp))
     }
 
@@ -511,10 +507,12 @@ impl layout::StepCalls for Step<'_> {
         // The tyre-particle payload as a typed event. An empty emit leaves nothing a later read sees: counted only.
         let payload = self.scratch + 0x1E0;
         normal.store(&mut self.mem, payload + 0x40);
-        self.mem.set_u32(payload, self.mem.u32(this + WHEEL_INDEX));
-        self.mem.set_u32(payload + 0xA0, self.mem.u32(this + LAST_TAG_1));
-        self.mem.set_u32(payload + 0xA4, self.mem.u32(this + LAST_TAG_2));
-        self.mem.set_u32(payload + 0xA8, self.mem.u32(this + LAST_WEIGHT));
+        let index = self.host.typed().car.wheels.pointers_of(this).expect("a wheel of the car").index;
+        self.mem.set_u32(payload, index);
+        let tags = super::read_wheel(self.host, &self.mem, this, wheel_slot::last_tags);
+        self.mem.set_u32(payload + 0xA0, tags[0]);
+        self.mem.set_u32(payload + 0xA4, tags[1]);
+        self.mem.set_u32(payload + 0xA8, tags[2]);
         self.host.ran_direct();
         self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
     }
@@ -604,8 +602,8 @@ impl CarXform for Strut<'_> {
 
 impl StrutCalls for Strut<'_> {
     fn strut_name(&mut self, strut: u32) -> u32 {
-        // `NTweak::CBase::GetName`, a leaf: the name object straight from the image.
-        tyre_layout::load_name_object(&self.mem, strut)
+        // `NTweak::CBase::GetName`, a leaf: the held strut's definition pointer.
+        struts::definition_of(&self.host.typed(), strut)
     }
 
     fn mark_dirty(&mut self, object: u32) {
@@ -638,7 +636,7 @@ pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
 /// NGP's tyre step (0x1005b660) on the held tyre whose scratch is at `scratch`, taking its typed [`StepArgs`] directly.
 fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32, args: &StepArgs) -> StepOut {
     let typed = host.typed();
-    let ngp = crate::ngp::layout::address::tyre_words(mem);
+    let ngp = typed.defs.ngp().tyre(mem);
     assert!(ngp.settings != 0, "NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem| {
         // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
@@ -646,7 +644,7 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {
-                let surface = layout::surface_classes(mem, scratch);
+                let surface = layout::surface_classes_typed(Some(&typed.car.wheels), mem, scratch);
                 m.with_tyre(scratch, surface, |model| tyres::step_typed(&typed, mem, scratch, &args, &thermal, model))
             }
             None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None),

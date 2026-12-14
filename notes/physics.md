@@ -162,18 +162,18 @@ and control encoding stay in `rbr-standalone/src/physics/layout.rs`.
 
 One physics code over two storages. A subsystem's store trait names its layout's load and store groups; `Mem`
 implements the ones that need it with the layout's bodies, a view over the typed state is the path a step runs.
-Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `dyn`.
+Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres', the drive's and the engine's sequences take their views concretely).
 
 | Trait | File | Implementors |
 | --- | --- | --- |
 | `store::Raw` (supertrait: words, `mem()`) | `store/mod.rs` | `Mem`, the views |
-| `StrutStore` (handle `Strut`), `DamperBlocks` | `spring_damper/store.rs` | `StrutView`; `DamperBlocks` on every `Raw` (`spring_damper/layout.rs`) |
-| `VcuStore` (one unit, no handle), `DriveBlocks` | `vcu/store.rs` | `VcuView`; `DriveBlocks`: the drive's typed state (`DriveRef`) |
-| `TyreStore` (handle `Tyre`) | `tyre/store.rs` | `TyreView`; the callers' blocks: `tyre/layout/kernels.rs` |
+| `DamperBlocks` (the struts have no store trait: `StrutView`'s inherent methods) | `spring_damper/store.rs` | `DamperBlocks` on every `Raw` (`spring_damper/layout.rs`) |
+| `DriveBlocks` (the VCU has no store trait: one unit, `VcuView`'s inherent methods) | `vcu/store.rs` | `DriveBlocks`: the drive's typed state (`DriveRef`), on `VcuView` and `DriveView` |
+| (no trait: `TyreView`'s inherent methods, handle `TyreId`) | `tyre/layout/typed.rs` | `TyreView`; the callers' blocks: `tyre/layout/kernels.rs` |
 | `WheelStore` (by `Slot`; the image's words as default methods) | `wheel/layout/store.rs` | `Mem` (`wheel/layout/fields.rs`), `WheelView` |
 | `CarStore` | `car_body/store.rs` | every `CarFields` (`car_body/layout/car.rs`): `Mem`, `CarView` |
-| `DriveStore` (one drive, no handle; `word`/`set_word` for the index arithmetic) | `engine_driveline/store.rs` | `DriveView` (`layout/drive_typed.rs`) |
-| `EngineStore: DamperBlocks + EngineTables` (the engine's records, by address), `EngineTables` | `engine_driveline/store.rs` | `Mem` (`layout/mem_store.rs`; `EngineTables` on every `Raw`), `EngineView` (`layout/engine_typed.rs`) |
+| (no trait: `DriveView`'s inherent methods, one drive, no handle; `word`/`set_word` for the index arithmetic) | `engine_driveline/layout/drive_typed.rs` | `DriveView` (over typed storage, or per access on the image) |
+| `EngineTables` (every `Raw`; the engine's records load/store through `Raw`) | `engine_driveline/store.rs` | every `Raw` (the blanket impl there): `Mem`, `EngineView` (`layout/engine_typed.rs`) |
 | `RigidStore` | `rigid_body/store.rs` | every `SolidWords` (`rigid_body/layout/mem_store.rs`): `Mem`, `SolidView` |
 | `CoreStore` | `physics_core/store.rs` | every `CoreFields` (`physics_core/layout/mem_store.rs`, `layout/typed.rs`): `Mem`, `CoreView` |
 | `HingeStore`, `EntityStore: HingeStore` | `entities/store.rs` | `entities/layout/hinge_state.rs` (every `SolidWords`), `layout/store_mem.rs` (`Mem`) |
@@ -181,6 +181,21 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 | `TweakStore` | `ntweak/store.rs` | `Mem` (`ntweak/layout/mod.rs`) |
 | `CollisionStore` (by address; every method defaults to the image's) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`), `CollisionView` (`layout/typed.rs`, the held words only) |
 
+- Retired from the image (the struts, the VCU, the tyres, the drive and the engine): a subsystem whose
+  `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it;
+  `lower_boot` still writes the struts', the drive's and the engine's words while `Runner::construct`'s scoped
+  lifts build the image). Under
+  `poison`, `set_typed` (outside
+  construct, i.e. from the end of boot) retires the ranges in the gate permanently: any image read or write of
+  them panics, between steps too, and the runs' poisoned clone carries them always. The one whole-span reader
+  (the frame record, `step::read::frame_bytes`, also the recording compare's words) reads its spans behind
+  the gate (`Runner::frame_record_image`, for that read only) and lays every retired subsystem's words over
+  them from the typed state (`image_words`/`state_image_words`, the same encoding as their lowers); the tyre
+  lab's footprint capture (`tyre_probe_image`) is the other behind-the-gate exception: it lowers the tyres
+  explicitly and records their whole footprints, typed values untouched. The drive's and engine's per-call
+  image path (held `None`) remains for tests and unheld readers only; no step runs it.
+  The image keeps the retired words' boot values; image identity against the base build then differs in
+  exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;
   what a trait does not name yet goes through `Raw`. Generic sequences sit outside the layouts
   (`rigid_body::{solid_rows, solid_contacts, solid_window}`, `physics_core::{step, contact_loop, passenger_step, pose,
@@ -275,6 +290,14 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
 - `store::typed::Typed`: `car: CarTyped` (`struts`, `vcu`, `drive`, `engine`, `tyres`, `wheels`, `own`, `collision`),
   `core` (one per world), `stage` (an `Arc`, one per loaded stage), `defs` (read only) and `solids` (with the hinged
   and mounted bodies' own words).
+- The car's constant pointer words (set by the boot's constructors and `UpdateA720`, never written by a step) are captured
+  once at boot into the subsystem that uses them, and step-time readers take them from there, not from the image:
+  `CarOwn::def` (`car+0x34`), `CarWheels::pointers` (`WheelPointers`: wheel `+0x34`, `+0x7f0`, `+0x7f4`, `+0xf10`, `+0xeb4`),
+  `DriveImage`/`EngineImage` (`def`, `damage`/`options`; `EngineView` serves the engine's pointer words), `StrutImage`
+  (`owner`, `owner_id`), `TyreImage`, `VcuImage`; `CarTyped::body_def` answers `+0x34` of the car and its wheels for the core.
+  Checked by logging every image read of these words over 400 steps of drive2/5 (a local experiment): only the frame
+  record's span reads (`frame_bytes`: the `car+0x470` wheel list and the words inside its spans) still read them; the boot
+  and the setup copies between steps (`seed.rs`, `copy_and_emit`) also stay on the image.
 - The bindings always run on it: a step lifts it when nothing is held, runs on it and leaves it held (stale); they
   reach it through `Host::typed()`. The stage is lifted once (`OnceLock`), the definitions every step (setup, respawn
   and restart write them between steps); neither is lowered.
@@ -283,25 +306,35 @@ Sequence functions are generic over the trait (`fn step<S: TyreStore>`), never `
   `Playback::emit`, `reset_strut_dampers`) run on the held state and mark it stale. A held solid's image copy follows
   each lower (else a word back at its lifted value stays unlowered: drive2 frame 920). Every reader and writer
   between steps goes through the gate (`Runner`'s image is private); with `poison` every image clone panics at a held
-  word while stale. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
+  word while stale, and at a retired word always ("Store seam"). A retired subsystem is not lowered by any of
+  these (`Runner::image` included); its words come from the typed state. Per-step and per-frame readers (`layout::{car_state, accumulate_tyre_terms, drive_gear}`, live
   `poll`, the wheel force, the picture's strut pointers) read `Runner::with_held` or `Runner::unheld_image` and do not
-  lower; live lowers once per answer (the body bytes, the SND1/FMB1 records and the particle payloads stay on `image()`).
+  lower; live does not lower per answer: the body bytes, the SND1/FMB1 records and the particle payloads answer
+  from the held state where it holds the word, else the unheld image.
 - Readers outside the physics go through `rbr_step::read` (`rbr-step/src/read/`, a file per area): functions on
   `&Runner` that return plain values (the car's state, gear, engine and gearbox figures, tyre terms and
   temperatures, force feedback inputs, dampers, the picture's records, the dash, telemetry, poll, steer and trace
   inputs); `rbr-standalone`'s live play, autopilot, rally, force feedback, telemetry and traces take those and hold
   no offsets. Inside `read` every reader runs on one `read::State` (`read/mod.rs`: the car, the typed state the
   runner holds, the unheld image): its car, wheel, tyre, strut, drive and engine accessors answer from the typed
-  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes,
-  the SND1/FMB1 records, the particle payloads and developer tyre-image captures still lower (`frame_bytes`,
-  `sound_record`, `fmod_block`, `particle_state`, whose shared readers mix unheld words with no per-word typed accessor,
-  and `tyre_probe_image`). Checked by equal picture records, telemetry, steer and event files against the build before on two
-  recorded drives. Still on the image in `rbr-standalone`: the
+  state where it holds the value, else from the image through the subsystems' `layout` readers. Only the body bytes
+  (by lowering, on their way out), the SND1/FMB1 records, the particle payloads and developer tyre-image
+  captures still lower into the runtime image (`frame_bytes` lowers the not-yet-retired subsystems through
+  `runner.image()` and lays every retired subsystem's owned words over from the typed state
+  (`CarTyped::image_words`: the struts', the VCU's, the tyres' state words, the drive's, the engine's and the wheels'; the
+  spans read behind the gate, `Runner::frame_record_image`); `sound_record`, `fmod_block` and
+  `particle_state` answer from the held state where they hold the word (the engine noise payload, the drive
+  word gaps and the damage, sensor and lamp blocks stay on the unheld image), and `tyre_probe_image` lowers
+  the tyres and the wheels explicitly for the complete binary footprints). Checked by equal picture records, telemetry,
+  steer and event files against the build before on two recorded drives, and live
+  `presentation_records_match_the_lowered_image_at_every_frame` (the SND1/FMB1/particle records against an
+  explicit lower) at every frame. Still on the image in `rbr-standalone`: the
   boot, `handles.rs` (the boot's exe tables), the headless image compare and tests.
 - The tyre lab's text probe reads held frames and unheld material words through `rbr_physics::step::read::tyre_probe`;
-  `tyre_probe_image` lowers for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
+  `tyre_probe_image` lowers the tyres explicitly (a step never lowers them) for the complete binary footprints. Probe, footprint, sidecar and frame bytes are equal
   to the previous build on 9000-step snow, tarmac and gravel autopilot drives (2026-12-10); the held/image capture test
-  passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 45 image reads, 26 `Mem` parameters.
+  passes under poison and covers the step/frame dump intervals. Outside-physics burndown: 60 image reads, 26 `Mem` parameters, by file (`boot/mod.rs` 36/5 and `boot/hosts.rs` 2/16 and
+  `handles.rs` 6/3 at boot, `headless/image_hash.rs` 0/1 the image-hash compare tool, `live/tests.rs` 16/1 tests; no runtime reader).
 - The boot's `CCar::UpdateA720` builds what the lift reads (fade pairs, setups, frames), so it runs under
   `Runner::construct`: each binding frame that asks lifts the typed state and lowers it on the frame's exit
   (`lift_on_demand`, `release_scoped`).
@@ -375,17 +408,17 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 
 | Typed state (storage) | What is typed | On the image, why |
 | --- | --- | --- |
-| Struts, `spring_damper::strut::Struts` (`RefCell`, per run) | controller mode, latch, signal; effective dampings; fade pair | definition, headers, pointers; NGP's strut words `strut+0x30..0x38`, wheel `+0xe80..+0xe8c` and the out pointers (the binding writes them) |
-| VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks` | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet |
-| Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures | setup, pointers, the wheel's contact angle; `Locate`, `TyreClamp`, the friction curve, getters (callers' words) |
+| Struts, `spring_damper::strut::Struts` (`RefCell`, per run), retired from the image (not lowered, gate-poisoned permanently) | controller mode, latch, signal; effective dampings; fade pair; NGP diagnostics (strut scratch `+0x30..+0x38`, wheel copies `+0xe80..+0xe90`); the frame record lays them over from the typed struts | definition, headers, pointers (definition/state/fade pointers, the state's owner and the wheel's index, the name word) and the out pointers (the binding writes them); the definition's setup copy |
+| VCU, `vcu::layout::Unit` (`Cell`) | pedals, clutch, launch, slip, lockout, gear timer, cooldown; the drive's gear words through `DriveBlocks`; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarVcu::image_words`) | definition, pointers, owner car; CopyDef's maps, ReadPacket's packet (boot constructors and the boot image only) |
+| Tyres, `tyre::tyres::Tyres` (`RefCell`, per run) | contact, patch, forces, slips, outputs, heat, soil, wear; relaxation, deflections, temperatures; not lowered (the image keeps its boot words; the frame record lays the state words over from `TyreImage::state_image_words`, the state object sitting in the wheel's bytes) | setup, pointers; the callers' words (`Locate`, `TyreClamp`, the friction curve, getters) |
 | Stage, `stage::typed::Stage` (read only, `Arc`) | drive line, material table, sheets | collision system and copies, `.col` tree, mesh grids, water meshes (heap graphs, per-query scratch) |
-| Wheels, `wheel::layout::Wheel` (field at a time) | refresh and axes pose, walk, probe, sectors, ground copies, spin, forces, flags, four reals' dirty words | pointers, damage record, reals' other header words, every word another subsystem reads at its address (angle, axle, hub, car force, ray blocks, NGP's strut words) |
-| Drive, `engine_driveline::layout::DriveTyped` (`RefCell`, per access) | lanes, pair, pack, bias, gear steps; locks, gains, ring, clutch and pair matrices, gear fields, wheel blocks | definition, damage block (its functors), pointers, state's car `+0x580` (NGP reads it raw), worker matrices (`E39_MatVec`) |
-| Engine, `engine_driveline::layout::EngineTyped` (`RefCell`, per word; a word store via `word_of`) | crank, pedal, heat, stall, misfire; radiator, coolant, turbo, boost, dampers, intake, cut flags, torque terms | option block (damage handler's, NGP's wrapper writes it), roll table and seed, `EngineNoise` payload (listeners read it at its address) |
-| Car's own, `car_body::layout::CarState` (field at a time) | control update and kept controls, contact times, value cells (`CarStore::cell`), speeds, respawn, overload, assistance | pointers, parts, damage handler, cell headers (`SetDirty`), `+0xaa0`/`+0xac0`, `+0x1600`/`+0x1610` (hinged bodies read them at their address) |
-| Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals | pointers, the counter's NTweak header, the solver and its event list |
+| Wheels, `wheel::layout::Wheel` (field at a time) | refresh and axes pose, walk, probe, sectors, ground copies, spin, forces, flags, four reals' dirty words and values, knuckle axis, axle row, car force and scratch sums, last tag blend; not lowered and retired from the image (the image keeps its boot words; the frame record lays the owned words over from `CarTyped::image_words`; `tyre_probe_image` lowers them for a capture through the raw image) | pointers, damage record, reals' other header words; the probe's world words (the ray blocks, the world hub, axle across, probe direction, the hub velocity, the carcass edges) and NGP's strut words: the probe's callees (`mesh_ray_query`, the sweep, `collect_entities`) read and write them at their wheel addresses, so they stay on the image with the step's frame scratch |
+| Drive, `engine_driveline::layout::DriveTyped` (`RefCell`, per access) | lanes, pair, pack, bias, gear steps; locks, gains, ring, clutch and pair matrices, gear fields, wheel blocks; the state's car word, the worker step matrix/vector and the MatVec solution; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarDrive::image_words`) | definition, damage block (its functors, incl. the per-gear scale words), pointers |
+| Engine, `engine_driveline::layout::EngineTyped` (`RefCell`, per word; a word store via `word_of`) | crank, pedal, heat, stall, misfire; radiator, coolant, turbo, boost, dampers, intake, cut flags, torque terms; not lowered (the image keeps its boot words; the frame record lays the owned words over from `CarEngine::image_words`) | option block (damage handler's, NGP's wrapper writes it), roll table and seed, `EngineNoise` payload (listeners read it at its address; the misfire output word stays with it, written through the view) |
+| Car's own, `car_body::layout::CarState` (field at a time) | control update and kept controls, contact times, value cells (`CarStore::cell`), speeds, respawn, overload, assistance; not lowered (the image keeps its boot words, retired and gate-poisoned; the frame record lays the owned words over from `CarOwn::image_words`; the tyre probe reads the forward speed from the typed car) | pointers, parts, damage handler, cell headers (`SetDirty`), `+0xaa0`/`+0xac0`, `+0x1600`/`+0x1610` (hinged bodies read them at their address) |
+| Core, `physics_core::layout::Core` (`Cell`) | hit and pass counters, single stepper, substep and step counters, clock, step globals; not lowered after boot (`lower_boot` only) and retired from the image (gate-poisoned permanently; no frame-record overlay: its words lie outside the car and wheel spans; `step::read::clock` reads it) | pointers, the counter's NTweak header, the solver and its event list |
 | Collision, `collision::layout::CarCollision` | solver counts, contact and offset rows (per block on first touch, `Touched`), car grids' (ids 1-9) hit bytes, the cell grid's header and slots (`CellTable`: a slot on its first lookup, only filled slots lowered), `CellLinks` | rows' composed point `+0x40` (read at its address), body link, grids' other words, props' grids, events, pool, free list |
-| Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word | step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
+| Definitions, `store::defs::Defs` (read only, watched) | `WheelDef`, strut `Definition`, `TyreDef`, `CarDef`, `vcu::layout::Def`, `DriveDefinition`, `EngineDefinition`, flags word; NGP's per-car `.data` floats and its settings and game pointers (`ngp::layout::address::CarTuning`, read once after `ngp_init`, watched) | NGP's step-written words (the atmosphere's `10171adc`/`ad8`/`ae0`/`67c8..67d0`, the drag factor `1017147c`), its tables and rings (`10176xxx`), the settings and game objects' contents; step-written words (wheel defs `+0x880..+0x900`, tyre setups `+0x204..+0x284`), exhaust and turbo tables (lift cost), hinged and mounted defs (mount point `+0x220`, block `+0x200`), physics def but flags |
 | Hinged and mounted bodies' own words, `entities::layout::Hinged`, `physics_core::layout::mounted_body::Mounted` (held with their solid in `Entities`, `OwnTable`) | limit springs' positions, angle, rate, pose matrices, hinge rotation, refresh copies, pivot outputs, solve value; the mounted body's event-sent flag | owner, link, definition and enable pointers; NTweak headers and dirty words (`SetDirty`); the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0`, `+0x610`); exclusion sets; the mounted state and scratch objects |
 | Entity lists, `entities::layout::Entities` (per entity: six list words, one search with the solid's) | the four state lists' head, tail and count (+0x450 bodies, +0x460 the rest, +0x470 walls, +0x480 end step); per linked entity its links (+0x10/+0x14/+0x18) and, for a parent, its child head, tail and count (+0x48/+0x4c/+0x50) | the lists' flag words (+0xc), every other entity word |
 | Solids, `rigid_body::layout::Solid` (per solid in `Entities`: the car's, the wheels', the hinged and mounted bodies' and the props'; the car's ids first, one search with the lists') | pose, velocities, acceleration estimates, sleep and window state, scratch, accumulators | pointers, flags byte, NTweak headers, scale, state's diagonal and gate, other scratch words |
@@ -425,6 +458,8 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   `layout` files apart), stack-pointer arguments, calls by address and bindings left, and the image's readers
   outside the physics (2026-12-08 morning: frame 174, image 2907, sp 512, host 329, bind 458; evening: frame 19,
   model 384, layout 2473, sp 238, host 316, bind 454, 168 reads outside); `--against FILE` fails when a count grows.
+  The image-retirement baseline is `data/physics-burndown.json` (saved on `refactor/image-retire`, 2026-12-10:
+  spring_damper layout 56); every retirement slice must pass `--against` it (no count grows).
 - `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]`: for a change that must not change
   behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
   state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
@@ -729,10 +764,7 @@ come from rbr-recomp's `scripts/tweak-keys.py`.
 
 `CBase::Parse` (0x52f0c0) runs at load (setup 0x48d940, tyres 0x48d9f0, `E46_InitPhysics` 0x5266d0, file emits of
 `CMultiSignal1<char *>` 0x47e840), in the season (0x5d6310, 0x5d6450) and in the tweak menus (bit-field menu
-0x530233). The load builds from the reader's items (`ntweak::plan`); the binding walks the token tables
-(`ntweak::layout::parse`): each group, and each inner or member group again, is cut in place by `Tokenize` into a
-0x4000-byte `operator new` table freed after it; its name and items go to the token heap (`E11_StackAlloc`,
-which logs and traps when full). The class is the object's vtable (RTTI; `CLASSES` in `rbr-step` `ntweak.rs`); the
+0x530233). The load builds from the reader's items (`ntweak::plan`); the token-table binding was dropped unused (the original's tokenizer, 0x52ec80, is described in `notes/formats.md`). The class is the object's vtable (RTTI; `CLASSES` in `rbr-step` `ntweak.rs`); the
 season's two classes have no key table and decline.
 
 ## Coverage gaps

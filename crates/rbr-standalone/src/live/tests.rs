@@ -1361,6 +1361,38 @@ fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
     });
 }
 
+/// The SND1/FMB1 records and the particle payloads answer from the held state (the drive, engine and tyres
+/// are no longer lowered): at every frame they equal what they read after an explicit lower of the
+/// not-yet-retired subsystems, taken here after `runner.image()`.
+#[test]
+fn presentation_records_match_the_lowered_image_at_every_frame() {
+    quick_race(|data, stage, race| {
+        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
+        let neutral = payload(&QuantizedControl::default().car_control(), 0);
+        let dampers = ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]);
+        let (mut exhaust_frames, mut noise_frames) = (0, 0);
+        let mut last = None;
+        for frame in 0..800 {
+            let control = pilot.payload(&live, last.as_deref()).unwrap_or(neutral);
+            let answer = live.answer(&control).unwrap();
+            assert!(!live.stopped(), "the drive stopped at frame {frame}");
+            let runner = live.runner();
+            let sound = rbr_physics::step::read::sound_record(runner, dampers);
+            let fmod = rbr_physics::step::read::fmod_block(runner);
+            let parts = rbr_physics::step::read::particle_state(runner);
+            exhaust_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::EXHAUST));
+            noise_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::ENGINE_NOISE));
+            runner.image();
+            assert_eq!(sound, rbr_physics::step::read::sound_record(runner, dampers), "sound at frame {frame}");
+            assert_eq!(fmod, rbr_physics::step::read::fmod_block(runner), "fmod at frame {frame}");
+            assert_eq!(parts, rbr_physics::step::read::particle_state(runner), "particles at frame {frame}");
+            last = Some(answer);
+        }
+        assert!(exhaust_frames > 0 && noise_frames > 0, "exhaust {exhaust_frames}, noise {noise_frames}");
+    });
+}
+
 /// Contract item 2: the ground query hits where the wheel probe's centre ray hit, over a booted drive's wheel
 /// probes. The probe's centre block (wheel `+0xc20`, its record at `+0x10`) is compared where it holds a hit;
 /// the centre ray's start and end are its held copies (`+0xdb0`/`+0xdc0`). On this drive the query agrees at
@@ -1388,8 +1420,19 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
                     continue;
                 }
                 probe_hits += 1;
-                let from = [0xdb0, 0xdb4, 0xdb8].map(|o| mem.f32(wheel + o));
-                let to = [0xdc0, 0xdc4, 0xdc8].map(|o| mem.f32(wheel + o));
+                // The probe's ray copies are typed wheel words (a step no longer lowers them).
+                let copies = runner.with_held(|held| {
+                    use rbr_physics::wheel::layout::slot;
+                    held.and_then(|t| {
+                        Some((
+                            t.car.wheels.read(wheel, slot::centre_ray_start)?,
+                            t.car.wheels.read(wheel, slot::centre_ray_end)?,
+                        ))
+                    })
+                });
+                let Some((from_v, to_v)) = copies else { continue };
+                let from = [from_v.x, from_v.y, from_v.z];
+                let to = [to_v.x, to_v.y, to_v.z];
                 let delta = std::array::from_fn(|i| to[i] - from[i]);
                 let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
                 if len.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
@@ -1470,8 +1513,22 @@ fn ground_drive(
             if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
                 continue;
             }
-            let from = [0xdb0, 0xdb4, 0xdb8].map(|o| mem.f32(wheel + o));
-            let to = [0xdc0, 0xdc4, 0xdc8].map(|o| mem.f32(wheel + o));
+            // The probe's ray copies are typed wheel words (a step no longer lowers them).
+            let copies = playback.runner.with_held(|held| {
+                use rbr_physics::wheel::layout::slot;
+                held.and_then(|t| {
+                    Some((
+                        t.car.wheels.read(wheel, slot::centre_ray_start)?,
+                        t.car.wheels.read(wheel, slot::centre_ray_end)?,
+                    ))
+                })
+            });
+            let (from_v, to_v) = match copies {
+                Some((from, to)) => (from, to),
+                None => continue,
+            };
+            let from = [from_v.x, from_v.y, from_v.z];
+            let to = [to_v.x, to_v.y, to_v.z];
             let delta = std::array::from_fn(|i| to[i] - from[i]);
             let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
             if len > 0.0 && delta.iter().all(|v| v.is_finite()) {
