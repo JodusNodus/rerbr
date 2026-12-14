@@ -82,12 +82,24 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
 
     fn hook(&mut self, store: &mut SolidView, sp: u32, hook: u32, args: [u32; 8]) {
         let target = layout::vtable_target(store.mem(), hook, SLOT_HOOK);
-        if target == 0x4f12a0 {
-            crate::step::car_body::damage_slot1_at(self.host, store.mem_mut(), hook, args);
-            return;
-        }
-        if target == 0x4ec140 {
-            crate::step::car_body::damage_impact_scale_at(self.host, store.mem_mut(), hook, args);
+        if target == 0x4f12a0 || target == 0x4ec140 {
+            // The hook's words are `(id, word, pair word, size, slip speed, composed point, point, slip)`; the
+            // damage handler reads the two vectors by value (its eighth word is never read).
+            let [first, second, id, length, word, composed, point, _] = args;
+            let impact = crate::car_body::layout::Impact {
+                first,
+                second,
+                id,
+                length,
+                word,
+                at: crate::step::entities::load_row(self.host, store.mem_mut(), composed),
+                point: crate::step::entities::load_row(self.host, store.mem_mut(), point),
+            };
+            if target == 0x4f12a0 {
+                crate::step::car_body::damage_slot1_at(self.host, store.mem_mut(), hook, impact);
+            } else {
+                crate::step::car_body::damage_impact_scale_at(self.host, store.mem_mut(), hook, impact);
+            }
             return;
         }
         vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &args);

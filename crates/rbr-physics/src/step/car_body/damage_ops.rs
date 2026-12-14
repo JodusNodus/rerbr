@@ -2,16 +2,17 @@
 
 use crate::car_body::damage;
 use crate::car_body::layout;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
 use crate::step::events::{payload, Event};
 use crate::step::Host;
 
 /// `CCarDamageHandler::ImpactScale` (0x4ec140, slot 2): calls slot 1 with the length scaled by 0.08.
-pub(crate) fn damage_impact_scale_at(host: &dyn Host, mem: &mut Mem, handler: u32, args: [u32; 8]) -> u32 {
+pub(crate) fn damage_impact_scale_at(host: &dyn Host, mem: &mut Mem, handler: u32, impact: layout::Impact) -> u32 {
     host.ran_direct();
     let mut calls = ImpactHost { host, mem: mem.clone() };
-    super::on_car_in(host, mem, |m| layout::impact_scale(&mut calls, m, handler, args))
+    super::on_car_in(host, mem, |m| layout::impact_scale(&mut calls, m, handler, impact))
 }
 
 struct ImpactHost<'a> {
@@ -20,9 +21,9 @@ struct ImpactHost<'a> {
 }
 
 impl layout::ImpactCalls for ImpactHost<'_> {
-    fn call(&mut self, target: u32, this: u32, args: [u32; 8]) -> u32 {
+    fn call(&mut self, target: u32, this: u32, impact: layout::Impact) -> u32 {
         assert_eq!(target, 0x4f12a0, "the damage handler's slot 1 is not E36DamageOps::Slot1");
-        damage_slot1_at(self.host, &mut self.mem, this, args)
+        damage_slot1_at(self.host, &mut self.mem, this, impact)
     }
 }
 
@@ -154,8 +155,10 @@ impl layout::DamageHitCalls for DamageHit<'_> {
         }
     }
 
-    fn copy_vec4(&mut self, dst: u32, src: u32) {
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, dst, src);
+    fn copy_vec4(&mut self, dst: u32, value: Vec4) {
+        // `E01Vec4::CopyFrom`, counted as its run: the value is the source's row.
+        self.host.ran_direct();
+        crate::step::entities::store_row(self.host, &mut self.mem, dst, value);
     }
 
     fn emit_damage(&mut self, words: [u32; layout::DAMAGE_PAYLOAD_WORDS]) {
@@ -180,11 +183,11 @@ impl layout::DamageHitCalls for DamageHit<'_> {
 }
 
 /// `E36DamageOps::Slot1` (0x4f12a0): the impact on a zone.
-pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, handler: u32, args: [u32; 8]) -> u32 {
+pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, handler: u32, impact: layout::Impact) -> u32 {
     host.ran_direct();
     let tuning = damage_tuning(host, mem);
     let mut hit = DamageHit { host, mem: mem.clone() };
-    super::on_car_in(host, mem, |m| layout::apply_impact(&mut hit, m, handler, args, tuning))
+    super::on_car_in(host, mem, |m| layout::apply_impact(&mut hit, m, handler, impact, tuning))
 }
 
 /// The calls `E36DamageOps::InitTables` and `Slot4` make to the original signal and vector helpers.

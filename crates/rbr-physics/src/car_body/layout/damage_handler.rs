@@ -4,20 +4,34 @@
 use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
 use crate::car_body::store::CarStore;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
-/// The call `ImpactScale` makes on the handler's slot 1 (`E36DamageOps::Slot1`, 0x4f12a0): thiscall with eight stack words.
+/// An impact as the damage hook takes it (its eight stack words, the two vectors by value; the eighth word is
+/// never read by the hook): the two zone ids, the inner id, the impact's length and the word stored with the hit
+/// (both as bits), the hit's point and the second vector.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impact {
+    pub first: u32,
+    pub second: u32,
+    pub id: u32,
+    pub length: u32,
+    pub word: u32,
+    pub at: Vec4,
+    pub point: Vec4,
+}
+
+/// The call `ImpactScale` makes on the handler's slot 1 (`E36DamageOps::Slot1`, 0x4f12a0): thiscall with the impact.
 pub trait ImpactCalls {
-    /// `target` with `this` in ecx and `args` on the stack, in order; returns the callee's eax.
-    fn call(&mut self, target: u32, this: u32, args: [u32; 8]) -> u32;
+    /// `target` with `this` in ecx and the `impact`; returns the callee's eax.
+    fn call(&mut self, target: u32, this: u32, impact: Impact) -> u32;
 }
 
 /// `CCarDamageHandler::ImpactScale(a1..a8)` (0x4ec140, slot 2, `ret 0x20`): calls the handler's slot 1 with the same
 /// words, except that the length (`a4`) is scaled by 0.08. Returns the callee's eax.
-pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u32, args: [u32; 8]) -> u32 {
+pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u32, impact: Impact) -> u32 {
     let target = mem.u32(mem.u32(this) + 4);
-    let mut scaled = args;
-    scaled[3] = damage::impact_scale(f32::from_bits(args[3])).to_bits();
+    let scaled = Impact { length: damage::impact_scale(f32::from_bits(impact.length)).to_bits(), ..impact };
     calls.call(target, this, scaled)
 }
 
@@ -26,7 +40,7 @@ pub trait DamageHitCalls {
     /// A functor entry's function: thiscall on `this` with the four stack words (`ret 0x10`); returns its eax.
     fn functor(&mut self, function: u32, this: u32, args: [u32; 4]) -> u32;
     /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on `dst`.
-    fn copy_vec4(&mut self, dst: u32, src: u32);
+    fn copy_vec4(&mut self, dst: u32, value: Vec4);
     /// `CSigCarDamage`'s emit: the hit block's words (`HIT`, 0x40 bytes) as a value.
     fn emit_damage(&mut self, payload: [u32; DAMAGE_PAYLOAD_WORDS]);
     /// `CSigEngineFire`'s emit (its 1.0 argument is not read by any listener).
@@ -218,10 +232,10 @@ pub fn apply_impact<S: CarStore>(
     calls: &mut impl DamageHitCalls,
     mem: &mut S,
     handler: u32,
-    args: [u32; 8],
+    hit: Impact,
     tuning: DamageTuning,
 ) -> u32 {
-    let [a1, a2, a3, impact, a5, src_a, src_b, _] = args;
+    let Impact { first: a1, second: a2, id: a3, length: impact, word: a5, at: src_a, point: src_b } = hit;
     let dmg = f32::from_bits(impact);
     mem.set_u32(handler + HIT, 0);
     let mut raised = false;
