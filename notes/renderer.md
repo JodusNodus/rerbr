@@ -76,6 +76,19 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   byte-identical; night lamp streaks on wet tarmac a little crisper, lakes' bank reflections fuller; 41M's roadside
   sign reflects shorter and one at the bend not at all (the pixel-exact march stops at the verge grass the linear
   steps stepped over). Not run on Metal (naga's SPIR-V check only).
+  GPU occlusion culling of the main view (`renderer::occlusion_cull.rs`, `occlusion_cull.wgsl`; ours, on by default,
+  `RBR_OCCLUSION=off` disables it, `=stats` prints the culled counts per frame): right after the prepass (and the
+  sun's mask) a farthest-depth pyramid (R32F, 8 levels from half the frame, out-of-frame texels depth 0) is built by
+  compute, and a cull pass over the multi-draw arguments recorded after the prepass zeroes the `instance_count` of a
+  draw whose mesh box projects inside the frame, in front of the near plane, and wholly behind the farthest depth
+  laid over the texels its rectangle spans at 2x2. No box for the sky, sky dome or backdrop, the car's meshes,
+  interactive props, the GPU grass, a draw testing no depth, or a mesh with no bounds; instanced meshes carry their
+  placements' union box. Exact by construction (a culled draw's fragments all fail against the laid depth): 41M,
+  352-Passo Valle, 580-Helette and the AC Joux Verte conversion at 1080p, `RBR_OCCLUSION` off against on, 0 differing
+  pixels (AE 0, byte-identical) while 1958 of 2982 draws (844k of 1539k triangles) were culled at Helette and 760 of
+  1201 (702k of 853k) at Joux Verte; the scene span there 4.74/4.61 to 3.61/3.10 ms (two `--profile` pairs, RX 9060 XT
+  class machine shared with other work). Not run on Metal; the unmasked split is dead code while the sun's mask is
+  always on, so only the masked path is exercised.
   Cost at 4K (2026-11-06, RX 9060 XT, offscreen, medians of 3 interleaved; LA wet 127 quattro chase, LAc its cockpit,
   B 450 heavy rain 131 cockpit, dry 21 chase): the composite writes the frame with its reflection in one pass (no copy
   and blend; the glass and effects after it, timed as "particles, glass, rain"), nothing is traced when nothing
