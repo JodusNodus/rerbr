@@ -64,6 +64,7 @@ pub mod network;
 pub mod ortho;
 pub mod osm;
 pub mod osmroads;
+pub mod parkedcar;
 pub mod paved;
 pub mod pavement;
 pub mod picc;

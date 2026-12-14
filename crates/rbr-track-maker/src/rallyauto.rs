@@ -18,6 +18,11 @@ const SHORTEST: usize = 6;
 const TAPE_PAST: f64 = 1.;
 /// The share of the closed roads (lanes and tracks) where spectators stand.
 const WATCHED: (f64, f64) = (0.6, 0.25);
+/// The watchers' cars park along a closed lane from this far past its tape, one every so far (m), their middles this
+/// far outside its edge.
+const PARK_FROM: usize = 8;
+const PARK_STEP: usize = 6;
+const PARK_OFF: f64 = 1.1;
 
 /// What the rule adds.
 #[derive(Default)]
@@ -86,6 +91,23 @@ pub fn junctions(roads: &[SideRoad], edits: &Edits) -> Furniture {
             let most = if lane { 12. } else { 5. };
             let count = 2 + (hash(seed, 64) * most) as usize;
             out.props.push(rally(&format!("crowd_{count}"), at(-side * 0.4, 1.2), back));
+            // The watchers' cars along the closed lane past the tape, on the crowd's side, nose to tail.
+            if lane {
+                let cars = 1 + (hash(seed, 65) * 3.) as usize;
+                for j in 0..cars {
+                    let i = k + PARK_FROM + PARK_STEP * j;
+                    if i + 1 >= road.points.len() {
+                        break;
+                    }
+                    let (a, b) = (road.points[i], road.points[i + 1]);
+                    let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+                    let (along, out_dir) =
+                        ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], [(b[1] - a[1]) / l, -(b[0] - a[0]) / l]);
+                    let off = -side * (road.width / 2. + PARK_OFF);
+                    let nose = if hash(seed, 66 + j as u64) < 0.5 { along } else { [-along[0], -along[1]] };
+                    out.props.push(rally("car", [a[0] + out_dir[0] * off, a[1] + out_dir[1] * off], nose));
+                }
+            }
         }
         out.closed += 1;
     }
@@ -194,6 +216,9 @@ pub fn controls(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f6
         out.props.push(rally("gazebo", tent, [-toward[0], -toward[1]]));
         let (post, _, toward) = beside(stop - 1., 1., BOARD_OFF + 0.6);
         out.props.push(rally("marshal_pair", post, [-toward[0], -toward[1]]));
+        // The marshals' car behind their tent, along the road.
+        let (car, t, _) = beside(stop - 12., 1., BOARD_OFF + 2.4);
+        out.props.push(rally("car", car, t));
     }
     let (crowd, _, toward) = beside(finish - 6., -1., TAPE_OFF + 0.8);
     out.fences.push(taped(finish - 20., finish + 8., -1.));
@@ -210,6 +235,8 @@ const CORNER_APART: f64 = 300.;
 const CORNER_ENDS: f64 = 120.;
 /// The inside's tape stands this far outside the paved edge (m) and reaches this far either side of the apex.
 const CORNER_TAPE: (f64, f64) = (3., 15.);
+/// The watchers' cars stand this far behind the tape (m).
+const CORNER_PARK: f64 = 9.;
 
 /// The tight corners' spectators and straw (Spa Rally's hairpins, the event's photos): a taped crowd on the inside
 /// with a marshal, square bales on the outside past the apex. `start` and `finish` keep their zones free; a corner
@@ -276,6 +303,19 @@ pub fn corners(line: &Line, half: &[f64], start: Option<f64>, finish: Option<f64
         if hash(seed, 72) < 0.5 {
             let (cam, o) = beside(apex + CORNER_TAPE.1 - 2., inside, CORNER_TAPE.0 + 1.);
             out.props.push(rally("photographer", cam, [-o[0], -o[1]]));
+        }
+        // Their cars in a row behind them, noses to the road (each left out where it cannot stand); inside a hairpin
+        // too tight to hold them (its radius about the window over the turn), well out on its outside.
+        let radius = TURN_OVER / t.abs().to_radians();
+        let (park_side, park_off) = match radius > station(line, half, apex).2 + CORNER_TAPE.0 + CORNER_PARK + 4. {
+            true => (inside, CORNER_TAPE.0 + CORNER_PARK),
+            false => (-inside, CORNER_PARK + 12.),
+        };
+        let cars = 2 + (hash(seed, 73) * 3.) as usize;
+        for j in 0..cars {
+            let along = (j as f64 - (cars - 1) as f64 / 2.) * 2.8;
+            let (spot, o) = beside(apex + along, park_side, park_off);
+            out.props.push(rally("car", spot, [-o[0], -o[1]]));
         }
         out.closed += 1;
     }
@@ -390,6 +430,9 @@ mod tests {
         assert!(from_mid(crowd) < 9. - 3., "{crowd:?}");
         assert!(f.fences[0].line.iter().all(|p| ((p[0] - mid[0]).hypot(p[1] - mid[1]) - 6.).abs() < 0.5));
         assert!(f.props.iter().all(|p| crate::rally::Item::parse(id(p)).is_some()));
+        // The hairpin is too tight for the cars inside: they park well out on its outside.
+        let cars: Vec<&Prop> = f.props.iter().filter(|p| id(p) == "rally/car").collect();
+        assert!((2..=4).contains(&cars.len()) && cars.iter().all(|p| from_mid(p) > 30.), "{cars:?}");
         // Near the start, or furnished by hand, the crowd is left out.
         assert!(corners(&line, &half, Some(310.), None, &Edits::default()).props.is_empty());
         let mut edits = Edits::default();

@@ -310,6 +310,8 @@ pub struct Drawn {
     pub lamp_pos: Vec<[f64; 2]>,
     /// Generated props and lamp poles the edits' discs dropped.
     pub dropped: usize,
+    /// The parked cars' middles, so the next keeps off them ([`crate::rally`]).
+    pub parked: Vec<[f64; 2]>,
     /// Sign faces by code (`--sign-faces`): one textured piece each, drawn instead of the flat plate.
     pub pieces: Vec<propmodel::Piece>,
 }
@@ -903,10 +905,10 @@ pub fn build(specs: &[Spec], poles: &[Pole], footprints: &[Vec<[f64; 2]>], ctx: 
             Kind::Bales(b) => bales(&mut d, b, p, r, f, wall, ctx.ground),
             Kind::Rally(item) => {
                 // Boards, posts and people never collide.
-                let wall = wall.filter(|_| matches!(item, Item::WaterBarrier { .. } | Item::SquareBale));
+                let wall = wall.filter(|_| matches!(item, Item::WaterBarrier { .. } | Item::SquareBale | Item::Car));
                 d.figures += crate::rally::draw(&mut d, item, p, r, f, wall, ctx);
-                if item.people() {
-                    // Each figure stands on its own ground: no tilt of the group.
+                if item.people() || item == Item::Car {
+                    // Each figure stands on its own ground, a car on the ground's slope: no tilt of the group.
                     continue;
                 }
             }

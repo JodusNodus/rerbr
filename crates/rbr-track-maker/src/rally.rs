@@ -84,6 +84,8 @@ pub enum Item {
     StartLights,
     /// `timing_beam`: a timing beam's yellow box on a low tripod, its eye across the road.
     TimingBeam,
+    /// `car`: a spectator's parked hatchback ([`crate::parkedcar`]), its bonnet to the front, the paint by its place.
+    Car,
 }
 
 impl Item {
@@ -140,6 +142,7 @@ impl Item {
             "water_barrier_white" => Item::WaterBarrier { red: false },
             "bale_square" => Item::SquareBale,
             "photographer" => Item::Photographer,
+            "car" => Item::Car,
             _ => return None,
         })
     }
@@ -173,6 +176,7 @@ impl Item {
             Item::Starter => [0.3, 0.3],
             Item::FeatherFlag => [0.4, 0.4],
             Item::StartLights | Item::TimingBeam => [0.3, 0.3],
+            Item::Car => [0.9, 2.1],
         }
     }
 
@@ -196,6 +200,7 @@ impl Item {
             Item::FeatherFlag => "feather flag",
             Item::StartLights => "start lights",
             Item::TimingBeam => "timing beam",
+            Item::Car => "car",
         }
     }
 }
@@ -1006,6 +1011,74 @@ fn timing_beam(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2]) {
     board(&mut d.black, p, r, f, [-0.03, 0.03], [0.58, 0.64], 0.08);
 }
 
+/// A spectator's car on `p`, its bonnet towards `f`, on the ground's slope; left out where it would stand in a hedge,
+/// a house, against a trunk, on the paved strip or on ground too steep to park on.
+fn parked_car(d: &mut Drawn, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) {
+    // The car's ground about `q`: its middle's height (settled so no wheel floats) and the slope along and across, per
+    // metre; `None` where it cannot stand.
+    let stand = |q: [f64; 2]| -> Option<(f64, [f64; 2])> {
+        let at = |x: f64, y: f64| [q[0] + f[0] * x + r[0] * y, q[1] + f[1] * x + r[1] * y];
+        let probe = [at(0., 0.), at(2.1, 0.9), at(2.1, -0.9), at(-2.1, 0.9), at(-2.1, -0.9)];
+        if probe.iter().any(|c| (ctx.blocked)(c[0], c[1]) || (ctx.clear)(c[0], c[1]) < 0.5) {
+            return None;
+        }
+        let z = probe.iter().map(|c| (ctx.ground)(c[0], c[1])).collect::<Option<Vec<f64>>>()?;
+        let tilt = [((z[1] + z[2]) - (z[3] + z[4])) / 2. / 4.2, ((z[1] + z[3]) - (z[2] + z[4])) / 2. / 1.8];
+        if tilt[0].abs() > 0.2 || tilt[1].abs() > 0.15 {
+            return None;
+        }
+        let low = z
+            .iter()
+            .skip(1)
+            .zip([[2.1, 0.9], [2.1, -0.9], [-2.1, 0.9], [-2.1, -0.9]])
+            .map(|(h, c)| h - (z[0] + tilt[0] * c[0] + tilt[1] * c[1]))
+            .fold(0., f64::min);
+        Some((z[0] + low, tilt))
+    };
+    // Where it is put, else moved back up to 6 m (1.5 m on at most: a car facing the road keeps off the people at its
+    // tape) and a little across to stand free.
+    // Not on another car: no middle within a car's length along this one and its width and a gap across.
+    let parked = &d.parked;
+    let clear_of_cars = |q: [f64; 2]| {
+        parked.iter().all(|c| {
+            let v = [c[0] - q[0], c[1] - q[1]];
+            (v[0] * f[0] + v[1] * f[1]).abs() >= 4.6 || (v[0] * r[0] + v[1] * r[1]).abs() >= 2.2
+        })
+    };
+    let tries = [0., -1.5, 1.5, -3., -4.5, -6.].into_iter().flat_map(|x| [0., 0.6, -0.6].map(|y| (x, y)));
+    let Some((q, (z, tilt))) = tries
+        .map(|(x, y)| [p[0] + f[0] * x + r[0] * y, p[1] + f[1] * x + r[1] * y])
+        .filter(|&q| clear_of_cars(q))
+        .find_map(|q| stand(q).map(|g| (q, g)))
+    else {
+        return;
+    };
+    d.parked.push(q);
+    let p = [q[0], q[1], z];
+    let mut car = crate::parkedcar::car(p, r, f, tilt);
+    // The flat colours' own swatch (a corner's would bleed the next colour in), a tone of their jitter by place.
+    let tone = (hash(place_seed(p[0], p[1]), 82) * wear::JITTER_TONES as f64) as usize % wear::JITTER_TONES;
+    for list in [&mut car.body, &mut car.dark, &mut car.hub, &mut car.front_lamps, &mut car.rear_lamps] {
+        wear::retone(list, tone, wear::JITTER_TONES);
+    }
+    // The paint: white and grey most, then blue, red and black.
+    let paint = match (hash(place_seed(p[0], p[1]), 81) * 7.) as usize {
+        0 | 1 => &mut d.white,
+        2 | 3 => &mut d.steel,
+        4 => &mut d.blue,
+        5 => &mut d.red,
+        _ => &mut d.black,
+    };
+    paint.extend(car.body);
+    d.black.extend(car.dark);
+    d.steel.extend(car.hub);
+    d.white.extend(car.front_lamps);
+    d.red.extend(car.rear_lamps);
+    if let Some(m) = wall {
+        cuboid(&mut d.collision, p, f, r, [2.1, 0.9], 1.4, Some(m));
+    }
+}
+
 /// Draws `item` at `p` facing `f`; `wall` is the collision surface (water barriers and square bales). Returns the
 /// people drawn.
 pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Option<u32>, ctx: &Context) -> usize {
@@ -1036,6 +1109,7 @@ pub fn draw(d: &mut Drawn, item: Item, p: P, r: [f64; 2], f: [f64; 2], wall: Opt
         }
         Item::StartLights => start_lights(d, p, r, f),
         Item::TimingBeam => timing_beam(d, p, r, f),
+        Item::Car => parked_car(d, p, r, f, wall, ctx),
         Item::WaterBarrier { red } => {
             let out = if red { &mut d.red } else { &mut d.white };
             cuboid(out, p, r, f, [0.5, 0.225], 0.5, None);
@@ -1249,6 +1323,33 @@ mod tests {
             let d = drawn(item, 5., &[]);
             assert!(!d.collision.is_empty() && d.collision.iter().all(|t| t.material == Some(7)), "{item:?}");
         }
+        // A car in the hedge moves along its length out of it, one on the paved strip off it.
+        let car = drawn(Item::Car, 21., &[]);
+        let ns: Vec<f64> = car.black.iter().chain(&car.white).flat_map(|t| t.pos).map(|p| p[1]).collect();
+        assert!(car.black.iter().all(|t| t.uv.iter().all(|uv| uv[1] == 0.5)), "on a swatch's middle");
+        assert!(!ns.is_empty() && ns.iter().all(|n| !(20. ..22.5).contains(n)), "{ns:?}");
+        let off = drawn(Item::Car, 1., &[]);
+        assert!(off.black.iter().flat_map(|t| t.pos).all(|p| p[1].abs() > 3.4), "moved off the paved strip");
+        // Two cars put on one place: the second moves off the first.
+        let clear = |_: f64, n: f64| n.abs() - 3.;
+        let ctx = Context {
+            ground: &flat,
+            clear: &clear,
+            reach: &|_, n| n.abs(),
+            travel: &|_, _| [1., 0.],
+            wall: 7,
+            faces: None,
+            tapes: &[],
+            blocked: &|_, _| false,
+            rally_art: None,
+            rally_figures: true,
+        };
+        let two: Vec<Spec> = (0..2)
+            .map(|_| Spec { kind: Kind::Rally(Item::Car), e: 0., n: 10., face: Some([0., -1.]), exact: true })
+            .collect();
+        let d = build(&two, &[], &[], &ctx);
+        assert_eq!(d.parked.len(), 2);
+        assert!((d.parked[0][1] - d.parked[1][1]).abs() >= 4.6, "{:?}", d.parked);
         // A bale in the hedge is left out, one with a corner in it too.
         for n in [21., 19.6] {
             let d = drawn(Item::SquareBale, n, &[]);
