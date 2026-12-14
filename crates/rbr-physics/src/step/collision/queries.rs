@@ -1,11 +1,12 @@
 //! The broad queries: `E36Collect` and the sphere/box tests, the rays and segment sweeps, the grid ops and samples.
 
-use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
+use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost};
 use crate::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
 use crate::collision::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
 use crate::collision::layout::{self, CollisionView, GridSyncHost};
 use crate::math::vec::{clear_vec4, Vec3, Vec4};
 use crate::mem::Mem;
+use crate::physics_core::detect::Xy;
 use crate::store::Raw;
 
 use super::Callees;
@@ -48,24 +49,23 @@ impl CollectHost for CollectCalls<'_> {
     }
 
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4 {
-        // The cells' slot is free: the walk took the query's heads as values.
-        let out = self.frame.cells;
-        self.transform(COMPOSE, receiver, [hit, matrix, out]);
-        Vec4::load(&self.mem, out)
+        // The compose is placed at the cells' slot (free: the walk took the query's heads as values).
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, hit);
+        crate::step::entities::compose_a(self.host, &mut self.mem, receiver, row, matrix, self.frame.cells)
     }
 
     fn transform_scaled(&mut self, receiver: u32, axis: usize, scaled: Vec4, matrix: u32) -> Vec4 {
-        let (from, to) = (self.frame.scaled[axis], self.frame.axes[axis]);
-        scaled.store(&mut self.mem, from);
-        self.transform(PAIR_WALK, receiver, [from, matrix, to]);
-        Vec4::load(&self.mem, to)
+        // The walk is placed at the axis' slot.
+        crate::step::entities::mb560(self.host, &mut self.mem, receiver, scaled, matrix, self.frame.axes[axis])
     }
 
     fn query_cells(&mut self, lo: Vec3, hi: Vec3) -> [u32; 4] {
         let f = self.frame;
-        lo.store(&mut self.mem, f.lo);
-        hi.store(&mut self.mem, f.hi);
-        super::box_cells_direct(self.host, &mut self.mem, f.lo, f.hi).unwrap_or_else(|| {
+        let corners = [lo, hi].map(|c| Xy { x: c.x, y: c.y });
+        super::box_cells_direct(self.host, &mut self.mem, corners[0], corners[1]).unwrap_or_else(|| {
+            // Only the original's call reads the corners by address.
+            lo.store(&mut self.mem, f.lo);
+            hi.store(&mut self.mem, f.hi);
             crate::step::physics_core::box_cells_at(self.host, &mut self.mem, f.lo, f.hi, f.cells);
             [0, 4, 8, 12].map(|k| self.mem.u32(f.cells + k))
         })
@@ -229,7 +229,7 @@ impl CellQueryHost<CollisionView<'_>> for SweepCells<'_> {
         lo.store(mem, self.stage);
         hi.store(mem, self.stage + 0x10);
         let cells = self.stage + 0x20;
-        match super::box_cells_direct(self.host, mem, self.stage, self.stage + 0x10) {
+        match super::box_cells_direct(self.host, mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
             Some(found) => {
                 crate::physics_core::layout::set_cells(mem, cells, found);
                 found
@@ -290,7 +290,7 @@ impl CellQueryHost<CollisionView<'_>> for Callees<'_> {
         let (mem, cells) = (store.mem_mut(), stage + 0x20);
         lo.store(mem, stage);
         hi.store(mem, stage + 0x10);
-        match super::box_cells_direct(self.0, mem, stage, stage + 0x10) {
+        match super::box_cells_direct(self.0, mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
             Some(found) => {
                 crate::physics_core::layout::set_cells(mem, cells, found);
                 found

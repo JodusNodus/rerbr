@@ -112,7 +112,7 @@ impl Detector<'_> {
             self.mem.set_f32(at, corner.x);
             self.mem.set_f32(at + 4, corner.y);
         }
-        match crate::step::collision::box_cells_direct(self.host, &mut self.mem, lo_at, hi_at) {
+        match crate::step::collision::box_cells_direct(self.host, &mut self.mem, lo, hi) {
             Some(found) => {
                 layout::set_cells(&mut self.mem, out, found);
                 found

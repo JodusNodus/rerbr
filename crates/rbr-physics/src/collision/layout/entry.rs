@@ -8,7 +8,7 @@ pub const COMPOSE: u32 = 0x51B4C0;
 pub const PAIR_WALK: u32 = 0x51B560;
 
 /// The collect's frame words at `frame`: the cell query's lo and hi corners and its cells, and in the box input's
-/// words (the test's input itself is a value) the three transformed axes and the scaled vectors (x, y, z); and the entry
+/// words (the test's input itself is a value) the transforms' output placements for the three axes; and the entry
 /// stack pointers of the transforms, the cell query, the collision pointer and the lengths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CollectFrame {
@@ -16,7 +16,6 @@ pub struct CollectFrame {
     pub lo: u32,
     pub hi: u32,
     pub axes: [u32; 3],
-    pub scaled: [u32; 3],
     pub transform_sp: u32,
     pub query_sp: u32,
     pub pointer_sp: u32,
@@ -30,7 +29,6 @@ pub fn collect_frame(frame: u32) -> CollectFrame {
         lo: frame.wrapping_add(0x28),
         hi: frame.wrapping_add(0x34),
         axes: [box_input + 0x20, box_input + 0x30, box_input + 0x40],
-        scaled: [box_input + 0x80, box_input + 0x70, box_input + 0x90],
         transform_sp: frame.wrapping_sub(16),
         query_sp: frame.wrapping_sub(16),
         pointer_sp: frame.wrapping_sub(4),

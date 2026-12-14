@@ -129,6 +129,13 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
   - Still the stack's: the detach locals (`SimFD00`, `StepBig`: the event's unwritten words, the to-world outputs'
     lane 3; no detach on drive2), `CWheel::Vf28`'s payload (does not run in a step), `UpdateMrr`'s block word,
     `Unk94d0`'s remainder lane (not reached on drive2).
+- Residue candidates, pending NaN-fill (the words are still read as before; the evidence runs wait for the RSF install):
+  - `Calls::response`'s result lane 3 (`step/rigid_body/force_pass.rs`, `temp + DST + 12`): the slot-80 response writes
+    three lanes (`dispatch::response` returns `None` for the fourth), the lane stays the temporary's.
+  - `ContactCalls::response`'s result lane 3 (`step/rigid_body/contact.rs`, `scratch + 0x2c`): the same, in `BigA`'s
+    response slot.
+  - The probe-miss `normal` and `point` (`step/wheel/step.rs`, `ground_probe` early return: `f + 0x140`, `f + 0x130`).
+  - `E36Collect`'s box input half extents lane 3 is not a candidate: the box test reads x, y, z only.
 
 ## Memory and porting rules
 

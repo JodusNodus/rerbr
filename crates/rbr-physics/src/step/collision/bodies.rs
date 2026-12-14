@@ -7,6 +7,7 @@ use crate::collision::layout::state::StateHost;
 use crate::collision::layout::{self, Body, CellLink, Vec4};
 use crate::collision::overlap;
 use crate::mem::Mem;
+use crate::physics_core::detect::Xy;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 
 use super::Callees;
@@ -126,12 +127,12 @@ pub(crate) fn register_cell_direct(
     true
 }
 
-/// `E45_M40C0` (`lo`, `hi`, `out`) entered at `sp` (0: placed by the host) on the cell table a step holds, as values:
+/// `E45_M40C0` (`lo`, `hi`, `out`; the corners' x and y as values) entered at `sp` (0: placed by the host) on the cell table a step holds, as values:
 /// the box's four cells (`physics_core::layout::detect_calls::box_cells_of`), each corner's link read from the held
 /// table, without the binding, the lookups or their words (none is read after them: residue audit). The caller writes
 /// the cells to its frame. `None` (nothing done) per call, for another grid and for a
 /// corner whose cell has no link block yet, where the caller calls.
-pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: u32, hi: u32) -> Option<[u32; 4]> {
+pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -> Option<[u32; 4]> {
     struct Held<'a> {
         cells: &'a crate::collision::layout::CellTable,
         found: u32,
