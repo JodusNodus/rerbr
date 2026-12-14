@@ -447,8 +447,12 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   write panics (`Mem::watch_writes`).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
   step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
-  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors by their table
-  address (`damage_ops::functor_at`, only the speech functor still by address). Their bindings are deleted (42).
+  (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors through a Rust
+  enum dispatch (`damage_ops::functor_at`'s match of table addresses to variants; the speech functor's ring store
+  runs on the held car). The control seed takes the payload's eight words by value (the neutral block is a word
+  array in the model) and the damage emits take their payloads by value; `apply_control`, `apply_impact`,
+  `ring_store` and `impact_scale` run on the held car in their bindings, so `CarStore`/`CarFields` on `Mem` has no
+  step-time user left (boot construction and tests still instantiate it). Their bindings are deleted (42).
 - A slice replaces, it does not add beside: one path, not a second next to the first; one encoder per layout,
   shared by the lowering and the frame record's words, never a second offset table; what it makes dead goes in the
   same slice. A diff that is mostly additions states why.

@@ -192,13 +192,12 @@ pub(crate) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, car:
 
 /// `MotionProbe` (0x4e7730, thiscall `(out*)`) on `car`: the car's integer surface probe, its
 /// `out` word stored; returns eax.
-pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, car: u32, out: u32) -> u32 {
+pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, car: u32) -> (u32, u32) {
     let esp = enter(host, 0);
     let frame = Frame::new(host, esp);
     let mut calls = Car { mem: mem.clone(), host: &frame, scratch: probe_scratch(esp) };
     let outcome = on_car_in(&frame, mem, |m| probe::motion_probe(&mut calls, m, car));
-    mem.set_u32(out, outcome.out());
-    outcome.ret()
+    (outcome.ret(), outcome.out())
 }
 
 /// `CCarBody::CState::Vf44x` (0x4eb6a0, slot 17): sets the flag, clears the owner's grid over the bounds and copies them

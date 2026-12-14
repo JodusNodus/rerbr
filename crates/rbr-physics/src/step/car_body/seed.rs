@@ -13,40 +13,41 @@ use crate::step::enter;
 use crate::step::events::Event;
 use crate::step::Host;
 
-/// The calls `UpdateSeed` makes out of its own body (`update_seed.rs`), each at the original's esp: its frame is the
-/// 0x28-byte locals and three pushed registers below the entry `esp`, the local seed at `esp - 0x20`, the emit's pair at
-/// `esp - 0x28`, and MotionProbe's out word in the argument's own slot (`esp + 4`).
+/// The calls `UpdateSeed` makes out of its own body (`update_seed.rs`): the payload is its eight words by value, the
+/// motion probe's out word a return value.
 struct Seed<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    esp: u32,
-}
-
-impl Seed<'_> {
-    /// The frame's stack pointer after the three pushes, less the bytes pushed for the call: the callee's entry is 4
-    /// below it.
-    fn sp(&self, pushed: u32) -> u32 {
-        self.esp - 0x34 - pushed - 4
-    }
 }
 
 impl<S: CarStore> ControlCalls<S> for Seed<'_> {
-    fn read_packet(&mut self, mem: &mut S, scratch: u32, payload: u32) {
-        let packet = crate::vcu::layout::packet(&self.mem, payload);
+    fn read_packet(&mut self, mem: &mut S, scratch: u32, payload: [u32; 8]) {
+        // The packet the payload's words stage (`vcu::layout::packet`'s fields by word).
+        let packet = crate::vcu::layout::Packet {
+            pedals: crate::vcu::layout::Pedals {
+                throttle: f32::from_bits(payload[0]),
+                brake: f32::from_bits(payload[1]),
+                handbrake: f32::from_bits(payload[2]),
+            },
+            fixed_clutch: f32::from_bits(payload[3]),
+            carried_word: payload[4],
+            flags: payload[5] as u8,
+            value: payload[6],
+        };
         let engine_model = self.host.models().is_some_and(|m| m.engine_is_set());
         crate::vcu::car::read_packet(&self.host.typed(), mem.mem_mut(), scratch, packet, engine_model, || {
             self.host.ran_direct();
         });
     }
 
-    fn engine_idle(&mut self, _mem: &mut S, _obj: u32, _seed: u32) {
+    fn engine_idle(&mut self, _mem: &mut S, _obj: u32, _seed: [u32; 8]) {
         // `E41Plain::NopD570` (0x50d570) does nothing.
         self.host.ran_direct();
     }
 
-    fn drive_control(&mut self, _mem: &mut S, drive: u32, payload: u32) {
-        // `CDrive::M5970` (0x505970): the lane scale at `payload` into the drive's worker.
-        let x = crate::engine_driveline::layout::LaneScale::load(&self.mem, payload);
+    fn drive_control(&mut self, _mem: &mut S, drive: u32, payload: [u32; 8]) {
+        // `CDrive::M5970` (0x505970): the lane scale `LaneScale::load` reads at `payload + 8` and `+ 0x1c`.
+        let x = crate::engine_driveline::layout::LaneScale { scale: f32::from_bits(payload[2]), gate: payload[7] };
         self.host.ran_direct();
         crate::engine_driveline::layout::car::on_drive(&self.host.typed(), &mut self.mem, drive, |d| {
             crate::engine_driveline::layout::with_worker(d, |w| {
@@ -66,14 +67,11 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
     }
 
     fn reset_car(&mut self, car: u32) {
-        let sp = self.sp(0);
-        crate::step::entities::dispatch::refile(self.host, &mut self.mem, sp, car);
+        crate::step::entities::dispatch::refile(self.host, &mut self.mem, 0, car);
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
-        let out = self.esp + 4;
-        let ret = super::members::motion_probe_at(self.host, &mut self.mem, car, out);
-        (ret, self.mem.u32(out))
+        super::members::motion_probe_at(self.host, &mut self.mem, car)
     }
 
     fn emit_problem(&mut self, _obj: u32, pair: [u32; 2]) {
@@ -85,11 +83,16 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         super::assist::assist_at(self.host, &mut self.mem, car, words);
     }
 }
-/// `UpdateSeed` on `car` as the host's call at `sp`; returns eax.
-pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, p: u32) -> u32 {
-    let esp = enter(host, sp);
-    let mut calls = Seed { mem: mem.clone(), host, esp };
-    super::on_car_in(host, mem, |m| control::apply_control(&mut calls, m, car, p, esp - 0x20))
+/// `UpdateSeed` on `car` with its control payload's eight words by value; returns eax.
+pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, car: u32, payload: [u32; 8]) -> u32 {
+    enter(host, 0);
+    let mut calls = Seed { mem: mem.clone(), host };
+    super::on_car_in(host, mem, |m| control::apply_control(&mut calls, m, car, payload))
+}
+
+/// The control payload's eight words at `at` in the image, as a value.
+pub(crate) fn payload_words(mem: &Mem, at: u32) -> [u32; 8] {
+    std::array::from_fn(|k| mem.u32(at + 4 * k as u32))
 }
 
 /// `CCar::AppendA980` (0x4ea980) on `to` with `link`: the link goes to the front of `to`'s list (`Unlink` first when
@@ -154,22 +157,21 @@ impl SetupCalls for Seeded<'_> {
     }
 
     fn wire_damage(&mut self, car: u32) {
-        wire_damage_at(self.host, &mut self.mem, 0, car);
+        wire_damage_at(self.host, &mut self.mem, car);
     }
 }
 
 /// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes).
 const MRR_BLOCK: u32 = 0x20;
 
-/// `CCar::UpdateA720` (0x4ea720) on `car` entered at `sp` with `seed`: the setups into the car's definitions, then
-/// `UpdateMrr`.
-pub(crate) fn update_a720_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, seed: u32) {
-    let esp = crate::step::enter(host, sp);
+/// `CCar::UpdateA720` (0x4ea720) on `car` with `seed`: the setups into the car's definitions, then `UpdateMrr`.
+/// The asm keeps its wheel loop's counter in the argument's slot, which the loop leaves at 0; nothing reads the
+/// slot, so no word is left there.
+pub(crate) fn update_a720_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u32) {
+    let esp = crate::step::enter(host, 0);
     let host_frame = super::Frame::new(host, esp);
     let mut calls = Seeded { mem: mem.clone(), host: &host_frame, car, seed };
     setup::apply_setup(&mut calls, car);
-    // the asm keeps its wheel loop's counter in the argument's slot, which the loop leaves at 0
-    mem.set_u32(esp + 4, 0);
 }
 
 /// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
@@ -222,7 +224,8 @@ impl WiringCalls for Mrr<'_> {
                 self.host.flush_constructed();
             }
             0x4e91f0 => {
-                update_seed_at(self.host, &mut self.mem, 0, this, args[0]);
+                let payload = payload_words(&self.mem, args[0]);
+                update_seed_at(self.host, &mut self.mem, this, payload);
             }
             target::DRIVE_HOOK => self.host.ran_direct(),
             _ => panic!("unknown damage wiring callee {callee:#x}"),
@@ -235,11 +238,11 @@ impl WiringCalls for Mrr<'_> {
     }
 }
 
-/// `CCar::UpdateMrr` (0x4e9c70, thiscall `()`) on `car`, as the host's call at `sp`: the car's wiring to its damage object
-/// and its bodies' first frames. The seed block and the pair are at the original's frame offsets, so the block's unset
-/// word is the stack's as in the original.
-fn wire_damage_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) {
-    let esp = enter(host, sp);
+/// `CCar::UpdateMrr` (0x4e9c70, thiscall `()`) on `car`: the car's wiring to its damage object and its bodies' first
+/// frames. The seed block is at the original's frame offset, so the block's unset word is the stack's as in the
+/// original.
+fn wire_damage_at(host: &dyn Host, mem: &mut Mem, car: u32) {
+    let esp = enter(host, 0);
     let frame = Frame::new(host, esp);
     let mut calls = Mrr { mem: mem.clone(), host: &frame };
     wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);

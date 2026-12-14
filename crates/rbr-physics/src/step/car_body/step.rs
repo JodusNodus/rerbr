@@ -574,9 +574,7 @@ impl RetireCheckCalls for Car<'_> {
     }
 
     fn motion_probe(&mut self, car: u32) -> (u32, u32) {
-        let at = self.scratch + SEND;
-        let ret = super::members::motion_probe_at(self.host, &mut self.mem, car, at);
-        (ret, self.mem.u32(at))
+        super::members::motion_probe_at(self.host, &mut self.mem, car)
     }
 
     fn emit_stand_still(&mut self, _obj: u32, pair: [u32; 2]) {
