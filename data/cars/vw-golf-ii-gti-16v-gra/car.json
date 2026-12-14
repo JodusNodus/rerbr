@@ -108,6 +108,16 @@
   "disc_mass": [
    5.0,
    2.2
+  ],
+  "wheels": [
+   {},
+   {},
+   {},
+   {}
+  ],
+  "max_pressure": [
+   null,
+   null
   ]
  },
  "steering": {

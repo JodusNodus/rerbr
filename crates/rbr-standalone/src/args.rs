@@ -182,6 +182,9 @@ pub struct Args {
     pub car_tests_out: Option<PathBuf>,
     /// `--ct-cars NAME,...`: only packs whose folder name contains one of these.
     pub ct_cars: Option<String>,
+    /// `--ct-spec FILE`: the physical car is built from this spec file (our own car) instead of each pack's own
+    /// spec; NGP still runs the selected packs (use with `--ct-cars`).
+    pub ct_spec: Option<PathBuf>,
     /// `--ct-tests NAME,...`: only these tests (`rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn`,
     /// plus `stage`: closed-loop autopilot stage runs, RSF 504 and 345 first 5 km, on [`STAGE_CARS`] unless
     /// `--ct-cars` names others — in `--car-tests` only when named, never in the default all-tests run).
@@ -293,7 +296,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
        with --live: [--frames-out FILE | --frames FILE|- | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE] [--replay-tyre STEP:MODEL]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry, none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is the physical car's fixed trail; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, NGP's front wheels' braking, drive and vertical forces about the steering axis plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
-       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests over every installed NGP car (RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,stage (stage: RSF 504/345 first 5 km under the autopilot, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-pairing both|plain|brush (default both: plain our brush against bare NGP, brush the attribution pairing on the same brush)] [--ct-tyre brush-default|brush-ngp (our tyre in the plain pairing, default brush-ngp)] [--ct-engine curve|realistic (our car's engine, default curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
+       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests over every installed NGP car (RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,stage (stage: RSF 504/345 first 5 km under the autopilot, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-pairing both|plain|brush (default both: plain our brush against bare NGP, brush the attribution pairing on the same brush)] [--ct-tyre brush-default|brush-ngp (our tyre in the plain pairing, default brush-ngp)] [--ct-engine curve|realistic (our car's engine, default curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
        -V, --version prints the version
        -h, --help prints this text";
 
@@ -481,6 +484,7 @@ pub(crate) fn parse(
             "--out" | "--car-tests-out" => args.car_tests_out = Some(PathBuf::from(value)),
             "--ct-cars" => args.ct_cars = Some(value),
             "--ct-tests" => args.ct_tests = Some(value),
+            "--ct-spec" => args.ct_spec = Some(PathBuf::from(value)),
             "--ct-world" => {
                 if value != "stage" && value != "flat" {
                     return Err(format!("--ct-world {value}: stage or flat"));

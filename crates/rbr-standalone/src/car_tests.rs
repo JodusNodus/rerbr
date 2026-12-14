@@ -824,6 +824,13 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     if entries.is_empty() {
         return Err("no car packs found".into());
     }
+    // `--ct-spec`: our own car stands in for each pack's spec on the physical side (NGP's side keeps the pack).
+    if let Some(path) = &args.ct_spec {
+        let ours = rbr_car_spec::car::Car::read(path).map_err(|e| format!("--ct-spec {}: {e}", path.display()))?;
+        for e in &mut entries {
+            e.spec = ours.clone();
+        }
+    }
     eprintln!("car-tests: {} cars", entries.len());
 
     // Floor cars: the first of each layout (at most three; all of them when few are selected).

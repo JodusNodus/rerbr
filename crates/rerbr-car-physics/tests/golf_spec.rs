@@ -4,6 +4,7 @@
 
 use rbr_car_spec::car::Car as SpecCar;
 use rerbr_car_physics::support::{accelerate, settle, FlatPlane};
+use rerbr_car_contract::CarPhysics;
 use rerbr_car_physics::BuildOptions;
 
 fn spec() -> SpecCar {
