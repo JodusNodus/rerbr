@@ -335,8 +335,8 @@ const BASIS_WEIGHT: f32 = 0.4;
 const SAMPLE_SCALE: f32 = -0.261_799_4;
 
 /// The calls `CCar::Slot97` (the car's vtable slot 97, 0x4e5270) makes out of its own body: the car's slot 96
-/// (`CCar::Vf180`), with the output vector and the quaternion. The impl holds the pose's frame and stages them in its
-/// slots.
+/// (`CCar::Vf180`), with the output vector and the quaternion, as values. The impl holds the pose's frame for the
+/// worker's scratch placement below it.
 pub trait RespawnPoseCalls<S = Mem> {
     fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4);
 }
@@ -368,8 +368,8 @@ pub trait RespawnCalls<S = Mem> {
 /// (`ToQuat`). The output vector is `sel + 0.4 * b`. With the car's word at +0x9f0 set, `q` is normalized after the
 /// product `(0.8 * s, 1) * q`... and +0x9f0 clears, with the output's z raised by 0.4. Then slot 96 takes the output and
 /// `q`. Nothing happens for a null car. Only `ToQuat` takes the variant; the rest isn't checked under NGP. `b_w` is
-/// the frame's stale lane 3 of the basis `b` (the original stages `b` in three lanes and reads four: the output's w,
-/// car `+0x14c`); the impl reads it from its frame without writing it first.
+/// the basis `b`'s lane 3 as the original stages it in three lanes and reads four (the output's w, car `+0x14c`):
+/// the caller passes the residue (`rbr_step::RESIDUE`; evidence in notes/physics.md "Stack residue is behaviour").
 pub fn respawn_pose<S: CarStore>(
     mem: &mut S,
     calls: &mut impl RespawnPoseCalls<S>,
