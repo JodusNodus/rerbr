@@ -120,6 +120,12 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
     (`fill_residue`): `Assist8DF0`'s seed block `+0`, `+0x1c`, the car step's emit payload word 0, `Snap9360`'s first
     16 bytes, `SimF950`'s and the body state's words 1..3, the mounted state's words 1..3, DampingCollision `+0x08`,
     `+0x40`, the contact hook's offset lane 3, the mounted pull's gap lane 3 (`MountedPullHost::gap_lane`).
+  - Three-lane walk rows' lane 3 (frames slice step 0 evidence): the wheel's `WalkVec::walk_vector` staged row
+    (`step/wheel/step.rs`), `CarWalk`'s scratch row (`step/car_body/car_calls.rs`) and the hinge `D860Host::carry` row
+    (`step/entities/hinge.rs`) each write three lanes and carry four. NaN-filling all three lane-3 words at once
+    changed nothing: drive2 attempt 5 aids off bit-identical (gate quick PASS), ap-awd-wet bit-identical
+    (40392/40392), aids-on output identical (time card and state lines; timing counters aside). Lane 3 is `RESIDUE`
+    at all three.
   - Still the stack's: the detach locals (`SimFD00`, `StepBig`: the event's unwritten words, the to-world outputs'
     lane 3; no detach on drive2), `CWheel::Vf28`'s payload (does not run in a step), `UpdateMrr`'s block word,
     `Unk94d0`'s remainder lane (not reached on drive2).
