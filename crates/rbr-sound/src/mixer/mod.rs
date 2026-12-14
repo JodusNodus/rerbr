@@ -172,8 +172,6 @@ struct Banks {
     grus_inside: Vec<Arc<Wave>>,
     squeaks: Vec<Arc<Wave>>,
     bottomings: Vec<Arc<Wave>>,
-    /// Ours: the embedded branch hits (`crate::verge`).
-    branches: Vec<Arc<Wave>>,
     drive_shafts: Vec<Arc<Wave>>,
     exhaust_pops: Vec<Arc<Wave>>,
     pops: Vec<Arc<Wave>>,
@@ -357,8 +355,8 @@ pub struct Mixer {
     /// By key, so the mix sums them in the same order on every run.
     loops: BTreeMap<Loop, LoopVoice>,
     tyres: [WheelTyres; 4],
-    /// Each wheel's rumble (0-3), wetness (4-7) and wet-road hiss (8-11, ours) loops.
-    wheel_loops: [LoopVoice; 12],
+    /// Each wheel's rumble (0-3) and wetness (4-7) loops.
+    wheel_loops: [LoopVoice; 8],
     rain: Rain,
     /// Ours: the recorded rain heard in the car, light and heavy ([`Command::CabinRain`]).
     cabin_rain: [LoopVoice; 2],
@@ -439,7 +437,6 @@ impl Mixer {
             grus_inside: shared(&bank.grus_inside),
             squeaks: shared(&bank.squeaks),
             bottomings: shared(&bank.bottomings),
-            branches: shared(&bank.branches),
             drive_shafts: shared(&bank.drive_shafts),
             exhaust_pops: shared(&bank.exhaust_pops),
             pops: shared(&bank.pops),
@@ -481,7 +478,7 @@ impl Mixer {
             inside: false,
             loops,
             tyres: Default::default(),
-            wheel_loops: std::array::from_fn(|k| voice([&bank.rumble, &bank.wetness, &bank.wet_road][k / 4])),
+            wheel_loops: std::array::from_fn(|k| voice([&bank.rumble, &bank.wetness][k / 4])),
             rain: Rain::new(rate),
             cabin_rain: bank.glass.rain.each_ref().map(voice),
             banks,
@@ -536,8 +533,7 @@ impl Mixer {
     fn cabin_hit(&self, shot: Shot) -> (Option<OnePole>, f32) {
         match shot {
             _ if !self.inside => (None, 1.0),
-            // A branch slapping the body rings the shell as a stone does (ours, `crate::verge`).
-            Shot::Grus(_) | Shot::Branch(_) => (Some(OnePole::new(self.rate, STONE_CUTOFF)), STONE_GAIN),
+            Shot::Grus(_) => (Some(OnePole::new(self.rate, STONE_CUTOFF)), STONE_GAIN),
             _ => (self.cabin(), 1.0),
         }
     }
@@ -638,12 +634,11 @@ impl Mixer {
                 Command::WheelLoop { wheel, voice, gain, pitch } => {
                     // The rumble plays in the car, without a distance gain. The wetness is a 2D voice on the
                     // software path (`M6cb0`: flags 0x200); ours, as it carries the renderer's water (`tyre::Water`),
-                    // it and the wet road's hiss take the tyres' distance gain and, in the car, their cabin low-pass.
+                    // it takes the tyres' distance gain and, in the car, the cabin low-pass.
                     let (k, placed, cabin) = match voice {
                         WheelLoop::Rumble => (usize::from(wheel) % 4, 1.0, None),
-                        WheelLoop::Wetness | WheelLoop::Hiss => {
-                            let first = if voice == WheelLoop::Hiss { 8 } else { 4 };
-                            (first + usize::from(wheel) % 4, self.placed(Place::Tire), Some(self.cabin()))
+                        WheelLoop::Wetness => {
+                            (4 + usize::from(wheel) % 4, self.placed(Place::Tire), Some(self.cabin()))
                         }
                     };
                     let v = &mut self.wheel_loops[k];
@@ -787,7 +782,6 @@ impl Mixer {
             | Shot::Grus(_)
             | Shot::Squeak(_)
             | Shot::Bottoming(_)
-            | Shot::Branch(_)
             | Shot::DriveShaft(_)
             | Shot::ExhaustPop(_)
             | Shot::Pop(_)
@@ -825,7 +819,6 @@ impl Mixer {
             Shot::Grus(i) => (&self.banks.grus, i, Place::Grus, None),
             Shot::Squeak(i) => (&self.banks.squeaks, i, Place::Default, None),
             Shot::Bottoming(i) => (&self.banks.bottomings, i, Place::Default, None),
-            Shot::Branch(i) => (&self.banks.branches, i, Place::Tire, None),
             Shot::DriveShaft(i) => (&self.banks.drive_shafts, i, Place::Default, None),
             Shot::ExhaustPop(i) => (&self.banks.exhaust_pops, i, Place::ExhaustPop, Some(Family::ExhaustPop)),
             Shot::Pop(i) => (&self.banks.pops, i, Place::ExhaustPop, Some(Family::Pop)),
@@ -953,8 +946,7 @@ impl Mixer {
         let Some((bank, i, place, None)) = self.bank_of(shot) else { return };
         let wave = (!bank.is_empty()).then(|| bank[i % bank.len()].clone());
         if let Some(wave) = wave.filter(|_| self.make(shot)) {
-            // The verge's branch hits come in turn (`crate::verge`) and leave the variation's numbers to the rest.
-            let [vary_pitch, vary_gain] = if matches!(shot, Shot::Branch(_)) { [1.0; 2] } else { self.vary() };
+            let [vary_pitch, vary_gain] = self.vary();
             let (low_pass, cabin) = self.cabin_hit(shot);
             let gain = gain * vary_gain * cabin * self.placed_at(place, distance) * self.volumes.shot(shot);
             let pitch = pitch * vary_pitch * self.doppler;

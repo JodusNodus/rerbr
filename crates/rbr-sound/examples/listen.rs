@@ -73,10 +73,8 @@ fn voices(retail: &CarBank, ours: &CarBank) -> Vec<Voice> {
     add("Tyres and ground", "offroad", "Off-road rattles", &retail.offroad, &ours.offroad);
     add("Tyres and ground", "grus", "Gravel hits (outside)", &retail.grus, &ours.grus);
     add("Tyres and ground", "grus_inside", "Gravel hits (in the car)", &retail.grus_inside, &ours.grus_inside);
-    add("Tyres and ground", "wet_road", "Wet road", one(&retail.wet_road), one(&ours.wet_road));
     add("Tyres and ground", "grass", "Grass", one(&retail.grass), one(&ours.grass));
     add("Tyres and ground", "brush", "Brush", one(&retail.brush), one(&ours.brush));
-    add("Tyres and ground", "branch", "Branch hits", &retail.branches, &ours.branches);
 
     add("Body and impacts", "squeak", "Suspension squeaks", &retail.squeaks, &ours.squeaks);
     add("Body and impacts", "knock", "Bump-stop knocks", &retail.bottomings, &ours.bottomings);
