@@ -154,11 +154,11 @@ pub(super) fn flush_gate(mem: &Mem) -> u32 {
 }
 
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
-pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, pp: u32) {
+pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, torque: Vec4) {
     host.ran_direct();
     let flags = flush_gate(mem);
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
-    with_solids(host, mem, |s| layout::scratch_accumulate(s, this, pp, flags, &mut flush))
+    with_solids(host, mem, |s| layout::scratch_accumulate(s, this, torque, flags, &mut flush))
         .expect("an original callee is unavailable");
 }
 

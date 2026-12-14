@@ -63,11 +63,11 @@ impl Typed {
         Typed { car: car_typed, core, stage, defs: Defs::lift(mem, car), entities }
     }
 
-    /// Writes the car's and the core's state back to the image (the stage's is never written). A subsystem
-    /// retired from the image ([`Typed::retired`]) is not written: its typed copy is the only copy.
+    /// Writes the car's and the entities' state that is not retired back to the image (the stage's is never
+    /// written). A subsystem retired from the image ([`Typed::retired`]) is not written: its typed copy is the only
+    /// copy.
     pub fn lower(&self, mem: &mut Mem) {
         self.car.lower(mem, &self.entities);
-        self.core.lower(mem);
         self.entities.lower(mem);
     }
 
@@ -84,7 +84,9 @@ impl Typed {
     /// ([`Typed::lower`]) and, under the `poison` feature, its image words stay poisoned permanently from the
     /// end of boot (any image access panics, between steps too).
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
-        self.car.retired()
+        let mut retired = self.car.retired();
+        retired.extend(self.core.owned());
+        retired
     }
 
     /// Every owned byte range, named: the car's, the core's and the stage's.

@@ -5,6 +5,7 @@
 use crate::mem::Mem;
 use crate::rigid_body::host::{EntityWalkHost, HostUnavailable};
 use crate::rigid_body::rotation::MulHost;
+use crate::rigid_body::store::RigidStore;
 
 use crate::entities::layout::Entities;
 use crate::rigid_body::layout::SolidView;
@@ -117,7 +118,8 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
             Some(0)
         }
         E43VF74 => {
-            e43vf74_at(host, mem, this, args[0]);
+            let torque = with_solids(host, mem, |s| s.row(args[0]));
+            e43vf74_at(host, mem, this, torque);
             Some(0)
         }
         E43VFAC => {
@@ -143,7 +145,10 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
             e43vf6c_at(host, mem, sp, this, f32::from_bits(args[0]));
             Some(0)
         }
-        E43VF70 => Some(e43vf70_at(host, mem, this, args[0])),
+        E43VF70 => {
+            let force = with_solids(host, mem, |s| s.row(args[0]));
+            Some(e43vf70_at(host, mem, this, force))
+        }
         E43VF64 => {
             let esp = crate::step::enter(host, sp);
             e43vf64_at(host, mem, esp, this);

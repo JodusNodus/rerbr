@@ -19,7 +19,6 @@ use crate::step::{aligned_frame, Host};
 /// The temporaries' offsets from [`Calls::temp`].
 const SRC: u32 = 0x00;
 const DST: u32 = 0x10;
-const APPLY: u32 = 0x20;
 const LIST_CELL: u32 = 0x30;
 const COUNT_CELL: u32 = 0x34;
 const EVENT: u32 = 0x40;
@@ -137,15 +136,6 @@ impl<'a> Calls<'a> {
         Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, frame, transforms, voted: false }
     }
 
-    /// The vector for a force or torque apply: the vote's at `at` in the pass's frame, `BigB`'s in a temporary.
-    fn apply_at(&mut self, v: Vec4, at: u32) -> u32 {
-        if self.voted {
-            self.frame + at
-        } else {
-            self.put(APPLY, v)
-        }
-    }
-
     fn put(&mut self, at: u32, v: Vec4) -> u32 {
         v.store(&mut self.mem, self.temp + at);
         self.temp + at
@@ -211,14 +201,12 @@ impl ListHost for Calls<'_> {
     }
 
     fn apply_force(&mut self, force: Vec4) -> Result<(), HostUnavailable> {
-        let at = self.apply_at(force, 0x10);
-        dispatch::apply_force(self.host, &mut self.mem, self.body, at);
+        dispatch::apply_force(self.host, &mut self.mem, self.body, force);
         Ok(())
     }
 
     fn apply_torque(&mut self, torque: Vec4) -> Result<(), HostUnavailable> {
-        let at = self.apply_at(torque, 0x20);
-        dispatch::apply_torque(self.host, &mut self.mem, self.body, at);
+        dispatch::apply_torque(self.host, &mut self.mem, self.body, torque);
         Ok(())
     }
 

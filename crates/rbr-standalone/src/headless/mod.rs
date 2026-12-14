@@ -159,7 +159,8 @@ impl PhaseSummaries {
 }
 
 /// Where `Game`'s time card and clock differ from the bound keeper's and the physics clock in `mem`, field by field.
-fn keeper_difference(game: &Game, mem: &rbr_physics::mem::Mem) -> Option<String> {
+fn keeper_difference(game: &Game, runner: &runner::Runner) -> Option<String> {
+    let mem = runner.image();
     let (ours, bound) = (game.time_card(), runner::time_keeper(mem).card);
     let mut out = vec![];
     let mut field = |name: &str, a: &dyn std::fmt::Debug, b: &dyn std::fmt::Debug| {
@@ -178,7 +179,7 @@ fn keeper_difference(game: &Game, mem: &rbr_physics::mem::Mem) -> Option<String>
     field("origin", &ours.origin, &bound.origin);
     field("finish_time", &ours.finish_time, &bound.finish_time);
     field("hold", &ours.hold, &bound.hold);
-    field("clock", &game.elapsed(), &runner::clock(mem));
+    field("clock", &game.elapsed(), &rbr_physics::step::read::clock(runner));
     (!out.is_empty() || ours != bound).then(|| out.join(", "))
 }
 
@@ -369,7 +370,7 @@ pub fn run(
             continue;
         }
         if i == first {
-            out.keeper_diff = keeper_difference(&game, playback.runner.image()).map(|d| (None, d));
+            out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (None, d));
             let states = (game.stage().state().value(), runner::app_state(playback.runner.image()));
             out.state_diff = (states.0 != states.1).then_some(states);
         }
@@ -439,7 +440,7 @@ pub fn run(
             hash.step(mem)?;
         }
         if out.keeper_diff.is_none() {
-            out.keeper_diff = keeper_difference(&game, mem).map(|d| (Some(frame.pre), d));
+            out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (Some(frame.pre), d));
         }
         if let Some(log) = &mut steer_log {
             let controls: Vec<_> = events.substeps.iter().map(|s| s.control).collect();

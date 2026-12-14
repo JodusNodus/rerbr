@@ -188,6 +188,11 @@ impl Core {
         state.globals.lower(mem, PHYSICS_GLOBAL);
     }
 
+    /// The physics clock, s: the state's double, which `Record` is given and `StepForward` advances.
+    pub fn clock(&self) -> f64 {
+        self.state.get().state.elapsed
+    }
+
     /// The address of the object `part`.
     fn base(&self, part: Part) -> u32 {
         match part {

@@ -253,7 +253,7 @@ impl AccumHost for Accum {
         self.0.push("walk");
     }
 
-    fn accumulate(&mut self, _body: u32, _force: u32) {
+    fn accumulate(&mut self, _body: u32, _force: rbr_physics::math::vec::Vec4) {
         self.0.push("accumulate");
     }
 }
