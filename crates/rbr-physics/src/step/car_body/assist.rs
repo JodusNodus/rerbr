@@ -38,12 +38,9 @@ impl AssistCalls for Car<'_> {
     }
 
     fn apply_control(&mut self, car: u32, block: [u32; 9]) {
-        // The seed port reads the block by address: stage its words in the scratch (past the brake-wall buffer).
-        let at = self.scratch + SEED_AT;
-        for (k, word) in block.iter().enumerate() {
-            self.mem.set_u32(at + 4 * k as u32, *word);
-        }
-        super::seed::update_seed_at(self.host, &mut self.mem, 0, car, at);
+        // The seed takes the block's first eight words (the payload's) by value.
+        let payload: [u32; 8] = block[..8].try_into().expect("the payload's eight words");
+        super::seed::update_seed_at(self.host, &mut self.mem, car, payload);
     }
 
     /// On the held car `SetDirty`'s one write, the cell header's dirty word (a header stays on the image), here
@@ -67,7 +64,6 @@ impl RetireCalls for Car<'_> {
 }
 
 /// Where the staged seed block goes in [`Car`]'s scratch: past the brake-wall buffer (`step.rs`'s `BUF`).
-const SEED_AT: u32 = 0xa0;
 
 /// `CCar::Assist8DF0` (0x4e8df0, thiscall `(a, b, c)`) on `car`: the outside-assistance worker
 /// (`layout::outside_assistance`), on the car's typed view.
