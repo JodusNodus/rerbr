@@ -683,8 +683,9 @@ impl CarDrive {
         let drive = crate::car_body::layout::drive_at(car);
         let image = DriveImage::of(mem, drive);
         let real = Real { label: REAL_VTABLE, name: REAL_NAME, dirty: 0, value: 0.0 };
+        // The solution is cleared by the part constructor, the matrices by the state's; the car word is the
+        // owner the car constructor sets when there is a definition (it reads no owned word).
         let own = DriveObj {
-            solution: mem.f32s(drive + SOLUTION_AT),
             throttle: Lane { dirty: 1, value: 0.0 },
             clutch_slip: Lane { dirty: 1, value: 0.0 },
             lane_scale: Lane { dirty: 1, value: 1.0 },
@@ -706,7 +707,7 @@ impl CarDrive {
             commanded_aux: INTEGER_NAME,
             commanded: IntLane { dirty: 1, value: 1 },
             rng: 0x0013_0807,
-            car: mem.u32(image.state + STATE_CAR),
+            car: if mem.u32(drive + DRIVE_DEF_PTR) != 0 { car } else { 0 },
             step_count: Lane { dirty: 1, value: 0.0 },
             branch: 2,
             pending: 1,

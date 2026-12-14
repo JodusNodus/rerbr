@@ -84,7 +84,7 @@ pub fn reset_drive_part(typed: &Typed, mem: &mut Mem, drive: u32) {
     const SCRATCH_VF04: u32 = 0x502c00;
     let scratch = drive + layout::DRIVE_SCRATCH;
     assert_eq!(mem.u32(mem.u32(scratch) + 4), SCRATCH_VF04, "the scratch member's slot 1 is not Vf04");
-    on_drive(typed, mem, drive, |d| layout::clear_drive_lanes(d));
+    on_drive(typed, mem, drive, layout::clear_drive_lanes);
 }
 
 /// `E39_Worker4060` on the curve state `state`, the block `c` and the def `n` (read on `mem`).
