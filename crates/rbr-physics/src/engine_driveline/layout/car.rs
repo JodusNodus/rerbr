@@ -9,15 +9,15 @@ use crate::engine_driveline::drive_step::DriveStepHost;
 use crate::engine_driveline::drive_worker::{self, FreeWheelHost, GearHost, MatInverseHost, MatVecHost};
 use crate::engine_driveline::engine_output::{self as ngp_engine, EngineDamage, TorqueIn};
 use crate::engine_driveline::layout::{
-    self, curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, CurveRow, CurveState, CurveTables,
-    DriveObjects, DriveView, EngineObjects, EngineOwn, EngineState, EngineTuning, EngineView,
+    self, wheel_at, with_worker, BrakeBlock, CurveRow, CurveState, CurveTables, DriveView, EngineObjects, EngineOwn,
+    EngineState, EngineTuning, EngineView,
 };
 use crate::engine_driveline::{axle, diff, drive, drive_curve, engine, mat4, starter};
 use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
 use crate::store::defs::DefBlocks;
 use crate::store::typed::Typed;
-use crate::store::Value;
+use crate::store::Raw;
 use crate::vcu::car as vcu_car;
 
 thread_local! {
@@ -47,7 +47,7 @@ pub fn on_engine<T>(typed: &Typed, mem: &mut Mem, engine: u32, run: impl FnOnce(
 /// Runs `run` on the held drive at `drive`. Panics if `drive` is not the car's.
 pub fn on_drive<T>(typed: &Typed, mem: &mut Mem, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
     assert!(typed.car.drive.is(drive), "the drive at {drive:#x} is not the car's");
-    run(&mut typed.car.drive.view(mem).with_defs(Some(&typed.defs)))
+    run(&mut typed.car.drive.view(mem).with_defs(Some(&typed.defs)).with_damage(Some(&typed.damage_options)))
 }
 
 /// Whether `drive` is the drive a step holds.
@@ -57,12 +57,10 @@ pub fn is_held(typed: &Typed, drive: u32) -> bool {
 
 /// The car the drive at `drive`'s state names (`+0x580`): the held drive's typed word where it is the car's, else
 /// the image's.
-pub fn drive_car(typed: &Typed, mem: &Mem, drive: u32) -> u32 {
-    if typed.car.drive.is(drive) {
-        typed.car.drive.car()
-    } else {
-        mem.u32(DriveObjects::at(mem, drive).state + 0x580)
-    }
+/// The car of the car's own drive (the only drive a step's calls reach).
+pub fn drive_car(typed: &Typed, drive: u32) -> u32 {
+    assert!(typed.car.drive.is(drive), "drive_car on a drive that is not the car's");
+    typed.car.drive.car()
 }
 
 /// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes.
@@ -133,9 +131,9 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
 /// `0x10046880`'s work; `Err` (before any writes) without NGP's settings or for a state that isn't a wheel's.
 pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> Result<f32, &'static str> {
     let defs = &*typed.defs.blocks;
-    let [a1, c, n, x, dt] = args;
+    let [a1, c, n, _x, dt] = args;
     let state = typed.car.drive.image.objects().state;
-    let car = drive_car(typed, mem, drive);
+    let car = drive_car(typed, drive);
     let u = a1.wrapping_sub(state).wrapping_sub(0x48) / 200;
     if u > 3 || wheel_at(state, u) != a1 {
         return Err("the curve state is not a wheel's");
@@ -161,20 +159,16 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         vent_area: defs.float(c + 0xac),
     };
     let handbrake_factor = typed.defs.ngp().handbrake_factor;
-    let released = front && mem.u32(typed.car.drive.image.objects().damage + 0x80) == 0;
+    let damage = typed.car.drive.image.objects().damage;
     let speed_fade = settings.speed_fade[usize::from(!front)];
-    let car_speed = typed
-        .car
-        .own
-        .read(car, car_slot::forward_speed)
-        .unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at));
+    let car_speed =
+        typed.car.own.read(car, car_slot::forward_speed).expect("the own car's forward speed slot is typed");
     let air_temperature = typed.air.atmosphere().temperature;
-    let own_input = x == curve_input_at(drive);
-    let image_input = (!own_input).then(|| CurveInput::load(mem, x));
     let dt_f = f32::from_bits(dt);
     let o = on_drive(typed, mem, drive, |d| {
         let wheel = d.curve_state(u);
-        let input = image_input.unwrap_or_else(|| d.curve_input());
+        let input = d.curve_input();
+        let released = front && d.u32(damage + 0x80) == 0;
         let i = BrakeIn {
             brake,
             wheel_speed: wheel.slope,
@@ -208,8 +202,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         if u >= 2 {
             on_drive(typed, mem, drive, |d| d.store_latch_bound(u - 2, d.latch_bound(u - 2) + t));
         } else {
-            let slot = state + 200 * u - 0x98;
-            mem.set_f32(slot, mem.f32(slot) + t);
+            on_drive(typed, mem, drive, |d| d.add_transfer(u, t));
         }
     }
     Ok(o.torque)
@@ -342,14 +335,20 @@ fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, dri
     env.apply_downforce(mem, drive);
     let loss = env.loss(kind, settings.loss);
     let tuning = (4..8).contains(&kind).then(|| {
-        let car = drive_car(typed, mem, drive);
+        let car = drive_car(typed, drive);
         let locks = typed.car.vcu.image.def;
         diff::DiffTuning {
             locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| defs.float(locks + o))),
             handbrake: vcu_car::unit_of(typed, car).scratch.pedals.handbrake,
             handbrake_release: defs.float(locks + 0x198),
             max_torque: [0, 1, 2].map(|g| defs.float(def + 0x58 + 0x60 * g)),
-            enabled: [4, 0xc, 0x14].map(|o| mem.u32(obj + o)),
+            enabled: [4, 0xc, 0x14].map(|o| {
+                typed
+                    .damage_options
+                    .borrow()
+                    .word(obj + o)
+                    .unwrap_or_else(|| panic!("the drive damage block at {obj:#x} holds no enable at +{o:#x}"))
+            }),
             split: typed.defs.ngp().split,
             viscous_gain: typed.defs.ngp().viscous_gain,
         }
@@ -558,11 +557,8 @@ fn engine_wrapper<E: DriveStepEnv>(
         let history = i.modes & ngp_engine::IDLE_MODEL_MODE != 0 && i.has_idle_table;
         let stalled =
             history && typed.ngp_engine.borrow_mut().ring.shift(speed, i.stall_speed) && i.stall_speed > speed;
-        let body_speed = typed
-            .car
-            .own
-            .read(car, car_slot::forward_speed)
-            .unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at));
+        let body_speed =
+            typed.car.own.read(car, car_slot::forward_speed).expect("the own car's forward speed slot is typed");
         let input = ModelEngineIn {
             dt,
             speed,
