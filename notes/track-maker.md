@@ -1480,6 +1480,17 @@ OSM way `osm`; tree or shrub 1.5 m); no match prints `edits: ... matched nothing
   the asphalt in a gap of the right tape. `--rally-art DIR` (stage.json `options.rally_art`) takes the pictures from `DIR`: `arch.png`
   (4:1, the beam), `flag.png` (1:4, the feather flags), `banner.png` (4:1, the cloth banners), else drawn ones; the Spa stages use the
   organiser's logo from `~/rerbr-tracks/spa26-art`, kept out of git.
+  Watched corners (`rallyauto::corners`, 14 Dec): where the line turns `TURN_MIN` 50 deg over 30 m (a radius under
+  about 35 m), the sharpest first, 300 m apart and 120 m clear of the start and finish: three `bale_square` on the
+  outside from the apex, a tape 3 m off the inside edge over +-15 m with a crowd of 6-19, a marshal and on half a
+  photographer behind it, and 2-4 `car`s 9 m behind the tape (well out on the outside of a hairpin too tight to hold
+  them). A corner whose inside is already furnished (20 m) keeps its bales only; on Theux 10 corners got bales, 2 a
+  crowd (the rest are the hand edits' or the junctions'). A square bale in a hedge, house or against a trunk is left
+  out. `car` (`parkedcar`): a 4.2 x 1.8 x 1.5 m hatchback in flat colours (paint by place), on the ground's slope
+  (none over 0.2 along or 0.15 across), moved back up to 6 m and 0.6 m across to stand free of hedges, houses,
+  trunks, the paved strip and the cars already parked (`props::Drawn::parked`; two cars slid onto one spot showed as
+  a white car with blue stripes), else left out; no wear lean; collides within 15 m of the road. Also parked: 1-3
+  along each watched lane past its tape (`PARK_FROM` 8 m, every 6 m, 1.1 m off its edge), the marshals' car at the stop.
 - A tree entry's `species` reaches the tree set's pick (`trees::Species`, `TreeSet::place`): the first species word (birch,
   beech, oak, ash, maple, poplar; willow and alder as birch, hornbeam as beech, sycamore and hazel as maple) keeps the
   manifest's models with that word in their folder or node, in the season's state or else one with less leaf, never more (an ash the
