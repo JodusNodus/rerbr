@@ -4,22 +4,20 @@
 //!
 //! The engine's ports reach its words by the original's offsets from `this` and the state (the intake entries, the
 //! damper blocks and the lanes are records several kernels read differently), so the view serves the store's words
-//! (`Raw`): a word a held engine's table names is its typed state's, any other the image's. The records
-//! (`EngineStore`) and the damper blocks are those words. Per call (no step holds the engine) the view is the image.
-//! A step's view also serves the engine's definition from the step's held definitions (`store::defs`, read only;
-//! `EngineDefinition`). The pointers, the option block (the damage handler's engine block: its functors and NGP's
-//! engine wrapper read and write it there) and the state's `EngineNoise` payload (`+0x2c..+0x5c`, read at its address
-//! by the emit's listeners) stay in the image.
+//! (`Raw`): a word a held engine's table names is its typed state's, any other the image's. The records load and
+//! store through those words, as do the damper blocks. A step does not lower the engine: the typed state is the
+//! only copy from the first step (the lift and lower remain for the boot image and the per-call path). The
+//! pointers, the option block (the damage handler's engine block: its functors and NGP's engine wrapper read and
+//! write it there) and the state's `EngineNoise` payload (`+0x2c..+0x5c`, read at its address by the emit's
+//! listeners; the misfire output at `+0x3c` is its only record word) stay in the image. A step's view also serves
+//! the engine's definition from the step's held definitions (`store::defs`, read only; `EngineDefinition`).
 
 use std::cell::RefCell;
 use std::ops::Range;
 
 use super::drive_objects::{IntLane, Lane};
 use super::engine_definition::EngineDefinition;
-use super::engine_objects::{
-    EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, LoadDef, ENGINE_STATE_PTR,
-};
-use crate::engine_driveline::store::EngineStore;
+use super::engine_objects::ENGINE_STATE_PTR;
 use crate::mem::Mem;
 use crate::store::defs::{self, Defs, Held};
 use crate::store::{Object, Raw, Tabled};
@@ -88,15 +86,6 @@ crate::object! {
     }
 }
 
-/// The state's misfire output (`EngineState::misfire_out`), a word of the `EngineNoise` payload: on the image.
-const STATE_MISFIRE_OUT: u32 = 0x3c;
-/// The intake entries' words the records name: the stage (`+0x30`), the load (`+0x34`), the two slot words (`+0xc`,
-/// `+0x24`).
-const ENTRY_STAGE: usize = 0x30 / 4;
-const ENTRY_LOAD: usize = 0x34 / 4;
-const ENTRY_SLOT_A: usize = 0xc / 4;
-const ENTRY_SLOT_B: usize = 0x24 / 4;
-
 /// The engine's typed state: its own words and its state's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineTyped {
@@ -104,67 +93,14 @@ pub struct EngineTyped {
     pub state: EngineStateObj,
 }
 
-impl EngineTyped {
-    /// The state's record (`EngineState`), `misfire_out` the image's.
-    fn state_record(&self, misfire_out: f32) -> EngineState {
-        let s = &self.state;
-        let entry = |k: usize, w: usize| f32::from_bits(s.entries[k][w]);
-        EngineState {
-            crank_angle: s.crank_angle,
-            crank_count: s.crank_count,
-            crank_count_prev: s.crank_count_prev,
-            misfire_rate: s.misfire[0],
-            misfire_time: s.misfire[1],
-            misfire_count: s.misfire[2],
-            misfire_out,
-            stage: std::array::from_fn(|k| entry(k, ENTRY_STAGE)),
-            extra_stage: s.extra_stage,
-            compliance_dirty: s.compliance.dirty,
-            compliance_inverse: s.compliance.value,
-            speed: s.speed,
-            abs_value_dirty: s.abs_value.dirty,
-            abs_value: s.abs_value.value,
-            scaled_value_dirty: s.scaled_value.dirty,
-            scaled_value: s.scaled_value.value,
-            signed_rate: s.signed_rate,
-            load_a: entry(0, ENTRY_LOAD),
-            load_b: entry(1, ENTRY_LOAD),
-            load_c: entry(2, ENTRY_LOAD),
-            load_d: entry(3, ENTRY_LOAD),
-            threshold_value: s.threshold_value,
-            torque_accum: s.torque_accum,
-            torque: s.torque,
-            slot_a: std::array::from_fn(|k| entry(k, ENTRY_SLOT_A)),
-            slot_b: std::array::from_fn(|k| entry(k, ENTRY_SLOT_B)),
-            smoothed: s.smoothed,
-            solved: s.solved,
+/// `obj`'s owned words at `base + offset`, in table order, through the same `word_of` the view reads (the one
+/// mapping `lower` writes and `words` lays over).
+fn object_words<T: Object>(obj: &T, base: u32, word_of: impl Fn(&T, u32) -> Option<u32>, out: &mut Vec<(u32, u32)>) {
+    for f in T::FIELDS {
+        for off in (f.at..f.at + f.len).step_by(4) {
+            let word = word_of(obj, off).unwrap_or_else(|| panic!("{} +{off:#x} holds no whole word", T::NAME));
+            out.push((base + off, word));
         }
-    }
-
-    /// Writes the state's record back (`misfire_out` is the caller's, on the image).
-    fn set_state_record(&mut self, v: &EngineState) {
-        let s = &mut self.state;
-        s.crank_angle = v.crank_angle;
-        s.crank_count = v.crank_count;
-        s.crank_count_prev = v.crank_count_prev;
-        s.misfire = [v.misfire_rate, v.misfire_time, v.misfire_count];
-        s.extra_stage = v.extra_stage;
-        s.compliance = Lane { dirty: v.compliance_dirty, value: v.compliance_inverse };
-        s.speed = v.speed;
-        s.abs_value = Lane { dirty: v.abs_value_dirty, value: v.abs_value };
-        s.scaled_value = Lane { dirty: v.scaled_value_dirty, value: v.scaled_value };
-        s.signed_rate = v.signed_rate;
-        s.threshold_value = v.threshold_value;
-        s.torque_accum = v.torque_accum;
-        s.torque = v.torque;
-        for (k, entry) in s.entries.iter_mut().enumerate() {
-            entry[ENTRY_STAGE] = v.stage[k].to_bits();
-            entry[ENTRY_LOAD] = [v.load_a, v.load_b, v.load_c, v.load_d][k].to_bits();
-            entry[ENTRY_SLOT_A] = v.slot_a[k].to_bits();
-            entry[ENTRY_SLOT_B] = v.slot_b[k].to_bits();
-        }
-        s.smoothed = v.smoothed;
-        s.solved = v.solved;
     }
 }
 
@@ -184,6 +120,14 @@ impl EngineImage {
     /// The engine's typed state, read from the image.
     pub fn lift(&self, mem: &Mem) -> EngineTyped {
         EngineTyped { own: EngineObj::lift(mem, self.engine), state: EngineStateObj::lift(mem, self.state) }
+    }
+
+    /// Every owned word of `e` at its image address, in the tables' order ([`CarEngine::image_words`]).
+    pub fn words(&self, e: &EngineTyped) -> Vec<(u32, u32)> {
+        let mut out = Vec::new();
+        object_words(&e.own, self.engine, EngineObj::word_of, &mut out);
+        object_words(&e.state, self.state, EngineStateObj::word_of, &mut out);
+        out
     }
 
     /// Writes the engine's typed state back: every owned word, nothing else.
@@ -283,9 +227,17 @@ impl CarEngine {
         CarEngine { image, typed: RefCell::new(image.lift(mem)) }
     }
 
-    /// Writes the engine's state back to the image.
+    /// Writes the engine's state back to the image: the boot image and the per-call path only (a step never
+    /// lowers it; the frame record lays its words over from [`CarEngine::image_words`]).
     pub fn lower(&self, mem: &mut Mem) {
         self.image.lower(&self.typed.borrow(), mem);
+    }
+
+    /// Every owned word at its image address, in the tables' order: the words [`EngineImage::lower`] writes, for
+    /// a reader that lays the typed state over the image bytes (the frame record: the engine and its state sit
+    /// inside the car's recorded bytes, and a step no longer lowers them).
+    pub fn image_words(&self) -> Vec<(u32, u32)> {
+        self.image.words(&self.typed.borrow())
     }
 
     /// Whether this is the engine at `engine`.
@@ -304,7 +256,7 @@ impl CarEngine {
     }
 }
 
-/// The engine's stores (`EngineStore`, `EngineTables`, `DamperBlocks`) over a held engine's typed state and the image
+/// The engine's view (`EngineTables`, `DamperBlocks`) over a held engine's typed state and the image
 /// ([`CarEngine::view`]): each word the held engine's
 /// tables name is its typed state's, each word of a held definition ([`EngineView::with_defs`]) the definition's, every
 /// other the image's.
@@ -420,70 +372,9 @@ impl Raw for EngineView<'_> {
     }
 }
 
-/// The engine's records: a held engine's from its typed state (the option block and `misfire_out` on the image), any
-/// other the image's.
-impl EngineStore for EngineView<'_> {
-    fn engine_objects(&self, engine: u32) -> EngineObjects {
-        self.mem.engine_objects(engine)
-    }
-
-    fn load_load_def(&self, at: u32) -> LoadDef {
-        LoadDef::read(self, at)
-    }
-
-    fn load_engine_def(&self, at: u32) -> EngineDef {
-        EngineDef::read(self, at)
-    }
-
-    fn load_engine_own(&self, engine: u32) -> EngineOwn {
-        match Some(self.held).filter(|(image, _)| image.engine == engine) {
-            Some((_, typed)) => {
-                let own = &typed.borrow().own;
-                EngineOwn { pedal: own.pedal, misfire_level: own.misfire_level }
-            }
-            None => self.mem.load_engine_own(engine),
-        }
-    }
-
-    fn store_engine_own(&mut self, engine: u32, value: &EngineOwn) {
-        match Some(self.held).filter(|(image, _)| image.engine == engine) {
-            Some((_, typed)) => {
-                let own = &mut typed.borrow_mut().own;
-                own.pedal = value.pedal;
-                own.misfire_level = value.misfire_level;
-            }
-            None => self.mem.store_engine_own(engine, value),
-        }
-    }
-
-    fn load_engine_state(&self, at: u32) -> EngineState {
-        match Some(self.held).filter(|(image, _)| image.state == at) {
-            Some((_, typed)) => typed.borrow().state_record(self.mem.f32(at + STATE_MISFIRE_OUT)),
-            None => self.mem.load_engine_state(at),
-        }
-    }
-
-    fn store_engine_state(&mut self, at: u32, value: &EngineState) {
-        match Some(self.held).filter(|(image, _)| image.state == at) {
-            Some((_, typed)) => {
-                typed.borrow_mut().set_state_record(value);
-                self.mem.set_f32(at + STATE_MISFIRE_OUT, value.misfire_out);
-            }
-            None => self.mem.store_engine_state(at, value),
-        }
-    }
-
-    fn load_engine_options(&self, at: u32) -> EngineOptions {
-        self.mem.load_engine_options(at)
-    }
-
-    fn store_stall_terms(&mut self, at: u32, value: &EngineOptions) {
-        self.mem.store_stall_terms(at, value)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::engine_objects::{EngineOwn, EngineState};
     use super::*;
     use crate::store::check_table;
 
@@ -541,6 +432,19 @@ mod tests {
     }
 
     #[test]
+    fn image_words_are_the_words_lower_writes() {
+        let a = image(0);
+        let image_a = EngineImage::of(&a, ENGINE);
+        let e = image_a.lift(&a);
+        let mut b = image(0x5a);
+        image_a.lower(&e, &mut b);
+        let engine = CarEngine { image: image_a, typed: RefCell::new(e) };
+        for (at, word) in engine.image_words() {
+            assert_eq!(b.u32(at), word, "{at:#x}");
+        }
+    }
+
+    #[test]
     fn the_held_view_reads_and_writes_as_the_image_does() {
         let mut mem = image(0);
         let engine = CarEngine::of(&mem, ENGINE);
@@ -562,8 +466,8 @@ mod tests {
         }
         view.set_u32(STATE + 0x189, 0x1122_3344);
         view.set_u8(ENGINE + 0x1d, 0x77);
-        let state = view.load_engine_state(STATE);
-        let own = view.load_engine_own(ENGINE);
+        let state = EngineState::load(&view, STATE);
+        let own = EngineOwn::load(&view, ENGINE);
         engine.lower(&mut mem);
         let mut want = image(0);
         for &at in &words {

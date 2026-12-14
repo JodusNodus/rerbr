@@ -60,7 +60,7 @@ impl Drop for HeldTyped<'_> {
     fn drop(&mut self) {
         self.0.held_changed();
         if std::thread::panicking() {
-            self.0.lower_typed();
+            self.0.lower_typed(false);
         }
     }
 }
