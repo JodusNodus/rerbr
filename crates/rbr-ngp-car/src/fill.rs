@@ -521,7 +521,9 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     }
     let want = Want::from_core(car)?;
     let peer = nearest_to(peers, &want, 1)?.into_iter().next().ok_or_else(|| "no installed NGP car".to_owned())?;
-    let source = car.clone();
+    // A twist-beam axle's beam is NGP's roll bar (`beam_as_bar`); the filled core keeps the beam and the bar apart.
+    let original_bars = [car.axles[0].anti_roll_bar, car.axles[1].anti_roll_bar];
+    let source = at_the_wheel(crate::beam_as_bar(car));
     let fresh = || {
         let files = peer.files.iter().map(|(name, block)| (name.clone(), block.text().into_bytes())).collect();
         PackEdit { files, report: FillReport::default() }
@@ -560,7 +562,17 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         .map(|k| (k.clone(), out.provenance.get(&k).cloned()))
         .collect();
     overlay(&mut out, &source);
+    for a in 0..2 {
+        if source.axle_geometry[a].beam_torsional_stiffness.is_some() {
+            out.axles[a].anti_roll_bar = original_bars[a];
+        }
+    }
     mark(&mut out, &source, &report);
+    for a in 0..2 {
+        if source.axle_geometry[a].beam_torsional_stiffness.is_some() && original_bars[a].is_none() {
+            out.provenance.remove(&format!("axles.{}.anti_roll_bar", ["front", "rear"][a]));
+        }
+    }
     for field in &stated {
         if out.provenance.contains_key(field) {
             out.provenance.insert(
@@ -582,6 +594,37 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     report.reference = peer.name.clone();
     *car = out;
     Ok(report)
+}
+
+/// The car with its strut rates at the wheel: the core's element rates over the corner's motion ratio squared (virtual
+/// work), the axle's bar over the axle's mean. The fill treats a source's rates as the wheel's (an AC car's motion ratio is
+/// 1, so they stand); a source with its own motion ratio gives NGP the same wheel rate this way.
+fn at_the_wheel(mut car: Car) -> Car {
+    let ratio = |w: usize| {
+        car.suspension[w].motion_ratio_at_init.filter(|r| r.is_finite() && *r > 0.2 && *r < 3.0).unwrap_or(1.0)
+    };
+    let ratios: [f64; 4] = std::array::from_fn(ratio);
+    for (w, c) in car.corners.iter_mut().enumerate() {
+        let k = 1.0 / (ratios[w] * ratios[w]);
+        for v in [
+            &mut c.spring_rate,
+            &mut c.bump_damping,
+            &mut c.rebound_damping,
+            &mut c.fast_bump_damping,
+            &mut c.fast_rebound_damping,
+            &mut c.helper_spring_rate,
+            &mut c.bump_stop_rate,
+            &mut c.bump_stop_damping,
+            &mut c.bump_stop_damping_rebound,
+        ] {
+            *v = v.map(|x| x * k);
+        }
+    }
+    for (a, axle) in car.axles.iter_mut().enumerate() {
+        let mr = (ratios[2 * a] + ratios[2 * a + 1]) / 2.0;
+        axle.anti_roll_bar = axle.anti_roll_bar.map(|x| x / (mr * mr));
+    }
+    car
 }
 
 /// The rate fields the source states (`strut_rates::FIELDS`).

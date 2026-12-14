@@ -408,3 +408,18 @@ the patched car still carries it (an unknown key is refused as before).
   splits by it), an NGP road-wheel lock (the pack's linkage gives it: inner 0.394-0.593 rad over the 42 packs, the
   check `every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init` prints), NGP's `UpShiftDelay_NGP`/
   `DownShiftDelay_NGP` (VCU lockouts by inference, in no RSF pack).
+
+## Our own car on the three physics (`physics/golf-three-modes`)
+
+One spec drives NGP, experimental and the physical car: `data/cars/vw-golf-ii-gti-16v-gra`. Its folder as a spec car is our core (the
+twist-beam rear stays) with an `ngp` namespace whose holes are all filled (`ngp-car fill SPEC OUT --reference NAME --keep-core`;
+`--reference` forces the base pack where the nearest by drive, gears, mass and power is another car: for the Golf, Renault 5 GT Turbo
+comes first, NGP's own Golf is forced). A core with a twist-beam rear cannot be the pack's holes' source: the pack's rear geometry (hub,
+strut, cg height) holds NGP's own figures, which a filled core would put in place of ours. The fill:
+- gives NGP our values where it has the slot: mass, inertia, the torque table (x the base's `MaxTorque` ratio), gears and final drive
+  (tooth counts, so ratios to 0.2 %), springs, dampers, bump stops and the rear roll bar at the same wheel rate (`at_the_wheel` divides a
+  source's element rates by its own motion ratio squared; an AC car's is 1), the beam as NGP's roll bar (`beam_as_bar`);
+- keeps the base pack's: suspension geometry and frame (cg height 0.28 in its frame), thermal and wear data, bump stop lengths, clutch and
+  shift times, brake pads, tyre grip, lights.
+`frozen_namespace` renders the namespace once and the folder's `car.json` keeps it as plain text.
+
