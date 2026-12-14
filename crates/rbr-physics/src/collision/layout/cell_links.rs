@@ -60,6 +60,9 @@ pub struct CellLinks {
     records: RefCell<Records>,
     /// Each link's body (+12) held as an `EntityId`, bound once `Entities` is lifted.
     items: RefCell<Items>,
+    /// Each held link's body word (+12) as written by its constructor, captured at its registration
+    /// (the lift's bindings or its first filing write), so `item` resolves it without the image.
+    bodies: RefCell<HashMap<u32, u32, BuildHasherDefault<AddressHasher>>>,
 }
 
 impl CellLinks {
@@ -84,7 +87,13 @@ impl CellLinks {
             }
         }
         listed.sort_unstable();
-        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::new(records), items: RefCell::new(items) }
+        CellLinks {
+            blocks: RefCell::new(blocks),
+            listed,
+            records: RefCell::new(records),
+            items: RefCell::new(items),
+            bodies: RefCell::default(),
+        }
     }
 
     /// The grid's link blocks and the links in their lists, from the image; nothing held yet.
@@ -115,7 +124,13 @@ impl CellLinks {
         for &link in &listed {
             records.entry(link).or_insert_with(|| [0, 4, 8].map(|off| mem.u32(link + off)));
         }
-        CellLinks { blocks: RefCell::new(blocks), listed, records: RefCell::new(records), items: RefCell::default() }
+        CellLinks {
+            blocks: RefCell::new(blocks),
+            listed,
+            records: RefCell::new(records),
+            items: RefCell::default(),
+            bodies: RefCell::default(),
+        }
     }
 
     /// Resolves every listed link's body (+12) into an `EntityId` using `entities`, and every constructed entity's
@@ -138,15 +153,21 @@ impl CellLinks {
         }
     }
 
-    /// The body filed in `link` (+12), resolved through the held `EntityId` table when present (caching on first
-    /// lookup for links added after the lift).
+    /// The body filed in `link` (+12), resolved through the held `EntityId` table when present.
+    /// A link held here was registered at the lift or at its filing (`set` captures its body word
+    /// then), so the image is read only on the per-call path without `entities`.
     #[inline]
     pub fn item(&self, image: &Mem, entities: Option<&Entities>, link: u32) -> u32 {
         if let Some(e) = entities {
             if let Some(&id) = self.items.borrow().get(&link) {
                 return e.address(id);
             }
-            let body = on_image(image, |m| m.u32(link + BODY_AT));
+            let body = self
+                .bodies
+                .borrow()
+                .get(&link)
+                .copied()
+                .unwrap_or_else(|| panic!("cell link {link:#x} was never registered at a filing"));
             if let Some(id) = (body != 0).then(|| e.id(body)).flatten() {
                 self.items.borrow_mut().insert(link, id);
                 return e.address(id);
@@ -222,10 +243,19 @@ impl CellLinks {
         self.word(image, link, 0)
     }
 
-    /// The record at `at` held (lifted from `image` on its first write) with word `k` set to `value`.
+    /// The record at `at` held (lifted from `image` on its first write) with word `k` set to `value`;
+    /// a link's first write is its filing, so its body word is captured then too (`item` never reads
+    /// it from the image in a step). Heads carry no body.
     fn set(&self, image: &Mem, at: u32, k: u32, value: u32) {
         let mut records = self.records.borrow_mut();
-        let r = records.entry(at).or_insert_with(|| on_image(image, |m| [0, 4, 8].map(|o| m.u32(at + o))));
+        let r = records.entry(at).or_insert_with(|| {
+            let record = on_image(image, |m| [0, 4, 8].map(|o| m.u32(at + o)));
+            if !self.is_cell(at) {
+                let body = on_image(image, |m| m.u32(at + BODY_AT));
+                self.bodies.borrow_mut().insert(at, body);
+            }
+            record
+        });
         r[k as usize] = value;
     }
 
