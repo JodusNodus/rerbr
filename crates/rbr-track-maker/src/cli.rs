@@ -1199,18 +1199,10 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
                 crate::rallyauto::controls(&line, &half, ends[0].then_some(start), ends[1].then_some(finish));
             auto.props.extend(controls.props);
             auto.fences.extend(controls.fences);
-            let mut so_far = merged.clone();
-            so_far.props.extend(auto.props.iter().cloned());
-            so_far.fences.extend(auto.fences.iter().cloned());
-            let corners =
-                crate::rallyauto::corners(&line, &half, ends[0].then_some(start), ends[1].then_some(finish), &so_far);
-            auto.props.extend(corners.props);
-            auto.fences.extend(corners.fences);
             say!(
-                "rally furniture: {} side roads closed with a tape ({} left to the edits' own), {} corners watched, {} props and {} tapes added",
+                "rally furniture: {} side roads closed with a tape ({} left to the edits' own), {} props and {} tapes added",
                 auto.closed,
                 auto.hand,
-                corners.closed,
                 auto.props.len(),
                 auto.fences.len()
             );
@@ -1382,8 +1374,8 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     if !side_roads.is_empty() || !tracks.is_empty() {
         say!("{} hedge shrubs across side roads and tracks dropped", off_roads(&mut placements, true));
     }
-    // The watched stretches (`rallyauto::stretches`) once the hedges and shrubs stand: a verge a hedge screens is not
-    // watched.
+    // The watched corners and stretches (`rallyauto::corners`, `stretches`) once the hedges and shrubs stand: a verge a
+    // hedge screens is not watched.
     let mut edits = edits;
     if let (Some("auto"), Some((_, merged))) = (a.rally_furniture.as_deref(), edits.as_mut()) {
         let mut tall: std::collections::HashMap<[i64; 2], Vec<[f64; 3]>> = Default::default();
@@ -1399,15 +1391,12 @@ fn build_command(args: impl IntoIterator<Item = String>) -> Result<(), String> {
         };
         let ends = rally_ends(a.rally_ends.as_deref())?;
         let half = paved_half(paved.as_ref(), &line);
-        let watched = crate::rallyauto::stretches(
-            &line,
-            &half,
-            ends[0].then_some(start),
-            ends[1].then_some(finish),
-            merged,
-            &screened,
-        );
-        say!("rally furniture: {} stretches watched", watched.closed);
+        let (start, finish) = (ends[0].then_some(start), ends[1].then_some(finish));
+        let corners = crate::rallyauto::corners(&line, &half, start, finish, merged, &screened);
+        merged.props.extend(corners.props);
+        merged.fences.extend(corners.fences);
+        let watched = crate::rallyauto::stretches(&line, &half, start, finish, merged, &screened);
+        say!("rally furniture: {} corners and {} stretches watched", corners.closed, watched.closed);
         merged.props.extend(watched.props);
         merged.fences.extend(watched.fences);
     }
