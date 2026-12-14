@@ -280,7 +280,8 @@ pub(super) fn scene_args(device: &wgpu::Device) -> Option<wgpu::Buffer> {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene draw arguments"),
             size: (SCENE_ARGS * size_of::<DrawArgs>()) as u64,
-            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            // Storage too, for the occlusion cull to zero a culled draw's instance count (`occlusion_cull`).
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         })
     })

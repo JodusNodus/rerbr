@@ -15,7 +15,7 @@ use super::uniforms::{frame_index, FrameBinding, FrameUniform};
 use super::uniforms::{LampUniform, MAX_LAMPS};
 use super::Renderer;
 use super::SHADER;
-use super::{bounce, cloud_volume, meshes, mirrors, motion, occlusion, probes, reflection, shadows};
+use super::{bounce, cloud_volume, meshes, mirrors, motion, occlusion, occlusion_cull, probes, reflection, shadows};
 use crate::dials;
 use crate::effects::Effects;
 use crate::foliage;
@@ -599,6 +599,9 @@ impl Renderer {
             _ => None,
         };
         rbr_btb::phases::mark("gpu: rest of the renderer (post, shadows, clouds)");
+        let occlusion = scene_args
+            .as_ref()
+            .and_then(|args| occlusion_cull::OcclusionCull::new(&device, args, depth_size, &depth_view));
         Renderer {
             uploads: Uploads::new(&device),
             device,
@@ -662,6 +665,7 @@ impl Renderer {
             shadow_frame,
             scene_args,
             scene_args_used: Default::default(),
+            occlusion,
             shadow_range,
             sun_range,
             reflection,
