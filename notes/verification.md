@@ -310,3 +310,4 @@ summed over a hybrid CPU's PMUs; needs `perf_event_paranoid` at most 2). Elsewhe
   Instruments; `xctrace` sets neither that nor GPU counters). Start view: stage 2.0-3.6 ms of 2.6-4.5 ms.
 
 Detail (plugin modes, C++ transplant flow, timings): rbr-recomp `harness/README.md`.
+- Image survey (the imageless-step progress meter): build with `cargo build --profile gate --target-dir target/survey -p rbr-standalone --features rbr-physics/image-survey`, then run a drive with `RBR_IMAGE_SURVEY=<path>` set; every post-boot image access is appended once per (address, length, kind, caller) for grouping by owner.

@@ -45,9 +45,33 @@ pub struct Mem {
     /// The byte ranges another storage owns (`Mem::poison`, check builds with the `poison` feature only).
     #[cfg(feature = "poison")]
     poison: Option<Arc<Poison>>,
+    /// Post-boot access recording (`image-survey`; path in `RBR_IMAGE_SURVEY`).
+    #[cfg(feature = "image-survey")]
+    survey: Option<Arc<Survey>>,
     /// The byte ranges nothing may write (`Mem::watch_writes`, the `poison` feature only).
     #[cfg(feature = "poison")]
     watch: Option<Arc<Poison>>,
+}
+
+/// Post-boot access recording for the imageless-step inventory (`image-survey` feature): see [`Mem::survey`].
+#[cfg(feature = "image-survey")]
+struct Survey {
+    on: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(feature = "image-survey")]
+impl Survey {
+    fn from_env() -> Option<Arc<Self>> {
+        std::env::var_os("RBR_IMAGE_SURVEY")
+            .filter(|v| !v.is_empty())
+            .map(|_| Survey { on: std::sync::atomic::AtomicBool::new(false) })
+            .map(Arc::new)
+    }
+}
+
+#[cfg(feature = "image-survey")]
+thread_local! {
+    static SURVEY_SEEN: std::cell::RefCell<std::collections::HashSet<(u32, u32, u64, bool)>> = std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
 /// Owned byte ranges, sorted by start, with their owners' names: an access to one of them panics.
@@ -134,6 +158,8 @@ impl Mem {
             ngp_runtime: None,
             #[cfg(feature = "poison")]
             poison: None,
+            #[cfg(feature = "image-survey")]
+            survey: Survey::from_env(),
             #[cfg(feature = "poison")]
             watch: None,
         }
@@ -226,9 +252,38 @@ impl Mem {
         Self::of(self.storage.clone())
     }
 
+    #[cfg(feature = "image-survey")]
+    pub fn survey_begin(&self) {
+        self.survey.as_ref().map(|s| s.on.store(true, std::sync::atomic::Ordering::Relaxed));
+    }
+
+    /// Notes one access at `at` once per (address, length, kind, caller) to `$RBR_IMAGE_SURVEY`.
+    #[cfg(feature = "image-survey")]
+    #[track_caller]
+    fn survey(&self, at: u32, len: usize, write: bool) {
+        use std::hash::{Hash, Hasher};
+        use std::io::Write;
+        if !self.survey.as_ref().is_some_and(|s| s.on.load(std::sync::atomic::Ordering::Relaxed)) {
+            return;
+        }
+        let loc = std::panic::Location::caller();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (loc.file(), loc.line(), loc.column()).hash(&mut h);
+        if SURVEY_SEEN.with(|seen| seen.borrow_mut().insert((at, len as u32, h.finish(), write))) {
+            let path = std::env::var("RBR_IMAGE_SURVEY").unwrap_or_default();
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ =
+                    writeln!(f, "{} {:#010x} {} {}:{}", if write { "W" } else { "R" }, at, len, loc.file(), loc.line());
+            }
+        }
+    }
+
     /// Panics when `at..at + len` touches a poisoned byte; nothing without the `poison` feature.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline(always)]
     fn guard(&self, _at: u32, _len: usize) {
+        #[cfg(feature = "image-survey")]
+        self.survey(_at, _len, false);
         #[cfg(feature = "poison")]
         if let Some(poison) = &self.poison {
             poison.check(_at, _len, ("poisoned access", " belongs to the typed storage"))
@@ -236,8 +291,11 @@ impl Mem {
     }
 
     /// Panics when `at..at + len` touches a watched byte ([`Mem::watch_writes`]); nothing without the `poison` feature.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline(always)]
     fn guard_write(&self, _at: u32, _len: usize) {
+        #[cfg(feature = "image-survey")]
+        self.survey(_at, _len, true);
         #[cfg(feature = "poison")]
         if let Some(watch) = &self.watch {
             watch.check(_at, _len, ("write into a read-only range at", ""))
@@ -246,6 +304,7 @@ impl Mem {
 
     /// The backend that holds `at..at + len`, or `None` for the byte map.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     fn holder(&self, at: u32, len: usize) -> Option<&dyn Backend> {
         self.guard(at, len);
         match &self.storage {
@@ -258,6 +317,7 @@ impl Mem {
 
     /// The pages that hold `at..at + len`, if pages do: the accesses there read and write them directly.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn pages_for(&self, at: u32, len: usize) -> Option<&Pages> {
         self.guard(at, len);
         match &self.storage {
@@ -288,6 +348,7 @@ impl Mem {
     }
 
     /// Copies `len` bytes from `from` to `to` as a read of them all and then a write gives it (`memmove`).
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn copy(&mut self, to: u32, from: u32, len: usize) {
         self.guard_write(to, len);
         let words = u32::try_from(len / 4).ok().filter(|_| len.is_multiple_of(4));
@@ -301,6 +362,7 @@ impl Mem {
     }
 
     /// Copies `n` words from `from` to `to` one at a time in ascending order, as `rep movsd` does.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn copy_words(&mut self, to: u32, from: u32, n: u32) {
         let len = 4 * n as usize;
         self.guard_write(to, len);
@@ -315,6 +377,7 @@ impl Mem {
         }
     }
 
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn u8(&self, at: u32) -> u8 {
         if let Some(word) = self.pages_for(at, 1).and_then(|pages| pages.word(at & !3)) {
             return (word >> (8 * (at % 4))) as u8;
@@ -343,6 +406,7 @@ impl Mem {
         u16::from_le_bytes([self.u8(at), self.u8(at + 1)])
     }
 
+    #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline]
     pub fn u32(&self, at: u32) -> u32 {
         if let Some(pages) = self.pages_for(at, 4) {
@@ -365,6 +429,7 @@ impl Mem {
     }
 
     /// `N` consecutive words from `at`, as `N` [`Mem::u32`] reads in order give them (and fail).
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
         if let Some(words) = self.paged_u32s(at) {
             return words;
@@ -386,27 +451,32 @@ impl Mem {
 
     /// `N` consecutive words from `at` when the pages hold them all, read at once.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn paged_u32s<const N: usize>(&self, at: u32) -> Option<[u32; N]> {
         self.pages_for(at, 4 * N)?.words(at)
     }
 
     /// Writes `N` consecutive words from `at` at once when the pages hold them all; false (nothing written) otherwise.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     fn set_paged_u32s<const N: usize>(&self, at: u32, words: [u32; N]) -> bool {
         self.guard_write(at, 4 * N);
         self.pages_for(at, 4 * N).is_some_and(|pages| pages.set_words(at, words))
     }
 
+    #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline]
     pub fn f32(&self, at: u32) -> f32 {
         f32::from_bits(self.u32(at))
     }
 
     /// `N` consecutive floats from `at`, as `N` [`Mem::f32`] reads in order.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
         self.u32s(at).map(f32::from_bits)
     }
 
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn set_u8(&mut self, at: u32, value: u8) {
         self.guard_write(at, 1);
         if let Some(pages) = self.pages_for(at, 1) {
@@ -415,6 +485,7 @@ impl Mem {
         self.map(at, &[value]);
     }
 
+    #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline]
     pub fn set_u32(&mut self, at: u32, value: u32) {
         self.guard_write(at, 4);
@@ -428,6 +499,7 @@ impl Mem {
     }
 
     /// Writes `words` from `at` as that many [`Mem::set_u32`] in order do; at once where the pages hold them all.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn set_u32s(&mut self, at: u32, words: &[u32]) {
         let len = 4 * words.len();
         self.guard_write(at, len);
@@ -438,12 +510,14 @@ impl Mem {
         }
     }
 
+    #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline]
     pub fn set_f32(&mut self, at: u32, value: f32) {
         self.set_u32(at, value.to_bits());
     }
 
     /// Fills `out` with the bytes at `at..`; false when any of them is not mapped.
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn try_read_into(&self, at: u32, out: &mut [u8]) -> bool {
         self.guard(at, out.len());
         match &self.storage {
@@ -519,6 +593,7 @@ impl<const N: usize> Block<N> {
 /// A vector as the game stores it: consecutive f32 lanes from `at`.
 impl Vec3 {
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
         let mem = mem.mem();
         if let Some([x, y, z]) = mem.paged_u32s(at) {
@@ -529,6 +604,7 @@ impl Vec3 {
 
     /// Stores x, y and z; the word after them is not touched.
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
         let mem = mem.mem_mut();
         if mem.set_paged_u32s(at, [self.x, self.y, self.z].map(f32::to_bits)) {
@@ -542,6 +618,7 @@ impl Vec3 {
 
 impl Vec4 {
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
         let mem = mem.mem();
         if let Some([x, y, z, w]) = mem.paged_u32s(at) {
@@ -551,6 +628,7 @@ impl Vec4 {
     }
 
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
         let mem = mem.mem_mut();
         if mem.set_paged_u32s(at, [self.x, self.y, self.z, self.w].map(f32::to_bits)) {
@@ -566,12 +644,14 @@ impl Vec4 {
 /// A quaternion as the game stores it: four consecutive f32 lanes from `at`, `w` last.
 impl Quat {
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
         let v = Vec4::load(mem, at);
         Self { x: v.x, y: v.y, z: v.z, w: v.w }
     }
 
     #[inline]
+    #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
         Vec4 { x: self.x, y: self.y, z: self.z, w: self.w }.store(mem, at);
     }

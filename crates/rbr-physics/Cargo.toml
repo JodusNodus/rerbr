@@ -16,6 +16,8 @@ poison = []
 exe-reads = []
 # Tracking builds only: `mem::frame_reads` records who reads and writes each stack word (`scripts/frame-reads.py`).
 frame-reads = []
+# Tracking builds only: `Mem` survey records every post-boot image access (`RBR_IMAGE_SURVEY` path) for the imageless-step inventory.
+image-survey = []
 
 [dependencies]
 rbr-engine = { path = "../rbr-engine" }
