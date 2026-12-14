@@ -63,8 +63,6 @@ impl RetireCalls for Car<'_> {
     }
 }
 
-/// Where the staged seed block goes in [`Car`]'s scratch: past the brake-wall buffer (`step.rs`'s `BUF`).
-
 /// `CCar::Assist8DF0` (0x4e8df0, thiscall `(a, b, c)`) on `car`: the outside-assistance worker
 /// (`layout::outside_assistance`), on the car's typed view.
 pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, car: u32, words: [u32; 3]) {
