@@ -42,7 +42,13 @@ impl<F: FnMut()> VcuCallees<'_, F> {
     fn engine<T>(&mut self, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {
         assert!(self.typed.car.engine.is(engine), "{HELD}");
         (self.on_direct)();
-        run(&mut self.typed.car.engine.view(&mut self.mem).with_defs(Some(&self.typed.defs)))
+        run(&mut self
+            .typed
+            .car
+            .engine
+            .view(&mut self.mem)
+            .with_defs(Some(&self.typed.defs))
+            .with_damage(Some(&self.typed.damage_options)))
     }
 
     fn lights<T>(&mut self, run: impl FnOnce(&mut Mem) -> T) -> T {

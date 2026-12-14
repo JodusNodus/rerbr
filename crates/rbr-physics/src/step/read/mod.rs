@@ -71,7 +71,8 @@ impl State<'_> {
         let view = CarView::new(&mut self.mem, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
             .with_defs(held.map(|t| &t.defs))
             .with_core(held.map(|t| &t.core))
-            .with_entities(held.map(|t| &t.entities));
+            .with_entities(held.map(|t| &t.entities))
+            .with_damage(held.map(|t| &t.damage_options));
         read(&view, self.car)
     }
 
@@ -148,7 +149,10 @@ impl State<'_> {
     ) -> T {
         let engine = engine_at(self.car);
         match self.held.filter(|t| t.car.engine.is(engine)) {
-            Some(t) => held(&t.car.engine.view(&mut self.mem).with_defs(Some(&t.defs)), engine),
+            Some(t) => held(
+                &t.car.engine.view(&mut self.mem).with_defs(Some(&t.defs)).with_damage(Some(&t.damage_options)),
+                engine,
+            ),
             None => image(&self.mem, engine),
         }
     }
