@@ -208,12 +208,12 @@ impl CarTyped {
     }
 
     /// Every unlowered subsystem's owned words at their image addresses, for the frame record's lay-over
-    /// (`step::read::frame_bytes`): the struts', the VCU's (where its unit is the car's at `scratch`), the
-    /// tyres' state words, and the drive's and engine's (where theirs is the car's at `car`).
-    pub fn image_words(&self, car: u32, scratch: u32) -> Vec<(u32, u32)> {
-        use crate::car_body::layout::{drive_at, engine_at};
+    /// (`step::read::frame_bytes`): the struts', the VCU's, the tyres' state words, the drive's and the
+    /// engine's (the VCU, drive and engine where theirs are the car's at `car`).
+    pub fn image_words(&self, car: u32) -> Vec<(u32, u32)> {
+        use crate::car_body::layout::{drive_at, engine_at, scratch_at};
         let mut words = self.struts.borrow().image_words();
-        if self.vcu.is(scratch) {
+        if self.vcu.is(scratch_at(car)) {
             words.extend(self.vcu.image_words());
         }
         words.extend(self.tyres.borrow().state_image_words());
