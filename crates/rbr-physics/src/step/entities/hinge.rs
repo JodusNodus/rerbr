@@ -15,7 +15,6 @@ use crate::mem::Mem;
 use crate::rigid_body::layout::SolidView;
 
 use super::entity_slots;
-use crate::step::enter;
 use crate::step::rigid_body::with_solids;
 use crate::step::{aligned_frame, Host};
 
@@ -26,17 +25,17 @@ pub(super) fn set_dirty(host: &dyn Host, mem: &mut Mem, object: u32) {
     crate::step::rigid_body::set_solid_word(host, mem, object + crate::ntweak::DIRTY, 1);
 }
 
-/// The calls `SimF950` makes, at the original's depths: the frame is 16-aligned from the entry esp (`push ebp; and esp,
-/// -16`), and each call enters where the original's pushes put it below that frame.
+/// The calls `SimF950` makes: `scratch` is the 16-aligned base the frame sits at (the payload slot and the nested
+/// calls' entry points below it are the original's depths).
 struct F950Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl hinge_advance::Calls for F950Host<'_> {
     fn integrate_unowned(&mut self, this: u32, dt: f32) -> u32 {
-        crate::step::rigid_body::e43vf6c_at(self.host, &mut self.mem, self.frame - 0x48, this, dt);
+        crate::step::rigid_body::e43vf6c_at(self.host, &mut self.mem, self.scratch - 0x48, this, dt);
         0
     }
 
@@ -55,13 +54,13 @@ impl hinge_advance::Calls for F950Host<'_> {
     }
 
     fn apply_stops(&mut self, this: u32) {
-        enter(self.host, self.frame - 0x44);
+        self.host.ran_direct();
         entity_slots::limit_update(self.host, &mut self.mem, this);
     }
 
     fn update_pose(&mut self, this: u32) {
-        let esp = enter(self.host, self.frame - 0x44);
-        sim_d160(self.host, &mut self.mem, esp, this);
+        self.host.ran_direct();
+        sim_d160(self.host, &mut self.mem, self.scratch - 0x44, this);
     }
 
     fn emit_state(&mut self, _signal: u32, _sig: u32) -> u32 {
@@ -81,13 +80,12 @@ fn with_hinged<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&m
 }
 
 /// `CHingedRigidBody::SimF950` (0x51f950) on `this` entered at `sp` with `dt`: the hinge's per-step update (see
-/// `crate::entities::hinge_advance`). The payload is written in the frame's slot the original uses (`frame - 0x30`).
+/// `crate::entities::hinge_advance`). The payload is written in the scratch slot the original uses (`scratch - 0x30`).
 pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let frame = aligned_frame(esp);
-    let mut calls = F950Host { mem: mem.clone(), host: &host_frame, frame };
-    with_hinged(&host_frame, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, frame - 0x30, &mut calls))
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(sp));
+    let mut calls = F950Host { mem: mem.clone(), host, scratch };
+    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, scratch - 0x30, &mut calls))
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's
@@ -168,7 +166,6 @@ fn sim_e1d0(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
 struct D160Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
     this: u32,
 }
 
@@ -192,7 +189,7 @@ impl PoseCalls for D160Host<'_> {
     }
 
     fn update_hinge_rotation(&mut self, body: u32) {
-        enter(self.host, self.frame - 0x64);
+        self.host.ran_direct();
         sim_c960(self.host, &mut self.mem, body);
     }
 
@@ -202,8 +199,8 @@ impl PoseCalls for D160Host<'_> {
 }
 
 /// `CHingedRigidBody::SimD160` (0x51d160) entered at `esp`, the hinge's frame update.
-fn sim_d160(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
-    let mut calls = D160Host { mem: mem.clone(), host, frame: aligned_frame(esp), this };
+fn sim_d160(host: &dyn Host, mem: &mut Mem, _esp: u32, this: u32) {
+    let mut calls = D160Host { mem: mem.clone(), host, this };
     with_hinged(host, mem, this, |s, body| layout::pose_at(s, body, &mut calls));
 }
 
@@ -213,7 +210,7 @@ fn sim_d160(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
 struct SolveHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
     voted: bool,
 }
 
@@ -227,8 +224,8 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn force_pass(&mut self, this: u32) -> u32 {
-        let esp = enter(self.host, self.frame - 0xb4);
-        crate::step::rigid_body::e43vf64_at(self.host, &mut self.mem, esp, this);
+        self.host.ran_direct();
+        crate::step::rigid_body::e43vf64_at(self.host, &mut self.mem, self.scratch - 0xb4, this);
         0
     }
 
@@ -237,8 +234,8 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn update_pivot(&mut self, this: u32) {
-        let esp = enter(self.host, self.frame - 0xb4);
-        sim_e1d0(self.host, &mut self.mem, esp, this);
+        self.host.ran_direct();
+        sim_e1d0(self.host, &mut self.mem, self.scratch - 0xb4, this);
     }
 
     fn solve_terms(&self, this: u32) -> SolveTerms {
@@ -246,17 +243,17 @@ impl SolveCalls for SolveHost<'_> {
     }
 
     fn slip_torque(&mut self, this: u32) -> f32 {
-        let esp = enter(self.host, self.frame - 0xb4);
-        sim_cff0(self.host, &mut self.mem, esp, this)
+        self.host.ran_direct();
+        sim_cff0(self.host, &mut self.mem, self.scratch - 0xb4, this)
     }
 
     fn limit_torque_sum(&mut self, this: u32) -> f32 {
-        enter(self.host, self.frame - 0xb4);
+        self.host.ran_direct();
         sim_ea80(self.host, &mut self.mem, this)
     }
 
     fn contact_load(&mut self, this: u32, frame: &ContactHandles) -> Option<([f32; 3], [f32; 3])> {
-        let (args, sp) = ([frame.force, frame.torque, 3.0f32.to_bits()], self.frame - 0xc0);
+        let (args, sp) = ([frame.force, frame.torque, 3.0f32.to_bits()], self.scratch - 0xc0);
         self.voted = crate::step::rigid_body::contact_vote_at(self.host, &mut self.mem, this, sp, args) != 0;
         self.voted.then(|| (layout::vec3(&self.mem, frame.force), layout::vec3(&self.mem, frame.torque)))
     }
@@ -265,15 +262,14 @@ impl SolveCalls for SolveHost<'_> {
 /// `CHingedRigidBody::SimEAD0` (0x51ead0) on `this` entered at `sp`: the hinge solve (writes +0x624); an unowned body
 /// gets the force pass (`E43Vf64`) instead.
 pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let frame = aligned_frame(esp);
-    let mut calls = SolveHost { mem: mem.clone(), host: &host_frame, frame, voted: false };
-    let body = host_frame.typed().entities.id(this).expect("hinged body not in table");
-    match with_solids(&host_frame, mem, |s| layout::hinge_solve_at(s, body, frame, &mut calls)) {
-        Outcome::Linked => with_solids(&host_frame, mem, |s| s.hinge_link(body)),
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(sp));
+    let mut calls = SolveHost { mem: mem.clone(), host, scratch, voted: false };
+    let body = host.typed().entities.id(this).expect("hinged body not in table");
+    match with_solids(host, mem, |s| layout::hinge_solve_at(s, body, scratch, &mut calls)) {
+        Outcome::Linked => with_solids(host, mem, |s| s.hinge_link(body)),
         Outcome::Unowned { result } => result,
-        Outcome::Solved(_) if calls.voted => with_solids(&host_frame, mem, |s| s.hinge_definition(body)),
+        Outcome::Solved(_) if calls.voted => with_solids(host, mem, |s| s.hinge_definition(body)),
         Outcome::Solved(_) => 0,
     }
 }
@@ -284,7 +280,7 @@ pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) ->
 struct EfeHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
     this: u32,
 }
 
@@ -302,7 +298,7 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn wake_body(&mut self, this: u32) {
-        super::dispatch::wake(self.host, &mut self.mem, self.frame - 0x44, this);
+        super::dispatch::wake(self.host, &mut self.mem, self.scratch - 0x44, this);
     }
 
     fn build_axes(&mut self, _this: u32, args: [u32; 6]) {
@@ -325,18 +321,18 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn update_pose(&mut self, this: u32) {
-        let esp = enter(self.host, self.frame - 0x44);
-        sim_d160(self.host, &mut self.mem, esp, this);
+        self.host.ran_direct();
+        sim_d160(self.host, &mut self.mem, self.scratch - 0x44, this);
     }
 
     fn offset(&mut self, this: u32, out: u32) -> [f32; 3] {
-        let esp = enter(self.host, self.frame - 0x48);
-        sim_d860(self.host, &mut self.mem, esp, this, out);
+        self.host.ran_direct();
+        sim_d860(self.host, &mut self.mem, self.scratch - 0x48, this, out);
         [0, 4, 8].map(|k| self.mem.f32(out + k))
     }
 
     fn add_grid_edge(&mut self, grid: u32, vec: [f32; 4]) {
-        let at = self.frame - EFE0_EDGE;
+        let at = self.scratch - EFE0_EDGE;
         for (k, lane) in vec.into_iter().enumerate() {
             self.mem.set_f32(at + 4 * k as u32, lane);
         }
@@ -353,7 +349,7 @@ struct E4F0Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
-    frame: u32,
+    scratch: u32,
 }
 
 impl E4F0Host<'_> {
@@ -369,12 +365,12 @@ impl CarPathCalls for E4F0Host<'_> {
     fn car_frame(&mut self, buf: u32) -> u32 {
         let car = self.car();
         let target = self.mem.u32(self.mem.u32(car) + 0x30);
-        crate::step::call_or_trivial(self.host, self.frame - 0x48, target, car, &[buf])
+        crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
     }
 
     fn body_frame(&mut self, v: u32, u: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(self.this) + 0x30);
-        crate::step::call_or_trivial(self.host, self.frame - 0x50, target, self.this, &[v, u])
+        crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[v, u])
     }
 
     fn carry_pose(&mut self, x: u32, a: u32, b: u32, c: u32) {
@@ -391,20 +387,20 @@ impl CarPathCalls for E4F0Host<'_> {
 
     fn car_forward(&mut self, args: [u32; 6]) -> u32 {
         let car = self.car();
-        crate::step::entities::dispatch::dot_products(self.host, &mut self.mem, car, self.frame - 0x5c, args)
+        crate::step::entities::dispatch::dot_products(self.host, &mut self.mem, car, self.scratch - 0x5c, args)
     }
 }
 
 struct F350Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
     fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
         // The transformed axis at `-0x50`.
-        let out = self.frame - 0x50;
+        let out = self.scratch - 0x50;
         crate::step::car_body::to_world_at(self.host, &mut self.mem, car, pose, out);
         Vec4::load(&self.mem, out)
     }
@@ -412,12 +408,12 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
     fn construct(&mut self) {
         // The scratch at `-0x10`, never read: write directly to the image.
         self.host.ran_direct();
-        crate::ntweak::construct_base(&mut self.mem, self.frame - 0x10, 0);
+        crate::ntweak::construct_base(&mut self.mem, self.scratch - 0x10, 0);
     }
 
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
         // The axis at `-0x50`, the scaled axis at `-0x20`: `CFloat3::Scale`'s port, a leaf binding.
-        let (at, out) = (self.frame - 0x50, self.frame - 0x20);
+        let (at, out) = (self.scratch - 0x50, self.scratch - 0x20);
         vector.store(&mut self.mem, at);
         self.host.ran_direct();
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
@@ -428,10 +424,10 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
 
     fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32) {
         // The scaled axis at `-0x20`.
-        let scaled_at = self.frame - 0x20;
+        let scaled_at = self.scratch - 0x20;
         scaled.store(&mut self.mem, scaled_at);
         let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
-        crate::step::entities::dispatch::apply_impulse(self.host, &mut self.mem, car, self.frame - 0x94, args);
+        crate::step::entities::dispatch::apply_impulse(self.host, &mut self.mem, car, self.scratch - 0x94, args);
     }
 
     fn clear_car(&mut self, car: u32, body: u32) {
@@ -466,9 +462,9 @@ pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
     if !owned {
         return crate::step::rigid_body::dot_products_at(host, mem, this, args);
     }
-    let frame = aligned_frame(entry);
-    let mut calls = E4F0Host { mem: mem.clone(), host, this, frame };
-    hinge_car_transform::forward_through_car(&mut calls, args, [frame - 0x30, frame - 0x20, frame - 0x10])
+    let scratch = aligned_frame(host.call_esp(entry));
+    let mut calls = E4F0Host { mem: mem.clone(), host, this, scratch };
+    hinge_car_transform::forward_through_car(&mut calls, args, [scratch - 0x30, scratch - 0x20, scratch - 0x10])
 }
 
 /// `CHingedRigidBody::SimF350` (0x51f350) on `this` entered at `entry` with eight words: the unowned path shares
@@ -479,8 +475,8 @@ pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
         crate::step::rigid_body::solid_impulse_at(host, mem, entry, this, args);
         return 0;
     }
-    let frame = aligned_frame(entry);
-    let mut calls = F350Host { mem: mem.clone(), host, frame };
+    let scratch = aligned_frame(host.call_esp(entry));
+    let mut calls = F350Host { mem: mem.clone(), host, scratch };
     with_solids(host, mem, |s| layout::apply_impulse_owned(s, this, args, &mut calls));
     0
 }
@@ -503,21 +499,21 @@ const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40, turned: 0x50 }
 struct DetachHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
     slots: DetachSlots,
 }
 
 impl DetachHost<'_> {
     /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
     fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, local, self.frame + out);
-        Vec4::load(&self.mem, self.frame + out)
+        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, local, self.scratch + out);
+        Vec4::load(&self.mem, self.scratch + out)
     }
 }
 
 impl layout::PoseToWorldCalls for DetachHost<'_> {
     fn compose_a(&mut self, car: u32, src: u32, o2: u32) -> Vec4 {
-        let out = self.frame + self.slots.composed;
+        let out = self.scratch + self.slots.composed;
         let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
         let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, row, o2, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
@@ -526,7 +522,7 @@ impl layout::PoseToWorldCalls for DetachHost<'_> {
 
     fn quat_mul(&mut self, this: u32, b: u32) -> Vec4 {
         // `E15Shell::M83DD0`'s port, a leaf: no call words, counted as its run.
-        let out = self.frame + self.slots.turned;
+        let out = self.scratch + self.slots.turned;
         self.host.ran_direct();
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
             let p = crate::step::rigid_body::load_quat(s, this);
@@ -539,8 +535,8 @@ impl layout::PoseToWorldCalls for DetachHost<'_> {
 
 impl layout::DetachCalls for DetachHost<'_> {
     fn pose_to_world(&mut self, mem: &mut Mem, body: u32) {
-        let esp = enter(self.host, self.frame - 4);
-        sim_da60(self.host, mem, esp, body);
+        self.host.ran_direct();
+        sim_da60(self.host, mem, self.scratch - 4, body);
     }
 
     fn to_world_linear(&mut self, car: u32, local: u32) -> Vec4 {
@@ -552,7 +548,7 @@ impl layout::DetachCalls for DetachHost<'_> {
     }
 
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
-        let sp = self.frame - 4;
+        let sp = self.scratch - 4;
         match slot {
             0x48 => super::dispatch::init_pass(self.host, mem, sp, body),
             0x54 => super::dispatch::post_contact(self.host, mem, sp, body),
@@ -614,14 +610,14 @@ impl layout::DetachCalls for DetachHost<'_> {
 
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
-        let out = self.frame + self.slots.composed;
+        let out = self.scratch + self.slots.composed;
         crate::step::car_body::world_compose_at(self.host, &mut self.mem, car, point, out);
         Vec4::load(&self.mem, out)
     }
 
     fn quat_norm(&mut self, quat: Vec4, out: u32) {
         // `E34Quat::Norm`'s port, a leaf: no call words, counted as its run.
-        let at = self.frame + self.slots.turned;
+        let at = self.scratch + self.slots.turned;
         quat.store(&mut self.mem, at);
         self.host.ran_direct();
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
@@ -633,42 +629,40 @@ impl layout::MountedDetachCalls for DetachHost<'_> {
 
 /// `CHingedRigidBody::SimFD00` (0x51fd00) on `this` entered at `sp`: the detach from the car (`layout::detach_from_car`).
 pub(crate) fn sim_fd00_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let frame = aligned_frame(esp) - 0x90;
-    let mut calls = DetachHost { mem: mem.clone(), host: &host_frame, frame, slots: FD00_SLOTS };
-    with_solids(&host_frame, mem, |s| layout::detach_from_car(s, this, &mut calls))
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(sp)) - 0x90;
+    let mut calls = DetachHost { mem: mem.clone(), host, scratch, slots: FD00_SLOTS };
+    with_solids(host, mem, |s| layout::detach_from_car(s, this, &mut calls))
 }
 
 /// `CMountedRigidBody::StepBig` (0x522100) on `this` entered at `sp`: the mounted body's detach from the car
 /// (`layout::mounted_detach`).
 pub(crate) fn step_big_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let frame = aligned_frame(esp) - 0xb0;
-    let mut calls = DetachHost { mem: mem.clone(), host: &host_frame, frame, slots: STEP_BIG_SLOTS };
-    with_solids(&host_frame, mem, |s| layout::mounted_detach(s, this, &mut calls))
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(sp)) - 0xb0;
+    let mut calls = DetachHost { mem: mem.clone(), host, scratch, slots: STEP_BIG_SLOTS };
+    with_solids(host, mem, |s| layout::mounted_detach(s, this, &mut calls))
 }
 
 /// `CHingedRigidBody::SimDA60` (0x51da60) entered at `esp`, the body's pose through its car.
 fn sim_da60(host: &dyn Host, mem: &mut Mem, esp: u32, body: u32) {
-    let frame = aligned_frame(esp) - 0x40;
-    let mut calls = DetachHost { mem: mem.clone(), host, frame, slots: DA60_SLOTS };
+    let scratch = aligned_frame(esp) - 0x40;
+    let mut calls = DetachHost { mem: mem.clone(), host, scratch, slots: DA60_SLOTS };
     with_solids(host, mem, |s| layout::pose_to_world(s, body, &mut calls));
 }
 
 /// `CHingedRigidBody::SimEFE0` (0x51efe0) on `hinged`: the hinged body's frame from its definition.
 pub(crate) fn sim_efe0(host: &dyn Host, mem: &mut Mem, hinged: u32) {
     host.ran_direct();
-    let esp = crate::step::enter(host, 0);
-    let frame = aligned_frame(esp);
-    let mut calls = EfeHost { mem: mem.clone(), host, frame, this: hinged };
-    let at = with_hinged(host, mem, hinged, |s, body| s.refresh_handles(body, frame - EFE0_D860_OUT));
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(0));
+    let mut calls = EfeHost { mem: mem.clone(), host, scratch, this: hinged };
+    let at = with_hinged(host, mem, hinged, |s, body| s.refresh_handles(body, scratch - EFE0_D860_OUT));
     hinge_refresh::refresh_hinge(&mut calls, &at);
 }
 
-/// `SimD860`'s walk at the original's frame: its vector at `frame - 0x20`, the output at `frame - 0x10`, the call's
-/// return slot at `frame - 0x40` (`frame` the asm's aligned frame, `(entry esp - 4) & !0xf`).
+/// `SimD860`'s walk at the original's frame (the aligned frame of its threaded esp; its output range at
+/// `frame - 0x10` names the destination for the passage test).
 struct D860Host<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -677,10 +671,9 @@ struct D860Host<'a> {
 
 impl crate::entities::hinge_offset::OffsetCalls for D860Host<'_> {
     fn carry(&mut self, receiver: u32, a: [f32; 3], b: u32) -> [f32; 3] {
-        // Lane 3 of the staged row is the frame word the original left there; lanes 0-2 come back.
+        // Lane 3 is RESIDUE (NaN-fill verdict, notes/physics.md); lanes 0-2 come back.
         let out = self.frame - 0x10;
-        let w = crate::step::entities::load_row(self.host, &mut self.mem, self.frame - 0x20).w;
-        let row = Vec4 { x: a[0], y: a[1], z: a[2], w };
+        let row = Vec4 { x: a[0], y: a[1], z: a[2], w: f32::from_bits(crate::step::RESIDUE) };
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
         [done.x, done.y, done.z]
     }

@@ -9,19 +9,18 @@ use crate::physics_core::layout::{MountedPullHost, MountedStepHost};
 use super::WALKER;
 use crate::step::{aligned_frame, Host};
 
-/// The calls of `CMountedRigidBody::Vf64`, at the entry stack pointers the port gives.
-/// The calls of `CMountedRigidBody::Vf64` and `Vf6c`, holding the frame the port runs them in.
+/// The calls of `CMountedRigidBody::Vf64` and `Vf6c`, holding the scratch base the port runs them in.
 struct MountedCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
 impl MountedPullHost for MountedCalls<'_> {
     fn solid_pull(&mut self, body: u32) -> u32 {
         // `CSolid::E43Vf64`'s port, counted as its run.
-        let sp = layout::mounted_calls::PullFrame::new(self.frame).solid_sp();
-        crate::step::enter(self.host, sp);
+        let sp = layout::mounted_calls::PullFrame::new(self.scratch).solid_sp();
+        self.host.ran_direct();
         crate::step::rigid_body::e43vf64_at(self.host, &mut self.mem, sp, body);
         0
     }
@@ -50,17 +49,16 @@ fn with_mounted<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&
 
 /// `CMountedRigidBody::Vf64` (0x521740) on `this` entered at `sp`.
 pub(crate) fn mounted_vf64_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let frame = aligned_frame(esp) - 0x70;
-    let mut calls = MountedCalls { mem: mem.clone(), host: &host_frame, frame };
-    with_mounted(&host_frame, mem, this, |core, body| layout::mounted_pull(core, &mut calls, body, frame))
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(sp)) - 0x70;
+    let mut calls = MountedCalls { mem: mem.clone(), host, scratch };
+    with_mounted(host, mem, this, |core, body| layout::mounted_pull(core, &mut calls, body, scratch))
         .expect("the CDef's origin is the null sentinel");
 }
 
 impl MountedStepHost for MountedCalls<'_> {
     fn solid_position_step(&mut self, body: u32, dt: f32) -> u32 {
-        let sp = layout::mounted_calls::StepFrame::new(self.frame).solid_sp();
+        let sp = layout::mounted_calls::StepFrame::new(self.scratch).solid_sp();
         crate::step::rigid_body::e43vf6c_at(self.host, &mut self.mem, sp, body, dt);
         0
     }
@@ -80,11 +78,10 @@ impl MountedStepHost for MountedCalls<'_> {
 
 /// `CMountedRigidBody::Vf6c` (0x521d90) on `this` with `dt` entered at `sp`.
 pub(crate) fn mounted_vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let frame = aligned_frame(esp) - 0xa0;
-    let mut calls = MountedCalls { mem: mem.clone(), host: &host_frame, frame };
-    with_mounted(&host_frame, mem, this, |core, body| layout::mounted_position_step(core, &mut calls, body, dt, frame));
+    host.ran_direct();
+    let scratch = aligned_frame(host.call_esp(sp)) - 0xa0;
+    let mut calls = MountedCalls { mem: mem.clone(), host, scratch };
+    with_mounted(host, mem, this, |core, body| layout::mounted_position_step(core, &mut calls, body, dt, scratch));
 }
 
 /// `E45_M1980`'s calls, the original's: `NTweak::CBase::SetDirty`, `CCar::BodyCompose` and `E01Vec4::CopyFrom`

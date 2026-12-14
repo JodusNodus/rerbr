@@ -273,7 +273,8 @@ const HOOK_NAME: u32 = 0x742a54;
 
 /// `CWheel::E43Vf58` (Hook, 0x539a20, vtable slot 22): `layout::hook` in its profiler scope.
 pub(crate) fn hook_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32, p: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
     let mut ctx = Ctx { mem: mem.clone(), host };
     physics_core::scope(&mut ctx, esp - 0x14, HOOK_SAMPLE, HOOK_NAME, esp - 0x24, |ctx| {
         let mut calls = Slot96 { mem: ctx.mem.clone(), host: ctx.host };

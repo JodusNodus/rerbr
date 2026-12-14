@@ -31,7 +31,7 @@ impl CollideHost for CollideCalls<'_> {
 
     fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {
         // `E39_SegTest70`'s port, counted as its run.
-        crate::step::enter(self.host, self.s - 0x10);
+        self.host.ran_direct();
         crate::step::collision::segment_test_at(self.host, &mut self.mem, host, a.xyz(), b.xyz(), 0)
     }
 
@@ -45,7 +45,8 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {
-        let esp = crate::step::enter(self.host, self.s - 0x10);
+        self.host.ran_direct();
+        let esp = self.s - 0x10;
         let grid = self.s + 0x190;
         crate::step::collision::copy_grid_at(self.host, &mut self.mem, esp, grid, source, transform, identity)
             .expect("a grid with one point, or none with a source");
@@ -60,9 +61,9 @@ impl CollideHost for CollideCalls<'_> {
         crate::step::collision::mesh_ray_query_in(self.host, &mut self.mem, host, a, b, out, 0)
     }
 
-    fn fallback_query(&mut self, sp: u32, host: u32, a: u32, out: u32) -> u32 {
+    fn fallback_query(&mut self, _sp: u32, host: u32, a: u32, out: u32) -> u32 {
         // `E38Ops::M_EBC0`'s port, counted as its run.
-        crate::step::enter(self.host, sp);
+        self.host.ran_direct();
         crate::step::collision::face_query_at(self.host, &mut self.mem, host, a, out, 0)
     }
 
@@ -79,26 +80,27 @@ impl CollideHost for CollideCalls<'_> {
 
     fn alloc_event(&mut self, size: u32) -> u32 {
         // `E36AllocEvent`'s port, counted as its run.
-        crate::step::enter(self.host, self.s - 8);
+        self.host.ran_direct();
         crate::step::collision::alloc_event_at(self.host, &mut self.mem, size)
     }
 
     fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: u32, point: u32) -> u32 {
         // `CCollisionEvent::InitFull`'s port, counted as its run.
         let args = [kind, body, contact, ZERO_VEC4, point, 0];
-        let esp = crate::step::enter(self.host, sp);
+        self.host.ran_direct();
+        let esp = self.host.call_esp(sp);
         crate::step::collision::init_full_at(self.host, &mut self.mem, esp, event, args)
     }
 
-    fn vertex_sample(&mut self, sp: u32, grid: u32, index: u32, out_a: u32, out_b: u32) {
+    fn vertex_sample(&mut self, _sp: u32, grid: u32, index: u32, out_a: u32, out_b: u32) {
         // `CColGrid::SampleB`'s port, counted as its run.
-        crate::step::enter(self.host, sp);
+        self.host.ran_direct();
         crate::step::collision::sample_b_at(&mut self.mem, grid, index, out_a, out_b);
     }
 
-    fn edge_sample(&mut self, sp: u32, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32) {
+    fn edge_sample(&mut self, _sp: u32, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32) {
         // `CColGrid::SampleA`'s port, counted as its run.
-        crate::step::enter(self.host, sp);
+        self.host.ran_direct();
         crate::step::collision::sample_a_at(&mut self.mem, grid, index, t, out_a, out_b);
     }
 
@@ -109,16 +111,16 @@ impl CollideHost for CollideCalls<'_> {
         crate::collision::layout::list::insert(&mut self.mem, sink + 4, event);
     }
 
-    fn lerp(&mut self, sp: u32, a: u32, b: u32, t: f32, out: u32) {
+    fn lerp(&mut self, _sp: u32, a: u32, b: u32, t: f32, out: u32) {
         // `E11_VecLerp`'s port, a leaf binding: no call words, counted as its run.
-        crate::step::enter(self.host, sp);
+        self.host.ran_direct();
         let v = Vec4::load(&self.mem, a).lerp(Vec4::load(&self.mem, b), t);
         v.store(&mut self.mem, out);
     }
 
-    fn normalize(&mut self, sp: u32, vector: u32) {
+    fn normalize(&mut self, _sp: u32, vector: u32) {
         // `E01Vec4::Normalize`'s port, a leaf binding.
-        crate::step::enter(self.host, sp);
+        self.host.ran_direct();
         crate::collision::layout::vec4_normalize(&mut self.mem, vector);
     }
 
@@ -133,7 +135,8 @@ impl CollideHost for CollideCalls<'_> {
 
 /// `E33Mat34::CollideInit` on `this` with `(body, 0, sink)` from a caller, its eax.
 pub(crate) fn collide_init(host: &dyn Host, sp: u32, this: u32, body: u32, sink: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
     let s = ((esp - 4) & !0xF) - 0x860;
     host.with_image(&mut |mem| {
         let mut calls = CollideCalls { host, mem: mem.clone(), s };

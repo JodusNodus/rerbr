@@ -108,7 +108,8 @@ pub fn force_to_accel(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32)
         }
         Kind::Body(Body::Mounted) => crate::step::physics_core::mounted_vf64_at(host, mem, call_sp, entity),
         Kind::Body(Body::Solid | Body::Wheel) => {
-            let entry = crate::step::enter(host, call_sp);
+            host.ran_direct();
+            let entry = host.call_esp(call_sp);
             crate::step::rigid_body::e43vf64_at(host, mem, entry, entity);
         }
         Kind::Body(Body::CarBody) | Kind::World(_) => {
@@ -340,7 +341,8 @@ pub fn box_test(
     record: u32,
     last: u32,
 ) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_box_test_at(host, mem, this, entry, a, b, record, last),
         Kind::World(World::Ground) => crate::step::entities::ground_box_test_at(host, mem, this, entry, a, b, record),
@@ -352,7 +354,8 @@ pub fn box_test(
 /// Slot 0xf4, the edge test on the body's grid (`CBody::VfF4`). Only bodies hold it; the world's entities hold
 /// functions the step has no port of.
 pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_edge_test_at(host, mem, this, entry, args),
         kind => panic!("slot 0xf4 (edge test) on {kind:?} at {this:#x}"),
@@ -361,8 +364,8 @@ pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32;
 
 /// Slot 0xf0, the contact query: a brake wall's segment contact (`CBrakeWall::VfF0`); none for a dummy object or
 /// a mesh (`CEntity::VfF0`, 0). Bodies and the ground hold functions the step has no port of.
-pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
-    crate::step::enter(host, sp);
+pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, args: [u32; 8]) -> u32 {
+    host.ran_direct();
     match kind_of(mem, this) {
         Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, args),
         Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
@@ -374,7 +377,8 @@ pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [
 /// body's (`CBody::VfD8`) for every other body. The world's entities hold functions the step has no port of.
 #[allow(clippy::too_many_arguments)]
 pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_d8_at(host, mem, this, entry, a, b, other, list),
         kind => panic!("slot 0xd8 (edge hits) on {kind:?} at {this:#x}"),
@@ -385,7 +389,8 @@ pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 /// no port of.
 #[allow(clippy::too_many_arguments)]
 pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_dc_at(host, mem, this, entry, a, b, other, list),
         kind => panic!("slot 0xdc (pair pass) on {kind:?} at {this:#x}"),
@@ -396,7 +401,8 @@ pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 /// or mounted body and a wheel; a clear of the output (`CEntity::E43Vf140`) for the car body and the world's
 /// entities (ground, wall, dummy, mesh).
 pub fn response(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, point: u32, output: u32) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::CarBody)
         | Kind::World(World::Ground)
@@ -422,7 +428,8 @@ pub fn penetration_response(
     other: u32,
     extra: u32,
 ) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => crate::step::collision::body_d0_at(host, mem, this, entry, pair, other, extra),
         Kind::World(_) => crate::entities::layout::penetration_response(),
@@ -433,7 +440,8 @@ pub fn penetration_response(
 /// (`CDummyObject::Vf11C`); a mesh's bounds copy (`CCollisionMeshOpen::CopyBounds`). The ground and a brake wall
 /// hold functions the step has no port of.
 pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(_) => {
             let done = crate::step::collision::body_box_direct(host, mem, entry, this, lo, hi);
@@ -489,11 +497,12 @@ pub fn overlaps_box(
         Kind::Body(_) => crate::step::collision::body_vf_cc_direct(host, mem, sp, this, lo, hi, last)
             .expect("body overlaps with a frame"),
         Kind::World(World::Wall) => {
-            crate::step::enter(host, sp);
+            host.ran_direct();
             crate::step::collision::wall_overlaps_at(host, mem, this, lo, hi)
         }
         Kind::World(World::Dummy) => {
-            let entry = crate::step::enter(host, sp);
+            host.ran_direct();
+            let entry = host.call_esp(sp);
             crate::step::entities::dummy_overlaps_at(host, mem, this, entry, lo, hi)
         }
         Kind::World(World::Ground) => {
@@ -523,7 +532,8 @@ pub fn inverse_mass(host: &dyn Host, mem: &mut Mem, this: u32) -> f64 {
 /// `CMountedRigidBody::Vf138` for hinged and mounted bodies, `CSolid::E43Vf138` for car/solid/wheel, and a no-op
 /// (`ret 0x18`, `0x519e10`) for car bodies and world entities.
 pub fn dot_products(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 6]) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::Hinged) | Kind::Body(Body::Mounted) => {
             crate::step::entities::sim_e4f0_at(host, mem, entry, this, args)
@@ -539,7 +549,8 @@ pub fn dot_products(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u
 /// for hinged bodies, `CMountedRigidBody::Vf128` for mounted bodies (no-op when owned, else `CSolid::E43Vf128`),
 /// `CSolid::E43Vf128` for solids and wheels, and a no-op (`ret 0x20`, `0x519dd0`) for car bodies and world entities.
 pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
-    let entry = crate::step::enter(host, sp);
+    host.ran_direct();
+    let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::Car) => {
             crate::step::car_body::car_impulse_at(host, mem, entry, this, args);

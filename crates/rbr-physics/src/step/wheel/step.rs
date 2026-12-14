@@ -232,14 +232,14 @@ impl layout::GroundCalls for Ground<'_> {
 
 /// `E51Wheel::M3DD30` (0x53dd30): the wheel step.
 pub(super) fn wheel_step_at(host: &dyn Host, mem: &mut Mem, wheel: u32, dt: f32) {
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     // The body's frame: `push ebp; mov ebp, esp; and esp, -0x10; sub esp, 0x284; push ebx, esi, edi` (0x290 bytes below the
     // aligned `ebp`, which is the entry's `esp - 4`): the scratch of the callees that run by address.
     let frame = ((esp - 4) & !0xF) - 0x290;
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut calls = Step { mem: mem.clone(), host: &host_frame, scratch: frame, particle_block: None };
+    let mut calls = Step { mem: mem.clone(), host, scratch: frame, particle_block: None };
     let slip = super::step_slip(host);
-    on_wheel_store(&host_frame, mem, |m| layout::wheel_step(m, &mut calls, wheel, dt, slip));
+    on_wheel_store(host, mem, |m| layout::wheel_step(m, &mut calls, wheel, dt, slip));
 }
 
 /// Whether a call into the held tyre or strut runs direct (`held`), counted as a run ([`Host::ran_direct`]): the
@@ -319,8 +319,8 @@ struct WalkVec<'a> {
 
 impl FrameWalk for WalkVec<'_> {
     fn walk_vector(&mut self, entity: u32, a: Vec3, b: u32) -> Vec3 {
-        // Lane 3 of the staged row is the frame word the original left there; only lanes 0-2 of the result are read.
-        let w = crate::step::entities::load_row(self.host, &mut self.mem, self.scratch).w;
+        // Lane 3 is RESIDUE (NaN-fill verdict, notes/physics.md); only lanes 0-2 of the result are read.
+        let w = f32::from_bits(crate::step::RESIDUE);
         let row = Vec4 { x: a.x, y: a.y, z: a.z, w };
         let done = crate::step::entities::mb560(self.host, &mut self.mem, entity, row, b, self.scratch + 0x10);
         Vec3 { x: done.x, y: done.y, z: done.z }
@@ -545,7 +545,8 @@ impl layout::StepCalls for Step<'_> {
 /// `CWheel::Vf28` (0x53f230, thiscall, plain `ret`): `layout::finish`, with the frame of the body (`push ebp; mov ebp,
 /// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`).
 pub(super) fn finish_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let frame = ((esp - 4) & !0xF) - 0xA0;
     let mut calls = Finish { host, mem: mem.clone() };
     layout::finish(mem, &mut calls, wheel, frame)
@@ -652,7 +653,8 @@ impl StrutCalls for Strut<'_> {
 /// `E51Wheel::M3D030` (0x53d030) on `wheel`: the strut's update after the car's frames (`layout::update_strut`).
 pub(crate) fn update_strut(host: &dyn Host, mem: &mut Mem, wheel: u32) {
     host.ran_direct();
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let mut calls = Strut { mem: mem.clone(), host, scratch: esp - SCRATCH_BELOW_ESP };
     let mut libm = Libm { host };
     super::on_wheel_store(host, mem, |m| layout::update_strut(&mut calls, &mut libm, m, wheel));

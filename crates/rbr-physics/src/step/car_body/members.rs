@@ -9,10 +9,9 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
 use super::car_calls::{probe_scratch, scratch_at, Car, CarVf54};
-use super::{on_car_in, Frame};
+use super::on_car_in;
 use crate::car_body::store::CarStore;
 use crate::step::collision::BodyCallees;
-use crate::step::enter;
 use crate::step::rigid_body::set_solid_word;
 use crate::step::Host;
 
@@ -64,12 +63,12 @@ const IMPULSE_POINT_BELOW: u32 = 0x1c;
 struct Vf128xHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    frame: u32,
+    scratch: u32,
 }
 
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
     fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
-        let out = self.frame - IMPULSE_POINT_BELOW;
+        let out = self.scratch - IMPULSE_POINT_BELOW;
         let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
         crate::step::entities::compose_a(self.host, &mut self.mem, entity, row, car, out)
     }
@@ -104,14 +103,15 @@ fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec
 
 /// `Collide6000` (0x4e6000) on `car`: the probe on `dir`, the words for `c` and `b`.
 pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, car: u32, dir: Vec4) -> [u32; 2] {
-    let esp = enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     collide6000_body(host, mem, esp, car, dir)
 }
 
 /// `CCar::Vf128x` (0x4e6100) on `car` entered at `entry` with eight words: matrix compose, collision probe and solid
 /// impulse dispatch. The caller counted the run and its entry esp stages the composed point.
 pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: [u32; 8]) {
-    let mut calls = Vf128xHost { host, mem: mem.clone(), frame: entry };
+    let mut calls = Vf128xHost { host, mem: mem.clone(), scratch: entry };
     layout::car_impulse(mem, car, args, &mut calls);
 }
 
@@ -186,19 +186,19 @@ pub(crate) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, car:
 /// `MotionProbe` (0x4e7730, thiscall `(out*)`) on `car`: the car's integer surface probe, its
 /// `out` word stored; returns eax.
 pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, car: u32) -> (u32, u32) {
-    let esp = enter(host, 0);
-    let frame = Frame::new(host, esp);
-    let mut calls = Car { mem: mem.clone(), host: &frame, scratch: probe_scratch(esp) };
-    let outcome = on_car_in(&frame, mem, |m| probe::motion_probe(&mut calls, m, car));
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = Car { mem: mem.clone(), host, scratch: probe_scratch(esp) };
+    let outcome = on_car_in(host, mem, |m| probe::motion_probe(&mut calls, m, car));
     (outcome.ret(), outcome.out())
 }
 
 /// `CCarBody::CState::Vf44x` (0x4eb6a0, slot 17): sets the flag, clears the owner's grid over the bounds and copies them
 /// to the state.
 pub(super) fn state_vf44x_at(host: &dyn Host, mem: &mut Mem, state: u32) -> u32 {
-    let esp = enter(host, 0);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = StateCallees { mem: mem.clone(), host: &host_frame };
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = StateCallees { mem: mem.clone(), host };
     layout::reset_body_grid(&mut calls, mem, state, scratch_at(esp))
         .expect("the state has no owner (the original faults)")
 }

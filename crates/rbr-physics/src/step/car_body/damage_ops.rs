@@ -9,7 +9,7 @@ use crate::step::Host;
 
 /// `CCarDamageHandler::ImpactScale` (0x4ec140, slot 2): calls slot 1 with the length scaled by 0.08.
 pub(crate) fn damage_impact_scale_at(host: &dyn Host, mem: &mut Mem, handler: u32, args: [u32; 8]) -> u32 {
-    crate::step::enter(host, 0);
+    host.ran_direct();
     let mut calls = ImpactHost { host, mem: mem.clone() };
     super::on_car_in(host, mem, |m| layout::impact_scale(&mut calls, m, handler, args))
 }
@@ -181,7 +181,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
 
 /// `E36DamageOps::Slot1` (0x4f12a0): the impact on a zone.
 pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, handler: u32, args: [u32; 8]) -> u32 {
-    crate::step::enter(host, 0);
+    host.ran_direct();
     let tuning = damage_tuning(host, mem);
     let mut hit = DamageHit { host, mem: mem.clone() };
     super::on_car_in(host, mem, |m| layout::apply_impact(&mut hit, m, handler, args, tuning))
@@ -223,7 +223,8 @@ impl layout::DamageOpsCalls for DamageOps<'_> {
 
 /// `E36DamageOps::Slot4` (0x4f1000) on `damage`: `CCar::UpdateMrr`'s damage slot 4.
 pub(super) fn damage_level_fractions_at(host: &dyn Host, mem: &mut Mem, damage: u32) {
-    let esp = crate::step::enter(host, 0);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let mut calls = DamageOps(host);
     layout::damage_level_fractions(&mut calls, mem, damage, esp - 0x40);
 }
