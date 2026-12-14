@@ -48,18 +48,16 @@ pub fn event_impulse_frame(sp: u32) -> EventImpulseFrame {
     EventImpulseFrame { negated_d: base - 0x20, negated_c: base - 0x10, impulse_sp: base - 0x54 }
 }
 
-/// `PlaneDiff` (`relative_point_velocity`, entered at `sp`): the two sides' point velocities in its frame, and the
-/// entry stack pointer of their queries.
+/// `PlaneDiff` (`relative_point_velocity`, entered at `sp`): the entry stack pointer of the two sides' queries (their
+/// velocities are values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PointVelocityFrame {
-    pub body: u32,
-    pub partner: u32,
     pub velocity_sp: u32,
 }
 
 pub fn point_velocity_frame(sp: u32) -> PointVelocityFrame {
     let base = super::aligned(sp) - 0x30;
-    PointVelocityFrame { body: base + 0x10, partner: base + 0x20, velocity_sp: base - 0xc }
+    PointVelocityFrame { velocity_sp: base - 0xc }
 }
 
 /// The entry stack pointer of `InitFull`'s calls (`init_full`, entered at `sp`).

@@ -13,9 +13,17 @@ use crate::store::Raw;
 use super::{on_collision, Callees};
 use crate::step::Host;
 
-/// `E37EvOps::Query4390` on the event with its five words, as the binding runs it: eax.
-pub(crate) fn query_bodies_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 5]) -> u32 {
-    on_collision(host, mem, |s| layout::query_event_bodies(&mut Callees(host), s, event, args, esp))
+/// `E37EvOps::Query4390` on the event with its two rows and the slip gate, as the binding runs it: the two floats
+/// it leaves.
+pub(crate) fn query_bodies_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    event: u32,
+    rows: [Vec4; 2],
+    gate: u32,
+) -> [f32; 2] {
+    on_collision(host, mem, |s| layout::query_event_bodies(&mut Callees(host), s, event, rows, gate, esp))
 }
 
 /// The bodies' impulses of `Emit4DC0` (0x4f4dc0), holding its entry esp: each goes at the original's stack pointer,
@@ -190,28 +198,36 @@ impl EventBodyHost for Callees<'_> {
         crate::step::call_or_trivial(self.0, sp, target, body, &[])
     }
 
-    fn pair_walk(&mut self, _sp: u32, event: u32, a: u32, b: u32, c: u32) {
+    fn pair_walk(&mut self, _sp: u32, event: u32, row: Vec4, b: u32, out: u32) -> Vec4 {
+        let mut done = Vec4::default();
         self.0.with_image(&mut |mem| {
-            let row = crate::step::entities::load_row(self.0, mem, a);
-            let done = crate::step::entities::mb560(self.0, mem, event, row, b, c);
-            crate::step::entities::store_row(self.0, mem, c, done);
+            done = crate::step::entities::mb560(self.0, mem, event, row, b, out);
             None
         });
+        done
     }
 
-    fn compose(&mut self, _sp: u32, frame: u32, point: u32, body: u32, out: u32) {
+    fn compose(&mut self, _sp: u32, frame: u32, point: Vec4, body: u32, out: u32) -> Vec4 {
+        let mut done = Vec4::default();
         self.0.with_image(&mut |mem| {
-            let row = crate::step::entities::load_row(self.0, mem, point);
-            let done = crate::step::entities::compose_a(self.0, mem, frame, row, body, out);
-            crate::step::entities::store_row(self.0, mem, out, done);
+            done = crate::step::entities::compose_a(self.0, mem, frame, point, body, out);
             None
         });
+        done
     }
 
-    fn dot_products(&mut self, sp: u32, _target: u32, body: u32, args: [u32; 6]) -> u32 {
-        let mut out = 0;
+    fn dot_products(
+        &mut self,
+        sp: u32,
+        _target: u32,
+        body: u32,
+        vectors: [Vec4; 3],
+        gate: u32,
+        acc: [f32; 2],
+    ) -> [f32; 2] {
+        let mut out = acc;
         self.0.with_image(&mut |mem| {
-            out = crate::step::entities::dispatch::dot_products(self.0, mem, body, sp, args);
+            out = crate::step::entities::dispatch::dot_products(self.0, mem, body, sp, vectors, gate, acc);
             None
         });
         out
@@ -242,13 +258,11 @@ struct EventCalls<'a> {
 }
 
 impl EventCalls<'_> {
-    /// `Query4390` on the event with the two vectors at `along` and `other` and its two floats at `outs`.
-    fn response(&mut self, event: u32, [along, other]: [u32; 2], slips: u32, outs: [u32; 2]) -> [f32; 2] {
+    /// `Query4390` on the event with the two vectors `along` and `other`: its two floats.
+    fn response(&mut self, event: u32, rows: [Vec4; 2], slips: u32) -> [f32; 2] {
         // `E37EvOps::Query4390`'s port, counted as its run.
-        let args = [along, other, slips, outs[0], outs[1]];
         self.host.ran_direct();
-        super::query_bodies_at(self.host, &mut self.mem, self.frame.response_sp, event, args);
-        outs.map(|at| self.mem.f32(at))
+        super::query_bodies_at(self.host, &mut self.mem, self.frame.response_sp, event, rows, slips)
     }
 }
 
@@ -261,27 +275,18 @@ impl ImpulseHost for EventCalls<'_> {
     }
 
     fn response_normal(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> f32 {
-        let f = self.frame;
-        normal.store(&mut self.mem, f.normal);
-        direction.store(&mut self.mem, f.direction);
-        self.response(event, [f.normal, f.direction], slips, [f.response, f.unused])[0]
+        self.response(event, [normal, direction], slips)[0]
     }
 
     fn response_friction(&mut self, event: u32, normal: Vec4, direction: Vec4, slips: u32) -> (f32, f32) {
-        let f = self.frame;
-        normal.store(&mut self.mem, f.normal);
-        direction.store(&mut self.mem, f.direction);
-        let [along, across] = self.response(event, [f.direction, f.normal], slips, [f.along, f.across]);
+        let [along, across] = self.response(event, [direction, normal], slips);
         (along, across)
     }
 
     fn apply_impulse(&mut self, event: u32, impulse: Impulse) {
         // `E37EvOps::Emit4DC0`'s port, counted as its run.
-        let f = self.frame;
-        impulse.vector.store(&mut self.mem, f.impulse);
-        impulse.slip.store(&mut self.mem, f.slip);
         self.host.ran_direct();
-        super::apply_impulse_at(self.host, &mut self.mem, f.impulse_sp, event, impulse);
+        super::apply_impulse_at(self.host, &mut self.mem, self.frame.impulse_sp, event, impulse);
     }
 }
 
@@ -317,9 +322,9 @@ struct PlaneDiffCalls<'a> {
 impl PlaneDiffHost for PlaneDiffCalls<'_> {
     fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
         let f = layout::point_velocity_frame(self.esp);
-        // Slot 0x140 goes to the kind dispatch, so its targets are never reached by address.
-        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, point, f.body);
-        Vec3::load(&self.mem, f.body)
+        // Slot 0x140 goes to the kind dispatch.
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, row).0
     }
 }
 

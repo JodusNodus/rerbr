@@ -62,16 +62,11 @@ struct ContactCalls<'a> {
 
 impl BodyCalls for ContactCalls<'_> {
     /// Slot 80 `(frame point*, out*)`: the response through the kind dispatch.
-    fn response(&mut self, _point: Vec4) -> Vec4 {
-        crate::step::entities::dispatch::response(
-            self.host,
-            &mut self.mem,
-            self.this,
-            self.scratch - 0xc,
-            self.scratch + 0x40,
-            self.scratch + 0x20,
-        );
-        Vec4::load(&self.mem, self.scratch + 0x20)
+    fn response(&mut self, point: Vec4) -> Vec4 {
+        // The fourth lane stays the response slot's.
+        let (velocity, w) =
+            crate::step::entities::dispatch::response(self.host, &mut self.mem, self.this, self.scratch - 0xc, point);
+        velocity.extend(w.unwrap_or_else(|| self.mem.f32(self.scratch + 0x20 + 12)))
     }
 
     /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker.

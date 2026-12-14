@@ -367,26 +367,30 @@ impl CarPathCalls for E4F0Host<'_> {
         crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
     }
 
-    fn body_frame(&mut self, v: u32, u: u32) -> u32 {
+    fn body_frame(&mut self, u: u32) -> u32 {
         let target = self.mem.u32(self.mem.u32(self.this) + 0x30);
-        crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[v, u])
+        crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[0, u])
     }
 
-    fn carry_pose(&mut self, x: u32, a: u32, b: u32, c: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, x, row, b, c);
-        crate::step::entities::store_row(self.host, &mut self.mem, c, done);
+    fn carry_pose(&mut self, x: u32, a: Vec4, b: u32, c: u32) -> Vec4 {
+        crate::step::entities::compose_a(self.host, &mut self.mem, x, a, b, c)
     }
 
-    fn carry(&mut self, x: u32, a: u32, b: u32, c: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, x, row, b, c);
-        crate::step::entities::store_row(self.host, &mut self.mem, c, done);
+    fn carry(&mut self, x: u32, a: Vec4, b: u32, c: u32) -> Vec4 {
+        crate::step::entities::mb560(self.host, &mut self.mem, x, a, b, c)
     }
 
-    fn car_forward(&mut self, args: [u32; 6]) -> u32 {
+    fn car_forward(&mut self, vectors: [Vec4; 3], gate: u32, acc: [f32; 2]) -> [f32; 2] {
         let car = self.car();
-        crate::step::entities::dispatch::dot_products(self.host, &mut self.mem, car, self.scratch - 0x5c, args)
+        crate::step::entities::dispatch::dot_products(
+            self.host,
+            &mut self.mem,
+            car,
+            self.scratch - 0x5c,
+            vectors,
+            gate,
+            acc,
+        )
     }
 }
 
@@ -455,15 +459,30 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
 }
 
 /// `CHingedRigidBody::SimE4F0` (0x51e4f0) and `CMountedRigidBody::Vf138` (0x521a50) on `this` entered at `entry` with
-/// six arguments. An unowned body forwards its arguments to `CSolid::E43Vf138`; an owned one runs the car path.
-pub(crate) fn sim_e4f0_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 6]) -> u32 {
+/// the vectors, the gate and the two floats. An unowned body forwards them to `CSolid::E43Vf138`; an owned one runs
+/// the car path. The floats' new values.
+pub(crate) fn sim_e4f0_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    entry: u32,
+    this: u32,
+    vectors: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+) -> [f32; 2] {
     let owned = with_hinged(host, mem, this, |s, body| s.hinge_owned(body));
     if !owned {
-        return crate::step::rigid_body::dot_products_at(host, mem, this, args);
+        return crate::step::rigid_body::dot_products_at(host, mem, this, vectors, gate, acc);
     }
     let scratch = aligned_frame(host.call_esp(entry));
     let mut calls = E4F0Host { mem: mem.clone(), host, this, scratch };
-    hinge_car_transform::forward_through_car(&mut calls, args, [scratch - 0x30, scratch - 0x20, scratch - 0x10])
+    hinge_car_transform::forward_through_car(
+        &mut calls,
+        vectors,
+        gate,
+        acc,
+        [scratch - 0x30, scratch - 0x20, scratch - 0x10],
+    )
 }
 
 /// `CHingedRigidBody::SimF350` (0x51f350) on `this` entered at `entry` with eight words: the unowned path shares
