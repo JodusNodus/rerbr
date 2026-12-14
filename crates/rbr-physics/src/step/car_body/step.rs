@@ -6,7 +6,6 @@ use crate::car_body::forces::{self, ForcesCalls};
 use crate::car_body::probe::Sample;
 use crate::car_body::retire::{self, RetireCheckCalls};
 use crate::car_body::step::{self, StepCalls, WallHit};
-use crate::car_body::transform::FRAME;
 use crate::car_body::{self as car, layout};
 use crate::entities::layout::{kind_of, Body, Kind};
 use crate::math::vec::{Vec3, Vec4};
@@ -109,7 +108,7 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     }
 
     fn walk_car_vector(&mut self, car: u32) -> Vec4 {
-        let (out, frame) = (self.scratch + C, self.mem.u32(FRAME));
+        let (out, frame) = (self.scratch + C, crate::entities::layout::identity_root());
         let row = crate::step::entities::load_row(self.host, &mut self.mem, car + 0x380);
         let done = crate::step::entities::mb560(self.host, &mut self.mem, frame, row, car, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
@@ -136,7 +135,7 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
 
 /// `CCar::Vf64x` (0x4e9020): the car's per-step forces composite (`forces.rs`).
 pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
-    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
@@ -332,7 +331,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
 
 /// `CCar::Vf6cx` (0x4ea300): the car's per-step composite (`step.rs`).
 pub(crate) fn step_car_at(host: &dyn Host, mem: &mut Mem, car: u32, dt: f32) {
-    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);

@@ -5,7 +5,7 @@ use crate::car_body::drag::DragCalls;
 use crate::car_body::edge::EdgeCalls;
 use crate::car_body::probe::{ProbeCalls, Sample};
 use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
-use crate::car_body::transform::{FrameCompose, FrameWalk, FRAME};
+use crate::car_body::transform::{FrameCompose, FrameWalk};
 use crate::car_body::wall_friction::WallFrictionCalls;
 use crate::car_body::world_placement::PlacementCalls;
 use crate::car_body::{self as car, layout};
@@ -108,7 +108,7 @@ impl<S: CarStore> DragCalls<S> for Car<'_> {
     }
 
     fn walk_vector(&mut self, a: Vec3, car: u32) -> Vec3 {
-        let frame = self.mem.u32(FRAME);
+        let frame = crate::entities::layout::identity_root();
         self.walk(frame, a, car)
     }
 
@@ -217,7 +217,7 @@ fn set_vec(host: &dyn Host, mem: &mut Mem, at: u32, v: Vec3) {
 
 /// `CCar::ToWorld` (0x4e68e0) on `car`: walks the vector at `a` against the world frame into `b`.
 pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
-    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
@@ -227,7 +227,7 @@ pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u
 
 /// `CCar::WorldCompose` (0x4e6950) on `car`: `FrameCompose(S30(car), a, frame, b)`.
 pub(crate) fn world_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
-    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
@@ -245,7 +245,7 @@ pub(crate) fn body_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, 
 
 /// `CCar::Xform8130` (0x4e8130) on `car`: the body frame into scratch `M1`, then `FrameCompose` with the frame global.
 pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
-    assert_ne!(mem.u32(FRAME), 0, "the frame global is unset (the original halts)");
+    assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);

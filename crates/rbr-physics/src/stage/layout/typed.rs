@@ -219,7 +219,7 @@ impl Stage {
 
     /// The store over the typed stage, the image for what it does not hold.
     pub fn view<'a>(&'a self, mem: &'a Mem) -> StageView<'a> {
-        StageView { stage: Some(self), mem, lifted_line: None }
+        StageView { stage: Some(self), mem, lifted_line: None, compare: true }
     }
 }
 
@@ -249,11 +249,19 @@ pub struct StageView<'a> {
     mem: &'a Mem,
     /// The lifted `DRIVE_LINE` word, where the step holds it (the word is boot-written, constant after).
     lifted_line: Option<u32>,
+    /// With `poison`, whether each typed answer is checked against the image's (off for a reader after the step, where
+    /// the image is stale by design).
+    compare: bool,
 }
 
 impl<'a> StageView<'a> {
     pub fn new(stage: Option<&'a Stage>, mem: &'a Mem) -> Self {
-        StageView { stage, mem, lifted_line: None }
+        StageView { stage, mem, lifted_line: None, compare: true }
+    }
+
+    /// The view that answers from the typed stage alone, never comparing with the image (a reader after the step).
+    pub fn typed_only(self) -> Self {
+        StageView { compare: false, ..self }
     }
 
     /// The view with the lifted drive line (none: [`StageStore::drive_line`] has no home).
@@ -280,7 +288,7 @@ impl<'a> StageView<'a> {
     #[inline(always)]
     fn checked<T: PartialEq + std::fmt::Debug>(&self, typed: T, _image: impl FnOnce(&Mem) -> T) -> T {
         #[cfg(feature = "poison")]
-        {
+        if self.compare {
             let image = _image(&self.mem.unpoisoned());
             assert_eq!(typed, image, "the typed stage's answer differs from the image's");
         }

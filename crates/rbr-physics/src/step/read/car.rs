@@ -36,7 +36,7 @@ pub fn drive_line_point(runner: &Runner, distance: f32) -> [f32; 3] {
     use crate::stage::layout::StageView;
     state(runner, |s| {
         let line = s.held.map(|t| t.drive_line).expect("the held Typed holds the lifted drive line");
-        let view = StageView::new(s.held.map(|t| &*t.stage), &s.mem).with_drive_line(line);
+        let view = StageView::new(s.held.map(|t| &*t.stage), &s.mem).with_drive_line(line).typed_only();
         let p = crate::engine_driveline::layout::sample(&view, line, distance);
         [p.x, p.y, p.z]
     })

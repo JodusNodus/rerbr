@@ -10,7 +10,6 @@ use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls,
 use super::store::WheelStore;
 use super::typed::{slot, Slot};
 use crate::car_body::layout::slot as car_slot;
-use crate::car_body::transform::FRAME;
 use crate::math::vec::{Vec3, Vec4};
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::wheel::axes::{self, Trig};
@@ -121,7 +120,7 @@ pub fn car_frames<S: WheelStore>(host: &mut impl CarXform, mem: &mut S, this: u3
 pub fn steering_walk<S: WheelStore>(host: &mut impl WalkCalls, mem: &mut S, this: u32) -> Vec4 {
     let car = mem.load_car(this);
     let a = (car.wrapping_add(0x180) != 0).then(|| mem.solid_vec4(car + 0x190));
-    let walk = host.pair_walk(mem.u32(FRAME), a, car);
+    let walk = host.pair_walk(crate::entities::layout::identity_root(), a, car);
     let (inv_arm, inv_rack) = (mem.get(this, slot::inv_arm), mem.get(this, slot::inv_rack));
     let gain = walk::steer_gain(inv_arm, inv_rack, || mem.car_field(car, car_slot::steer_target_rate));
     let v = walk::steered_walk(mem.get(this, slot::strut_dir), gain, walk);

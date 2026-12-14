@@ -86,7 +86,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
             let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
             playback.runner.with_held(|held| {
                 let typed = held.expect("boot installs the typed world");
-                check(playback.runner.image(), image.car, &typed.entities, &typed.car.collision, false);
+                check(&image.mem, image.car, &typed.entities, &typed.car.collision, false);
             });
         }
     });

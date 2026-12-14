@@ -199,7 +199,10 @@ pub fn frame_bytes_digest(runner: &Runner) -> u64 {
 pub fn surface_index(runner: &Runner) -> u32 {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
-    crate::ngp::layout::car_init::surface(mem, car)
+    runner.with_held(|held| match held {
+        Some(t) => crate::ngp::layout::car_init::surface_held(mem, t, car),
+        None => crate::ngp::layout::car_init::surface(mem, car),
+    })
 }
 
 /// The FMB1 record after the step.
@@ -278,6 +281,9 @@ pub fn sound_record(
         let drive_addr = drive_at(s.car);
         let objects = s.drive_objects();
         let mut drivetrain = [0u32; DRIVETRAIN_WORDS];
+        // The drive's damage block is the held damage options' (retired from the image), else the image's.
+        let damage =
+            |at: u32| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| word(&s.mem, at));
         let mut read_drive = |d: &DriveTyped| {
             let gear = d.state.gear;
             // Every word but the wheels' speeds is the typed drive's or its definition's: the image words
@@ -294,7 +300,7 @@ pub fn sound_record(
             drivetrain[3] = word(&s.mem, objects.def + 0x9d4);
             drivetrain[7] = d.state.drive_gain.to_bits() & 0x7fff_ffff;
             for k in 0..4 {
-                if word(&s.mem, objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {
+                if damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {
                     drivetrain[10 + k] = d.wheels[k].force.value.to_bits();
                 } else {
                     // The word stays as it was: the image's, past the drive object's fields (`+0x1cc` on).

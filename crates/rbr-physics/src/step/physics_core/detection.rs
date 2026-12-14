@@ -1,7 +1,6 @@
 //! The detectors' `Vf04`s, the collide window and pass (`CPhysics::CollideWork`, `Work6a70`) and the penetration
 //! detector's constructor.
 
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
@@ -253,7 +252,7 @@ impl L1PenHost for Detector<'_> {
 impl L1CollHost for Detector<'_> {
     fn fill_grids(&mut self, other: u32) {
         let b = self.b;
-        let identity = self.mem.u32(ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let frame = self.second_frame_of(other);
         let grid = self.grid_at(other);
         self.fill_grid(b + 0x730, grid, frame, identity);
@@ -270,7 +269,7 @@ impl L1CollHost for Detector<'_> {
         let b = self.b;
         lo.store(&mut self.mem, b + 0x40);
         hi.store(&mut self.mem, b + 0x50);
-        let identity = self.mem.u32(ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let l2 = b + 0x18;
         self.mem.set_u32(l2, L2_VTABLE);
         self.mem.set_u32(l2 + 4, owner);
@@ -347,7 +346,7 @@ impl L2CollHost for Detector<'_> {
 
     fn owner_grids(&mut self, detector: u32, other: u32) -> [u32; 2] {
         let b = self.b;
-        let identity = self.mem.u32(ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let [second_grid, grid] = [0x18, 0x1c].map(|at| self.mem.u32(detector + at));
         let second_frame = self.second_frame_of(other);
         self.fill_grid(b + 0x1420, second_grid, identity, second_frame);
@@ -407,14 +406,14 @@ impl KernelHost for Detector<'_> {
         let b = self.b;
         lo.store(&mut self.mem, b + 0x30);
         hi.store(&mut self.mem, b + 0x40);
-        let identity = self.mem.u32(ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let lo = self.pair(b + 0x28, b + 0x30, identity);
         let hi = self.pair(b + 0x20, b + 0x40, identity);
         self.overlaps_box(entity, lo, hi)
     }
 
     fn record(&mut self, entity: u32, record: u32) {
-        let identity = self.mem.u32(ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let frame = self.frame_of(entity);
         let grid = self.grid_at(entity);
         self.fill_grid(record, grid, frame, identity);

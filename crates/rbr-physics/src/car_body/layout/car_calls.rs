@@ -12,7 +12,6 @@ use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
 use crate::car_body::store::{CarStore, Cell};
 use crate::car_body::{accessors, edge, scratch_dispatch, steering_ffb};
 use crate::engine_driveline::layout::{line_search, spline_at};
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::math::quat::{self};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
@@ -35,9 +34,9 @@ pub trait CarImpulseCalls {
 /// `CCar::Vf128x` (name ours: the car's impulse): the point `a` composed from the root identity's frame into the car's,
 /// the edge probe on it, then the solid's impulse with the probe's two flags in place of its third and fourth words.
 /// Locals `m`, `f1`, and `f2` occupy the same addresses as the original frame, since both calls take their addresses.
-pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: [u32; 8], calls: &mut impl CarImpulseCalls) {
+pub fn car_impulse<S: CarStore>(_mem: &mut S, car: u32, args: [u32; 8], calls: &mut impl CarImpulseCalls) {
     let [a, b, _, _, e, f, _, _] = args;
-    let point = calls.compose_frames(mem.u32(ROOT_IDENTITY), a, car);
+    let point = calls.compose_frames(crate::entities::layout::identity_root(), a, car);
     let [flag_c, flag_b] = calls.edge_probe(car, point);
     calls.solid_impulse(car, [a, b, flag_b, flag_c, e, f, args[6], args[7]]);
 }
