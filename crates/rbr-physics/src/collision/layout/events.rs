@@ -34,18 +34,16 @@ pub fn event_query_frame(sp: u32) -> EventQueryFrame {
     }
 }
 
-/// `E37EvOps`'s impulse (`apply_event_impulse`, entered at `sp`): the partner's negated `d` and `c` in its frame, and
-/// the entry stack pointer of the bodies' impulse calls.
+/// `E37EvOps`'s impulse (`apply_event_impulse`, entered at `sp`): the entry stack pointer of the bodies' impulse
+/// calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventImpulseFrame {
-    pub negated_d: u32,
-    pub negated_c: u32,
     pub impulse_sp: u32,
 }
 
 pub fn event_impulse_frame(sp: u32) -> EventImpulseFrame {
     let base = super::aligned(sp);
-    EventImpulseFrame { negated_d: base - 0x20, negated_c: base - 0x10, impulse_sp: base - 0x54 }
+    EventImpulseFrame { impulse_sp: base - 0x54 }
 }
 
 /// `PlaneDiff` (`relative_point_velocity`, entered at `sp`): the entry stack pointer of the two sides' queries (their

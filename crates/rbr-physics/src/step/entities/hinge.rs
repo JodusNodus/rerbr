@@ -2,7 +2,6 @@
 
 use crate::entities::hinge_advance;
 use crate::entities::hinge_car_transform::{self, CarPathCalls};
-use crate::entities::hinge_impulse;
 use crate::entities::hinge_pivot::PivotCalls;
 use crate::entities::hinge_pose::{PoseCalls, PoseState};
 use crate::entities::hinge_refresh::{self, RefreshCalls, RefreshState};
@@ -12,6 +11,7 @@ use crate::entities::layout::{self, EntityId};
 use crate::entities::store::HingeStore;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::rigid_body::impulse::ImpulseArgs;
 use crate::rigid_body::layout::SolidView;
 
 use super::entity_slots;
@@ -425,11 +425,7 @@ impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
         Vec4::load(&self.mem, out)
     }
 
-    fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32) {
-        // The scaled axis at `-0x20`.
-        let scaled_at = self.scratch - 0x20;
-        scaled.store(&mut self.mem, scaled_at);
-        let args = hinge_impulse::car_impulse_args(point, scaled_at, arg4, magnitude, arg7);
+    fn car_impulse(&mut self, car: u32, args: ImpulseArgs) {
         crate::step::entities::dispatch::apply_impulse(self.host, &mut self.mem, car, self.scratch - 0x94, args);
     }
 
@@ -487,7 +483,7 @@ pub(crate) fn sim_e4f0_at(
 
 /// `CHingedRigidBody::SimF350` (0x51f350) on `this` entered at `entry` with eight words: the unowned path shares
 /// `CSolid::E43Vf128`; the owned path runs `apply_impulse_owned`.
-pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: [u32; 8]) -> u32 {
+pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32, args: ImpulseArgs) -> u32 {
     let owned = with_hinged(host, mem, this, |s, body| s.hinge_owned(body));
     if !owned {
         crate::step::rigid_body::solid_impulse_at(host, mem, entry, this, args);

@@ -9,6 +9,7 @@ use crate::entities::tree::ChildCall;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::store::CoreStore;
+use crate::rigid_body::impulse::ImpulseArgs;
 
 use crate::step::Host;
 
@@ -554,7 +555,7 @@ pub fn dot_products(
 /// Slot 0x128, the eight-word impulse application on `this`: `CCar::Vf128x` for the car, `CHingedRigidBody::SimF350`
 /// for hinged bodies, `CMountedRigidBody::Vf128` for mounted bodies (no-op when owned, else `CSolid::E43Vf128`),
 /// `CSolid::E43Vf128` for solids and wheels, and a no-op (`ret 0x20`, `0x519dd0`) for car bodies and world entities.
-pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
+pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: ImpulseArgs) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {

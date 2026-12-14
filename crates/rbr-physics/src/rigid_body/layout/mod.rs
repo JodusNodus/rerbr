@@ -13,7 +13,7 @@ mod typed;
 
 pub use crate::physics_core::layout::vtable_target;
 pub use crate::rigid_body::solid_contacts::{
-    contact_vote, contact_worker, impulse_tail, ring_append, ContactOut, ImpulseTailCalls,
+    contact_vote, contact_worker, impulse_tail, ring_append, ContactOut, HookCall, ImpulseTailCalls,
 };
 pub use crate::rigid_body::solid_rows::{
     body_rotate_rows, clamp_velocity_along, def_flag, fold_body_rows, point_velocity_at, quat_diff_body_rows,

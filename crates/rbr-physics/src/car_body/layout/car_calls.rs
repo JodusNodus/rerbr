@@ -17,6 +17,7 @@ use crate::math::quat::{self};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
+use crate::rigid_body::impulse::ImpulseArgs;
 use crate::stage::store::StageStore;
 use crate::{fpu, ntweak, rigid_body};
 
@@ -29,17 +30,16 @@ pub trait CarImpulseCalls {
     /// `Collide6000` on the composed point: the probe's two flag words (the words for `c` and `b`).
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2];
     /// `CSolid::E43Vf128` with the probe's flags in place of its third and fourth words.
-    fn solid_impulse(&mut self, car: u32, args: [u32; 8]);
+    fn solid_impulse(&mut self, car: u32, args: ImpulseArgs);
 }
 
 /// `CCar::Vf128x` (name ours: the car's impulse): the point `a` composed from the root identity's frame into the car's,
 /// the edge probe on it, then the solid's impulse with the probe's two flags in place of its third and fourth words.
 /// Locals `m`, `f1`, and `f2` occupy the same addresses as the original frame, since both calls take their addresses.
-pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: [u32; 8], calls: &mut impl CarImpulseCalls) {
-    let [a, b, _, _, e, f, _, _] = args;
-    let point = calls.compose_frames(mem.u32(ROOT_IDENTITY), a, car);
+pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: ImpulseArgs, calls: &mut impl CarImpulseCalls) {
+    let point = calls.compose_frames(mem.u32(ROOT_IDENTITY), args.point, car);
     let [flag_c, flag_b] = calls.edge_probe(car, point);
-    calls.solid_impulse(car, [a, b, flag_b, flag_c, e, f, args[6], args[7]]);
+    calls.solid_impulse(car, ImpulseArgs { ids: [flag_b, flag_c], ..args });
 }
 
 /// The native calls `CCar::Collide6000` makes: the car's grid (its vtable slot 0x118, `target`) and

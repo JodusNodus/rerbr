@@ -8,6 +8,7 @@ use crate::collision::layout::EventBodyHost;
 use crate::collision::layout::{self, SolveEventFrame};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
+use crate::rigid_body::impulse::ImpulseArgs;
 use crate::store::Raw;
 
 use super::{on_collision, Callees};
@@ -37,10 +38,8 @@ struct EmitCalls<'a> {
 impl EventImpulseHost for EmitCalls<'_> {
     fn impulse(&mut self, body: u32, point: u32, [id, word]: [u32; 2], materials: u32, impulse: Impulse) -> u32 {
         let f = layout::event_impulse_frame(self.esp);
-        impulse.vector.store(&mut self.mem, f.negated_c);
-        impulse.slip.store(&mut self.mem, f.negated_d);
-        let (size, slip_speed) = (impulse.size.to_bits(), impulse.slip_speed.to_bits());
-        let args = [point, f.negated_c, id, word, materials, size, slip_speed, f.negated_d];
+        let Impulse { size, slip_speed, vector, slip } = impulse;
+        let args = ImpulseArgs { point, vector, ids: [id, word], materials, size, slip_speed, slip };
         crate::step::entities::dispatch::apply_impulse(self.host, &mut self.mem, body, f.impulse_sp, args)
     }
 }

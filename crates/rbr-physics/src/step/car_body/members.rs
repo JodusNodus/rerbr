@@ -7,6 +7,7 @@ use crate::entities::layout::{Body, Kind};
 use crate::math::quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::rigid_body::impulse::ImpulseArgs;
 use crate::step::entities::kind_at;
 
 use super::car_calls::{probe_scratch, scratch_at, Car, CarVf54};
@@ -78,7 +79,7 @@ impl layout::CarImpulseCalls for Vf128xHost<'_> {
         collide6000_at(self.host, &mut self.mem, car, point)
     }
 
-    fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
+    fn solid_impulse(&mut self, car: u32, args: ImpulseArgs) {
         crate::step::rigid_body::solid_impulse_at(self.host, &mut self.mem, 0, car, args);
     }
 }
@@ -111,7 +112,7 @@ pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, car: u32, dir: Vec4
 
 /// `CCar::Vf128x` (0x4e6100) on `car` entered at `entry` with eight words: matrix compose, collision probe and solid
 /// impulse dispatch. The caller counted the run and its entry esp stages the composed point.
-pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: [u32; 8]) {
+pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: ImpulseArgs) {
     let mut calls = Vf128xHost { host, mem: mem.clone(), scratch: entry };
     layout::car_impulse(mem, car, args, &mut calls);
 }

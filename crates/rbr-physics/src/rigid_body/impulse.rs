@@ -6,6 +6,20 @@
 use super::layout::{Body, Def, Vec4};
 use crate::math::sse;
 
+/// An impulse call's eight words as values (`CSolid::E43Vf128`'s stack): the event's point (by address, as the
+/// hook and the pair read it), the vector, the other side's two id words, its materials (by address), the size and
+/// slip speed, and the slip vector.
+#[derive(Clone, Copy, Debug)]
+pub struct ImpulseArgs {
+    pub point: u32,
+    pub vector: Vec4,
+    pub ids: [u32; 2],
+    pub materials: u32,
+    pub size: f32,
+    pub slip_speed: f32,
+    pub slip: Vec4,
+}
+
 /// The factor the angular term takes.
 const ANGULAR_FACTOR: f32 = 0.6;
 
