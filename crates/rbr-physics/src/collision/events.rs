@@ -23,12 +23,21 @@ pub struct Impulse {
 pub trait EventBodyHost {
     /// The body's own pointer in the entity tree.
     fn transform(&mut self, sp: u32, target: u32, body: u32) -> u32;
-    /// The pair walk: combines `a` and `b` into the pair result at `out`.
-    fn pair_walk(&mut self, sp: u32, event: u32, a: u32, b: u32, c: u32);
-    /// Composes `point` with `body`'s frame into `out`.
-    fn compose(&mut self, sp: u32, frame: u32, point: u32, body: u32, out: u32);
-    /// The body's six-word query over the composed frames and arguments.
-    fn dot_products(&mut self, sp: u32, target: u32, body: u32, args: [u32; 6]) -> u32;
+    /// The pair walk: combines the row `a` and `b` into the pair result (placed at `out`).
+    fn pair_walk(&mut self, sp: u32, event: u32, a: Vec4, b: u32, out: u32) -> Vec4;
+    /// Composes the row `point` with `body`'s frame (placed at `out`).
+    fn compose(&mut self, sp: u32, frame: u32, point: Vec4, body: u32, out: u32) -> Vec4;
+    /// The body's dot-product query over the composed vectors, the slip gate and the two running floats: their new
+    /// values (the original updates them in place).
+    fn dot_products(
+        &mut self,
+        sp: u32,
+        target: u32,
+        body: u32,
+        vectors: [Vec4; 3],
+        gate: u32,
+        acc: [f32; 2],
+    ) -> [f32; 2];
 }
 
 /// The impulse an event applies to a body.
@@ -45,43 +54,48 @@ fn side_body<S: CollisionStore>(store: &S, event: u32, side: Side) -> u32 {
     }
 }
 
-/// Queries both bodies of the event: zeroes `d` and `e`, then walks each body into temporaries, composes it with
-/// the event's transform, and queries it. Returns the second body's result.
+/// Queries both bodies of the event: starts the two floats at zero, then walks each body's `along` and `other` rows
+/// into temporaries, composes the body with the event's transform, and queries it with the running floats. Returns
+/// the floats after the second body.
 pub fn query_event_bodies<S: CollisionStore>(
     host: &mut impl EventBodyHost,
     store: &mut S,
     event: u32,
-    [a, b, c, d, e]: [u32; 5],
+    rows: [Vec4; 2],
+    gate: u32,
     sp: u32,
-) -> u32 {
+) -> [f32; 2] {
     let frame = layout::event_query_frame(sp);
-    store.set_u32(d, 0);
-    store.set_u32(e, 0);
-    query_body(host, store, event, Side::Body, [a, b, c, d, e], &frame);
-    query_body(host, store, event, Side::Partner, [a, b, c, d, e], &frame)
+    let acc = query_body(host, store, event, Side::Body, rows, gate, [0.0; 2], &frame);
+    query_body(host, store, event, Side::Partner, rows, gate, acc, &frame)
 }
 
-/// One body of [`query_event_bodies`]: the walks of `a` and `b` into temporaries, the transform, then the body's
-/// six-word query. Returns its result.
+/// One body of [`query_event_bodies`]: the walks of the two rows into temporaries, the transform, then the body's
+/// query. Returns the running floats.
+#[allow(clippy::too_many_arguments)]
 fn query_body<S: CollisionStore>(
     host: &mut impl EventBodyHost,
     store: &mut S,
     event: u32,
     side: Side,
-    [a, b, c, d, e]: [u32; 5],
+    rows: [Vec4; 2],
+    gate: u32,
+    acc: [f32; 2],
     frame: &EventQueryFrame,
-) -> u32 {
-    let (ta, tb, tc) = (frame.walk_a, frame.walk_b, frame.composed);
-    for (walk, out) in [(a, ta), (b, tb)] {
+) -> [f32; 2] {
+    let mut walked = [Vec4::default(); 2];
+    for ((row, out), walk) in rows.into_iter().zip([frame.walk_a, frame.walk_b]).zip(&mut walked) {
         let body = side_body(store, event, side);
         let r = host.transform(frame.transform_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-        host.pair_walk(frame.walk_sp, event, walk, r, out);
+        *walk = host.pair_walk(frame.walk_sp, event, row, r, out);
     }
     let body = side_body(store, event, side);
     let r = host.transform(frame.transform_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-    host.compose(frame.walk_sp, event, store.event_point(event), r, tc);
+    let point = store.vec4(store.event_point(event));
+    let composed = host.compose(frame.walk_sp, event, point, r, frame.composed);
     let body = side_body(store, event, side);
-    host.dot_products(frame.query_sp, store.vtable_slot(body, DOT_PRODUCTS_SLOT), body, [tc, ta, tb, c, d, e])
+    let target = store.vtable_slot(body, DOT_PRODUCTS_SLOT);
+    host.dot_products(frame.query_sp, target, body, [composed, walked[0], walked[1]], gate, acc)
 }
 
 /// Applies the event's impulse to its bodies, unless the event's suppression flags are set (returning the flags word
@@ -150,10 +164,12 @@ pub fn init_full<S: CollisionStore>(
     let (compose_out, walk_out) = store.event_contact_outputs(event);
     let body = store.event_body(event);
     let frame = host.transform(call_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-    host.compose(call_sp, frame, point_a, event, compose_out);
+    let composed = host.compose(call_sp, frame, store.vec4(point_a), event, compose_out);
+    store.store_vec4(compose_out, composed);
     let body = store.event_body(event);
     let frame = host.transform(call_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-    host.pair_walk(call_sp, frame, point_b, event, walk_out);
+    let walked = host.pair_walk(call_sp, frame, store.vec4(point_b), event, walk_out);
+    store.store_vec4(walk_out, walked);
     store.count_event();
     event
 }

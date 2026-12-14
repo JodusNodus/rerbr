@@ -22,10 +22,17 @@ pub(crate) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
     u32::from(layout::def_flag(mem, this))
 }
 
-/// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products. Returns `e`.
-pub(crate) fn dot_products_at(host: &dyn Host, mem: &mut Mem, this: u32, args: [u32; 6]) -> u32 {
-    with_solids(host, mem, |s| layout::response_combine_at(s, this, args));
-    args[4]
+/// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products, on the vectors, the
+/// gate and the two floats `e`, `f` held: their new values.
+pub(crate) fn dot_products_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    vectors: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+) -> [f32; 2] {
+    with_solids(host, mem, |s| layout::response_combine_at(s, this, vectors, gate, acc))
 }
 
 /// The original callees of `E43Vf128`, through the host, at the original's stack: the two transforms (`S30`, the body's

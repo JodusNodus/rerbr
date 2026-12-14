@@ -79,20 +79,20 @@ pub fn def_flag(store: &impl RigidStore, this: u32) -> bool {
     store.def_very_soft(this)
 }
 
-/// `args` are the addresses `a`, `b`, `c` (vectors), `gate` (the int), `e` and `f` (the floats, written back), with the
-/// definition's local inverse inertia diagonal and inverse mass.
-pub fn response_combine_at<S: RigidStore>(store: &mut S, this: u32, [a, b, c, gate, e, f]: [u32; 6]) {
+/// The dot-product response on the vectors `a`, `b`, `c`, with the slip `gate` and the two running floats `acc` (the
+/// original's `e` and `f`, updated in place): their new values, with the definition's local inverse inertia diagonal
+/// and inverse mass.
+pub fn response_combine_at<S: RigidStore>(
+    store: &mut S,
+    this: u32,
+    [a, b, c]: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+) -> [f32; 2] {
     let def = store.definition(this);
-    let input = ResponseInput {
-        a: store.row(a),
-        b: store.row(b),
-        c: store.row(c),
-        inverse_inertia: def.local_inverse_inertia,
-        inverse_mass: def.inverse_mass,
-    };
-    let (f_out, e_out) = dot::response_combine(&input, gate, store.f32(f), store.f32(e));
-    store.set_f32(f, f_out);
-    store.set_f32(e, e_out);
+    let input = ResponseInput { a, b, c, inverse_inertia: def.local_inverse_inertia, inverse_mass: def.inverse_mass };
+    let (f_out, e_out) = dot::response_combine(&input, gate, acc[1], acc[0]);
+    [e_out, f_out]
 }
 
 /// The response at `point`: the velocity of the body there (the original writes its three lanes to the caller's

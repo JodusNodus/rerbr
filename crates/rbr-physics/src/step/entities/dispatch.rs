@@ -526,20 +526,28 @@ pub fn inverse_mass(host: &dyn Host, mem: &mut Mem, this: u32) -> f64 {
     }
 }
 
-/// Slot 0x138, the six-word dot-product response query on `this`: `CHingedRigidBody::SimE4F0` /
+/// Slot 0x138, the dot-product response query on `this` (its vectors, gate and the two floats it updates): `CHingedRigidBody::SimE4F0` /
 /// `CMountedRigidBody::Vf138` for hinged and mounted bodies, `CSolid::E43Vf138` for car/solid/wheel, and a no-op
 /// (`ret 0x18`, `0x519e10`) for car bodies and world entities.
-pub fn dot_products(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 6]) -> u32 {
+pub fn dot_products(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    vectors: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+) -> [f32; 2] {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_of(mem, this) {
         Kind::Body(Body::Hinged) | Kind::Body(Body::Mounted) => {
-            crate::step::entities::sim_e4f0_at(host, mem, entry, this, args)
+            crate::step::entities::sim_e4f0_at(host, mem, entry, this, vectors, gate, acc)
         }
         Kind::Body(Body::Car) | Kind::Body(Body::Solid) | Kind::Body(Body::Wheel) => {
-            crate::step::rigid_body::dot_products_at(host, mem, this, args)
+            crate::step::rigid_body::dot_products_at(host, mem, this, vectors, gate, acc)
         }
-        Kind::Body(Body::CarBody) | Kind::World(_) => 0,
+        Kind::Body(Body::CarBody) | Kind::World(_) => acc,
     }
 }
 

@@ -68,20 +68,10 @@ pub fn contact_row_frame(sp: u32) -> ContactRowFrame {
     ContactRowFrame { composed: base + 0x60, compose_sp: base - 16 }
 }
 
-/// The event impulse's frame (`solve_event`, entered at `sp`): its vectors (the normal, the relative velocity, the
-/// slip direction, the slip velocity and the impulse), the responses' floats and the word the first response writes
-/// but nothing reads, and the entry stack pointers of the relative velocity, the responses and the impulse.
+/// The event impulse's frame (`solve_event`, entered at `sp`): the entry stack pointers of the relative velocity, the
+/// responses and the impulse (its vectors and floats are values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SolveEventFrame {
-    pub normal: u32,
-    pub velocity: u32,
-    pub direction: u32,
-    pub slip: u32,
-    pub impulse: u32,
-    pub response: u32,
-    pub along: u32,
-    pub across: u32,
-    pub unused: u32,
     pub velocity_sp: u32,
     pub response_sp: u32,
     pub impulse_sp: u32,
@@ -89,18 +79,5 @@ pub struct SolveEventFrame {
 
 pub fn solve_event_frame(sp: u32) -> SolveEventFrame {
     let base = super::aligned(sp) - 0x90;
-    SolveEventFrame {
-        normal: base + 0x40,
-        velocity: base + 0x50,
-        direction: base + 0x60,
-        slip: base + 0x70,
-        impulse: base + 0x80,
-        response: base + 0x18,
-        along: base + 0x20,
-        across: base + 0x1c,
-        unused: base + 0x24,
-        velocity_sp: base - 8,
-        response_sp: base - 24,
-        impulse_sp: base - 20,
-    }
+    SolveEventFrame { velocity_sp: base - 8, response_sp: base - 24, impulse_sp: base - 20 }
 }
