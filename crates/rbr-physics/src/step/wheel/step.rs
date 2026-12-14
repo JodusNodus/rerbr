@@ -69,6 +69,7 @@ struct Ground<'a> {
     mem: Mem,
     host: &'a dyn Host,
     frame: u32,
+    wheel: u32,
     tuning: WheelTuning,
 }
 
@@ -115,7 +116,8 @@ impl BlendCalls for DirectBlends<'_> {
     }
 
     fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32) {
-        layout::blend_ops(&mut self.mem, ops, s1, s2, a, b, z);
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::blend_ops(m, ops, s1, s2, a, b, z));
     }
 }
 
@@ -136,9 +138,8 @@ impl layout::GroundCalls for Ground<'_> {
         on_wheel_store(host, mem, |m| layout::table_lerp_pair(m, wheel, tuning));
     }
 
-    fn query_box_faces(&mut self, object: u32, a: u32, b: u32) {
+    fn query_box_faces(&mut self, object: u32, centre: Vec3, half: Vec3) {
         self.host.ran_direct();
-        let (centre, half) = (Vec3::load(&self.mem, a), Vec3::load(&self.mem, b));
         crate::collision::mesh::seg_test(&mut self.mem, object, centre, half, 0);
     }
 
@@ -154,20 +155,38 @@ impl layout::GroundCalls for Ground<'_> {
         }
     }
 
-    fn collect_entities(&mut self, a: u32, b: u32, out: u32) {
-        let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
+    fn collect_entities(&mut self, centre: Vec3, half: Vec3, out: u32) {
+        // The kernel collect still takes its centre and half extents by address: stage the values in the probe
+        // frame's mesh scratch (consumed before the casts reuse it).
+        centre.store(&mut self.mem, self.frame);
+        half.store(&mut self.mem, self.frame + 0x10);
+        let args = KernelArgs { center: self.frame, half_size: self.frame + 0x10, mask: 8, excluded: 0, out };
         crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.frame - 0x20, args);
     }
 
-    fn mesh_ray_query(&mut self, object: u32, b: u32, c: u32, d: u32) -> u32 {
-        crate::step::collision::mesh_ray_query_in(self.host, &mut self.mem, object, b, c, d, 0)
+    fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3, out: u32) -> u32 {
+        // The mesh cast still takes its segment by address: stage the values below the probe's frame.
+        start.store(&mut self.mem, self.frame - 0x40);
+        test.store(&mut self.mem, self.frame - 0x30);
+        crate::step::collision::mesh_ray_query_in(
+            self.host,
+            &mut self.mem,
+            object,
+            self.frame - 0x40,
+            self.frame - 0x30,
+            out,
+            0,
+        )
     }
 
-    fn cast_ray(&mut self, a: u32, b: u32, list: u32, out: u32) -> u32 {
+    fn cast_ray(&mut self, a: Vec3, b: Vec3, list: u32, out: u32) -> u32 {
         self.host.ran_direct();
-        // The edge temporaries below this call's words, as the binding stages them.
+        // The sweep still takes its segment by address: stage the values in the probe frame's mesh scratch (the
+        // mesh cast's record there is consumed), the edge temporaries below the frame as before.
+        a.store(&mut self.mem, self.frame);
+        b.store(&mut self.mem, self.frame + 0x10);
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.frame - 0x120) & !0xF };
-        sweep_edge_pairs(&mut self.mem, &mut edges, a, b, list, out)
+        sweep_edge_pairs(&mut self.mem, &mut edges, self.frame, self.frame + 0x10, list, out)
     }
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
@@ -182,22 +201,34 @@ impl layout::GroundCalls for Ground<'_> {
         }
     }
 
-    fn update_ray_block(&mut self, block: u32, limit: f32, floor: f32) {
+    fn update_ray_block(&mut self, block: layout::RayBlockId, limit: f32, floor: f32) {
         self.host.ran_direct();
-        layout::update_ray_block(&mut self.mem, block, limit, floor);
+        let (mem, host, wheel) = (&mut self.mem, self.host, self.wheel);
+        on_wheel_store(host, mem, |m| layout::update_ray_block(m, wheel, block.slot(), limit, floor));
     }
 
-    fn segment_sweep(&mut self, a: u32, b: u32, c: u32, d: u32) -> u32 {
-        // The sweep's scratch below the probe's frame, as the binding stages it.
-        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b, c, d);
-        // The sweep's eax is not modelled: 0, as its binding returned.
-        0
+    fn segment_sweep(&mut self, a: Vec3, b: Vec3) -> (u32, f32) {
+        // The sweep still takes its segment by address: stage the values in the probe frame's mesh scratch; its
+        // output and distance at the probe's sweep words. The sweep's own scratch below the frame, as before.
+        a.store(&mut self.mem, self.frame);
+        b.store(&mut self.mem, self.frame + 0x10);
+        let (out, dist) = (self.frame + layout::PROBE_SWEEP_OUT, self.frame + layout::PROBE_SWEEP_DIST);
+        crate::step::collision::segment_sweep_in(
+            self.host,
+            &mut self.mem,
+            self.frame - 0x820,
+            self.frame,
+            self.frame + 0x10,
+            out,
+            dist,
+        );
+        (0, self.mem.f32(dist))
     }
 
-    fn pick_contact(&mut self, wheel: u32, a: u32, b: u32, out: u32) {
+    fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId, out: u32) {
         self.host.ran_direct();
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a, b, out));
+        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot(), out));
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
@@ -207,9 +238,9 @@ impl layout::GroundCalls for Ground<'_> {
         on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z));
     }
 
-    fn load_binary(&mut self, to: u32, data: u32) {
+    fn load_binary(&mut self, to: u32, value: Vec4) {
         self.host.ran_direct();
-        crate::car_body::tweak::load_binary(&mut self.mem, to, data);
+        value.store(&mut self.mem, to);
     }
 }
 
@@ -334,7 +365,7 @@ impl layout::StepCalls for Step<'_> {
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(self.host, &self.mem);
-        let mut calls = Ground { mem: self.mem.clone(), host: self.host, frame, tuning: tuning.wheel };
+        let mut calls = Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
         let hit = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, frame, out, normal, tuning));
         layout::GroundProbeOut { hit, point: Vec4::load(&self.mem, out), normal: Vec4::load(&self.mem, normal) }
