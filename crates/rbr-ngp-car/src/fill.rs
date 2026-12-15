@@ -337,10 +337,10 @@ impl Edit {
         Ok(())
     }
 
-    /// Moves a vector's y by `dy` (a vector of the reference's, moved).
-    fn shift_y(&mut self, path: &[&str], key: &str, dy: f64) -> Result<(), String> {
+    /// Moves a vector's x and y by `[dx, dy]` (a vector of the reference's, moved).
+    fn shift(&mut self, path: &[&str], key: &str, [dx, dy]: [f64; 2]) -> Result<(), String> {
         let [x, y, z] = self.vec3(path, key)?;
-        self.set_ref(path, key, &format!("{} {} {}", n(x), n(y + dy), n(z)))
+        self.set_ref(path, key, &format!("{} {} {}", n(x + dx), n(y + dy), n(z)))
     }
 }
 
@@ -562,6 +562,14 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         .map(|k| (k.clone(), out.provenance.get(&k).cloned()))
         .collect();
     overlay(&mut out, &source);
+    // The import reads the joint keys' distance; the fill put the hubs at rest the source's wheelbase apart.
+    if source.wheelbase.is_some() {
+        out.wheelbase = source.wheelbase;
+        out.provenance.insert(
+            "wheelbase".into(),
+            Source::Derived("the source's: the fill puts the hubs at rest this far apart".into()),
+        );
+    }
     for (a, bar) in original_bars.into_iter().enumerate() {
         if source.axle_geometry[a].beam_torsional_stiffness.is_some() {
             out.axles[a].anti_roll_bar = bar;
@@ -1070,10 +1078,6 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
         Ok(())
     })?;
     let wheelbase = car.wheelbase.unwrap_or(donor_wheelbase);
-    let dy = -(wheelbase - donor_wheelbase);
-    pack.report.notes.push(format!(
-        "wheelbase {wheelbase:.3} m (baseline {donor_wheelbase:.3}): the front axle moves {dy:+.3} m in y"
-    ));
     let front_weight = match car.cg {
         Some(cg) if wheelbase > 0.0 => cg[0] / wheelbase,
         _ => {
@@ -1193,6 +1197,73 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             }
         }
     }
+    // A kept axle is moved as a whole (its body points and top mounts together, so its linkage keeps its shape): the front
+    // along the car so the hubs at rest stand the core's wheelbase apart (the keys' own `y` distance, `donor_wheelbase`,
+    // is not it: the joints are not at the hubs), and each wheel across to the core's track. The hubs are posed as the
+    // physics rests them (`vecPosOffset_NGP` is not read).
+    let (tarmac, setup, opts) = (pack.lsp("tarmac.lsp")?, pack.lsp("setups/d_tarmac.lsp")?, pack.lsp("r_tarmac.lsp")?);
+    let hub = |i: usize| -> Result<V3, String> {
+        Ok(match (&axles[i / 2], kept[i]) {
+            (Some(pair), _) => pose(&pair[i % 2], pair[i % 2].static_travel, 0.0).wheel_centre,
+            (None, rest) => {
+                let mut g = from_pack(&tarmac, &setup, &opts, i)?;
+                let (travel, inclination) =
+                    rest.map_or((params.static_travel, g.wheel_axis_inclination), |k| (k.0, k.1));
+                g.wheel_axis_inclination = inclination;
+                pose(&g, travel, 0.0).wheel_centre
+            }
+        })
+    };
+    let (mut dy, mut dx) = (0.0, [0.0; 4]);
+    if axles[0].is_none() {
+        dy = match (hub(0), hub(2)) {
+            (Ok(front), Ok(rear)) => -(wheelbase - (rear[1] - front[1])),
+            _ => -(wheelbase - donor_wheelbase),
+        };
+        pack.report.notes.push(format!(
+            "wheelbase {wheelbase:.3} m (baseline's keys {donor_wheelbase:.3}): the front axle moves {dy:+.3} m in y so the hubs at rest stand {wheelbase:.3} m apart"
+        ));
+    }
+    for i in 0..4 {
+        if axles[i / 2].is_some() {
+            continue;
+        }
+        let Some(track) = car.axle_geometry[i / 2].track else { continue };
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        match hub(i) {
+            Ok(h) => dx[i] = side * track / 2.0 - h[0],
+            Err(e) => pack.report.notes.push(format!("wheel {i}'s track left as the baseline's: {e}")),
+        }
+    }
+    if dx.iter().any(|d| *d != 0.0) {
+        pack.report.notes.push(format!(
+            "kept axles move across to the core's track: {:+.3} {:+.3} {:+.3} {:+.3} m",
+            dx[0], dx[1], dx[2], dx[3]
+        ));
+    }
+    // The centre of gravity's height: NGP's key is in the vehicle frame, whose origin the strut run puts a ride height
+    // over the ground, so the core's ground-referenced height is the key less where the ground is at the CG's place.
+    // The ground is at `ground_z` under a generated axle, and a loaded tyre radius under a kept axle's rest hub.
+    let ground_z = |a: usize| -> Option<f64> {
+        if axles[a].is_some() {
+            return Some(params.ground_z);
+        }
+        let tyre = &car.tyres[a];
+        let (radius, k) = (tyre.radius.or(car.tyre_radius)?, tyre.vertical_stiffness?);
+        let share = if a == 0 { front_weight } else { 1.0 - front_weight };
+        Some(hub(2 * a).ok()?[2] - (radius - mass * 9.81 * share / 2.0 / k))
+    };
+    let cg_z = match (car.cg, ground_z(0).zip(ground_z(1))) {
+        (Some(cg), Some((front, rear))) if wheelbase > 0.0 => {
+            let z = cg[2] + rear + (front - rear) * cg[0] / wheelbase;
+            pack.report.notes.push(format!("centre of gravity {:.4} m over the ground: the key's z is {z:.4}", cg[2]));
+            Some(z)
+        }
+        _ => {
+            pack.report.notes.push("centre of gravity height left as the reference's (no height, tyre radius or vertical stiffness in the core)".into());
+            None
+        }
+    };
     // Wheel angle per metre of rack (left wheel) sets the rack's travel per turn: the lock's wheel angle over the gain.
     let rack_ratio = axles[0].as_ref().zip(car.steering.ratio).map(|([l, _], ratio)| {
         let gain = steering_gain(l);
@@ -1235,7 +1306,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
         if let Some(cg_y) = cg_y {
             e.set_ref(&["CAR_BODY"], "vecCenterOfGravity", &{
                 let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
-                format!("{} {} {}", n(x), n(cg_y), n(z))
+                format!("{} {} {}", n(x), n(cg_y), n(cg_z.unwrap_or(z)))
             })?;
         }
         e.num(&["CAR_ROOT"], "InverseMass", inv_mass)?;
@@ -1317,7 +1388,11 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             if let Some(cg_y) = cg_y {
                 if e.lsp.has_block(&["CAR_BODY"]) {
                     let [x, _, z] = e.vec3(&["CAR_BODY"], "vecCenterOfGravity")?;
-                    e.set_ref(&["CAR_BODY"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+                    e.set_ref(
+                        &["CAR_BODY"],
+                        "vecCenterOfGravity",
+                        &format!("{} {} {}", n(x), n(cg_y), n(cg_z.unwrap_or(z))),
+                    )?;
                 }
             }
             if e.lsp.get(&["CAR_ROOT"], "CarId").is_ok() {
@@ -1344,9 +1419,9 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     e.num(&p, "StrutDimZ", g.strut_dim_z)?;
                     e.set(&p, "WishboneSign", &format!("{:+}", g.wishbone_sign))?;
                     e.set(&p, "SteeringSign", &format!("{:+}", g.steering_sign))?;
-                } else if front {
+                } else {
                     for key in ["vecDriveAxleJointPos_VF", "vecJointMount_VF", "vecSteeringMount_VF"] {
-                        e.shift_y(&[wheel], key, dy)?;
+                        e.shift(&[wheel], key, [dx[i], if front { dy } else { 0.0 }])?;
                     }
                 }
                 let tyre = &car.tyres[a];
@@ -1407,7 +1482,11 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
         pack.edit(&format!("r_{s}.lsp"), |e| {
             if let Some(cg_y) = cg_y {
                 let [x, _, z] = e.vec3(&["CarOptions"], "vecCenterOfGravity")?;
-                e.set_ref(&["CarOptions"], "vecCenterOfGravity", &format!("{} {} {}", n(x), n(cg_y), n(z)))?;
+                e.set_ref(
+                    &["CarOptions"],
+                    "vecCenterOfGravity",
+                    &format!("{} {} {}", n(x), n(cg_y), n(cg_z.unwrap_or(z))),
+                )?;
             }
             e.num(&["CarOptions"], "InverseMass", inv_mass)?;
             if let Some(t) = steer_turns {
@@ -1445,13 +1524,13 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     e.num_ref(&[option], "SteeringRodMax", rod + 0.01)?;
                     e.num_ref(&[option], "WheelAxisInclMin", incl - 0.15)?;
                     e.num_ref(&[option], "WheelAxisInclMax", incl + 0.15)?;
-                    if i < 2 {
-                        // The front moved with the wheelbase: its top mounts move with the joints.
-                        for k in 0..8 {
-                            let key = format!("vecTopMount{k:02}");
-                            if e.vec3(&[option], &key).is_ok() {
-                                e.shift_y(&[option], &key, dy)?;
-                            }
+                }
+                if axles[i / 2].is_none() {
+                    // A kept axle moved: its top mounts move with the joints.
+                    for k in 0..8 {
+                        let key = format!("vecTopMount{k:02}");
+                        if e.vec3(&[option], &key).is_ok() {
+                            e.shift(&[option], &key, [dx[i], if i < 2 { dy } else { 0.0 }])?;
                         }
                     }
                 }
