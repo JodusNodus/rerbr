@@ -227,7 +227,7 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
     }
 
     fn state_rotation(&mut self, state: u32) -> Result<u32, HostUnavailable> {
-        if crate::exe_view::slot(self.ctx.mem.u32(state), 0x44) != rigid_body::VF17X {
+        if crate::exe_view::slot(state_vtable(self.ctx.host, &self.ctx.mem, state), 0x44) != rigid_body::VF17X {
             return Err(HostUnavailable);
         }
         rigid_body::vf17x_at(self.ctx.host, &mut self.ctx.mem, state);
@@ -235,12 +235,24 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
     }
 }
 
+/// The vtable word of the wheel state at `state` (`wheel + STATE`): the captured pointer word where the
+/// host holds the car, else the image's.
+fn state_vtable(host: &dyn Host, mem: &Mem, state: u32) -> u32 {
+    let wheel = state.wrapping_sub(layout::STATE);
+    host.typed()
+        .car
+        .wheels
+        .pointers_of(wheel)
+        .map(|p| p.state_vtable)
+        .unwrap_or_else(|| mem.u32(state))
+}
+
 /// `M3B5B0` (0x53b5b0): `CSolid::Vf40` on `wheel`, then `Vf17x` on the wheel state at `+STATE`.
 pub(crate) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let state = wheel + layout::STATE;
     assert_eq!(
-        crate::exe_view::slot(mem.u32(state), 0x44),
+        crate::exe_view::slot(state_vtable(host, mem, state), 0x44),
         rigid_body::VF17X,
         "the wheel state's slot 17 is not Vf17x"
     );

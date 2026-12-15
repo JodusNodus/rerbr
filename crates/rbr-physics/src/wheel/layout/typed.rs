@@ -261,6 +261,8 @@ pub struct WheelPointers {
     pub damage: u32,
     pub tyre_def: u32,
     pub index: u32,
+    /// The state object's vtable word (`+0x3d0`): the refresh checks its slot 0x44.
+    pub state_vtable: u32,
 }
 
 impl WheelPointers {
@@ -273,6 +275,7 @@ impl WheelPointers {
             damage: word(DAMAGE),
             tyre_def: word(TYRE_DEF),
             index: word(WHEEL_INDEX),
+            state_vtable: word(crate::wheel::layout::STATE),
         }
     }
 }
