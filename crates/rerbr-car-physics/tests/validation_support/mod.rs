@@ -1,0 +1,204 @@
+//! What the validation tests share (`notes/physical-car-validation.md`): the Golf spec, its parameters as the
+//! theory needs them (wheel rates, tyre rate, axle loads), read from the spec and the tyre, never from the car's
+//! results, and a few drivers on the flat plane.
+#![allow(dead_code)]
+
+use glam::Vec3;
+use rbr_car_spec::car::Car as SpecCar;
+use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::support::{placed_pose, FlatPlane};
+use rerbr_car_physics::{BuildOptions, Car};
+
+pub const G: f64 = 9.80665;
+pub const DT: f32 = 0.007;
+
+pub fn golf_spec() -> SpecCar {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
+    SpecCar::read(&path).expect("the Golf spec reads")
+}
+
+/// The tarmac variant resolved, as the build resolves it.
+pub fn golf_resolved() -> SpecCar {
+    resolve(golf_spec())
+}
+
+fn resolve(spec: SpecCar) -> SpecCar {
+    let variant = spec.variant_for("tarmac").expect("tarmac variant").to_owned();
+    spec.resolve(Some(&variant), Some(&format!("default-{variant}"))).expect("resolves")
+}
+
+pub fn golf() -> Car {
+    rerbr_car_physics::build(&golf_spec()).expect("builds")
+}
+
+/// The Golf spec with every damper scaled (the variant's setup patches are applied by the build, so the scale goes
+/// on the resolved corners and the build runs without variants).
+pub fn golf_damped(scale: f64) -> (SpecCar, Car) {
+    let mut spec = golf_resolved();
+    for c in &mut spec.corners {
+        for d in [&mut c.bump_damping, &mut c.rebound_damping, &mut c.fast_bump_damping] {
+            *d = d.map(|v| v * scale);
+        }
+    }
+    let car =
+        rerbr_car_physics::build_with(&spec, BuildOptions { variant: None, setup: None, ..BuildOptions::default() });
+    (spec, car.expect("builds"))
+}
+
+pub fn golf_with(options: BuildOptions) -> Car {
+    rerbr_car_physics::build_with(&golf_spec(), options).expect("builds")
+}
+
+/// The theory's inputs for the Golf, from the spec and the tyre's own vertical curve.
+pub struct Params {
+    pub mass: f64,
+    /// Distances from the CG to the front and rear axle, m.
+    pub a: f64,
+    pub b: f64,
+    pub wheelbase: f64,
+    pub cg_height: f64,
+    /// Tracks, m (front, rear), from the hubs at init.
+    pub track: [f64; 2],
+    /// Inertias about the CG: roll, pitch, yaw.
+    pub inertia: [f64; 3],
+    /// Wheel rates (spring seen at the wheel, N/m) per corner, `k / j_z^2`.
+    pub wheel_rate: [f64; 4],
+    /// Anti-roll bar (and twist beam) rate seen at the wheel, N/m, per axle.
+    pub bar_rate: [f64; 2],
+    /// Damping seen at the wheel, N s/m, `c / j_z^2`, bump and rebound per corner.
+    pub damp_bump: [f64; 4],
+    pub damp_rebound: [f64; 4],
+    /// The tyre's vertical rate at the static load, N/m.
+    pub tyre_rate: [f64; 4],
+}
+
+/// The theory's inputs; the motion ratios are read at the ride height the car settles to (the rear arm's changes with
+/// travel), the rest from the spec.
+pub fn params(car: &mut Car) -> Params {
+    params_of(car, golf_resolved())
+}
+
+pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
+    rest(car, 2.0);
+    let q: [f32; 4] = std::array::from_fn(|i| car.wheels()[i].pose.strut_travel);
+    let cg = spec.cg.unwrap();
+    let l = spec.wheelbase.unwrap();
+    let jz: [f64; 4] =
+        std::array::from_fn(|i| f64::from(car.kinematics(i).at(q[i], if i < 2 { 0.0 } else { q[i ^ 1] }).j.z));
+    let k = |i: usize| spec.corners[i].spring_rate.unwrap();
+    let wheel_rate = std::array::from_fn(|i| k(i) / (jz[i] * jz[i]));
+    let damp_bump = std::array::from_fn(|i| spec.corners[i].bump_damping.unwrap() / (jz[i] * jz[i]));
+    let damp_rebound = std::array::from_fn(|i| spec.corners[i].rebound_damping.unwrap() / (jz[i] * jz[i]));
+    let track = |a: usize| {
+        let (l, r) =
+            (car.kinematics(2 * a).at(q[2 * a], q[2 * a + 1]), car.kinematics(2 * a + 1).at(q[2 * a + 1], q[2 * a]));
+        f64::from((l.centre.y - r.centre.y).abs())
+    };
+    let track = [track(0), track(1)];
+    // The bar at the wheel: `r / j^2` for the bar, `K_t / t^2` for a twist beam (build.rs states both).
+    let bar_rate = std::array::from_fn(|a| {
+        let bar = spec.axles[a].anti_roll_bar.unwrap_or(0.0) / (jz[2 * a] * jz[2 * a]);
+        let beam = spec.axle_geometry[a].beam_torsional_stiffness.map_or(0.0, |kt| kt / (track[a] * track[a]));
+        bar + beam
+    });
+    // The tyre's rate at the static wheel load, from its own loaded-radius curve (central difference).
+    let tyres = rerbr_car_physics::default_tyres();
+    let radius = spec.tyres[0].radius.unwrap() as f32;
+    let weight = spec.mass.unwrap() * G;
+    let static_load = [0.3118, 0.3118, 0.1882, 0.1882].map(|s| (s * weight) as f32);
+    let tyre_rate = std::array::from_fn(|i| {
+        let (lo, hi) = (static_load[i] * 0.9, static_load[i] * 1.1);
+        f64::from(hi - lo) / f64::from(tyres[i].loaded_radius(lo, radius) - tyres[i].loaded_radius(hi, radius))
+    });
+    Params {
+        mass: spec.mass.unwrap(),
+        a: l - cg[0],
+        b: cg[0],
+        wheelbase: l,
+        cg_height: cg[2],
+        track,
+        inertia: spec.inertia.unwrap(),
+        wheel_rate,
+        bar_rate,
+        damp_bump,
+        damp_rebound,
+        tyre_rate,
+    }
+}
+
+/// Place the car on the plane at rest and settle `seconds`.
+pub fn rest(car: &mut Car, seconds: f32) {
+    car.place(placed_pose(car));
+    for _ in 0..(seconds / DT) as usize {
+        car.step(DT, &CarControl::default(), &mut FlatPlane);
+    }
+}
+
+/// The car's heading (yaw, rad, positive left) and the world position of the CG.
+pub fn cg_world(car: &Car) -> Vec3 {
+    Vec3::from_array(car.pose().to_world(car.body().cg))
+}
+
+/// The body's pitch (nose-down positive) and roll (right-side-down positive), rad, from the pose's axes.
+pub fn attitude(car: &Car) -> (f64, f64) {
+    let p = car.pose();
+    let fwd = Vec3::from_array(p.forward());
+    let left = Vec3::from_array(p.rotate([1.0, 0.0, 0.0]));
+    // The nose points along `fwd`: it dips when fwd.z < 0; the left side rises when left.z > 0 (right side down).
+    (f64::from(-fwd.z).asin(), f64::from(left.z).asin())
+}
+
+/// The ride rate at wheel `i`: the wheel's spring and the tyre in series, N/m.
+pub fn ride_rate(p: &Params, i: usize) -> f64 {
+    p.wheel_rate[i] * p.tyre_rate[i] / (p.wheel_rate[i] + p.tyre_rate[i])
+}
+
+use rerbr_tyre_model::wheel::{Input, Surface};
+
+/// The flat plane's dry tarmac as the tyre sees it.
+pub fn plane_surface() -> Surface {
+    Surface {
+        class: [rerbr_car_physics::defaults::PLANE_TAG; 2],
+        blend: 0.0,
+        friction_static: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
+        // The car passes the static level as both (car.rs `step`: the brush's own sliding friction is fitted to locked-wheel data).
+        friction_kinetic: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
+        wetness: 0.0,
+        soil_depth: 0.0,
+    }
+}
+
+/// The steady force of a default tyre rolling at `speed` m/s under `load` N with slip angle `alpha` rad (sliding to the
+/// left for positive) and longitudinal slip ratio `kappa` (positive driving), after its carcass has settled:
+/// `(forward, left, moment_up)`, the car's signs.
+pub fn tyre_steady(speed: f32, load: f32, alpha: f32, kappa: f32) -> (f32, f32, f32) {
+    let mut tyre = rerbr_car_physics::default_tyres().into_iter().next().unwrap();
+    let radius = 0.2975f32;
+    let mut f = Default::default();
+    for _ in 0..600 {
+        // The tyre's slip reads the rim speed as `spin * radius` (the unloaded radius it is given).
+        let x = Input {
+            dt: DT,
+            load,
+            v_forward: speed,
+            v_left: speed * alpha.tan(),
+            spin: speed * (1.0 + kappa) / radius,
+            radius,
+            width: 0.21,
+            camber_sin: 0.0,
+            surface: plane_surface(),
+        };
+        f = tyre.contact(&x);
+    }
+    (f.forward, f.left, f.moment_up)
+}
+
+/// The roll stiffness of an axle, N m/rad: spring and bar at the wheel in parallel, the tyre in series, `t^2/2` of
+/// the wheel's rate with the bar's differential counted twice (Gillespie 8.x, Milliken 18).
+pub fn roll_stiffness(p: &Params, axle: usize) -> f64 {
+    let (i, kb) = (2 * axle, p.bar_rate[axle]);
+    let kt = p.tyre_rate[i];
+    let k = p.wheel_rate[i] + 2.0 * kb;
+    let eff = k * kt / (k + kt);
+    0.5 * eff * p.track[axle] * p.track[axle]
+}
