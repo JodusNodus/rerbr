@@ -24,7 +24,7 @@ pub fn at_model_idle(t: Tuning) -> Tuning {
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each notifying `on_direct` so the runner counts it as a run. The light
-/// setters run on the image (their words are no typed state's), the slip query on the held unit with its getters here.
+/// setters run on the car's view (their words are the car state's), the slip query on the held unit with its getters here.
 struct VcuCallees<'a, F> {
     typed: &'a Typed,
     mem: Mem,
@@ -51,10 +51,10 @@ impl<F: FnMut()> VcuCallees<'_, F> {
             .with_damage(Some(&self.typed.damage_options)))
     }
 
-    fn lights<T>(&mut self, run: impl FnOnce(&mut Mem) -> T) -> T {
+    fn lights<T>(&mut self, run: impl FnOnce(&mut crate::car_body::layout::CarView) -> T) -> T {
         assert!(self.typed.car.vcu.is(self.scratch), "{HELD}");
         (self.on_direct)();
-        run(&mut self.mem)
+        run(&mut self.typed.car_view(&mut self.mem))
     }
 }
 

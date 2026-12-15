@@ -63,9 +63,11 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     if let Some((.., drag)) = model {
         o.drag_factor *= drag;
     }
-    m.set_f32(car + 0x4a4, o.speed_ratio_sq);
-    m.set_f32(car + 0x4a8, o.front_force);
-    m.set_f32(car + 0x4ac, o.rear_force);
+    host.typed()
+        .car
+        .own
+        .write(car, car_slot::aero, [o.speed_ratio_sq, o.front_force, o.rear_force])
+        .expect("the held car's downforce words");
     set_solid_word(host, m, car + 0x378, o.force_sum.to_bits());
     set_solid_word(host, m, car + 0x310, o.moment_sum.to_bits());
     host.typed().air.set_drag_factor(o.drag_factor);

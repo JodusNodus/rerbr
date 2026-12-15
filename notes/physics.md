@@ -205,10 +205,14 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it; nothing
   lowers at boot either: `UpdateMrr` runs on the held state). Under
   `poison`, `set_typed` (the end of boot) retires the ranges in the gate permanently: any image read or write of
-  them panics, between steps too, and the runs' poisoned clone carries them always. The one whole-span reader
-  (the frame record, `step::read::frame_bytes`, also the recording compare's words) reads its spans behind
-  the gate (`Runner::frame_record_image`, for that read only) and lays every retired subsystem's words over
-  them from the typed state (`image_words`/`state_image_words`, the same encoding as their lowers); the tyre
+  them panics, between steps too, and the runs' poisoned clone carries them always. The frame record
+  (`step::read::frame_bytes`, also the recording compare's words) is the boot's car and wheel spans
+  (`Typed::frame_boot`, taken once at `Typed::finish_boot`) with every typed home's words laid over
+  (`image_words`/`state_image_words`, the same encoding as their lowers); it never reads the live image. Under
+  `poison` each frame asserts that no step wrote a span word no home holds (`Typed::assert_frame_unwritten`; the
+  gate's poison drive runs it). The car's downforce, passenger, host, direction-back and light words
+  (`CarState::{aero, passenger_velocity, host_*, dir_back, brake_light, neutral_light}`, read by address through
+  `CarOwn::address_word`) and the engine state's `radiator_flow` and `cylinder_fired` are such words. The tyre
   lab's footprint capture (`tyre_probe_image`) is the other behind-the-gate exception: it lowers the tyres
   explicitly and records their whole footprints, typed values untouched. The drive's and engine's per-call
   image path (held `None`) remains for tests and unheld readers only; no step runs it.

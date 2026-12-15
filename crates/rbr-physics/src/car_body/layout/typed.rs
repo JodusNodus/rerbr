@@ -65,9 +65,13 @@ car_state! {
     pub struct CarState, size 0x1d60 {
         /// The entity sort key (`CCar::Get30`'s word at +0x30).
         sort_key @ 0x30: u32,
+        /// `CCar::Vf4xx`'s downforce outputs (+0x4a4): the speed ratio squared and the front and rear forces.
+        aero @ 0x4a4: [f32; 3],
         /// The passenger object's host and step-host pointers (+0x8b0 + 0x14/+0x40), constants the
         /// core store reads by address through this view.
         passenger_host @ 0x8c4: u32,
+        /// The passenger's velocity row (+0x8b0 + 0x30): the step's walk writes it, the spring and the pull read it.
+        passenger_velocity @ 0x8e0: Vec4,
         passenger_step_host @ 0x8f0: u32,
         /// The control update's step counter and, at its first four thousand-step marks, the timer word and the
         /// payload's steering.
@@ -113,6 +117,17 @@ car_state! {
         steer_target @ 0xb0c: f32,
         steer_target_rate_dirty @ 0xb18: u32,
         steer_target_rate @ 0xb1c: f32,
+        /// The light state's brake and neutral tweaks (`CCarLightSystem::CState` + 0x50 and + 0x60): dirty word, value.
+        brake_light_dirty @ 0x1428: u32,
+        brake_light @ 0x142c: u32,
+        neutral_light_dirty @ 0x1438: u32,
+        neutral_light @ 0x143c: u32,
+        /// The passenger host's spring rows (the host at +0x1450): the rate, its target (the pull's rate vector), the
+        /// offset and its target (the pull's offset vector).
+        host_rate @ 0x1470: Vec4,
+        host_rate_target @ 0x1490: Vec4,
+        host_offset @ 0x14c0: Vec4,
+        host_offset_target @ 0x14e0: Vec4,
         smoothed_vector @ 0x15d0: Vec4,
         respawn_countdown @ 0x15e4: f32,
         /// The speed sum's cell (dirty word then value).
@@ -123,6 +138,8 @@ car_state! {
         /// The speed before the update (+0x1600, `m_speedPre`): the hinged slip reads it through the
         /// car's held state (its state object's +0xc00), never the image's stale copy.
         speed_pre @ 0x1600: f32,
+        /// The direction opposite the velocity (+0x1610, `m_dirBack`): the hinged bodies copy it by its address.
+        dir_back @ 0x1610: Vec4,
         overload_flag @ 0x1668: u32,
         wall_penetration @ 0x166c: f32,
         override_timer @ 0x1670: f32,
@@ -162,7 +179,7 @@ const CELL_VALUES: [Slot<f32>; 14] = [
 ];
 
 /// The slots of the value cells' dirty words, typed like their values (a cell's real: header, dirty, value).
-const CELL_DIRTIES: [Slot<u32>; 14] = [
+const CELL_DIRTIES: [Slot<u32>; 16] = [
     slot::roll_bar_0_0_dirty,
     slot::roll_bar_0_1_dirty,
     slot::roll_bar_0_2_dirty,
@@ -177,6 +194,8 @@ const CELL_DIRTIES: [Slot<u32>; 14] = [
     slot::steer_target_dirty,
     slot::steer_target_rate_dirty,
     slot::speed_sum_dirty,
+    slot::brake_light_dirty,
+    slot::neutral_light_dirty,
 ];
 
 /// The typed slot of the cell dirty word at `offset` in the car, if it is one.
@@ -349,6 +368,32 @@ impl CarOwn {
         out
     }
 
+    /// The car's fields other homes read and write by address (the downforce words, the passenger's rows, the
+    /// direction back): the typed state's word at `at`.
+    pub fn address_word(&self, at: u32) -> Option<u32> {
+        let off = at.wrapping_sub(self.at);
+        Self::ADDRESSED.iter().any(|r| r.contains(&off)).then(|| self.state.borrow().word_of(off)).flatten()
+    }
+
+    /// Stores the word at `at` where [`CarOwn::address_word`] holds it; false elsewhere.
+    pub fn set_address_word(&self, at: u32, value: u32) -> bool {
+        let off = at.wrapping_sub(self.at);
+        Self::ADDRESSED.iter().any(|r| r.contains(&off)) && self.state.borrow_mut().set_word_of(off, value)
+    }
+
+    /// The offsets [`CarOwn::address_word`] serves.
+    const ADDRESSED: [Range<u32>; 9] = [
+        0x4a4..0x4b0,
+        0x8e0..0x8f0,
+        0x1428..0x1430,
+        0x1438..0x1440,
+        0x1470..0x1480,
+        0x1490..0x14a0,
+        0x14c0..0x14d0,
+        0x14e0..0x14f0,
+        0x1610..0x1620,
+    ];
+
     /// The field `slot` of the car at `car`, if it is this one.
     pub fn read<T>(&self, car: u32, slot: Slot<T>) -> Option<T> {
         (car == self.at).then(|| (slot.get)(&self.state.borrow()))
@@ -384,8 +429,21 @@ impl CarOwn {
             slot::passenger_host,
             slot::passenger_step_host,
             slot::damage_handler,
+            slot::brake_light,
+            slot::neutral_light,
         ]) {
             (s.set)(&mut state, mem.u32(self.at + s.at));
+        }
+        state.aero = Value::load(mem, self.at + slot::aero.at);
+        for s in [
+            slot::passenger_velocity,
+            slot::host_rate,
+            slot::host_rate_target,
+            slot::host_offset,
+            slot::host_offset_target,
+            slot::dir_back,
+        ] {
+            (s.set)(&mut state, Value::load(mem, self.at + s.at));
         }
     }
 
@@ -394,7 +452,23 @@ impl CarOwn {
     /// retired after boot, synced at `Typed::at_boot`.
     fn boot_synced(name: &str) -> bool {
         name.ends_with("_dirty")
-            || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key" | "damage_handler")
+            || matches!(
+                name,
+                "graph_2d"
+                    | "passenger_host"
+                    | "passenger_step_host"
+                    | "sort_key"
+                    | "damage_handler"
+                    | "brake_light"
+                    | "neutral_light"
+                    | "aero"
+                    | "passenger_velocity"
+                    | "host_rate"
+                    | "host_rate_target"
+                    | "host_offset"
+                    | "host_offset_target"
+                    | "dir_back"
+            )
     }
 
     /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).
@@ -540,7 +614,7 @@ impl<'a> CarView<'a> {
         match at.wrapping_sub(own.at) {
             0x8c4 => own.read(own.at, slot::passenger_host),
             0x8f0 => own.read(own.at, slot::passenger_step_host),
-            _ => None,
+            _ => own.address_word(at),
         }
     }
 
@@ -550,7 +624,7 @@ impl<'a> CarView<'a> {
         match at.wrapping_sub(own.at) {
             0x8c4 => (slot::passenger_host.set)(&mut own.state.borrow_mut(), value),
             0x8f0 => (slot::passenger_step_host.set)(&mut own.state.borrow_mut(), value),
-            _ => return false,
+            _ => return own.set_address_word(at, value),
         }
         true
     }
@@ -643,12 +717,13 @@ impl SolidWords for CarView<'_> {
         // word; the handler object's other words are its typed object's; the rest is the
         // entities' or the image's.
         self.handler_word(at)
+            .or_else(|| self.own.and_then(|own| own.address_word(at)))
             .unwrap_or_else(|| self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at)))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        if self.set_handler_word(at, value) {
+        if self.set_handler_word(at, value) || self.own.is_some_and(|own| own.set_address_word(at, value)) {
             return;
         }
         match self.entities {
@@ -825,7 +900,7 @@ mod tests {
             assert!(cell_value_slot(at + 0xc).is_some(), "{at:#x}");
         }
         // The pointers, the solid's words, the cells' headers and the parts are not owned.
-        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690].into_iter().chain([DIR_BACK]) {
+        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690].into_iter() {
             assert!(CarState::field_at(at).is_none(), "{at:#x}");
         }
     }

@@ -87,8 +87,8 @@ pub fn decode_time(mem: &mut Mem, this: u32, v: f64) {
 
 /// `E45PSmalls::M29E0` (0x5229e0, thiscall, `dt`): the spring of the three lanes. With `k = dt * -0.1`, each lane is
 /// `f = 900*(h8 - h16) + 30000*(h28 - h36) + 10*v`, `h8 += f*k`, `h28 += h8*dt` (the host's words `h[i]` at +4i).
-pub fn spring(mem: &mut Mem, this: u32, dt: f32) {
-    let host = layout::word(mem, this + HOST_AT);
+pub fn spring<S: crate::store::Raw + ?Sized>(mem: &mut S, this: u32, dt: f32) {
+    let host = mem.u32(this + HOST_AT);
     for lane in 0..3 {
         let rate_at = host + 4 * (8 + lane);
         let rate_target_at = host + 4 * (16 + lane);
@@ -96,14 +96,14 @@ pub fn spring(mem: &mut Mem, this: u32, dt: f32) {
         let offset_target_at = host + 4 * (36 + lane);
         let v = this + VELOCITY_AT + 4 * lane;
         let state = SpringLane {
-            rate: layout::f32(mem, rate_at),
-            rate_target: layout::f32(mem, rate_target_at),
-            offset: layout::f32(mem, offset_at),
-            offset_target: layout::f32(mem, offset_target_at),
+            rate: mem.f32(rate_at),
+            rate_target: mem.f32(rate_target_at),
+            offset: mem.f32(offset_at),
+            offset_target: mem.f32(offset_target_at),
         };
-        let (rate, offset) = spring_step(state, layout::f32(mem, v), dt);
-        layout::set_f32(mem, rate_at, rate);
-        layout::set_f32(mem, offset_at, offset);
+        let (rate, offset) = spring_step(state, mem.f32(v), dt);
+        mem.set_f32(rate_at, rate);
+        mem.set_f32(offset_at, offset);
     }
 }
 
