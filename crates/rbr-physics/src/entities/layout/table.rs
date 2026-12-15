@@ -1625,10 +1625,16 @@ impl Entities {
     /// The word at `at` as a step leaves it: a held word's typed state, else `mem`'s.
     #[inline]
     pub fn word(&self, mem: &Mem, at: u32) -> u32 {
-        self.read(at).unwrap_or_else(|| {
+        self.read(at).or_else(|| self.identity_word(at)).unwrap_or_else(|| {
             self.image_word(at, false);
             mem.u32(at)
         })
+    }
+
+    /// The root identity node's word at `at`, where `at` lies in it: the boot's, which no step writes.
+    fn identity_word(&self, at: u32) -> Option<u32> {
+        let k = at.wrapping_sub(self.identity_at);
+        (self.identity_at != 0 && k < 16 && k.is_multiple_of(4)).then(|| self.identity_words[(k / 4) as usize])
     }
 
     /// Stores the word at `at`: into the held word where one names it, else into `mem`.
