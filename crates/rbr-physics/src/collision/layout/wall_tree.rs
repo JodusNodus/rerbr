@@ -54,8 +54,8 @@ pub trait WallQueryHost {
 /// The call `CBrakeWall::VfF0` (0x4e3970) makes: the wall's slot 0xe8 (`VfE8`) with `(a, b, 0, out, 1)`, the four
 /// vectors it fills at `out` on a hit (eax non-zero). The implementation holds `VfF0`'s entry esp: in the original's
 /// `and esp, -0x10` frame `CE36SubBlock::Init` clears the block at +0x2c, then `VfE8` fills the vectors at +0xc.
-pub trait WallSegmentHost {
-    fn segment_hit(&mut self, wall: u32, a: u32, b: u32) -> Option<[Vec4; 4]>;
+pub trait WallSegmentHost<E = u32> {
+    fn segment_hit(&mut self, wall: u32, a: E, b: E) -> Option<[Vec4; 4]>;
 }
 
 /// The original's call out of `E34WallVf::Raycast` (0x4e4570): the penetration signal's emit (0x4e4490, thiscall on
@@ -68,6 +68,6 @@ pub trait RaycastCalls {
 
 /// The calls `CBrakeWall::VfE8` (0x4e3a10) makes: `E33Mat34::FetchX` (0x51b6c0) on each end point's matrix with the
 /// identity worker, the row it fetches. The implementation holds the segment test's entry esp.
-pub trait WallEndsHost {
-    fn fetch_x(&mut self, matrix: u32, worker: u32) -> Vec4;
+pub trait WallEndsHost<E = u32> {
+    fn fetch_x(&mut self, end: E, worker: u32) -> Vec4;
 }

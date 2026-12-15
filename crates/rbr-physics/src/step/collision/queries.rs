@@ -1,5 +1,6 @@
 //! The broad queries: `E36Collect` and the sphere/box tests, the rays and segment sweeps, the grid ops and samples.
 
+use crate::collision::grid_copy::GridCopy;
 use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost};
 use crate::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
 use crate::collision::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
@@ -373,6 +374,32 @@ impl GridOpsHost for GridOps<'_> {
     fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
         self.copy_blocks(a, src, o2, dst, n, true);
     }
+}
+
+/// `E37GridOps::M6610` as a value: the copy of the grid at `src` carried from `a`'s frame to `b`'s. The source's
+/// snapshot, its points carried (the second table's carry runs for its calls' sake: nothing reads its rows), the box
+/// rebuilt from the points. No source: the seeded grid. `None` for a source of a single point.
+pub(crate) fn copy_grid_value_at(host: &dyn Host, mem: &mut Mem, src: u32, a: u32, b: u32) -> Option<GridCopy> {
+    if src == 0 {
+        host.ran_direct();
+        return Some(GridCopy::empty());
+    }
+    let mut grid = super::on_grids(host, mem, &[src], |s| GridCopy::snapshot(&*s, src));
+    if grid.count == 1 {
+        return None;
+    }
+    let count = usize::from(grid.count);
+    if count == 0 {
+        return Some(grid);
+    }
+    assert!(count <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {count} exceed the buffer");
+    let (mut done, unread) = ([Vec4::default(); crate::step::entities::ROWS_BUF], [Vec4::default(); 30]);
+    let rows = grid.points;
+    crate::step::entities::copy_blocks(host, mem, a, &rows[..count], b, false, 0, &mut done[..count]);
+    grid.points[..count].copy_from_slice(&done[..count]);
+    crate::step::entities::copy_blocks(host, mem, a, &unread[..count], b, true, 0, &mut done[..count]);
+    grid.rebound();
+    Some(grid)
 }
 
 /// `E37GridOps::M6610` entered at `entry` with `(src, a, b)`, as the binding runs it: the grid, or `None` where the

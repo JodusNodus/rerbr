@@ -365,7 +365,13 @@ pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32;
 
 /// Slot 0xf0, the contact query: a brake wall's segment contact (`CBrakeWall::VfF0`); none for a dummy object or
 /// a mesh (`CEntity::VfF0`, 0). Bodies and the ground hold functions the step has no port of.
-pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, descs: [u32; 2]) -> Option<[Vec4; 2]> {
+pub fn contact_query(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    _sp: u32,
+    descs: [crate::collision::grid_copy::ContactEnd; 2],
+) -> Option<[Vec4; 2]> {
     host.ran_direct();
     match kind_at(host, mem, this) {
         Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, descs),

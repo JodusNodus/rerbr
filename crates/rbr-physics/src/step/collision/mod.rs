@@ -24,7 +24,7 @@ pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::{edge_edge_at, store_edge_hit};
 pub(crate) use queries::{
-    collect_at, copy_grid_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
+    collect_at, copy_grid_at, copy_grid_value_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at, sample_a_at, sample_b_at,
     segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
 };
 pub(crate) use solver::{
