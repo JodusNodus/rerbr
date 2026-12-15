@@ -43,11 +43,10 @@ crate::object! {
 crate::object! {
     /// The physics state's changing words (`CPhysics::CState`, the physics object's `+0x20`).
     pub struct StateObj, size 0x28 {
-        /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header and dirty word stay in the
-        /// image).
-        step_counter @ 0x18: u32,
-        /// The counter tweak's dirty word (the header at `+0x0c`, dirty at +8): set every substep.
+        /// The counter tweak's dirty word (the `CUnsigned` at `+0x0c`, dirty at +8): set every substep.
         step_dirty @ 0x14: u32,
+        /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header stays in the image).
+        step_counter @ 0x18: u32,
         /// The physics clock, s.
         elapsed @ 0x20: f64,
     }
@@ -543,7 +542,7 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_every_owned_byte() {
-        assert_eq!(round_trip(&image()), Ok(10 * 4 + 4 + 8 + 2 * 4));
+        assert_eq!(round_trip(&image()), Ok(10 * 4 + 2 * 4 + 8 + 2 * 4));
     }
 
     /// The view's fields are the held state's for the held objects, the image's for another, and stores go to the same.
