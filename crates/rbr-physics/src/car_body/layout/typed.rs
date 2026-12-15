@@ -67,22 +67,11 @@ car_state! {
         sort_key @ 0x30: u32,
         /// `CCar::Vf4xx`'s downforce outputs (+0x4a4): the speed ratio squared and the front and rear forces.
         aero @ 0x4a4: [f32; 3],
-        /// The passenger's velocity row (+0x8b0 + 0x30): the step's walk writes it, the spring and the pull read it.
-        passenger_velocity @ 0x8e0: Vec4,
-        /// The passenger host's spring rows (the host at +0x1450): the rate, its target (the pull's rate vector), the
-        /// offset and its target (the pull's offset vector).
-        host_rate @ 0x1470: Vec4,
-        host_rate_target @ 0x1490: Vec4,
-        host_offset @ 0x14c0: Vec4,
-        host_offset_target @ 0x14e0: Vec4,
-        /// The light state's brake and neutral tweaks (`CCarLightSystem::CState` + 0x50 and + 0x60): dirty word, value.
-        brake_light_dirty @ 0x1428: u32,
-        brake_light @ 0x142c: u32,
-        neutral_light_dirty @ 0x1438: u32,
-        neutral_light @ 0x143c: u32,
         /// The passenger object's host and step-host pointers (+0x8b0 + 0x14/+0x40), constants the
         /// core store reads by address through this view.
         passenger_host @ 0x8c4: u32,
+        /// The passenger's velocity row (+0x8b0 + 0x30): the step's walk writes it, the spring and the pull read it.
+        passenger_velocity @ 0x8e0: Vec4,
         passenger_step_host @ 0x8f0: u32,
         /// The control update's step counter and, at its first four thousand-step marks, the timer word and the
         /// payload's steering.
@@ -128,6 +117,17 @@ car_state! {
         steer_target @ 0xb0c: f32,
         steer_target_rate_dirty @ 0xb18: u32,
         steer_target_rate @ 0xb1c: f32,
+        /// The light state's brake and neutral tweaks (`CCarLightSystem::CState` + 0x50 and + 0x60): dirty word, value.
+        brake_light_dirty @ 0x1428: u32,
+        brake_light @ 0x142c: u32,
+        neutral_light_dirty @ 0x1438: u32,
+        neutral_light @ 0x143c: u32,
+        /// The passenger host's spring rows (the host at +0x1450): the rate, its target (the pull's rate vector), the
+        /// offset and its target (the pull's offset vector).
+        host_rate @ 0x1470: Vec4,
+        host_rate_target @ 0x1490: Vec4,
+        host_offset @ 0x14c0: Vec4,
+        host_offset_target @ 0x14e0: Vec4,
         smoothed_vector @ 0x15d0: Vec4,
         respawn_countdown @ 0x15e4: f32,
         /// The speed sum's cell (dirty word then value).

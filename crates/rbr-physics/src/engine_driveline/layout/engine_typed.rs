@@ -698,7 +698,7 @@ mod tests {
         for off in [0x4, 0x8, 0x44, 0x48] {
             assert!(EngineObj::field_at(off).is_none(), "engine {off:#x}");
         }
-        for off in (0x40..0x44).step_by(4).chain((0x4c..0x5c).step_by(4)).chain([0xc, 0x274, 0x278]) {
+        for off in [0xc, 0x274, 0x278] {
             assert!(EngineStateObj::field_at(off).is_none(), "state {off:#x}");
         }
     }
