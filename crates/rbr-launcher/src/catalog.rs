@@ -1721,10 +1721,10 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
 
-    /// A community stage with one broken variant offers the others' weathers, and is unavailable only when none work.
-    #[test]
-    fn a_broken_variant_hides_only_its_own_weathers() {
-        let root = std::env::temp_dir().join(format!("rbr-catalog-{}", std::process::id()));
+    /// A fresh RSF game folder `name` with one community stage in it, 777 "Test Stage" in two variants (`O` and `M`);
+    /// its stage folder.
+    fn rsf_folder_with_stage_777(name: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("rbr-catalog-{name}-{}", std::process::id()));
         let folder = root.join("Maps").join("777-Test Stage");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&folder).unwrap();
@@ -1740,6 +1740,30 @@ mod tests {
                 std::fs::write(folder.join(format!("track-777_{letter}.{ext}")), b"plain").unwrap();
             }
         }
+        (root, folder)
+    }
+
+    /// Setting the RSF folder again leaves the same stages; clearing it leaves the retail ones.
+    #[test]
+    fn set_community_stages_replaces_the_community_stages() {
+        let (root, _) = rsf_folder_with_stage_777("replace");
+        let mut catalog = Catalog::default();
+        catalog.maps.push(Map { number: 54, stages: Vec::new(), origin: Origin::Retail });
+        let numbers = |catalog: &Catalog| catalog.maps.iter().map(|m| m.number).collect::<Vec<_>>();
+        let rsf = [("RSF".to_owned(), root.clone())];
+        catalog.set_community_stages(&rsf);
+        assert_eq!(numbers(&catalog), [54, 777]);
+        catalog.set_community_stages(&rsf);
+        assert_eq!(numbers(&catalog), [54, 777]);
+        catalog.set_community_stages(&[]);
+        assert_eq!(numbers(&catalog), [54]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A community stage with one broken variant offers the others' weathers, and is unavailable only when none work.
+    #[test]
+    fn a_broken_variant_hides_only_its_own_weathers() {
+        let (root, folder) = rsf_folder_with_stage_777("broken");
         let mut catalog = Catalog::default();
         let base = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
         let check = |catalog: &mut Catalog| {
@@ -1765,24 +1789,5 @@ mod tests {
         std::fs::write(folder.join("track-777_M.col"), [1u8, 0xa0, 0, 0, 9]).unwrap();
         assert!(check(&mut catalog).0.is_err());
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Setting the RSF folder again leaves the same stages; clearing it leaves the retail ones.
-    #[test]
-    fn set_community_stages_replaces_the_community_stages() {
-        let (Some(install), Some(rsf)) = (std::env::var_os("RBR_DATA"), std::env::var("RBR_RSF").ok()) else {
-            eprintln!("skipping: RBR_DATA or RBR_RSF not set");
-            return;
-        };
-        let mut catalog = Catalog::scan(Path::new(&install)).unwrap();
-        let retail = catalog.maps.len();
-        let rsf = [("RSF".to_owned(), PathBuf::from(&rsf))];
-        catalog.set_community_stages(&rsf);
-        let with_rsf = catalog.maps.len();
-        assert!(with_rsf > retail, "no RSF stages in {rsf:?}");
-        catalog.set_community_stages(&rsf);
-        assert_eq!(catalog.maps.len(), with_rsf);
-        catalog.set_community_stages(&[]);
-        assert_eq!(catalog.maps.len(), retail);
     }
 }
