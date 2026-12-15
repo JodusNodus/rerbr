@@ -6,6 +6,7 @@ mod common;
 use rbr_physics::collision::brake_wall::{box_too_wide, corners_box};
 use rbr_physics::collision::cells::{half_extent, point_bounds};
 use rbr_physics::collision::contact_solver::earlier_fraction;
+use rbr_physics::collision::grid_copy::ContactEnd;
 use rbr_physics::collision::layout;
 use rbr_physics::collision::layout::wall_tree::WallQueryHost;
 use rbr_physics::math::vec::Vec4;
@@ -51,8 +52,8 @@ impl WallQueryHost for Wall {
         self.log.push(("30", vec![wall]));
         0xf
     }
-    fn fetch_x(&mut self, corner: u32, frame: u32) -> Vec4 {
-        self.log.push(("fetch", vec![corner, frame]));
+    fn fetch_x(&mut self, corner: ContactEnd, frame: u32) -> Vec4 {
+        self.log.push(("fetch", vec![corner.node, frame]));
         let [x, y] = self.corners.remove(0);
         v(x, y, 0.0, 0.0)
     }
@@ -66,7 +67,13 @@ impl WallQueryHost for Wall {
 fn query_wall_box(corners: Vec<[f32; 2]>, hits: u32) -> (u32, Log, [f32; 4]) {
     let mut mem = common::shared_mem();
     let mut host = Wall { corners, hits, bounds: [0.0; 4], log: Vec::new() };
-    let eax = layout::query_wall_box(&mut host, &mut mem, GRID, 0xa, 0xb);
+    let eax = layout::query_wall_box(
+        &mut host,
+        &mut mem,
+        GRID,
+        ContactEnd { point: v(0.0, 0.0, 0.0, 0.0), node: 0xa },
+        ContactEnd { point: v(0.0, 0.0, 0.0, 0.0), node: 0xb },
+    );
     (eax, host.log, host.bounds)
 }
 

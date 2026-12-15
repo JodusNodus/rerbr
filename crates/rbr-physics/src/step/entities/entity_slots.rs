@@ -54,9 +54,9 @@ struct DummyCallsAt<'a> {
 }
 
 impl DummyCalls for DummyCallsAt<'_> {
-    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
-        [(a, self.scratch + 0x1c), (b, self.scratch + 0xc)].map(|(this, out)| {
-            let done = crate::step::entities::fetch_x(self.host, &mut self.mem, this, arg, out);
+    fn origins(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2] {
+        [(a, self.scratch + 0x1c), (b, self.scratch + 0xc)].map(|(end, out)| {
+            let done = crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, arg, out);
             Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }
@@ -68,7 +68,14 @@ impl DummyCalls for DummyCallsAt<'_> {
 
 /// `CDummyObject::VfCC` (0x6009b0) on `dummy` entered at `entry` with `(a, b)`: the overlap of the dummy's box with
 /// the span of the two origins. Returns 0 on every path.
-pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
+pub(crate) fn dummy_overlaps_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    dummy: u32,
+    entry: u32,
+    a: ContactEnd,
+    b: ContactEnd,
+) -> u32 {
     let scratch = aligned_frame(host.call_esp(entry)).wrapping_sub(0x3c);
     let mut calls = DummyCallsAt { host, mem: mem.clone(), scratch };
     if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(dummy) {

@@ -8,7 +8,7 @@
 use std::cell::Ref;
 use std::ops::Range;
 
-use crate::collision::grid_copy::{FramedGrid, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::entities::carry::{carry, carry_grid, Frames, Passage};
 use crate::entities::frame::Hook;
 use crate::entities::layout::Entities;
@@ -245,12 +245,8 @@ fn carried(
 /// `E33Mat34::FetchX` (thiscall on `matrix`, `(out, arg)`) done here when its walk is of a node and itself, as
 /// the probes' identity walks are: none of the call's words or its walk's is written and the matrix is copied;
 /// returns `out` (eax). `None` when the walk would run.
-pub(crate) fn fetch_x_direct(host: &dyn Host, mem: &mut Mem, matrix: u32, arg: u32) -> Option<Vec4> {
-    let t = mem.load_transform(matrix);
-    if t.node != arg {
-        return None;
-    }
-    Some(load_row(host, mem, t.matrix))
+pub(crate) fn fetch_x_direct(end: ContactEnd, arg: u32) -> Option<Vec4> {
+    (end.node == arg).then_some(end.point)
 }
 
 /// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`

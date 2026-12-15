@@ -506,8 +506,8 @@ pub fn overlaps_box(
     mem: &mut Mem,
     this: u32,
     sp: u32,
-    lo: u32,
-    hi: u32,
+    lo: ContactEnd,
+    hi: ContactEnd,
     last: &mut Option<crate::step::collision::VfCcCorners>,
 ) -> u32 {
     match kind_at(host, mem, this) {

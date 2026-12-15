@@ -1,5 +1,6 @@
 //! The collision body's grid calls and the grid bounds sync, generic over the store.
 
+use super::grid_copy::ContactEnd;
 use super::layout::body_hosts::{self as body_host, ClearGridHost, CornerHost};
 use super::overlap;
 use super::store::CollisionStore;
@@ -76,8 +77,8 @@ pub fn aabb_pretest<S: CollisionStore>(
     host: &mut impl CornerHost,
     store: &mut S,
     body: u32,
-    first: u32,
-    second: u32,
+    first: ContactEnd,
+    second: ContactEnd,
     scratch: u32,
 ) -> (u32, [Vec4; 2]) {
     let [first_at, second_at] = body_host::pretest_corners(scratch);

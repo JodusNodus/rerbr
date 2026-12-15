@@ -2,7 +2,7 @@
 //! edge-sweep words they read and write.
 
 use super::detector_hosts::{
-    CollisionRunHost, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost, L2CollHost, L2PenHost,
+    CollisionRunHost, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost, L2CollHost, L2Held, L2PenHost,
     PenCheckHost,
 };
 use super::entity_lists::EntityListStore;
@@ -10,7 +10,7 @@ use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::typed::CoreFields;
 use super::vectors::{set_vec4s, vec3s};
-use crate::collision::grid_copy::{FramedGrid, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::layout::CollisionView;
 use crate::collision::layout::Vec4Pair;
 use crate::math::vec::Vec3;
@@ -278,13 +278,16 @@ pub fn l1_collision_detect(store: &mut impl EntityListStore, host: &mut impl L1C
     }
     let grids = host.fill_grids(other);
     let (lo, hi) = host.entity_box(other);
-    host.build_l2(other, lo, hi, store.u32(this + 4), store.u32(this + 8));
+    host.build_l2(other, store.u32(this + 4), store.u32(this + 8));
+    let identity = crate::entities::layout::identity_root();
+    let held =
+        L2Held { grids, lo: ContactEnd { point: lo, node: identity }, hi: ContactEnd { point: hi, node: identity } };
     for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell != 0 {
-            host.notify_cell(cell, &grids);
+            host.notify_cell(cell, &held);
         }
     }
-    visit_walls(store, host, physics(store.mem()), &grids);
+    visit_walls(store, host, physics(store.mem()), &held);
     host.clear_grids();
 }
 
@@ -294,11 +297,11 @@ const VISIT_SKIP_FLAG: u8 = 0x40;
 /// `CPhysics::Visit470(detector)` (0x526390) on the physics at `this`, for the L1 collision detector's L2 detector
 /// (its one caller): the detector runs on each entity of the state's +0x470 list without the skip flag, and on its
 /// children.
-pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, grids: &[GridCopy; 2]) {
+pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, held: &L2Held) {
     let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
     while node != 0 {
         if (store.list_word(node + ENTITY_FLAGS_AT) as u8) & VISIT_SKIP_FLAG == 0 {
-            host.visit_l2(node, grids);
+            host.visit_l2(node, held);
         }
         node = store.list_word(node + STEP_NODE_NEXT_AT);
     }
@@ -358,7 +361,7 @@ pub fn l2_collision_detect(store: &mut impl CoreFields, host: &mut impl L2CollHo
         return;
     }
     let grid = host.entity_grid(other);
-    if host.grid_disabled(grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
+    if host.grid_disabled(grid) || host.overlaps(other) == 0 {
         return;
     }
     let grids = host.owner_grids(other);
