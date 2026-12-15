@@ -6,9 +6,9 @@
 //! ([`BootStore::add`]) and held here, not in the image's pages. The boot's memory routes the boot heap's range to it
 //! ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
 //! the pages', and an access across a block's edge panics (no per-word fallback). [`BootStore::freeze`] ends it at
-//! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): it copies its
-//! blocks into the pages, any later access to a block through the store panics, and the runner drops the route
-//! (`Runner::end_boot`), so the step reads the copies in the pages.
+//! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): any later
+//! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
+//! are not copied into the pages: their ranges are retired from the image, and a step reads the captures alone.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,15 +64,10 @@ impl BootStore {
         blocks[k].1.len() as u32
     }
 
-    /// Ends the store: its blocks are copied into the pages at their addresses, and from here on an access to one
-    /// through the store panics. The copies are read-only constants (a step never writes a definition word; the
-    /// typed state watches them, `Typed::boot_store`) for the step's readers that still take definition words from
-    /// the image. Until those read [`crate::store::defs::Defs`] alone, the words captured there are held twice,
-    /// in `Defs` and in the copies, as the same frozen values.
+    /// Ends the store: from here on an access to a block through the store panics. Nothing is copied into the
+    /// pages: the captures (`Defs`, the setup options, the owned homes) are the blocks' only copies, and
+    /// [`Typed::retired`](crate::store::typed::Typed::retired) retires their ranges from the image.
     pub fn freeze(&self) {
-        for (at, bytes) in self.blocks.read().unwrap().iter() {
-            self.pages.write(*at, bytes);
-        }
         self.frozen.store(true, Ordering::Relaxed);
     }
 
@@ -140,35 +135,6 @@ impl Backend for BootStore {
     }
 }
 
-/// The parts of `ranges` outside every range of `taken`, each named as its range, sorted and merged where they
-/// overlap.
-pub fn outside(ranges: Vec<(Range<u32>, String)>, taken: &[(Range<u32>, String)]) -> Vec<(Range<u32>, String)> {
-    let mut taken: Vec<_> = taken.iter().map(|(r, _)| r.clone()).collect();
-    taken.sort_unstable_by_key(|r| r.start);
-    let mut out = Vec::new();
-    for (range, name) in ranges {
-        let mut start = range.start;
-        for t in taken.iter().filter(|t| t.start < range.end && t.end > range.start) {
-            if t.start > start {
-                out.push((start..t.start, name.clone()));
-            }
-            start = start.max(t.end);
-        }
-        if start < range.end {
-            out.push((start..range.end, name));
-        }
-    }
-    out.sort_unstable_by_key(|(r, _)| r.start);
-    out.dedup_by(|b, a| {
-        let overlaps = b.0.start < a.0.end;
-        if overlaps {
-            a.0.end = a.0.end.max(b.0.end);
-        }
-        overlaps
-    });
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,14 +158,6 @@ mod tests {
         assert_eq!(mem.u32(0x1000_0004), 9);
         assert_eq!(mem.pages().unwrap().word(0x1000_0014), Some(0), "a block's word is not in the pages");
         assert_eq!(&store.block(0x1000_0010)[4..8], &7u32.to_le_bytes());
-    }
-
-    #[test]
-    fn outside_cuts_the_taken_ranges_out() {
-        let n = |r: Range<u32>| (r, String::new());
-        let got = outside(vec![n(0..100), n(200..300)], &[n(10..20), n(90..210), n(250..260)]);
-        let got: Vec<_> = got.into_iter().map(|(r, _)| r).collect();
-        assert_eq!(got, [0..10, 20..90, 210..250, 260..300]);
     }
 
     #[test]

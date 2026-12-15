@@ -35,9 +35,9 @@ pub struct Typed {
     /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
     /// the readers after the boot take its words from.
     pub setup_options: Blocks,
-    /// The frozen definition store's ranges (`store::boot_store`) outside every owned, retired and watched one: the
-    /// page copies of its blocks ([`BootStore::freeze`](crate::store::boot_store::BootStore::freeze)), constants a
-    /// step reads and never writes, so watched ([`Typed::watched`]).
+    /// The boot definition store's ranges (`store::boot_store`): retired from the image at the boot's end
+    /// ([`Typed::retired`]) and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the
+    /// owned homes are their only copies.
     pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
@@ -162,8 +162,8 @@ impl Typed {
     }
 
     /// The boot's typed state finished by NGP's init (`init`: the definitions and the setup options captured from
-    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here, its blocks
-    /// copied into the pages and the copies watched ([`Typed::boot_store`]).
+    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here
+    /// without copying its blocks into the pages; their ranges retire from the image ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
         let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup_options, store } = init;
         self.stage_blocks = stage_blocks;
@@ -292,8 +292,8 @@ impl Typed {
             .with_damage_handler(self.damage_handler.as_ref())
     }
 
-    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the rest of the
-    /// frozen definition store's page copies.
+    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the boot
+    /// definition store's ranges.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut watched = self.defs.watched();
         watched.extend(self.stage_blocks.watched());
