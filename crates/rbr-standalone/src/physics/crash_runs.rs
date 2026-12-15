@@ -370,8 +370,10 @@ pub fn crash(
                 // High over the ground (off a bank at speed); a fault only with energy gained, checked below.
                 Some(h) => out.highest = out.highest.max(cg.z - h.point[2]),
             }
-            // Through the ground for half a second (a corner dipping under a ridge's edge as it rolls over is not).
-            deep_for = if below > 1.0 { deep_for + 1 } else { 0 };
+            // Through the ground for half a second, with nothing under it (a corner dipping under a ridge's edge as
+            // it rolls over is not, nor a car on its wheels under a face with no underside: a canopy, a bridge).
+            let wheels_down = p.car.wheels().iter().any(|w| w.on_ground);
+            deep_for = if below > 1.0 && !wheels_down && c.count == 0 { deep_for + 1 } else { 0 };
             if deep_for >= 15 {
                 out.fault(format!("through the ground {below:.2} m at {t:.2} s"));
             }
@@ -427,8 +429,9 @@ pub fn crash(
                     }
                     out.engine_after_rest = p.car.drive().engine_speed;
                     out.up = pose.rotate([0.0, 0.0, 1.0])[2];
+                    // Held in the ground by the contacts (alone under a face, it stands under an overhang).
                     let resting = below_ground(&p.car, world, Some(&mut trace));
-                    if resting > 0.15 {
+                    if resting > 0.15 && c.count > 0 {
                         out.fault(format!("sunk {resting:.2} m"));
                     }
                 }
