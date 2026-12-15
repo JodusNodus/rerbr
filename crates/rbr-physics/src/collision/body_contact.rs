@@ -20,9 +20,10 @@ const ENTITY_SLOT_QUERY: u8 = 0x40;
 struct Held(Option<Vec4>);
 
 impl Held {
-    /// The slot at `at` with `xyz` written to its first three lanes.
-    fn set_xyz<S: CollisionStore>(&mut self, store: &S, at: u32, xyz: Vec3) -> Vec4 {
-        let w = self.0.map_or_else(|| store.f32(at + 12), |held| held.w);
+    /// The slot with `xyz` written to its first three lanes (lane w is `RESIDUE` until written: NaN-fill verdict,
+    /// notes/physics.md).
+    fn set_xyz(&mut self, xyz: Vec3) -> Vec4 {
+        let w = self.0.map_or(f32::from_bits(crate::step::RESIDUE), |held| held.w);
         let value = xyz.extend(w);
         self.0 = Some(value);
         value
@@ -170,9 +171,7 @@ fn point_contact<S: CollisionStore>(
     };
     let (mut hit, mut normal) = (first.point, first.normal);
     let at = if let Some(reverse) = edge_test(host, f, point, walk.from) {
-        let mid_at = f.at(GridWalkFrame::DESC_B);
-        let Some(probed) =
-            probe(host, store, f, walk, Mid::Point(mid_at), first.point, reverse.point, away, ContactKind::Point)
+        let Some(probed) = probe(host, f, walk, Mid::Point, first.point, reverse.point, away, ContactKind::Point)
         else {
             return 0;
         };
@@ -217,9 +216,7 @@ fn edge_contact<S: CollisionStore>(
         return 0;
     };
     let mid_at = f.at(GridWalkFrame::EDGE_MID);
-    let Some(probed) =
-        probe(host, store, f, walk, Mid::Edge(mid_at), forward.point, reverse.point, away, ContactKind::Edge)
-    else {
+    let Some(probed) = probe(host, f, walk, Mid::Edge, forward.point, reverse.point, away, ContactKind::Edge) else {
         return 0;
     };
     let span = host.sub(end, start);
@@ -250,8 +247,8 @@ fn edge_test(host: &mut impl GridContactHost, f: &GridWalkFrame, from: Vec4, to:
 /// The probe's midpoint slot: the point walk's (the second descriptor's) or the edge walk's, with its address.
 #[derive(Clone, Copy)]
 enum Mid {
-    Point(u32),
-    Edge(u32),
+    Point,
+    Edge,
 }
 
 /// A probe's hit, its normal (the probe direction with its plane offset through the hit) and the midpoint.
@@ -265,9 +262,8 @@ struct Probed {
 /// `mid + dir` back to `mid`. On a hit, the normal is the direction with its plane offset through the new hit. `None`
 /// when the probe misses.
 #[allow(clippy::too_many_arguments)]
-fn probe<S: CollisionStore>(
+fn probe(
     host: &mut impl GridContactHost,
-    store: &mut S,
     f: &GridWalkFrame,
     walk: &mut Walk,
     mid: Mid,
@@ -278,8 +274,8 @@ fn probe<S: CollisionStore>(
 ) -> Option<Probed> {
     let centre = collide_big::midpoint(hit.xyz(), reverse.xyz());
     let mid = match mid {
-        Mid::Point(at) => walk.point_mid.set_xyz(store, at, centre),
-        Mid::Edge(at) => walk.edge_mid.set_xyz(store, at, centre),
+        Mid::Point => walk.point_mid.set_xyz(centre),
+        Mid::Edge => walk.edge_mid.set_xyz(centre),
     };
     let direction = collide_big::probe_direction(centre, walk.back.xyz(), walk.from.xyz(), away, kind);
     // The direction's lane w (the stack's, scaled by the normalisation) is read by nothing: the add takes x, y and z.

@@ -3,7 +3,6 @@
 //! car's pose and velocities are their solids' words, held over a step.
 
 use super::hinge_state::HINGE_OWNER;
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::entities::{hinge_detach, hinge_impulse};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
@@ -134,7 +133,7 @@ pub trait PoseToWorldCalls {
 /// `CHingedRigidBody::SimDA60` (0x51da60): the body's position and orientation go to the world through its car, and the
 /// start pose takes them.
 pub fn pose_to_world<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl PoseToWorldCalls) {
-    let walker = mem.word(ROOT_IDENTITY);
+    let walker = crate::entities::layout::identity_root();
     let car = mem.word(this + HINGE_OWNER);
     let position = calls.compose_a(car, this + BODY_POSITION, walker);
     store4(mem, this + BODY_POSITION, position);

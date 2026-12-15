@@ -462,10 +462,13 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
                     z: f32::from_bits(d.half[2]),
                 };
                 let (low, high) = crate::entities::dummy::box_corners(c, h);
-                (low.extend(mem.f32(lo + 12)), high.extend(mem.f32(hi + 12)))
+                (low.extend(f32::from_bits(crate::step::RESIDUE)), high.extend(f32::from_bits(crate::step::RESIDUE)))
             } else {
                 crate::entities::layout::dummy_box(mem, this, lo, hi);
-                (Vec4::load(mem, lo), Vec4::load(mem, hi))
+                (
+                    Vec4::load(mem, lo).xyz().extend(f32::from_bits(crate::step::RESIDUE)),
+                    Vec4::load(mem, hi).xyz().extend(f32::from_bits(crate::step::RESIDUE)),
+                )
             }
         }
         Kind::World(World::Mesh) => {

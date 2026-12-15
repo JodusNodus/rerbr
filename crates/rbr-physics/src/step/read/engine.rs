@@ -9,7 +9,10 @@ fn engine_figures(runner: &Runner) -> crate::engine_driveline::layout::EngineFig
     // The definitions, the setup options and NGP's data: a step never writes them, so the unheld image holds them.
     let mem = runner.unheld_image();
     let ngp = crate::ngp::layout::car_init::Data { base: runner.ngp_base };
-    crate::engine_driveline::layout::engine_figures(mem, mem.u32(CAR_PTR), ngp)
+    let modes = runner
+        .with_held(|held| held.map(|t| t.ngp_engine.borrow().modes))
+        .unwrap_or_else(|| mem.u32(ngp.at(crate::engine_driveline::layout::NGP_ENGINE_MODES)));
+    crate::engine_driveline::layout::engine_figures(mem, mem.u32(CAR_PTR), modes)
 }
 
 /// NGP's engine torque curve knots (engine speed rad/s, torque as a fraction of the max) for the car. `None` unless

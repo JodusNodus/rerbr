@@ -71,12 +71,26 @@ pub struct Blocks(Vec<Block>);
 pub type DefBlocks = Blocks;
 
 impl Blocks {
-    /// Reads the `len` bytes at `at` (once; not at 0).
+    /// Reads the `len` bytes at `at` (once; not at 0). A range that overlaps blocks already held merges with them into
+    /// one block (the bytes read again whole), so no two blocks overlap.
     pub fn add(&mut self, mem: &Mem, at: u32, len: u32, name: &'static str) {
-        if at != 0 && len != 0 && !self.0.iter().any(|b| b.at == at) {
-            self.0.push(Block { at, name, bytes: mem.read(at, len as usize).into() });
-            self.0.sort_by_key(|b| b.at);
+        if at == 0 || len == 0 {
+            return;
         }
+        let (mut lo, mut hi) = (at, at + len);
+        let first = self.0.partition_point(|b| b.end() <= lo);
+        let mut last = first;
+        while self.0.get(last).is_some_and(|b| b.at < hi) {
+            lo = lo.min(self.0[last].at);
+            hi = hi.max(self.0[last].end());
+            last += 1;
+        }
+        let name = self.0.get(first).filter(|_| last > first).map_or(name, |b| b.name);
+        if last == first + 1 && (lo, hi) == (self.0[first].at, self.0[first].end()) {
+            return;
+        }
+        let block = Block { at: lo, name, bytes: mem.read(lo, (hi - lo) as usize).into() };
+        self.0.splice(first..last, [block]);
     }
 
     /// The `len` bytes at `at` where one block holds them whole; `None` where no block starts at or before

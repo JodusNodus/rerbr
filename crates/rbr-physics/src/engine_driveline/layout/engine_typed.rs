@@ -516,7 +516,9 @@ impl Raw for EngineView<'_> {
 
     #[inline(always)]
     fn set_u8(&mut self, at: u32, value: u8) {
-        match self.engine_word(at & !3) {
+        // The writable held words: the damage options' and the engine's (the definition is read only).
+        let held = self.damage.and_then(|d| d.borrow().word(at & !3)).or_else(|| self.engine_word(at & !3));
+        match held {
             Some(w) => {
                 let mut bytes = w.to_le_bytes();
                 bytes[(at & 3) as usize] = value;

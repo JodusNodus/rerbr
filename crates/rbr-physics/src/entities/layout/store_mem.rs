@@ -2,7 +2,7 @@
 //! frames and transforms, the dummy object, the exclusion sets and the car's body slots.
 
 use super::entity_slots::EXCL_SET;
-use super::frames::ROOT_IDENTITY;
+use super::frames::identity_root;
 use crate::entities::frame::EntityFrame;
 use crate::entities::ground::Contact;
 use crate::entities::store::EntityStore;
@@ -59,7 +59,7 @@ pub fn clear_solid_accumulators<W: SolidWords + ?Sized>(solids: &mut W, this: u3
 
 impl EntityStore for Mem {
     fn identity(&self) -> u32 {
-        self.u32(ROOT_IDENTITY)
+        identity_root()
     }
 
     fn walker_count(&self, walker: u32) -> u32 {

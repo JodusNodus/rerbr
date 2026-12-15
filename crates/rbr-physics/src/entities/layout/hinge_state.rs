@@ -1,7 +1,6 @@
 //! `CHingedRigidBody`'s words: the limit, slip, pivot, signal, solve, `SimDB40`/`SimD860`/`SimEFE0`/`SimD160`
 //! inputs and stores, the limit update, `SimF950` and the scratch of the hinge step in the original's frames.
 
-use super::frames::ROOT_IDENTITY;
 use super::table::EntityId;
 use crate::car_body;
 use crate::entities::hinge_axes::{self, AxesHandles};
@@ -379,7 +378,7 @@ impl HingeStore for SolidView<'_> {
             face_normal_bf: def + DEF_FACE_NORMAL_BF,
             car,
             state,
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             car_vector: state + STATE_VECTOR,
             position: vec3(self, this + HINGE_POSITION),
             composed_hinge_point: vec3(self, def + DEF_COMPOSED_HINGE_POINT),
@@ -399,7 +398,7 @@ impl HingeStore for SolidView<'_> {
         let def = self.word(this + HINGE_DEF);
         let car = owner_car(self, body);
         PivotInput {
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             car,
             car_acceleration_xy: [self.word(car + CAR_ACCELERATION), self.word(car + CAR_ACCELERATION + 4)],
             car_acceleration_z: f(self, car + CAR_ACCELERATION_Z),
@@ -468,7 +467,7 @@ impl HingeStore for SolidView<'_> {
         let def = self.word(this + HINGE_DEF);
         let held = hinged(self, body);
         OffsetInput {
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             car: owner_car(self, body),
             rotation_row: held.own(Hinged::rotation)[1],
             axes_rf: mat3(self, def + DEF_AXES_RF),
@@ -564,7 +563,7 @@ impl HingeStore for SolidView<'_> {
             car: owner_car(self, body),
             hinge_point_rf: def + DEF_HINGE_POINT_RF,
             hinge_axis_rf: def + DEF_HINGE_AXIS_RF,
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             transformed_hinge_point: this + HINGE_OFFSET,
             carried_hinge_axis: this + HINGE_CARRIED_AXIS,
             body: this,

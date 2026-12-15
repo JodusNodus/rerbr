@@ -86,7 +86,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
             let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
             playback.runner.with_held(|held| {
                 let typed = held.expect("boot installs the typed world");
-                check(playback.runner.image(), image.car, &typed.entities, &typed.car.collision, false);
+                check(&image.mem, image.car, &typed.entities, &typed.car.collision, false);
             });
         }
     });
@@ -112,21 +112,24 @@ fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
 
         let image_path = dir.join("held.image");
         crate::tyre_probe::write_image(&playback.runner, 9, &image_path).unwrap();
-        let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
-        let raw_probe_path = dir.join("image.probe");
-        let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
-        probe.dump(&image, 7).unwrap();
-        probe.dump(&image, 8).unwrap();
-        probe.dump(&image, 9).unwrap();
-        drop(probe);
-        let raw_image_path = dir.join("image.image");
-        crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
-        assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
-        assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
-        assert_eq!(
-            std::fs::read(image_path.with_extension("txt")).unwrap(),
-            std::fs::read(raw_image_path.with_extension("txt")).unwrap()
-        );
+        // Under poison the retired words are not in the image: a probe of the raw image has nothing to compare.
+        if !rbr_physics::mem::POISON {
+            let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
+            let raw_probe_path = dir.join("image.probe");
+            let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
+            probe.dump(&image, 7).unwrap();
+            probe.dump(&image, 8).unwrap();
+            probe.dump(&image, 9).unwrap();
+            drop(probe);
+            let raw_image_path = dir.join("image.image");
+            crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
+            assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
+            assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
+            assert_eq!(
+                std::fs::read(image_path.with_extension("txt")).unwrap(),
+                std::fs::read(raw_image_path.with_extension("txt")).unwrap()
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     });
 }

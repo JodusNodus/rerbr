@@ -68,7 +68,12 @@ pub fn manager(mem: &impl crate::store::Raw) -> u32 {
 /// out of range, and for a material whose flag byte has bit 0 clear. The manager's `Tag520940` is its only user of
 /// the flag byte.
 pub fn tag_entry<R: crate::store::Raw + ?Sized>(mem: &R, manager: u32, tag: u32) -> u32 {
-    if tag >= TAGS || (tag != 0 && layout::byte(mem, manager + tag * SIZE + FLAG_BYTE_AT) & 1 == 0) {
+    tag_entry_with(manager, tag, |at| layout::byte(mem, at))
+}
+
+/// [`tag_entry`] with the flag bytes from `byte` (the held stage blocks', where the image no longer has them).
+pub fn tag_entry_with(manager: u32, tag: u32, byte: impl Fn(u32) -> u8) -> u32 {
+    if tag >= TAGS || (tag != 0 && byte(manager + tag * SIZE + FLAG_BYTE_AT) & 1 == 0) {
         return entry(manager, 0);
     }
     entry(manager, tag)

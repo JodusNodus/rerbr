@@ -1,6 +1,5 @@
 //! `CGround::VfE8` (0x51c6f0) and `E33Mat34::CollideInit` (0x51bd30).
 
-use super::frames::ROOT_IDENTITY;
 use crate::collision::layout::EVENT_SIZE;
 use crate::entities::collide;
 use crate::entities::store::EntityStore;
@@ -159,7 +158,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
     if host.segment_gate(collide_host(mem), gate_a, gate_b) == 0 {
         return 0;
     }
-    let identity = mem.u32(ROOT_IDENTITY);
+    let identity = super::frames::identity_root();
     let transform = host.transform(body);
     let source = host.grid_source(body);
     host.build_grid(source, transform, identity);
@@ -214,7 +213,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
 /// allocation failed).
 fn report_contact(
     host: &mut impl CollideHost,
-    mem: &Mem,
+    _mem: &Mem,
     f: &CollideFrame,
     body: u32,
     at: u32,
@@ -224,21 +223,13 @@ fn report_contact(
     let s = f.s;
     let hit = f.at(CollideFrame::HIT);
     host.copy_from(s - 8, hit, f.at(CollideFrame::OUT));
-    compose_contact(host, mem, f, body, at, contact, kind)
+    compose_contact(host, f, body, at, contact, kind)
 }
 
-fn compose_contact(
-    host: &mut impl CollideHost,
-    mem: &Mem,
-    f: &CollideFrame,
-    body: u32,
-    at: u32,
-    contact: u32,
-    kind: u32,
-) -> u32 {
+fn compose_contact(host: &mut impl CollideHost, f: &CollideFrame, body: u32, at: u32, contact: u32, kind: u32) -> u32 {
     let s = f.s;
     let transform = host.transform(body);
-    host.compose(s - 0x10, mem.u32(ROOT_IDENTITY), at, transform, contact);
+    host.compose(s - 0x10, super::frames::identity_root(), at, transform, contact);
     let event = host.alloc_event(EVENT_SIZE);
     if event == 0 {
         return 0;
@@ -274,7 +265,7 @@ fn fallback_hit(
         store3(mem, point, moved);
     }
     store_query_words(mem, f);
-    let event = compose_contact(host, mem, f, body, point, point, collide::HIT_KIND);
+    let event = compose_contact(host, f, body, point, point, collide::HIT_KIND);
     host.report(sink, event);
 }
 
@@ -327,7 +318,7 @@ fn pair_hit(
             mem.set_f32(f.at(CollideFrame::PLANE) + 4 * k as u32, v);
         }
     }
-    let event = compose_contact(host, mem, f, body, contact, contact, collide::PAIR_HIT_KIND);
+    let event = compose_contact(host, f, body, contact, contact, collide::PAIR_HIT_KIND);
     let (b, h, a) = (load3(mem, second), load3(mem, hit), load3(mem, first));
     store3(mem, f.at(CollideFrame::TO_SECOND), std::array::from_fn(|k| b[k] - h[k]));
     store3(mem, f.at(CollideFrame::SPAN), std::array::from_fn(|k| b[k] - a[k]));

@@ -8,7 +8,6 @@
 //! the caller answers (`FrameWalk`, `FrameCompose`).
 
 use crate::car_body::store::CarStore;
-pub use crate::entities::layout::ROOT_IDENTITY as FRAME;
 use crate::math::vec::Vec3;
 
 /// Walks `a` against `b` on `entity` and returns the walked vector. The walk is the entities port's (`entities::walk`);
@@ -25,15 +24,15 @@ pub trait FrameCompose {
 }
 
 /// The world frame global, which the original asserts is set (it logs and traps when it is zero).
-fn frame<S: CarStore>(mem: &S) -> u32 {
-    let frame = mem.u32(FRAME);
+fn frame() -> u32 {
+    let frame = crate::entities::layout::identity_root();
     assert_ne!(frame, 0, "to_world: the world frame is unset (the original halts here)");
     frame
 }
 
 /// The car-frame vector `a` walked against the world frame; returns the walked vector. The walk is on the car.
-pub fn to_world<S: CarStore>(walk: &mut impl FrameWalk, mem: &S, car: u32, a: Vec3) -> Vec3 {
-    walk.walk_vector(car, a, frame(mem))
+pub fn to_world<S: CarStore>(walk: &mut impl FrameWalk, _mem: &S, car: u32, a: Vec3) -> Vec3 {
+    walk.walk_vector(car, a, frame())
 }
 
 /// Walks `a` from the body against the car. Returns the walked vector.
@@ -44,8 +43,8 @@ pub fn body_to_world_pair<S: CarStore>(walk: &mut impl FrameWalk, mem: &S, car: 
 }
 
 /// Composes the car's frame `a` with the world frame into `b`. Returns `b`.
-pub fn world_compose<S: CarStore>(compose: &mut impl FrameCompose, mem: &S, car: u32, a: u32, b: u32) -> u32 {
-    compose.compose_frames(car, a, frame(mem), b);
+pub fn world_compose<S: CarStore>(compose: &mut impl FrameCompose, _mem: &S, car: u32, a: u32, b: u32) -> u32 {
+    compose.compose_frames(car, a, frame(), b);
     b
 }
 

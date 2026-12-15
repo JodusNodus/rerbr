@@ -78,12 +78,14 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
                 });
             let block_tags = [centre[(BLOCK_TAG_1 / 4) as usize], centre[(BLOCK_TAG_2 / 4) as usize]];
             let manager = def_global(mem) + DEF_MATERIALS;
+            // The material manager's words are the stage blocks' (retired from the image), else the image's.
+            let manager_word = |at: u32| s.held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
             let materials = [block_tags[0], block_tags[1], 0].map(|tag| {
                 let entry = material::entry(manager, tag);
                 TyreProbeMaterial {
-                    values: [0x48, 0x58, 0x68, 0x78, 0xE8, 0xF8].map(|off| mem.f32(entry + off)),
-                    words: [0x144, 0x148].map(|off| mem.u32(entry + off)),
-                    flags: mem.u8(entry + MAT_FLAGS),
+                    values: [0x48, 0x58, 0x68, 0x78, 0xE8, 0xF8].map(|off| f32::from_bits(manager_word(entry + off))),
+                    words: [0x144, 0x148].map(|off| manager_word(entry + off)),
+                    flags: (manager_word((entry + MAT_FLAGS) & !3) >> (8 * ((entry + MAT_FLAGS) & 3))) as u8,
                 }
             });
             let frame = s.tyre(wheel);

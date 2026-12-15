@@ -71,7 +71,7 @@ pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entr
     let scratch = aligned_frame(host.call_esp(entry)).wrapping_sub(0x3c);
     let mut calls = DummyCallsAt { host, mem: mem.clone(), scratch };
     if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(dummy) {
-        let identity = mem.u32(crate::entities::layout::ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let [origin_a, origin_b] = crate::entities::dummy::DummyCalls::origins(&mut calls, a, b, identity);
         let (c, half_span) = crate::entities::dummy::span(origin_a, origin_b);
         let center = crate::math::vec::Vec3 {

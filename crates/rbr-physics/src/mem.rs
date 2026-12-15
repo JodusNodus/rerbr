@@ -135,6 +135,10 @@ thread_local! {
 #[derive(Debug)]
 struct Poison(Vec<(u32, u32, String)>);
 
+/// Whether this is a check build (`poison`): the retired words are not in the image then, so a test that reads the
+/// image for them has nothing to compare.
+pub const POISON: bool = cfg!(feature = "poison");
+
 #[cfg(feature = "poison")]
 impl Poison {
     #[cold]
@@ -143,7 +147,12 @@ impl Poison {
         let mut list: Vec<_> =
             ranges.into_iter().filter(|(r, _)| r.start < r.end).map(|(r, n)| (r.start, r.end, n)).collect();
         list.sort_by_key(|&(lo, _, _)| lo);
-        assert!(list.windows(2).all(|w| w[0].1 <= w[1].0), "poisoned ranges overlap");
+        if let Some(w) = list.windows(2).find(|w| w[0].1 > w[1].0) {
+            panic!(
+                "poisoned ranges overlap: {:#x}..{:#x} {} and {:#x}..{:#x} {}",
+                w[0].0, w[0].1, w[0].2, w[1].0, w[1].1, w[1].2
+            );
+        }
         (!list.is_empty()).then(|| Arc::new(Poison(list)))
     }
 

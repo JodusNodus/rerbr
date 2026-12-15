@@ -52,7 +52,7 @@ pub use engine_calls::{
     ROLL_TABLE,
 };
 pub use engine_definition::{torque_cut, turbo, EngineDefinition, ENGINE_DEF_BYTES, EXHAUST_ROWS};
-pub use engine_figures::{engine_figures, EngineFigures};
+pub use engine_figures::{engine_figures, EngineFigures, NGP_ENGINE_MODES};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,
