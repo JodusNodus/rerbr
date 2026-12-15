@@ -24,4 +24,3 @@ pub fn set_app_state(mem: &mut Mem, state: u32) {
     let at = mem.u32(APPLICATION) + APP_STATE;
     mem.set_u32(at, state);
 }
-

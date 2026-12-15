@@ -357,10 +357,12 @@ impl CarOwn {
     /// construct the state typed-first never wrote them through the view).
     pub fn sync_boot_words(&self, mem: &Mem) {
         let mut state = self.state.borrow_mut();
-        for s in CELL_DIRTIES
-            .into_iter()
-            .chain([slot::sort_key, slot::graph_2d, slot::passenger_host, slot::passenger_step_host])
-        {
+        for s in CELL_DIRTIES.into_iter().chain([
+            slot::sort_key,
+            slot::graph_2d,
+            slot::passenger_host,
+            slot::passenger_step_host,
+        ]) {
             (s.set)(&mut state, mem.u32(self.at + s.at));
         }
     }
