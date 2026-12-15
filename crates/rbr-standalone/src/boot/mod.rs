@@ -992,6 +992,9 @@ mod tests {
 
         fn write(&self, at: u32, bytes: &[u8]) {
             assert!(self.writable, "boot constructor writes its inputs");
+            for (range, name) in &self.owned {
+                assert!(at + bytes.len() as u32 <= range.start || at >= range.end, "boot writes {name} at {at:#x}");
+            }
             let mut mem = self.mem.clone();
             mem.map(at, bytes);
         }
