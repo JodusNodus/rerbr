@@ -131,14 +131,9 @@ fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
             probe.dump(&image, 8).unwrap();
             probe.dump(&image, 9).unwrap();
             drop(probe);
-            let raw_image_path = dir.join("image.image");
-            crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
             assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
-            assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
-            assert_eq!(
-                std::fs::read(image_path.with_extension("txt")).unwrap(),
-                std::fs::read(raw_image_path.with_extension("txt")).unwrap()
-            );
+            // The raw image has no footprint capture: the wear tables' addresses are the held tyres' alone.
+            assert!(crate::tyre_probe::write_image(&image, 9, &dir.join("image.image")).is_err());
         }
         std::fs::remove_dir_all(dir).unwrap();
     });

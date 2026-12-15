@@ -167,13 +167,11 @@ impl Runner {
         let run_depth = Arc::new(AtomicUsize::new(0));
         let heap = Arc::new(Mutex::new(RunHeap::new(run_depth.clone())));
         let pages = mem.pages().cloned();
-        let boot_route = mem.route();
         // A boot's route (its definition store over the boot heap, `store::boot_store`) widens the region the
-        // backend holds down to the route's start until the boot ends ([`Runner::end_boot`]).
-        let low = boot_route.as_ref().map_or(ALLOCATOR_HEAP_BASE, |(range, _)| {
-            assert!(range.end <= ALLOCATOR_HEAP_BASE, "a boot route lies below the allocator's region");
-            range.start
-        });
+        // backend holds down to the route's start until the boot ends ([`Runner::end_boot`]). A route over the
+        // allocator's region is another runner's image (a clone of [`Runner::image`]), which the backend wraps whole.
+        let boot_route = mem.route().filter(|(range, _)| range.end <= ALLOCATOR_HEAP_BASE);
+        let low = boot_route.as_ref().map_or(ALLOCATOR_HEAP_BASE, |(range, _)| range.start);
         let backend = Arc::new(RunMemory { base: Base::new(mem), heap: heap.clone() });
         // Paged memory outside the allocator's region (and the boot route) is read and written directly.
         let mut mem = match pages {
