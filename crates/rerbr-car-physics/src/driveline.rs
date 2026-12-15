@@ -286,11 +286,21 @@ impl Driveline {
                 BuiltDiff::build(&spec.driveline.diffs.front, peak),
                 BuiltDiff::build(&spec.driveline.diffs.rear, peak),
             ],
-            efficiency: spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0)).unwrap_or(match layout {
-                Layout::Fwd => defaults::EFFICIENCY_FWD,
-                Layout::Rwd => defaults::EFFICIENCY_RWD,
-                Layout::Awd => defaults::EFFICIENCY_AWD,
-            }),
+            efficiency: {
+                let stated = spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0));
+                let default = match layout {
+                    Layout::Fwd => defaults::EFFICIENCY_FWD,
+                    Layout::Rwd => defaults::EFFICIENCY_RWD,
+                    Layout::Awd => defaults::EFFICIENCY_AWD,
+                };
+                let ngp = matches!(spec.source_of("driveline.efficiency"), Some(rbr_car_spec::car::Source::Ngp));
+                match stated {
+                    // An NGP four-wheel-drive file's loss is the real cars' at least (`defaults::AWD_LOSS`).
+                    Some(e) if ngp && layout == Layout::Awd => e.min(1.0 - defaults::AWD_LOSS),
+                    Some(e) => e,
+                    None => default,
+                }
+            },
             clutch_capacity: spec
                 .driveline
                 .clutch_capacity
@@ -355,6 +365,16 @@ impl Driveline {
         }
     }
 
+    /// The crank speed of the full-throttle curve's peak torque, rad/s (the first knot at the maximum; idle for a car
+    /// whose curve is empty).
+    pub fn peak_torque_speed(&self) -> f32 {
+        let peak = self.torque_curve.iter().fold(None::<[f64; 2]>, |best, k| match best {
+            Some(b) if b[1] >= k[1] => Some(b),
+            _ => Some(*k),
+        });
+        peak.map_or(self.idle_rad_s, |k| (k[0] * std::f64::consts::TAU / 60.0) as f32)
+    }
+
     /// The signed total ratio (gear × final drive) of `gear` (negative reverse).
     pub fn ratio(&self, gear: i32) -> f32 {
         if gear > 0 {
@@ -381,6 +401,24 @@ fn bite_fraction(pedal: f32) -> f32 {
         / (defaults::CLUTCH_BITE_END - defaults::CLUTCH_BITE_START);
     let x = released.clamp(0.0, 1.0);
     x * x * (2.0 - x)
+}
+
+/// The pedal position whose [`bite_fraction`] is `fraction` (0..1): the clutch pedal an aid sets to ask for that share
+/// of the clutch's capacity. The curve rises monotonically over its window, so the cubic's root is found by bisection;
+/// 0 gives the pedal at the bite start, 1 a released pedal.
+pub fn pedal_for_fraction(fraction: f32) -> f32 {
+    let target = fraction.clamp(0.0, 1.0);
+    let (mut low, mut high) = (0.0f32, 1.0f32);
+    for _ in 0..24 {
+        let x = 0.5 * (low + high);
+        if x * x * (2.0 - x) < target {
+            low = x;
+        } else {
+            high = x;
+        }
+    }
+    let x = 0.5 * (low + high);
+    1.0 - (defaults::CLUTCH_BITE_START + x * (defaults::CLUTCH_BITE_END - defaults::CLUTCH_BITE_START))
 }
 
 /// One step of the clutch, as a pure function of plain values (kept small and library-shaped: slip,
@@ -456,6 +494,14 @@ pub struct DriveState {
     pub throttle: f32,
     /// The clutch's transmitted crank torque this step, N·m (positive engine-to-wheels), for the read.
     pub clutch_torque: f32,
+    /// The engine fires. It stops when the clutch drags it under [`defaults::STALL_SPEED_FRACTION`] of idle, and
+    /// starts again only while the engine is free of the wheels (neutral or the clutch's capacity nil: the clutch
+    /// pedal pressed, or the aid's open clutch); the starter's turning is not modelled, the idle hold lifts it. A
+    /// dead engine passes no drive and no idle hold, only its own braking (`DriveState::step`).
+    pub running: bool,
+    /// The starter turns the engine over: from a start (a dead engine free of the wheels) until it reaches
+    /// [`defaults::CRANKING_SPEED`].
+    cranking: bool,
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -482,6 +528,8 @@ impl DriveState {
             clutch_engagement: 0.0,
             throttle: 0.0,
             clutch_torque: 0.0,
+            running: true,
+            cranking: false,
             shift: None,
             engine,
         }
@@ -498,6 +546,8 @@ impl DriveState {
         self.clutch_engagement = 0.0;
         self.throttle = 0.0;
         self.clutch_torque = 0.0;
+        self.running = true;
+        self.cranking = false;
         self.shift = None;
         self.engine.restart();
     }
@@ -630,6 +680,16 @@ impl DriveState {
         // (the clutch function below applies the same curve to the capacity it is given).
         self.clutch_engagement = (bite_fraction(control.clutch) * shift_factor).clamp(0.0, 1.0);
         let total_ratio = d.ratio(self.gear);
+        // The engine is free of the wheels in neutral and with no clutch capacity (the pedal in the dead travel);
+        // a dead engine starts again then, as a driver's starter would turn it over: the one way a stall ends.
+        let free = self.gear == 0 || total_ratio == 0.0 || bite_fraction(control.clutch) == 0.0;
+        if free && !self.running {
+            self.running = true;
+            self.cranking = true;
+        }
+        if self.cranking && self.engine_speed >= defaults::CRANKING_SPEED {
+            self.cranking = false;
+        }
 
         // Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the
         // distribution below applies it; the clutch's equalisation coefficient derives from them.
@@ -654,20 +714,31 @@ impl DriveState {
         // impulse below takes it). The model's inputs are this step's plain facts: the throttle and
         // shift state the phases above decided, a standard atmosphere, no damage or extra friction,
         // and stalled only at a standstill (the plain flag).
+        let running = self.running;
         let engine_torque = self.engine.torque(&rbr_engine::Inputs {
             dt,
             speed: self.engine_speed,
             wheels: std::array::from_fn(|i| (spins[i] * radii[i]).abs()),
             body_speed,
-            throttle: throttle_in,
+            throttle: if running { throttle_in } else { 0.0 },
             shift_cut: shift_cut_in,
             damage: 1.0,
             pressure: defaults::AIR_PRESSURE,
             temperature: defaults::AIR_TEMPERATURE,
             friction: 0.0,
-            stalled: self.engine_speed <= 0.0,
+            stalled: !running,
             engine_temperature: rbr_engine::friction::T_OIL_REF as f32,
         });
+        // A dead engine has no idle hold and no drive: its own braking is all it passes (the model's idle valve
+        // would otherwise lift it again, with the throttle shut, on any clutch state).
+        let engine_torque = if running { engine_torque } else { engine_torque.min(0.0) };
+        // The starter, while it turns a restarted engine over to cranking speed (an engine that does not fire below
+        // it, as `realistic` does not under 150 rpm, would stay at rest without it).
+        let engine_torque = if self.cranking {
+            engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque
+        } else {
+            engine_torque
+        };
         let engine_pred = (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0);
 
         // The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
@@ -733,6 +804,9 @@ impl DriveState {
             clutch(slip, control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, dt)
         };
         self.engine_speed = (engine_pred - clutch_out.torque * dt / d.engine_inertia).max(0.0);
+        if !free && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
+            self.running = false;
+        }
         let clutch_torque = clutch_out.torque;
         self.clutch_torque = clutch_torque;
 
@@ -879,6 +953,31 @@ fn couple_centre(
 mod tests {
     use super::*;
 
+    fn spec_with(layout: Layout, efficiency: f64, source: rbr_car_spec::car::Source) -> SpecCar {
+        use rbr_car_spec::car::{Axis, Curve};
+        let mut car = SpecCar { source: Some(source), ..SpecCar::default() };
+        car.engine.torque = Some(Curve {
+            x: Axis::new("engine speed", "rpm"),
+            y: Axis::new("torque", "N·m"),
+            points: vec![[1000.0, 300.0], [4000.0, 400.0], [7000.0, 350.0]],
+        });
+        car.driveline.gear_ratios = vec![3.0, 2.0];
+        car.driveline.final_drive = Some(4.0);
+        car.driveline.layout = Some(layout);
+        car.driveline.efficiency = Some(efficiency);
+        car
+    }
+
+    #[test]
+    fn an_ngp_four_wheel_drive_file_loses_at_least_the_real_cars_share() {
+        use rbr_car_spec::car::Source::{Ac, Ngp};
+        let eff = |layout, e, source| Driveline::build(&spec_with(layout, e, source)).unwrap().efficiency;
+        assert!((eff(Layout::Awd, 0.88, Ngp) - 0.83).abs() < 1e-6, "12 % file loss -> 17 %");
+        assert!((eff(Layout::Awd, 0.80, Ngp) - 0.80).abs() < 1e-6, "a larger file loss stays");
+        assert!((eff(Layout::Fwd, 0.90, Ngp) - 0.90).abs() < 1e-6, "two-wheel drive keeps the file's");
+        assert!((eff(Layout::Awd, 0.88, Ac) - 0.88).abs() < 1e-6, "another source's stays");
+    }
+
     fn diff(kind: DiffKind, preload: f32, lock: f32) -> BuiltDiff {
         BuiltDiff {
             kind,
@@ -1018,6 +1117,18 @@ mod tests {
         assert!((0..=100).map(|k| at(k as f32 / 100.0)).collect::<Vec<_>>().windows(2).all(|w| w[1] >= w[0]));
         assert!(bite_fraction(0.3) > bite_fraction(0.4) && bite_fraction(0.4) > 0.0);
         assert_eq!(bite_fraction(0.5), 0.0, "still in the dead travel just before the bite");
+    }
+
+    #[test]
+    fn the_pedal_for_a_share_of_capacity_inverts_the_bite_curve() {
+        for k in 0..=20 {
+            let share = k as f32 / 20.0;
+            let got = bite_fraction(pedal_for_fraction(share));
+            assert!((got - share).abs() < 1e-4, "asked {share}, the pedal gives {got}");
+        }
+        // The ends: a share of nothing sits at the bite start (still no capacity), all of it at the window's end.
+        assert!((pedal_for_fraction(0.0) - (1.0 - defaults::CLUTCH_BITE_START)).abs() < 1e-5);
+        assert!((pedal_for_fraction(1.0) - (1.0 - defaults::CLUTCH_BITE_END)).abs() < 1e-5);
     }
 
     #[test]

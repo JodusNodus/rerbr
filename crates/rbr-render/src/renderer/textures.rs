@@ -212,8 +212,8 @@ pub(super) struct Views {
     pub(super) detail: BTreeMap<TextureRef, [f32; 4]>,
     /// The near ground textures' bank shares ([`crate::terrain_detail::bank_shares`]).
     pub(super) banks: BTreeMap<TextureRef, f32>,
-    /// The road textures' relief strengths ([`crate::puddles::relief_grains`]).
-    pub(super) grains: BTreeMap<TextureRef, f32>,
+    /// The road textures' relief strengths and deep loose layers' shares ([`crate::puddles::relief_grains`]).
+    pub(super) grains: BTreeMap<TextureRef, [f32; 2]>,
 }
 
 impl Views {
@@ -280,12 +280,13 @@ pub(super) fn bind_group(
                 Source::Texture(texture) if key.ground => views.banks.get(&texture).copied().unwrap_or_default(),
                 _ => 0.0,
             });
-            // Texture 0's relief strength, all of it where the surfaces gave none.
-            let grain = match key.textures[0] {
-                Source::Texture(texture) if key.ground => views.grains.get(&texture).copied().unwrap_or(1.0),
-                _ => 1.0,
+            // Texture 0's relief strength, all of it where the surfaces gave none, and its deep loose layer's share
+            // past the ground's 1.
+            let [grain, deep] = match key.textures[0] {
+                Source::Texture(texture) if key.ground => views.grains.get(&texture).copied().unwrap_or([1.0, 0.0]),
+                _ => [1.0, 0.0],
             };
-            [a, b, f32::from(u8::from(key.ground)), grain]
+            [a, b, if key.ground { 1.0 + deep } else { 0.0 }, grain]
         },
         bump: [
             if key.normal == Source::White { 0.0 } else { 1.0 + f32::from(u8::from(key.normal_uv1)) },

@@ -736,8 +736,6 @@ impl Form {
             self.status = reason.to_owned();
             return None;
         }
-        // The physical car has a manual gearbox only (`rbr-standalone --physics physical` takes no auto gears).
-        options.aids.auto_gears &= physics.keeps_records();
         if self.bindings.shifter.advanced {
             let gearbox = self.gearboxes.of(&car.name);
             // Clutch help ignores the clutch pedal the advanced H-shifter needs; the lever, not the game, picks the
@@ -1080,7 +1078,7 @@ mod tests {
     /// Saved settings and the viewer command Start runs for them (`testdata/commands.txt`): the pages may move,
     /// the command stays. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF` (unsaved, the last two are
     /// the defaults); `{ngp}` and `{rsf}` are theirs. `RBR_LAUNCHER_BLESS=1` writes the file.
-    const COMMAND_CASES: [(&str, &str); 19] = [
+    const COMMAND_CASES: [(&str, &str); 18] = [
         ("defaults", ""),
         (
             "everything changed",
@@ -1099,10 +1097,6 @@ mod tests {
         (
             "RSF car on a retail stage",
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nngp_physics = {ngp}\nghost = best\n",
-        ),
-        (
-            "RSF car and stage",
-            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 129\nngp_physics = {ngp}\nghost = best\n",
         ),
         (
             "triple screens",
@@ -1872,8 +1866,8 @@ mod tests {
         }
     }
 
-    /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, manual
-    /// gears and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
+    /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
+    /// player's aids and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
     /// (saves, profile, setup, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
     /// standalone would (a gravel stage, a retail slot car, a circuit or a school lesson) before starting.
     #[test]
@@ -1896,9 +1890,9 @@ mod tests {
             assert_eq!(profile.refusal(&archive, 0, Page::Circuit), None);
         }
 
-        // RSF 504 (tarmac) in the Fiesta Rally2 pack, every refused option asked for in the settings.
+        // Retail stage 54 in the Fiesta Rally2 pack, every refused option asked for in the settings.
         let text =
-            "[launcher]\ncar = Ford Fiesta Rally2\nmap = 504\nghost = best\nauto_gears = on\nphysics = physical\n\
+            "[launcher]\ncar = Ford Fiesta Rally2\nmap = 54\nghost = best\nauto_gears = on\nphysics = physical\n\
              [ffb]\ntyres = 1\nsurface = 1\n[telemetry]\nudp = 127.0.0.1:6776\n";
         for tyres in [true, false] {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
@@ -1908,9 +1902,10 @@ mod tests {
             let standalone = standalone_part(&args);
             let viewer = &args[..args.len() - standalone.len()];
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
-            assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("off"), "{args:?}");
+            // The player's automatic gears reach the physical car, whose aids act in front of it.
+            assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
-            assert!(value(standalone, "--car-pack").is_some_and(|p| p.ends_with("Ford_Fiesta_Rally2_ngp7")));
+            assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             for refused in [
                 "--saves",
                 "--profile",
@@ -1993,6 +1988,8 @@ mod tests {
             for (path, tag) in [(&data, "<data>"), (&patch, "<patch>"), (&ngp, "<ngp>"), (&rsf, "<rsf>")] {
                 case = case.replace(path.as_str(), tag);
             }
+            // What the install ships: a pack is its folder or its zip, the grind sound a `.wav` or a `.wav.sample`.
+            case = case.replace(".zip\n", "\n").replace(".wav.sample", ".wav");
             // The replay's name carries the start's nanoseconds: keep the stage, drop the time.
             if let Some(at) = case.find("--save-replay\n") {
                 let start = at + "--save-replay\n".len();

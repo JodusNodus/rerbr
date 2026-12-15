@@ -40,12 +40,30 @@ pub(super) struct GpuMesh {
     /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
+    /// For an instanced mesh, the centre and half extents of its own placements ([`crate::stage::placed::Group::cull`]),
+    /// inside `bounds`, by which the views cull it; `bounds` still bands it.
+    pub(super) cull_bounds: Option<(Vec3, Vec3)>,
     /// Casts into the sun's near cascades ([`Mesh::sun_cascades`]); the far layer, the lamps' and the bakes take it
     /// either way.
     pub(super) sun_cascades: bool,
     /// An instanced mesh's placements ([`crate::stage::placed`]): its draws are drawn once for each, from the pack's
     /// instance buffer ([`MeshBuffers::instances`]); its vertices are the model's, in the model's space.
     pub(super) instances: Option<Range<u32>>,
+    /// Whether any draw is lit ([`BindKey::shade`]): the passes without the car's lit meshes skip such a mesh.
+    pub(super) shade: bool,
+    /// Whether every draw is the grass made on the GPU (`Lod::Close` alone). True of a mesh with no draws.
+    pub(super) close: bool,
+    /// Whether any draw is the far level of detail (`Lod::Far`).
+    pub(super) far: bool,
+}
+
+/// [`GpuMesh::shade`], [`GpuMesh::close`] and [`GpuMesh::far`] over `draws`.
+pub(super) fn mesh_flags(draws: &[GpuDraw]) -> (bool, bool, bool) {
+    (
+        draws.iter().any(|draw| draw.bind.shade.is_some()),
+        draws.iter().all(|draw| draw.lod == Lod::Close),
+        draws.iter().any(|draw| draw.lod == Lod::Far),
+    )
 }
 
 impl GpuMesh {
@@ -280,7 +298,8 @@ pub(super) fn scene_args(device: &wgpu::Device) -> Option<wgpu::Buffer> {
         device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("scene draw arguments"),
             size: (SCENE_ARGS * size_of::<DrawArgs>()) as u64,
-            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            // Storage too, for the occlusion cull to zero a culled draw's instance count (`occlusion_cull`).
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         })
     })

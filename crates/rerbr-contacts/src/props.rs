@@ -177,6 +177,32 @@ impl Props {
         }
     }
 
+    /// The moved props whose bounds meet `low..high` back to their boot poses, asleep (the road cleared where a car is
+    /// placed by an outside assistance; one left there would hold the placed car up off its wheels). Returns how many.
+    pub fn clear(&mut self, low: Vec3, high: Vec3) -> usize {
+        let ids: Vec<u32> = self.near_ids(low, high).into_iter().filter(|&k| self.props[k as usize].moved).collect();
+        for &k in &ids {
+            // Out of the awake list and its cells, then filed asleep at its boot pose.
+            self.awake.retain(|&j| j != k);
+            let (lo, hi) = (cell(self.props[k as usize].hull.low), cell(self.props[k as usize].hull.high));
+            for x in lo.0..=hi.0 {
+                for y in lo.1..=hi.1 {
+                    if let Some(list) = self.cells.get_mut(&(x, y)) {
+                        list.retain(|&j| j != k);
+                    }
+                }
+            }
+            let p = &mut self.props[k as usize];
+            (p.position, p.orientation) = p.boot;
+            p.hull = self.shapes[p.shape].moved(p.orientation, p.position);
+            p.prev = p.hull.vertices.clone();
+            (p.v, p.w, p.timer) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+            (p.awake, p.lost, p.moved) = (false, false, false);
+            self.file(k);
+        }
+        ids.len()
+    }
+
     /// The props moved since the boot or the last [`Props::reset`], at their poses now.
     pub fn moved(&self) -> impl Iterator<Item = PropPose> + '_ {
         self.props.iter().filter(|p| p.moved).map(|p| PropPose {
@@ -363,7 +389,7 @@ impl Props {
         let mut out = Vec::new();
         let on = |c: Contact| Contact { body: Some(k as u32), ..c };
         for (v, &now) in p.hull.vertices.iter().enumerate() {
-            out.extend(ground_contact(now, Some(p.prev[v]), &tris, p.reach).map(on));
+            out.extend(ground_contact(now, Some(p.prev[v]), &tris, p.reach, None).map(on));
         }
         for (index, hull) in scenery.near(low, high) {
             out.extend(pierce(&p.hull, hull, Source::Hull(index)).into_iter().map(on));
@@ -448,12 +474,12 @@ pub(crate) fn pierce(a: &Hull, b: &Hull, source: Source) -> Vec<Contact> {
     let ((_, b_high), (a_low, _)) = (span(b, n), span(a, n));
     let mut out: Vec<Contact> = Vec::new();
     for &p in &a.vertices {
-        if inside_hull(b, p).is_some() {
+        if inside_hull(b, p, None).is_some() {
             out.push(Contact::new(p, n, (b_high - n.dot(p)).max(0.0), source));
         }
     }
     for &p in &b.vertices {
-        if inside_hull(a, p).is_some() {
+        if inside_hull(a, p, None).is_some() {
             out.push(Contact::new(p, n, (n.dot(p) - a_low).max(0.0), source));
         }
     }
@@ -587,6 +613,34 @@ mod tests {
             );
             assert!(props.moved().count() == 3);
         }
+    }
+
+    /// Clearing an area puts back the moved props in it, asleep at their boot poses, and leaves the others: a crate
+    /// that rolled into the area and one that moved elsewhere.
+    #[test]
+    fn clearing_an_area_puts_back_the_props_moved_into_it() {
+        let crate_ = block(Vec3::splat(0.3));
+        let mut props = Props::of([
+            prop(1, &crate_, Vec3::new(20.0, 0.0, 0.3), Quat::IDENTITY, 30.0),
+            prop(1, &crate_, Vec3::new(-20.0, 0.0, 0.3), Quat::IDENTITY, 30.0),
+            prop(1, &crate_, Vec3::new(0.5, 0.0, 0.3), Quat::IDENTITY, 30.0),
+        ]);
+        for (k, to) in [(0usize, Vec3::new(1.0, 1.0, 0.3)), (1, Vec3::new(-30.0, 0.0, 0.3))] {
+            props.wake(k as u32);
+            let p = &mut props.props[k];
+            p.position = to;
+            p.hull = props.shapes[p.shape].moved(p.orientation, to);
+            p.moved = true;
+        }
+        assert_eq!(props.clear(Vec3::new(-3.0, -3.0, -1.0), Vec3::new(3.0, 3.0, 2.0)), 1, "only the moved one in it");
+        let [into, elsewhere, still] = [0, 1, 2].map(|k| &props.props[k]);
+        assert_eq!(into.position, Vec3::new(20.0, 0.0, 0.3));
+        assert!(!into.awake && !into.moved && !props.awake.contains(&0));
+        assert_eq!(elsewhere.position, Vec3::new(-30.0, 0.0, 0.3));
+        assert_eq!(still.position, Vec3::new(0.5, 0.0, 0.3), "never moved: stays");
+        // Back in its cell: found where it stands again, not where it was.
+        assert!(props.near(Vec3::new(19.0, -1.0, 0.0), Vec3::new(21.0, 1.0, 1.0)).iter().any(|(k, _)| *k == 0));
+        assert!(!props.near(Vec3::new(0.0, 0.0, 0.0), Vec3::new(2.0, 2.0, 1.0)).iter().any(|(k, _)| *k == 0));
     }
 
     /// A 1200 kg box at 10 m/s into a 10 kg crate standing in its way (no ground near): the impulse between them

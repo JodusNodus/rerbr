@@ -1,5 +1,5 @@
 //! Our physical car (experimental, slice 1 of `notes/physical-car.md`): a rigid body on four corners, an
-//! engine through `rbr-engine`'s `Model` (the `curve` model by default, `realistic` selectable in
+//! engine through `rbr-engine`'s `Model` (the `realistic` model by default, `curve` selectable in
 //! [`BuildOptions`]) and a driveline with the diffs by kind, built from the car spec's core only and
 //! stepped through the world–car contract on a fixed step. The tyre is not part of the car (decision 2):
 //! the caller supplies the four wheel tyres behind `rerbr-tyre-model`'s car-neutral interface in
@@ -9,6 +9,7 @@
 use rerbr_tyre_model::wheel::Tyre;
 
 pub mod aero;
+pub mod aids;
 pub mod build;
 pub mod car;
 pub mod defaults;
@@ -33,9 +34,9 @@ pub struct BuildOptions {
 }
 
 impl Default for BuildOptions {
-    /// The library's default brush compound on each wheel and the `curve` engine.
+    /// The library's default brush compound on each wheel and the `realistic` engine.
     fn default() -> Self {
-        BuildOptions { tyres: default_tyres(), engine: "curve".to_string(), variant: None, setup: None }
+        BuildOptions { tyres: default_tyres(), engine: "realistic".to_string(), variant: None, setup: None }
     }
 }
 

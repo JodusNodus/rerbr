@@ -2,115 +2,13 @@
 //! pack when `RBR_CAR_PACKS` or `RBR_RSF` names the packs — the namespace test, the rest settle, and the
 //! acceleration/braking manoeuvres whose numbers the comparison example prints.
 
-use rbr_car_spec::car::{Aero, Axis, BrakeWheel, Brakes, Car as SpecCar, Corner, Curve, Driveline, Engine, Steering};
-use rbr_car_spec::parts::{Diff, DiffKind, Diffs, InitPose, Suspension};
-use rbr_car_spec::{Downforce, Layout};
+use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::parts::DiffKind;
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::support::{accelerate, autoshift_control, brake_from_100, settle, FlatPlane, STEP};
 
-fn value(v: f64) -> Option<f64> {
-    Some(v)
-}
-
-/// A plain AWD rally car in the core, built by hand.
-fn synthetic() -> SpecCar {
-    let mut car = SpecCar::new("synthetic");
-    car.mass = Some(1200.0);
-    car.inertia = Some([400.0, 1600.0, 1700.0]);
-    car.cg = Some([1.35, 0.0, 0.35]);
-    car.wheelbase = Some(2.6);
-    car.tyre_radius = Some(0.31);
-    car.aero = Aero {
-        drag_coefficient: Some(0.35),
-        frontal_area: Some(2.0),
-        drag_area: None,
-        downforce: Some(Downforce { reference_speed: 41.7, front: 800.0, rear: 1000.0 }),
-    };
-    car.engine = Engine {
-        torque: Some(Curve {
-            x: Axis::new("engine speed", "rpm"),
-            y: Axis::new("torque", "N·m"),
-            points: vec![
-                [0.0, 120.0],
-                [1000.0, 180.0],
-                [2500.0, 300.0],
-                [4000.0, 380.0],
-                [5500.0, 360.0],
-                [7000.0, 300.0],
-            ],
-        }),
-        idle_rpm: Some(1000.0),
-        rev_limit_rpm: Some(7200.0),
-        inertia: Some(0.12),
-        displacement: None,
-        brake_coefficient: None,
-        inlet_area: None,
-        torque_cut: None,
-        turbo: None,
-        mass: None,
-    };
-    car.driveline = Driveline {
-        layout: Some(Layout::Awd),
-        efficiency: Some(0.9),
-        gearbox_inertia: Some([0.02, 0.01]),
-        gear_ratios: vec![3.2, 2.1, 1.6, 1.3, 1.05, 0.85],
-        reverse_ratio: Some(3.4),
-        final_drive: Some(4.0),
-        rear_torque_split: Some(0.55),
-        diffs: Diffs { centre: Diff::default(), front: Diff::default(), rear: Diff::default() },
-        gear_engage_time: Some(0.12),
-        gear_disengage_time: Some(0.08),
-        shift_latency: Some(0.05),
-        ..Default::default()
-    };
-    car.driveline.diffs.front.kind = Some(DiffKind::Open);
-    let brake_wheel = || BrakeWheel { effective_radius: value(0.13), piston_area: value(0.005) };
-    car.brakes = Brakes {
-        pad_friction: Some(0.55),
-        wheels: [brake_wheel(), brake_wheel(), brake_wheel(), brake_wheel()],
-        max_pressure: [value(5.0e6), value(2.5e6)],
-        total_torque: None,
-        front_share: None,
-        handbrake_torque: None,
-        disc_radius: [None, None],
-        disc_mass: [None, None],
-    };
-    car.steering = Steering {
-        steering_wheel_lock_rad: Some(4.2),
-        rack_travel_per_turn: Some(0.066),
-        ratio: None,
-        road_wheel_lock_rad: None,
-    };
-    for i in 0..4 {
-        let front = i < 2;
-        let x = if front { 2.6 } else { 0.0 };
-        let y = if i % 2 == 0 { 0.8 } else { -0.8 };
-        car.corners[i] = Corner {
-            unsprung_mass: Some(35.0),
-            spring_rate: value(30000.0),
-            bump_damping: value(2500.0),
-            rebound_damping: value(3500.0),
-            fast_bump_damping: value(1800.0),
-            fast_bump_threshold: value(0.3),
-            bump_stop_rate: value(80000.0),
-            // No other strut terms: the synthetic car takes build's documented fallbacks for them.
-            ..Default::default()
-        };
-        car.suspension[i] = Suspension {
-            at_init: Some(InitPose {
-                hub: [x, y, 0.12],
-                contact: [x, y, -0.19],
-                spin_axis: [0.0, if y > 0.0 { 1.0 } else { -1.0 }, 0.0],
-                strut_axis: [0.0, 0.0, 1.0],
-                camber: 0.0,
-                toe: 0.0,
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-    }
-    car
-}
+mod common;
+use common::{synthetic, value};
 
 #[test]
 fn synthetic_settles_and_loads_sum_to_weight() {
@@ -494,4 +392,37 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
     }
     eprintln!("{count} corners: J_z at init within {:.2e} of NGP's motion ratio", worst);
     eprintln!("inner road-wheel lock {:.3}..{:.3} rad", locks.0, locks.1);
+}
+
+/// The tyre sees one grip: the surface's static level, whatever its kinetic one is. The brush's sliding friction is
+/// fitted to locked-wheel data, so the material's kinetic over static would count the slide's loss twice.
+#[test]
+fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
+    use rerbr_tyre_model::wheel::{Force, Input, Tyre};
+    use std::{cell::Cell, rc::Rc};
+    struct Spy(Rc<Cell<(f32, f32)>>);
+    impl Tyre for Spy {
+        fn reset(&mut self) {}
+        fn contact(&mut self, x: &Input) -> Force {
+            self.0.set((x.surface.friction_static, x.surface.friction_kinetic));
+            Force::default()
+        }
+    }
+    struct Kinetic;
+    impl rerbr_car_contract::WorldQuery for Kinetic {
+        fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
+            FlatPlane.ground(from, dir, len)
+        }
+        fn surface(&self, tag: u32) -> rerbr_car_contract::SurfaceRead {
+            rerbr_car_contract::SurfaceRead { friction_static: 1.3, friction_kinetic: 0.4, ..FlatPlane.surface(tag) }
+        }
+    }
+    let seen = Rc::new(Cell::new((0.0, 0.0)));
+    let options = rerbr_car_physics::BuildOptions {
+        tyres: std::array::from_fn(|_| Box::new(Spy(seen.clone())) as Box<dyn Tyre>),
+        ..Default::default()
+    };
+    let mut car = rerbr_car_physics::build_with(&synthetic(), options).unwrap();
+    car.step(STEP, &CarControl::default(), &mut Kinetic);
+    assert_eq!(seen.get(), (1.3, 1.3));
 }
