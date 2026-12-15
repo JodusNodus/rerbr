@@ -1009,6 +1009,9 @@ impl Raw for CollisionView<'_> {
         if let Some(word) = self.held.and_then(|h| h.word(self.entities, at)) {
             return word;
         }
+        if let Some(word) = self.entities.and_then(|e| e.identity_word(at)) {
+            return word;
+        }
         match self.stage_slice(at, 4) {
             Some(b) => u32::from_le_bytes(b.try_into().expect("four bytes")),
             None => self.mem.u32(at),
