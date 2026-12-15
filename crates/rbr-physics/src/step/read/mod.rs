@@ -6,7 +6,6 @@
 use crate::car_body::layout::{engine_at, wheel_list_at, CarView};
 use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineObjects, EngineView};
 use crate::mem::Mem;
-use crate::spring_damper::layout::StrutImage;
 use crate::spring_damper::strut::Strut;
 use crate::step::runner::{Runner, CAR_PTR};
 use crate::store::typed::Typed;
@@ -105,15 +104,11 @@ impl State<'_> {
             .unwrap_or_else(|| frame_of(&self.mem, scratch))
     }
 
-    /// The strut of `wheel`.
+    /// The strut of `wheel`, from the held state.
     pub fn strut(&self, wheel: u32) -> Strut {
         let controller = wheel + STRUT;
-        self.held
-            .and_then(|t| {
-                let struts = t.car.struts.borrow();
-                struts.id_of(controller).and_then(|id| struts.struts.0[id.0])
-            })
-            .unwrap_or_else(|| StrutImage::of(&self.mem, controller).lift(&self.mem))
+        let struts = self.car_held().car.struts.borrow();
+        struts.id_of(controller).and_then(|id| struts.struts.0[id.0]).expect("a held strut of the car")
     }
 
     /// The car's drive state.

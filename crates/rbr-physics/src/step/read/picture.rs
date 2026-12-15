@@ -276,7 +276,7 @@ pub fn sound_record(
     dampers: ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]),
 ) -> rbr_recording::sound::Sound {
     use crate::car_body::layout::{drive_at, sensor_brakes_and_battery};
-    use crate::engine_driveline::layout::{coolant_temperature, DriveImage, DriveTyped};
+    use crate::engine_driveline::layout::{coolant_temperature, DriveTyped};
     use rbr_recording::sound::{BATTERY_SCALE, DRIVETRAIN_WORDS, ENGINE_WORDS, STATE_NOISE, TYRE_WORDS};
     let word = |mem: &crate::mem::Mem, at: u32| {
         mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -329,10 +329,8 @@ pub fn sound_record(
                 }
             }
         };
-        match s.held.filter(|t| t.car.drive.is(drive_addr)) {
-            Some(t) => read_drive(&t.car.drive.typed.borrow()),
-            None => read_drive(&DriveImage::of(&s.mem, drive_addr).lift(&s.mem)),
-        }
+        let held = s.held.filter(|t| t.car.drive.is(drive_addr)).expect("the car's drive is read from the held state");
+        read_drive(&held.car.drive.typed.borrow());
         let tyres = s.wheels().map(|wheel| {
             if wheel == 0 {
                 [0u32; TYRE_WORDS]
