@@ -104,7 +104,10 @@ while i + 8 <= len(b):
                     b[p + lo:p + hi] = bytes(hi - lo)
         j += 8 + m
     i = end
-sys.stdout.buffer.write(b)' "$1"
+try:
+    sys.stdout.buffer.write(b)
+except BrokenPipeError:  # cmp stops reading at the first difference
+    pass' "$1"
 }
 
 fail=0
