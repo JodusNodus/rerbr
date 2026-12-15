@@ -389,7 +389,7 @@ impl CarOwn {
     /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
     /// retired after boot, synced at `from_boot`.
     fn boot_synced(name: &str) -> bool {
-        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key")
+        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key" | "damage_handler")
     }
 
     /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).
