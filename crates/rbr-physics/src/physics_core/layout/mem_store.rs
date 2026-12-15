@@ -31,7 +31,6 @@ const GRAVITY_AT: u32 = GRAVITY_KEY_AT + GRAVITY_KEY_VALUE_AT;
 /// The sentinel -0x160a0 in the definition's place makes the original read the key at address 0.
 const NO_GRAVITY: u32 = GRAVITY_KEY_AT.wrapping_neg();
 // The state and its nodes.
-const STATE_DIRTY_AT: u32 = 0x0c;
 const STATE_BODIES_AT: u32 = 0x450;
 const STATE_SECOND_AT: u32 = 0x480;
 const NODE_NEXT_AT: u32 = 0x10;
@@ -160,7 +159,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn mark_state_dirty(&mut self, state: u32) {
-        crate::ntweak::layout::set_dirty(self.mem_mut(), state + STATE_DIRTY_AT);
+        self.set_core_field(state, slot::step_dirty, 1);
     }
 
     fn bodies_head(&self, state: u32) -> u32 {

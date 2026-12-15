@@ -46,6 +46,8 @@ crate::object! {
         /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header and dirty word stay in the
         /// image).
         step_counter @ 0x18: u32,
+        /// The counter tweak's dirty word (the header at `+0x0c`, dirty at +8): set every substep.
+        step_dirty @ 0x14: u32,
         /// The physics clock, s.
         elapsed @ 0x20: f64,
     }
@@ -109,7 +111,7 @@ pub mod slot {
     slots! {
         Physics PhysicsObj physics: hits: u32, hits_last: u32, hits_maximum: u32, pass_maximum: u32, pass_count: u32,
             contact_hit: u32, drag_flags: u32, timer_keeper: u32, single_step_delay: u32, single_step_pending: u32;
-        State StateObj state: step_counter: u32, elapsed: f64;
+        State StateObj state: step_counter: u32, step_dirty: u32, elapsed: f64;
         Globals StepGlobals globals: call_count: u32, step_index: u32;
     }
 }
@@ -187,7 +189,7 @@ impl Core {
                 single_step_delay: 0,
                 single_step_pending: 0,
             },
-            state: StateObj { step_counter: 0, elapsed: 43185.0 },
+            state: StateObj { step_counter: 0, step_dirty: 0, elapsed: 43185.0 },
             globals: StepGlobals { call_count: 0, step_index: 0 },
         };
         Core { physics, state_at, state: Cell::new(state) }
@@ -201,6 +203,7 @@ impl Core {
         let mut state = self.state.get();
         state.physics.drag_flags = mem.u32(self.physics + slot::drag_flags.at);
         state.physics.timer_keeper = mem.u32(self.physics + slot::timer_keeper.at);
+        state.state.step_dirty = mem.u32(self.state_at + slot::step_dirty.at);
         self.state.set(state);
     }
 
