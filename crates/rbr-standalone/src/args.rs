@@ -738,7 +738,6 @@ pub(crate) fn parse(
             ("--aero", matches!(aero, Some(a) if a != "ngp")),
             ("--telemetry-udp", args.telemetry_udp.is_some()),
             ("--ffb-surface", args.ffb_surface.is_some()),
-            ("--auto-gears on", args.auto_gears == Some(true)),
         ] {
             if present {
                 return Err(format!("--physics physical takes no {flag} (not for our physical car yet)"));
@@ -1282,10 +1281,6 @@ mod tests {
             (
                 format!("{LIVE} --physics physical --telemetry-udp 127.0.0.1:20777"),
                 "--physics physical takes no --telemetry-udp (not for our physical car yet)",
-            ),
-            (
-                format!("{LIVE} --physics physical --auto-gears on"),
-                "--physics physical takes no --auto-gears on (not for our physical car yet)",
             ),
             (
                 format!("{LIVE} --physics experimental --aero wing"),

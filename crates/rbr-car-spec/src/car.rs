@@ -469,6 +469,11 @@ pub struct AxleSetup {
     /// Static camber at rest, degrees (negative: the top leans in), as a source states it.
     #[serde(default)]
     pub static_camber_deg: Option<f64>,
+    /// Static toe at rest, degrees per wheel (each wheel of the axle by this much; the axle's total is twice it),
+    /// positive toe-in (the wheel's front turned toward the car). A source with no entry leaves the wheel as its
+    /// pose states it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_toe_deg: Option<f64>,
 }
 
 /// A car, version 3.
@@ -1483,8 +1488,11 @@ impl Car {
                 corner.fast_rebound_threshold = axle.fast_rebound.map(|f| f.threshold);
                 corner.bump_stop_rate = axle.bump_stop_rate;
             }
-            car.axles[i] =
-                AxleSetup { anti_roll_bar: axle.anti_roll_bar, static_camber_deg: Some(axle.static_camber_deg) };
+            car.axles[i] = AxleSetup {
+                anti_roll_bar: axle.anti_roll_bar,
+                static_camber_deg: Some(axle.static_camber_deg),
+                ..AxleSetup::default()
+            };
         }
         for diff in &v1.driveline.diffs {
             let index = match diff.position {

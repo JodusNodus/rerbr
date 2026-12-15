@@ -54,3 +54,56 @@ fn the_rear_is_a_twist_beam_with_the_beam_as_its_roll_bar() {
         assert_ne!(car.kinematics(w).source, rerbr_car_physics::kinematics::Source::TwistBeam, "wheel {w}");
     }
 }
+
+/// The wheel's toe in degrees, positive toe-in, from its spin axis at rest.
+fn toe_in_deg(car: &rerbr_car_physics::car::Car, w: usize) -> f64 {
+    let s = car.kinematics(w).at(0.0, 0.0).spin_axis;
+    // Toe-in turns both wheels' spin axes toward +x (the front of the wheel toward the car).
+    f64::from(s.x).atan2(f64::from(s.y.abs())).to_degrees()
+}
+
+#[test]
+fn the_front_steering_axis_follows_the_published_figures() {
+    let spec = spec();
+    let car = rerbr_car_physics::build(&spec).expect("builds");
+    let g = &spec.axle_geometry[0];
+    for w in [0, 1] {
+        let k = car.kinematics(w);
+        assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Straight, "no hardpoints: the straight table");
+        let d = k.at(0.0, 0.0).steer_axis;
+        let side = if w == 0 { 1.0 } else { -1.0 };
+        assert!((f64::from(-d.x).atan2(f64::from(d.z)) - g.caster.unwrap()).abs() < 1e-6, "wheel {w} caster");
+        assert!((f64::from(-d.y * side).atan2(f64::from(d.z)) - g.kingpin_inclination.unwrap()).abs() < 1e-6);
+    }
+    // Rear: no axis on a beam.
+    assert_eq!(car.kinematics(2).at(0.0, 0.0).steer_axis, glam::Vec3::Z);
+}
+
+#[test]
+fn the_axles_static_toe_turns_the_spin_axis() {
+    let mut spec = spec();
+    spec.axles[0].static_toe_deg = Some(0.2);
+    spec.axles[1].static_toe_deg = Some(0.1);
+    let car = rerbr_car_physics::build(&spec).expect("builds");
+    for w in 0..4 {
+        let want = if w < 2 { 0.2 } else { 0.1 };
+        let got = toe_in_deg(&car, w);
+        // The rear beam's own arc adds its tiny init toe (0.08 deg at most).
+        assert!((got - want).abs() < if w < 2 { 1e-4 } else { 0.1 }, "wheel {w}: toe {got}, set {want}");
+    }
+    // Without the field the wheels keep the pose's own toe (the front's is zero).
+    spec.axles[0].static_toe_deg = None;
+    let car = rerbr_car_physics::build(&spec).expect("builds");
+    assert!(toe_in_deg(&car, 0).abs() < 1e-4 && toe_in_deg(&car, 1).abs() < 1e-4);
+}
+
+#[test]
+fn the_outside_front_wheel_gains_negative_camber_with_steer() {
+    let car = rerbr_car_physics::build(&spec()).expect("builds");
+    let (lf, rf) = (car.kinematics(0), car.kinematics(1));
+    let rack = 0.005;
+    // The rack to the right: the left wheel is the outer one, its spin axis rises (the top leans further in); the right
+    // wheel, the inner one, loses its negative camber.
+    assert!(lf.at(0.0, rack).spin_axis.z > lf.at(0.0, 0.0).spin_axis.z);
+    assert!(rf.at(0.0, rack).spin_axis.z < rf.at(0.0, 0.0).spin_axis.z);
+}

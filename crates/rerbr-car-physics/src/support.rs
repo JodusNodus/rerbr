@@ -105,6 +105,11 @@ impl Launch {
         Launch { pedal: 1.0, done: false, elapsed: 0.0 }
     }
 
+    /// The launch is over: the pedal is fully out (or the 4 s ran out).
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
     /// This step's `(throttle, clutch pedal)` for the launch, from the engine speed, the limit and the
     /// driven wheels' slip ratio (0..1, the most-slipping driven wheel's
     /// `(rim - v) / max(rim, 2 m/s)` as `start::Launch` measures a start's).
