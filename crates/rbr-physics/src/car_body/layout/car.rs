@@ -747,9 +747,10 @@ impl<S: CarFields> CarStore for S {
     /// The body gate of the point scatters (`CCarBody::Vf9Cx` and `VfA0x`): bit 0x1000 of the keeper's word at +0x160f4 or
     /// of the world's word at +0x38. The keeper is the world's pointer at +0x24, as in `drag_pre_step_gate`.
     fn body_pre_step_gate(&self) -> bool {
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
-        (self.u32(keeper + 0x160f4) | self.u32(world + 0x38)) & 0x1000 != 0
+        let world = self.world_addr();
+        let keeper_word =
+            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+        (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x1000 != 0
     }
 
     /// The base the scatters add or subtract: the lanes at +0x130 of the object at `body + 0x34`. None when that object's

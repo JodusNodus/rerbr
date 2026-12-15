@@ -850,23 +850,11 @@ impl VcuInputs {
 }
 
 impl CarVcu {
-    /// The constructor's state after `CopyDef` and `UpdateMrr`'s neutral packet. Reads only the loaded setup and
-    /// object pointers, not the scratch or state's changing fields. NGP's init leaves this state unchanged.
+    /// The constructor's state after `CopyDef`. Reads only the loaded setup and object pointers, not the scratch or
+    /// state's changing fields. `UpdateMrr`'s neutral packet runs on it next; NGP's init leaves it unchanged.
     pub fn new_at_boot(inputs: &VcuInputs) -> Self {
-        let scratch = Scratch { pedals: Pedals { handbrake: 1.0, ..Default::default() }, ..Default::default() }
-            .with_setup(inputs.flags);
+        let scratch = Scratch::default().with_setup(inputs.flags);
         CarVcu { image: inputs.image, unit: std::cell::Cell::new(Unit { scratch, state: State::default() }) }
-    }
-
-    /// The VCU of the car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        Self::of(mem, crate::car_body::layout::scratch_at(car))
-    }
-
-    /// The unit whose scratch is at `scratch`, lifted from the image.
-    pub fn of(mem: &Mem, scratch: u32) -> Self {
-        let image = VcuImage::of(mem, scratch);
-        CarVcu { image, unit: std::cell::Cell::new(image.lift(mem)) }
     }
 
     /// Whether this is the unit whose scratch is at `scratch`.

@@ -9,7 +9,7 @@
 //! is scratch a query collects into; no step path writes one on a held object — the view's write guard
 //! refuses it.)
 //!
-//! [`lift`] reads the image once, at `Typed::lift`/`Typed::from_boot`. A boot that builds the stage from
+//! [`lift`] reads the image once, at `Typed::at_boot`. A boot that builds the stage from
 //! its files without an image can build the same blocks from the `.col` file with its own relocation
 //! instead, replacing the lift's `.col` capture.
 

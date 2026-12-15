@@ -45,8 +45,7 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     });
 }
 
-/// Guards a step on the runner's held typed state: marks it changed when dropped, and lowers on panic so
-/// post-mortem image inspection sees the latest state.
+/// Guards a step on the runner's held typed state: marks it changed when dropped, and drops it on panic.
 struct HeldTyped<'a>(&'a Runner);
 
 impl<'a> HeldTyped<'a> {
@@ -60,7 +59,7 @@ impl Drop for HeldTyped<'_> {
     fn drop(&mut self) {
         self.0.held_changed();
         if std::thread::panicking() {
-            self.0.lower_typed(false);
+            self.0.release_held();
         }
     }
 }
@@ -96,8 +95,8 @@ impl Playback {
     }
 
     /// [`step`] with the payload `control` (`None` for the image's own step). A stop panics as [`Runner::enter`].
-    /// The car's typed state is in typed storage over the step: lifted before it unless it is held already, and held
-    /// after it (lowered on a stop); readers between steps see it through [`Runner::image`]. The payload and the return slot are the step's own stack words.
+    /// The step runs on the typed state installed at boot, held after it (dropped on a stop); readers between steps
+    /// see it through [`Runner::with_held`]. The payload and the return slot are the step's own stack words.
     pub fn step(&self, control: Option<&[u8; CONTROL_BYTES]>, substeps: u32) -> Return {
         let mut mem = self.runner.raw.clone();
         let control = control.map(|c| {

@@ -229,12 +229,9 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: w.sort_key_word(this).unwrap_or_else(|| {
-                if std::ptr::eq(s.own_fields(), <crate::entities::layout::Hinged as crate::store::Object>::FIELDS) {
-                    w.word(this + 0x30)
-                } else {
-                    w.mem().u32(this + 0x30)
-                }
+            state_owner: w.sort_key_word(this).unwrap_or_else(|| match s.is_hinged() {
+                true => w.word(this + 0x30),
+                false => w.mem().u32(this + 0x30),
             }),
             force: Vec4::from(s.get(Solid::force)),
             tweak_a_dirty: s.get(Solid::dirty),
@@ -289,10 +286,18 @@ impl Body {
         if let Some(mem) = w.image() {
             return self.write_words(mem, this);
         }
-        match w.held(this).map(|solid| self.store_held(solid)) {
-            Some(()) => {
+        match w.held(this).map(|solid| (self.store_held(solid), solid.is_hinged()).1) {
+            Some(hinged) => {
                 let flags = (w.word(this + ENTITY_FLAGS) & !0xff) | u32::from(self.body_flags);
                 w.set_word(this + ENTITY_FLAGS, flags);
+                // The state owner where it is held (the car's sort key, a hinged body's key) and the hook (the
+                // entities'), as `read` reads them.
+                if hinged || w.sort_key_word(this).is_some() {
+                    w.set_word(this + 0x30, self.state_owner);
+                } else {
+                    w.mem_mut().set_u32(this + 0x30, self.state_owner);
+                }
+                w.set_word(this + HOOK, self.hook);
                 self.store_unheld(w.mem_mut(), this);
             }
             None => self.write_words(w, this),
@@ -327,16 +332,14 @@ impl Body {
         s.set(Solid::accel_linear_filt, vec(self.accel_linear_filt));
         s.set(Solid::accel_angular_filt, vec(self.accel_angular_filt));
         s.set(Solid::force, vec(self.force));
+        s.set(Solid::dirty, self.tweak_a_dirty);
         s.set(Solid::very_soft, self.very_soft);
     }
 
-    /// [`Body::write_words`]' other words, on the image.
+    /// [`Body::write_words`]' other words (not the state owner, the hook or the dirty word), on the image.
     fn store_unheld(&self, mem: &mut Mem, this: u32) {
         mem.set_u32(this + 0x178, self.sampled_dirty);
-        mem.set_u32(this + 0x30, self.state_owner);
-        mem.set_u32(this + 0x1D8, self.tweak_a_dirty);
         mem.set_u32(this + 0x1E8, self.tweak_b_dirty);
-        mem.set_u32(this + HOOK, self.hook);
         mem.set_u32(this + RING_TAIL, self.ring_tail);
     }
 

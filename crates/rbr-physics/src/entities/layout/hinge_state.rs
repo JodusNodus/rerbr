@@ -155,8 +155,8 @@ crate::object! {
 }
 
 /// `CHingedRigidBody::Set650` (0x51da50): stores `link` at `at + 0x650`.
-pub fn set_hinge_link(mem: &mut Mem, at: u32, link: u32) {
-    mem.set_u32(at + HINGE_LINK, link);
+pub fn set_hinge_link<W: SolidWords + ?Sized>(w: &mut W, at: u32, link: u32) {
+    w.set_word(at + HINGE_LINK, link);
 }
 
 // The words' accessors are the solids' (`SolidWords`): a hinged body is a solid, whose words a step may hold typed

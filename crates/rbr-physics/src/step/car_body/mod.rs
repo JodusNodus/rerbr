@@ -10,6 +10,7 @@ use crate::store::Value;
 mod aero;
 pub(crate) mod aero_model;
 mod assist;
+mod attach;
 mod car_calls;
 mod damage_ops;
 mod members;
@@ -46,6 +47,11 @@ fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CarView) -
         .with_time_keeper(t.time_keeper.as_ref())
         .with_link_targets(Some(&t.link_targets))
         .with_damage_handler(t.damage_handler.as_ref()))
+}
+
+/// The car body scatters' gate (`CarStore::body_pre_step_gate`) on the held store, for the entity walk's passage test.
+pub(crate) fn body_pre_step_gate(host: &dyn Host, mem: &mut Mem) -> bool {
+    on_car_in(host, mem, |m| crate::car_body::store::CarStore::body_pre_step_gate(m))
 }
 
 /// [`on_car`] when the host holds the car at `car`, counted as a run ([`Host::ran_direct`]): a caller's direct call of
@@ -144,8 +150,8 @@ impl Host for Frame<'_> {
         self.host.typed()
     }
 
-    fn flush_constructed(&self) {
-        self.host.flush_constructed();
+    fn boot_typed_mut(&self) -> std::cell::RefMut<'_, crate::store::typed::Typed> {
+        self.host.boot_typed_mut()
     }
 }
 

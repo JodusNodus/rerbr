@@ -4,6 +4,7 @@
 use crate::car_body::damage::ResetDamageCalls;
 use crate::car_body::damage_ops::{self, FunctorAppend, BOUND_APPENDS, HANDLER_FILLS, HANDLER_ONES, INLINE_APPENDS};
 use crate::car_body::layout::{VEC4_CLEAR, VEC4_COPY_FROM};
+use crate::car_body::store::CarStore;
 use crate::mem::Mem;
 use crate::physics_core::layout::mounted;
 pub(super) use crate::physics_core::layout::SIGNAL_MANAGER as DAMAGE_SIGNALS;
@@ -141,7 +142,7 @@ pub fn init_damage_handler_tables(mem: &mut Mem, this: u32) {
 }
 
 /// One inlined `E36_TableAppend` store group in `E36DamageOps::InitTables` (0x4ef910).
-fn append_damage_functor(mem: &mut Mem, this: u32, append: FunctorAppend) {
+fn append_damage_functor<S: CarStore>(mem: &mut S, this: u32, append: FunctorAppend) {
     let count_at = this + append.table + 0x80;
     let count = mem.u32(count_at);
     let entry = this + append.table + 0x20 * count;
@@ -159,7 +160,7 @@ const DAMAGE_ADD_FUNCTOR: u32 = 0x004e_f720;
 const DAMAGE_INIT_TABLES: u32 = 0x004e_f910;
 
 /// The E36 functor and threshold tables (0x4ef910), including its 13 calls back to AddFunctor.
-pub fn init_damage_ops_tables(calls: &mut impl DamageOpsCalls, mem: &mut Mem, this: u32) {
+pub fn init_damage_ops_tables<S: CarStore>(calls: &mut impl DamageOpsCalls, mem: &mut S, this: u32) {
     for k in 1..=0x40 {
         mem.set_u32(this + 0x88 * k, 0);
     }
@@ -171,9 +172,10 @@ pub fn init_damage_ops_tables(calls: &mut impl DamageOpsCalls, mem: &mut Mem, th
     }
 }
 
-/// Calls `Slot4` makes out to signal and vector helpers.
+/// Calls `Slot4` makes out to signal and vector helpers, on the caller's store (the handler's words are its typed
+/// object's there).
 pub trait DamageOpsCalls {
-    fn call(&mut self, mem: &mut Mem, callee: u32, this: u32, args: &[u32]);
+    fn call<S: CarStore>(&mut self, mem: &mut S, callee: u32, this: u32, args: &[u32]);
 }
 
 const DAMAGE_EMIT_INIT: u32 = 0x004e_f350;
@@ -181,7 +183,7 @@ pub(super) const DAMAGE_EMIT_RESET: u32 = 0x004e_f1d0;
 
 /// `E36DamageOps::Slot4` (0x4f1000): rebuild the functor tables, clamp all 64 damage scalars, select the level fractions,
 /// clear and copy its two signal vectors, emit the reset, then clear the per-zone change flags.
-pub fn damage_level_fractions(calls: &mut impl DamageOpsCalls, mem: &mut Mem, this: u32, scratch: u32) {
+pub fn damage_level_fractions<S: CarStore>(calls: &mut impl DamageOpsCalls, mem: &mut S, this: u32, scratch: u32) {
     calls.call(mem, DAMAGE_INIT_TABLES, this, &[]);
     mem.set_u32(this + 0x3aac, this + 0x3de8);
     let fractions = damage_ops::level_fractions(mem.u32(this + 0x3df0));

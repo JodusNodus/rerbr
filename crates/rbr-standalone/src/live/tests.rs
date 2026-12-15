@@ -52,7 +52,13 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
         assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
         let lifted_links = CellLinks::lift(mem, &lifted_cells);
         let lifted = Entities::lift(mem, car, &lifted_links.bodies(mem));
-        assert!(entities == &lifted, "the boot entity table differs from the constructed image");
+        if words {
+            assert!(entities == &lifted, "the boot entity table differs from the constructed image");
+        } else {
+            // After setup the held entity words are the only copy (`UpdateMrr` runs on them): the same entities
+            // and owned words, the image's values older.
+            assert!(entities.owned() == lifted.owned(), "the boot entity table's entities differ from the image's");
+        }
         let owned: Vec<_> = collision.links.owned().into_iter().map(|(range, _)| range).collect();
         let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
         assert!(owned == lifted_owned, "every filed link is held");

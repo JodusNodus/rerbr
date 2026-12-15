@@ -144,21 +144,9 @@ impl ContactRows {
         at + CONTACT_ROW_FIRST + CONTACT_ROW_SIZE * j as u32
     }
 
-    fn lift(mem: &Mem, at: u32, entities: Option<&Entities>) -> Self {
+    fn lift(mem: &Mem, at: u32) -> Self {
         let head = RowsHeadObj::lift(mem, at);
-        let body = entities.and_then(|e| (head.body != 0).then(|| e.id(head.body)).flatten());
-        ContactRows { head, body, rows: std::array::from_fn(|j| ContactRowObj::lift(mem, Self::row_at(at, j))) }
-    }
-
-    fn lower(&self, mem: &mut Mem, at: u32, entities: &Entities) {
-        let mut head = self.head;
-        if let Some(id) = self.body {
-            head.body = entities.address(id);
-        }
-        head.lower(mem, at);
-        for (j, row) in self.rows.iter().enumerate() {
-            row.lower(mem, Self::row_at(at, j));
-        }
+        ContactRows { head, body: None, rows: std::array::from_fn(|j| ContactRowObj::lift(mem, Self::row_at(at, j))) }
     }
 
     fn body_addr(&self, entities: Option<&Entities>) -> u32 {
@@ -198,18 +186,8 @@ pub struct HeldOffsetRow {
 }
 
 impl HeldOffsetRow {
-    fn lift(mem: &Mem, at: u32, entities: Option<&Entities>) -> Self {
-        let row = OffsetRowObj::lift(mem, at);
-        let body = entities.and_then(|e| (row.body != 0).then(|| e.id(row.body)).flatten());
-        HeldOffsetRow { row, body }
-    }
-
-    fn lower(&self, mem: &mut Mem, at: u32, entities: &Entities) {
-        let mut row = self.row;
-        if let Some(id) = self.body {
-            row.body = entities.address(id);
-        }
-        row.lower(mem, at);
+    fn lift(mem: &Mem, at: u32) -> Self {
+        HeldOffsetRow { row: OffsetRowObj::lift(mem, at), body: None }
     }
 
     fn body_addr(&self, entities: Option<&Entities>) -> u32 {
@@ -417,17 +395,16 @@ pub struct CollisionTyped {
 }
 
 impl CollisionTyped {
-    /// The counts, the rows and the grids' bytes as `mem` holds them, bodies held as `EntityId`s where `entities`
-    /// has them.
-    fn lift(mem: &Mem, image: CollisionImage, entities: Option<&Entities>) -> Self {
+    /// The counts, the rows and the grids' bytes as `mem` holds them at boot, bodies as their addresses.
+    fn lift(mem: &Mem, image: CollisionImage) -> Self {
         let (contact_count, offset_count, contact_rows, offset_rows) = if image.solver == 0 {
             (0, 0, Vec::new(), Vec::new())
         } else {
             (
                 ContactCountObj::contact_count.load(mem, image.solver),
                 OffsetCountObj::offset_count.load(mem, image.solver + SOLVER_OFFSET_COUNT),
-                (0..ROWS).map(|k| ContactRows::lift(mem, image.contact_rows_at(k), entities)).collect(),
-                (0..ROWS).map(|k| HeldOffsetRow::lift(mem, image.offset_row_at(k), entities)).collect(),
+                (0..ROWS).map(|k| ContactRows::lift(mem, image.contact_rows_at(k))).collect(),
+                (0..ROWS).map(|k| HeldOffsetRow::lift(mem, image.offset_row_at(k))).collect(),
             )
         };
         // The event records and the lists' head words: the pool's events, and those the lists reach past it.
@@ -437,7 +414,7 @@ impl CollisionTyped {
         if image.solver != 0 {
             lists.solver = mem.u32s(image.solver + SOLVER_EVENTS);
             lists.pool = mem.u32s(POOL_WORDS_AT);
-            pool = pool_events().map(|event| HeldEvent::lift(mem, event, entities)).collect();
+            pool = pool_events().map(|event| HeldEvent::lift(mem, event, None)).collect();
             for (head, count) in [(lists.solver[0], lists.solver[2]), (lists.pool[1], lists.pool[3])] {
                 let mut event = head;
                 for _ in 0..count {
@@ -447,7 +424,7 @@ impl CollisionTyped {
                     event = if super::events::is_pool_event(event) {
                         pool[pool_index(event)].words[(EVENT_NEXT / 4) as usize]
                     } else {
-                        events.entry(event).or_insert_with(|| HeldEvent::lift(mem, event, entities)).words
+                        events.entry(event).or_insert_with(|| HeldEvent::lift(mem, event, None)).words
                             [(EVENT_NEXT / 4) as usize]
                     };
                 }
@@ -493,71 +470,7 @@ impl CarCollision {
     /// alongside the boot's entities.
     pub fn new_at_boot(mem: &Mem, solver: u32, cells: CellTable, links: CellLinks) -> Self {
         let image = CollisionImage { solver };
-        CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
-    }
-
-    /// `UpdateA720` may have moved the known car links and filled more slots after the initial boot construction: the
-    /// state is read from the finished boot image, which is the last time it is.
-    pub fn finish_boot(&mut self, mem: &Mem, entities: &Entities) {
-        self.cells.finish_boot(mem);
-        self.links = CellLinks::new_at_boot(mem, &self.cells, entities);
-        *self.typed.get_mut() = CollisionTyped::lift(mem, self.image, Some(entities));
-    }
-
-    /// The world's collision state, lifted from the image (the boot construction's scoped frames, tests).
-    pub fn lift(mem: &Mem) -> Self {
-        let image = CollisionImage::of(mem);
-        let cells = CellTable::lift(mem);
-        let links = CellLinks::lift(mem, &cells);
-        CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
-    }
-
-    /// The events' records and the lists' head words to the image, at boot construction only.
-    fn lower_events(&self, mem: &mut Mem, entities: &Entities) {
-        let t = self.typed.borrow();
-        let all = pool_events().zip(t.pool.iter()).chain(t.events.iter().map(|(&event, ev)| (event, ev)));
-        for (event, ev) in all {
-            let mut words = ev.words;
-            words[(EVENT_BODY / 4) as usize] = ev.refs.body_addr(Some(entities));
-            words[(EVENT_PARTNER / 4) as usize] = ev.refs.partner_addr(Some(entities));
-            for (k, &w) in words.iter().enumerate() {
-                let at = event + 4 * k as u32;
-                if mem.u32(at) != w {
-                    mem.set_u32(at, w);
-                }
-            }
-        }
-        if self.image.solver != 0 {
-            for (k, &w) in t.lists.solver.iter().enumerate() {
-                mem.set_u32(self.image.solver + SOLVER_EVENTS + 4 * k as u32, w);
-            }
-            for (k, &w) in t.lists.pool.iter().enumerate() {
-                mem.set_u32(POOL_WORDS_AT + 4 * k as u32, w);
-            }
-        }
-    }
-
-    /// Everything the boot owns, while the boot construction's scoped frames build the
-    /// image (the cell table, every link record, the counts, the rows and the grids' bytes).
-    pub fn lower_boot(&self, mem: &mut Mem, entities: &Entities) {
-        self.cells.lower(mem);
-        self.links.lower(mem);
-        let t = self.typed.borrow();
-        for (k, hits) in t.grids.iter().enumerate() {
-            GridHitsObj::hits.store(mem, col_grid_at(k as u32 + 1), *hits);
-        }
-        if self.image.solver != 0 {
-            ContactCountObj::contact_count.store(mem, self.image.solver, t.contact_count);
-            OffsetCountObj::offset_count.store(mem, self.image.solver + SOLVER_OFFSET_COUNT, t.offset_count);
-            for (k, rows) in t.contact_rows.iter().enumerate() {
-                rows.lower(mem, self.image.contact_rows_at(k), entities);
-            }
-            for (k, row) in t.offset_rows.iter().enumerate() {
-                row.lower(mem, self.image.offset_row_at(k), entities);
-            }
-        }
-        drop(t);
-        self.lower_events(mem, entities);
+        CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image)), cells, links }
     }
 
     /// The byte ranges the typed state alone holds from the end of boot: the counts, the rows, the grids' bytes, the
@@ -1441,7 +1354,7 @@ mod tests {
         mem.set_u8(grid + 0x68d, 1);
         mem.set_u8(grid + 0x688, 7);
         mem.set_u8(grid + 0x689, 9);
-        let typed = CollisionTyped::lift(&mem, CollisionImage { solver: 0 }, None);
+        let typed = CollisionTyped::lift(&mem, CollisionImage { solver: 0 });
         assert_eq!(typed.bank_hits.get(&grid), Some(&[7, 9]));
         let mut cloned = typed.clone();
         cloned.bank_hits.insert(grid, [0, 0]);

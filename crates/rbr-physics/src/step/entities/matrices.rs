@@ -125,6 +125,7 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
     assert!(count <= GRID_BOXES, "FetchY boxes {count} exceed the caller's tables");
     let mut unread = [Vec4::default(); GRID_BOXES];
     let mut frames = HeldFrames {
+        host,
         mem,
         esp: 0,
         walk_depth: WALK_CALL,
@@ -148,6 +149,7 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
 /// The frames of a carry on the runner: the frame words and vtables on the image, the owners' poses the held
 /// entities'.
 struct HeldFrames<'a> {
+    host: &'a dyn Host,
     mem: &'a mut Mem,
     /// The walk marks only: where a walk in place would have entered and how far below it a child walk enters.
     /// No word is written at them (the child walks' words stay unwritten, as [`crate::entities::carry`] leaves
@@ -196,7 +198,9 @@ impl Frames for HeldFrames<'_> {
         // reader reads its words (the tyre noise payload's `+0x46c` is `RESIDUE`, see `to_world`), so they stay
         // unwritten.
         let out = self.out.clone();
-        let passage = layout::passage(&self.view(), at, hook, &out);
+        let host = self.host;
+        let body_gate = |mem: &Mem| crate::step::car_body::body_pre_step_gate(host, &mut mem.clone());
+        let passage = layout::passage(&self.view(), at, hook, &out, body_gate);
         if matches!(passage, Some(Passage::Body(_))) {
             let view = self.view();
             let owner = view
@@ -246,6 +250,7 @@ fn carried(
     assert!(out.len() >= rows.len(), "the carry's out rows hold {} rows, asked {}", out.len(), rows.len());
     out[..rows.len()].copy_from_slice(rows);
     let mut frames = HeldFrames {
+        host,
         mem,
         esp: 0,
         walk_depth: WALK_CALL,

@@ -192,28 +192,18 @@ pub fn boot_playback(
     let image = boot::build(data, name, state.value(), race)?;
     let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
     playback.runner.ngp_base = image.ngp.base;
-    playback.runner.set_stage(image.stage.clone());
     if !track_allocator {
         playback.runner.untrack_allocator();
     }
-    panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
-        .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
-    let car_boot = boot::car_typed(&boot::read_boot_inputs(playback.runner.image(), &image), race);
-    let init = boot::ngp_init(&mut playback.runner.image_mut(), &image, car_boot);
-    let mem = playback.runner.image();
-    let mut entities = image.entities.clone();
-    entities.finish_boot(mem);
-    let mut typed_collision = image.collision.clone();
-    typed_collision.finish_boot(mem, &entities);
-    let typed = rbr_physics::store::typed::Typed::from_boot(
-        mem,
-        image.car,
-        image.stage.clone(),
-        image.core.clone(),
-        typed_collision,
-        entities,
-        init,
-    );
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        boot::adopt_setups(&playback.runner, &image);
+        boot::hold_for_mrr(&playback.runner, &image);
+        boot::update_mrr(&playback.runner, &image);
+    }))
+    .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
+    let mut typed = playback.runner.take_boot_typed();
+    let init = boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut typed);
+    let typed = typed.finish_boot(playback.runner.image(), init);
     playback.runner.set_typed(typed);
     Ok((playback, image))
 }

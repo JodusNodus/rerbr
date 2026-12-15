@@ -90,17 +90,18 @@ struct PoseCalls<'a> {
     mem: Mem,
 }
 
-impl<S> mounted_pose::PoseHost<S> for PoseCalls<'_> {
-    fn set_dirty(&mut self, _: &mut S, base: u32) {
+impl<'v> mounted_pose::PoseHost<CoreView<'v>> for PoseCalls<'_> {
+    /// The flag through the store: a held solid's dirty word is its typed state's.
+    fn set_dirty(&mut self, store: &mut CoreView<'v>, base: u32) {
         self.host.ran_direct();
-        crate::ntweak::set_dirty(&mut self.mem, base);
+        crate::rigid_body::layout::SolidWords::set_word(store, base + crate::ntweak::DIRTY, 1);
     }
 
-    fn body_compose(&mut self, _: &mut S, owner: u32, a: u32, b: u32) {
+    fn body_compose(&mut self, _: &mut CoreView<'v>, owner: u32, a: u32, b: u32) {
         crate::step::car_body::body_compose_at(self.host, &mut self.mem, owner, a, b);
     }
 
-    fn copy_from(&mut self, _: &mut S, to: u32, src: u32) {
+    fn copy_from(&mut self, _: &mut CoreView<'v>, to: u32, src: u32) {
         crate::step::collision::copy_vec4(self.host, &mut self.mem, to, src);
     }
 }

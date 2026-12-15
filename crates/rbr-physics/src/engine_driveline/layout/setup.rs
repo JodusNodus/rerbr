@@ -72,7 +72,7 @@ const SETUP_FRONT_PRESSURE: u32 = 0x55C;
 const SETUP_REAR_PRESSURE: u32 = 0x60C;
 
 /// `E39_Link3AB0(worker)` (0x503ab0) on the drive `drive`: the worker object (`+0x170`) stored and enabled (its `+0x78`).
-pub fn link_worker(mem: &mut Mem, drive: u32, worker: u32) {
+pub fn link_worker<S: crate::store::Raw>(mem: &mut S, drive: u32, worker: u32) {
     mem.set_u32(drive + 0x170, worker);
     mem.set_u32(worker + 0x78, 1);
 }
