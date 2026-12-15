@@ -286,11 +286,21 @@ impl Driveline {
                 BuiltDiff::build(&spec.driveline.diffs.front, peak),
                 BuiltDiff::build(&spec.driveline.diffs.rear, peak),
             ],
-            efficiency: spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0)).unwrap_or(match layout {
-                Layout::Fwd => defaults::EFFICIENCY_FWD,
-                Layout::Rwd => defaults::EFFICIENCY_RWD,
-                Layout::Awd => defaults::EFFICIENCY_AWD,
-            }),
+            efficiency: {
+                let stated = spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0));
+                let default = match layout {
+                    Layout::Fwd => defaults::EFFICIENCY_FWD,
+                    Layout::Rwd => defaults::EFFICIENCY_RWD,
+                    Layout::Awd => defaults::EFFICIENCY_AWD,
+                };
+                let ngp = matches!(spec.source_of("driveline.efficiency"), Some(rbr_car_spec::car::Source::Ngp));
+                match stated {
+                    // An NGP four-wheel-drive file's loss is the real cars' at least (`defaults::AWD_LOSS`).
+                    Some(e) if ngp && layout == Layout::Awd => e.min(1.0 - defaults::AWD_LOSS),
+                    Some(e) => e,
+                    None => default,
+                }
+            },
             clutch_capacity: spec
                 .driveline
                 .clutch_capacity
@@ -942,6 +952,32 @@ fn couple_centre(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn spec_with(layout: Layout, efficiency: f64, source: rbr_car_spec::car::Source) -> SpecCar {
+        use rbr_car_spec::car::{Axis, Curve};
+        let mut car = SpecCar::default();
+        car.source = Some(source);
+        car.engine.torque = Some(Curve {
+            x: Axis::new("engine speed", "rpm"),
+            y: Axis::new("torque", "N·m"),
+            points: vec![[1000.0, 300.0], [4000.0, 400.0], [7000.0, 350.0]],
+        });
+        car.driveline.gear_ratios = vec![3.0, 2.0];
+        car.driveline.final_drive = Some(4.0);
+        car.driveline.layout = Some(layout);
+        car.driveline.efficiency = Some(efficiency);
+        car
+    }
+
+    #[test]
+    fn an_ngp_four_wheel_drive_file_loses_at_least_the_real_cars_share() {
+        use rbr_car_spec::car::Source::{Ac, Ngp};
+        let eff = |layout, e, source| Driveline::build(&spec_with(layout, e, source)).unwrap().efficiency;
+        assert!((eff(Layout::Awd, 0.88, Ngp) - 0.83).abs() < 1e-6, "12 % file loss -> 17 %");
+        assert!((eff(Layout::Awd, 0.80, Ngp) - 0.80).abs() < 1e-6, "a larger file loss stays");
+        assert!((eff(Layout::Fwd, 0.90, Ngp) - 0.90).abs() < 1e-6, "two-wheel drive keeps the file's");
+        assert!((eff(Layout::Awd, 0.88, Ac) - 0.88).abs() < 1e-6, "another source's stays");
+    }
 
     fn diff(kind: DiffKind, preload: f32, lock: f32) -> BuiltDiff {
         BuiltDiff {
