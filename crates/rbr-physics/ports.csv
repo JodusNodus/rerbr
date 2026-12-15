@@ -59,7 +59,6 @@ addr,module,rust_item
 0x4e0a70,collision/layout/col_grids.rs,collision::layout::col_grids::edge_count
 0x4e0a80,collision/layout/col_grids.rs,collision::layout::col_grids::active
 0x4e0ad0,collision/layout/col_grids.rs,collision::layout::col_grids::pair_count
-0x4e0ae0,collision/layout/vec_ops.rs,collision::layout::vec_ops::bounds_union
 0x4e0b70,collision/layout/dictionary.rs,collision::layout::dictionary::lookup
 0x4e0bd0,collision/layout/dictionary.rs,collision::layout::dictionary::count
 0x4e0c00,collision/layout/dictionary.rs,collision::layout::dictionary::entry
@@ -252,7 +251,6 @@ addr,module,rust_item
 0x4f5ff0,collision/edge_pair.rs,collision::edge_pair::row_walk
 0x4f6550,collision/mesh.rs,collision::mesh::ray_seeds
 0x4f65b0,collision/grid_edge.rs,collision::grid_edge::grid_add_edge
-0x4f6610,collision/grid_edge.rs,collision::grid_edge::copy_grid
 0x4f6740,collision/mesh.rs,collision::mesh::ray_clear
 0x4f6770,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::copy_grid
 0x4f7090,collision/body.rs,collision::body::sync_grid
