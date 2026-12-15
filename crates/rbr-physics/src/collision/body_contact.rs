@@ -310,35 +310,41 @@ pub fn pair_contacts<S: CollisionStore>(
     sp: u32,
 ) -> u32 {
     let f = pair_walk_frame(sp);
-    let (grid_a, grid_b) = (f.at(PairWalkFrame::GRID_A), f.at(PairWalkFrame::GRID_B));
-    host.ray_seeds(grid_a);
-    host.ray_seeds(grid_b);
+    host.seeded();
+    host.seeded();
     let src = host.grid(other);
     let transform = host.second_transform(other);
-    host.fetch_y(f.call_sp(3), a, grid_a, transform);
+    let grid_a = host.fetch_grid(f.call_sp(3), a, transform);
     let transform = host.transform(other);
-    host.fetch_y(f.call_sp(3), b, grid_b, transform);
-    if store.body_grid(this) == 0 || src == 0 || store.grid_edge_count(src) == 0 || store.grid_edge_count(grid_a) == 0 {
-        host.ray_clear(grid_b);
-        host.ray_clear(grid_a);
+    let grid_b = host.fetch_grid(f.call_sp(3), b, transform);
+    if store.body_grid(this) == 0 || src == 0 || store.grid_edge_count(src) == 0 || grid_a.count == 0 {
+        host.cleared();
+        host.cleared();
         return 0;
     }
     // The pushes interleave with the calls: the first transform is the grid copy's last argument.
-    let other_grid = f.at(PairWalkFrame::OTHER_GRID);
     let last = host.transform(other);
     let middle = host.transform(other);
-    host.grid_copy(f.call_sp(4), other_grid, src, middle, last);
-    let overlap = overlap_box(store, &f);
-    let grid = store.body_grid(this);
-    let pairs = store.grid_pair_count(grid);
+    let mut other_grid = host.copy_grid(f.call_sp(4), src, middle, last);
+    let overlap = overlap_box(&grid_a, &grid_b, &other_grid);
+    let pairs = store.grid_pair_count(store.body_grid(this));
+    let walk = PairWalk { f: &f, grid_a: &grid_a, grid_b: &grid_b, overlap: &overlap };
     let mut result = 0;
     for i in 0..u32::from(pairs) {
-        result |= pair_contact(host, store, &f, &overlap, this, other, list, i);
+        result |= pair_contact(host, store, &walk, &mut other_grid, this, other, list, i);
     }
-    host.ray_clear(other_grid);
-    host.ray_clear(grid_b);
-    host.ray_clear(grid_a);
+    host.cleared();
+    host.cleared();
+    host.cleared();
     result
+}
+
+/// What the pair walk holds across its edge pairs: its frame and the two fetched grids and the overlap box.
+struct PairWalk<'a> {
+    f: &'a PairWalkFrame,
+    grid_a: &'a GridCopy,
+    grid_b: &'a GridCopy,
+    overlap: &'a Overlap,
 }
 
 /// The overlap box's centre and half extent.
@@ -349,14 +355,11 @@ struct Overlap {
 
 /// The overlap box: the join of the two fetched grids' boxes, met with the other grid's box, as its centre and half
 /// extent.
-fn overlap_box<S: CollisionStore>(store: &S, f: &PairWalkFrame) -> Overlap {
-    let (a_lo, a_hi) = store.grid_corners(f.at(PairWalkFrame::GRID_A));
-    let (b_lo, b_hi) = store.grid_corners(f.at(PairWalkFrame::GRID_B));
-    let (other_lo, other_hi) = store.grid_corners(f.at(PairWalkFrame::OTHER_GRID));
-    let union_lo = store.vec4(a_lo).min_lanes(store.vec4(b_lo));
-    let union_hi = store.vec4(a_hi).max_lanes(store.vec4(b_hi));
-    let lo = store.vec4(other_lo).max_lanes(union_lo);
-    let hi = store.vec4(other_hi).min_lanes(union_hi);
+fn overlap_box(grid_a: &GridCopy, grid_b: &GridCopy, other: &GridCopy) -> Overlap {
+    let union_lo = grid_a.low.min_lanes(grid_b.low);
+    let union_hi = grid_a.high.max_lanes(grid_b.high);
+    let lo = other.low.max_lanes(union_lo);
+    let hi = other.high.min_lanes(union_hi);
     let (centre, half) = collide_big::overlap_centre_half(lo, hi);
     Overlap { centre, half }
 }
@@ -368,24 +371,22 @@ fn overlap_box<S: CollisionStore>(store: &S, f: &PairWalkFrame) -> Overlap {
 fn pair_contact<S: CollisionStore>(
     host: &mut impl PairContactHost,
     store: &mut S,
-    f: &PairWalkFrame,
-    overlap: &Overlap,
+    walk: &PairWalk,
+    other_grid: &mut GridCopy,
     this: u32,
     other: u32,
     list: u32,
     i: u32,
 ) -> u32 {
-    let (grid_a, grid_b) = (f.at(PairWalkFrame::GRID_A), f.at(PairWalkFrame::GRID_B));
-    let [b0, b1, ..] = store.grid_pair(grid_b, i);
-    let (from, to) = (store.grid_edge(grid_b, u32::from(b0)), store.grid_edge(grid_b, u32::from(b1)));
-    let (from, to) = (store.vec4(from), store.vec4(to));
+    let PairWalk { f, grid_a, grid_b, overlap } = *walk;
+    let [b0, b1, ..] = grid_b.pair(i);
+    let (from, to) = (grid_b.point(u32::from(b0)), grid_b.point(u32::from(b1)));
     if !crate::collision::overlap::segment_overlaps_box(from, to, overlap.centre, overlap.half) {
         return 0;
     }
-    let [a0, a1, ..] = store.grid_pair(grid_a, i);
-    let ends =
-        [store.grid_edge(grid_a, u32::from(a0)), store.grid_edge(grid_a, u32::from(a1))].map(|at| store.vec4(at));
-    let (t, found) = host.edge_pair(f.at(PairWalkFrame::OTHER_GRID), [ends[0], ends[1], from, to]);
+    let [a0, a1, ..] = grid_a.pair(i);
+    let ends = [grid_a.point(u32::from(a0)), grid_a.point(u32::from(a1))];
+    let (t, found) = host.edge_pair(other_grid, [ends[0], ends[1], from, to]);
     let Some([hit, normal]) = found else {
         return 0;
     };

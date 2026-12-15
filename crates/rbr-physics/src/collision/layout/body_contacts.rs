@@ -51,10 +51,6 @@ impl PairWalkFrame {
     pub const HIT: u32 = 0x50;
     pub const NORMAL: u32 = 0x70;
     pub const AT: u32 = 0xa0;
-    /// This body's grid fetched through `b` and through `a`, and the other entity's copied grid.
-    pub const GRID_B: u32 = 0xb0;
-    pub const GRID_A: u32 = 0x760;
-    pub const OTHER_GRID: u32 = 0xe10;
 
     pub fn at(&self, offset: u32) -> u32 {
         self.s + offset

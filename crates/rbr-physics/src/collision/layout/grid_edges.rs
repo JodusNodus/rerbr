@@ -78,4 +78,4 @@ pub fn store_edge_edge_sample_bytes(mem: &mut Mem, grid: u32, bytes: [u8; 2]) {
     mem.map(grid + 0x688, &bytes);
 }
 
-pub use crate::collision::grid_edge::{copy_grid, edge_pair, grid_add_edge, EdgeEdgeHit};
+pub use crate::collision::grid_edge::{copy_grid, grid_add_edge, EdgeEdgeHit};

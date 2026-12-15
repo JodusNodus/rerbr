@@ -11,7 +11,7 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::layout::ZERO_VEC4;
 
-use super::edge::{edge_edge_at, edge_pair_at};
+use super::edge::edge_edge_at;
 use super::queries::sample_b_at;
 use super::solver::{alloc_event_at, init_full_at, make_event_at};
 use crate::collision::layout::event_pool::MakeEventArgs;
@@ -28,12 +28,12 @@ struct D8CallsAt<'a> {
 }
 
 impl EdgeHitsCalls for D8CallsAt<'_> {
-    fn ray_seeds(&mut self, ray: u32) {
-        super::ray_seeds_at(self.host, &mut self.mem.clone(), ray);
+    fn seeded(&mut self) {
+        self.host.ran_direct();
     }
 
-    fn fetch_y(&mut self, matrix: u32, out: u32, worker: u32) {
-        crate::step::entities::fetch_y_at(self.host, &mut self.mem.clone(), matrix, out, worker);
+    fn fetch_grid(&mut self, matrix: u32, worker: u32) -> GridCopy {
+        crate::step::entities::fetch_grid(self.host, &mut self.mem.clone(), matrix, worker)
     }
 
     fn other_second_transform(&mut self) -> u32 {
@@ -48,11 +48,6 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         crate::step::entities::dispatch::frame_of(self.host, self.mem, self.this)
     }
 
-    fn combine(&mut self, out: u32, src: u32, worker: u32) {
-        use crate::entities::store::EntityStore;
-        self.mem.clone().store_pair(out, src, worker);
-    }
-
     fn sub_block_init(&mut self, block: u32) {
         crate::step::car_body::init_sub_block(self.host, &mut self.mem.clone(), block);
     }
@@ -61,15 +56,13 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         layout::grid_edge_count(self.mem, self.this)
     }
 
-    fn grid_hit(&mut self, twin: u32, desc: u32, payload: u32) -> bool {
-        crate::step::entities::dispatch::box_test(
+    fn grid_hit(&mut self, twin: ContactEnd, desc: ContactEnd, payload: u32) -> bool {
+        crate::step::entities::dispatch::ends_test(
             self.host,
             &mut self.mem.clone(),
             self.other,
             0,
-            twin,
-            desc,
-            0x8000_0001,
+            [twin, desc],
             payload,
             1,
         ) != 0
@@ -112,8 +105,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         layout::list::insert(&mut self.mem.clone(), list + 4, event);
     }
 
-    fn ray_clear(&mut self, ray: u32) {
-        super::ray_clear_at(self.host, &mut self.mem.clone(), ray);
+    fn cleared(&mut self) {
+        self.host.ran_direct();
     }
 }
 /// CBody::VfD0's calls: the frame addresses the port gives, except the four single-frame placement-only calls
@@ -129,14 +122,6 @@ struct VfD0Calls<'a> {
 impl VfD0Calls<'_> {}
 
 impl GridContactHost for VfD0Calls<'_> {
-    fn ray_seeds(&mut self, grid: u32) {
-        super::ray_seeds_at(self.host, &mut self.mem, grid);
-    }
-
-    fn ray_clear(&mut self, grid: u32) {
-        super::ray_clear_at(self.host, &mut self.mem, grid);
-    }
-
     fn collide_init(&mut self, other: u32, body: u32, list: u32) -> u32 {
         // Grid walk only (`grid_contacts`): its `call_sp(4)`.
         let sp = layout::grid_walk_frame(self.esp).call_sp(4);
@@ -170,23 +155,12 @@ impl GridContactHost for VfD0Calls<'_> {
         layout::list::insert(&mut self.mem, list + 4, event);
     }
 
-    fn fetch_y(&mut self, _sp: u32, matrix: u32, out: u32, transform: u32) {
-        crate::step::entities::fetch_y_at(self.host, &mut self.mem, matrix, out, transform);
-    }
-
     fn compose(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4 {
         crate::step::entities::compose_a(self.host, &mut self.mem, transform, point, other, out)
     }
 
     fn compose_normal(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4 {
         crate::step::entities::compose_b(self.host, &mut self.mem, transform, point, other, out)
-    }
-
-    fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32) {
-        self.host.ran_direct();
-        let esp = self.host.call_esp(sp);
-        super::copy_grid_at(self.host, &mut self.mem, esp, grid, src, a, b)
-            .expect("a grid with one point, or none with a source");
     }
 
     fn seeded(&mut self) {
@@ -274,9 +248,9 @@ impl PairContactHost for VfD0Calls<'_> {
         crate::step::entities::dispatch::second_frame_of(self.host, &self.mem, entity)
     }
 
-    fn edge_pair(&mut self, grid: u32, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
+    fn edge_pair(&mut self, grid: &mut GridCopy, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
         self.host.ran_direct();
-        edge_pair_at(self.host, &mut self.mem, grid, ends)
+        crate::collision::grid_edge::edge_pair_copy(&self.mem, grid, ends)
     }
 
     fn pair_event(&mut self, sp: u32, hit: Vec4, t: u32, body: u32, other: u32, at: Vec4, normal: Vec4) -> u32 {
@@ -310,10 +284,11 @@ struct E8CallsAt<'a> {
 /// The entry esp of `VfF4` when the original calls it from CBody::VfE8's frame.
 const VF_E8_CALL_SP: u32 = 0x2c;
 
-impl GridHitCalls for E8CallsAt<'_> {
-    fn box_edge_hit(&mut self, a: u32, b: u32, record: u32) -> u32 {
-        let args = layout::grid_hit_args(a, b, record);
-        crate::step::entities::dispatch::edge_test(self.host, &mut *self.mem, self.this, self.sp - VF_E8_CALL_SP, args)
+impl GridHitCalls<ContactEnd> for E8CallsAt<'_> {
+    fn box_edge_hit(&mut self, a: ContactEnd, b: ContactEnd, record: u32) -> u32 {
+        let rest = layout::grid_hit_rest(record);
+        let sp = self.sp - VF_E8_CALL_SP;
+        crate::step::entities::dispatch::edge_test(self.host, &mut *self.mem, self.this, sp, [a, b], rest)
     }
 
     fn take_grid_flags(&mut self) -> (u32, u32) {
@@ -336,7 +311,7 @@ struct F4CallsAt<'a> {
 
 impl F4CallsAt<'_> {}
 
-impl BoxEdgeHitCalls for F4CallsAt<'_> {
+impl BoxEdgeHitCalls<ContactEnd> for F4CallsAt<'_> {
     fn second_transform(&mut self) -> u32 {
         crate::step::entities::dispatch::second_frame_of(self.host, self.mem, self.this)
     }
@@ -347,8 +322,8 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
         crate::step::entities::dispatch::frame_of(self.host, self.mem, self.this)
     }
 
-    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) -> crate::math::vec::Vec4 {
-        crate::step::entities::fetch_x(self.host, self.mem, matrix, t, out)
+    fn fetch_x(&mut self, end: ContactEnd, out: u32, t: u32) -> crate::math::vec::Vec4 {
+        crate::step::entities::compose_a(self.host, self.mem, end.node, end.point, t, out)
     }
 
     fn edge_edge(
@@ -385,7 +360,7 @@ impl BoxEdgeHitCalls for F4CallsAt<'_> {
     }
 }
 
-/// `CBody::VfE8` on the body `this` with `(a, b, record, last)`, as the binding runs it: the hit flag. The `VfF4`
+/// `CBody::VfE8` on the body `this` with `(ends, record, last)`, as the binding runs it: the hit flag. The `VfF4`
 /// call goes to the kind dispatch.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn body_box_test_at(
@@ -393,8 +368,7 @@ pub(crate) fn body_box_test_at(
     mem: &mut Mem,
     this: u32,
     entry: u32,
-    a: u32,
-    b: u32,
+    [a, b]: [ContactEnd; 2],
     record: u32,
     last: u32,
 ) -> u32 {
@@ -402,10 +376,17 @@ pub(crate) fn body_box_test_at(
     body_slots::grid_hit(&mut calls, a, b, record, last)
 }
 
-/// `CBody::VfF4` on the body `this` with its eight words, as the binding runs it: the hit flag. The transforms go
-/// to the kind dispatch.
-pub(crate) fn body_edge_test_at(host: &dyn Host, mem: &mut Mem, this: u32, entry: u32, args: [u32; 8]) -> u32 {
-    let frame = layout::box_edge_hit_frame(entry, args);
+/// `CBody::VfF4` on the body `this` with its two ends and six words, as the binding runs it: the hit flag. The
+/// transforms go to the kind dispatch.
+pub(crate) fn body_edge_test_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    entry: u32,
+    ends: [ContactEnd; 2],
+    rest: [u32; 6],
+) -> u32 {
+    let frame = layout::box_edge_hit_frame(entry, ends, rest);
     let mut calls = F4CallsAt { mem, host, this };
     body_slots::box_edge_hit(&mut calls, &frame)
 }

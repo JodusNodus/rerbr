@@ -662,6 +662,12 @@ pass on bit 3 of `bodyA+0x60`).
 offsets and widths of `load_mesh_desc` (`layout::grid_elems::desc_*`). `CColGrid` names its vertices (+0x40) `edge`,
 its edges (+0x484) `pair` and its vertex count (+0x68d) `edge_count` (`layout::ColGrid`, the stores); `MeshGrid` and
 `grid_elems` say vertices and edges.
+The body-contact walks (`VfD0`, `VfDC`, `VfD8`) hold their frame grids (the point/edge walk's two, the pair walk's three, VfD8's
+two rays) as `GridCopy` values (`collision/grid_copy.rs`): a snapshot of the source's words, its points carried by
+`copy_blocks`/`fetch_grid` and rebounded where the copy rebounds; the hit bytes are the value's. A query's end (the
+original's `Combine` pair) is a `ContactEnd` (point and node), which the wall, ground and body box tests (`VfE8`, `VfF4`)
+take instead of the descriptors' addresses. Still at addresses: `collide_init`'s grid (`+0x190` of its frame) and the
+detector's and probe's grids (`ray_seeds_at`/`ray_clear_at`, `copy_grid_at`, `fetch_y_at` for the entity-table slot).
 
 ## Entities
 

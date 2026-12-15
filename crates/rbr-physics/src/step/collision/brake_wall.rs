@@ -90,30 +90,8 @@ pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, descs: 
     layout::brake_wall_contact(&mut calls, wall, descs[0], descs[1])
 }
 
-/// The fetches of `CBrakeWall::VfE8`, holding its entry esp: each end at the original's stack pointer, into the
-/// frame's first slot, read back at once.
-struct EndFetches<'a> {
-    host: &'a dyn Host,
-    mem: Mem,
-    esp: u32,
-}
-
-impl WallEndsHost for EndFetches<'_> {
-    fn fetch_x(&mut self, matrix: u32, worker: u32) -> Vec4 {
-        let f = layout::wall_ends_frame(self.esp);
-        crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, worker, f.first)
-    }
-}
-
-/// `CBrakeWall::VfE8` on the wall with `(a, b, c, out, flag)`.
-pub(crate) fn wall_box_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, args: [u32; 5]) -> u32 {
-    let mut calls = EndFetches { host, mem: mem.clone(), esp: host.call_esp(0) };
-    let [a, b, _, out, last] = args;
-    super::on_collision(host, mem, |s| layout::wall_segment_hit(&mut calls, s, wall, [a, b], out, last))
-}
-
 /// The fetches of `CBrakeWall::VfE8` on the contact query's ends as values: each carried from its node's frame to the
-/// identity worker, as [`EndFetches`] does for the matrices at addresses.
+/// identity worker.
 struct ValueEnds<'a> {
     host: &'a dyn Host,
     mem: Mem,
@@ -128,7 +106,14 @@ impl WallEndsHost<ContactEnd> for ValueEnds<'_> {
 }
 
 /// `CBrakeWall::VfE8` on the wall with the contact query's two ends as values and the record at `out`.
-fn wall_ends_test_at(host: &dyn Host, mem: &mut Mem, wall: u32, ends: [ContactEnd; 2], out: u32, flag: u32) -> u32 {
+pub(crate) fn wall_ends_test_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    wall: u32,
+    ends: [ContactEnd; 2],
+    out: u32,
+    flag: u32,
+) -> u32 {
     let mut calls = ValueEnds { host, mem: mem.clone(), esp: host.call_esp(0) };
     super::on_collision(host, mem, |s| layout::wall_segment_hit(&mut calls, s, wall, ends, out, flag))
 }

@@ -1,5 +1,6 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::entities::exclusion::{exclusion_test, Excluder, ParentTest};
 use crate::entities::ground;
 use crate::entities::hinge_stops;
@@ -170,11 +171,11 @@ pub(crate) fn ground_box_test_at(
     mem: &mut Mem,
     ground: u32,
     entry: u32,
-    a: u32,
-    b: u32,
+    ends: [ContactEnd; 2],
     record: u32,
 ) -> u32 {
     let mut calls = ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(host.call_esp(entry)) };
+    let [a, b] = ends;
     layout::box_probe(mem, ground, a, b, record, &mut calls)
 }
 
@@ -186,10 +187,10 @@ struct ProbeCallsAt<'a> {
     scratch: u32,
 }
 
-impl ground::ProbeCalls for ProbeCallsAt<'_> {
-    fn transforms(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
-        [(a, self.scratch - 0x50), (b, self.scratch - 0x60)].map(|(this, out)| {
-            let done = crate::step::entities::fetch_x(self.host, &mut self.mem, this, arg, out);
+impl ground::ProbeCalls<ContactEnd> for ProbeCallsAt<'_> {
+    fn transforms(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2] {
+        [(a, self.scratch - 0x50), (b, self.scratch - 0x60)].map(|(end, out)| {
+            let done = crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, arg, out);
             Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }

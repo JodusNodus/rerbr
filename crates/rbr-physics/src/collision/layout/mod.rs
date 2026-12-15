@@ -39,7 +39,7 @@ pub use crate::collision::solver_pass::{
 pub(in crate::collision) use body::BODY_GRID;
 pub use body::{
     aabb_pretest, body_grid_active, body_has_grid, box_edge_hit_frame, box_edge_hit_sp, clear_grid, ctor,
-    grid_edge_count, grid_hit_args, record_edge_hits_frame, reset_body, reset_bounds, state_ctor, store_box_edge_hit,
+    grid_edge_count, grid_hit_rest, record_edge_hits_frame, reset_body, reset_bounds, state_ctor, store_box_edge_hit,
     store_grid_hit, take_grid_flags, vtable_slot, Body, CtorHost,
 };
 pub use body_contacts::{grid_contacts, grid_walk_frame, pair_contacts, pair_walk_frame, GridWalkFrame, PairWalkFrame};
@@ -60,7 +60,7 @@ pub(in crate::collision) use events::{event_query_frame, init_event_sp, EventQue
 pub use grid_edges::{
     copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
-    edge_edge_vertices, edge_pair, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
+    edge_edge_vertices, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
 };
 pub use mesh_query::{
     box_sat_overlap, expect_collision_system, face_query, load_material_pair, load_sat_box, material_manager,
