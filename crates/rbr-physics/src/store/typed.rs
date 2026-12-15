@@ -35,9 +35,10 @@ pub struct Typed {
     /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
     /// the readers after the boot take its words from.
     pub setup_options: Blocks,
-    /// The boot definition store's ranges (`store::boot_store`): retired from the image at the boot's end
-    /// ([`Typed::retired`]) and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the
-    /// owned homes are their only copies.
+    /// The boot definition store's ranges (`store::boot_store`) outside every owned, retired and watched one:
+    /// constants a step reads and never writes, retired from the image at the boot's end ([`Typed::retired`])
+    /// and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the owned homes are their
+    /// only copies.
     pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
@@ -178,7 +179,8 @@ impl Typed {
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
         store.freeze();
-        self.boot_store = store.ranges();
+        let taken = [self.owned(), self.retired(), self.defs.watched()].concat();
+        self.boot_store = crate::store::boot_store::outside(store.ranges(), &taken);
         self
     }
 

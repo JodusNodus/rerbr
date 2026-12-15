@@ -95,6 +95,36 @@ impl BootStore {
     }
 }
 
+/// The parts of `ranges` outside every range of `taken`, each named as its range, sorted and merged where they
+/// overlap. The store's blocks hold words the owned homes also hold (the material manager's entries, for one);
+/// those parts retire through their owners, not through the store.
+pub fn outside(ranges: Vec<(Range<u32>, String)>, taken: &[(Range<u32>, String)]) -> Vec<(Range<u32>, String)> {
+    let mut taken: Vec<_> = taken.iter().map(|(r, _)| r.clone()).collect();
+    taken.sort_unstable_by_key(|r| r.start);
+    let mut out = Vec::new();
+    for (range, name) in ranges {
+        let mut start = range.start;
+        for t in taken.iter().filter(|t| t.start < range.end && t.end > range.start) {
+            if t.start > start {
+                out.push((start..t.start, name.clone()));
+            }
+            start = start.max(t.end);
+        }
+        if start < range.end {
+            out.push((start..range.end, name));
+        }
+    }
+    out.sort_unstable_by_key(|(r, _)| r.start);
+    out.dedup_by(|b, a| {
+        let overlaps = b.0.start < a.0.end;
+        if overlaps {
+            a.0.end = a.0.end.max(b.0.end);
+        }
+        overlaps
+    });
+    out
+}
+
 impl Backend for BootStore {
     fn read(&self, at: u32, out: &mut [u8]) -> bool {
         let blocks = self.blocks.read().unwrap();
@@ -167,6 +197,14 @@ mod tests {
         mem.map(0x1000_0000, &[0; 0x10]);
         store.add(0x1000_0010, 0x10);
         mem.u32(0x1000_000e);
+    }
+
+    #[test]
+    fn outside_cuts_the_taken_ranges_out() {
+        let n = |r: Range<u32>| (r, String::new());
+        let got = outside(vec![n(0..100), n(200..300)], &[n(10..20), n(90..210), n(250..260)]);
+        let got: Vec<_> = got.into_iter().map(|(r, _)| r).collect();
+        assert_eq!(got, [0..10, 20..90, 210..250, 260..300]);
     }
 
     #[test]
