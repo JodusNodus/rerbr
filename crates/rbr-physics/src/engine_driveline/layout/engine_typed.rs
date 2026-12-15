@@ -429,12 +429,6 @@ impl CarEngine {
         CarEngine { image, typed: RefCell::new(image.lift(mem)) }
     }
 
-    /// Writes the engine's state back to the image: the boot image and the per-call path only (a step never
-    /// lowers it; the frame record lays its words over from [`CarEngine::image_words`]).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.typed.borrow(), mem);
-    }
-
     /// Every owned word at its image address, in the tables' order: the words [`EngineImage::lower`] writes, for
     /// a reader that lays the typed state over the image bytes (the frame record: the engine and its state sit
     /// inside the car's recorded bytes, and a step no longer lowers them).
@@ -787,7 +781,7 @@ mod tests {
         view.set_u8(ENGINE + 0x1d, 0x77);
         let state = EngineState::load(&view, STATE);
         let own = EngineOwn::load(&view, ENGINE);
-        engine.lower(&mut mem);
+        engine.image.lower(&engine.typed.borrow(), &mut mem);
         let mut want = image(0);
         for &at in &words {
             if at != ENGINE + ENGINE_STATE_PTR {

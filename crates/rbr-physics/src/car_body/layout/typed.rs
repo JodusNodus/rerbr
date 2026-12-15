@@ -347,12 +347,6 @@ impl CarOwn {
         u32::load(mem, car + CAR_DEF)
     }
 
-    /// Writes the state back to the image: the boot image and explicit captures only (a step never lowers it; the
-    /// frame record lays its words over from [`CarOwn::image_words`], and its ranges are retired from the image).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.state.borrow().lower(mem, self.at);
-    }
-
     /// Every owned word at its image address, in table order, through the same `word_of` mapping the table's
     /// `lower` writes (the one mapping behind both): for a reader that lays the typed state over the image bytes
     /// (the frame record: the car's own words sit inside the car's recorded bytes, and a step no longer lowers them).
@@ -932,7 +926,7 @@ mod tests {
         // The cell's dirty word is held with its value; both wait for the lower.
         assert_eq!(mem.u32(CAR_AT + 0xae8), image(0).u32(CAR_AT + 0xae8));
         assert_eq!(mem.u32(CAR_AT + OVERRIDE_TIMER), image(0).u32(CAR_AT + OVERRIDE_TIMER));
-        held.lower(&mut mem);
+        held.state.borrow().lower(&mut mem, CAR_AT);
         assert_eq!(mem.f32(CAR_AT + OVERRIDE_TIMER), 2.5);
         assert_eq!(mem.f32(CAR_AT + WALL_CONTACT), 0.25);
         assert_eq!(mem.f32(CAR_AT + 0xaec), 7.0);
@@ -950,7 +944,7 @@ mod tests {
         let a = image(0);
         let own = lifted(&a);
         let mut b = image(0x5a);
-        own.lower(&mut b);
+        own.state.borrow().lower(&mut b, CAR_AT);
         for (at, word) in own.image_words() {
             assert_eq!(b.u32(at), word, "{at:#x}");
         }

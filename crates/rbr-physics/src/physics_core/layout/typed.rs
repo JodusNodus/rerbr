@@ -215,14 +215,6 @@ impl Core {
         Core { physics, state_at, state: Cell::new(state) }
     }
 
-    /// Writes the state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
-        let state = self.state.get();
-        state.physics.lower(mem, self.physics);
-        state.state.lower(mem, self.state_at);
-        state.globals.lower(mem, PHYSICS_GLOBAL);
-    }
-
     /// The physics clock, s: the state's double, which `Record` is given and `StepForward` advances.
     pub fn clock(&self) -> f64 {
         self.state.get().state.elapsed
@@ -493,28 +485,36 @@ impl CoreFields for CoreView<'_> {
     }
 }
 
-/// `lower(lift(image))` of the core's typed state into an empty image, compared with `mem` on every owned byte: their
-/// count, or the first byte that differs.
-pub fn round_trip(mem: &Mem) -> Result<usize, String> {
-    let core = Core::lift(mem);
-    let mut out = Mem::new();
-    core.lower(&mut out);
-    let mut bytes = 0;
-    for (range, name) in core.owned() {
-        let len = (range.end - range.start) as usize;
-        let (want, got) = (mem.read(range.start, len), out.read(range.start, len));
-        if let Some(k) = want.iter().zip(&got).position(|(a, b)| a != b) {
-            return Err(format!("{name} at {:#010x}: +{k:#x} differs after lower(lift)", range.start));
-        }
-        bytes += len;
-    }
-    Ok(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::check_table;
+
+    /// The core's typed state written into `mem` at its objects' addresses.
+    fn lower(core: &Core, mem: &mut Mem) {
+        let state = core.state.get();
+        state.physics.lower(mem, core.physics);
+        state.state.lower(mem, core.state_at);
+        state.globals.lower(mem, PHYSICS_GLOBAL);
+    }
+
+    /// `lower(lift(image))` of the core's typed state into an empty image, compared with `mem` on every owned byte: their
+    /// count, or the first byte that differs.
+    fn round_trip(mem: &Mem) -> Result<usize, String> {
+        let core = Core::lift(mem);
+        let mut out = Mem::new();
+        lower(&core, &mut out);
+        let mut bytes = 0;
+        for (range, name) in core.owned() {
+            let len = (range.end - range.start) as usize;
+            let (want, got) = (mem.read(range.start, len), out.read(range.start, len));
+            if let Some(k) = want.iter().zip(&got).position(|(a, b)| a != b) {
+                return Err(format!("{name} at {:#010x}: +{k:#x} differs after lower(lift)", range.start));
+            }
+            bytes += len;
+        }
+        Ok(bytes)
+    }
 
     const PHYSICS: u32 = 0x2000;
     const STATE: u32 = 0x3000;
@@ -559,7 +559,7 @@ mod tests {
         assert_ne!(mem.u32(PHYSICS + 0x18), 9);
         assert_eq!(mem.u32(PHYSICS_GLOBAL + 8), 7);
         assert_eq!(mem.u32(0x4018), 11);
-        core.lower(&mut mem);
+        lower(&core, &mut mem);
         assert_eq!(mem.u32(PHYSICS + 0x18), 9);
         assert_eq!(f64::load(&mem, STATE + 0x20), 2.5);
         assert_eq!(mem.u32(PHYSICS_GLOBAL + 8), 3);

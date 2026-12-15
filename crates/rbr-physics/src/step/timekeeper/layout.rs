@@ -244,8 +244,9 @@ impl TimeKeeperOwn {
         out
     }
 
-    /// Writes the held words back to the image (the boot image and explicit captures only).
-    pub fn lower(&self, mem: &mut Mem) {
+    /// Writes the held words into `mem` at their objects' addresses (tests only: the step and the boot never lower).
+    #[cfg(test)]
+    pub(crate) fn lower_for_test(&self, mem: &mut Mem) {
         use crate::store::Object;
         self.keeper.borrow().lower(mem, self.keeper_at);
         self.card.borrow().lower(mem, self.card_at);
@@ -455,7 +456,7 @@ mod tests {
         let before = mem.read(0x1000, len);
         let mut lowered = Mem::new();
         lowered.map(0x1000, &before);
-        own.lower(&mut lowered);
+        own.lower_for_test(&mut lowered);
         assert_eq!(lowered.read(0x1000, len), before);
     }
 

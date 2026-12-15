@@ -781,12 +781,6 @@ impl CarDrive {
         CarDrive { image, typed: RefCell::new(image.lift(mem)) }
     }
 
-    /// Writes the drive's state back to the image: the boot image and the per-call path only (a step never
-    /// lowers it; the frame record lays its words over from [`CarDrive::image_words`]).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.typed.borrow(), mem);
-    }
-
     /// The car its state's `+0x580` names (the owner `construct_drive` set there).
     pub fn car(&self) -> u32 {
         self.typed.borrow().state.car
@@ -1337,7 +1331,7 @@ mod tests {
             assert_eq!(view.word(part, offset), image(0).u32(at), "{part:?} {offset:#x}");
             view.set_word(part, offset, offset ^ 0xdead_beef);
         }
-        drive.lower(&mut mem);
+        drive.image.lower(&drive.typed.borrow(), &mut mem);
         for &(part, offset) in &words {
             let at = if part == Part::Drive { DRIVE } else { STATE } + offset;
             assert_eq!(mem.u32(at), offset ^ 0xdead_beef, "{part:?} {offset:#x}");

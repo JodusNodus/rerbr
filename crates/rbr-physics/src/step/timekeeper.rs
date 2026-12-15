@@ -130,7 +130,7 @@ mod tests {
         let mut mem = world(43200.0, 43185.0, 0.0);
         let host = Calls { keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)), ..Default::default() };
         record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x3c);
-        host.keeper.borrow().as_ref().expect("lifted").lower(&mut mem);
+        host.keeper.borrow().as_ref().expect("lifted").lower_for_test(&mut mem);
         assert_eq!(mem.u32(0x1040), 1, "started");
         assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
         assert_eq!(mem.f32(0x101c), 150.0, "last");
