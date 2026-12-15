@@ -329,7 +329,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
 - Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
   `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
-  only, with no auto gears or clutch help. Call for help does nothing. In the countdown, with no throttle, the car
+  only, with no auto gears or clutch help. Call for help and the fall rescue work as NGP's ("Crashes and the outside
+  assistance"). In the countdown, with no throttle, the car
   stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
   jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
   still takes the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
@@ -385,8 +386,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   reads in, the friction per ground face, the impulses out. Finder, after each car step, inside the box's swept
   bounds:
   - the box's 26 surface lattice points against the ground faces (behind a face inside its prism, either
-    under 0.25 m deep or having crossed it since the last step; the nearest face per point) and against the
-    hulls (inside every plane, or having crossed one since the last step);
+    under 0.25 m deep with no other face in front between, or having crossed it since the last step; the nearest
+    face per point, the side it was pushed out by at the last step first) and against the hulls (inside every
+    plane, or having crossed one since the last step);
   - the faces' and hulls' vertices, and their edges clipped to the box, inside the box, pushed out through the
     box's nearest face.
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
@@ -481,6 +483,48 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   touches the car (`notes/physics.md` "Scenery"), so nothing is added. Options if wanted: thin fixed hulls per span
   from the `.fnc` posts (stops the car at a tape, unlike the original); a clean-room cloth pushed by our box (the
   ported cloth steps in the image). Recommended: none. Banner fences placed as solids (type 21) are props already.
+
+## Crashes and the outside assistance (`physics/car-crash-rescue`)
+
+- Sweep: `physics::crash_runs` (`--ignored`; `CRASH_ONLY=504|345`; one run with its contacts dumped:
+  `one_crash` with `CRASH_STAGE`, `CRASH_HIT`, `CRASH_DUMP=t0,t1`). Through `Physical` at 1/720 s, contacts on: RSF 504
+  Fiesta Rally2 and RSF 345 C2 into trees, large fixed objects, heavy and light props, banks steeper than 55° and gaps
+  of 2-3.5 m between objects, at 30-180 km/h head-on, 30° and -60°, and drops on roof, side and nose; each run
+  coasts in in a suitable gear, brakes, tries forward and reverse, calls for help, drives off. Broken: non-finite,
+  energy gained, spin over 40 rad/s, a box point over 1 m under the ground for 0.5 s with no wheel down and no
+  contact, or over 0.15 m at rest held by contacts, a wheel off, vibrating at rest, not placed by the assistance or
+  not moving after it. Under the ground: the nearest face over the point (3 m) faces up and covers it by 5 cm (RSF
+  504's thin walls' tops are slivers 2-4 cm wide; its canopies and roofs have no undersides). Summaries and broken runs' traces in
+  `/tmp/rerbr-crashes/`.
+- Cause 1, thin ground walls: RSF 504's ground mesh has walls and slabs of two faces back to back (0.1 m apart, by
+  prop 198). A box point in front of the near face is behind the far face within `SHALLOW`, so the far face pulled it
+  through: the car pinned against the wall by both sides, vibrating (2-6 kN s a step at rest), or pulled down by a
+  slab's underside. Fix: a point behind a face counts only when the way out along the face's normal crosses no other
+  face from its front (`shielded`).
+- Cause 2, a point inside a thin wall past its middle: the far face is nearer, so the point went on through. Fix:
+  each lattice point keeps the side it was pushed out by at the last step (`find_held`, `HELD_COS` 0.7, the solver's
+  setting), for ground faces and hull planes.
+- Cause 3, no outside assistance for our car: `PhysicalStep` ignored the payload's call-for-help flag (0x10), had no
+  `assist` (the fall rescue) and no HUD signal. Now `physics/rescue.rs`, NGP's flow and constants: over 1.5 m/s the
+  dash's car problem 4 ("stop first"); else the code with the step's sample (1 after over 1 s with fewer than three
+  wheels down, else 3 less the lane test), the control held neutral on the handbrake 4 s, and 0.5 s on the car placed
+  on the drive line at its progress (the line's point, facing its tangent, on the ground there, tilted to it) and
+  settled as at the start (`Physical::place_at`; the engine at idle, neutral). The race clock takes the code and the
+  penalty as under NGP. Ours, not NGP's: the props the car moved within 5 m of the placement go back to their places
+  (`Props::clear`, `CLEAR_REACH`, a guess: a 2000 kg post it threw onto the line held the placed car); the others stay.
+  A restart resets the assistance.
+- Cause 4, the rescue tilted to the one face under the centre: on a crest (RSF 345, progress 2177) a wheel hung and
+  the box's end rested on the ground. Fix: tilted to the least-squares plane through the ground under the four
+  wheels (`on_ground`, `plane`).
+- Sweep, same detector, the rescue on in both: without causes 1, 2 and the prop clearing, 504 broke 15 of 222 and
+  345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5).
+- Open: a stalled engine (an engaged car stopped hard or braked to rest) restarts only by chance (a few rpm left); at
+  exactly 0 it stays dead until a placement, since the car has no starter and ignores the ignition (`aux`). NGP's
+  stuck checks (`check_retire`: the stand-still messages, the wall contact's auto-assist) are not ported for our car.
+- Tests: `rerbr-contacts` `a_thin_ground_wall_does_not_pull_the_box_through_it`,
+  `clearing_an_area_puts_back_the_props_moved_into_it`; `physics::rescue` (stop first, hold and placement, code 1);
+  `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (a call while moving, the crash, the stalled stop, the
+  rescue on the line with its penalty, driving off, the restart, the retire).
 
 ## Loose tyre (`physics/car-loose-tyre`)
 
