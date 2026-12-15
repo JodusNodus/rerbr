@@ -11,7 +11,7 @@
 # RBR_NGP_PHYSICS; RBR_NGP_DLL if NGP.dll is not in the install. Logs go to DIR (default a temporary folder).
 set -euo pipefail
 # One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
-[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
+[ -n "${RBR_HEAVY:-}" ] || RBR_HEAVY_TIMEOUT=${RBR_HEAVY_TIMEOUT:-0} exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=dev-env.sh
