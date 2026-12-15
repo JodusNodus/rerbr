@@ -143,10 +143,9 @@ impl BodyCalls for Calls<'_> {
     /// Slot 80 `(point*, out*)`: the response, three floats into `out` (its fourth lane is the temporary's).
     /// Slot 0x140 goes to the kind dispatch.
     fn response(&mut self, point: Vec4) -> Vec4 {
-        // The fourth lane stays the temporary's.
-        let out = self.temp + DST;
+        // The fourth lane is `RESIDUE`: nothing reads it (NaN-fill verdict, notes/physics.md).
         let (velocity, w) = crate::step::entities::dispatch::response(self.host, &mut self.mem, self.body, 0, point);
-        velocity.extend(w.unwrap_or_else(|| self.mem.f32(out + 12)))
+        velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))
     }
 
     /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame.

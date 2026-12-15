@@ -128,8 +128,7 @@ pub struct GroundProbeOut {
     pub normal: Vec4,
 }
 
-/// What the ground contact leaves for the step's tail: all zero off the ground, but for the normal, which is the
-/// probe's whenever it ran.
+/// What the ground contact leaves for the step's tail: all zero off the ground.
 #[derive(Default)]
 struct Contact {
     /// The tyre's reaction torque and sticking load, for the drive.
@@ -213,7 +212,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
             mem.set(this, slot::on_ground, 0);
             calls.set_penetration_depth(this + TYRE_SCRATCH, 0.0);
             calls.set_tyre_active(this + TYRE_SCRATCH, 0);
-            Contact { normal: probe.map_or(Vec4::default(), |p| p.normal), ..Contact::default() }
+            Contact::default()
         }
     };
     spring_and_slip(mem, calls, this, dt, car, def, slip, Contact { path, ..contact });

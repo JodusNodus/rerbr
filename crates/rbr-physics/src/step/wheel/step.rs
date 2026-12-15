@@ -174,9 +174,8 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn cast_ray(&mut self, a: Vec3, b: Vec3) -> (u32, [u32; 16]) {
         self.host.ran_direct();
-        // The start's lane w is the frame's word (the probe point's lane, which the sweep carries into its hit);
-        // the hit goes to the binding's hit scratch and comes back as words.
-        let a = a.extend(self.mem.f32(self.frame + 12));
+        // The start's lane w is `RESIDUE` (NaN-fill verdict, notes/physics.md); the hit goes to the binding's hit scratch and comes back as words.
+        let a = a.extend(f32::from_bits(crate::step::RESIDUE));
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.frame - 0x120) & !0xF };
         let out = self.frame + layout::PROBE_HIT;
         let obj = sweep_edge_pairs(&mut self.mem, &mut edges, a, b, self.frame + layout::PROBE_RAYS, out);
@@ -212,12 +211,7 @@ impl layout::GroundCalls for Ground<'_> {
     fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {
         self.host.ran_direct();
         let (mem, host) = (&mut self.mem, self.host);
-        let picked = on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot()));
-        // The point goes to the frame's mesh scratch as the gated runs had it there: the next probe's stale reads land
-        // on it (the mesh record's words on a miss, the sweep start's lane w). Kept until the NaN-fill run says
-        // whether those reads are the original's.
-        picked.store(&mut self.mem, self.frame + layout::PROBE_MESH_OUT);
-        picked
+        on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot()))
     }
 
     fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
@@ -358,16 +352,6 @@ impl layout::StepCalls for Step<'_> {
         let mut calls = Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel };
         let (mem, host) = (&mut self.mem, self.host);
         let (hit, point, normal) = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, tuning));
-        if hit == 0 {
-            // The early return writes neither out slot: the miss's normal is what the step's scratch held (stack
-            // residue the contact-less branch reads; a NaN-fill evidence candidate).
-            let (out, normal) = (f + 0x130, f + 0x140);
-            return layout::GroundProbeOut {
-                hit,
-                point: Vec4::load(&self.mem, out),
-                normal: Vec4::load(&self.mem, normal),
-            };
-        }
         layout::GroundProbeOut { hit, point, normal }
     }
 
