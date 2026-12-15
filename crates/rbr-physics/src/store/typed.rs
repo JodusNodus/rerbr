@@ -36,8 +36,8 @@ pub struct Typed {
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
     /// on it.
     pub entities: Entities,
-    /// NGP's `.data` words a step writes (the atmosphere and the drag factor), lifted from the image once after
-    /// `ngp_init` and retired from it: a step reads and writes them here only.
+    /// NGP's `.data` words a step writes (the atmosphere and the drag factor), as `ngp_init` leaves them and retired
+    /// from the image: a step reads and writes them here only.
     pub air: NgpAir,
     /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
     pub ngp_engine: RefCell<NgpEngine>,
@@ -65,6 +65,16 @@ pub struct Typed {
     /// The car's damage handler object, lifted from the boot image: the damage ports' words by
     /// address live here only.
     pub damage_handler: Option<crate::car_body::layout::DamageHandlerOwn>,
+}
+
+/// What the boot's `ngp_init` finishes, for [`Typed::from_boot`]: the car's boot state it updated, the definitions
+/// captured at their last writers (`Defs::capture`) and NGP's step-written words as its writers built them.
+#[derive(Debug)]
+pub struct Initialized {
+    pub car: CarBoot,
+    pub defs: Defs,
+    pub air: NgpAir,
+    pub ngp_engine: NgpEngine,
 }
 
 /// The hinge link targets held by address: each target's two words, by their own addresses.
@@ -98,8 +108,9 @@ impl Typed {
             stage,
             defs,
             entities,
-            air: NgpAir::lift(mem),
-            ngp_engine: RefCell::new(NgpEngine::lift(mem)),
+            // A construction frame runs before `ngp_init` writes NGP's words: it holds none.
+            air: NgpAir::default(),
+            ngp_engine: RefCell::new(NgpEngine::default()),
             drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
@@ -114,8 +125,8 @@ impl Typed {
         typed
     }
 
-    /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
-    /// definitions from the post-`ngp_init` boot image.
+    /// Builds [`Typed`] from the world constructed at boot and what `ngp_init` finished (`init`: the car's
+    /// [`CarBoot`] state, the definitions captured at their last writers, NGP's step-written words).
     pub fn from_boot(
         mem: &Mem,
         car: u32,
@@ -123,14 +134,14 @@ impl Typed {
         core: Core,
         collision: CarCollision,
         entities: Entities,
-        boot: CarBoot,
+        init: Initialized,
     ) -> Self {
+        let Initialized { car: boot, defs, air, ngp_engine } = init;
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
         core.sync_boot_words(mem);
         let car_typed = CarTyped::from_boot(collision, boot);
-        let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
@@ -140,8 +151,8 @@ impl Typed {
             stage,
             defs,
             entities,
-            air: NgpAir::lift(mem),
-            ngp_engine: RefCell::new(NgpEngine::lift(mem)),
+            air,
+            ngp_engine: RefCell::new(ngp_engine),
             drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,

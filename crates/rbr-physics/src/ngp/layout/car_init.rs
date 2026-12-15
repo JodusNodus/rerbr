@@ -13,6 +13,7 @@ use crate::car_body::atmosphere::atmosphere;
 use crate::car_body::ffb_curve as ffb;
 use crate::engine_driveline::diff::{diff_types, drive_type};
 use crate::mem::Mem;
+use crate::ngp::layout::address::{IdleTable, NgpAir, NgpEngine, NgpRing};
 use rbr_formats::ngp::Tables;
 
 const FILE_BASE: u32 = 0x1000_0000;
@@ -68,9 +69,15 @@ const RING_BLOCKS: u32 = RING_LEN.div_ceil(4);
 /// The speed ring's bytes: its proxy, its map and the blocks its entries fill.
 pub const SPEED_RING_SIZE: u32 = 8 + 4 * RING_MAP + 16 * RING_BLOCKS;
 
+/// The starter's kept time (`0x10176718`, two words) and the engine modes word (`0x101767d4`).
+const STARTER_HELD: u32 = 0x1017_6718;
+const ENGINE_MODES: u32 = 0x1017_67d4;
+
 /// NGP's static init of the speed ring (`0x10001980`, as the DLL loads), at `at` ([`SPEED_RING_SIZE`] bytes): 107
-/// zeros, in the 27 blocks of four they fill, with the map at the 32 blocks those pushes grew it to.
-pub fn speed_ring(mem: &mut Mem, data: Data, at: u32) {
+/// zeros, in the 27 blocks of four they fill, with the map at the 32 blocks those pushes grew it to. Returns NGP's
+/// engine words as the load leaves them: this ring, the starter's held time and the modes 0 (no writer before the
+/// per-car init; the boot maps the `.data` zeroed) and no idle table yet ([`init`] adds them).
+pub fn speed_ring(mem: &mut Mem, data: Data, at: u32) -> NgpEngine {
     let (map, blocks) = (at + 8, at + 8 + 4 * RING_MAP);
     mem.map(at, &vec![0; SPEED_RING_SIZE as usize]);
     let ring = data.at(SPEED_RING);
@@ -80,6 +87,29 @@ pub fn speed_ring(mem: &mut Mem, data: Data, at: u32) {
     }
     for (k, word) in [at, map, RING_MAP, 0, RING_LEN].into_iter().enumerate() {
         mem.set_u32(ring + 4 * k as u32, word);
+    }
+    let named = |range: std::ops::Range<u32>, name: &str| (range, name.to_string());
+    let mut retired = vec![
+        named(data.at(STARTER_HELD)..data.at(STARTER_HELD) + 8, "ngp starter held"),
+        named(data.at(ENGINE_MODES)..data.at(ENGINE_MODES) + 4, "ngp engine modes"),
+    ];
+    retired.extend((0..RING_BLOCKS).map(|k| named(blocks + 16 * k..blocks + 16 * (k + 1), "ngp speed ring block")));
+    retired.push(named(ring..ring + 0x14, "ngp speed ring"));
+    retired.push(named(map..map + 4 * RING_MAP, "ngp speed ring map"));
+    retired.push(named(data.at(IDLE_TABLE)..data.at(IDLE_TABLE) + 4, "ngp idle table pointer"));
+    NgpEngine {
+        starter_held: 0,
+        modes: 0,
+        ring: NgpRing {
+            valid: true,
+            map_size: RING_MAP,
+            off: 0,
+            size_word: RING_LEN,
+            entries: vec![0.0; 4 * RING_MAP as usize],
+            blocks: (0..RING_MAP).map(|k| k < RING_BLOCKS).collect(),
+        },
+        idle: IdleTable::default(),
+        retired,
     }
 }
 
@@ -167,9 +197,18 @@ pub fn ratio(mem: &Mem, car: u32) -> f32 {
 }
 
 /// `0x1003f5b0`: the per-car init, after `0x100f06b0` raises the car's `+0x148` by its body's `+0x138` less 0.215.
-/// Writes `.data` and the car's definitions and objects. Changing state is updated in `boot` and mirrored to the
-/// image in the original's order, with no reads of its changing image words. Standalone tuning is supplied separately.
-pub fn init(mem: &mut Mem, data: Data, c: Car, tables: &Tables, boot: &mut crate::store::typed::CarBoot) {
+/// Writes `.data` and the car's definitions and objects. Changing state is updated in `boot` and `ngp` (NGP's engine
+/// words, as [`speed_ring`] made them) and mirrored to the image in the original's order, with no reads of its
+/// changing image words; the atmosphere and drag factor it leaves are returned. Standalone tuning is supplied
+/// separately.
+pub fn init(
+    mem: &mut Mem,
+    data: Data,
+    c: Car,
+    tables: &Tables,
+    boot: &mut crate::store::typed::CarBoot,
+    ngp: &mut NgpEngine,
+) -> NgpAir {
     let car = c.car;
     let body = mem.u32(car + 0x4a0);
     if body != 0 && mem.u32(body + DEF) != 0 {
@@ -183,7 +222,7 @@ pub fn init(mem: &mut Mem, data: Data, c: Car, tables: &Tables, boot: &mut crate
     mem.set_u32(data.at(0x1017_60d4), 0x89_3600);
     let def = mem.u32(car + DEF);
     let opt = c.options;
-    engine(mem, data, c, tables, boot.engine.typed.get_mut(), boot.drive.typed.get_mut());
+    let air = engine(mem, data, c, tables, boot.engine.typed.get_mut(), boot.drive.typed.get_mut(), ngp);
     vcu(mem, data, c);
     drive(mem, data, c, boot.drive.typed.get_mut());
     clamp_to(mem, def + 0x22c, opt, 0x28);
@@ -240,11 +279,17 @@ pub fn init(mem: &mut Mem, data: Data, c: Car, tables: &Tables, boot: &mut crate
     if sensitivity.to_bits() != s.to_bits() {
         mem.set_f32(def + 0x44a0, sensitivity);
     }
+    // The drag factor's one boot writer is the engine defaults; the `.data` is mapped zeroed.
+    let drag_factor = tables.engine_defaults.iter().rev().find(|&&(at, _)| at == DRAG_FACTOR).map_or(0.0, |&(_, v)| v);
+    NgpAir::new(data.base, air, drag_factor)
 }
 
-/// The idle table at `at` with `knots` (speed, value), stored at [`IDLE_TABLE`]. Only the vtable's lookup slot is
-/// mapped.
-fn idle_table(mem: &mut Mem, data: Data, at: u32, knots: &[(f64, f64)]) {
+/// The drag factor `CCar::DragAndSpinDamp` reads, which the downforce update writes every drive step.
+const DRAG_FACTOR: u32 = 0x1017_147c;
+
+/// The idle table at `at` with `knots` (speed, value), stored at [`IDLE_TABLE`], and into `ngp` with its words'
+/// ranges. Only the vtable's lookup slot is mapped.
+fn idle_table(mem: &mut Mem, data: Data, at: u32, knots: &[(f64, f64)], ngp: &mut NgpEngine) {
     let n = knots.len() as u32;
     let (xs, ys) = (at + 0x24, at + 0x24 + 8 * n);
     mem.map(at, &vec![0; IDLE_TABLE_SIZE as usize]);
@@ -259,6 +304,17 @@ fn idle_table(mem: &mut Mem, data: Data, at: u32, knots: &[(f64, f64)]) {
         mem.map(ys + 8 * k as u32, &y.to_le_bytes());
     }
     mem.set_u32(data.at(IDLE_TABLE), at);
+    ngp.idle = IdleTable {
+        present: true,
+        lookup: data.at(IDLE_TABLE_LOOKUP),
+        xs: knots.iter().map(|&(x, _)| x).collect(),
+        ys: knots.iter().map(|&(_, y)| y).collect(),
+    };
+    ngp.retired.push((at..at + 0x18, "ngp idle table".to_string()));
+    if n != 0 {
+        ngp.retired.push((xs..xs + 8 * n, "ngp idle xs".to_string()));
+        ngp.retired.push((ys..ys + 8 * n, "ngp idle ys".to_string()));
+    }
 }
 
 /// `0x100b7930`: the damage handler's (`+0x9f4`) 64 rows scaled by the car's factor (`+0x18`, `+0x38`, `+0x58`,
@@ -284,7 +340,7 @@ const ATMOSPHERE: [u32; 6] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8
 /// rpm to rad/s (`0x10148a5c`).
 const RPM: f32 = 0.104_719_76;
 
-/// `0x1004ab40` on the engine (`car+0x690`: `+4` its definition, `+8` its state).
+/// `0x1004ab40` on the engine (`car+0x690`: `+4` its definition, `+8` its state); the atmosphere it stores.
 fn engine(
     mem: &mut Mem,
     data: Data,
@@ -292,7 +348,8 @@ fn engine(
     tables: &Tables,
     boot: &mut crate::engine_driveline::layout::EngineTyped,
     drive: &mut crate::engine_driveline::layout::DriveTyped,
-) {
+    ngp: &mut NgpEngine,
+) -> crate::car_body::atmosphere::Atmosphere {
     let (car, opt) = (c.car, c.options);
     let def = mem.u32(car + 0x694);
     let state = mem.u32(car + 0x698);
@@ -301,13 +358,15 @@ fn engine(
         d(mem, at, value);
     }
     let kind = mem.u32(def + 0x26f8);
-    mem.set_u32(data.at(0x1017_67d4), kind);
+    ngp.modes = kind;
+    mem.set_u32(data.at(ENGINE_MODES), kind);
     let max_torque = mem.u32(opt + 0x13d0) as f32;
     d(mem, 0x1017_1aa0, max_torque);
     d(mem, 0x1017_234c, percent(mem, opt + 0x13e0));
     mem.set_u32(def + 0x26f8, kind & 1);
-    let air = atmosphere(mem.f32(car + 0x148));
-    let air = [air.temperature, air.pressure, air.density, air.inv_pressure, air.pressure_115, air.pressure_0987];
+    let atmosphere = atmosphere(mem.f32(car + 0x148));
+    let a = atmosphere;
+    let air = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
     for (at, v) in ATMOSPHERE.into_iter().zip(air) {
         d(mem, at, v);
     }
@@ -334,7 +393,7 @@ fn engine(
                 knots.push((x, y));
             }
         }
-        idle_table(mem, data, c.idle_table, &knots);
+        idle_table(mem, data, c.idle_table, &knots, ngp);
         let fac = mem.f32(def + 0x26d8) * mem.f32(def + 0x2650) / 9.100_000_4e-7;
         let fixed = [0x21fc, 0x2200, 0x2204, 0x2214, 0x2218, 0x221c, 0x222c, 0x2230, 0x2234];
         for i in 0..256 {
@@ -428,6 +487,7 @@ fn engine(
     }
     let slope = -1.0 / (data.f32(mem, 0x1017_2338) - data.f32(mem, 0x1017_1ae4));
     d(mem, 0x1017_67c4, slope);
+    atmosphere
 }
 
 /// `0x100b7fc0` with 287 (the gas constant): `[0]` = `[3] * [2] / ([1] * 287)`, 0 without `[1]`.
