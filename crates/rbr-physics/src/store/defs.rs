@@ -159,6 +159,9 @@ pub struct Defs {
     /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
     /// after the boot that builds the definition; the tyre step copies its debug words when bit 0x20 is set.
     pub debug_flags: u32,
+    /// The physics definition keeper's address (through the physics global), whose block the lift
+    /// captures whole: the gravity, drag-gate and debug words live at its `+0x160a0` end.
+    pub keeper: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -194,10 +197,23 @@ impl Defs {
         blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        defs.debug_flags = image_word(crate::physics_core::layout::PHYSICS_GLOBAL)
+        defs.keeper = image_word(crate::physics_core::layout::PHYSICS_GLOBAL)
             .and_then(|physics| image_word(physics + 0x24))
-            .and_then(|def| image_word(def + 0x160E0))
             .unwrap_or(0);
+        defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
+        if defs.keeper != 0 {
+            // The keeper's tail past the material manager's entries (which follow its header in the
+            // same allocation and are captured with the stage blocks): the gravity, drag-gate and
+            // debug words live there; capturing the whole span would retire the manager twice over.
+            let manager = crate::collision::layout::material_manager(mem);
+            let manager_end = manager
+                + 0xc
+                + crate::physics_core::layout::material::TAGS * crate::physics_core::layout::material::SIZE;
+            let tail = defs.keeper.max(manager_end);
+            if tail < defs.keeper + 0x16100 {
+                blocks.add(mem, tail, defs.keeper + 0x16100 - tail, "physics def");
+            }
+        }
         // After the car's and wheels' blocks: a car's or wheel's solid definition is its own block's start.
         for at in bodies {
             blocks.add(

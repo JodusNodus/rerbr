@@ -437,8 +437,13 @@ impl<S: CarFields> CarStore for S {
         self.def_f32(self.def_address(car), 0x16c)
     }
 
-    /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`.
+    /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`, from the
+    /// held def blocks where the lift captured the keeper, else the image's.
     fn gravity(&self) -> Vec3 {
+        if let Some(x) = self.keeper_word(0x160b0) {
+            let word = |off| self.keeper_word(off).unwrap_or_else(|| panic!("keeper word at {off:#x} not captured"));
+            return Vec3 { x: f32::from_bits(x), y: f32::from_bits(word(0x160b4)), z: f32::from_bits(word(0x160b8)) };
+        }
         let world = self.u32(WORLD);
         let keeper = self.u32(world + 0x24);
         Vec3::load(self, keeper + 0x160b0)
@@ -448,8 +453,8 @@ impl<S: CarFields> CarStore for S {
     /// word at +0x38. The keeper is the world's pointer at +0x24.
     fn drag_pre_step_gate(&self) -> bool {
         let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
-        (self.u32(keeper + 0x160f4) | self.u32(world + 0x38)) & 0x4000 != 0
+        let keeper_word = self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(self.u32(world + 0x24) + 0x160f4));
+        (keeper_word | self.u32(world + 0x38)) & 0x4000 != 0
     }
 
     /// The body the car's transform reads (`+0x4a0`, `CCar::Xform6870`). The asm checks it for null first (the assert path).

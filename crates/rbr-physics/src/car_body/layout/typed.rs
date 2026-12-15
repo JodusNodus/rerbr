@@ -143,6 +143,12 @@ pub fn cell_value_slot(offset: u32) -> Option<Slot<f32>> {
 /// [`CarView`] on the step's held state. `CarStore` is implemented over it (`car.rs`); the physics core's fields it reads
 /// (the clock and the substep counter) are the core's (`CoreFields`).
 pub trait CarFields: CoreFields {
+    /// The physics definition keeper's word at `off` from the held def blocks, where a store
+    /// captured the keeper block; `None` reads the image's.
+    fn keeper_word(&self, _off: u32) -> Option<u32> {
+        None
+    }
+
     /// The field `slot` of the car at `car`.
     fn field<T: Value>(&self, car: u32, slot: Slot<T>) -> T;
     /// Stores the field `slot` of the car at `car`.
@@ -444,6 +450,11 @@ impl CoreFields for CarView<'_> {
 }
 
 impl CarFields for CarView<'_> {
+    #[inline]
+    fn keeper_word(&self, off: u32) -> Option<u32> {
+        self.defs.filter(|d| d.keeper != 0).and_then(|d| d.blocks.get(d.keeper + off))
+    }
+
     #[inline]
     fn field<T: Value>(&self, car: u32, slot: Slot<T>) -> T {
         match self.held(car) {

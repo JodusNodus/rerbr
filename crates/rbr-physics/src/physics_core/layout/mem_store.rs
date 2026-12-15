@@ -83,7 +83,8 @@ impl<S: CoreFields> CoreStore for S {
             return None;
         }
         let at = def + GRAVITY_AT;
-        Some([0, 4, 8].map(|k| self.f32(at + k)))
+        // The gravity vector from the held def blocks where the keeper block was captured, else the image's.
+        Some([0, 4, 8].map(|k| self.defs().get(at + k).map_or_else(|| self.f32(at + k), f32::from_bits)))
     }
 
     fn step_interval(&self, this: u32) -> f32 {

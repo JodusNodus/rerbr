@@ -590,7 +590,9 @@ impl CarWheels {
         self.wheels
             .iter()
             .enumerate()
-            .filter_map(|(k, w)| w.as_ref().map(|(at, _)| (at + BLEND_OPS..at + BLEND_OPS + 0x100, format!("wheel{k} blend_ops"))))
+            .filter_map(|(k, w)| {
+                w.as_ref().map(|(at, _)| (at + BLEND_OPS..at + BLEND_OPS + 0x100, format!("wheel{k} blend_ops")))
+            })
             .collect()
     }
 
