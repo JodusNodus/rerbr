@@ -46,6 +46,9 @@ const MARKS_AT: [u32; 4] = [0x4, 0x8, 0x20, 0x24];
 const FRAME_OFFSETS: [u32; 8] = [0x0, 0x4, 0x8, 0xc, 0x1c, 0x20, 0x24, 0x28];
 /// An entity's state object's vtable word (+0x38): the name walk reads its slot 0x44 through it.
 const STATE_AT: u32 = 0x38;
+/// A body's state object owner back-pointer (+0xa0, past its bounds): `CBody::CState::Unk44` reads it. Bodies
+/// only (a dummy's half extents live there).
+const STATE_OWNER_AT: u32 = 0xa0;
 const DEF_AT: u32 = 0x34;
 const SCALE_AT: u32 = 0xd0;
 const HOOK_AT: u32 = 0x3cc;
@@ -710,6 +713,7 @@ struct Entity {
     marks: Cell<[u32; 4]>,
     frames: Cell<[u32; 8]>,
     state_vtable: Cell<u32>,
+    state_owner: Cell<u32>,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
     solid: Option<HeldSolid>,
@@ -729,6 +733,7 @@ impl PartialEq for Entity {
                 s.marks.get(),
                 s.frames.get(),
                 s.state_vtable.get(),
+                s.state_owner.get(),
                 s.parent.get(),
                 s.owner.get(),
             )
@@ -936,6 +941,7 @@ impl Entities {
                 let marks = if has_owner(kind) { MARKS_AT.map(|off| mem.u32(at + off)) } else { [0; 4] };
                 let frames = FRAME_OFFSETS.map(|off| mem.u32(at + off));
                 let state_vtable = mem.u32(at + STATE_AT);
+                let state_owner = if has_bounds(kind) { mem.u32(at + STATE_OWNER_AT) } else { 0 };
                 let world = match kind {
                     Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
                     Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(mem, at))),
@@ -962,6 +968,7 @@ impl Entities {
                     marks: Cell::new(marks),
                     frames: Cell::new(frames),
                     state_vtable: Cell::new(state_vtable),
+                    state_owner: Cell::new(state_owner),
                     excl_count: Cell::new(excl_count),
                     excl_members,
                     solid,
@@ -1118,6 +1125,9 @@ impl Entities {
         }
         f(e.at + PARENT_AT, self.address_of(e.parent.get()));
         f(e.at + STATE_AT, e.state_vtable.get());
+        if has_bounds(e.kind) {
+            f(e.at + STATE_OWNER_AT, e.state_owner.get());
+        }
         for off in frame_words(e.kind) {
             f(e.at + off, e.frames.get()[FRAME_OFFSETS.iter().position(|&x| x == off).expect("a frame word")]);
         }
@@ -1170,6 +1180,9 @@ impl Entities {
             }
             out.push((e.at + PARENT_AT..e.at + PARENT_AT + 4, format!("entity {:#x} parent", e.at)));
             out.push((e.at + STATE_AT..e.at + STATE_AT + 4, format!("entity {:#x} state vtable", e.at)));
+            if has_bounds(e.kind) {
+                out.push((e.at + STATE_OWNER_AT..e.at + STATE_OWNER_AT + 4, format!("entity {:#x} state owner", e.at)));
+            }
             // The frame words: all eight, except a hinged or mounted body's walker marks, named below.
             out.extend(frame_words(e.kind).map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} frame", e.at))));
             if has_owner(e.kind) {
@@ -1248,6 +1261,7 @@ impl Entities {
             mix(e.owner.get().map_or(u32::MAX, |id| id.0));
             e.frames.get().into_iter().for_each(&mut mix);
             mix(e.state_vtable.get());
+            mix(e.state_owner.get());
             mix(e.excl_set);
             mix(e.excl_count.get());
             e.excl_members.iter().for_each(|m| mix(m.get().map_or(u32::MAX, |id| id.0)));
@@ -1518,6 +1532,9 @@ impl Entities {
             if off == STATE_AT {
                 return Some(e.state_vtable.get());
             }
+            if has_bounds(e.kind) && off == STATE_OWNER_AT {
+                return Some(e.state_owner.get());
+            }
             if let Some(k) = FRAME_OFFSETS.iter().position(|&f| f == off) {
                 return Some(e.frames.get()[k]);
             }
@@ -1589,6 +1606,10 @@ impl Entities {
             }
             if off == STATE_AT {
                 e.state_vtable.set(value);
+                return true;
+            }
+            if has_bounds(e.kind) && off == STATE_OWNER_AT {
+                e.state_owner.set(value);
                 return true;
             }
             if let Some(k) = FRAME_OFFSETS.iter().position(|&f| f == off) {
