@@ -92,7 +92,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     fn vertex_sample(&mut self, index: u32, event: u32) {
         let grid = super::body_grid_of(self.host, self.mem, self.this);
         self.host.ran_direct();
-        let (first, second) = layout::vertex_sample(self.mem, grid, index as usize);
+        let (first, second) =
+            super::on_collision(self.host, &mut self.mem.clone(), |s| layout::vertex_sample(&*s, grid, index as usize));
         super::on_collision(self.host, &mut self.mem.clone(), |s| s.store_event_samples(event, first, second));
     }
 
