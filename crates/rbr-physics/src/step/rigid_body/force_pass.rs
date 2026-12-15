@@ -10,7 +10,7 @@ use crate::rigid_body::response::ResponseHost;
 use crate::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
-use super::{with_solids, COLLECT_OBJECT};
+use super::with_solids;
 use crate::step::entities::dispatch;
 use crate::step::events::Event as StepEvent;
 use crate::step::{aligned_frame, Host};
@@ -183,7 +183,7 @@ impl ListHost for Calls<'_> {
         let (list_cell, count_cell) = (self.temp + LIST_CELL, self.temp + COUNT_CELL);
         self.mem.set_u32(list_cell, 0);
         self.mem.set_u32(count_cell, 0);
-        let world = self.mem.u32(COLLECT_OBJECT);
+        let world = crate::exe_view::data(crate::exe_view::COLLECT_OBJECT);
         // `E36Collect`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(0);

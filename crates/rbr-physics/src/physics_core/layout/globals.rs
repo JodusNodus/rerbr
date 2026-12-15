@@ -17,8 +17,8 @@ pub(crate) const SIGNAL_MANAGER: u32 = 0x0089_3600;
 /// The replay manager (`g_e19Ptr893634`), the telemetry receiver of the contact loop.
 pub const TELEMETRY_GLOBAL: u32 = 0x0089_3634;
 
-pub fn wall_manager(mem: &Mem) -> u32 {
-    mem.u32(WALL_MANAGER_GLOBAL)
+pub fn wall_manager() -> u32 {
+    crate::exe_view::data(WALL_MANAGER_GLOBAL)
 }
 
 pub fn signal_manager(mem: &Mem) -> u32 {

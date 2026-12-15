@@ -98,7 +98,7 @@ pub fn load_col(mem: &mut Mem, host: &mut impl StageHost, image: u32, file: &[u8
     }
     let root = images::col_root(&bytes);
     if let Some(def) = root.wall_def {
-        set_wall(mem, host, physics::wall_manager(mem), image + def);
+        set_wall(mem, host, physics::wall_manager(), image + def);
     }
     build_cell_grid(mem, host);
     clear_meshes(mem, host, MESH_ARRAY);

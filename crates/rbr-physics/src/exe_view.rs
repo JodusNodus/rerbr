@@ -27,9 +27,25 @@ pub fn slot(vtable: u32, slot: u32) -> u32 {
     u32(vtable.wrapping_add(slot))
 }
 
-/// The image's copy of `.rdata`, named: retired from the image, so no step read reaches it.
-pub fn retired() -> (Range<u32>, String) {
-    (RDATA, "exe .rdata (the exe view)".to_string())
+/// The exe's static objects' addresses, which its `.data` holds at load and nothing writes: `E36Collect`'s object
+/// (`BigB` collects on it; its content is `ecx`).
+pub const COLLECT_OBJECT: u32 = 0x7c7040;
+
+/// The `.data` words a step reads as constants: the pointer to the wall manager (`WALL_MANAGER_GLOBAL`, which the
+/// raycast and the grid build read) and [`COLLECT_OBJECT`]. Each is a word of the exe's file data that no run writes.
+const STATICS: [(u32, &str); 2] =
+    [(0x007c_63c8, "exe static: wall manager"), (COLLECT_OBJECT, "exe static: collect object")];
+
+/// The exe's `.data` word at `at`, one of [`STATICS`] as the file holds it.
+pub fn data(at: u32) -> u32 {
+    assert!(STATICS.iter().any(|&(word, _)| word == at), "exe view: {at:#x} is not a static word of the view");
+    rbr_formats::exe_data::u32(at).expect("a static word is in the exe's data")
+}
+
+/// The image's copies of the view's words, named: retired from the image, so no step read reaches them.
+pub fn retired() -> Vec<(Range<u32>, String)> {
+    let statics = STATICS.iter().map(|&(at, name)| (at..at + 4, name.to_string()));
+    std::iter::once((RDATA, "exe .rdata (the exe view)".to_string())).chain(statics).collect()
 }
 
 fn words() -> &'static [u32] {

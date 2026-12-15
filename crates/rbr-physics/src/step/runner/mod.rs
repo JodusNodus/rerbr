@@ -244,11 +244,11 @@ impl Runner {
             // its owned ranges): poison the owned ranges as always, and retire the retired ones permanently
             // from the end of boot — while constructing, the image is still being built and may be written.
             let mut owned = typed.owned();
-            owned.push(crate::exe_view::retired());
+            owned.extend(crate::exe_view::retired());
             self.gate.hold(&owned);
             if !self.constructing.get() {
                 let mut retired = typed.retired();
-                retired.push(crate::exe_view::retired());
+                retired.extend(crate::exe_view::retired());
                 self.gate.retire(&retired);
             }
             let mut poisoned = self.raw.clone();

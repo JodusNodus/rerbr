@@ -151,7 +151,6 @@ pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
 const BUF: u32 = 0x80;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
-const RAYCAST_MANAGER: u32 = 0x7C63C8;
 
 /// The step holds the car's drive for `Vf6cx`'s callees.
 const HELD: &str = "the car step holds the car's drive";
@@ -178,7 +177,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     fn raycast(&mut self, _mem: &mut S, car: u32, out: &mut WallHit) -> u32 {
-        let manager = self.mem.u32(RAYCAST_MANAGER);
+        let manager = crate::physics_core::layout::wall_manager();
         let mut words = out.to_words();
         let hit = crate::step::collision::raycast_entry_at(self.host, &mut self.mem, manager, car + 0x140, &mut words);
         *out = WallHit::from_words(&words);
