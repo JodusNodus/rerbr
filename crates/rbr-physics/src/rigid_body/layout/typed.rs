@@ -455,7 +455,9 @@ impl SolidWords for SolidView<'_> {
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {
-            Some(own) => own.read(own.at, crate::car_body::layout::slot::sort_key).unwrap_or_else(|| self.entities.word(self.mem, at)),
+            Some(own) => own
+                .read(own.at, crate::car_body::layout::slot::sort_key)
+                .unwrap_or_else(|| self.entities.word(self.mem, at)),
             None => self.entities.word(self.mem, at),
         }
     }

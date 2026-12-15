@@ -50,7 +50,11 @@ pub fn awake_bodies(mem: &Mem) -> Vec<AwakeBody> {
 
 /// [`awake_bodies`] on the held entity table: the +0x450 list's head and links and each body's words are the
 /// entities' (retired from the image), the rest the image's (`mem`, unheld). `mem` is borrowed per body.
-pub fn awake_bodies_held(mem: &mut Mem, entities: &Entities, car: Option<&crate::car_body::layout::CarOwn>) -> Vec<AwakeBody> {
+pub fn awake_bodies_held(
+    mem: &mut Mem,
+    entities: &Entities,
+    car: Option<&crate::car_body::layout::CarOwn>,
+) -> Vec<AwakeBody> {
     let physics = physics_global(mem);
     if physics == 0 {
         return Vec::new();
