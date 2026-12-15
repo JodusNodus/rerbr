@@ -1041,7 +1041,7 @@ yaw balance). Units are 0.8 g, front / rear.
 - Model difference (b), the remaining gap: NGP's equivalent RC is 0.01-0.09 m, near the hub path's (`J.y/J.z · t/2`:
   Alpine −0.007/0.021, C2 0.095/0.080, Fiesta 0.133/0.085, Golf 0.092/0.021), ours 0.06-0.21 m (contact path). NGP's
   `Q = J·F` takes the lateral force on the hub path and leaves out the contact patch's swing with camber (`turn × r`,
-  `suspension::Probe::j_contact`), which SAE roll-centre theory (Milliken, RCD §17; Chen-Tsai-Lai 2012 §II.A) includes.
+  `suspension::Probe::j_contact`), which the SAE roll centre (`chen-tsai-lai-2012-strut-sla-roll-centre` §II.A, as cited above) includes.
   Ours measured from the trace agrees with the kinematic table (C2 front 0.185 against 0.156 table at load).
 - Pitch: absolute pitch at 0.4/0.8 g fails mainly on the rest offset (rest pitch ours −0.0016 / +0.0048 / −0.0047 /
   +0.0093 against NGP −0.0023 / +0.0041 / −0.0058 / +0.0085, inside the rest test's ±5 mm), so the metric is not a
