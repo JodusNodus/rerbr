@@ -129,6 +129,7 @@ fn solver(fractions: &[(f32, u32)]) -> Mem {
     block(&mut mem, EVENT_VTABLE, 0x20);
     block(&mut mem, 0x008e_f7e0, 0x20);
     mem.set_u32(EVENT_VTABLE + 0x1c, 0x004f_52f0);
+    rbr_physics::exe_view::synthetic(EVENT_VTABLE + 0x1c, 0x004f_52f0);
     let n = fractions.len() as u32;
     for (k, &(t, flags)) in fractions.iter().enumerate() {
         let e = EVENTS + 0x100 * k as u32;
@@ -168,6 +169,7 @@ fn solver_fraction_releases_flagged_events() {
 fn solver_fraction_declines_an_unknown_release() {
     let mut mem = solver(&[(0.75, 0x4000)]);
     mem.set_u32(EVENT_VTABLE + 0x1c, 0x0040_0000);
+    rbr_physics::exe_view::synthetic(EVENT_VTABLE + 0x1c, 0x0040_0000);
     assert_eq!(layout::min_contact_time(&mut mem, SOLVER), None);
     assert_eq!(mem.u32(SOLVER + 0xc), 1);
 }

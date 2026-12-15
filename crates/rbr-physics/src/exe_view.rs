@@ -3,6 +3,8 @@
 //! run, never written, and none of the typed state's ranges. The image's copy of `.rdata` is retired
 //! ([`retired`]), so a step's read of it through `Mem` panics under the `poison` feature.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -11,8 +13,22 @@ use rbr_formats::exe_data::{RUNS, SECTIONS};
 /// `.rdata` as the loader maps it.
 pub const RDATA: Range<u32> = SECTIONS[0].0..SECTIONS[0].0 + SECTIONS[0].1;
 
+thread_local! {
+    /// The vtable words of a synthetic image's objects on this thread ([`synthetic`]).
+    static SYNTHETIC: RefCell<BTreeMap<u32, u32>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// Puts `value` at `at` for this thread's reads, a vtable word of a synthetic image (a test's objects, whose classes
+/// the exe has not). A run on the game's image never calls it.
+pub fn synthetic(at: u32, value: u32) {
+    SYNTHETIC.with_borrow_mut(|words| words.insert(at, value));
+}
+
 /// The word at `at` in `.rdata`; a word the exe's data does not hold reads as zero, as in the mapped image.
 pub fn u32(at: u32) -> u32 {
+    if let Some(word) = SYNTHETIC.with_borrow(|words| words.get(&at).copied()) {
+        return word;
+    }
     assert!(RDATA.contains(&at) && at & 3 == 0, "exe view: {at:#x} is not an aligned .rdata word");
     words()[((at - RDATA.start) / 4) as usize]
 }

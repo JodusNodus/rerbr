@@ -316,6 +316,7 @@ fn world() -> Mem {
     mem.set_u32(SCRATCH + 0x10, SOLVER_VTABLE);
     mem.set_u32(SCRATCH + 0x14, 0x0150_0000);
     mem.set_u32(SOLVER_VTABLE + 8, 0x004f_c0b0);
+    rbr_physics::exe_view::synthetic(SOLVER_VTABLE + 8, 0x004f_c0b0);
     mem.set_u32(STATE + 0x450, BODY);
     mem
 }
