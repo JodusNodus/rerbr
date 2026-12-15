@@ -96,6 +96,8 @@ pub struct StrutPoints {
     pub rod_outer: DVec3,
     pub centre: DVec3,
     pub spin_axis: DVec3,
+    /// The tie rod's length change from the one the points make, m (the static toe's adjustment).
+    pub rod_trim: f64,
 }
 
 /// A front strut's steering axis as published figures (no hardpoints): caster, kingpin inclination and scrub radius at
@@ -195,7 +197,7 @@ impl Strut {
         let d = p.top_mount - p.ball_joint;
         let length0 = d.dot(z);
         let offset = d - z * length0;
-        let rod_length = (p.rod_outer - p.rack_end).length();
+        let rod_length = (p.rod_outer - p.rack_end).length() + p.rod_trim;
         if length0 < 0.1 || rod_length < 0.05 {
             return Err(format!("strut length {length0:.3} m, tie rod {rod_length:.3} m"));
         }
@@ -406,7 +408,9 @@ impl Kinematics {
         let strut = Strut::new(points)?;
         let init = strut.solve(0.0, 0.0, (0.0, 0.0)).ok_or("the linkage does not close at init")?;
         let miss = (init.centre - points.centre).length();
-        if miss > 1e-6 {
+        // A trimmed rod turns the knuckle about its steering axis, the centre swinging with it (a toe's fraction of the
+        // scrub: sub-millimetre); only an untrimmed linkage must close on the stated pose.
+        if miss > if points.rod_trim == 0.0 { 1e-6 } else { 5e-3 } {
             return Err(format!("the linkage misses the init wheel centre by {miss:.2e} m"));
         }
         // The rack's sign that steers right: a small rack travel turning the wheel's front to the right.
@@ -608,6 +612,7 @@ mod tests {
             rod_outer: DVec3::new(2.63, 0.66, 0.16),
             centre: DVec3::new(2.5, 0.74, 0.30),
             spin_axis: DVec3::new(0.0, (-0.03f64).cos(), (-0.03f64).sin()),
+            rod_trim: 0.0,
         }
     }
 
@@ -624,6 +629,18 @@ mod tests {
         let p = k.at(0.0, 0.0);
         assert!((p.centre.as_dvec3() - left_front().centre).length() < 1e-6, "{:?}", p.centre);
         assert!((p.spin_axis.as_dvec3() - left_front().spin_axis).length() < 1e-6);
+    }
+
+    #[test]
+    fn a_rod_trim_toes_the_wheel_in_at_the_centred_rack() {
+        let heading = |trim: f64| {
+            let p = StrutPoints { rod_trim: trim, ..left_front() };
+            let s = Kinematics::strut(p, (-0.06, 0.10), 0.07, true).unwrap().at(0.0, 0.0).spin_axis;
+            f64::from(s.x).atan2(f64::from(s.y))
+        };
+        // A millimetre of rod turns the wheel by a fraction of a degree, linearly, and the other way for the other sign.
+        let (a, b) = (heading(1e-3) - heading(0.0), heading(-1e-3) - heading(0.0));
+        assert!(a.abs() > 1e-3 && (a + b).abs() < 0.05 * a.abs(), "{a} {b}");
     }
 
     #[test]

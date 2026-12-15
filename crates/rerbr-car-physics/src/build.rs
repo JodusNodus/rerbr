@@ -122,8 +122,26 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         });
         let kin = beam
             .or_else(|| {
-                strut_points(spec, i, centre, spin).and_then(|p| {
-                    let kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                strut_points(spec, i, centre, spin).and_then(|mut p| {
+                    let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                    // A steered strut's static toe is the tie rod's length: trimmed until the wheel's heading at
+                    // the centred rack is the toe (found from the heading's change per metre of trim).
+                    let want = spec.axles[i / 2].static_toe_deg.map_or(pose.toe, f64::to_radians);
+                    if front && (want - pose.toe).abs() > 1e-9 {
+                        let toe = |k: &Kinematics| {
+                            let s = k.at(0.0, 0.0).spin_axis;
+                            f64::from(s.x).atan2(f64::from(s.y.abs()))
+                        };
+                        let probe =
+                            Kinematics::strut(StrutPoints { rod_trim: 1e-3, ..p }, q_range, rack_full, front).ok()?;
+                        let per_metre = (toe(&probe) - toe(&kin)) / 1e-3;
+                        if per_metre.abs() > 1e-6 {
+                            for _ in 0..3 {
+                                p.rod_trim += (want - toe(&kin)) / per_metre;
+                                kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                            }
+                        }
+                    }
                     let Some(ratio) = stated else { return Some(kin) };
                     let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                     let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
@@ -281,6 +299,7 @@ fn strut_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<
         rod_outer: v(pose.tie_rod_outer?),
         centre,
         spin_axis: spin,
+        rod_trim: 0.0,
     })
 }
 

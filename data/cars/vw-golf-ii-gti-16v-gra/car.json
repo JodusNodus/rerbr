@@ -193,14 +193,59 @@
      0.034899
     ],
     "strut_axis": [
-     -0.043618,
-     -0.173643,
-     0.983842
+     -0.02557,
+     -0.21467,
+     0.97635
     ],
     "camber": -0.034907,
-    "toe": 0.0
+    "toe": 0.0,
+    "lower_ball_joint": [
+     2.47765,
+     0.67575,
+     0.16
+    ],
+    "strut_slide_axis": [
+     -0.02557,
+     -0.21467,
+     0.97635
+    ],
+    "tie_rod_outer": [
+     2.36258,
+     0.65633,
+     0.19
+    ]
    },
-   "motion_ratio_at_init": 1.08
+   "motion_ratio_at_init": 1.08,
+   "lower_arm_pivot": [
+    2.3,
+    0.4,
+    0.198
+   ],
+   "lower_arm_axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower_arm_length": 0.2784,
+   "top_mounts": [
+    [
+     2.46456,
+     0.56581,
+     0.66
+    ]
+   ],
+   "top_mount_choice": 0,
+   "rack_end": [
+    2.34258,
+    0.3,
+    0.225
+   ],
+   "rack_axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "tie_rod_length": 0.3586
   },
   {
    "kind": "strut",
@@ -222,14 +267,59 @@
      0.034899
     ],
     "strut_axis": [
-     -0.043618,
-     0.173643,
-     0.983842
+     -0.02557,
+     0.21467,
+     0.97635
     ],
     "camber": -0.034907,
-    "toe": 0.0
+    "toe": 0.0,
+    "lower_ball_joint": [
+     2.47765,
+     -0.67575,
+     0.16
+    ],
+    "strut_slide_axis": [
+     -0.02557,
+     0.21467,
+     0.97635
+    ],
+    "tie_rod_outer": [
+     2.36258,
+     -0.65633,
+     0.19
+    ]
    },
-   "motion_ratio_at_init": 1.08
+   "motion_ratio_at_init": 1.08,
+   "lower_arm_pivot": [
+    2.3,
+    -0.4,
+    0.198
+   ],
+   "lower_arm_axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower_arm_length": 0.2784,
+   "top_mounts": [
+    [
+     2.46456,
+     -0.56581,
+     0.66
+    ]
+   ],
+   "top_mount_choice": 0,
+   "rack_end": [
+    2.34258,
+    -0.3,
+    0.225
+   ],
+   "rack_axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "tie_rod_length": 0.3586
   },
   {
    "kind": "twist_beam",
@@ -265,8 +355,8 @@
     0.27
    ],
    "lower_arm_axis": [
-    0.0,
-    1.0,
+    0.25882,
+    0.96593,
     0.0
    ],
    "lower_arm_length": 0.42
@@ -305,8 +395,8 @@
     0.27
    ],
    "lower_arm_axis": [
-    0.0,
-    1.0,
+    -0.25882,
+    0.96593,
     0.0
    ],
    "lower_arm_length": 0.42
@@ -345,8 +435,51 @@
    "kind_name": "MacPherson strut, lower wishbone",
    "track": 1.427,
    "caster": 0.02618,
-   "kingpin_inclination": 0.20944,
-   "scrub_radius": 0.0
+   "kingpin_inclination": 0.21642,
+   "scrub_radius": 0.005,
+   "hardpoints": {
+    "lower_pivots": [
+     [
+      2.6,
+      0.4,
+      0.2342
+     ],
+     [
+      2.3,
+      0.4,
+      0.2342
+     ]
+    ],
+    "lower_ball_joint": [
+     2.47765,
+     0.67575,
+     0.1962
+    ],
+    "strut": {
+     "top": [
+      2.46456,
+      0.56581,
+      0.6962
+     ],
+     "bottom": [
+      2.47765,
+      0.67575,
+      0.1962
+     ]
+    },
+    "track_rod": {
+     "inner": [
+      2.34258,
+      0.3,
+      0.2612
+     ],
+     "outer": [
+      2.36258,
+      0.65633,
+      0.2262
+     ]
+    }
+   }
   },
   {
    "kind": "twist_beam",
@@ -390,12 +523,27 @@
       0.021815
      ],
      "strut_axis": [
-      -0.043618,
-      -0.173643,
-      0.983842
+      -0.02557,
+      -0.20187,
+      0.97908
      ],
      "camber": -0.021817,
-     "toe": 0.0
+     "toe": 0.0,
+     "lower_ball_joint": [
+      2.47765,
+      0.67442,
+      0.17735
+     ],
+     "tie_rod_outer": [
+      2.36258,
+      0.6554,
+      0.2076
+     ],
+     "strut_slide_axis": [
+      -0.02557,
+      -0.20187,
+      0.97908
+     ]
     },
     "corners.LF.bump_stop_length": 0.3,
     "corners.LF.droop_stop_length": 0.46667,
@@ -416,12 +564,27 @@
       0.021815
      ],
      "strut_axis": [
-      -0.043618,
-      0.173643,
-      0.983842
+      -0.02557,
+      0.20187,
+      0.97908
      ],
      "camber": -0.021817,
-     "toe": 0.0
+     "toe": 0.0,
+     "lower_ball_joint": [
+      2.47765,
+      -0.67442,
+      0.17735
+     ],
+     "tie_rod_outer": [
+      2.36258,
+      -0.6554,
+      0.2076
+     ],
+     "strut_slide_axis": [
+      -0.02557,
+      0.20187,
+      0.97908
+     ]
     },
     "corners.RF.bump_stop_length": 0.3,
     "corners.RF.droop_stop_length": 0.46667,
@@ -595,6 +758,8 @@
    "derived": "Golf factory 1 deg 30 min from a workshop-data forum digest"
   },
   "axle_geometry.front.kingpin_inclination": "guess",
-  "axle_geometry.front.scrub_radius": "guess"
+  "axle_geometry.front.scrub_radius": "guess",
+  "suspension.*.hardpoints": "guess",
+  "axle_geometry.front.hardpoints": "guess"
  }
 }
