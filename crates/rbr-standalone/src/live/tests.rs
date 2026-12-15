@@ -1843,6 +1843,91 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
     });
 }
 
+/// The wheel settings reach the physical car's force as NGP's: the player's strength, inverse and off scale the force
+/// the step record carries (`rbr_gameplay::ffb::magnitude`; the sensitivity and linearity reshape it in
+/// `rbr_input::ffb`), and the pause menu's FORCE turns the road's texture on and off (`--ffb-surface`), on gravel
+/// (RSF 101).
+#[test]
+fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
+    let (Some(_), Some(root), Some(ngp)) = (
+        Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car = "Ford_Fiesta_Rally2_ngp7";
+    if !root.join("rsfdata/cars").join(car).is_dir() {
+        eprintln!("{car} not installed; skipped");
+        return;
+    }
+    let argv =
+        format!("--live --boot --rsf-stage 101 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (true, false);
+        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let built =
+            crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        live.set_physical_car(
+            built,
+            &chosen.spec,
+            rbr_ffb::tyre_ffb::SUGGESTED_TRAIL,
+            None,
+            crate::physics::physical::aids(&race),
+        );
+        let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+        let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
+        let first_gear = QuantizedControl { flags: 0x01, ..go };
+        // Drives `steps` of `q`, returning the force's peak and the texture torque's peak.
+        let drive = |live: &mut Live, q: &QuantizedControl, steps: usize| {
+            let (mut force, mut texture) = (0.0f32, 0.0f32);
+            for _ in 0..steps {
+                live.answer(&payload(&q.car_control(), 0)).unwrap();
+                force = force.max(live.wheel_force().abs());
+                texture = texture.max(live.physical().unwrap().texture_torque().abs());
+            }
+            (force, texture)
+        };
+        for _ in 0..700 {
+            live.answer(&payload(&QuantizedControl::default().car_control(), 0)).unwrap();
+        }
+        live.answer(&payload(&first_gear.car_control(), 0)).unwrap();
+        drive(&mut live, &go, 2200);
+        // The menu's FORCE: the texture follows its surface bit, the tyres' force stays either way.
+        live.set_ffb_model(rbr_recording::realtime::FORCE_TYRES);
+        let (_, none) = drive(&mut live, &go, 720);
+        assert_eq!(none, 0.0, "no texture without the surface bit");
+        live.set_ffb_model(rbr_recording::realtime::FORCE_TYRES | rbr_recording::realtime::FORCE_SURFACE);
+        let (_, textured) = drive(&mut live, &go, 720);
+        eprintln!("texture: peak torque {textured:.2}");
+        assert!(textured > 0.1, "the road's texture gave no force: {textured}");
+        live.set_ffb_model(0);
+        assert_eq!(drive(&mut live, &go, 10).1, 0.0, "the surface bit off drops it");
+        // A turn's force, then the player's settings on it.
+        let (force, _) = drive(&mut live, &left, 360);
+        assert!(force > 0.05, "a turn gives the wheel a force: {force}");
+        let turned = live.wheel_force();
+        use rbr_gameplay::ffb::{magnitude, Settings};
+        let at = |settings: Settings| magnitude(turned, &settings);
+        let full = at(Settings::default());
+        let half = at(Settings { strength: 0.5, ..Settings::default() });
+        assert!(full != 0 && (full - 2 * half).abs() <= 2, "strength: {full} against {half}");
+        assert!((at(Settings { inverse: true, ..Settings::default() }) + full).abs() <= 1, "inverse");
+        assert_eq!(at(Settings { enabled: false, ..Settings::default() }), 0);
+    })
+    .unwrap();
+}
+
 /// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
 /// (tarmac), placed and settled at the start where the boot put NGP's car; the frame's car and wheels are its pose,
 /// the HUD its drive; it drives off under the payloads, and its wheel force centres the wheel in a steady left turn
@@ -1886,7 +1971,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
             crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, crate::physics::physical::aids(&race));
+        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, None, crate::physics::physical::aids(&race));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();

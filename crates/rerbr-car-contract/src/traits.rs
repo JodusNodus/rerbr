@@ -33,6 +33,9 @@ pub struct WheelRead {
     pub on_ground: bool,
     /// The tyre's lateral force on the car, N, along the wheel's left (positive leftward); 0 airborne.
     pub lateral_force: f32,
+    /// The tyre's longitudinal force on the car, N, along the wheel's rolling direction (positive forward: driving);
+    /// 0 airborne.
+    pub longitudinal_force: f32,
     /// The tyre's aligning moment about the ground normal through the contact, N·m (positive leftward,
     /// counter-clockwise from above; the pneumatic trail's part included); 0 airborne.
     pub aligning_moment: f32,

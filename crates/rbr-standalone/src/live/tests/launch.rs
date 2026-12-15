@@ -97,6 +97,7 @@ pub(super) fn drive(
                 built,
                 &chosen.spec,
                 rbr_ffb::tyre_ffb::SUGGESTED_TRAIL,
+                None,
                 crate::physics::physical::aids(&race),
             );
         }

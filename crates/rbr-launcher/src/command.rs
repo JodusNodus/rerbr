@@ -875,11 +875,11 @@ impl Form {
         }
         args.extend(physics.args(car));
         // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail), and
-        // it takes neither the road's texture over NGP's inputs nor UDP telemetry.
+        // it takes no UDP telemetry.
         let physical = physics == crate::physics::PhysicsProfile::Physical;
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
-            if self.ffb.surface && !physical {
+            if self.ffb.surface {
                 args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
             }
         }
@@ -1905,12 +1905,13 @@ mod tests {
             // The player's automatic gears reach the physical car, whose aids act in front of it.
             assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
+            // The road's texture reaches it as it does NGP's car (with the tyres' force, as the standalone asks).
+            assert_eq!(value(standalone, "--ffb-surface"), tyres.then(|| SURFACE_WEIGHT.to_owned()), "{args:?}");
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             for refused in [
                 "--saves",
                 "--profile",
                 "--setup",
-                "--ffb-surface",
                 "--telemetry-udp",
                 "--replay-out",
                 "--tyre-tuning",

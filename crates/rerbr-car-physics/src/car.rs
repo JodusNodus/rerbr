@@ -33,6 +33,8 @@ struct WheelState {
     moment_up: f32,
     /// The tyre's lateral force (positive leftward) and the contact's forward speed, for the reads.
     left: f32,
+    /// The tyre's longitudinal force (positive forward, driving) on the car.
+    forward: f32,
     v_forward: f32,
     /// The tyre's loaded radius from its last step, m (the unloaded radius at placement).
     loaded_radius: f32,
@@ -438,6 +440,7 @@ impl CarPhysics for Car {
                 self.wheels[i].lat_slip = 0.0;
                 self.wheels[i].moment_up = 0.0;
                 self.wheels[i].left = 0.0;
+                self.wheels[i].forward = 0.0;
                 self.wheels[i].v_forward = 0.0;
                 self.wheels[i].traction = Vec3::ZERO;
                 continue;
@@ -488,6 +491,7 @@ impl CarPhysics for Car {
             self.wheels[i].lat_slip = contact_force.lat_slip;
             self.wheels[i].moment_up = contact_force.moment_up;
             self.wheels[i].left = contact_force.left;
+            self.wheels[i].forward = contact_force.forward;
             self.wheels[i].v_forward = v_fwd;
             self.wheels[i].sound = WheelSound {
                 tags: hit.surface_tags,
@@ -641,6 +645,7 @@ impl CarPhysics for Car {
                 surface: w.surface,
                 on_ground: w.on_ground,
                 lateral_force: w.left,
+                longitudinal_force: w.forward,
                 aligning_moment: w.moment_up,
                 contact_forward_speed: w.v_forward,
             }
