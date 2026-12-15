@@ -197,6 +197,14 @@ pub trait CarFields: CoreFields {
         None
     }
 
+    /// The time card's origin double and finish time where set, at the card of `keeper` (through
+    /// the keeper's card pointer): the image's where a store holds no typed keeper.
+    fn time_card_words(&self, keeper: u32) -> (f64, Option<f64>) {
+        let card = self.u32(keeper + 4);
+        let at = |off: u32| f64::from_bits(u64::from(self.u32(card + off)) | u64::from(self.u32(card + off + 4)) << 32);
+        (at(0x38), (self.u32(card + 0x58) != 0).then(|| at(0x50)))
+    }
+
     /// The physics object's address (the world), where a store lifted it; 0 reads it on the image.
     /// The default chases the physics global.
     fn world_addr(&self) -> u32 {
@@ -397,12 +405,14 @@ pub struct CarView<'a> {
     entities: Option<&'a Entities>,
     /// The damage options' typed home, where given (the handler's engine block words are its writers').
     damage: Option<&'a RefCell<DamageOptions>>,
+    /// The stage's time keeper and card, where given (the timer gap reads the card's doubles here).
+    time_keeper: Option<&'a crate::step::timekeeper::layout::TimeKeeperOwn>,
 }
 
 impl<'a> CarView<'a> {
     /// The store over `mem` with the car `own` and its `wheels` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, own: Option<&'a CarOwn>, wheels: Option<&'a CarWheels>) -> Self {
-        CarView { mem, own, wheels, defs: None, core: None, entities: None, damage: None }
+        CarView { mem, own, wheels, defs: None, core: None, entities: None, damage: None, time_keeper: None }
     }
 
     /// The store with the step's typed definitions (none: the car's definition on the image).
@@ -423,6 +433,11 @@ impl<'a> CarView<'a> {
     /// The store with the damage options held too (none: the option block on the image).
     pub fn with_damage(self, damage: Option<&'a RefCell<DamageOptions>>) -> Self {
         CarView { damage, ..self }
+    }
+
+    /// The store with the time keeper held too (none: the card's doubles on the image).
+    pub fn with_time_keeper(self, time_keeper: Option<&'a crate::step::timekeeper::layout::TimeKeeperOwn>) -> Self {
+        CarView { time_keeper, ..self }
     }
 
     /// The damage options' word at the aligned `at`, where the block holds it.
@@ -594,6 +609,13 @@ impl CarFields for CarView<'_> {
     #[inline]
     fn keeper_word(&self, off: u32) -> Option<u32> {
         self.defs.filter(|d| d.keeper != 0).and_then(|d| d.blocks.get(d.keeper + off))
+    }
+
+    fn time_card_words(&self, keeper: u32) -> (f64, Option<f64>) {
+        match self.time_keeper.filter(|o| o.keeper_at == keeper) {
+            Some(o) => o.card_words(),
+            None => CarFields::time_card_words(self, keeper),
+        }
     }
 
     fn world_addr(&self) -> u32 {

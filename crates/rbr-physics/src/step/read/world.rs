@@ -94,6 +94,10 @@ impl WorldQuery for StageWorld<'_> {
 
 /// The time keeper after the step, for the autopilot's finish check.
 pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
+    // The held keeper where the runner lifted it (its words are retired from the image).
+    if let Some(keeper) = runner.with_held(|held| held.and_then(|t| t.time_keeper.as_ref().map(|o| o.load_keeper()))) {
+        return keeper;
+    }
     // The keeper's address from the held core (its word is retired from the image), else the chase.
     let mem = runner.unheld_image();
     let keeper = runner.with_held(|held| {

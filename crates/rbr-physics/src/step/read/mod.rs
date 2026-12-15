@@ -72,7 +72,8 @@ impl State<'_> {
             .with_defs(held.map(|t| &t.defs))
             .with_core(held.map(|t| &t.core))
             .with_entities(held.map(|t| &t.entities))
-            .with_damage(held.map(|t| &t.damage_options));
+            .with_damage(held.map(|t| &t.damage_options))
+            .with_time_keeper(held.and_then(|t| t.time_keeper.as_ref()));
         read(&view, self.car)
     }
 

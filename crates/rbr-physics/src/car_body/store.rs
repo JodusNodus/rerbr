@@ -144,7 +144,6 @@ pub trait CarStore: SolidWords {
     /// The timer gap's arguments: the keeper (the object the call is on) and the address of the timer's double.
     fn timer_gap_args(&self) -> (u32, u32);
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff;
-    fn load_f64(&self, at: u32) -> f64;
     /// Word `k` of the hinged body's damage triple (the hinged bodies are the car's doors: the damage handler clears
     /// the triple's words as they fail).
     fn hinged_state_word(&self, hinged: u32, k: u32) -> u32;

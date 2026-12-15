@@ -824,6 +824,10 @@ impl Host for Runner {
         Some(&self.models)
     }
 
+    fn time_keeper(&self) -> Option<Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn>> {
+        Ref::filter_map(self.typed(), |t| t.time_keeper.as_ref()).ok()
+    }
+
     fn typed(&self) -> Ref<'_, Typed> {
         if let Ok(typed) = Ref::filter_map(self.held.borrow(), Option::as_ref) {
             return typed;

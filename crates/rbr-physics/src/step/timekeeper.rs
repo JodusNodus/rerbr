@@ -18,22 +18,34 @@ use rbr_gameplay::timing::{Checkpoint, CheckpointKind};
 /// is read after them.
 pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, timer: f64, payload_at: u32) {
     let card = layout::card(mem, keeper);
-    let before = layout::load_card(mem, card);
+    // The held card where the host lifted it (the step's path), else the image's words.
+    let own = host.time_keeper().filter(|o| o.keeper_at == keeper && o.card_at == card);
+    let before = match &own {
+        Some(o) => o.load_card(),
+        None => layout::load_card(mem, card),
+    };
+    let store = |mem: &mut Mem, value: &rbr_gameplay::timing::TimeCard| match &own {
+        Some(o) => o.store_card(value),
+        None => layout::store_card(mem, card, value),
+    };
     let (after, checkpoint) = before.record(f8, timer, layout::max_time_step(mem));
     let Some(cp) = checkpoint else {
-        layout::store_card(mem, card, &after);
+        store(mem, &after);
         return;
     };
     if checked_by_check(&before, &cp) {
         let mut started = after;
         started.last = before.last;
         started.cur = before.cur;
-        layout::store_card(mem, card, &started);
-        layout::set_flag20(mem, card);
+        store(mem, &started);
+        match &own {
+            Some(o) => o.set_flag20(),
+            None => layout::set_flag20(mem, card),
+        }
         emit_in(host, mem, payload_at, &cp);
-        layout::store_card(mem, card, &after);
+        store(mem, &after);
     } else {
-        layout::store_card(mem, card, &after);
+        store(mem, &after);
         emit_in(host, mem, payload_at, &cp);
     }
 }
@@ -57,10 +69,17 @@ fn checked_by_check(before: &rbr_gameplay::timing::TimeCard, cp: &Checkpoint) ->
 /// direct call runs it; no binding remains. No stack word is written and none is read after it (the call takes
 /// no arguments).
 pub(crate) fn update_in(host: &dyn Host, mem: &mut Mem, keeper: u32) -> u32 {
-    let before = layout::load_keeper(mem, keeper);
+    let own = host.time_keeper().filter(|o| o.keeper_at == keeper);
+    let before = match &own {
+        Some(o) => o.load_keeper(),
+        None => layout::load_keeper(mem, keeper),
+    };
     let step = crate::step::physics_core::read_core(host, mem, layout::state(mem), slot::step_counter);
     let (after, count) = before.update(step);
-    layout::store_sampling(mem, keeper, &after);
+    match &own {
+        Some(o) => o.store_sampling(&after),
+        None => layout::store_sampling(mem, keeper, &after),
+    }
     count
 }
 

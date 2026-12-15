@@ -509,18 +509,10 @@ impl<S: CarFields> CarStore for S {
     }
 
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff {
-        let card = self.u32(keeper + 4);
+        let (origin, finish) = self.time_card_words(keeper);
         // `current` is the address of the physics clock (the core's field) as the step passes it.
-        let end = if self.u32(card + 0x58) != 0 {
-            self.load_f64(card + 0x50)
-        } else {
-            self.core_field(current.wrapping_sub(core_slot::elapsed.at), core_slot::elapsed)
-        };
-        TimeKeeperDiff { origin: self.load_f64(card + 0x38), end }
-    }
-
-    fn load_f64(&self, at: u32) -> f64 {
-        f64::from_bits(u64::from(self.u32(at)) | u64::from(self.u32(at + 4)) << 32)
+        let end = finish.unwrap_or_else(|| self.core_field(current.wrapping_sub(core_slot::elapsed.at), core_slot::elapsed));
+        TimeKeeperDiff { origin, end }
     }
 
     /// The word at +0x650 of a wheel's object, dereferenced `k` words: `*(wheel + 0x650) + 4 k` (`Vf6cx`'s tests).

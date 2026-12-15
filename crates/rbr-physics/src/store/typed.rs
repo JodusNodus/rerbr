@@ -56,6 +56,9 @@ pub struct Typed {
     /// The engine option block's typed home (the damage handler's engine block): both writers' words,
     /// cloned by value with the rest of the typed state.
     pub damage_options: RefCell<DamageOptions>,
+    /// The stage's time keeper and its card, lifted from the image once after the stage load
+    /// builds them: a step reads and writes them here only.
+    pub time_keeper: Option<crate::step::timekeeper::layout::TimeKeeperOwn>,
 }
 
 /// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
@@ -93,6 +96,7 @@ impl Typed {
             stage_blocks,
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
+            time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
         }
     }
 
@@ -129,6 +133,7 @@ impl Typed {
             stage_blocks,
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
+            time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
         }
     }
 
@@ -151,6 +156,9 @@ impl Typed {
         retired.extend(self.air.retired());
         retired.extend(self.ngp_engine.borrow().retired());
         retired.extend(self.damage_options.borrow().retired());
+        if let Some(keeper) = &self.time_keeper {
+            retired.extend(keeper.owned());
+        }
         retired.push((
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,
             "drive line pointer".to_string(),

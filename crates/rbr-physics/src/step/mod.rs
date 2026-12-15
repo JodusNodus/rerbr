@@ -137,6 +137,11 @@ pub trait Host {
     fn typed(&self) -> std::cell::Ref<'_, crate::store::typed::Typed> {
         unimplemented!("a test host holds no typed state")
     }
+    /// The held time keeper where the host holds typed state with one lifted; `None` on a test
+    /// host, where the timekeeper ports run on the image.
+    fn time_keeper(&self) -> Option<std::cell::Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn>> {
+        None
+    }
     /// Lowers and releases a construction-scoped typed lift ([`runner::Runner::construct`]) after a direct call that
     /// mutated the car's pointers or definitions in the image. A no-op outside `construct`.
     fn flush_constructed(&self) {}
