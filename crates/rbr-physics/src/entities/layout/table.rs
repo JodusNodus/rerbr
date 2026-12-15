@@ -939,7 +939,7 @@ impl Entities {
     /// The root identity node's word at `at`, where `at` lies in it: the words the boot left, never written by a step.
     pub fn identity_word(&self, at: u32) -> Option<u32> {
         let k = at.wrapping_sub(self.identity_at);
-        (self.identity_at != 0 && k < 16 && k % 4 == 0).then(|| self.identity_words[(k / 4) as usize])
+        (self.identity_at != 0 && k < 16 && k.is_multiple_of(4)).then(|| self.identity_words[(k / 4) as usize])
     }
 
     /// The root identity node's address (0 without one).
