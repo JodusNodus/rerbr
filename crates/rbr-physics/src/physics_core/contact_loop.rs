@@ -2,7 +2,7 @@
 
 use super::contact::event_before_step_end;
 use super::detectors::{fraction_overshoots, step_fraction, window_bounds, window_left};
-use super::layout::collide_work::{CollideStack, COLLIDE_NAME, COLLIDE_SAMPLES, COLLIDE_SAMPLE_SIZE, EVENT_SOLIDS_AT};
+use super::layout::collide_work::{CollideStack, EVENT_SOLIDS_AT};
 use super::layout::contact_walk::SolidHost;
 use super::layout::detector_hosts::CollideHost;
 use super::layout::SOLVER_POST_SLOT;
@@ -63,7 +63,6 @@ pub fn collide_window<S: CoreStore>(
     entry: u32,
 ) -> u32 {
     let stack = CollideStack::new(entry);
-    let chan = stack.channel();
     let (offset, floor) = window_bounds(window);
     let mut left = window;
     store.set_pass_count(this, 0);
@@ -71,13 +70,10 @@ pub fn collide_window<S: CoreStore>(
     store.set_hits_last(this, 0);
     if window > floor {
         let mut budget = 1;
-        let mut sample = COLLIDE_SAMPLES;
         while budget != 0 {
             budget -= 1;
             store.set_pass_count(this, store.pass_count(this).wrapping_add(1));
-            host.chan_enter(stack.enter_sp(), chan, sample, COLLIDE_NAME);
             host.run_collision_detectors(this, 0);
-            host.prof_exit(stack.call_sp(), chan);
             let events = store.scratch_events(this);
             host.telemetry_events(store.telemetry(), events);
             host.solver_sweep_events(store.solver(this));
@@ -113,7 +109,6 @@ pub fn collide_window<S: CoreStore>(
             host.telemetry_after_solve(store.telemetry());
             let solver = store.solver(this);
             host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
-            sample += COLLIDE_SAMPLE_SIZE;
             let more = left > floor;
             if !more {
                 break;

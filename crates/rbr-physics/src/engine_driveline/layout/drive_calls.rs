@@ -89,24 +89,28 @@ pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
 /// is set. Last, 0.2 must not be above the torque gain (`+0x84`), a NaN gain counting as not above. `engine_on` is
 /// `SimE980` on the engine at its address (the caller's store of the engine).
 pub fn drive_gate(
-    mem: &Mem,
+    damage: &std::cell::RefCell<super::DamageOptions>,
     defs: &DefBlocks,
     objects: DriveObjects,
     car: u32,
     engine_on: impl FnOnce(u32) -> bool,
 ) -> u32 {
     let worker = objects.damage;
+    let word = |off: u32| {
+        damage.borrow().word(worker + off).unwrap_or_else(|| panic!("the drive damage block holds no word +{off:#x}"))
+    };
+    let float = |off: u32| f32::from_bits(word(off));
     let count = defs.word(objects.def + 0x654);
-    let above = (2..count).filter(|&i| mem.f32(worker + 0x48 + 4 * i) > 0.2).count();
-    if above == 0 || mem.u32(worker + 0x78) == 0 {
+    let above = (2..count).filter(|&i| float(0x48 + 4 * i) > 0.2).count();
+    if above == 0 || word(0x78) == 0 {
         return 0;
     }
     let engine = car + 0x690;
     let engine_on = engine_on(engine);
-    if !engine_on && (0.5 > mem.f32(worker + 0x8c) || mem.u32(worker + 0x7c) == 0) {
+    if !engine_on && (0.5 > float(0x8c) || word(0x7c) == 0) {
         return 0;
     }
-    u32::from(le_or_unordered(0.2, mem.f32(worker + 0x84)))
+    u32::from(le_or_unordered(0.2, float(0x84)))
 }
 
 /// `E39_Step4990` (0x504990, name ours): the matrix at `obj` (16 floats) through `mat4::inverse_transposed` into `out`. The

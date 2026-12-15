@@ -66,7 +66,7 @@ pub use physics_ctor::{
     set_physics_hook, set_physics_pointers, set_physics_tail, set_scratch_vtable, store_material, store_physics_def,
     store_physics_front, store_solver_def, store_state, Ported, CONN_AT,
 };
-pub use prof_calls::{prof_chan_enter, prof_enter, prof_exit, store_frequency};
+pub use prof_calls::{prof_enter, store_frequency};
 pub use signal_emit::{emit, SignalHost};
 pub use step_forward::{
     seed_body_pass_edi, seed_penetration_entry, seed_penetration_exit, seed_step_forward_entry, step_forward,

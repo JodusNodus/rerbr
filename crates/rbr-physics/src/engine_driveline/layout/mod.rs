@@ -60,7 +60,10 @@ pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,
     misfire_roll, overheat_step, smooth_damper, solve_damper, turbo_energy_step,
 };
-pub use engine_typed::{CarEngine, DamageOptions, EngineImage, EngineObj, EngineStateObj, EngineTyped, EngineView};
+pub use engine_typed::{
+    roll_table_at_start, roll_table_of, CarEngine, DamageOptions, EngineImage, EngineObj, EngineStateObj, EngineTyped,
+    EngineView,
+};
 pub use present::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
 pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
 pub use step::step_drive;

@@ -478,20 +478,6 @@ impl CollisionRunHost for Passes<'_> {
 }
 
 impl CollideHost for Passes<'_> {
-    fn chan_enter(&mut self, _sp: u32, chan: u32, sample: u32, name: u32) {
-        // `E46ProfChan::Enter`'s port, counted as its run.
-        self.host.ran_direct();
-        let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
-        layout::prof_chan_enter(&mut timer, &mut self.mem, chan, sample, name, 0);
-    }
-
-    fn prof_exit(&mut self, sp: u32, chan: u32) {
-        // `ProfExit`'s port, counted as its run. The call's return slot stays, as the call left it.
-        self.host.ran_direct();
-        let mut timer = super::step_forward::Timer { host: self.host, mem: self.mem.clone() };
-        layout::prof_exit(&mut timer, &mut self.mem, chan, sp - 8);
-    }
-
     fn run_collision_detectors(&mut self, physics: u32, word: u32) {
         // `CPhysics::Work6a70`'s port, counted as its run.
         let sp = self.collide_stack().worker_sp();

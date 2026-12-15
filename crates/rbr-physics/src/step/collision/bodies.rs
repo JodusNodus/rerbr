@@ -74,12 +74,6 @@ pub(crate) fn cell_word(host: &dyn Host, mem: &Mem, at: u32) -> u32 {
     host.typed().car.collision.links.next(mem, at)
 }
 
-/// `CLink::Unlink` (0x47d160) on the link, as the binding runs it: the pointer the original read last. A cell's
-/// link unlinks from the held lists while a step holds them.
-pub(crate) fn unlink_at(host: &dyn Host, mem: &mut Mem, link: u32) -> u32 {
-    on_cell_links(host, mem, link, 0, |l| cell_links::unlink(l, link)).unwrap_or_else(|| layout::unlink(mem, link))
-}
-
 /// A body's cell link moved to `cell`, as the binding moves it: on the held lists while a step holds them, else
 /// the image's.
 pub(crate) fn move_to_cell_at(host: &dyn Host, mem: &mut Mem, link: u32, cell: u32) {

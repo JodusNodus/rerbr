@@ -166,9 +166,6 @@ pub enum KernelTest {
 
 /// The calls `CPhysics::CollideWork` makes, at their entry stack pointers.
 pub trait CollideHost {
-    /// `E46ProfChan::Enter` (0x528880) and `ProfExit` (0x528690) on the channel at `chan`.
-    fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32);
-    fn prof_exit(&mut self, sp: u32, chan: u32);
     /// `CPhysics::Work6a70` (0x526a70): the collision detectors over the entities.
     fn run_collision_detectors(&mut self, physics: u32, word: u32);
     /// The telemetry hooks (named by what they are given): 0x499e70 with the event list, 0x499e90 after the solver.

@@ -8,9 +8,7 @@ use rbr_physics::fpu::Precision;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::AccumHost;
-use rbr_physics::physics_core::layout::{
-    accumulate_forces, mat_scale_rows, prof_chan_enter, prof_enter, prof_exit, vec_add, CoreView,
-};
+use rbr_physics::physics_core::layout::{accumulate_forces, mat_scale_rows, prof_enter, vec_add, CoreView};
 use rbr_physics::store::defs::Defs;
 
 const BASE: u32 = 0x10000;
@@ -136,35 +134,6 @@ fn seg_test_builds_the_query_and_defaults_the_output() {
     assert_eq!(mem.read(query, 24), vec![0; 24], "no query scratch is staged");
 }
 
-/// The host writes the counter before the port reads it; here the test has already stored it.
-struct Counter;
-
-impl ProfHost for Counter {
-    fn counter(&mut self, _at: u32) -> u32 {
-        0
-    }
-}
-
-#[test]
-fn prof_exit_stores_ticks_seconds_and_rate() {
-    let _pc24 = Precision::Pc24.scope();
-    let mut mem = memory();
-    let (handle, sample) = (BASE, BASE + 0x100);
-    mem.set_u32(handle, sample);
-    mem.map(0x165b000, &[0; 0x1000]);
-    mem.set_u32(0x165b208, 1000);
-    mem.set_u32(sample + 0x10, 100);
-    mem.set_u32(sample + 0x14, 7);
-    let local = BASE + 0x300;
-    mem.set_u32(local, 600);
-    mem.set_u32(local + 4, 7);
-    assert_eq!(prof_exit(&mut Counter, &mut mem, handle, local), 7);
-    assert_eq!(mem.u32(sample + 0x18), 500);
-    let seconds = f64::from_bits(mem.u32(sample + 0x20) as u64 | (mem.u32(sample + 0x24) as u64) << 32);
-    assert_eq!(seconds, 0.5);
-    assert_eq!(mem.u32(sample + 0x2c), 2.0f64.to_bits().wrapping_shr(32) as u32);
-}
-
 /// The profiler's host for the enter: the counter reads 1, and the unlinks are recorded.
 #[derive(Default)]
 struct Queue {
@@ -188,7 +157,7 @@ fn prof_enter_queues_the_sample_at_the_tail() {
     let _pc24 = Precision::Pc24.scope();
     let mut mem = memory();
     mem.map(0x165f000, &[0; 0x200]);
-    let (first, second, chan) = (BASE + 0x100, BASE + 0x200, BASE + 0x300);
+    let (first, second) = (BASE + 0x100, BASE + 0x200);
     let mut host = Queue::default();
     assert_eq!(prof_enter(&mut host, &mut mem, first, 0x55), 1);
     assert_eq!((mem.u32(0x165f108), mem.u32(0x165f10c), mem.u32(0x165f110)), (first, first, 1));
@@ -198,9 +167,9 @@ fn prof_enter_queues_the_sample_at_the_tail() {
     assert_eq!((mem.u32(first), mem.u32(second + 4)), (second, first));
     assert!(host.unlinked.is_empty());
     // A linked sample leaves its queue first (the count drops and is raised again).
-    assert_eq!(prof_chan_enter(&mut host, &mut mem, chan, first, 0x77, 1), 1);
+    assert_eq!(prof_enter(&mut host, &mut mem, first, 0x77), 1);
     assert_eq!(host.unlinked, vec![first]);
-    assert_eq!((mem.u32(chan), mem.u8(chan + 4), mem.u32(0x165f110)), (first, 1, 2));
+    assert_eq!(mem.u32(0x165f110), 2);
 }
 
 #[test]

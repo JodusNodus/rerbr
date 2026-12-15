@@ -816,7 +816,11 @@ impl CarDrive {
 
     /// The drive as a store: its state here, its definition, damage block and pointers in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> DriveView<'a> {
-        DriveView { mem, at: DriveRef { image: self.image, held: Some(&self.typed), defs: None }, damage: None }
+        DriveView {
+            mem,
+            at: DriveRef { image: self.image, held: Some(&self.typed), defs: None, damage: None },
+            damage: None,
+        }
     }
 
     /// Every owned byte range, named.
@@ -828,7 +832,7 @@ impl CarDrive {
 /// Runs `run` on the drive at `drive` per call: each store access lifts the drive from the image and lowers what it
 /// changes, so the image holds the drive between accesses (the drive's step calls other entries through the host).
 pub fn with_drive<T>(mem: &mut Mem, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
-    let at = DriveRef { image: DriveImage::of(mem, drive), held: None, defs: None };
+    let at = DriveRef { image: DriveImage::of(mem, drive), held: None, defs: None, damage: None };
     run(&mut DriveView { mem, at, damage: None })
 }
 
@@ -838,20 +842,26 @@ pub struct DriveRef<'a> {
     image: DriveImage,
     held: Option<&'a RefCell<DriveTyped>>,
     defs: Option<&'a Defs>,
+    damage: Option<&'a RefCell<DamageOptions>>,
 }
 
 impl<'a> DriveRef<'a> {
     /// The drive at `drive`: `held`'s state when it is that drive, else the image's.
     pub fn of(mem: &Mem, held: Option<&'a CarDrive>, drive: u32) -> Self {
         match held.filter(|d| d.is(drive)) {
-            Some(d) => DriveRef { image: d.image, held: Some(&d.typed), defs: None },
-            None => DriveRef { image: DriveImage::of(mem, drive), held: None, defs: None },
+            Some(d) => DriveRef { image: d.image, held: Some(&d.typed), defs: None, damage: None },
+            None => DriveRef { image: DriveImage::of(mem, drive), held: None, defs: None, damage: None },
         }
     }
 
     /// The drive with the step's typed definitions (`None`: its definition on the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         DriveRef { defs, ..self }
+    }
+
+    /// The drive with the damage options' typed home (`None`: the damage blocks on the image).
+    pub fn with_damage(self, damage: Option<&'a RefCell<DamageOptions>>) -> Self {
+        DriveRef { damage, ..self }
     }
 
     /// The typed definition at `def`, where the step holds it.
@@ -933,7 +943,10 @@ impl<'a> DriveRef<'a> {
             let terms = &d.state.terms;
             let locks = Locks {
                 ratio: terms.map(|t| t.value),
-                enabled: mem.u32(objects.damage + DAMAGE_LOCKS_ENABLED) != 0,
+                enabled: {
+                    let at = objects.damage + DAMAGE_LOCKS_ENABLED;
+                    self.damage.and_then(|d| d.borrow().word(at)).unwrap_or_else(|| mem.u32(at)) != 0
+                },
                 max_torque,
                 torque: terms.map(|t| t.scale),
             };
@@ -1248,7 +1261,7 @@ impl DriveBlocks for DriveView<'_> {
     }
 
     fn outputs(&self, _drive: u32) -> Outputs {
-        self.at.outputs(self.mem)
+        self.at.with_damage(self.damage).outputs(self.mem)
     }
 
     fn store_outputs(&mut self, _drive: u32, value: &Outputs) {

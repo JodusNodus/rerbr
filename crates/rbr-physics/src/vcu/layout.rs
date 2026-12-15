@@ -905,7 +905,7 @@ impl CarVcu {
     /// The unit as a store: its state here, its definition and pointers in `mem`; the drive's blocks `drive`'s where it
     /// is the unit's drive, else the image's.
     pub fn view<'a>(&'a self, mem: &'a mut Mem, drive: Option<&'a CarDrive>) -> VcuView<'a> {
-        VcuView { mem, image: &self.image, unit: &self.unit, drive, defs: None }
+        VcuView { mem, image: &self.image, unit: &self.unit, drive, defs: None, damage: None }
     }
 
     /// Every owned byte range, named.
@@ -923,12 +923,21 @@ pub struct VcuView<'a> {
     unit: &'a std::cell::Cell<Unit>,
     drive: Option<&'a CarDrive>,
     defs: Option<&'a Defs>,
+    damage: Option<&'a std::cell::RefCell<crate::engine_driveline::layout::DamageOptions>>,
 }
 
 impl<'a> VcuView<'a> {
     /// The view with the step's typed definitions (`None`: the definition on the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         VcuView { defs, ..self }
+    }
+
+    /// The view with the damage options' typed home (`None`: the drive's damage block on the image).
+    pub fn with_damage(
+        self,
+        damage: Option<&'a std::cell::RefCell<crate::engine_driveline::layout::DamageOptions>>,
+    ) -> Self {
+        VcuView { damage, ..self }
     }
 
     fn def(&self) -> Def {
@@ -969,7 +978,7 @@ impl<'a> VcuView<'a> {
     }
 
     fn drive(&self, drive: u32) -> DriveRef<'_> {
-        DriveRef::of(self.mem, self.drive, drive).with_defs(self.defs)
+        DriveRef::of(self.mem, self.drive, drive).with_defs(self.defs).with_damage(self.damage)
     }
 }
 

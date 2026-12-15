@@ -222,12 +222,6 @@ impl CollisionRunHost for Script {
 }
 
 impl CollideHost for Script {
-    fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
-        self.call("enter", Some(sp), &[chan, sample, name]);
-    }
-    fn prof_exit(&mut self, sp: u32, chan: u32) {
-        self.call("exit", Some(sp), &[chan]);
-    }
     fn run_collision_detectors(&mut self, physics: u32, word: u32) {
         self.call("6a70", None, &[physics, word]);
     }
@@ -346,19 +340,13 @@ fn collide_work_steps_once_and_counts() {
     assert_eq!([4, 8, 0xc, 0x14, 0x18].map(|k| mem.u32(PHYSICS + k)), [3, 3, 3, 1, 1]);
     assert_eq!(
         host.names(),
-        [
-            "enter", "6a70", "exit", "t70", "sweep", "fraction", "hits", "hits", "5640", "pass", "48", "5760", "t90",
-            "post", "54", "48"
-        ]
+        ["6a70", "t70", "sweep", "fraction", "hits", "hits", "5640", "pass", "48", "5760", "t90", "post", "54", "48"]
     );
-    let sp = |name| host.log.iter().find(|c| c.0 == name).unwrap().1;
-    assert_eq!(sp("enter"), Some(ENTRY - 0x40));
-    assert_eq!(sp("exit"), Some(ENTRY - 0x34));
-    assert_eq!(host.log[8].2, vec![PHYSICS, 0.5f32.to_bits()]);
-    assert_eq!(host.log[10], ("48", Some(ENTRY - 0x34), vec![BODY]));
-    assert_eq!(host.log[11].2, vec![PHYSICS, 2.0f32.to_bits()]);
-    assert_eq!(host.log[14], ("54", None, vec![BODY]));
-    assert_eq!(host.log[15], ("48", Some(ENTRY - 0x30), vec![BODY]));
+    assert_eq!(host.log[6].2, vec![PHYSICS, 0.5f32.to_bits()]);
+    assert_eq!(host.log[8], ("48", Some(ENTRY - 0x34), vec![BODY]));
+    assert_eq!(host.log[9].2, vec![PHYSICS, 2.0f32.to_bits()]);
+    assert_eq!(host.log[12], ("54", None, vec![BODY]));
+    assert_eq!(host.log[13], ("48", Some(ENTRY - 0x30), vec![BODY]));
 }
 
 #[test]
@@ -367,7 +355,7 @@ fn collide_work_ends_the_window_above_the_overshoot() {
     let mut host = Script::new(0);
     host.fraction = 1.5;
     layout::collide_window(&mut mem, &mut host, PHYSICS, 2.0, ENTRY);
-    assert_eq!(host.names(), ["enter", "6a70", "exit", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
+    assert_eq!(host.names(), ["6a70", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
 }
 
 #[test]

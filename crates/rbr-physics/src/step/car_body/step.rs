@@ -13,7 +13,7 @@ use crate::mem::Mem;
 use crate::stage::layout::on_stage;
 use crate::step::entities::kind_at;
 
-use super::car_calls::{car_calls_at, Car, C, SEND, STEP_ENGINE_NAME, STEP_ENGINE_SAMPLE};
+use super::car_calls::{car_calls_at, Car, C, SEND};
 use super::on_car_in;
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::layout::car as driveline;
@@ -26,7 +26,7 @@ pub(crate) fn step_controls_at(host: &dyn Host, mem: &mut Mem, car: u32, dt: f32
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut ctx = Ctx { mem: mem.clone(), host };
-    physics_core::scope(&mut ctx, esp - 0x14, STEP_ENGINE_SAMPLE, STEP_ENGINE_NAME, esp - 0x2c, |ctx| {
+    physics_core::scope(&mut ctx, |ctx| {
         let mut calls = car_calls_at(ctx.host, &ctx.mem, esp);
         on_car_in(ctx.host, &mut ctx.mem, |m| car::controls::step_controls(&mut calls, m, car, dt));
     })
@@ -525,7 +525,7 @@ impl RetireCheckCalls for Car<'_> {
         };
         let car = crate::engine_driveline::layout::car::drive_car(&typed, obj);
         let objects = typed.car.drive.image.objects();
-        crate::engine_driveline::layout::drive_gate(&self.mem, &typed.defs.blocks, objects, car, engine_on)
+        crate::engine_driveline::layout::drive_gate(&typed.damage_options, &typed.defs.blocks, objects, car, engine_on)
     }
 
     fn engine_test(&mut self, obj: u32) -> u32 {
