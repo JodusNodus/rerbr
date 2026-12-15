@@ -272,6 +272,7 @@ impl Typed {
         retired.extend(self.car.wheels.def_frames_owned());
         retired.extend(self.defs.tyre_scaled_owned());
         retired.extend(self.stage_blocks.watched());
+        retired.extend(self.fences.borrow().retired());
         retired
     }
 

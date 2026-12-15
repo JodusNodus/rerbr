@@ -1,8 +1,8 @@
 //! The fence cloth (`E90Group`'s build, 0x601270-0x606070): the fence posts and spans of a group, the segment, particle,
 //! spring, pin and bend pools.
 //!
-//! What a step keeps of the cloth is only what anything reads back: the group's block base (its built
-//! marker is also the `+0x3c` word on the group), the segment addresses the build carves (the keys the
+//! What a step keeps of the cloth is only what anything reads back: the group's block base (the built marker, the
+//! image's `+0x3c` word on the group, retired once the group is built), the segment addresses the build carves (the keys the
 //! dummy span/post words hold), and each segment's `+0x5c` flags — [`Fences`], held clone-by-value. The
 //! rest of the build (the block zero-fill, the pool inits, the particle/spring/pin/bend fills, the
 //! segment plane and links) wrote words nothing in the step, the collision queries, the frame record or
@@ -65,6 +65,16 @@ pub struct Fences {
 }
 
 impl Fences {
+    /// Whether the group's block is allocated (it is built).
+    pub fn built(&self, group: u32) -> bool {
+        self.groups.contains_key(&group)
+    }
+
+    /// The built groups' allocation words (`+0x3c`), retired from the image.
+    pub fn retired(&self) -> impl Iterator<Item = (std::ops::Range<u32>, String)> + '_ {
+        self.groups.keys().map(|&group| (group + 0x3c..group + 0x40, "fence group allocation".to_string()))
+    }
+
     /// Records a group's build allocation.
     pub fn note_group(&mut self, group: u32, base: u32) {
         self.groups.insert(group, base);
@@ -106,6 +116,8 @@ pub trait FenceGroupCalls {
     fn set_dummy_word(&mut self, mem: &mut Mem, at: u32, value: u32) {
         mem.set_u32(at, value);
     }
+    /// Whether the group is built (its block allocated).
+    fn built(&self, group: u32) -> bool;
     /// Records the group's block base in the held cloth.
     fn note_group(&mut self, _group: u32, _base: u32) {}
     /// Records a carved segment in the held cloth.
@@ -116,7 +128,7 @@ pub trait FenceGroupCalls {
 /// in the original's call order and at its carved segment addresses, keeping only the words a later
 /// reader reads (the dummy span/post words; the segments' flags start cleared in [`Fences`]).
 pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupCalls) {
-    if mem.u32(group + 0x3c) != 0 {
+    if calls.built(group) {
         return;
     }
     let n = mem.u32(group);
@@ -126,7 +138,6 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupC
     let layers = mem.u32(type_at + 0x24);
     let bytes = group_block_size(n, cols, rows, layers);
     let allocation = calls.allocate(bytes);
-    mem.set_u32(group + 0x3c, allocation);
     calls.note_group(group, allocation);
 
     let pool = group + 0x40;
@@ -190,6 +201,10 @@ mod tests {
             self.dummy_words.push((at, value));
         }
 
+        fn built(&self, group: u32) -> bool {
+            self.groups.iter().any(|&(g, _)| g == group)
+        }
+
         fn note_group(&mut self, group: u32, base: u32) {
             self.groups.push((group, base));
         }
@@ -217,7 +232,6 @@ mod tests {
         let mut calls = Recording::default();
         build_fence_group(&mut mem, group, &mut calls);
         assert_eq!(calls.allocations, vec![group_block_size(3, 9, 2, 1)]);
-        assert_eq!(mem.u32(group + 0x3c), 0x7f00_0000);
         assert_eq!(calls.groups, vec![(group, 0x7f00_0000)]);
         let base = 0x7f00_0000u32;
         assert_eq!(calls.segments, vec![base, base + 0x78, base + 0xf0, base + 0x168, base + 0x1e0]);
