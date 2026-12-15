@@ -32,7 +32,7 @@ pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,
     init_full_values, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
 };
-pub(crate) use vectors::copy_vec4;
+pub(crate) use vectors::{copy_vec4, copy_vec4_value};
 
 /// Dispatch a collision vtable call directly when `target` is one of `CBody` / `CCollisionSystem`'s methods.
 pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {

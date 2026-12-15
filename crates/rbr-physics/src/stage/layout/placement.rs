@@ -14,6 +14,7 @@ use crate::entities::store::EntityStore;
 use crate::entities::transform::copy_blocks_and_walk_one_two;
 use crate::entities::walk::{self, Node, Walk, Walker};
 use crate::load::layout::body_event_listened;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
 use crate::physics_core::layout::construct::Heap;
@@ -241,14 +242,22 @@ struct GridSync {
 }
 
 impl GridSyncHost for GridSync {
-    fn copy_transform(&mut self, mem: &mut Mem, a: u32, edges: u32, worker: u32, out: u32, count: u32) {
+    fn copy_transform(&mut self, mem: &mut Mem, a: u32, edges: u32, worker: u32, out: u32, count: u32) -> Vec<Vec4> {
         let mut walk = FrameWalk { mem, failed: false };
         copy_blocks_and_walk_one_two(&mut walk, a, worker, edges, out, count);
         self.failed |= walk.failed;
+        (0..count)
+            .map(|k| {
+                let [x, y, z, w] = mem.vec4(out + 16 * k);
+                Vec4 { x, y, z, w }
+            })
+            .collect()
     }
 
-    fn copy_vec4(&mut self, mem: &mut Mem, dst: u32, src: u32) {
-        mem.copy(dst, src, 0x10);
+    fn copy_vec4(&mut self, mem: &mut Mem, dst: u32, value: Vec4) {
+        for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
+            mem.set_f32(dst + 4 * k as u32, lane);
+        }
     }
 }
 

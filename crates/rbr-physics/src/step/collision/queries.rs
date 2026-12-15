@@ -214,7 +214,7 @@ impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
         worker: u32,
         out: u32,
         count: u32,
-    ) {
+    ) -> Vec<Vec4> {
         let n = count as usize;
         assert!(n <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {n} exceed the buffer");
         // The edge vectors are the grid's (held by the collision view), not the image's.
@@ -222,16 +222,16 @@ impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
         for (k, row) in rows[..n].iter_mut().enumerate() {
             *row = crate::collision::store::CollisionStore::vec4(&*view, edges + 16 * k as u32);
         }
+        let mut done = vec![Vec4::default(); n];
         self.0.with_image(&mut |mem| {
-            let mut done = [Vec4::default(); crate::step::entities::ROWS_BUF];
-            crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done[..n]);
-            crate::step::entities::store_rows(self.0, mem, out, &done[..n]);
+            crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done);
             None
         });
+        done
     }
 
-    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, src: u32) {
-        super::copy_vec4(self.0, mem.mem_mut(), dst, src);
+    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, value: Vec4) {
+        super::copy_vec4_value(self.0, mem.mem_mut(), dst, value);
     }
 }
 
