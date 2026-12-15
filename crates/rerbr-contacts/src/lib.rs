@@ -392,7 +392,7 @@ fn rank(normal: Vec3, depth: f32, held: Option<Vec3>) -> (bool, f32) {
 }
 
 fn before(a: (bool, f32), b: (bool, f32)) -> bool {
-    a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
+    a < b
 }
 
 /// What a contact is with: a ground face (its index in the query's faces), a scenery hull (its index) or a prop (its
