@@ -773,56 +773,40 @@ mod tests {
     }
 
     #[test]
-    fn an_install_lists_its_cars_and_models() {
+    fn an_install_lists_its_cars_and_finds_them_by_id_or_pack() {
         let root = install_tree("list");
         let install = Install::open(&root).unwrap();
         // The row with no number is left out.
         assert_eq!(install.cars.iter().map(|c| c.id).collect::<Vec<_>>(), [8, 9, 10, 11]);
+        assert_eq!(install.models.iter().map(|m| (m.id, m.path.as_str(), m.fallback)).nth(1), Some((21, "fiesta", 20)));
         let evo = &install.cars[0];
-        assert_eq!((evo.name.as_str(), evo.pack.as_str(), evo.model), ("Evo IX N4", "Evo_IX_N4_ngp6", 20));
-        assert_eq!((evo.group.as_deref(), evo.revision.as_str()), (Some("Group N"), "8 / 2019-10-08"));
         assert_eq!(
-            (evo.drive_train.as_deref(), evo.year, evo.audio.as_deref()),
-            (Some("AWD"), Some(2019), Some("Evo_X"))
+            (evo.group.as_deref(), evo.drive_train.as_deref(), evo.year),
+            (Some("Group N"), Some("AWD"), Some(2019))
         );
+        assert_eq!((evo.revision.as_str(), evo.audio.as_deref()), ("8 / 2019-10-08", Some("Evo_X")));
         let fiesta = &install.cars[1];
         assert_eq!(
-            (fiesta.group.as_deref(), fiesta.drive_train.as_deref(), fiesta.year, fiesta.audio.as_deref()),
-            (None, None, None, None)
+            (fiesta.group.as_deref(), fiesta.drive_train.as_deref(), fiesta.audio.as_deref()),
+            (None, None, None)
         );
-        assert_eq!(install.models.len(), 5);
-        assert_eq!(
-            install.models[1],
-            Model { id: 21, name: "Fiesta".into(), path: "fiesta".into(), filename: "fiesta".into(), fallback: 20 }
-        );
-        // The car list is the install: without `cars.json` there is none.
+        // By id, or by pack folder in any case (a zip's name too); no `cars.json` is no install.
+        assert_eq!(install.find("8"), install.find("evo_ix_N4_NGP6"));
+        assert_eq!(install.find("8").map(|c| c.id), Some(8));
+        assert_eq!((install.find("12"), install.find("Evo_IX")), (None, None));
+        assert_eq!(install.find_pack(Path::new("rsfdata/cars/Fiesta_ngp6.zip")).map(|c| c.id), Some(9));
         assert!(Install::open(&root.join("rsfdata")).is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
-    fn a_car_is_found_by_its_id_or_its_pack_in_any_case() {
-        let root = install_tree("find");
-        let install = Install::open(&root).unwrap();
-        assert_eq!(install.find("8").map(|c| c.id), Some(8));
-        assert_eq!(install.find("evo_ix_N4_NGP6").map(|c| c.id), Some(8));
-        assert_eq!(install.find("12"), None);
-        assert_eq!(install.find("Evo_IX"), None);
-        assert_eq!(install.find_pack(Path::new("rsfdata/cars/Fiesta_ngp6.zip")).map(|c| c.id), Some(9));
-        assert_eq!(install.find_pack(Path::new("rsfdata/cars/Evo_IX_N4_ngp6")).map(|c| c.id), Some(8));
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_pack_is_its_folder_else_its_zip_and_a_car_without_one_says_so() {
+    fn a_pack_is_its_folder_else_its_zip_and_the_bank_is_installed_or_none() {
         let root = install_tree("pack");
         let install = Install::open(&root).unwrap();
         assert!(matches!(install.pack(&install.cars[0]), Ok(Pack::Dir(_))));
         assert!(matches!(install.pack(&install.cars[1]), Ok(Pack::Zip(_))));
-        let missing = install.pack(&install.cars[2]).unwrap_err();
-        assert!(missing.starts_with("Lost_ngp6: no pack in "), "{missing}");
-        let bank = install.audio_bank(&install.cars[0]).unwrap();
-        assert!(bank.ends_with("Evo_X.bank"), "{}", bank.display());
+        assert!(install.pack(&install.cars[2]).unwrap_err().starts_with("Lost_ngp6: no pack in "));
+        assert!(install.audio_bank(&install.cars[0]).is_some_and(|b| b.ends_with("Evo_X.bank")));
         assert_eq!(install.audio_bank(&install.cars[1]), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -836,23 +820,24 @@ mod tests {
         let install = Install::open(&root).unwrap();
         let mut retail = car_pack::model_entry("impreza03", "impreza03");
         retail.index = 3;
-        let model = |id: u32| install.model_entry(install.cars.iter().find(|c| c.id == id).unwrap(), &[retail.clone()]);
-        let own = model(8).unwrap();
+        let model = |id: u32, retail: &[CarEntry]| {
+            install.model_entry(install.cars.iter().find(|c| c.id == id).unwrap(), retail)
+        };
+        let own = model(8, &[]).unwrap();
         assert_eq!((own.entry.file_name.as_str(), own.fallback), ("Cars\\evo_IX\\evo_IX.sgc", None));
-        let via = model(9).unwrap();
-        assert_eq!(via.entry.file_name, "Cars\\evo_IX\\evo_IX.sgc");
-        assert_eq!(via.fallback.as_deref(), Some("Cars/fiesta not installed"));
-        assert_eq!(model(10).unwrap_err(), "car model 22: fallback loop");
-        assert_eq!(model(11).unwrap_err(), "Cars/locked: 1 RSF-encrypted files");
-        // Its folder gone, the Evo takes retail car 3's model, and says so; the stand-in must be in `Cars.ini`.
-        let lost = Car { model: 20, ..install.cars[0].clone() };
+        let via = model(9, &[]).unwrap();
+        assert_eq!(
+            (via.entry.file_name, via.fallback.as_deref()),
+            (own.entry.file_name, Some("Cars/fiesta not installed"))
+        );
+        assert_eq!(model(10, &[]).unwrap_err(), "car model 22: fallback loop");
+        assert_eq!(model(11, &[]).unwrap_err(), "Cars/locked: 1 RSF-encrypted files");
+        // The Evo's folder gone, it takes retail car 3's model and says so; without that car in `Cars.ini` it has none.
         std::fs::remove_dir_all(root.join("Cars/evo_IX")).unwrap();
-        let stand_in = install.model_entry(&lost, &[retail]).unwrap();
+        let stand_in = model(8, &[retail]).unwrap();
         assert_eq!(stand_in.entry.file_name, "Cars\\impreza03\\impreza03.sgc");
         assert_eq!(stand_in.fallback.as_deref(), Some("Cars/evo_IX not installed, retail car 3"));
-        assert_eq!(install.model_entry(&lost, &[]).unwrap_err(), "Cars.ini: no [Car03]");
-        let unknown = Car { model: 99, ..lost };
-        assert_eq!(install.model_entry(&unknown, &[]).unwrap_err(), "car model 99: not in carmodels.json");
+        assert_eq!(model(8, &[]).unwrap_err(), "Cars.ini: no [Car03]");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

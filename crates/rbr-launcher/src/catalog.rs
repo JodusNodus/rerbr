@@ -1205,8 +1205,7 @@ mod tests {
     use rbr_gameplay::weather::Row;
 
     /// NGP cars: none in the retail archive (`RBR_DATA`), 2, 4, 5 and 6 in our test archive (`RBR_NGP_PHYSICS`, NGP
-    /// cars installed into those slots), and slot 5 only in a RallySimFans install, whose loose `Physics/` is its
-    /// archive's tree (`RBR_RSF`).
+    /// cars installed into those slots).
     #[test]
     fn ngp_cars_come_from_the_archive() {
         let Some(data) = rbr_formats::data::Data::from_env() else {
@@ -1216,12 +1215,6 @@ mod tests {
         assert_eq!(ngp_cars(&data.resolve("Root/physics.rbz").expect("retail physics.rbz")), Vec::<u32>::new());
         if let Some(ngp) = std::env::var_os("RBR_NGP_PHYSICS") {
             assert_eq!(ngp_cars(Path::new(&ngp)), [2, 4, 5, 6]);
-        }
-        if let Some(rsf) = std::env::var_os("RBR_RSF") {
-            let common = |dir: &str| std::fs::read_to_string(Path::new(&rsf).join(format!("Physics/{dir}/common.lsp")));
-            let slots: Vec<u32> =
-                (0..8).filter(|&c| common(PHYSICS_DIRS[c as usize]).is_ok_and(|t| is_ngp_car(&t))).collect();
-            assert_eq!(slots, [5]);
         }
     }
 

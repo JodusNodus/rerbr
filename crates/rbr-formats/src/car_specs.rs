@@ -163,12 +163,9 @@ mod tests {
         let cars = std::path::Path::new(&root).join("rsfdata/cars");
         let mut read = 0;
         for entry in std::fs::read_dir(&cars).unwrap().flatten() {
-            let dir = entry.path();
-            let (Ok(common), Ok(surface)) =
-                (std::fs::read(dir.join("common.lsp")), std::fs::read(dir.join("r_tarmac.lsp")))
-            else {
-                continue;
-            };
+            let Ok(pack) = crate::car_pack::Pack::open(&entry.path()) else { continue };
+            let dir = pack.path();
+            let (Ok(common), Ok(surface)) = (pack.read("common.lsp"), pack.read("r_tarmac.lsp")) else { continue };
             let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
             let specs = CarSpecs::parse(&text(&common), &text(&surface))
                 .unwrap_or_else(|| panic!("{}: the specs do not read", dir.display()));
