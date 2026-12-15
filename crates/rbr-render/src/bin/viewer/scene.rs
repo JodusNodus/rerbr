@@ -684,6 +684,10 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
         None => (country.as_deref(), *snow),
     };
     stage.atmosphere.climate = relight::climate(map, place_country, place_snow);
+    // A converted (BTB) stage keeps its own look (`[ReRbrAir]`, DiRT Rally's brightness): its snow flag or snow ground
+    // (Monte Carlo's) lit its dry hairpins as snow.
+    let converted = rbr_render::stage::btb_track(name).is_some();
+    stage.atmosphere.snow_stage = !converted && (place_snow || stage.snow_ground);
     let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the time of day the section's comment or the stage's name states, else the bake's hour.

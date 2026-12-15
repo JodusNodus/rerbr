@@ -173,7 +173,9 @@ pub(crate) fn cloud_stops(atmosphere: &crate::atmosphere::Atmosphere, daylight: 
 
 /// How much brighter a snow stage is exposed by day (ours, 2026-12-05): the meter draws the frame's mean light as a
 /// middle grey, the mean of land that reflects a fifth of its light, so snow drew grey (Pian's at 112 of 255,
-/// Komarov's at 159). The snow stage's land against the others' ([`crate::skylight::SNOW_KEY`]).
+/// Komarov's at 159). The snow stage's land against the others' ([`crate::skylight::SNOW_KEY`]). Since the RSF snow
+/// stages take it by their folder or ground (`skylight::snowy`, 2026-12-15), open snow's 0.9 in place of the land's (4.5)
+/// drew their frames past five photographs of snowy roads (median L* 72 against 50).
 pub(crate) const SNOW_EXPOSURE: f32 = crate::skylight::SNOW_KEY;
 
 /// How far the day's light holds the overcast and snow exposures, 0 to 1, for the day's
