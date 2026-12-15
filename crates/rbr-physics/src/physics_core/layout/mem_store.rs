@@ -412,7 +412,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn mounted_key(&self, body: EntityId) -> u32 {
         let this = self.mounted_address(body);
-        self.u32(this + MOUNTED_KEY_AT)
+        self.word(this + MOUNTED_KEY_AT)
     }
 
     /// The body's own word, held with its solid (`HeldSolid::own`).
