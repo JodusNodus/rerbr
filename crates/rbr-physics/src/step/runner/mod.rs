@@ -255,7 +255,8 @@ impl Runner {
             if exe {
                 // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
                 // home only, and a step's image access to them panics.
-                owned.extend(typed.retired());
+                let held: Vec<_> = owned.iter().map(|(range, _)| range.clone()).collect();
+                owned.extend(typed.retired().into_iter().filter(|(range, _)| !held.contains(range)));
                 owned.extend(crate::exe_view::retired());
                 owned.extend(crate::exe_view::Singletons::retired());
             }
