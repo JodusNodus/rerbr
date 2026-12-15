@@ -562,7 +562,7 @@ impl Renderer {
                 format,
                 depth_size,
                 (&depth_view, sun_mask.contact(), sun_mask.on()),
-                enhance.reflection_scale == ReflectionScale::Full,
+                (enhance.reflection_scale == ReflectionScale::Full, enhance.relief),
             )
         });
         // The froxel volume, the fog of our lighting, reads the height fog and the shadow cascades.
