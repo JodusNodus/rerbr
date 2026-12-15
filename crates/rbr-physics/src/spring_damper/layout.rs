@@ -441,6 +441,11 @@ impl StrutImage {
         }
     }
 
+    /// The fade pair's pointer as the image laid it (the controller's `+0x10`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.controller + ControllerObj::fade.at, self.fade)
+    }
+
     /// The strut's typed state, read from the image. Without a fade pair the fade is zero (nothing reads it: the
     /// view panics where the original would read address 0). Boot and unheld-image reads only: a step never lifts
     /// the struts (they are retired from the image).

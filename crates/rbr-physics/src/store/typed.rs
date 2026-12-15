@@ -479,6 +479,22 @@ impl CarTyped {
             words.extend(self.own.image_words());
         }
         words.extend(self.collision.image_words());
+        words.extend(self.pointer_words());
+        words
+    }
+
+    /// The pointers `UpdateMrr`'s attaches set (`step::car_body::attach`), at the image words the original holds them
+    /// in: held by the captures alone, laid over the frame record.
+    fn pointer_words(&self) -> Vec<(u32, u32)> {
+        let mut words: Vec<_> = self.struts.borrow().images.iter().flatten().map(|s| s.pointer_word()).collect();
+        words.extend(self.tyres.borrow().images.iter().flatten().map(|t| t.pointer_word()));
+        for (wheel, pointers) in self.wheels.wheels.iter().zip(&self.wheels.pointers) {
+            if let (Some((at, _)), Some(pointers)) = (wheel, pointers) {
+                words.push((at + crate::wheel::layout::DAMAGE, pointers.damage));
+            }
+        }
+        words.push(self.drive.image.pointer_word());
+        words.push(self.engine.image.pointer_word());
         words
     }
 

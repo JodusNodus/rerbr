@@ -609,6 +609,11 @@ impl DriveImage {
         DriveImage { drive, state: objects.state, def: objects.def, damage: objects.damage }
     }
 
+    /// The damage block's pointer as the image laid it (`+0x170`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.drive + super::drive_objects::DRIVE_DAMAGE_PTR, self.damage)
+    }
+
     /// The drive's objects: the pointers read at boot.
     pub fn objects(&self) -> DriveObjects {
         DriveObjects { def: self.def, state: self.state, damage: self.damage }

@@ -291,6 +291,11 @@ impl EngineImage {
         EngineImage { engine, state: objects.state, def: objects.def, options: objects.options }
     }
 
+    /// The option block's pointer as the image laid it (`+0x48`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.engine + super::engine_objects::ENGINE_OPTIONS_PTR, self.options)
+    }
+
     /// The engine's objects: the pointers read at boot.
     pub fn objects(&self) -> EngineObjects {
         EngineObjects { def: self.def, state: self.state, options: self.options }
