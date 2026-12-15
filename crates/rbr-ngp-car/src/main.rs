@@ -78,7 +78,14 @@ fn run() -> Result<(), String> {
                     std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref(),
                 );
             }
-            let (peers, skipped) = rbr_ngp_car::fill::load_peers(&dirs);
+            let (mut peers, skipped) = rbr_ngp_car::fill::load_peers(&dirs);
+            // `--reference NAME`: the one peer whose name is NAME (a car the user picks as the base, not the nearest).
+            if let Some(w) = rest.windows(2).find(|w| w[0] == "--reference") {
+                peers.retain(|p| p.name == w[1]);
+                if peers.is_empty() {
+                    return Err(format!("no installed pack named {}", w[1]));
+                }
+            }
             for s in &skipped {
                 eprintln!("skipped: {s}");
             }
@@ -86,6 +93,12 @@ fn run() -> Result<(), String> {
             let report = rbr_ngp_car::fill::fill_ngp(&mut car, &peers)?;
             for note in &report.notes {
                 println!("note: {note}");
+            }
+            if rest.iter().any(|a| a == "--keep-core") {
+                // The source's own core with the filled pack as plain text: for a core the pack's holes cannot read.
+                let frozen = rbr_ngp_car::frozen_namespace(&car)?;
+                car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
+                car.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), frozen);
             }
             car.write(Path::new(&args[2]))?;
             println!("filled from {} ({} packs skipped)", report.reference, skipped.len());
@@ -95,7 +108,7 @@ fn run() -> Result<(), String> {
             let car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
             write_dir(&export(&car)?, Path::new(&args[2]))
         }
-        _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR | fill CAR.json OUT.json [--corpus DIR...] | pose PACK T_LF T_RF T_LR T_RR (the wheels' poses at strut travels, m; `-` for the rest travel)".into()),
+        _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR | fill CAR.json OUT.json [--corpus DIR...] [--reference NAME] [--keep-core] | pose PACK T_LF T_RF T_LR T_RR (the wheels' poses at strut travels, m; `-` for the rest travel)".into()),
     }
 }
 

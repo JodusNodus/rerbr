@@ -381,10 +381,8 @@ const COMPLETE_SETUP: u32 = 0x007E_CD00;
 const SETUP_OPTIONS: u32 = 0x007E_CD04;
 /// The time card's block (`CTimeKeeper::Init`'s).
 const CARD_SIZE: u32 = 0x1E0;
-/// `QueryPerformanceCounter`'s import slot and what the boot puts there: an address nothing maps, which the runner
-/// answers by the slot's value.
+/// `QueryPerformanceCounter`'s import slot; the boot puts the runner's stand-in address there.
 const QPC_SLOT: u32 = 0x0072_9190;
-const QPC_STAND_IN: u32 = 0xFEED_3000;
 /// The track state (its `.mat` image word at +0x148).
 const TRACK_STATE_SIZE: u32 = 0x150;
 /// Free memory for the original's temporaries (the placements, `SyncGrid`'s vertices, the fire mesh's descriptor).
@@ -575,7 +573,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
     rbr_physics::mem::exe_reads::start();
-    mem.set_u32(QPC_SLOT, QPC_STAND_IN);
+    mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
     mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
     let heap = BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)) };

@@ -476,13 +476,21 @@ impl<'a> Live<'a> {
 
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
     /// start and settled there at the game's step; its wheel force is its front tyres' with the mechanical `trail`
-    /// (m, `--ffb-tyres`), through NGP's curve at the car's sensitivity (the boot's setup word, read once).
-    pub fn set_physical_car(&mut self, car: rerbr_car_physics::Car, spec: &rbr_car_spec::car::Car, trail: f32) {
+    /// (m, `--ffb-tyres`), through NGP's curve at the car's sensitivity (the boot's setup word, read once). The player's
+    /// `aids` (the race's clutch help and automatic gears) work in front of the car.
+    pub fn set_physical_car(
+        &mut self,
+        car: rerbr_car_physics::Car,
+        spec: &rbr_car_spec::car::Car,
+        trail: f32,
+        aids: rerbr_car_physics::aids::Settings,
+    ) {
         let runner = &self.playback.runner;
         let start = physical::start_pose(&car, runner);
         let line = physical::drive_line(runner, &self.stage.track);
         let mut world = rbr_physics::step::read::StageWorld::new(runner);
         let mut car = Physical::new(car, spec, line, start, None)
+            .with_aids(aids)
             .with_contacts(physical::scenery(runner), Some((&mut world, self.clock.step)));
         car.set_ffb(physical::Ffb::of(spec, runner, trail));
         self.physical = Some(car);
@@ -730,7 +738,10 @@ impl<'a> Live<'a> {
                 particles::events_record(&rbr_physics::step::read::particle_state(&self.playback.runner));
         }
         self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
-        let signals = self.playback.runner.take_hud_signals();
+        let signals = match self.physical.as_mut() {
+            Some(car) => car.take_hud_signals(),
+            None => self.playback.runner.take_hud_signals(),
+        };
         let pace = pace_callouts(&pending.marker_events);
         self.last.flow = self.flow_record(&pending.flow);
         self.last.dash = self.dash(signals, &pace);

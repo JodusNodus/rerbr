@@ -408,3 +408,18 @@ the patched car still carries it (an unknown key is refused as before).
   splits by it), an NGP road-wheel lock (the pack's linkage gives it: inner 0.394-0.593 rad over the 42 packs, the
   check `every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init` prints), NGP's `UpShiftDelay_NGP`/
   `DownShiftDelay_NGP` (VCU lockouts by inference, in no RSF pack).
+
+## Our own car on the three physics (`physics/golf-three-modes`)
+
+One spec drives NGP, experimental and the physical car: `data/cars/vw-golf-ii-gti-16v-gra`. Its folder as a spec car is our core (the
+twist-beam rear stays) with an `ngp` namespace whose holes are all filled (`ngp-car fill SPEC OUT --reference NAME --keep-core`;
+`--reference` forces the base pack where the nearest by drive, gears, mass and power is another car: for the Golf, Renault 5 GT Turbo
+comes first, NGP's own Golf is forced). A core with a twist-beam rear cannot be the pack's holes' source: the pack's rear geometry (hub,
+strut, cg height) holds NGP's own figures, which a filled core would put in place of ours. The fill:
+- gives NGP our values where it has the slot: mass, inertia, the torque table (x the base's `MaxTorque` ratio), gears and final drive
+  (tooth counts, so ratios to 0.2 %), springs, dampers, bump stops and the rear roll bar at the same wheel rate (`at_the_wheel` divides a
+  source's element rates by its own motion ratio squared; an AC car's is 1), the beam as NGP's roll bar (`beam_as_bar`);
+- keeps the base pack's linkage shape, moved as a whole where the core states the place (axles it cannot build from hardpoints: the Golf's front strut and twist-beam rear): the front along the car so the **hubs at rest** (the keys' rest pose, not the joint keys' y distance, which is 2.53 on NGP's Golf against hubs 2.477 apart) stand the core's wheelbase apart, and each wheel across to the core's track (body points and top mounts shifted together; `vecPosOffset_NGP` is not read by NGP). The CG key's z is the core's ground-referenced height less where the ground is at the CG's place: the ground under a kept axle is its rest hub less the loaded tyre radius (radius less load over vertical stiffness), so the key is written (0.3177 for the Golf's 0.47 m, NGP's own 0.28); without a tyre stiffness in the core it stays the base's; NGP's tyre stands 2 to 3 mm higher than load over stiffness, so the settled CG is 4 mm over ours. Settled at rest on the pad (`ct` rest, NGP's side): wheelbase 2.4750 (was 2.4199), track 1.4271/1.4220 (was 1.5067/1.4942), CG 0.4718 m (was 0.4344; ours 0.4677). Pitch stays 0.40 deg against the physical car's 0.075: NGP's kept axles rest at one strut travel (0.17 m), which leaves its front hub 22 mm lower than the rear's in the frame, where ours level out from the stop gaps Static toe: the core has no static toe value (its `at_init` toe is 0 by construction), so NGP's own (front 0.12 deg, rear 0.70 deg per wheel in the Golf) stays: a spec gap, not invented. The base pack's remaining keeps: thermal and wear data, bump stop lengths, clutch and
+  shift times, brake pads, tyre grip, lights.
+`frozen_namespace` renders the namespace once and the folder's `car.json` keeps it as plain text.
+

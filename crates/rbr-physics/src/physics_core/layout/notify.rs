@@ -52,7 +52,7 @@ pub fn create_entity(
 ) -> Result<u32, HostUnavailable> {
     let def = host.entry_def(mem, kind);
     let object = host.def_new(mem, def, a, b)?;
-    if object == 0 || mem.u32(mem.u32(object)) != ENTITY_NAME_FN {
+    if object == 0 || crate::exe_view::slot(mem.u32(object), 0) != ENTITY_NAME_FN {
         return Err(HostUnavailable);
     }
     Ok(object)

@@ -497,24 +497,39 @@ mod tests {
         assert_eq!(atlas.font("arial_bigdata").and_then(|f| f.glyph('0')), Some([384, 0, 48, 98]));
     }
 
-    /// The pages of digital dashes in the install `RBR_RSF`: the Fiesta Rally2's (RSF 81, `fiesta_rally2_23`) two, and
-    /// the i20 Rally2's `four_mode_test`, which spells the key `Mode` (its layout, without one, shows on every page).
+    /// A car's gauge folder: the chosen variant's `config<N>.ini`s in order, each element on its `mode` page (the key
+    /// is spelled `Mode` by some dashes; one without a mode shows on every page).
     #[test]
     fn digital_dash_pages_read() {
-        let Some(root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
-            eprintln!("skipping: RBR_RSF not set");
-            return;
-        };
-        let modes = |configs: &[Config]| {
-            let mut modes: Vec<u32> = configs.iter().flat_map(|c| &c.elements).map(|e| e.mode).collect();
-            modes.sort();
-            modes.dedup();
-            modes
-        };
-        let (_, fiesta) = variant(&root, "fiesta_rally2_23").unwrap();
-        assert_eq!(modes(&fiesta), [0, 1, 2]);
-        let path = root.join(GAUGES).join("i20_rally2/four_mode_test/config1.ini");
-        let four = Config::parse(&String::from_utf8_lossy(&std::fs::read(path).unwrap())).unwrap();
-        assert_eq!(modes(&[four]), [0, 1, 2, 3, 4]);
+        let element =
+            |name: &str, mode: &str| format!("[{name}]\r\ntype = Simple\r\ndata = Gear\r\n{mode}texture = a.png\r\n");
+        let page1 = format!(
+            "[main]\r\natlas = atlas.ini\r\ntexture = t.dds\r\n{}{}",
+            element("every", ""),
+            element("one", "mode = 1\r\n")
+        );
+        let page2 = format!("[main]\r\natlas = atlas.ini\r\ntexture = t.dds\r\n{}", element("four", "Mode = 4\r\n"));
+        let root = std::env::temp_dir().join(format!("rbrhud-variant-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let car = root.join(GAUGES).join("fiesta");
+        for (path, text) in [
+            ("default/config1.ini", page1.as_str()),
+            ("default/config2.ini", page2.as_str()),
+            ("default/atlas.ini", ""),
+            ("sporty/config1.ini", page2.as_str()),
+        ] {
+            std::fs::create_dir_all(car.join(path).parent().unwrap()).unwrap();
+            std::fs::write(car.join(path), text).unwrap();
+        }
+        let modes =
+            |configs: &[Config]| -> Vec<u32> { configs.iter().flat_map(|c| &c.elements).map(|e| e.mode).collect() };
+        let (folder, pages) = variant(&root, "Fiesta").unwrap();
+        assert_eq!((folder, modes(&pages)), (car, vec![0, 1, 4]));
+        // The player's selection picks another variant; one not installed, or a car without a gauge, has none.
+        std::fs::write(root.join(SELECTIONS), "[fiesta]\r\ngauge = sporty\r\n").unwrap();
+        assert_eq!(modes(&variant(&root, "fiesta").unwrap().1), [4]);
+        std::fs::write(root.join(SELECTIONS), "[fiesta]\r\ngauge = gone\r\n").unwrap();
+        assert!(variant(&root, "fiesta").is_none() && variant(&root, "i20").is_none());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

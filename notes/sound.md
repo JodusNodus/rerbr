@@ -160,12 +160,11 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   wheel plays instead (`wheel_spray::water`, the spray's own: puddles with `--enhance wet`, the wet tarmac film, the
   water surface; `rbr_render::sound::water`, `Player::set_water`; without it, 1.02's splash alone). The retail data
   has one water sample, `Surfaces/Normal/water.wav` (NormalWater and SkidWater, a steady swish), and no wet surface
-  loops, so a CC0 Freesound recording is embedded (`crates/rbr-sound/sounds/CREDITS.md`): a wet-road pass's peak as a
-  loop (`WheelLoop::Hiss`). Puddle depth is the spray's plume depth (`wheel_spray::puddle`, standing water 0.15 to
+  loops; the wet-road loop we embedded (`WheelLoop::Hiss`, a CC0 pass) was removed 2026-12-14 (user), so a wet road
+  only stops the squeal. Puddle depth is the spray's plume depth (`wheel_spray::puddle`, standing water 0.15 to
   0.6; a rut's 0.08 film is 0); wet tarmac's film (standing 0.5 under `--enhance wet` in wet weather) swishes by the
-  same depth. In a puddle, the swish on `water.wav` by the depth over 2 to 15 m/s; on a wet road the loop by wetness
-  squared over 2 to 25 m/s, 0.6 of the level and 0.78 of the pitch off tarmac. The swish overrides the hiss, at most 1
-  between them. Both loops take the tyres' distance gain (1.02's wetness: flat) and in the car the cabin low-pass.
+  same depth. In a puddle, the swish on `water.wav` by the depth over 2 to 15 m/s, 0.78 of the pitch off tarmac. It
+  takes the tyres' distance gain (1.02's wetness: flat) and in the car the cabin low-pass.
   Three recordings of a car through water played as a splash on running into a puddle, its gush ducking the swish and
   hiss (2026-11-05); removed 2026-12-13 (labelled bad, 1.02 has none).
   Autopilot drive on wet 54O, Corolla (`/tmp/water-sound/r6/`, not kept): the wet gravel hiss 10-13 dB under the
@@ -213,6 +212,9 @@ Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-
   (retail, release); the echoes' probe unchanged (15.8 vs 16.0 us on 42_M). Retail roadside vegetation is sparse near
   the drivelines (42_M: 5 placements within 6 m of the autopilot's first 60 s), so most corners cut over grass alone
   (not in code).
+- Branch hits removed (2026-12-14, user): the verge plays its two loops only (`Shot::Branch`, the eight branch files
+  and their rows went); a bendable tree's new contact still bursts the loops full. The entries below keep the hits'
+  history.
 - Verge, tall vegetation only (ours, 2026-11-12, on trial; user: no sound for short grass, the patter is better
   than the swish): grass under the wheels plays nothing now (the stages mark grass by firmness, not height). The
   patter loop (`Loop::Grass`: the four stick-on-tall-grass hits laid 45 times a second into 6 s, `CREDITS.md`, in
@@ -459,7 +461,7 @@ Mechanics in `scripted.rs` (helicopter, bird hit, incident) and `menu.rs` (servi
 
 ## Disc-less world and effects (ours, phase 4c, 2026-12-02)
 
-Superseded by the ElevenLabs set (below) for every voice but the siren and the fire; kept as the record of 4c.
+Superseded by the ElevenLabs set (below) for every voice but the siren (the fire since 2026-12-14); kept as the record of 4c.
 
 `CarBank::without_audio_dat` fills every non-contact, non-engine voice it left silent with our own embedded
 sounds (`sounds/CREDITS.md`, built by `scripts/make-discless-world.py`): Freesound CC0 previews where the voice
@@ -498,7 +500,7 @@ candidates the user has not chosen (not embedded).
   behind the switch (below); no verdict yet on the scrape (removed 2026-12-13, below), the bump-stop thuds, the in-car rain and the wipers, which
   stay as they were (candidates on the listening page).
 - Verge (every install, `verge.rs` unchanged): `grass.wav` from the long-grass take (5 s loop, 250 Hz high-pass),
-  `brush.wav` from the brush take, eight branch slaps from the one branch take (two start points, the crack and the
+  `brush.wav` from the brush take, eight branch slaps (removed 2026-12-14) from the one branch take (two start points, the crack and the
   thud after it, rates 0.86-1.18, loudest 0.3 s at -17 to -21 dBFS; the hits take them in turn). Same levels as the
   files they replace (-16.5 dBFS RMS loops, loudest 0.3 s around -18). The retail path changes on verge contacts
   only.
@@ -513,8 +515,8 @@ candidates the user has not chosen (not embedded).
   wooden bridge and cattle grid (no such surface or placement), stone hit and underbody hit (the gravel hits and the
   knocks play), and by verdict wet road, skid tarmac, water splash, body scrape, cabin rain, wipers (candidates). The
   rest of the unused takes play as extras (next section).
-- Old fill kept: siren (the take's wail is 1-2 dB over its own noise), engine fire (a sparse campfire crackle: 37 dB
-  crest, retail's is a -10 dBFS roar), and the shared voices above.
+- Old fill kept: siren (the take's wail is 1-2 dB over its own noise) and the shared voices above. The engine fire
+  is a take since 2026-12-14 (below).
 - Levels: loops and longer one-shots at retail's file RMS, our shared voices at the file they stand in for, all
   within 1 dB, through a look-ahead limiter (at most 8 dB by default). Retail's short effects are clipped dense
   bursts the takes cannot reach: gear changes, pops, bangs, dog rings and driveshafts are matched by the loudest
@@ -561,6 +563,22 @@ install's voices, and per file:
   tree's are 0.25 s apart at least.
 - Not judged by ear. Left: the stones' low end (the take has none under 800 Hz, the boost stops at 12 dB), the
   squeaks (1.6 kHz creaks where 1.02's are 12-15 kHz chirps), wetness 1.1 dB under.
+
+### Replaced takes (2026-12-14, branch `sound/replace-takes`)
+
+The user's new ElevenLabs takes (48 kHz stereo, `<voice>_02.wav` in `elevenlabs-set.tsv`; the source folder is the
+user's, outside the repo) in place of: gravel and snow roll and skid loops, helicopter, engine fire (was the
+Freesound bonfire), blow-off, pops, bangs, squeaks, in-car stones (`grus_inside`), wiper motor and wet strokes (were
+domenicodr's CC0; the dry scrape stays). Rows built alone (the 2026-12-07 takes are no longer on disk).
+- No `tone`: the takes keep their own balance (the user picked them by ear); levels at the old rows' targets.
+- Misfire take: one clean bang (0.41 s); the pops are 35-45 dB under it, so bangs 1-6 are the bang at the old
+  pitches and the 22 pops its attack held to retail's decay (`shape`). Pops 1.5-2.6 dB under target on 8 of 22
+  (the `shape` trims the loudest 10 ms).
+- Squeaks: the take's nine creaks at 0.92 and 1.08, stored at twice the rate (`squeak` plays at 0.5).
+- `grus_inside`: the take's seven clean hits at 1, 0.9 and 1.1, at most 0.2 s; 16 and 18 stay 2.4 and 3.7 dB under
+  (single hits against retail's multi-stone files).
+- Blow-off: 1.6 s of the hiss (was 0.2 s), its loudest 0.2 s at the old RMS.
+- Still 1.02's with the install (`replace_perfect` unchanged): all of these but the wipers. Not judged by ear.
 
 ## Extras, cues and the frame context (ours, 2026-12-07, branch `sound/architecture`)
 

@@ -18,6 +18,10 @@ pub enum SuspensionKind {
     DoubleWishbone,
     /// A rigid axle across both wheels.
     LiveAxle,
+    /// Trailing arms joined by a torsion beam (a twist-beam axle): each arm turns about its pivot axis
+    /// (`Suspension::lower_arm_pivot` and `lower_arm_axis`), the beam between them twists in roll
+    /// (`AxleGeometry::beam_torsional_stiffness`, `beam_shear_centre`).
+    TwistBeam,
     /// Anything else (multi-link, a source's own rigid-body linkage).
     Other,
 }
@@ -35,6 +39,15 @@ pub struct AxleGeometry {
     pub track: Option<f64>,
     /// The left wheel's hardpoints at rest (`None` for a kind whose linkage is not recorded).
     pub hardpoints: Option<Hardpoints>,
+    /// A twist-beam axle: the beam's torsional stiffness (the torque per radian of the two arms' angle difference),
+    /// N m/rad. The beam alone, a separate bar's rate is `axles[].anti_roll_bar`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beam_torsional_stiffness: Option<f64>,
+    /// A twist-beam axle: a point on the beam's shear-centre line (the line its sections twist about, parallel to the
+    /// arms' pivot axis; the car's centre plane carries it), m, ISO frame. Where it lies against the wheel centre sets
+    /// the roll steer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beam_shear_centre: Option<Point>,
     /// The steering axis at rest, wheels straight (`derive::steering_axis` over the hardpoints; caster 2-6.5°, KPI
     /// 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle geometry row). Caster, rad,
     /// positive with the axis's top behind its foot.

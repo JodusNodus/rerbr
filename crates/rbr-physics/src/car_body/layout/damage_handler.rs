@@ -113,7 +113,7 @@ pub trait ImpactCalls {
 /// `CCarDamageHandler::ImpactScale(a1..a8)` (0x4ec140, slot 2, `ret 0x20`): calls the handler's slot 1 with the same
 /// words, except that the length (`a4`) is scaled by 0.08. Returns the callee's eax.
 pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u32, impact: Impact) -> u32 {
-    let target = mem.u32(mem.u32(this) + 4);
+    let target = crate::exe_view::slot(mem.u32(this), 4);
     let scaled = Impact { length: damage::impact_scale(f32::from_bits(impact.length)).to_bits(), ..impact };
     calls.call(target, this, scaled)
 }

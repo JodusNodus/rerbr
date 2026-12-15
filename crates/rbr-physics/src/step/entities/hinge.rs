@@ -365,12 +365,12 @@ impl E4F0Host<'_> {
 impl CarPathCalls for E4F0Host<'_> {
     fn car_frame(&mut self, buf: u32) -> u32 {
         let car = self.car();
-        let target = self.mem.u32(self.mem.u32(car) + 0x30);
+        let target = crate::exe_view::slot(self.mem.u32(car), 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
     }
 
     fn body_frame(&mut self, u: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(self.this) + 0x30);
+        let target = crate::exe_view::slot(self.mem.u32(self.this), 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[0, u])
     }
 

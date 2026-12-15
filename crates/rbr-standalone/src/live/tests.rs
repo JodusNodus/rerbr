@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 use rbr_recording::particles::PAYLOAD_BYTES;
 
+mod launch;
+
 /// One answer without its HUD and damage records: the header, the payload and the car and wheels.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * WHEEL_BYTES;
 
@@ -1878,15 +1880,19 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
         args.stage = rsf.stage(weather.letter_char());
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
         assert_eq!(race.surface, "tarmac");
+        // The bare car's drive (a clutch dump stalls it at the end): the aids have their own test
+        // (`launch::the_players_aids_reach_the_physical_car_live`).
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let ngp_wheels = rbr_physics::step::read::wheel_poses(live.runner());
         let hubs = rbr_physics::step::read::hub_offsets(live.runner());
         let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built = crate::physics::physical::build(&data, &race, &chosen, "curve").unwrap();
-        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+        let built =
+            crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, crate::physics::physical::aids(&race));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();
@@ -1972,6 +1978,24 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         assert!(word(6).min(caps.gear_load_cap) / caps.gear_load_cap > 0.001, "no gearbox load: {sound:?}");
         assert!(word(0) > 0.0 && word(2) > 0.0 && sound.drivetrain[1] > 0 && sound.drivetrain[3] > 0);
         assert_eq!((dash.water, sound.water), (crate::physics::physical::WATER, crate::physics::physical::WATER));
+        // A call for help while moving asks to stop first (the dash's car problem 4) and changes nothing.
+        let help = rbr_gameplay::control::CarControl {
+            flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,
+            ..rbr_gameplay::control::CarControl::default()
+        };
+        let moving = live.physical().unwrap().pose().speed();
+        live.answer(&payload(&help, 0)).unwrap();
+        let dash = rbr_recording::dash::Dash::from_bytes(&live.last.dash).unwrap();
+        assert!(moving > 1.5 && dash.problem == Some(4), "{moving} m/s: problem {:?}", dash.problem);
+        // The crash: the left turn held on off the road into the stage's scenery.
+        let left = QuantizedControl { throttle: 200, steering: -60, ..QuantizedControl::default() };
+        let mut hardest = 0.0f32;
+        for _ in 0..2880 {
+            live.answer(&payload(&left.car_control(), 0)).unwrap();
+            hardest = hardest.max(live.physical().unwrap().contacts().impulse);
+        }
+        eprintln!("crash: hardest contact {hardest:.0} N s in a step");
+        assert!(hardest > 50.0, "the turn met nothing: {hardest} N s");
         // Braked to a stop in gear with the clutch released: the engine stalls (0 rpm) and the car stands (0 km/h).
         let brake = QuantizedControl { brake: 255, ..QuantizedControl::default() };
         for _ in 0..2880 {
@@ -1980,7 +2004,41 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
         let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
         eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
-        assert!(hud.gear >= 2 && rpm < 0.5 && hud.speed * 3.6 < 0.05, "{hud:?}");
+        // The dead engine stands at the creep of its wheels times the ratio (0.2 rad/s at the start slope's 5 mm/s),
+        // far from the idle it would hold.
+        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
+        // The call for help at rest: the outside assistance (its penalty after 1 s), the car on the drive line at its
+        // progress half a second on, upright, settled, at rest with its engine running, then free to drive after
+        // the 4 s hold.
+        let (penalties, crashed) = (live.penalties, live.physical().unwrap().pose());
+        live.answer(&payload(&help, 0)).unwrap();
+        for _ in 0..1080 {
+            live.answer(&[0; CONTROL_BYTES]).unwrap();
+        }
+        let car = live.physical().unwrap();
+        let (placed, road) = (car.pose(), car.road_point());
+        let off_line = ((placed.position[0] - road[0]).powi(2) + (placed.position[1] - road[1]).powi(2)).sqrt();
+        let up = placed.rotate([0.0, 0.0, 1.0])[2];
+        let down = car.wheels().iter().filter(|w| w.on_ground).count();
+        let rpm = car.car.drive().engine_speed * 30.0 / std::f32::consts::PI;
+        eprintln!(
+            "rescue: from {:?} to {:?}, {off_line:.2} m off the line, up {up:.3}, {down} wheels down, {:.3} m/s, {rpm:.0} rpm, penalty {} s",
+            crashed.position, placed.position, placed.speed(), live.penalties - penalties
+        );
+        assert!(live.penalties > penalties, "no penalty");
+        assert!(off_line < 0.5 && up > 0.95 && down == 4 && placed.speed() < 0.05 && rpm > 500.0, "not placed: {placed:?}");
+        for _ in 0..2160 {
+            live.answer(&[0; CONTROL_BYTES]).unwrap();
+        }
+        let away = live.physical().unwrap().pose();
+        let go = QuantizedControl { throttle: 200, ..QuantizedControl::default() };
+        live.answer(&payload(&QuantizedControl { flags: 0x01, ..go }.car_control(), 0)).unwrap();
+        for _ in 0..2160 {
+            live.answer(&payload(&go.car_control(), 0)).unwrap();
+        }
+        let gone = (0..2).map(|i| (live.physical().unwrap().pose().position[i] - away.position[i]).powi(2)).sum::<f32>();
+        eprintln!("after the rescue: drove {:.1} m", gone.sqrt());
+        assert!(gone.sqrt() > 5.0, "the rescued car drove {} m", gone.sqrt());
         // A restart puts the car back where it settled at the boot, the props at their placements, and the first
         // frames hold it there: no jump or drop.
         live.restart();
@@ -1994,6 +2052,14 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         eprintln!("restart: {:.4} m from the start, {:.4} m moved over 1 s", gap(again.position, start.position), gap(held.position, again.position));
         assert!(gap(again.position, start.position) < 0.002, "the restart stands {again:?} against {start:?}");
         assert!(gap(held.position, again.position) < 0.005, "the restarted car moves to {held:?}");
+        // The pause menu's retire ends the race retired, as under NGP.
+        let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+        while live.game.race_clock().time < 2.0 {
+            live.answer(&input(0)).unwrap();
+        }
+        live.answer(&input(RETIRE)).unwrap();
+        let end = live.game.flow().end().expect("the race ended");
+        assert_eq!((end.cause, end.finished()), (rbr_gameplay::flow::EndCause::Retired, false));
     })
     .unwrap();
 }

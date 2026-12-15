@@ -175,8 +175,19 @@ impl Picture {
         let no_offsets = hub::record([0.0; 4]);
         let hub = [no_offsets.as_slice(), self.hub.get(no_offsets.len()..).unwrap_or_default()].concat();
         let surface = Steering::from_payload(&self.steering).ok().and_then(|s| s.surface);
-        let sound =
-            Sound::from_bytes(&self.sound).map_or_else(|| self.sound.clone(), |idle| car.sound(idle).to_bytes());
+        // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry: the parked NGP car's
+        // would hold the whistle still.
+        let sound = Sound::from_bytes(&self.sound).map_or_else(
+            || self.sound.clone(),
+            |idle| {
+                let mut sound = car.sound(idle);
+                let (telemetry, turbo) = car.car.engine_telemetry();
+                if turbo {
+                    model_turbo(&mut sound, &telemetry);
+                }
+                sound.to_bytes()
+            },
+        );
         let mut fmod_block = Vec::new();
         records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
         Self {

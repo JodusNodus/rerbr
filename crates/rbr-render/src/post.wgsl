@@ -197,25 +197,38 @@ const CAR_SUN: vec2<f32> = vec2<f32>(0.1, 0.3);
 // How fast the exposure follows the frame, per second: faster down into a bright frame than up into a dark one.
 const ADAPT_SPEED: vec2<f32> = vec2<f32>(3.0, 1.2);
 
-// The tone mapping: Natural Mod Filter 42.1's (Assetto Corsa, Pure's custom tone map; used as is, user's decision
-// 2026-11-21, `notes/renderer.md`). Uchimura's curve (2017, "HDR theory and practice", GT Sport's) maps each channel:
-// a toe below `TONE_M`, linear to `TONE_L` of the way to the peak, then a shoulder converging on the peak. Then a
-// vibrance in display light: below `VIBRANCE_MAX` saturation a colour gains `VIBRANCE` of its distance from grey, less
-// as it nears it, and above it loses `DESATURATE` of its excess. The exposed light is scaled by `TONE_SCALE` first, so
-// middle grey (`KEY`) shows at 0.415 of white, as the GT7 curve before it showed it.
+// The tone mapping: Natural Mod Filter 42.1's (Assetto Corsa, Pure's custom tone map; user's decision 2026-11-21,
+// `notes/renderer.md`), its curve tuned against photographs (user's pick 2026-12-15). Uchimura's curve (2017, "HDR
+// theory and practice", GT Sport's) maps each channel: a toe below `TONE_M`, linear to `TONE_L` of the way to the
+// peak, then a shoulder converging on the peak. Then a vibrance in display light: below `VIBRANCE_MAX` saturation a
+// colour gains `VIBRANCE` of its distance from grey, less as it nears it, and above it loses `DESATURATE` of its excess.
+// The exposed light is scaled by `TONE_SCALE` first, so middle grey (`KEY`) shows at 0.50 of white (0.415 with the
+// filter's curve, as the GT7 curve before it showed it).
 const TONE_M: f32 = 0.1;
-const TONE_L: f32 = 0.3;
-const TONE_SCALE: f32 = 0.3904755;
+const TONE_L: f32 = 0.15;
+const TONE_SCALE: f32 = 0.552218;
 const VIBRANCE: f32 = 0.25;
 const VIBRANCE_MAX: f32 = 0.35;
 const DESATURATE: f32 = 0.2;
 
-// Uchimura's curve peaking at `peak`. With the filter's contrast 1, black 1 and no pedestal (`a`, `c`, `b`) its toe and
-// linear part are both `x`, so it is `x` up to the shoulder, then an exponential converging on the peak.
+// The curve's contrast and black (Uchimura's `a` and `c`): the linear part's slope about `TONE_M`, and the toe's power
+// below it. At 1 and 1 (the filter's) the toe and the linear part are both `x`. Against the filter's (2026-12-15:
+// 0.3904755, 1, 1 and `TONE_L` 0.3), the light half a stop up, the toe holding the blacks and the shoulder from 0.22
+// of white (was 0.37): fitted to the photographs' lower-frame L* quartiles (`notes/renderer.md` "Colour chart").
+const TONE_A: f32 = 1.1;
+const TONE_C: f32 = 1.2;
+
+// Uchimura's curve peaking at `peak`, without a pedestal (`b`): the toe blended into the linear part below `TONE_M`,
+// then from the shoulder an exponential converging on the peak.
 fn uchimura(x: vec3<f32>, peak: f32) -> vec3<f32> {
-    let shoulder = TONE_M + (peak - TONE_M) * TONE_L;
-    let curve = peak - (peak - shoulder) * exp(-(x - shoulder) / (peak - shoulder));
-    return select(x, curve, x >= vec3<f32>(shoulder));
+    let reach = (peak - TONE_M) * TONE_L / TONE_A;
+    let knee = TONE_M + reach;
+    let shoulder = TONE_M + TONE_A * reach;
+    let toe = TONE_M * pow(x / TONE_M, vec3<f32>(TONE_C));
+    let linear = TONE_M + TONE_A * (x - TONE_M);
+    let curve = peak - (peak - shoulder) * exp(-TONE_A * (x - knee) / (peak - shoulder));
+    let low = 1.0 - smoothstep(vec3<f32>(0.0), vec3<f32>(TONE_M), x);
+    return select(mix(linear, toe, low), curve, x >= vec3<f32>(knee));
 }
 
 // What the display shows (`display`): the brightest display value over the SDR white, linear and sRGB-coded.

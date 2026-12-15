@@ -150,9 +150,6 @@ pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
 /// emit reused for its payload.
 const BUF: u32 = 0x80;
 
-/// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
-const RAYCAST_MANAGER: u32 = 0x7C63C8;
-
 /// The step holds the car's drive for `Vf6cx`'s callees.
 const HELD: &str = "the car step holds the car's drive";
 
@@ -178,7 +175,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     fn raycast(&mut self, _mem: &mut S, car: u32, out: &mut WallHit) -> u32 {
-        let manager = self.mem.u32(RAYCAST_MANAGER);
+        let manager = crate::physics_core::layout::wall_manager();
         let mut words = out.to_words();
         let hit = crate::step::collision::raycast_entry_at(self.host, &mut self.mem, manager, car + 0x140, &mut words);
         *out = WallHit::from_words(&words);
@@ -358,7 +355,7 @@ impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
         up.store(&mut self.mem, up_at);
         down.store(&mut self.mem, down_at);
         let obj = crate::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
-        let target = mem.u32(mem.u32(obj));
+        let target = crate::exe_view::slot(mem.u32(obj), 0);
         assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
         let hit = crate::step::collision::system_vf00_at(self.host, &mut self.mem, obj, up_at, down_at, self.raw) != 0;
         hit.then(|| Vec4::load(&self.mem, self.raw))

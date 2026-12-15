@@ -36,6 +36,11 @@ pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
     }
 }
 
+/// How far around the placed car an outside assistance clears the props the car moved, m: a car length either way,
+/// so the car does not start against a post it knocked onto the road (RSF 504, a 2000 kg post 1.5 m ahead of the
+/// placement held the rescued car). A guess, not NGP's (NGP's props are its own).
+pub const CLEAR_REACH: f32 = 5.0;
+
 /// What a step's contacts did, for traces and tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepContacts {
@@ -54,8 +59,13 @@ pub struct Contacts {
     scenery: Arc<Scenery>,
     props: Props,
     prev: Option<BoxShape>,
+    /// The normals the box's points were pushed along at the last step: each keeps its side.
+    held: rerbr_contacts::Held,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
+    /// The last step's contacts, for the tests' traces.
+    #[cfg(test)]
+    pub found: Vec<rerbr_contacts::Contact>,
 }
 
 impl Contacts {
@@ -66,9 +76,23 @@ impl Contacts {
     /// Forget the last step's box (after a placement: the car did not travel there); the props back to their boot
     /// poses.
     pub fn reset(&mut self) {
-        self.prev = None;
         self.props.reset();
+        self.car_placed();
+    }
+
+    /// Forget the last step's box (the car was placed, it did not travel there); the props stay where they are.
+    pub fn car_placed(&mut self) {
+        self.prev = None;
+        self.held = [None; 26];
         self.last = StepContacts::default();
+    }
+
+    /// The moved props within [`CLEAR_REACH`] of `body`'s box at `pose` back to their boot poses (the road cleared
+    /// where an outside assistance places the car, [`rerbr_contacts::Props::clear`]); how many.
+    pub fn clear_props(&mut self, body: &rerbr_car_contract::BodyRead, pose: &rerbr_car_contract::CarPose) -> usize {
+        let Some(shape) = BoxShape::of(body, pose) else { return 0 };
+        let (low, high) = shape.bounds();
+        self.props.clear(low - glam::Vec3::splat(CLEAR_REACH), high + glam::Vec3::splat(CLEAR_REACH))
     }
 
     /// The props moved since the boot or the last reset, at their poses now (the picture's scenery).
@@ -89,9 +113,14 @@ impl Contacts {
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
         let mut contacts = {
             let props = self.props.near(low, high);
-            rerbr_contacts::find(&now, self.prev.as_ref(), &self.ground, &self.scenery, &props)
+            rerbr_contacts::find_held(&now, self.prev.as_ref(), &self.held, &self.ground, &self.scenery, &props)
         };
+        self.held = rerbr_contacts::held(&contacts);
         rerbr_contacts::ground_frictions(&mut contacts, world);
+        #[cfg(test)]
+        {
+            self.found = contacts.clone();
+        }
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
         let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let mut total = glam::Vec3::ZERO;

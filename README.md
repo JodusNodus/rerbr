@@ -17,7 +17,7 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
   layout as a stage, with the road, scenery, trees, surfaces, pacenotes and timing from the AC files. Gravel and tarmac
   rallies from the AC community work, so the library of stages is far bigger than RBR's own
   ([how it works](docs/assetto-tracks.md)).
-- **DiRT Rally stages too.** Own DiRT Rally (2015)? Import converts their rally stages (and DiRT
+- **DiRT Rally stages too.** Own DiRT Rally 1 or 2? Import converts their rally stages (and DiRT
   Rally's Pikes Peak) from your install, with their scenery, surfaces and the co-driver's pace notes.
 - **A modern look.** A physically based sky and sun, HDR, sun shadows, rain and dust, a lit
   cockpit, windscreen glass and working mirrors.
@@ -67,18 +67,6 @@ The physics is NGP 7.4.778's. The gameplay (weather draws, race flow, damage, se
 game's. Settings > Physics also offers ReRBR experimental physics, opt-in and built on NGP 7: a realistic engine
 model in place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to
 World Rally Car telemetry, and a brush tyre model; its times and records are kept apart from NGP's ([docs/experimental-physics.md](docs/experimental-physics.md)).
-
-Ours, not in 1.02:
-
-- The launcher in place of the game's menus, the HUD and the end screens.
-- The season's car (the game drives your team's).
-- The force-feedback graph of your steering load per car, in the pause menu.
-- The wiper switch, the look-back key and the "Best" ghost.
-- Our own lighting (a physically based sky, sun shadows, fog and clouds), night, working mirrors, and the renderer
-  additions on the Graphics & sound page, set by a quality preset or one by one. The stage's own meshes and textures
-  always draw in full; the preset sets how much detail the lighting and the additions draw at.
-- The crowd, marshals and rescue helicopter, on every stage, imported ones too.
-- The field of view of your seat on ultrawide, curved and triple screens ([docs/screens.md](docs/screens.md)).
 
 ### Known limitations
 

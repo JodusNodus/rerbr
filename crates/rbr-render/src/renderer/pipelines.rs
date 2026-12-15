@@ -36,7 +36,7 @@ pub(crate) const SHADER: &str = concat!(
 pub(super) struct PipelineKey {
     cull_back: bool,
     pub(super) blend: bool,
-    depth_test: bool,
+    pub(super) depth_test: bool,
     pub(super) depth_write: bool,
     /// The alpha test (`ALPHA_TEST` in `shader.wgsl`); without it the shader is built with no `discard`.
     alpha_test: bool,

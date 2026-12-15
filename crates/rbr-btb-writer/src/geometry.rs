@@ -4,7 +4,7 @@
 pub const SCENERY_CELL: f64 = 128.;
 /// Side of the tiles collision meshes are grouped in, metres.
 pub const COLLISION_TILE: f64 = 300.;
-/// Nothing past this distance from the course is drawn: ReRBR's far plane (`coords::FAR`), metres.
+/// Nothing past this distance from the course is kept, metres (the renderer's former far plane; it has none now).
 pub const FAR_REACH: f64 = 10_000.;
 
 /// One world triangle, corners in the mesh's winding.

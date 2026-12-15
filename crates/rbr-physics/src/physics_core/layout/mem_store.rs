@@ -191,7 +191,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn node_slot(&self, node: u32, offset: u32) -> u32 {
-        self.u32(self.u32(node) + offset)
+        crate::exe_view::slot(self.u32(node), offset)
     }
 
     fn elapsed(&self, state: u32) -> f64 {

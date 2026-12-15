@@ -151,7 +151,8 @@ struct Mode {
     // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`).
     lamp: vec4<f32>,
     // x and y texture 0's and texture 1's bank shares (`terrain_detail::bank_shares`; `terrain_bank`); z 1 for the near
-    // ground (`stage::DrawState::ground`, `detail_draw`); w texture 0's relief strength (`puddles::relief_grains`).
+    // ground (`stage::DrawState::ground`, `detail_draw`) plus texture 0's deep loose layer's share; w its relief strength
+    // (`puddles::relief_grains`).
     bank: vec4<f32>,
     // x a BTB normal map in `normal_texture`: 0 none, 1 on `uv0`, 2 on `uv1` (`stage::Surface::normal`, `bumped`); y the
     // slope's scale once z is rebuilt (`stage::NormalMap::doubled`), zw the uv scale the map is read at
@@ -969,7 +970,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's
     // slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
-    var raised = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0));
+    var raised = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0), RELIEF_DRY);
     if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
         raised = relief(v, surface);
         surface = surface * raised.colour;
@@ -1123,7 +1124,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // The light on the road: its lit colour's luminance over its albedo's (a white face's, as the splashes take it).
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
         let light = dot(graded(colour), luma) / max(dot(albedo, luma), 0.01);
-        colour = wet_plus(colour, v, light, pixel, select(-1.0, sun_seen, own));
+        colour = wet_plus(colour, v, raised.water, light, pixel, select(-1.0, sun_seen, own));
     }
     // The near ground (`stage::DrawState::ground`) gets fine detail where its textures are blurred.
     if (detail_draw()) {
@@ -1630,7 +1631,8 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     let ground_sky = open_sky_light(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
     let sky_unit = frame.day_sky.rgb;
     let sun_unit = frame.day_sun.rgb;
-    var sky = sky_unit * (1.0 - v.sky.z) * open_sky_light(n, sky_direction(v.sky.xy, n)) / max(ground_sky, vec3<f32>(1e-4));
+    // The sky the vertex sees (`1 - v.sky.z`) is taken with the screen's occlusion at the end (`combine_ao`).
+    var sky = sky_unit * open_sky_light(n, sky_direction(v.sky.xy, n)) / max(ground_sky, vec3<f32>(1e-4));
     // A fence span lets `through` of the light on its other side through (`fences::THROUGH`): the sun's on that side,
     // and its sky and bounce taken as this side's (an upright film sees much the same either way).
     let through = select(0.0, v.specular.z, is_fence(v));
@@ -1692,12 +1694,16 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
         let g = ground_bounce(v.world, n);
         bounce = BOUNCE * (sky_unit * g.sky + sun_unit * g.sun * (1.0 - under_cloud));
     }
-    // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`).
+    // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`). The sky's takes the
+    // darker of it and the sky the vertex sees, as `combine_ao` means: multiplied, the road under Odry's trees (0.06 of
+    // the sky) took the screen's 0.3 near the car on top.
     var contact = 1.0;
     if (SUN_MASK) {
         contact = contact_at(pixel, v.world);
     }
-    return pow(hue, vec3<f32>(2.2)) * (((sky + bounce) * (combine_ao(ambient_occlusion, contact) * (1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
+    let sky_seen = combine_ao(min(ambient_occlusion, 1.0 - v.sky.z), contact);
+    let ambient_seen = combine_ao(ambient_occlusion, contact);
+    return pow(hue, vec3<f32>(2.2)) * (((sky * sky_seen + bounce * ambient_seen) * ((1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
 }
 
 // A grass tuft's or low bush's pixel (`foliage::with_plants`: `specular.y` 1, `wet` its share of height, `uv1` the way
@@ -2214,7 +2220,10 @@ fn light_sum(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>, k:
         let g = ground_bounce(world, n);
         bounce = BOUNCE * (k.y * sun * g.sun + k.x * sky * ground_sky * g.sky);
     }
-    return k.x * sky * hemisphere * ambient * body_visible + k.y * sun * ndl + bounce * body_visible;
+    // `surroundings` measures the ambient as a ratio of display colours: the day's linear light takes it as linear.
+    // Taken as it was, a forest's sky share of 0.1 lit the car with 0.35 of the open sky, three times the road's.
+    let around = select(ambient, pow(ambient, vec3<f32>(2.2)), day);
+    return k.x * sky * hemisphere * around * body_visible + k.y * sun * ndl + bounce * body_visible;
 }
 
 // The light of the sky above the horizon alone on a face turned `n`, relative to an up-facing one's, in the colour
@@ -2280,8 +2289,8 @@ fn ground_at(xz: vec2<f32>) -> GroundLight {
 }
 
 // The car's light from its surroundings (renderer choice): the reflection cube blurred to 4 texels a face (mip 5)
-// around the normal, relative to the open sky there, scales the ambient (`rgb`, `AMBIENT_TINT` of it by colour, so
-// the ground and trees tint it); the cube toward the sun blurred to 16 texels a face (mip 3), relative to the sky
+// around the normal, relative to the open sky there, scales the ambient (`rgb`, a ratio of display colours, linear by
+// day in `light_sum`; `AMBIENT_TINT` of it by colour, so the ground and trees tint it); the cube toward the sun blurred to 16 texels a face (mip 3), relative to the sky
 // there, gives how much of the sun reaches the car past trees and hills (`a`; the blur spreads the sun's disc, so an
 // open sky measures about 0.4 and a forest about 0.1), at least `SUN_LEAST` (light through the leaves). All 1 before
 // the cube is drawn.
@@ -2903,11 +2912,32 @@ struct SunPoint {
 }
 
 fn sun_point(world: vec3<f32>, n: vec3<f32>) -> SunPoint {
-    let reach = distance(world, frame.eye.xyz);
+    return sun_point_in(world, n, sun_cascade(distance(world, frame.eye.xyz)));
+}
+
+// The cascade that holds a point `reach` metres from the eye, 3 (the far layer) past the last.
+fn sun_cascade(reach: f32) -> i32 {
     var i = select(select(2, 1, reach <= frame.sun_splits.y), 0, reach <= frame.sun_splits.x);
     if (reach > frame.sun_splits.z) {
         i = 3;
     }
+    return i;
+}
+
+// The last `CASCADE_BLEND` of each cascade's reach fades into the next layer (ours, as the common engines' cascade
+// transition), so the texels and the filter do not change at a line about the eye that moves with the car: the next
+// layer's share at `reach` metres in cascade `i`, 0 in the far layer.
+const CASCADE_BLEND: f32 = 0.2;
+
+fn sun_blend(reach: f32, i: i32) -> f32 {
+    if (i >= 3) {
+        return 0.0;
+    }
+    let split = frame.sun_splits[i];
+    return smoothstep((1.0 - CASCADE_BLEND) * split, split, reach);
+}
+
+fn sun_point_in(world: vec3<f32>, n: vec3<f32>, i: i32) -> SunPoint {
     let p = frame.sun_matrices[i] * vec4<f32>(lifted(world) + n * frame.sun_texels[i] * 1.5, 1.0);
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0) {
@@ -3243,7 +3273,9 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
 fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     let far = frame.inverse_view_projection * vec4<f32>(v.ndc, 0.0, 1.0);
     let near = frame.inverse_view_projection * vec4<f32>(v.ndc, 1.0, 1.0);
-    let dir = normalize(far.xyz / far.w - near.xyz / near.w);
+    // `far` is at infinity (w 0, no far plane, `coords::reversed`): the difference of the two points in homogeneous
+    // form, with w > 0 at the near one.
+    let dir = normalize(far.xyz * near.w - near.xyz * far.w);
     // Below the horizon the physically based sky's tables hold the planet's ground, a grey band wherever the eye sees
     // past the backdrop (from a crest, or over the photo panoramas some stages stand round the stage, 462 Odry): the
     // horizon's light goes on there instead, as without them, and no stars, moon or sun.
