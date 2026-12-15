@@ -41,7 +41,7 @@ pub(crate) use window::{
 /// host: a nested run reads and writes the same words.
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
     let t = host.typed();
-    run(&mut SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.blocks)))
+    run(&mut SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.blocks)).with_car(Some(&t.car.own)))
 }
 
 /// The word at `at` as a step leaves it: a held entity's if one names it, else the image's. For readers of a solid's

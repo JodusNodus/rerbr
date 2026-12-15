@@ -10,6 +10,7 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use super::mem_store::SolidWords;
+use crate::car_body::layout::CarOwn;
 use crate::entities::layout::Entities;
 use crate::entities::layout::Hinged;
 use crate::mem::Mem;
@@ -347,17 +348,28 @@ pub struct SolidView<'a> {
     mem: &'a mut Mem,
     entities: &'a Entities,
     defs: Option<&'a DefBlocks>,
+    car: Option<&'a CarOwn>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None }
+        SolidView { mem, entities, defs: None, car: None }
     }
 
     /// The view with the step's held definitions.
     pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
         SolidView { defs, ..self }
+    }
+
+    /// The view with the car's typed state held too (the car words the hinge ports read).
+    pub fn with_car(self, car: Option<&'a CarOwn>) -> Self {
+        SolidView { car, ..self }
+    }
+
+    /// The car's typed state, where given.
+    pub(crate) fn car(&self) -> Option<&'a CarOwn> {
+        self.car
     }
 
     /// The entity table the view reads held words through.

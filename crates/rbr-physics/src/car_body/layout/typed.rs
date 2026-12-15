@@ -63,6 +63,8 @@ car_state! {
     /// speeds and direction the step stores, the respawn countdown and the assistance block. Offsets are the car's.
     #[derive(Default)]
     pub struct CarState, size 0x1d60 {
+        /// The entity sort key (`CCar::Get30`'s word at +0x30).
+        sort_key @ 0x30: u32,
         /// The control update's step counter and, at its first four thousand-step marks, the timer word and the
         /// payload's steering.
         step_count @ 0x950: u32,
@@ -98,6 +100,9 @@ car_state! {
         speed_sum @ 0x15f4: f32,
         forward_speed @ 0x15f8: f32,
         speed @ 0x15fc: f32,
+        /// The speed before the update (+0x1600, `m_speedPre`): the hinged slip reads it through the
+        /// car's held state (its state object's +0xc00), never the image's stale copy.
+        speed_pre @ 0x1600: f32,
         overload_flag @ 0x1668: u32,
         wall_penetration @ 0x166c: f32,
         override_timer @ 0x1670: f32,
@@ -108,6 +113,8 @@ car_state! {
         brake @ 0x1698: u32,
         steer_input @ 0x16a4: f32,
         grid_pushed @ 0x16a8: u32,
+        /// The graph word at +0x16ac (`CCar::Vf64x`): nonzero decides the graph call.
+        graph_2d @ 0x16ac: u32,
     }
 }
 
@@ -548,7 +555,7 @@ mod tests {
         // The pointers, the solid's words, the cells' headers and the parts are not owned.
         for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, DAMAGE_HANDLER, 0xae8, 0x15f0, 0x1690]
             .into_iter()
-            .chain([SPEED_PRE, DIR_BACK])
+            .chain([DIR_BACK])
         {
             assert!(CarState::field_at(at).is_none(), "{at:#x}");
         }

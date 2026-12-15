@@ -258,7 +258,7 @@ impl<S: CarFields> CarStore for S {
 
     /// `CCar::Get30` (0x4e67f0): the word at `this + 0x30`, the entity's sort key.
     fn sort_key(&self, car: u32) -> u32 {
-        self.u32(car + 0x30)
+        self.field(car, slot::sort_key)
     }
 
     /// `CCar::Get15F8` (0x4e6770, thiscall, st0): the float at `this + 0x15f8`, the car speed the slip query reads.
@@ -401,7 +401,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The word at +0x16ac (`CCar::Vf64x`): zero or not decides the external call.
     fn graph_2d(&self, car: u32) -> u32 {
-        self.u32(car + 0x16ac)
+        self.field(car, slot::graph_2d)
     }
 
     /// The world manager's flag word (the physics definition's `+0x160cc`).
@@ -619,10 +619,10 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::overload_flag, 1);
     }
 
-    /// Stores the speed before the update (+0x1600, `m_speedPre`), on the image: the hinged bodies read it there
-    /// (`CHingedRigidBody::SimCFF0`, the state's +0xc00).
+    /// Stores the speed before the update (+0x1600, `m_speedPre`): the hinged bodies read it from
+    /// the held state (`CHingedRigidBody::SimCFF0`, the state's +0xc00).
     fn set_speed_pre(&mut self, car: u32, v: f32) {
-        self.set_f32(car + SPEED_PRE, v);
+        self.set_field(car, slot::speed_pre, v);
     }
 
     /// Stores the speed (+0x15fc, `m_speed`).
