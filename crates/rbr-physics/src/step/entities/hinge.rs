@@ -333,13 +333,13 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn add_grid_edge(&mut self, grid: u32, vec: [f32; 4]) {
-        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run.
+        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run. The grid's
+        // vertices are the held car grid's, so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::layout::grid_add_edge(
-            &mut self.mem,
-            grid,
-            crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] },
-        );
+        let vec = crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] };
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::layout::grid_add_edge(view, grid, vec)
+        });
     }
 }
 

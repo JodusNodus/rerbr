@@ -88,9 +88,12 @@ impl EdgeCalls for Car<'_> {
     }
 
     fn add_edge(&mut self, grid: u32, edge: Vec4) {
-        // `E37GridOps::AddEdge` (0x4f65b0) on the grid.
+        // `E37GridOps::AddEdge` (0x4f65b0) on the grid: its vertices are the held car grid's (the one
+        // write a step makes to it), so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::grid_edge::grid_add_edge(&mut self.mem, grid, edge.xyz());
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::grid_edge::grid_add_edge(view, grid, edge.xyz())
+        });
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {

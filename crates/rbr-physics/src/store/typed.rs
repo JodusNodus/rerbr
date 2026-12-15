@@ -139,6 +139,9 @@ impl Typed {
         if let Some(wall) = typed.entities.wall() {
             typed.car.collision.hold_wall_leaves(wall);
         }
+        // The car's grids as setup adoption leaves them (its hinged grids' vertices moved on the image):
+        // their capture is here, at the adopted state, not at the build's lift.
+        typed.car.collision.lift_car_grids(mem);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
         typed.damage_handler = crate::car_body::layout::DamageHandlerOwn::at(mem, base, elsewhere);
