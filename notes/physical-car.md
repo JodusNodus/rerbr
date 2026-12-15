@@ -1016,6 +1016,49 @@ Units are ΔN in N at 0.8 g, front / rear.
 - Verdict: no error found in our car and no change. The remaining gap is NGP's below-ground load path, which is not a
   physical roll centre, against our kinematic one.
 
+## Roll and pitch against experimental (`physics/gap-roll-pitch`)
+
+Ramp trace at 0.4 and 0.8 g (`RERBR_CT_TRACE_DIR`; the pad dump now also carries `hz` wheel-centre heights over the
+flat pad, `cx`/`cz` car-frame centres, and the straight dumps pitch, roll and travels), `--ct-pairing experimental`,
+Alpine (RWD), C2 (FWD), Fiesta Rally2 (AWD) and the Golf pack. Elastic ΔN = `(k + 2a) Δq / (2 MR)` from the spec's
+spring and bar rates and the traced strut travel Δq; geo = ΔN − elastic; RC equivalent = geo · t / F_y,axle (F_y by
+yaw balance). Units are 0.8 g, front / rear.
+
+| Car | roll08 ours before / after / NGP (rad) | ΔN ours / NGP (N) | elastic ours / NGP (N) | RC eq ours / NGP (m) |
+| --- | --- | --- | --- | --- |
+| Alpine | 0.0223 / 0.0245 / 0.0267 | 1334 / 1233, 1578 / 1536 | 1120 / 1207, 1368 / 1453 | 0.074 / 0.009, 0.056 / 0.022 |
+| C2 | 0.0152 / 0.0168 / 0.0221 | 1476 / 1303, 1163 / 1233 | 766 / 1065, 865 / 1101 | 0.185 / 0.062, 0.128 / 0.056 |
+| Fiesta | 0.0141 / 0.0153 / 0.0213 | 1666 / 1444, 1393 / 1467 | 824 / 1093, 972 / 1256 | 0.211 / 0.088, 0.133 / 0.067 |
+| Golf | 0.0216 / 0.0238 / 0.0294 | 1615 / 1375, 1206 / 1361 | 929 / 1152, 1071 / 1298 | 0.171 / 0.056, 0.056 / 0.026 |
+
+- Error fixed (a): the corner's loaded radius was asked at the spring force alone, so the bar's share of the load
+  never deflected the tyre (outer tyre 0.5 mm too high at 0.4 g on the Golf; the tyre's roll share was 3 mm against 6).
+  The radius is now also solved at spring + bar (`Car::bar_forces`, two refinement passes); test
+  `the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar` fails on the old code. Tyre vertical compliance now
+  agrees (outer-minus-inner hub height −6.0 mm ours, about −5.9 NGP once its anchor is moved by `HubOffset`).
+- Roll stiffness closes: elastic moment ratio NGP/ours equals the roll ratio within 1-2 % on all four cars (springs,
+  bars, tyre in series are not the gap).
+- Model difference (b), the remaining gap: NGP's equivalent RC is 0.01-0.09 m, near the hub path's (`J.y/J.z · t/2`:
+  Alpine −0.007/0.021, C2 0.095/0.080, Fiesta 0.133/0.085, Golf 0.092/0.021), ours 0.06-0.21 m (contact path). NGP's
+  `Q = J·F` takes the lateral force on the hub path and leaves out the contact patch's swing with camber (`turn × r`,
+  `suspension::Probe::j_contact`), which SAE roll-centre theory (Milliken, RCD §17; Chen-Tsai-Lai 2012 §II.A) includes.
+  Ours measured from the trace agrees with the kinematic table (C2 front 0.185 against 0.156 table at load).
+- Pitch: absolute pitch at 0.4/0.8 g fails mainly on the rest offset (rest pitch ours −0.0016 / +0.0048 / −0.0047 /
+  +0.0093 against NGP −0.0023 / +0.0041 / −0.0058 / +0.0085, inside the rest test's ±5 mm), so the metric is not a
+  gradient; the cornering change is +0.0008..0.0012 ours against ≈0 NGP, ours' front axle rising 1.4 times as far as
+  NGP's under jacking, the same larger-RC cause. Not changed; the metric as change from the straight datum would
+  separate the two (as `travel` does).
+- Unresolved, for the user: NGP's wheel solid sits at the spec's `hub` (the anchor after `place_hub`), 38-51 mm
+  outboard of our centre `hub + hub_offset · spin`. NGP's loads close the roll moment (Σ ΔN t / m a) to the spec's CG
+  height only with that wider track (Alpine 0.444 against 0.447 m; the narrow track gives 0.417). An experiment with
+  `hub_offset` ignored in the build made roll worse (51/96 against 60/96 on the 8 cars, rest 72 against 75/80), so it
+  is not applied. NGP's contract `WheelPose.hub_offset` is 0 (`rbr-recording`), so car-tests' NGP centres are anchors.
+- CG and RC hand check, Fiesta Rally2: front RC at q = 0 from the hardpoints (arm pivot line ∩ perpendicular to the
+  strut at the top mount, line from the patch to the centre line) 0.3757 m at our contact (0.3887 at the anchor's);
+  the table's 0.3711 m. CG height at rest 0.4530 m; front hubs 0.1232 + 1.1329 · 0.0466 − 0.3094 + 0.32 = 0.4534 m.
+- 8 cars, experimental, flat, noise 0, before → after: roll 57 → 60/96; circle 47/56, step-low 27/32, step-high 24/32,
+  lift 15/16, rest 75/80 unchanged.
+
 ## Spec fields per subsystem
 
 Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
