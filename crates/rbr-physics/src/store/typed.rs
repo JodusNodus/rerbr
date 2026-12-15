@@ -354,6 +354,7 @@ impl CarTyped {
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
         retired.extend(self.wheels.owned());
+        retired.extend(self.wheels.blend_owned());
         retired.extend(self.collision.retired());
         retired
     }

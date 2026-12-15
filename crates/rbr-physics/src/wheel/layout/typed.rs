@@ -584,6 +584,16 @@ impl CarWheels {
             .collect()
     }
 
+    /// The blend ops blocks' ranges (retired from the image at the boot's end, though not owned:
+    /// see [`CarWheels::owned`]).
+    pub fn blend_owned(&self) -> Vec<(Range<u32>, String)> {
+        self.wheels
+            .iter()
+            .enumerate()
+            .filter_map(|(k, w)| w.as_ref().map(|(at, _)| (at + BLEND_OPS..at + BLEND_OPS + 0x100, format!("wheel{k} blend_ops"))))
+            .collect()
+    }
+
     /// The wheels as a store over `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> WheelView<'a> {
         WheelView::new(mem, Some(self))
