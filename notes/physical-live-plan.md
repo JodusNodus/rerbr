@@ -287,6 +287,8 @@ One seam: `Profile` gains which car it steps; `Live` branches on it in exactly t
   neutral-lock) as control adjustments in `PhysicalStep::step` from `DriveRead` (test logic
   exists: support.rs `autoshift_control`). Until then: manual sequential shifts, clutch pedal
   or launch bog (R9). `poll()`'s `vcu_enabled` tie-in lands with auto-gears.
+  Done in `physics/car-live-engine` (`rerbr_car_physics::aids`; `notes/physical-car.md` "Live engine round"): clutch
+  help and auto gears from the race's settings, `vcu_enabled = auto_gears`; gear-guard and neutral-lock are not done.
 - **E4 Launcher hidden flag:** `rbr-launcher/src/physics.rs` accept `"physical"` in
   `from_flag/parse` (session-only, not the Settings switch; keep `Choice::ALL`/page unchanged
   unless deliberately surfacing it); args = `--physics physical`, `keeps_championship=false`.
