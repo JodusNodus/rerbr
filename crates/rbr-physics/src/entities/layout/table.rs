@@ -39,6 +39,12 @@ const GRID_AT: u32 = 0x64;
 const KEY_AT: u32 = 0x30;
 /// A hinged or mounted body's walker marks (the walker and its serial, twice), which its detach stores.
 const MARKS_AT: [u32; 4] = [0x4, 0x8, 0x20, 0x24];
+/// An entity's two frame objects (`CEntityFrame` at +0x0, its old frame at +0x1c: vtable, parent, depth,
+/// owner each), held whole for every entry but the walker-mark words of a hinged or mounted body, whose
+/// marks cell holds those four instead (one home per word).
+const FRAME_OFFSETS: [u32; 8] = [0x0, 0x4, 0x8, 0xc, 0x1c, 0x20, 0x24, 0x28];
+/// An entity's state object's vtable word (+0x38): the name walk reads its slot 0x44 through it.
+const STATE_AT: u32 = 0x38;
 const DEF_AT: u32 = 0x34;
 const SCALE_AT: u32 = 0xd0;
 const HOOK_AT: u32 = 0x3cc;
@@ -644,6 +650,12 @@ fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
 
+/// The frame words of `kind` its `frames` cell holds: all eight, except a hinged or mounted body's walker
+/// marks (its `marks` cell holds those four).
+fn frame_words(kind: Kind) -> impl Iterator<Item = u32> {
+    FRAME_OFFSETS.into_iter().filter(move |off| !has_owner(kind) || !MARKS_AT.contains(off))
+}
+
 /// An entity's held exclusion set: the array's address, its live count and its member words as ids
 /// over the lifted count (None for a 0 word). The slice's length is the lifted count; a step only drops the count
 /// (removals), never grows it.
@@ -695,6 +707,8 @@ struct Entity {
     hook: Cell<u32>,
     key: Cell<u32>,
     marks: Cell<[u32; 4]>,
+    frames: Cell<[u32; 8]>,
+    state_vtable: Cell<u32>,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
     solid: Option<HeldSolid>,
@@ -706,7 +720,17 @@ impl PartialEq for Entity {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
         let words = |s: &Self| {
-            (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.marks.get(), s.parent.get(), s.owner.get())
+            (
+                s.definition.get(),
+                s.scale.get(),
+                s.hook.get(),
+                s.key.get(),
+                s.marks.get(),
+                s.frames.get(),
+                s.state_vtable.get(),
+                s.parent.get(),
+                s.owner.get(),
+            )
         };
         (
             self.at,
@@ -909,6 +933,8 @@ impl Entities {
                     (0, 0, 0, 0)
                 };
                 let marks = if has_owner(kind) { MARKS_AT.map(|off| mem.u32(at + off)) } else { [0; 4] };
+                let frames = FRAME_OFFSETS.map(|off| mem.u32(at + off));
+                let state_vtable = mem.u32(at + STATE_AT);
                 let world = match kind {
                     Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
                     Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(mem, at))),
@@ -933,6 +959,8 @@ impl Entities {
                     hook: Cell::new(hook),
                     key: Cell::new(key),
                     marks: Cell::new(marks),
+                    frames: Cell::new(frames),
+                    state_vtable: Cell::new(state_vtable),
                     excl_count: Cell::new(excl_count),
                     excl_members,
                     solid,
@@ -1025,22 +1053,26 @@ impl Entities {
             .then(|| crate::entities::walk::Node { child: self.identity_words[1], depth: self.identity_words[2] })
     }
 
-    /// The walk node at `at`, where the entity table holds it: the root identity node, or a hinged or mounted body's
-    /// frame (`+0x0`) or old frame (`+0x1c`), whose child and depth are its walker marks.
+    /// The walk node at `at`, where the entity table holds it: the root identity node, or an entity's frame
+    /// (`+0x0`) or old frame (`+0x1c`), whose child and depth are its held frame words (a hinged or mounted
+    /// body's walker marks, where it holds them).
     pub fn node_at(&self, at: u32) -> Option<crate::entities::walk::Node> {
         if let Some(node) = self.identity_node(at) {
             return Some(node);
         }
         let (e, off) = self.find(at)?;
-        let k = match off {
+        let frame = match off {
             0 => 0,
-            0x1c => 2,
+            0x1c => 1,
             _ => return None,
         };
-        has_owner(e.kind).then(|| {
+        if has_owner(e.kind) {
             let marks = e.marks.get();
-            crate::entities::walk::Node { child: marks[k], depth: marks[k + 1] }
-        })
+            Some(crate::entities::walk::Node { child: marks[2 * frame], depth: marks[2 * frame + 1] })
+        } else {
+            let frames = e.frames.get();
+            Some(crate::entities::walk::Node { child: frames[4 * frame + 1], depth: frames[4 * frame + 2] })
+        }
     }
 
     /// The root identity node's address (0 without one).
@@ -1084,6 +1116,10 @@ impl Entities {
             }
         }
         f(e.at + PARENT_AT, self.address_of(e.parent.get()));
+        f(e.at + STATE_AT, e.state_vtable.get());
+        for off in frame_words(e.kind) {
+            f(e.at + off, e.frames.get()[FRAME_OFFSETS.iter().position(|&x| x == off).expect("a frame word")]);
+        }
         if has_owner(e.kind) {
             f(e.at + OWNER_AT, self.address_of(e.owner.get()));
             for (off, now) in MARKS_AT.into_iter().zip(e.marks.get()) {
@@ -1132,6 +1168,9 @@ impl Entities {
                 out.push((e.at + BOUNDS_AT..e.at + BOUNDS_END, format!("entity {:#x} bounds", e.at)));
             }
             out.push((e.at + PARENT_AT..e.at + PARENT_AT + 4, format!("entity {:#x} parent", e.at)));
+            out.push((e.at + STATE_AT..e.at + STATE_AT + 4, format!("entity {:#x} state vtable", e.at)));
+            // The frame words: all eight, except a hinged or mounted body's walker marks, named below.
+            out.extend(frame_words(e.kind).map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} frame", e.at))));
             if has_owner(e.kind) {
                 out.extend(MARKS_AT.map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} walker mark", e.at))));
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));
@@ -1206,6 +1245,8 @@ impl Entities {
             }
             mix(e.parent.get().map_or(u32::MAX, |id| id.0));
             mix(e.owner.get().map_or(u32::MAX, |id| id.0));
+            e.frames.get().into_iter().for_each(&mut mix);
+            mix(e.state_vtable.get());
             mix(e.excl_set);
             mix(e.excl_count.get());
             e.excl_members.iter().for_each(|m| mix(m.get().map_or(u32::MAX, |id| id.0)));
@@ -1473,6 +1514,12 @@ impl Entities {
                     return Some(e.marks.get()[k]);
                 }
             }
+            if off == STATE_AT {
+                return Some(e.state_vtable.get());
+            }
+            if let Some(k) = FRAME_OFFSETS.iter().position(|&f| f == off) {
+                return Some(e.frames.get()[k]);
+            }
             if e.solid.is_some() {
                 match off {
                     DEF_AT => return Some(e.definition.get()),
@@ -1538,6 +1585,16 @@ impl Entities {
                     e.marks.set(marks);
                     return true;
                 }
+            }
+            if off == STATE_AT {
+                e.state_vtable.set(value);
+                return true;
+            }
+            if let Some(k) = FRAME_OFFSETS.iter().position(|&f| f == off) {
+                let mut frames = e.frames.get();
+                frames[k] = value;
+                e.frames.set(frames);
+                return true;
             }
             if e.solid.is_some() {
                 match off {

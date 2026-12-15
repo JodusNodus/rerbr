@@ -141,7 +141,9 @@ impl PreOrder for Walk<'_> {
 impl NameWalk for Walk<'_> {
     fn state_pass(&mut self, node: u32) {
         let state = node + 0x38;
-        let target = layout::vtable_target(&self.mem, state, 0x44);
+        // The state object's vtable word is the entity table's; a node outside it (a frame copy) reads the image.
+        let vtable = self.host.typed().entities.read(state).unwrap_or_else(|| self.mem.u32(state));
+        let target = crate::exe_view::slot(vtable, 0x44);
         crate::step::call_or_trivial(self.host, self.at(self.depths.name), target, state, &[]);
     }
 
