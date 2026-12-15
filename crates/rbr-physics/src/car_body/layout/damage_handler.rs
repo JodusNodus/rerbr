@@ -31,7 +31,7 @@ impl DamageHandlerOwn {
     /// The handler's word at `at`, where `at` is one of its words.
     pub fn word(&self, at: u32) -> Option<u32> {
         let off = at.wrapping_sub(self.base);
-        if off < DAMAGE_OPS_SIZE && off % 4 == 0 {
+        if off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) {
             self.words.borrow().get((off / 4) as usize).copied()
         } else {
             None
@@ -41,7 +41,7 @@ impl DamageHandlerOwn {
     /// Stores the handler's word at `at`; false outside the object.
     pub fn set_word(&self, at: u32, value: u32) -> bool {
         let off = at.wrapping_sub(self.base);
-        if off < DAMAGE_OPS_SIZE && off % 4 == 0 {
+        if off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) {
             if let Some(word) = self.words.borrow_mut().get_mut((off / 4) as usize) {
                 *word = value;
                 return true;

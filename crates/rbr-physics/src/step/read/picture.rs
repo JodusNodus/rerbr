@@ -99,7 +99,10 @@ fn damage_handler(mem: &crate::mem::Mem, car: u32) -> u32 {
 pub fn drivable(runner: &Runner) -> bool {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
-    let handler = damage_handler(mem, car);
+    let handler = runner.with_held(|held| {
+        held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
+            .unwrap_or_else(|| damage_handler(mem, car))
+    });
     runner.with_held(|held| {
         crate::car_body::damage::drivable_with(handler, |at| {
             held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| mem.u32(at))
@@ -111,7 +114,7 @@ pub fn drivable(runner: &Runner) -> bool {
 /// are no longer lowered, so their words come from the held tyres where the runner holds them.
 pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamage {
     state(runner, |s| {
-        let handler = damage_handler(&s.mem, s.car);
+        let handler = s.car(|view, car| view.damage_handler(car));
         rbr_gameplay::car_damage::CarriedDamage::read(|at| {
             s.held
                 .and_then(|t| {
@@ -133,7 +136,10 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
 pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
-    let handler = damage_handler(mem, car);
+    let handler = runner.with_held(|held| {
+        held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
+            .unwrap_or_else(|| damage_handler(mem, car))
+    });
     runner.with_held(|held| {
         std::array::from_fn(|zone| {
             let at = handler + rbr_recording::damage::HANDLER_ZONES + 4 * zone as u32;

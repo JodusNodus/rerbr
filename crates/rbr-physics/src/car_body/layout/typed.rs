@@ -591,7 +591,7 @@ impl Raw for CarView<'_> {
         if at & 3 == 0 {
             if !self.set_own_word(at, value)
                 && !self.set_damage_word(at, value)
-                && !self.damage_handler.map_or(false, |h| h.set_word(at, value))
+                && !self.damage_handler.is_some_and(|h| h.set_word(at, value))
             {
                 self.mem.set_u32(at, value)
             }
