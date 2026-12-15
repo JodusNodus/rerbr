@@ -1,8 +1,8 @@
 //! The brake walls (`CBrakeWall`, `E34WallVf`): queries, raycasts and the penetration emit.
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::collision::layout::wall_tree::{self as wall, RaycastCalls, WallEndsHost, WallQueryHost, WallSegmentHost};
 use crate::collision::layout::{self, WallBoxFrame};
-use crate::collision::grid_copy::ContactEnd;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 

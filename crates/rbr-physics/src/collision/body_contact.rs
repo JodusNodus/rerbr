@@ -168,8 +168,7 @@ fn point_contact<S: CollisionStore>(
     };
     let (mut hit, mut normal) = (first.point, first.normal);
     let at = if let Some(reverse) = edge_test(host, &mut walk.other_grid, point, walk.from) {
-        let Some(probed) = probe(host, walk, Mid::Point, first.point, reverse.point, away, ContactKind::Point)
-        else {
+        let Some(probed) = probe(host, walk, Mid::Point, first.point, reverse.point, away, ContactKind::Point) else {
             return 0;
         };
         (hit, normal) = (probed.hit, probed.normal);

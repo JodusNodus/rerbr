@@ -3,9 +3,9 @@
 //! `CollisionStore`.
 
 use super::cells;
-use super::grid_copy::{CopyReads, GridCopy};
 use super::edge_pair::{self as pair, PairGrid};
 use super::face_sweep::{self, Bounds, Face, FaceGrid};
+use super::grid_copy::{CopyReads, GridCopy};
 use super::layout::grid_hosts::GridOpsHost;
 use super::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
