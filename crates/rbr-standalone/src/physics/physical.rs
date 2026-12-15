@@ -22,6 +22,7 @@ use rbr_physics::step::read::StageWorld;
 use rbr_physics::step::runner::{Playback, CAR_BYTES};
 use rbr_recording::gearbox::{self, Gearbox};
 use rbr_recording::hud::{Hud, RaceHud};
+use rbr_recording::particles::CarDamage;
 use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
@@ -374,6 +375,8 @@ pub struct Physical {
     control: CarControl,
     /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
     contacts: Option<Contacts>,
+    /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
+    impacts: Vec<CarDamage>,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`PhysicalStep`]).
     rescue: Rescue,
     /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
@@ -403,6 +406,7 @@ impl Physical {
             ffb: None,
             control: CarControl::default(),
             contacts: None,
+            impacts: Vec::new(),
             rescue: Rescue::default(),
             aids: Aids::new(Settings::default()),
         };
@@ -504,7 +508,11 @@ impl Physical {
         self.control = self.aids.control(dt, car_control(control), &self.car);
         self.car.step(dt, &self.control, world);
         if let Some(contacts) = self.contacts.as_mut() {
-            contacts.step(dt, &mut self.car, world);
+            let hit = contacts.step(dt, &mut self.car, world);
+            // A picture takes them; a headless run never does, so the list stops at a record's worth.
+            if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
+                self.impacts.extend(car_damage(&hit, dt));
+            }
         }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }
@@ -528,6 +536,11 @@ impl Physical {
         if self.rescue.after_step(dt, on_ground) {
             self.rescue(world, dt);
         }
+    }
+
+    /// The body's hits since the last picture, as the damage handler would have emitted them (PEV1's kind 1).
+    pub fn take_impacts(&mut self) -> Vec<CarDamage> {
+        std::mem::take(&mut self.impacts)
     }
 
     /// The outside assistance's code the last steps emitted, for the step's sample.
@@ -723,6 +736,33 @@ impl Physical {
     }
 }
 
+/// The damage handler's emit threshold (1.02's 500; NGP scales it per car), on the scaled force: a lighter touch
+/// emits nothing, as NGP's.
+const EMIT_IMPACT: f32 = 500.0;
+/// The scale NGP's `impact_scale` (`rbr_physics::car_body::damage`) gives a contact's force: the emit's `force` is
+/// the length of the force the contact step sampled (N, the penalty force of one step) times 0.08.
+const IMPACT_SCALE: f32 = 0.08;
+/// `CSigCarDamage`'s state word at an emit (`apply_impact` stores 2), which the sound plays as a ranged impact.
+const IMPACT_STATE: u32 = 2;
+
+/// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): NGP samples the
+/// force of each contact in N; ours resolves each contact as an impulse over the step, so its force is the impulse
+/// over `dt` (N), times [`IMPACT_SCALE`]. `None` below [`EMIT_IMPACT`]. The window code and index stay 0 (no zone is
+/// raised: the sound reads neither).
+fn car_damage(hit: &StepContacts, dt: f32) -> Option<CarDamage> {
+    let force = hit.strongest / dt * IMPACT_SCALE;
+    (force > EMIT_IMPACT).then_some(CarDamage { code: 0, kind: IMPACT_STATE, index: 0, force, at: hit.strongest_at })
+}
+
+/// Ours: NGP's soil flow sum times 1000 (m³/s x 1000, `tyre::noise_signal`) from our patch's drag speeds, m/s, which
+/// it follows closely: NGP's Fiesta Rally2 pack on gravel (RSF stage 101 Autiovaara II, the autopilot, 12000 steps at 0
+/// to 30 m/s, front left wheel under load) gave a least-squares fit `2.92 |R w + v_long| + 4.87 |v_lat|` (corr 0.988,
+/// the long slip velocity alone 0.95, the tyre's force magnitude 0.35: it sits at the friction limit whenever
+/// sliding). Median 2.5 and 90th percentile 12.3 there, so the gravel hits' period `50 / (sum + 0.01)` frames runs from
+/// 4 to 20 frames; a freely rolling wheel (sum 0.3) one every 3 s or so, as NGP's.
+const SOIL_SLIP: f32 = 2.92;
+const SOIL_LATERAL: f32 = 4.87;
+
 /// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is the parked car's word
 /// 0, `at` the wheel's centre in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
 /// `[4]` the scaled grip maximum `0.75 * phase + 0.5`, NGP's slip phase 1 at the friction peak and 2 sliding; ours the
@@ -730,8 +770,9 @@ impl Physical {
 /// from psi 0.5 and is full at 1; `[5]` the tyre factor, the normal force (N); `[8]` the spin slip, rad/s;
 /// `[9]` the contact point's speed over the ground; `[0xc..0xf]` the position; `[0x14..0x16]` the two surface ids
 /// and the blend (NGP's `last_tags`); `[0x17]` the contact flag. Left 0 (the no-contact path's clear, and ours):
-/// `[1]` the frame's tyre-compression term (the rumble adds 1 to it: it only matters below -1 m/s), `[2]` the soil flow
-/// sum that sets the gravel hits' rate (our tyre has none: no gravel hits), `[0x10..]` the contact velocity (unread).
+/// `[2]` the soil flow sum times 1000 that sets the gravel hits' rate: ours, a proxy ([`SOIL_SLIP`]). Left 0: `[1]` the
+/// frame's tyre-compression term (the rumble adds 1 to it: it only matters below -1 m/s), `[0x10..]` the contact
+/// velocity (unread).
 fn tyre_block(slot: u32, wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound, at: [f32; 3]) -> [u32; 24] {
     let mut block = [0u32; 24];
     block[0] = slot;
@@ -740,6 +781,7 @@ fn tyre_block(slot: u32, wheel: &WheelRead, heard: &rerbr_car_physics::WheelSoun
     }
     if wheel.on_ground {
         block[4] = (0.75 * heard.slide + 0.5).to_bits();
+        block[2] = (SOIL_SLIP * heard.slip_speed + SOIL_LATERAL * heard.lateral_speed).to_bits();
         block[5] = wheel.load.to_bits();
         block[8] = heard.spin_slip.to_bits();
         block[9] = heard.ground_speed.to_bits();
@@ -891,6 +933,46 @@ mod tests {
             play(surface(Material::Tarmac), 0.0, 0.0).materials[0].0,
             play(surface(Material::Gravel), 0.0, 0.0).materials[0].0
         );
+    }
+
+    fn contacts(strongest: f32) -> super::StepContacts {
+        super::StepContacts { strongest, strongest_at: [1.0, 2.0, 3.0], ..Default::default() }
+    }
+
+    #[test]
+    fn a_body_hit_is_a_ranged_impact_and_a_harder_one_is_stronger() {
+        use rbr_recording::particles::{read_events, Event};
+        use rbr_sound::impact::Impacts;
+        use rbr_sound::voice::{Command, Shot};
+        let dt = 0.007;
+        // A 1200 kg body stopped at 3 m/s in a few steps: about 1000 N s in one step; at 8 m/s about 3000.
+        let soft = super::car_damage(&contacts(1000.0), dt).unwrap();
+        let hard = super::car_damage(&contacts(3000.0), dt).unwrap();
+        assert!(soft.force > 100.0 && hard.force > soft.force, "{soft:?} {hard:?}");
+        assert_eq!((soft.kind, soft.at), (2, [1.0, 2.0, 3.0]));
+        // A graze under the emit threshold makes none; no contact none.
+        assert!(
+            super::car_damage(&contacts(10.0), dt).is_none() && super::car_damage(&Default::default(), dt).is_none()
+        );
+        // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
+        let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
+        let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };
+        assert_eq!(read, soft);
+        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[read], 3.0, true, None, || 0);
+        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Ranged(_), .. })), "{out:?}");
+    }
+
+    #[test]
+    fn gravel_hits_come_faster_with_the_slip_and_tarmac_has_none() {
+        let period = |tag: u32, slip: f32| {
+            let h = WheelSound { tags: [tag; 2], slip_speed: slip, ground_speed: 20.0, ..Default::default() };
+            let block = super::tyre_block(0, &read(4000.0, true), &h, [0.0; 3]);
+            rbr_sound::tyre::wheel(&block, &[tag]).unwrap().grus_frames
+        };
+        let gravel = surface(Material::Gravel);
+        let (rolling, spinning, sliding) = (period(gravel, 0.1), period(gravel, 3.0), period(gravel, 10.0));
+        assert!(rolling > spinning && spinning > sliding && sliding >= 1, "{rolling} {spinning} {sliding}");
+        assert_eq!(period(surface(Material::Tarmac), 10.0), 0);
     }
 
     #[test]
