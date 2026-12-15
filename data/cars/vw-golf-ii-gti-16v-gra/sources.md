@@ -2,18 +2,23 @@
 
 Built only from public sources held in the reference library (`~/rerbr-dev/references/vehicle/sources/`, not in git); source folders are named by slug. No other game's, NGP's or simulator's values were used. Grades: **M** official document or measurement; **D** derived by a stated rule or taken from a secondary digest of official data (evidence column says which); **G** guess with the reasoning. Evidence class: official (homologation form, FIA regulation), secondary (a digest or data site of a road car), weak (a forum post, a dealer page, another car's measurement), none.
 
-Counts of table rows (a row can cover several values): M 11, D 17, G 19.
+Counts of table rows (a row can cover several values): M 11, D 23, G 24.
 
 The car is in a ground-origin frame (x forward from the rear axle, y left, z up, z = 0 the ground with the car at static ride); `cg` and the hubs are at the static ride, the init pose hangs lower by the stop-gap rule below. The spec's `provenance` map holds the same grades coarsely (`published`, `derived`, `guess`).
 
 | Field | Value | Unit | Source (folder, page / item) | Grade | Evidence | Note |
 |---|---|---|---|---|---|---|
 | wheelbase | 2.475 | m | fia-1986-homologation-a5295-golf-gti-16v p.2 item 206 | M | official |  |
-| mass | 960.0 | kg | techracingcars-vw-golf-mk2-gti-16v-group-a (920-960 kg), ihle-motorsport-vw-golf-gti-16v-group-a (960 kg = Gr A minimum) | D | secondary | empty car, no crew, no fuel margin; Appendix J 1987 Art.255 gives 880 kg for 1.6-2.0 L (this step is lower; the later 960 kg scale is the one cited by the dealer) |
-| cg[0] | 1.5345 | m from rear axle | techracingcars-vw-golf-mk2-gti-16v-group-a 62/38 front/rear; autodata-vw-golf-ii-gti-16v-139hp/carfolio 63 % front | D | secondary | x = 0.62 * wheelbase |
+| mass | 1140.5 | kg | running mass with crew and fuel, the spec field's meaning: sum of the five rows below (960 + 160 + 20.5) | D | secondary | the rows below |
+| mass.empty | 960.0 | kg | techracingcars-vw-golf-mk2-gti-16v-group-a (920-960 kg), ihle-motorsport-vw-golf-gti-16v-group-a (960 kg = Gr A minimum) | D | secondary | empty car, no crew, no fuel margin; Appendix J 1987 Art.255 gives 880 kg for 1.6-2.0 L (this step is lower; the later 960 kg scale is the one cited by the dealer) |
+| mass.driver | 80.0 | kg | 75 kg driver (the figure a maker's press kit takes for a kerb weight incl. driver, skoda-2017-motorsport-press-kit-fabia-r5 "weight of driver 75 kg") + 5 kg helmet, FHR/HANS, boots, suit (guess) | G | weak | the 5 kg share a guess; the 75 kg is a convention, not a crew measurement |
+| mass.co_driver | 80.0 | kg | same as the driver: same convention and the same 5 kg of equipment | G | weak | a rally crew's co-driver is typically no lighter than the driver in a guess this coarse |
+| mass.fuel | 20.5 | kg | tank 55 L PVC, below the floor pan under the boot floor (fia-1986-homologation-a5295-golf-gti-16v item 401; 55 L also in techracingcars-vw-golf-mk2-gti-16v-group-a and autodata) x half full (stage average between refuel points, guess) x petrol 0.745 kg/L (typical unleaded, guess) = 27.5 L x 0.745 | G | official | capacity official; fill and density guesses |
+| mass.cg_inertia | see Crew and fuel | | point masses on the empty car's CG and inertia | G | none | positions below are guesses |
+| cg[0] | 1.5435 | m from rear axle | empty 0.62 x wheelbase = 1.5345 (techracingcars-vw-golf-mk2-gti-16v-group-a 62/38 front/rear; autodata-vw-golf-ii-gti-16v-139hp/carfolio 63 % front), then crew and fuel (Crew and fuel below): 62.4 % front | D | secondary | x = 0.62 * wheelbase for the empty car, then moved by the point masses |
 | cg[1] | 0.0 | m | centre plane | D | none | symmetric |
-| cg[2] | 0.47 | m above ground at static | typical hatch CG 0.375-0.39 x roof height 1.405 = 0.53 (evidence note "CG height and inertia"); lowered rally car 0.47 | G | none | lowered and stripped, cage adds above: guess |
-| inertia | [290.5, 1176.6, 1275.9] | kg m2 | box formula k m (a2+b2)/12 with k_xx .757 k_yy .823 k_zz .852 (previati-mastinu-gobbi-2024-inertia, notes/vehicle-dynamics-evidence.md), L 3.987 W 1.680 H 1.405 (techracingcars-vw-golf-mk2-gti-16v-group-a) | D | secondary | box formula on public dimensions |
+| cg[2] | 0.488 | m above ground at static | empty 0.47 (typical hatch CG 0.375-0.39 x roof height 1.405 = 0.53 (evidence note "CG height and inertia"); lowered rally car 0.47), crew (hips 0.62 m) lifts it to 0.488 | G | none | lowered and stripped, cage adds above: guess |
+| inertia | [313.9, 1216.5, 1331.6] | kg m2 | empty [290.5, 1176.6, 1275.9] by the box formula k m (a2+b2)/12 with k_xx .757 k_yy .823 k_zz .852 (previati-mastinu-gobbi-2024-inertia, notes/vehicle-dynamics-evidence.md), L 3.987 W 1.680 H 1.405 (techracingcars-vw-golf-mk2-gti-16v-group-a), plus the parallel-axis terms of the crew and fuel point masses (below) | D | secondary | box formula on public dimensions |
 | tyre_radius | 0.2975 | m | techracingcars-vw-golf-mk2-gti-16v-group-a: tarmac tyre 210/595-15 (width/diameter 595 mm) | D | secondary | D/2 |
 | engine.torque | [[1100, 118], [2000, 128], [3000, 152], [4000, 184], [4800, 200], [6000, 200], [7200, 192], [8000, 172]] | rpm, N m | techracingcars-vw-golf-mk2-gti-16v-group-a: 195 HP at 7200 rpm and 200 N m at 4800 rpm (these two points); other knots a guessed shape (flat to the power peak, road KR 168 N m at 4600 and 139 PS at 6100 as the lower bound, autodata-vw-golf-ii-gti-16v-139hp) | G | secondary | two published points, the rest a guess |
 | engine.idle_rpm | 1100.0 | rpm | guess: race 16V idle | G | none |  |
@@ -48,10 +53,10 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | corners.*.unsprung_mass | [40.0, 35.0] | kg [front, rear] | BMW 318i MacPherson corner 40.7/41.5 kg identified on a damper rig, Astra II rear 35 kg (beissbarth-1999-in-situ-shock-absorber-test-patent, evidence note UNSPRUNG_MASS row) | D | weak | other cars |
 | corners.*.spring_rate tarmac [F,R] | [90000.0, 70000.0] | N/m at the spring (element) | rallye-magazin-forum-golf-2-gti-16v-technik: a maker's rough guideline for a Golf II 16V on coilovers, asphalt 90/70 N/mm (weak: forum; spring vs wheel rate not stated, read as the spring) | D | weak |  |
 | corners.*.spring_rate gravel [F,R] | [60000.0, 40000.0] | N/m at the spring | rallye-magazin-forum-golf-2-gti-16v-technik: gravel 60/40 N/mm (same post) | D | weak |  |
-| corners.*.bump/rebound_damping | zeta 0.8 bump, 1.1 rebound of critical at the wheel rate, sprung corner mass; tarmac F 8320/11440 R 6065/8339; gravel F 6793/9341 R 4584/6304 N s/m at the element | N s/m | secants of a rally damper (kth-2011-wrc-damper-model-ohlins-tpx, evidence note: zeta about 0.8/1.1) | G | weak | no Golf damper data found; Bilstein B16 named only in the forum thread |
+| corners.*.bump/rebound_damping | zeta 0.8 bump, 1.1 rebound of critical at the wheel rate, sprung corner mass (running mass x axle share / 2 less the unsprung mass: F 315.6, R 179.6 kg; c = 2 zeta sqrt(k m) MR at the element); tarmac F 9210/12663 R 6695/9205; gravel F 7520/10340 R 5061/6959 N s/m at the element | N s/m | secants of a rally damper (kth-2011-wrc-damper-model-ohlins-tpx, evidence note: zeta about 0.8/1.1) | G | weak | no Golf damper data found; Bilstein B16 named only in the forum thread |
 | corners.*.bump/droop stop gaps from static (wheel) | tarmac 50/55 mm bump, 60/65 mm droop; gravel 80/85, 100/110 mm [F/R] | m | guess; Group A tarmac lowered, gravel travel longer (Evo V Group A tarmac 160 mm total, evidence note stop-lengths row, tech-racingcars wiki) | G | weak |  |
 | corners.*.bump_stop_rate | 80000.0 | N/m | evidence note FALLBACK_BUMP_STOP_RATE (low confidence) | G | weak |  |
-| corners.*.spring_free_strut_length / platform_height / stop lengths datum | computed so the static load sits at the stated stop gaps; datum bump_stop_length 0.30 m | m | derived: spring free = static length + sprung corner load x MR / spring rate | D | none | the 0.30 m datum is arbitrary, only differences enter |
+| corners.*.spring_free_strut_length / platform_height / stop lengths datum | computed so the static load sits at the stated stop gaps; datum bump_stop_length 0.30 m | m | derived: spring free = static length (datum 0.30 m + stop gap / MR) + sprung corner load x MR / spring rate; the loads are the running mass's (F 3095 N, R 1762 N), so free lengths rose by 7 mm front and 6 mm rear against the empty car | D | none | the 0.30 m datum is arbitrary, only differences enter |
 | axles.front.anti_roll_bar tarmac/gravel | [17183.863707681812, 6873.545483072725] | N/m element diff | roll stiffness K_phi front 30 (gravel 12) kN m/rad as (K_phi / track^2) x MR^2; front bar 15-30 mm (techracingcars-vw-golf-mk2-gti-16v-group-a); Rally4 bars 8-47 kN m/rad (evidence note) | G | weak |  |
 | axles.rear.anti_roll_bar | absent | | the rear has no separate bar in the spec: the beam's twist (below) is the rear's roll element on both surfaces (the group's form lists an adjustable bar; no rate found) | G | none |  |
 | axle_geometry.rear.kind | twist_beam | | `fia-1986-homologation-a5295-golf-gti-16v` and techracingcars: "torsion beam axle with trailing arm, coil springs, telescopic gas shock absorbers" | M | official |  |
@@ -59,6 +64,15 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | axle_geometry.rear.beam_shear_centre | [0.10, 0.0, 0.22] | m, ground-origin frame | beam 0.10 m ahead of the wheel centres, shear centre 45 mm below their height (0.2646 m): an open V section's shear centre lies below its centroid (Heissing and Ersoy, Chassis Handbook; Milliken, RCVD ch. 19); the figures are a guess and set the roll steer (0.26 deg of axle yaw for 60 mm of travel difference) | G | none |  |
 | suspension.[rear].lower_arm_pivot / lower_arm_axis | [0.42, +-0.37, 0.27] / [0, 1, 0] | m | trailing-arm bushes 0.42 m ahead of the wheel centre, 0.37 m off the centre line, 5 mm above the hub; the bush axes' plan-view angle is not modelled (the arms turn about the line through the two bushes) | G | none |  |
 | axles.*.static_camber_deg | [-1.0, -1.0] | deg | guess (tarmac); gravel -0.5 | G | none |  |
+
+## Crew and fuel (running mass, CG, inertia)
+
+Empty car: 960 kg, CG (1.5345, 0, 0.47) m, inertia [290.5, 1176.6, 1275.9] kg m2. Added as point masses (x from the rear axle, y left, z above ground), all positions guesses (G): driver and co-driver 80 kg each at x 1.75 m (hip point of a Mk2 front seat about 0.7 m behind the front axle at 2.475 m, body centre of mass a little forward of the hip), y +-0.35 m, z 0.62 m (bucket-seat hip point ~0.42 m, body centre of mass 0.2 m above); fuel 20.5 kg at x 0.35 m (tank under the boot floor, ahead of the rear axle), y 0, z 0.30 m (below the floor pan).
+
+- Mass 960 + 80 + 80 + 20.5 = 1140.5 kg. CG x = (960 x 1.5345 + 160 x 1.75 + 20.5 x 0.35) / 1140.5 = 1.5435 m (62.4 % front), z = (960 x 0.47 + 160 x 0.62 + 20.5 x 0.30) / 1140.5 = 0.488 m, y = 0.
+- Inertia = empty + sum m (d2) about the new CG (point masses, no inertia of their own): roll 290.5 + 23.4 = 313.9; pitch 1176.6 + 40.0 = 1216.5 (empty car's CG shift included); yaw 1275.9 + 55.7 = 1331.6 kg m2.
+- Gravel variant CG z 0.5475 m (0.488 + the 0.0595 m the gravel ride adds, as before).
+- Re-derived from the mass (same rule, nothing tuned): damper rates, spring free lengths (rows above). Not mass-derived and unchanged: spring rates (a forum guideline), anti-roll bar (a stiffness guess in N m/rad), stop gaps and stop lengths (set by gaps, not loads), unsprung masses, brakes (a pressure and mu sizing), init hub heights (stop-gap rule, not the load).
 
 ## Sources used (library folders under `~/rerbr-dev/references/vehicle/sources/`)
 
@@ -82,7 +96,7 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 - A rack ratio with road-wheel angle for the straight table is derived from `road_wheel_lock_rad`; the two sources disagree (ratio gives 0.49 rad mean, the turning circle 0.6-0.7).
 - Per-corner brake `piston_area` semantics (clamp area per pad side vs total): the spec states `brakes.total_torque` and `front_share` instead.
 - Brake pad friction and line pressure at spec level are used only through `max_torque()`; no field for the master-cylinder balance bar.
-- Crew and fuel mass: `mass` is the empty car; a rally car runs ~160 kg heavier with crew and fuel and the spec has no field for a load case.
+- A load case (crew and fuel as separate masses): `mass` is the running mass with both, built up in the table above; the spec has no field for the parts.
 - Differential bias ratio (the spec has `lock_power`/`lock_coast` as 0..1 fractions; a helical diff's torque-bias ratio 2.5:1 is entered as 0.43).
 - Engine torque as a published curve: the homologation has no curve, only two points.
 

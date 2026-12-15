@@ -320,10 +320,12 @@ fn luminance(c: Vec3) -> f32 {
     c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6)
 }
 
-/// Whether the stage's land is snow: the section's row names snow, or its map is one of the arctic's (10 to 19).
+/// Whether the stage's land is snow: the section's row names snow, its map is one of the arctic's (10 to 19), or the
+/// stage's own files say so ([`Atmosphere::snow_stage`]: RallySimFans' snow stages, Pian del Colle and Peklo among
+/// them, have rows without the word).
 pub(crate) fn snowy(atmosphere: &Atmosphere) -> bool {
     let words = atmosphere.section.as_deref().unwrap_or("").to_ascii_lowercase();
-    words.contains("snow") || section_map(&words).is_some_and(|map| (10..20).contains(&map))
+    atmosphere.snow_stage || words.contains("snow") || section_map(&words).is_some_and(|map| (10..20).contains(&map))
 }
 
 /// The map number a section's name starts with (`54` in `54e_crisp_clear`).
@@ -537,10 +539,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_snow_row_or_an_arctic_map_is_snow() {
+    fn a_snow_row_an_arctic_map_or_a_snow_stage_is_snow() {
         let of = |section: &str| snowy(&Atmosphere { section: Some(section.into()), ..Atmosphere::default() });
         assert!(of("54O_E_lightsnow_heavycloud") && of("10O_N_nosnow_lightcloud"));
         assert!(!of("54E_crisp_clear") && !of("54O_E_heavyrain_heavycloud"));
+        let stage = Atmosphere { section: Some("54E_crisp_clear".into()), snow_stage: true, ..Atmosphere::default() };
+        assert!(snowy(&stage));
     }
 
     #[test]

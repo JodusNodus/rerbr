@@ -2906,6 +2906,62 @@ summary) renders seven fixed views at 1920x1080 with `--enhance all` and writes 
 0.01% of pixels (a few up to 50 of 255: shadow and particle noise); judge by the mean and the shares, not the
 maximum. Quick with two binaries: about 2.5 to 4 minutes.
 
+## Colour chart (ours, 2026-12-14)
+
+`viewer --chart camera|up` (`grade_chart.rs`) puts the ColorChecker Classic's 24 patches (X-Rite's sRGB, D65) at their
+albedos 3 m ahead at the view's bottom right, lit as the crowd (the lit draws' day light: sun, sky, ground bounce,
+shadows), upright to the eye or lying flat (drawn deeper by the slant). A screenshot writes `<png>.chart.json`;
+`scripts/grade-chart.py` reads the grey card, white and black, the cast, the contrast (L* per stop from neutral 8 to
+3.5; the chart's own 16.7) and the saturation at the same grey (the chart exposed to ours), and leaves out unevenly lit
+charts. Outside views only (the in-car view lights lit draws with the cabin's light); the chart is in the meter.
+
+- The tone curve alone (offline, the chart metered to `KEY`): middle grey 106 of 255, the chart's white (+2.3 stops)
+  204, white at about +4.4 stops; colour-neutral without the vibrance (lightness-matched dE00 1.1). The vibrance works on
+  linear light, where nearly every real colour's saturation is above `VIBRANCE_MAX` 0.35, so it desaturates: chroma x0.90
+  at the same grey, orange and yellow x0.80.
+- In the engine (8 reference shots' outside views, 7 evenly lit; medians, upright / flat): saturation at the same grey
+  x0.83 / x0.89, x0.92 / x0.99 with `VIBRANCE` and `DESATURATE` 0 (a throwaway build), so the vibrance takes about a
+  tenth and the light the rest; contrast 11.9 / 13.8 L* per stop either way.
+- Open sun (Sipirkakim 52M, day): the grey card 196-204 of 255 (+1.5 stops over the chart's own 122), neutral 8 235-241
+  and white 240-245, so the top 1.5 stops share about 10 levels. Overcast and rain: 110-159.
+- Golden hour (532, Odry chase): the grey card b* -18 to -28, skin tones turned about 100 degrees toward blue; sun and
+  overcast within b* +-3.
+- The lit draws and the stage do not take the same light, so the chart's absolute exposure is not the ground's. A
+  throwaway clay build (the stage's own-light draws at neutral 5's albedo, the chart beside them): the ground next to
+  the flat chart read 0.35 (Sipirkakim 52M), 0.34 (Odry golden) and 0.2 (Sipirkakim rain, soaked) of the chart's
+  light, and 2x it on the snowy 10_O, where the chart's white read 117-190 against brighter snow. With the sky's light
+  off (`--ambient 0`) Odry's chart and ground were both black (both shaded), so there the lit draws' sky light is about
+  3x the stage's: the probe ratio `surroundings` gives (held at least 0.3, toward the open sky) against the computed
+  sky the vertex sees; at Sipirkakim the ground beside the chart lay in a shadow the chart a metre above it missed.
+  Not acted on (the car's and the crowd's light, not the grade): in forest shade they read brighter than the ground.
+- Whole frames (chart masked out) go the other way: most of a stage is muted (foliage, gravel, road, below 0.35), so
+  the vibrance adds colour there; without it the frames' mid-tone chroma is x0.90 (8 shots, x0.81 to x1.04).
+- Against photographs (2026-12-15; 32 Wikimedia Commons photos of rally roads and forest roads by condition,
+  `~/rerbr-dev/references/photos` with its manifest; against the 36 outside views of `docs/shots`; whole frame, lower
+  60 % alike): shadows (L* 5th percentile 12-14) and highlights (95th, 85-89) match; the mid-tones sit lower (L* median
+  39 against 47, 75th 56 against 68) and closer (middle-half spread 29 against 38), which agrees with the chart's
+  12-14 L* per stop; mid-tone chroma is x0.6 of the photos' in day, golden hour and fog alike (rain matches), more than
+  the chart's x0.83-0.89 under the same light and grade, so the rest is in what the chart leaves out (the stage's
+  textures, its lighting path, the haze over distance) and the cameras' own profiles (about x1.1-1.25). The photos'
+  EXIF puts clear noon at EV100 12.0-13.6, 1.5-3 stops over sunny 16, so the open sun's grey card at +1.5 stops is a
+  camera's exposure, not a fault. Snow is the outlier: the lower frame's median L* 48 against 66, its 95th 67 against
+  85, its spread 17 against 41. Caveats: landscapes without cars against chase and flyby views, compact cameras, 13
+  photos tagged edited, 3 golden-hour photos.
+- Changed after it (2026-12-15; all 49 reference shots before and after, `render-shots.py`; the photos' statistics
+  over the 34 outside views on their stages, Gabiria's three left out: the runner drew them on retail `track-10_O`):
+  - RSF snow stages by their folder or ground (`Atmosphere::snow_stage`, `skylight::snowy`): Pian del Colle, Peklo and
+    Komarov's rows lack the word, so their frames took no snow exposure nor the snow's ground (Komarov chase median L*
+    29 to 61, Peklo 42 to 63, Pian 38 to 47); the snow shots' lower frame now median 68 against the photos' 66, 95th 84
+    against 85. Converted stages are left out: Monte Carlo's snow flag and snow ground lit Turini's dry hairpin as snow
+    (43 to 63), and DiRT Rally's brightness is its own (`sun_stops`, `notes/dirt-rally.md`).
+  - `SUN_EXPOSURE` 1.5 to 0.9: sunlit RSF and retail frames +3 to 6 L* at the median (532 chase, Odry, Nordschleife,
+    Comb I fog); DiRT Rally's (`sun_stops=0`) unchanged.
+  - `post::SATURATION` 1.15 on every frame: the chart at the same grey x0.98 (was x0.89), frames' mid-tone chroma 9.6
+    to 11.5 against the photos' 15.8. A pale sky's blue channel reaches 255 sooner: Pirttikulma's cockpit 1.2 to 4.3% of
+    the frame with a channel at 250 or more, Pengonpohja 1.0 to 3.7% (with the sun's exposure), others under +1.5%.
+  - Tried and dropped: `VIBRANCE` 0.45 with `DESATURATE` 0.1 (+5% chroma, hardly seen); open snow's key (0.9 over the
+    land's 0.2, 4.5) with every snow stage taking it (snow frames' median 72 against 50, Vargasen 10% clipped).
+
 ## Open
 
 - Nordschleife (2026-11-10): broad dry-terrain lighting/shadow changes matching the reported symptom are not yet

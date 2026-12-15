@@ -86,6 +86,8 @@ pub struct Scene {
     pub stage_lamps: Vec<rbr_render::stage_lamps::StageLamp>,
     /// The people standing along the stage, as the sound hears them (`rbr_sound::cues::crowd`).
     pub people: std::sync::Arc<[rbr_render::sound::Group]>,
+    /// The colour chart in the view (`--chart`).
+    pub chart: Option<rbr_render::grade_chart::Chart>,
 }
 
 impl Scene {
@@ -118,6 +120,7 @@ impl Scene {
             echoes: args.roadside,
             stage_lamps: Default::default(),
             people: Default::default(),
+            chart: None,
         }
     }
 
@@ -312,6 +315,7 @@ fn load_scene<'scope, 'env>(
             let people = rbr_render::people::groups(&stage, actors.characters.as_ref());
             // Before the car: the playback keeps the car's mesh indices.
             let fences = if args.fences { fences::load(data, &mut stage) } else { None };
+            let mut chart = args.chart.map(|facing| rbr_render::grade_chart::Chart::add(&mut stage, facing));
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
                 (None, None, None, None, None, None, None);
             let mut needles = None;
@@ -483,6 +487,9 @@ fn load_scene<'scope, 'env>(
             if let Some(crew) = &mut crew {
                 crew.locate(&stage);
             }
+            if let Some(chart) = &mut chart {
+                chart.locate(&stage);
+            }
             let fences = fences
                 .zip(car_bounds)
                 .and_then(|(loaded, car)| fences::Drawn::new(loaded, &stage, car))
@@ -514,6 +521,7 @@ fn load_scene<'scope, 'env>(
                 roadside,
                 people,
                 stage_lamps,
+                chart,
                 ..Scene::bare(stage, args)
             })
         }
@@ -676,6 +684,10 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
         None => (country.as_deref(), *snow),
     };
     stage.atmosphere.climate = relight::climate(map, place_country, place_snow);
+    // A converted (BTB) stage keeps its own look (`[ReRbrAir]`, DiRT Rally's brightness): its snow flag or snow ground
+    // (Monte Carlo's) lit its dry hairpins as snow.
+    let converted = rbr_render::stage::btb_track(name).is_some();
+    stage.atmosphere.snow_stage = !converted && (place_snow || stage.snow_ground);
     let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the time of day the section's comment or the stage's name states, else the bake's hour.
