@@ -137,7 +137,10 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn query_box_faces(&mut self, object: u32, centre: Vec3, half: Vec3) {
         self.host.ran_direct();
-        crate::collision::mesh::seg_test(&mut self.mem, object, centre, half, 0);
+        // On the collision store (the stage blocks route the mesh faces), as `query_box_faces`'s other callers run it.
+        crate::step::collision::on_grids(self.host, &mut self.mem, &[object], |s| {
+            crate::collision::mesh::seg_test(s, object, centre, half, 0)
+        });
     }
 
     fn ray_blocks_init(&mut self) {

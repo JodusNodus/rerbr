@@ -58,7 +58,8 @@ impl WallQueryHost for WallCorners<'_> {
 
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
         self.host.ran_direct();
-        wall::query_box(&mut self.mem, wall, bounds, collector)
+        // On the collision store (the stage blocks route the wall leaves in the .col image).
+        super::on_collision(self.host, &mut self.mem, |s| wall::query_box(s, wall, bounds, collector))
     }
 }
 
