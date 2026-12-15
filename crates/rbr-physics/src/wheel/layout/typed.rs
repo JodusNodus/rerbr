@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::ops::Range;
 
-use super::fields::{CAR, DAMAGE, DEF, DEF_FRAMES, RAY_BLOCK_WORDS, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
+use super::fields::{BLEND_OPS, CAR, DAMAGE, DEF, DEF_FRAMES, RAY_BLOCK_WORDS, TYRE_DEF, WHEEL_INDEX, XFORM_CAR};
 use super::store::WheelStore;
 use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
@@ -58,7 +58,6 @@ wheel_state! {
     /// The wheel's typed state: the suspension pose the refresh and the axes leave (`M3B900`, `M3AB90`, `M3A9E0`,
     /// `M3AB00`), the walk, the ground probe's contact words and copies, the step's strut velocity, spin and forces,
     /// and the damage-changed flag. Offsets are the wheel's.
-    #[derive(Default)]
     pub struct Wheel, size 0x1420 {
         /// The deformed top mount (`M3AB90`).
         deformed_top_mount @ 0x570: Vec4,
@@ -121,6 +120,9 @@ wheel_state! {
         frame_axis @ 0xA90: Vec4,
         /// The contact distance (the probe's).
         speed_scale @ 0xAA0: f32,
+        /// The blend ops' material block (`+0xAA4`, 64 words): the copied surface-material words the blend
+        /// writes each step and the tyre step reads back (`BLEND_OPS`).
+        blend_ops @ 0xAA4: [u32; 64],
         /// The last tag blend's two tags and weight (`+0xc04..+0xc10`; `fields::LAST_TAG_1`): the step's
         /// debug words, the emitted particle payload and the surface classes read them at their addresses.
         last_tags @ 0xC04: [u32; 3],
@@ -165,6 +167,73 @@ wheel_state! {
         on_ground @ 0xEBC: u32,
         /// 1 when the damage record changed.
         damage_changed @ 0xEC0: u32,
+    }
+}
+
+impl Default for Wheel {
+    fn default() -> Self {
+        Self {
+            deformed_top_mount: Default::default(),
+            wheel_angle_dirty: Default::default(),
+            wheel_angle: Default::default(),
+            strut_length_dirty: Default::default(),
+            strut_length: Default::default(),
+            strut_velocity_dirty: Default::default(),
+            strut_velocity: Default::default(),
+            steering_rod_dirty: Default::default(),
+            steering_rod_length: Default::default(),
+            wishbone_length: Default::default(),
+            wobbled_axle: Default::default(),
+            inclined_axle: Default::default(),
+            inclined_side: Default::default(),
+            neg_knuckle_z: Default::default(),
+            strut_dir: Default::default(),
+            tip: Default::default(),
+            inv_arm: Default::default(),
+            inv_rack: Default::default(),
+            drive_axle_dir: Default::default(),
+            axle: Default::default(),
+            car_force: Default::default(),
+            car_scratch: Default::default(),
+            car_scratch_word: Default::default(),
+            carcass_edge_minus: Default::default(),
+            world_hub: Default::default(),
+            carcass_edge_plus: Default::default(),
+            spin_rate: Default::default(),
+            hub_velocity: Default::default(),
+            world_axle: Default::default(),
+            probe_direction: Default::default(),
+            frame_axis: Default::default(),
+            speed_scale: Default::default(),
+            blend_ops: [0; 64],
+            last_tags: Default::default(),
+            walk_out: Default::default(),
+            ray_centre: Default::default(),
+            ray_edge_minus: Default::default(),
+            ray_edge_plus: Default::default(),
+            sector_values: Default::default(),
+            sweep_residue: Default::default(),
+            ground_body: Default::default(),
+            debug_rows: Default::default(),
+            centre_ray_start: Default::default(),
+            centre_ray_end: Default::default(),
+            contact_point_copy: Default::default(),
+            carcass_edge_plus_copy: Default::default(),
+            plus_hit_point_copy: Default::default(),
+            carcass_edge_minus_copy: Default::default(),
+            minus_hit_point_copy: Default::default(),
+            probe_direction_copy: Default::default(),
+            edge_across: Default::default(),
+            rod_mount: Default::default(),
+            steering_rod: Default::default(),
+            roll_bar_force: Default::default(),
+            spring_force: Default::default(),
+            damper_force: Default::default(),
+            strut_force: Default::default(),
+            end_spin_rate: Default::default(),
+            on_ground: Default::default(),
+            damage_changed: Default::default(),
+        }
     }
 }
 
@@ -494,6 +563,32 @@ impl Raw for WheelView<'_> {
 }
 
 impl WheelStore for WheelView<'_> {
+    /// Word `index` of the blend ops block at `ops`: the held wheel's typed word (a wheel the table
+    /// holds but this tyre is not panics, as `pointers` does); with no wheels held, the image's.
+    #[inline]
+    fn blend_ops_word(&self, ops: u32, index: u32) -> u32 {
+        match (self.wheels, self.held(ops - BLEND_OPS)) {
+            (_, Some(wheel)) => wheel.borrow().blend_ops[index as usize],
+            (Some(_), None) => panic!("the wheel at {:#x} is not the car's", ops - BLEND_OPS),
+            (None, None) => self.u32(ops + 4 * index),
+        }
+    }
+
+    #[inline]
+    fn set_blend_ops_word(&mut self, ops: u32, index: u32, value: u32) {
+        match (self.wheels, self.held(ops - BLEND_OPS)) {
+            (_, Some(wheel)) => wheel.borrow_mut().blend_ops[index as usize] = value,
+            (Some(_), None) => panic!("the wheel at {:#x} is not the car's", ops - BLEND_OPS),
+            (None, None) => self.set_u32(ops + 4 * index, value),
+        }
+    }
+
+    /// The debug flags from the held definitions' lifted word ([`Defs::debug_flags`]).
+    #[inline]
+    fn debug_flags(&self) -> bool {
+        self.defs.expect("the wheel store holds no definitions").debug_flags & 0x20 != 0
+    }
+
     #[inline]
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T {
         match self.held(this) {

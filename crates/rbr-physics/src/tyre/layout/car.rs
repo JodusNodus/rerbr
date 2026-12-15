@@ -125,14 +125,32 @@ pub fn ngp_step_typed<T>(
     let def = def_pointer(typed, scratch);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
     let scale = step_scale::surface_scale(mem.u32(patch + 0x148), typed.defs.blocks.word(def + 0xc), percent);
-    let loads = [0x48, 0x58, 0x78].map(|o| mem.u32(patch + o));
+    // The patch's three loads are words of the held wheel's blend ops block: scaled there, restored
+    // there on error, so the step's reload sees the same words the blend wrote.
+    let this = patch - crate::wheel::layout::BLEND_OPS;
+    let mut ops = typed
+        .car
+        .wheels
+        .read(this, wheel_slot::blend_ops)
+        .unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"));
+    let loads = [0x48, 0x58, 0x78].map(|o| ops[(o / 4) as usize]);
     for o in [0x48, 0x58, 0x78] {
-        mem.set_f32(patch + o, k * mem.f32(patch + o));
+        let idx = (o / 4) as usize;
+        ops[idx] = (k * f32::from_bits(ops[idx])).to_bits();
     }
+    typed
+        .car
+        .wheels
+        .held(this)
+        .unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"))
+        .borrow_mut()
+        .blend_ops = ops;
     let ret = step_with(mem, scale);
     if ret.is_err() {
+        let wheel = typed.car.wheels.held(this).unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"));
+        let mut ops = wheel.borrow_mut();
         for (o, w) in [0x48, 0x58, 0x78].into_iter().zip(loads) {
-            mem.set_u32(patch + o, w);
+            ops.blend_ops[(o / 4) as usize] = w;
         }
     }
     ret
