@@ -362,7 +362,7 @@ pub fn crash(
             out.max_spin = out.max_spin.max(spin);
             out.energy_rise = out.energy_rise.max(energy(&p.car) - e0);
         }
-        if k % 24 == 0 {
+        if k.is_multiple_of(24) {
             let below = below_ground(&p.car, world, None);
             match world.ground([cg.x, cg.y, cg.z + 1.0], [0.0, 0.0, -1.0], 500.0) {
                 // Off the stage's mesh: the fall rescue's case (the assistance below must bring it back).
