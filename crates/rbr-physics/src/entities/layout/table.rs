@@ -1360,14 +1360,14 @@ impl Entities {
         self.set_body_slot(HINGED_FIRST + i, body);
     }
 
-    /// The entry holding `at` (whose extent covers it): the entry found last first, then the car's entries,
-    /// then the last entry at or below `at`. Runs hit the first check; car words miss it and hit the car's.
-    #[inline(always)]
     /// The brake wall's address, where the stage has one.
     pub fn wall(&self) -> Option<u32> {
         self.entries.iter().find(|e| e.kind == Kind::World(super::World::Wall)).map(|e| e.at)
     }
 
+    /// The entry holding `at` (whose extent covers it): the entry found last first, then the car's entries,
+    /// then the last entry at or below `at`. Runs hit the first check; car words miss it and hit the car's.
+    #[inline(always)]
     fn find(&self, at: u32) -> Option<(&Entity, u32)> {
         if !self.range.contains(&at) {
             return None;
