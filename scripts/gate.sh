@@ -11,8 +11,9 @@
 #   status 0, or 1 with no failure but the recording's (no stop, the time card and the application state equal;
 #   headless/report.rs);
 # - tarmac, retail and the driverless drives: the other NGP drives that run equal, PASS as the standalone check: drive1
-#   attempt 2 (tarmac, Fiesta Rally3, 103802; recorded before GAM1's damage level, on off, with drive2 attempt 1's
-#   setup); retail: ngp-pair1 (NGP 7.4.778, retail car slot 6 on map 54) to 13043, where its playback's controls end;
+#   attempt 2 (tarmac, Fiesta Rally3, recorded before GAM1's damage level, on off, with drive2 attempt 1's setup) to
+#   48143 of its 103802 steps: the reinstalled stage 176 data differs from what it was recorded on past there, on every
+#   tip (drift, not code) until drive1 is re-recorded; retail: ngp-pair1 (NGP 7.4.778, retail car slot 6 on map 54) to 13043, where its playback's controls end;
 #   scripts/rsf-autopilot.sh's playbacks on realistic damage, each to where its controls end: fwd-gravel (Opel ADAM R2,
 #   Tanner, test3/1's controls), rwd-gravel (BMW M3 E30, map 21, drive2/2's), fwd-tarmac (Peugeot 208 R2, map 41,
 #   drive2/4's), awd-wet and rwd-wet (Evo IX N4 on map 41, Porsche 911 SC on map 43; rain, wet tyres; drive2/4's and
@@ -172,7 +173,7 @@ start_drive aids "$standalone_bin" --boot --recording "$RBR_RECORDINGS/rsf/drive
     --setup "$RBR_RECORDINGS/rsf/drive2/5/setup.lsp" --weather 2 --tyre 6 --rsf-car 55 --stage track-10_O \
     --steps 84084 --recorded-payload \
     --auto-gears on --gear-guard on --neutral-lock on --clutch-help on
-start_drive tarmac drive drive1 2 --damage off --setup "$RBR_RECORDINGS/rsf/drive2/1/setup.lsp"
+start_drive tarmac drive drive1 2 --damage off --setup "$RBR_RECORDINGS/rsf/drive2/1/setup.lsp" --steps 48143
 # driverless playbacks (scripts/rsf-autopilot.sh), each to the step before its controls end (where rbr-standalone stops)
 start_drive fwd-gravel drive ap-fwd-gravel 1 --steps 19353
 start_drive rwd-gravel drive ap-rwd-gravel 1 --steps 45485
