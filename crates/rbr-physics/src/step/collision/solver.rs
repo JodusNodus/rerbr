@@ -36,7 +36,7 @@ struct EmitCalls<'a> {
 }
 
 impl EventImpulseHost for EmitCalls<'_> {
-    fn impulse(&mut self, body: u32, point: u32, [id, word]: [u32; 2], materials: u32, impulse: Impulse) -> u32 {
+    fn impulse(&mut self, body: u32, point: Vec4, [id, word]: [u32; 2], materials: [u32; 3], impulse: Impulse) -> u32 {
         let f = layout::event_impulse_frame(self.esp);
         let Impulse { size, slip_speed, vector, slip } = impulse;
         let args = ImpulseArgs { point, vector, ids: [id, word], materials, size, slip_speed, slip };
@@ -241,10 +241,9 @@ struct RowCalls<'a> {
 }
 
 impl ContactRowHost for RowCalls<'_> {
-    fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4 {
+    fn compose(&mut self, frame: u32, point: Vec4, body: u32) -> Vec4 {
         let f = layout::contact_row_frame(self.esp);
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        crate::step::entities::compose_a(self.host, &mut self.mem, frame, row, body, f.composed)
+        crate::step::entities::compose_a(self.host, &mut self.mem, frame, point, body, f.composed)
     }
 }
 
@@ -319,11 +318,10 @@ struct PlaneDiffCalls<'a> {
 }
 
 impl PlaneDiffHost for PlaneDiffCalls<'_> {
-    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3 {
+    fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3 {
         let f = layout::point_velocity_frame(self.esp);
         // Slot 0x140 goes to the kind dispatch.
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, row).0
+        crate::step::entities::dispatch::response(self.host, &mut self.mem, body, f.velocity_sp, point).0
     }
 }
 
@@ -379,7 +377,7 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
 /// `E36AllocEvent`: the pool's head, or a block from the runner's heap when the pool is empty. The allocator
 /// needs no emulated stack frame.
 pub(crate) fn alloc_event_at(host: &dyn Host, mem: &mut Mem, size: u32) -> u32 {
-    event::alloc_event(mem, size, &mut AllocAt { host })
+    on_collision(host, mem, |s| event::alloc_event(s, size, &mut AllocAt { host }))
 }
 
 struct AllocAt<'a> {

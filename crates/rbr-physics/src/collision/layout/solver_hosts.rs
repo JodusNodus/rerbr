@@ -56,7 +56,7 @@ pub trait SolverHost {
 /// The call out of `E38Ops::M_BD30` (0x4fbd30).
 pub trait ContactRowHost {
     /// `ComposeA` (0x51b4c0), thiscall on `frame` with `(point, body, out)`: the composed point.
-    fn compose(&mut self, frame: u32, point: u32, body: u32) -> Vec4;
+    fn compose(&mut self, frame: u32, point: Vec4, body: u32) -> Vec4;
 }
 
 /// The calls out of `E38Ops::M_C1A0` (0x4fc1a0), as values.

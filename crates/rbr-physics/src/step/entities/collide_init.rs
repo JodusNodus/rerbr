@@ -97,25 +97,31 @@ impl CollideHost for CollideCalls<'_> {
         )
     }
 
-    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, out_a: u32, out_b: u32) {
+    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, event: u32) {
         // `CColGrid::SampleB`'s port, counted as its run.
         self.host.ran_direct();
-        let samples = grid.vertex_sample(&self.mem, index);
-        crate::collision::layout::store_samples(&mut self.mem, out_a, out_b, samples);
+        let (first, second) = grid.vertex_sample(&self.mem, index);
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::store::CollisionStore::store_event_samples(s, event, first, second)
+        });
     }
 
-    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, out_a: u32, out_b: u32) {
+    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, event: u32) {
         // `CColGrid::SampleA`'s port, counted as its run.
         self.host.ran_direct();
-        let samples = grid.edge_sample(&self.mem, index, t);
-        crate::collision::layout::store_samples(&mut self.mem, out_a, out_b, samples);
+        let (first, second) = grid.edge_sample(&self.mem, index, t);
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::store::CollisionStore::store_event_samples(s, event, first, second)
+        });
     }
 
     fn report(&mut self, sink: u32, event: u32) {
         // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
         crate::collision::layout::expect_solver(&self.mem, sink);
         self.host.ran_direct();
-        crate::collision::layout::list::insert(&mut self.mem, sink + 4, event);
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::layout::list::insert(s, sink + 4, event)
+        });
     }
 
     fn lerp(&mut self, a: Vec4, b: Vec4, t: f32) -> Vec4 {

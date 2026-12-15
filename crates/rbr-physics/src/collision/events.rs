@@ -1,7 +1,7 @@
 //! Collision events: their creation and the queries and impulses they run on their bodies, generic over the store.
 
 use super::contact_solver;
-use super::layout::event_pool::partner_slot;
+use super::layout::event_pool::{self, partner_slot};
 use super::layout::slots::{DOT_PRODUCTS_SLOT, TRANSFORM_SLOT};
 use super::layout::{self, EventQueryFrame};
 use super::store::{CollisionStore, Side};
@@ -44,7 +44,7 @@ pub trait EventBodyHost {
 pub trait EventImpulseHost {
     /// `body`'s impulse (its slot `IMPULSE_SLOT`) at the event's `point`, with the other side's two id words and its
     /// materials at `materials`. Returns eax.
-    fn impulse(&mut self, body: u32, point: u32, ids: [u32; 2], materials: u32, impulse: Impulse) -> u32;
+    fn impulse(&mut self, body: u32, point: Vec4, ids: [u32; 2], materials: [u32; 3], impulse: Impulse) -> u32;
 }
 
 fn side_body<S: CollisionStore>(store: &S, event: u32, side: Side) -> u32 {
@@ -91,7 +91,7 @@ fn query_body<S: CollisionStore>(
     }
     let body = side_body(store, event, side);
     let r = host.transform(frame.transform_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-    let point = store.vec4(store.event_point(event));
+    let point = store.event_point(event);
     let composed = host.compose(frame.walk_sp, event, point, r, frame.composed);
     let body = side_body(store, event, side);
     let target = store.vtable_slot(body, DOT_PRODUCTS_SLOT);
@@ -129,7 +129,7 @@ pub fn apply_event_impulse<S: CollisionStore>(
 
 /// A side's point-velocity query (the body's slot `POINT_VELOCITY_SLOT`): the velocity of `body` at `point`.
 pub trait PlaneDiffHost {
-    fn point_velocity(&mut self, body: u32, point: u32) -> Vec3;
+    fn point_velocity(&mut self, body: u32, point: Vec4) -> Vec3;
 }
 
 /// The velocity of the contact point on the body less that on the partner.
@@ -163,15 +163,15 @@ pub fn init_full<S: CollisionStore>(
     let call_sp = layout::init_event_sp(sp);
     store.init_event(event, kind, body, tag, payload);
 
-    let (compose_out, walk_out) = store.event_contact_outputs(event);
+    // The compose and the walk stage their rows at the event's contact words (the walk's placement keys).
+    let (compose_out, walk_out) = (event + event_pool::EVENT_POINT_BODY, event + event_pool::EVENT_WALKED);
     let body = store.event_body(event);
     let frame = host.transform(call_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
     let composed = host.compose(call_sp, frame, point_a, event, compose_out);
-    store.store_vec4(compose_out, composed);
     let body = store.event_body(event);
     let frame = host.transform(call_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
     let walked = host.pair_walk(call_sp, frame, point_b, event, walk_out);
-    store.store_vec4(walk_out, walked);
+    store.store_event_contacts(event, composed, walked);
     store.count_event();
     event
 }

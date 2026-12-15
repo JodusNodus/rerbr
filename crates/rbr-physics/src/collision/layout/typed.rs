@@ -16,17 +16,18 @@
 //! [`CollisionView::with_entities`], else the image.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use super::cell_links::CellLinks;
 use super::cell_table::CellTable;
 use super::col_grids::{col_grid_at, ColGrid};
-use super::event_pool::{self, EVENT_BODY, EVENT_NEXT, EVENT_PARTNER};
+use super::event_pool::{self, EVENT_BODY, EVENT_COUNT, EVENT_NEXT, EVENT_PARTNER, EVENT_WORDS};
+use super::events::{pool_events, EVENT_SIZE};
 use super::mem_store::open_rows_header;
 use super::solver::{
     BODY_CONTACT_ROW, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS,
-    SOLVER_EVENTS, SOLVER_EVENT_COUNT, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
+    SOLVER_EVENTS, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
 };
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::CollisionStore;
@@ -360,6 +361,41 @@ impl EventEntities {
     }
 }
 
+/// A collision event record held typed: its words but the body and partner (`+0xa0`, `+0x98`), which are the
+/// entity references.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldEvent {
+    pub words: [u32; EVENT_WORDS],
+    pub refs: EventEntities,
+}
+
+impl HeldEvent {
+    /// The record at `at` as `mem` holds it.
+    fn lift(mem: &Mem, at: u32, entities: Option<&Entities>) -> Self {
+        let words = mem.u32s::<EVENT_WORDS>(at);
+        let refs =
+            EventEntities::from_addrs(words[(EVENT_BODY / 4) as usize], words[(EVENT_PARTNER / 4) as usize], entities);
+        HeldEvent { words, refs }
+    }
+}
+
+/// The event lists' head words held typed: the solver's list (its head object at the solver's `+4`: the first, the
+/// last and the count, and the word after) and the pool's globals (`0x8ef7f0`: the event count, the free list's first,
+/// last and count).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EventLists {
+    pub solver: [u32; 4],
+    pub pool: [u32; 4],
+}
+
+/// The pool's global words, from the event count.
+const POOL_WORDS_AT: u32 = EVENT_COUNT;
+
+/// The index of the pool event at `event`.
+fn pool_index(event: u32) -> usize {
+    ((event - super::events::POOL_EVENTS) / EVENT_SIZE) as usize
+}
+
 /// The held state: the counts, every row of the solver and the car's grids' bytes (the only copy once the boot is
 /// done), and the event records' entity references (`+0xa0`, `+0x98`) held as `EntityId`s over a step.
 #[derive(Clone, Debug, PartialEq)]
@@ -369,7 +405,11 @@ pub struct CollisionTyped {
     /// The solver's 64 contact rows and 64 offset rows (none without a solver).
     pub contact_rows: Vec<ContactRows>,
     pub offset_rows: Vec<HeldOffsetRow>,
-    pub events: HashMap<u32, EventEntities>,
+    /// The pool's events, in address order (none without a solver).
+    pub pool: Vec<HeldEvent>,
+    /// The events past the pool the lists reach or a step initialised, by address.
+    pub events: BTreeMap<u32, HeldEvent>,
+    pub lists: EventLists,
     pub grids: [[u8; 2]; CAR_GRIDS],
     /// The captured bank grids' hit bytes (ids 10+, by grid address), beside the car grids': the one
     /// mutable part of a read-only bank grid, held here so a snapshot clones it by value.
@@ -390,21 +430,27 @@ impl CollisionTyped {
                 (0..ROWS).map(|k| HeldOffsetRow::lift(mem, image.offset_row_at(k), entities)).collect(),
             )
         };
-        // The solver's live events registered from the image's words at the lift (the only moment they are read
-        // there): every later event is recorded at its initialisation, and released ones are dropped. The count
-        // word is the list's length (the passes drain exactly that many), so the walk is exactly it.
-        let mut events = HashMap::new();
+        // The event records and the lists' head words: the pool's events, and those the lists reach past it.
+        let mut events = BTreeMap::new();
+        let mut pool = Vec::new();
+        let mut lists = EventLists::default();
         if image.solver != 0 {
-            let count = mem.u32(image.solver + SOLVER_EVENT_COUNT) as usize;
-            let mut event = mem.u32(image.solver + SOLVER_EVENTS);
-            for _ in 0..count {
-                if event == 0 {
-                    break;
+            lists.solver = mem.u32s(image.solver + SOLVER_EVENTS);
+            lists.pool = mem.u32s(POOL_WORDS_AT);
+            pool = pool_events().map(|event| HeldEvent::lift(mem, event, entities)).collect();
+            for (head, count) in [(lists.solver[0], lists.solver[2]), (lists.pool[1], lists.pool[3])] {
+                let mut event = head;
+                for _ in 0..count {
+                    if event == 0 {
+                        break;
+                    }
+                    event = if super::events::is_pool_event(event) {
+                        pool[pool_index(event)].words[(EVENT_NEXT / 4) as usize]
+                    } else {
+                        events.entry(event).or_insert_with(|| HeldEvent::lift(mem, event, entities)).words
+                            [(EVENT_NEXT / 4) as usize]
+                    };
                 }
-                let body = mem.u32(event + EVENT_BODY);
-                let partner = mem.u32(event + EVENT_PARTNER);
-                events.insert(event, EventEntities::from_addrs(body, partner, entities));
-                event = mem.u32(event + EVENT_NEXT);
             }
         }
         // The bank grids' hit bytes, for the grids the stage capture holds read-only (ids 10+ populated:
@@ -421,7 +467,9 @@ impl CollisionTyped {
             offset_count,
             contact_rows,
             offset_rows,
+            pool,
             events,
+            lists,
             grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
             bank_hits,
         }
@@ -464,18 +512,27 @@ impl CarCollision {
         CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image, None)), cells, links }
     }
 
-    /// The heap events' entity words to the image, at boot construction only (the pool events' words are never
-    /// written: retired from their prefill).
-    fn lower_heap_events(&self, mem: &mut Mem, entities: &Entities) {
+    /// The events' records and the lists' head words to the image, at boot construction only.
+    fn lower_events(&self, mem: &mut Mem, entities: &Entities) {
         let t = self.typed.borrow();
-        for (&event, &ev) in t.events.iter().filter(|(&event, _)| !super::events::is_pool_event(event)) {
-            let body = ev.body_addr(Some(entities));
-            if mem.u32(event + EVENT_BODY) != body {
-                mem.set_u32(event + EVENT_BODY, body);
+        let all = pool_events().zip(t.pool.iter()).chain(t.events.iter().map(|(&event, ev)| (event, ev)));
+        for (event, ev) in all {
+            let mut words = ev.words;
+            words[(EVENT_BODY / 4) as usize] = ev.refs.body_addr(Some(entities));
+            words[(EVENT_PARTNER / 4) as usize] = ev.refs.partner_addr(Some(entities));
+            for (k, &w) in words.iter().enumerate() {
+                let at = event + 4 * k as u32;
+                if mem.u32(at) != w {
+                    mem.set_u32(at, w);
+                }
             }
-            let partner = ev.partner_addr(Some(entities));
-            if mem.u32(event + EVENT_PARTNER) != partner {
-                mem.set_u32(event + EVENT_PARTNER, partner);
+        }
+        if self.image.solver != 0 {
+            for (k, &w) in t.lists.solver.iter().enumerate() {
+                mem.set_u32(self.image.solver + SOLVER_EVENTS + 4 * k as u32, w);
+            }
+            for (k, &w) in t.lists.pool.iter().enumerate() {
+                mem.set_u32(POOL_WORDS_AT + 4 * k as u32, w);
             }
         }
     }
@@ -500,7 +557,7 @@ impl CarCollision {
             }
         }
         drop(t);
-        self.lower_heap_events(mem, entities);
+        self.lower_events(mem, entities);
     }
 
     /// The byte ranges the typed state alone holds from the end of boot: the counts, the rows, the grids' bytes, the
@@ -509,8 +566,7 @@ impl CarCollision {
         let mut retired = self.image.owned();
         retired.extend(self.cells.owned());
         retired.extend(self.links.retired());
-        retired.extend(super::events::pool_ref_ranges());
-        retired.extend(self.heap_ref_ranges());
+        retired.extend(self.event_ranges());
         retired
     }
 
@@ -519,26 +575,26 @@ impl CarCollision {
         let mut owned = self.image.owned();
         owned.extend(self.cells.owned());
         owned.extend(self.links.owned());
-        owned.extend(super::events::pool_ref_ranges());
-        owned.extend(self.heap_ref_ranges());
+        owned.extend(self.event_ranges());
         owned
     }
 
-    /// The held heap events' body and partner words, named (their addresses are their keys; pooled events are
-    /// [`super::events::pool_ref_ranges`]' alone).
-    fn heap_ref_ranges(&self) -> Vec<(Range<u32>, String)> {
-        self.typed
-            .borrow()
-            .events
-            .keys()
-            .filter(|&&event| !super::events::is_pool_event(event))
-            .flat_map(|&event| {
-                [
-                    (event + EVENT_PARTNER..event + EVENT_PARTNER + 4, format!("heap event {event:#x} partner")),
-                    (event + EVENT_BODY..event + EVENT_BODY + 4, format!("heap event {event:#x} body")),
-                ]
-            })
-            .collect()
+    /// The held events' records, the pool's and the lists' head words, named (a record's address is its key).
+    fn event_ranges(&self) -> Vec<(Range<u32>, String)> {
+        if self.image.solver == 0 {
+            return Vec::new();
+        }
+        let t = self.typed.borrow();
+        let mut ranges: Vec<_> = super::events::pool_ranges().collect();
+        ranges.extend(
+            t.events
+                .keys()
+                .filter(|&&event| !super::events::is_pool_event(event))
+                .map(|&event| (event..event + EVENT_SIZE, format!("heap event {event:#x}"))),
+        );
+        let list = self.image.solver + SOLVER_EVENTS;
+        ranges.push((list..list + 16, "solver event list".to_string()));
+        ranges
     }
 
     /// The held records' words at their addresses, for the frame record's lay-over (`CarTyped::image_words`):
@@ -553,32 +609,96 @@ impl CarCollision {
         CollisionView { mem, held: Some(self), entities: None, defs: None, stage: None, bank: None }
     }
 
-    /// The event record at `event`'s body and partner held as `EntityId`s: registered at the lift (the solver's
-    /// live list) or at the event's initialisation, dropped at its release. A miss is a missed registration, not a
-    /// zero: the image's word is retired and cannot back it up.
-    pub fn event_entities(&self, event: u32) -> EventEntities {
-        *self.typed.borrow().events.get(&event).expect("an event is registered at the lift or its initialisation")
+    /// The solid of `event` at `at` (`0xa0` body or `0x98` partner), resolved through the held `EntityId` table.
+    pub fn event_solid(&self, entities: Option<&Entities>, event: u32, at: u32) -> u32 {
+        self.word(entities, event + at).expect("an event is held from the lift or its initialisation")
     }
 
-    /// The solid of `event` at `at` (`0xa0` body or `0x98` partner), resolved through the held `EntityId` table;
-    /// any other word of the event is the image's.
-    pub fn event_solid(&self, image: &Mem, entities: Option<&Entities>, event: u32, at: u32) -> u32 {
-        let ev = self.event_entities(event);
-        match at {
-            EVENT_BODY => ev.body_addr(entities),
-            EVENT_PARTNER => ev.partner_addr(entities),
-            _ => on_image(image, |m| m.u32(event + at)),
+    /// The word at `at` where the held state holds it: an event record's (the body and partner resolved through the
+    /// entity table) or a list's head word.
+    pub fn word(&self, entities: Option<&Entities>, at: u32) -> Option<u32> {
+        let t = self.typed.borrow();
+        if let Some(k) = self.list_word(at) {
+            return Some(if k < 4 { t.lists.solver[k] } else { t.lists.pool[k - 4] });
         }
+        let (ev, off) = Self::event_at(&t, at)?;
+        Some(match off {
+            EVENT_BODY => ev.refs.body_addr(entities),
+            EVENT_PARTNER => ev.refs.partner_addr(entities),
+            _ => ev.words[(off / 4) as usize],
+        })
     }
 
-    /// Records the body and partner of `event` after `init_event` writes them.
-    fn record_event(&self, event: u32, body: u32, partner: u32, entities: Option<&Entities>) {
-        self.typed.borrow_mut().events.insert(event, EventEntities::from_addrs(body, partner, entities));
+    /// The held event record containing `at` and the offset of `at` in it.
+    fn event_at(t: &CollisionTyped, at: u32) -> Option<(&HeldEvent, u32)> {
+        let off = at.wrapping_sub(super::events::POOL_EVENTS);
+        if off < t.pool.len() as u32 * EVENT_SIZE {
+            return Some((&t.pool[(off / EVENT_SIZE) as usize], off % EVENT_SIZE));
+        }
+        let (&base, ev) = t.events.range(..=at).next_back()?;
+        (at - base < EVENT_SIZE).then_some((ev, at - base))
     }
 
-    /// Drops `event` from the held event map when it is released back to the free list.
-    fn release_held_event(&self, event: u32) {
-        self.typed.borrow_mut().events.remove(&event);
+    /// [`CarCollision::event_at`], mutable.
+    fn event_at_mut(t: &mut CollisionTyped, at: u32) -> Option<(&mut HeldEvent, u32)> {
+        let off = at.wrapping_sub(super::events::POOL_EVENTS);
+        if off < t.pool.len() as u32 * EVENT_SIZE {
+            return Some((&mut t.pool[(off / EVENT_SIZE) as usize], off % EVENT_SIZE));
+        }
+        let (&base, ev) = t.events.range_mut(..=at).next_back()?;
+        (at - base < EVENT_SIZE).then_some((ev, at - base))
+    }
+
+    /// Sets the word at `at` where the held state holds it (the body and partner as entity references); false
+    /// elsewhere.
+    pub fn set_word(&self, entities: Option<&Entities>, at: u32, value: u32) -> bool {
+        let mut t = self.typed.borrow_mut();
+        if let Some(k) = self.list_word(at) {
+            if k < 4 {
+                t.lists.solver[k] = value;
+            } else {
+                t.lists.pool[k - 4] = value;
+            }
+            return true;
+        }
+        let Some((ev, off)) = Self::event_at_mut(&mut t, at) else {
+            return false;
+        };
+        match off {
+            EVENT_BODY => {
+                let partner = ev.refs.partner_addr(entities);
+                ev.refs = EventEntities::from_addrs(value, partner, entities);
+            }
+            EVENT_PARTNER => {
+                let body = ev.refs.body_addr(entities);
+                ev.refs = EventEntities::from_addrs(body, value, entities);
+            }
+            _ => ev.words[(off / 4) as usize] = value,
+        }
+        true
+    }
+
+    /// The index of a list word at `at` among the solver's four (0 to 3) and the pool's four (4 to 7).
+    fn list_word(&self, at: u32) -> Option<usize> {
+        let solver = self.image.solver + SOLVER_EVENTS;
+        if self.image.solver != 0 && (solver..solver + 16).contains(&at) && at % 4 == 0 {
+            return Some(((at - solver) / 4) as usize);
+        }
+        (self.image.solver != 0 && (POOL_WORDS_AT..POOL_WORDS_AT + 16).contains(&at))
+            .then(|| 4 + ((at - POOL_WORDS_AT) / 4) as usize)
+    }
+
+    /// Whether the held state holds the word at `at`: an event record's or a list's.
+    pub fn holds(&self, at: u32) -> bool {
+        self.list_word(at).is_some() || Self::event_at(&self.typed.borrow(), at).is_some()
+    }
+
+    /// Holds the record at `event` (a heap event a step allocates) from the image's words, if it is not held.
+    fn hold_event(&self, image: &Mem, event: u32, entities: Option<&Entities>) {
+        let mut t = self.typed.borrow_mut();
+        if Self::event_at(&t, event).is_none() {
+            t.events.insert(event, HeldEvent::lift(image, event, entities));
+        }
     }
 
     /// The contact rows `k`.
@@ -966,11 +1086,16 @@ impl Raw for CollisionView<'_> {
     /// A held stage block's byte where one holds it, else the image's.
     #[inline]
     fn u8(&self, at: u32) -> u8 {
+        debug_assert!(!self.held.is_some_and(|h| h.holds(at)), "a byte read of a held event word at {at:#x}");
         self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0])
     }
 
+    /// A held event's or list's word, a held stage block's where one holds it, else the image's.
     #[inline]
     fn u32(&self, at: u32) -> u32 {
+        if let Some(word) = self.held.and_then(|h| h.word(self.entities, at)) {
+            return word;
+        }
         match self.stage_slice(at, 4) {
             Some(b) => u32::from_le_bytes(b.try_into().expect("four bytes")),
             None => self.mem.u32(at),
@@ -984,6 +1109,9 @@ impl Raw for CollisionView<'_> {
 
     #[inline]
     fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
+        if self.held.is_some_and(|h| h.holds(at)) {
+            return std::array::from_fn(|k| self.u32(at + 4 * k as u32));
+        }
         match self.stage_slice(at, 4 * N) {
             Some(b) => std::array::from_fn(|k| u32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("a word"))),
             None => self.mem.u32s(at),
@@ -997,20 +1125,23 @@ impl Raw for CollisionView<'_> {
 
     #[inline]
     fn set_u8(&mut self, at: u32, value: u8) {
+        debug_assert!(!self.held.is_some_and(|h| h.holds(at)), "a byte write to a held event word at {at:#x}");
         assert!(!self.stage_owns(at, 1), "a write to the held stage block at {at:#x}");
         self.mem.set_u8(at, value)
     }
 
     #[inline]
     fn set_u32(&mut self, at: u32, value: u32) {
+        if self.held.is_some_and(|h| h.set_word(self.entities, at, value)) {
+            return;
+        }
         assert!(!self.stage_owns(at, 4), "a write to the held stage block at {at:#x}");
         self.mem.set_u32(at, value)
     }
 
     #[inline]
     fn set_f32(&mut self, at: u32, value: f32) {
-        assert!(!self.stage_owns(at, 4), "a write to the held stage block at {at:#x}");
-        self.mem.set_f32(at, value)
+        self.set_u32(at, value.to_bits())
     }
 }
 
@@ -1237,56 +1368,12 @@ impl CollisionStore for CollisionView<'_> {
         self.body_word(wall + 0x218)
     }
 
-    fn event_body(&self, event: u32) -> u32 {
-        match self.held {
-            Some(h) => h.event_entities(event).body_addr(self.entities),
-            None => CollisionStore::event_body(&*self.mem, event),
-        }
-    }
-
-    fn event_partner(&self, event: u32) -> u32 {
-        match self.held {
-            Some(h) => h.event_entities(event).partner_addr(self.entities),
-            None => CollisionStore::event_partner(&*self.mem, event),
-        }
-    }
-
     fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
-        match self.held {
-            // The held state records the refs (the pool events' words are retired: never written to the image;
-            // the partner is the payload's word 14, at the event's +0x98).
-            Some(h) => {
-                self.mem.init_event_words(event, kind, tag, payload, None);
-                let partner = payload[14];
-                h.record_event(event, body, partner, self.entities);
-            }
-            None => CollisionStore::init_event(self.mem, event, kind, body, tag, payload),
-        }
-    }
-
-    fn release_event(&mut self, solver: u32, event: u32) {
+        // A heap event a step allocates is held from its first initialisation, as the image has it.
         if let Some(h) = self.held {
-            h.release_held_event(event);
+            h.hold_event(self.mem, event, self.entities);
         }
-        CollisionStore::release_event(self.mem, solver, event);
-    }
-
-    fn refresh_event_materials(&mut self, event: u32) {
-        let body = self.event_body(event);
-        let partner = self.event_partner(event);
-        let (body_flags, body_grid) = if body != 0 { (self.entity_flags(body), self.body_grid(body)) } else { (0, 0) };
-        let (partner_flags, partner_grid) =
-            if partner != 0 { (self.entity_flags(partner), self.body_grid(partner)) } else { (0, 0) };
-        event_pool::refresh_materials_for(
-            self.mem,
-            event,
-            body,
-            body_flags,
-            body_grid,
-            partner,
-            partner_flags,
-            partner_grid,
-        );
+        event_pool::init_event_words(self, event, kind, tag, payload, body);
     }
 
     fn cell_first(&self, cell: u32) -> u32 {

@@ -69,6 +69,7 @@ pub use mesh_query::{
     segment_test, store_point_triangle, store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
 pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
+pub(crate) use solver::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
 pub use typed::{
     prepare_ground_scratch, CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj,
     ContactRowObj, ContactRows, GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, GROUND_SCRATCH,

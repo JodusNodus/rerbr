@@ -5,7 +5,12 @@ use super::brake_wall::EdgeCross;
 use super::contact_solver::pick_material_tag;
 use super::contact_solver::{ContactMaterial, ContactRow, RowEvent};
 use super::face_sweep::{Bounds, Face};
-use super::layout::event_pool::{EVENT_MATERIAL_A, EVENT_MATERIAL_B};
+use super::layout::event_pool::{
+    self, EVENT_BODY, EVENT_FLAGS, EVENT_MATERIAL_A, EVENT_MATERIAL_B, EVENT_NEXT, EVENT_PARTNER, EVENT_PLANE,
+    EVENT_POINT_BODY, EVENT_POINT_PARTNER, EVENT_RELEASE, EVENT_TIME, EVENT_WALKED,
+};
+use super::layout::list;
+use super::layout::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
 use super::obb::{ObbContact, ObbFrame, SphereContact};
 use super::overlap::SatBox;
 use crate::collision::layout::{
@@ -95,73 +100,98 @@ pub trait CollisionStore: Raw {
         Vec4 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8), w: self.f32(at + 12) }
     }
     fn store_vec4(&mut self, at: u32, value: Vec4) {
-        value.store(self, at)
+        for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
+            self.set_f32(at + 4 * k as u32, lane);
+        }
     }
     /// The function at `object`'s virtual slot `slot`.
     fn vtable_slot(&self, object: u32, slot: u32) -> u32 {
         CollisionStore::vtable_slot(self.mem(), object, slot)
     }
 
+    /// A four-lane vector of an event record, read through the words (a view's `vec4` is the bodies').
+    fn event_vec4(&self, at: u32) -> Vec4 {
+        Vec4::from(self.f32s::<4>(at))
+    }
+
     // The solver's event list.
     fn first_event(&self, solver: u32) -> u32 {
-        CollisionStore::first_event(self.mem(), solver)
+        self.u32(solver + SOLVER_EVENTS)
     }
     fn event_list_len(&self, solver: u32) -> u32 {
-        CollisionStore::event_list_len(self.mem(), solver)
+        self.u32(solver + SOLVER_EVENTS + 8)
     }
     fn event_count(&self, solver: u32) -> u32 {
-        CollisionStore::event_count(self.mem(), solver)
+        self.u32(solver + SOLVER_EVENT_COUNT)
     }
     fn next_event(&self, event: u32) -> u32 {
-        CollisionStore::next_event(self.mem(), event)
+        self.u32(event + EVENT_NEXT)
     }
     /// Whether the event releases to the pool, which the release and drain assume.
     fn event_releases_to_pool(&self, event: u32) -> bool {
-        CollisionStore::event_releases_to_pool(self.mem(), event)
+        self.u32(self.u32(event) + 0x1c) == EVENT_RELEASE
     }
     /// Drains the solver's event list with the pool flag.
     fn drain_event_list(&mut self, solver: u32) {
-        CollisionStore::drain_event_list(self.mem_mut(), solver)
+        list::drain(self, solver + SOLVER_EVENTS, 1);
     }
     /// Releases the event: counts it off the solver's list and unlinks it when it is on it.
     fn release_event(&mut self, solver: u32, event: u32) {
-        CollisionStore::release_event(self.mem_mut(), solver, event)
+        list::release(self, solver + SOLVER_EVENTS, event + EVENT_NEXT);
     }
     /// Returns the event to the free list with the pool flag.
     fn pool_event(&mut self, event: u32) {
-        CollisionStore::pool_event(self.mem_mut(), event)
+        event_pool::release_event(self, event, 1);
     }
 
     // An event's fields.
     fn event_body(&self, event: u32) -> u32 {
-        CollisionStore::event_body(self.mem(), event)
+        self.u32(event + EVENT_BODY)
     }
     fn event_partner(&self, event: u32) -> u32 {
-        CollisionStore::event_partner(self.mem(), event)
+        self.u32(event + EVENT_PARTNER)
     }
     fn event_flags(&self, event: u32) -> u32 {
-        CollisionStore::event_flags(self.mem(), event)
+        self.u32(event + EVENT_FLAGS)
     }
     fn store_event_flags(&mut self, event: u32, flags: u32) {
-        CollisionStore::store_event_flags(self.mem_mut(), event, flags)
+        self.set_u32(event + EVENT_FLAGS, flags);
     }
     fn event_suppressed(&self, event: u32) -> bool {
-        CollisionStore::event_suppressed(self.mem(), event)
+        event_pool::is_suppressed(self, event)
     }
     /// The event's time.
     fn event_time(&self, event: u32) -> f32 {
-        CollisionStore::event_time(self.mem(), event)
+        self.f32(event + EVENT_TIME)
     }
     fn event_plane(&self, event: u32) -> EventPlane {
-        CollisionStore::event_plane(self.mem(), event)
+        EventPlane {
+            flags: self.u32(event + EVENT_FLAGS),
+            plane: self.event_vec4(event + EVENT_PLANE),
+            point: self.vec3(event + EVENT_POINT_BODY),
+        }
     }
     /// The event's plane vector.
     fn event_normal(&self, event: u32) -> Vec4 {
-        CollisionStore::event_normal(self.mem(), event)
+        self.event_vec4(event + EVENT_PLANE)
     }
     /// The event's material refresh from its bodies' grid tags.
     fn refresh_event_materials(&mut self, event: u32) {
-        CollisionStore::refresh_event_materials(self.mem_mut(), event)
+        let body = self.event_body(event);
+        let partner = self.event_partner(event);
+        let (body_flags, body_grid) = if body != 0 { (self.entity_flags(body), self.body_grid(body)) } else { (0, 0) };
+        let (partner_flags, partner_grid) =
+            if partner != 0 { (self.entity_flags(partner), self.body_grid(partner)) } else { (0, 0) };
+        event_pool::refresh_materials_for(
+            self,
+            event,
+            body,
+            body_flags,
+            body_grid,
+            partner,
+            partner_flags,
+            partner_grid,
+        );
     }
     /// Whether the material of the event's id on `side` has flag bit 3.
     fn side_suppresses(&self, event: u32, side: Side) -> bool {
@@ -172,9 +202,15 @@ pub trait CollisionStore: Raw {
         let entry = material::tag_entry(self, material_manager(self), self.u32(event + id));
         self.u8(entry + 0x158) & 8 != 0
     }
-    /// What `contact_rows` reads of the event.
     fn row_event(&self, event: u32) -> RowEvent {
-        CollisionStore::row_event(self.mem(), event)
+        RowEvent {
+            point_a: self.event_vec4(event + EVENT_POINT_PARTNER),
+            point_b: self.event_vec4(event + EVENT_POINT_BODY),
+            plane: self.event_vec4(event + EVENT_PLANE),
+            ids_a: [self.u32(event + 0x8c), self.u32(event + 0x90)],
+            ids_b: [self.u32(event + 0xa4), self.u32(event + 0xa8)],
+            flags: self.u32(event + EVENT_FLAGS),
+        }
     }
     /// The tag of the event's material and the reals of its entry.
     fn event_material(&self, event: u32) -> (u32, ContactMaterial) {
@@ -188,9 +224,9 @@ pub trait CollisionStore: Raw {
         };
         (tag, material)
     }
-    /// The address of the event's contact point `contact_rows` composes for `side` (0 the partner's, else the body's).
-    fn event_other_point(&self, event: u32, side: u32) -> u32 {
-        CollisionStore::event_other_point(self.mem(), event, side)
+    /// The event's contact point `contact_rows` composes for `side` (0 the partner's, else the body's).
+    fn event_other_point(&self, event: u32, side: u32) -> Vec4 {
+        self.event_vec4(event + if side == 0 { EVENT_POINT_PARTNER } else { EVENT_POINT_BODY })
     }
 
     // A body.
@@ -321,12 +357,9 @@ pub trait CollisionStore: Raw {
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
         CollisionStore::take_body_grid_flags(self.mem_mut(), body)
     }
-    /// The addresses of the event's two sample words.
-    fn event_sample_slots(&self, event: u32) -> (u32, u32) {
-        CollisionStore::event_sample_slots(self.mem(), event)
-    }
     fn store_event_samples(&mut self, event: u32, first: u32, second: u32) {
-        CollisionStore::store_event_samples(self.mem_mut(), event, first, second)
+        self.set_u32(event + 0xa4, first);
+        self.set_u32(event + 0xa8, second);
     }
 
     // The brake wall: its quadtree, the leaf collector and the segment table.
@@ -548,40 +581,59 @@ pub trait CollisionStore: Raw {
         Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
     }
     fn store_vec3(&mut self, at: u32, value: Vec3) {
-        value.store(self, at)
+        for (k, lane) in [value.x, value.y, value.z].into_iter().enumerate() {
+            self.set_f32(at + 4 * k as u32, lane);
+        }
     }
-    /// The address of the event's contact point, the vector its bodies' calls take.
-    fn event_point(&self, event: u32) -> u32 {
-        CollisionStore::event_point(self.mem(), event)
+    /// The event's contact point, the vector its bodies' calls take.
+    fn event_point(&self, event: u32) -> Vec4 {
+        self.event_vec4(event + EVENT_POINT_PARTNER)
     }
-    /// The address of the event's material ids on `side`.
-    fn event_materials_at(&self, event: u32, side: Side) -> u32 {
-        CollisionStore::event_materials_at(self.mem(), event, side)
+    /// The event's three material words on `side`.
+    fn event_materials_at(&self, event: u32, side: Side) -> [u32; 3] {
+        self.u32s(
+            event
+                + match side {
+                    Side::Body => EVENT_MATERIAL_B,
+                    Side::Partner => EVENT_MATERIAL_A,
+                },
+        )
     }
     fn event_ids(&self, event: u32) -> EventIds {
-        CollisionStore::event_ids(self.mem(), event)
+        EventIds {
+            first: [self.u32(event + 0x8c), self.u32(event + 0x90)],
+            second: [self.u32(event + 0xa4), self.u32(event + 0xa8)],
+        }
     }
-    /// Where the full initialization has the body's transforms write the event's two contact points.
-    fn event_contact_outputs(&self, event: u32) -> (u32, u32) {
-        CollisionStore::event_contact_outputs(self.mem(), event)
+    /// Stores the points the full initialization has the body's transforms compose and walk: the event's two contact
+    /// points (+0xc0, +0xd0).
+    fn store_event_contacts(&mut self, event: u32, composed: Vec4, walked: Vec4) {
+        for (at, row) in [(EVENT_POINT_BODY, composed), (EVENT_WALKED, walked)] {
+            for (k, lane) in [row.x, row.y, row.z, row.w].into_iter().enumerate() {
+                self.set_f32(event + at + 4 * k as u32, lane);
+            }
+        }
     }
     /// The full initialization's field writes, in order, before its calls: the links cleared, the handle on the root
-    /// identity, the base table, the vectors and ids cleared, the tag, the 16 payload words at `payload`, the body
-    /// and the kind in the flags.
+    /// identity, the base table, the vectors and ids cleared, the tag, the 16 payload words, the body and the kind in
+    /// the flags.
     fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
-        CollisionStore::init_event(self.mem_mut(), event, kind, body, tag, payload)
+        event_pool::init_event_words(self, event, kind, tag, payload, body);
     }
     /// The global event count, one more.
     fn count_event(&mut self) {
-        CollisionStore::count_event(self.mem_mut())
+        self.set_u32(event_pool::EVENT_COUNT, self.u32(event_pool::EVENT_COUNT).wrapping_add(1));
     }
     /// The head of the free list of events.
     fn free_event(&self) -> u32 {
-        CollisionStore::free_event(self.mem())
+        self.u32(event_pool::FREE_LIST_HEAD)
     }
     /// Takes a free event off the list when it is on it: the count one less, the event unlinked.
     fn take_free_event(&mut self, event: u32) {
-        CollisionStore::take_free_event(self.mem_mut(), event)
+        if self.u32(event + 0x14) == event_pool::FREE_LIST_HEAD {
+            self.set_u32(event_pool::FREE_LIST_COUNT, self.u32(event_pool::FREE_LIST_COUNT).wrapping_sub(1));
+            list::unlink(self, event + 0x0c);
+        }
     }
     /// A grid's two hit flag bytes, which are cleared after the read.
     fn take_grid_hit_flags(&mut self, grid: u32) -> [u32; 2] {
@@ -595,7 +647,9 @@ pub trait CollisionStore: Raw {
     }
     /// Sets all three of the event's body-side material words to `tag` (the last cleared).
     fn store_event_tag(&mut self, event: u32, tag: u32) {
-        CollisionStore::store_event_tag(self.mem_mut(), event, tag)
+        self.set_u32(event + EVENT_MATERIAL_B + 4, tag);
+        self.set_u32(event + EVENT_MATERIAL_B, tag);
+        self.set_u32(event + EVENT_MATERIAL_B + 8, 0);
     }
 
     // The collision entry (`object`): a box frame and four contact records, filled from the bodies in the cells.

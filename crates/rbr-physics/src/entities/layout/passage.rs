@@ -4,15 +4,17 @@
 
 use std::ops::Range;
 
+use super::store_mem::{FRAME_DEPTH, FRAME_OWNER, FRAME_PARENT};
 use crate::car_body::store::CarStore;
 use crate::entities::carry::Passage;
+use crate::entities::frame::EntityFrame;
 use crate::entities::frame::{Form, Hook};
-use crate::entities::store::EntityStore;
-use crate::physics_core::layout::{takes_part_word, vtable_target};
+use crate::physics_core::layout::takes_part_word;
 use crate::rigid_body::layout::{SolidWords, POSITION, START_ORIENTATION, START_POSITION};
 use crate::rigid_body::rows::RowKind;
 use crate::rigid_body::solid_rows::row_map;
 use crate::rigid_body::store::RigidStore;
+use crate::store::Raw;
 
 /// `CEntityFrame::Vf04..Vf14` (hooks One to Five) and `CEntityOldFrame::Vf04..Vf10` (One to Four).
 const FRAME_HOOKS: [u32; 5] = [0x519530, 0x519560, 0x519590, 0x5195c0, 0x5195f0];
@@ -71,10 +73,14 @@ fn pose_read(kind: RowKind) -> [Range<u32>; 2] {
 /// not listed above, for a body whose pose words its loop reads `out` reaches (the loop would read the rows it stored),
 /// and for a car body's scatter with its gate set (it calls the body's slot 0). The frame's and vtables' words are the
 /// image's, the owner's pose `store`'s; the car body's gate and base are the image's, as its binding reads them.
+fn vtable_of<S: Raw>(store: &S, object: u32, slot: u32) -> u32 {
+    store.u32(store.u32(object) + slot)
+}
+
 pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: &Range<u32>) -> Option<Passage> {
     let mem = store.mem();
     let slot = 4 * (1 + hook as u32);
-    let target = vtable_target(mem, at, slot);
+    let target = vtable_of(store, at, slot);
     if ROOT_HOOKS.contains(&target) {
         return Some(Passage::Unchanged);
     }
@@ -82,18 +88,22 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
     if !old && FRAME_HOOKS.get(hook as usize) != Some(&target) {
         return None;
     }
-    let frame = mem.load_entity_frame(at);
+    let frame = EntityFrame {
+        parent: store.u32(at + FRAME_PARENT),
+        depth: store.u32(at + FRAME_DEPTH),
+        owner: store.u32(at + FRAME_OWNER),
+    };
     if frame.depth == 0 {
         return Some(Passage::Unchanged);
     }
     let owner = frame.owner;
-    let form = match old.then(|| vtable_target(mem, owner, GATE_SLOT)) {
+    let form = match old.then(|| vtable_of(store, owner, GATE_SLOT)) {
         None | Some(ENTITY_GATE) => Form::X,
         Some(SOLID_GATE) if takes_part_word(store, owner) == 0 => Form::X,
         Some(SOLID_GATE) => Form::Y,
         Some(_) => return None,
     };
-    let target = vtable_target(mem, owner, frame_slot(hook, form));
+    let target = vtable_of(store, owner, frame_slot(hook, form));
     if ENTITY_ECHOES.contains(&target) {
         return Some(Passage::Unchanged);
     }

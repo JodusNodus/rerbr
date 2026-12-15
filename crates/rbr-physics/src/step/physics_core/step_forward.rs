@@ -125,7 +125,9 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     fn solver_hit_count(&mut self, solver: u32) -> u32 {
         // `E38_004FBCA0`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
-        crate::collision::layout::event_count(&self.mem, solver)
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::layout::event_count(s, solver)
+        })
     }
 
     fn solver_sweep_events(&mut self, solver: u32) {

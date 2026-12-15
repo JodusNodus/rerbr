@@ -69,10 +69,9 @@ struct Vf128xHost<'a> {
 }
 
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
-    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
+    fn compose_frames(&mut self, entity: u32, a: Vec4, car: u32) -> Vec4 {
         let out = self.scratch - IMPULSE_POINT_BELOW;
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        crate::step::entities::compose_a(self.host, &mut self.mem, entity, row, car, out)
+        crate::step::entities::compose_a(self.host, &mut self.mem, entity, a, car, out)
     }
 
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2] {

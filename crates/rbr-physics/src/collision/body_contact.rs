@@ -139,8 +139,8 @@ fn slot_contacts<S: CollisionStore>(
         let transform = host.transform(this);
         let at = host.compose(desc_b.node, desc_b.point, transform, f.at(GridWalkFrame::AT));
         let event = host.make_event(f.call_sp(10), ContactKind::Point, hit, this, other, at, normal);
-        let (first, second) = store.event_sample_slots(event);
-        host.vertex_sample(grid, i, first, second);
+        let (first, second) = host.vertex_sample(grid, i);
+        store.store_event_samples(event, first, second);
         host.append(list, event);
         result = 1;
     }
@@ -181,8 +181,8 @@ fn point_contact<S: CollisionStore>(
     let at = host.compose(transform, at, this_transform, f.at(GridWalkFrame::AT));
     (hit, normal) = to_world(host, store, f, other, hit, normal);
     let event = host.make_event(f.call_sp(10), ContactKind::Point, hit, this, other, at, normal);
-    let (first, second) = store.event_sample_slots(event);
-    host.vertex_sample(&walk.grid, i, first, second);
+    let (first, second) = host.vertex_sample(&walk.grid, i);
+    store.store_event_samples(event, first, second);
     host.append(list, event);
     1
 }
@@ -227,8 +227,8 @@ fn edge_contact<S: CollisionStore>(
     let transform = host.transform(other);
     let normal = host.compose_normal(transform, probed.normal, store.frame_root(), f.at(GridWalkFrame::NORMAL));
     let event = host.make_event(f.call_sp(10), ContactKind::Edge, hit, this, other, mid, normal);
-    let (first, second) = store.event_sample_slots(event);
-    host.edge_sample(&walk.grid, i, ratio, first, second);
+    let (first, second) = host.edge_sample(&walk.grid, i, ratio);
+    store.store_event_samples(event, first, second);
     host.append(list, event);
     1
 }

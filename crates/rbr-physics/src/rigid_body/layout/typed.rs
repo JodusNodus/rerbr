@@ -350,12 +350,13 @@ pub struct SolidView<'a> {
     defs: Option<&'a DefBlocks>,
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
+    collision: Option<&'a crate::collision::layout::CarCollision>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None, car: None, link_targets: None }
+        SolidView { mem, entities, defs: None, car: None, link_targets: None, collision: None }
     }
 
     /// The view with the step's held definitions.
@@ -371,6 +372,11 @@ impl<'a> SolidView<'a> {
     /// The view with the hinge link targets held too (the detach's cleared words).
     pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
         SolidView { link_targets, ..self }
+    }
+
+    /// The view with the collision's held records too (an event record is a frame node the walks read).
+    pub fn with_collision(self, collision: Option<&'a crate::collision::layout::CarCollision>) -> Self {
+        SolidView { collision, ..self }
     }
 
     /// The car's typed state, where given.
@@ -452,6 +458,9 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn word(&self, at: u32) -> u32 {
+        if let Some(word) = self.collision.and_then(|c| c.word(Some(self.entities), at)) {
+            return word;
+        }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {
