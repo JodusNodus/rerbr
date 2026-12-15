@@ -537,6 +537,23 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
 - Golf II values (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
   (20 kN m/rad, G); the gravel variant no longer has its own rear bar (a beam does not change with the surface).
 
+## Published-figure front axle and static toe (`physics/golf-setup-defaults`)
+
+- A front strut with no hardpoints (the straight table) reads `axle_geometry[0].caster`, `kingpin_inclination` and
+  `scrub_radius` (`kinematics::SteerAxis`): the steering line leans back by the caster and in by the kingpin
+  inclination, meets the ground a trail `R tan(caster)` ahead of the patch (R the hub's height at init) and a scrub radius
+  inboard of it; the rack turns the spin axis and the hub about that line (so the camber change with steer, the
+  outside wheel gaining negative camber from positive caster, and the scrub's lever follow). Camber change with travel
+  stays out (the straight table has none). Cars with hardpoints keep their own solve; a car without the fields (every
+  pack-built car today) builds the same table as before (`None` branch kept expression for expression).
+- `axles[a].static_toe_deg` (new, `rbr-car-spec`): toe-in per wheel, positive. The straight and twist-beam builds turn
+  the spin axis by the part it has over `at_init.toe`; a strut with hardpoints ignores it (its linkage closes on the pose).
+  On a beam the arc's own toe at init (0.08 deg) comes on top.
+- NGP side (`rbr-ngp-car` fill): a kept axle's steering-rod length is solved for the core's static toe beside the
+  inclination for the camber (toe has no other key in a kept linkage; caster has no key, NGP's steering axis is its
+  linkage's). Surfaces share the tarmac solve (gravel's own camber/toe patch values are not carried, as before for camber).
+- Golf defaults and their sources: `data/cars/vw-golf-ii-gti-16v-gra/sources.md` (camber, toe, caster, KPI, scrub rows).
+
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
 A surface file's restated mass, centre of gravity, inertia and per-corner unsprung mass are now its
