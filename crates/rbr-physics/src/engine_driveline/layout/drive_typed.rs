@@ -20,7 +20,7 @@ use super::worker::{
     SOLUTION_AT,
 };
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw, Real, Tabled};
 use crate::vcu::layout::{GearRatios, Gearbox, Locks, Outputs, Reals};
 use crate::vcu::store::DriveBlocks;
@@ -915,7 +915,7 @@ impl<'a> DriveRef<'a> {
     pub fn gear_count(&self, mem: &Mem) -> u32 {
         let def = self.def();
         match self.held_def(def) {
-            Some(d) => defs::checked(d.accessors.gear_count, || gear_count_at(mem, def)),
+            Some(d) => d.accessors.gear_count,
             None => gear_count_at(mem, def),
         }
     }
@@ -923,7 +923,7 @@ impl<'a> DriveRef<'a> {
     pub fn gear_ratios(&self, mem: &Mem) -> GearRatios {
         let def = self.def();
         match self.held_def(def) {
-            Some(d) => defs::checked(d.ratios, || gear_ratios_at(mem, def)),
+            Some(d) => d.ratios,
             None => gear_ratios_at(mem, def),
         }
     }
@@ -931,9 +931,7 @@ impl<'a> DriveRef<'a> {
     pub fn outputs(&self, mem: &Mem) -> Outputs {
         let objects = self.objects();
         let (max_torque, brake_scale) = match self.held_def(objects.def) {
-            Some(d) => defs::checked((d.lock_max_torque, d.accessors.max_footbrake_pressure), || {
-                (lock_max_torque_at(mem, objects.def), brake_scale_at(mem, objects.def))
-            }),
+            Some(d) => (d.lock_max_torque, d.accessors.max_footbrake_pressure),
             None => (lock_max_torque_at(mem, objects.def), brake_scale_at(mem, objects.def)),
         };
         self.read(mem, |d| {
@@ -1112,7 +1110,7 @@ impl DriveView<'_> {
     pub fn def(&self) -> DriveDef {
         let at = self.objects().def;
         match self.at.held_def(at) {
-            Some(d) => defs::checked(d.accessors, || DriveDef::load(self.mem, at)),
+            Some(d) => d.accessors,
             None => DriveDef::load(self.mem, at),
         }
     }
@@ -1137,7 +1135,7 @@ impl DriveView<'_> {
         let objects = self.objects();
         let mem = &*self.mem;
         let def = match self.at.held_def(objects.def) {
-            Some(held) => defs::checked(held.worker, || WorkerDef::load(mem, objects.def)),
+            Some(held) => held.worker,
             None => WorkerDef::load(mem, objects.def),
         };
         let damage = DriveDamage::load(self, objects.damage);
@@ -1163,7 +1161,7 @@ impl DriveView<'_> {
         GearWork {
             gear,
             band: match self.at.held_def(objects.def).and_then(|d| d.band(gear)) {
-                Some(band) => defs::checked(band, || GearBand::load(self.mem, objects.def, gear)),
+                Some(band) => band,
                 None => GearBand::load(self.mem, objects.def, gear),
             },
             scale: self.f32(objects.damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift)),

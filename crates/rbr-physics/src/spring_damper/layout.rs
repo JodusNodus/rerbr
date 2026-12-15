@@ -9,7 +9,7 @@ use super::{
 };
 use crate::mem::{Block, Mem};
 use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 use crate::store::typed::Typed;
 use crate::store::{Raw, Real};
 
@@ -249,8 +249,12 @@ pub fn ngp_environment(typed: &Typed, controller: u32, progressive: bool) -> sup
 }
 
 /// Runs DamperAccumA (heat accumulation) on its capacity pair and running temperature. 0x52e3a0.
-pub fn accumulate_heat<S: DamperBlocks>(mem: &mut S, capacity_at: u32, heat: f32, temperature_at: u32) {
-    let capacity = mem.load_heat_capacity(capacity_at);
+pub fn accumulate_heat<S: DamperBlocks>(
+    mem: &mut S,
+    capacity: HeatCapacity,
+    heat: f32,
+    temperature_at: u32,
+) {
     let mut temperature = mem.f32(temperature_at);
     super::accumulate_heat(capacity, heat, &mut temperature);
     mem.set_f32(temperature_at, temperature);
@@ -258,15 +262,18 @@ pub fn accumulate_heat<S: DamperBlocks>(mem: &mut S, capacity_at: u32, heat: f32
 
 /// Runs DamperAccumB (heat accumulation through the shared scale word) on its scale word
 /// and per-block accumulator. 0x52e3d0.
-pub fn accumulate_heat_scaled<S: DamperBlocks>(mem: &mut S, scale_at: u32, heat: f32, cell_at: u32) {
+pub fn accumulate_heat_scaled<S: DamperBlocks>(mem: &mut S, scale: f32, heat: f32, cell_at: u32) {
     let mut cell = mem.load_heat_accumulator(cell_at);
-    super::accumulate_heat_scaled(mem.f32(scale_at), heat, &mut cell);
+    super::accumulate_heat_scaled(scale, heat, &mut cell);
     mem.store_heat_accumulator(cell_at, cell);
 }
 
 /// Runs DamperClamp on typed transfer values. 0x52e400.
-pub fn clamp_value<S: DamperBlocks>(mem: &mut S, parameters_at: u32, target_at: u32) -> f32 {
-    let parameters = mem.load_clamp_parameters(parameters_at);
+pub fn clamp_value<S: DamperBlocks>(
+    mem: &mut S,
+    parameters: ClampParameters,
+    target_at: u32,
+) -> f32 {
     let mut target = mem.load_weighted(target_at);
     let result = super::clamp_value(parameters, &mut target);
     mem.store_weighted(target_at, target);
@@ -659,7 +666,7 @@ impl StrutView<'_> {
     pub fn definition(&self, strut: StrutId) -> Definition {
         let at = self.image(strut).definition;
         match self.defs.and_then(|defs| defs.strut(at)) {
-            Some(def) => defs::checked(*def, || definition(self.mem, at)),
+            Some(def) => *def,
             None => definition(self.mem, at),
         }
     }
@@ -777,10 +784,6 @@ impl<R: Raw> DamperBlocks for R {
         self.set_f32(at + 12, value.divisor);
     }
 
-    fn load_heat_capacity(&self, at: u32) -> HeatCapacity {
-        HeatCapacity { mass: self.f32(at), specific_heat: self.f32(at + 4) }
-    }
-
     fn load_heat_accumulator(&self, at: u32) -> HeatAccumulator {
         HeatAccumulator { divisor: self.f32(at), temperature: self.f32(at + 4) }
     }
@@ -788,16 +791,6 @@ impl<R: Raw> DamperBlocks for R {
     fn store_heat_accumulator(&mut self, at: u32, value: HeatAccumulator) {
         self.set_f32(at, value.divisor);
         self.set_f32(at + 4, value.temperature);
-    }
-
-    fn load_clamp_parameters(&self, at: u32) -> ClampParameters {
-        let values: [f32; 4] = self.f32s(at);
-        ClampParameters {
-            transfer_scale: values[0],
-            transfer_divisor: values[1],
-            reserved: values[2],
-            maximum_value: values[3],
-        }
     }
 
     fn load_weighted(&self, at: u32) -> WeightedValue {

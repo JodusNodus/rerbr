@@ -9,7 +9,7 @@
 use super::store::DriveBlocks;
 use crate::engine_driveline::layout::{CarDrive, DriveRef};
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 use crate::store::Real;
 
 /// Knots in a pedal map and in a speed map (the VCU always passes 11).
@@ -931,7 +931,7 @@ impl<'a> VcuView<'a> {
     fn def(&self) -> Def {
         let at = self.image.def;
         match self.defs.and_then(|d| d.vcu(at)) {
-            Some(held) => defs::checked(held.clone(), || def(self.mem, at)),
+            Some(held) => held.clone(),
             None => def(self.mem, at),
         }
     }

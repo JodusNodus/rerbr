@@ -13,7 +13,7 @@ use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw, Value};
 
 /// A field of [`Wheel`]: its offset in the wheel (the image's word) and its place in the typed state.
@@ -727,7 +727,7 @@ impl WheelStore for WheelView<'_> {
     fn hub_offset_of(&self, tyre_def: u32) -> f32 {
         let image = || self.mem.u32(tyre_def + super::TYRE_DEF_HUB_OFFSET);
         f32::from_bits(match self.defs.and_then(|d| d.tyre(tyre_def)) {
-            Some(d) => defs::checked(d.hub_offset.to_bits(), image),
+            Some(d) => d.hub_offset.to_bits(),
             None => image(),
         })
     }
@@ -744,7 +744,7 @@ impl WheelStore for WheelView<'_> {
         let tyre_def = self.tyre_def(this);
         let image = || self.mem.u32(tyre_def + super::TYRE_DEF_CARCASS_WIDTH);
         f32::from_bits(match self.defs.and_then(|d| d.tyre(tyre_def)) {
-            Some(d) => defs::checked(d.carcass_width().to_bits(), image),
+            Some(d) => d.carcass_width().to_bits(),
             None => image(),
         })
     }
