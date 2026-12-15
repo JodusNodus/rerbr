@@ -98,6 +98,11 @@ impl Corner {
         }
     }
 
+    /// Whether the bump rubber is engaged at element travel `q` (positive compression).
+    pub fn on_bump_stop(&self, q: f32) -> bool {
+        -q < self.bump_stop_rel_rest
+    }
+
     /// The spring and bump rubber along the element at compression `q`, N (no damping).
     pub fn static_force(&self, q: f32) -> f32 {
         let length_rel = -q;
@@ -121,7 +126,7 @@ impl Corner {
         } else {
             self.rebound_damping
         };
-        let stop_damping = if -q < self.bump_stop_rel_rest {
+        let stop_damping = if self.on_bump_stop(q) {
             if rate >= 0.0 {
                 self.bump_stop_damping
             } else {

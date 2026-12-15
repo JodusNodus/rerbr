@@ -101,6 +101,9 @@ pub struct Force {
     /// Theoretical longitudinal slip (positive driving) and lateral slip (positive sliding left).
     pub long_slip: f32,
     pub lat_slip: f32,
+    /// How far the patch slides: the brush's combined slip psi (0 gripping, 1 the whole patch sliding, which is
+    /// also where the force peaks for a pure slip). What a sound hears of a tyre losing grip.
+    pub slide: f32,
     /// The hub's height over the ground under this load, m: the unloaded radius less the deflection.
     pub loaded_radius: f32,
 }
@@ -437,6 +440,7 @@ impl Tyre for Brush {
             moment_up: (-steady.trail * f64::from(left)) as f32,
             long_slip: steady.sx as f32,
             lat_slip: steady.sy as f32,
+            slide: steady.psi as f32,
             loaded_radius: loaded,
         }
     }

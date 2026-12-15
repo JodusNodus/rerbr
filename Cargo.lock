@@ -2718,6 +2718,7 @@ dependencies = [
  "rbr-school",
  "rbr-season",
  "rbr-session",
+ "rbr-sound",
  "rbr-tyre",
  "rerbr-car-contract",
  "rerbr-car-physics",
