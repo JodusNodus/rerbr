@@ -8,11 +8,11 @@
 use std::cell::Ref;
 use std::ops::Range;
 
-use crate::collision::grid_copy::GridCopy;
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::entities::carry::{carry, carry_grid, Frames, Passage};
 use crate::entities::frame::Hook;
 use crate::entities::layout::Entities;
-use crate::entities::layout::{self, GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE};
+use crate::entities::layout::{self, GRID_FIRST_BOXES, GRID_SECOND_BOXES};
 use crate::entities::store::EntityStore;
 use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
@@ -115,69 +115,19 @@ pub(crate) fn copy_blocks(
     carried(host, mem, route, this, o2, rows, out_at, out);
 }
 
-/// `FetchY` on values: the transform `this`'s contact grid copied to `out_at` (the plain copy the original
-/// makes), its box tables carried from the transform's node's frame to `arg`'s into `first`/`second`; the
-/// caller stores the tables at `out_at`'s box offsets. Returns the box count.
-pub(crate) fn fetch_y(
-    host: &dyn Host,
-    mem: &mut Mem,
-    this: u32,
-    out_at: u32,
-    arg: u32,
-    first: &mut [Vec4],
-    second: &mut [Vec4],
-) -> usize {
-    let t = mem.load_transform(this);
-    assert!(out_at != 0, "FetchY with a null out grid");
-    layout::copy_grid(mem, out_at, t.matrix);
-    let count = mem.grid_count(out_at) as usize;
-    assert!(count <= first.len() && count <= second.len(), "FetchY boxes {count} exceed the caller's tables");
-    let mut frames = HeldFrames {
-        mem,
-        esp: 0,
-        walk_depth: WALK_CALL,
-        entities: held_entities(host),
-        out: out_at..out_at + GRID_STRIDE,
-        on_held: false,
-    };
-    frames.load(out_at + GRID_FIRST_BOXES, &mut first[..count]);
-    frames.load(out_at + GRID_SECOND_BOXES, &mut second[..count]);
-    assert!(
-        carry_grid(&mut frames, t.node, arg, out_at, &mut first[..count], &mut second[..count]),
-        "the FetchY grid walk backs out at node {:#x} to {:#x}",
-        t.node,
-        arg
-    );
-    if frames.on_held {
-        host.ran_direct();
-    }
-    count
-}
-
-/// [`fetch_y`] with the tables on the stack and stored at `out`'s box offsets: the address form's FetchY, for
-/// callers that already hold the destination. Returns `out` (eax).
-pub(crate) fn fetch_y_at(host: &dyn Host, mem: &mut Mem, this: u32, out: u32, arg: u32) -> u32 {
-    let (mut first, mut second) = ([Vec4::default(); GRID_BOXES], [Vec4::default(); GRID_BOXES]);
-    let count = fetch_y(host, mem, this, out, arg, &mut first, &mut second);
-    store_rows(host, mem, out + GRID_FIRST_BOXES, &first[..count]);
-    store_rows(host, mem, out + GRID_SECOND_BOXES, &second[..count]);
-    out
-}
-
-/// [`fetch_y`] as a value: the grid of the transform `this` as a copy in `arg`'s frame, the points carried (the box and
+/// `FetchY` as a value: the framed grid `this` as a copy in `arg`'s frame, the points carried (the box and
 /// the rest the plain copy's). The second table's carry runs for its calls' sake: nothing reads its rows.
-pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: u32, arg: u32) -> GridCopy {
-    let t = mem.load_transform(this);
-    let mut grid = GridCopy::snapshot(&*mem, t.matrix);
+pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, arg: u32) -> GridCopy {
+    let mut grid = this.grid.clone();
     let count = usize::from(grid.count);
     assert!(count <= GRID_BOXES, "FetchY boxes {count} exceed the caller's tables");
     let mut unread = [Vec4::default(); GRID_BOXES];
     let mut frames =
         HeldFrames { mem, esp: 0, walk_depth: WALK_CALL, entities: held_entities(host), out: 0..0, on_held: false };
     assert!(
-        carry_grid(&mut frames, t.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
+        carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
         "the FetchY grid walk backs out at node {:#x} to {:#x}",
-        t.node,
+        this.node,
         arg
     );
     if frames.on_held {
@@ -208,15 +158,6 @@ impl HeldFrames<'_> {
 
     fn view(&mut self) -> SolidView<'_> {
         SolidView::new(self.mem, &self.entities)
-    }
-
-    /// The `n` rows at `at`, read through the entities' view.
-    fn load(&mut self, at: u32, rows: &mut [Vec4]) {
-        self.on_held |= (0..rows.len() as u32).any(|k| self.held(at + 16 * k));
-        let view = self.view();
-        for (k, row) in (0..).zip(rows.iter_mut()) {
-            *row = view.row(at + 16 * k);
-        }
     }
 }
 
@@ -304,12 +245,8 @@ fn carried(
 /// `E33Mat34::FetchX` (thiscall on `matrix`, `(out, arg)`) done here when its walk is of a node and itself, as
 /// the probes' identity walks are: none of the call's words or its walk's is written and the matrix is copied;
 /// returns `out` (eax). `None` when the walk would run.
-pub(crate) fn fetch_x_direct(host: &dyn Host, mem: &mut Mem, matrix: u32, arg: u32) -> Option<Vec4> {
-    let t = mem.load_transform(matrix);
-    if t.node != arg {
-        return None;
-    }
-    Some(load_row(host, mem, t.matrix))
+pub(crate) fn fetch_x_direct(end: ContactEnd, arg: u32) -> Option<Vec4> {
+    (end.node == arg).then_some(end.point)
 }
 
 /// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`

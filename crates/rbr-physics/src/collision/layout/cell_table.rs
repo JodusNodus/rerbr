@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::cell_grid::{new_link_block, CellGrid};
+use super::cell_grid::{alloc_link_block, CellGrid};
 use super::grid_hosts::AllocHost;
 use crate::collision::cells::{self, CellMap, PointCell};
 use crate::mem::Mem;
@@ -96,18 +96,17 @@ impl CellTable {
     pub fn link_or_build(
         &self,
         host: &mut impl AllocHost,
-        mem: &mut Mem,
         grid: u32,
         x: f32,
         y: f32,
-        built: impl FnOnce(u32, &Mem),
+        built: impl FnOnce(u32),
     ) -> Option<u32> {
         Some(match self.link_at(grid, x, y)? {
             CellLink::Link(link) => link,
             CellLink::Empty(twin) => {
-                let block = new_link_block(host, mem);
+                let block = alloc_link_block(host);
                 self.slots.borrow_mut().insert(twin.cell, (block, true));
-                built(block, mem);
+                built(block);
                 block.wrapping_add(twin.sub_cell.wrapping_mul(0x10) as u32)
             }
         })

@@ -1,19 +1,21 @@
 //! The collision body's grid calls and the grid bounds sync, generic over the store.
 
+use super::grid_copy::ContactEnd;
 use super::layout::body_hosts::{self as body_host, ClearGridHost, CornerHost};
 use super::overlap;
 use super::store::CollisionStore;
 use crate::math::vec::Vec4;
 
-/// Calls outside the grid sync. `copy_transform` copies `count` vectors from `edges` to `out` and transforms them
-/// through `worker`; `copy_vec4` copies one vector. Both get the memory the sync works on.
+/// Calls outside the grid sync. `copy_transform` copies `count` vectors from `edges` (staged at `out` where the
+/// original stages them) and transforms them through `worker`, returning them; `copy_vec4` sets one vector to `value`
+/// (the original copies it from the staged first). Both get the memory the sync works on.
 pub trait GridSyncHost<S = crate::mem::Mem> {
-    fn copy_transform(&mut self, mem: &mut S, a: u32, edges: u32, worker: u32, out: u32, count: u32);
-    fn copy_vec4(&mut self, mem: &mut S, dst: u32, src: u32);
+    fn copy_transform(&mut self, mem: &mut S, a: u32, edges: u32, worker: u32, out: u32, count: u32) -> Vec<Vec4>;
+    fn copy_vec4(&mut self, mem: &mut S, dst: u32, value: Vec4);
 }
 
 /// When the grid has edge vectors, `b` and `c` take the lanewise min and max of the host-transformed vectors.
-/// `scratch` holds the copied vectors; the min and max seed from the first. Returns 1 when the grid has edges, else
+/// `scratch` is where the original stages the copied vectors; the min and max seed from the first. Returns 1 when the grid has edges, else
 /// 0.
 pub fn sync_grid<S: CollisionStore>(
     host: &mut impl GridSyncHost<S>,
@@ -29,14 +31,13 @@ pub fn sync_grid<S: CollisionStore>(
         return 0;
     }
     let worker = store.frame_root();
-    host.copy_transform(store, a, store.grid_edge(grid, 0), worker, scratch, count);
-    host.copy_vec4(store, b, scratch);
-    host.copy_vec4(store, c, scratch);
-    for index in 1..count {
-        let vector = scratch + 16 * index;
-        let lower = store.vec4(b).min_lanes(store.vec4(vector));
+    let vectors = host.copy_transform(store, a, store.grid_edge(grid, 0), worker, scratch, count);
+    host.copy_vec4(store, b, vectors[0]);
+    host.copy_vec4(store, c, vectors[0]);
+    for &vector in &vectors[1..] {
+        let lower = store.vec4(b).min_lanes(vector);
         store.store_vec4(b, lower);
-        let upper = store.vec4(c).max_lanes(store.vec4(vector));
+        let upper = store.vec4(c).max_lanes(vector);
         store.store_vec4(c, upper);
     }
     1
@@ -76,8 +77,8 @@ pub fn aabb_pretest<S: CollisionStore>(
     host: &mut impl CornerHost,
     store: &mut S,
     body: u32,
-    first: u32,
-    second: u32,
+    first: ContactEnd,
+    second: ContactEnd,
     scratch: u32,
 ) -> (u32, [Vec4; 2]) {
     let [first_at, second_at] = body_host::pretest_corners(scratch);

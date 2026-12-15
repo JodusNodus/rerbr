@@ -5,7 +5,10 @@
 # behaviour: what presentation reads on two full recorded drives: each live picture's fields ($RBR_PICTURE_HASH,
 # live/picture_hash.rs), the telemetry packets, the steer breakdown and the event records. The image is not compared:
 # retired words keep their boot values by design (notes/status.md, 2026-12-09); scripts/same-image.py still compares
-# it on demand. Every line must end SAME;
+# it on demand. The tyre-particle payloads (PTC1) are compared with their residue lanes masked: the gaps between
+# the fields and the normal's and motion's w, which the original fills with stack leftovers no reader reads and the
+# value-built payload leaves 0 (crates/rbr-physics/src/step/wheel/step.rs, emit_tyre_particles); the picture's
+# `tyres` field, the same payloads unmasked, is left out of its compare. Every line must end SAME;
 # prints PASS or FAIL. The base binary and its reference outputs are cached once per commit in /tmp/same-build (a
 # detached worktree, removed after). Builds use the `gate` profile (`codegen-units = 16` for fast rebuilds) when
 # BASE_REV defines it, falling back to `release` for older commits.
@@ -83,6 +86,27 @@ for tag in base new; do
 done
 wait
 
+# The event records with each PTC1 payload's residue lanes zeroed (see the top).
+masked_events() {
+    python3 -c '
+import struct, sys
+b = bytearray(open(sys.argv[1], "rb").read())
+gaps = [(0x04, 0x10), (0x30, 0x40), (0x4c, 0x50), (0x5c, 0x80), (0x8c, 0x90), (0x9c, 0xa0)]
+i = 0
+while i + 8 <= len(b):
+    n = struct.unpack_from("<I", b, i + 4)[0]
+    j, end = i + 8, i + 8 + n
+    while j + 8 <= end:
+        m = struct.unpack_from("<I", b, j + 4)[0]
+        if b[j:j + 4] == b"PTC1":
+            for p in range(j + 8, j + 8 + m, 0xb0):
+                for lo, hi in gaps:
+                    b[p + lo:p + hi] = bytes(hi - lo)
+        j += 8 + m
+    i = end
+sys.stdout.buffer.write(b)' "$1"
+}
+
 fail=0
 for name in drive2 ap-awd-wet; do
     for kind in pic tel steer events; do
@@ -93,11 +117,17 @@ for name in drive2 ap-awd-wet; do
             fail=1
         elif [ $kind = pic ] && [ ! -s "$a" ]; then
             echo "$name $kind not compared: the base writes no picture hash"
+        elif [ $kind = events ] && cmp -s <(masked_events "$a") <(masked_events "$b"); then
+            echo "$name $kind SAME (PTC1 residue masked)"
+        elif [ $kind = pic ] && cmp -s <(sed 's/ tyres=[^ ]*//' "$a") <(sed 's/ tyres=[^ ]*//' "$b"); then
+            echo "$name $kind SAME (tyres left to the events)"
         elif cmp -s "$a" "$b"; then
             echo "$name $kind SAME"
         else
             echo "$name $kind DIFFERENT"
-            if [ $kind = pic ]; then
+            if [ $kind = events ]; then
+                cmp <(masked_events "$a") <(masked_events "$b") | sed 's/^/    masked: /'
+            elif [ $kind = pic ]; then
                 # The first picture that differs and its fields that differ.
                 paste -d '\n' "$a" "$b" | awk 'NR % 2 { a = $0; next } a != $0 {
                     n = split(a, x, " "); split($0, y, " "); s = ""

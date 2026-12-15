@@ -1,7 +1,7 @@
 //! The host calls of the body-contact walks (`grid_contacts`, `pair_contacts`).
 
 use crate::collision::grid_contact::ContactKind;
-use crate::collision::grid_copy::{ContactEnd, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::grid_edge::EdgeEdgeHit;
 use crate::math::vec::{Vec3, Vec4};
 
@@ -42,7 +42,7 @@ pub trait GridContactHost {
     /// `E38RayClear` (0x4f6740) on a grid of the point/edge walk's frame.
     fn cleared(&mut self);
     /// `E33Mat34::FetchY` (0x51b780), thiscall on `matrix` with `(out, transform)`: the grid it fills as a value.
-    fn fetch_grid(&mut self, sp: u32, matrix: u32, transform: u32) -> GridCopy;
+    fn fetch_grid(&mut self, sp: u32, matrix: FramedGrid<'_>, transform: u32) -> GridCopy;
     /// `E37GridOps::M6610` (0x4f6610), thiscall on a grid of the frame with `(src, a, b)`: the copy as a value.
     fn copy_grid(&mut self, sp: u32, src: u32, a: u32, b: u32) -> GridCopy;
     /// `E37GridOps::EdgeEdge` (0x4f8280) on the walk's grid with `(from, to, hit, t, normal, material)`: the hit, or

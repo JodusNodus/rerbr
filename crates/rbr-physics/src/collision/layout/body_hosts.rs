@@ -1,11 +1,12 @@
 //! CBody accessors shared by the collision and contact paths.
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::math::vec::Vec4;
 
 /// Calls outside CBody::VfCC (0x4e1230): `E33Mat34::FetchX` (0x51b6c0) on a corner matrix: the corner (the original
 /// writes it to `out` in the caller's frame, which is the call's placement). The worker is the identity object.
 pub trait CornerHost {
-    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> Vec4;
+    fn fetch_x(&mut self, end: ContactEnd, out: u32, worker: u32) -> Vec4;
 }
 
 /// Where `CBody::VfCC` (`aabb_pretest`) fetches its two corners in the scratch at `scratch`: the first, then the

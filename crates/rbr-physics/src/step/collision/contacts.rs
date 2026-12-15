@@ -1,11 +1,11 @@
 //! `CBody`'s contact slots (`VfD0`, `VfD8`, `VfDC`, `VfE8`, `VfF4`; `crate::collision::layout::{body_slots, collide_hosts}`).
 
 use crate::collision::grid_contact::ContactKind;
-use crate::collision::grid_copy::{ContactEnd, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::grid_edge::EdgeEdgeHit;
 use crate::collision::layout::body_slots::{self, BoxEdgeHitCalls, EdgeHitsCalls, GridHitCalls};
 use crate::collision::layout::collide_hosts::{GridContactHost, PairContactHost};
-use crate::collision::layout::{self, Body};
+use crate::collision::layout::{self};
 use crate::collision::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
@@ -32,7 +32,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         self.host.ran_direct();
     }
 
-    fn fetch_grid(&mut self, matrix: u32, worker: u32) -> GridCopy {
+    fn fetch_grid(&mut self, matrix: FramedGrid<'_>, worker: u32) -> GridCopy {
         crate::step::entities::fetch_grid(self.host, &mut self.mem.clone(), matrix, worker)
     }
 
@@ -53,7 +53,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn grid_count(&mut self) -> u32 {
-        layout::grid_edge_count(self.mem, self.this)
+        let grid = super::body_grid_of(self.host, self.mem, self.this);
+        u32::from(super::grid_byte_at(self.host, self.mem, grid, 0x68d))
     }
 
     fn grid_hit(&mut self, twin: ContactEnd, desc: ContactEnd, payload: u32) -> bool {
@@ -90,7 +91,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn vertex_sample(&mut self, index: u32, event: u32) {
-        let grid = Body::new(self.this).grid(self.mem);
+        let grid = super::body_grid_of(self.host, self.mem, self.this);
         let (out_a, out_b) = (event + 0xa4, event + 0xa8);
         let mem = &mut self.mem.clone();
         self.host.ran_direct();
@@ -171,7 +172,7 @@ impl GridContactHost for VfD0Calls<'_> {
         self.host.ran_direct();
     }
 
-    fn fetch_grid(&mut self, _sp: u32, matrix: u32, transform: u32) -> GridCopy {
+    fn fetch_grid(&mut self, _sp: u32, matrix: FramedGrid<'_>, transform: u32) -> GridCopy {
         crate::step::entities::fetch_grid(self.host, &mut self.mem, matrix, transform)
     }
 
@@ -335,7 +336,7 @@ impl BoxEdgeHitCalls<ContactEnd> for F4CallsAt<'_> {
         normal: u32,
         material: u32,
     ) -> bool {
-        let grid = Body::new(self.this).grid(self.mem);
+        let grid = super::body_grid_of(self.host, self.mem, self.this);
         self.host.ran_direct();
         let found = edge_edge_at(self.host, self.mem, grid, from, to.xyz());
         super::edge::store_edge_hit(self.mem, found, [hit, t, normal, material]) != 0
@@ -399,14 +400,14 @@ pub(crate) fn body_d8_at(
     mem: &mut Mem,
     this: u32,
     entry: u32,
-    a: u32,
-    b: u32,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
     other: u32,
     list: u32,
 ) -> u32 {
-    let frame = layout::record_edge_hits_frame(entry, a, b);
+    let frame = layout::record_edge_hits_frame(entry);
     let mut calls = D8CallsAt { mem, host, this, other, list };
-    body_slots::record_edge_hits(&mut calls, &frame)
+    body_slots::record_edge_hits(&mut calls, &frame, a, b)
 }
 
 /// `CBody::VfDC` on the body `this` with `(a, b, other, _, list)`, as the binding runs it. The virtuals go to the
@@ -417,8 +418,8 @@ pub(crate) fn body_dc_at(
     mem: &mut Mem,
     this: u32,
     entry: u32,
-    a: u32,
-    b: u32,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
     other: u32,
     list: u32,
 ) -> u32 {
@@ -432,7 +433,7 @@ pub(crate) fn body_d0_at(
     mem: &mut Mem,
     this: u32,
     entry: u32,
-    matrix: u32,
+    matrix: FramedGrid<'_>,
     other: u32,
     list: u32,
 ) -> u32 {

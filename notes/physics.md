@@ -416,7 +416,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   `Combine` is a direct `store_pair`. The tree walks run as Rust calls at the call's entry esp
   (`entities::walk_at`, `EntityWalk::{Gated, Integrate, PreOrder, Name}`: `CEntity::Vf40`, `E43_Walk1F0`, `E43Vf20`,
   `Vf48`, `Vf58`, `Vf5C`, `Vf64`, `Vf6C`), `CBody::CState::Unk44` (`collision::reset_state_at`),
-  `E38RaySeeds`/`E38RayClear` (`collision::{ray_seeds_at, ray_clear_at}`) and `CollideInit` (`entities::collide_init`).
+  `E38RaySeeds`/`E38RayClear` (counted runs on the values that replace the grids) and `CollideInit` (`entities::collide_init`).
   `route_pair_grids_at` (WB410) stays a boundary entry at its caller's `sp`.
 - The cell grid: `E45_M40C0` reads `LookupTwin`'s link from the held `CellTable` (`collision::held_cell_link`; a cell
   with no link block yet goes through the binding, which allocates through the stand-in and fills the held slot);
@@ -668,8 +668,19 @@ The body-contact walks (`VfD0`, `VfDC`, `VfD8`) hold their frame grids (the poin
 two rays) as `GridCopy` values (`collision/grid_copy.rs`): a snapshot of the source's words, its points carried by
 `copy_blocks`/`fetch_grid` and rebounded where the copy rebounds; the hit bytes are the value's. A query's end (the
 original's `Combine` pair) is a `ContactEnd` (point and node), which the wall, ground and body box tests (`VfE8`, `VfF4`)
-take instead of the descriptors' addresses. Still at addresses: `collide_init`'s grid (`+0x190` of its frame) and the
-detector's and probe's grids (`ray_seeds_at`/`ray_clear_at`, `copy_grid_at`, `fetch_y_at` for the entity-table slot).
+take instead of the descriptors' addresses. `E33Mat34::CollideInit` (`entities/layout/collide_init.rs`) holds its grid, its
+query hit records (`SurfaceRecord`), its query point and the contact's twenty words as values; `InitFull` takes its payload
+as `[u32; 16]`. NaN-filling the contact's never-written words (the hit's lane w, the last word, the pair direction's lane w)
+changed none of the five drives (first-pass, pair and cancelled-pair contacts reached; the fallback contacts were not).
+The detectors hold theirs as values too: `M6610` is `copy_grid_value_at`/`carry_grid_copy` (`E38RaySeeds`/`E38RayClear` run
+counted, nothing reads their words), the grid a response takes is a `FramedGrid` (the original's `(matrix, node)` pair
+object), an `E46L2Detector`'s two grids (+0x18/+0x1c) and its box ends ride the visit as `Option<&L2Held>` (`physics_core/layout/detector_hosts.rs`) (`visit`,
+`dispatch_detector_vf04`, `notify_filtered_at`, `EntityWalk::PreOrder`), and the probe kernel's output (`E46_Kernel5bd0`'s
+count, entities and 0x6b0-byte records) is a `Vec<KernelHit>` the wheel probe holds for its edge casts. The penetration
+detector's sub-grid (+0x30) and the stack words the response staged for its arguments are read by nothing (the five drives
+are identical without them). All the detector paths (giant, L1/L2 collision, L2 penetration both sides, the kernel, the edge
+casts) are reached on every drive. `FetchY`'s address form and its entity-table binding are gone (no step caller; none
+reached on the drives). The brake-wall raycast's 28-byte hit is a `[u32; 7]` the car step fills in place. A cell's link block built in a step is an allocation id (`alloc_link_block`) with its heads held as zero records: the step writes nothing to the runner heap (survey: scratch heap 0). The box tests' pair objects (`overlaps_box`'s `lo`/`hi`) are `ContactEnd`s. The address grid copy (`copy_grid`, `GridOpsHost`, `bounds_union`) is deleted: no step caller. The wheel probe's mesh record, cast hit and sweep, the grid sync's transformed vectors and the damping event's payload are values; the probe's sweep result was never read.
 
 ## Entities
 

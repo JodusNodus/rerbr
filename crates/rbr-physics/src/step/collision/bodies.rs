@@ -1,5 +1,6 @@
 //! `CBody`'s own slots and links: the grid, the corners (`VfCC`), `Vf40`, the bounds and the filtered notify.
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::collision::layout::body_hosts::{BodyResetHost, ClearGridHost, CornerHost};
 use crate::collision::layout::cell_links::{self, HeldLinks};
 use crate::collision::layout::links::{self, NotifyFilteredHost};
@@ -9,6 +10,7 @@ use crate::collision::overlap;
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
+use crate::physics_core::layout::detector_hosts::L2Held;
 
 use super::Callees;
 use crate::step::Host;
@@ -89,7 +91,7 @@ pub(crate) fn lookup_twin_at(host: &dyn Host, mem: &mut Mem, grid: u32, x: f32, 
     let mut alloc = Callees(host);
     let t = host.typed();
     let c = &t.car.collision;
-    let held = c.cells.link_or_build(&mut alloc, mem, grid, x, y, |block, image| c.links.add_block(image, block));
+    let held = c.cells.link_or_build(&mut alloc, grid, x, y, |block| c.links.add_block(block));
     drop(t);
     held.unwrap_or_else(|| layout::cell_link_at(&mut alloc, mem, grid, x, y))
 }
@@ -186,19 +188,6 @@ impl ClearGridHost for BodyCallees<'_> {
     }
 }
 
-impl CornerHost for BodyCallees<'_> {
-    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> Vec4 {
-        let mut done = Vec4::default();
-        self.0
-            .with_image(&mut |mem| {
-                done = crate::step::entities::fetch_x(self.0, mem, matrix, worker, out);
-                Some(0)
-            })
-            .expect("FetchX requires runner image");
-        done
-    }
-}
-
 /// `CBody::VfCC` (thiscall on `body`, `(first, second)`) entered at `sp`, run here (the probes call it on each body
 /// in their cells): none of the call's words written, then [`body_vf_cc`]'s
 /// port, its `FetchX` calls placed where the runner places a call below the entry and done here when they can
@@ -213,14 +202,14 @@ pub(crate) fn body_vf_cc_direct(
     mem: &mut Mem,
     sp: u32,
     body: u32,
-    first: u32,
-    second: u32,
+    first: ContactEnd,
+    second: ContactEnd,
     last: &mut Option<VfCcCorners>,
 ) -> Option<u32> {
     if sp == 0 {
         return None;
     }
-    let key = (sp, first, second, host.entered());
+    let key = vf_cc_key(sp, first, second, host.entered());
     if let Some(VfCcCorners { corners: [lo, hi], .. }) = last.filter(|c| c.key == key) {
         return Some(u32::from({
             let (lower, upper) = match host.typed().entities.bounds_at(body) {
@@ -237,15 +226,28 @@ pub(crate) fn body_vf_cc_direct(
     let mut calls = DirectVfCcCalls { mem: mem.clone(), host, direct: true };
     let (flag, corners) =
         super::on_collision(host, mem, |s| layout::aabb_pretest(&mut calls, s, body, first, second, scratch));
-    *last = calls.direct.then(|| VfCcCorners { key: (sp, first, second, host.entered()), corners });
+    *last = calls.direct.then(|| VfCcCorners { key: vf_cc_key(sp, first, second, host.entered()), corners });
     Some(flag)
+}
+
+/// A direct `VfCC`'s key: its entry sp, its two ends' words and the host's runs entered.
+type VfCcKey = (u32, [u32; 10], u64);
+
+fn vf_cc_key(sp: u32, first: ContactEnd, second: ContactEnd, entered: u64) -> VfCcKey {
+    let words =
+        |e: ContactEnd| [e.point.x, e.point.y, e.point.z, e.point.w].map(f32::to_bits).into_iter().chain([e.node]);
+    let mut key = [0; 10];
+    for (slot, word) in key.iter_mut().zip(words(first).chain(words(second))) {
+        *slot = word;
+    }
+    (sp, key, entered)
 }
 
 /// The corners a direct `CBody::VfCC` fetched ([`body_vf_cc_direct`]), keyed by its entry sp, its two corner
 /// arguments and the host's runs entered after it.
 #[derive(Clone, Copy)]
 pub(crate) struct VfCcCorners {
-    key: (u32, u32, u32, u64),
+    key: VfCcKey,
     corners: [Vec4; 2],
 }
 
@@ -257,10 +259,10 @@ struct DirectVfCcCalls<'a> {
 }
 
 impl CornerHost for DirectVfCcCalls<'_> {
-    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> Vec4 {
-        crate::step::entities::fetch_x_direct(self.host, &mut self.mem, matrix, worker).unwrap_or_else(|| {
+    fn fetch_x(&mut self, end: ContactEnd, out: u32, worker: u32) -> Vec4 {
+        crate::step::entities::fetch_x_direct(end, worker).unwrap_or_else(|| {
             self.direct = false;
-            crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, worker, out)
+            crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, worker, out)
         })
     }
 }
@@ -288,6 +290,8 @@ impl BodyResetHost for Vf40Callees<'_> {
 struct Notify<'a> {
     host: &'a dyn Host,
     sp: u32,
+    /// The values an `E46L2Detector` visitor holds.
+    held: Option<&'a L2Held>,
 }
 
 impl NotifyFilteredHost for Notify<'_> {
@@ -302,7 +306,9 @@ impl NotifyFilteredHost for Notify<'_> {
     fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
         let target = mem.u32(mem.u32(visitor) + 4);
         assert!(
-            crate::step::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, target, visitor, body),
+            crate::step::physics_core::dispatch_detector_vf04(
+                self.host, mem, self.sp, target, visitor, self.held, body
+            ),
             "unknown body-link visitor {target:#x}"
         );
         0
@@ -310,8 +316,15 @@ impl NotifyFilteredHost for Notify<'_> {
 }
 
 /// `CBodyLink::NotifyFiltered` entered at `esp` on the list head with the visitor, as the binding runs it.
-pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head: u32, visitor: u32) {
-    let mut calls = Notify { host, sp: esp - 0x10 };
+pub(crate) fn notify_filtered_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    head: u32,
+    visitor: u32,
+    held: Option<&L2Held>,
+) {
+    let mut calls = Notify { host, sp: esp - 0x10, held };
     super::on_collision(host, mem, |s| links::notify_filtered(s, head, visitor, &mut calls));
 }
 

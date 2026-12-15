@@ -1,8 +1,8 @@
 //! The vector helpers the collision code calls (`E01Vec4`, `E09Vec4`, `E21Vec3`, `E33Vec4`, `CFloat3`).
 
 use crate::collision::layout::{self};
-use crate::math::vec::Vec3;
 use crate::mem::Mem;
+use crate::rigid_body::layout::SolidWords;
 
 use crate::step::rigid_body::with_solids;
 use crate::step::Host;
@@ -15,8 +15,8 @@ pub(crate) fn copy_vec4(host: &dyn Host, mem: &mut Mem, dst: u32, src: u32) -> u
     with_solids(host, mem, |s| layout::vec4_copy_from(s, dst, src))
 }
 
-/// `CFloat3::Length` of the vector at `vector` as a call returns it, run here as [`copy_vec4`].
-pub(crate) fn length(host: &dyn Host, mem: &Mem, vector: u32) -> f32 {
+/// [`copy_vec4`] of a vector already in hand (the source's words as the caller holds them).
+pub(crate) fn copy_vec4_value(host: &dyn Host, mem: &mut Mem, dst: u32, value: crate::math::vec::Vec4) {
     host.ran_direct();
-    Vec3::load(mem, vector).length3()
+    with_solids(host, mem, |s| s.set_words4(dst, [value.x, value.y, value.z, value.w].map(f32::to_bits)));
 }

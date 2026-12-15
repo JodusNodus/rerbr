@@ -4,11 +4,12 @@
 mod common;
 
 use common::shared_mem;
+use rbr_physics::collision::grid_copy::ContactEnd;
 use rbr_physics::entities::dummy;
 use rbr_physics::entities::layout;
 use rbr_physics::entities::layout::DummyCalls;
 use rbr_physics::entities::slots::{self, FlagDispatch};
-use rbr_physics::math::vec::Vec3;
+use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 
 const IDENTITY_GLOBAL: u32 = 0x007c_bb00;
@@ -29,8 +30,8 @@ struct Script {
 }
 
 impl DummyCalls for Script {
-    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
-        self.log.push(("Origins", vec![a, b, arg]));
+    fn origins(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2] {
+        self.log.push(("Origins", vec![a.node, b.node, arg]));
         self.origins
     }
 
@@ -57,6 +58,10 @@ fn dummy_memory() -> Mem {
     mem
 }
 
+fn end(node: u32) -> ContactEnd {
+    ContactEnd { point: Vec4::default(), node }
+}
+
 const A: u32 = 0x0300_0000;
 const B: u32 = 0x0301_0000;
 
@@ -67,7 +72,7 @@ fn dummy_span_test_fetches_both_origins_then_handles_a_hit() {
     // centre is at the span's centre, so the boxes overlap.
     let origins = [Vec3 { x: 0.0, y: 2.0, z: 1.0 }, Vec3 { x: 2.0, y: 4.0, z: 3.0 }];
     let mut script = Script { log: vec![], origins };
-    layout::dummy_span_test(&mut mem.clone(), DUMMY, A, B, &mut script);
+    layout::dummy_span_test(&mut mem.clone(), DUMMY, end(A), end(B), &mut script);
     assert_eq!(
         script.log,
         vec![("Origins", vec![A, B, rbr_formats::exe_data::u32(IDENTITY_GLOBAL).unwrap()]), ("Group", vec![GROUP])]
@@ -81,7 +86,7 @@ fn dummy_span_test_misses_without_calling_the_group() {
     let mem = dummy_memory();
     // A point span at the origin: lane 0 has |1 - 0| = 1, which is not below 0 + 0.5.
     let mut script = Script { log: vec![], origins: [Vec3::default(); 2] };
-    layout::dummy_span_test(&mut mem.clone(), DUMMY, A, B, &mut script);
+    layout::dummy_span_test(&mut mem.clone(), DUMMY, end(A), end(B), &mut script);
     assert_eq!(script.log.len(), 1);
     assert_eq!(mem.u32(SPAN + 0x5c), 1);
     assert_eq!(mem.u32(POST + 0x5c), 1);
@@ -96,9 +101,9 @@ fn dummy_vf110_answers_present() {
 #[derive(Debug, PartialEq)]
 enum Event {
     Flags,
-    D8([u32; 5]),
+    D8([u32; 3]),
     Vf114(u32),
-    Dc([u32; 5]),
+    Dc([u32; 3]),
 }
 
 /// A scripted entity: the flags object's answer and the slots' answers.
@@ -118,7 +123,7 @@ impl FlagDispatch for D4Script {
         (FLAGS_OBJECT, self.bits)
     }
 
-    fn first_call(&mut self, args: [u32; 5]) -> u32 {
+    fn first_call(&mut self, args: [u32; 3]) -> u32 {
         self.log.push(Event::D8(args));
         self.d8
     }
@@ -128,7 +133,7 @@ impl FlagDispatch for D4Script {
         self.vf114
     }
 
-    fn second_call(&mut self, args: [u32; 5]) -> u32 {
+    fn second_call(&mut self, args: [u32; 3]) -> u32 {
         self.log.push(Event::Dc(args));
         self.dc
     }
@@ -138,13 +143,13 @@ fn script(bits: u8, d8: u32, vf114: u32, dc: u32) -> D4Script {
     D4Script { bits, d8, vf114, dc, log: vec![] }
 }
 
-const ARGS: [u32; 5] = [0x0100_0004, 0x0100_000c, 0x0500_0000, 0x0600_0000, 0x0700_0000];
+const ARGS: [u32; 3] = [0x0500_0000, 0x0600_0000, 0x0700_0000];
 
 #[test]
 fn d4_calls_vf_d8_then_vf114_and_vf_dc_when_both_flags_are_set() {
     let mut s = script(3, 0, 1, 7);
     assert_eq!(slots::dispatch_by_flags(&mut s, ARGS), 7);
-    assert_eq!(s.log, vec![Event::Flags, Event::D8(ARGS), Event::Flags, Event::Vf114(ARGS[2]), Event::Dc(ARGS),]);
+    assert_eq!(s.log, vec![Event::Flags, Event::D8(ARGS), Event::Flags, Event::Vf114(ARGS[0]), Event::Dc(ARGS),]);
 }
 
 #[test]
@@ -158,7 +163,7 @@ fn d4_stops_when_vf_d8_answers_nonzero() {
 fn d4_skips_vf_dc_when_vf114_answers_zero() {
     let mut s = script(2, 0, 0, 7);
     assert_eq!(slots::dispatch_by_flags(&mut s, ARGS), 0);
-    assert_eq!(s.log, vec![Event::Flags, Event::Flags, Event::Vf114(ARGS[2])]);
+    assert_eq!(s.log, vec![Event::Flags, Event::Flags, Event::Vf114(ARGS[0])]);
 }
 
 #[test]

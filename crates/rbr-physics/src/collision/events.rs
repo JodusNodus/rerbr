@@ -155,7 +155,8 @@ pub fn init_full<S: CollisionStore>(
     host: &mut impl EventBodyHost,
     store: &mut S,
     event: u32,
-    [kind, body, payload, tag]: [u32; 4],
+    [kind, body, tag]: [u32; 3],
+    payload: &[u32; 16],
     [point_a, point_b]: [Vec4; 2],
     sp: u32,
 ) -> u32 {

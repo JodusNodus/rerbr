@@ -122,6 +122,12 @@ pub fn cell_link_at(host: &mut impl AllocHost, mem: &mut Mem, grid: u32, x: f32,
 
 /// A cell's new 10x10 link block for `LookupTwin`: the host's allocation (a count word, then 100 links), every link
 /// constructed. Returns the first link.
+/// The same block with its allocation alone, for the lists a step holds (the held records stand for the links'
+/// words): only the host's allocation is made, its address is the block's id. Returns the first link's address.
+pub(super) fn alloc_link_block(host: &mut impl AllocHost) -> u32 {
+    host.allocate(0x644) + 4
+}
+
 pub(super) fn new_link_block(host: &mut impl AllocHost, mem: &mut Mem) -> u32 {
     let allocation = host.allocate(0x644);
     mem.set_u32(allocation, 100);

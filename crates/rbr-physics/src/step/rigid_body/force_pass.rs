@@ -22,7 +22,6 @@ const SRC: u32 = 0x00;
 const DST: u32 = 0x10;
 const LIST_CELL: u32 = 0x30;
 const COUNT_CELL: u32 = 0x34;
-const EVENT: u32 = 0x40;
 /// Bytes below the entry the temporaries take (the host calls' frames start 0x1000 below).
 const TEMPS: u32 = 0x100;
 
@@ -212,16 +211,20 @@ impl ListHost for Calls<'_> {
     /// The damping event as a typed event: the 0x40 payload bytes the particles take. An empty emit leaves
     /// nothing a later read sees (the guard goes 1 then 0): counted only.
     fn emit(&mut self, event: &Event) -> Result<(), HostUnavailable> {
-        let at = self.temp + EVENT;
-        self.mem.set_f32(at, event.weight);
-        self.mem.set_u32(at + 0x4, event.kind);
-        event.aux.store(&mut self.mem, at + 0x10);
-        event.contact.store(&mut self.mem, at + 0x20);
-        event.point.store(&mut self.mem, at + 0x30);
-        crate::step::fill_residue(&mut self.mem, at + 0x8, 1);
-        crate::step::fill_residue(&mut self.mem, at + 0x40, 1);
+        // The record the frame held: the weight and kind, the three vectors at +0x10, +0x20 and +0x30; the rest is
+        // `RESIDUE` (zero).
+        let mut words = [0u32; 16];
+        words[0] = event.weight.to_bits();
+        words[1] = event.kind;
+        for (at, v) in [(4, event.aux), (8, event.contact), (12, event.point)] {
+            words[at..at + 4].copy_from_slice(&[v.x, v.y, v.z, v.w].map(f32::to_bits));
+        }
+        let mut bytes = [0u8; 0x40];
+        for (k, w) in words.iter().enumerate() {
+            bytes[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
+        }
         self.host.ran_direct();
-        self.host.event(StepEvent::Damping(crate::step::events::payload(&self.mem, at)));
+        self.host.event(StepEvent::Damping(bytes));
         Ok(())
     }
 }

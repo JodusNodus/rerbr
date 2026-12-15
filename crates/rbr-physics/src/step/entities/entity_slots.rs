@@ -1,6 +1,6 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
-use crate::collision::grid_copy::ContactEnd;
+use crate::collision::grid_copy::{ContactEnd, FramedGrid};
 use crate::entities::exclusion::{exclusion_test, Excluder, ParentTest};
 use crate::entities::ground;
 use crate::entities::hinge_stops;
@@ -54,9 +54,9 @@ struct DummyCallsAt<'a> {
 }
 
 impl DummyCalls for DummyCallsAt<'_> {
-    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
-        [(a, self.scratch + 0x1c), (b, self.scratch + 0xc)].map(|(this, out)| {
-            let done = crate::step::entities::fetch_x(self.host, &mut self.mem, this, arg, out);
+    fn origins(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2] {
+        [(a, self.scratch + 0x1c), (b, self.scratch + 0xc)].map(|(end, out)| {
+            let done = crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, arg, out);
             Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }
@@ -68,7 +68,14 @@ impl DummyCalls for DummyCallsAt<'_> {
 
 /// `CDummyObject::VfCC` (0x6009b0) on `dummy` entered at `entry` with `(a, b)`: the overlap of the dummy's box with
 /// the span of the two origins. Returns 0 on every path.
-pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
+pub(crate) fn dummy_overlaps_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    dummy: u32,
+    entry: u32,
+    a: ContactEnd,
+    b: ContactEnd,
+) -> u32 {
     let scratch = aligned_frame(host.call_esp(entry)).wrapping_sub(0x3c);
     let mut calls = DummyCallsAt { host, mem: mem.clone(), scratch };
     if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(dummy) {
@@ -111,6 +118,8 @@ struct FlagDispatchAt<'a> {
     host: &'a dyn Host,
     this: u32,
     esp: u32,
+    /// The two grid objects the caller passes (`a` and `c`).
+    pairs: [FramedGrid<'a>; 2],
 }
 
 impl FlagDispatch for FlagDispatchAt<'_> {
@@ -118,8 +127,9 @@ impl FlagDispatch for FlagDispatchAt<'_> {
         self.mem.entity_flags(&self.host.typed().defs.blocks)
     }
 
-    fn first_call(&mut self, args: [u32; 5]) -> u32 {
-        let [a, b, other, _, list] = args;
+    fn first_call(&mut self, args: [u32; 3]) -> u32 {
+        let [other, _, list] = args;
+        let [a, b] = self.pairs;
         crate::step::entities::dispatch::edge_hits(
             self.host,
             &mut self.mem.clone(),
@@ -137,8 +147,9 @@ impl FlagDispatch for FlagDispatchAt<'_> {
         crate::step::entities::dispatch::contact_check(self.host, self.mem, e)
     }
 
-    fn second_call(&mut self, args: [u32; 5]) -> u32 {
-        let [a, b, other, _, list] = args;
+    fn second_call(&mut self, args: [u32; 3]) -> u32 {
+        let [other, _, list] = args;
+        let [a, b] = self.pairs;
         crate::step::entities::dispatch::pair_pass(
             self.host,
             &mut self.mem.clone(),
@@ -153,16 +164,19 @@ impl FlagDispatch for FlagDispatchAt<'_> {
 }
 
 /// `CEntity::E43VfD4` (0x519ae0) on `this` entered at `entry` with its seven arguments: the two gated dispatches on
-/// the entity. `a`..`d` are staged at `entry + 4`..`entry + 0x10` so `a` and `c` can be passed by address.
-pub(crate) fn body_pair_response_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 7]) -> u32 {
+/// the entity. `pairs` are the grid objects the original takes by address as `a` and `c`; `rest` is `(e, f, g)`.
+pub(crate) fn body_pair_response_at(
+    host: &dyn Host,
+    mem: &Mem,
+    this: u32,
+    sp: u32,
+    pairs: [FramedGrid<'_>; 2],
+    rest: [u32; 3],
+) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
-    for (i, word) in args[..4].iter().enumerate() {
-        mem.set_u32(entry + 4 + 4 * i as u32, *word);
-    }
-    let [_, _, _, _, e, f, g] = args;
-    let mut calls = FlagDispatchAt { mem, host, this, esp: entry };
-    slots::dispatch_by_flags(&mut calls, [entry + 4, entry + 0xc, e, f, g])
+    let mut calls = FlagDispatchAt { mem, host, this, esp: entry, pairs };
+    slots::dispatch_by_flags(&mut calls, rest)
 }
 
 /// `CGround::VfE8` on the ground entered at `entry` with `(a, b, record)`.

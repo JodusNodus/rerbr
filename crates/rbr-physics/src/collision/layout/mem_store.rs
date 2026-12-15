@@ -10,7 +10,7 @@ use super::solver::{
 };
 use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WALL_MESH};
 use super::{list, sort, take_grid_flags, Body};
-use crate::collision::brake_wall::{EdgeCross, SegmentHit};
+use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::{ContactRow, RowEvent};
 use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
 use crate::collision::store::{CollisionStore, EntryFrame, EventIds, EventPlane, RayHit, Side, SurfaceRecord};
@@ -36,7 +36,7 @@ impl Mem {
     /// `CCollisionEvent::InitFull`'s words: with `body` (`Some` on the image store), the body word (+0xa0) and
     /// the payload's partner word (+0x98, its word 14) go to the image; without it (the held collision state,
     /// whose pool events' ref words are retired) only the record is kept, by the caller.
-    pub(super) fn init_event_words(&mut self, event: u32, kind: u32, tag: u32, payload: u32, body: Option<u32>) {
+    pub(super) fn init_event_words(&mut self, event: u32, kind: u32, tag: u32, payload: &[u32; 16], body: Option<u32>) {
         for offset in [0x10, 0xc, 0x14] {
             self.set_u32(event + offset, 0);
         }
@@ -57,7 +57,7 @@ impl Mem {
         self.set_u32(event + 0xa4, 0);
         for k in 0..16 {
             if body.is_some() || k != 14 {
-                self.set_u32(event + 0x60 + 4 * k, self.u32(payload + 4 * k));
+                self.set_u32(event + 0x60 + 4 * k, payload[k as usize]);
             }
         }
         if let Some(body) = body {
@@ -370,7 +370,7 @@ impl CollisionStore for Mem {
         (event + EVENT_POINT_BODY, event + 0xd0)
     }
 
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
         self.init_event_words(event, kind, tag, payload, Some(body));
     }
 
@@ -422,14 +422,6 @@ impl CollisionStore for Mem {
     fn store_event_samples(&mut self, event: u32, first: u32, second: u32) {
         self.set_u32(event + 0xa4, first);
         self.set_u32(event + 0xa8, second);
-    }
-
-    fn copy_grid(&mut self, grid: u32, src: u32) {
-        self.copy(grid, src, ColGrid::SIZE);
-    }
-
-    fn grid_blocks(&self, grid: u32) -> (u32, u32) {
-        (grid + 0x40, grid + 0x220)
     }
 
     fn own_list(&self, owner: u32) -> u32 {
@@ -565,19 +557,6 @@ impl CollisionStore for Mem {
 
     fn penetration_emitter(&self) -> u32 {
         self.u32(SIGNAL_MANAGER) + PENETRATION_EMITTER
-    }
-
-    fn store_wall_probe(&mut self, out: u32, hit: &SegmentHit, flags: u32) {
-        self.set_f32(out, hit.normal[0]);
-        self.set_f32(out + 4, hit.normal[1]);
-        self.set_f32(out + 8, 0.0);
-        self.set_f32(out + 0x10, hit.penetration);
-        self.set_f32(out + 0x14, hit.signed_distance);
-        self.set_u32(out + 0x18, flags);
-    }
-
-    fn store_wall_flags(&mut self, out: u32, flags: u32) {
-        self.set_u32(out + 0x18, flags);
     }
 
     fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {

@@ -12,7 +12,6 @@ use crate::rigid_body::impulse::ImpulseArgs;
 use crate::store::Raw;
 
 use super::{on_collision, Callees};
-use crate::collision::store::CollisionStore;
 use crate::step::Host;
 
 /// `E37EvOps::Query4390` on the event with its two rows and the slip gate, as the binding runs it: the two floats
@@ -369,12 +368,10 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
         points: [Vec4; 2],
         data: &[u32; 16],
     ) -> u32 {
-        let payload = layout::make_event_payload(self.s);
-        layout::store_payload(mem.mem_mut(), payload, data);
         self.host.ran_direct();
         let esp = self.host.call_esp(self.s - 0x1c);
         on_collision(self.host, mem.mem_mut(), |s| {
-            layout::init_full(&mut Callees(self.host), s, event, [kind, body_a, payload, 0], points, esp)
+            layout::init_full(&mut Callees(self.host), s, event, [kind, body_a, 0], data, points, esp)
         })
     }
 }
@@ -398,8 +395,21 @@ impl event::AllocEventHost for AllocAt<'_> {
 /// `CCollisionEvent::InitFull` on `event` with `(kind, body, point_a, point_b, payload, tag)`. Eax is the event.
 pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
     let [kind, body, point_a, point_b, payload, tag] = args;
+    let words = std::array::from_fn(|k| mem.u32(payload + 4 * k as u32));
+    init_full_values(host, mem, esp, event, [kind, body, tag], &words, [point_a, point_b].map(|at| Vec4::load(mem, at)))
+}
+
+/// [`init_full_at`] with the 16 payload words and the two points as values.
+pub(crate) fn init_full_values(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    event: u32,
+    [kind, body, tag]: [u32; 3],
+    payload: &[u32; 16],
+    points: [Vec4; 2],
+) -> u32 {
     on_collision(host, mem, |s| {
-        let points = [point_a, point_b].map(|at| s.vec4(at));
-        layout::init_full(&mut Callees(host), s, event, [kind, body, payload, tag], points, esp)
+        layout::init_full(&mut Callees(host), s, event, [kind, body, tag], payload, points, esp)
     })
 }

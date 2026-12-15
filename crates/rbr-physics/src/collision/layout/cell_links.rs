@@ -198,9 +198,9 @@ impl CellLinks {
         }
     }
 
-    /// A link block `LookupTwin` built (its first head): registered with its heads lifted from the image the builder
-    /// just wrote, held from then.
-    pub fn add_block(&self, image: &Mem, block: u32) {
+    /// A link block `LookupTwin` built (its first head): registered with its heads as the constructors leave them
+    /// (zero), held from then; nothing of it is written to the image.
+    pub fn add_block(&self, block: u32) {
         {
             let mut blocks = self.blocks.borrow_mut();
             if let Err(k) = blocks.binary_search(&block) {
@@ -209,7 +209,7 @@ impl CellLinks {
         }
         let mut records = self.records.borrow_mut();
         for head in (0..HEADS).map(|k| block + RECORD * k) {
-            records.insert(head, [0, 4, 8].map(|off| on_image(image, |m| m.u32(head + off))));
+            records.insert(head, [0; 3]);
         }
     }
 

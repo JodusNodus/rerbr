@@ -16,10 +16,10 @@ use super::{with_solids, SLOT_HOOK};
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
-/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1).
-pub(crate) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
+/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1), on the held definitions.
+pub(crate) fn vf85_at(host: &dyn Host, mem: &mut Mem, this: u32) -> u32 {
     host.ran_direct();
-    u32::from(layout::def_flag(mem, this))
+    with_solids(host, mem, |s| u32::from(layout::def_flag(s, this)))
 }
 
 /// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products, on the vectors, the

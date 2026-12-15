@@ -1,7 +1,7 @@
 //! The collision subsystem's store (`crate::store`): the layout's load and store groups. `Mem` implements it in
 //! `layout/mem_store.rs`.
 
-use super::brake_wall::{EdgeCross, SegmentHit};
+use super::brake_wall::EdgeCross;
 use super::contact_solver::pick_material_tag;
 use super::contact_solver::{ContactMaterial, ContactRow, RowEvent};
 use super::face_sweep::{Bounds, Face};
@@ -398,13 +398,6 @@ pub trait CollisionStore: Raw {
     fn penetration_emitter(&self) -> u32 {
         CollisionStore::penetration_emitter(self.mem())
     }
-    /// The probe record at `out`: the normal, penetration, signed distance and flags.
-    fn store_wall_probe(&mut self, out: u32, hit: &SegmentHit, flags: u32) {
-        CollisionStore::store_wall_probe(self.mem_mut(), out, hit, flags)
-    }
-    fn store_wall_flags(&mut self, out: u32, flags: u32) {
-        CollisionStore::store_wall_flags(self.mem_mut(), out, flags)
-    }
     /// The crossing record at `out`: the point, the normal, the offset, the parameter and the wall.
     fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {
         CollisionStore::store_wall_crossing(self.mem_mut(), out, wall, hit)
@@ -548,25 +541,6 @@ pub trait CollisionStore: Raw {
         self.set_u8(grid + 0x688, bytes[0]);
         self.set_u8(grid + 0x689, bytes[1]);
     }
-    /// Makes `grid` a copy of `src`.
-    fn copy_grid(&mut self, grid: u32, src: u32) {
-        CollisionStore::copy_grid(self.mem_mut(), grid, src)
-    }
-    /// The addresses of the grid's two point blocks.
-    fn grid_blocks(&self, grid: u32) -> (u32, u32) {
-        CollisionStore::grid_blocks(self.mem(), grid)
-    }
-    /// The scale the half extent takes.
-    fn grid_half_scale(&self, grid: u32) -> f32 {
-        self.f32(grid + 0x3c)
-    }
-    /// The grid's bounds: low, high, centre and half extent.
-    fn store_grid_bounds(&mut self, grid: u32, low: Vec4, high: Vec4, centre: Vec4, half: Vec4) {
-        low.store(self, grid);
-        high.store(self, grid + 0x10);
-        centre.store(self, grid + 0x20);
-        half.store(self, grid + 0x30);
-    }
 
     // Event creation and the events' calls on their bodies.
     /// A three-lane vector at `at`, and its store (the fourth lane is not written).
@@ -594,7 +568,7 @@ pub trait CollisionStore: Raw {
     /// The full initialization's field writes, in order, before its calls: the links cleared, the handle on the root
     /// identity, the base table, the vectors and ids cleared, the tag, the 16 payload words at `payload`, the body
     /// and the kind in the flags.
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
         CollisionStore::init_event(self.mem_mut(), event, kind, body, tag, payload)
     }
     /// The global event count, one more.

@@ -14,6 +14,17 @@ pub const FLAGS_AT: usize = 0x18;
 pub const LEN: usize = 28;
 
 impl WallHit {
+    /// The hit from its seven words, preserving every word (including the residue at `+0xc`).
+    pub fn from_words(words: &[u32; LEN / 4]) -> Self {
+        Self::from_bytes(&std::array::from_fn(|k| words[k / 4].to_le_bytes()[k % 4]))
+    }
+
+    /// The hit's seven words, in the original's order.
+    pub fn to_words(&self) -> [u32; LEN / 4] {
+        let bytes = self.to_bytes();
+        std::array::from_fn(|k| u32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap()))
+    }
+
     /// The hit from its 28 bytes, preserving every word (including the residue at `+0xc`).
     pub fn from_bytes(bytes: &[u8; LEN]) -> Self {
         let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
