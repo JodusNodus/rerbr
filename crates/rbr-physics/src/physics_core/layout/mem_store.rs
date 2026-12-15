@@ -2,7 +2,7 @@
 //! globals' typed words, `Mem`'s per call or `CoreView`'s held), with the offsets of the rest: the pointers, the body
 //! list's nodes, the collision events, the passenger and the mounted body, on the image.
 
-use super::globals::{physics_global, SIGNAL_MANAGER};
+use super::globals::physics_global;
 use super::mounted_body::Mounted;
 use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG};
 use super::typed::{slot, CoreFields};
@@ -10,7 +10,6 @@ use super::PHYSICS_GLOBAL;
 use crate::car_body::layout::CURRENT_CAR;
 use crate::entities::layout::EntityId;
 use crate::physics_core::contact::advanced_by_contact_step;
-use crate::physics_core::layout::TELEMETRY_GLOBAL;
 use crate::physics_core::math::{BodyMotion, Vec4};
 use crate::physics_core::store::CoreStore;
 use crate::rigid_body::layout::Def;
@@ -223,7 +222,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn telemetry(&self) -> u32 {
-        self.u32(TELEMETRY_GLOBAL)
+        crate::exe_view::telemetry(self)
     }
 
     fn set_step_index(&mut self, step: u32) {
@@ -359,11 +358,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn body_event_signal(&self) -> u32 {
-        self.u32(SIGNAL_MANAGER) + BODY_EVENT_SIGNAL
+        crate::exe_view::signal_manager(self) + BODY_EVENT_SIGNAL
     }
 
     fn body_state_signal(&self) -> u32 {
-        self.u32(SIGNAL_MANAGER) + BODY_STATE_SIGNAL
+        crate::exe_view::signal_manager(self) + BODY_STATE_SIGNAL
     }
 
     fn mounted_position(&self, body: EntityId) -> Vec4 {

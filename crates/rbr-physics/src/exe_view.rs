@@ -3,7 +3,7 @@
 //! run, never written, and none of the typed state's ranges. The image's copy of `.rdata` is retired
 //! ([`retired`]), so a step's read of it through `Mem` panics under the `poison` feature.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -76,4 +76,72 @@ fn words() -> &'static [u32] {
         }
         words
     })
+}
+
+/// The singleton pointers the boot builds and no step writes (the signal manager, the telemetry receiver and the
+/// cell grid), as the boot leaves them. [`Singletons::capture`] takes them at the end of boot, and their image words
+/// are retired with it ([`Singletons::retired`]); a run reads them through [`Scope`] ([`signal_manager`],
+/// [`telemetry`], [`cell_grid`]), the boot's construction, which has no scope yet, through the image.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Singletons {
+    signal_manager: u32,
+    telemetry: u32,
+    cell_grid: u32,
+}
+
+use crate::physics_core::layout::{CELL_GRID_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
+
+impl Singletons {
+    /// The words as `mem` holds them.
+    pub fn capture(mem: &crate::mem::Mem) -> Self {
+        Self {
+            signal_manager: mem.u32(SIGNAL_MANAGER),
+            telemetry: mem.u32(TELEMETRY_GLOBAL),
+            cell_grid: mem.u32(CELL_GRID_GLOBAL),
+        }
+    }
+
+    /// The image words the capture replaces, named.
+    pub fn retired() -> Vec<(Range<u32>, String)> {
+        [(SIGNAL_MANAGER, "signal manager"), (TELEMETRY_GLOBAL, "telemetry global"), (CELL_GRID_GLOBAL, "cell grid")]
+            .into_iter()
+            .map(|(at, name)| (at..at + 4, format!("exe singleton: {name}")))
+            .collect()
+    }
+}
+
+thread_local! {
+    /// The singletons of the run on this thread ([`Scope`]); none while the boot constructs.
+    static RUN: Cell<Option<Singletons>> = const { Cell::new(None) };
+}
+
+/// The singletons of the runs on this thread while it lives, the outer one restored on drop (`None`: the boot's
+/// construction, which reads the image).
+pub struct Scope(Option<Singletons>);
+
+impl Scope {
+    pub fn new(singletons: Option<Singletons>) -> Self {
+        Scope(RUN.replace(singletons))
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        RUN.set(self.0);
+    }
+}
+
+/// The signal manager (`g_signalManager`): the run's capture, else `mem`'s word at boot.
+pub fn signal_manager<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    RUN.get().map_or_else(|| mem.u32(SIGNAL_MANAGER), |run| run.signal_manager)
+}
+
+/// The telemetry receiver (`g_e19Ptr893634`): the run's capture, else `mem`'s word at boot.
+pub fn telemetry<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    RUN.get().map_or_else(|| mem.u32(TELEMETRY_GLOBAL), |run| run.telemetry)
+}
+
+/// The cell grid (`g_8eb794`): the run's capture, else `mem`'s word at boot.
+pub fn cell_grid<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    RUN.get().map_or_else(|| mem.u32(CELL_GRID_GLOBAL), |run| run.cell_grid)
 }

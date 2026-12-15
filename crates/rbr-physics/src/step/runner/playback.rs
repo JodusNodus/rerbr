@@ -15,6 +15,7 @@ use crate::step::{Regs, Return};
 pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, substeps: u32) -> Return {
     let _run = RunGuard::new(&runner.run_depth);
     let _ngp = crate::ngp::layout::address::Scope::new(runner.ngp_base);
+    let _run = crate::exe_view::Scope::new(runner.singletons.get());
     // The runner steps NGP physics only (production entries need NGP): the load's settle steps
     // run on the game's thread, at D3D's control word `0x7f`; the race's steps run on NGP's thread, at `0x27f`
     // (`notes/ngp.md`, "x87 precision").
@@ -140,6 +141,7 @@ impl Playback {
     pub fn assist(&self) {
         let _run = RunGuard::new(&self.runner.run_depth);
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
+        let _run = crate::exe_view::Scope::new(self.runner.singletons.get());
         crate::fpu::set_precision(Precision::Pc53);
         let _typed = HeldTyped::hold(&self.runner);
         let mut mem = self.runner.step_mem();
@@ -154,6 +156,7 @@ impl Playback {
     pub fn emit(&self, control: &[u8; CONTROL_BYTES]) {
         let _run = RunGuard::new(&self.runner.run_depth);
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
+        let _run = crate::exe_view::Scope::new(self.runner.singletons.get());
         self.runner.step_mem().map(self.control_at, control);
         emit(&self.runner, self.regs, self.slot, self.control_at);
         self.runner.held_changed();

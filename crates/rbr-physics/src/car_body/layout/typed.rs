@@ -594,18 +594,6 @@ impl<'a> CarView<'a> {
     /// The held car's word at `at` where the core store reads car words by address (the passenger
     /// object's host pointers): the typed field's, never the image's stale copy.
     fn own_word(&self, at: u32) -> Option<u32> {
-        // The signal manager's and telemetry globals: the boot's constant words, lifted on the defs.
-        if let Some(defs) = self.defs {
-            match at {
-                crate::physics_core::layout::SIGNAL_MANAGER if defs.signal_manager != 0 => {
-                    return Some(defs.signal_manager);
-                }
-                crate::physics_core::layout::TELEMETRY_GLOBAL if defs.telemetry != 0 => {
-                    return Some(defs.telemetry);
-                }
-                _ => {}
-            }
-        }
         let own = self.own?;
         match at.wrapping_sub(own.at) {
             0x8c4 => own.read(own.at, slot::passenger_host),

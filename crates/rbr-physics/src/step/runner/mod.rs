@@ -144,6 +144,9 @@ pub struct Runner {
     captures: Watch,
     /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`crate::ngp::layout::address::Scope`].
     pub ngp_base: u32,
+    /// The singleton pointers captured at the end of boot ([`Runner::set_typed`] outside construction): the runs read
+    /// them through [`crate::exe_view::Scope`], and their image words are retired.
+    pub singletons: Cell<Option<crate::exe_view::Singletons>>,
     /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
     pub models: crate::step::models::Models,
     /// The typed state from the first step on, held across steps: a step runs on it without a lift, [`Runner::image`]
@@ -209,6 +212,7 @@ impl Runner {
             models: crate::step::models::Models::default(),
             captures: Watch::default(),
             ngp_base: 0,
+            singletons: Cell::new(None),
             held: RefCell::default(),
             stale: Cell::new(false),
             constructing: Cell::new(false),
@@ -245,16 +249,23 @@ impl Runner {
             // from the end of boot — while constructing, the image is still being built and may be written.
             let mut owned = typed.owned();
             owned.extend(crate::exe_view::retired());
+            if !self.constructing.get() {
+                owned.extend(crate::exe_view::Singletons::retired());
+            }
             self.gate.hold(&owned);
             if !self.constructing.get() {
                 let mut retired = typed.retired();
                 retired.extend(crate::exe_view::retired());
+                retired.extend(crate::exe_view::Singletons::retired());
                 self.gate.retire(&retired);
             }
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
             poisoned.watch_writes(typed.watched());
             *self.poisoned.borrow_mut() = Some(poisoned);
+        }
+        if !self.constructing.get() {
+            self.singletons.set(Some(crate::exe_view::Singletons::capture(&self.raw)));
         }
         #[cfg(feature = "image-survey")]
         if !self.constructing.get() {
@@ -570,6 +581,8 @@ impl Runner {
     pub fn enter(&self, addr: u32, mut regs: Regs) -> Return {
         let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
             .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
+        let _run =
+            (self.run_depth.load(Ordering::Relaxed) == 0).then(|| crate::exe_view::Scope::new(self.singletons.get()));
         let _run = RunGuard::new(&self.run_depth);
         self.entered.set(self.entered.get() + 1);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
