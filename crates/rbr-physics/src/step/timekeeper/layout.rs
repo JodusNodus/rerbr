@@ -17,7 +17,7 @@ const SAMPLED: u32 = 0x8;
 const STILL: u32 = 0xc;
 
 /// The card: the start and finish distances (`m_f30`, `m_f48`), the split count (+0x10) and passed count (+0x14), `cur`
-/// and `last` (`m_f1c`), `flag20`, the hold (`i24`), the origin (`d38`) and its flag (`flag40`), the finish time (`d50`)
+/// and `last` (`m_f1c`), the flag20 word, the hold (`i24`), the origin (`d38`) and its flag (`flag40`), the finish time (`d50`)
 /// and its flag (`flag58`). The splits are 0x18-byte entries from +0x60: distance (+0), time (+8) and its set flag (+0x10).
 const START: u32 = 0x30;
 const FINISH: u32 = 0x48;
@@ -25,7 +25,6 @@ const COUNT: u32 = 0x10;
 const PASSED: u32 = 0x14;
 const CUR: u32 = 0x18;
 const LAST: u32 = 0x1c;
-const FLAG20: u32 = 0x20;
 const HOLD: u32 = 0x24;
 const ORIGIN: u32 = 0x38;
 const STARTED: u32 = 0x40;

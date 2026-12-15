@@ -128,10 +128,7 @@ mod tests {
     fn record_that_check_starts_emits_the_start() {
         // Before the start (origin 43200, clock 43185): the distance is past the start line, so Check's second branch.
         let mut mem = world(43200.0, 43185.0, 0.0);
-        let host = Calls {
-            keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)),
-            ..Default::default()
-        };
+        let host = Calls { keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)), ..Default::default() };
         record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x3c);
         host.keeper.borrow().as_ref().expect("lifted").lower(&mut mem);
         assert_eq!(mem.u32(0x1040), 1, "started");

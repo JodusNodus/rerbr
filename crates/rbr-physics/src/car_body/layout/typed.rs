@@ -634,8 +634,7 @@ impl CarFields for CarView<'_> {
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
-        self.link_targets
-            .map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
+        self.link_targets.map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
     }
 
     fn time_card_words(&self, keeper: u32) -> (f64, Option<f64>) {

@@ -461,8 +461,7 @@ impl SolidWords for SolidView<'_> {
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
-        self.link_targets
-            .map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
+        self.link_targets.map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
     }
 
     fn set_link_target_word(&mut self, at: u32, value: u32) -> bool {
