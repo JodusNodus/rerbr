@@ -70,8 +70,8 @@ pub(crate) fn grid_byte_at(host: &dyn Host, mem: &Mem, grid: u32, at: u32) -> u8
 }
 
 /// The grid of the body `body` (its `+0x64` word), as the entity table holds it: a call's `Vf118` without its count.
-pub(crate) fn body_grid_of(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
-    host.typed().entities.grid_at(body).unwrap_or_else(|| crate::collision::layout::Body::new(body).grid(mem))
+pub(crate) fn body_grid_of(host: &dyn Host, _mem: &Mem, body: u32) -> u32 {
+    host.typed().entities.grid_at(body).unwrap_or_else(|| panic!("body {body:#x}'s grid held in the entity table"))
 }
 
 /// [`on_collision`] for a call on the grid at `grid` (and `src`), whose held words are only a car grid's: the image's

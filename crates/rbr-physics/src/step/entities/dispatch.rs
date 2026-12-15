@@ -241,7 +241,7 @@ pub fn has_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_at(host, mem, entity) {
         Kind::Body(_) => {
-            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            let grid = crate::step::collision::body_grid_of(host, mem, entity);
             (grid != 0) as u32
         }
         kind => panic!("slot 0x10c (has grid) on {kind:?} at {entity:#x}"),
@@ -271,7 +271,7 @@ pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_at(host, mem, entity) {
         Kind::Body(_) => {
-            host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem))
+            crate::step::collision::body_grid_of(host, mem, entity)
         }
         Kind::World(_) => zero_hook(),
     }
@@ -283,7 +283,7 @@ pub fn contact_check(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_at(host, mem, entity) {
         Kind::Body(_) => {
-            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
+            let grid = crate::step::collision::body_grid_of(host, mem, entity);
             (grid != 0) as u32
         }
         Kind::World(World::Ground) => crate::entities::ground::present() as u32,
