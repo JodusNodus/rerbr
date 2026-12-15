@@ -150,8 +150,6 @@ pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
 /// emit reused for its payload.
 const BUF: u32 = 0x80;
 
-/// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
-
 /// The step holds the car's drive for `Vf6cx`'s callees.
 const HELD: &str = "the car step holds the car's drive";
 

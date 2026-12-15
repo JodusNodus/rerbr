@@ -239,7 +239,11 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
 pub(crate) fn refresh_solid_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
     host.ran_direct();
     let state = wheel + layout::STATE;
-    assert_eq!(crate::exe_view::slot(mem.u32(state), 0x44), rigid_body::VF17X, "the wheel state's slot 17 is not Vf17x");
+    assert_eq!(
+        crate::exe_view::slot(mem.u32(state), 0x44),
+        rigid_body::VF17X,
+        "the wheel state's slot 17 is not Vf17x"
+    );
     let mut ctx = Ctx { mem: mem.clone(), host };
     let mut calls = Dispatch { ctx: &mut ctx };
     layout::refresh_solid(&mut calls, wheel).expect("a rigid-body port is unavailable")
