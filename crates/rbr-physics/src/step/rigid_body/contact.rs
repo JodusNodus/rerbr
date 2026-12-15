@@ -102,7 +102,7 @@ impl ContactHost for ContactCalls<'_> {
 
     /// The offset's lanes x, y, z go to `frame + 0x30` (its lane w is the stack's, as the original's).
     fn sample_hook(&mut self, h: &SampleHook) -> Result<(), HostUnavailable> {
-        let hook = self.mem.u32(self.this + 0x3cc);
+        let hook = super::solid_word(self.host, &self.mem, self.this + 0x3cc);
         let target = layout::vtable_target(&self.mem, hook, SLOT_SAMPLE_HOOK);
         // The hook's eighth word (the offset's address) is never read by the damage handler's slots.
         let at = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
@@ -160,7 +160,7 @@ pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args
 /// `CSolid::E43Vf70` (0x529340, slot 28) on `this` with `pp`, then the flush under `E43Vf74`'s gate.
 pub(crate) fn e43vf70_at(host: &dyn Host, mem: &mut Mem, this: u32, force: Vec4) -> u32 {
     host.ran_direct();
-    let (app, flags) = (mem.u32(APP), flush_gate(mem));
+    let (app, flags) = (mem.u32(APP), flush_gate(host, mem));
     let mut body = with_solids(host, mem, |s| s.body(this));
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
     accumulate_force(&mut body, force, flags, &mut flush).expect("an original callee is unavailable");

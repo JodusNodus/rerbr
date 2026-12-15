@@ -122,8 +122,15 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
     let count = usize::from(grid.count);
     assert!(count <= GRID_BOXES, "FetchY boxes {count} exceed the caller's tables");
     let mut unread = [Vec4::default(); GRID_BOXES];
-    let mut frames =
-        HeldFrames { mem, esp: 0, walk_depth: WALK_CALL, entities: held_entities(host), out: 0..0, on_held: false };
+    let mut frames = HeldFrames {
+        mem,
+        esp: 0,
+        walk_depth: WALK_CALL,
+        entities: held_entities(host),
+        out: 0..0,
+        on_held: false,
+        drag_flags: host.typed().core.drag_flags(),
+    };
     assert!(
         carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
         "the FetchY grid walk backs out at node {:#x} to {:#x}",
@@ -149,6 +156,8 @@ struct HeldFrames<'a> {
     out: Range<u32>,
     /// Whether the carry read a held solid's pose words (as `not_kept_on_held`).
     on_held: bool,
+    /// The physics object's drag gate word (the passage's gate reads it).
+    drag_flags: u32,
 }
 
 impl HeldFrames<'_> {
@@ -157,7 +166,7 @@ impl HeldFrames<'_> {
     }
 
     fn view(&mut self) -> SolidView<'_> {
-        SolidView::new(self.mem, &self.entities)
+        SolidView::new(self.mem, &self.entities).with_drag_flags(Some(self.drag_flags))
     }
 }
 
@@ -232,6 +241,7 @@ fn carried(
         entities: held_entities(host),
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
+        drag_flags: host.typed().core.drag_flags(),
     };
     assert!(
         carry(&mut frames, route, receiver, o2, out_at, &mut out[..rows.len()]),

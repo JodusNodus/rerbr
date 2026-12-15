@@ -78,6 +78,12 @@ pub trait SolidWords: Raw {
     fn held(&self, _this: u32) -> Option<&HeldSolid> {
         None
     }
+    /// The drag gate's word (`CPhysics+0x38`): the held core's where the store holds it, else the image's.
+    #[inline]
+    fn drag_flags(&self) -> u32 {
+        let mem = self.mem();
+        mem.u32(mem.u32(crate::car_body::layout::WORLD) + 0x38)
+    }
     /// The car's sort key at `this` where the store holds the car (the +0x30 word's one home);
     /// `None` elsewhere (the image's word stands).
     #[inline]

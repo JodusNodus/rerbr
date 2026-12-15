@@ -86,12 +86,10 @@ struct EdgeDirect<'a> {
 impl EdgeHost for EdgeDirect<'_> {
     fn edge_edge(&mut self, grid: &mut GridCopy, start: Vec4, end: Vec3) -> Option<EdgeHit> {
         self.host.ran_direct();
-        crate::collision::grid_edge::edge_edge_copy(&self.mem, grid, start, end).map(|h| EdgeHit {
-            point: h.point,
-            dist: h.distance,
-            normal: h.normal,
-            hit_word: h.material,
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::grid_edge::edge_edge_copy(&*s, grid, start, end)
         })
+        .map(|h| EdgeHit { point: h.point, dist: h.distance, normal: h.normal, hit_word: h.material })
     }
 }
 

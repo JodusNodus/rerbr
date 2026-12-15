@@ -185,7 +185,9 @@ impl GridContactHost for VfD0Calls<'_> {
 
     fn edge_edge(&mut self, grid: &mut GridCopy, from: Vec4, to: Vec3) -> Option<EdgeEdgeHit> {
         self.host.ran_direct();
-        crate::collision::grid_edge::edge_edge_copy(&self.mem, grid, from, to)
+        super::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::grid_edge::edge_edge_copy(&*s, grid, from, to)
+        })
     }
 
     fn normalize(&mut self, vector: Vec4) -> Vec4 {

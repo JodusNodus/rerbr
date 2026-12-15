@@ -3,7 +3,7 @@
 use super::contacts::{HOOK, RING_TAIL};
 use super::mem_store::{quat, set_vec4, vec4, SolidWords};
 use super::rest::{ACTIVE, VERY_SOFT};
-use super::{HeldSolid, Solid};
+use super::{HeldSolid, Solid, HINGED_OWN};
 use super::{
     ACCEL_ANGULAR_EST, ACCEL_ANGULAR_FILT, ACCEL_LINEAR_EST, ACCEL_LINEAR_FILT, ANGULAR_ACCEL, ANGULAR_VELOCITY,
     DEF_ANGULAR_SLEEP_VELOCITY, DEF_INVERSE_MASS, DEF_LINEAR_SLEEP_VELOCITY, DEF_LOCAL_INVERSE_INERTIA, DEF_SLEEPABLE,
@@ -230,7 +230,7 @@ impl Body {
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
             state_owner: w.sort_key_word(this).unwrap_or_else(|| {
-                if std::ptr::eq(s.own_fields(), <crate::entities::layout::Hinged as crate::store::Object>::FIELDS) {
+                if std::ptr::eq(s.own_fields(), HINGED_OWN.fields) {
                     w.word(this + 0x30)
                 } else {
                     w.mem().u32(this + 0x30)
@@ -328,16 +328,20 @@ impl Body {
         s.set(Solid::accel_angular_filt, vec(self.accel_angular_filt));
         s.set(Solid::force, vec(self.force));
         s.set(Solid::very_soft, self.very_soft);
+        s.set(Solid::dirty, self.tweak_a_dirty);
     }
 
     /// [`Body::write_words`]' other words, on the image.
     fn store_unheld<W: SolidWords + ?Sized>(&self, w: &mut W, this: u32) {
-        w.set_word(this + 0x178, self.sampled_dirty);
-        w.set_word(this + 0x30, self.state_owner);
-        w.set_word(this + 0x1D8, self.tweak_a_dirty);
-        w.set_word(this + 0x1E8, self.tweak_b_dirty);
+        w.mem_mut().set_u32(this + 0x178, self.sampled_dirty);
+        if std::ptr::eq(w.held(this).expect("a held solid").own_fields(), HINGED_OWN.fields) {
+            w.set_word(this + 0x30, self.state_owner);
+        } else {
+            w.mem_mut().set_u32(this + 0x30, self.state_owner);
+        }
+        w.mem_mut().set_u32(this + 0x1E8, self.tweak_b_dirty);
         w.set_word(this + HOOK, self.hook);
-        w.set_word(this + RING_TAIL, self.ring_tail);
+        w.mem_mut().set_u32(this + RING_TAIL, self.ring_tail);
     }
 
     fn write_words<W: SolidWords + ?Sized>(&self, w: &mut W, this: u32) {

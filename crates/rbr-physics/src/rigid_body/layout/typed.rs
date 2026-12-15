@@ -350,12 +350,13 @@ pub struct SolidView<'a> {
     defs: Option<&'a DefBlocks>,
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
+    drag_flags: Option<u32>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None, car: None, link_targets: None }
+        SolidView { mem, entities, defs: None, car: None, link_targets: None, drag_flags: None }
     }
 
     /// The view with the step's held definitions.
@@ -371,6 +372,11 @@ impl<'a> SolidView<'a> {
     /// The view with the hinge link targets held too (the detach's cleared words).
     pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
         SolidView { link_targets, ..self }
+    }
+
+    /// The view with the physics object's drag gate word held.
+    pub fn with_drag_flags(self, drag_flags: Option<u32>) -> Self {
+        SolidView { drag_flags, ..self }
     }
 
     /// The car's typed state, where given.
@@ -470,6 +476,10 @@ impl SolidWords for SolidView<'_> {
             }
             None => self.entities.set_word(self.mem, at, value),
         }
+    }
+
+    fn drag_flags(&self) -> u32 {
+        self.drag_flags.unwrap_or_else(|| self.mem.u32(self.mem.u32(crate::car_body::layout::WORLD) + 0x38))
     }
 
     fn sort_key_word(&self, this: u32) -> Option<u32> {

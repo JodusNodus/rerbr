@@ -215,6 +215,11 @@ impl Core {
         self.state.get().state.elapsed
     }
 
+    /// The drag gate's word (`CPhysics+0x38`).
+    pub fn drag_flags(&self) -> u32 {
+        self.state.get().physics.drag_flags
+    }
+
     /// The address of the object `part`.
     fn base(&self, part: Part) -> u32 {
         match part {
@@ -408,7 +413,7 @@ impl SolidWords for CoreView<'_> {
 impl CoreFields for CoreView<'_> {
     #[inline]
     fn body_def(&self, body: u32) -> u32 {
-        self.car.and_then(|c| c.body_def(body)).unwrap_or_else(|| self.u32(body + 0x34))
+        self.car.and_then(|c| c.body_def(body)).unwrap_or_else(|| SolidWords::word(self, body + 0x34))
     }
 
     #[inline]

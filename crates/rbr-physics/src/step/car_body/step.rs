@@ -150,7 +150,6 @@ const BUF: u32 = 0x80;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-const TIMEKEEPER: u32 = 0x40;
 
 impl Car<'_> {
     /// Writes the bytes at `at`.
@@ -285,14 +284,14 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     /// `CTimeKeeper::Record` (0x4a0540) on the keeper with `f8` and the timer: the card's update and the checkpoint
     /// emit, its payload in the brake-wall buffer (free by now).
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
-        let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
+        let keeper = mem.timer_gap_args().0;
         self.host.ran_direct();
         crate::step::timekeeper::record_in(self.host, &mut self.mem, keeper, f8, timer, self.scratch + BUF);
     }
 
     /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
     fn timekeeper_update(&mut self, mem: &mut S) -> u32 {
-        let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
+        let keeper = mem.timer_gap_args().0;
         self.host.ran_direct();
         crate::step::timekeeper::update_in(self.host, &mut self.mem, keeper)
     }
@@ -510,7 +509,9 @@ impl RetireCheckCalls for Car<'_> {
 
     fn damage_test(&mut self, obj: u32) -> u32 {
         self.host.ran_direct();
-        car::damage::drivable(&self.mem, obj) as u32
+        let typed = self.host.typed();
+        let damage = typed.damage_options.borrow();
+        car::damage::drivable_with(obj, |at| damage.word(at).unwrap_or_else(|| self.mem.u32(at))) as u32
     }
 
     fn drive_test(&mut self, obj: u32) -> u32 {

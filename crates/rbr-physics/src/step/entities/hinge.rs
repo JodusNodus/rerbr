@@ -119,7 +119,9 @@ impl SlipCalls for SlipHost<'_> {
     }
 
     fn car_speed(&self, state: u32) -> f32 {
-        layout::car_speed(&self.mem, state)
+        let car = state.wrapping_sub(crate::car_body::layout::STATE);
+        let held = self.host.typed().car.own.read(car, crate::car_body::layout::slot::speed_pre);
+        held.unwrap_or_else(|| layout::car_speed(&self.mem, state))
     }
 }
 
