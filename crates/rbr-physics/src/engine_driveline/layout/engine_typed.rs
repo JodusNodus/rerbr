@@ -86,11 +86,25 @@ crate::object! {
     }
 }
 
-/// The engine's typed state: its own words and its state's.
+/// The engine's typed state: its own words and its state's, and the roll table `SimD870` keeps in the exe's data (one
+/// float's bits per slot).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineTyped {
     pub own: EngineObj,
     pub state: EngineStateObj,
+    pub roll: [u32; 4],
+}
+
+/// The roll table's words as the image holds them.
+pub fn roll_table_of(mem: &Mem) -> [u32; 4] {
+    std::array::from_fn(|k| mem.u32(super::ROLL_TABLE + 4 * k as u32))
+}
+
+/// The roll table's index at the aligned address `at`.
+#[inline(always)]
+fn roll_slot(at: u32) -> Option<usize> {
+    let off = at.wrapping_sub(super::ROLL_TABLE);
+    (off < 16).then_some((off / 4) as usize)
 }
 
 /// `obj`'s owned words at `base + offset`, in table order, through the same `word_of` the view reads (the one
@@ -108,8 +122,7 @@ pub struct DamageOptions {
     words: [u32; 30],
     /// The drive's damage block (`DriveObjects::damage`, the handler's at its `+0x3a18`): the diff
     /// enables the handler's `fail_differential` clears, the released word and the `DriveDamage`
-    /// fields, held beside the engine block. The gear scales (`+0x48..+0x70`) are not held here (the
-    /// drive view's word path reads them).
+    /// fields, held beside the engine block. The gear scales (`+0x48..+0x70`) are held with it.
     drive_base: u32,
     drive_words: [u32; 37],
     /// The RNG seed storage the block's first word points at (the handler's `DAMAGE_SEED` word, stepped
@@ -162,15 +175,12 @@ impl DamageOptions {
             .then(|| self.words[(off / 4) as usize])
     }
 
-    /// The drive block's word at `at`, where it holds it (the gear scales' range is not held).
+    /// The drive block's word at `at`, where it holds it.
     #[inline]
     fn drive_word(&self, at: u32) -> Option<u32> {
         let off = at.wrapping_sub(self.drive_base);
-        (self.drive_base != 0
-            && (off as usize) < self.drive_words.len() * 4
-            && off.is_multiple_of(4)
-            && !(0x48..0x70).contains(&off))
-        .then(|| self.drive_words[(off / 4) as usize])
+        (self.drive_base != 0 && (off as usize) < self.drive_words.len() * 4 && off.is_multiple_of(4))
+            .then(|| self.drive_words[(off / 4) as usize])
     }
 
     /// Writes the aligned word at `at`; false where the block does not hold it.
@@ -181,11 +191,7 @@ impl DamageOptions {
             return true;
         }
         let doff = at.wrapping_sub(self.drive_base);
-        if self.drive_base != 0
-            && (doff as usize) < self.drive_words.len() * 4
-            && doff.is_multiple_of(4)
-            && !(0x48..0x70).contains(&doff)
-        {
+        if self.drive_base != 0 && (doff as usize) < self.drive_words.len() * 4 && doff.is_multiple_of(4) {
             self.drive_words[(doff / 4) as usize] = value;
             return true;
         }
@@ -199,7 +205,7 @@ impl DamageOptions {
     }
 
     /// The blocks' byte ranges, named: retired from the image and held by the gate from the end of
-    /// boot (the drive block's gear-scale range is not retired: the drive view's word path reads it).
+    /// boot.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = Vec::new();
         if self.base != 0 {
@@ -209,8 +215,7 @@ impl DamageOptions {
             retired.push((self.seed_at..self.seed_at + 4, "damage seed".to_string()));
         }
         if self.drive_base != 0 {
-            retired.push((self.drive_base..self.drive_base + 0x48, "drive damage".to_string()));
-            retired.push((self.drive_base + 0x70..self.drive_base + 0x94, "drive damage".to_string()));
+            retired.push((self.drive_base..self.drive_base + 0x94, "drive damage".to_string()));
         }
         retired
     }
@@ -260,7 +265,11 @@ impl EngineImage {
 
     /// The engine's typed state, read from the image.
     pub fn lift(&self, mem: &Mem) -> EngineTyped {
-        EngineTyped { own: EngineObj::lift(mem, self.engine), state: EngineStateObj::lift(mem, self.state) }
+        EngineTyped {
+            own: EngineObj::lift(mem, self.engine),
+            state: EngineStateObj::lift(mem, self.state),
+            roll: roll_table_of(mem),
+        }
     }
 
     /// Every owned word of `e` at its image address, in the tables' order ([`CarEngine::image_words`]).
@@ -275,12 +284,17 @@ impl EngineImage {
     pub fn lower(&self, e: &EngineTyped, mem: &mut Mem) {
         e.own.lower(mem, self.engine);
         e.state.lower(mem, self.state);
+        for (k, word) in e.roll.into_iter().enumerate() {
+            mem.set_u32(super::ROLL_TABLE + 4 * k as u32, word);
+        }
     }
 
     /// The owned byte ranges with their names.
     pub fn owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         let own = EngineObj::owned(self.engine).map(|r| (r, "engine".to_string()));
+        let roll = super::ROLL_TABLE..super::ROLL_TABLE + 16;
         own.chain(EngineStateObj::owned(self.state).map(|r| (r, "engine state".to_string())))
+            .chain(std::iter::once((roll, "engine roll table".to_string())))
     }
 
     /// The engine's tables at their addresses, for the twin's compare.
@@ -303,7 +317,7 @@ impl EngineImage {
         } else if state < EngineStateObj::SIZE {
             typed.borrow().state.word_of(state)
         } else {
-            None
+            roll_slot(at).map(|k| typed.borrow().roll[k])
         }
     }
 
@@ -315,6 +329,9 @@ impl EngineImage {
             typed.borrow_mut().own.set_word_of(own, value)
         } else if state < EngineStateObj::SIZE {
             typed.borrow_mut().state.set_word_of(state, value)
+        } else if let Some(k) = roll_slot(at) {
+            typed.borrow_mut().roll[k] = value;
+            true
         } else {
             false
         }
@@ -332,7 +349,7 @@ pub struct CarEngine {
 impl CarEngine {
     /// The engine constructor's state. `UpdateMrr`'s engine call is a no-op; NGP updates the gas and coolant
     /// terms on these values when it initialises the car. Reads only the state pointer.
-    pub fn new_at_boot(image: EngineImage) -> Self {
+    pub fn new_at_boot(image: EngineImage, roll: [u32; 4]) -> Self {
         let mut air =
             crate::spring_damper::UpdateTerms { scale: 0.0, numerator: 293.15, denominator: 110_300.0, response: 0.03 };
         crate::spring_damper::solve_scale(&mut air, 287.0);
@@ -359,7 +376,7 @@ impl CarEngine {
             abs_value: Lane { dirty: 1, value: 0.0 },
             ..Default::default()
         };
-        CarEngine { image, typed: RefCell::new(EngineTyped { own: EngineObj::default(), state }) }
+        CarEngine { image, typed: RefCell::new(EngineTyped { own: EngineObj::default(), state, roll }) }
     }
 
     /// The engine of the car at `car`, lifted from the image.
@@ -567,23 +584,29 @@ mod tests {
         assert!(held.set_word(SEED_AT, 78));
         assert_eq!(held.word(OPTIONS + 0x74), Some(3));
         assert_eq!(held.word(SEED_AT), Some(78));
-        // The drive block: enables and fields held, the gear scales' range not.
+        // The drive block: enables, fields and the gear scales held.
         mem.set_u32(SEED_AT + 0x1000 + 4, 1);
         mem.set_u32(SEED_AT + 0x1000 + 0x80, 1);
         let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
         assert_eq!(held.word(SEED_AT + 0x1000 + 4), Some(1));
         assert_eq!(held.word(SEED_AT + 0x1000 + 0x80), Some(1));
-        assert_eq!(held.word(SEED_AT + 0x1000 + 0x48), None);
+        assert_eq!(held.word(SEED_AT + 0x1000 + 0x48), Some(0));
+        assert_eq!(held.word(SEED_AT + 0x1000 + 0x94), None);
         assert!(held.set_word(SEED_AT + 0x1000 + 0xc, 0));
         assert_eq!(held.word(SEED_AT + 0x1000 + 0xc), Some(0));
-        assert!(!held.set_word(SEED_AT + 0x1000 + 0x48, 0));
+        assert!(held.set_word(SEED_AT + 0x1000 + 0x48, 5));
+        assert_eq!(held.word(SEED_AT + 0x1000 + 0x48), Some(5));
     }
 
     #[test]
     fn tables_are_ordered_and_fit_and_hold_whole_words() {
         check_table::<EngineObj>();
         check_table::<EngineStateObj>();
-        let e = EngineTyped { own: EngineObj::lift(&image(0), ENGINE), state: EngineStateObj::lift(&image(0), STATE) };
+        let e = EngineTyped {
+            own: EngineObj::lift(&image(0), ENGINE),
+            state: EngineStateObj::lift(&image(0), STATE),
+            roll: [0; 4],
+        };
         for (base, fields) in [(ENGINE, EngineObj::FIELDS), (STATE, EngineStateObj::FIELDS)] {
             for f in fields {
                 assert!(f.at % 4 == 0 && f.len % 4 == 0, "{}", f.name);
