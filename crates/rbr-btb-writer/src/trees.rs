@@ -1126,7 +1126,7 @@ mod tests {
     }
 
     /// Writes three trees of two models (`a` with a mesh, `b` cards only) with `go`; the `objectlist.ini`, the materials and
-    /// an FNV-1a of both archives.
+    /// an FNV-1a of both archives' entries.
     fn written(name: &str, go: impl FnOnce(&[Placed], &Corridor, Output) -> Written) -> (String, String, u64, Written) {
         let dir = std::env::temp_dir().join(format!("rbr-trees-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1144,10 +1144,18 @@ mod tests {
         );
         let ini = objects.finish().unwrap();
         bank.finish().unwrap();
-        let hash = ["Objects.zip", "Textures.zip"]
-            .iter()
-            .flat_map(|f| std::fs::read(dir.join(f)).unwrap())
-            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+        // The entries' names and bytes, whatever the archives' compression.
+        let mut bytes = Vec::new();
+        for f in ["Objects.zip", "Textures.zip"] {
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(dir.join(f)).unwrap()).unwrap();
+            for k in 0..archive.len() {
+                let mut entry = archive.by_index(k).unwrap();
+                bytes.extend(entry.name().unwrap().as_bytes());
+                std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+            }
+        }
+        let hash =
+            bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
         std::fs::remove_dir_all(&dir).ok();
         (ini, sections, hash, result)
     }
@@ -1181,8 +1189,9 @@ mod tests {
         assert_eq!(plain.2, PINNED_PLAIN_HASH);
     }
 
-    /// The hash of [`the_converters_path_is_the_ranged_path_and_its_output_is_pinned`], from the base commit.
-    const PINNED_PLAIN_HASH: u64 = 4_065_378_519_170_572_879;
+    /// The hash of [`the_converters_path_is_the_ranged_path_and_its_output_is_pinned`], over the archives' entries: taken
+    /// when the archives became deflated (2026-12-15), whose stored archives still hashed as the base commit's.
+    const PINNED_PLAIN_HASH: u64 = 13_510_218_678_959_960_629;
 
     #[test]
     fn a_banded_tree_is_mesh_reduced_mesh_then_two_cards_and_a_cards_only_tree_is_cards_throughout() {

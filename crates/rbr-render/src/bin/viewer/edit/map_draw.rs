@@ -103,9 +103,9 @@ impl Canvas {
                 continue;
             }
             if let Some(glyph) = glyph(c) {
-                for row in 0..7 {
+                for (row, bits) in glyph.iter().enumerate() {
                     for col in 0..5 {
-                        if glyph[row] >> (4 - col) & 1 == 1 {
+                        if bits >> (4 - col) & 1 == 1 {
                             for dy in 0..s {
                                 for dx in 0..s {
                                     self.set(cx + col as i64 * s + dx, y.round() as i64 + row as i64 * s + dy, colour);
@@ -174,50 +174,6 @@ fn glyph(c: char) -> Option<[u8; 7]> {
         ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
         _ => return None,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_marks_its_pixels_and_a_disc_its_neighbourhood() {
-        let mut cv = Canvas::new(20, 20, vec![0; 20 * 20 * 3]);
-        cv.line(2.0, 2.0, 17.0, 2.0, WHITE, 1.0);
-        assert_eq!(&cv.rgb[(2 * 20 + 9) * 3..][..3], WHITE);
-        assert_eq!(&cv.rgb[(5 * 20 + 9) * 3..][..3], BLACK);
-        cv.disc(10.0, 10.0, 2.0, WHITE);
-        assert_eq!(&cv.rgb[(10 * 20 + 10) * 3..][..3], WHITE);
-        assert_eq!(&cv.rgb[(10 * 20 + 13) * 3..][..3], BLACK);
-    }
-
-    #[test]
-    fn text_marks_pixels_and_reports_its_width() {
-        let mut cv = Canvas::new(60, 20, vec![0; 60 * 20 * 3]);
-        cv.text(2.0, 2.0, "N 100 M", WHITE, 1);
-        // The N's left leg and the first 1's bar.
-        assert_eq!(&cv.rgb[(2 * 60 + 2) * 3..][..3], WHITE);
-        assert!(cv.rgb.iter().any(|&b| b == 255));
-        assert_eq!(Canvas::text_width("N 100 M", 1), 7.0 * 6.0);
-        // Lowercase is drawn uppercase: `n` and `N` mark the same pixels.
-        let (mut lower, mut upper) =
-            (Canvas::new(20, 20, vec![0; 20 * 20 * 3]), Canvas::new(20, 20, vec![0; 20 * 20 * 3]));
-        lower.text(2.0, 2.0, "n", WHITE, 1);
-        upper.text(2.0, 2.0, "N", WHITE, 1);
-        assert_eq!(lower.rgb, upper.rgb);
-    }
-
-    #[test]
-    fn every_glyph_is_five_wide_and_seven_high() {
-        for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-+/;()".chars() {
-            if c == ';' {
-                assert!(glyph(c).is_none());
-                continue;
-            }
-            let g = glyph(c).expect(&format!("{c}"));
-            assert!(g.iter().all(|&r| r < 32), "{c}");
-        }
-    }
 }
 
 use std::collections::HashMap;
@@ -585,4 +541,48 @@ pub fn draw_edits(
         n += 1;
     }
     count("edits", n);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_marks_its_pixels_and_a_disc_its_neighbourhood() {
+        let mut cv = Canvas::new(20, 20, vec![0; 20 * 20 * 3]);
+        cv.line(2.0, 2.0, 17.0, 2.0, WHITE, 1.0);
+        assert_eq!(&cv.rgb[(2 * 20 + 9) * 3..][..3], WHITE);
+        assert_eq!(&cv.rgb[(5 * 20 + 9) * 3..][..3], BLACK);
+        cv.disc(10.0, 10.0, 2.0, WHITE);
+        assert_eq!(&cv.rgb[(10 * 20 + 10) * 3..][..3], WHITE);
+        assert_eq!(&cv.rgb[(10 * 20 + 13) * 3..][..3], BLACK);
+    }
+
+    #[test]
+    fn text_marks_pixels_and_reports_its_width() {
+        let mut cv = Canvas::new(60, 20, vec![0; 60 * 20 * 3]);
+        cv.text(2.0, 2.0, "N 100 M", WHITE, 1);
+        // The N's left leg and the first 1's bar.
+        assert_eq!(&cv.rgb[(2 * 60 + 2) * 3..][..3], WHITE);
+        assert!(cv.rgb.contains(&255));
+        assert_eq!(Canvas::text_width("N 100 M", 1), 7.0 * 6.0);
+        // Lowercase is drawn uppercase: `n` and `N` mark the same pixels.
+        let (mut lower, mut upper) =
+            (Canvas::new(20, 20, vec![0; 20 * 20 * 3]), Canvas::new(20, 20, vec![0; 20 * 20 * 3]));
+        lower.text(2.0, 2.0, "n", WHITE, 1);
+        upper.text(2.0, 2.0, "N", WHITE, 1);
+        assert_eq!(lower.rgb, upper.rgb);
+    }
+
+    #[test]
+    fn every_glyph_is_five_wide_and_seven_high() {
+        for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-+/;()".chars() {
+            if c == ';' {
+                assert!(glyph(c).is_none());
+                continue;
+            }
+            let g = glyph(c).unwrap_or_else(|| panic!("{c}"));
+            assert!(g.iter().all(|&r| r < 32), "{c}");
+        }
+    }
 }

@@ -422,7 +422,7 @@ mod tests {
         assert!(doc.edits.patches.is_empty());
         let edit = serde_json::json!({"e": 1., "n": 2., "remove": true});
         let item = doc.add_json("tree_edits", &edit).unwrap();
-        assert_eq!(doc.edits.tree_edits[0].remove, true);
+        assert!(doc.edits.tree_edits[0].remove);
         doc.set_json(item, &serde_json::json!({"e": 3., "n": 4.})).unwrap();
         assert_eq!((doc.edits.tree_edits[0].e, doc.edits.tree_edits[0].n), (3., 4.));
         assert!(!doc.edits.tree_edits[0].remove);

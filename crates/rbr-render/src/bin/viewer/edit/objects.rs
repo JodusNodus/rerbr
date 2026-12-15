@@ -21,7 +21,6 @@ pub struct Building {
 pub struct Plant {
     pub e: f64,
     pub n: f64,
-    pub z: f64,
     pub height: f64,
     pub crown: f64,
     pub kind: String,
@@ -33,7 +32,6 @@ pub struct Plant {
 /// A drawn barrier way, a hand list's line, or the edits' own fence or wall: a polyline with its kind words.
 #[derive(Clone, Debug)]
 pub struct Way {
-    pub id: Option<i64>,
     pub kind: String,
     pub line: Vec<[f64; 2]>,
     pub detail: String,
@@ -64,8 +62,6 @@ pub struct Pole {
 pub struct Grass {
     pub model: String,
     pub at: [f64; 3],
-    pub height: f64,
-    pub width: f64,
 }
 
 /// The dump: every layer the map draws.
@@ -119,7 +115,6 @@ impl Objects {
                 Some(Plant {
                     e: t[0].as_f64()?,
                     n: t[1].as_f64()?,
-                    z: t[2].as_f64()?,
                     height: t[3].as_f64()?,
                     crown: t[4].as_f64()?,
                     kind: t[5].as_str().unwrap_or("").to_owned(),
@@ -135,7 +130,6 @@ impl Objects {
                 .into_iter()
                 .flatten()
                 .map(|w| Way {
-                    id: w["id"].as_i64(),
                     kind: str(&w["kind"]),
                     line: if w["line"].is_array() { line(&w["line"]) } else { Vec::new() },
                     detail: str(&w["detail"]),
@@ -174,12 +168,7 @@ impl Objects {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|g| Grass {
-                    model: str(&g["model"]),
-                    at: [num(&g["at"][0]), num(&g["at"][1]), num(&g["at"][2])],
-                    height: num(&g["height"]),
-                    width: num(&g["width"]),
-                })
+                .map(|g| Grass { model: str(&g["model"]), at: [num(&g["at"][0]), num(&g["at"][1]), num(&g["at"][2])] })
                 .collect()
         };
         Ok(Objects {
