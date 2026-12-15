@@ -30,6 +30,10 @@ crate::object! {
         pass_count @ 0x18: u32,
         /// The solver's hit count after the penetration pass.
         contact_hit @ 0x1c: u32,
+        /// The drag gate's word at +0x38: OR'd with the keeper's drag word per step.
+        drag_flags @ 0x38: u32,
+        /// The time keeper's address (the world's +0x40 word): constant after boot.
+        timer_keeper @ 0x40: u32,
         /// The single stepper's delay and pending flag.
         single_step_delay @ 0x5c: u32,
         single_step_pending @ 0x60: u32,
@@ -104,7 +108,7 @@ pub mod slot {
 
     slots! {
         Physics PhysicsObj physics: hits: u32, hits_last: u32, hits_maximum: u32, pass_maximum: u32, pass_count: u32,
-            contact_hit: u32, single_step_delay: u32, single_step_pending: u32;
+            contact_hit: u32, drag_flags: u32, timer_keeper: u32, single_step_delay: u32, single_step_pending: u32;
         State StateObj state: step_counter: u32, elapsed: f64;
         Globals StepGlobals globals: call_count: u32, step_index: u32;
     }
@@ -165,6 +169,8 @@ impl Core {
                 pass_maximum: 0,
                 pass_count: 0,
                 contact_hit: 0,
+                drag_flags: 0,
+                timer_keeper: 0,
                 single_step_delay: 0,
                 single_step_pending: 0,
             },
@@ -465,7 +471,7 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_every_owned_byte() {
-        assert_eq!(round_trip(&image()), Ok(8 * 4 + 4 + 8 + 2 * 4));
+        assert_eq!(round_trip(&image()), Ok(10 * 4 + 4 + 8 + 2 * 4));
     }
 
     /// The view's fields are the held state's for the held objects, the image's for another, and stores go to the same.

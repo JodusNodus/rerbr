@@ -460,9 +460,9 @@ impl<S: CarFields> CarStore for S {
     /// The time keeper's gate (`CCar::DragAndSpinDamp`): bit 0x4000 of the keeper's word at +0x160f4 or of the world's
     /// word at +0x38. The keeper is the world's pointer at +0x24.
     fn drag_pre_step_gate(&self) -> bool {
-        let world = self.u32(WORLD);
-        let keeper_word = self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(self.u32(world + 0x24) + 0x160f4));
-        (keeper_word | self.u32(world + 0x38)) & 0x4000 != 0
+        let world = self.world_addr();
+        let keeper_word = self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(self.physics_keeper() + 0x160f4));
+        (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x4000 != 0
     }
 
     /// The body the car's transform reads (`+0x4a0`, `CCar::Xform6870`). The asm checks it for null first (the assert path).
@@ -483,7 +483,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The world's timer card (`*(world + 0x20)`, the timers' owner).
     fn timer_card(&self) -> u32 {
-        self.u32(self.u32(WORLD) + 0x20)
+        self.timer_state()
     }
 
     /// The timer's double (`*(timer card + 0x20)`: the physics clock), which the timekeeper records and the drive line's
@@ -505,8 +505,7 @@ impl<S: CarFields> CarStore for S {
     /// The timer gap's arguments (`0x4a0290`): the keeper, which is the world's word at +0x40 (`ecx`), and the address of
     /// the timer's double, the card's +0x20 plus 0x20 (pushed).
     fn timer_gap_args(&self) -> (u32, u32) {
-        let world = self.u32(WORLD);
-        (self.u32(world + 0x40), self.u32(world + 0x20) + 0x20)
+        (self.core_field(self.world_addr(), core_slot::timer_keeper), self.timer_state() + 0x20)
     }
 
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff {

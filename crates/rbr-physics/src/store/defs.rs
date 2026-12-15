@@ -162,6 +162,9 @@ pub struct Defs {
     /// The physics definition keeper's address (through the physics global), whose block the lift
     /// captures whole: the gravity, drag-gate and debug words live at its `+0x160a0` end.
     pub keeper: u32,
+    /// The physics object's address (the physics global's word), lifted like the keeper: the word
+    /// chases that read it per step (the timer card, the drag gate) take it from here under a held store.
+    pub world: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -197,9 +200,8 @@ impl Defs {
         blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        defs.keeper = image_word(crate::physics_core::layout::PHYSICS_GLOBAL)
-            .and_then(|physics| image_word(physics + 0x24))
-            .unwrap_or(0);
+        defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
+        defs.keeper = image_word(defs.world + 0x24).unwrap_or(0);
         defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
         if defs.keeper != 0 {
             // The keeper's tail past the material manager's entries (which follow its header in the
