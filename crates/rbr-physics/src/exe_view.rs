@@ -160,7 +160,11 @@ fn root_node() -> u32 {
     rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data")
 }
 
-/// The count word of the root identity node at `root`: the run's capture, else `mem`'s word at boot.
-pub fn identity_count<R: crate::store::Raw + ?Sized>(mem: &R, root: u32) -> u32 {
-    RUN.get().map_or_else(|| mem.u32(root + 8), |run| run.identity_count)
+/// The depth word (`+8`, the count the events' handles take) of the node or frame at `at`: the root identity node's is
+/// the run's capture, any other's `mem`'s. In a run the root's image words are retired.
+pub fn node_depth<R: crate::store::Raw + ?Sized>(mem: &R, at: u32) -> u32 {
+    match RUN.get() {
+        Some(run) if at == root_node() => run.identity_count,
+        _ => mem.u32(at + 8),
+    }
 }

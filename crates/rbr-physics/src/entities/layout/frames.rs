@@ -34,7 +34,7 @@ pub fn construct_entity_frame(mem: &mut Mem, at: u32, owner: u32, ent: u32, old:
         };
         parent();
         let frame = parent();
-        Under::Frame { frame, frame_depth: mem.u32(frame + FRAME_DEPTH) }
+        Under::Frame { frame, frame_depth: crate::exe_view::node_depth(mem, frame) }
     };
     let base = frame::under_frame(&under);
     mem.set_u32(at, if old { OLD_FRAME_VTABLE } else { ENTITY_FRAME_VTABLE });

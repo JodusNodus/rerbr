@@ -100,7 +100,7 @@ impl EntityStore for Mem {
     }
 
     fn load_node(&self, at: u32) -> Node {
-        Node { child: self.u32(at + NODE_CHILD), depth: self.u32(at + NODE_DEPTH) }
+        Node { child: self.u32(at + NODE_CHILD), depth: crate::exe_view::node_depth(self, at) }
     }
 
     fn store_pair(&mut self, node: u32, first: u32, second: u32) -> u32 {
@@ -112,7 +112,7 @@ impl EntityStore for Mem {
     fn load_entity_frame(&self, at: u32) -> EntityFrame {
         EntityFrame {
             parent: self.u32(at + FRAME_PARENT),
-            depth: self.u32(at + FRAME_DEPTH),
+            depth: crate::exe_view::node_depth(self, at),
             owner: self.u32(at + FRAME_OWNER),
         }
     }
