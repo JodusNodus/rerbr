@@ -52,8 +52,8 @@ pub use col_grids::{
 };
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContact};
 pub use events::{
-    apply_event_impulse, init_full, make_event_at, make_event_frame, make_event_payload, prefill_pool,
-    query_event_bodies, relative_point_velocity, store_payload, EventBodyHost, EVENT_SIZE,
+    apply_event_impulse, init_full, make_event_at, make_event_frame, prefill_pool, query_event_bodies,
+    relative_point_velocity, EventBodyHost, EVENT_SIZE,
 };
 pub use events::{event_impulse_frame, point_velocity_frame};
 pub(in crate::collision) use events::{event_query_frame, init_event_sp, EventQueryFrame};
@@ -63,10 +63,10 @@ pub use grid_edges::{
     edge_edge_vertices, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
 };
 pub use mesh_query::{
-    box_sat_overlap, expect_collision_system, face_query, load_material_pair, load_sat_box, material_manager,
-    mesh_copy_bounds, mesh_ray_query, mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle,
-    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
-    store_point_triangle, store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
+    box_sat_overlap, expect_collision_system, face_hit, load_material_pair, load_sat_box, material_manager,
+    mesh_copy_bounds, mesh_ray_hit, mesh_ray_query, mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk,
+    point_triangle, query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep,
+    segment_test, store_point_triangle, store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
 pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
 pub use typed::{

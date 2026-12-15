@@ -24,14 +24,14 @@ pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::{edge_edge_at, store_edge_hit};
 pub(crate) use queries::{
-    collect_at, copy_grid_at, copy_grid_value_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at,
-    sample_a_at, sample_b_at, segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
+    collect_at, copy_grid_at, copy_grid_value_at, face_hit_at, mesh_ray_hit_in, mesh_ray_query_in, ray_clear_at,
+    ray_seeds_at, segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
 };
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,
-    init_full_at, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
+    init_full_values, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
 };
-pub(crate) use vectors::{copy_vec4, length};
+pub(crate) use vectors::copy_vec4;
 
 /// Dispatch a collision vtable call directly when `target` is one of `CBody` / `CCollisionSystem`'s methods.
 pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {

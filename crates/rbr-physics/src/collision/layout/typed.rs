@@ -1244,13 +1244,13 @@ impl CollisionStore for CollisionView<'_> {
         }
     }
 
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
         match self.held {
             // The held state records the refs (the pool events' words are retired: never written to the image;
             // the partner is the payload's word 14, at the event's +0x98).
             Some(h) => {
                 self.mem.init_event_words(event, kind, tag, payload, None);
-                let partner = self.mem.u32(payload + 4 * 14);
+                let partner = payload[14];
                 h.record_event(event, body, partner, self.entities);
             }
             None => CollisionStore::init_event(self.mem, event, kind, body, tag, payload),

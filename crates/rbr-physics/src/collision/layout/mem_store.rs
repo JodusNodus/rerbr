@@ -36,7 +36,7 @@ impl Mem {
     /// `CCollisionEvent::InitFull`'s words: with `body` (`Some` on the image store), the body word (+0xa0) and
     /// the payload's partner word (+0x98, its word 14) go to the image; without it (the held collision state,
     /// whose pool events' ref words are retired) only the record is kept, by the caller.
-    pub(super) fn init_event_words(&mut self, event: u32, kind: u32, tag: u32, payload: u32, body: Option<u32>) {
+    pub(super) fn init_event_words(&mut self, event: u32, kind: u32, tag: u32, payload: &[u32; 16], body: Option<u32>) {
         for offset in [0x10, 0xc, 0x14] {
             self.set_u32(event + offset, 0);
         }
@@ -57,7 +57,7 @@ impl Mem {
         self.set_u32(event + 0xa4, 0);
         for k in 0..16 {
             if body.is_some() || k != 14 {
-                self.set_u32(event + 0x60 + 4 * k, self.u32(payload + 4 * k));
+                self.set_u32(event + 0x60 + 4 * k, payload[k as usize]);
             }
         }
         if let Some(body) = body {
@@ -370,7 +370,7 @@ impl CollisionStore for Mem {
         (event + EVENT_POINT_BODY, event + 0xd0)
     }
 
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
         self.init_event_words(event, kind, tag, payload, Some(body));
     }
 
