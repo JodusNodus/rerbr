@@ -311,7 +311,11 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]`, the diff's
   teeth, stays the parked car's. Water is `physical::WATER` 90 °C on the dash and in SND1, a placeholder (no cooling
   model). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
-  Damage, particles, damper, fires and events are empty.
+  The tyre blocks, dampers and strut velocities are ours too (`physical::tyre_block`, `damper_words`; `Car::wheel_sounds`):
+  grip word `0.75 psi + 0.5` (the brush's combined slip, 1 sliding whole), normal force, spin slip, ground speed, wheel
+  position, the two surface tags and blend, contact; the dampers' bump is the compression speed on the bump rubber.
+  Left 0: block words 1 (tyre compression term) and 2 (soil flow: no gravel hits). Still empty: damage, particles,
+  fires, events and so the impacts and the splash (no PEV1/PTC1 for our car).
 - Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`). It is the sum over the
   grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s of
   `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE` (1.0,

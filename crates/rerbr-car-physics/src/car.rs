@@ -38,6 +38,26 @@ struct WheelState {
     loaded_radius: f32,
     /// The tyre's in-plane force per newton of load from its last step, world (the jacking term of the normal load).
     traction: Vec3,
+    /// What the sound hears of the wheel ([`WheelSound`]), from its last step.
+    sound: WheelSound,
+}
+
+/// What the sound model hears of one wheel after a step (ours; the NGP record's words it fills are named in
+/// `rbr-standalone`'s `Physical::sound`). Zero with the wheel in the air.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelSound {
+    /// The two material tags under the wheel and the blend from the first to the second, 0 to 1.
+    pub tags: [u32; 2],
+    pub blend: f32,
+    /// The tyre's slide: the patch's combined slip, 1 where it slides whole (`rerbr_tyre_model::wheel::Force::slide`).
+    pub slide: f32,
+    /// The contact point's speed over the ground, m/s, and the spin the ground speed does not explain, rad/s.
+    pub ground_speed: f32,
+    pub spin_slip: f32,
+    /// The strut's velocity along its travel, m/s: negative compressing (NGP's sign).
+    pub strut_velocity: f32,
+    /// The compression speed, m/s, while the strut rides its bump rubber, else 0.
+    pub bump: f32,
 }
 
 /// Our physical car, built from a spec's core.
@@ -79,6 +99,11 @@ pub struct Car {
 }
 
 impl Car {
+    /// What the sound hears of each wheel after the last step ([`WheelSound`]).
+    pub fn wheel_sounds(&self) -> [WheelSound; 4] {
+        std::array::from_fn(|i| self.wheels[i].sound)
+    }
+
     /// The car's name, for reports.
     pub fn name(&self) -> &str {
         &self.spec_name
@@ -379,6 +404,12 @@ impl CarPhysics for Car {
             self.wheels[i].travel = probe.travel;
             self.wheels[i].rate = probe.rate;
             self.wheels[i].on_ground = probe.on_ground;
+            let rides = probe.on_ground && self.corners[i].on_bump_stop(probe.travel);
+            self.wheels[i].sound = WheelSound {
+                strut_velocity: -probe.rate,
+                bump: if rides { probe.rate.max(0.0) } else { 0.0 },
+                ..WheelSound::default()
+            };
         }
 
         // The anti-roll bars: per axle, the bar's force pair from the two corners' element-travel difference,
@@ -454,6 +485,14 @@ impl CarPhysics for Car {
             self.wheels[i].moment_up = contact_force.moment_up;
             self.wheels[i].left = contact_force.left;
             self.wheels[i].v_forward = v_fwd;
+            self.wheels[i].sound = WheelSound {
+                tags: hit.surface_tags,
+                blend: b,
+                slide: contact_force.slide,
+                ground_speed: v_fwd.hypot(v_left),
+                spin_slip: (self.wheels[i].spin - v_fwd / self.corners[i].radius).abs(),
+                ..self.wheels[i].sound
+            };
             let tangential = fwd_w * contact_force.forward + left_w * contact_force.left;
             self.wheels[i].traction = if loads[i] > 1.0 { tangential / loads[i] } else { Vec3::ZERO };
         }

@@ -672,7 +672,8 @@ impl Physical {
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
     /// `p[3]` stays the parked car's (its pack's final drive row; the spec has none, and a ring count derived from the
-    /// final drive's ratio alone is arbitrary).
+    /// final drive's ratio alone is arbitrary). The tyre blocks, the dampers and the strut velocities are ours too
+    /// ([`tyre_block`], [`damper_words`]); the parked car's slot and owner ids stay.
     pub fn sound(&self, idle: Sound) -> Sound {
         let drive = self.car.drive();
         let mut sound = Sound { speed: self.pose().speed(), water: WATER, fires: 0, speech: 0, ..idle };
@@ -684,6 +685,13 @@ impl Physical {
         sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
         sound.drivetrain[6] = clutch.abs().to_bits();
         sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
+        let (wheels, heard, pose) = (self.car.wheels(), self.car.wheel_sounds(), self.pose());
+        for k in 0..4 {
+            let at = pose.to_world(wheels[k].pose.anchor);
+            sound.tyres[k] = tyre_block(idle.tyres[k][0], &wheels[k], &heard[k], at);
+            sound.dampers[k] = damper_words(idle.dampers[k][0], &heard[k]);
+            sound.strut_velocity[k] = heard[k].strut_velocity;
+        }
         sound
     }
 
@@ -713,6 +721,41 @@ impl Physical {
             gear_in_use: (self.car.drive().gear + 1).max(0) as u32,
         }
     }
+}
+
+/// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is the parked car's word
+/// 0, `at` the wheel's centre in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
+/// `[4]` the scaled grip maximum `0.75 * phase + 0.5`, NGP's slip phase 1 at the friction peak and 2 sliding; ours the
+/// brush's combined slip psi (1 where the patch slides whole, the force's peak for a pure slip), so the skid fades in
+/// from psi 0.5 and is full at 1; `[5]` the tyre factor, the normal force (N); `[8]` the spin slip, rad/s;
+/// `[9]` the contact point's speed over the ground; `[0xc..0xf]` the position; `[0x14..0x16]` the two surface ids
+/// and the blend (NGP's `last_tags`); `[0x17]` the contact flag. Left 0 (the no-contact path's clear, and ours):
+/// `[1]` the frame's tyre-compression term (the rumble adds 1 to it: it only matters below -1 m/s), `[2]` the soil flow
+/// sum that sets the gravel hits' rate (our tyre has none: no gravel hits), `[0x10..]` the contact velocity (unread).
+fn tyre_block(slot: u32, wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound, at: [f32; 3]) -> [u32; 24] {
+    let mut block = [0u32; 24];
+    block[0] = slot;
+    for (word, v) in block[0xc..].iter_mut().zip(at) {
+        *word = v.to_bits();
+    }
+    if wheel.on_ground {
+        block[4] = (0.75 * heard.slide + 0.5).to_bits();
+        block[5] = wheel.load.to_bits();
+        block[8] = heard.spin_slip.to_bits();
+        block[9] = heard.ground_speed.to_bits();
+        block[0x14] = heard.tags[0];
+        block[0x15] = heard.tags[1];
+        block[0x16] = heard.blend.to_bits();
+        block[0x17] = 1;
+    }
+    block
+}
+
+/// One strut's damper signal words: `owner` the parked car's id, the peak (the strut's velocity, which `rbr-sound`
+/// takes its frame maximum of from `strut_velocity`), the bump (the compression speed while the strut rides its
+/// bump rubber, as NGP's `bump_velocity`), no droop velocity (unread), valid.
+fn damper_words(owner: u32, heard: &rerbr_car_physics::WheelSound) -> [u32; 5] {
+    [owner, heard.strut_velocity.to_bits(), heard.bump.to_bits(), 0, 1]
 }
 
 /// The gameplay loop's physics over our car: one car step per game substep at the game's step, the sample after
@@ -777,6 +820,104 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
 #[cfg(test)]
 mod tests {
     use glam::Vec3;
+    use rbr_sound::voice::Material;
+    use rerbr_car_contract::{WheelPose, WheelRead};
+    use rerbr_car_physics::WheelSound;
+
+    fn read(load: f32, on_ground: bool) -> WheelRead {
+        WheelRead {
+            pose: WheelPose {
+                anchor: [0.0; 3],
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                axle: [1.0, 0.0, 0.0],
+                hub_offset: 0.0,
+                roll: 0.0,
+                strut_travel: 0.0,
+            },
+            spin: 0.0,
+            rim_speed: 0.0,
+            load,
+            longitudinal_slip: 0.0,
+            lateral_slip: 0.0,
+            surface: None,
+            on_ground,
+            lateral_force: 0.0,
+            aligning_moment: 0.0,
+            contact_forward_speed: 0.0,
+        }
+    }
+
+    /// The first surface id whose first material is `material`, a road surface of one material.
+    fn surface(material: Material) -> u32 {
+        let probe = |id: u32| {
+            let block = super::tyre_block(
+                0,
+                &read(4000.0, true),
+                &WheelSound { tags: [id; 2], ..Default::default() },
+                [0.0; 3],
+            );
+            rbr_sound::tyre::wheel(&block, &[id]).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
+        };
+        (1..256).find(|&id| probe(id).is_some()).unwrap()
+    }
+
+    fn heard(tag: u32, slide: f32, spin_slip: f32) -> WheelSound {
+        WheelSound { tags: [tag; 2], slide, spin_slip, ground_speed: 25.0, ..Default::default() }
+    }
+
+    #[test]
+    fn a_rolling_wheel_rolls_and_a_sliding_one_screeches_by_its_surface() {
+        let play = |tag: u32, slide: f32, spin_slip: f32| {
+            let block = super::tyre_block(7, &read(4000.0, true), &heard(tag, slide, spin_slip), [1.0, 2.0, 3.0]);
+            assert_eq!((block[0], block[0x17], f32::from_bits(block[0xd])), (7, 1, 2.0));
+            rbr_sound::tyre::wheel(&block, &[tag]).unwrap()
+        };
+        for material in [Material::Tarmac, Material::Gravel] {
+            let tag = surface(material);
+            let rolling = play(tag, 0.0, 0.0);
+            assert_eq!(rolling.materials[0].0, material);
+            assert!(rolling.materials[0].1 > 0.0, "{material:?} rolls");
+            assert_eq!(rolling.skid, 0.0, "{material:?} rolling: no skid");
+            let sliding = play(tag, 1.2, 40.0);
+            assert_eq!(sliding.skid, 1.0, "{material:?} sliding: the skid loops are on");
+            if material == Material::Tarmac {
+                assert!(sliding.squeal[0] > 0.1, "{material:?} squeals {:?}", sliding.squeal);
+            } else {
+                assert!(sliding.skid_level[0] > 0.5, "{material:?} skids {:?}", sliding.skid_level);
+            }
+        }
+        // Each wheel plays the surface it stands on: tarmac and gravel differ in material.
+        assert_ne!(
+            play(surface(Material::Tarmac), 0.0, 0.0).materials[0].0,
+            play(surface(Material::Gravel), 0.0, 0.0).materials[0].0
+        );
+    }
+
+    #[test]
+    fn a_wheel_in_the_air_has_no_contact_and_keeps_its_place() {
+        let block = super::tyre_block(3, &read(0.0, false), &heard(1, 2.0, 50.0), [1.0, 2.0, 3.0]);
+        assert!(rbr_sound::tyre::wheel(&block, &[1]).is_none());
+        assert_eq!((block[0], f32::from_bits(block[0xc])), (3, 1.0));
+    }
+
+    #[test]
+    fn a_strut_riding_its_bump_rubber_knocks() {
+        use rbr_recording::sound::Sound;
+        let frame = 1.0 / 60.0;
+        let mut s = rbr_sound::suspension::Suspension::new([1.0; 3], [18, 8, 20]);
+        let sound = |bump: f32| {
+            let mut sound = Sound::default();
+            for k in 0..4 {
+                let h = WheelSound { strut_velocity: -bump, bump, ..Default::default() };
+                sound.dampers[k] = super::damper_words(k as u32, &h);
+                sound.strut_velocity[k] = h.strut_velocity;
+            }
+            sound
+        };
+        assert!(s.step(&sound(0.0), true, [0.0; 4], frame, || 0).0.is_empty());
+        let (out, calls) = s.step(&sound(0.3), true, [0.0; 4], frame, || 0);
+        assert!(!out.is_empty() && calls.is_empty(), "{out:?} {calls:?}");
+    }
 
     #[test]
     fn the_rescue_tilts_to_the_plane_under_the_wheels() {
