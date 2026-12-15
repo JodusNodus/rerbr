@@ -4,7 +4,7 @@
 
 use super::globals::{physics_global, SIGNAL_MANAGER};
 use super::mounted_body::Mounted;
-use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG, PHYSICS_FLAGS_AT};
+use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG};
 use super::typed::{slot, CoreFields};
 use super::PHYSICS_GLOBAL;
 use crate::car_body::layout::CURRENT_CAR;
@@ -448,7 +448,7 @@ impl<S: CoreFields> CoreStore for S {
     fn accumulate_hook(&self) -> bool {
         let physics = physics_global(self.mem());
         let log_flags = self.u32(self.u32(physics + PHYSICS_DEF_AT) + LOG_FLAGS_AT);
-        (log_flags | self.u32(physics + PHYSICS_FLAGS_AT)) & LOG_HOOK_FLAG != 0
+        (log_flags | self.core_field(physics, slot::drag_flags)) & LOG_HOOK_FLAG != 0
     }
 
     fn accumulate_out(&self, temp: u32) -> u32 {

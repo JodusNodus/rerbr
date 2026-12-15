@@ -112,7 +112,9 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
         return Some(Passage::Unchanged);
     }
     if matches!(target, BODY_SUBTRACT_POINTS | BODY_ADD_POINTS) {
-        let base = (!mem.body_pre_step_gate()).then(|| mem.body_base(owner))??;
+        let keeper = mem.u32(mem.u32(crate::car_body::layout::WORLD) + 0x24);
+        let gate = (mem.u32(keeper + 0x160f4) | store.drag_flags()) & 0x1000 != 0;
+        let base = (!gate).then(|| mem.body_base(owner))??;
         return Some(Passage::Points { base, sub: target == BODY_SUBTRACT_POINTS });
     }
     let kind = solid_rows(target)?;

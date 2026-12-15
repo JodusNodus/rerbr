@@ -1175,6 +1175,14 @@ impl CollisionStore for CollisionView<'_> {
         self.set_body_word(body + BODY_CONTACT_ROW, rows);
     }
 
+    fn body_offset_row(&self, body: u32) -> u32 {
+        self.body_word(body + BODY_OFFSET_ROW)
+    }
+
+    fn set_body_offset_row(&mut self, body: u32, row: u32) {
+        self.set_body_word(body + BODY_OFFSET_ROW, row);
+    }
+
     fn solver_contact_count(&self, solver: u32) -> u32 {
         match self.solver(solver) {
             Some(h) => h.typed.borrow().contact_count,
@@ -1287,7 +1295,7 @@ impl CollisionStore for CollisionView<'_> {
                     r.set_body(body, self.entities);
                     r.row.count = 1;
                 });
-                self.mem.set_u32(body + BODY_OFFSET_ROW, row);
+                self.set_body_word(body + BODY_OFFSET_ROW, row);
             }
             None => CollisionStore::open_offset_row(self.mem, row, body),
         }
