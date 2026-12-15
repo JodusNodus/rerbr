@@ -1,7 +1,7 @@
 //! The body-against-entity contacts: the point, edge and pair walks over the grids, generic over the store.
 
 use super::grid_contact::{self as collide_big, ContactKind};
-use super::grid_copy::{ContactEnd, GridCopy};
+use super::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use super::grid_edge::EdgeEdgeHit;
 use super::layout::body_contacts::{grid_walk_frame, pair_walk_frame, GridWalkFrame, PairWalkFrame};
 use super::layout::collide_hosts::{GridContactHost, PairContactHost};
@@ -52,7 +52,7 @@ pub fn grid_contacts<S: CollisionStore>(
     host: &mut impl GridContactHost,
     store: &mut S,
     this: u32,
-    matrix: u32,
+    matrix: FramedGrid<'_>,
     other: u32,
     list: u32,
     sp: u32,
@@ -303,8 +303,8 @@ pub fn pair_contacts<S: CollisionStore>(
     host: &mut impl PairContactHost,
     store: &mut S,
     this: u32,
-    a: u32,
-    b: u32,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
     other: u32,
     list: u32,
     sp: u32,

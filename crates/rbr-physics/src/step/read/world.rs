@@ -94,18 +94,13 @@ impl WorldQuery for StageWorld<'_> {
 
 /// The time keeper after the step, for the autopilot's finish check.
 pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
-    // The held keeper where the runner lifted it (its words are retired from the image).
-    if let Some(keeper) = runner.with_held(|held| held.and_then(|t| t.time_keeper.as_ref().map(|o| o.load_keeper()))) {
-        return keeper;
-    }
-    // The keeper's address from the held core (its word is retired from the image), else the chase.
-    let mem = runner.unheld_image();
-    let keeper = runner.with_held(|held| {
-        let held = held.expect("a booted run holds its typed state");
-        held.core.read(held.core.physics, crate::physics_core::layout::typed::slot::timer_keeper)
-    });
-    let keeper = keeper.expect("the held core holds the keeper word");
-    crate::step::timekeeper::layout::load_keeper(mem, keeper)
+    runner.with_held(|held| {
+        held.expect("a booted run holds its typed state")
+            .time_keeper
+            .as_ref()
+            .expect("a booted run holds its time keeper")
+            .load_keeper()
+    })
 }
 
 /// The physics clock after the step: the held core's.

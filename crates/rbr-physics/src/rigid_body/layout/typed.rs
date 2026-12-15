@@ -349,12 +349,13 @@ pub struct SolidView<'a> {
     entities: &'a Entities,
     defs: Option<&'a DefBlocks>,
     car: Option<&'a CarOwn>,
+    link_targets: Option<&'a crate::store::typed::LinkTargets>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None, car: None }
+        SolidView { mem, entities, defs: None, car: None, link_targets: None }
     }
 
     /// The view with the step's held definitions.
@@ -365,6 +366,11 @@ impl<'a> SolidView<'a> {
     /// The view with the car's typed state held too (the car words the hinge ports read).
     pub fn with_car(self, car: Option<&'a CarOwn>) -> Self {
         SolidView { car, ..self }
+    }
+
+    /// The view with the hinge link targets held too (the detach's cleared words).
+    pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
+        SolidView { link_targets, ..self }
     }
 
     /// The car's typed state, where given.
@@ -446,12 +452,42 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities.word(self.mem, at)
+        // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
+        // word: the awake walk reads it here, never the retired image copy.
+        match self.car.filter(|own| at == own.at + 0x30) {
+            Some(own) => own
+                .read(own.at, crate::car_body::layout::slot::sort_key)
+                .unwrap_or_else(|| self.entities.word(self.mem, at)),
+            None => self.entities.word(self.mem, at),
+        }
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        self.entities.set_word(self.mem, at, value)
+        match self.car.filter(|own| at == own.at + 0x30) {
+            Some(own) => {
+                own.write(own.at, crate::car_body::layout::slot::sort_key, value);
+            }
+            None => self.entities.set_word(self.mem, at, value),
+        }
+    }
+
+    fn sort_key_word(&self, this: u32) -> Option<u32> {
+        self.car.filter(|own| this == own.at).and_then(|own| own.read(own.at, crate::car_body::layout::slot::sort_key))
+    }
+
+    fn link_target_word(&self, at: u32) -> Option<u32> {
+        self.link_targets.map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
+    }
+
+    fn set_link_target_word(&mut self, at: u32, value: u32) -> bool {
+        match self.link_targets {
+            Some(targets) => {
+                *targets.borrow_mut().get_mut(&at).expect("a hinge link target registers at attach") = value;
+                true
+            }
+            None => false,
+        }
     }
 
     #[inline]

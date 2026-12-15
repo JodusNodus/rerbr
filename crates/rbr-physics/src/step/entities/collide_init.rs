@@ -1,8 +1,10 @@
 //! `E33Mat34::CollideInit` (0x51bd30) and the grid copy it uses.
 
+use crate::collision::grid_copy::GridCopy;
+use crate::collision::store::SurfaceRecord;
 use crate::entities::layout;
 use crate::entities::layout::CollideHost;
-use crate::math::vec::Vec4;
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::layout::ZERO_VEC4;
 
@@ -18,8 +20,8 @@ struct CollideCalls<'a> {
 
 impl CollideHost for CollideCalls<'_> {
     fn init_block(&mut self) {
-        // The frame's query words at `+0x90` (the port's `WORDS`).
-        crate::step::car_body::init_sub_block(self.host, &mut self.mem, self.s + 0x90);
+        // `CE36SubBlock::Init` on the contact's query words: counted (the walk holds them).
+        self.host.ran_direct();
     }
 
     fn gate_boxes(&mut self, body: u32) -> (Vec4, Vec4) {
@@ -43,39 +45,34 @@ impl CollideHost for CollideCalls<'_> {
         crate::step::entities::dispatch::entity_grid(self.host, &self.mem, body)
     }
 
-    fn build_grid(&mut self, source: u32, transform: u32, identity: u32) {
+    fn build_grid(&mut self, source: u32, transform: u32, identity: u32) -> GridCopy {
         self.host.ran_direct();
-        let esp = self.s - 0x10;
-        let grid = self.s + 0x190;
-        crate::step::collision::copy_grid_at(self.host, &mut self.mem, esp, grid, source, transform, identity)
-            .expect("a grid with one point, or none with a source");
+        self.host.call_esp(self.s - 0x10);
+        crate::step::collision::copy_grid_value_at(self.host, &mut self.mem, source, transform, identity)
+            .expect("a grid with one point, or none with a source")
     }
 
-    fn copy_from(&mut self, _sp: u32, to: u32, from: u32) {
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, from);
+    fn copy_from(&mut self) {
+        self.host.ran_direct();
     }
 
-    fn ray_query(&mut self, _sp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
+    fn ray_query(&mut self, host: u32, a: Vec3, b: Vec3) -> Option<SurfaceRecord> {
         // `M_D760X` on the held grid, counted as its run (it writes no call words).
-        let (a, b) = (crate::math::vec::Vec3::load(&self.mem, a), crate::math::vec::Vec3::load(&self.mem, b));
-        crate::step::collision::mesh_ray_query_in(self.host, &mut self.mem, host, a, b, out, 0)
+        crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, host, a, b, 0)
     }
 
-    fn fallback_query(&mut self, _sp: u32, host: u32, a: u32, out: u32) -> u32 {
+    fn fallback_query(&mut self, host: u32, a: Vec3) -> Option<SurfaceRecord> {
         // `E38Ops::M_EBC0`'s port, counted as its run.
         self.host.ran_direct();
-        crate::step::collision::face_query_at(self.host, &mut self.mem, host, a, out, 0)
+        crate::step::collision::face_hit_at(self.host, &mut self.mem, host, a)
     }
 
     fn ray_clear(&mut self) {
-        // The contact grid at `+0x190`.
-        crate::step::collision::ray_clear_at(self.host, &mut self.mem, self.s + 0x190);
+        self.host.ran_direct();
     }
 
-    fn compose(&mut self, _sp: u32, identity: u32, point: u32, transform: u32, out: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, identity, row, transform, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+    fn compose(&mut self, out: u32, identity: u32, point: Vec4, transform: u32) -> Vec4 {
+        crate::step::entities::compose_a(self.host, &mut self.mem, identity, point, transform, out)
     }
 
     fn alloc_event(&mut self, size: u32) -> u32 {
@@ -84,24 +81,34 @@ impl CollideHost for CollideCalls<'_> {
         crate::step::collision::alloc_event_at(self.host, &mut self.mem, size)
     }
 
-    fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: u32, point: u32) -> u32 {
+    fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, (point, payload): (Vec4, &[u32; 16])) -> u32 {
         // `CCollisionEvent::InitFull`'s port, counted as its run.
-        let args = [kind, body, contact, ZERO_VEC4, point, 0];
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
-        crate::step::collision::init_full_at(self.host, &mut self.mem, esp, event, args)
+        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        crate::step::collision::init_full_values(
+            self.host,
+            &mut self.mem,
+            esp,
+            event,
+            [kind, body, 0],
+            payload,
+            [point, zero],
+        )
     }
 
-    fn vertex_sample(&mut self, _sp: u32, grid: u32, index: u32, out_a: u32, out_b: u32) {
+    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, out_a: u32, out_b: u32) {
         // `CColGrid::SampleB`'s port, counted as its run.
         self.host.ran_direct();
-        crate::step::collision::sample_b_at(&mut self.mem, grid, index, out_a, out_b);
+        let samples = grid.vertex_sample(&self.mem, index);
+        crate::collision::layout::store_samples(&mut self.mem, out_a, out_b, samples);
     }
 
-    fn edge_sample(&mut self, _sp: u32, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32) {
+    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, out_a: u32, out_b: u32) {
         // `CColGrid::SampleA`'s port, counted as its run.
         self.host.ran_direct();
-        crate::step::collision::sample_a_at(&mut self.mem, grid, index, t, out_a, out_b);
+        let samples = grid.edge_sample(&self.mem, index, t);
+        crate::collision::layout::store_samples(&mut self.mem, out_a, out_b, samples);
     }
 
     fn report(&mut self, sink: u32, event: u32) {
@@ -111,21 +118,21 @@ impl CollideHost for CollideCalls<'_> {
         crate::collision::layout::list::insert(&mut self.mem, sink + 4, event);
     }
 
-    fn lerp(&mut self, _sp: u32, a: u32, b: u32, t: f32, out: u32) {
+    fn lerp(&mut self, a: Vec4, b: Vec4, t: f32) -> Vec4 {
         // `E11_VecLerp`'s port, a leaf binding: no call words, counted as its run.
         self.host.ran_direct();
-        let v = Vec4::load(&self.mem, a).lerp(Vec4::load(&self.mem, b), t);
-        v.store(&mut self.mem, out);
+        a.lerp(b, t)
     }
 
-    fn normalize(&mut self, _sp: u32, vector: u32) {
+    fn normalize(&mut self, vector: Vec4) -> Vec4 {
         // `E01Vec4::Normalize`'s port, a leaf binding.
         self.host.ran_direct();
-        crate::collision::layout::vec4_normalize(&mut self.mem, vector);
+        vector.normalize()
     }
 
-    fn length(&mut self, _sp: u32, vector: u32) -> f32 {
-        crate::step::collision::length(self.host, &self.mem, vector)
+    fn length(&mut self, vector: Vec3) -> f32 {
+        self.host.ran_direct();
+        vector.length3()
     }
 
     fn body_flags(&self, mem: &Mem, body: u32) -> u32 {

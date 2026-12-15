@@ -3,12 +3,13 @@
 
 use crate::car_body::transform::{self as car_transform, FrameCompose, FrameWalk};
 use crate::car_body::{accessors::signed_force, layout as car_layout, store::CarStore};
+use crate::collision::grid_copy::GridCopy;
 use crate::engine_driveline::layout::{self as drive_layout, DriveView};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::EdgeHit;
 use crate::physics_core::layout::detect_calls::{sweep_edge_pairs, EdgeHost};
-use crate::physics_core::layout::KernelArgs;
+use crate::physics_core::layout::{KernelArgs, KernelHit};
 use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
 use crate::tyre::tyres::TyreId;
@@ -71,27 +72,26 @@ struct Ground<'a> {
     frame: u32,
     wheel: u32,
     tuning: WheelTuning,
+    /// The entities the probe collected and their grids (`E46_Kernel5bd0`'s output), once it has.
+    hits: Option<Vec<KernelHit>>,
 }
 
-/// The edge tests of the probe's ray sweep: `E37GridOps::EdgeEdge` on a pair object (thiscall, six stack pointers),
-/// as `physics_core` runs it, on an owned image clone sharing the runner's bytes.
+/// The edge tests of the probe's ray sweep: `E37GridOps::EdgeEdge` on a collected grid (thiscall, six stack
+/// pointers), as `physics_core` runs it, on an owned image clone sharing the runner's bytes.
 struct EdgeDirect<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    temp: u32,
 }
 
 impl EdgeHost for EdgeDirect<'_> {
-    fn edge_edge(&mut self, pair: u32, start: Vec4, end: Vec3) -> Option<EdgeHit> {
+    fn edge_edge(&mut self, grid: &mut GridCopy, start: Vec4, end: Vec3) -> Option<EdgeHit> {
         self.host.ran_direct();
-        let hit = crate::step::collision::edge_edge_at(self.host, &mut self.mem, pair, start, end).map(|h| EdgeHit {
+        crate::collision::grid_edge::edge_edge_copy(&self.mem, grid, start, end).map(|h| EdgeHit {
             point: h.point,
             dist: h.distance,
             normal: h.normal,
             hit_word: h.material,
-        });
-        let _ = self.temp;
-        hit
+        })
     }
 }
 
@@ -159,10 +159,10 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn collect_entities(&mut self, centre: Vec3, half: Vec3) {
-        // The list goes to the binding's list scratch.
-        let args =
-            KernelArgs { center: centre, half_size: half, mask: 8, excluded: 0, out: self.frame + layout::PROBE_RAYS };
-        crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.frame - 0x20, args);
+        // The list is the probe's: the entities and their grids in their frames.
+        let args = KernelArgs { center: centre, half_size: half, mask: 8, excluded: 0 };
+        self.hits =
+            Some(crate::step::physics_core::kernel_collect_in(self.host, &mut self.mem, self.frame - 0x20, args));
     }
 
     fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]) {
@@ -176,9 +176,10 @@ impl layout::GroundCalls for Ground<'_> {
         self.host.ran_direct();
         // The start's lane w is `RESIDUE` (NaN-fill verdict, notes/physics.md); the hit goes to the binding's hit scratch and comes back as words.
         let a = a.extend(f32::from_bits(crate::step::RESIDUE));
-        let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone(), temp: (self.frame - 0x120) & !0xF };
+        let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone() };
         let out = self.frame + layout::PROBE_HIT;
-        let obj = sweep_edge_pairs(&mut self.mem, &mut edges, a, b, self.frame + layout::PROBE_RAYS, out);
+        let hits = self.hits.as_mut().expect("the probe collected its entities before its casts");
+        let obj = sweep_edge_pairs(&mut self.mem, &mut edges, a, b, hits, out);
         (obj, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
     }
 
@@ -349,7 +350,8 @@ impl layout::StepCalls for Step<'_> {
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(self.host, &self.mem);
-        let mut calls = Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel };
+        let mut calls =
+            Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel, hits: None };
         let (mem, host) = (&mut self.mem, self.host);
         let (hit, point, normal) = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, tuning));
         layout::GroundProbeOut { hit, point, normal }

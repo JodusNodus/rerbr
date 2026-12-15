@@ -228,6 +228,22 @@ pub fn mesh_ray_query<S: CollisionStore>(
     out: u32,
     list: u32,
 ) -> u32 {
+    let Some(record) = mesh_ray_hit(host, store, grid, start, end, list) else {
+        return 0;
+    };
+    store.store_surface_record(out, &record);
+    1
+}
+
+/// [`mesh_ray_query`]'s hit record as a value.
+pub fn mesh_ray_hit<S: CollisionStore>(
+    host: &mut impl SampleHost,
+    store: &S,
+    grid: u32,
+    start: Vec3,
+    end: Vec3,
+    list: u32,
+) -> Option<SurfaceRecord> {
     let direction = end - start;
     let half = direction.scale(0.5);
     let list = if list == 0 { store.own_list(grid) } else { list };
@@ -255,7 +271,7 @@ pub fn mesh_ray_query<S: CollisionStore>(
         }
     }
     if nearest.t > ONE {
-        return 0;
+        return None;
     }
 
     let NearestFace { t, u, v, face, base, .. } = nearest;
@@ -268,19 +284,15 @@ pub fn mesh_ray_query<S: CollisionStore>(
     let first = host.sample(u32::from(bytes[10]), low, high) & 0xff;
     let (low, high) = sample_sums(face_samples(&bytes, 15), w, u, v);
     let second = host.sample(u32::from(bytes[11]), low, high) & 0xff;
-    store.store_surface_record(
-        out,
-        &SurfaceRecord {
-            point: direction.scale(t) + start,
-            normal,
-            plane_offset: -corner.dot(normal),
-            channels: [channel_sum(w8, v, u, w) * CHANNEL_SCALE, channel_sum(w6, v, u, w) * CHANNEL_SCALE],
-            surfaces: [first, second],
-            t,
-            flags: [u32::from(w6 >> 15), u32::from(w8 >> 15)],
-        },
-    );
-    1
+    Some(SurfaceRecord {
+        point: direction.scale(t) + start,
+        normal,
+        plane_offset: -corner.dot(normal),
+        channels: [channel_sum(w8, v, u, w) * CHANNEL_SCALE, channel_sum(w6, v, u, w) * CHANNEL_SCALE],
+        surfaces: [first, second],
+        t,
+        flags: [u32::from(w6 >> 15), u32::from(w8 >> 15)],
+    })
 }
 
 /// The ray parameter the segment query pre-seeds its hit record with.
@@ -436,18 +448,15 @@ fn face_sample_sums(bytes: [u8; 3], t: f32, u: f32, w: f32) -> (f32, f32) {
 }
 
 /// The first face of the records in `list` (the object's own list when 0) that `point_triangle` hits, stopping at
-/// the first hit. Its record goes to `out`: the foot, the normal and its plane distance, the 5-bit channel sums of
-/// the face words, the two material table samples, and the two flag bits. Returns 1 on a hit, else 0 with `out`
-/// untouched.
-pub fn face_query<S: CollisionStore>(
+/// the first hit: its record, the foot, the normal and its plane distance, the 5-bit channel sums of the face words,
+/// the two material table samples and the two flag bits; `None` on a miss.
+pub fn face_hit<S: CollisionStore>(
     host: &mut impl SampleHost,
-    store: &mut S,
+    store: &S,
     this: u32,
-    point_at: u32,
-    out: u32,
+    point: Vec3,
     list: u32,
-) -> u32 {
-    let point = store.vec3(point_at);
+) -> Option<SurfaceRecord> {
     let list = if list == 0 { store.own_list(this) } else { list };
     let mut found = None;
     'records: for index in 1..=store.list_len(list) {
@@ -468,9 +477,7 @@ pub fn face_query<S: CollisionStore>(
             }
         }
     }
-    let Some((foot, normal, t, u, face, base)) = found else {
-        return 0;
-    };
+    let (foot, normal, t, u, face, base) = found?;
     let bytes = store.face_bytes(face);
     let corner = store.mesh_vertex(base, face_vertex(&bytes, 0));
     let (w6, w8) = (face_word(&bytes, 6), face_word(&bytes, 8));
@@ -479,17 +486,13 @@ pub fn face_query<S: CollisionStore>(
     let first = host.sample(u32::from(bytes[10]), low, high) & 0xff;
     let (low, high) = face_sample_sums(face_samples(&bytes, 15), t, u, w);
     let second = host.sample(u32::from(bytes[11]), low, high) & 0xff;
-    store.store_surface_record(
-        out,
-        &SurfaceRecord {
-            point: foot,
-            normal,
-            plane_offset: -corner.dot(normal),
-            channels: [channel_sum(w8, u, t, w) * CHANNEL_SCALE, channel_sum(w6, u, t, w) * CHANNEL_SCALE],
-            surfaces: [first, second],
-            t: ZERO,
-            flags: [u32::from(w6 >> 15), u32::from(w8 >> 15)],
-        },
-    );
-    1
+    Some(SurfaceRecord {
+        point: foot,
+        normal,
+        plane_offset: -corner.dot(normal),
+        channels: [channel_sum(w8, u, t, w) * CHANNEL_SCALE, channel_sum(w6, u, t, w) * CHANNEL_SCALE],
+        surfaces: [first, second],
+        t: ZERO,
+        flags: [u32::from(w6 >> 15), u32::from(w8 >> 15)],
+    })
 }

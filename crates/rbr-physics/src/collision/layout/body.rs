@@ -130,10 +130,10 @@ pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid, 
 
 /// The frame of CBody::VfD8 (`body_slots::record_edge_hits`) below its entry stack pointer `esp`, 16-byte aligned: the
 /// payload and aux matrix, above the callees (the host places them 0x1000 below `esp`).
-pub fn record_edge_hits_frame(esp: u32, a: u32, b: u32) -> body_slots::EdgeHitsFrame {
+pub fn record_edge_hits_frame(esp: u32) -> body_slots::EdgeHitsFrame {
     let base = esp & !0xf;
     let payload = base - 0x80;
-    body_slots::EdgeHitsFrame { a, b, payload, sub_block: payload + 0x20, aux: base - 0x40 }
+    body_slots::EdgeHitsFrame { payload, sub_block: payload + 0x20, aux: base - 0x40 }
 }
 
 /// The six words CBody::VfE8 pushes for its slot 0xf4 (`VfF4`) after the two ends, in the original's order: the

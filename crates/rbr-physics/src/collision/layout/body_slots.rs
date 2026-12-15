@@ -3,18 +3,16 @@
 //! other body's virtuals, events) over the frame addresses that `layout` gives. CCar::VfD8x (0x4eaf10) is a tail jump
 //! to it.
 
-/// The frame of CBody::VfD8: the two matrix operands and the scratch the calls write (addresses in the emulator). The
+/// The frame of CBody::VfD8: the scratch the calls write (addresses in the emulator). The two matrix operands and the
 /// two fetched grids are values of the pass; `sub_block` is the payload's sub-block (`payload + 0x20`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdgeHitsFrame {
-    pub a: u32,
-    pub b: u32,
     pub payload: u32,
     pub sub_block: u32,
     pub aux: u32,
 }
 
-use crate::collision::grid_copy::{ContactEnd, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::math::vec::Vec4;
 
 /// The calls VfD8 makes, in the original's order. The body and the other body are the implementor's; `worker` is the
@@ -23,7 +21,7 @@ pub trait EdgeHitsCalls {
     /// `E38RaySeeds` (0x4f6550) on a ray buffer, which the pass holds as a value.
     fn seeded(&mut self);
     /// `E33Mat34::FetchY` (0x51b780) on the matrix `matrix` with the other body's matrix `worker`: the grid it fills.
-    fn fetch_grid(&mut self, matrix: u32, worker: u32) -> GridCopy;
+    fn fetch_grid(&mut self, matrix: FramedGrid<'_>, worker: u32) -> GridCopy;
     /// The other body's slot 0x34 matrix (`Vf34`).
     fn other_second_transform(&mut self) -> u32;
     /// The other body's slot 0x30 matrix (`Vf30`).
@@ -52,13 +50,18 @@ pub trait EdgeHitsCalls {
 }
 
 /// CBody::VfD8 (0x4e3070) (name ours): the hit flag (1 when any edge pair hit, else 0).
-pub fn record_edge_hits(calls: &mut impl EdgeHitsCalls, frame: &EdgeHitsFrame) -> u32 {
+pub fn record_edge_hits(
+    calls: &mut impl EdgeHitsCalls,
+    frame: &EdgeHitsFrame,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
+) -> u32 {
     calls.seeded();
     calls.seeded();
     let worker = calls.other_second_transform();
-    let ray_a = calls.fetch_grid(frame.a, worker);
+    let ray_a = calls.fetch_grid(a, worker);
     let worker = calls.other_transform();
-    let ray_b = calls.fetch_grid(frame.b, worker);
+    let ray_b = calls.fetch_grid(b, worker);
     calls.sub_block_init(frame.sub_block);
     let count = calls.grid_count();
     let mut hit_any = 0;

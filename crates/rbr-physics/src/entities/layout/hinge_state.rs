@@ -325,7 +325,8 @@ impl HingeStore for SolidView<'_> {
     /// `*(this+0x650) != 0` makes `SimEAD0` return at once.
     fn hinge_linked(&self, body: EntityId) -> bool {
         let this = self.body_address(body);
-        self.word(self.word(this + HINGE_LINK)) != 0
+        let link = self.word(this + HINGE_LINK);
+        self.link_target_word(link).unwrap_or_else(|| self.word(link)) != 0
     }
 
     /// `SimEAD0` solves only for a body with an owner car (the held owner id).

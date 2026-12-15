@@ -133,7 +133,8 @@ Determinism and versions. Masked here: words differing at the first step and con
 
 The gate matrix is the NGP drives `rbr-standalone --boot` runs to the end of their recording. It holds drive2 attempt
 5 (`rsf/drive2`, snow, Ford Focus RS WRC 06, RSF car 55: 84084/84084), drive1 attempt 2 (tarmac, Fiesta Rally3, RSF
-car 88: 103802/103802), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
+car 88: 103802/103802 as recorded; capped at 48143 since the RSF reinstall's stage 176 data diverges there on every
+tip, until a re-recording), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
 there), the driverless playbacks below and the NGP playback-made pairs of `harness/matrix.py` (NGP's four car slots).
 Not covered: a hand drive with front- or rear-wheel drive, wet or heavy damage (only the playbacks reach those), and
 RSF's own stages from a playback.

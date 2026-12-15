@@ -50,7 +50,11 @@ pub fn awake_bodies(mem: &Mem) -> Vec<AwakeBody> {
 
 /// [`awake_bodies`] on the held entity table: the +0x450 list's head and links and each body's words are the
 /// entities' (retired from the image), the rest the image's (`mem`, unheld). `mem` is borrowed per body.
-pub fn awake_bodies_held(mem: &mut Mem, entities: &Entities) -> Vec<AwakeBody> {
+pub fn awake_bodies_held(
+    mem: &mut Mem,
+    entities: &Entities,
+    car: Option<&crate::car_body::layout::CarOwn>,
+) -> Vec<AwakeBody> {
     let physics = physics_global(mem);
     if physics == 0 {
         return Vec::new();
@@ -63,7 +67,7 @@ pub fn awake_bodies_held(mem: &mut Mem, entities: &Entities) -> Vec<AwakeBody> {
     let mut out = Vec::new();
     while node != 0 && out.len() < 100_000 {
         let body = {
-            let view = SolidView::new(mem, entities);
+            let view = SolidView::new(mem, entities).with_car(car);
             Body::read(&view, node)
         };
         node = entities.node_next(node).unwrap_or(0);

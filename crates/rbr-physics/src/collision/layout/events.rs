@@ -69,18 +69,6 @@ pub fn make_event_frame(sp: u32) -> u32 {
     super::aligned(sp) - 0x60
 }
 
-/// The payload's address within the builder frame `s`.
-pub fn make_event_payload(s: u32) -> u32 {
-    s + 0x10
-}
-
-/// Writes MakeEvent's payload words at `at` before InitFull copies them.
-pub fn store_payload(mem: &mut Mem, at: u32, data: &[u32; 16]) {
-    for (k, word) in (0..).zip(data) {
-        mem.set_u32(at + 4 * k, *word);
-    }
-}
-
 /// The pool's events: 0x80 `CCollisionEvent`s (0xf0 bytes each) in `.data` from 0x8ef810, which `E37Flush5010`
 /// (0x4f5010) keeps (it deletes only events outside them).
 const POOL_EVENTS: u32 = 0x008e_f810;

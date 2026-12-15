@@ -1,5 +1,6 @@
 //! `CBody`'s own slots and links: the grid, the corners (`VfCC`), `Vf40`, the bounds and the filtered notify.
 
+use crate::collision::grid_copy::GridCopy;
 use crate::collision::layout::body_hosts::{BodyResetHost, ClearGridHost, CornerHost};
 use crate::collision::layout::cell_links::{self, HeldLinks};
 use crate::collision::layout::links::{self, NotifyFilteredHost};
@@ -288,6 +289,8 @@ impl BodyResetHost for Vf40Callees<'_> {
 struct Notify<'a> {
     host: &'a dyn Host,
     sp: u32,
+    /// The two grids an `E46L2Detector` visitor holds.
+    grids: Option<&'a [GridCopy; 2]>,
 }
 
 impl NotifyFilteredHost for Notify<'_> {
@@ -302,7 +305,9 @@ impl NotifyFilteredHost for Notify<'_> {
     fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
         let target = mem.u32(mem.u32(visitor) + 4);
         assert!(
-            crate::step::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, target, visitor, body),
+            crate::step::physics_core::dispatch_detector_vf04(
+                self.host, mem, self.sp, target, visitor, self.grids, body
+            ),
             "unknown body-link visitor {target:#x}"
         );
         0
@@ -310,8 +315,15 @@ impl NotifyFilteredHost for Notify<'_> {
 }
 
 /// `CBodyLink::NotifyFiltered` entered at `esp` on the list head with the visitor, as the binding runs it.
-pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head: u32, visitor: u32) {
-    let mut calls = Notify { host, sp: esp - 0x10 };
+pub(crate) fn notify_filtered_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    head: u32,
+    visitor: u32,
+    grids: Option<&[GridCopy; 2]>,
+) {
+    let mut calls = Notify { host, sp: esp - 0x10, grids };
     super::on_collision(host, mem, |s| links::notify_filtered(s, head, visitor, &mut calls));
 }
 

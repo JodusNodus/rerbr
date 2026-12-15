@@ -53,7 +53,7 @@ fn awake(runner: &Runner) -> Vec<crate::physics_core::layout::AwakeBody> {
     runner.with_held(|held| match held {
         Some(t) => {
             let mut mem = runner.unheld_image().clone();
-            awake_bodies_held(&mut mem, &t.entities)
+            awake_bodies_held(&mut mem, &t.entities, Some(&t.car.own))
         }
         None => awake_bodies(runner.unheld_image()),
     })
@@ -121,6 +121,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
                         .wear_word(handler + at)
                         .or_else(|| t.car.struts.borrow().fade_word(handler + at))
                         .or_else(|| t.damage_options.borrow().word(handler + at))
+                        .or_else(|| t.link_target_word(handler + at))
                 })
                 .unwrap_or_else(|| s.mem.u32(handler + at))
         })
