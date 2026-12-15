@@ -65,10 +65,10 @@ struct ContactCalls<'a> {
 impl BodyCalls for ContactCalls<'_> {
     /// Slot 80 `(frame point*, out*)`: the response through the kind dispatch.
     fn response(&mut self, point: Vec4) -> Vec4 {
-        // The fourth lane stays the response slot's.
+        // The fourth lane is `RESIDUE`: nothing reads it (NaN-fill verdict, notes/physics.md).
         let (velocity, w) =
             crate::step::entities::dispatch::response(self.host, &mut self.mem, self.this, self.scratch - 0xc, point);
-        velocity.extend(w.unwrap_or_else(|| self.mem.f32(self.scratch + 0x20 + 12)))
+        velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))
     }
 
     /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker.
