@@ -142,7 +142,7 @@ impl Models {
         Models {
             car: Car::new(g),
             tyres: Tyres::new(g.tyre, g.offroad, bank.grus.len(), bank.road_surfaces.clone()),
-            verges: Verges::new(bank.branches.len()),
+            verges: Verges::default(),
             impacts: Impacts::new(g.ranged, g.scream, bank.ranged.len(), bank.screams.len()),
             suspension: Suspension::new(
                 [g.squeak, g.suspension, g.ranged],
@@ -211,7 +211,7 @@ impl Models {
             || rng.rand(),
         ));
         let side = |at| world::pan(scene.listener, scene.right, at);
-        out.extend(self.verges.step(sound.speed, car_distance, STEP, side));
+        out.extend(self.verges.step(sound.speed, STEP, side));
         out.extend(self.impacts.step(&inputs.impacts, sound.speed, inside, self.tyres.slide(), || rng.rand()));
         let wheels = std::array::from_fn(|k| tyre::distance(&sound.tyres[k], scene.listener));
         let (suspension, mut calls) = self.suspension.step(sound, inside, wheels, STEP, || rng.rand());
@@ -596,8 +596,6 @@ mod tests {
         };
         assert!(!stones(&without).is_empty());
         assert_eq!(stones(&without), stones(&with));
-        let branches = with.iter().filter(|c| matches!(c, Command::HitAt { shot: voice::Shot::Branch(_), .. })).count();
-        assert_eq!(branches, 6);
         let grass = |c: &Command| matches!(c, Command::Loop { voice: voice::Loop::Grass, gain, .. } if *gain > 0.0);
         assert!(with.iter().any(grass) && !without.iter().any(grass));
     }

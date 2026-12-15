@@ -109,15 +109,10 @@ const WET_DECAY: f32 = 0.95;
 const QUIET: f32 = 0.001;
 
 /// Ours: each wheel's water as the renderer sees it ([`Tyres::set_water`]; its wheel spray's), in place of 1.02's
-/// splash, 0 in every drive:
-/// - in a puddle: a swish on the wetness voice (`TIRE::SURFACES SkidWater`, the retail `water.wav`) by its depth and
-///   the speed ([`SWISH_GAIN`]);
-/// - on a wet road: the wet-road loop (`WheelLoop::Hiss`) by the ground's wetness squared ([`HISS_GAIN`]) over
-///   [`HISS_SPEED`], darker and quieter on loose ground ([`LOOSE_PITCH`], [`LOOSE_HISS`]), brighter with speed
-///   ([`WATER_PITCH`]).
-///
-/// The swish overrides the hiss: their shares of 1 add up to at most 1. Both loops play at the tyres' distance and,
-/// in the car, through the cabin low-pass (`crate::mixer`).
+/// splash, 0 in every drive: in a puddle, a swish on the wetness voice (`TIRE::SURFACES SkidWater`, the retail
+/// `water.wav`) by its depth and the speed ([`SWISH_GAIN`]), darker on loose ground ([`LOOSE_PITCH`]), brighter with
+/// speed ([`WATER_PITCH`]); it plays at the tyres' distance and, in the car, through the cabin low-pass
+/// (`crate::mixer`). A wet road has no loop of its own (user, 2026-12-14); its wetness only stops the squeal.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Water {
     /// How much of a puddle the standing water is, 0 to 1 (the spray's plume depth: 0 under a wet rut's film).
@@ -131,10 +126,6 @@ pub struct Water {
 /// The wheel speeds, m/s, over which a puddle's swish rises from nothing to full (the spray's).
 const PUDDLE_SPEED: [f32; 2] = [2.0, 15.0];
 const SWISH_GAIN: f32 = 0.35;
-/// The wheel speeds, m/s, over which a wet road's hiss rises from nothing (about 7 km/h) to full (90 km/h).
-const HISS_SPEED: [f32; 2] = [2.0, 25.0];
-const HISS_GAIN: f32 = 0.5;
-const LOOSE_HISS: f32 = 0.6;
 const LOOSE_PITCH: f32 = 0.78;
 /// The water's pitch from standstill to [`WATER_PITCH_TOP`] m/s; the swish's times 0.85 at full puddle depth.
 const WATER_PITCH: [f32; 2] = [0.85, 1.1];
@@ -146,20 +137,11 @@ fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A wheel's swish and hiss shares of 1 at wheel speed `speed` m/s in `water` (ours, [`Water`]): the swish overrides
-/// the hiss.
-fn water_shares(water: &Water, speed: f32) -> (f32, f32) {
-    let swish = water.puddle * smoothstep(PUDDLE_SPEED, speed);
-    let hiss = water.wet * water.wet * smoothstep(HISS_SPEED, speed) * if water.loose { LOOSE_HISS } else { 1.0 };
-    (swish, hiss * (1.0 - swish).max(0.0))
-}
-
-/// The water loops' pitch in `water` at wheel speed `speed`, a puddle's swish lower the deeper (ours, [`Water`]).
-fn water_pitch(water: &Water, speed: f32, swish: bool) -> f32 {
+/// A puddle's swish pitch in `water` at wheel speed `speed`, lower the deeper (ours, [`Water`]).
+fn water_pitch(water: &Water, speed: f32) -> f32 {
     let base = if water.loose { LOOSE_PITCH } else { 1.0 };
     let pace = WATER_PITCH[0] + (WATER_PITCH[1] - WATER_PITCH[0]) * (speed / WATER_PITCH_TOP).clamp(0.0, 1.0);
-    let deep = if swish { 1.0 - (1.0 - DEEP_PITCH) * water.puddle } else { 1.0 };
-    base * pace * deep
+    base * pace * (1.0 - (1.0 - DEEP_PITCH) * water.puddle)
 }
 
 /// The gravel hits: off a tarmac-first surface a hit is due every `trunc(50 / (force sum + 0.01))` frames (0x7304a0,
@@ -406,10 +388,8 @@ impl Tyres {
                     }
                 }
             }
-            let [wetness, hiss] = self.water(k, sig, sound.is_some());
-            for (voice, (gain, pitch)) in [(WheelLoop::Wetness, wetness), (WheelLoop::Hiss, hiss)] {
-                out.push(Command::WheelLoop { wheel: k as u8, voice, gain, pitch });
-            }
+            let (gain, pitch) = self.water(k, sig, sound.is_some());
+            out.push(Command::WheelLoop { wheel: k as u8, voice: WheelLoop::Wetness, gain, pitch });
             out.push(self.rumble(k, sig, inside, frames));
         }
         for _ in 0..frames {
@@ -450,25 +430,18 @@ impl Tyres {
         out
     }
 
-    /// The wetness and hiss voices' gains and pitches for wheel `k` of block `sig` (touching the ground or not) over
-    /// the step: 1.02's splash level on the wetness, or with the renderer's water the louder of it and ours
-    /// ([`Water`]).
-    fn water(&self, k: usize, sig: &[u32; 24], contact: bool) -> [(f32, f32); 2] {
-        let silent = [(self.wet[k], 1.0), (0.0, 1.0)];
-        let Some(waters) = self.water else { return silent };
+    /// The wetness voice's gain and pitch for wheel `k` of block `sig` (touching the ground or not) over the step:
+    /// 1.02's splash level, or with the renderer's water the louder of it and a puddle's swish ([`Water`]).
+    fn water(&self, k: usize, sig: &[u32; 24], contact: bool) -> (f32, f32) {
+        let splash = (self.wet[k], 1.0);
+        let Some(waters) = self.water else { return splash };
         let water = if contact { waters[k] } else { Water::default() };
         let speed = if contact { f32::from_bits(sig[SPEED]).abs() } else { 0.0 };
-        let (swish, hiss) = water_shares(&water, speed);
-        if swish <= 0.0 && hiss <= 0.0 {
-            return silent;
+        let swish = water.puddle * smoothstep(PUDDLE_SPEED, speed);
+        if swish <= 0.0 {
+            return splash;
         }
-        let wetness = if swish > 0.0 {
-            ((SWISH_GAIN * swish).max(self.wet[k]), water_pitch(&water, speed, true))
-        } else {
-            silent[0]
-        };
-        let hiss = if hiss > 0.0 { (HISS_GAIN * hiss, water_pitch(&water, speed, false)) } else { silent[1] };
-        [wetness, hiss]
+        ((SWISH_GAIN * swish).max(self.wet[k]), water_pitch(&water, speed))
     }
 
     /// `M6750` for wheel `k`: the rumble plays in the car on a wheel touching a surface whose first material is not
@@ -799,21 +772,18 @@ mod tests {
         assert_eq!(shots(&tyres.step(&grass, &[None; 4], 1.0, 0.01, false, (5.0, [0.0; 3]), || 3)), 0);
     }
 
-    /// One step of `tyres` on gravel (surface 1) at wheel speed `speed` in `water`: wheel 0's wetness (the swish) and
-    /// hiss voices' gains and pitches.
-    fn wet_step(tyres: &mut Tyres, water: Water, speed: f32) -> [(f32, f32); 2] {
+    /// One step of `tyres` on gravel (surface 1) at wheel speed `speed` in `water`: wheel 0's wetness voice (the
+    /// swish), its gain and pitch.
+    fn wet_step(tyres: &mut Tyres, water: Water, speed: f32) -> (f32, f32) {
         tyres.set_water(Some([water; 4]));
         let block = [block(1, 1.0, 0.0, 0.0, speed); 4];
         let out = tyres.step(&block, &[None; 4], speed, 1.0 / 60.0, false, (0.0, [0.0; 3]), || 0);
-        let voice = |want: WheelLoop| {
-            out.iter()
-                .find_map(|c| match *c {
-                    Command::WheelLoop { wheel: 0, voice, gain, pitch } if voice == want => Some((gain, pitch)),
-                    _ => None,
-                })
-                .unwrap()
-        };
-        [voice(WheelLoop::Wetness), voice(WheelLoop::Hiss)]
+        out.iter()
+            .find_map(|c| match *c {
+                Command::WheelLoop { wheel: 0, voice: WheelLoop::Wetness, gain, pitch } => Some((gain, pitch)),
+                _ => None,
+            })
+            .unwrap()
     }
 
     fn wet_tyres() -> Tyres {
@@ -821,47 +791,14 @@ mod tests {
     }
 
     #[test]
-    fn in_a_puddle_the_swish_plays_alone_and_out_of_it_the_hiss() {
+    fn a_puddle_swishes_and_a_wet_road_alone_is_silent() {
         let mut tyres = wet_tyres();
         let puddle = Water { puddle: 1.0, wet: 1.0, loose: true };
-        assert_eq!(wet_step(&mut tyres, Water::default(), 20.0), [(0.0, 1.0), (0.0, 1.0)]);
-        let [swish, hiss] = wet_step(&mut tyres, puddle, 20.0);
-        assert_eq!((swish.0, hiss.0), (SWISH_GAIN, 0.0));
-        let [after, after_hiss] = wet_step(&mut tyres, Water { puddle: 0.0, ..puddle }, 20.0);
-        assert!(after.0 == 0.0 && after_hiss.0 > 0.0, "{after:?} {after_hiss:?}");
-    }
-
-    #[test]
-    fn the_shares_never_stack_past_one() {
-        let water = Water { puddle: 0.5, wet: 1.0, loose: false };
-        let (swish, hiss) = water_shares(&water, 30.0);
-        assert!(swish + hiss <= 1.0 + 1e-6, "{swish} {hiss}");
-    }
-
-    #[test]
-    fn a_rut_hisses_alone_and_a_puddle_at_walking_pace_does_not_swish() {
-        // A rut's film is no puddle (the spray's depth is 0 under 0.15 standing water): the hiss alone.
-        let rut = Water { puddle: 0.0, wet: 1.0, loose: true };
-        let [swish, hiss] = wet_step(&mut wet_tyres(), rut, 20.0);
-        assert!(swish.0 == 0.0 && hiss.0 > 0.0);
-        let deep = Water { puddle: 1.0, ..rut };
-        assert_eq!(wet_step(&mut wet_tyres(), deep, 2.0)[0].0, 0.0);
-    }
-
-    #[test]
-    fn the_wet_road_hiss_rises_with_speed_darker_off_tarmac_and_is_silent_dry() {
-        let hiss = |water: Water, speed| wet_step(&mut wet_tyres(), water, speed)[1];
-        let tarmac = Water { puddle: 0.0, wet: 1.0, loose: false };
-        let gains: Vec<f32> = [2.0, 8.0, 15.0, 20.0, 25.0].iter().map(|&v| hiss(tarmac, v).0).collect();
-        assert_eq!(gains[0], 0.0);
-        assert!(gains.windows(2).all(|w| w[1] > w[0]), "{gains:?}");
-        assert_eq!(gains[4], HISS_GAIN);
-        let gravel = Water { loose: true, ..tarmac };
-        let (t, g) = (hiss(tarmac, 25.0), hiss(gravel, 25.0));
-        assert!(g.0 < t.0 && g.1 < t.1, "{t:?} {g:?}");
-        assert!(hiss(tarmac, 35.0).1 > t.1, "brighter with speed");
-        assert!(hiss(Water { wet: 0.5, ..tarmac }, 25.0).0 < t.0 * 0.5, "a damp road hisses less");
-        assert_eq!(hiss(Water::default(), 35.0), (0.0, 1.0), "dry");
+        assert_eq!(wet_step(&mut tyres, Water::default(), 20.0), (0.0, 1.0));
+        assert_eq!(wet_step(&mut tyres, puddle, 20.0).0, SWISH_GAIN);
+        // A rut's film is no puddle (the spray's depth is 0 under 0.15 standing water), nor is a wet road.
+        assert_eq!(wet_step(&mut tyres, Water { puddle: 0.0, ..puddle }, 20.0), (0.0, 1.0));
+        assert_eq!(wet_step(&mut wet_tyres(), puddle, 2.0).0, 0.0, "walking pace");
     }
 
     #[test]
