@@ -5,7 +5,7 @@ use rbr_recording::CONTROL_BYTES;
 
 use super::heap::RunGuard;
 use super::image::{app_state, CAR_PTR, LOAD_STATE};
-use super::{Runner, EMIT, EMIT_OFFSET, SIGNALS, STEP_FORWARD};
+use super::{Runner, EMIT, EMIT_OFFSET, STEP_FORWARD};
 use crate::fpu::Precision;
 use crate::step::{Regs, Return};
 
@@ -36,7 +36,7 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, subste
 /// the car has no connection on the emit, and NGP's walk of the other listeners reaches no physics (`notes/ngp.md`,
 /// "Controls under NGP").
 pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
-    let at = runner.raw.u32(SIGNALS) + EMIT_OFFSET;
+    let at = crate::exe_view::signal_manager(&runner.raw) + EMIT_OFFSET;
     let entry = Regs { ecx: at, esp: slot, ..regs };
     let car = runner.raw.u32(CAR_PTR);
     let mut mem = runner.step_mem();
@@ -146,7 +146,7 @@ impl Playback {
         let _typed = HeldTyped::hold(&self.runner);
         let mut mem = self.runner.step_mem();
         let car = mem.u32(CAR_PTR);
-        let entry = Regs { ecx: mem.u32(SIGNALS) + EMIT_OFFSET, esp: self.slot, ..self.regs };
+        let entry = Regs { ecx: crate::exe_view::signal_manager(&mem) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
             crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);
         });

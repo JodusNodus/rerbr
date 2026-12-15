@@ -34,8 +34,6 @@ mod stand_in;
 mod watch;
 
 use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
-/// The signal manager (`[0x893600]`).
-pub const SIGNALS: u32 = 0x893600;
 pub use compare::{
     frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words, word_name, Compare,
     Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
@@ -54,7 +52,7 @@ pub const CALL_RET: u32 = 0xfeed_2000;
 
 /// `CPhysics::StepForward`.
 pub const STEP_FORWARD: u32 = 0x5273a0;
-/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[SIGNALS] + EMIT_OFFSET`: the
+/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[0x893600] + EMIT_OFFSET`: the
 /// plugin's playback emits each step's recorded control with it before `StepForward(1)` (the retired `rust_step.py`'s `advance`).
 pub const EMIT: u32 = 0x48cd90;
 const EMIT_OFFSET: u32 = 0xc90;

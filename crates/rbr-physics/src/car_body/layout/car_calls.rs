@@ -5,7 +5,6 @@
 
 use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
 use super::car_parts::FLOW_OBJECT;
-use super::construct::SIGNALS;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};
 use crate::car_body::edge::EdgeCalls;
 use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
@@ -419,7 +418,7 @@ pub fn respawn_car<S: CarStore>(mem: &mut S, calls: &mut impl RespawnCalls<S>, c
         mem.set_word(car + 0x274, 0);
     }
     mem.set_wall_contact(car, 0.0);
-    let emitter = mem.u32(SIGNALS) + RESPAWN_EMITTER;
+    let emitter = crate::exe_view::signal_manager(mem) + RESPAWN_EMITTER;
     calls.emit_respawn(mem, emitter, a);
 }
 
@@ -457,7 +456,7 @@ pub fn snapshot<S: CarStore>(mem: &mut S, calls: &mut impl SnapshotCalls<S>, car
     let steering = mem.steer_input(car);
     let wheels =
         mem.wheel_pointers(car).map(|wheel| (wheel != 0).then(|| [mem.wheel_travel(wheel), mem.wheel_angle(wheel)]));
-    let emitter = mem.u32(SIGNALS) + REPLAY_STATE_EMITTER;
+    let emitter = crate::exe_view::signal_manager(mem) + REPLAY_STATE_EMITTER;
     calls.emit_replay_state(mem, emitter, SnapshotPayload { position, orientation, steering, wheels });
 }
 
