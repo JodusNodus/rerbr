@@ -5,6 +5,7 @@ use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost};
 use crate::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
 use crate::collision::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
 use crate::collision::layout::{self, CollisionView, GridSyncHost};
+use crate::collision::store::SurfaceRecord;
 use crate::math::vec::{clear_vec4, Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
@@ -51,7 +52,9 @@ impl CollectHost for CollectCalls<'_> {
 
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4 {
         // The compose is placed at the cells' slot (free: the walk took the query's heads as values).
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, hit);
+        // The shape is a captured stage block's record (the held block's row), else a row of the image's.
+        let held = super::on_grids(self.host, &mut self.mem.clone(), &[0], |s| s.stage_row(hit));
+        let row = held.unwrap_or_else(|| crate::step::entities::load_row(self.host, &mut self.mem, hit));
         crate::step::entities::compose_a(self.host, &mut self.mem, receiver, row, matrix, self.frame.cells)
     }
 
@@ -148,6 +151,20 @@ pub(crate) fn mesh_ray_query_in(
     host.ran_direct();
     let mut samples = Samples { mem: mem.clone(), host };
     super::on_collision(host, mem, |s| layout::mesh_ray_query(&mut samples, s, grid, start, end, out, list))
+}
+
+/// [`mesh_ray_query_in`] with the hit record as a value.
+pub(crate) fn mesh_ray_hit_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    grid: u32,
+    start: Vec3,
+    end: Vec3,
+    list: u32,
+) -> Option<SurfaceRecord> {
+    host.ran_direct();
+    let mut samples = Samples { mem: mem.clone(), host };
+    super::on_collision(host, mem, |s| layout::mesh_ray_hit(&mut samples, s, grid, start, end, list))
 }
 
 /// A material table sample (0x520240) on the held stage's table, counted as a run: texel on hit, else 0.
@@ -328,10 +345,10 @@ impl SampleHost for FaceQueryCalls<'_> {
     }
 }
 
-/// `E38Ops::M_EBC0` entered at `esp` with `(point, out, list)` on the collider, as the binding runs it: 1 on a hit.
-pub(crate) fn face_query_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point: u32, out: u32, list: u32) -> u32 {
+/// [`face_query_at`] with the point as a value and the hit record as one.
+pub(crate) fn face_hit_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point: Vec3) -> Option<SurfaceRecord> {
     let mut calls = FaceQueryCalls { host, mem: mem.clone() };
-    super::on_collision(host, mem, |s| layout::face_query(&mut calls, s, host_arg, point, out, list))
+    super::on_collision(host, mem, |s| layout::face_hit(&mut calls, s, host_arg, point, 0))
 }
 
 /// The calls of `E37GridOps::M6610`: the seeds cleared where the binding stages them, the copies as matrix calls.
@@ -416,13 +433,6 @@ pub(crate) fn copy_grid_at(
 ) -> Option<u32> {
     let mut calls = GridOps { host, mem: mem.clone() };
     super::on_grids(host, mem, &[grid, src], |s| layout::copy_grid(&mut calls, s, grid, src, a, b))
-}
-
-/// `CColGrid::SampleA` on `grid` with `(index, t, out_1, out_2)`. Eax as the original leaves it: `out_1`, or 0 (the grid's
-/// data word) when the grid has no data.
-pub(crate) fn sample_a_at(mem: &mut Mem, grid: u32, index: u32, t: f32, out_1: u32, out_2: u32) -> u32 {
-    let samples = layout::edge_sample(mem, grid, index as usize, t);
-    store_samples(mem, grid, out_1, out_2, samples)
 }
 
 /// `CColGrid::SampleB` on `grid` with `(index, out_1, out_2)`. Eax as [`sample_a_at`]'s.

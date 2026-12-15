@@ -667,8 +667,12 @@ The body-contact walks (`VfD0`, `VfDC`, `VfD8`) hold their frame grids (the poin
 two rays) as `GridCopy` values (`collision/grid_copy.rs`): a snapshot of the source's words, its points carried by
 `copy_blocks`/`fetch_grid` and rebounded where the copy rebounds; the hit bytes are the value's. A query's end (the
 original's `Combine` pair) is a `ContactEnd` (point and node), which the wall, ground and body box tests (`VfE8`, `VfF4`)
-take instead of the descriptors' addresses. Still at addresses: `collide_init`'s grid (`+0x190` of its frame) and the
-detector's and probe's grids (`ray_seeds_at`/`ray_clear_at`, `copy_grid_at`, `fetch_y_at` for the entity-table slot).
+take instead of the descriptors' addresses. `E33Mat34::CollideInit` (`entities/layout/collide_init.rs`) holds its grid, its
+query hit records (`SurfaceRecord`), its query point and the contact's twenty words as values; `InitFull` takes its payload
+as `[u32; 16]`. NaN-filling the contact's never-written words (the hit's lane w, the last word, the pair direction's lane w)
+changed none of the five drives (first-pass, pair and cancelled-pair contacts reached; the fallback contacts were not).
+Still at addresses: the detector's grids (`ray_seeds_at`/`ray_clear_at`, `copy_grid_at`) and `fetch_y_at` for the
+entity-table slot.
 
 ## Entities
 

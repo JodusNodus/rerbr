@@ -594,7 +594,7 @@ pub trait CollisionStore: Raw {
     /// The full initialization's field writes, in order, before its calls: the links cleared, the handle on the root
     /// identity, the base table, the vectors and ids cleared, the tag, the 16 payload words at `payload`, the body
     /// and the kind in the flags.
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
         CollisionStore::init_event(self.mem_mut(), event, kind, body, tag, payload)
     }
     /// The global event count, one more.

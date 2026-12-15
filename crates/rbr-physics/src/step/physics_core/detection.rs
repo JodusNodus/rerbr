@@ -135,6 +135,11 @@ impl EntityGates for Detector<'_> {
         self.grid_at(entity)
     }
 
+    fn grid_disabled(&mut self, grid: u32) -> bool {
+        // The grid's word through the collision store: a bank grid's is a held block's.
+        grid != 0 && crate::step::collision::grid_word_at(self.host, &self.mem, grid, 0x67c) != 0
+    }
+
     fn grid_active(&mut self, entity: u32) -> u32 {
         crate::step::entities::dispatch::grid_active(self.host, &self.mem, entity)
     }

@@ -702,6 +702,13 @@ impl<'a> CollisionView<'a> {
         self.stage.and_then(|s| s.slice(at, len))
     }
 
+    /// The four floats at `at` where a held stage block holds them whole.
+    pub fn stage_row(&self, at: u32) -> Option<Vec4> {
+        let bytes = self.stage_slice(at, 16)?;
+        let lane = |k: usize| f32::from_bits(u32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().expect("a word")));
+        Some(Vec4 { x: lane(0), y: lane(1), z: lane(2), w: lane(3) })
+    }
+
     /// The body filed in `link` (its +12 word): the held links' item where held, else the image's.
     pub(crate) fn link_body(&self, link: u32) -> u32 {
         self.node_owner(link)
@@ -1244,13 +1251,13 @@ impl CollisionStore for CollisionView<'_> {
         }
     }
 
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: u32) {
+    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
         match self.held {
             // The held state records the refs (the pool events' words are retired: never written to the image;
             // the partner is the payload's word 14, at the event's +0x98).
             Some(h) => {
                 self.mem.init_event_words(event, kind, tag, payload, None);
-                let partner = self.mem.u32(payload + 4 * 14);
+                let partner = payload[14];
                 h.record_event(event, body, partner, self.entities);
             }
             None => CollisionStore::init_event(self.mem, event, kind, body, tag, payload),

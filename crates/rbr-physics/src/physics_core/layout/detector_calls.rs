@@ -112,7 +112,7 @@ pub fn giant_penetration_detect(view: &mut CollisionView, host: &mut impl GiantH
 /// on the wall and on `other`'s children.
 pub fn l1_penetration_detect(store: &mut impl EntityListStore, host: &mut impl L1PenHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
-    if grid_disabled(&*store, grid) || host.has_grid(other) == 0 {
+    if host.grid_disabled(grid) || host.has_grid(other) == 0 {
         return;
     }
     let (lo, hi) = host.entity_box(other);
@@ -284,7 +284,7 @@ pub fn kernel_entity(
 /// them, notified by the box's cells and run over the physics' walls (`visit_walls`).
 pub fn l1_collision_detect(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
-    if grid_disabled(store.mem(), grid) || host.has_grid(other) == 0 {
+    if host.grid_disabled(grid) || host.has_grid(other) == 0 {
         return;
     }
     host.fill_grids(other);
@@ -327,7 +327,7 @@ pub fn l2_penetration_detect(store: &mut impl CoreFields, host: &mut impl L2PenH
         return;
     }
     let grid = host.entity_grid(other);
-    if grid_disabled(store.mem(), grid) || host.exclusion_test(owner, other) == 0 {
+    if host.grid_disabled(grid) || host.exclusion_test(owner, other) == 0 {
         return;
     }
     // The parent (+0x44) through the held parent id.
@@ -369,7 +369,7 @@ pub fn l2_collision_detect(store: &mut impl CoreFields, host: &mut impl L2CollHo
         return;
     }
     let grid = host.entity_grid(other);
-    if grid_disabled(store.mem(), grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
+    if host.grid_disabled(grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
         return;
     }
     let grids = host.owner_grids(this, other);

@@ -4,6 +4,7 @@
 use crate::collision::layout::{CollisionImage, CollisionView};
 use crate::mem::Mem;
 use crate::rigid_body::contact::Contact;
+use crate::store::Raw;
 
 use crate::step::Host;
 
@@ -24,14 +25,14 @@ pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::{edge_edge_at, store_edge_hit};
 pub(crate) use queries::{
-    collect_at, copy_grid_at, copy_grid_value_at, face_query_at, mesh_ray_query_in, ray_clear_at, ray_seeds_at,
-    sample_a_at, sample_b_at, segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
+    collect_at, copy_grid_at, copy_grid_value_at, face_hit_at, mesh_ray_hit_in, mesh_ray_query_in, ray_clear_at,
+    ray_seeds_at, segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at,
 };
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,
-    init_full_at, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
+    init_full_values, query_bodies_at, refresh_events_at, relative_velocity_at, solve_due_events_at, solve_event_at,
 };
-pub(crate) use vectors::{copy_vec4, length};
+pub(crate) use vectors::copy_vec4;
 
 /// Dispatch a collision vtable call directly when `target` is one of `CBody` / `CCollisionSystem`'s methods.
 pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
@@ -55,6 +56,22 @@ pub(crate) fn on_collision<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&
         .with_entities(Some(&typed.entities))
         .with_defs(Some(&typed.defs.blocks))
         .with_stage_blocks(Some(&typed.stage_blocks)))
+}
+
+/// The word at `grid + at` as the collision store reads it: a bank grid's from its held block, a car grid's and any
+/// other's from the image.
+pub(crate) fn grid_word_at(host: &dyn Host, mem: &Mem, grid: u32, at: u32) -> u32 {
+    on_grids(host, &mut mem.clone(), &[grid], |s| s.u32(grid + at))
+}
+
+/// The byte at `grid + at`, as [`grid_word_at`].
+pub(crate) fn grid_byte_at(host: &dyn Host, mem: &Mem, grid: u32, at: u32) -> u8 {
+    on_grids(host, &mut mem.clone(), &[grid], |s| s.u8(grid + at))
+}
+
+/// The grid of the body `body` (its `+0x64` word), as the entity table holds it: a call's `Vf118` without its count.
+pub(crate) fn body_grid_of(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
+    host.typed().entities.grid_at(body).unwrap_or_else(|| crate::collision::layout::Body::new(body).grid(mem))
 }
 
 /// [`on_collision`] for a call on the grid at `grid` (and `src`), whose held words are only a car grid's: the image's
