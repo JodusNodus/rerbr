@@ -631,6 +631,7 @@ mod tests {
         let bytes = |n: u32, salt: u8| (0..n).map(|k| (k as u8).wrapping_mul(29) ^ salt ^ pattern).collect::<Vec<_>>();
         mem.map(ENGINE, &bytes(0x200, 1));
         mem.map(STATE, &bytes(0x280, 2));
+        mem.map(crate::engine_driveline::layout::ROLL_TABLE, &bytes(16, 3));
         mem.set_u32(ENGINE + ENGINE_STATE_PTR, STATE);
         mem
     }
