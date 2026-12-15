@@ -471,7 +471,7 @@ fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
     let mut w = trace_file(&format!("straight-{tag}"))?;
     writeln!(
         w,
-        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3"
+        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3,pitch,roll,travel0,travel1,travel2,travel3"
     )
     .ok()?;
     Some(w)
@@ -492,12 +492,12 @@ fn trace_file(name: &str) -> Option<std::io::BufWriter<std::fs::File>> {
 /// run's seconds, position (the pose's origin), heading (rad), speed, sideslip (deg, counter-clockwise from the nose to the velocity),
 /// gear, engine speed, clutch, the control (steering positive right), the body's angular velocity (yaw, rad/s, the
 /// contract body's z), roll (rad, positive with the left side up) and pitch (rad, nose up) and per wheel the load, rim
-/// speed, slips, lateral force and strut travel.
+/// speed, slips, lateral force, strut travel and the wheel centre's world height.
 fn pad_dump_file(man: Manoeuvre) -> Option<std::io::BufWriter<std::fs::File>> {
     use std::io::Write;
     let mut w = trace_file(&format!("pad-{:?}", man.kind).to_lowercase())?;
     let mut head = String::from("t,since,x,y,z,yaw,v,beta,gear,engine,clutch,thr,brk,steer,wz,roll,pitch");
-    for col in ["load", "rim", "sx", "sy", "fy", "travel"] {
+    for col in ["load", "rim", "sx", "sy", "fy", "travel", "hz", "cx", "cz"] {
         for k in 0..4 {
             head.push_str(&format!(",{col}{k}"));
         }
@@ -542,15 +542,27 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
             row.push_str(&format!(",{:.4}", col(x)));
         }
     }
+    // The wheel centres' heights in the world (m): over a flat pad at z 0, the loaded radius.
+    for x in &wh {
+        row.push_str(&format!(",{:.5}", p.to_world(x.pose.centre())[2]));
+    }
+    // And their positions in the car frame (m): left and up.
+    for axis in [0, 2] {
+        for x in &wh {
+            row.push_str(&format!(",{:.5}", x.pose.centre()[axis]));
+        }
+    }
     let _ = writeln!(w, "{row}");
 }
 
 fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarControl) {
     let d = car.drive();
     let wh = car.wheels();
+    let p = car.pose();
+    let (left, up, f) = (p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]), p.forward());
     let _ = writeln!(
         w,
-        "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4}",
+        "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4},{:.6},{:.6},{:.5},{:.5},{:.5},{:.5}",
         car.pose().speed(),
         d.gear,
         d.engine_speed,
@@ -569,7 +581,13 @@ fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarCo
         wh[0].spin,
         wh[1].spin,
         wh[2].spin,
-        wh[3].spin
+        wh[3].spin,
+        f[2].asin(),
+        left[2].atan2(up[2]),
+        wh[0].pose.strut_travel,
+        wh[1].pose.strut_travel,
+        wh[2].pose.strut_travel,
+        wh[3].pose.strut_travel
     );
 }
 
