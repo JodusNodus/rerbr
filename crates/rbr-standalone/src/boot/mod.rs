@@ -446,6 +446,10 @@ pub struct Image {
     pub ngp_engine: rbr_physics::ngp::layout::address::NgpEngine,
     /// The bodies' solid definitions, captured after the physics files' walk.
     pub solid_defs: rbr_physics::store::defs::Blocks,
+    /// The stage's collision data, captured after the stage load (`.col`, trk and material writers).
+    pub stage_blocks: rbr_physics::store::defs::Blocks,
+    /// `DRIVE_LINE`'s word, as the trk load leaves it.
+    pub drive_line: u32,
     /// The race's [`Race::ffb_sensitivity`], for NGP's init.
     pub ffb_sensitivity: [i32; 3],
     /// What the boot built, for the report.
@@ -732,6 +736,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let (wear, wetness) = race.weather.mat_words();
     let typed_materials =
         stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let drive_line = mem.u32(car_body::layout::DRIVE_LINE);
     let typed_stage = std::sync::Arc::new(rbr_physics::stage::typed::Stage {
         line: typed_line,
         materials: typed_materials.map(|m| (stage::MATERIAL_TABLE, m)),
@@ -838,6 +843,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
+    let stage_blocks = rbr_physics::stage::blocks::capture_geometry(&mem, typed_stage.col);
     let typed_entities = Entities::new_at_boot(&mem, car, state, &entity_members);
     cells.finish_boot(&mem);
     let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
@@ -862,6 +868,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         idle_table,
         ngp_engine,
         solid_defs,
+        stage_blocks,
+        drive_line,
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
@@ -918,7 +926,16 @@ pub fn ngp_init(
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let defs = rbr_physics::store::defs::Defs::capture(mem, image.car, image.solid_defs.clone());
-    rbr_physics::store::typed::Initialized { car: boot, defs, air, ngp_engine }
+    let mut stage_blocks = image.stage_blocks.clone();
+    rbr_physics::stage::blocks::capture_materials(&mut stage_blocks, mem);
+    rbr_physics::store::typed::Initialized {
+        car: boot,
+        defs,
+        air,
+        ngp_engine,
+        stage_blocks: std::sync::Arc::new(stage_blocks),
+        drive_line: image.drive_line,
+    }
 }
 
 #[cfg(test)]

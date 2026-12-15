@@ -41,7 +41,8 @@ pub struct Typed {
     pub air: NgpAir,
     /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
     pub ngp_engine: RefCell<NgpEngine>,
-    /// `DRIVE_LINE`'s word, lifted once: the stage's drive line the boot writes and a step only reads.
+    /// `DRIVE_LINE`'s word: the stage's drive line the boot writes and a step only reads (the boot's capture; a
+    /// lifted frame reads it from the image).
     pub drive_line: u32,
     /// The material table's address (`MATERIAL_TABLE`): the stage load builds the table at that fixed
     /// address, lifted once beside `drive_line`; its contents are the typed stage's.
@@ -78,6 +79,9 @@ pub struct Initialized {
     pub defs: Defs,
     pub air: NgpAir,
     pub ngp_engine: NgpEngine,
+    /// The stage's collision data and drive line word, captured where the stage load finishes them.
+    pub stage_blocks: Arc<Blocks>,
+    pub drive_line: u32,
 }
 
 /// The hinge link targets held by address: each target's two words, by their own addresses.
@@ -140,13 +144,12 @@ impl Typed {
         entities: Entities,
         init: Initialized,
     ) -> Self {
-        let Initialized { car: boot, defs, air, ngp_engine } = init;
+        let Initialized { car: boot, defs, air, ngp_engine, stage_blocks, drive_line } = init;
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
         core.sync_boot_words(mem);
         let car_typed = CarTyped::from_boot(collision, boot);
-        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
         let mut typed = Typed {
@@ -157,7 +160,7 @@ impl Typed {
             entities,
             air,
             ngp_engine: RefCell::new(ngp_engine),
-            drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
+            drive_line,
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
             fences: RefCell::new(Fences::default()),
