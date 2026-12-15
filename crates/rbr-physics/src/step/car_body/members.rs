@@ -114,7 +114,7 @@ pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, car: u32, dir: Vec4
 /// impulse dispatch. The caller counted the run and its entry esp stages the composed point.
 pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: ImpulseArgs) {
     let mut calls = Vf128xHost { host, mem: mem.clone(), scratch: entry };
-    layout::car_impulse(mem, car, args, &mut calls);
+    layout::car_impulse(car, args, &mut calls);
 }
 
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;

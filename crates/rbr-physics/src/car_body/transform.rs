@@ -31,7 +31,7 @@ fn frame() -> u32 {
 }
 
 /// The car-frame vector `a` walked against the world frame; returns the walked vector. The walk is on the car.
-pub fn to_world<S: CarStore>(walk: &mut impl FrameWalk, _mem: &S, car: u32, a: Vec3) -> Vec3 {
+pub fn to_world(walk: &mut impl FrameWalk, car: u32, a: Vec3) -> Vec3 {
     walk.walk_vector(car, a, frame())
 }
 
@@ -43,7 +43,7 @@ pub fn body_to_world_pair<S: CarStore>(walk: &mut impl FrameWalk, mem: &S, car: 
 }
 
 /// Composes the car's frame `a` with the world frame into `b`. Returns `b`.
-pub fn world_compose<S: CarStore>(compose: &mut impl FrameCompose, _mem: &S, car: u32, a: u32, b: u32) -> u32 {
+pub fn world_compose(compose: &mut impl FrameCompose, car: u32, a: u32, b: u32) -> u32 {
     compose.compose_frames(car, a, frame(), b);
     b
 }

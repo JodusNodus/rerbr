@@ -941,14 +941,11 @@ impl Entities {
         };
         // The pointer word is exe data; the node's words are the mapped .data's (zero where a
         // synthetic image never mapped them).
-        let identity_at = rbr_formats::exe_data::u32(super::frames::ROOT_IDENTITY).unwrap_or(0);
-        let identity_words = if identity_at == 0 {
-            [0; 4]
-        } else {
-            mem.try_read(identity_at, 16)
-                .map(|bytes| std::array::from_fn(|k| u32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap())))
-                .unwrap_or([0; 4])
-        };
+        let identity_at = super::frames::identity_root();
+        let identity_words = mem
+            .try_read(identity_at, 16)
+            .map(|bytes| std::array::from_fn(|k| u32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap())))
+            .unwrap_or([0; 4]);
         Entities {
             identity_at,
             identity_words,

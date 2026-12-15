@@ -177,7 +177,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
         store_query_words(mem, &f);
         store_query_normal(mem, &f);
         let contact = f.at(CollideFrame::CONTACT);
-        let event = report_contact(host, mem, &f, body, edge, contact, collide::HIT_KIND);
+        let event = report_contact(host, &f, body, edge, contact, collide::HIT_KIND);
         let [a, b] = EVENT_SAMPLES.map(|k| event + k);
         host.vertex_sample(s - 0x10, grid, i, a, b);
         host.report(sink, event);
@@ -211,15 +211,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &mut Mem, this: u32, body:
 /// A contact's common tail: `InitFull`'s point is the query output's first four floats (`CopyFrom`), bodyA's transform
 /// composes `at` into `contact`, and an allocated event is initialised with `kind`. Returns the event (0 when the
 /// allocation failed).
-fn report_contact(
-    host: &mut impl CollideHost,
-    _mem: &Mem,
-    f: &CollideFrame,
-    body: u32,
-    at: u32,
-    contact: u32,
-    kind: u32,
-) -> u32 {
+fn report_contact(host: &mut impl CollideHost, f: &CollideFrame, body: u32, at: u32, contact: u32, kind: u32) -> u32 {
     let s = f.s;
     let hit = f.at(CollideFrame::HIT);
     host.copy_from(s - 8, hit, f.at(CollideFrame::OUT));

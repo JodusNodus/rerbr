@@ -127,8 +127,7 @@ impl<S: CarStore> WallFrictionCalls<S> for Car<'_> {
     fn to_world(&mut self, car: u32, v: Vec3) -> Vec3 {
         // `CCar::ToWorld` (0x4e68e0) on the car.
         self.host.ran_direct();
-        let mem = self.mem.clone();
-        car::transform::to_world(self, &mem, car, v)
+        car::transform::to_world(self, car, v)
     }
 
     fn walk_vector(&mut self, a: Vec3, car: u32) -> Vec3 {
@@ -193,8 +192,7 @@ impl ProbeCalls for Car<'_> {
     fn to_world(&mut self, car: u32, v: Vec3) -> Vec3 {
         // `CCar::ToWorld` (0x4e68e0) on the car.
         self.host.ran_direct();
-        let mem = self.mem.clone();
-        car::transform::to_world(self, &mem, car, v)
+        car::transform::to_world(self, car, v)
     }
 
     fn sample_surface(&mut self, car: u32) -> Sample {
@@ -221,7 +219,7 @@ pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
-    let v = car::transform::to_world(&mut calls, mem, car, vec_at(host, mem, a));
+    let v = car::transform::to_world(&mut calls, car, vec_at(host, mem, a));
     set_vec(host, mem, b, v);
 }
 
@@ -231,7 +229,7 @@ pub(crate) fn world_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32,
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
-    car::transform::world_compose(&mut calls, mem, car, a, b);
+    car::transform::world_compose(&mut calls, car, a, b);
 }
 
 /// `CCar::BodyCompose` (0x4e6a30) on `car`: `FrameCompose(S30(body), a, S30(car), b)`.
