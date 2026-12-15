@@ -62,6 +62,8 @@ crate::object! {
         /// pressure, and the excess flow and ratio the blow-off terms leave.
         turbo_speed_copy @ 0x34: f32,
         boost_scaled @ 0x38: f32,
+        /// The misfire output word (`Sim8CF0`'s counterpart in the state record).
+        misfire_out @ 0x3c: f32,
         excess_flow @ 0x44: f32,
         excess_ratio @ 0x48: f32,
         turbo_speed @ 0x5c: f32,
@@ -81,7 +83,11 @@ crate::object! {
         intake_flow @ 0x1d4: Lane,
         air_numerator @ 0x1dc: f32,
         entry_torque @ 0x1e0: f32,
+        /// The damper solve's lanes (`EngineState`'s record at `+0x1e4`/`+0x1f4`, beside the entries'
+        /// own `smoothed`/`solved` below: the record the damper steps load and store wholesale).
+        damper_smoothed @ 0x1e4: Lane,
         smoothed @ 0x1ec: Lane,
+        damper_solved @ 0x1f4: Lane,
         solved @ 0x1fc: Lane,
         torque_average @ 0x20c: Lane,
         signed_average @ 0x21c: Lane,
@@ -606,7 +612,7 @@ mod tests {
         for off in [0x4, 0x8, 0x44, 0x48] {
             assert!(EngineObj::field_at(off).is_none(), "engine {off:#x}");
         }
-        for off in (0x3c..0x44).step_by(4).chain((0x4c..0x5c).step_by(4)).chain([0xc, 0x274, 0x278]) {
+        for off in (0x40..0x44).step_by(4).chain((0x4c..0x5c).step_by(4)).chain([0xc, 0x274, 0x278]) {
             assert!(EngineStateObj::field_at(off).is_none(), "state {off:#x}");
         }
     }
