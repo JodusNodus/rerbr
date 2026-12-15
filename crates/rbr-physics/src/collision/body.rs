@@ -3,6 +3,7 @@
 use super::layout::body_hosts::{self as body_host, ClearGridHost, CornerHost};
 use super::overlap;
 use super::store::CollisionStore;
+use crate::math::vec::Vec4;
 
 /// Calls outside the grid sync. `copy_transform` copies `count` vectors from `edges` to `out` and transforms them
 /// through `worker`; `copy_vec4` copies one vector. Both get the memory the sync works on.
@@ -69,8 +70,8 @@ pub fn clear_grid<S: CollisionStore>(
     }
 }
 
-/// Fetches both corners (host, into the scratch at `scratch`), then tests them against the body's bounds. Returns the
-/// flag.
+/// Fetches both corners (host, placed in the scratch at `scratch`), then tests them against the body's bounds. Returns
+/// the flag and the corners.
 pub fn aabb_pretest<S: CollisionStore>(
     host: &mut impl CornerHost,
     store: &mut S,
@@ -78,13 +79,11 @@ pub fn aabb_pretest<S: CollisionStore>(
     first: u32,
     second: u32,
     scratch: u32,
-) -> u32 {
+) -> (u32, [Vec4; 2]) {
     let [first_at, second_at] = body_host::pretest_corners(scratch);
     let worker = store.frame_root();
-    host.fetch_x(first, first_at, worker);
-    host.fetch_x(second, second_at, worker);
+    let first = host.fetch_x(first, first_at, worker);
+    let second = host.fetch_x(second, second_at, worker);
     let (lower, upper) = store.body_bounds(body);
-    let first = store.vec4(first_at);
-    let second = store.vec4(second_at);
-    u32::from(overlap::corners_overlap_bounds(lower, upper, first, second))
+    (u32::from(overlap::corners_overlap_bounds(lower, upper, first, second)), [first, second])
 }

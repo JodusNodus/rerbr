@@ -144,7 +144,7 @@ pub(super) fn e43vfa0_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, c
 
 /// `E46Impulse::Impulse640` (0x529640) on `this` with `(dir*, penetration, mu)`: the brake-wall impulse's four-lane
 /// accumulation.
-pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32, dir: u32, penetration: f32, mu: f32) {
+pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32, dir: Vec4, penetration: f32, mu: f32) {
     host.ran_direct();
     with_solids(host, mem, |s| layout::clamp_velocity_along(s, this, dir, penetration, mu));
 }

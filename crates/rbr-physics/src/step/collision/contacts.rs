@@ -13,6 +13,7 @@ use crate::physics_core::layout::ZERO_VEC4;
 use super::edge::{edge_edge_at, edge_pair_at};
 use super::queries::{sample_a_at, sample_b_at};
 use super::solver::{alloc_event_at, init_full_at, make_event_at};
+use crate::collision::layout::event_pool::MakeEventArgs;
 use crate::step::Host;
 
 /// The calls of CBody::VfD8 through the host: the original callees at their own stack pointers (the host places them
@@ -158,12 +159,7 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn contact_query(&mut self, sp: u32, entity: u32, [desc_a, desc_b]: [u32; 2]) -> Option<[Vec4; 2]> {
-        use layout::GridWalkFrame as F;
-        let f = layout::grid_walk_frame(self.esp);
-        let (hit, normal, material) = (f.at(F::HIT), f.at(F::NORMAL), f.at(F::MATERIAL));
-        let args = [desc_a, desc_b, hit, f.at(F::U), normal, f.at(F::T), material, material];
-        let found = crate::step::entities::dispatch::contact_query(self.host, &mut self.mem, entity, sp, args) != 0;
-        found.then(|| [hit, normal].map(|at| Vec4::load(&self.mem, at)))
+        crate::step::entities::dispatch::contact_query(self.host, &mut self.mem, entity, sp, [desc_a, desc_b])
     }
 
     fn append(&mut self, list: u32, event: u32) {
@@ -236,14 +232,18 @@ impl GridContactHost for VfD0Calls<'_> {
         at: Vec4,
         normal: Vec4,
     ) -> u32 {
-        use layout::GridWalkFrame as F;
-        let f = layout::grid_walk_frame(self.esp);
-        let at_slot = f.at(if kind == ContactKind::Point { F::AT } else { F::EDGE_MID });
-        let (hit_at, normal_at) = (f.at(F::HIT), f.at(F::NORMAL));
-        for (at, value) in [(hit_at, hit), (at_slot, at), (normal_at, normal)] {
-            value.store(&mut self.mem, at);
-        }
-        let args = [kind as u32, hit_at, 0, body, other, at_slot, ZERO_VEC4, normal_at, 0];
+        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        let args = MakeEventArgs {
+            kind: kind as u32,
+            vector_a: hit,
+            p3: 0,
+            body_a: body,
+            body_b: other,
+            aux_a: at,
+            aux_b: zero,
+            vector_b: normal,
+            z2: 0,
+        };
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
         make_event_at(self.host, &mut self.mem, esp, args)
@@ -272,13 +272,18 @@ impl PairContactHost for VfD0Calls<'_> {
     }
 
     fn pair_event(&mut self, sp: u32, hit: Vec4, t: u32, body: u32, other: u32, at: Vec4, normal: Vec4) -> u32 {
-        use layout::PairWalkFrame as F;
-        let f = layout::pair_walk_frame(self.esp);
-        let (hit_at, at_at, normal_at) = (f.at(F::HIT), f.at(F::AT), f.at(F::NORMAL));
-        for (at, value) in [(hit_at, hit), (at_at, at), (normal_at, normal)] {
-            value.store(&mut self.mem, at);
-        }
-        let args = [1, hit_at, t, body, other, at_at, ZERO_VEC4, normal_at, 0];
+        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        let args = MakeEventArgs {
+            kind: 1,
+            vector_a: hit,
+            p3: t,
+            body_a: body,
+            body_b: other,
+            aux_a: at,
+            aux_b: zero,
+            vector_b: normal,
+            z2: 0,
+        };
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
         make_event_at(self.host, &mut self.mem, esp, args)

@@ -101,8 +101,7 @@ impl Detector<'_> {
     /// Slot 0x120 of `entity`: its box, the corners into `lo` and `hi`, through the kind dispatch.
     fn box_into(&mut self, entity: u32, lo: u32, hi: u32) -> (Vec4, Vec4) {
         let sp = self.b - 0xc;
-        crate::step::entities::dispatch::entity_box(self.host, &mut self.mem, entity, sp, lo, hi);
-        (Vec4::load(&self.mem, lo), Vec4::load(&self.mem, hi))
+        crate::step::entities::dispatch::entity_box(self.host, &mut self.mem, entity, sp, lo, hi)
     }
 
     /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi`, staged at `lo_at` and `hi_at`, into

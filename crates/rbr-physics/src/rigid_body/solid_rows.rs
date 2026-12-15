@@ -104,10 +104,15 @@ pub fn solid_response<S: RigidStore>(store: &mut S, this: u32, point: Vec4, host
 
 /// Clamps the velocity along `dir` with the impulse limits: the axis and accumulator share one word, and `dir`'s
 /// fourth lane is read as supplied, including any stale stack value.
-pub fn clamp_velocity_along<S: RigidStore>(store: &mut S, this: u32, dir: u32, penetration: f32, mu: f32) -> u32 {
+pub fn clamp_velocity_along<S: RigidStore>(
+    store: &mut S,
+    this: u32,
+    direction: Vec4,
+    penetration: f32,
+    mu: f32,
+) -> u32 {
     let (limit, scale) = store.impulse_limits();
     let accumulator = store.linear_velocity(this);
-    let direction = store.row(dir);
     if let Some(updated) = impulse::contact_impulse(accumulator, direction, penetration, limit, scale, mu) {
         store.store_linear_velocity(this, updated);
     }

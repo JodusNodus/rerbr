@@ -3,7 +3,7 @@
 //!
 //! `brake_wall_contact` stays on `Mem`: it clears the sub-block through `car_body::light::sub_block_init`.
 
-use crate::mem::Mem;
+use crate::math::vec::Vec4;
 
 use super::wall_tree::WallSegmentHost;
 
@@ -22,21 +22,13 @@ pub(super) const PENETRATION_EMITTER: u32 = 0xa780;
 /// The wall's leaf list (+0x7c) that `CBrakeWall::QueryBox` fills (its count is the list's word at +0x190).
 pub(super) const WALL_LEAVES: u32 = 0x7c;
 
-/// `CBrakeWall::VfF0` (0x4e3970) (name ours): the wall's segment contact, on the wall at `this` with its eight pointer
-/// arguments `a`..`h`. On a hit of `VfE8`, of its four vectors the first goes to `c` and the second to `e`, the
-/// fourth's `y` goes to `d`, and `f`, `g` and `h` get 0. Returns 1 on a hit, else 0 (eax).
-pub fn brake_wall_contact(host: &mut impl WallSegmentHost, mem: &mut Mem, this: u32, args: [u32; 8]) -> u32 {
-    let [a, b, c, d, e, f, g, h] = args;
-    let Some(out) = host.segment_hit(this, a, b) else {
-        return 0;
-    };
-    out[0].store(mem, c);
-    out[1].store(mem, e);
-    mem.set_u32(d, out[3].y.to_bits());
-    for at in [f, g, h] {
-        mem.set_u32(at, 0);
-    }
-    1
+/// `CBrakeWall::VfF0` (0x4e3970) (name ours): the wall's segment contact, on the wall at `this` with the descriptors
+/// `a` and `b` (and the original's six output pointers `c`..`h`). On a hit of `VfE8`, of its four vectors the first
+/// is the hit (`c`) and the second the normal (`e`); the fourth's `y` (`d`) and the zeros of `f`, `g` and `h` the
+/// walks never read. `None` for no hit.
+pub fn brake_wall_contact(host: &mut impl WallSegmentHost, this: u32, a: u32, b: u32) -> Option<[Vec4; 2]> {
+    let out = host.segment_hit(this, a, b)?;
+    Some([out[0], out[1]])
 }
 
 /// `CBrakeWall::QueryBox`'s frame (`query_wall_box`, entered at `sp`): the fetched corner's placement, and the

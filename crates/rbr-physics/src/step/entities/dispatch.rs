@@ -365,11 +365,14 @@ pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32;
 
 /// Slot 0xf0, the contact query: a brake wall's segment contact (`CBrakeWall::VfF0`); none for a dummy object or
 /// a mesh (`CEntity::VfF0`, 0). Bodies and the ground hold functions the step has no port of.
-pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, args: [u32; 8]) -> u32 {
+pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, descs: [u32; 2]) -> Option<[Vec4; 2]> {
     host.ran_direct();
     match kind_at(host, mem, this) {
-        Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, args),
-        Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
+        Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, descs),
+        Kind::World(World::Dummy) | Kind::World(World::Mesh) => {
+            zero_hook();
+            None
+        }
         kind => panic!("slot 0xf0 (contact query) on {kind:?} at {this:#x}"),
     }
 }
@@ -437,15 +440,14 @@ pub fn penetration_response(
 
 /// Slot 0x11c, the box corners: a body's (`CBody::Vf11C`, the in-place copies); a dummy object's
 /// (`CDummyObject::Vf11C`); a mesh's bounds copy (`CCollisionMeshOpen::CopyBounds`). The ground and a brake wall
-/// hold functions the step has no port of.
-pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
+/// hold functions the step has no port of. The corners as values; `lo` and `hi` are where the original writes them
+/// (its three-lane stores leave lane w as the stack has it).
+pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> (Vec4, Vec4) {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {
         Kind::Body(_) => {
-            let done = crate::step::collision::body_box_direct(host, mem, entry, this, lo, hi);
-            debug_assert!(done, "body box without a frame");
-            hi
+            crate::step::collision::body_box_direct(host, mem, entry, this).expect("body box without a frame")
         }
         Kind::World(World::Dummy) => {
             if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(this) {
@@ -460,20 +462,18 @@ pub fn box_corners(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, 
                     z: f32::from_bits(d.half[2]),
                 };
                 let (low, high) = crate::entities::dummy::box_corners(c, h);
-                low.store(mem, lo);
-                high.store(mem, hi);
+                (low.extend(mem.f32(lo + 12)), high.extend(mem.f32(hi + 12)))
             } else {
                 crate::entities::layout::dummy_box(mem, this, lo, hi);
+                (Vec4::load(mem, lo), Vec4::load(mem, hi))
             }
-            0
         }
         Kind::World(World::Mesh) => {
             if let Some(crate::entities::layout::HeldWorld::Mesh(m)) = host.typed().entities.world_at(this) {
-                mem.set_u32s(lo, &m.lower);
-                mem.set_u32s(hi, &m.upper);
-                hi
+                (Vec4::from(m.lower.map(f32::from_bits)), Vec4::from(m.upper.map(f32::from_bits)))
             } else {
-                collision::mesh_copy_bounds(mem, this, lo, hi)
+                collision::mesh_copy_bounds(mem, this, lo, hi);
+                (Vec4::load(mem, lo), Vec4::load(mem, hi))
             }
         }
         kind => panic!("slot 0x11c (box) on {kind:?} at {this:#x}"),
@@ -584,7 +584,7 @@ pub fn apply_impulse(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: I
 
 /// Slot 0x120, the entity's box: the jump to the entity's slot 0x11c (`CEntity::Vf120`). A brake wall holds
 /// its own function the step has no port of.
-pub fn entity_box(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> u32 {
+pub fn entity_box(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, lo: u32, hi: u32) -> (Vec4, Vec4) {
     match kind_at(host, mem, this) {
         Kind::World(World::Wall) => panic!("slot 0x120 (entity box) on a brake wall at {this:#x}"),
         _ => box_corners(host, mem, this, sp, lo, hi),
