@@ -1063,24 +1063,10 @@ impl Entities {
 
     /// The walk node at `at`, where the entity table holds it: the root identity node, or an entity's frame
     /// (`+0x0`) or old frame (`+0x1c`), whose child and depth are its held frame words (a hinged or mounted
-    /// body's walker marks, where it holds them).
+    /// body's walker marks, where it holds them). The one frame accessor is [`Entities::frame_at`]; a walk
+    /// node is its parent and depth.
     pub fn node_at(&self, at: u32) -> Option<crate::entities::walk::Node> {
-        if let Some(node) = self.identity_node(at) {
-            return Some(node);
-        }
-        let (e, off) = self.find(at)?;
-        let frame = match off {
-            0 => 0,
-            0x1c => 1,
-            _ => return None,
-        };
-        if has_owner(e.kind) {
-            let marks = e.marks.get();
-            Some(crate::entities::walk::Node { child: marks[2 * frame], depth: marks[2 * frame + 1] })
-        } else {
-            let frames = e.frames.get();
-            Some(crate::entities::walk::Node { child: frames[4 * frame + 1], depth: frames[4 * frame + 2] })
-        }
+        self.frame_at(at).map(|f| crate::entities::walk::Node { child: f.parent, depth: f.depth })
     }
 
     /// The frame at `at` (an entity's frame or old frame, or the root identity node) where the table holds
