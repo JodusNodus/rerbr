@@ -27,7 +27,7 @@ growing spec-fed subsystems under `experimental`. That profile stays a lab tool 
 | --- | --- | --- |
 | Pack | `rbr_formats::car_pack::Pack` (`Dir`/`Zip`), `boot::CarPack` (`rbr-standalone/src/boot/mod.rs:141`) | `common.lsp`, `<surface>.lsp`, `r_<surface>.lsp`, `setups/d_<surface>.lsp` of `rsfdata/cars/<pack>/`; the tyre brand folder |
 | Files to definitions | `boot::build` (`boot/mod.rs:521`): `lsp_root` (:451) / `pack_file` (:475) -> `load::physics_file`, `setup_file`, `options_file`, `select_tyre_type`, `select_drive_options`, `select_top_mounts`, `set_driver_aids` (:577-610) | the original's parser writes the `CDef` objects into the image; NGP's load edits (`notes/ngp.md` "Load path" 1) |
-| Setups into the car | `boot::update_a720` (:814) under `Runner::construct` | `CCar::UpdateA720`: setups into definitions, first frames |
+| Setups into the car | `boot::adopt_setups`, `hold_for_mrr`, `update_mrr` (the held state, no lift) | `CCar::UpdateA720`: setups into definitions, first frames |
 | NGP car init | `boot::ngp_init` (:819) -> `rbr_physics::ngp::layout::car_init::init` (`car_init.rs:166`) | NGP's per-car `.data` words (`MaxTorque_NGP` x 1/3/1.3/13, axle split, `HubOffset_NGP`..., `notes/ngp.md`) |
 | Typed state | `store::typed::Typed` (`notes/physics.md` "Typed storage") | lifted on the first step; `defs` (`WheelDef`, `TyreDef`, `CarDef`, VCU `Def`, `DriveDefinition`, `EngineDefinition`) read only, watched |
 | Ports | `rbr-physics` pure functions over typed values; `rbr-step` calls them | every subsystem reads its definition and NGP's `.data` |

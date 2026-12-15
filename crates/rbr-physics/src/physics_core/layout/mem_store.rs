@@ -290,7 +290,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn mounted_car(&self, body: EntityId) -> u32 {
         let this = self.mounted_address(body);
-        self.u32(this + MOUNTED_CAR_AT)
+        self.word(this + MOUNTED_CAR_AT)
     }
 
     fn mounted_base(&self, body: EntityId) -> u32 {
@@ -411,7 +411,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn mounted_key(&self, body: EntityId) -> u32 {
         let this = self.mounted_address(body);
-        self.u32(this + MOUNTED_KEY_AT)
+        self.word(this + MOUNTED_KEY_AT)
     }
 
     /// The body's own word, held with its solid (`HeldSolid::own`).

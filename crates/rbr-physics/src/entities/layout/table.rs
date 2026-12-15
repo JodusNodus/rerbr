@@ -35,7 +35,7 @@ const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
 const FLAGS_AT: u32 = 0x60;
 const GRID_AT: u32 = 0x64;
 /// A solid's definition pointer (+0x34), scale (+0xd0) and hook object (+0x3cc), held per entry (the census's
-/// read-only tail below and above the solid span); a hinged body's key (+0x30) likewise.
+/// read-only tail below and above the solid span); a hinged or mounted body's key (+0x30) likewise.
 const KEY_AT: u32 = 0x30;
 const DEF_AT: u32 = 0x34;
 const SCALE_AT: u32 = 0xd0;
@@ -505,33 +505,30 @@ impl HeldWorld {
         }
     }
 
-    /// Every owned word at its byte offset in the object, as (offset, typed value, lifted value): the one
-    /// encoder behind the boot lower and the frame record's lay-over. `lifted` is this entity's lifted copy
-    /// (the same variant).
-    fn each_word(self, lifted: Self, mut f: impl FnMut(u32, u32, u32)) {
-        match (self, lifted) {
-            (HeldWorld::Ground, _) => {}
-            (HeldWorld::Wall(w), HeldWorld::Wall(l)) => {
-                f(HeldWall::LATCH_AT, w.latch, l.latch);
-                f(HeldWall::MESH_AT, w.mesh, l.mesh);
+    /// Every owned word at its byte offset in the object, as (offset, typed value): the frame record's lay-over.
+    fn each_word(self, mut f: impl FnMut(u32, u32)) {
+        match self {
+            HeldWorld::Ground => {}
+            HeldWorld::Wall(w) => {
+                f(HeldWall::LATCH_AT, w.latch);
+                f(HeldWall::MESH_AT, w.mesh);
             }
-            (HeldWorld::Dummy(d), HeldWorld::Dummy(l)) => {
-                f(HeldDummy::SPAN_AT, d.span, l.span);
-                f(HeldDummy::POST_AT, d.post, l.post);
+            HeldWorld::Dummy(d) => {
+                f(HeldDummy::SPAN_AT, d.span);
+                f(HeldDummy::POST_AT, d.post);
                 for k in 0..3 {
-                    f(HeldDummy::CENTER_AT + 4 * k as u32, d.center[k as usize], l.center[k as usize]);
-                    f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize], l.half[k as usize]);
+                    f(HeldDummy::CENTER_AT + 4 * k as u32, d.center[k as usize]);
+                    f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize]);
                 }
-                f(HeldDummy::GROUP_AT, d.group, l.group);
+                f(HeldDummy::GROUP_AT, d.group);
             }
-            (HeldWorld::Mesh(m), HeldWorld::Mesh(l)) => {
+            HeldWorld::Mesh(m) => {
                 for k in 0..4 {
-                    f(HeldMesh::LOWER_AT + 4 * k as u32, m.lower[k as usize], l.lower[k as usize]);
-                    f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize], l.upper[k as usize]);
+                    f(HeldMesh::LOWER_AT + 4 * k as u32, m.lower[k as usize]);
+                    f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize]);
                 }
-                f(HeldMesh::VERTICES_AT, m.vertices, l.vertices);
+                f(HeldMesh::VERTICES_AT, m.vertices);
             }
-            _ => {}
         }
     }
 
@@ -559,12 +556,12 @@ fn has_bounds(kind: Kind) -> bool {
     matches!(kind, Kind::Body(_))
 }
 
-/// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
+/// Whether `kind` holds an owner link (+0x3d0) and a key (+0x30): hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
 
-/// An entity's held exclusion set: the array's address (for the lower), its live count and its member words as ids
+/// An entity's held exclusion set: the array's address, its live count and its member words as ids
 /// over the lifted count (None for a 0 word). The slice's length is the lifted count; a step only drops the count
 /// (removals), never grows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -596,43 +593,28 @@ fn lift_exclusion(mem: &Mem, starts: &[u32], at: u32) -> (u32, u32, Box<[Cell<Op
     (set, count, members)
 }
 
-/// An entity in typed storage: its address and kind, its six list words as held and as the image holds them, its
-/// parent (+0x44, every entry) and owner (+0x3d0, hinged and mounted only) as ids with their lifted copies, its
-/// exclusion set (the array's address, its count and its member words as ids over the lifted count) and its
-/// solid's held words when it is one. Each held word's lifted copy is what the boot lower compares against
-/// (a word written only on the image during construction is never overwritten with the stale typed value);
-/// the exclusion array has no lifted copy, so `excl_dirty` is its only change signal.
+/// An entity in typed storage: its address and kind, its six list words, its parent (+0x44, every entry) and owner
+/// (+0x3d0, hinged and mounted only) as ids, its exclusion set (the array's address, its count and its member words
+/// as ids over the lifted count) and its solid's held words when it is one.
 #[derive(Clone, Debug)]
 struct Entity {
     at: u32,
     kind: Kind,
     lists: Cell<EntityLinks>,
-    lifted: Cell<EntityLinks>,
     flags: Cell<u32>,
-    flags_lifted: Cell<u32>,
     grid: Cell<u32>,
-    grid_lifted: Cell<u32>,
     bounds: Cell<[u32; 8]>,
-    bounds_lifted: Cell<[u32; 8]>,
     parent: Cell<Option<EntityId>>,
-    parent_lifted: Cell<Option<EntityId>>,
     owner: Cell<Option<EntityId>>,
-    owner_lifted: Cell<Option<EntityId>>,
     excl_set: u32,
     definition: Cell<u32>,
-    definition_lifted: Cell<u32>,
     scale: Cell<u32>,
-    scale_lifted: Cell<u32>,
     hook: Cell<u32>,
-    hook_lifted: Cell<u32>,
     key: Cell<u32>,
-    key_lifted: Cell<u32>,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
-    excl_dirty: Cell<bool>,
     solid: Option<HeldSolid>,
     world: Option<Cell<HeldWorld>>,
-    world_lifted: Option<Cell<HeldWorld>>,
 }
 
 impl PartialEq for Entity {
@@ -711,7 +693,6 @@ fn own_of(kind: Kind) -> Option<&'static OwnTable> {
 pub struct Entities {
     state: u32,
     heads: Cell<[ListHead; 4]>,
-    lifted_heads: Cell<[ListHead; 4]>,
     entries: Vec<Entity>,
     /// Each entry's address, in the same order: the binary search probes these dense words.
     starts: Vec<u32>,
@@ -726,9 +707,8 @@ pub struct Entities {
     range: Range<u32>,
     /// The car whose body slots are held (car+0x470..+0x49c), 0 for none.
     car_at: u32,
-    /// The car's body slots as ids, with their lifted copy.
+    /// The car's body slots as ids.
     slots: Cell<[Option<EntityId>; 12]>,
-    slots_lifted: Cell<[Option<EntityId>; 12]>,
     /// The entry the last word found was in: runs read and write one entry's words in a row.
     last: Cell<usize>,
     /// The gap between two entries the last word not found was in.
@@ -837,7 +817,7 @@ impl Entities {
                         mem.u32(at + DEF_AT),
                         mem.u32(at + SCALE_AT),
                         mem.u32(at + HOOK_AT),
-                        if kind == Kind::Body(Body::Hinged) { mem.u32(at + KEY_AT) } else { 0 },
+                        if has_owner(kind) { mem.u32(at + KEY_AT) } else { 0 },
                     )
                 } else {
                     (0, 0, 0, 0)
@@ -854,32 +834,20 @@ impl Entities {
                     at,
                     kind,
                     lists: Cell::new(lists),
-                    lifted: Cell::new(lists),
                     flags: Cell::new(flags),
-                    flags_lifted: Cell::new(flags),
                     grid: Cell::new(grid),
-                    grid_lifted: Cell::new(grid),
                     bounds: Cell::new(bounds),
-                    bounds_lifted: Cell::new(bounds),
                     parent: Cell::new(None),
-                    parent_lifted: Cell::new(None),
                     owner: Cell::new(None),
-                    owner_lifted: Cell::new(None),
                     excl_set,
                     definition: Cell::new(definition),
-                    definition_lifted: Cell::new(definition),
                     scale: Cell::new(scale),
-                    scale_lifted: Cell::new(scale),
                     hook: Cell::new(hook),
-                    hook_lifted: Cell::new(hook),
                     key: Cell::new(key),
-                    key_lifted: Cell::new(key),
                     excl_count: Cell::new(excl_count),
                     excl_members,
-                    excl_dirty: Cell::new(false),
                     solid,
                     world: world.map(Cell::new),
-                    world_lifted: world.map(Cell::new),
                 }
             })
             .collect();
@@ -891,14 +859,12 @@ impl Entities {
             let seed = seeds.get(&e.at);
             let parent = id_in(&starts, seed.map_or_else(|| mem.u32(e.at + PARENT_AT), |e| e.parent));
             e.parent.set(parent);
-            e.parent_lifted.set(parent);
             let owner = if has_owner(e.kind) {
                 id_in(&starts, seed.map_or_else(|| mem.u32(e.at + OWNER_AT), |e| e.parent))
             } else {
                 None
             };
             e.owner.set(owner);
-            e.owner_lifted.set(owner);
         }
         let slot_ids: [Option<EntityId>; 12] = if car != 0 {
             std::array::from_fn(|k| id_in(&starts, mem.u32(car + SLOTS_AT + 4 * k as u32)))
@@ -951,7 +917,6 @@ impl Entities {
             identity_words,
             state,
             heads: Cell::new(heads),
-            lifted_heads: Cell::new(heads),
             entries,
             starts,
             car: car_ids,
@@ -960,7 +925,6 @@ impl Entities {
             range,
             car_at: car,
             slots: Cell::new(slot_ids),
-            slots_lifted: Cell::new(slot_ids),
             last: Cell::new(0),
             gap: Cell::new((0, 0)),
         }
@@ -977,38 +941,6 @@ impl Entities {
         self.identity_at
     }
 
-    /// Setup runs after the boot constructors. Keep its known car bodies' computed poses and boxes, and the lists
-    /// it may have refiled, without discovering or rebuilding the stage's entities.
-    pub fn finish_boot(&mut self, mem: &Mem) {
-        let heads = LIST_OFFSETS.map(|off| ListHead::lift(mem, &self.starts, self.state + off));
-        self.heads.set(heads);
-        self.lifted_heads.set(heads);
-        for e in &self.entries {
-            let lists = EntityLinks::lift(mem, &self.starts, e.at);
-            e.lists.set(lists);
-            e.lifted.set(lists);
-        }
-        let car = self.id(self.car_at);
-        for e in &mut self.entries {
-            if e.at != self.car_at && e.parent.get() != car {
-                continue;
-            }
-            let at = e.at;
-            let flags = mem.u32(at + FLAGS_AT);
-            e.flags.set(flags);
-            e.flags_lifted.set(flags);
-            let grid = mem.u32(at + GRID_AT);
-            e.grid.set(grid);
-            e.grid_lifted.set(grid);
-            let bounds = std::array::from_fn(|k| mem.u32(at + BOUNDS_AT + 4 * k as u32));
-            e.bounds.set(bounds);
-            e.bounds_lifted.set(bounds);
-            if let Some(s) = &e.solid {
-                e.solid = Some(HeldSolid::lift(mem, at, s.name, own_of(e.kind)));
-            }
-        }
-    }
-
     /// Every possible boot cell link and its entity, from the explicit constructor membership.
     pub fn boot_cell_links(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.entries.iter().filter_map(|e| {
@@ -1022,97 +954,40 @@ impl Entities {
         })
     }
 
-    /// Each owned word of `e` at its image address, as (address, typed value, lifted value): the one encoder
-    /// behind [`Entities::lower_boot`] (write where they differ) and [`Entities::image_words_at`] (the typed
-    /// value). The exclusion array is not in it (it has no lifted copy; its dirty flag is the change signal).
-    fn each_word(&self, e: &Entity, mut f: impl FnMut(u32, u32, u32)) {
-        let (lists, lifted) = (e.lists.get(), e.lifted.get());
+    /// Each owned word of `e` at its image address, as (address, typed value): [`Entities::image_words_at`]'s
+    /// words. The exclusion array is not in it.
+    fn each_word(&self, e: &Entity, mut f: impl FnMut(u32, u32)) {
+        let lists = e.lists.get();
         for (k, &off) in WORD_OFFSETS.iter().enumerate() {
-            f(e.at + off, lists.read(k, self), lifted.read(k, self));
+            f(e.at + off, lists.read(k, self));
         }
-        f(e.at + FLAGS_AT, e.flags.get(), e.flags_lifted.get());
-        f(e.at + GRID_AT, e.grid.get(), e.grid_lifted.get());
+        f(e.at + FLAGS_AT, e.flags.get());
+        f(e.at + GRID_AT, e.grid.get());
         if e.solid.is_some() {
-            f(e.at + DEF_AT, e.definition.get(), e.definition_lifted.get());
-            f(e.at + SCALE_AT, e.scale.get(), e.scale_lifted.get());
-            f(e.at + HOOK_AT, e.hook.get(), e.hook_lifted.get());
-            if e.kind == Kind::Body(Body::Hinged) {
-                f(e.at + KEY_AT, e.key.get(), e.key_lifted.get());
+            f(e.at + DEF_AT, e.definition.get());
+            f(e.at + SCALE_AT, e.scale.get());
+            f(e.at + HOOK_AT, e.hook.get());
+            if has_owner(e.kind) {
+                f(e.at + KEY_AT, e.key.get());
             }
         }
         if has_bounds(e.kind) {
-            for (k, (&now, lifted)) in e.bounds.get().iter().zip(e.bounds_lifted.get()).enumerate() {
-                f(e.at + BOUNDS_AT + 4 * k as u32, now, lifted);
+            for (k, &now) in e.bounds.get().iter().enumerate() {
+                f(e.at + BOUNDS_AT + 4 * k as u32, now);
             }
         }
-        f(e.at + PARENT_AT, self.address_of(e.parent.get()), self.address_of(e.parent_lifted.get()));
+        f(e.at + PARENT_AT, self.address_of(e.parent.get()));
         if has_owner(e.kind) {
-            f(e.at + OWNER_AT, self.address_of(e.owner.get()), self.address_of(e.owner_lifted.get()));
+            f(e.at + OWNER_AT, self.address_of(e.owner.get()));
         }
         if e.excl_set != 0 {
-            f(e.at + EXCL_SET_AT, e.excl_set, e.excl_set);
+            f(e.at + EXCL_SET_AT, e.excl_set);
         }
         if let Some(s) = &e.solid {
-            s.each_word(|off, now, lifted| f(e.at + off, now, lifted));
+            s.each_word(|off, now| f(e.at + off, now));
         }
-        if let (Some(w), Some(l)) = (&e.world, &e.world_lifted) {
-            w.get().each_word(l.get(), |off, now, lifted| f(e.at + off, now, lifted));
-        }
-    }
-
-    /// Writes back the heads, the body slots and each entry's words that differ from their lifted copies
-    /// (compared against the lifted copy, never the image: a word a construct frame wrote only on the image
-    /// keeps the image's value), and the exclusion sets a removal changed: at boot construction only (a
-    /// step's typed copy is the only copy, [`Entities::owned`] retired).
-    pub fn lower_boot(&self, mem: &mut Mem) {
-        let (heads, image) = (self.heads.get(), self.lifted_heads.get());
-        for (l, off) in LIST_OFFSETS.into_iter().enumerate() {
-            if heads[l] != image[l] {
-                for k in 0..3 {
-                    let now = heads[l].read(k, self);
-                    if now != image[l].read(k, self) {
-                        mem.set_u32(self.state + off + 4 * k as u32, now);
-                    }
-                }
-            }
-        }
-        self.lifted_heads.set(heads);
-        let (slots, lifted) = (self.slots.get(), self.slots_lifted.get());
-        for k in 0..SLOTS {
-            if slots[k as usize] != lifted[k as usize] {
-                mem.set_u32(self.car_at + SLOTS_AT + 4 * k, self.address_of(slots[k as usize]));
-            }
-        }
-        self.slots_lifted.set(slots);
-        for e in &self.entries {
-            self.each_word(e, &mut |addr, now, lifted| {
-                if now != lifted {
-                    mem.set_u32(addr, now);
-                }
-            });
-            e.lifted.set(e.lists.get());
-            e.flags_lifted.set(e.flags.get());
-            e.grid_lifted.set(e.grid.get());
-            e.definition_lifted.set(e.definition.get());
-            e.scale_lifted.set(e.scale.get());
-            e.hook_lifted.set(e.hook.get());
-            e.key_lifted.set(e.key.get());
-            e.bounds_lifted.set(e.bounds.get());
-            e.parent_lifted.set(e.parent.get());
-            e.owner_lifted.set(e.owner.get());
-            if let Some(s) = &e.solid {
-                s.sync_lifted();
-            }
-            if let (Some(w), Some(l)) = (&e.world, &e.world_lifted) {
-                l.set(w.get());
-            }
-            if e.excl_dirty.take() {
-                mem.set_u32(e.excl_set, e.excl_count.get());
-                for (i, member) in e.excl_members.iter().enumerate() {
-                    // The count, then the member words (addresses or 0), as the original leaves them.
-                    mem.set_u32(e.excl_set + 4 * (i as u32 + 1), self.address_of(member.get()));
-                }
-            }
+        if let Some(w) = &e.world {
+            w.get().each_word(|off, now| f(e.at + off, now));
         }
     }
 
@@ -1139,7 +1014,7 @@ impl Entities {
                 out.push((e.at + DEF_AT..e.at + DEF_AT + 4, format!("entity {:#x} definition", e.at)));
                 out.push((e.at + SCALE_AT..e.at + SCALE_AT + 4, format!("entity {:#x} scale", e.at)));
                 out.push((e.at + HOOK_AT..e.at + HOOK_AT + 4, format!("entity {:#x} hook", e.at)));
-                if e.kind == Kind::Body(Body::Hinged) {
+                if has_owner(e.kind) {
                     out.push((e.at + KEY_AT..e.at + KEY_AT + 4, format!("entity {:#x} key", e.at)));
                 }
             }
@@ -1182,7 +1057,7 @@ impl Entities {
         let Some(id) = self.id(at) else { return Vec::new() };
         let e = &self.entries[id.index()];
         let mut out = Vec::new();
-        self.each_word(e, &mut |addr, now, _lifted| out.push((addr, now)));
+        self.each_word(e, &mut |addr, now| out.push((addr, now)));
         if at == self.car_at && self.car_at != 0 {
             for k in 0..SLOTS {
                 out.push((at + SLOTS_AT + 4 * k, self.address_of(self.body_slot(k))));
@@ -1344,7 +1219,6 @@ impl Entities {
         if found {
             e.excl_members[(count - 1) as usize].set(None);
             e.excl_count.set(count - 1);
-            e.excl_dirty.set(true);
         }
     }
 
@@ -1485,7 +1359,7 @@ impl Entities {
                     HOOK_AT => return Some(e.hook.get()),
                     _ => {}
                 }
-                if e.kind == Kind::Body(Body::Hinged) && off == KEY_AT {
+                if has_owner(e.kind) && off == KEY_AT {
                     return Some(e.key.get());
                 }
             }
@@ -1552,7 +1426,7 @@ impl Entities {
                     }
                     _ => {}
                 }
-                if e.kind == Kind::Body(Body::Hinged) && off == KEY_AT {
+                if has_owner(e.kind) && off == KEY_AT {
                     e.key.set(value);
                     return true;
                 }

@@ -66,10 +66,14 @@ impl Renderer {
                 eye.cmpge(low - CAR_VIEW_MARGIN).all() && eye.cmple(high + CAR_VIEW_MARGIN).all()
             });
         let draws: Vec<_> = self
-            .meshes
+            .reflecting
             .iter()
+            .map(|&i| &self.meshes[i])
             .filter(|mesh| {
-                !mesh.bounds.is_some_and(|(center, half)| !frustum.intersects_box(center, half))
+                ![mesh.bounds, mesh.cull_bounds]
+                    .iter()
+                    .flatten()
+                    .any(|&(center, half)| !frustum.intersects_box(center, half))
                     && !mesh.cell_hidden(view_projection)
             })
             .flat_map(|mesh| {
@@ -139,8 +143,12 @@ impl Renderer {
         pass.set_bind_group(0, &self.frames[0].bind_group, &[]);
         pass.set_bind_group(2, &ssr.group, &[]);
         let mut bound = Bound::new(&self.buffers);
+        let mut group: Option<&wgpu::BindGroup> = None;
         for (mesh, draw) in draws {
-            pass.set_bind_group(1, &draw.group, &[]);
+            if !group.is_some_and(|held| held == &draw.group) {
+                pass.set_bind_group(1, &draw.group, &[]);
+                group = Some(&draw.group);
+            }
             bound.draw(&mut pass, mesh, draw);
         }
         drop(pass);
@@ -381,6 +389,7 @@ impl ScreenReflection {
     /// fragment entry point (`fs_reflect` in `ssr.wgsl`), `rays` a pixel and the pyramid's cells a ray visits
     /// ([`Reflections::rays`](super::Reflections::rays)). `full`: the reflection resolution is 100 % ([`Trace::of`]).
     /// `contact`: the stage draws' contact shading, which the car's draws read when `masked` (`SUN_MASK`).
+    /// `relief`: the road's relief under its water (`Enhance::relief`, `RELIEF`), as the stage's draws take it.
     pub(super) fn new(
         device: &wgpu::Device,
         (shader, vertex, fragment, [rays, steps]): (&wgpu::ShaderModule, &str, &str, [u32; 2]),
@@ -388,7 +397,7 @@ impl ScreenReflection {
         format: wgpu::TextureFormat,
         size: (u32, u32),
         (depth, contact, masked): (&wgpu::TextureView, &wgpu::TextureView, bool),
-        full: bool,
+        (full, relief): (bool, bool),
     ) -> ScreenReflection {
         let pyramid = DepthPyramid::new(device, size, depth);
         let entries = [
@@ -402,6 +411,7 @@ impl ScreenReflection {
             ("SSR_RAYS", f64::from(rays)),
             ("SSR_ITERATIONS", f64::from(steps)),
             ("PAINT_CONTACT", f64::from(u8::from(masked))),
+            ("RELIEF", f64::from(u8::from(relief))),
         ];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen-space reflections"),

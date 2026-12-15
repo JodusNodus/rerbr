@@ -164,20 +164,24 @@ impl Default for DamageOptions {
 impl DamageOptions {
     /// The block's size in bytes (its last word is the alive word at `+0x74`).
     pub const SIZE: u32 = 0x78;
+    /// The drive block's size in bytes.
+    pub const DRIVE_SIZE: u32 = 37 * 4;
 
-    /// The block at `base` as the boot image holds it (empty where there is no engine).
-    pub fn lift(mem: &Mem, base: u32, drive_base: u32) -> Self {
-        let mut words = [0u32; 30];
-        let (seed_at, seed) = if base != 0 {
-            words = std::array::from_fn(|k| mem.u32(base + 4 * k as u32));
-            let seed_at = words[0];
-            (seed_at, if seed_at != 0 { mem.u32(seed_at) } else { 0 })
-        } else {
-            (0, 0)
-        };
-        let drive_words =
-            if drive_base != 0 { std::array::from_fn(|k| mem.u32(drive_base + 4 * k as u32)) } else { [0; 37] };
-        DamageOptions { base, words, seed_at, seed, drive_base, drive_words }
+    /// Attaches the engine block at `base` (`CEngine::Set48`, `UpdateMrr`'s engine attach) with its `words` and the
+    /// seed word its first word points at (`seed` of that address), both taken from their home before it (the
+    /// damage handler).
+    pub fn attach_engine(&mut self, base: u32, words: &[u32], seed: impl FnOnce(u32) -> u32) {
+        self.base = base;
+        self.words = words.try_into().expect("the engine block's words");
+        self.seed_at = self.words[0];
+        self.seed = if self.seed_at != 0 { seed(self.seed_at) } else { 0 };
+    }
+
+    /// Attaches the drive's damage block at `base` (`E39_Link3AB0`, `UpdateMrr`'s drive attach) with its `words`,
+    /// taken from their home before it (the damage handler).
+    pub fn attach_drive(&mut self, base: u32, words: &[u32]) {
+        self.drive_base = base;
+        self.drive_words = words.try_into().expect("the drive block's words");
     }
 
     /// The block's base address (0 without an engine).
@@ -239,7 +243,7 @@ impl DamageOptions {
             retired.push((self.seed_at..self.seed_at + 4, "damage seed".to_string()));
         }
         if self.drive_base != 0 {
-            retired.push((self.drive_base..self.drive_base + 0x94, "drive damage".to_string()));
+            retired.push((self.drive_base..self.drive_base + Self::DRIVE_SIZE, "drive damage".to_string()));
         }
         retired
     }
@@ -316,7 +320,7 @@ impl EngineImage {
     /// The owned byte ranges with their names. The state record's own words (`misfire_out` and the
     /// damper tweaks' headers) are not owned: the boot constructors write their image copy before the typed
     /// engine is built (and may not read owned words back), so the image copy serves the per-call
-    /// store until the sync at `Typed::from_boot` seeds the typed fields from it.
+    /// store until the sync at `Typed::at_boot` seeds the typed fields from it.
     pub fn owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         let own = EngineObj::owned(self.engine).map(|r| (r, "engine".to_string()));
         let state = EngineStateObj::owned(self.state)
@@ -417,11 +421,6 @@ impl CarEngine {
             ..Default::default()
         };
         CarEngine { image, typed: RefCell::new(EngineTyped { own: EngineObj::default(), state, roll }) }
-    }
-
-    /// The engine of the car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        Self::of(mem, crate::car_body::layout::engine_at(car))
     }
 
     /// The engine at `engine`, lifted from the image.
@@ -654,7 +653,14 @@ mod tests {
         mem.set_f32(OPTIONS + 0x58, 1.5);
         mem.set_u32(SEED_AT, 77);
         mem.map(SEED_AT + 0x1000, &[0; 0x94]);
-        let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
+        let lift = |mem: &Mem| {
+            let words = |at: u32, size: u32| (at..at + size).step_by(4).map(|at| mem.u32(at)).collect::<Vec<_>>();
+            let mut held = DamageOptions::default();
+            held.attach_drive(SEED_AT + 0x1000, &words(SEED_AT + 0x1000, DamageOptions::DRIVE_SIZE));
+            held.attach_engine(OPTIONS, &words(OPTIONS, DamageOptions::SIZE), |at| mem.u32(at));
+            held
+        };
+        let mut held = lift(&mem);
         assert_eq!(held.word(OPTIONS + 0x58), Some(1.5f32.to_bits()));
         assert_eq!(held.word(SEED_AT), Some(77));
         assert_eq!(held.word(OPTIONS + DamageOptions::SIZE), None);
@@ -665,7 +671,7 @@ mod tests {
         // The drive block: enables, fields and the gear scales held.
         mem.set_u32(SEED_AT + 0x1000 + 4, 1);
         mem.set_u32(SEED_AT + 0x1000 + 0x80, 1);
-        let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
+        let mut held = lift(&mem);
         assert_eq!(held.word(SEED_AT + 0x1000 + 4), Some(1));
         assert_eq!(held.word(SEED_AT + 0x1000 + 0x80), Some(1));
         assert_eq!(held.word(SEED_AT + 0x1000 + 0x48), Some(0));

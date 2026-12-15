@@ -197,22 +197,27 @@ pub fn ratio(mem: &Mem, car: u32) -> f32 {
 }
 
 /// `0x1003f5b0`: the per-car init, after `0x100f06b0` raises the car's `+0x148` by its body's `+0x138` less 0.215.
-/// Writes `.data` and the car's definitions and objects. Changing state is updated in `boot` and `ngp` (NGP's engine
-/// words, as [`speed_ring`] made them) and mirrored to the image in the original's order, with no reads of its
-/// changing image words; the atmosphere and drag factor it leaves are returned. Standalone tuning is supplied
+/// Writes `.data` and the car's definitions and objects. Changing state is updated in the boot's typed state (`typed`:
+/// the car's and the damage handler's) and `ngp` (NGP's engine words, as [`speed_ring`] made them), the car's mirrored
+/// to the image in the original's order, with no reads of its changing image words; the atmosphere and drag factor it
+/// leaves are returned. Standalone tuning is supplied
 /// separately.
 pub fn init(
     mem: &mut Mem,
     data: Data,
     c: Car,
     tables: &Tables,
-    boot: &mut crate::store::typed::CarBoot,
+    typed: &mut crate::store::typed::Typed,
     ngp: &mut NgpEngine,
 ) -> NgpAir {
+    let boot = &mut typed.car;
     let car = c.car;
     let body = mem.u32(car + 0x4a0);
     if body != 0 && mem.u32(body + DEF) != 0 {
-        let height = mem.f32(mem.u32(body + DEF) + 0x138) - 0.215 + mem.f32(car + 0x148);
+        // The car's word is its solid's, held by the entities, and mirrored to the image, which the init reads on.
+        let entities = &typed.entities;
+        let height = mem.f32(mem.u32(body + DEF) + 0x138) - 0.215 + f32::from_bits(entities.word(mem, car + 0x148));
+        entities.set_word(mem, car + 0x148, height.to_bits());
         mem.set_f32(car + 0x148, height);
     }
     // The setup getters' (`0x10011cb0`, `0x10013cd0`) cached addresses of the game's setup pointers, and the signal
@@ -234,7 +239,8 @@ pub fn init(
     data.set(mem, 0x1017_1308, tables.probe_defaults[2]);
     let mut lift = 0.0f32;
     for k in 0..4 {
-        let tyre = &mut boot.tyres.tyres.0[k as usize].as_mut().expect("a boot tyre").state;
+        let tyres = boot.tyres.get_mut();
+        let tyre = &mut tyres.tyres.0[k as usize].as_mut().expect("a boot tyre").state;
         let wheel = mem.u32(car + WHEELS + 4 * k);
         let wheel_def = mem.u32(wheel + DEF);
         let kind = mem.u32(wheel_def + TYRE_DEF + 0xc);
@@ -270,7 +276,9 @@ pub fn init(
     if let Some(runtime) = mem.ngp_runtime() {
         runtime.init_damage_gate(r);
     }
-    scale_damage(mem, car, r);
+    if let Some(handler) = &typed.damage_handler {
+        scale_damage(handler, r);
+    }
     data.set(mem, 0x1017_130c, r * 500.0);
     data.set(mem, 0x1017_1310, r * 800.0);
     data.set(mem, 0x1017_1314, r * 4000.0);
@@ -319,18 +327,17 @@ fn idle_table(mem: &mut Mem, data: Data, at: u32, knots: &[(f64, f64)], ngp: &mu
 
 /// `0x100b7930`: the damage handler's (`+0x9f4`) 64 rows scaled by the car's factor (`+0x18`, `+0x38`, `+0x58`,
 /// `+0x78` of each 0x88) and their 64 limits divided by it (`+0x2210`, each 0x58).
-fn scale_damage(mem: &mut Mem, car: u32, r: f32) {
-    let handler = mem.u32(car + 0x9f4);
-    if handler == 0 {
-        return;
-    }
+fn scale_damage(handler: &crate::car_body::layout::DamageHandlerOwn, r: f32) {
+    let word = |at: u32| f32::from_bits(handler.word(at).expect("the damage handler holds its tables"));
+    let set = |at: u32, value: f32| assert!(handler.set_word(at, value.to_bits()));
+    let base = handler.base;
     for i in 0..64 {
         for at in [0x18, 0x38, 0x58, 0x78] {
-            let at = handler + at + 0x88 * i;
-            mem.set_f32(at, r * mem.f32(at));
+            let at = base + at + 0x88 * i;
+            set(at, r * word(at));
         }
-        let at = handler + 0x2210 + 0x58 * i;
-        mem.set_f32(at, mem.f32(at) / r);
+        let at = base + 0x2210 + 0x58 * i;
+        set(at, word(at) / r);
     }
 }
 

@@ -321,26 +321,30 @@ pub struct CarOwn {
 }
 
 impl CarOwn {
-    /// The constructor's zero-filled state after `UpdateMrr` sends its first neutral control packet. The clock
-    /// has not stepped yet, so the first control mark is zero; NGP's init does not change these fields.
+    /// The constructor's state (`construct_car`): zero-filled, no control step counted and no mark yet.
+    /// `UpdateMrr`'s first neutral control packet counts the first step on it.
     pub fn new_at_boot(car: u32, def: u32) -> Self {
         let state = CarState {
-            step_count: 1,
-            step_mark_timers: [0, u32::MAX, u32::MAX, u32::MAX],
+            step_mark_timers: [u32::MAX; 4],
             override_timer: super::construct::OVERRIDE_TIMER_INITIAL,
             ..Default::default()
         };
         CarOwn { at: car, def, state: RefCell::new(state) }
     }
 
+    /// The damage handler the car is wired to (`+0x9f4`, `UpdateMrr`'s first store).
+    pub fn damage_handler(&self) -> u32 {
+        self.state.borrow().damage_handler
+    }
+
+    /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; its image copy is the caller's).
+    pub fn set_damage_handler(&self, handler: u32) {
+        self.state.borrow_mut().damage_handler = handler;
+    }
+
     /// The car at `car`'s definition pointer, as the boot constructor takes it ([`CarOwn::new_at_boot`]).
     pub fn definition_of(mem: &Mem, car: u32) -> u32 {
         u32::load(mem, car + CAR_DEF)
-    }
-
-    /// The car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        CarOwn { at: car, def: u32::load(mem, car + CAR_DEF), state: RefCell::new(CarState::lift(mem, car)) }
     }
 
     /// Writes the state back to the image: the boot image and explicit captures only (a step never lowers it; the
@@ -403,7 +407,7 @@ impl CarOwn {
     /// Every owned byte range, named by its field.
     /// Every owned word at its image address, except the boot-synced words
     /// ([`CarOwn::synced_owned`]: the constructors write and read them on the image, so they
-    /// retire after boot and sync at `from_boot`, the blend block's pattern).
+    /// retire after boot and sync at `Typed::at_boot`, the blend block's pattern).
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let at = self.at;
         CarState::FIELDS
@@ -445,7 +449,7 @@ impl CarOwn {
 
     /// The boot constructors write these fields on the image only (the cells' dirty words, the
     /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
-    /// retired after boot, synced at `from_boot`.
+    /// retired after boot, synced at `Typed::at_boot`.
     fn boot_synced(name: &str) -> bool {
         name.ends_with("_dirty")
             || matches!(
@@ -897,10 +901,15 @@ mod tests {
         mem
     }
 
+    /// The car at [`CAR_AT`] as `mem` holds it.
+    fn lifted(mem: &Mem) -> CarOwn {
+        CarOwn { at: CAR_AT, def: u32::load(mem, CAR_AT + CAR_DEF), state: RefCell::new(CarState::lift(mem, CAR_AT)) }
+    }
+
     #[test]
     fn the_view_reads_and_writes_the_held_state_and_the_image_otherwise() {
         let mut mem = image(0);
-        let held = CarOwn::lift(&mem, CAR_AT);
+        let held = lifted(&mem);
         let mut view = CarView::new(&mut mem, Some(&held), None);
         view.set_override_timer(CAR_AT, 2.5);
         view.set_wall_contact(CAR_AT, 0.25);
@@ -927,7 +936,7 @@ mod tests {
     #[test]
     fn image_words_are_the_words_lower_writes() {
         let a = image(0);
-        let own = CarOwn::lift(&a, CAR_AT);
+        let own = lifted(&a);
         let mut b = image(0x5a);
         own.lower(&mut b);
         for (at, word) in own.image_words() {

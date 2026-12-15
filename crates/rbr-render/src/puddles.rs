@@ -57,22 +57,25 @@ fn film_by_name(name: &str) -> f32 {
 
 /// How strongly a road of surface `name` takes its relief material (ours, [`relief_grains`]): by its grade, a coarse
 /// gravel's or tarmac's stones all of it, a fine one's less, hard-packed dirt little (RSF Svince's hard dirt road,
-/// smooth to the eye, took the gravel's stones whole).
-fn grain_by_name(name: &str) -> f32 {
+/// smooth to the eye, took the gravel's stones whole); and 1 where a gravel's loose layer lies deep (`_Deep`,
+/// `_Deeper`), else 0: BTB Karankamäki's and Kuri Bush 2's smooth roads are `Gravel_Coarse` too, for the most part
+/// `_Shallow`.
+fn grain_by_name(name: &str) -> [f32; 2] {
     let name = name.trim_start_matches("US2_").trim_start_matches("BR2_");
     let grade =
         |grades: [(&str, f32); 3]| grades.into_iter().find(|(grade, _)| name.contains(grade)).map_or(1.0, |g| g.1);
     if name.starts_with("Dirt_") {
-        grade([("_Hard", 0.3), ("_Medium", 0.45), ("_Soft", 0.6)])
+        [grade([("_Hard", 0.3), ("_Medium", 0.45), ("_Soft", 0.6)]), 0.0]
     } else {
-        grade([("_Fine", 0.6), ("_Medium", 0.8), ("_Coarse", 1.0)])
+        let deep = name.starts_with("Gravel_") && name.contains("_Deep");
+        [grade([("_Fine", 0.6), ("_Medium", 0.8), ("_Coarse", 1.0)]), f32::from(u8::from(deep))]
     }
 }
 
 /// [`grain_by_name`] of each road surface id in the exe's `MaterialManager` table ([`film_by_name`] its roads); 0 for
 /// the others.
-static GRAIN: LazyLock<[f32; 256]> = LazyLock::new(|| {
-    let mut by_id = [0.0; 256];
+static GRAIN: LazyLock<[[f32; 2]; 256]> = LazyLock::new(|| {
+    let mut by_id = [[0.0; 2]; 256];
     for key in KEYS.iter().filter(|k| k.class == Class::MaterialManager && film_by_name(k.key) > 0.0) {
         if let Some(grain) = by_id.get_mut(key.offset as usize) {
             *grain = grain_by_name(key.key);
@@ -81,19 +84,20 @@ static GRAIN: LazyLock<[f32; 256]> = LazyLock::new(|| {
     by_id
 });
 
-/// Each road texture's relief strength ([`grain_by_name`]): the mean over the road triangles it is drawn on, by the
-/// collision surface under each (`mode.bank.w`, `relief` in `terrain_detail.wgsl`).
-pub(crate) fn relief_grains(ground: &[GroundTriangle]) -> BTreeMap<TextureRef, f32> {
-    let mut sums: BTreeMap<TextureRef, (f32, f32)> = BTreeMap::new();
+/// Each road texture's relief strength and deep loose layer's share ([`grain_by_name`]): the means over the road
+/// triangles it is drawn on, by the collision surface under each (`mode.bank.w` and `.z`, `relief` in
+/// `terrain_detail.wgsl`).
+pub(crate) fn relief_grains(ground: &[GroundTriangle]) -> BTreeMap<TextureRef, [f32; 2]> {
+    let mut sums: BTreeMap<TextureRef, [f32; 3]> = BTreeMap::new();
     for triangle in ground.iter().filter(|t| t.road) {
         let (Some(texture), Some(hit)) = (triangle.texture, triangle.hit) else { continue };
-        let grain = GRAIN.get(hit.surface as usize).copied().unwrap_or(0.0);
+        let [grain, deep] = GRAIN.get(hit.surface as usize).copied().unwrap_or_default();
         if grain > 0.0 {
             let sum = sums.entry(texture).or_default();
-            *sum = (sum.0 + grain, sum.1 + 1.0);
+            *sum = [sum[0] + grain, sum[1] + deep, sum[2] + 1.0];
         }
     }
-    sums.into_iter().map(|(texture, (sum, count))| (texture, sum / count)).collect()
+    sums.into_iter().map(|(texture, [grain, deep, count])| (texture, [grain / count, deep / count])).collect()
 }
 
 /// Whether a `MaterialManager` surface is snow (`SnowOnGravel_*`, `SnowOnIce_*`, `Snowwall*`): the snow scan's ground
@@ -643,6 +647,15 @@ mod tests {
         assert!(!["Gravel_Fine_Deep_Dry", "Tarmac_Fine_Clean_Wet", "Grass_Soft_Dry"].iter().any(|n| snow_by_name(n)));
         assert!(SNOW.iter().any(|&snow| snow));
         assert!(SNOW.iter().zip(FILM.iter()).all(|(&snow, &film)| !(snow && film > 0.0)));
+    }
+
+    #[test]
+    fn the_grade_and_the_loose_layer_s_depth_by_name() {
+        assert_eq!(grain_by_name("Gravel_Coarse_Shallow_Dry"), [1.0, 0.0]);
+        assert_eq!(grain_by_name("Gravel_Medium_Deep_Damp"), [0.8, 1.0]);
+        assert_eq!(grain_by_name("BR2_Gravel_Coarse_Deeper_Dry"), [1.0, 1.0]);
+        assert_eq!(grain_by_name("Tarmac_Coarse_Sprinkled_Dry"), [1.0, 0.0]);
+        assert_eq!(grain_by_name("Dirt_Hard_Dry"), [0.3, 0.0]);
     }
 
     /// A ground mesh of one quad, x and z from `low` to `high` at height `y`, showing `textures` (the second blending in

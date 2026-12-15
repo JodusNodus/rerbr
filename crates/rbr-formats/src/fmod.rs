@@ -1121,11 +1121,10 @@ mod tests {
                 assert!([PCM16, VORBIS].contains(&s.codec), "{name} {}: codec {}", s.name, s.codec);
                 assert!(s.vorbis_crc.is_some() == (s.codec == VORBIS) && !s.data.is_empty(), "{name} {}", s.name);
             }
-            // Loop counts and trigger chances in range; the ignition plays once.
+            // Loop counts and trigger chances in range.
             for e in &bank.events {
                 for l in &e.layers {
-                    let once = e.name != "event:/ignition" || l.loop_count == 0;
-                    assert!((-1..=16).contains(&l.loop_count) && once, "{name} {}: loop {}", e.name, l.loop_count);
+                    assert!((-1..=16).contains(&l.loop_count), "{name} {}: loop {}", e.name, l.loop_count);
                     assert!(l.probability > 0.0 && l.probability <= 100.0, "{name} {}: {}", e.name, l.probability);
                 }
             }

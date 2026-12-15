@@ -28,7 +28,22 @@ fn mask_sun(world: vec3<f32>, n: vec3<f32>) -> f32 {
     if (frame.sun_shadow.x == 0.0) {
         return 1.0;
     }
-    let c = sun_point(world, n);
+    let reach = distance(world, frame.eye.xyz);
+    let i = sun_cascade(reach);
+    let lit = mask_layer(sun_point_in(world, n, i));
+    let next = sun_blend(reach, i);
+    if (next <= 0.0) {
+        return lit;
+    }
+    let c = sun_point_in(world, n, i + 1);
+    if (c.layer < 0) {
+        return lit;
+    }
+    return mix(lit, mask_layer(c), next);
+}
+
+// The sun's share at `c` from its layer.
+fn mask_layer(c: SunPoint) -> f32 {
     if (c.layer < 0) {
         return 1.0;
     }

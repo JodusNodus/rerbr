@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::math::trig;
 use crate::mem::{Backend, Mem, PagesSnapshot};
-use crate::stage::typed::Stage;
 use crate::store::typed::Typed;
 
 use crate::step::{Called, Host, Regs, Return, STACK_ARGS};
@@ -147,22 +146,14 @@ pub struct Runner {
     pub singletons: Cell<Option<crate::exe_view::Singletons>>,
     /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
     pub models: crate::step::models::Models,
-    /// The typed state from the first step on, held across steps: a step runs on it without a lift, [`Runner::image`]
-    /// lowers it when it changed, [`Runner::image_mut`] lowers and drops it.
+    /// The typed state from boot on ([`Runner::hold_for_boot`], then [`Runner::set_typed`]), held across steps: a step
+    /// runs on it, [`Runner::image_mut`] drops it.
     held: RefCell<Option<Typed>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
-    /// Whether the run builds the car ([`Runner::construct`]): a binding that asks for the typed state lifts it for its
-    /// own frame only ([`Runner::scoped`]), so the construction's writes between such bindings land in the image.
-    constructing: Cell<bool>,
-    /// The frame depth whose run lifted the typed state on demand while constructing: its exit lowers and drops it.
-    scoped: Cell<Option<usize>>,
     /// The gate's checks behind `mem` (the `poison` feature).
     #[cfg(feature = "poison")]
     gate: Arc<gate::Gate>,
-    /// The stage's typed state, lifted at the first step that holds it: the image holds one stage for the playback's
-    /// life, and a step does not write it.
-    stage: std::sync::OnceLock<Arc<Stage>>,
     /// `mem` with the typed state's words poisoned while a step holds them (the `poison` feature): the clones the runs
     /// get ([`Runner::lend`]).
     #[cfg(feature = "poison")]
@@ -213,9 +204,6 @@ impl Runner {
             singletons: Cell::new(None),
             held: RefCell::default(),
             stale: Cell::new(false),
-            constructing: Cell::new(false),
-            scoped: Cell::new(None),
-            stage: Default::default(),
             #[cfg(feature = "poison")]
             poisoned: RefCell::default(),
         }
@@ -231,117 +219,84 @@ impl Runner {
         self.held.borrow().is_some()
     }
 
-    /// Sets the stage's typed tables built directly at boot so [`Runner::lift_typed`] uses them instead of lifting
-    /// from the image.
-    pub fn set_stage(&self, stage: Arc<Stage>) {
-        let _ = self.stage.set(stage);
-    }
-
-    /// Installs pre-built typed state into the runner (poisoning its owned ranges under the `poison` feature) so
-    /// stepping and restarts never lift from the image.
+    /// Installs the typed state the boot built into the runner (poisoning its owned ranges and retiring its retired
+    /// ones under the `poison` feature): stepping and restarts run on it and never lift from the image.
     pub fn set_typed(&self, typed: Typed) {
         #[cfg(feature = "poison")]
         {
-            // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns
-            // its owned ranges): poison the owned ranges as always, and retire the retired ones permanently
-            // from the end of boot — while constructing, the image is still being built and may be written.
+            let mut retired = typed.retired();
+            retired.extend(crate::exe_view::retired());
+            retired.extend(crate::exe_view::Singletons::retired());
+            self.gate.retire(&retired);
+        }
+        self.singletons.set(Some(crate::exe_view::Singletons::capture(&self.raw)));
+        #[cfg(feature = "image-survey")]
+        {
+            self.raw.survey_begin();
+            self.raw.survey_ranges(typed.owned());
+        }
+        self.hold(typed, true);
+    }
+
+    /// Holds the typed state the boot is building, for `UpdateMrr` ([`Runner::update_mrr`]) to run on: its owned
+    /// ranges poisoned under the `poison` feature, nothing retired yet. [`Runner::take_boot_typed`] takes it back.
+    pub fn hold_for_boot(&self, typed: Typed) {
+        self.hold(typed, false);
+    }
+
+    /// Holds `typed`; with `exe`, the exe view's ranges are poisoned too (after boot: the boot's construct code
+    /// still reads constants through the image).
+    fn hold(&self, typed: Typed, #[cfg_attr(not(feature = "poison"), allow(unused_variables))] exe: bool) {
+        #[cfg(feature = "poison")]
+        {
+            // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns its owned
+            // ranges): the owned ranges are poisoned while held.
             let mut owned = typed.owned();
-            owned.extend(crate::exe_view::retired());
-            if !self.constructing.get() {
+            if exe {
+                owned.extend(crate::exe_view::retired());
                 owned.extend(crate::exe_view::Singletons::retired());
             }
             self.gate.hold(&owned);
-            if !self.constructing.get() {
-                let mut retired = typed.retired();
-                retired.extend(crate::exe_view::retired());
-                retired.extend(crate::exe_view::Singletons::retired());
-                self.gate.retire(&retired);
-            }
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
             poisoned.watch_writes(typed.watched());
             *self.poisoned.borrow_mut() = Some(poisoned);
         }
-        if !self.constructing.get() {
-            self.singletons.set(Some(crate::exe_view::Singletons::capture(&self.raw)));
-        }
-        #[cfg(feature = "image-survey")]
-        if !self.constructing.get() {
-            self.raw.survey_begin();
-            self.raw.survey_ranges(typed.owned());
-        }
         *self.held.borrow_mut() = Some(typed);
         self.set_stale(false);
     }
 
-    /// Lifts the car's and the physics core's typed state into typed storage for a boot-time construction frame
-    /// (`UpdateA720`). Stepping and restarts never call this — they use [`Runner::set_typed`] installed at boot.
-    fn lift_for_construct(&self) {
-        if self.held.borrow().is_some() {
-            return;
-        }
-        let car = self.raw.u32(CAR_PTR);
-        if car == 0 {
-            return;
-        }
-        let stage = self.stage.get_or_init(|| Arc::new(Stage::lift(&self.raw))).clone();
-        self.set_typed(Typed::lift(&self.raw, car, stage));
+    /// The typed state [`Runner::hold_for_boot`] held, back for the rest of the boot (NGP's init).
+    pub fn take_boot_typed(&self) -> Typed {
+        #[cfg(feature = "poison")]
+        self.poisoned.borrow_mut().take();
+        self.set_stale(false);
+        self.held.borrow_mut().take().expect("the boot holds its typed state")
     }
 
-    /// The typed state for a binding that asks for it during [`Runner::construct`] (`UpdateA720`): lifted for the
-    /// asking binding's frame only and lowered on exit. Outside `construct`, stepping must have installed `Typed` at
-    /// boot via [`Runner::set_typed`].
-    #[cold]
-    #[inline(never)]
-    fn lift_on_demand(&self) {
-        assert!(self.constructing.get(), "Typed must be installed at boot via Runner::set_typed before stepping");
-        if self.run_depth.load(Ordering::Relaxed) == 0 {
-            return;
-        }
-        self.lift_for_construct();
-        if self.held.borrow().is_some() {
-            self.set_stale(true);
-            self.scoped.set(Some(self.frames.borrow().len()));
-        }
+    /// `CCar::UpdateA720(seed)` on `car` at `sp` up to its last call: the setups into the definitions, on the image,
+    /// with nothing held.
+    pub fn adopt_setups(&self, sp: u32, car: u32, seed: u32) {
+        assert!(!self.has_typed(), "setup adoption runs before the boot holds its typed state");
+        self.update_a720_frame(sp, car, |host, mem| crate::step::car_body::adopt_setups_at(host, mem, car, seed));
     }
 
-    #[cold]
-    #[inline(never)]
-    fn release_scoped(&self) {
-        self.scoped.set(None);
-        // At boot construction the image is still being built: the unlowered subsystems' words boot needs
-        // (the struts', the drive's, the engine's) go there too.
-        self.lower_typed(true);
+    /// `UpdateA720`'s last call, `CCar::UpdateMrr`, in its frame at `sp`, on the typed state the boot holds
+    /// ([`Runner::hold_for_boot`]).
+    pub fn update_mrr(&self, sp: u32, car: u32) {
+        assert!(self.has_typed(), "UpdateMrr runs on the typed state the boot holds");
+        self.update_a720_frame(sp, car, |host, mem| crate::step::car_body::update_mrr_at(host, mem, car));
     }
 
-    /// Runs `CCar::UpdateA720(seed)` on `car` at `sp`, constructing the car's setup and initial frames on the image.
-    pub fn update_a720(&self, sp: u32, car: u32, seed: u32) {
-        self.construct(|| {
-            let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
-                .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
-            self.run_depth.fetch_add(1, Ordering::Relaxed);
-            let mut mem = self.lend();
-            let regs = Regs { ecx: car, esp: sp, ..Default::default() };
-            self.with_frame(0x4ea720, &regs, || {
-                crate::step::car_body::update_a720_at(self.host(), &mut mem, car, seed);
-            });
-            self.give_back(mem);
-            self.run_depth.fetch_sub(1, Ordering::Relaxed);
-        });
-    }
-
-    /// Runs `build`, a run that constructs the car (the boot's `CCar::UpdateA720`, which writes the pointers and
-    /// definitions the lift reads), with each binding that asks for the typed state on a lift of its own, lowered and
-    /// dropped when its frame exits; nothing is held after it.
-    pub fn construct<R>(&self, build: impl FnOnce() -> R) -> R {
-        self.lower_typed(false);
-        self.constructing.set(true);
-        #[cfg(feature = "image-survey")]
-        self.raw.survey_end();
-        let out = build();
-        self.constructing.set(false);
-        self.release_scoped();
-        out
+    fn update_a720_frame(&self, sp: u32, car: u32, run: impl FnOnce(&dyn Host, &mut Mem)) {
+        let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
+            .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
+        self.run_depth.fetch_add(1, Ordering::Relaxed);
+        let mut mem = self.lend();
+        let regs = Regs { ecx: car, esp: sp, ..Default::default() };
+        self.with_frame(0x4ea720, &regs, || run(self.host(), &mut mem));
+        self.give_back(mem);
+        self.run_depth.fetch_sub(1, Ordering::Relaxed);
     }
 
     /// Marks the held state changed (after a step, or a run between steps on it), so [`Runner::image`] lowers it.
@@ -357,17 +312,11 @@ impl Runner {
         self.gate.set_stale(stale);
     }
 
-    /// Lowers the held typed state into the image where it changed since the last lower, and drops it (the stage's
-    /// stays as it is): the next step lifts again. At boot (`boot`) the retired words are written back for the
-    /// construction frames; after it nothing is lowered (every held word is retired, its typed copy the only one).
-    pub(crate) fn lower_typed(&self, boot: bool) {
+    /// Drops the held typed state (nothing is lowered: every held word is retired, its typed copy the only one).
+    pub(crate) fn release_held(&self) {
         #[cfg(feature = "poison")]
         self.poisoned.borrow_mut().take();
-        if let Some(typed) = self.held.borrow_mut().take() {
-            if boot && self.stale.get() {
-                typed.lower_boot(&mut self.raw.clone());
-            }
-        }
+        self.held.borrow_mut().take();
         self.set_stale(false);
     }
 
@@ -492,10 +441,10 @@ impl Runner {
         &self.raw
     }
 
-    /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). With the typed
-    /// state held across steps, it is lowered and dropped first, so the next step lifts what the writer left.
+    /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). The typed state held
+    /// across steps is dropped first: a step after it needs one installed again ([`Runner::set_typed`]).
     pub fn image_mut(&self) -> Mem {
-        self.lower_typed(false);
+        self.release_held();
         self.mem.clone()
     }
 
@@ -744,10 +693,6 @@ impl Runner {
         let _tracked = crate::mem::frame_reads::enter(addr, regs.esp);
         self.frames.borrow_mut().push((addr, Registers::of(regs)));
         let out = f();
-        let depth = self.frames.borrow().len();
-        if self.scoped.get() == Some(depth) {
-            self.release_scoped();
-        }
         self.frames.borrow_mut().pop();
         out
     }
@@ -854,17 +799,11 @@ impl Host for Runner {
     }
 
     fn typed(&self) -> Ref<'_, Typed> {
-        if let Ok(typed) = Ref::filter_map(self.held.borrow(), Option::as_ref) {
-            return typed;
-        }
-        self.lift_on_demand();
-        Ref::map(self.held.borrow(), |held| held.as_ref().expect("a run on a car holds its typed state"))
+        Ref::map(self.held.borrow(), |held| held.as_ref().expect("Typed is installed at boot (Runner::set_typed)"))
     }
 
-    fn flush_constructed(&self) {
-        if self.constructing.get() {
-            self.release_scoped();
-        }
+    fn boot_typed_mut(&self) -> std::cell::RefMut<'_, Typed> {
+        std::cell::RefMut::map(self.held.borrow_mut(), |held| held.as_mut().expect("the boot holds its typed state"))
     }
 
     fn ran_direct(&self) {

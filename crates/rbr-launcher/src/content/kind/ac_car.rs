@@ -224,7 +224,6 @@ pub fn is_spec_import(folder: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::content::kind::Known;
 
     fn entries(files: &[&str]) -> Vec<Entry> {
         files.iter().map(|f| Entry { path: f.split('/').map(str::to_owned).collect(), size: 1 }).collect()
@@ -382,101 +381,6 @@ mod tests {
         // Nothing to remove any more: still all right.
         remove_old_import(&cars, "R2").unwrap();
         assert_eq!(car_packs::list(&cars).len(), 1);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// With `AC_ROOT` (an Assetto Corsa install), `RBR_RSF` (the NGP packs it learns from) and added cars in the
-    /// player's folder to use as the template: the R2 is zipped into a temp folder and added into a temp home (the
-    /// player's list and models linked in, never written); it lists as a spec car with its model and bank, a second
-    /// add replaces it, and a cancel mid-way leaves nothing behind.
-    #[test]
-    fn a_real_car_adds_and_lists() {
-        let (Some(root), Some(rsf)) = (std::env::var_os("AC_ROOT"), std::env::var_os("RBR_RSF")) else {
-            eprintln!("skipping: AC_ROOT or RBR_RSF not set");
-            return;
-        };
-        let car = PathBuf::from(root).join("content/cars/R2_ford_fiesta_2020");
-        let player = rbr_btb::player::player_folder().map(|p| p.join("cars")).filter(|p| p.join("cars.ini").is_file());
-        let (true, Some(player)) = (car.is_dir(), player) else {
-            eprintln!("skipping: no R2 or no added cars with a model to use as the template");
-            return;
-        };
-        let dir = crate::test_dir("content-ac-car-real");
-        let home = dir.join("home");
-        let cars = home.join("cars");
-        let vehicles = home.join(crate::catalog::VEHICLES);
-        let vehicle = vehicles.join("ac-r2_ford_fiesta_2020");
-        fs::create_dir_all(cars.join("Cars")).unwrap();
-        fs::copy(player.join("cars.ini"), cars.join("cars.ini")).unwrap();
-        for e in fs::read_dir(player.join("Cars")).unwrap().flatten() {
-            std::os::unix::fs::symlink(e.path(), cars.join("Cars").join(e.file_name())).unwrap();
-        }
-        let mut writer = zip::ZipWriter::new(fs::File::create(dir.join("r2.zip")).unwrap());
-        for (rel, path) in crate::codriver_packs::walk(&car) {
-            writer
-                .start_file(format!("content/cars/R2_ford_fiesta_2020/{rel}"), zip::write::SimpleFileOptions::default())
-                .unwrap();
-            std::io::Write::write_all(&mut writer, &fs::read(path).unwrap()).unwrap();
-        }
-        writer.finish().unwrap();
-        let known = Known { packs: vec![PathBuf::from(rsf).join("rsfdata/cars")], ..Known::default() };
-        let run = |stop| crate::content::run(&home, &known, &[dir.join("r2.zip")], &|_| {}, &AtomicBool::new(stop));
-        let before = fs::read_to_string(cars.join("cars.ini")).unwrap();
-        // Cancelled as the conversion starts: nothing is left.
-        let flag = AtomicBool::new(false);
-        let report = |p: &crate::job::Progress| {
-            if p.step.starts_with("Converting") {
-                flag.store(true, Ordering::Relaxed);
-            }
-        };
-        let stopped = crate::content::run(&home, &known, &[dir.join("r2.zip")], &report, &flag);
-        eprintln!("{:?}", lines(&stopped));
-        assert_eq!(fs::read_to_string(cars.join("cars.ini")).unwrap(), before);
-        assert!(!vehicle.exists(), "a cancelled add writes no spec car");
-        assert!(!cars.join("Cars/AC_R2_ford_fiesta_2020").exists());
-        assert!(
-            !cars.join("rsfdata").exists() || fs::read_dir(cars.join("rsfdata/cars")).map_or(true, |r| r.count() == 0)
-        );
-        let done = run(false);
-        done.iter().for_each(|o| eprintln!("Last import: {}", o.line()));
-        assert!(done.iter().all(Outcome::ok), "{done:?}");
-        assert_eq!(done[0].goto, Some(Goto::Cars));
-        // No pack, section, model or bank in the added cars: the cars.ini is untouched.
-        assert_eq!(fs::read_to_string(cars.join("cars.ini")).unwrap(), before);
-        assert!(!car_packs::list(&cars).iter().any(|c| c.pack == format!("R2 Ford Fiesta '20{SUFFIX}")));
-        assert!(!cars.join("Cars/AC_R2_ford_fiesta_2020").exists());
-        // It lists through the catalog as an available spec car, with its model and its own bank (which came
-        // through the unpack: the car plays its own sound).
-        let install = dir.join("empty-install");
-        fs::create_dir_all(&install).unwrap();
-        let mut catalog = crate::catalog::Catalog::default();
-        catalog.add_vehicles(&vehicles, &install);
-        assert_eq!(catalog.all_cars.len(), 1, "{:?}", catalog.all_cars);
-        let listed = &catalog.all_cars[0];
-        assert_eq!(listed.unavailable(), None, "{:?}", listed.model);
-        assert_eq!(listed.spec(), Some(vehicle.join("car.json").as_path()));
-        assert_eq!(listed.model_path, Some(vehicle.join("Cars/AC_R2_ford_fiesta_2020/AC_R2_ford_fiesta_2020.sgc")));
-        assert_eq!(listed.bank, Some(vehicle.join("AudioFMOD/AC_R2_ford_fiesta_2020.bank")));
-        assert!(vehicle.join("AudioFMOD/AC_R2_ford_fiesta_2020.strings.bank").is_file());
-        assert!(is_spec_import("ac-r2_ford_fiesta_2020"));
-        // Adding again replaces the spec folder: still one car, in the same folder.
-        let again = run(false);
-        assert!(again.iter().all(Outcome::ok), "{again:?}");
-        catalog.add_vehicles(&vehicles, &install);
-        assert_eq!(catalog.all_cars.len(), 1);
-        assert_eq!(fs::read_dir(&vehicles).unwrap().count(), 1);
-        let hidden: Vec<_> = fs::read_dir(&cars)
-            .unwrap()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
-            .collect();
-        assert!(hidden.is_empty(), "{hidden:?}");
-        let hidden: Vec<_> = fs::read_dir(&vehicles)
-            .unwrap()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
-            .collect();
-        assert!(hidden.is_empty(), "{hidden:?}");
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -471,7 +471,7 @@ fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
     let mut w = trace_file(&format!("straight-{tag}"))?;
     writeln!(
         w,
-        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3"
+        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3,pitch,roll,travel0,travel1,travel2,travel3"
     )
     .ok()?;
     Some(w)
@@ -492,12 +492,12 @@ fn trace_file(name: &str) -> Option<std::io::BufWriter<std::fs::File>> {
 /// run's seconds, position (the pose's origin), heading (rad), speed, sideslip (deg, counter-clockwise from the nose to the velocity),
 /// gear, engine speed, clutch, the control (steering positive right), the body's angular velocity (yaw, rad/s, the
 /// contract body's z), roll (rad, positive with the left side up) and pitch (rad, nose up) and per wheel the load, rim
-/// speed, slips, lateral force and strut travel.
+/// speed, slips, lateral force, strut travel and the wheel centre's world height.
 fn pad_dump_file(man: Manoeuvre) -> Option<std::io::BufWriter<std::fs::File>> {
     use std::io::Write;
     let mut w = trace_file(&format!("pad-{:?}", man.kind).to_lowercase())?;
     let mut head = String::from("t,since,x,y,z,yaw,v,beta,gear,engine,clutch,thr,brk,steer,wz,roll,pitch");
-    for col in ["load", "rim", "sx", "sy", "fy", "travel"] {
+    for col in ["load", "rim", "sx", "sy", "fy", "travel", "hz", "cx", "cz"] {
         for k in 0..4 {
             head.push_str(&format!(",{col}{k}"));
         }
@@ -542,15 +542,27 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
             row.push_str(&format!(",{:.4}", col(x)));
         }
     }
+    // The wheel centres' heights in the world (m): over a flat pad at z 0, the loaded radius.
+    for x in &wh {
+        row.push_str(&format!(",{:.5}", p.to_world(x.pose.centre())[2]));
+    }
+    // And their positions in the car frame (m): left and up.
+    for axis in [0, 2] {
+        for x in &wh {
+            row.push_str(&format!(",{:.5}", x.pose.centre()[axis]));
+        }
+    }
     let _ = writeln!(w, "{row}");
 }
 
 fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarControl) {
     let d = car.drive();
     let wh = car.wheels();
+    let p = car.pose();
+    let (left, up, f) = (p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]), p.forward());
     let _ = writeln!(
         w,
-        "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4}",
+        "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4},{:.6},{:.6},{:.5},{:.5},{:.5},{:.5}",
         car.pose().speed(),
         d.gear,
         d.engine_speed,
@@ -569,7 +581,13 @@ fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarCo
         wh[0].spin,
         wh[1].spin,
         wh[2].spin,
-        wh[3].spin
+        wh[3].spin,
+        f[2].asin(),
+        left[2].atan2(up[2]),
+        wh[0].pose.strut_travel,
+        wh[1].pose.strut_travel,
+        wh[2].pose.strut_travel,
+        wh[3].pose.strut_travel
     );
 }
 
@@ -584,7 +602,61 @@ pub fn run_rest(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, s
         t += f64::from(dt);
         samples.push(sample(car, t, None, control));
     }
+    rest_dump(car, world);
     Trace::new(samples)
+}
+
+/// Diagnostics: with `RERBR_CT_TRACE_DIR` set, the settled rest writes `<n>-rest.csv` there: the body (origin and CG
+/// height over the ground, pitch and roll in rad as in the pad dump) and per wheel (index `k`; absolute world z too, as NGP's run has no ground) the centre in the car
+/// frame and over the ground, the contact point (the ground under the centre, world x and y), camber (deg, top out
+/// positive) and toe (deg, toe-in positive) from the axle, strut travel and load.
+fn rest_dump(car: &dyn CarPhysics, world: &dyn WorldQuery) {
+    use std::io::Write;
+    let Some(mut w) = trace_file("rest") else { return };
+    let (p, wh) = (car.pose(), car.wheels());
+    let ground = |at: [f32; 3]| {
+        world.ground([at[0], at[1], at[2] + 1.0], [0.0, 0.0, -1.0], 3.0).map_or(f32::NAN, |h| h.point[2])
+    };
+    let (f, left, up) = (p.forward(), p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]));
+    let (body, cg) = (car.body(), p.to_world(car.body().cg));
+    let _ = writeln!(w, "body,origin_z,cg_z,origin_h,cg_h,cg_x,cg_y,cg_z,roll,pitch,mass");
+    let _ = writeln!(
+        w,
+        "body,{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.6},{:.6},{:.1}",
+        p.position[2],
+        cg[2],
+        p.position[2] - ground(p.position),
+        cg[2] - ground(cg),
+        body.cg[0],
+        body.cg[1],
+        body.cg[2],
+        left[2].atan2(up[2]),
+        f[2].asin(),
+        body.mass
+    );
+    let _ = writeln!(w, "wheel,k,cx,cy,cz,z_centre,h_centre,patch_x,patch_y,camber,toe,travel,load");
+    for (k, x) in wh.iter().enumerate() {
+        let c = x.pose.centre();
+        let world_c = p.to_world(c);
+        let a = x.pose.axle;
+        let side = if c[0] >= 0.0 { 1.0 } else { -1.0 };
+        let patch = world.ground(world_c, [0.0, 0.0, -1.0], 2.0).map(|h| h.point);
+        let _ = writeln!(
+            w,
+            "wheel,{k},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.5},{:.4},{:.4},{:.5},{:.1}",
+            c[0],
+            c[1],
+            c[2],
+            world_c[2],
+            world_c[2] - ground(world_c),
+            patch.map_or(f32::NAN, |h| h[0]),
+            patch.map_or(f32::NAN, |h| h[1]),
+            (-a[2]).atan2(a[0].abs().hypot(a[1])).to_degrees(),
+            (-a[1] * side).atan2(a[0].abs()).to_degrees(),
+            x.pose.strut_travel,
+            x.load
+        );
+    }
 }
 
 #[cfg(test)]

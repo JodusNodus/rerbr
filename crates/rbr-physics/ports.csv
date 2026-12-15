@@ -152,7 +152,7 @@ addr,module,rust_item
 0x4e9af0,car_body/retire.rs,car_body::retire::check_retire
 0x4e9c70,car_body/wiring.rs,car_body::wiring::wire_damage
 0x4ea300,car_body/step.rs,car_body::step::step_car
-0x4ea720,car_body/setup.rs,car_body::setup::apply_setup
+0x4ea720,car_body/setup.rs,car_body::setup::adopt_setups
 0x4ea980,car_body/links.rs,car_body::links::append
 0x4ea9d0,car_body/layout/construct.rs,car_body::layout::construct::construct_car
 0x4eaf10,collision/layout/body_slots.rs,collision::layout::body_slots::record_edge_hits

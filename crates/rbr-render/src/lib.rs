@@ -30,6 +30,7 @@ pub mod game_camera;
 pub mod ghost;
 pub mod glass;
 mod gpu_util;
+pub mod grade_chart;
 pub mod grass;
 pub mod hdr_output;
 pub mod head;

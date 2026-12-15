@@ -69,8 +69,7 @@ mod tests {
         for (state, dirty) in [(0, 0), (1, 1), (2, 1)] {
             let (mut mem, entities, body) = mounted(state);
             pose_update(&mut CoreView::new(&mut mem, None).with_entities(Some(&entities)), &mut Silent, body);
-            entities.lower_boot(&mut mem);
-            assert_eq!(mem.u32(BODY + DIRTY_AT), dirty, "state {state}");
+            assert_eq!(entities.word(&mem, BODY + DIRTY_AT), dirty, "state {state}");
         }
     }
 
@@ -81,8 +80,7 @@ mod tests {
         entities.write(BODY + SOURCE_AT, 0x3f80_0000);
         entities.write(BODY + SOURCE_AT + 12, 0x7fc0_0001);
         pose_update(&mut CoreView::new(&mut mem, None).with_entities(Some(&entities)), &mut Silent, body);
-        entities.lower_boot(&mut mem);
-        assert_eq!(mem.u32(BODY + TARGET_AT), 0x3f80_0000);
-        assert_eq!(mem.u32(BODY + TARGET_AT + 12), 0x7fc0_0001);
+        assert_eq!(entities.word(&mem, BODY + TARGET_AT), 0x3f80_0000);
+        assert_eq!(entities.word(&mem, BODY + TARGET_AT + 12), 0x7fc0_0001);
     }
 }

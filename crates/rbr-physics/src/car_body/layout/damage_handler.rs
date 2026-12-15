@@ -3,7 +3,7 @@
 
 use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
-use crate::car_body::layout::{DAMAGE_HANDLER, DAMAGE_OPS_SIZE};
+use crate::car_body::layout::DAMAGE_OPS_SIZE;
 use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -22,10 +22,9 @@ pub struct DamageHandlerOwn {
 }
 
 impl DamageHandlerOwn {
-    /// The handler at the car's +0x9f4 pointer, lifted where the image holds the whole object, without the
-    /// words in `elsewhere` (other homes' ranges; those outside the object are dropped).
-    pub fn lift(mem: &Mem, car: u32, elsewhere: Vec<std::ops::Range<u32>>) -> Option<Self> {
-        let base = mem.u32(car + DAMAGE_HANDLER);
+    /// The handler at `base` (the car's damage source) as the boot image holds it, where it holds the whole
+    /// object, without the words in `elsewhere` (other homes' ranges; those outside the object are dropped).
+    pub fn at(mem: &Mem, base: u32, elsewhere: Vec<std::ops::Range<u32>>) -> Option<Self> {
         if base == 0 || mem.try_read(base, DAMAGE_OPS_SIZE as usize).is_none() {
             return None;
         }
@@ -41,6 +40,12 @@ impl DamageHandlerOwn {
         let off = at.wrapping_sub(self.base);
         (off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) && !self.elsewhere.borrow().iter().any(|r| r.contains(&at)))
             .then_some((off / 4) as usize)
+    }
+
+    /// Whether `at` lies in the object's span (its words, or another home's inside it).
+    #[inline]
+    pub fn spans(&self, at: u32) -> bool {
+        at.wrapping_sub(self.base) < DAMAGE_OPS_SIZE
     }
 
     /// The handler's word at `at`, where `at` is one of its words.
@@ -65,6 +70,18 @@ impl DamageHandlerOwn {
         let word = self.word(at)?;
         self.elsewhere.borrow_mut().push(at..at + 4);
         Some(word)
+    }
+
+    /// Hands the words of `range` to another home (an `UpdateMrr` attach's: the damage options' blocks, a strut's
+    /// fade pair, a tyre's wear, a wheel's damage record): their values, held here no more.
+    pub fn release_range(&self, range: std::ops::Range<u32>) -> Vec<u32> {
+        let words = range
+            .clone()
+            .step_by(4)
+            .map(|at| self.word(at).unwrap_or_else(|| panic!("the damage handler holds {at:#x}")));
+        let words = words.collect();
+        self.elsewhere.borrow_mut().push(range);
+        words
     }
 
     /// The object's whole span, named.

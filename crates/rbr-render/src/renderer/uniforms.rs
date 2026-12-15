@@ -47,8 +47,8 @@ pub(super) struct ModeUniform {
     pub(super) lamp: [f32; 4],
     /// `x` and `y` texture 0's and texture 1's bank shares
     /// ([`terrain_detail::bank_shares`](crate::terrain_detail::bank_shares)), `z` 1 for the near ground
-    /// ([`DrawState::ground`](crate::stage::DrawState::ground)), `w` texture 0's relief strength
-    /// ([`crate::puddles::relief_grains`]).
+    /// ([`DrawState::ground`](crate::stage::DrawState::ground)) plus texture 0's deep loose layer's share, `w` its
+    /// relief strength ([`crate::puddles::relief_grains`]).
     pub(super) bank: [f32; 4],
     /// `x` a BTB normal map in `normal_texture`: 0 none, 1 on `uv0`, 2 on `uv1` ([`crate::stage::Surface::normal`]);
     /// `y` its slope's scale once z is rebuilt ([`crate::stage::NormalMap::doubled`]), `zw` the uv scale it is read at

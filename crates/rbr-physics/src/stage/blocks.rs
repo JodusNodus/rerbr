@@ -10,9 +10,9 @@
 //! refuses it.)
 //!
 //! A boot captures them where the stage load finishes ([`capture_geometry`]) and NGP's stage init finishes the
-//! material manager ([`capture_materials`]); [`lift`] reads both from the image, for `Typed::lift`. A boot that builds the stage from
+//! material manager ([`capture_materials`]). A boot that builds the stage from
 //! its files without an image can build the same blocks from the `.col` file with its own relocation
-//! instead, replacing the lift's `.col` capture.
+//! instead, replacing the `.col` capture.
 
 use crate::collision::layout::{col_grid_at, material_manager};
 use crate::mem::Mem;
@@ -30,16 +30,6 @@ const SAMPLE_DATA_SIZE: u32 = 512;
 /// A shape record's size: a sphere's, or a box's (its three axis rows included).
 const SHAPE_SPHERE: u32 = 0x20;
 const SHAPE_BOX: u32 = 0x50;
-
-/// Captures the stage's collision data from the post-load image into read-only blocks. `col` is the
-/// `.col` image's address and file size from the typed [`Stage`](super::typed::Stage), recorded once
-/// at the load (the image keeps the base but no length); a stage lifted from the image alone holds
-/// none and captures no `.col` block.
-pub fn lift(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
-    let mut blocks = capture_geometry(mem, col);
-    capture_materials(&mut blocks, mem);
-    blocks
-}
 
 /// The material manager's entries, which the collision queries read a tag's entry from. NGP's stage init is their
 /// last writer (it sets the surfaces' values), so the boot captures them after it.

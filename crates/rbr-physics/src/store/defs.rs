@@ -2,8 +2,8 @@
 //! `ngp_init`: nothing in a step, and nothing between steps (setup adoption, a respawn, a restart) writes them; a
 //! restart restores them with the snapshot. The boot captures each where its last writer finishes it: the bodies'
 //! solid definitions after the physics files' walk ([`Blocks::add_solid_def`]), the car's and the physics
-//! definition after `ngp_init` ([`Defs::capture`]). [`Defs::lift`] reads them all from the image for a boot
-//! construction frame only. They hold:
+//! definition after `ngp_init` ([`Defs::capture`]); `UpdateMrr` reads the capture after setup adoption
+//! (`store::typed::AdoptedDefs`). They hold:
 //!
 //! - [`DefBlocks`], one read-only copy of each definition object's bytes (the car's `CCar::CDef` with the VCU's, the
 //!   drive's and the engine's embedded in it, each wheel's with its strut's and tyre setup's, the physics definition's
@@ -188,16 +188,6 @@ fn add<T>(list: &mut PerWheel<T>, k: usize, at: u32, lift: impl FnOnce(u32) -> T
 }
 
 impl Defs {
-    /// The definitions of the car at `car` and of the bodies at `bodies` (their `CSolid::CDef`s, the props'
-    /// included), from the image: a boot construction frame's (`Typed::lift`), while `UpdateA720` still writes them.
-    pub fn lift(mem: &Mem, car: u32, bodies: &[u32]) -> Self {
-        let mut blocks = DefBlocks::default();
-        for at in bodies {
-            blocks.add_solid_def(mem, mem.u32(at + crate::rigid_body::layout::DEFINITION));
-        }
-        Self::capture(mem, car, blocks)
-    }
-
     /// The definitions of the car at `car` (its wheels', their struts' and tyres', its own, its VCU's, its drive's and
     /// its engine's), the physics definition's and NGP's per-car words, from `mem` as their last writer leaves them
     /// (the boot's `ngp_init`), with the blocks captured before them (`blocks`: the bodies' solid definitions, which
@@ -212,7 +202,10 @@ impl Defs {
                 def == 0 || (strut_def == def + WHEEL_STRUT && tyre_def == def + WHEEL_TYRE),
                 "a wheel's strut definition and tyre setup lie in its definition"
             );
-            blocks.add(mem, def, WHEEL_DEF_BYTES, "wheel def");
+            // Without its frames (`DEF_FRAMES`): their home is the wheels' (`CarWheels::frames`), which `UpdateMrr`
+            // writes.
+            blocks.add(mem, def, wheel::DEF_FRAMES.start, "wheel def");
+            blocks.add(mem, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
             add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
             add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
         }
