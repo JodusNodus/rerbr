@@ -63,7 +63,6 @@ const RET_4: u32 = 0x403000;
 fn host(keep_going: bool) -> Runner {
     let mut mem = Mem::with_backend(Arc::new(Shared::default()));
     mem.map(0x10000, &[0; 0x2000]);
-    mem.map(QUERY_PERFORMANCE_COUNTER, &[0; 4]);
     for at in [UNBOUND, CRT_SIN] {
         mem.map(at, &[0x90; 64]);
     }

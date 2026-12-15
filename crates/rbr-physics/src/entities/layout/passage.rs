@@ -78,7 +78,7 @@ fn node_word<S: RigidStore + SolidWords>(store: &S, at: u32) -> u32 {
 }
 
 fn vtable_of<S: RigidStore + SolidWords>(store: &S, object: u32, slot: u32) -> u32 {
-    store.mem().u32(node_word(store, object) + slot)
+    crate::exe_view::slot(node_word(store, object), slot)
 }
 
 pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: &Range<u32>) -> Option<Passage> {

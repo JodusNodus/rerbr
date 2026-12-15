@@ -159,7 +159,7 @@ pub(super) struct CarVf54<'a> {
 impl crate::rigid_body::host::EntityScratchTailHost for CarVf54<'_> {
     fn entity_scratch_tail(&mut self) -> Result<(), crate::rigid_body::host::HostUnavailable> {
         let entity = self.car + 0x5c;
-        let target = self.mem.u32(self.mem.u32(entity) + 4);
+        let target = crate::exe_view::slot(self.mem.u32(entity), 4);
         crate::step::call_or_trivial(self.host, 0, target, entity, &[]);
         Ok(())
     }

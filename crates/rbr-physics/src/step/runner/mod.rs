@@ -66,8 +66,9 @@ const CRT_NEW_ARRAY: u32 = 0x70bf84;
 /// The matching scalar and array delete entries in the executable's CRT block.
 pub(crate) const CRT_DELETE: u32 = 0x70c260;
 const CRT_DELETE_ARRAY: u32 = 0x70c27e;
-/// The import table slot of `QueryPerformanceCounter`.
-pub(crate) const QUERY_PERFORMANCE_COUNTER: u32 = 0x729190;
+/// `QueryPerformanceCounter`'s import slot (`0x729190`) holds this address in a standalone boot: one nothing maps,
+/// which the runner answers as the counter ([`StandIn::Counter`]).
+pub const QUERY_PERFORMANCE_COUNTER: u32 = 0xFEED_3000;
 
 /// The term `CScratch::FillOutputs` (0x532f10, `crate::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
@@ -242,10 +243,13 @@ impl Runner {
             // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns
             // its owned ranges): poison the owned ranges as always, and retire the retired ones permanently
             // from the end of boot — while constructing, the image is still being built and may be written.
-            let owned = typed.owned();
+            let mut owned = typed.owned();
+            owned.push(crate::exe_view::retired());
             self.gate.hold(&owned);
             if !self.constructing.get() {
-                self.gate.retire(&typed.retired());
+                let mut retired = typed.retired();
+                retired.push(crate::exe_view::retired());
+                self.gate.retire(&retired);
             }
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
