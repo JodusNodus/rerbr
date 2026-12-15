@@ -59,7 +59,6 @@ addr,module,rust_item
 0x4e0a70,collision/layout/col_grids.rs,collision::layout::col_grids::edge_count
 0x4e0a80,collision/layout/col_grids.rs,collision::layout::col_grids::active
 0x4e0ad0,collision/layout/col_grids.rs,collision::layout::col_grids::pair_count
-0x4e0ae0,collision/layout/vec_ops.rs,collision::layout::vec_ops::bounds_union
 0x4e0b70,collision/layout/dictionary.rs,collision::layout::dictionary::lookup
 0x4e0bd0,collision/layout/dictionary.rs,collision::layout::dictionary::count
 0x4e0c00,collision/layout/dictionary.rs,collision::layout::dictionary::entry
@@ -252,7 +251,6 @@ addr,module,rust_item
 0x4f5ff0,collision/edge_pair.rs,collision::edge_pair::row_walk
 0x4f6550,collision/mesh.rs,collision::mesh::ray_seeds
 0x4f65b0,collision/grid_edge.rs,collision::grid_edge::grid_add_edge
-0x4f6610,collision/grid_edge.rs,collision::grid_edge::copy_grid
 0x4f6740,collision/mesh.rs,collision::mesh::ray_clear
 0x4f6770,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::copy_grid
 0x4f7090,collision/body.rs,collision::body::sync_grid
@@ -536,7 +534,7 @@ addr,module,rust_item
 0x524250,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::body_pair_detect
 0x5242c0,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::giant_penetration_detect
 0x524480,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::l2_penetration_detect
-0x5246a0,physics_core/layout/detect_calls.rs,physics_core::layout::detect_calls::sweep_edge_pairs
+0x5246a0,physics_core/layout/detect_calls.rs,physics_core::layout::detect_calls::sweep_edges_of
 0x524c70,physics_core/layout/construct.rs,physics_core::layout::construct::construct_physics_def
 0x524e80,physics_core/layout/construct.rs,physics_core::layout::construct::construct_scratch
 0x525500,physics_core/step.rs,physics_core::step::step_bodies

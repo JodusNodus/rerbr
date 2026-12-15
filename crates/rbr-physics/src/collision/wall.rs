@@ -2,6 +2,7 @@
 //! `brake_wall`; the hosts are in `layout/wall_tree.rs`.
 
 use super::brake_wall::{self, segment_hit, SegmentHit};
+use super::grid_copy::ContactEnd;
 use super::layout;
 use super::layout::wall_tree::{RaycastCalls, WallEndsHost, WallQueryHost};
 use super::store::CollisionStore;
@@ -74,8 +75,8 @@ pub fn query_wall_box<S: CollisionStore>(
     host: &mut impl WallQueryHost,
     store: &mut S,
     this: u32,
-    a: u32,
-    b: u32,
+    a: ContactEnd,
+    b: ContactEnd,
 ) -> u32 {
     let mut corners = [[0.0; 2]; 2];
     for (corner, matrix) in corners.iter_mut().zip([a, b]) {

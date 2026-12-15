@@ -424,14 +424,6 @@ impl CollisionStore for Mem {
         self.set_u32(event + 0xa8, second);
     }
 
-    fn copy_grid(&mut self, grid: u32, src: u32) {
-        self.copy(grid, src, ColGrid::SIZE);
-    }
-
-    fn grid_blocks(&self, grid: u32) -> (u32, u32) {
-        (grid + 0x40, grid + 0x220)
-    }
-
     fn own_list(&self, owner: u32) -> u32 {
         owner + 0x1014
     }

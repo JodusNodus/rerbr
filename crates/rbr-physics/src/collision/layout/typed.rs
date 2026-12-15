@@ -1301,32 +1301,6 @@ impl CollisionStore for CollisionView<'_> {
         self.links().map_or_else(|| self.mem.u32(node + 12), |l| l.item(self.mem, self.entities, node))
     }
 
-    fn copy_grid(&mut self, grid: u32, src: u32) {
-        if self.grid(grid).is_none() && self.grid(src).is_none() {
-            if let Some(stage) = self.stage {
-                if let Some(bytes) = stage.slice(src, ColGrid::SIZE) {
-                    let bytes = bytes.to_vec();
-                    self.mem.map(grid, &bytes);
-                    if let Some(hits) = self.bank_hits(src) {
-                        self.mem.map(grid + 0x688, &hits);
-                    }
-                    return;
-                }
-            }
-            return CollisionStore::copy_grid(self.mem, grid, src);
-        }
-        // The grid's bytes, the image's around the held ones (two grids never overlap, so the parts copy as one).
-        let hits_at = GridHitsObj::hits.at;
-        let (after, words) = (hits_at + 2, hits_at + 4);
-        self.mem.copy(grid, src, hits_at as usize);
-        let hits = self.hits(src);
-        self.set_hits(grid, hits);
-        for k in after..words {
-            self.mem.set_u8(grid + k, self.mem.u8(src + k));
-        }
-        self.mem.copy(grid + words, src + words, ColGrid::SIZE - words as usize);
-    }
-
     fn clear_ray_seeds(&mut self, object: u32) {
         if self.grid(object).is_none() {
             // A held grid's seeds clear only its hit bytes (its other words are read only); the seeds run on
@@ -1348,11 +1322,6 @@ impl CollisionStore for CollisionView<'_> {
 
     // The stage's data: meshes, trees, walls, grids and material entries. These bodies read through `Raw`,
     // which serves the held stage blocks first and the image for every other address (frame copies, scratch).
-
-    fn store_grid_bounds(&mut self, grid: u32, low: Vec4, high: Vec4, centre: Vec4, half: Vec4) {
-        assert!(!self.stage_owns(grid, 0x40), "bounds stored on the held grid at {grid:#x}");
-        CollisionStore::store_grid_bounds(self.mem, grid, low, high, centre, half);
-    }
 }
 
 #[cfg(test)]

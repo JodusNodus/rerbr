@@ -52,9 +52,9 @@ impl WallQueryHost for WallCorners<'_> {
         crate::step::call_or_trivial(self.host, self.frame.frame_sp, target, wall, &[])
     }
 
-    fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4 {
+    fn fetch_x(&mut self, end: ContactEnd, frame: u32) -> Vec4 {
         let f = self.frame;
-        crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, frame, f.corner)
+        crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, frame, f.corner)
     }
 
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
@@ -119,7 +119,7 @@ pub(crate) fn wall_ends_test_at(
 }
 
 /// `E34WallVf::VfCC` (0x4e42f0) on `wall` with `(a, b)`: 1 when the corners' box meets the wall's leaves.
-pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, a: u32, b: u32) -> u32 {
+pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, a: ContactEnd, b: ContactEnd) -> u32 {
     let mut calls = WallCorners { mem: mem.clone(), host, frame: layout::wall_box_frame(host.call_esp(0)) };
     super::on_collision(host, mem, |s| layout::query_wall_box(&mut calls, s, wall, a, b))
 }

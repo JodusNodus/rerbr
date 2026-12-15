@@ -10,7 +10,7 @@ use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
     CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, L1CollHost, L1PenHost, L2CollHost,
-    L2PenHost, PenCheckHost,
+    L2Held, L2PenHost, PenCheckHost,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
@@ -144,18 +144,18 @@ impl L1CollHost for Script {
     fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
         Script::entity_box(self, entity)
     }
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
-        Script::build_l2(self, owner, lo, hi, scale, word);
+    fn build_l2(&mut self, owner: u32, scale: u32, word: u32) {
+        self.call("ctor", None, &[owner, scale, word]);
     }
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
         Script::cells(self, lo, hi)
     }
-    fn notify_cell(&mut self, cell: u32, grids: &[GridCopy; 2]) {
-        assert_eq!([grids[0].tag, grids[1].tag], [1, 2]);
+    fn notify_cell(&mut self, cell: u32, held: &L2Held) {
+        assert_eq!([held.grids[0].tag, held.grids[1].tag], [1, 2]);
         self.call("notify", None, &[cell]);
     }
-    fn visit_l2(&mut self, node: u32, grids: &[GridCopy; 2]) {
-        assert_eq!([grids[0].tag, grids[1].tag], [1, 2]);
+    fn visit_l2(&mut self, node: u32, held: &L2Held) {
+        assert_eq!([held.grids[0].tag, held.grids[1].tag], [1, 2]);
         self.call("l2", None, &[node]);
     }
     fn clear_grids(&mut self) {
@@ -183,8 +183,8 @@ impl L2PenHost for Script {
 }
 
 impl L2CollHost for Script {
-    fn overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
-        self.call("ov", None, &[other, lo, hi]);
+    fn overlaps(&mut self, other: u32) -> u32 {
+        self.call("ov", None, &[other]);
         1
     }
     fn owner_grids(&mut self, other: u32) -> [GridCopy; 2] {
@@ -451,7 +451,7 @@ fn l1_collision_detector_fills_an_l2_detector() {
     // The first wall has the skip flag: the L2 detector runs on the second only.
     assert_eq!(host.names(), ["118", "10c", "grids", "120", "ctor", "cells", "l2", "clear"]);
     assert_eq!(host.log[6], ("l2", None, vec![second]));
-    let ctor = [vec![other], bits(&[BOX.0, BOX.1]), vec![2.0f32.to_bits(), 5]].concat();
+    let ctor = vec![other, 2.0f32.to_bits(), 5];
     assert_eq!(host.log[4], ("ctor", None, ctor));
 }
 
@@ -569,7 +569,7 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
         ]
     );
     let args = |i: usize| host.log[i].2.clone();
-    assert_eq!(args(3), vec![other, det + 8, det + 0x10]);
+    assert_eq!(args(3), vec![other]);
     assert_eq!(args(5), vec![other]);
     assert_eq!(args(6), vec![BODY, 0xd, 0x34, 0xb, 0x30, other, 0x77, 0x78]);
     assert_eq!(args(9), vec![BODY]);

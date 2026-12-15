@@ -6,7 +6,7 @@
 //! values in and out: the detectors are stack objects handed to the entity walk, so the impl holds the detector's
 //! frame, stages what a callee takes by address in the original's slots and enters each call at the original's depth.
 
-use crate::collision::grid_copy::{FramedGrid, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
@@ -26,6 +26,15 @@ pub trait EntityGates {
     fn child_gate(&mut self, entity: u32) -> u32;
     /// `CEntity::E43_ExclF80` (0x519f80): 0 when the entity excludes `other`.
     fn exclusion_test(&mut self, entity: u32, other: u32) -> u32;
+}
+
+/// What an `E46L2Detector` holds that the detectors read by address in the original: its two grids (`+0x18`, `+0x1c`:
+/// `other`'s in its second frame and its frame) and the pair objects of its box (`+0x8`, `+0x10`), as values.
+#[derive(Clone, Debug)]
+pub struct L2Held {
+    pub grids: [GridCopy; 2],
+    pub lo: ContactEnd,
+    pub hi: ContactEnd,
 }
 
 /// A `CL2GiganticPenetrationDetector`: its owner, the owner's box, and the scale and word of the L1 detector that
@@ -77,13 +86,13 @@ pub trait L1CollHost: EntityGates {
     /// Slot 0x120: the entity's box, its two corners.
     fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4);
     /// The frame's `E46L2Detector` on the owner's box and the two grids (`scale` is the scale word's bits).
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32);
+    fn build_l2(&mut self, owner: u32, scale: u32, word: u32);
     /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi`.
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4];
     /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the L2 detector, which holds `grids`.
-    fn notify_cell(&mut self, cell: u32, grids: &[GridCopy; 2]);
+    fn notify_cell(&mut self, cell: u32, held: &L2Held);
     /// The L2 detector, which holds `grids`, on the wall `node`, then on its children.
-    fn visit_l2(&mut self, node: u32, grids: &[GridCopy; 2]);
+    fn visit_l2(&mut self, node: u32, held: &L2Held);
     /// `E38RayClear` on the two grids.
     fn clear_grids(&mut self);
 }
@@ -104,8 +113,8 @@ pub trait L2PenHost: EntityGates {
 
 /// The calls of `E46L2Detector::Vf04`.
 pub trait L2CollHost: EntityGates {
-    /// Slot 0xcc of `other` with the detector's two pair objects (at `lo` and `hi`): whether it overlaps.
-    fn overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32;
+    /// Slot 0xcc of `other` with the detector's two pair objects (the held `lo` and `hi`): whether it overlaps.
+    fn overlaps(&mut self, other: u32) -> u32;
     /// The detector's two grids (the ones it holds) in `other`'s second frame and frame: the two filled grids.
     fn owner_grids(&mut self, other: u32) -> [GridCopy; 2];
     /// `other`'s grid in the owner's second frame and frame: the two filled grids.

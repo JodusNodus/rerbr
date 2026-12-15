@@ -1,6 +1,7 @@
 //! The dummy object (a fence post): the box it reports, the span test against a segment, and its presence answer.
 
 use super::store::EntityStore;
+use crate::collision::grid_copy::ContactEnd;
 use crate::fpu::round24;
 use crate::math::vec::Vec3;
 
@@ -48,7 +49,7 @@ fn lane_overlaps(center: f32, c: f32, d: f32, half: f32) -> bool {
 /// The calls the span test makes. The impl holds the span frame, which places them at the original's depths.
 pub trait DummyCalls {
     /// The transform fetches on `a`, then `b`, with `arg`: their origins.
-    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2];
+    fn origins(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2];
     /// The hit handler on the group.
     fn group_on_hit(&mut self, group: u32);
 }
@@ -63,7 +64,13 @@ pub fn dummy_box<S: EntityStore>(store: &mut S, this: u32, lo: u32, hi: u32) {
 
 /// The dummy's span test at `this`: the two origins, the span and the overlap test. On a hit the group's handler
 /// runs and both segments get the hit flag (it stores to the post without a null check). Always returns 0.
-pub fn dummy_span_test<S: EntityStore>(store: &mut S, this: u32, a: u32, b: u32, calls: &mut impl DummyCalls) {
+pub fn dummy_span_test<S: EntityStore>(
+    store: &mut S,
+    this: u32,
+    a: ContactEnd,
+    b: ContactEnd,
+    calls: &mut impl DummyCalls,
+) {
     let identity = store.identity();
     let [origin_a, origin_b] = calls.origins(a, b, identity);
     let (c, d) = span(origin_a, origin_b);

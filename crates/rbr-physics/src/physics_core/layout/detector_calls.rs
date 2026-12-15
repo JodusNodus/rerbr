@@ -2,20 +2,20 @@
 //! edge-sweep words they read and write.
 
 use super::detector_hosts::{
-    CollisionRunHost, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost, L2CollHost, L2PenHost,
+    CollisionRunHost, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost, L2CollHost, L2Held, L2PenHost,
     PenCheckHost,
 };
 use super::entity_lists::EntityListStore;
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::typed::CoreFields;
-use super::vectors::{set_vec4s, vec3s};
-use crate::collision::grid_copy::{FramedGrid, GridCopy};
+use super::vectors::vec3s;
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::layout::CollisionView;
 use crate::collision::layout::Vec4Pair;
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
-use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
+use crate::physics_core::detect::Xy;
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
 use crate::store::Raw;
 
@@ -29,25 +29,6 @@ pub fn set_cells(mem: &mut Mem, at: u32, cells: [u32; 4]) {
     for (k, cell) in cells.into_iter().enumerate() {
         mem.set_u32(at + 4 * k as u32, cell);
     }
-}
-
-/// Writes the result object of an edge sweep (`out`): the distance (`+0x30`, the start value 1.01 when nothing hit),
-/// zeros at `+0x34` and `+0x38`, and, on a hit, the hit point (`+0`), the normal (`+0x10`), 1.0 and 0.0 (`+0x20` and
-/// `+0x24`, meanings not known), the hit word (`+0x28` and `+0x2c`) and the distance.
-pub fn set_edge_result(mem: &mut Mem, out: u32, best: Option<EdgeBest>) {
-    let dist = best.map_or(EDGE_START_DIST, |best| best.hit.dist);
-    if let Some(best) = best {
-        let hit = best.hit;
-        set_vec4s(mem, out, &[hit.point]);
-        set_vec4s(mem, out + 0x10, &[hit.normal]);
-        mem.set_f32(out + 0x20, 1.0);
-        mem.set_f32(out + 0x24, 0.0);
-        mem.set_u32(out + 0x28, hit.hit_word);
-        mem.set_u32(out + 0x2c, hit.hit_word);
-    }
-    mem.set_f32(out + 0x30, dist);
-    mem.set_u32(out + 0x34, 0);
-    mem.set_u32(out + 0x38, 0);
 }
 
 /// A collision grid's word that disables it (`E37Get67C`, 0x4f7e40) and its byte the kernel tests (+0x68d).
@@ -278,13 +259,16 @@ pub fn l1_collision_detect(store: &mut impl EntityListStore, host: &mut impl L1C
     }
     let grids = host.fill_grids(other);
     let (lo, hi) = host.entity_box(other);
-    host.build_l2(other, lo, hi, store.u32(this + 4), store.u32(this + 8));
+    host.build_l2(other, store.u32(this + 4), store.u32(this + 8));
+    let identity = crate::entities::layout::identity_root();
+    let held =
+        L2Held { grids, lo: ContactEnd { point: lo, node: identity }, hi: ContactEnd { point: hi, node: identity } };
     for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell != 0 {
-            host.notify_cell(cell, &grids);
+            host.notify_cell(cell, &held);
         }
     }
-    visit_walls(store, host, physics(store.mem()), &grids);
+    visit_walls(store, host, physics(store.mem()), &held);
     host.clear_grids();
 }
 
@@ -294,11 +278,11 @@ const VISIT_SKIP_FLAG: u8 = 0x40;
 /// `CPhysics::Visit470(detector)` (0x526390) on the physics at `this`, for the L1 collision detector's L2 detector
 /// (its one caller): the detector runs on each entity of the state's +0x470 list without the skip flag, and on its
 /// children.
-pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, grids: &[GridCopy; 2]) {
+pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, held: &L2Held) {
     let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
     while node != 0 {
         if (store.list_word(node + ENTITY_FLAGS_AT) as u8) & VISIT_SKIP_FLAG == 0 {
-            host.visit_l2(node, grids);
+            host.visit_l2(node, held);
         }
         node = store.list_word(node + STEP_NODE_NEXT_AT);
     }
@@ -358,7 +342,7 @@ pub fn l2_collision_detect(store: &mut impl CoreFields, host: &mut impl L2CollHo
         return;
     }
     let grid = host.entity_grid(other);
-    if host.grid_disabled(grid) || host.overlaps(other, this + 8, this + 0x10) == 0 {
+    if host.grid_disabled(grid) || host.overlaps(other) == 0 {
         return;
     }
     let grids = host.owner_grids(other);

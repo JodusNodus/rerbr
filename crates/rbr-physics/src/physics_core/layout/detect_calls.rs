@@ -44,22 +44,7 @@ pub trait EdgeHost {
 }
 
 /// `E45_M46A0` (0x5246a0, fastcall with ecx = self, which the port does not read; four stack arguments): sweeps the
-/// edge pairs of the collected `list` between the corners `a` and `b`, writes the result object `out`, and returns
-/// the best hit's id (0 when nothing hit).
-pub fn sweep_edge_pairs(
-    mem: &mut Mem,
-    host: &mut impl EdgeHost,
-    a: Vec4,
-    b: Vec3,
-    list: &mut [KernelHit],
-    out: u32,
-) -> u32 {
-    let best = sweep_edges_of(host, a, b, list);
-    layout::set_edge_result(mem, out, best);
-    best.map_or(0, |best| best.id)
-}
-
-/// The best edge hit of the sweep as a value (`E45_M46A0`'s result): `None` when nothing hit.
+/// edge pairs of the collected `list` between the corners `a` and `b`; the best hit, `None` when nothing hit.
 pub fn sweep_edges_of(host: &mut impl EdgeHost, a: Vec4, b: Vec3, list: &mut [KernelHit]) -> Option<detect::EdgeBest> {
     let pairs: Vec<(usize, u32)> = list.iter().enumerate().map(|(i, hit)| (i, hit.entity)).collect();
     detect::edge_sweep(|i| host.edge_edge(&mut list[i].grid, a, b), &pairs)

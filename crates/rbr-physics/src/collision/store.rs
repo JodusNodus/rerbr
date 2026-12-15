@@ -548,25 +548,6 @@ pub trait CollisionStore: Raw {
         self.set_u8(grid + 0x688, bytes[0]);
         self.set_u8(grid + 0x689, bytes[1]);
     }
-    /// Makes `grid` a copy of `src`.
-    fn copy_grid(&mut self, grid: u32, src: u32) {
-        CollisionStore::copy_grid(self.mem_mut(), grid, src)
-    }
-    /// The addresses of the grid's two point blocks.
-    fn grid_blocks(&self, grid: u32) -> (u32, u32) {
-        CollisionStore::grid_blocks(self.mem(), grid)
-    }
-    /// The scale the half extent takes.
-    fn grid_half_scale(&self, grid: u32) -> f32 {
-        self.f32(grid + 0x3c)
-    }
-    /// The grid's bounds: low, high, centre and half extent.
-    fn store_grid_bounds(&mut self, grid: u32, low: Vec4, high: Vec4, centre: Vec4, half: Vec4) {
-        low.store(self, grid);
-        high.store(self, grid + 0x10);
-        centre.store(self, grid + 0x20);
-        half.store(self, grid + 0x30);
-    }
 
     // Event creation and the events' calls on their bodies.
     /// A three-lane vector at `at`, and its store (the fourth lane is not written).

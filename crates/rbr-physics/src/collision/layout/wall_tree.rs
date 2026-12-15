@@ -1,5 +1,6 @@
 //! Brake-wall query helpers from E33.
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
@@ -46,7 +47,7 @@ pub fn add_count(mem: &mut Mem, wall: u32, node: u32, delta: u32) {
 pub trait WallQueryHost {
     fn frame(&mut self, wall: u32) -> u32;
     /// The corner's matrix row in `frame`'s coordinates.
-    fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4;
+    fn fetch_x(&mut self, end: ContactEnd, frame: u32) -> Vec4;
     /// The query of the box `[cx, cy, hx, hy]` against the wall's leaves.
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32;
 }
