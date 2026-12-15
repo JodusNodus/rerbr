@@ -2926,9 +2926,14 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   and white 240-245, so the top 1.5 stops share about 10 levels. Overcast and rain: 110-159.
 - Golden hour (532, Odry chase): the grey card b* -18 to -28, skin tones turned about 100 degrees toward blue; sun and
   overcast within b* +-3.
-- Not settled: in the snow shots (Komarov 413O, 10_O) the chart's white reads 117-190 while the snow beside it looks
-  brighter; the lit draws and the stage's ground may not take the same light. Check before reading the chart's
-  absolute exposure as the ground's.
+- The lit draws and the stage do not take the same light, so the chart's absolute exposure is not the ground's. A
+  throwaway clay build (the stage's own-light draws at neutral 5's albedo, the chart beside them): the ground next to
+  the flat chart read 0.35 (Sipirkakim 52M), 0.34 (Odry golden) and 0.2 (Sipirkakim rain, soaked) of the chart's
+  light, and 2x it on the snowy 10_O, where the chart's white read 117-190 against brighter snow. With the sky's light
+  off (`--ambient 0`) Odry's chart and ground were both black (both shaded), so there the lit draws' sky light is about
+  3x the stage's: the probe ratio `surroundings` gives (held at least 0.3, toward the open sky) against the computed
+  sky the vertex sees; at Sipirkakim the ground beside the chart lay in a shadow the chart a metre above it missed.
+  Not acted on (the car's and the crowd's light, not the grade): in forest shade they read brighter than the ground.
 - Whole frames (chart masked out) go the other way: most of a stage is muted (foliage, gravel, road, below 0.35), so
   the vibrance adds colour there; without it the frames' mid-tone chroma is x0.90 (8 shots, x0.81 to x1.04).
 - Against photographs (2026-12-15; 32 Wikimedia Commons photos of rally roads and forest roads by condition,
@@ -2942,6 +2947,19 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   camera's exposure, not a fault. Snow is the outlier: the lower frame's median L* 48 against 66, its 95th 67 against
   85, its spread 17 against 41. Caveats: landscapes without cars against chase and flyby views, compact cameras, 13
   photos tagged edited, 3 golden-hour photos.
+- Changed after it (2026-12-15; all 49 reference shots before and after, `render-shots.py`; the photos' statistics
+  over the 34 outside views on their stages, Gabiria's three left out: the runner drew them on retail `track-10_O`):
+  - RSF snow stages by their folder or ground (`Atmosphere::snow_stage`, `skylight::snowy`): Pian del Colle, Peklo and
+    Komarov's rows lack the word, so their frames took no snow exposure nor the snow's ground (Komarov chase median L*
+    29 to 61, Peklo 42 to 63, Pian 38 to 47); the snow shots' lower frame now median 68 against the photos' 66, 95th 88
+    against 85. Converted stages are left out: Monte Carlo's snow flag and snow ground lit Turini's dry hairpin as snow
+    (43 to 63), and DiRT Rally's brightness is its own (`sun_stops`, `notes/dirt-rally.md`).
+  - `SUN_EXPOSURE` 1.5 to 0.9: sunlit RSF and retail frames +3 to 6 L* at the median (532 chase, Odry, Nordschleife,
+    Comb I fog), clipping at most +0.7% of the frame (Pengonpohja); DiRT Rally's (`sun_stops=0`) unchanged.
+  - `post::SATURATION` 1.15 on every frame: the chart at the same grey x0.98 (was x0.89), frames' mid-tone chroma 9.6
+    to 11.5 against the photos' 15.8.
+  - Tried and dropped: `VIBRANCE` 0.45 with `DESATURATE` 0.1 (+5% chroma, hardly seen); open snow's key (0.9 over the
+    land's 0.2, 4.5) with every snow stage taking it (snow frames' median 72 against 50, Vargasen 10% clipped).
 
 ## Open
 
