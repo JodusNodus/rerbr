@@ -134,6 +134,7 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
         out: 0..0,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
+        debug_flags: host.typed().defs.debug_flags,
         defs: &host.typed().defs.blocks,
     };
     assert!(
@@ -164,6 +165,8 @@ struct HeldFrames<'a> {
     on_held: bool,
     /// The physics object's drag gate word (the passage's gate reads it).
     drag_flags: u32,
+    /// The physics definition's debug flags word.
+    debug_flags: u32,
     /// The held definitions (the passage's gate reads the physics definition's word).
     defs: &'a DefBlocks,
 }
@@ -176,6 +179,7 @@ impl HeldFrames<'_> {
     fn view(&mut self) -> SolidView<'_> {
         SolidView::new(self.mem, &self.entities)
             .with_drag_flags(Some(self.drag_flags))
+            .with_debug_flags(Some(self.debug_flags))
             .with_defs(Some(self.defs))
             .with_collision(Some(self.collision))
     }
@@ -264,6 +268,7 @@ fn carried(
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
+        debug_flags: host.typed().defs.debug_flags,
         defs: &host.typed().defs.blocks,
     };
     assert!(

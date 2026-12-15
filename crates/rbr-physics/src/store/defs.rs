@@ -233,9 +233,11 @@ impl Defs {
             let manager_end = manager
                 + 0xc
                 + crate::physics_core::layout::material::TAGS * crate::physics_core::layout::material::SIZE;
+            // To the clamp words' end (`+0x16120`): the velocity clamp's limit and scale live past the
+            // debug word the tail was first cut at.
             let tail = defs.keeper.max(manager_end);
-            if tail < defs.keeper + 0x16100 {
-                blocks.add(mem, tail, defs.keeper + 0x16100 - tail, "physics def");
+            if tail < defs.keeper + 0x16120 {
+                blocks.add(mem, tail, defs.keeper + 0x16120 - tail, "physics def");
             }
         }
         let unit = car.vcu.image.def;

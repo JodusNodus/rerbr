@@ -8,7 +8,6 @@ use super::store::RigidStore;
 use super::vote::{self, ContactVoteHost};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::physics_core::layout as core_layout;
 
 /// The contact worker's outputs: the impulse pair's addresses (the force vector and the torque), and the force and
 /// depth floats' addresses.
@@ -111,7 +110,7 @@ pub fn impulse_tail<S: RigidStore>(
         let hook = store.hook(this);
         calls.hook(store, frame.hook_sp, hook, HookCall { args, pair: word, composed, out });
     }
-    if core_layout::def_debug_flags(store.mem()) & RING_BIT != 0 && store.ring_tail(this) != 0 {
+    if store.debug_flags() & RING_BIT != 0 && store.ring_tail(this) != 0 {
         let composed = calls.compose(store, frame.compose_sp, point, this);
         store.store_row(out, composed);
         let ring = store.ring_tail(this);

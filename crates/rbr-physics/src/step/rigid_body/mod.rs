@@ -46,6 +46,7 @@ pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&m
         .with_car(Some(&t.car.own))
         .with_link_targets(Some(&t.link_targets))
         .with_drag_flags(Some(t.core.drag_flags()))
+        .with_debug_flags(Some(t.defs.debug_flags))
         .with_damage_handler(t.damage_handler.as_ref()))
 }
 

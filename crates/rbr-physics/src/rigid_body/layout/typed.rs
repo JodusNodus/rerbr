@@ -351,6 +351,7 @@ pub struct SolidView<'a> {
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     drag_flags: Option<u32>,
+    debug_flags: Option<u32>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
     collision: Option<&'a crate::collision::layout::CarCollision>,
 }
@@ -386,6 +387,7 @@ impl<'a> SolidView<'a> {
             car: None,
             link_targets: None,
             drag_flags: None,
+            debug_flags: None,
             damage_handler: None,
             collision: None,
         }
@@ -409,6 +411,11 @@ impl<'a> SolidView<'a> {
     /// The view with the physics object's drag gate word held.
     pub fn with_drag_flags(self, drag_flags: Option<u32>) -> Self {
         SolidView { drag_flags, ..self }
+    }
+
+    /// The view with the physics definition's debug flags word held (the impulse tail's ring gate).
+    pub fn with_debug_flags(self, debug_flags: Option<u32>) -> Self {
+        SolidView { debug_flags, ..self }
     }
 
     /// The view with the damage handler held too (the damage words the rigid-body ports touch).
@@ -535,6 +542,11 @@ impl SolidWords for SolidView<'_> {
         if let Some(word) = self.car.and_then(|own| own.address_word(at)) {
             return word;
         }
+        // A held definition's word (the solids' and hinged bodies' definitions, the physics settings):
+        // the definitions' only copy after the boot.
+        if let Some(word) = self.defs.and_then(|d| d.get(at)) {
+            return word;
+        }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {
@@ -560,6 +572,10 @@ impl SolidWords for SolidView<'_> {
 
     fn drag_flags(&self) -> u32 {
         self.drag_flags.unwrap_or_else(|| self.mem.u32(self.mem.u32(crate::car_body::layout::WORLD) + 0x38))
+    }
+
+    fn debug_flags_word(&self) -> u32 {
+        self.debug_flags.unwrap_or_else(|| crate::physics_core::layout::def_debug_flags(self.mem))
     }
 
     fn sort_key_word(&self, this: u32) -> Option<u32> {
