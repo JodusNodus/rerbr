@@ -73,17 +73,33 @@ impl WorldQuery for StageWorld<'_> {
 
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
-        let mem = &*self.image();
-        if mem.u32(material::PHYSICS_DEF) == 0 {
-            return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
-        }
-        let entry = material::tag_entry(mem, material::manager(mem), tag);
-        SurfaceRead {
-            class: mem.u32(entry + material::CLASS_AT),
-            friction_static: mem.f32(entry + material::STATIC_AT),
-            friction_kinetic: mem.f32(entry + material::KINETIC_AT),
-            wetness: mem.f32(entry + material::WATER_FACTOR_AT),
-        }
+        let mem = self.image();
+        // The material entries from the held stage blocks where the runner holds them (the manager's
+        // entries are captured there), else the image's.
+        self.runner.with_held(|held| {
+            let mem = &*mem;
+            if mem.u32(material::PHYSICS_DEF) == 0 {
+                return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
+            }
+            let entry = material::tag_entry(mem, material::manager(mem), tag);
+            match held {
+                Some(t) => {
+                    let blocks = &t.stage_blocks;
+                    SurfaceRead {
+                        class: blocks.word(entry + material::CLASS_AT),
+                        friction_static: blocks.float(entry + material::STATIC_AT),
+                        friction_kinetic: blocks.float(entry + material::KINETIC_AT),
+                        wetness: blocks.float(entry + material::WATER_FACTOR_AT),
+                    }
+                }
+                None => SurfaceRead {
+                    class: mem.u32(entry + material::CLASS_AT),
+                    friction_static: mem.f32(entry + material::STATIC_AT),
+                    friction_kinetic: mem.f32(entry + material::KINETIC_AT),
+                    wetness: mem.f32(entry + material::WATER_FACTOR_AT),
+                },
+            }
+        })
     }
 }
 

@@ -59,7 +59,12 @@ pub(crate) fn on_collision<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&
 
 /// [`on_collision`] for a call on the grid at `grid` (and `src`), whose held words are only a car grid's: the image's
 /// store for any other grid, without the host's lookup (the grid calls are among the step's most frequent).
-fn on_grids<T>(host: &dyn Host, mem: &mut Mem, grids: &[u32], run: impl FnOnce(&mut CollisionView) -> T) -> T {
+pub(crate) fn on_grids<T>(
+    host: &dyn Host,
+    mem: &mut Mem,
+    grids: &[u32],
+    run: impl FnOnce(&mut CollisionView) -> T,
+) -> T {
     if grids.iter().any(|&g| CollisionImage::is_car_grid(g)) {
         on_collision(host, mem, run)
     } else {
