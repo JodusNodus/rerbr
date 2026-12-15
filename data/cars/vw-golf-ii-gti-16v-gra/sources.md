@@ -74,7 +74,7 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 
 ## Setup choices (S: tuned for drivability, `--car-tests` pad-tarmac, flat world, step steer, lift and brake in a turn)
 
-Four setup values moved off their sourced values, one lever at a time, each kept inside a plausible Group A range and not fitted to NGP's behaviour. Before (the sourced values) the physical car rotated 4.5 deg/s one second after a lift in the turn and the filled NGP car overshot a low-speed step steer 8.9 % (plain pairing):
+Three setup values moved off their sourced values, one lever at a time, each kept inside a plausible Group A range and not fitted to NGP's behaviour. Before (the sourced values) the physical car rotated 4.5 deg/s one second after a lift in the turn and the filled NGP car overshot a low-speed step steer 8.9 % (plain pairing):
 
 - Front anti-roll bar 17184 -> 24000 N/m (front K_phi 30 -> 42 kN m/rad, inside the Rally4 8-47 kN m/rad range; gravel 6874 -> 9600 in the same ratio): lift rotation 4.5 -> 3.0 deg/s physical, understeer gradient up on both cars, step yaw gain at 23 m/s down 2 %. The sourced value is a stiffness guess (G), so a firmer front is a free setup choice.
 - Rear toe-in 0.10 -> 0.21 deg per wheel (the factory +25' total, the value the row's own source gives; both surfaces): the filled NGP car's low-speed step overshoot 8.9 -> 4.1 %, high-speed beta_ss down, lift rotation slightly less.
