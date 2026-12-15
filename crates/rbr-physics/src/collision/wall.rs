@@ -114,7 +114,7 @@ pub fn wall_raycast<S: CollisionStore>(
     store: &mut S,
     wall: u32,
     point: u32,
-    out: u32,
+    out: &mut [u32; 7],
     hits: u32,
 ) -> u32 {
     if query_point(store, wall, point, hits) == 0 {
@@ -128,13 +128,15 @@ pub fn wall_raycast<S: CollisionStore>(
     let latch = if store.wall_latch(wall) != 0 { 2 } else { 0 };
     let gate = word >> 15;
     let flags = latch | gate;
-    store.store_wall_probe(out, &hit, flags);
+    // The record's words: the normal, 0.0, the penetration, the signed distance and the flags; word 3 is left as it was.
+    out[..3].copy_from_slice(&[hit.normal[0].to_bits(), hit.normal[1].to_bits(), 0.0f32.to_bits()]);
+    out[4..].copy_from_slice(&[hit.penetration.to_bits(), hit.signed_distance.to_bits(), flags]);
     store.set_wall_latch(wall, 0);
     if word & 0x4000 == 0 {
         return 1;
     }
-    store.store_wall_flags(out, flags | 4);
-    calls.emit_penetration(store.penetration_emitter(), out);
+    out[6] = flags | 4;
+    calls.emit_penetration(store.penetration_emitter(), out[6]);
     0
 }
 
@@ -187,7 +189,7 @@ pub fn wall_probe<S: CollisionStore>(
     store: &mut S,
     manager: u32,
     xy: [u32; 2],
-    out: u32,
+    out: &mut [u32; 7],
     tmp: u32,
 ) -> u32 {
     let wall = store.manager_wall(manager);

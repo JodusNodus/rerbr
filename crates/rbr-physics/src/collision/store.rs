@@ -1,7 +1,7 @@
 //! The collision subsystem's store (`crate::store`): the layout's load and store groups. `Mem` implements it in
 //! `layout/mem_store.rs`.
 
-use super::brake_wall::{EdgeCross, SegmentHit};
+use super::brake_wall::EdgeCross;
 use super::contact_solver::pick_material_tag;
 use super::contact_solver::{ContactMaterial, ContactRow, RowEvent};
 use super::face_sweep::{Bounds, Face};
@@ -397,13 +397,6 @@ pub trait CollisionStore: Raw {
     /// The penetration signal's emit object.
     fn penetration_emitter(&self) -> u32 {
         CollisionStore::penetration_emitter(self.mem())
-    }
-    /// The probe record at `out`: the normal, penetration, signed distance and flags.
-    fn store_wall_probe(&mut self, out: u32, hit: &SegmentHit, flags: u32) {
-        CollisionStore::store_wall_probe(self.mem_mut(), out, hit, flags)
-    }
-    fn store_wall_flags(&mut self, out: u32, flags: u32) {
-        CollisionStore::store_wall_flags(self.mem_mut(), out, flags)
     }
     /// The crossing record at `out`: the point, the normal, the offset, the parameter and the wall.
     fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {

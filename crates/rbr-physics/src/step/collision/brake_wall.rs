@@ -13,29 +13,25 @@ use crate::step::Host;
 /// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event.
 struct WallRaycast<'a> {
     host: &'a dyn Host,
-    mem: Mem,
 }
 
-/// The penetration buffer's flags word.
-const FLAGS_AT: u32 = 0x18;
-
 impl RaycastCalls for WallRaycast<'_> {
-    fn emit_penetration(&mut self, _this: u32, out: u32) {
+    fn emit_penetration(&mut self, _this: u32, flags: u32) {
         // An empty emit leaves nothing a later read sees (the guard goes 1 then 0, eax 0): counted only.
         self.host.ran_direct();
-        if let Some(event) = Event::brake_wall(self.mem.u32(out + FLAGS_AT)) {
+        if let Some(event) = Event::brake_wall(flags) {
             self.host.event(event);
         }
     }
 }
 
 /// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)`.
-pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: u32) -> u32 {
+pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: &mut [u32; 7]) -> u32 {
     host.ran_direct();
     let esp = host.call_esp(0);
     let xy = [point, point + 4].map(|at| solid_word(host, mem, at));
-    let mut calls = WallRaycast { host, mem: mem.clone() };
-    super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, out, esp - 8))
+    let mut calls = WallRaycast { host };
+    super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, &mut *out, esp - 8))
 }
 
 /// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches in

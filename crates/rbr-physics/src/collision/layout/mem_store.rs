@@ -10,7 +10,7 @@ use super::solver::{
 };
 use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WALL_MESH};
 use super::{list, sort, take_grid_flags, Body};
-use crate::collision::brake_wall::{EdgeCross, SegmentHit};
+use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::{ContactRow, RowEvent};
 use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
 use crate::collision::store::{CollisionStore, EntryFrame, EventIds, EventPlane, RayHit, Side, SurfaceRecord};
@@ -557,19 +557,6 @@ impl CollisionStore for Mem {
 
     fn penetration_emitter(&self) -> u32 {
         self.u32(SIGNAL_MANAGER) + PENETRATION_EMITTER
-    }
-
-    fn store_wall_probe(&mut self, out: u32, hit: &SegmentHit, flags: u32) {
-        self.set_f32(out, hit.normal[0]);
-        self.set_f32(out + 4, hit.normal[1]);
-        self.set_f32(out + 8, 0.0);
-        self.set_f32(out + 0x10, hit.penetration);
-        self.set_f32(out + 0x14, hit.signed_distance);
-        self.set_u32(out + 0x18, flags);
-    }
-
-    fn store_wall_flags(&mut self, out: u32, flags: u32) {
-        self.set_u32(out + 0x18, flags);
     }
 
     fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {
