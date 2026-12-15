@@ -253,6 +253,9 @@ impl Runner {
             // ranges): the owned ranges are poisoned while held.
             let mut owned = typed.owned();
             if exe {
+                // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
+                // home only, and a step's image access to them panics.
+                owned.extend(typed.retired());
                 owned.extend(crate::exe_view::retired());
                 owned.extend(crate::exe_view::Singletons::retired());
             }
