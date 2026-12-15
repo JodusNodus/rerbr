@@ -203,7 +203,7 @@ struct Objects {
     wheels: [Wheel; 4],
 }
 
-/// A wheel's objects: the wheel, its definition, its strut's definition and its tyre's definition.
+/// A wheel's definitions: its own, its strut's and its tyre's.
 #[derive(Clone, Copy)]
 struct Wheel {
     def: u32,
@@ -230,11 +230,10 @@ impl Objects {
 }
 
 /// `0x1003f5b0`: the per-car init, after `0x100f06b0` raises the car's `+0x148` by its body's `+0x138` less 0.215.
-/// Writes `.data` and the car's definitions and objects. Changing state is updated in the boot's typed state (`typed`:
-/// the car's and the damage handler's) and `ngp` (NGP's engine words, as [`speed_ring`] made them), the car's mirrored
-/// to the image in the original's order, with no reads of its changing image words; the atmosphere and drag factor it
-/// leaves are returned. Standalone tuning is supplied
-/// separately.
+/// Writes `.data` and the car's definitions. Changing state is updated in the boot's typed state only (`typed`: the
+/// car's, the entities' and the damage handler's), and `ngp` (NGP's engine words, as [`speed_ring`] made them); the
+/// car's objects come from the typed captures of their pointers ([`Objects`]). The atmosphere and drag factor it
+/// leaves are returned. Standalone tuning is supplied separately.
 pub fn init(
     mem: &mut Mem,
     data: Data,
