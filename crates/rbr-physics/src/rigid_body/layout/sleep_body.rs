@@ -3,7 +3,7 @@
 use super::contacts::{HOOK, RING_TAIL};
 use super::mem_store::{quat, set_vec4, vec4, SolidWords};
 use super::rest::{ACTIVE, VERY_SOFT};
-use super::{HeldSolid, Solid, HINGED_OWN};
+use super::{HeldSolid, Solid, HINGED_OWN, MOUNTED_OWN};
 use super::{
     ACCEL_ANGULAR_EST, ACCEL_ANGULAR_FILT, ACCEL_LINEAR_EST, ACCEL_LINEAR_FILT, ANGULAR_ACCEL, ANGULAR_VELOCITY,
     DEF_ANGULAR_SLEEP_VELOCITY, DEF_INVERSE_MASS, DEF_LINEAR_SLEEP_VELOCITY, DEF_LOCAL_INVERSE_INERTIA, DEF_SLEEPABLE,
@@ -230,7 +230,7 @@ impl Body {
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
             state_owner: w.sort_key_word(this).unwrap_or_else(|| {
-                if std::ptr::eq(s.own_fields(), HINGED_OWN.fields) {
+                if [HINGED_OWN.fields, MOUNTED_OWN.fields].iter().any(|f| std::ptr::eq(s.own_fields(), *f)) {
                     w.word(this + 0x30)
                 } else {
                     w.mem().u32(this + 0x30)
