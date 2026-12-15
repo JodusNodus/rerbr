@@ -10,7 +10,7 @@ Findings are `#[ignore]` with the reason on the test (`--include-ignored` runs t
 Each experiment has two expectations where they differ: **A**, the theory with the model's own geometry (does the
 code do what its geometry says?), and **B**, with a real Golf's (does it behave like the real car?). The Golf spec
 has no hardpoints: the front is a `Straight` table (vertical travel, no camber gain, no bump steer, roll centre at the
-ground, parallel steer), the rear a trailing-arm twist beam; the wheels are massless (`unsprung_mass` is stored, unused).
+ground, parallel steer), the rear a trailing-arm twist beam; the wheels are hubs of the spec's unsprung mass on the tyre's vertical spring (`physics/wheel-mass`; before it they were massless).
 
 ## References
 
@@ -30,8 +30,11 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | S2 | Pitch gradient (ride rates in series with the tyre, rear trailing arm's anti-lift through `j_x`) | 0.97 deg/g | 0.99 deg/g | matches (+2 %); without the anti-lift term the theory is 15 % off |
 | S3 | Roll gradient `m h/(K_f+K_r-W h)`, ground roll axis | 2.04 deg/g | 1.99 deg/g | matches (-2.4 %) |
 | S3 | Lateral transfer per wheel, split by roll stiffness (front/rear) | 726 / 466 N | 713 / 450 N | matches (-2 %, -3.5 %) |
-| R1 | Heave and pitch frequencies (2-DOF, massless-wheel quarter car, dampers at 0.1) | 2.219 / 2.642 Hz | 2.221 / 2.615 Hz | matches (0.1 %, 1 %) |
-| R2 | Their damping ratios | 0.073 / 0.086 | 0.090 / 0.091 | **heave +23 %, pitch +5 %** (`#[ignore]`) |
+| R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, dampers at 0.1) | 2.367 / 2.964 Hz | 2.360 / 2.941 Hz | matches (0.3 %, 0.8 %). Before the hubs: massless theory 2.219 / 2.642, car 2.221 / 2.615 |
+| R2 | Their damping ratios | 0.078 / 0.096 | 0.099 / 0.106, floor 0.031 / 0.006 | raw +27 % / +10 %; less the floor (the ratio on a thousandth of the damping) -12 % / +4 %: passes at 20 %. Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
+| W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.04 Hz, ζ 0.097 | 19.16 Hz, ζ 0.097 (2 ms); 19.33 Hz, 0.089 (7 ms) | matches (0.6 %, 0 %; 1.5 %, 8 %) |
+| W2 | Dropped from 0.15 m: hub droops in the air, lands, rests at the placed car's ride height and loads | | strut -0.033 m in the air against 0.022 m at rest; peak 10.4 kN; rides within 3 mm, loads 1 % | matches |
+| W3 | Plane stepped up 30 mm under the resting car | | rises 0.0300 m, loads back to 1 %, peak 17 kN (4.9 x static) | matches |
 | T1 | Lateral force vs slip: Pacejka's brush cubic from the tyre's own `C`, peak | | within 2.1 % of the peak | matches |
 | T2 | Load exponents: `C ~ Fz^m` (0.47-0.69 published), peak force (0.87) | | 0.61, 0.86 | matches |
 | T3 | Pneumatic trail at small slip `a/3`, `a = sqrt(2 R delta)`; zero when sliding | 0.0163/0.0230/0.0282 m | 0.0187/0.0239/0.0276 m | matches within 15 % (2 kN is +15 %) |
@@ -47,11 +50,12 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 
 ## Findings
 
-1. **Damping is over the massless-wheel theory (R2).** Heave mode +23 %, pitch +5 % (not the asymmetry of bump and
-   rebound: a symmetric damper gives the same). `car.rs step` places the hub by the tyre's deflection at the *spring*
-   force alone, so the damper acts through the full wheel travel: `c kt/(kt+kw)` where a tyre loaded by the damper
-   too gives `c (kt/(kt+kw))^2`, 15 % under at the front. Unconfirmed as the whole of 23 %. A fix is a tyre deflection
-   at the full normal load (the iteration contracts worse: that was the reason for the spring-only choice).
+1. **Damping over the theory (R2): the car dissipates with no damper.** With hubs the damper acts through the hub's
+   own travel (the tyre in series), as the theory's `(kw + c s)(mu s^2 + kt)/(...)`; the raw ratios are still +27 %
+   heave, +10 % pitch because the car holds ζ 0.031 (heave) with a thousandth of the damping: something else
+   dissipates in the heave mode, most likely the tyres' patches (the wheels' paths move them along the ground, the
+   brush's relaxation drags) or the rolling resistance's load term. Less that floor the ratios are -12 % / +4 %. The
+   floor's source is not isolated (the earlier +23 % was, in part, this).
 2. **More understeer than the bicycle (H1, H3): K 1.02 against 0.51 deg/g**, constant over 14-25 m/s at 0.25 g. Static
    camber and toe explain 0.16 deg/g (a run without them: K 0.87). The remainder is suspected in the twist beam's roll
    steer (`kinematics.rs Kinematics::twist_beam`, `roll_steer` from the shear centre, a guessed value in the spec) and
@@ -60,8 +64,8 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
    with the beam's shear centre set to zero roll steer.
 3. **No Ackermann (K1b)**: both front wheels turn alike. Needs steering-arm geometry in the spec; the straight table
    has none (`Kinematics::straight`).
-4. **No wheel hop.** The wheel is massless, so the unsprung mass and the wheel-hop mode (10-15 Hz in a real car)
-   are absent; not testable, listed as a known departure from B.
+4. **Wheel hop is there (W1)**, the hub's mode at 19 Hz front with the Golf's 500 kN/m tyre (a real car's 10-15 Hz
+   with softer tyres), as the quarter car's, in frequency and damping.
 5. Not testable on this spec: MacPherson camber, toe and caster change against Dixon's construction (no hardpoints);
    roll-centre height (zero by the table). Use a spec with strut hardpoints for those.
 6. Aids and drivelines not covered here: open/LSD split, clutch lock-up (the Golf's front diff is torque-biasing).
@@ -74,5 +78,5 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
   arm's `j` changes with travel), the tyre's rate from its own `loaded_radius`; roll stiffness is the spring and bar at
   the wheel in series with the tyre, `K = k_eff t^2 / 2`.
 - The plane's kinetic friction is not used: `car.rs step` passes the static level as both, so the tyre helper does too.
-- Damped modes of R1/R2 use `tests/validation_ride.rs`'s complex-root solve of the massless-wheel 2-DOF model with the
+- Damped modes of R1/R2 use `tests/validation_ride.rs`'s complex-root solve of the 2-DOF model (hubs as masses) with the
   dampers at a tenth of the spec's (the stock ones, zeta about 0.8, do not oscillate).

@@ -831,10 +831,44 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
     map them into the core's suspension. The hook is `kinematics::StrutPoints` from AC's strut
     top/bottom, the lower arm's pivots and ball joint, and the steer points. It needs the knuckle at
     init (AC states the points at the init pose) and `kind`. DWB/multilink need their own solve.
-  - Wheel mass as a DOF: q gets a state with the unsprung mass `m |J|^2` along the path. The tyre gets
-    a vertical stiffness (`tyres[a].vertical_stiffness`, added: AC's tyres.ini `RATE`, NGP's
-    `CarcassStiffnessVertical_NGP` where a pack states it, none of the RSF packs). The step must resolve the wheel hop, about 12-15 Hz, at 1/720 s or implicitly in q.
-    The table and J serve as they are.
+  - Wheel mass as a DOF: done, `## Real wheels (physics/wheel-mass)` below.
+
+## Real wheels (`physics/wheel-mass`)
+
+The corner's hub is a state: `q` (the table's element travel) and `qd`, with the spec's `corners[i].unsprung_mass`
+(45 kg where none; a twist beam's corners as the spec states them, no split), generalised mass `m_u |J|^2`. Before,
+`q` was solved each step so the centre stood at the tyre's loaded radius, the wheel was massless and the damper acted
+through the full travel (`notes/physical-car-validation.md`, R2).
+
+- Forces on the hub, along `q` (`car.rs advance_hubs`): the element (spring, helper, bump rubber, damper by
+  direction, the droop strap, the anti-roll bars from the two hubs' `q`), its weight and the body's acceleration at it
+  (`-m_u (g + a_body) . J`, the body's of the last step, so a falling body leaves the hub weightless), and the
+  tyre's vertical force `N_t (n + t) . J_c` (the same path ratio as the body's load, `t` the tyre's in-plane force per
+  newton of the last step). `N_t = max(0, F_z(deflection) - c_t d(gap)/dt)`: `F_z` is the tyre's own vertical curve
+  (`Tyre::vertical_force`, the inverse of `loaded_radius`: NGP's carcass with tread, `wheel::vertical_force`), `c_t`
+  `2 zeta sqrt(k_t m_u)` with `zeta` 0.05 at the secant stiffness at 10 mm (`defaults::TYRE_DAMPING_RATIO`, a guess:
+  literature range low hundredths, a textbook example 0.35) against the step's ground plane (the ray's hit, a flat
+  plane for the step) with the hub's velocity.
+- Integration: four substeps of semi-implicit Euler (`HUB_SUBSTEPS`, 1.75 ms at 7 ms; the Golf's hop is 19 Hz: 0.13 rad
+  a substep, damper `c h / m_u` 0.2) on the four hubs together (the bars and the twist beam read the partner's `q`),
+  the body moving on its start velocity; the external step stays 7 ms. Measured: 4 vs 16 substeps change R2 by 2-6
+  points; W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency.
+- The body: the sprung mass (the spec's less the hubs) with its CG and inertia less the hubs' (hubs at the init wheel
+  centres; the spec's are the whole car's), gravity on it alone. The body gets the element force through the
+  contact path as before (`N_s = F_el / (n + t) . J_c`, at the contact point `loaded_radius` under the centre;
+  a hub in the air passes its element force along the body's up) and the tyre's in-plane forces whole, less the hub's
+  share of the horizontal acceleration (`-m_u a_h` at the hub, the last step's `a`: the hubs ride the body, so braking
+  and coast-down see the whole car's mass; a one-step lag with gain `sum m_u / m_sprung` = 0.17, convergent).
+  `BodyRead.mass` and `apply_impulse` stay the whole car's mass (an impact moves the hubs with the body); `body().cg`
+  and `inertia` are the sprung body's.
+- The tyre model gets `N_t` (the hub's tyre force, mean of the substeps); `WheelRead.load` is `N_t`, so the loads sum
+  to the whole weight. A hub with no state (after `place`) is put at the geometric travel under the ground at its first
+  step (the old solve, once, at the tyre's deflection under the corner's load plus the hub's weight) so a placement
+  starts as before. The droop end is a strap of 1 MN/m half critical against the hub from the droop stop's length
+  (`suspension.rs STRAP_RATE`, a guess), the clamp 0.02 m past it; the damper's rate is the hub's `qd`, not a
+  difference clamped at 8 m/s.
+- Verified: statics, braking transfer, roll (S1-S3), R1, wheel hop at the quarter car's frequency and damping (W1),
+  a drop and a 30 mm step (W2, W3): `notes/physical-car-validation.md`.
 
 ## Fidelity round: evidence fallbacks (`physics/car-evidence-fallbacks`)
 
@@ -1035,7 +1069,7 @@ Units are ΔN in N at 0.8 g, front / rear.
   22851 / 24006). The MR/c conversion is applied once, at import; the build uses the core figure. The bar's wheel roll
   stiffness `a t² / J²` equals NGP's `a_ngp t² / (c MR)` at init. Bump stops and helper springs are not engaged at
   0.8 g (the rates are linear through the window). The jacking from longitudinal force is under 9 N. Unsprung mass is
-  no term in either car: the wheels are massless, and the spec's mass and CG are the whole car's.
+  no term in either car (since `physics/wheel-mass` the physical car's hubs have mass; the unsprung share of the transfer is the hubs' weight at their height).
 - Roll at 0.8 g, ours / NGP: C2 1.08 / 1.96°/g, Alpine 1.57 / 2.09, Fiesta 1.00 / 1.96. The elastic moment is
   0.59-0.86 of the total in ours and 1.12-1.17 in NGP.
 - Verdict: no error found in our car and no change. The remaining gap is NGP's below-ground load path, which is not a
