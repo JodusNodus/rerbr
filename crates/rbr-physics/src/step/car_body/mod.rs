@@ -43,7 +43,8 @@ fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CarView) -
         .with_core(Some(&t.core))
         .with_entities(Some(&t.entities))
         .with_damage(Some(&t.damage_options))
-        .with_time_keeper(t.time_keeper.as_ref()))
+        .with_time_keeper(t.time_keeper.as_ref())
+        .with_link_targets(Some(&t.link_targets)))
 }
 
 /// [`on_car`] when the host holds the car at `car`, counted as a run ([`Host::ran_direct`]): a caller's direct call of

@@ -349,12 +349,13 @@ pub struct SolidView<'a> {
     entities: &'a Entities,
     defs: Option<&'a DefBlocks>,
     car: Option<&'a CarOwn>,
+    link_targets: Option<&'a crate::store::typed::LinkTargets>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None, car: None }
+        SolidView { mem, entities, defs: None, car: None, link_targets: None }
     }
 
     /// The view with the step's held definitions.
@@ -365,6 +366,11 @@ impl<'a> SolidView<'a> {
     /// The view with the car's typed state held too (the car words the hinge ports read).
     pub fn with_car(self, car: Option<&'a CarOwn>) -> Self {
         SolidView { car, ..self }
+    }
+
+    /// The view with the hinge link targets held too (the detach's cleared words).
+    pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
+        SolidView { link_targets, ..self }
     }
 
     /// The car's typed state, where given.
@@ -452,6 +458,21 @@ impl SolidWords for SolidView<'_> {
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
         self.entities.set_word(self.mem, at, value)
+    }
+
+    fn link_target_word(&self, at: u32) -> Option<u32> {
+        self.link_targets
+            .map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
+    }
+
+    fn set_link_target_word(&mut self, at: u32, value: u32) -> bool {
+        match self.link_targets {
+            Some(targets) => {
+                *targets.borrow_mut().get_mut(&at).expect("a hinge link target registers at attach") = value;
+                true
+            }
+            None => false,
+        }
     }
 
     #[inline]

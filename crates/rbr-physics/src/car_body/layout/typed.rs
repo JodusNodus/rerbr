@@ -197,6 +197,11 @@ pub trait CarFields: CoreFields {
         None
     }
 
+    /// The hinge link target's word at `at` where a store holds the targets; `None` reads the image's.
+    fn link_target_word(&self, _at: u32) -> Option<u32> {
+        None
+    }
+
     /// The time card's origin double and finish time where set, at the card of `keeper` (through
     /// the keeper's card pointer): the image's where a store holds no typed keeper.
     fn time_card_words(&self, keeper: u32) -> (f64, Option<f64>) {
@@ -407,12 +412,24 @@ pub struct CarView<'a> {
     damage: Option<&'a RefCell<DamageOptions>>,
     /// The stage's time keeper and card, where given (the timer gap reads the card's doubles here).
     time_keeper: Option<&'a crate::step::timekeeper::layout::TimeKeeperOwn>,
+    /// The hinge link targets, where given (`Vf6cx`'s hinge state words are theirs).
+    link_targets: Option<&'a crate::store::typed::LinkTargets>,
 }
 
 impl<'a> CarView<'a> {
     /// The store over `mem` with the car `own` and its `wheels` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, own: Option<&'a CarOwn>, wheels: Option<&'a CarWheels>) -> Self {
-        CarView { mem, own, wheels, defs: None, core: None, entities: None, damage: None, time_keeper: None }
+        CarView {
+            mem,
+            own,
+            wheels,
+            defs: None,
+            core: None,
+            entities: None,
+            damage: None,
+            time_keeper: None,
+            link_targets: None,
+        }
     }
 
     /// The store with the step's typed definitions (none: the car's definition on the image).
@@ -438,6 +455,11 @@ impl<'a> CarView<'a> {
     /// The store with the time keeper held too (none: the card's doubles on the image).
     pub fn with_time_keeper(self, time_keeper: Option<&'a crate::step::timekeeper::layout::TimeKeeperOwn>) -> Self {
         CarView { time_keeper, ..self }
+    }
+
+    /// The store with the hinge link targets held too (none: their words on the image).
+    pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
+        CarView { link_targets, ..self }
     }
 
     /// The damage options' word at the aligned `at`, where the block holds it.
@@ -609,6 +631,11 @@ impl CarFields for CarView<'_> {
     #[inline]
     fn keeper_word(&self, off: u32) -> Option<u32> {
         self.defs.filter(|d| d.keeper != 0).and_then(|d| d.blocks.get(d.keeper + off))
+    }
+
+    fn link_target_word(&self, at: u32) -> Option<u32> {
+        self.link_targets
+            .map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
     }
 
     fn time_card_words(&self, keeper: u32) -> (f64, Option<f64>) {

@@ -59,7 +59,13 @@ pub struct Typed {
     /// The stage's time keeper and its card, lifted from the image once after the stage load
     /// builds them: a step reads and writes them here only.
     pub time_keeper: Option<crate::step::timekeeper::layout::TimeKeeperOwn>,
+    /// The hinge link targets' two words by address, registered at attach (and lifted for the
+    /// boot-attached bodies): the side objects `detach` clears and `Vf6cx` tests, held here only.
+    pub link_targets: LinkTargets,
 }
+
+/// The hinge link targets held by address: each target's two words, by their own addresses.
+pub type LinkTargets = RefCell<std::collections::HashMap<u32, u32>>;
 
 /// Every body's address in `entities` (the definitions a step reads are theirs and the car's).
 fn body_addresses(entities: &Entities) -> Vec<u32> {
@@ -83,7 +89,7 @@ impl Typed {
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
-        Typed {
+        let typed = Typed {
             car: car_typed,
             core: Core::lift(mem),
             stage,
@@ -97,7 +103,10 @@ impl Typed {
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
-        }
+            link_targets: RefCell::new(std::collections::HashMap::new()),
+        };
+        typed.register_boot_link_targets(mem);
+        typed
     }
 
     /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
@@ -120,7 +129,7 @@ impl Typed {
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
-        Typed {
+        let typed = Typed {
             car: car_typed,
             core,
             stage,
@@ -134,6 +143,48 @@ impl Typed {
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
+            link_targets: RefCell::new(std::collections::HashMap::new()),
+        };
+        typed.register_boot_link_targets(mem);
+        typed
+    }
+
+    /// Registers the hinge link targets of the car's boot-attached hinged bodies (their link word
+    /// and the target's two words from the boot image).
+    fn register_boot_link_targets(&self, mem: &Mem) {
+        for i in 0..4 {
+            if let Some(id) = self.entities.hinged_slot(i) {
+                // The link word from the image: the entities were lifted before the boot attaches
+                // wrote it (their typed copies are stale), and the boot image is finished here.
+                let body = self.entities.address(id);
+                self.register_link_target(mem.u32(body + 0x650), mem);
+            }
+        }
+    }
+
+    /// Registers the hinge link target at `at` from the image (at attach, and at the lift for the
+    /// boot-attached bodies): its two words are held here only from then on.
+    pub fn register_link_target(&self, at: u32, mem: &Mem) {
+        if at != 0 {
+            let mut targets = self.link_targets.borrow_mut();
+            targets.insert(at, mem.u32(at));
+            targets.insert(at + 4, mem.u32(at + 4));
+        }
+    }
+
+    /// The registered link target's word at `at`, where registered.
+    pub fn link_target_word(&self, at: u32) -> Option<u32> {
+        self.link_targets.borrow().get(&at).copied()
+    }
+
+    /// Stores the registered link target's word at `at`; false where no target registers there.
+    pub fn set_link_target_word(&self, at: u32, value: u32) -> bool {
+        match self.link_targets.borrow_mut().get_mut(&at) {
+            Some(word) => {
+                *word = value;
+                true
+            }
+            None => false,
         }
     }
 
@@ -158,6 +209,9 @@ impl Typed {
         retired.extend(self.damage_options.borrow().retired());
         if let Some(keeper) = &self.time_keeper {
             retired.extend(keeper.owned());
+        }
+        for at in self.link_targets.borrow().keys() {
+            retired.push((*at..*at + 4, "hinge link target".to_string()));
         }
         retired.push((
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,

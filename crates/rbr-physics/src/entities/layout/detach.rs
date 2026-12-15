@@ -65,8 +65,12 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
     }
     if clamped && mem.u32(def + 0x50c) == 0 {
         let link = mem.word(this + 0x650);
-        mem.set_u32(link, 0);
-        mem.set_u32(link + 4, 0);
+        if !mem.set_link_target_word(link, 0) {
+            mem.set_u32(link, 0);
+        }
+        if !mem.set_link_target_word(link + 4, 0) {
+            mem.set_u32(link + 4, 0);
+        }
         calls.clear_car(car, this);
         calls.exclude(this, car);
     }

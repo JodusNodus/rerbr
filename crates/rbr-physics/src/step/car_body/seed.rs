@@ -206,6 +206,10 @@ impl WiringCalls for Mrr<'_> {
             }
             target::HINGED_ATTACH => {
                 crate::entities::layout::set_hinge_link(&mut self.mem, this, args[0]);
+                let typed = self.host.typed();
+                typed.entities.set_word(&mut self.mem, this + 0x650, args[0]);
+                typed.register_link_target(args[0], &self.mem);
+                drop(typed);
                 self.host.ran_direct();
             }
             target::HINGED_FRAME_SETUP => {

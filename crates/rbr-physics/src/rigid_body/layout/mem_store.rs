@@ -78,6 +78,17 @@ pub trait SolidWords: Raw {
     fn held(&self, _this: u32) -> Option<&HeldSolid> {
         None
     }
+    /// The hinge link target's word at `at` where the store holds the targets (the per-call image
+    /// path holds none: `None` reads the image's).
+    #[inline]
+    fn link_target_word(&self, _at: u32) -> Option<u32> {
+        None
+    }
+    /// Stores the hinge link target's word at `at` where held; false on the image path.
+    #[inline]
+    fn set_link_target_word(&mut self, _at: u32, _value: u32) -> bool {
+        false
+    }
 }
 
 impl SolidWords for Mem {
