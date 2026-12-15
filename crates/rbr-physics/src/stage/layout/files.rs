@@ -45,6 +45,8 @@ pub trait StageHost: Heap + AllocHost {
     /// Slot 0x78 of `[[0x7ea990] + 0x40]`: the handle of interactive object `id`, `None` where the original logs
     /// "Error getting interactive object handle" (the handle is then left 0).
     fn interactive_handle(&mut self, id: u32) -> Option<u32>;
+    /// The definition of the registry's entry `kind` (`NotifyHost::entry_def`).
+    fn entry_def(&mut self, mem: &Mem, kind: u32) -> u32;
     /// The `CSigStuff` emit (signal `+0x4730`) of a placement; its receiver is `CPhysics::E46_Notify67d0` (0x5267d0,
     /// [`place`](super::placement::place)).
     fn emit_placement(&mut self, mem: &mut Mem, placement: &Placement);

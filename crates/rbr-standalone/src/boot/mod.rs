@@ -615,7 +615,6 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         let root = lsp_root(data, race, &car_files, archive, file)?;
         load::physics_file(&mut mem, &mut files, &mut registry, def, &root).map_err(|e| format!("{file}: {e:?}"))?;
     }
-    load_layout::store_registry(&mut mem, &registry);
     built.push(("registry entries", registry.entries().len() as u64));
     // The bodies' solid definitions, as the files' walk (their last writer) leaves them; the car's and the wheels'
     // are captured whole after NGP's init.
@@ -709,6 +708,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         .ok_or(format!("{stage_name}.lbs: no start location"))?;
     let mut calls = StageCalls {
         heap: heap.clone(),
+        registry: registry.clone(),
         handles: interactive_handles(&lbs),
         keyed: 0,
         placements: 0,
@@ -796,6 +796,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
     let (mut factory_heap, mut cell_heap) = (heap.clone(), heap.clone());
     let mut parts = load_layout::CarParts {
+        registry: &registry,
         factory: load_layout::Factories(&mut factory_heap),
         heap: &mut cell_heap,
         sync_scratch: SCRATCH + 0x1000,

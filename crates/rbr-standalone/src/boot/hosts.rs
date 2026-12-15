@@ -172,6 +172,8 @@ impl entities::ground::Replace for NoCalls {
 /// The stage load's calls: the boot heap, the placements through `stage::place`, the scratch ring, the mesh list.
 pub struct StageCalls {
     pub heap: BootHeap,
+    /// The registry the files made: `E39_EntfCreate`'s entries.
+    pub registry: rbr_physics::load::Registry,
     pub handles: HashMap<u32, u32>,
     pub keyed: usize,
     pub placements: usize,
@@ -204,6 +206,9 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
 }
 
 impl StageHost for StageCalls {
+    fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {
+        self.registry.entry_def(kind)
+    }
     fn built_entity(&mut self, entity: entities::layout::BootEntity) {
         self.entities.push(entity);
     }
