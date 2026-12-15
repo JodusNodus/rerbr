@@ -348,18 +348,20 @@ impl CarOwn {
         (car == self.at).then(|| (slot.get)(&self.state.borrow()))
     }
 
+    /// Writes `value` into `slot` where `car` is this car.
+    pub fn write<T: Value>(&self, car: u32, slot: Slot<T>, value: T) -> Option<()> {
+        (car == self.at).then(|| (slot.set)(&mut self.state.borrow_mut(), value))
+    }
+
     /// Every owned byte range, named by its field.
     /// Every owned word at its image address, except the boot-synced words
-    /// ([`CarOwn::synced_owned`]: the constructors write them on the image, so they retire
-    /// after boot and sync at `from_boot`, the blend block's pattern) and the sort key (read on
-    /// the image by the picture's awake walk through the solids' store; nothing writes it after
-    /// boot, and the from_boot sync keeps the typed copy equal, so the two homes never diverge
-    /// — retire it when that walk reads the typed state).
+    /// ([`CarOwn::synced_owned`]: the constructors write and read them on the image, so they
+    /// retire after boot and sync at `from_boot`, the blend block's pattern).
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let at = self.at;
         CarState::FIELDS
             .iter()
-            .filter(|f| !Self::boot_synced(f.name) && f.name != "sort_key")
+            .filter(|f| !Self::boot_synced(f.name))
             .map(|f| (at + f.at..at + f.at + f.len, format!("car {}", f.name)))
             .collect()
     }
@@ -384,7 +386,7 @@ impl CarOwn {
     /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
     /// retired after boot, synced at `from_boot`.
     fn boot_synced(name: &str) -> bool {
-        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host")
+        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key")
     }
 
     /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).

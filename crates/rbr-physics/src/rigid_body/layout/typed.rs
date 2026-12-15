@@ -452,12 +452,22 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities.word(self.mem, at)
+        // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
+        // word: the awake walk reads it here, never the retired image copy.
+        match self.car.filter(|own| at == own.at + 0x30) {
+            Some(own) => own.read(own.at, crate::car_body::layout::slot::sort_key).unwrap_or_else(|| self.entities.word(self.mem, at)),
+            None => self.entities.word(self.mem, at),
+        }
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        self.entities.set_word(self.mem, at, value)
+        match self.car.filter(|own| at == own.at + 0x30) {
+            Some(own) => {
+                own.write(own.at, crate::car_body::layout::slot::sort_key, value);
+            }
+            None => self.entities.set_word(self.mem, at, value),
+        }
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
@@ -468,10 +478,6 @@ impl SolidWords for SolidView<'_> {
         match self.link_targets {
             Some(targets) => {
                 *targets.borrow_mut().get_mut(&at).expect("a hinge link target registers at attach") = value;
-                // The picture's carried-damage read still takes these words from the image
-                // (agent-1807's walk): keep its copy equal until it reads the typed targets,
-                // then retire the words with it.
-                self.mem.set_u32(at, value);
                 true
             }
             None => false,

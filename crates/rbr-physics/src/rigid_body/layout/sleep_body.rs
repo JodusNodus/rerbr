@@ -229,14 +229,7 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: if std::ptr::eq(
-                s.own_fields(),
-                <crate::entities::layout::Hinged as crate::store::Object>::FIELDS,
-            ) {
-                w.word(this + 0x30)
-            } else {
-                w.mem().u32(this + 0x30)
-            },
+            state_owner: w.word(this + 0x30),
             force: Vec4::from(s.get(Solid::force)),
             tweak_a_dirty: s.get(Solid::dirty),
             tweak_b_dirty: w.mem().u32(this + 0x1E8),
