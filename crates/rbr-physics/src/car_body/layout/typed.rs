@@ -616,11 +616,22 @@ impl SolidWords for CarView<'_> {
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))
+        // The damage options' blocks (inside the handler span) are theirs where they name the
+        // word; the handler object's other words are its typed object's; the rest is the
+        // entities' or the image's.
+        self.damage_word(at)
+            .or_else(|| self.damage_handler.and_then(|h| h.word(at)))
+            .unwrap_or_else(|| self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at)))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
+        if self.set_damage_word(at, value) {
+            return;
+        }
+        if self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
+            return;
+        }
         match self.entities {
             Some(e) => e.set_word(self.mem, at, value),
             None => self.mem.set_u32(at, value),
@@ -629,7 +640,7 @@ impl SolidWords for CarView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.entities.map_or_else(|| self.mem.u32s(at), |e| e.words(self.mem, at))
+        std::array::from_fn(|k| self.word(at + 4 * k as u32))
     }
 
     #[inline]
