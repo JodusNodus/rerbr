@@ -74,11 +74,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn debug_flags(&self) -> u32 {
-        self.u32(self.u32(physics(self.mem()) + PHYSICS_DEF_AT) + DEBUG_FLAGS_AT)
+        self.u32(self.physics_keeper() + DEBUG_FLAGS_AT)
     }
 
     fn gravity_point(&self) -> Option<[f32; 3]> {
-        let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
+        let def = self.physics_keeper();
         if def == NO_GRAVITY {
             return None;
         }

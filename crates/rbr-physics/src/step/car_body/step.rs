@@ -285,14 +285,14 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     /// `CTimeKeeper::Record` (0x4a0540) on the keeper with `f8` and the timer: the card's update and the checkpoint
     /// emit, its payload in the brake-wall buffer (free by now).
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
-        let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
+        let keeper = mem.timer_keeper();
         self.host.ran_direct();
         crate::step::timekeeper::record_in(self.host, &mut self.mem, keeper, f8, timer, self.scratch + BUF);
     }
 
     /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
     fn timekeeper_update(&mut self, mem: &mut S) -> u32 {
-        let keeper = mem.u32(mem.u32(layout::WORLD) + TIMEKEEPER);
+        let keeper = mem.timer_keeper();
         self.host.ran_direct();
         crate::step::timekeeper::update_in(self.host, &mut self.mem, keeper)
     }

@@ -313,7 +313,7 @@ pub fn run_countdown<S: CarStore>(
         calls.start_window(mem, car);
         return;
     }
-    let tick = mem.f32(mem.u32(mem.u32(WORLD) + 0x24) + 0x1608C);
+    let tick = f32::from_bits(mem.keeper_word(0x1608C).unwrap_or_else(|| mem.u32(mem.physics_keeper() + 0x1608C)));
     let left = timer - tick;
     mem.set_respawn_countdown(car, left);
     if left < 0.0 {

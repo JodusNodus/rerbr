@@ -82,6 +82,8 @@ car_state! {
         partial_contact @ 0x9e8: f32,
         wall_contact @ 0x9ec: f32,
         partial_contact_flag @ 0x9f0: u32,
+        /// The damage handler pointer (+0x9f4): the damage object the car is wired to.
+        damage_handler @ 0x9f4: u32,
         /// The anti-roll bars' matrix cells `(i, j)` (dirty word then value, `+0xa24 + 0x10 (j + 4 i)`).
         roll_bar_0_0_dirty @ 0xa24: u32,
         roll_bar_0_0 @ 0xa28: f32,
@@ -377,6 +379,7 @@ impl CarOwn {
             slot::graph_2d,
             slot::passenger_host,
             slot::passenger_step_host,
+            slot::damage_handler,
         ]) {
             (s.set)(&mut state, mem.u32(self.at + s.at));
         }
@@ -483,6 +486,18 @@ impl<'a> CarView<'a> {
     /// The held car's word at `at` where the core store reads car words by address (the passenger
     /// object's host pointers): the typed field's, never the image's stale copy.
     fn own_word(&self, at: u32) -> Option<u32> {
+        // The signal manager's and telemetry globals: the boot's constant words, lifted on the defs.
+        if let Some(defs) = self.defs {
+            match at {
+                crate::physics_core::layout::SIGNAL_MANAGER if defs.signal_manager != 0 => {
+                    return Some(defs.signal_manager);
+                }
+                crate::physics_core::layout::TELEMETRY_GLOBAL if defs.telemetry != 0 => {
+                    return Some(defs.telemetry);
+                }
+                _ => {}
+            }
+        }
         let own = self.own?;
         match at.wrapping_sub(own.at) {
             0x8c4 => own.read(own.at, slot::passenger_host),
@@ -616,6 +631,13 @@ impl SolidWords for CarView<'_> {
 }
 
 impl CoreFields for CarView<'_> {
+    fn physics_keeper(&self) -> u32 {
+        match self.defs.filter(|d| d.keeper != 0) {
+            Some(d) => d.keeper,
+            None => self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + 0x24),
+        }
+    }
+
     #[inline]
     fn core_field<T: Value>(&self, base: u32, slot: CoreSlot<T>) -> T {
         self.core.and_then(|c| c.read(base, slot)).unwrap_or_else(|| T::load(self.mem, base + slot.at))
@@ -758,7 +780,7 @@ mod tests {
             assert!(cell_value_slot(at + 0xc).is_some(), "{at:#x}");
         }
         // The pointers, the solid's words, the cells' headers and the parts are not owned.
-        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, DAMAGE_HANDLER, 0x1690]
+        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690]
             .into_iter()
             .chain([DIR_BACK])
         {
