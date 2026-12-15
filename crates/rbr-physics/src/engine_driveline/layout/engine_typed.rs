@@ -299,9 +299,20 @@ impl EngineImage {
     pub fn owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         let own = EngineObj::owned(self.engine).map(|r| (r, "engine".to_string()));
         let state = EngineStateObj::owned(self.state)
-            .filter(move |r| ![0x3c, 0x1e4, 0x1f4].contains(&(r.start - self.state)))
+            .filter(move |r| !Self::RECORD_WORDS.contains(&(r.start - self.state)))
             .map(|r| (r, "engine state".to_string()));
         own.chain(state)
+    }
+
+    /// The state record's own words' offsets (`misfire_out`, the damper lanes): typed, not owned (see [`Self::owned`]).
+    const RECORD_WORDS: [u32; 3] = [0x3c, 0x1e4, 0x1f4];
+
+    /// The state record's own words' ranges: retired after boot like every other typed word, so a stale image
+    /// access panics under poison.
+    pub fn record_owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
+        EngineStateObj::owned(self.state)
+            .filter(move |r| Self::RECORD_WORDS.contains(&(r.start - self.state)))
+            .map(|r| (r, "engine state record".to_string()))
     }
 
     /// The engine's tables at their addresses, for the twin's compare.
@@ -429,6 +440,11 @@ impl CarEngine {
     /// Every owned byte range, named.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         self.image.owned().collect()
+    }
+
+    /// The state record's own words, retired but not owned ([`EngineImage::record_owned`]).
+    pub fn record_owned(&self) -> Vec<(Range<u32>, String)> {
+        self.image.record_owned().collect()
     }
 }
 

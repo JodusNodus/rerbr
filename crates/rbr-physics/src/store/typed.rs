@@ -352,6 +352,7 @@ impl CarTyped {
         retired.extend(self.vcu.owned());
         retired.extend(self.drive.owned());
         retired.extend(self.engine.owned());
+        retired.extend(self.engine.record_owned());
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
         retired.extend(self.wheels.owned());
