@@ -590,7 +590,9 @@ pub(crate) fn dispatch_detector_vf04(
     match target {
         0x5242c0 => {
             let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::GIANT_LOCALS);
-            layout::giant_penetration_detect(mem, &mut calls, detector, other);
+            crate::step::collision::on_collision(host, mem, |s| {
+                layout::giant_penetration_detect(s, &mut calls, detector, other)
+            });
             true
         }
         0x524480 => {
@@ -621,7 +623,7 @@ pub(crate) fn dispatch_detector_vf04(
 pub(crate) fn kernel_collect_in(host: &dyn Host, mem: &mut Mem, sp: u32, args: layout::KernelArgs) -> u32 {
     host.ran_direct();
     let mut calls = Detector { vf_cc: Some(None), ..Detector::new_at(host, mem.clone(), sp, layout::KERNEL_LOCALS) };
-    layout::kernel_collect(mem, &mut calls, args) as u32
+    crate::step::collision::on_collision(host, mem, |s| layout::kernel_collect(s, &mut calls, args)) as u32
 }
 
 /// `CPhysics::PenCheck` entered at `entry` on the physics, as the binding runs it.
