@@ -67,7 +67,8 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
         .with_car(Some(&t.car.own))
         .with_defs(Some(&t.defs))
         .with_entities(Some(&t.entities))
-        .with_stage_blocks(Some(&t.stage_blocks));
+        .with_stage_blocks(Some(&t.stage_blocks))
+        .with_damage_handler(t.damage_handler.as_ref());
     run(&mut view)
 }
 

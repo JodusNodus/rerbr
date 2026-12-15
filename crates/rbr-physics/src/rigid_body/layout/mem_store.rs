@@ -45,6 +45,11 @@ pub trait SolidWords: Raw {
     fn defs(&self) -> &DefBlocks {
         panic!("a definition read holds its blocks")
     }
+    /// The word at `at` where the collision's held records hold it (an event record, a frame node of a walk).
+    #[inline]
+    fn record_word(&self, _at: u32) -> Option<u32> {
+        None
+    }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.mem().u32(at)
@@ -265,8 +270,13 @@ impl<W: SolidWords> RigidStore for W {
         this + SOLID_STATE
     }
 
-    fn hook_pair(&self, pair: u32) -> HookPair {
-        HookPair { third: self.f32(pair + 8), half: self.f32(HALF), first: self.u32(pair), second: self.u32(pair + 4) }
+    fn hook_pair(&self, materials: [u32; 3]) -> HookPair {
+        HookPair {
+            third: f32::from_bits(materials[2]),
+            half: self.f32(HALF),
+            first: materials[0],
+            second: materials[1],
+        }
     }
 
     fn hook(&self, this: u32) -> u32 {

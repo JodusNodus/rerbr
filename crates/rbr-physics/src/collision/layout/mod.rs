@@ -58,7 +58,7 @@ pub use events::{
 pub use events::{event_impulse_frame, point_velocity_frame};
 pub(in crate::collision) use events::{event_query_frame, init_event_sp, EventQueryFrame};
 pub use grid_edges::{
-    copy_grid, edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
+    edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
     edge_edge_vertices, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
 };
@@ -69,11 +69,12 @@ pub use mesh_query::{
     segment_test, store_point_triangle, store_ray_triangle_result, system_frame, world_axes_overlap, SystemFrame,
 };
 pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
+pub(crate) use solver::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
 pub use typed::{
     prepare_ground_scratch, CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj,
     ContactRowObj, ContactRows, GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, GROUND_SCRATCH,
 };
-pub use vec_ops::{bounds_union, scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
+pub use vec_ops::{scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
 pub(in crate::collision) use walls::probe_hits;
 pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
 pub use walls::{wall_ends_frame, WallBoxFrame};

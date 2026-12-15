@@ -185,6 +185,18 @@ pub fn cell_at(car: u32, cell: Cell) -> u32 {
 
 /// The store: the bodies are the layout's reads and writes, the car's typed fields through `CarFields`.
 impl<S: CarFields> CarStore for S {
+    fn keeper_word(&self, off: u32) -> Option<u32> {
+        CarFields::keeper_word(self, off)
+    }
+
+    fn physics_keeper(&self) -> u32 {
+        CarFields::physics_keeper(self)
+    }
+
+    fn timer_keeper(&self) -> u32 {
+        self.core_field(CarFields::world_addr(self), crate::physics_core::layout::typed::slot::timer_keeper)
+    }
+
     /// The CReal of `cell`: its dirty flag and value typed when the car holds them (a cell the
     /// matrix's indices put elsewhere is the image's at its address, header words likewise).
     fn cell(&self, car: u32, cell: Cell) -> Real {
@@ -419,9 +431,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The keeper's word at +0x160e0 (`CCar::Vf64x` tests bit 0x10 of it).
     fn settings_flags(&self) -> u32 {
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
-        self.u32(keeper + 0x160e0)
+        self.keeper_word(0x160e0).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160e0))
     }
 
     /// The mounted body in slot `i` of the car's four (+0x490 + 4 i), or 0: the held slots while held, else the
@@ -461,7 +471,8 @@ impl<S: CarFields> CarStore for S {
     /// word at +0x38. The keeper is the world's pointer at +0x24.
     fn drag_pre_step_gate(&self) -> bool {
         let world = self.world_addr();
-        let keeper_word = self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(self.physics_keeper() + 0x160f4));
+        let keeper_word =
+            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
         (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x4000 != 0
     }
 
@@ -614,7 +625,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The damage handler pointer (+0x9f4): the damage object the car is wired to.
     fn damage_handler(&self, car: u32) -> u32 {
-        self.u32(car + DAMAGE_HANDLER)
+        self.field(car, slot::damage_handler)
     }
 
     /// Sets the 50g flag (+0x1668, `m_flag50g`) to 1.

@@ -3,7 +3,7 @@
 //! the grid edge, the drive line sample (`Split17C`), the vote probe, the countdown, the respawn pose (`Slot97`) and the
 //! respawn.
 
-use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4, WORLD};
+use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
 use super::car_parts::FLOW_OBJECT;
 use super::construct::SIGNALS;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};
@@ -24,8 +24,8 @@ use crate::{fpu, ntweak, rigid_body};
 /// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
 /// compose and the probe enter at the original's depth below it, and the solid's impulse at its own.
 pub trait CarImpulseCalls {
-    /// `ComposeA` on `entity` with the vector at `a` through the car: the composed point.
-    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4;
+    /// `ComposeA` on `entity` with the vector `a` through the car: the composed point.
+    fn compose_frames(&mut self, entity: u32, a: Vec4, car: u32) -> Vec4;
     /// `Collide6000` on the composed point: the probe's two flag words (the words for `c` and `b`).
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2];
     /// `CSolid::E43Vf128` with the probe's flags in place of its third and fourth words.
@@ -313,7 +313,7 @@ pub fn run_countdown<S: CarStore>(
         calls.start_window(mem, car);
         return;
     }
-    let tick = mem.f32(mem.u32(mem.u32(WORLD) + 0x24) + 0x1608C);
+    let tick = f32::from_bits(mem.keeper_word(0x1608C).unwrap_or_else(|| mem.u32(mem.physics_keeper() + 0x1608C)));
     let left = timer - tick;
     mem.set_respawn_countdown(car, left);
     if left < 0.0 {

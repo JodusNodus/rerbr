@@ -36,8 +36,8 @@ pub struct Typed {
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
     /// on it.
     pub entities: Entities,
-    /// NGP's `.data` words a step writes (the atmosphere and the drag factor), lifted from the image once after
-    /// `ngp_init` and retired from it: a step reads and writes them here only.
+    /// NGP's `.data` words a step writes (the atmosphere and the drag factor), as `ngp_init` leaves them and retired
+    /// from the image: a step reads and writes them here only.
     pub air: NgpAir,
     /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
     pub ngp_engine: RefCell<NgpEngine>,
@@ -62,6 +62,19 @@ pub struct Typed {
     /// The hinge link targets' two words by address, registered at attach (and lifted for the
     /// boot-attached bodies): the side objects `detach` clears and `Vf6cx` tests, held here only.
     pub link_targets: LinkTargets,
+    /// The car's damage handler object, lifted from the boot image: the damage ports' words by
+    /// address live here only.
+    pub damage_handler: Option<crate::car_body::layout::DamageHandlerOwn>,
+}
+
+/// What the boot's `ngp_init` finishes, for [`Typed::from_boot`]: the car's boot state it updated, the definitions
+/// captured at their last writers (`Defs::capture`) and NGP's step-written words as its writers built them.
+#[derive(Debug)]
+pub struct Initialized {
+    pub car: CarBoot,
+    pub defs: Defs,
+    pub air: NgpAir,
+    pub ngp_engine: NgpEngine,
 }
 
 /// The hinge link targets held by address: each target's two words, by their own addresses.
@@ -89,14 +102,15 @@ impl Typed {
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
-        let typed = Typed {
+        let mut typed = Typed {
             car: car_typed,
             core: Core::lift(mem),
             stage,
             defs,
             entities,
-            air: NgpAir::lift(mem),
-            ngp_engine: RefCell::new(NgpEngine::lift(mem)),
+            // A construction frame runs before `ngp_init` writes NGP's words: it holds none.
+            air: NgpAir::default(),
+            ngp_engine: RefCell::new(NgpEngine::default()),
             drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
@@ -104,13 +118,15 @@ impl Typed {
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
+            damage_handler: None,
         };
         typed.register_boot_link_targets(mem);
+        typed.lift_damage_handler(mem, car);
         typed
     }
 
-    /// Builds [`Typed`] from the world and [`CarBoot`] state constructed at boot, capturing the immutable finalized
-    /// definitions from the post-`ngp_init` boot image.
+    /// Builds [`Typed`] from the world constructed at boot and what `ngp_init` finished (`init`: the car's
+    /// [`CarBoot`] state, the definitions captured at their last writers, NGP's step-written words).
     pub fn from_boot(
         mem: &Mem,
         car: u32,
@@ -118,25 +134,25 @@ impl Typed {
         core: Core,
         collision: CarCollision,
         entities: Entities,
-        boot: CarBoot,
+        init: Initialized,
     ) -> Self {
+        let Initialized { car: boot, defs, air, ngp_engine } = init;
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
         core.sync_boot_words(mem);
         let car_typed = CarTyped::from_boot(collision, boot);
-        let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
-        let typed = Typed {
+        let mut typed = Typed {
             car: car_typed,
             core,
             stage,
             defs,
             entities,
-            air: NgpAir::lift(mem),
-            ngp_engine: RefCell::new(NgpEngine::lift(mem)),
+            air,
+            ngp_engine: RefCell::new(ngp_engine),
             drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
@@ -144,9 +160,19 @@ impl Typed {
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
+            damage_handler: None,
         };
         typed.register_boot_link_targets(mem);
+        typed.lift_damage_handler(mem, car);
         typed
+    }
+
+    /// Lifts the car's damage handler object without the words every other home holds inside it (the
+    /// damage options, the tyres' wear, the struts' fade, ...): one home per word.
+    fn lift_damage_handler(&mut self, mem: &Mem, car: u32) {
+        debug_assert!(self.damage_handler.is_none());
+        let elsewhere = self.retired().into_iter().map(|(range, _)| range).collect();
+        self.damage_handler = crate::car_body::layout::DamageHandlerOwn::lift(mem, car, elsewhere);
     }
 
     /// Registers the hinge link targets of the car's boot-attached hinged bodies (their link word
@@ -162,13 +188,16 @@ impl Typed {
         }
     }
 
-    /// Registers the hinge link target at `at` from the image (at attach, and at the lift for the
-    /// boot-attached bodies): its two words are held here only from then on.
+    /// Registers the hinge link target at `at` (at attach, and at the lift for the boot-attached bodies): its two
+    /// words are held here only from then on, taken from the damage handler where it held them (a target inside
+    /// the handler), else from the image.
     pub fn register_link_target(&self, at: u32, mem: &Mem) {
         if at != 0 {
             let mut targets = self.link_targets.borrow_mut();
-            targets.insert(at, mem.u32(at));
-            targets.insert(at + 4, mem.u32(at + 4));
+            for word in [at, at + 4] {
+                let value = self.damage_handler.as_ref().and_then(|h| h.release(word)).unwrap_or_else(|| mem.u32(word));
+                targets.insert(word, value);
+            }
         }
     }
 
@@ -212,6 +241,9 @@ impl Typed {
         }
         for at in self.link_targets.borrow().keys() {
             retired.push((*at..*at + 4, "hinge link target".to_string()));
+        }
+        if let Some(handler) = &self.damage_handler {
+            retired.extend(handler.owned());
         }
         retired.push((
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,

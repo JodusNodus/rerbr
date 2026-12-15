@@ -1,7 +1,9 @@
 //! The definitions a step reads, held read only (`notes/physics.md` "Store seam"). They are constant after the boot's
 //! `ngp_init`: nothing in a step, and nothing between steps (setup adoption, a respawn, a restart) writes them; a
-//! restart restores them with the snapshot. [`Defs::lift`] reads them from the image only at `Typed::from_boot` and
-//! for a boot construction frame, and holds:
+//! restart restores them with the snapshot. The boot captures each where its last writer finishes it: the bodies'
+//! solid definitions after the physics files' walk ([`Blocks::add_solid_def`]), the car's and the physics
+//! definition after `ngp_init` ([`Defs::capture`]). [`Defs::lift`] reads them all from the image for a boot
+//! construction frame only. They hold:
 //!
 //! - [`DefBlocks`], one read-only copy of each definition object's bytes (the car's `CCar::CDef` with the VCU's, the
 //!   drive's and the engine's embedded in it, each wheel's with its strut's and tyre setup's, the physics definition's
@@ -48,7 +50,7 @@ pub struct Held<T> {
 }
 
 /// One held object's bytes, read once.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Block {
     at: u32,
     name: &'static str,
@@ -64,7 +66,7 @@ impl Block {
 /// Read-only objects a step reads by address, held off the image (see the module doc; the stage's collision
 /// data is held in one too, `crate::stage::blocks`). A read that starts inside a block but runs past its end
 /// is an error, never a fall to the image.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Blocks(Vec<Block>);
 
 /// The definition objects' blocks ([the module doc](self)).
@@ -72,7 +74,8 @@ pub type DefBlocks = Blocks;
 
 impl Blocks {
     /// Reads the `len` bytes at `at` (once; not at 0). A range that overlaps blocks already held merges with them into
-    /// one block (the bytes read again whole), so no two blocks overlap.
+    /// one block (the bytes read again whole), so no two blocks overlap; the merged block keeps the first's name
+    /// unless the new range spans it whole.
     pub fn add(&mut self, mem: &Mem, at: u32, len: u32, name: &'static str) {
         if at == 0 || len == 0 {
             return;
@@ -85,7 +88,8 @@ impl Blocks {
             hi = hi.max(self.0[last].end());
             last += 1;
         }
-        let name = self.0.get(first).filter(|_| last > first).map_or(name, |b| b.name);
+        let spans = (lo, hi) == (at, at + len);
+        let name = self.0.get(first).filter(|_| last > first && !spans).map_or(name, |b| b.name);
         if last == first + 1 && (lo, hi) == (self.0[first].at, self.0[first].end()) {
             return;
         }
@@ -110,6 +114,11 @@ impl Blocks {
     #[inline]
     pub fn owns(&self, at: u32, len: usize) -> bool {
         self.slice(at, len).is_some()
+    }
+
+    /// The solid definition (`CSolid::CDef`) at `def`: a body's, a car's or a wheel's at the start of its own.
+    pub fn add_solid_def(&mut self, mem: &Mem, def: u32) {
+        self.add(mem, def, crate::rigid_body::layout::DEF_SIZE, "solid def");
     }
 
     /// The ranges the blocks stand for, named.
@@ -165,6 +174,10 @@ pub struct Defs {
     /// The physics object's address (the physics global's word), lifted like the keeper: the word
     /// chases that read it per step (the timer card, the drag gate) take it from here under a held store.
     pub world: u32,
+    /// The signal manager's address (its global's word) and the telemetry global's word: constant
+    /// after boot, lifted beside the keeper for the by-address readers.
+    pub signal_manager: u32,
+    pub telemetry: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -179,12 +192,22 @@ fn add<T>(list: &mut PerWheel<T>, k: usize, at: u32, lift: impl FnOnce(u32) -> T
 }
 
 impl Defs {
-    /// The definitions of the car at `car` (its wheels', their struts' and tyres', its own, its VCU's, its drive's and its
-    /// engine's) and of the bodies at `bodies` (their `CSolid::CDef`s, the props' included: one block each,
-    /// deduped by address against the car's and wheels' blocks), from the image.
+    /// The definitions of the car at `car` and of the bodies at `bodies` (their `CSolid::CDef`s, the props'
+    /// included), from the image: a boot construction frame's (`Typed::lift`), while `UpdateA720` still writes them.
     pub fn lift(mem: &Mem, car: u32, bodies: &[u32]) -> Self {
-        let mut defs = Defs::default();
         let mut blocks = DefBlocks::default();
+        for at in bodies {
+            blocks.add_solid_def(mem, mem.u32(at + crate::rigid_body::layout::DEFINITION));
+        }
+        Self::capture(mem, car, blocks)
+    }
+
+    /// The definitions of the car at `car` (its wheels', their struts' and tyres', its own, its VCU's, its drive's and
+    /// its engine's), the physics definition's and NGP's per-car words, from `mem` as their last writer leaves them
+    /// (the boot's `ngp_init`), with the blocks captured before them (`blocks`: the bodies' solid definitions, which
+    /// a car's or wheel's own block takes in).
+    pub fn capture(mem: &Mem, car: u32, mut blocks: DefBlocks) -> Self {
+        let mut defs = Defs::default();
         for (k, at) in mem.wheel_pointers(car).into_iter().enumerate().filter(|&(_, at)| at != 0) {
             let def = mem.u32(at + wheel::DEF);
             let strut_def = ControllerObj::definition.load(mem, at + wheel::STRUT);
@@ -203,6 +226,8 @@ impl Defs {
         defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
         defs.keeper = image_word(defs.world + 0x24).unwrap_or(0);
         defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
+        defs.signal_manager = image_word(crate::physics_core::layout::SIGNAL_MANAGER).unwrap_or(0);
+        defs.telemetry = image_word(crate::physics_core::layout::TELEMETRY_GLOBAL).unwrap_or(0);
         if defs.keeper != 0 {
             // The keeper's tail past the material manager's entries (which follow its header in the
             // same allocation and are captured with the stage blocks): the gravity, drag-gate and
@@ -215,15 +240,6 @@ impl Defs {
             if tail < defs.keeper + 0x16100 {
                 blocks.add(mem, tail, defs.keeper + 0x16100 - tail, "physics def");
             }
-        }
-        // After the car's and wheels' blocks: a car's or wheel's solid definition is its own block's start.
-        for at in bodies {
-            blocks.add(
-                mem,
-                mem.u32(at + crate::rigid_body::layout::DEFINITION),
-                crate::rigid_body::layout::DEF_SIZE,
-                "solid def",
-            );
         }
         let unit = vcu::ScratchObj::def.load(mem, crate::car_body::layout::scratch_at(car));
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });

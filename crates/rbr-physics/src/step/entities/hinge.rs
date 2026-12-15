@@ -608,8 +608,9 @@ impl layout::DetachCalls for DetachHost<'_> {
         // The push goes through the held lists (the detach runs in a step); the tests read the image's words.
         self.host.ran_direct();
         let t = self.host.typed();
-        let mut store =
-            crate::physics_core::layout::CoreView::new(&mut self.mem, None).with_entities(Some(&t.entities));
+        let mut store = crate::physics_core::layout::CoreView::new(&mut self.mem, None)
+            .with_entities(Some(&t.entities))
+            .with_damage_handler(t.damage_handler.as_ref());
         crate::step::physics_core::register_entity_at(self.host, &mut store, state, body);
     }
 

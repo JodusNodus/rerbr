@@ -34,7 +34,8 @@ pub(crate) fn on_core_in<T>(host: &dyn crate::step::Host, mem: &mut Mem, run: im
         .with_entities(Some(&t.entities))
         .with_collision(Some(&t.car.collision))
         .with_stage_blocks(Some(&t.stage_blocks))
-        .with_car(Some(&t.car)))
+        .with_car(Some(&t.car))
+        .with_damage_handler(t.damage_handler.as_ref()))
 }
 
 /// [`on_core_in`] on a binding's memory and host.

@@ -99,7 +99,10 @@ fn damage_handler(mem: &crate::mem::Mem, car: u32) -> u32 {
 pub fn drivable(runner: &Runner) -> bool {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
-    let handler = damage_handler(mem, car);
+    let handler = runner.with_held(|held| {
+        held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
+            .unwrap_or_else(|| damage_handler(mem, car))
+    });
     runner.with_held(|held| {
         crate::car_body::damage::drivable_with(handler, |at| {
             held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| mem.u32(at))
@@ -111,7 +114,7 @@ pub fn drivable(runner: &Runner) -> bool {
 /// are no longer lowered, so their words come from the held tyres where the runner holds them.
 pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamage {
     state(runner, |s| {
-        let handler = damage_handler(&s.mem, s.car);
+        let handler = s.car(|view, car| view.damage_handler(car));
         rbr_gameplay::car_damage::CarriedDamage::read(|at| {
             s.held
                 .and_then(|t| {
@@ -122,6 +125,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
                         .or_else(|| t.car.struts.borrow().fade_word(handler + at))
                         .or_else(|| t.damage_options.borrow().word(handler + at))
                         .or_else(|| t.link_target_word(handler + at))
+                        .or_else(|| t.damage_handler.as_ref().and_then(|h| h.word(handler + at)))
                 })
                 .unwrap_or_else(|| s.mem.u32(handler + at))
         })
@@ -132,9 +136,17 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
 pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
-    let handler = damage_handler(mem, car);
-    std::array::from_fn(|zone| {
-        f32::from_bits(mem.u32(handler + rbr_recording::damage::HANDLER_ZONES + 4 * zone as u32))
+    let handler = runner.with_held(|held| {
+        held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
+            .unwrap_or_else(|| damage_handler(mem, car))
+    });
+    runner.with_held(|held| {
+        std::array::from_fn(|zone| {
+            let at = handler + rbr_recording::damage::HANDLER_ZONES + 4 * zone as u32;
+            let word =
+                held.and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at))).unwrap_or_else(|| mem.u32(at));
+            f32::from_bits(word)
+        })
     })
 }
 
@@ -399,7 +411,9 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
                 events.push((rbr_recording::particles::EXHAUST, payload));
             }
         }
-        if let Some(words) = lamp_words(&s.mem, s.car) {
+        if let Some(words) =
+            lamp_words(&s.mem, s.car, |at| s.held.and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at))))
+        {
             let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
             for (k, w) in words.iter().enumerate() {
                 payload[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());

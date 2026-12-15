@@ -125,16 +125,9 @@ pub fn store_wear_table(mem: &mut Mem, this: u32, table: u32) {
 
 /// Stores the output block at `out`.
 pub fn store_output_block(mem: &mut Mem, out: u32, b: &OutputBlock) {
-    b.edge_a.store(mem, out + 0x10);
-    b.edge_b.store(mem, out + 0x20);
-    b.motion.store(mem, out + 0x50);
-    mem.set_f32(out + 0x80, b.mark_a);
-    mem.set_f32(out + 0x84, b.mark_b);
-    mem.set_f32(out + 0x88, b.soil_flow);
-    mem.set_u32(out + 0x90, b.sink_depth_bits);
-    mem.set_u32(out + 0x94, b.slip_phase_bits);
-    mem.set_f32(out + 0x98, b.slip_area);
-    mem.set_u32(out + 0xAC, b.valid);
+    for (at, word) in b.words() {
+        mem.set_u32(out + at, word);
+    }
 }
 
 /// Stores the surface friction through the caller's pointers `first` and `second`, in that order.

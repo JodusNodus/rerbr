@@ -112,22 +112,8 @@ pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, grid: u32, a: u32, b:
     })
 }
 
-/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
-pub(crate) fn mesh_ray_query_in(
-    host: &dyn Host,
-    mem: &mut Mem,
-    grid: u32,
-    start: Vec3,
-    end: Vec3,
-    out: u32,
-    list: u32,
-) -> u32 {
-    host.ran_direct();
-    let mut samples = Samples { mem: mem.clone(), host };
-    super::on_collision(host, mem, |s| layout::mesh_ray_query(&mut samples, s, grid, start, end, out, list))
-}
-
-/// [`mesh_ray_query_in`] with the hit record as a value.
+/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples, the hit record
+/// as a value.
 pub(crate) fn mesh_ray_hit_in(
     host: &dyn Host,
     mem: &mut Mem,
@@ -186,26 +172,11 @@ impl SampleHost for SystemCallsAt<'_> {
 }
 
 /// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries,
-/// from `start` to `end` as values; a hit's distance and four tag words go to `distance` and `out`, in the order
-/// the sweep's test writes them (the distance, then the tags).
-pub(crate) fn segment_sweep_in(
-    host: &dyn Host,
-    mem: &mut Mem,
-    scratch: u32,
-    start: Vec3,
-    end: Vec3,
-    out: u32,
-    distance: u32,
-) {
+/// from `start` to `end` as values; the hit it finds goes nowhere (the wheel probe reads none).
+pub(crate) fn segment_sweep_in(host: &dyn Host, mem: &mut Mem, scratch: u32, start: Vec3, end: Vec3) {
     host.ran_direct();
     let mut calls = SweepCells { host, stage: scratch };
-    let hit = super::on_collision(host, mem, |s| layout::segment_sweep(&mut calls, s, start, end));
-    if let Some((dist, tags)) = hit {
-        mem.set_f32(distance, dist);
-        for (k, tag) in tags.iter().enumerate() {
-            mem.set_u32(out + 4 * k as u32, *tag);
-        }
-    }
+    super::on_collision(host, mem, |s| layout::segment_sweep(&mut calls, s, start, end));
 }
 
 /// The segment sweep's cell queries, staging the box and heads at `stage` in the image for the address-taking
@@ -243,7 +214,7 @@ impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
         worker: u32,
         out: u32,
         count: u32,
-    ) {
+    ) -> Vec<Vec4> {
         let n = count as usize;
         assert!(n <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {n} exceed the buffer");
         // The edge vectors are the grid's (held by the collision view), not the image's.
@@ -251,16 +222,16 @@ impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
         for (k, row) in rows[..n].iter_mut().enumerate() {
             *row = crate::collision::store::CollisionStore::vec4(&*view, edges + 16 * k as u32);
         }
+        let mut done = vec![Vec4::default(); n];
         self.0.with_image(&mut |mem| {
-            let mut done = [Vec4::default(); crate::step::entities::ROWS_BUF];
-            crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done[..n]);
-            crate::step::entities::store_rows(self.0, mem, out, &done[..n]);
+            crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done);
             None
         });
+        done
     }
 
-    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, src: u32) {
-        super::copy_vec4(self.0, mem.mem_mut(), dst, src);
+    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, value: Vec4) {
+        super::copy_vec4_value(self.0, mem.mem_mut(), dst, value);
     }
 }
 
@@ -354,21 +325,4 @@ pub(crate) fn carry_grid_copy(host: &dyn Host, mem: &mut Mem, mut grid: GridCopy
     crate::step::entities::copy_blocks(host, mem, a, &unread[..count], b, true, 0, &mut done[..count]);
     grid.rebound();
     Some(grid)
-}
-
-/// `CColGrid::SampleB` on `grid` with `(index, out_1, out_2)`. Eax as [`sample_a_at`]'s.
-pub(crate) fn sample_b_at(mem: &mut Mem, grid: u32, index: u32, out_1: u32, out_2: u32) -> u32 {
-    let samples = layout::vertex_sample(mem, grid, index as usize);
-    store_samples(mem, grid, out_1, out_2, samples)
-}
-
-/// The samples' stores of SampleA and SampleB; returns their eax.
-fn store_samples(mem: &mut Mem, grid: u32, out_1: u32, out_2: u32, samples: (u32, u32)) -> u32 {
-    let empty = layout::ColGrid::new(grid).data(mem) == 0;
-    layout::store_samples(mem, out_1, out_2, samples);
-    if empty {
-        0
-    } else {
-        out_1
-    }
 }

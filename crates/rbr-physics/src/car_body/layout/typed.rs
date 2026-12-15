@@ -3,8 +3,8 @@
 //! on the image, [`CarView`]'s on the held state), the car in typed storage ([`CarOwn`]). The solid's
 //! words (`< +0x470`: pose, velocities, accumulators) are the solids' ([`SolidWords`], held with
 //! [`CarView::with_solids`]); the pointers, the parts (drive, engine, VCU scratch, lights, passenger), the value cells'
-//! headers (`SetDirty`), the damage handler and every word another subsystem reads or writes at its address stay in the
-//! image.
+//! headers (`SetDirty`) and every word another subsystem reads or writes at its address stay in the
+//! image (the damage handler object is held whole, [`super::DamageHandlerOwn`]).
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -82,6 +82,8 @@ car_state! {
         partial_contact @ 0x9e8: f32,
         wall_contact @ 0x9ec: f32,
         partial_contact_flag @ 0x9f0: u32,
+        /// The damage handler pointer (+0x9f4): the damage object the car is wired to.
+        damage_handler @ 0x9f4: u32,
         /// The anti-roll bars' matrix cells `(i, j)` (dirty word then value, `+0xa24 + 0x10 (j + 4 i)`).
         roll_bar_0_0_dirty @ 0xa24: u32,
         roll_bar_0_0 @ 0xa28: f32,
@@ -377,6 +379,7 @@ impl CarOwn {
             slot::graph_2d,
             slot::passenger_host,
             slot::passenger_step_host,
+            slot::damage_handler,
         ]) {
             (s.set)(&mut state, mem.u32(self.at + s.at));
         }
@@ -386,7 +389,8 @@ impl CarOwn {
     /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
     /// retired after boot, synced at `from_boot`.
     fn boot_synced(name: &str) -> bool {
-        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key")
+        name.ends_with("_dirty")
+            || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key" | "damage_handler")
     }
 
     /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).
@@ -416,6 +420,8 @@ pub struct CarView<'a> {
     time_keeper: Option<&'a crate::step::timekeeper::layout::TimeKeeperOwn>,
     /// The hinge link targets, where given (`Vf6cx`'s hinge state words are theirs).
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
+    /// The damage handler object, where given (the damage ports' by-address words are its).
+    damage_handler: Option<&'a super::DamageHandlerOwn>,
 }
 
 impl<'a> CarView<'a> {
@@ -431,6 +437,7 @@ impl<'a> CarView<'a> {
             damage: None,
             time_keeper: None,
             link_targets: None,
+            damage_handler: None,
         }
     }
 
@@ -464,6 +471,11 @@ impl<'a> CarView<'a> {
         CarView { link_targets, ..self }
     }
 
+    /// The store with the damage handler held too (none: its words on the image).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a super::DamageHandlerOwn>) -> Self {
+        CarView { damage_handler, ..self }
+    }
+
     /// The damage options' word at the aligned `at`, where the block holds it.
     #[inline]
     fn damage_word(&self, at: u32) -> Option<u32> {
@@ -476,6 +488,31 @@ impl<'a> CarView<'a> {
         self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value))
     }
 
+    /// The word at the aligned `at` where a typed home inside the damage handler's span holds it: the damage
+    /// options' blocks, the registered hinge link targets (the handler's hinged body words, which its functors
+    /// clear) and the handler object's other words.
+    #[inline]
+    fn handler_word(&self, at: u32) -> Option<u32> {
+        self.damage_word(at)
+            .or_else(|| self.link_targets.and_then(|t| t.borrow().get(&at).copied()))
+            .or_else(|| self.damage_handler.and_then(|h| h.word(at)))
+    }
+
+    /// Writes the word at the aligned `at` in its home of [`CarView::handler_word`]; false where none holds it.
+    #[inline]
+    fn set_handler_word(&mut self, at: u32, value: u32) -> bool {
+        if self.set_damage_word(at, value) {
+            return true;
+        }
+        if let Some(targets) = self.link_targets {
+            if let Some(word) = targets.borrow_mut().get_mut(&at) {
+                *word = value;
+                return true;
+            }
+        }
+        self.damage_handler.is_some_and(|h| h.set_word(at, value))
+    }
+
     fn held(&self, car: u32) -> Option<&'a CarOwn> {
         self.own.filter(|own| own.at == car)
     }
@@ -483,6 +520,18 @@ impl<'a> CarView<'a> {
     /// The held car's word at `at` where the core store reads car words by address (the passenger
     /// object's host pointers): the typed field's, never the image's stale copy.
     fn own_word(&self, at: u32) -> Option<u32> {
+        // The signal manager's and telemetry globals: the boot's constant words, lifted on the defs.
+        if let Some(defs) = self.defs {
+            match at {
+                crate::physics_core::layout::SIGNAL_MANAGER if defs.signal_manager != 0 => {
+                    return Some(defs.signal_manager);
+                }
+                crate::physics_core::layout::TELEMETRY_GLOBAL if defs.telemetry != 0 => {
+                    return Some(defs.telemetry);
+                }
+                _ => {}
+            }
+        }
         let own = self.own?;
         match at.wrapping_sub(own.at) {
             0x8c4 => own.read(own.at, slot::passenger_host),
@@ -517,7 +566,7 @@ impl Raw for CarView<'_> {
     /// its bytes).
     #[inline]
     fn u8(&self, at: u32) -> u8 {
-        match self.damage_word(at & !3) {
+        match self.handler_word(at & !3) {
             Some(w) => w.to_le_bytes()[(at & 3) as usize],
             None => self.mem.u8(at),
         }
@@ -526,7 +575,7 @@ impl Raw for CarView<'_> {
     #[inline]
     fn u32(&self, at: u32) -> u32 {
         if at & 3 == 0 {
-            self.own_word(at).or_else(|| self.damage_word(at)).unwrap_or_else(|| self.mem.u32(at))
+            self.own_word(at).or_else(|| self.handler_word(at)).unwrap_or_else(|| self.mem.u32(at))
         } else {
             u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
         }
@@ -549,11 +598,11 @@ impl Raw for CarView<'_> {
 
     #[inline]
     fn set_u8(&mut self, at: u32, value: u8) {
-        match self.damage_word(at & !3) {
+        match self.handler_word(at & !3) {
             Some(w) => {
                 let mut bytes = w.to_le_bytes();
                 bytes[(at & 3) as usize] = value;
-                self.set_damage_word(at & !3, u32::from_le_bytes(bytes));
+                self.set_handler_word(at & !3, u32::from_le_bytes(bytes));
             }
             None => self.mem.set_u8(at, value),
         }
@@ -562,7 +611,7 @@ impl Raw for CarView<'_> {
     #[inline]
     fn set_u32(&mut self, at: u32, value: u32) {
         if at & 3 == 0 {
-            if !self.set_own_word(at, value) && !self.set_damage_word(at, value) {
+            if !self.set_own_word(at, value) && !self.set_handler_word(at, value) {
                 self.mem.set_u32(at, value)
             }
         } else {
@@ -586,11 +635,18 @@ impl SolidWords for CarView<'_> {
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))
+        // The damage options' blocks (inside the handler span) are theirs where they name the
+        // word; the handler object's other words are its typed object's; the rest is the
+        // entities' or the image's.
+        self.handler_word(at)
+            .unwrap_or_else(|| self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at)))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
+        if self.set_handler_word(at, value) {
+            return;
+        }
         match self.entities {
             Some(e) => e.set_word(self.mem, at, value),
             None => self.mem.set_u32(at, value),
@@ -599,7 +655,7 @@ impl SolidWords for CarView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.entities.map_or_else(|| self.mem.u32s(at), |e| e.words(self.mem, at))
+        std::array::from_fn(|k| self.word(at + 4 * k as u32))
     }
 
     #[inline]
@@ -616,6 +672,13 @@ impl SolidWords for CarView<'_> {
 }
 
 impl CoreFields for CarView<'_> {
+    fn physics_keeper(&self) -> u32 {
+        match self.defs.filter(|d| d.keeper != 0) {
+            Some(d) => d.keeper,
+            None => self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + 0x24),
+        }
+    }
+
     #[inline]
     fn core_field<T: Value>(&self, base: u32, slot: CoreSlot<T>) -> T {
         self.core.and_then(|c| c.read(base, slot)).unwrap_or_else(|| T::load(self.mem, base + slot.at))
@@ -758,10 +821,7 @@ mod tests {
             assert!(cell_value_slot(at + 0xc).is_some(), "{at:#x}");
         }
         // The pointers, the solid's words, the cells' headers and the parts are not owned.
-        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, DAMAGE_HANDLER, 0x1690]
-            .into_iter()
-            .chain([DIR_BACK])
-        {
+        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690].into_iter().chain([DIR_BACK]) {
             assert!(CarState::field_at(at).is_none(), "{at:#x}");
         }
     }

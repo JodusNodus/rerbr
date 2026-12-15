@@ -1,5 +1,6 @@
 //! Brake-wall query helpers from E33.
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
@@ -46,7 +47,7 @@ pub fn add_count(mem: &mut Mem, wall: u32, node: u32, delta: u32) {
 pub trait WallQueryHost {
     fn frame(&mut self, wall: u32) -> u32;
     /// The corner's matrix row in `frame`'s coordinates.
-    fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4;
+    fn fetch_x(&mut self, end: ContactEnd, frame: u32) -> Vec4;
     /// The query of the box `[cx, cy, hx, hy]` against the wall's leaves.
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32;
 }
@@ -61,9 +62,9 @@ pub trait WallSegmentHost<E = u32> {
 /// The original's call out of `E34WallVf::Raycast` (0x4e4570): the penetration signal's emit (0x4e4490, thiscall on
 /// the signal manager's emit object, one stack word: the buffer).
 pub trait RaycastCalls {
-    /// `CMultiSignal1<const CSigCarBrakeWallPenetration&>::Emit` (0x4e4490) on `this`, with the 28-byte buffer at
-    /// `out`.
-    fn emit_penetration(&mut self, this: u32, out: u32);
+    /// `CMultiSignal1<const CSigCarBrakeWallPenetration&>::Emit` (0x4e4490) on `this`, with the 28-byte buffer, of
+    /// which the emit reads the flags word (+0x18).
+    fn emit_penetration(&mut self, this: u32, flags: u32);
 }
 
 /// The calls `CBrakeWall::VfE8` (0x4e3a10) makes: `E33Mat34::FetchX` (0x51b6c0) on each end point's matrix with the

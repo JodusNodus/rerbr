@@ -83,11 +83,11 @@ crate::object! {
         intake_flow @ 0x1d4: Lane,
         air_numerator @ 0x1dc: f32,
         entry_torque @ 0x1e0: f32,
-        /// The damper solve's lanes (`EngineState`'s record at `+0x1e4`/`+0x1f4`, beside the entries'
-        /// own `smoothed`/`solved` below: the record the damper steps load and store wholesale).
-        damper_smoothed @ 0x1e4: Lane,
+        /// The headers (vtable, name) of the `CReal`s at `+0x1e4`/`+0x1f4` whose dirty word and value are
+        /// `smoothed`/`solved`: constant after boot, held so the state record has no gap.
+        smoothed_header @ 0x1e4: [u32; 2],
         smoothed @ 0x1ec: Lane,
-        damper_solved @ 0x1f4: Lane,
+        solved_header @ 0x1f4: [u32; 2],
         solved @ 0x1fc: Lane,
         torque_average @ 0x20c: Lane,
         signed_average @ 0x21c: Lane,
@@ -310,7 +310,7 @@ impl EngineImage {
     }
 
     /// The owned byte ranges with their names. The state record's own words (`misfire_out` and the
-    /// damper lanes) are not owned: the boot constructors write their image copy before the typed
+    /// damper tweaks' headers) are not owned: the boot constructors write their image copy before the typed
     /// engine is built (and may not read owned words back), so the image copy serves the per-call
     /// store until the sync at `Typed::from_boot` seeds the typed fields from it.
     pub fn owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
@@ -322,7 +322,7 @@ impl EngineImage {
         own.chain(state).chain(std::iter::once((roll, "engine roll table".to_string())))
     }
 
-    /// The state record's own words' offsets (`misfire_out`, the damper lanes): typed, not owned (see [`Self::owned`]).
+    /// The state record's own words' offsets (`misfire_out`, the damper tweaks' headers): typed, not owned (see [`Self::owned`]).
     const RECORD_WORDS: [u32; 3] = [0x3c, 0x1e4, 0x1f4];
 
     /// The state record's own words' ranges: retired after boot like every other typed word, so a stale image
@@ -444,18 +444,19 @@ impl CarEngine {
         self.image.engine == engine
     }
 
-    /// The state record's own words (`misfire_out`, the damper lanes) lifted from the finished boot
+    /// The state record's own words (`misfire_out`, the damper tweaks' headers) lifted from the finished boot
     /// image into the typed state (see [`EngineImage::owned`]).
     pub fn sync_record_words(&self, mem: &Mem) {
         let mut typed = self.typed.borrow_mut();
         typed.state.misfire_out = mem.f32(self.image.state + 0x3c);
-        typed.state.damper_smoothed = Lane::load(mem, self.image.state + 0x1e4);
-        typed.state.damper_solved = Lane::load(mem, self.image.state + 0x1f4);
+        let header = |at: u32| [mem.u32(at), mem.u32(at + 4)];
+        typed.state.smoothed_header = header(self.image.state + 0x1e4);
+        typed.state.solved_header = header(self.image.state + 0x1f4);
     }
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> EngineView<'a> {
-        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None }
+        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None, damage_handler: None }
     }
 
     /// Every owned byte range, named.
@@ -481,6 +482,8 @@ pub struct EngineView<'a> {
     blocks: Option<&'a DefBlocks>,
     /// The damage options' typed home, where given (the option block's words are its writers').
     damage: Option<&'a RefCell<DamageOptions>>,
+    /// The damage handler object, where given (its words outside the option blocks are its).
+    damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
 
 impl<'a> EngineView<'a> {
@@ -494,6 +497,11 @@ impl<'a> EngineView<'a> {
         EngineView { damage, ..self }
     }
 
+    /// The view with the damage handler held too (none: its words outside the option blocks on the image).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>) -> Self {
+        EngineView { damage_handler, ..self }
+    }
+
     /// The held engine's word at the aligned address `at`, where it holds it.
     #[inline(always)]
     fn engine_word(&self, at: u32) -> Option<u32> {
@@ -505,6 +513,9 @@ impl<'a> EngineView<'a> {
     #[inline(always)]
     fn held_word(&self, at: u32) -> Option<u32> {
         if let Some(word) = self.damage.and_then(|d| d.borrow().word(at)) {
+            return Some(word);
+        }
+        if let Some(word) = self.damage_handler.and_then(|h| h.word(at)) {
             return Some(word);
         }
         if let Some(word) = self.engine_word(at) {
@@ -521,6 +532,9 @@ impl<'a> EngineView<'a> {
     #[inline(always)]
     fn set_held_word(&mut self, at: u32, value: u32) -> bool {
         if self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value)) {
+            return true;
+        }
+        if self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
             return true;
         }
         let (image, typed) = self.held;
@@ -574,12 +588,20 @@ impl Raw for EngineView<'_> {
     #[inline(always)]
     fn set_u8(&mut self, at: u32, value: u8) {
         // The writable held words: the damage options' and the engine's (the definition is read only).
-        let held = self.damage.and_then(|d| d.borrow().word(at & !3)).or_else(|| self.engine_word(at & !3));
+        let held = self
+            .damage
+            .and_then(|d| d.borrow().word(at & !3))
+            .or_else(|| self.engine_word(at & !3))
+            .or_else(|| self.damage_handler.and_then(|h| h.word(at & !3)));
         match held {
             Some(w) => {
                 let mut bytes = w.to_le_bytes();
                 bytes[(at & 3) as usize] = value;
-                self.set_held_word(at & !3, u32::from_le_bytes(bytes));
+                if !self.set_held_word(at & !3, u32::from_le_bytes(bytes)) {
+                    self.damage_handler
+                        .expect("the handler held the word")
+                        .set_word(at & !3, u32::from_le_bytes(bytes));
+                }
             }
             None => self.mem.set_u8(at, value),
         }

@@ -9,15 +9,9 @@ use super::typed::{slot, Slot};
 use crate::math::vec::{Vec3, Vec4};
 
 /// The probe's scratch, as offsets from the body's frame `S` (its `esp` after the prologue, see `PROBE_PROLOGUE`): the
-/// hit buffer `PROBE_HIT` (0x40 bytes: the hit's words, its distance at `PROBE_HIT_DIST`), the mesh cast's
-/// surface-record scratch `PROBE_MESH_OUT` (the record's words at the ray block's `RAY_HIT_POINT` on), the sweep's
-/// 16-byte output and its distance, and the vectors the casts take by pointer. The E46 output (`rayWork`, the list
+/// hit words' distance at `PROBE_HIT_DIST`, and the vectors the casts take by pointer. The E46 output (`rayWork`, the list
 /// `E45_M46A0` reads) and the eight ray objects of the constructor and destructor iterators are values of the probe.
-pub const PROBE_HIT: u32 = 0x90;
 pub const PROBE_HIT_DIST: u32 = 0x30;
-pub const PROBE_MESH_OUT: u32 = 0x00;
-pub const PROBE_SWEEP_OUT: u32 = 0xD0;
-pub const PROBE_SWEEP_DIST: u32 = 0x40;
 /// The body's frame below the entry's aligned `ebp`: the SEH record and its try level (16 bytes), the `_chkstk`
 /// allocation (0x3694) and the three saved registers (12 bytes). `S` is that `esp`; the callees run below it.
 pub const PROBE_PROLOGUE: u32 = 0x36B0;
@@ -100,9 +94,9 @@ pub trait GroundCalls {
     fn hit_flag(&mut self, hit: u32) -> u32;
     /// `E51Wheel::M3D460` (0x53d460, [`update_ray_block`](super::update_ray_block)) with `(block, limit, floor)`.
     fn update_ray_block(&mut self, block: RayBlockId, limit: f32, floor: f32);
-    /// `E38_004FAD90` (0x4fad90, stdcall): `(a, b, c, d)`: the sweep from `a` along `b`'s test vector: its eax and
-    /// the distance it writes.
-    fn segment_sweep(&mut self, a: Vec3, b: Vec3) -> (u32, f32);
+    /// `E38_004FAD90` (0x4fad90, stdcall): `(a, b, c, d)`: the sweep from `a` along `b`'s test vector; what it
+    /// finds is read by nothing.
+    fn segment_sweep(&mut self, a: Vec3, b: Vec3);
     /// `CWheel::Unk9290` (0x539290, [`pick_contact`](super::pick_contact)) on the wheel with `(a, b)`: the picked
     /// contact normal.
     fn pick_contact(&mut self, wheel: u32, a: RayBlockId, b: RayBlockId) -> Vec4;
@@ -294,9 +288,8 @@ pub fn ground_probe<S: WheelStore>(
     if !miss || blk_word(mem, o, centre, RAY_HIT) != 0 {
         // The sweep path: the centre block's update with the pose floor, then the sweep from the hub along the probe.
         calls.update_ray_block(centre, radius, tuning.wheel.pose);
-        let (hv, dist) = calls.segment_sweep(hub.xyz(), test.xyz());
-        let residue = if hv != 0 && radius > dist { radius - dist } else { 0.0 };
-        mem.set(o, slot::sweep_residue, residue);
+        calls.segment_sweep(hub.xyz(), test.xyz());
+        mem.set(o, slot::sweep_residue, 0.0);
     }
 
     // The blend. Without a block the probe clears its blocks and returns 0.

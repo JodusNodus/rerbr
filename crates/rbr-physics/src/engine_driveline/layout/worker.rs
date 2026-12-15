@@ -336,7 +336,7 @@ pub struct DriveDamage {
 }
 
 impl DriveDamage {
-    /// The block at `obj` (the damage handler's, on the image: its functors write it too).
+    /// The block at `obj` (the damage handler's, held in the damage options: its functors write it too).
     pub fn load<S: Raw>(mem: &S, obj: u32) -> Self {
         DriveDamage {
             enabled: std::array::from_fn(|k| mem.u32(obj + 4 + 8 * k as u32)),

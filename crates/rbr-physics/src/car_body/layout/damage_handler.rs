@@ -3,8 +3,75 @@
 
 use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
+use crate::car_body::layout::{DAMAGE_HANDLER, DAMAGE_OPS_SIZE};
 use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
+use crate::mem::Mem;
+
+/// The car's damage handler object (`E36DamageOps`, [`DAMAGE_OPS_SIZE`] bytes: the functor tables, the
+/// 64 zones and their floats, the seed and the hit block) in typed storage, lifted from the boot image
+/// once: the damage ports read and write its words here only, by address. The words another typed home
+/// holds (the engine and drive blocks and the seed in `DamageOptions`, the tyres' wear, the struts' fade, ...)
+/// are not its: one home per word.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DamageHandlerOwn {
+    pub base: u32,
+    words: std::cell::RefCell<Vec<u32>>,
+    /// The ranges inside the object another typed home holds.
+    elsewhere: std::cell::RefCell<Vec<std::ops::Range<u32>>>,
+}
+
+impl DamageHandlerOwn {
+    /// The handler at the car's +0x9f4 pointer, lifted where the image holds the whole object, without the
+    /// words in `elsewhere` (other homes' ranges; those outside the object are dropped).
+    pub fn lift(mem: &Mem, car: u32, elsewhere: Vec<std::ops::Range<u32>>) -> Option<Self> {
+        let base = mem.u32(car + DAMAGE_HANDLER);
+        if base == 0 || mem.try_read(base, DAMAGE_OPS_SIZE as usize).is_none() {
+            return None;
+        }
+        let words = (0..DAMAGE_OPS_SIZE / 4).map(|k| mem.u32(base + 4 * k)).collect();
+        let span = base..base + DAMAGE_OPS_SIZE;
+        let elsewhere: Vec<_> = elsewhere.into_iter().filter(|r| r.start < span.end && span.start < r.end).collect();
+        Some(Self { base, words: std::cell::RefCell::new(words), elsewhere: std::cell::RefCell::new(elsewhere) })
+    }
+
+    /// The word index of `at`, where the object holds it.
+    #[inline]
+    fn index(&self, at: u32) -> Option<usize> {
+        let off = at.wrapping_sub(self.base);
+        (off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) && !self.elsewhere.borrow().iter().any(|r| r.contains(&at)))
+            .then_some((off / 4) as usize)
+    }
+
+    /// The handler's word at `at`, where `at` is one of its words.
+    pub fn word(&self, at: u32) -> Option<u32> {
+        self.index(at).and_then(|k| self.words.borrow().get(k).copied())
+    }
+
+    /// Stores the handler's word at `at`; false outside the object.
+    pub fn set_word(&self, at: u32, value: u32) -> bool {
+        if let Some(k) = self.index(at) {
+            if let Some(word) = self.words.borrow_mut().get_mut(k) {
+                *word = value;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Hands the word at `at` to another home (a hinge link target registered at attach): returns its value
+    /// where the object held it, and holds it no more.
+    pub fn release(&self, at: u32) -> Option<u32> {
+        let word = self.word(at)?;
+        self.elsewhere.borrow_mut().push(at..at + 4);
+        Some(word)
+    }
+
+    /// The object's whole span, named.
+    pub fn owned(&self) -> Vec<(std::ops::Range<u32>, String)> {
+        vec![(self.base..self.base + DAMAGE_OPS_SIZE, "damage handler".to_string())]
+    }
+}
 
 /// An impact as the damage hook takes it (its eight stack words, the two vectors by value; the eighth word is
 /// never read by the hook): the two zone ids, the inner id, the impact's length and the word stored with the hit
@@ -37,9 +104,10 @@ pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u3
 /// The calls the impact path (`Slot1`, `ApplyFunctors`, `EngineGate`, `RingStore`) makes out of the handler.
 pub trait DamageHitCalls {
     /// A functor entry's function: thiscall on `this` with the four stack words (`ret 0x10`); returns its eax.
-    fn functor(&mut self, function: u32, this: u32, args: [u32; 4]) -> u32;
-    /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on `dst`.
-    fn copy_vec4(&mut self, dst: u32, value: Vec4);
+    /// Runs on the caller's store (the handler's words are its typed object's there).
+    fn functor<S: CarStore>(&mut self, mem: &mut S, function: u32, this: u32, args: [u32; 4]) -> u32;
+    /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on `dst`, on the caller's store.
+    fn copy_vec4<S: CarStore>(&mut self, mem: &mut S, dst: u32, value: Vec4);
     /// `CSigCarDamage`'s emit: the hit block's words (`HIT`, 0x40 bytes) as a value.
     fn emit_damage(&mut self, payload: [u32; DAMAGE_PAYLOAD_WORDS]);
     /// `CSigEngineFire`'s emit (its 1.0 argument is not read by any listener).
@@ -161,7 +229,7 @@ pub fn apply_functors<S: CarStore>(
             mem.u32(entry + 0x18),
         ];
         let this = handler.wrapping_add(mem.u32(entry + 4));
-        let result = calls.functor(mem.u32(entry), this, args);
+        let result = calls.functor(mem, mem.u32(entry), this, args);
         if result != 0 && damage::functor_keeps(mem.f32(entry + 0x14), *best) {
             mem.set_u32(handler + HIT, result);
             mem.set_u32(handler + HIT_TAG, mem.u32(entry + 0x18));
@@ -268,8 +336,8 @@ pub fn apply_impact<S: CarStore>(
         mem.set_u32(handler + HIT_STATE, 2);
         mem.set_u32(handler + HIT_WORD, a5);
         mem.set_u32(handler + HIT_INNER, a3);
-        calls.copy_vec4(handler + HIT_VEC_A, src_a);
-        calls.copy_vec4(handler + HIT_VEC_B, src_b);
+        calls.copy_vec4(mem, handler + HIT_VEC_A, src_a);
+        calls.copy_vec4(mem, handler + HIT_VEC_B, src_b);
         mem.set_u32(handler + HIT_FLOATS, handler + DAMAGE_FLOATS);
         let payload = std::array::from_fn(|k| mem.u32(handler + HIT + 4 * k as u32));
         calls.emit_damage(payload);

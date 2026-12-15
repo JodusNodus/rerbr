@@ -13,29 +13,25 @@ use crate::step::Host;
 /// The original's call out of `E34WallVf::Raycast`: the penetration as a typed event.
 struct WallRaycast<'a> {
     host: &'a dyn Host,
-    mem: Mem,
 }
 
-/// The penetration buffer's flags word.
-const FLAGS_AT: u32 = 0x18;
-
 impl RaycastCalls for WallRaycast<'_> {
-    fn emit_penetration(&mut self, _this: u32, out: u32) {
+    fn emit_penetration(&mut self, _this: u32, flags: u32) {
         // An empty emit leaves nothing a later read sees (the guard goes 1 then 0, eax 0): counted only.
         self.host.ran_direct();
-        if let Some(event) = Event::brake_wall(self.mem.u32(out + FLAGS_AT)) {
+        if let Some(event) = Event::brake_wall(flags) {
             self.host.event(event);
         }
     }
 }
 
 /// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)`.
-pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: u32) -> u32 {
+pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: &mut [u32; 7]) -> u32 {
     host.ran_direct();
     let esp = host.call_esp(0);
     let xy = [point, point + 4].map(|at| solid_word(host, mem, at));
-    let mut calls = WallRaycast { host, mem: mem.clone() };
-    super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, out, esp - 8))
+    let mut calls = WallRaycast { host };
+    super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, &mut *out, esp - 8))
 }
 
 /// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches in
@@ -52,9 +48,9 @@ impl WallQueryHost for WallCorners<'_> {
         crate::step::call_or_trivial(self.host, self.frame.frame_sp, target, wall, &[])
     }
 
-    fn fetch_x(&mut self, matrix: u32, frame: u32) -> Vec4 {
+    fn fetch_x(&mut self, end: ContactEnd, frame: u32) -> Vec4 {
         let f = self.frame;
-        crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, frame, f.corner)
+        crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, frame, f.corner)
     }
 
     fn query_box(&mut self, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
@@ -119,7 +115,7 @@ pub(crate) fn wall_ends_test_at(
 }
 
 /// `E34WallVf::VfCC` (0x4e42f0) on `wall` with `(a, b)`: 1 when the corners' box meets the wall's leaves.
-pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, a: u32, b: u32) -> u32 {
+pub(crate) fn wall_overlaps_at(host: &dyn Host, mem: &mut Mem, wall: u32, a: ContactEnd, b: ContactEnd) -> u32 {
     let mut calls = WallCorners { mem: mem.clone(), host, frame: layout::wall_box_frame(host.call_esp(0)) };
     super::on_collision(host, mem, |s| layout::query_wall_box(&mut calls, s, wall, a, b))
 }

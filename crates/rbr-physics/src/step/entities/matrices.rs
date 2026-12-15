@@ -8,7 +8,8 @@
 use std::cell::Ref;
 use std::ops::Range;
 
-use crate::collision::grid_copy::{FramedGrid, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
+use crate::collision::layout::CarCollision;
 use crate::entities::carry::{carry, carry_grid, Frames, Passage};
 use crate::entities::frame::Hook;
 use crate::entities::layout::Entities;
@@ -16,8 +17,9 @@ use crate::entities::layout::{self, GRID_FIRST_BOXES, GRID_SECOND_BOXES};
 use crate::entities::store::EntityStore;
 use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
-use crate::rigid_body::layout::{SolidView, Vec4};
+use crate::rigid_body::layout::{SolidView, SolidWords, Vec4};
 use crate::rigid_body::store::RigidStore;
+use crate::store::Raw;
 
 use super::walks::walk_depth;
 use crate::step::rigid_body::held_entities;
@@ -127,6 +129,7 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
         esp: 0,
         walk_depth: WALK_CALL,
         entities: held_entities(host),
+        collision: &host.typed().car.collision,
         out: 0..0,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
@@ -153,6 +156,7 @@ struct HeldFrames<'a> {
     esp: u32,
     walk_depth: u32,
     entities: Ref<'a, Entities>,
+    collision: &'a CarCollision,
     out: Range<u32>,
     /// Whether the carry read a held solid's pose words (as `not_kept_on_held`).
     on_held: bool,
@@ -166,7 +170,7 @@ impl HeldFrames<'_> {
     }
 
     fn view(&mut self) -> SolidView<'_> {
-        SolidView::new(self.mem, &self.entities).with_drag_flags(Some(self.drag_flags))
+        SolidView::new(self.mem, &self.entities).with_drag_flags(Some(self.drag_flags)).with_collision(Some(self.collision))
     }
 }
 
@@ -174,7 +178,14 @@ impl Frames for HeldFrames<'_> {
     type Mark = (u32, u32);
 
     fn node(&self, at: u32) -> Node {
-        self.entities.identity_node(at).unwrap_or_else(|| self.mem.load_node(at))
+        let held = |off| self.collision.word(Some(&self.entities), at + off);
+        self.entities.identity_node(at).unwrap_or_else(|| match held(0) {
+            Some(_) => Node {
+                child: held(layout::store_mem::NODE_CHILD).expect("an event record holds its node words"),
+                depth: held(layout::store_mem::NODE_DEPTH).expect("an event record holds its node words"),
+            },
+            None => self.mem.load_node(at),
+        })
     }
 
     fn passage(&mut self, at: u32, hook: Hook) -> Option<Passage> {
@@ -190,7 +201,10 @@ impl Frames for HeldFrames<'_> {
         let out = self.out.clone();
         let passage = layout::passage(&self.view(), at, hook, &out);
         if matches!(passage, Some(Passage::Body(_))) {
-            let owner = self.mem.load_entity_frame(at).owner;
+            let view = self.view();
+            let owner = view
+                .record_word(at + layout::store_mem::FRAME_OWNER)
+                .unwrap_or_else(|| view.mem().u32(at + layout::store_mem::FRAME_OWNER));
             self.on_held |= self.held(owner + crate::rigid_body::layout::POSITION);
         }
         passage
@@ -239,6 +253,7 @@ fn carried(
         esp: 0,
         walk_depth: WALK_CALL,
         entities: held_entities(host),
+        collision: &host.typed().car.collision,
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
@@ -255,12 +270,8 @@ fn carried(
 /// `E33Mat34::FetchX` (thiscall on `matrix`, `(out, arg)`) done here when its walk is of a node and itself, as
 /// the probes' identity walks are: none of the call's words or its walk's is written and the matrix is copied;
 /// returns `out` (eax). `None` when the walk would run.
-pub(crate) fn fetch_x_direct(host: &dyn Host, mem: &mut Mem, matrix: u32, arg: u32) -> Option<Vec4> {
-    let t = mem.load_transform(matrix);
-    if t.node != arg {
-        return None;
-    }
-    Some(load_row(host, mem, t.matrix))
+pub(crate) fn fetch_x_direct(end: ContactEnd, arg: u32) -> Option<Vec4> {
+    (end.node == arg).then_some(end.point)
 }
 
 /// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`

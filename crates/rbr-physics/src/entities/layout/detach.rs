@@ -42,7 +42,7 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
     let def = mem.u32(this + 0x34);
     let t = calls.xform(car, def + 0x2c0);
 
-    let p = load(mem, args.point);
+    let p = args.point;
     let b = args.vector;
     let origin = load(mem, this + 0x5c0);
     let arm = Vec3 { x: p.x - origin.x, y: p.y - origin.y, z: p.z - origin.z };

@@ -25,6 +25,13 @@ pub enum Cell {
 }
 
 pub trait CarStore: SolidWords {
+    /// The physics definition keeper's word at `off` from the held def blocks, where the store
+    /// captured the keeper block; `None` reads the image's.
+    fn keeper_word(&self, off: u32) -> Option<u32>;
+    /// The physics definition keeper's address (the world's +0x24 word).
+    fn physics_keeper(&self) -> u32;
+    /// The time keeper's address (the physics object's held +0x40 word).
+    fn timer_keeper(&self) -> u32;
     /// The value cell `cell` of the car.
     fn cell(&self, car: u32, cell: Cell) -> Real;
     /// Stores the value cell `cell` (its dirty flag and value).

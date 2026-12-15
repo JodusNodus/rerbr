@@ -2,28 +2,20 @@
 
 use super::col_grids::{ColGrid, PHYSICS_GLOBAL};
 use super::entry_box::EntryBox;
-use super::event_pool::{self, EVENT_BODY, EVENT_FLAGS, EVENT_MATERIAL_A, EVENT_MATERIAL_B, EVENT_NEXT, EVENT_PARTNER};
 use super::solver::{
     BODY_CONTACT_ROW, BODY_CONTACT_ROW_SIZE, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_COUNT,
-    SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS, SOLVER_EVENTS, SOLVER_EVENT_COUNT, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW,
-    SOLVER_OFFSET_ROWS,
+    SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
 };
 use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WALL_MESH};
-use super::{list, sort, take_grid_flags, Body};
-use crate::collision::brake_wall::{EdgeCross, SegmentHit};
-use crate::collision::contact_solver::{ContactRow, RowEvent};
+use super::{take_grid_flags, Body};
+use crate::collision::brake_wall::EdgeCross;
+use crate::collision::contact_solver::ContactRow;
 use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
-use crate::collision::store::{CollisionStore, EntryFrame, EventIds, EventPlane, RayHit, Side, SurfaceRecord};
-use crate::math::vec::{clear_vec4, Vec3, Vec4};
+use crate::collision::store::{CollisionStore, EntryFrame, RayHit, SurfaceRecord};
+use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::layout::{vtable_target, SIGNAL_MANAGER};
 
-/// `CCollisionEvent::Vf1Cx` (0x4f52f0), the release `list::drain` runs on each event.
-const EVENT_RELEASE: u32 = 0x4f52f0;
-/// The event's contact points, plane and the body flag byte.
-const EVENT_POINT_PARTNER: u32 = 0x60;
-const EVENT_POINT_BODY: u32 = 0xc0;
-const EVENT_PLANE: u32 = 0x70;
 const BODY_FLAGS: u32 = 0x60;
 
 /// The header of the contact rows at `rows` opened for `body`: the body, and no rows.
@@ -32,131 +24,9 @@ pub(super) fn open_rows_header(mem: &mut Mem, rows: u32, body: u32) {
     mem.set_u32(rows + 4, 0);
 }
 
-impl Mem {
-    /// `CCollisionEvent::InitFull`'s words: with `body` (`Some` on the image store), the body word (+0xa0) and
-    /// the payload's partner word (+0x98, its word 14) go to the image; without it (the held collision state,
-    /// whose pool events' ref words are retired) only the record is kept, by the caller.
-    pub(super) fn init_event_words(&mut self, event: u32, kind: u32, tag: u32, payload: &[u32; 16], body: Option<u32>) {
-        for offset in [0x10, 0xc, 0x14] {
-            self.set_u32(event + offset, 0);
-        }
-        // M_AFA0: the handle on the root identity, the count one more than the root's (two vtable stores, both
-        // replaced).
-        let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        self.set_u32(event + 4, root);
-        let count = if root == 0 { 0 } else { self.u32(root + 8).wrapping_add(1) };
-        self.set_u32(event + 8, count);
-        self.set_u32(event, event_pool::EVENT_BASE_VTABLE);
-        clear_vec4().store(self, event + 0x40);
-        clear_vec4().store(self, event + 0x50);
-        for offset in [0x80, 0x84, 0x88, 0xac, 0xb0, 0xb4] {
-            self.set_u32(event + offset, 0);
-        }
-        self.set_u32(event + 0xe0, tag);
-        self.set_u32(event + 0xa8, 0);
-        self.set_u32(event + 0xa4, 0);
-        for k in 0..16 {
-            if body.is_some() || k != 14 {
-                self.set_u32(event + 0x60 + 4 * k, payload[k as usize]);
-            }
-        }
-        if let Some(body) = body {
-            self.set_u32(event + EVENT_BODY, body);
-        }
-        self.set_u32(event + EVENT_FLAGS, kind);
-    }
-}
-
 impl CollisionStore for Mem {
     fn vtable_slot(&self, object: u32, slot: u32) -> u32 {
         vtable_target(self, object, slot)
-    }
-
-    fn first_event(&self, solver: u32) -> u32 {
-        self.u32(solver + SOLVER_EVENTS)
-    }
-
-    fn event_list_len(&self, solver: u32) -> u32 {
-        self.u32(solver + SOLVER_EVENTS + 8)
-    }
-
-    fn event_count(&self, solver: u32) -> u32 {
-        self.u32(solver + SOLVER_EVENT_COUNT)
-    }
-
-    fn next_event(&self, event: u32) -> u32 {
-        self.u32(event + EVENT_NEXT)
-    }
-
-    fn event_releases_to_pool(&self, event: u32) -> bool {
-        vtable_target(self, event, 0x1c) == EVENT_RELEASE
-    }
-
-    fn drain_event_list(&mut self, solver: u32) {
-        list::drain(self, solver + SOLVER_EVENTS, 1);
-    }
-
-    fn release_event(&mut self, solver: u32, event: u32) {
-        list::release(self, solver + SOLVER_EVENTS, event + EVENT_NEXT);
-    }
-
-    fn pool_event(&mut self, event: u32) {
-        event_pool::release_event(self, event, 1);
-    }
-
-    fn event_body(&self, event: u32) -> u32 {
-        self.u32(event + EVENT_BODY)
-    }
-
-    fn event_partner(&self, event: u32) -> u32 {
-        self.u32(event + EVENT_PARTNER)
-    }
-
-    fn event_flags(&self, event: u32) -> u32 {
-        self.u32(event + EVENT_FLAGS)
-    }
-
-    fn store_event_flags(&mut self, event: u32, flags: u32) {
-        self.set_u32(event + EVENT_FLAGS, flags);
-    }
-
-    fn event_suppressed(&self, event: u32) -> bool {
-        event_pool::is_suppressed(self, event)
-    }
-
-    fn event_time(&self, event: u32) -> f32 {
-        sort::event_time(self, event)
-    }
-
-    fn event_plane(&self, event: u32) -> EventPlane {
-        EventPlane {
-            flags: self.u32(event + EVENT_FLAGS),
-            plane: Vec4::load(self, event + EVENT_PLANE),
-            point: Vec3::load(self, event + EVENT_POINT_BODY),
-        }
-    }
-
-    fn event_normal(&self, event: u32) -> Vec4 {
-        Vec4::load(self, event + EVENT_PLANE)
-    }
-
-    fn refresh_event_materials(&mut self, event: u32) {
-        event_pool::refresh_materials(self, event);
-    }
-
-    fn row_event(&self, event: u32) -> RowEvent {
-        RowEvent {
-            point_a: Vec4::load(self, event + EVENT_POINT_PARTNER),
-            point_b: Vec4::load(self, event + EVENT_POINT_BODY),
-            plane: Vec4::load(self, event + EVENT_PLANE),
-            ids_a: [self.u32(event + 0x8c), self.u32(event + 0x90)],
-            ids_b: [self.u32(event + 0xa4), self.u32(event + 0xa8)],
-            flags: self.u32(event + EVENT_FLAGS),
-        }
-    }
-
-    fn event_other_point(&self, event: u32, side: u32) -> u32 {
-        event + if side == 0 { EVENT_POINT_PARTNER } else { EVENT_POINT_BODY }
     }
 
     fn body_active(&self, body: u32) -> bool {
@@ -347,54 +217,6 @@ impl CollisionStore for Mem {
         self.u32(node + 12)
     }
 
-    fn event_point(&self, event: u32) -> u32 {
-        event + EVENT_POINT_PARTNER
-    }
-
-    fn event_materials_at(&self, event: u32, side: Side) -> u32 {
-        event
-            + match side {
-                Side::Body => EVENT_MATERIAL_B,
-                Side::Partner => EVENT_MATERIAL_A,
-            }
-    }
-
-    fn event_ids(&self, event: u32) -> EventIds {
-        EventIds {
-            first: [self.u32(event + 0x8c), self.u32(event + 0x90)],
-            second: [self.u32(event + 0xa4), self.u32(event + 0xa8)],
-        }
-    }
-
-    fn event_contact_outputs(&self, event: u32) -> (u32, u32) {
-        (event + EVENT_POINT_BODY, event + 0xd0)
-    }
-
-    fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
-        self.init_event_words(event, kind, tag, payload, Some(body));
-    }
-
-    fn count_event(&mut self) {
-        self.set_u32(event_pool::EVENT_COUNT, self.u32(event_pool::EVENT_COUNT).wrapping_add(1));
-    }
-
-    fn free_event(&self) -> u32 {
-        self.u32(event_pool::FREE_LIST_HEAD)
-    }
-
-    fn take_free_event(&mut self, event: u32) {
-        if self.u32(event + 0x14) == event_pool::FREE_LIST_HEAD {
-            self.set_u32(event_pool::FREE_LIST_COUNT, self.u32(event_pool::FREE_LIST_COUNT).wrapping_sub(1));
-            list::unlink(self, event + 0x0c);
-        }
-    }
-
-    fn store_event_tag(&mut self, event: u32, tag: u32) {
-        self.set_u32(event + EVENT_MATERIAL_B + 4, tag);
-        self.set_u32(event + EVENT_MATERIAL_B, tag);
-        self.set_u32(event + EVENT_MATERIAL_B + 8, 0);
-    }
-
     fn entity_flags(&self, entity: u32) -> u8 {
         self.u8(entity + BODY_FLAGS)
     }
@@ -413,23 +235,6 @@ impl CollisionStore for Mem {
 
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
         take_grid_flags(self, body)
-    }
-
-    fn event_sample_slots(&self, event: u32) -> (u32, u32) {
-        (event + 0xa4, event + 0xa8)
-    }
-
-    fn store_event_samples(&mut self, event: u32, first: u32, second: u32) {
-        self.set_u32(event + 0xa4, first);
-        self.set_u32(event + 0xa8, second);
-    }
-
-    fn copy_grid(&mut self, grid: u32, src: u32) {
-        self.copy(grid, src, ColGrid::SIZE);
-    }
-
-    fn grid_blocks(&self, grid: u32) -> (u32, u32) {
-        (grid + 0x40, grid + 0x220)
     }
 
     fn own_list(&self, owner: u32) -> u32 {
@@ -565,19 +370,6 @@ impl CollisionStore for Mem {
 
     fn penetration_emitter(&self) -> u32 {
         self.u32(SIGNAL_MANAGER) + PENETRATION_EMITTER
-    }
-
-    fn store_wall_probe(&mut self, out: u32, hit: &SegmentHit, flags: u32) {
-        self.set_f32(out, hit.normal[0]);
-        self.set_f32(out + 4, hit.normal[1]);
-        self.set_f32(out + 8, 0.0);
-        self.set_f32(out + 0x10, hit.penetration);
-        self.set_f32(out + 0x14, hit.signed_distance);
-        self.set_u32(out + 0x18, flags);
-    }
-
-    fn store_wall_flags(&mut self, out: u32, flags: u32) {
-        self.set_u32(out + 0x18, flags);
     }
 
     fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {

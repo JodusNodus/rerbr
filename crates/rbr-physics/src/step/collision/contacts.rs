@@ -12,7 +12,6 @@ use crate::mem::Mem;
 use crate::physics_core::layout::ZERO_VEC4;
 
 use super::edge::edge_edge_at;
-use super::queries::sample_b_at;
 use super::solver::{alloc_event_at, init_full_at, make_event_at};
 use crate::collision::layout::event_pool::MakeEventArgs;
 use crate::step::Host;
@@ -92,10 +91,9 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
 
     fn vertex_sample(&mut self, index: u32, event: u32) {
         let grid = super::body_grid_of(self.host, self.mem, self.this);
-        let (out_a, out_b) = (event + 0xa4, event + 0xa8);
-        let mem = &mut self.mem.clone();
         self.host.ran_direct();
-        sample_b_at(mem, grid, index, out_a, out_b);
+        let (first, second) = layout::vertex_sample(self.mem, grid, index as usize);
+        super::on_collision(self.host, &mut self.mem.clone(), |s| s.store_event_samples(event, first, second));
     }
 
     fn append(&mut self, event: u32) {
@@ -103,7 +101,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         let list = self.list;
         layout::expect_solver(self.mem, list);
         self.host.ran_direct();
-        layout::list::insert(&mut self.mem.clone(), list + 4, event);
+        super::on_collision(self.host, &mut self.mem.clone(), |s| layout::list::insert(s, list + 4, event));
     }
 
     fn cleared(&mut self) {
@@ -153,7 +151,7 @@ impl GridContactHost for VfD0Calls<'_> {
         // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
         layout::expect_solver(&self.mem, list);
         self.host.ran_direct();
-        layout::list::insert(&mut self.mem, list + 4, event);
+        super::on_collision(self.host, &mut self.mem, |s| layout::list::insert(s, list + 4, event));
     }
 
     fn compose(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4 {
@@ -232,16 +230,14 @@ impl GridContactHost for VfD0Calls<'_> {
         make_event_at(self.host, &mut self.mem, esp, args)
     }
 
-    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, out_a: u32, out_b: u32) {
+    fn vertex_sample(&mut self, grid: &GridCopy, index: u32) -> (u32, u32) {
         self.host.ran_direct();
-        let samples = grid.vertex_sample(&self.mem, index);
-        layout::store_samples(&mut self.mem, out_a, out_b, samples);
+        grid.vertex_sample(&self.mem, index)
     }
 
-    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, out_a: u32, out_b: u32) {
+    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32) -> (u32, u32) {
         self.host.ran_direct();
-        let samples = grid.edge_sample(&self.mem, index, t);
-        layout::store_samples(&mut self.mem, out_a, out_b, samples);
+        grid.edge_sample(&self.mem, index, t)
     }
 }
 

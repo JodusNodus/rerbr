@@ -16,10 +16,10 @@ use super::{with_solids, SLOT_HOOK};
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
-/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1).
-pub(crate) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
+/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1), on the held definitions.
+pub(crate) fn vf85_at(host: &dyn Host, mem: &mut Mem, this: u32) -> u32 {
     host.ran_direct();
-    u32::from(layout::def_flag(mem, this))
+    with_solids(host, mem, |s| u32::from(layout::def_flag(s, this)))
 }
 
 /// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products, on the vectors, the
@@ -73,9 +73,9 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         crate::step::entities::dispatch::frame_of(self.host, store.mem(), body)
     }
 
-    fn compose(&mut self, store: &mut SolidView, _sp: u32, point: u32, matrix: u32) -> Vec4 {
+    fn compose(&mut self, store: &mut SolidView, _sp: u32, point: Vec4, matrix: u32) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, store.mem_mut(), point);
+        let row = point;
         // The composed point is written at the frame's out word; the hook takes it by value.
         let out = self.scratch + 0x70;
         crate::step::entities::compose_a(self.host, store.mem_mut(), walker, row, matrix, out)
@@ -93,7 +93,7 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
                 length: a.size.to_bits(),
                 word: a.slip_speed.to_bits(),
                 at: call.composed,
-                point: crate::step::entities::load_row(self.host, store.mem_mut(), a.point),
+                point: a.point,
             };
             if target == 0x4f12a0 {
                 crate::step::car_body::damage_slot1_at(self.host, store.mem_mut(), hook, impact);
@@ -104,10 +104,11 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         }
         // Another hook is called by address: the composed point and the slip are staged in the frame.
         let a = call.args;
-        let slip = call.out - 0x10;
+        let (slip, point) = (call.out - 0x10, call.out - 0x20);
         crate::step::entities::store_row(self.host, store.mem_mut(), call.out, call.composed);
         crate::step::entities::store_row(self.host, store.mem_mut(), slip, a.slip);
-        let words = [a.ids[0], a.ids[1], call.pair, a.size.to_bits(), a.slip_speed.to_bits(), call.out, a.point, slip];
+        crate::step::entities::store_row(self.host, store.mem_mut(), point, a.point);
+        let words = [a.ids[0], a.ids[1], call.pair, a.size.to_bits(), a.slip_speed.to_bits(), call.out, point, slip];
         vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &words);
     }
 
@@ -126,7 +127,7 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
     let def = Def::load(&host.typed().defs.blocks, super::solid_word(host, mem, this + 0x34));
-    let (mut body, point) = with_solids(host, mem, |s| (s.body(this), s.row(args.point)));
+    let (mut body, point) = with_solids(host, mem, |s| (s.body(this), args.point));
     let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, args.vector, &mut calls);
     let frame = calls.scratch;

@@ -121,6 +121,11 @@ pub mod slot {
 /// `CoreView::with_entities`).
 pub trait CoreFields: SolidWords {
     fn core_field<T: Value>(&self, base: u32, slot: Slot<T>) -> T;
+    /// The physics definition keeper's address (the physics object's +0x24 word): the lifted one
+    /// where a store holds the definitions, else the chase.
+    fn physics_keeper(&self) -> u32 {
+        self.u32(super::globals::physics_global(self.mem()) + 0x24)
+    }
     fn set_core_field<T: Value>(&mut self, base: u32, slot: Slot<T>, value: T);
     /// The entity table a step holds, for the walks over the state lists. None on the image (the per-call path).
     fn entity_lists(&self) -> Option<&Entities> {
@@ -129,6 +134,14 @@ pub trait CoreFields: SolidWords {
     /// The collision state a step holds, for reading event solid ids. None on the image (the per-call path).
     fn collision(&self) -> Option<&CarCollision> {
         None
+    }
+    /// The word at `at` of a collision event or a list head: the held collision state's, else the image's (the per-call
+    /// path).
+    fn held_event_word(&self, at: u32) -> u32 {
+        match self.collision() {
+            Some(c) => c.word(self.entity_lists(), at).unwrap_or_else(|| self.u32(at)),
+            None => self.u32(at),
+        }
     }
     /// The setup pointer (`+0x34`) of the body at `body`: the held car's or wheel's captured one, else the image's.
     fn body_def(&self, body: u32) -> u32 {
@@ -280,12 +293,22 @@ pub struct CoreView<'a> {
     car: Option<&'a CarTyped>,
     defs: Option<&'a DefBlocks>,
     stage: Option<&'a Blocks>,
+    damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, entities: None, collision: None, car: None, defs: None, stage: None }
+        CoreView {
+            mem,
+            core,
+            entities: None,
+            collision: None,
+            car: None,
+            defs: None,
+            stage: None,
+            damage_handler: None,
+        }
     }
 
     /// The store with the step's held definitions.
@@ -313,6 +336,11 @@ impl<'a> CoreView<'a> {
         CoreView { stage, ..self }
     }
 
+    /// The store with the damage handler held too (none: its words on the image).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>) -> Self {
+        CoreView { damage_handler, ..self }
+    }
+
     /// The held stage bytes at `at..at+len` where a block holds them whole.
     #[inline]
     fn stage_slice(&self, at: u32, len: usize) -> Option<&[u8]> {
@@ -333,12 +361,38 @@ impl Raw for CoreView<'_> {
     /// A held stage block's byte where one holds it, else the image's.
     #[inline]
     fn u8(&self, at: u32) -> u8 {
-        self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0])
+        match self.damage_handler.and_then(|h| h.word(at & !3)) {
+            Some(w) => w.to_le_bytes()[(at & 3) as usize],
+            None => self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0]),
+        }
+    }
+
+    #[inline]
+    fn set_u8(&mut self, at: u32, value: u8) {
+        match self.damage_handler.and_then(|h| h.word(at & !3)) {
+            Some(w) => {
+                let mut bytes = w.to_le_bytes();
+                bytes[(at & 3) as usize] = value;
+                self.damage_handler.expect("checked above").set_word(at & !3, u32::from_le_bytes(bytes));
+            }
+            None => self.mem.set_u8(at, value),
+        }
     }
 
     #[inline]
     fn u32(&self, at: u32) -> u32 {
-        self.stage.and_then(|s| s.get(at)).unwrap_or_else(|| self.mem.u32(at))
+        // The damage handler's words are its typed object's (the pose reads some by address here).
+        self.damage_handler
+            .and_then(|h| h.word(at))
+            .or_else(|| self.stage.and_then(|s| s.get(at)))
+            .unwrap_or_else(|| self.mem.u32(at))
+    }
+
+    #[inline]
+    fn set_u32(&mut self, at: u32, value: u32) {
+        if !self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
+            self.mem.set_u32(at, value);
+        }
     }
 
     #[inline]

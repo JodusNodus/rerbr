@@ -126,7 +126,9 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     fn mounted_step_ready(&mut self, body: u32) -> u32 {
         // `E45_M1920` (0x521920).
         self.host.ran_direct();
-        u32::from(crate::physics_core::layout::mounted::flag_is_one(&self.mem, body))
+        u32::from(super::on_car_in(self.host, &mut self.mem, |v| {
+            crate::physics_core::layout::mounted::flag_is_one(v, body)
+        }))
     }
 
     fn mounted_action(&mut self, obj: u32) {
@@ -150,22 +152,6 @@ const BUF: u32 = 0x80;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-
-impl Car<'_> {
-    /// Writes the bytes at `at`.
-    fn put_bytes(&mut self, at: u32, bytes: &[u8]) {
-        for (k, byte) in bytes.iter().enumerate() {
-            self.mem.set_u8(at + k as u32, *byte);
-        }
-    }
-
-    /// Reads `out.len()` bytes at `at` back.
-    fn get_bytes(&self, at: u32, out: &mut [u8]) {
-        for (k, byte) in out.iter_mut().enumerate() {
-            *byte = self.mem.u8(at + k as u32);
-        }
-    }
-}
 
 /// The step holds the car's drive for `Vf6cx`'s callees.
 const HELD: &str = "the car step holds the car's drive";
@@ -192,13 +178,10 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     fn raycast(&mut self, _mem: &mut S, car: u32, out: &mut WallHit) -> u32 {
-        let at = self.scratch + BUF;
-        self.put_bytes(at, &out.to_bytes());
         let manager = self.mem.u32(RAYCAST_MANAGER);
-        let hit = crate::step::collision::raycast_entry_at(self.host, &mut self.mem, manager, car + 0x140, at);
-        let mut bytes = [0u8; 28];
-        self.get_bytes(at, &mut bytes);
-        *out = WallHit::from_bytes(&bytes);
+        let mut words = out.to_words();
+        let hit = crate::step::collision::raycast_entry_at(self.host, &mut self.mem, manager, car + 0x140, &mut words);
+        *out = WallHit::from_words(&words);
         hit
     }
 
@@ -235,7 +218,9 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     fn mounted_step_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
         // `E45_M1920` (0x521920).
         self.host.ran_direct();
-        u32::from(crate::physics_core::layout::mounted::flag_is_one(&self.mem, body))
+        u32::from(super::on_car_in(self.host, &mut self.mem, |v| {
+            crate::physics_core::layout::mounted::flag_is_one(v, body)
+        }))
     }
 
     fn mounted_step(&mut self, _mem: &mut S, body: u32, dt: f32) {
@@ -245,7 +230,9 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     fn mounted_detach_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
         // `E45_M1940` (0x521940).
         self.host.ran_direct();
-        u32::from(crate::physics_core::layout::mounted::flag_is_two(&self.mem, body))
+        u32::from(super::on_car_in(self.host, &mut self.mem, |v| {
+            crate::physics_core::layout::mounted::flag_is_two(v, body)
+        }))
     }
 
     fn mounted_detach_step(&mut self, _mem: &mut S, body: u32) -> u32 {
@@ -284,14 +271,14 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     /// `CTimeKeeper::Record` (0x4a0540) on the keeper with `f8` and the timer: the card's update and the checkpoint
     /// emit, its payload in the brake-wall buffer (free by now).
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
-        let keeper = mem.timer_gap_args().0;
+        let keeper = mem.timer_keeper();
         self.host.ran_direct();
         crate::step::timekeeper::record_in(self.host, &mut self.mem, keeper, f8, timer, self.scratch + BUF);
     }
 
     /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
     fn timekeeper_update(&mut self, mem: &mut S) -> u32 {
-        let keeper = mem.timer_gap_args().0;
+        let keeper = mem.timer_keeper();
         self.host.ran_direct();
         crate::step::timekeeper::update_in(self.host, &mut self.mem, keeper)
     }

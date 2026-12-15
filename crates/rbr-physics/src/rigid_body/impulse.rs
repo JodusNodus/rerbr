@@ -11,10 +11,10 @@ use crate::math::sse;
 /// slip speed, and the slip vector.
 #[derive(Clone, Copy, Debug)]
 pub struct ImpulseArgs {
-    pub point: u32,
+    pub point: Vec4,
     pub vector: Vec4,
     pub ids: [u32; 2],
-    pub materials: u32,
+    pub materials: [u32; 3],
     pub size: f32,
     pub slip_speed: f32,
     pub slip: Vec4,

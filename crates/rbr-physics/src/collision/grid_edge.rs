@@ -2,11 +2,9 @@
 //! and the edge move, generic over the store. The sweeps are `face_sweep` and `edge_pair`; the grid reads are
 //! `CollisionStore`.
 
-use super::cells;
 use super::edge_pair as pair;
 use super::face_sweep::{self, Bounds, Face, FaceGrid};
 use super::grid_copy::{CopyReads, GridCopy};
-use super::layout::grid_hosts::GridOpsHost;
 use super::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
 
@@ -103,42 +101,6 @@ fn edge_hit(start: Vec4, end: Vec3, hit: face_sweep::FaceHit) -> EdgeEdgeHit {
         w: start.w + delta[3] * t,
     };
     EdgeEdgeHit { point, distance: hit.distance, normal: hit.normal, material: hit.material }
-}
-
-/// Copies the source grid into `this` and moves its points through the transform `a` against `b`, rebinding them.
-/// With no source the grid's rays are seeded. Returns `this`. `None` (nothing changed) for no grid with a source,
-/// or a single point.
-pub fn copy_grid<S: CollisionStore>(
-    host: &mut impl GridOpsHost,
-    store: &mut S,
-    this: u32,
-    src: u32,
-    a: u32,
-    b: u32,
-) -> Option<u32> {
-    if src == 0 {
-        if this != 0 {
-            host.ray_seeds(this);
-        }
-        return Some(this);
-    }
-    if this == 0 || store.grid_edge_count(src) == 1 {
-        return None;
-    }
-    store.copy_grid(this, src);
-    if store.grid_edge_count(this) == 0 {
-        return Some(this);
-    }
-    let (points, other) = store.grid_blocks(this);
-    let n = u32::from(store.grid_edge_count(this));
-    host.copy_blocks_one_two(a, points, b, points, n);
-    let n = u32::from(store.grid_edge_count(this));
-    host.copy_blocks_three_four(a, other, b, other, n);
-    let n = u32::from(store.grid_edge_count(this));
-    let (lo, hi) = cells::point_bounds((0..n).map(|k| store.vec4(points + 16 * k)));
-    let half = cells::half_extent(lo, hi, store.grid_half_scale(this));
-    store.store_grid_bounds(this, lo, hi, lo.lerp(hi, 0.5), half);
-    Some(this)
 }
 
 /// Moves each of the grid's points by `vec` on three lanes; lane 3 is kept. Returns the number of points moved.

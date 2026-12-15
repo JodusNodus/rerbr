@@ -1,7 +1,7 @@
 //! The detectors' `Vf04`s, the collide window and pass (`CPhysics::CollideWork`, `Work6a70`) and the penetration
 //! detector's constructor.
 
-use crate::collision::grid_copy::{FramedGrid, GridCopy};
+use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
@@ -9,7 +9,7 @@ use crate::physics_core::layout;
 use crate::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
 use crate::physics_core::layout::detector_hosts::{
     CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost,
-    L2CollHost, L2PenHost, PenCheckHost,
+    L2CollHost, L2Held, L2PenHost, PenCheckHost,
 };
 
 use super::slots::vslot;
@@ -26,31 +26,23 @@ struct Detector<'a> {
     /// The probe kernel's last direct `CBody::VfCC` (`kernel_collect` writes none of the words its fetches read or
     /// write while it walks the cells), `None` elsewhere.
     vf_cc: Option<Option<crate::step::collision::VfCcCorners>>,
-    /// An `E46L2Detector`'s two grids (its `+0x18` and `+0x1c`), the L1 detector's copies of `other`.
-    grids: Option<&'a [GridCopy; 2]>,
+    /// What an `E46L2Detector` holds (its grids and box ends), as the L1 detector that built it made them.
+    held: Option<&'a L2Held>,
 }
 
 /// The detector at `detector` on `node` (its `Vf04`, slot 1), then on `walked`'s children (`CEntity::E43_Walk1F0`,
 /// 0x51a1f0), both entered at `sp`.
-fn visit(
-    host: &dyn Host,
-    mem: &mut Mem,
-    sp: u32,
-    detector: u32,
-    grids: Option<&[GridCopy; 2]>,
-    node: u32,
-    walked: u32,
-) {
+fn visit(host: &dyn Host, mem: &mut Mem, sp: u32, detector: u32, held: Option<&L2Held>, node: u32, walked: u32) {
     let target = vslot(mem, detector, 4);
-    assert!(dispatch_detector_vf04(host, mem, sp, target, detector, grids, node), "unknown detector {target:#x}");
-    crate::step::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(detector, grids));
+    assert!(dispatch_detector_vf04(host, mem, sp, target, detector, held, node), "unknown detector {target:#x}");
+    crate::step::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(detector, held));
 }
 
 impl Detector<'_> {
     /// The calls of the detector entered at `entry`, with `locals` words of locals.
     fn new_at<'a>(host: &'a dyn Host, mem: Mem, entry: u32, locals: u32) -> Detector<'a> {
         let b = layout::detector_frame(entry, locals);
-        Detector { mem, host, b, vf_cc: None, grids: None }
+        Detector { mem, host, b, vf_cc: None, held: None }
     }
 
     /// Slot 0x118: the entity's collision grid, dispatched on its kind (the probes ask each body in their
@@ -87,15 +79,8 @@ impl Detector<'_> {
         self.host.ran_direct();
     }
 
-    /// The pair object at `at`: its two words. Returns `at`.
-    fn pair(&mut self, at: u32, first: u32, second: u32) -> u32 {
-        self.mem.set_u32(at, first);
-        self.mem.set_u32(at + 4, second);
-        at
-    }
-
     /// Slot 0xcc of `entity` with the pair objects at `lo` and `hi`: whether it overlaps their box.
-    fn overlaps_box(&mut self, entity: u32, lo: u32, hi: u32) -> u32 {
+    fn overlaps_box(&mut self, entity: u32, lo: ContactEnd, hi: ContactEnd) -> u32 {
         let mut none = None;
         let last = self.vf_cc.as_mut().unwrap_or(&mut none);
         crate::step::entities::dispatch::overlaps_box(self.host, &mut self.mem, entity, self.b - 0xc, lo, hi, last)
@@ -141,10 +126,10 @@ impl Detector<'_> {
     }
 
     /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the detector at `detector`.
-    fn notify(&mut self, cell: u32, detector: u32, grids: Option<&[GridCopy; 2]>) {
+    fn notify(&mut self, cell: u32, detector: u32, held: Option<&L2Held>) {
         // The port, counted as its run: it enters no call's words, as the in-place call did.
         self.host.ran_direct();
-        crate::step::collision::notify_filtered_at(self.host, &mut self.mem, self.b - 8, cell, detector, grids);
+        crate::step::collision::notify_filtered_at(self.host, &mut self.mem, self.b - 8, cell, detector, held);
     }
 }
 
@@ -195,12 +180,7 @@ impl GiantHost for Detector<'_> {
     }
 
     fn overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32 {
-        let b = self.b;
-        lo.store(&mut self.mem, b + 0x30);
-        hi.store(&mut self.mem, b + 0x20);
-        let hi = self.pair(b + 0x10, b + 0x20, other);
-        let lo = self.pair(b + 0x18, b + 0x30, other);
-        self.overlaps_box(other, lo, hi)
+        self.overlaps_box(other, ContactEnd { point: lo, node: other }, ContactEnd { point: hi, node: other })
     }
 
     fn pair_response(&mut self, owner: u32, other: u32, extra: u32, grid: &GridCopy) -> u32 {
@@ -285,16 +265,11 @@ impl L1CollHost for Detector<'_> {
         self.box_into(entity, self.b + 0x40, self.b + 0x50)
     }
 
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
+    fn build_l2(&mut self, owner: u32, scale: u32, word: u32) {
         let b = self.b;
-        lo.store(&mut self.mem, b + 0x40);
-        hi.store(&mut self.mem, b + 0x50);
-        let identity = crate::entities::layout::identity_root();
         let l2 = b + 0x18;
         self.mem.set_u32(l2, L2_VTABLE);
         self.mem.set_u32(l2 + 4, owner);
-        self.pair(l2 + 8, b + 0x40, identity);
-        self.pair(l2 + 0x10, b + 0x50, identity);
         self.mem.set_u32(l2 + 0x20, scale);
         self.mem.set_u32(l2 + 0x24, word);
     }
@@ -303,14 +278,14 @@ impl L1CollHost for Detector<'_> {
         self.cells_into(lo, hi, [self.b + 0x40, self.b + 0x50, self.b + 0x60])
     }
 
-    fn notify_cell(&mut self, cell: u32, grids: &[GridCopy; 2]) {
-        self.notify(cell, self.b + 0x18, Some(grids));
+    fn notify_cell(&mut self, cell: u32, held: &L2Held) {
+        self.notify(cell, self.b + 0x18, Some(held));
     }
 
-    fn visit_l2(&mut self, node: u32, grids: &[GridCopy; 2]) {
+    fn visit_l2(&mut self, node: u32, held: &L2Held) {
         // `CPhysics::Visit470` enters at `-8`; its calls are two words and its saved registers below.
         let mut mem = self.mem.clone();
-        visit(self.host, &mut mem, self.b - 0x18, self.b + 0x18, Some(grids), node, node);
+        visit(self.host, &mut mem, self.b - 0x18, self.b + 0x18, Some(held), node, node);
     }
 
     fn clear_grids(&mut self) {
@@ -355,13 +330,15 @@ impl L2PenHost for Detector<'_> {
 /// `E46L2Detector::Vf04`'s frame: the detector's grids in `other`'s second frame (`+0x1420`) and in its frame
 /// (`+0x6c0`), `other`'s grid in the owner's second frame (`+0x10`) and in its frame (`+0xd70`) are values.
 impl L2CollHost for Detector<'_> {
-    fn overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
-        self.overlaps_box(other, lo, hi)
+    fn overlaps(&mut self, other: u32) -> u32 {
+        let held = self.held.expect("the L2 detector's box, held by the L1 detector that built it");
+        self.overlaps_box(other, held.lo, held.hi)
     }
 
     fn owner_grids(&mut self, other: u32) -> [GridCopy; 2] {
         let identity = crate::entities::layout::identity_root();
-        let [second_grid, grid] = self.grids.expect("the L2 detector's grids, held by the L1 detector that built it");
+        let [second_grid, grid] =
+            &self.held.expect("the L2 detector's grids, held by the L1 detector that built it").grids;
         let second_frame = self.second_frame_of(other);
         let second = self.carried(second_grid, identity, second_frame);
         let frame = self.frame_of(other);
@@ -415,13 +392,10 @@ impl KernelHost for Detector<'_> {
     }
 
     fn overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
-        let b = self.b;
-        lo.store(&mut self.mem, b + 0x30);
-        hi.store(&mut self.mem, b + 0x40);
         let identity = crate::entities::layout::identity_root();
-        let lo = self.pair(b + 0x28, b + 0x30, identity);
-        let hi = self.pair(b + 0x20, b + 0x40, identity);
-        self.overlaps_box(entity, lo, hi)
+        // The corners' lane w is the stack's (`RESIDUE`).
+        let end = |c: Vec3| ContactEnd { point: c.extend(f32::from_bits(crate::step::RESIDUE)), node: identity };
+        self.overlaps_box(entity, end(lo), end(hi))
     }
 
     fn record(&mut self, entity: u32) -> GridCopy {
@@ -519,15 +493,19 @@ impl CollideHost for Passes<'_> {
         // `E38_004FC500`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
         f64::from(
-            crate::collision::layout::min_contact_time(&mut self.mem, solver)
-                .expect("a released event's slot 0x1c is not CCollisionEvent::Vf1Cx"),
+            crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+                crate::collision::layout::min_contact_time(s, solver)
+            })
+            .expect("a released event's slot 0x1c is not CCollisionEvent::Vf1Cx"),
         )
     }
 
     fn solver_hit_count(&mut self, solver: u32) -> u32 {
         // `E38_004FBCA0`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
-        crate::collision::layout::event_count(&self.mem, solver)
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::layout::event_count(s, solver)
+        })
     }
 
     fn solver_pass(&mut self, solver: u32) {
@@ -579,7 +557,7 @@ pub(crate) fn dispatch_detector_vf04(
     sp: u32,
     target: u32,
     detector: u32,
-    grids: Option<&[GridCopy; 2]>,
+    held: Option<&L2Held>,
     other: u32,
 ) -> bool {
     let entry = || {
@@ -600,7 +578,7 @@ pub(crate) fn dispatch_detector_vf04(
             true
         }
         0x5257e0 => {
-            let mut calls = Detector { grids, ..Detector::new_at(host, mem.clone(), entry(), layout::L2COLL_LOCALS) };
+            let mut calls = Detector { held, ..Detector::new_at(host, mem.clone(), entry(), layout::L2COLL_LOCALS) };
             super::on_core_in(host, mem, |core| layout::l2_collision_detect(core, &mut calls, detector, other));
             true
         }

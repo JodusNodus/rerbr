@@ -612,12 +612,13 @@ pub struct WheelView<'a> {
     defs: Option<&'a Defs>,
     entities: Option<&'a Entities>,
     stage_blocks: Option<&'a crate::store::defs::Blocks>,
+    damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
 
 impl<'a> WheelView<'a> {
     /// The store over `mem` with `wheels` held (none: every wheel on the image).
     pub fn new(mem: &'a mut Mem, wheels: Option<&'a CarWheels>) -> Self {
-        WheelView { mem, wheels, car: None, defs: None, entities: None, stage_blocks: None }
+        WheelView { mem, wheels, car: None, defs: None, entities: None, stage_blocks: None, damage_handler: None }
     }
 
     /// The store with the car's own state held too: the car's words the wheel reads (`WheelStore::car_field`).
@@ -641,6 +642,11 @@ impl<'a> WheelView<'a> {
         WheelView { stage_blocks, ..self }
     }
 
+    /// The store with the damage handler held too (none: its words on the image).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>) -> Self {
+        WheelView { damage_handler, ..self }
+    }
+
     fn held(&self, this: u32) -> Option<&'a RefCell<Wheel>> {
         self.wheels.and_then(|w| w.held(this))
     }
@@ -660,6 +666,51 @@ impl Raw for WheelView<'_> {
     #[inline]
     fn mem_mut(&mut self) -> &mut Mem {
         self.mem
+    }
+    #[inline]
+    fn u32(&self, at: u32) -> u32 {
+        // The damage handler's words are its typed object's (the wheel damage reads).
+        self.damage_handler.and_then(|h| h.word(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+    #[inline]
+    fn set_u32(&mut self, at: u32, value: u32) {
+        if !self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
+            self.mem.set_u32(at, value);
+        }
+    }
+    #[inline]
+    fn f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+    #[inline]
+    fn set_f32(&mut self, at: u32, value: f32) {
+        self.set_u32(at, value.to_bits())
+    }
+    #[inline]
+    fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
+        std::array::from_fn(|k| self.u32(at + 4 * k as u32))
+    }
+    #[inline]
+    fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
+        std::array::from_fn(|k| self.f32(at + 4 * k as u32))
+    }
+    #[inline]
+    fn u8(&self, at: u32) -> u8 {
+        match self.damage_handler.and_then(|h| h.word(at & !3)) {
+            Some(w) => w.to_le_bytes()[(at & 3) as usize],
+            None => self.mem.u8(at),
+        }
+    }
+    #[inline]
+    fn set_u8(&mut self, at: u32, value: u8) {
+        match self.damage_handler.and_then(|h| h.word(at & !3)) {
+            Some(w) => {
+                let mut bytes = w.to_le_bytes();
+                bytes[(at & 3) as usize] = value;
+                self.set_u32(at & !3, u32::from_le_bytes(bytes));
+            }
+            None => self.mem.set_u8(at, value),
+        }
     }
 }
 

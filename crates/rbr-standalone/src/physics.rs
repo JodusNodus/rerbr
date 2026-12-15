@@ -198,15 +198,13 @@ pub fn boot_playback(
     }
     panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
         .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
-    let mut car_boot = boot::car_typed(&boot::read_boot_inputs(playback.runner.image(), &image), race);
-    boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut car_boot);
+    let car_boot = boot::car_typed(&boot::read_boot_inputs(playback.runner.image(), &image), race);
+    let init = boot::ngp_init(&mut playback.runner.image_mut(), &image, car_boot);
     let mem = playback.runner.image();
     let mut entities = image.entities.clone();
     entities.finish_boot(mem);
     let mut typed_collision = image.collision.clone();
     typed_collision.finish_boot(mem, &entities);
-    // The held definitions include NGP's per-car words, which are addressed from its base.
-    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::from_boot(
         mem,
         image.car,
@@ -214,7 +212,7 @@ pub fn boot_playback(
         image.core.clone(),
         typed_collision,
         entities,
-        car_boot,
+        init,
     );
     playback.runner.set_typed(typed);
     Ok((playback, image))

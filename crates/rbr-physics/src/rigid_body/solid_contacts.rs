@@ -72,7 +72,7 @@ pub trait ImpulseTailCalls<S = Mem> {
     /// The body's pose query on `body`: returns the body's pose.
     fn pose(&mut self, store: &mut S, body: u32) -> u32;
     /// Composes `point` with the walker's `matrix`: the composed point.
-    fn compose(&mut self, store: &mut S, sp: u32, point: u32, matrix: u32) -> Vec4;
+    fn compose(&mut self, store: &mut S, sp: u32, point: Vec4, matrix: u32) -> Vec4;
     /// The hook's call with the impulse's words, the pair's word and the composed point (the original's frame
     /// holds it at `out`).
     fn hook(&mut self, store: &mut S, sp: u32, hook: u32, call: HookCall);
