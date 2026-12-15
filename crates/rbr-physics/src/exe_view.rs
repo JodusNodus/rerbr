@@ -19,18 +19,21 @@ thread_local! {
 }
 
 /// Puts `value` at `at` for this thread's reads, a vtable word of a synthetic image (a test's objects, whose classes
-/// the exe has not). A run on the game's image never calls it.
+/// the exe has not; outside `.rdata`). A run on the game's image never calls it.
 pub fn synthetic(at: u32, value: u32) {
+    assert!(!RDATA.contains(&at), "exe view: a synthetic word at {at:#x} would shadow the exe's .rdata");
     SYNTHETIC.with_borrow_mut(|words| words.insert(at, value));
 }
 
-/// The word at `at` in `.rdata`; a word the exe's data does not hold reads as zero, as in the mapped image.
+/// The word at `at` in `.rdata`; a word the exe's data does not hold reads as zero, as in the mapped image. Outside
+/// `.rdata` only a test's [`synthetic`] words read; the game's lookups never touch that overlay.
 pub fn u32(at: u32) -> u32 {
-    if let Some(word) = SYNTHETIC.with_borrow(|words| words.get(&at).copied()) {
-        return word;
+    if RDATA.contains(&at) && at & 3 == 0 {
+        return words()[((at - RDATA.start) / 4) as usize];
     }
-    assert!(RDATA.contains(&at) && at & 3 == 0, "exe view: {at:#x} is not an aligned .rdata word");
-    words()[((at - RDATA.start) / 4) as usize]
+    SYNTHETIC
+        .with_borrow(|words| words.get(&at).copied())
+        .unwrap_or_else(|| panic!("exe view: {at:#x} is not an aligned .rdata word"))
 }
 
 /// The float at `at` in `.rdata`.
