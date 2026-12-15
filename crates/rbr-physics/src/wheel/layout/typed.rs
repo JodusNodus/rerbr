@@ -421,6 +421,15 @@ impl CarWheels {
             .collect()
     }
 
+    /// The blend ops blocks the boot's material copy left in the image, lifted into the held wheels
+    /// (the boot constructors write the image there and may not read owned words back, so the sync
+    /// runs after the construction, on the finished image).
+    pub fn sync_blend_ops(&self, mem: &Mem) {
+        for (at, wheel) in self.wheels.iter().flatten() {
+            wheel.borrow_mut().blend_ops = mem.u32s(at + BLEND_OPS);
+        }
+    }
+
     /// The wheels of the car at `car`, lifted from the image.
     pub fn lift(mem: &Mem, car: u32) -> Self {
         let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);
@@ -496,7 +505,15 @@ impl CarWheels {
         let slots = self.wheels.iter().enumerate().filter_map(|(k, w)| w.as_ref().map(|(at, _)| (k, *at)));
         slots
             .flat_map(|(k, at)| {
-                Wheel::FIELDS.iter().map(move |f| (at + f.at..at + f.at + f.len, format!("wheel{k} {}", f.name)))
+                // The blend ops block is not owned: the boot's material copy writes it to the image
+                // before the typed wheels are built (and the constructors may not read owned words
+                // back), so its image copy stays live for the per-call store the way the VCU scratch
+                // does; the held wheels' typed block (synced from the image at `Typed::from_boot`)
+                // is the step's copy. The frame record still captures it through `image_words`.
+                Wheel::FIELDS
+                    .iter()
+                    .filter(|f| f.name != "blend_ops")
+                    .map(move |f| (at + f.at..at + f.at + f.len, format!("wheel{k} {}", f.name)))
             })
             .collect()
     }
