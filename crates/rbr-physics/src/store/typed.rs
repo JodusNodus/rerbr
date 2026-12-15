@@ -156,7 +156,11 @@ impl Typed {
             let at = self.entities.identity_at();
             retired.push((at..at + 0x10, "identity node".to_string()));
         }
-        retired.push((self.sample_table..self.sample_table + 0x808, "material table".to_string()));
+        // The typed stage's own ranges name the table once it is loaded.
+        let table = self.sample_table..self.sample_table + 0x808;
+        if !retired.iter().any(|(r, _)| *r == table) {
+            retired.push((table, "material table".to_string()));
+        }
         // Wheel 0's transfer slot, held on the drive's typed state outside every table (wheel 1's
         // slot is a terms word, already retired with the state).
         let slot = self.car.drive.image.state - 0x98;
@@ -183,7 +187,11 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         owned.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
-        owned.push((self.sample_table..self.sample_table + 0x808, "material table".to_string()));
+        // The typed stage's own ranges name the table once it is loaded.
+        let table = self.sample_table..self.sample_table + 0x808;
+        if !owned.iter().any(|(r, _)| *r == table) {
+            owned.push((table, "material table".to_string()));
+        }
         owned.extend(self.car.wheels.def_frames_owned());
         owned.extend(self.defs.tyre_scaled_owned());
         owned.extend(self.stage_blocks.watched());

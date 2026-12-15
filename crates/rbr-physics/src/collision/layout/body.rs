@@ -9,7 +9,6 @@ use super::state::{
     StateHost, BODY_SCRATCH_VTABLE, BODY_STATE_VTABLE, REAL_NAME, REAL_VTABLE, STATE_OWNER, STATE_REAL,
 };
 use super::vec_ops::Vec4Pair;
-pub use crate::entities::layout::ROOT_IDENTITY as IDENTITY_WORKER_SLOT;
 pub use crate::physics_core::layout::vtable_target as vtable_slot;
 
 /// CBody's vtable, which CBody::CBody (0x4e3460) stores at the body's first word.

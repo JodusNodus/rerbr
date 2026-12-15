@@ -12,7 +12,6 @@ use rbr_physics::math::vec::Vec3;
 use rbr_physics::mem::Mem;
 
 const IDENTITY_GLOBAL: u32 = 0x007c_bb00;
-const IDENTITY: u32 = 0x0320_0000;
 const DUMMY: u32 = 0x0340_0000;
 const SPAN: u32 = 0x0350_0000;
 const POST: u32 = 0x0351_0000;
@@ -44,8 +43,6 @@ impl DummyCalls for Script {
 /// span and post; the span and post segments start with flag word 1.
 fn dummy_memory() -> Mem {
     let mut mem = shared_mem();
-    block(&mut mem, IDENTITY_GLOBAL, 4);
-    mem.set_u32(IDENTITY_GLOBAL, IDENTITY);
     block(&mut mem, DUMMY, 0x100);
     for (at, v) in [(0x94, 1.0f32), (0x98, 2.0), (0x9c, 3.0), (0xa0, 0.5), (0xa4, 0.25), (0xa8, 0.125)] {
         mem.set_f32(DUMMY + at, v);
@@ -71,7 +68,10 @@ fn dummy_span_test_fetches_both_origins_then_handles_a_hit() {
     let origins = [Vec3 { x: 0.0, y: 2.0, z: 1.0 }, Vec3 { x: 2.0, y: 4.0, z: 3.0 }];
     let mut script = Script { log: vec![], origins };
     layout::dummy_span_test(&mut mem.clone(), DUMMY, A, B, &mut script);
-    assert_eq!(script.log, vec![("Origins", vec![A, B, IDENTITY]), ("Group", vec![GROUP])]);
+    assert_eq!(
+        script.log,
+        vec![("Origins", vec![A, B, rbr_formats::exe_data::u32(IDENTITY_GLOBAL).unwrap()]), ("Group", vec![GROUP])]
+    );
     assert_eq!(mem.u32(SPAN + 0x5c), 9);
     assert_eq!(mem.u32(POST + 0x5c), 9);
 }

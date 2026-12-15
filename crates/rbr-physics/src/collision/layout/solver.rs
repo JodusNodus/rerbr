@@ -4,7 +4,6 @@
 use crate::mem::Mem;
 
 use super::list;
-pub(super) use crate::entities::layout::ROOT_IDENTITY as FRAME_GLOBAL;
 
 // The E38 solver (`CCollisionSolver`, the object at the physics' +0x28 plus 0x10): the event list head at +4 (count at
 // +0xc), the contact rows at +0x20 (0x310 bytes each, count at +0x18) and the offset rows at +0xc430 (0x90 bytes each,

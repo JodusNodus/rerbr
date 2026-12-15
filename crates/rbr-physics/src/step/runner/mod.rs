@@ -361,7 +361,12 @@ impl Runner {
     /// Drops the held typed state without lowering it (the image is about to be written whole: [`Runner::restore`]).
     fn drop_typed(&self) {
         #[cfg(feature = "poison")]
-        self.poisoned.borrow_mut().take();
+        {
+            self.poisoned.borrow_mut().take();
+            // The image is written whole next (a restart's boot image): nothing is retired from it until a typed state
+            // is held again ([`Runner::set_typed`] retires it afresh).
+            self.gate.retire(&[]);
+        }
         self.held.borrow_mut().take();
         self.set_stale(false);
     }

@@ -43,7 +43,7 @@ pub use detach::{
 };
 pub use entity_slots::{overlaps_box, parent_address, penetration_response, zero_hook};
 pub use fence::{build_fence_group, FenceGroupCalls, Fences};
-pub use frames::{construct_entity_frame, ROOT_IDENTITY};
+pub use frames::{construct_entity_frame, identity_root, ROOT_IDENTITY};
 pub use functor::{call_stored, Calls as FunctorCalls, SLOT16_FORWARD};
 pub use hinge_state::{
     angle_tweak, build_hinge_axes, car_speed, limit_object, pivot_frame, position_at, rate_tweak, scaled_vector,

@@ -4,9 +4,9 @@ use super::col_grids::{ColGrid, PHYSICS_GLOBAL};
 use super::entry_box::EntryBox;
 use super::event_pool::{self, EVENT_BODY, EVENT_FLAGS, EVENT_MATERIAL_A, EVENT_MATERIAL_B, EVENT_NEXT, EVENT_PARTNER};
 use super::solver::{
-    BODY_CONTACT_ROW, BODY_CONTACT_ROW_SIZE, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, FRAME_GLOBAL,
-    SOLVER_CONTACT_COUNT, SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS, SOLVER_EVENTS, SOLVER_EVENT_COUNT,
-    SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
+    BODY_CONTACT_ROW, BODY_CONTACT_ROW_SIZE, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_COUNT,
+    SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS, SOLVER_EVENTS, SOLVER_EVENT_COUNT, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW,
+    SOLVER_OFFSET_ROWS,
 };
 use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WALL_MESH};
 use super::{list, sort, take_grid_flags, Body};
@@ -192,7 +192,7 @@ impl CollisionStore for Mem {
     }
 
     fn frame_root(&self) -> u32 {
-        self.u32(FRAME_GLOBAL)
+        crate::entities::layout::identity_root()
     }
 
     fn solver_contact_count(&self, solver: u32) -> u32 {

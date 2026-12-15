@@ -71,8 +71,6 @@ pub const SENTINEL: u32 = 0xfeed_0000;
 /// The words `UpdateSeed` gives `Assist8DF0` after a call for help: 1, 0.5 and 4.0.
 const ASSIST_WORDS: [u32; 3] = [1, 0x3F00_0000, 0x4080_0000];
 
-const FRAME: u32 = crate::car_body::transform::FRAME;
-
 /// An image's playback: every step enters `StepForward` from the image's call slot with its registers, and a step's
 /// control payload is written at the bottom of the image's stack.
 pub struct Playback {
@@ -120,7 +118,7 @@ impl Playback {
         let mem = self.runner.raw.clone();
         let entry = Regs { esp: self.slot, ..self.regs };
         let scratch = (self.slot - 0x100) & !0xf;
-        let (car, frame) = (mem.u32(CAR_PTR), mem.u32(FRAME));
+        let (car, frame) = (mem.u32(CAR_PTR), crate::entities::layout::identity_root());
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
         self.runner.with_frame(STEP_FORWARD, &entry, || {

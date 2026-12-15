@@ -3,7 +3,7 @@
 //! frame global is zero (its assert); the port panics the same way. The order is the original's; the calls are
 //! answered from the original's records.
 
-use super::transform::{FrameCompose, FRAME};
+use super::transform::FrameCompose;
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
 
@@ -26,7 +26,7 @@ pub fn compose_body_into_world<S: CarStore>(
     local: u32,
 ) -> u32 {
     calls.body_compose(mem, car, a, local);
-    let frame = mem.u32(FRAME);
+    let frame = crate::entities::layout::identity_root();
     assert_ne!(frame, 0, "compose_body_into_world: the world frame is unset (the original halts here)");
     let entity = calls.identity(car);
     calls.compose_frames(entity, local, frame, b);

@@ -3,10 +3,9 @@
 
 use crate::car_body::layout::{drive_at, engine_at, scratch_at};
 use crate::mem::Mem;
-use crate::ngp::layout::car_init::Data;
 
 /// NGP's engine-mode word: bit 1 says the init converted the torque knots' speeds from rpm to rad/s.
-const NGP_ENGINE_MODES: u32 = 0x1017_67d4;
+pub const NGP_ENGINE_MODES: u32 = 0x1017_67d4;
 /// The engine definition's torque curve: 16 knots of 0x20 bytes, the speed at +0 and the torque fraction at +0x10.
 const DEF_TORQUE_KNOTS: u32 = 0x2250;
 const DEF_CYLINDER_VOLUME: u32 = 0x2650;
@@ -46,8 +45,9 @@ pub struct EngineFigures {
     pub inertia: f32,
 }
 
-/// The figures of the engine of `car`, with NGP.dll's `.data` at `ngp`.
-pub fn engine_figures(mem: &Mem, car: u32, ngp: Data) -> EngineFigures {
+/// The figures of the engine of `car`.
+/// `modes` is NGP's engine modes word (held by the typed NGP engine once the boot is done, retired from the image).
+pub fn engine_figures(mem: &Mem, car: u32, modes: u32) -> EngineFigures {
     let def = mem.u32(engine_at(car) + 4);
     let drive_def = mem.u32(drive_at(car) + 4);
     let options = mem.u32(SETUP_OPTIONS);
@@ -62,7 +62,7 @@ pub fn engine_figures(mem: &Mem, car: u32, ngp: Data) -> EngineFigures {
     }
     EngineFigures {
         torque_knots,
-        knots_in_rad_s: mem.u32(ngp.at(NGP_ENGINE_MODES)) & 2 != 0,
+        knots_in_rad_s: modes & 2 != 0,
         max_torque: mem.u32(options + OPTIONS_MAX_TORQUE),
         idle_rpm: mem.u32(options + OPTIONS_IDLE_RPM),
         brake_percent: mem.u32(options + OPTIONS_BRAKE_COEFFICIENT),
