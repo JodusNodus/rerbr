@@ -321,7 +321,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   the splash (no PTC1).
 - Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`), adjustable as NGP's with `--ffb-tyres`
   (2026-12-15). It is the sum over the grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s
-  of `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE` (by the stage's surface),
+  of `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE`,
   plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
   launcher's per-car value); the trail is `--ffb-tyres` (default `SUGGESTED_TRAIL`). The wheel-side settings act on
   the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
@@ -343,15 +343,15 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   spec's tyre vertical stiffness (200 kN/m if absent), forward speed from the pose. The mesh's roughness reaches it
   through the load (no separate ground query). Gravel RSF 101 at weight 1, over 10 m/s: mean |texture| 4.3, p90 9.3,
   max 31.5 (the soft limit) against NGP's 4.7, 10.1, 31.2.
-- `FFB_SCALE` (gravel 1.5, tarmac 1.0, snow 1.0), measured 2026-12-15 on the headless autopilot, Fiesta Rally2
-  (S 105), over 10 m/s, our `--trace-speed` ffb column against NGP's `--steer-breakdown` `levers`, through the
-  curve: tarmac RSF 107 (first 2.9 km) torque per g 333 ours against NGP's 316, share of time past 0.95 of full
-  force 13.7 % against 11.0 %, past 0.99 2.9 % against 1.8 %, mean |force| 0.639 against 0.637; RSF 117 mean
-  0.521 against 0.518, past 0.95 1.2 % against 1.6 % (NGP's drive there has no usable lateral acceleration);
-  earlier on 504 359 against 333. Gravel RSF 101 (first 3 km): ours 247 per g against NGP's 369, past 0.95 0.2 %
-  against 8.8 %, mean 0.446 against 0.591 (our loose tyre gives less force); at 1.5 ours is 370 per g, past 0.95
-  10.4 %, past 0.99 0.15 % against 0.40 %, mean 0.539. With the texture on gravel: ours 10.8 % past 0.95 against
-  NGP's 9.2 %. Tarmac stays at 1.0; the per-surface sensitivity setting still trims either.
+- `FFB_SCALE` 1.0, matched on tarmac (2026-12-15, headless autopilot, Fiesta Rally2 S 105, over 10 m/s, our
+  `--trace-speed` ffb column against NGP's `--steer-breakdown` `levers`, through the curve): RSF 107 (first 2.9 km)
+  torque per g 333 ours against NGP's 316, past 0.95 of full force 13.7 % of the time against 11.0 %, past 0.99 2.9 %
+  against 1.8 %, mean |force| 0.639 against 0.637; RSF 117 mean 0.521 against 0.518, past 0.95 1.2 % against 1.6 %
+  (NGP's drive there has no usable lateral acceleration); earlier on 504 359 against 333. Known difference, gravel
+  (RSF 101, first 3 km): ours 247 per g against NGP's 369, past 0.95 0.2 % against 8.8 %, mean 0.446 against 0.591
+  (with the texture 10.8 % against 9.2 % at a scale of 1.5): our loose tyre slides more and its aligning moment and
+  trail shrink, which is real gravel feel, not scaled away; the per-surface sensitivity (`--ffb-sensitivity`, the
+  launcher's per-car values) is the knob for a heavier gravel wheel (about 1.5 times the force).
 - `WheelRead` gained `lateral_force` (N, leftward), `aligning_moment` (N·m, counter-clockwise about
   the ground normal) and `contact_forward_speed` (m/s), all 0 when airborne. `NgpCar` gives zeros
   because the signs of NGP's scratch values are not proved.

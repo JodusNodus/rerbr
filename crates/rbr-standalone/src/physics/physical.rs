@@ -46,15 +46,13 @@ const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
 const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
 /// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `gain` over the
-/// steering factor) by the stage's surface (gravel, tarmac, snow: the sensitivity percentages' order): puts our car's
-/// torque in the units NGP's curve and the car's sensitivity take, so the same settings give about the force NGP's car
-/// gives with `--ffb-tyres` on the same driving. Measured on the headless autopilot drives of the Fiesta Rally2 (S 105),
-/// our torque against NGP's `levers` torque (`--steer-breakdown`) at over 10 m/s, 2026-12-15 (`notes/physical-car.md`
-/// "Force feedback"): tarmac (RSF 107 and 117 over their first 2.9 km, 504 earlier) our mean |force| is 0.639 and
-/// 0.521 against NGP's 0.637 and 0.518, 1.0; gravel (RSF 101, first 3 km) our torque per g of lateral acceleration is
-/// 247 against NGP's 369 (our loose tyre gives less), 1.5, which gives 10.4 % of the time past 0.95 of full force
-/// against NGP's 8.8 %. Snow is not drivable yet: 1.
-pub const FFB_SCALE: [f32; 3] = [1.5, 1.0, 1.0];
+/// steering factor): puts our car's torque in the units NGP's curve and the car's sensitivity take, so the same
+/// settings give about the force NGP's car gives with `--ffb-tyres` on the same driving. Matched on tarmac (Fiesta
+/// Rally2, S 105, headless autopilot over 10 m/s, 2026-12-15, `notes/physical-car.md` "Force feedback"): RSF 107 and 117
+/// mean |force| 0.639 and 0.521 against NGP's 0.637 and 0.518. Gravel is lighter (RSF 101: 247 against 369 per g of
+/// lateral acceleration, past 0.95 of full force 0.2 % against 8.8 % of the time): our loose tyre's own physics, left
+/// as it is; the per-surface sensitivity is the knob for a heavier gravel wheel.
+pub const FFB_SCALE: f32 = 1.0;
 
 /// The chosen car's spec and pack files, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
 /// resolved into the race's `car_pack`) imported pack -> spec, or a `--car-spec` file read as it stands.
@@ -339,7 +337,7 @@ impl Gearing {
 }
 
 /// The force feedback from our car's tyres (decision 9: the only one it has): the mechanical trail (m), the gain on
-/// the column torque (the steering factor times [`FFB_SCALE`] for the surface) and NGP's curve's sensitivity for the car (the boot's
+/// the column torque (the steering factor times [`FFB_SCALE`]) and NGP's curve's sensitivity for the car (the boot's
 /// setup word after `--ffb-sensitivity`, read once).
 #[derive(Clone, Copy, Debug)]
 pub struct Ffb {
@@ -409,7 +407,7 @@ impl Axis {
 impl Ffb {
     /// The force feedback for the car built from `spec` on the booted `runner`'s car: the mechanical `trail` (m,
     /// `--ffb-tyres`), the steering factor (`rack_travel_per_turn` over the steering arm, the car's `SteerRead`
-    /// factor) times [`FFB_SCALE`] for the stage's surface, and the parked NGP car's sensitivity (its setup word, the curve's `S`).
+    /// factor) times [`FFB_SCALE`], and the parked NGP car's sensitivity (its setup word, the curve's `S`).
     pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner, trail: f32) -> Ffb {
         let per_turn = spec.steering.rack_travel_per_turn.unwrap_or(0.0).abs() as f32;
         if per_turn == 0.0 {
@@ -417,8 +415,7 @@ impl Ffb {
         }
         Ffb {
             trail,
-            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM
-                * FFB_SCALE[rbr_physics::step::read::surface_index(runner).min(2) as usize],
+            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM * FFB_SCALE,
             sensitivity: rbr_physics::step::read::ffb_inputs(runner).max_torque,
             axis: Axis::of(spec),
         }
