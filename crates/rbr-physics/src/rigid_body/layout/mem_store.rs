@@ -45,6 +45,11 @@ pub trait SolidWords: Raw {
     fn defs(&self) -> &DefBlocks {
         panic!("a definition read holds its blocks")
     }
+    /// The word at `at` where the collision's held records hold it (an event record, a frame node of a walk).
+    #[inline]
+    fn record_word(&self, _at: u32) -> Option<u32> {
+        None
+    }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.mem().u32(at)

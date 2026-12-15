@@ -67,8 +67,6 @@ fn collide_host(mem: &Mem) -> u32 {
 /// bodyA's flags (+0x60), which `CollideInit` reads between its passes (bit 3: the second pass runs).
 const BODY_FLAGS: u32 = 0x60;
 
-/// The two samples `SampleA`/`SampleB` write into a collision event (`CCollisionEvent`, +0xa4 and +0xa8).
-
 /// `CollideInit`'s frame: `s` is esp after the prologue (`push ebp`, `and esp, -0x10`, the exception record, 0x848
 /// bytes of locals and three saved registers). The offsets are the asm's `esp`-relative ones; only the placements
 /// the calls take are kept.

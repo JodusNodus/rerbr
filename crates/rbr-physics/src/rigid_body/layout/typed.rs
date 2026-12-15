@@ -457,10 +457,12 @@ impl SolidWords for SolidView<'_> {
     }
 
     #[inline]
+    fn record_word(&self, at: u32) -> Option<u32> {
+        self.collision.and_then(|c| c.word(Some(self.entities), at))
+    }
+
+    #[inline]
     fn word(&self, at: u32) -> u32 {
-        if let Some(word) = self.collision.and_then(|c| c.word(Some(self.entities), at)) {
-            return word;
-        }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {

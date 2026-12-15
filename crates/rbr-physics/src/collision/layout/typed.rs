@@ -681,7 +681,7 @@ impl CarCollision {
     /// The index of a list word at `at` among the solver's four (0 to 3) and the pool's four (4 to 7).
     fn list_word(&self, at: u32) -> Option<usize> {
         let solver = self.image.solver + SOLVER_EVENTS;
-        if self.image.solver != 0 && (solver..solver + 16).contains(&at) && at % 4 == 0 {
+        if self.image.solver != 0 && (solver..solver + 16).contains(&at) && at.is_multiple_of(4) {
             return Some(((at - solver) / 4) as usize);
         }
         (self.image.solver != 0 && (POOL_WORDS_AT..POOL_WORDS_AT + 16).contains(&at))

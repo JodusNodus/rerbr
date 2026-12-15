@@ -14,7 +14,6 @@ use crate::rigid_body::layout::{SolidWords, POSITION, START_ORIENTATION, START_P
 use crate::rigid_body::rows::RowKind;
 use crate::rigid_body::solid_rows::row_map;
 use crate::rigid_body::store::RigidStore;
-use crate::store::Raw;
 
 /// `CEntityFrame::Vf04..Vf14` (hooks One to Five) and `CEntityOldFrame::Vf04..Vf10` (One to Four).
 const FRAME_HOOKS: [u32; 5] = [0x519530, 0x519560, 0x519590, 0x5195c0, 0x5195f0];
@@ -73,8 +72,13 @@ fn pose_read(kind: RowKind) -> [Range<u32>; 2] {
 /// not listed above, for a body whose pose words its loop reads `out` reaches (the loop would read the rows it stored),
 /// and for a car body's scatter with its gate set (it calls the body's slot 0). The frame's and vtables' words are the
 /// image's, the owner's pose `store`'s; the car body's gate and base are the image's, as its binding reads them.
-fn vtable_of<S: Raw>(store: &S, object: u32, slot: u32) -> u32 {
-    store.u32(store.u32(object) + slot)
+/// The word at `at`: a held record's (an event is a frame node), else the image's.
+fn node_word<S: RigidStore + SolidWords>(store: &S, at: u32) -> u32 {
+    store.record_word(at).unwrap_or_else(|| store.mem().u32(at))
+}
+
+fn vtable_of<S: RigidStore + SolidWords>(store: &S, object: u32, slot: u32) -> u32 {
+    store.mem().u32(node_word(store, object) + slot)
 }
 
 pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: &Range<u32>) -> Option<Passage> {
@@ -89,9 +93,9 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
         return None;
     }
     let frame = EntityFrame {
-        parent: store.u32(at + FRAME_PARENT),
-        depth: store.u32(at + FRAME_DEPTH),
-        owner: store.u32(at + FRAME_OWNER),
+        parent: node_word(store, at + FRAME_PARENT),
+        depth: node_word(store, at + FRAME_DEPTH),
+        owner: node_word(store, at + FRAME_OWNER),
     };
     if frame.depth == 0 {
         return Some(Passage::Unchanged);

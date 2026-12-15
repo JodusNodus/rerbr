@@ -17,7 +17,7 @@ use crate::entities::layout::{self, GRID_FIRST_BOXES, GRID_SECOND_BOXES};
 use crate::entities::store::EntityStore;
 use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
-use crate::rigid_body::layout::{SolidView, Vec4};
+use crate::rigid_body::layout::{SolidView, SolidWords, Vec4};
 use crate::rigid_body::store::RigidStore;
 use crate::store::Raw;
 
@@ -198,7 +198,10 @@ impl Frames for HeldFrames<'_> {
         let out = self.out.clone();
         let passage = layout::passage(&self.view(), at, hook, &out);
         if matches!(passage, Some(Passage::Body(_))) {
-            let owner = self.view().u32(at + layout::store_mem::FRAME_OWNER);
+            let view = self.view();
+            let owner = view
+                .record_word(at + layout::store_mem::FRAME_OWNER)
+                .unwrap_or_else(|| view.mem().u32(at + layout::store_mem::FRAME_OWNER));
             self.on_held |= self.held(owner + crate::rigid_body::layout::POSITION);
         }
         passage
