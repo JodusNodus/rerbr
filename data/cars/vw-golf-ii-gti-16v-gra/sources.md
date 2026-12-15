@@ -2,7 +2,7 @@
 
 Built only from public sources held in the reference library (`~/rerbr-dev/references/vehicle/sources/`, not in git); source folders are named by slug. No other game's, NGP's or simulator's values were used. Grades: **M** official document or measurement; **D** derived by a stated rule or taken from a secondary digest of official data (evidence column says which); **G** guess with the reasoning. Evidence class: official (homologation form, FIA regulation), secondary (a digest or data site of a road car), weak (a forum post, a dealer page, another car's measurement), none.
 
-Counts of table rows (a row can cover several values): M 11, D 23, G 24.
+Counts of table rows (a row can cover several values): M 11, D 26, G 27.
 
 The car is in a ground-origin frame (x forward from the rear axle, y left, z up, z = 0 the ground with the car at static ride); `cg` and the hubs are at the static ride, the init pose hangs lower by the stop-gap rule below. The spec's `provenance` map holds the same grades coarsely (`published`, `derived`, `guess`).
 
@@ -63,7 +63,14 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | axle_geometry.rear.beam_torsional_stiffness | 20000.0 | N m/rad | the earlier rear roll guess (K_phi rear 20 kN m/rad, now carried by the beam); beams alone measure 30.6 kN m/rad on a Rally4 (peugeot-sport-2021-208-rally4-user-guide via the evidence note, anti-roll bar row), a road Golf's is softer | G | weak | gravel's earlier 8 kN m/rad guess is gone: a beam does not change with the surface |
 | axle_geometry.rear.beam_shear_centre | [0.10, 0.0, 0.22] | m, ground-origin frame | beam 0.10 m ahead of the wheel centres, shear centre 45 mm below their height (0.2646 m): an open V section's shear centre lies below its centroid (Heissing and Ersoy, Chassis Handbook; Milliken, RCVD ch. 19); the figures are a guess and set the roll steer (0.26 deg of axle yaw for 60 mm of travel difference) | G | none |  |
 | suspension.[rear].lower_arm_pivot / lower_arm_axis | [0.42, +-0.37, 0.27] / [0, 1, 0] | m | trailing-arm bushes 0.42 m ahead of the wheel centre, 0.37 m off the centre line, 5 mm above the hub; the bush axes' plan-view angle is not modelled (the arms turn about the line through the two bushes) | G | none |  |
-| axles.*.static_camber_deg | [-1.0, -1.0] | deg | guess (tarmac); gravel -0.5 | G | none |  |
+| axles.front.static_camber_deg tarmac / gravel | -2.0 / -1.25 | deg | tarmac: autotecnica-2024-clio-rally4-tecnica (Rally4 tarmac front -2.0 deg), well beyond the Golf road car's -0.67 deg (vw-golf-ii-16v-alignment-forum-digest, -40' +-20'); gravel: the middle of -1.0 to -1.5 deg (focusrs-forum-rally-alignment-specs; ford-rs-escort-rally-preparation-manual 4.7 "ideal" -1 deg 30') | D / G | weak | class practice, no Golf Group A sheet found; gravel a range middle |
+| axles.rear.static_camber_deg tarmac / gravel | -1.5 / -0.8 | deg | tarmac: between the Golf factory rear -1 deg 40' (-1.67, not adjustable on the beam; vw-golf-ii-16v-alignment-forum-digest) and the Clio Rally4 -1.3 (autotecnica-2024-clio-rally4-tecnica); gravel: between 0 (focusrs-forum-rally-alignment-specs, rear "near 0") and the factory -1.67 | D / G | weak | |
+| axles.front.static_toe_deg tarmac / gravel | 0.0 / +0.07 | deg per wheel, toe-in positive | tarmac: Golf factory total toe 0 +-10' (vw-golf-ii-16v-alignment-forum-digest) and Clio Rally4 "neutral" front; gravel: Escort rally manual 4.7 gives 1/8 in total toe-in forest, 1/16-0 tarmac (ford-rs-escort-rally-preparation-manual), taken as the middle 1/16 in = 1.6 mm over the 0.66 m gravel tyre = 0.139 deg total | D / G | weak | the Focus RS forum poster runs front toe-out on gravel: practice differs |
+| axles.rear.static_toe_deg | +0.10 | deg per wheel, toe-in | Golf factory +25' +-15' total (+0.21 deg per wheel; a Corrado-thread figure for the same beam axle, vw-golf-ii-16v-alignment-forum-digest) and Clio Rally4 rear +0.05 deg (autotecnica-2024-clio-rally4-tecnica): between them | D | weak | the same on both surfaces; on top of the beam arc's own small init toe |
+| axle_geometry.front.caster | 1.5 | deg (0.0262 rad) | Golf factory 1 deg 30' +-30' (vw-golf-ii-16v-alignment-forum-digest; one post says 1 deg 50'); rally practice runs more (Escort rally manual 3 deg) but this car's top mounts are not known adjustable | D | weak | |
+| axle_geometry.front.kingpin_inclination | 12.0 | deg (0.2094 rad) | no Golf figure found; the middle of the 9-15 deg range of road and rally strut fronts (notes/vehicle-dynamics-evidence.md, front axle geometry row) | G | weak | |
+| axle_geometry.front.scrub_radius | 0.0 | m | no Golf figure found; modern front-drive cars sit near zero (evidence note: FF MacPherson CAD -7.7 mm) | G | none | |
+| tyre pressures, ride height | not in the spec | | no manufacturer figure found for a Group A Golf or a comparable car (the Rally4 user guide gives ride-height adjustment steps only; the Clio Rally4 article 115/220 mm without a measuring point); the spec has no pressure field (tyre `vertical_stiffness` is at the working pressure), ride height is the stop gaps above (Escort manual: forest ride 6 1/4 in against tarmac 5 1/4 in, 25 mm lower on tarmac, supports the 30 mm tarmac/gravel difference of the gaps) | G | weak | |
 
 ## Crew and fuel (running mass, CG, inertia)
 
@@ -79,6 +86,7 @@ Empty car: 960 kg, CG (1.5345, 0, 0.47) m, inertia [290.5, 1176.6, 1275.9] kg m2
 - `fia-1986-homologation-a5295-golf-gti-16v` (official; base form and 19 extensions in one 67-page scan, OCR partly garbled): wheelbase, displacement, gear sets, final drive 66:18, steering ratio 20.8:1, rim 355.6 mm, base brakes, brake options, strut and rear beam kinds. The form lists no weight, power or track.
 - `fia-1987-appendix-j-yearbook` (official): Art. 255 minimum weight 880 kg for 1.6-2.0 L. The spec uses 960 kg (see below).
 - `techracingcars-vw-golf-mk2-gti-16v-group-a` (secondary digest of the form plus unreferenced figures): tracks, weight and distribution, Group A power and torque points, steering turns, tyres, diff kind, front ARB range.
+- `vw-golf-ii-16v-alignment-forum-digest`, `autotecnica-2024-clio-rally4-tecnica`, `focusrs-forum-rally-alignment-specs`, `ford-rs-escort-rally-preparation-manual` (4.7), `peugeot-sport-2021-208-rally4-user-guide` (8.8: adjustment steps only, no absolute values): alignment figures (weak: forum digests of workshop data, one magazine article, a period manual).
 - `autodata-vw-golf-ii-gti-16v-139hp` (secondary, road car): Cd 0.34, dimensions, turning circle, road power and torque.
 - `ihle-motorsport-vw-golf-gti-16v-group-a`, `rallye-magazin-forum-golf-2-gti-16v-technik` (weak): a dealer's Group A car, a forum post quoting a maker's spring guideline.
 - `fia-1987-homologation-a5327-bmw-m3-e30` (stored for later, scan without text layer), `commonroad-vehicle-models-3-0-2-parameters` (BSD; Ford Escort, BMW 320i, VW Vanagon DOT-based sets; the BMW 320i's generation is not stated, its 4.508 m length is not an E30's; not used for any Golf value).
@@ -86,13 +94,13 @@ Empty car: 960 kg, CG (1.5345, 0, 0.47) m, inertia [290.5, 1176.6, 1275.9] kg m2
 
 ## What the physical car makes of this spec
 
-- Front: a strut, but the core gives no hardpoints (no source found: no lower-arm pivot, top mount, rack end), so `build.rs` falls to its straight kinematic table (hub, spin axis and motion ratio at init, steering arm from rack travel over the lock); the front strut's camber gain, caster and scrub are not modelled for this car.
+- Front: a strut, but the core gives no hardpoints (no source found: no lower-arm pivot, top mount, rack end), so `build.rs` falls to its straight kinematic table (hub, spin axis and motion ratio at init, steering arm from rack travel over the lock); the front strut's caster, kingpin inclination and scrub radius come from the published figures above (`axle_geometry.front.*`, read by the straight table: the steering axis, mechanical trail `R tan(caster)` and the camber change with steer follow them; camber change with travel is not modelled), and the axles' static toe turns the spin axes (`axles.*.static_toe_deg`).
 - Rear: a twist-beam axle (`SuspensionKind::TwistBeam`, `Kinematics::twist_beam`, `notes/physical-car.md` "Twist-beam axle"): each trailing arm turns about the line through the two bushes (the wheel centre on an arc, the spin axis turning with it), parallel bump twists nothing, roll twists the beam by the travel difference: its torsional stiffness is a bar at the wheels (`K_t / track^2 x MR^2`) and the shear-centre line's place against the wheel centres yaws the axle (roll steer).
 
 ## Spec fields missing (not added)
 
 - The twist beam's bush angles in plan and its camber change in single-wheel bump (the arms turn about one axis through the bushes).
-- Strut hardpoints as a published-figure mode (caster, KPI, scrub radius as plain numbers when no hardpoints are known): `AxleGeometry` has the fields but `build.rs` does not read them.
+- Tyre pressures and a ride-height field (see the table row); strut hardpoints themselves (the published-figure mode below is what stands in).
 - A rack ratio with road-wheel angle for the straight table is derived from `road_wheel_lock_rad`; the two sources disagree (ratio gives 0.49 rad mean, the turning circle 0.6-0.7).
 - Per-corner brake `piston_area` semantics (clamp area per pad side vs total): the spec states `brakes.total_torque` and `front_share` instead.
 - Brake pad friction and line pressure at spec level are used only through `max_torque()`; no field for the master-cylinder balance bar.

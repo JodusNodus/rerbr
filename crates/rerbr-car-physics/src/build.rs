@@ -6,10 +6,10 @@ use crate::aero::Aero;
 use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
-use crate::kinematics::{BeamPoints, Kinematics, StrutPoints};
+use crate::kinematics::{BeamPoints, Kinematics, SteerAxis, StrutPoints};
 use crate::suspension::Corner;
 use crate::BuildOptions;
-use glam::{DVec3, Vec3};
+use glam::{DQuat, DVec3, Vec3};
 use rbr_car_spec::car::Car as SpecCar;
 
 fn plain(v: Option<f64>, default: f32) -> f32 {
@@ -108,7 +108,12 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // to the wheel (`motion_ratio_at_init`), which for an NGP pack is the linkage's own (the centre's rise per
         // metre of strut travel, within the derivation's 10 mm difference) and for AC's rates at the wheel is 1.
         let stated = spec.suspension[i].motion_ratio_at_init.filter(|r| *r > 0.2 && *r < 3.0);
-        let beam = beam_points(spec, i, centre, spin).and_then(|p| {
+        // The axle's static toe (per wheel, toe-in positive) on the spin axis, over the toe the pose already has: for
+        // the tables with no strut hardpoints (twist-beam and straight); a strut's linkage closes on its own pose.
+        let toe_in = spec.axles[i / 2].static_toe_deg.map_or(0.0, |t| t.to_radians() - pose.toe);
+        let spin_toed =
+            if toe_in == 0.0 { spin } else { DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin };
+        let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
             let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
             let Some(ratio) = stated else { return Some(kin) };
             let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
@@ -128,12 +133,13 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             .unwrap_or_else(|| {
                 Kinematics::straight(
                     centre.as_vec3(),
-                    spin.as_vec3(),
+                    spin_toed.as_vec3(),
                     motion_ratio,
                     q_range,
                     rack_full,
                     steering_arm,
                     front,
+                    steer_axis(spec),
                 )
             });
         // The core's rates are along the element; a fallback is stated at the wheel, so it takes the element's rate
@@ -235,6 +241,22 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         handbrake_rear,
         engine_model,
     ))
+}
+
+/// Whether corner `i` is a left wheel (`[LF, RF, LR, RR]`).
+fn is_left(i: usize) -> bool {
+    i.is_multiple_of(2)
+}
+
+/// The front axle's published steering-axis figures (caster, kingpin inclination, scrub radius), where the core states
+/// any; the ones it leaves out are zero. For a strut with no hardpoints, whose table is the straight one.
+fn steer_axis(spec: &SpecCar) -> Option<SteerAxis> {
+    let g = &spec.axle_geometry[0];
+    (g.caster.is_some() || g.kingpin_inclination.is_some() || g.scrub_radius.is_some()).then(|| SteerAxis {
+        caster: g.caster.unwrap_or(0.0),
+        kingpin: g.kingpin_inclination.unwrap_or(0.0),
+        scrub: g.scrub_radius.unwrap_or(0.0),
+    })
 }
 
 /// A strut corner's points from the core, where it states them all: the body's (lower arm, the chosen top mount, the

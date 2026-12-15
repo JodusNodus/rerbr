@@ -1157,9 +1157,11 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
         }
     }
     // An axle kept from the baseline is rested at the default strut travel: the axle inclination that gives the
-    // core's static camber there; the spring's free length is then set for the car's load and rate.
-    // `(travel, inclination, wheel rise per travel)` per wheel.
-    let mut kept: [Option<(f64, f64, f64)>; 4] = [None; 4];
+    // core's static camber there (and the steering rod's length that gives its static toe, where it states one); the
+    // spring's free length is then set for the car's load and rate.
+    // `(travel, inclination, wheel rise per travel, steering rod length)` per wheel.
+    type Rest = (f64, f64, f64, Option<f64>);
+    let mut kept: [Option<Rest>; 4] = [None; 4];
     if axles.iter().any(Option::is_none) {
         let (tarmac, setup, opts) =
             (pack.lsp("tarmac.lsp")?, pack.lsp("setups/d_tarmac.lsp")?, pack.lsp("r_tarmac.lsp")?);
@@ -1169,21 +1171,41 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 continue;
             }
             let name = ["front", "rear"][axle];
-            let solved = (|| -> Result<(f64, f64, f64), String> {
+            let solved = (|| -> Result<Rest, String> {
                 let target = car.axles[axle].static_camber_deg.ok_or("no static camber in the core")?;
                 let mut g = from_pack(&tarmac, &setup, &opts, i)?;
                 let t = params.static_travel;
                 let mut a = g.wheel_axis_inclination;
-                for _ in 0..6 {
+                // The static toe (per wheel, toe-in positive; the pose's is toe-out) is the steering rod's length:
+                // a secant step on it beside the camber's on the inclination.
+                let toe_out = car.axles[axle].static_toe_deg.map(|t| -t);
+                for _ in 0..8 {
                     g.wheel_axis_inclination = a;
                     a -= (target - pose(&g, t, 0.0).camber_deg()).to_radians();
+                    if let Some(want) = toe_out {
+                        let at = |g: &WheelGeometry| pose(g, t, 0.0).toe_out_deg();
+                        let slope = {
+                            let h = 1e-4;
+                            let (mut up, mut down) = (g.clone(), g.clone());
+                            up.steering_rod_length += h;
+                            down.steering_rod_length -= h;
+                            (at(&up) - at(&down)) / (2.0 * h)
+                        };
+                        if slope.abs() < 1.0 {
+                            return Err("the steering rod's length does not move the toe".into());
+                        }
+                        g.steering_rod_length -= (at(&g) - want) / slope;
+                    }
                 }
                 g.wheel_axis_inclination = a;
-                if (pose(&g, t, 0.0).camber_deg() - target).abs() > 0.05 || (a - g.wheel_axis_inclination).abs() > 1.0 {
-                    return Err("the camber does not settle on the baseline's linkage".into());
+                if (pose(&g, t, 0.0).camber_deg() - target).abs() > 0.05
+                    || (a - g.wheel_axis_inclination).abs() > 1.0
+                    || toe_out.is_some_and(|want| (pose(&g, t, 0.0).toe_out_deg() - want).abs() > 0.01)
+                {
+                    return Err("the camber and toe do not settle on the baseline's linkage".into());
                 }
                 let dz = (pose(&g, t + 1e-4, 0.0).wheel_centre[2] - pose(&g, t - 1e-4, 0.0).wheel_centre[2]) / 2e-4;
-                Ok((t, a, dz))
+                Ok((t, a, dz, toe_out.map(|_| g.steering_rod_length)))
             })();
             match solved {
                 Ok(k) => {
@@ -1210,6 +1232,9 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 let (travel, inclination) =
                     rest.map_or((params.static_travel, g.wheel_axis_inclination), |k| (k.0, k.1));
                 g.wheel_axis_inclination = inclination;
+                if let Some(rod) = rest.and_then(|k| k.3) {
+                    g.steering_rod_length = rod;
+                }
                 pose(&g, travel, 0.0).wheel_centre
             }
         })
@@ -1457,10 +1482,13 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
             Ok(())
         })?;
 
+        // The solved rod lengths (a core with a static toe); else the baseline's, each surface's own.
         let kept_rods: [Option<f64>; 4] = {
             let setup = pack.lsp(&format!("setups/d_{s}.lsp"))?;
             std::array::from_fn(|i| {
-                kept[i].and_then(|_| setup.get(&[WHEELS[i].1], "SteeringRodLength").ok()?.trim().parse().ok())
+                kept[i].and_then(|k| {
+                    k.3.or_else(|| setup.get(&[WHEELS[i].1], "SteeringRodLength").ok()?.trim().parse().ok())
+                })
             })
         };
         // The reference's final drive and drop gear slots, the setup's ids; the gears may push them up.
@@ -1518,7 +1546,7 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     e.num(&[option], "SteeringRodMax", g.steering_rod_length + 0.01)?;
                     e.num(&[option], "WheelAxisInclMin", g.wheel_axis_inclination - 0.15)?;
                     e.num(&[option], "WheelAxisInclMax", g.wheel_axis_inclination + 0.15)?;
-                } else if let (Some((_, incl, _)), Some(rod)) = (kept[i], kept_rods[i]) {
+                } else if let (Some((_, incl, _, _)), Some(rod)) = (kept[i], kept_rods[i]) {
                     // The physics holds the setup's values to these ranges.
                     e.num_ref(&[option], "SteeringRodMin", rod - 0.01)?;
                     e.num_ref(&[option], "SteeringRodMax", rod + 0.01)?;
@@ -1646,13 +1674,16 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     e.num(&[setup], "WheelAxisInclination", g.wheel_axis_inclination)?;
                 } else if kept[i].is_none() {
                     continue;
-                } else if let Some((travel, incl, dz)) = kept[i] {
+                } else if let Some((travel, incl, dz, rod)) = kept[i] {
                     let share = if front { front_weight } else { 1.0 - front_weight };
                     let force = mass * 9.81 * share / 2.0 / -dz;
                     let helper_min = e.get_f64(&[damper], "HelperSpringMinLength")?;
                     // An axle kept from the reference: its linkage, so its inclination and spring length are NGP-only.
                     e.num_ref(&[damper], "SpringLength", spring_free_length(force, spring, travel, helper_min))?;
                     e.num_ref(&[setup], "WheelAxisInclination", incl)?;
+                    if let Some(rod) = rod {
+                        e.num_ref(&[setup], "SteeringRodLength", rod)?;
+                    }
                 }
                 e.num(&[damper], "SpringStiffness", spring)?;
                 if let Some(d) = car.corners[i].bump_damping {
