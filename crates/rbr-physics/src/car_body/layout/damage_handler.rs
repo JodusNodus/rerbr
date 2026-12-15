@@ -87,9 +87,10 @@ pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u3
 /// The calls the impact path (`Slot1`, `ApplyFunctors`, `EngineGate`, `RingStore`) makes out of the handler.
 pub trait DamageHitCalls {
     /// A functor entry's function: thiscall on `this` with the four stack words (`ret 0x10`); returns its eax.
-    fn functor(&mut self, function: u32, this: u32, args: [u32; 4]) -> u32;
-    /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on `dst`.
-    fn copy_vec4(&mut self, dst: u32, value: Vec4);
+    /// Runs on the caller's store (the handler's words are its typed object's there).
+    fn functor<S: CarStore>(&mut self, mem: &mut S, function: u32, this: u32, args: [u32; 4]) -> u32;
+    /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on `dst`, on the caller's store.
+    fn copy_vec4<S: CarStore>(&mut self, mem: &mut S, dst: u32, value: Vec4);
     /// `CSigCarDamage`'s emit: the hit block's words (`HIT`, 0x40 bytes) as a value.
     fn emit_damage(&mut self, payload: [u32; DAMAGE_PAYLOAD_WORDS]);
     /// `CSigEngineFire`'s emit (its 1.0 argument is not read by any listener).
@@ -211,7 +212,7 @@ pub fn apply_functors<S: CarStore>(
             mem.u32(entry + 0x18),
         ];
         let this = handler.wrapping_add(mem.u32(entry + 4));
-        let result = calls.functor(mem.u32(entry), this, args);
+        let result = calls.functor(mem, mem.u32(entry), this, args);
         if result != 0 && damage::functor_keeps(mem.f32(entry + 0x14), *best) {
             mem.set_u32(handler + HIT, result);
             mem.set_u32(handler + HIT_TAG, mem.u32(entry + 0x18));
@@ -318,8 +319,8 @@ pub fn apply_impact<S: CarStore>(
         mem.set_u32(handler + HIT_STATE, 2);
         mem.set_u32(handler + HIT_WORD, a5);
         mem.set_u32(handler + HIT_INNER, a3);
-        calls.copy_vec4(handler + HIT_VEC_A, src_a);
-        calls.copy_vec4(handler + HIT_VEC_B, src_b);
+        calls.copy_vec4(mem, handler + HIT_VEC_A, src_a);
+        calls.copy_vec4(mem, handler + HIT_VEC_B, src_b);
         mem.set_u32(handler + HIT_FLOATS, handler + DAMAGE_FLOATS);
         let payload = std::array::from_fn(|k| mem.u32(handler + HIT + 4 * k as u32));
         calls.emit_damage(payload);

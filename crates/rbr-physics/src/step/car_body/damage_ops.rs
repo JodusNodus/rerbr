@@ -32,7 +32,6 @@ impl layout::ImpactCalls for ImpactHost<'_> {
 /// image, each counted as a run; the emits go through the host as typed events with their payloads as values.
 struct DamageHit<'a> {
     host: &'a dyn Host,
-    mem: Mem,
 }
 
 /// A damage functor of the handler: `this` and the four words of its call (`(a, b, c, tag)` or `(a, b, tag)`),
@@ -138,28 +137,28 @@ fn functor_at(function: u32) -> Option<Functor> {
 }
 
 /// `E36DamageOps::RingStore` (0x4ef5f0): the speech functor.
-fn ring_store_at(host: &dyn Host, mem: &mut Mem, this: u32, args: [u32; 4]) -> u32 {
+fn ring_store_at<S: CarStore>(host: &dyn Host, mem: &mut S, this: u32, args: [u32; 4]) -> u32 {
     host.ran_direct();
-    let mut hit = DamageHit { host, mem: mem.clone() };
-    super::on_car_in(host, mem, |m| layout::ring_store(&mut hit, m, this, args))
+    let mut hit = DamageHit { host };
+    layout::ring_store(&mut hit, mem, this, args)
 }
 
 impl layout::DamageHitCalls for DamageHit<'_> {
-    fn functor(&mut self, function: u32, this: u32, args: [u32; 4]) -> u32 {
+    fn functor<S: CarStore>(&mut self, mem: &mut S, function: u32, this: u32, args: [u32; 4]) -> u32 {
         match functor_at(function) {
-            Some(Functor::Speech) => ring_store_at(self.host, &mut self.mem, this, args),
+            Some(Functor::Speech) => ring_store_at(self.host, mem, this, args),
             Some(kind) => {
                 self.host.ran_direct();
-                super::on_car_in(self.host, &mut self.mem, |m| kind.run(m, this, args))
+                kind.run(mem, this, args)
             }
             None => self.host.call_at(0, function, this, &args).eax,
         }
     }
 
-    fn copy_vec4(&mut self, dst: u32, value: Vec4) {
+    fn copy_vec4<S: CarStore>(&mut self, mem: &mut S, dst: u32, value: Vec4) {
         // `E01Vec4::CopyFrom`, counted as its run: the value is the source's row.
         self.host.ran_direct();
-        crate::step::entities::store_row(self.host, &mut self.mem, dst, value);
+        value.store(mem, dst);
     }
 
     fn emit_damage(&mut self, words: [u32; layout::DAMAGE_PAYLOAD_WORDS]) {
@@ -187,7 +186,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
 pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, handler: u32, impact: layout::Impact) -> u32 {
     host.ran_direct();
     let tuning = damage_tuning(host, mem);
-    let mut hit = DamageHit { host, mem: mem.clone() };
+    let mut hit = DamageHit { host };
     super::on_car_in(host, mem, |m| layout::apply_impact(&mut hit, m, handler, impact, tuning))
 }
 
