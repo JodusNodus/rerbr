@@ -555,14 +555,8 @@ impl layout::StepCalls for Step<'_> {
         let vec4 = |v: Vec4| [v.x.to_bits(), v.y.to_bits(), v.z.to_bits(), v.w.to_bits()];
         let index = self.host.typed().car.wheels.pointers_of(this).expect("a wheel of the car").index;
         put(0x00, &[index]);
-        if let Some(b) = &self.particle_block {
-            put(0x10, &vec4(b.edge_a));
-            put(0x20, &vec4(b.edge_b));
-            put(0x50, &vec4(b.motion));
-            put(0x80, &[b.mark_a.to_bits(), b.mark_b.to_bits(), b.soil_flow.to_bits(), b.sink_depth_bits]);
-            put(0x90, &[b.slip_phase_bits]);
-            put(0x98, &[b.slip_area.to_bits()]);
-            put(0xac, &[b.valid]);
+        for (at, word) in self.particle_block.iter().flat_map(|b| b.words()) {
+            put(at as usize, &[word]);
         }
         put(0x40, &vec4(normal));
         let tags = super::read_wheel(self.host, &self.mem, this, wheel_slot::last_tags);
