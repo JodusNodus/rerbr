@@ -4,28 +4,63 @@
 # it was started from (systemd-oomd kills a whole scope: a check started from a tmux pane takes the pane's session
 # with it). Several worktrees' runs queue on one lock (/tmp/rerbr-heavy.lock) rather than add up.
 #   scripts/heavy.sh COMMAND [ARGS...]
+#   scripts/heavy.sh --status    the run holding the lock and the runs waiting for it
 # RBR_HEAVY_MEMORY caps the scope (default 60%, systemd's MemoryMax syntax); swap is capped at 2G so a run fails fast
 # instead of thrashing. Without systemd-run (macOS, no user session) only the lock applies; without flock, neither.
-# rust-check.sh and gate.sh go through it themselves; a command already inside it (RBR_HEAVY=1) runs as it is.
+# rust-check.sh, gate.sh and test.sh go through it themselves; a command already inside it (RBR_HEAVY=1) runs as it is.
+# The lock is this script's, not the command's: the command runs without the lock's descriptor, so the lock ends when
+# the command does, whatever it leaves running. TERM, HUP and INT are passed on to the command.
 set -euo pipefail
-[ $# -gt 0 ] || { echo "usage: scripts/heavy.sh COMMAND [ARGS...]" >&2; exit 2; }
+lock=/tmp/rerbr-heavy.lock
+holder=$lock.holder # "<pid> <start, epoch s> <directory> <command>" of the run holding the lock
+
+# held: the holder's line as "<directory>: <command> (<n> s)", or "an older heavy.sh's run" when it left none.
+held() {
+    local pid start dir cmd
+    if read -r pid start dir cmd 2>/dev/null <"$holder" && kill -0 "$pid" 2>/dev/null; then
+        echo "$dir: $cmd ($(($(date +%s) - start)) s)"
+    else
+        echo "an older heavy.sh's run"
+    fi
+}
+
+if [ "${1:-}" = --status ]; then
+    if flock -n "$lock" true 2>/dev/null; then echo "free"; else echo "running: $(held)"; fi
+    read -r holder_pid _ 2>/dev/null <"$holder" || holder_pid=
+    for pid in $(pgrep -f '^[^ ]*bash [^ ]*heavy\.sh [^-]' || true); do
+        [ "$pid" = "$$" ] || [ "$pid" = "$holder_pid" ] && continue
+        echo "waiting: $(readlink "/proc/$pid/cwd" 2>/dev/null): $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)"
+    done
+    exit 0
+fi
+[ $# -gt 0 ] || { echo "usage: scripts/heavy.sh COMMAND [ARGS...] | --status" >&2; exit 2; }
 if [ -n "${RBR_HEAVY:-}" ] || ! command -v flock >/dev/null; then
     exec "$@"
 fi
 export RBR_HEAVY=1
-lock=/tmp/rerbr-heavy.lock
 scope=()
 if command -v systemd-run >/dev/null && systemd-run --user --scope --quiet true 2>/dev/null; then
     scope=(systemd-run --user --scope --quiet -p "MemoryMax=${RBR_HEAVY_MEMORY:-60%}" -p MemorySwapMax=2G --)
 fi
 # A compile cache server (sccache as cargo's rustc-wrapper, docs/development.md) must not start inside a run: it would
-# inherit the lock's descriptor and hold the lock while it lives. Start its user service first where there is one.
+# live in the run's scope and its memory cap. Start its user service first where there is one.
 if systemctl --user cat sccache.service >/dev/null 2>&1 && ! systemctl --user is-active --quiet sccache.service; then
     systemctl --user start sccache.service || true
 fi
 exec 9>"$lock"
 if ! flock -n 9; then
-    echo "heavy: waiting for another heavy run on this machine ($lock)" >&2
+    echo "heavy: waiting for $(held)" >&2
     flock 9
 fi
-exec "${scope[@]}" "$@"
+echo "$$ $(date +%s) $PWD $*" >"$holder"
+( trap - INT QUIT; exec ${scope[@]+"${scope[@]}"} "$@" ) 9>&- <&0 &
+child=$!
+trap 'kill -TERM "$child" 2>/dev/null || true' TERM HUP
+trap 'kill -INT "$child" 2>/dev/null || true' INT
+# A trap interrupts wait; wait again until the command has ended.
+while :; do
+    status=0
+    wait "$child" || status=$?
+    kill -0 "$child" 2>/dev/null || break
+done
+exit "$status"
