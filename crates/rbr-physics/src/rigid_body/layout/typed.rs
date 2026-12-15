@@ -352,6 +352,7 @@ pub struct SolidView<'a> {
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     drag_flags: Option<u32>,
     debug_flags: Option<u32>,
+    hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
     collision: Option<&'a crate::collision::layout::CarCollision>,
 }
@@ -388,6 +389,7 @@ impl<'a> SolidView<'a> {
             link_targets: None,
             drag_flags: None,
             debug_flags: None,
+            hinges: None,
             damage_handler: None,
             collision: None,
         }
@@ -416,6 +418,16 @@ impl<'a> SolidView<'a> {
     /// The view with the physics definition's debug flags word held (the impulse tail's ring gate).
     pub fn with_debug_flags(self, debug_flags: Option<u32>) -> Self {
         SolidView { debug_flags, ..self }
+    }
+
+    /// The view with the hinged bodies' decoded definitions held (`store::defs`).
+    pub fn with_hinges(self, hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>) -> Self {
+        SolidView { hinges, ..self }
+    }
+
+    /// The held hinged definitions, where given.
+    pub(crate) fn hinge_defs(&self) -> Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]> {
+        self.hinges
     }
 
     /// The view with the damage handler held too (the damage words the rigid-body ports touch).

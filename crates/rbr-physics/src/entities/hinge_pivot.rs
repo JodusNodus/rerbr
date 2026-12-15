@@ -29,8 +29,8 @@ pub struct PivotInput {
     pub car_angular_acceleration: u32,
     /// The car's angular velocity vector, as a handle (0 when its gate is unset): the third carry's input.
     pub car_angular_velocity: u32,
-    /// The hinge point in the reference frame, as a handle (0 when its gate is unset): the pose composition's input.
-    pub hinge_point_rf: u32,
+    /// The hinge point in the reference frame (`None` when its gate is unset): the pose composition's input.
+    pub hinge_point_rf: Option<[f32; 4]>,
     /// The hinge axis in the reference frame: the weights of the angular acceleration.
     pub hinge_axis_rf: [f32; 3],
 }
@@ -68,7 +68,7 @@ pub trait PivotCalls {
     /// three floats.
     fn carry(&mut self, identity: u32, vector: u32, car: u32, out: u32) -> [f32; 3];
     /// Composes `input` with `car`'s pose, output at `out`; returns the output's three floats.
-    fn compose_with_car(&mut self, car: u32, input: u32, out: u32) -> [f32; 3];
+    fn compose_with_car(&mut self, car: u32, input: Option<[f32; 4]>, out: u32) -> [f32; 3];
 }
 
 /// The hinge point's acceleration and the frame's angular acceleration along the hinge axis.

@@ -56,7 +56,6 @@ pub trait HingeStore: Raw {
     fn hinge_linked(&self, body: EntityId) -> bool;
     fn hinge_owned(&self, body: EntityId) -> bool;
 
-    fn load_hinge_limits(&self, def: u32) -> [LimitSpring; 2];
     fn load_hinge_state(&self, body: EntityId) -> HingeState;
     fn body_limits(&self, body: EntityId) -> [LimitSpring; 2];
     fn store_limit_positions(&mut self, body: EntityId, values: [f32; 2]);
@@ -92,7 +91,7 @@ pub trait HingeStore: Raw {
     fn store_rate(&mut self, body: EntityId, rate: f32);
     fn store_angle(&mut self, body: EntityId, angle: f32);
     /// The definition's axis vector, which the rate scales.
-    fn rate_axis(&self, body: EntityId) -> u32;
+    fn rate_axis(&self, body: EntityId) -> [f32; 4];
     /// Clears the body's linear velocity.
     fn clear_linear_velocity(&mut self, body: EntityId);
     fn state_payload(&self, body: EntityId) -> StatePayload;

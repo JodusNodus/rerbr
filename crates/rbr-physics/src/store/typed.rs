@@ -171,12 +171,14 @@ impl Typed {
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
         self.frame_boot = crate::step::runner::frame_bytes(mem).into();
         self.defs = defs;
+        // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
+        // still live here; `freeze` below ends it).
+        self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
         store.freeze();
-        let taken = [self.owned(), self.retired(), self.defs.watched()].concat();
-        self.boot_store = crate::store::boot_store::outside(store.ranges(), &taken);
+        self.boot_store = store.ranges();
         self
     }
 
@@ -249,6 +251,7 @@ impl Typed {
         retired.extend(self.defs.tyre_scaled_owned());
         retired.extend(self.stage_blocks.watched());
         retired.extend(self.fences.borrow().retired());
+        retired.extend(self.boot_store.iter().cloned());
         retired
     }
 

@@ -165,6 +165,10 @@ pub struct Defs {
     pub drive: Option<Held<DriveDefinition>>,
     /// The engine's definition (the words its ports read, served at their addresses by the engine's view).
     pub engine: Option<Held<EngineDefinition>>,
+    /// The hinged bodies' definitions, decoded at the boot's end (after `UpdateMrr`'s refresh built their
+    /// frames, `entities::layout::capture_defs`); empty in the boot's staging capture, whose refresh reads
+    /// the words it has just built from the store.
+    pub hinges: Vec<Held<crate::entities::layout::HingeDef>>,
     /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
     pub ngp: Option<CarTuning>,
     /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
@@ -299,6 +303,12 @@ impl Defs {
     #[inline]
     pub fn tyre(&self, at: u32) -> Option<&TyreDef> {
         find(&self.tyres, at)
+    }
+
+    /// The hinged definition at `at`, if held.
+    #[inline]
+    pub fn hinge(&self, at: u32) -> Option<&crate::entities::layout::HingeDef> {
+        self.hinges.iter().find(|held| held.at == at).map(|held| &held.def)
     }
 
     /// The VCU's definition at `at`, if held.
