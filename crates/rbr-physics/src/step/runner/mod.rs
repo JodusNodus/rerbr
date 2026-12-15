@@ -255,13 +255,12 @@ impl Runner {
             if exe {
                 // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
                 // home only, and a step's image access to them panics.
-                let held: Vec<_> = owned.iter().map(|(range, _)| range.clone()).collect();
-                owned.extend(
-                    typed
-                        .retired()
-                        .into_iter()
-                        .filter(|(range, _)| !held.iter().any(|h| h.start < range.end && range.start < h.end)),
-                );
+                // (a word named by two retired entries, or inside an owned range, is poisoned once)
+                for (range, name) in typed.retired() {
+                    if !owned.iter().any(|(held, _)| held.start < range.end && range.start < held.end) {
+                        owned.push((range, name));
+                    }
+                }
                 owned.extend(crate::exe_view::retired());
                 owned.extend(crate::exe_view::Singletons::retired());
             }
