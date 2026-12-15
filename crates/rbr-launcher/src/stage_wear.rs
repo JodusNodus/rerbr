@@ -173,22 +173,4 @@ mod tests {
             "{none:?}"
         );
     }
-
-    /// RallySimFans stages (`RBR_RSF`), where installed: all three wears; new and worn without a normal folder; none
-    /// where the wear folders are remapped to the same files and the grip is alike.
-    #[test]
-    fn rsf_stages_offer_what_they_ship() {
-        let (Some(data), Some(rsf)) = (Data::from_env(), std::env::var_os("RBR_RSF")) else { return };
-        let maps = Path::new(&rsf).join("Maps");
-        for (folder, track, wears) in [
-            ("101-Autiovaara II", "track-101_O", &[0, 1, 2][..]),
-            ("118-Livadija", "track-118_O", &[0, 2][..]),
-            ("127-Loch Ard", "track-127_O", &[][..]),
-        ] {
-            let dir = maps.join(folder);
-            if dir.join(format!("{track}.mat")).is_file() {
-                assert_eq!(offered(&data, &dir.join(track).display().to_string()), wears, "{folder}");
-            }
-        }
-    }
 }

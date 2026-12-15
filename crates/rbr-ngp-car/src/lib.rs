@@ -1458,12 +1458,51 @@ pub fn read_car(path: &Path) -> Result<Car, String> {
     upgrade(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The car with a twist-beam axle's beam written as the roll bar NGP's pack has (it has no beam): the beam's torsional
+/// stiffness at the wheels, `K_t / track^2 x MR^2` as the physical car reads it (`rerbr-car-physics`' `build.rs`, `MR` the
+/// spec's motion ratio at init), added to a separate bar's rate. The core itself keeps the beam and the bar apart.
+pub fn beam_as_bar(car: &Car) -> Car {
+    let mut out = car.clone();
+    for a in 0..2 {
+        let g = &car.axle_geometry[a];
+        if let (Some(rbr_car_spec::parts::SuspensionKind::TwistBeam), Some(k), Some(track)) =
+            (g.kind, g.beam_torsional_stiffness, g.track)
+        {
+            let ratios: Vec<f64> =
+                car.suspension[2 * a..2 * a + 2].iter().filter_map(|s| s.motion_ratio_at_init).collect();
+            let mr = if ratios.is_empty() { 1.0 } else { ratios.iter().sum::<f64>() / ratios.len() as f64 };
+            out.axles[a].anti_roll_bar =
+                Some(car.axles[a].anti_roll_bar.unwrap_or(0.0) + k / (track * track) * mr * mr);
+        }
+    }
+    out
+}
+
 /// The car with its strut rates in NGP's meaning (see [`strut_rates`]): the factors come from the geometry the
 /// car's own pack has, which the rates do not change, so a first fill of the holes gives them.
 pub fn ngp_meaning(car: &Car) -> Result<Car, String> {
+    let car = &beam_as_bar(car);
     let factors = strut_rates::factors(&export_as_is(car)?);
     let mut out = car.clone();
     strut_rates::convert(&mut out, &factors, false)?;
+    Ok(out)
+}
+
+/// The car's `ngp` namespace with every hole filled from the core and left as plain text: a pack the core no longer
+/// drives. For a car whose core is not the pack's (a twist-beam rear, a frame of its own) with the pack filled from it
+/// once (`ngp-car fill --keep-core`).
+pub fn frozen_namespace(car: &Car) -> Result<rbr_car_spec::car::Namespace, String> {
+    let ns = car.namespaces.get(NAMESPACE).ok_or("the car has no ngp namespace")?;
+    let files = export(car)?;
+    let mut out = ns.clone();
+    for (file, pack) in out.files.iter_mut().zip(&files) {
+        let text = if file.encoding.as_deref() == Some("latin1") {
+            pack.bytes.iter().map(|&b| b as char).collect::<String>()
+        } else {
+            String::from_utf8(pack.bytes.clone()).map_err(|e| format!("{}: {e}", file.name))?
+        };
+        file.lines = text.split('\n').map(str::to_owned).collect();
+    }
     Ok(out)
 }
 

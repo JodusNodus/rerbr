@@ -66,10 +66,14 @@ impl Renderer {
                 eye.cmpge(low - CAR_VIEW_MARGIN).all() && eye.cmple(high + CAR_VIEW_MARGIN).all()
             });
         let draws: Vec<_> = self
-            .meshes
+            .reflecting
             .iter()
+            .map(|&i| &self.meshes[i])
             .filter(|mesh| {
-                !mesh.bounds.is_some_and(|(center, half)| !frustum.intersects_box(center, half))
+                ![mesh.bounds, mesh.cull_bounds]
+                    .iter()
+                    .flatten()
+                    .any(|&(center, half)| !frustum.intersects_box(center, half))
                     && !mesh.cell_hidden(view_projection)
             })
             .flat_map(|mesh| {
@@ -139,8 +143,12 @@ impl Renderer {
         pass.set_bind_group(0, &self.frames[0].bind_group, &[]);
         pass.set_bind_group(2, &ssr.group, &[]);
         let mut bound = Bound::new(&self.buffers);
+        let mut group: Option<&wgpu::BindGroup> = None;
         for (mesh, draw) in draws {
-            pass.set_bind_group(1, &draw.group, &[]);
+            if !group.is_some_and(|held| held == &draw.group) {
+                pass.set_bind_group(1, &draw.group, &[]);
+                group = Some(&draw.group);
+            }
             bound.draw(&mut pass, mesh, draw);
         }
         drop(pass);

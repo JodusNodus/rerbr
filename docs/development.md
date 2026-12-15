@@ -137,7 +137,7 @@ physics lives: [physics-map.md](physics-map.md).
 
 | Path | What |
 | --- | --- |
-| `scripts/` | `rust-check.sh`, `gate.sh`, `same-build.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `same-build.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
 | `harness/` | records and replays the original game for the physics checks ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the reference shots and clips |
@@ -179,14 +179,18 @@ scripts/rust-check.sh
 
 It runs `cargo fmt --check`, clippy with `-D warnings` and the tests for the crates the change touches and the crates
 that depend on them, then prints PASS or FAIL. `--direct` checks only the directly touched crates for fast inner-loop
-iteration; `RUST_CHECK_ALL=1` checks every crate. It uses half the CPUs (`RUST_CHECK_JOBS` sets the cargo jobs) and
-runs the test binaries side by side.
+iteration; `RUST_CHECK_ALL=1` checks every crate. It uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
+cargo jobs) and runs the test binaries side by side through `scripts/test.sh`, which also runs one crate's tests that
+way: `scripts/test.sh -p <crate> [-- <filter>]`, `cargo test`'s arguments.
+
+`rust-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
+memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting.
 
 Every worktree has its own `target/`, so a new worktree's first check builds every dependency again. A shared compile
 cache avoids that: install `sccache`, set `rustc-wrapper` to it in `~/.cargo/config.toml` (`[build]`), and run its
 server as a user service (`SCCACHE_START_SERVER=1`, `SCCACHE_NO_DAEMON=1`, `SCCACHE_IDLE_TIMEOUT=0`), so no build
 spawns it: `scripts/heavy.sh` starts `sccache.service` before taking its lock, since a server spawned inside a run
-would hold the lock while it lives. Optional; without it nothing changes.
+would live in the run's memory-capped scope. Optional; without it nothing changes.
 
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. The retail files are not published, so CI skips the tests that need them; run those
@@ -237,6 +241,11 @@ For a graphics change:
 For a change to the sky, clouds, haze, rain or exposure, `scripts/weather-sheet.py` renders one view with the sky in
 frame under every cloud cover, moment of the day and rain the launcher offers (100 pictures, one sheet per moment);
 `--doc docs/weather` updates the committed [weather reference](weather/README.md).
+
+For a change to the exposure, tone curve or grade, `viewer --chart camera|up` puts a ColorChecker in the view, lit as
+the scene (a screenshot writes where its patches landed); `scripts/grade-chart.py SHOTS_DIR` reads it against the
+chart's own colours: grey card, white and black, cast, contrast and saturation at the same grey. With
+`render-shots.py --args "--chart camera"` it runs over the reference shots' outside views.
 
 Compare renders made on one machine. GPUs and C libraries round differently: a Mac and an AMD desktop differ by 2-3
 of 255 on average, at foliage edges and dust. The PNGs are game content and stay out of git; `data/shots.json` and

@@ -176,6 +176,8 @@ pub struct Args {
     pub gauge_mode: u32,
     /// `--hide-wheel`: the cockpit's steering wheel is not drawn.
     pub hide_wheel: bool,
+    /// `--chart camera|up`: a colour chart in the view, facing the eye or lying flat (`rbr_render::grade_chart`).
+    pub chart: Option<rbr_render::grade_chart::Facing>,
     /// The engine's reflections follow the roadside (`rbr_render::roadside`); `--no-roadside` keeps 1.02's.
     pub roadside: bool,
     /// `--wipers`: the wiper switch at the start (`glass::model::Switch`).
@@ -333,6 +335,7 @@ impl Default for Args {
             dials: true,
             gauge_mode: 1,
             hide_wheel: false,
+            chart: None,
             roadside: true,
             wipers: glass::model::Switch::default(),
             look_back: false,
@@ -364,7 +367,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
-              --title TEXT  --pause-menu MOVES  --debug-view MODE
+              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
@@ -427,6 +430,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--no-fences" => a.fences = false,
             "--no-dials" => a.dials = false,
             "--hide-wheel" => a.hide_wheel = true,
+            "--chart" => {
+                let value = args.next().ok_or("--chart needs camera or up")?;
+                let facing = rbr_render::grade_chart::Facing::parse(&value);
+                a.chart = Some(facing.ok_or(format!("--chart {value}: camera or up"))?);
+            }
             "--no-roadside" => a.roadside = false,
             "--gauge-mode" => {
                 let value = args.next().ok_or("--gauge-mode needs a mode, 1 on")?;

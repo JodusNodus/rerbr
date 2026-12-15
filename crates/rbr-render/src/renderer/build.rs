@@ -413,12 +413,13 @@ impl Renderer {
                     let vertices = transformed_vertices(&mesh.vertices, placement);
                     let bounds = mesh_bounds(&vertices);
                     let (slot, first_index) = packing.add(&device, &vertices, &mesh.indices, false);
-                    let draws = mesh
+                    let draws: Vec<GpuDraw> = mesh
                         .draws
                         .iter()
                         .map(|draw| gpu_draw(draw, first_index, false, false, Layer::Solid, None, false, false, false))
                         .collect();
                     interactive_slots.insert(instance.handle, meshes.len());
+                    let (shade, close, far) = meshes::mesh_flags(&draws);
                     meshes.push(GpuMesh {
                         bounds: bounds.map(|b| (b.center, b.half_extent)),
                         cell: instance.cell.map(|b| (b.center, b.half_extent)),
@@ -436,8 +437,12 @@ impl Renderer {
                         car: false,
                         sky_dome: false,
                         backdrop_bounds: None,
+                        cull_bounds: None,
                         sun_cascades: true,
                         instances: None,
+                        shade,
+                        close,
+                        far,
                     });
                 }
                 meshes.append(&mut placed_solid);
@@ -478,7 +483,7 @@ impl Renderer {
                 }
             };
             let made = crate::grass::made::is_made(mesh);
-            let draws = mesh
+            let draws: Vec<GpuDraw> = mesh
                 .draws
                 .iter()
                 .map(|draw| {
@@ -487,6 +492,7 @@ impl Renderer {
                     gpu_draw(draw, first_index, casts_shadow, mirror(draw), mesh.layer, cabin, wet, made, false)
                 })
                 .collect();
+            let (shade, close, far) = meshes::mesh_flags(&draws);
             meshes.push(GpuMesh {
                 bounds: mesh.bounds.map(|b| (b.center, b.half_extent)),
                 cell: mesh.cell.map(|b| (b.center, b.half_extent)),
@@ -502,8 +508,12 @@ impl Renderer {
                 backdrop_bounds: mesh_bounds(&mesh.vertices)
                     .filter(|_| backdrop && mesh.bounds.is_none())
                     .map(|b| (b.center, b.half_extent)),
+                cull_bounds: None,
                 sun_cascades: mesh.sun_cascades,
                 instances: None,
+                shade,
+                close,
+                far,
             });
         }
         meshes.extend(placed_blended);
@@ -634,6 +644,16 @@ impl Renderer {
             buffers,
             frames,
             casters: meshes::casters(&meshes),
+            reflecting: meshes
+                .iter()
+                .enumerate()
+                .filter(|(_, mesh)| {
+                    mesh.draws.iter().any(|draw| {
+                        draw.bind.water || draw.wet_road || (draw.casts_shadow && reflection::paint_reflects(draw))
+                    })
+                })
+                .map(|(i, _)| i)
+                .collect(),
             meshes,
             slots,
             interactive_slots,
