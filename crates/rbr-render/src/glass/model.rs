@@ -415,6 +415,11 @@ pub struct Glass {
     mud_carry: [f32; 4],
     /// Seconds since the drops last merged.
     merge_clock: f32,
+    /// Scratch for [`Glass::merge`]: the drops by x and which are gone into another.
+    merge_order: Vec<(f32, u32)>,
+    merge_gone: Vec<bool>,
+    /// Scratch for [`Glass::flow`]: the ribbons laid in a step.
+    laid: Vec<Drop>,
     /// The wet film, [`FILM_CELLS`] row by row from the chart's low corner.
     pub film: Vec<f32>,
     /// The snow each blade carries, in flakes.
@@ -445,6 +450,9 @@ impl Glass {
             carry: 0.0,
             mud_carry: [0.0; 4],
             merge_clock: 0.0,
+            merge_order: Vec::new(),
+            merge_gone: Vec::new(),
+            laid: Vec::new(),
             film: vec![0.0; FILM_CELLS[0] * FILM_CELLS[1]],
             blade_snow: vec![0.0; wipers.len()],
             blade_water: vec![0.0; wipers.len()],
@@ -749,7 +757,7 @@ impl Glass {
         let speed2 = c.speed * c.speed;
         let follow = 1.0 - (-dt / SLIDE_RESPONSE).exp();
         let turn = Vec2::from_angle(PATCH_TURN);
-        let mut laid = Vec::new();
+        let mut laid = std::mem::take(&mut self.laid);
         for k in 0..self.drops.len() {
             if self.drops[k].kind != Kind::Water {
                 continue;
@@ -812,7 +820,8 @@ impl Glass {
                 d.span = Vec2::ZERO;
             }
         }
-        self.drops.extend(laid);
+        self.drops.append(&mut laid);
+        self.laid = laid;
     }
 
     /// Drops that touch run together, volume kept, at the place of their centres of volume; the bigger one's motion
@@ -823,17 +832,17 @@ impl Glass {
             return;
         }
         self.merge_clock = 0.0;
-        let mut order: Vec<(f32, u32)> = self
-            .drops
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.kind == Kind::Water)
-            .map(|(i, d)| (d.at.x, i as u32))
-            .collect();
+        let mut order = std::mem::take(&mut self.merge_order);
+        order.clear();
+        order.extend(
+            self.drops.iter().enumerate().filter(|(_, d)| d.kind == Kind::Water).map(|(i, d)| (d.at.x, i as u32)),
+        );
         order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         // A drop looks as far across as it and the largest other could touch.
         let reach = order.iter().map(|&(_, i)| self.drops[i as usize].radius).fold(0.0, f32::max);
-        let mut gone = vec![false; self.drops.len()];
+        let mut gone = std::mem::take(&mut self.merge_gone);
+        gone.clear();
+        gone.resize(self.drops.len(), false);
         for (k, &(_, i)) in order.iter().enumerate() {
             let i = i as usize;
             if gone[i] {
@@ -866,6 +875,8 @@ impl Glass {
             k += 1;
             !gone[k - 1]
         });
+        self.merge_order = order;
+        self.merge_gone = gone;
     }
 
     /// Moves the wipers to `phase` over the step's `dt` seconds and clears the water and snow in the area each blade

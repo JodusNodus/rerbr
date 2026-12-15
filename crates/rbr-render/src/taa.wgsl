@@ -35,7 +35,8 @@ struct Taa {
     // x the new frame's base share, y the clip box's half size (sigmas), z 1 = reset, w 1 = show the motion, 2 = the
     // mask, 3 = the uncovered share.
     params: vec4<f32>,
-    // The depth's terms: a point `d` along the view's axis has depth x + y / d.
+    // The depth's terms: a point `d` along the view's axis has depth x + y / d; z the farthest distance kept
+    // (`taa::DISTANCE_CAP`).
     depth: vec4<f32>,
 };
 
@@ -185,7 +186,7 @@ fn previous_uv(pixel: vec2<i32>, uv: vec2<f32>, here: vec4<f32>) -> vec3<f32> {
 
 // How far along the view's axis a point of depth `z` (reversed) is.
 fn distance_at(z: f32) -> f32 {
-    return t.depth.y / max(z - t.depth.x, 1.0e-7);
+    return min(t.depth.y / max(z - t.depth.x, 1.0e-7), t.depth.z);
 }
 
 // How far the point seen at pixel `pixel` (clip `here`) was in the previous frame: carried by the views for what

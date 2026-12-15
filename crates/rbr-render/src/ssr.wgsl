@@ -48,7 +48,17 @@ fn fs_reflect(v: VertexOut) -> Traced {
     if (hidden(v)) {
         discard;
     }
-    return Traced(reflect_ray(reflector(v), v.clip.xy), v.clip.z);
+    return Traced(reflect_ray(reflector(v, under_water(v)), v.clip.xy), v.clip.z);
+}
+
+// The road's relief the water lies over at `v` (`relief_water`) on the wet road. In uniform control flow.
+fn under_water(v: VertexOut) -> vec4<f32> {
+    let across = dpdx(v.world.xz);
+    let down = dpdy(v.world.xz);
+    if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u && frame.enhance.z != 0.0 && v.wet.x > 0.0) {
+        return relief_water(v, across, down);
+    }
+    return RELIEF_DRY;
 }
 
 // What reflects at a point, its cone by `kind`: the film on a loose road (0), on tarmac (1, plus its roughness,
@@ -67,7 +77,7 @@ const KIND_PAINT: f32 = 4.0;
 
 // The reflecting surface at `v`: the water's or the wet road's normal and reflectance (`puddled`), or the car's paint
 // (`painted`).
-fn reflector(v: VertexOut) -> Reflector {
+fn reflector(v: VertexOut, stones: vec4<f32>) -> Reflector {
     if (lit_class() != 0u) {
         return painted(v);
     }
@@ -78,7 +88,7 @@ fn reflector(v: VertexOut) -> Reflector {
         r.normal = flowing.xyz;
         r.weight = water_fresnel(r.normal, view) * flowing.w;
     } else if (frame.enhance.z != 0.0 && dot(v.normal, v.normal) > 1e-8) {
-        let film = puddled(v);
+        let film = puddled(v, stones);
         r.normal = film.normal;
         r.weight = film.reflectance;
         r.kind = select(select(0.0, KIND_PUDDLE, film.puddle >= 0.5), KIND_TARMAC + film.rough, v.wet.x > TARMAC_SHARE.x);
@@ -227,7 +237,7 @@ fn fs_surface(v: VertexOut) -> @location(0) vec4<f32> {
     if (hidden(v)) {
         discard;
     }
-    let r = reflector(v);
+    let r = reflector(v, under_water(v));
     if (r.weight <= 0.0 || (reflect(normalize(v.world - frame.eye.xyz), r.normal).y <= 0.0 && r.kind != KIND_PAINT)) {
         discard;
     }

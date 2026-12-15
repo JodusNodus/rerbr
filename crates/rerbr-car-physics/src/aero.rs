@@ -17,11 +17,19 @@ pub struct Aero {
 
 impl Aero {
     pub fn build(spec: &rbr_car_spec::car::Car) -> Aero {
-        let cd_a = spec.aero.cd_a().map(|v| v as f32).unwrap_or(0.65);
-        let (front, rear, reference) = match &spec.aero.downforce {
+        let mut cd_a = spec.aero.cd_a().map(|v| v as f32).unwrap_or(0.65);
+        let (mut front, mut rear, reference) = match &spec.aero.downforce {
             Some(df) => (df.front as f32, df.rear as f32, df.reference_speed as f32),
             None => (0.0, 0.0, 41.7),
         };
+        // An NGP file's downforce is the game's: the real cars have its devices' drag on top of the body's and half
+        // its downforce (`defaults::WING_DRAG`, `NGP_DOWNFORCE_LEVEL`). Any other source's figures stand as stated.
+        if matches!(spec.source_of("aero.downforce.front"), Some(rbr_car_spec::car::Source::Ngp)) {
+            let lift_area = (front + rear) / (0.5 * defaults::AIR_DENSITY * reference.max(1.0).powi(2));
+            cd_a += defaults::WING_DRAG * lift_area * lift_area;
+            front *= defaults::NGP_DOWNFORCE_LEVEL;
+            rear *= defaults::NGP_DOWNFORCE_LEVEL;
+        }
         Aero { cd_a, df_front: front, df_rear: rear, reference_speed: reference.max(1.0) }
     }
 }
@@ -44,4 +52,40 @@ pub fn forces(aero: &Aero, v_forward: f32, r: &Mat3, _pos_cg: Vec3, axle_points_
         torque += (*r * point_iso).cross(f);
     }
     (force, torque)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbr_car_spec::car::{Car, Source};
+    use rbr_car_spec::Downforce;
+
+    fn car(source: Source) -> Car {
+        let mut car = Car { source: Some(source), ..Car::default() };
+        car.aero.drag_coefficient = Some(0.35);
+        car.aero.frontal_area = Some(2.0);
+        car.aero.downforce = Some(Downforce { reference_speed: 41.666668, front: 1700.0, rear: 2000.0 });
+        car
+    }
+
+    #[test]
+    fn an_ngp_files_downforce_gets_the_devices_drag_and_the_real_level() {
+        let a = Aero::build(&car(Source::Ngp));
+        // 3700 N at 41.67 m/s and 1.225: 3.48 m² of lift area; 0.7 + 0.074 × 3.48² = 1.60 m².
+        assert!((a.cd_a - 1.596).abs() < 0.005, "{}", a.cd_a);
+        assert_eq!((a.df_front, a.df_rear), (850.0, 1000.0));
+    }
+
+    #[test]
+    fn another_source_s_aero_stands_as_stated() {
+        let a = Aero::build(&car(Source::Ac));
+        assert_eq!((a.cd_a, a.df_front, a.df_rear), (0.7, 1700.0, 2000.0));
+    }
+
+    #[test]
+    fn no_downforce_adds_no_drag() {
+        let mut c = car(Source::Ngp);
+        c.aero.downforce = None;
+        assert_eq!(Aero::build(&c).cd_a, 0.7);
+    }
 }

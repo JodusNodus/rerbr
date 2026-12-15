@@ -31,8 +31,11 @@ use crate::renderer::{depth_binding, TEXTURE};
 pub(crate) const SHADER: &str = concat!(include_str!("taa.wgsl"), include_str!("particle_layer.wgsl"));
 /// The new frame's base share of the history.
 const BLEND: f32 = 0.1;
-/// The kept distances' format ([`Targets::distances`]): metres to [`crate::coords::FAR`], to 1 in 2048.
+/// The kept distances' format ([`Targets::distances`]): metres to [`DISTANCE_CAP`], to 1 in 2048.
 const DISTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// The farthest kept distance, metres (`distance_at`): the sky's (depth 0, infinitely far) and the backdrop's past it.
+/// Within half float's range, and the sky's distance from when the view had a 10 km far plane.
+const DISTANCE_CAP: f32 = 10_000.0;
 /// The clip box's half size, in standard deviations of the neighbourhood.
 const CLIP_SIGMAS: f32 = 1.25;
 /// How far the eye may move in a frame before the history is dropped, metres (200 km/h at 10 frames a second is 5.6).
@@ -277,7 +280,7 @@ impl Taa {
         let reset = f32::from(u8::from(last.is_none()));
         uniform.params = [BLEND, CLIP_SIGMAS, reset, self.debug];
         let (a, b) = depth_terms(view_projection);
-        uniform.depth = [a, b, 0.0, 0.0];
+        uniform.depth = [a, b, DISTANCE_CAP, 0.0];
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         self.last = Some(Last { view_projection, outside });
     }

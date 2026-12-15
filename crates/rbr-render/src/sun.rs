@@ -339,11 +339,7 @@ pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality) -> (Cascades
         .iter()
         .map(|view_projection| {
             let inverse = view_projection.inverse();
-            let corner = |x: f32, y: f32| {
-                let near = inverse.project_point3(Vec3::new(x, y, 1.0));
-                let far = inverse.project_point3(Vec3::new(x, y, 0.0));
-                (far - near).normalize()
-            };
+            let corner = |x: f32, y: f32| crate::camera::ray(inverse, x, y);
             let rays = [corner(-1.0, -1.0), corner(1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0)];
             (rays, (rays[0] + rays[1] + rays[2] + rays[3]).normalize())
         })
@@ -552,6 +548,16 @@ mod tests {
         assert!((-drop.y - BACKDROP_DROP).abs() < 1e-3);
         // A low sun's reach stops short of the drop.
         assert!((backdrop_drop(Vec3::new(1.0, -0.05, 0.0)).length() - 2.0 * BACKDROP_DROP).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_cascades_of_the_view_are_finite() {
+        // The view's projection has no far plane (`coords::reversed`): its corner rays still are.
+        let quality = Quality { size: 4096, search_texels: 32.0, soft_texels: 8.0 };
+        let view = crate::coords::projection(1.0, 16.0 / 9.0)
+            * crate::coords::view_matrix(Vec3::new(4000.0, 300.0, -2500.0), Vec3::new(0.6, -0.1, 0.8));
+        let (cascades, _) = cascades(&[view], Vec3::new(0.4, -0.7, 0.3).normalize(), quality);
+        assert!(cascades.matrices.iter().chain([&cascades.far]).all(|m| m.is_finite()), "{cascades:?}");
     }
 
     #[test]

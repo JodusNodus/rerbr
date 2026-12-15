@@ -226,6 +226,12 @@ const RELIEF_SHADE_STEPS: i32 = 4;
 const RELIEF_REACH: f32 = 0.12;
 const RELIEF_SHADE: f32 = 2.0;
 const RELIEF_CAVITY: f32 = 0.2;
+// A gravel road's deep loose layer (`mode.bank.z` past 1, `puddles::relief_grains`): its share from `RELIEF_DEEP.x` to
+// `.y` gives the lean `RELIEF_DEEP.z` more and the gaps `RELIEF_DEEP.w` more of their darkness, the loose stones on
+// it showing in the shade and under an overcast sky as well as in the sun. Not on a shallow one: the gaps 0.45 darker
+// everywhere drew a pebble mosaic over BTB Karankamäki's and Kuri Bush 2's smooth roads (29 and 37 % deep; stage
+// 22's 79 %, Shepherds Shield's 66 %, Greenhills' 75 and 46 %).
+const RELIEF_DEEP: vec4<f32> = vec4<f32>(0.4, 0.75, 0.4, 0.3);
 
 // How green `rgb` is: its green over its red and blue, 0 to 1.
 fn relief_green(rgb: vec3<f32>) -> f32 {
@@ -251,17 +257,23 @@ struct Relief {
     colour: f32,
     // The material and its share, for `RELIEF_SHOW`: gravel red, tarmac blue, snow magenta.
     shown: vec4<f32>,
+    // What the wet road's water lies over (`puddled`, `RELIEF_DRY`): xy the slope across x and z by the share, z the
+    // height (0 the gaps, 1 the tops), w the share up to 1.
+    water: vec4<f32>,
 }
 
-// `v`'s relief (`v.normal` its face's own side, any length); `surface` its colour. In uniform control flow.
-fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
-    let across = dpdx(v.world.xz);
-    let down = dpdy(v.world.xz);
-    var out = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0));
-    let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal), dot(v.normal, v.normal) > 1e-8);
-    if (dot(v.normal, v.normal) < 1e-8) {
-        return out;
-    }
+// No relief under the water.
+const RELIEF_DRY: vec4<f32> = vec4<f32>(0.0, 0.0, 0.5, 0.0);
+
+// The relief's material at `v` (`RELIEF_GRAVEL`, `RELIEF_TARMAC`, `RELIEF_SNOW`), its share (`n` the face's normal,
+// `green` the colour's `relief_green`) and its deep loose layer's (`RELIEF_DEEP`).
+struct ReliefShare {
+    layer: i32,
+    share: f32,
+    deep: f32,
+}
+
+fn relief_share(v: VertexOut, n: vec3<f32>, green: f32) -> ReliefShare {
     // The material and its share by the surface's mark: a loose road's 0.5, tarmac's 1, snow's `SNOW_MARK`.
     let road = max(v.wet.x, 0.0);
     let tarmac = clamp(2.0 * road - 1.0, 0.0, 1.0);
@@ -273,9 +285,45 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         share = 1.0;
     }
     let far = distance(v.world, frame.eye.xyz);
-    // By the surface's grade (`mode.bank.w`): hard dirt little, a fine gravel or tarmac less than a coarse one.
-    share *= (1.0 - smoothstep(RELIEF_NEAR.x, RELIEF_NEAR.y, far)) * smoothstep(0.7, 0.9, n.y) * (1.0 - relief_green(surface))
-        * mode.bank.w;
+    // By the surface's grade (`mode.bank.w`): hard dirt little, a fine gravel or tarmac less than a coarse one; a deep
+    // loose layer more (`RELIEF_DEEP`; past 1 the lean and the shade, not the depth).
+    let deep = select(0.0, smoothstep(RELIEF_DEEP.x, RELIEF_DEEP.y, mode.bank.z - 1.0), layer == RELIEF_GRAVEL);
+    share *= (1.0 - smoothstep(RELIEF_NEAR.x, RELIEF_NEAR.y, far)) * smoothstep(0.7, 0.9, n.y) * (1.0 - green) * mode.bank.w
+        * (1.0 + RELIEF_DEEP.z * deep);
+    return ReliefShare(layer, share, deep);
+}
+
+// What the wet road's water lies over at `v` (`Relief::water`) for the screen-space reflections (`under_water` in
+// `ssr.wgsl`): its height and share as `relief` has them but for the view's ray into the height (a few millimetres)
+// and the colour's green test, and no slope: the stones' bent normals scattered the rays (1.2 ms more at 1080p, wet
+// stage 22; the reflection over them looked the same without). `across` and `down` `v.world.xz`'s screen gradients.
+fn relief_water(v: VertexOut, across: vec2<f32>, down: vec2<f32>) -> vec4<f32> {
+    if (dot(v.normal, v.normal) < 1e-8) {
+        return RELIEF_DRY;
+    }
+    let r = relief_share(v, normalize(v.normal), 0.0);
+    if (r.share <= 0.0) {
+        return RELIEF_DRY;
+    }
+    let side = RELIEF_TILE[r.layer];
+    let tile = relief_tile(v.world.xz / side, r.layer, across / side, down / side);
+    return vec4<f32>(0.0, 0.0, tile.z, min(r.share, 1.0));
+}
+
+// `v`'s relief (`v.normal` its face's own side, any length); `surface` its colour. In uniform control flow.
+fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
+    let across = dpdx(v.world.xz);
+    let down = dpdy(v.world.xz);
+    var out = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0), RELIEF_DRY);
+    let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal), dot(v.normal, v.normal) > 1e-8);
+    if (dot(v.normal, v.normal) < 1e-8) {
+        return out;
+    }
+    let r = relief_share(v, n, relief_green(surface));
+    let layer = r.layer;
+    let share = r.share;
+    let deep = r.deep;
+    let far = distance(v.world, frame.eye.xyz);
     if (share > 0.0) {
         let side = RELIEF_TILE[layer];
         let q0 = v.world.xz / side;
@@ -317,7 +365,8 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         }
         out.normal = normalize(n - share * vec3<f32>(tile.x, 0.0, tile.y));
         out.sunward = normalize(n - share * high * vec3<f32>(tile.x, 0.0, tile.y));
-        out.colour = 1.0 + share * RELIEF_CAVITY * (tile.z - 0.5);
+        out.colour = 1.0 + share * (RELIEF_CAVITY + RELIEF_DEEP.w * deep) * (tile.z - 0.5);
+        out.water = vec4<f32>(share * tile.xy, tile.z, min(share, 1.0));
         out.shown = vec4<f32>(select(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), layer == RELIEF_TARMAC), vec3<f32>(1.0, 0.0, 1.0), layer == RELIEF_SNOW), share);
     }
     return out;
