@@ -43,8 +43,9 @@ crate::object! {
 crate::object! {
     /// The physics state's changing words (`CPhysics::CState`, the physics object's `+0x20`).
     pub struct StateObj, size 0x28 {
-        /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header and dirty word stay in the
-        /// image).
+        /// The counter tweak's dirty word (the `CUnsigned` at `+0x0c`, dirty at +8): set every substep.
+        step_dirty @ 0x14: u32,
+        /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header stays in the image).
         step_counter @ 0x18: u32,
         /// The physics clock, s.
         elapsed @ 0x20: f64,
@@ -109,7 +110,7 @@ pub mod slot {
     slots! {
         Physics PhysicsObj physics: hits: u32, hits_last: u32, hits_maximum: u32, pass_maximum: u32, pass_count: u32,
             contact_hit: u32, drag_flags: u32, timer_keeper: u32, single_step_delay: u32, single_step_pending: u32;
-        State StateObj state: step_counter: u32, elapsed: f64;
+        State StateObj state: step_counter: u32, step_dirty: u32, elapsed: f64;
         Globals StepGlobals globals: call_count: u32, step_index: u32;
     }
 }
@@ -187,7 +188,7 @@ impl Core {
                 single_step_delay: 0,
                 single_step_pending: 0,
             },
-            state: StateObj { step_counter: 0, elapsed: 43185.0 },
+            state: StateObj { step_counter: 0, step_dirty: 0, elapsed: 43185.0 },
             globals: StepGlobals { call_count: 0, step_index: 0 },
         };
         Core { physics, state_at, state: Cell::new(state) }
@@ -201,6 +202,7 @@ impl Core {
         let mut state = self.state.get();
         state.physics.drag_flags = mem.u32(self.physics + slot::drag_flags.at);
         state.physics.timer_keeper = mem.u32(self.physics + slot::timer_keeper.at);
+        state.state.step_dirty = mem.u32(self.state_at + slot::step_dirty.at);
         self.state.set(state);
     }
 
@@ -213,14 +215,6 @@ impl Core {
             globals: StepGlobals::lift(mem, PHYSICS_GLOBAL),
         };
         Core { physics, state_at, state: Cell::new(state) }
-    }
-
-    /// Writes the state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
-        let state = self.state.get();
-        state.physics.lower(mem, self.physics);
-        state.state.lower(mem, self.state_at);
-        state.globals.lower(mem, PHYSICS_GLOBAL);
     }
 
     /// The physics clock, s: the state's double, which `Record` is given and `StepForward` advances.
@@ -493,28 +487,36 @@ impl CoreFields for CoreView<'_> {
     }
 }
 
-/// `lower(lift(image))` of the core's typed state into an empty image, compared with `mem` on every owned byte: their
-/// count, or the first byte that differs.
-pub fn round_trip(mem: &Mem) -> Result<usize, String> {
-    let core = Core::lift(mem);
-    let mut out = Mem::new();
-    core.lower(&mut out);
-    let mut bytes = 0;
-    for (range, name) in core.owned() {
-        let len = (range.end - range.start) as usize;
-        let (want, got) = (mem.read(range.start, len), out.read(range.start, len));
-        if let Some(k) = want.iter().zip(&got).position(|(a, b)| a != b) {
-            return Err(format!("{name} at {:#010x}: +{k:#x} differs after lower(lift)", range.start));
-        }
-        bytes += len;
-    }
-    Ok(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::check_table;
+
+    /// The core's typed state written into `mem` at its objects' addresses.
+    fn lower(core: &Core, mem: &mut Mem) {
+        let state = core.state.get();
+        state.physics.lower(mem, core.physics);
+        state.state.lower(mem, core.state_at);
+        state.globals.lower(mem, PHYSICS_GLOBAL);
+    }
+
+    /// `lower(lift(image))` of the core's typed state into an empty image, compared with `mem` on every owned byte: their
+    /// count, or the first byte that differs.
+    fn round_trip(mem: &Mem) -> Result<usize, String> {
+        let core = Core::lift(mem);
+        let mut out = Mem::new();
+        lower(&core, &mut out);
+        let mut bytes = 0;
+        for (range, name) in core.owned() {
+            let len = (range.end - range.start) as usize;
+            let (want, got) = (mem.read(range.start, len), out.read(range.start, len));
+            if let Some(k) = want.iter().zip(&got).position(|(a, b)| a != b) {
+                return Err(format!("{name} at {:#010x}: +{k:#x} differs after lower(lift)", range.start));
+            }
+            bytes += len;
+        }
+        Ok(bytes)
+    }
 
     const PHYSICS: u32 = 0x2000;
     const STATE: u32 = 0x3000;
@@ -540,7 +542,7 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_every_owned_byte() {
-        assert_eq!(round_trip(&image()), Ok(10 * 4 + 4 + 8 + 2 * 4));
+        assert_eq!(round_trip(&image()), Ok(10 * 4 + 2 * 4 + 8 + 2 * 4));
     }
 
     /// The view's fields are the held state's for the held objects, the image's for another, and stores go to the same.
@@ -559,7 +561,7 @@ mod tests {
         assert_ne!(mem.u32(PHYSICS + 0x18), 9);
         assert_eq!(mem.u32(PHYSICS_GLOBAL + 8), 7);
         assert_eq!(mem.u32(0x4018), 11);
-        core.lower(&mut mem);
+        lower(&core, &mut mem);
         assert_eq!(mem.u32(PHYSICS + 0x18), 9);
         assert_eq!(f64::load(&mem, STATE + 0x20), 2.5);
         assert_eq!(mem.u32(PHYSICS_GLOBAL + 8), 3);

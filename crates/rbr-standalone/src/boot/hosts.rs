@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rbr_formats::lsp::Node;
 use rbr_gameplay::timing::TimeKeeper;
@@ -17,15 +18,18 @@ use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::stage::layout::{self as stage, StageHost};
 use rbr_physics::stage::Placement;
 use rbr_physics::step::timekeeper::layout as keeper_layout;
+use rbr_physics::store::boot_store::BootStore;
 
 use super::{CARD_SIZE, SCRATCH, SCRATCH_SIZE, SIGNALS};
 
 /// The boot's allocator (decision O2): 16-byte aligned blocks, each zero-filled (O4), from a range no exe section and
-/// no runner block uses. Clones share the cursor.
+/// no runner block uses. Clones share the cursor. The definition store's blocks ([`BootHeap::take_stored`]) come from
+/// the same cursor.
 #[derive(Clone)]
 pub struct BootHeap {
     pub mem: Mem,
     pub next: Rc<Cell<u32>>,
+    pub store: Arc<BootStore>,
 }
 
 pub const HEAP_BASE: u32 = 0x1000_0000;
@@ -33,12 +37,24 @@ pub const HEAP_END: u32 = 0x4000_0000;
 
 impl BootHeap {
     pub fn take(&self, size: u32) -> u32 {
+        let (at, span) = self.next_block(size);
+        self.mem.clone().map(at, &vec![0; span as usize]);
+        at
+    }
+
+    /// A block of the definition store (`store::boot_store`): the boot heap's next address, its bytes the store's.
+    pub fn take_stored(&self, size: u32) -> u32 {
+        let (at, span) = self.next_block(size);
+        self.store.add(at, span);
+        at
+    }
+
+    fn next_block(&self, size: u32) -> (u32, u32) {
         let at = self.next.get();
         let span = size.max(1).next_multiple_of(0x10);
         assert!(at + span <= HEAP_END, "the boot heap is full");
         self.next.set(at + span);
-        self.mem.clone().map(at, &vec![0; span as usize]);
-        at
+        (at, span)
     }
 }
 
@@ -60,12 +76,12 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for BootHeap {
     }
 }
 
-/// The files' walk: names and definitions from the boot heap.
+/// The files' walk: names and definitions in the definition store.
 pub struct Files(pub BootHeap);
 
 impl ApplyHost for Files {
     fn alloc_name(&mut self, _: &mut Mem, len: u32) -> u32 {
-        self.0.take(len)
+        self.0.take_stored(len)
     }
 
     /// Every object the files reach has 0x52f480 (a `ret`) as its slot 17.
@@ -83,7 +99,7 @@ impl ApplyHost for Files {
 
 impl Heap for Files {
     fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
-        self.0.take(size)
+        self.0.take_stored(size)
     }
 }
 
@@ -172,6 +188,8 @@ impl entities::ground::Replace for NoCalls {
 /// The stage load's calls: the boot heap, the placements through `stage::place`, the scratch ring, the mesh list.
 pub struct StageCalls {
     pub heap: BootHeap,
+    /// The registry the files made: `E39_EntfCreate`'s entries.
+    pub registry: rbr_physics::load::Registry,
     pub handles: HashMap<u32, u32>,
     pub keyed: usize,
     pub placements: usize,
@@ -204,6 +222,9 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
 }
 
 impl StageHost for StageCalls {
+    fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {
+        self.registry.entry_def(kind)
+    }
     fn built_entity(&mut self, entity: entities::layout::BootEntity) {
         self.entities.push(entity);
     }

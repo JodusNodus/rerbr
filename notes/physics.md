@@ -216,6 +216,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   lab's footprint capture (`tyre_probe_image`) is the other behind-the-gate exception: it lowers the tyres
   explicitly and records their whole footprints, typed values untouched. The drive's and engine's per-call
   image path (held `None`) remains for tests and unheld readers only; no step runs it.
+  Held since S7b-1 (each with its range retired): every solid's sampled/tweak-b dirty, ring tail and key (`+0x30`); the
+  hinged rate dirty (`+0x408`); the wheel's own state (orientation, matrix); the core's counter dirty; the brake wall's
+  leaf collector; the CarBody state flag and bounds; the contact rows' composed points; the fence groups' `+0x3c` (the
+  `Fences` map); the hinged and mounted bodies' walker marks (`+0x4/+0x8/+0x20/+0x24`, the frame nodes of a walk).
   The image keeps the retired words' boot values; image identity against the base build then differs in
   exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;
@@ -369,19 +373,20 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   `handles.rs` 6/3 at boot, `headless/image_hash.rs` 0/1 the image-hash compare tool, `live/tests.rs` 16/1 tests; no runtime reader).
 - The boot's `CCar::UpdateA720` is two runs in its frame: the setups' adoption on the image (`Runner::adopt_setups`,
   nothing held), then `Typed::at_boot` (the constructors' state, `CarBoot::new`, and the definitions as adoption
-  leaves them, `AdoptedDefs`) held (`Runner::hold_for_boot`, poisoned like a step's) and `UpdateMrr`
-  (`Runner::update_mrr`) on it: no lift, no lower. Its attaches set each pointer in both copies
-  (`step::car_body::attach`: the handler `car+0x9f4`, the drive's and engine's damage options, the wheel's record,
-  fade and wear); `Typed::finish_boot` asserts the typed captures equal the image's. The handler is built from its
+  leaves them, a staging snapshot of the definition store) held (`Runner::hold_for_boot`, poisoned like a step's) and `UpdateMrr`
+  (`Runner::update_mrr`) on it: no lift, no lower. Its attaches set each pointer in its typed capture only
+  (`step::car_body::attach`: the handler `car+0x9f4`, the drive's damage block `+0x170` (the car's sensor block
+  `car+0x620`), the engine's options `+0x48`, the wheel's record, fade and wear); the frame record lays them over
+  (`CarTyped::pointer_words`), and readers take them from the captures. The handler is built from its
   writers (`DamageHandlerOwn::at`, its words other homes hold released at their attach); the options from the
-  attaches (`DamageOptions::attach_engine`/`attach_drive`). Then `ngp_init` on the held car: it drops the adopted
-  definitions first and captures the final ones; `finish_boot` takes them and recaptures the stage blocks (`ngp_init`
+  attaches (`DamageOptions::attach_engine`/`attach_drive`). Then `ngp_init` on the held car: it drops the staging
+  snapshot first (`Typed::drop_mrr_defs`) and captures the final ones; `finish_boot` takes them and recaptures the stage blocks (`ngp_init`
   writes the material manager's entries). Equal to the old lift/lower path on every typed field over maps 11/54/41,
   every car on 54, four damage levels, fresh and carried damage (2026-12-15).
 - `CarBoot` holds the constructors' state (`construct_car`'s and the subsystems' zero-filled defaults, loaded
   definitions and setups); `UpdateMrr`'s neutral packet, wheel refresh and damage wiring run on it. NGP's init
-  updates the typed drive, engine and tyre state and mirrors its writes to the image (`car+0x148` through the entity
-  table, with an image mirror its later reads take); `car+0xfec` is the drive state's engine speed. No
+  updates the typed drive, engine and tyre state from the typed captures, with no image mirrors (`car+0x148` through
+  the entity table); `car+0xfe8` stays an image word (not a mirror); `car+0xfec` is the drive state's engine speed. No
   `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::capture`): guarded
   equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
   including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`).
@@ -482,10 +487,21 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   stage's props held: drive2 attempt 5, `scripts/perf-step.sh`).
 - Definitions are constant after the boot's `ngp_init` (a restart restores them with the snapshot): the boot captures
   them at their last writers and hands them to `Typed::finish_boot` (`typed::Initialized`); `UpdateMrr` reads the capture
-  after setup adoption (`AdoptedDefs`, dropped before `ngp_init`). A step reads the definition objects'
+  after setup adoption (a staging snapshot, dropped before `ngp_init`). A step reads the definition objects'
   raw words from the held `DefBlocks` (`DefBlocks::word`, through the view or `typed` in reach; a word outside them is an
   error) and the decoded ones from the typed definitions (checked against the image, `defs::checked`). They are
   watched, not poisoned: a write panics (`Mem::watch_writes`).
+- The boot's definition store (`store::boot_store::BootStore`, boot only): the physics files' allocations, the
+  complete setup and the setup options are registered whole as the boot heap hands them out (`BootHeap::take_stored`),
+  at their boot-heap addresses (the frame record and carried damage compare them). The boot's `Mem` routes the boot
+  heap to it: a block's access is the store's, the rest the pages', an access across a block's edge panics. Setup
+  adoption, `UpdateMrr` and `ngp_init` read and write it there. `Typed::finish_boot` captures `Defs` and the options
+  block (`Typed::setup_options`) and freezes it: its blocks are copied into the pages (constants, watched:
+  `Typed::boot_store`) and `Runner::end_boot` drops the route, so a step keeps one region check. The copies stay
+  until the step's remaining image readers of definition words (54 sites on ap-awd-wet: engine, drive worker, VCU,
+  strut, wheel, tyre, hinge and solid definitions, 2026-12-15) read `Defs`; until then the words `Defs` holds are in
+  both, as the same frozen values. A car body's solid definition is 0x150 bytes, not 0x1f0 (`Blocks::add_solid_def`
+  takes the block's length).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
   step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
   (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors through a Rust

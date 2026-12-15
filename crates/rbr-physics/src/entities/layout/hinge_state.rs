@@ -138,6 +138,7 @@ crate::object! {
         spring_position @ 0x3e8: [f32; 2],
         angle_block @ 0x3f4: [u32; 2],
         angle @ 0x3fc: f32,
+        rate_dirty @ 0x408: u32,
         rate @ 0x40c: f32,
         orientation_matrix @ 0x550: [[f32; 3]; 3],
         frame_matrix @ 0x574: [[f32; 3]; 3],

@@ -48,8 +48,7 @@ pub use drive_typed::{
 };
 pub use engine_calls::{
     abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,
-    exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, set_options, slot_roll, torque_curve,
-    ROLL_TABLE,
+    exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, slot_roll, torque_curve, ROLL_TABLE,
 };
 pub use engine_definition::{
     torque_cut, turbo, EngineDefinition, BAND_TABLE, BOOST_TABLE, ENGINE_DEF_BYTES, EXHAUST_ROWS,
@@ -65,7 +64,7 @@ pub use engine_typed::{
     EngineView,
 };
 pub use present::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
-pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
+pub use setup::{drive_setup_into_def, normalize_gear_rows, select_gear_rows};
 pub use step::step_drive;
 pub use tables::{BlendKnot, CurveKnot, UnitSplit};
 pub use telemetry::{engine_telemetry, EngineTelemetry};

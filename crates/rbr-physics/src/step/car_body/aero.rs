@@ -32,8 +32,8 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the
     // image's (the wheel's layout names the offset). The damage handler's pointer and its aero words are the car
     // view's (the handler object is typed state).
-    let dmg = host.typed().car.own.damage_handler();
     let (def, wheels, damage) = super::on_car_in(host, m, |s| {
+        let dmg = s.damage_handler(car);
         (s.def_address(car), s.wheel_pointers(car), (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
     });
     let [front, rear] = {

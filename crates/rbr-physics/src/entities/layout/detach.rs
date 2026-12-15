@@ -3,6 +3,11 @@
 //! car's pose and velocities are their solids' words, held over a step.
 
 use super::hinge_state::HINGE_OWNER;
+
+/// The root identity's walker count, and the two walker marks of a CEntity (the walker, then its serial).
+const WALKER_COUNT: u32 = 8;
+const WALKER_MARKS: [u32; 2] = [0x4, 0x20];
+
 use crate::entities::{hinge_detach, hinge_impulse};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
@@ -164,8 +169,8 @@ pub trait DetachCalls {
     fn clear_accumulators(&mut self, mem: &mut Mem, body: u32);
     /// `CLink::Unlink` (0x4e41a0).
     fn unlink(&mut self, mem: &mut Mem, link: u32);
-    /// `CEntity::E43_InitBD0` (0x519bd0).
-    fn init_walker_marks(&mut self, mem: &mut Mem, body: u32);
+    /// `CEntity::E43_InitBD0` (0x519bd0) ran: its words are [`init_walker_marks`]'s.
+    fn ran_init_walker_marks(&mut self);
     /// `CCellGrid::LinkAt` (0x4e03b0): the cell link at `(x, y)`.
     fn cell_link_at(&mut self, mem: &mut Mem, grid: u32, x: u32, y: u32) -> u32;
     /// `E38MoveToCell` (0x4faeb0, cdecl).
@@ -255,6 +260,17 @@ fn detach_tail<S: SolidWords + EntityListStore>(
     calls.emit_event(signals + BODY_EVENT_SIGNAL, event);
 }
 
+/// The entity's walker marks at `this` (`+0x4` and `+0x20`, each with its serial after it): both get the root identity
+/// and its count plus one.
+fn init_walker_marks<S: SolidWords>(mem: &mut S, this: u32) {
+    let walker = super::frames::identity_root();
+    let serial = hinge_detach::next_serial(mem.word(walker + WALKER_COUNT));
+    for at in WALKER_MARKS {
+        mem.set_word(this + at, walker);
+        mem.set_word(this + at + 4, serial);
+    }
+}
+
 /// The body leaves its car's list and is filed again in its cell and the physics state.
 /// The list words (the old list's count, the link) go through the store (held in a step).
 fn file_again<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &mut impl DetachCalls) {
@@ -268,7 +284,8 @@ fn file_again<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &m
     mem.set_word(this + BODY_PARENT, 0);
     mem.set_word(this + HINGE_OWNER, 0);
     calls.slot(mem.mem_mut(), this, BODY_EVENT_SLOT);
-    calls.init_walker_marks(mem.mem_mut(), this);
+    calls.ran_init_walker_marks();
+    init_walker_marks(mem, this);
     let (x, y) = (mem.word(this + BODY_POSITION), mem.word(this + BODY_POSITION + 4));
     let grid = crate::exe_view::cell_grid(mem);
     let cell = calls.cell_link_at(mem.mem_mut(), grid, x, y);

@@ -58,7 +58,7 @@ pub use lists::{
 pub use mounted_calls::{mounted_position_step, mounted_pull, MountedPullHost, MountedStepHost};
 pub use notify::{
     create_entity, entity_name, notify_placement, refile_entity, refile_through_parent, Filer, Filing, FilingHost,
-    NotifyHost, RefileHost, REGISTRY,
+    NotifyHost, RefileHost,
 };
 pub use passenger_step::{passenger_pull, passenger_step};
 pub use physics_ctor::{

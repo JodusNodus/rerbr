@@ -755,8 +755,9 @@ impl<S: CarFields> CarStore for S {
     /// The base the scatters add or subtract: the lanes at +0x130 of the object at `body + 0x34`. None when that object's
     /// word at +0x120 is null: the original faults then.
     fn body_base(&self, body: u32) -> Option<Vec3> {
-        let owner = self.u32(body + 0x34);
-        (self.u32(owner + 0x120) != 0).then(|| Vec3::load(self, owner + 0x130))
+        let def = self.u32(body + 0x34);
+        let f = |off| self.def_f32(def, off);
+        (self.def_u32(def, 0x120) != 0).then(|| Vec3 { x: f(0x130), y: f(0x134), z: f(0x138) })
     }
 
     /// The `n` points at `out` (sixteen bytes each, lanes 0 to 3).

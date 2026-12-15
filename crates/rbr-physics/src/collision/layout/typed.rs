@@ -9,9 +9,9 @@
 //! held as `EntityId`s from their initialisation or the lift's walk of the solver's list), and the cell links' records
 //! from their registration. Per call (no step holds them) the view is the image. The rest stays
 //! in the image: the grids' load-time words (the vertices the bodies' transforms read at their addresses, the edges,
-//! counts and sample tables), the solver's event list and the events' other words, the bodies' offset-row link (`+0x3b0`), and each
-//! contact row's composed point (`+0x40`): the rigid body's contact composes it, samples it and hands it to the body's
-//! hook at its address (`CSolid::BigA`'s `ComposeA`, `Sample` and slot-2 calls). The bodies' position, progress and
+//! counts and sample tables), the solver's event list and the events' other words, and the bodies' offset-row link
+//! (`+0x3b0`). Each contact row's composed point (`+0x40`) is the row's: the rigid body's contact composes it, samples
+//! it and hands it to the body's hook as a value (`CSolid::BigA`). The bodies' position, progress and
 //! contact-row link (`+0x140`, `+0x290`, `+0x274`) are the entities' words: held ones through
 //! [`CollisionView::with_entities`], else the image.
 
@@ -69,13 +69,11 @@ pub fn prepare_ground_scratch(mem: &mut Mem) {
 const CONTACT_ROWS: usize = 8;
 const CONTACT_ROW_SIZE: u32 = 0x60;
 const CONTACT_ROW_FIRST: u32 = 0x10;
-/// A contact row's composed point, which stays in the image.
-const CONTACT_ROW_COMPOSED: u32 = 0x40;
 
 crate::object! {
-    /// One contact row (0x60 bytes, `contact_solver::ContactRow`) but its composed point (`+0x40`, in the image): the
-    /// suppression flag, the material tag, the ids, the restitutions, the frictions, the point, the plane and the other
-    /// point. The rigid body reads it as its contact ([`Contact`]).
+    /// One contact row (0x60 bytes, `contact_solver::ContactRow`): the suppression flag, the material tag, the ids,
+    /// the restitutions, the frictions, the point, the plane, the composed point and the other point. The rigid
+    /// body reads it as its contact ([`Contact`]).
     pub struct ContactRowObj, size 0x60 {
         suppressed @ 0x00: u32,
         tag @ 0x04: u32,
@@ -84,6 +82,7 @@ crate::object! {
         friction @ 0x18: [f32; 2],
         point @ 0x20: Vec4,
         plane @ 0x30: Vec4,
+        composed @ 0x40: Vec4,
         other @ 0x50: Vec4,
     }
 }
@@ -98,14 +97,14 @@ impl ContactRowObj {
             friction: row.friction,
             point: row.point,
             plane: row.plane,
+            composed: row.composed,
             other: row.other,
         }
     }
 
-    /// The row as the rigid body's contact reads it, with its composed point `composed` (`rigid_body::layout::
-    /// load_contact`'s words: the tag, the restitutions as the stiffness and force cap, the frictions as the tangent
+    /// The row as the rigid body's contact reads it (`rigid_body::layout::load_contact`'s words: the tag, the restitutions as the stiffness and force cap, the frictions as the tangent
     /// caps, the point, the plane as the normal and the composed point as the vector).
-    pub fn contact(&self, composed: Vec4) -> Contact {
+    pub fn contact(&self) -> Contact {
         Contact {
             id: self.tag,
             stiffness: self.restitution[0],
@@ -114,7 +113,7 @@ impl ContactRowObj {
             tangent_cap_1: self.friction[1],
             point: self.point,
             normal: self.plane,
-            vector: composed,
+            vector: self.composed,
         }
     }
 }
@@ -130,7 +129,7 @@ crate::object! {
 }
 
 /// A body's contact rows in the solver: the header (body held as an `EntityId` when in the entity table) and the 8
-/// rows (their composed points in the image).
+/// rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContactRows {
     pub head: RowsHeadObj,
@@ -392,6 +391,22 @@ pub struct CollisionTyped {
     /// The captured bank grids' hit bytes (ids 10+, by grid address), beside the car grids': the one
     /// mutable part of a read-only bank grid, held here so a snapshot clones it by value.
     pub bank_hits: HashMap<u32, [u8; 2]>,
+    /// The brake wall's leaf collector (`wall + 0x7c`, its count at +0x190): the leaves the last box query gathered.
+    pub leaves: Option<LeafList>,
+}
+
+/// The wall's leaf collector: its address and the nodes in the order the query pushed them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LeafList {
+    pub at: u32,
+    pub nodes: Vec<u32>,
+}
+
+impl LeafList {
+    /// The bytes it stands for in the image: the nodes' slots and the count word.
+    fn range(&self) -> Range<u32> {
+        self.at..self.at + super::walls::HITS_COUNT + 4
+    }
 }
 
 impl CollisionTyped {
@@ -449,6 +464,7 @@ impl CollisionTyped {
             lists,
             grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
             bank_hits,
+            leaves: None,
         }
     }
 }
@@ -492,6 +508,11 @@ impl CarCollision {
         owned
     }
 
+    /// Holds the stage's brake wall's leaf collector, empty (the boot's image has none gathered).
+    pub fn hold_wall_leaves(&self, wall: u32) {
+        self.typed.borrow_mut().leaves = Some(LeafList { at: wall + super::walls::WALL_LEAVES, nodes: Vec::new() });
+    }
+
     /// The held events' records, the pool's and the lists' head words, named (a record's address is its key).
     fn event_ranges(&self) -> Vec<(Range<u32>, String)> {
         if self.image.solver == 0 {
@@ -499,6 +520,7 @@ impl CarCollision {
         }
         let t = self.typed.borrow();
         let mut ranges: Vec<_> = super::events::pool_ranges().collect();
+        ranges.extend(t.leaves.iter().map(|l| (l.range(), "wall leaf collector".to_string())));
         ranges.extend(
             t.events
                 .keys()
@@ -512,7 +534,7 @@ impl CarCollision {
 
     /// The held records' words at their addresses, for the frame record's lay-over (`CarTyped::image_words`):
     /// the bodies' cell links inside the car and wheel spans. The counts, rows, grids' bytes and cell table lie
-    /// outside those spans (the frame record filters), and a row's composed point stays current in the image.
+    /// outside those spans (the frame record filters).
     pub fn image_words(&self) -> Vec<(u32, u32)> {
         self.links.image_words()
     }
@@ -626,7 +648,7 @@ impl CarCollision {
 
     /// The contact record at `at` as the rigid body reads it, when it is a row of the held solver's (`None` for any
     /// other address).
-    pub fn contact(&self, mem: &Mem, at: u32) -> Option<Contact> {
+    pub fn contact(&self, at: u32) -> Option<Contact> {
         let offset = at.wrapping_sub(self.image.contact_rows_at(0));
         let (k, within) = (offset / SOLVER_CONTACT_ROW, offset % SOLVER_CONTACT_ROW);
         let first = within.wrapping_sub(CONTACT_ROW_FIRST);
@@ -637,8 +659,7 @@ impl CarCollision {
         {
             return None;
         }
-        let composed = Vec4::load(mem, at + CONTACT_ROW_COMPOSED);
-        Some(self.rows(k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact(composed)))
+        Some(self.rows(k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact()))
     }
 
     /// The count of the contact rows at `rows`, when they are the held solver's.
@@ -714,6 +735,11 @@ impl<'a> CollisionView<'a> {
             Some(h) => Some(&h.typed),
             None => self.bank,
         }
+    }
+
+    /// The typed cell when `collector` is the held wall's leaf list.
+    fn leaf_list(&self, collector: u32) -> Option<&'a RefCell<CollisionTyped>> {
+        self.bank_cell().filter(|c| c.borrow().leaves.as_ref().is_some_and(|l| l.at == collector))
     }
 
     fn bank_hits(&self, grid: u32) -> Option<[u8; 2]> {
@@ -1059,6 +1085,34 @@ impl Raw for CollisionView<'_> {
 }
 
 impl CollisionStore for CollisionView<'_> {
+    fn clear_collector(&mut self, collector: u32) {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow_mut().leaves.as_mut().expect("held").nodes.clear(),
+            None => CollisionStore::clear_collector(self.mem, collector),
+        }
+    }
+
+    fn collector_count(&self, collector: u32) -> u32 {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow().leaves.as_ref().expect("held").nodes.len() as u32,
+            None => CollisionStore::collector_count(&*self.mem, collector),
+        }
+    }
+
+    fn collector_push(&mut self, collector: u32, node: u32) {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow_mut().leaves.as_mut().expect("held").nodes.push(node),
+            None => CollisionStore::collector_push(self.mem, collector, node),
+        }
+    }
+
+    fn collector_leaf(&self, collector: u32, index: u32) -> u32 {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow().leaves.as_ref().expect("held").nodes[index as usize],
+            None => CollisionStore::collector_leaf(&*self.mem, collector, index),
+        }
+    }
+
     fn world_flags(&self) -> u32 {
         match self.defs {
             Some(defs) => defs.word(self.mem.u32(self.mem.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc),
@@ -1146,7 +1200,6 @@ impl CollisionStore for CollisionView<'_> {
         match self.contact_rows(rows).filter(|_| index < CONTACT_ROWS as u32) {
             Some((h, k)) => {
                 h.rows(k, |r| r.rows[index as usize] = ContactRowObj::of(row));
-                row.composed.store(self.mem, ContactRows::row_at(rows, index as usize) + CONTACT_ROW_COMPOSED);
             }
             None => CollisionStore::store_contact_row(self.mem, rows, index, row),
         }
@@ -1294,7 +1347,10 @@ impl CollisionStore for CollisionView<'_> {
         if let Some(h) = self.held {
             h.hold_event(self.mem, event, self.entities);
         }
-        event_pool::init_event_words(self, event, kind, tag, payload, body);
+        event_pool::init_event_words(self, event, kind, tag, payload, body, |w, root| {
+            // The root identity node's depth: the held table's, the image's only without one (the boot).
+            w.entities.and_then(|e| e.node_at(root)).map_or_else(|| w.mem.u32(root + 8), |node| node.depth)
+        });
     }
 
     fn cell_first(&self, cell: u32) -> u32 {

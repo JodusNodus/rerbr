@@ -19,6 +19,7 @@ use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
 use crate::rigid_body::layout::{SolidView, SolidWords, Vec4};
 use crate::rigid_body::store::RigidStore;
+use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 
 use super::walks::walk_depth;
@@ -133,6 +134,7 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
         out: 0..0,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
+        defs: &host.typed().defs.blocks,
     };
     assert!(
         carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
@@ -162,6 +164,8 @@ struct HeldFrames<'a> {
     on_held: bool,
     /// The physics object's drag gate word (the passage's gate reads it).
     drag_flags: u32,
+    /// The held definitions (the passage's gate reads the physics definition's word).
+    defs: &'a DefBlocks,
 }
 
 impl HeldFrames<'_> {
@@ -172,6 +176,7 @@ impl HeldFrames<'_> {
     fn view(&mut self) -> SolidView<'_> {
         SolidView::new(self.mem, &self.entities)
             .with_drag_flags(Some(self.drag_flags))
+            .with_defs(Some(self.defs))
             .with_collision(Some(self.collision))
     }
 }
@@ -181,7 +186,7 @@ impl Frames for HeldFrames<'_> {
 
     fn node(&self, at: u32) -> Node {
         let held = |off| self.collision.word(Some(&self.entities), at + off);
-        self.entities.identity_node(at).unwrap_or_else(|| match held(0) {
+        self.entities.node_at(at).unwrap_or_else(|| match held(0) {
             Some(_) => Node {
                 child: held(layout::store_mem::NODE_CHILD).expect("an event record holds its node words"),
                 depth: held(layout::store_mem::NODE_DEPTH).expect("an event record holds its node words"),
@@ -259,6 +264,7 @@ fn carried(
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
+        defs: &host.typed().defs.blocks,
     };
     assert!(
         carry(&mut frames, route, receiver, o2, out_at, &mut out[..rows.len()]),

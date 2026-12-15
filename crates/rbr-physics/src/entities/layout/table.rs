@@ -12,7 +12,7 @@ use super::kind::{kind_of, Body, Kind};
 use crate::car_body::layout::{hinged_slot, mounted_slot, wheel_list_at};
 use crate::mem::Mem;
 use crate::physics_core::layout::{physics, state_of};
-use crate::rigid_body::layout::{HeldSolid, OwnTable, HINGED_OWN, MOUNTED_OWN};
+use crate::rigid_body::layout::{HeldSolid, OwnTable, HINGED_OWN, MOUNTED_OWN, WHEEL_OWN};
 
 /// An entity's index in the table: its position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -37,6 +37,8 @@ const GRID_AT: u32 = 0x64;
 /// A solid's definition pointer (+0x34), scale (+0xd0) and hook object (+0x3cc), held per entry (the census's
 /// read-only tail below and above the solid span); a hinged or mounted body's key (+0x30) likewise.
 const KEY_AT: u32 = 0x30;
+/// A hinged or mounted body's walker marks (the walker and its serial, twice), which its detach stores.
+const MARKS_AT: [u32; 4] = [0x4, 0x8, 0x20, 0x24];
 const DEF_AT: u32 = 0x34;
 const SCALE_AT: u32 = 0xd0;
 const HOOK_AT: u32 = 0x3cc;
@@ -314,6 +316,63 @@ impl HeldWall {
     }
 }
 
+/// The car body's state (`CCarBody::CState`, embedded at +0xd0) words `Vf44x` writes: the grid flag (+0x1c), and the
+/// two bounds vectors (+0x20, +0x30) it copies there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldCarBody {
+    pub flag: u32,
+    pub plus: [u32; 4],
+    pub minus: [u32; 4],
+}
+
+impl HeldCarBody {
+    const FLAG_AT: u32 = 0xec;
+    const PLUS_AT: u32 = 0xf0;
+    const MINUS_AT: u32 = 0x100;
+    const END: u32 = 0x110;
+
+    fn lift(mem: &Mem, at: u32) -> Self {
+        HeldCarBody {
+            flag: mem.u32(at + Self::FLAG_AT),
+            plus: std::array::from_fn(|k| mem.u32(at + Self::PLUS_AT + 4 * k as u32)),
+            minus: std::array::from_fn(|k| mem.u32(at + Self::MINUS_AT + 4 * k as u32)),
+        }
+    }
+
+    fn read(self, off: u32) -> Option<u32> {
+        match off {
+            Self::FLAG_AT => Some(self.flag),
+            _ if (Self::PLUS_AT..Self::PLUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                Some(self.plus[((off - Self::PLUS_AT) / 4) as usize])
+            }
+            _ if (Self::MINUS_AT..Self::MINUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                Some(self.minus[((off - Self::MINUS_AT) / 4) as usize])
+            }
+            _ => None,
+        }
+    }
+
+    fn write(&mut self, off: u32, value: u32) -> bool {
+        match off {
+            Self::FLAG_AT => self.flag = value,
+            _ if (Self::PLUS_AT..Self::PLUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                self.plus[((off - Self::PLUS_AT) / 4) as usize] = value
+            }
+            _ if (Self::MINUS_AT..Self::MINUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                self.minus[((off - Self::MINUS_AT) / 4) as usize] = value
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn mix(self, mix: &mut impl FnMut(u32)) {
+        mix(self.flag);
+        self.plus.into_iter().for_each(&mut *mix);
+        self.minus.into_iter().for_each(&mut *mix);
+    }
+}
+
 /// A world entity's typed state (for `Kind::World(_)`). `Ground` holds no extra fields beyond the common entity
 /// header (its probe reads the stage's `Stage` store).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,6 +381,8 @@ pub enum HeldWorld {
     Wall(HeldWall),
     Dummy(HeldDummy),
     Mesh(HeldMesh),
+    /// The car body's state words (a body kind).
+    CarBody(HeldCarBody),
 }
 
 /// An entity the boot constructed. World records come from the file constructors; bodies keep the fields their
@@ -467,6 +528,7 @@ impl HeldWorld {
             HeldWorld::Wall(_) => HeldWall::END,
             HeldWorld::Dummy(_) => HeldDummy::END,
             HeldWorld::Mesh(_) => HeldMesh::END,
+            HeldWorld::CarBody(_) => HeldCarBody::END,
         }
     }
 
@@ -476,6 +538,7 @@ impl HeldWorld {
             HeldWorld::Wall(w) => w.read(off),
             HeldWorld::Dummy(d) => d.read(off),
             HeldWorld::Mesh(m) => m.read(off),
+            HeldWorld::CarBody(b) => b.read(off),
         }
     }
 
@@ -483,6 +546,7 @@ impl HeldWorld {
         match self {
             HeldWorld::Wall(w) => w.write(off, value),
             HeldWorld::Dummy(d) => d.write(off, value),
+            HeldWorld::CarBody(b) => b.write(off, value),
             HeldWorld::Ground | HeldWorld::Mesh(_) => false,
         }
     }
@@ -497,6 +561,9 @@ impl HeldWorld {
                 out.push((at + HeldDummy::SPAN_AT..at + HeldDummy::POST_AT + 4, format!("dummy {at:#x} segments")));
                 out.push((at + HeldDummy::CENTER_AT..at + HeldDummy::HALF_AT + 12, format!("dummy {at:#x} extents")));
                 out.push((at + HeldDummy::GROUP_AT..at + HeldDummy::GROUP_AT + 4, format!("dummy {at:#x} group")));
+            }
+            HeldWorld::CarBody(_) => {
+                out.push((at + HeldCarBody::FLAG_AT..at + HeldCarBody::END, format!("car body {at:#x} state")));
             }
             HeldWorld::Mesh(_) => {
                 out.push((at + HeldMesh::LOWER_AT..at + HeldMesh::UPPER_AT + 16, format!("mesh {at:#x} bounds")));
@@ -521,6 +588,13 @@ impl HeldWorld {
                     f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize]);
                 }
                 f(HeldDummy::GROUP_AT, d.group);
+            }
+            HeldWorld::CarBody(b) => {
+                f(HeldCarBody::FLAG_AT, b.flag);
+                for k in 0..4 {
+                    f(HeldCarBody::PLUS_AT + 4 * k as u32, b.plus[k as usize]);
+                    f(HeldCarBody::MINUS_AT + 4 * k as u32, b.minus[k as usize]);
+                }
             }
             HeldWorld::Mesh(m) => {
                 for k in 0..4 {
@@ -547,6 +621,10 @@ impl HeldWorld {
                 mix(3);
                 m.mix(mix);
             }
+            HeldWorld::CarBody(b) => {
+                mix(4);
+                b.mix(mix);
+            }
         }
     }
 }
@@ -556,7 +634,12 @@ fn has_bounds(kind: Kind) -> bool {
     matches!(kind, Kind::Body(_))
 }
 
-/// Whether `kind` holds an owner link (+0x3d0) and a key (+0x30): hinged and mounted bodies only.
+/// Whether `kind` holds its key (+0x30): every solid body but the car, whose sort key is the car state's.
+fn has_key(kind: Kind) -> bool {
+    matches!(kind, Kind::Body(Body::Solid | Body::Wheel | Body::Hinged | Body::Mounted))
+}
+
+/// Whether `kind` holds an owner link (+0x3d0) and the walker marks: hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
@@ -611,6 +694,7 @@ struct Entity {
     scale: Cell<u32>,
     hook: Cell<u32>,
     key: Cell<u32>,
+    marks: Cell<[u32; 4]>,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
     solid: Option<HeldSolid>,
@@ -621,8 +705,9 @@ impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
-        let words =
-            |s: &Self| (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.parent.get(), s.owner.get());
+        let words = |s: &Self| {
+            (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.marks.get(), s.parent.get(), s.owner.get())
+        };
         (
             self.at,
             self.kind,
@@ -683,6 +768,7 @@ fn own_of(kind: Kind) -> Option<&'static OwnTable> {
     match kind {
         Kind::Body(Body::Hinged) => Some(&HINGED_OWN),
         Kind::Body(Body::Mounted) => Some(&MOUNTED_OWN),
+        Kind::Body(Body::Wheel) => Some(&WHEEL_OWN),
         _ => None,
     }
 }
@@ -770,7 +856,7 @@ impl Entities {
             for k in 0..4 {
                 let wheels = ["wheel0 solid", "wheel1 solid", "wheel2 solid", "wheel3 solid"];
                 let hinged = ["hinged0 solid", "hinged1 solid", "hinged2 solid", "hinged3 solid"];
-                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], None);
+                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], Some(&WHEEL_OWN));
                 name(mem.u32(hinged_slot(car, k)), hinged[k as usize], Some(&HINGED_OWN));
             }
             for k in 0..4 {
@@ -817,13 +903,15 @@ impl Entities {
                         mem.u32(at + DEF_AT),
                         mem.u32(at + SCALE_AT),
                         mem.u32(at + HOOK_AT),
-                        if has_owner(kind) { mem.u32(at + KEY_AT) } else { 0 },
+                        if has_key(kind) { mem.u32(at + KEY_AT) } else { 0 },
                     )
                 } else {
                     (0, 0, 0, 0)
                 };
+                let marks = if has_owner(kind) { MARKS_AT.map(|off| mem.u32(at + off)) } else { [0; 4] };
                 let world = match kind {
                     Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
+                    Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(mem, at))),
                     Kind::Body(_) => None,
                 };
                 let (excl_set, excl_count, excl_members) = match seed {
@@ -844,6 +932,7 @@ impl Entities {
                     scale: Cell::new(scale),
                     hook: Cell::new(hook),
                     key: Cell::new(key),
+                    marks: Cell::new(marks),
                     excl_count: Cell::new(excl_count),
                     excl_members,
                     solid,
@@ -936,6 +1025,34 @@ impl Entities {
             .then(|| crate::entities::walk::Node { child: self.identity_words[1], depth: self.identity_words[2] })
     }
 
+    /// The walk node at `at`, where the entity table holds it: the root identity node, or a hinged or mounted body's
+    /// frame (`+0x0`) or old frame (`+0x1c`), whose child and depth are its walker marks.
+    pub fn node_at(&self, at: u32) -> Option<crate::entities::walk::Node> {
+        if let Some(node) = self.identity_node(at) {
+            return Some(node);
+        }
+        let (e, off) = self.find(at)?;
+        let k = match off {
+            0 => 0,
+            0x1c => 2,
+            _ => return None,
+        };
+        has_owner(e.kind).then(|| {
+            let marks = e.marks.get();
+            crate::entities::walk::Node { child: marks[k], depth: marks[k + 1] }
+        })
+    }
+
+    /// The `CEntityFrame` at `at` as a step sees it: its depth from [`Entities::node_at`] where the table holds the
+    /// frame's node, else the image's, the other words as [`Entities::word`] has them.
+    pub fn entity_frame(&self, mem: &Mem, at: u32) -> crate::entities::frame::EntityFrame {
+        crate::entities::frame::EntityFrame {
+            parent: self.word(mem, at + super::store_mem::FRAME_PARENT),
+            depth: self.node_at(at).map_or_else(|| self.word(mem, at + super::store_mem::FRAME_DEPTH), |n| n.depth),
+            owner: self.word(mem, at + super::store_mem::FRAME_OWNER),
+        }
+    }
+
     /// The root identity node's address (0 without one).
     pub fn identity_at(&self) -> u32 {
         self.identity_at
@@ -967,7 +1084,7 @@ impl Entities {
             f(e.at + DEF_AT, e.definition.get());
             f(e.at + SCALE_AT, e.scale.get());
             f(e.at + HOOK_AT, e.hook.get());
-            if has_owner(e.kind) {
+            if has_key(e.kind) {
                 f(e.at + KEY_AT, e.key.get());
             }
         }
@@ -979,6 +1096,9 @@ impl Entities {
         f(e.at + PARENT_AT, self.address_of(e.parent.get()));
         if has_owner(e.kind) {
             f(e.at + OWNER_AT, self.address_of(e.owner.get()));
+            for (off, now) in MARKS_AT.into_iter().zip(e.marks.get()) {
+                f(e.at + off, now);
+            }
         }
         if e.excl_set != 0 {
             f(e.at + EXCL_SET_AT, e.excl_set);
@@ -1014,7 +1134,7 @@ impl Entities {
                 out.push((e.at + DEF_AT..e.at + DEF_AT + 4, format!("entity {:#x} definition", e.at)));
                 out.push((e.at + SCALE_AT..e.at + SCALE_AT + 4, format!("entity {:#x} scale", e.at)));
                 out.push((e.at + HOOK_AT..e.at + HOOK_AT + 4, format!("entity {:#x} hook", e.at)));
-                if has_owner(e.kind) {
+                if has_key(e.kind) {
                     out.push((e.at + KEY_AT..e.at + KEY_AT + 4, format!("entity {:#x} key", e.at)));
                 }
             }
@@ -1023,6 +1143,7 @@ impl Entities {
             }
             out.push((e.at + PARENT_AT..e.at + PARENT_AT + 4, format!("entity {:#x} parent", e.at)));
             if has_owner(e.kind) {
+                out.extend(MARKS_AT.map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} walker mark", e.at))));
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));
             }
             if e.excl_set != 0 {
@@ -1249,6 +1370,11 @@ impl Entities {
         self.set_body_slot(HINGED_FIRST + i, body);
     }
 
+    /// The brake wall's address, where the stage has one.
+    pub fn wall(&self) -> Option<u32> {
+        self.entries.iter().find(|e| e.kind == Kind::World(super::World::Wall)).map(|e| e.at)
+    }
+
     /// The entry holding `at` (whose extent covers it): the entry found last first, then the car's entries,
     /// then the last entry at or below `at`. Runs hit the first check; car words miss it and hit the car's.
     #[inline(always)]
@@ -1352,6 +1478,11 @@ impl Entities {
             if off == OWNER_AT && has_owner(e.kind) {
                 return Some(self.address_of(e.owner.get()));
             }
+            if has_owner(e.kind) {
+                if let Some(k) = MARKS_AT.iter().position(|&m| m == off) {
+                    return Some(e.marks.get()[k]);
+                }
+            }
             if e.solid.is_some() {
                 match off {
                     DEF_AT => return Some(e.definition.get()),
@@ -1359,7 +1490,7 @@ impl Entities {
                     HOOK_AT => return Some(e.hook.get()),
                     _ => {}
                 }
-                if has_owner(e.kind) && off == KEY_AT {
+                if has_key(e.kind) && off == KEY_AT {
                     return Some(e.key.get());
                 }
             }
@@ -1410,6 +1541,14 @@ impl Entities {
                 e.owner.set(id_in(&self.starts, value));
                 return true;
             }
+            if has_owner(e.kind) {
+                if let Some(k) = MARKS_AT.iter().position(|&m| m == off) {
+                    let mut marks = e.marks.get();
+                    marks[k] = value;
+                    e.marks.set(marks);
+                    return true;
+                }
+            }
             if e.solid.is_some() {
                 match off {
                     DEF_AT => {
@@ -1426,7 +1565,7 @@ impl Entities {
                     }
                     _ => {}
                 }
-                if has_owner(e.kind) && off == KEY_AT {
+                if has_key(e.kind) && off == KEY_AT {
                     e.key.set(value);
                     return true;
                 }
@@ -1512,7 +1651,9 @@ impl Entities {
             return std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)));
         }
         match self.find(at) {
-            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 => {
+            Some((e, off))
+                if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() =>
+            {
                 std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)))
             }
             // Bulk blocks are solid vectors (offsets at or past 0x100): no list word or head lies in one.
@@ -1539,7 +1680,9 @@ impl Entities {
             return;
         }
         match self.find(at) {
-            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 => {
+            Some((e, off))
+                if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() =>
+            {
                 (0..16).step_by(4).zip(words).for_each(|(k, word)| self.set_word(mem, at.wrapping_add(k), word));
             }
             // Bulk blocks are solid vectors: no list word or head lies in one.

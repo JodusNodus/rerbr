@@ -40,7 +40,15 @@ pub(crate) const EVENT_WORDS: usize = (super::events::EVENT_SIZE / 4) as usize;
 /// `CCollisionEvent::InitFull`'s words: the links cleared, the handle on the root identity (the count one more than
 /// the root's), the base table, the vectors and ids cleared, the tag, the payload (its word 14 is the partner at
 /// +0x98), the body (+0xa0) and the kind in the flags.
-pub fn init_event_words<W: Raw + ?Sized>(w: &mut W, event: u32, kind: u32, tag: u32, payload: &[u32; 16], body: u32) {
+pub fn init_event_words<W: Raw + ?Sized>(
+    w: &mut W,
+    event: u32,
+    kind: u32,
+    tag: u32,
+    payload: &[u32; 16],
+    body: u32,
+    root_depth: impl FnOnce(&W, u32) -> u32,
+) {
     for offset in [0x10, 0xc, 0x14] {
         w.set_u32(event + offset, 0);
     }
@@ -48,7 +56,7 @@ pub fn init_event_words<W: Raw + ?Sized>(w: &mut W, event: u32, kind: u32, tag: 
     // replaced).
     let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
     w.set_u32(event + 4, root);
-    let count = if root == 0 { 0 } else { crate::exe_view::node_depth(w, root).wrapping_add(1) };
+    let count = if root == 0 { 0 } else { root_depth(w, root).wrapping_add(1) };
     w.set_u32(event + 8, count);
     w.set_u32(event, EVENT_BASE_VTABLE);
     for offset in [0x40, 0x44, 0x48, 0x4c, 0x50, 0x54, 0x58, 0x5c] {

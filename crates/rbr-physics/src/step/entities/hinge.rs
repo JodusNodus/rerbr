@@ -587,10 +587,10 @@ impl layout::DetachCalls for DetachHost<'_> {
         });
     }
 
-    fn init_walker_marks(&mut self, mem: &mut Mem, body: u32) {
-        // `CEntity::E43_InitBD0` (0x519bd0), a leaf called with exactly its words: no words written.
+    fn ran_init_walker_marks(&mut self) {
+        // `CEntity::E43_InitBD0` (0x519bd0), a leaf called with exactly its words (stored by the caller): counted as
+        // its run.
         self.host.ran_direct();
-        layout::init_walker_marks(mem, body);
     }
 
     fn cell_link_at(&mut self, mem: &mut Mem, grid: u32, x: u32, y: u32) -> u32 {

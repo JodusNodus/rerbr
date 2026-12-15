@@ -1,19 +1,18 @@
-//! `UpdateMrr`'s attaches on the typed state the boot holds (`Runner::hold_for_boot`). Each pointer an attach stores is
-//! written to both its copies, the image's and the typed capture (`Typed::finish_boot` checks they agree), and the
-//! words its home holds inside the damage handler move there from the handler.
+//! `UpdateMrr`'s attaches on the typed state the boot holds (`Runner::hold_for_boot`). Each pointer an attach stores
+//! goes to its typed capture only (the image keeps no copy), and the words its home holds inside the damage handler
+//! move there from the handler.
 
 use crate::engine_driveline::layout::DamageOptions;
 use crate::mem::Mem;
 use crate::step::Host;
 
 /// `UpdateMrr`'s first store: the car's damage handler (`+0x9f4`).
-pub(super) fn handler(host: &dyn Host, mem: &mut Mem, car: u32, damage: u32) {
-    mem.set_u32(car + crate::car_body::layout::DAMAGE_HANDLER, damage);
+pub(super) fn handler(host: &dyn Host, damage: u32) {
     host.boot_typed_mut().car.own.set_damage_handler(damage);
 }
 
 /// `E39_Link3AB0(worker)` (0x503ab0) on the drive: the damage block (`+0x170`), which the damage options hold from
-/// here on, then its enable (the block's `+0x78`) into them.
+/// here on, then its enable (the block's `+0x78`, [`WORKER_ENABLE`]) into them.
 pub(super) fn drive(host: &dyn Host, mem: &mut Mem, drive: u32, worker: u32) {
     host.ran_direct();
     {
@@ -25,13 +24,15 @@ pub(super) fn drive(host: &dyn Host, mem: &mut Mem, drive: u32, worker: u32) {
         let words = handler.release_range(worker..worker + DamageOptions::DRIVE_SIZE);
         typed.damage_options.borrow_mut().attach_drive(worker, &words);
     }
-    super::on_car_in(host, mem, |m| crate::engine_driveline::layout::link_worker(m, drive, worker));
+    super::on_car_in(host, mem, |m| crate::store::Raw::set_u32(m, worker + WORKER_ENABLE, 1));
 }
 
+/// The drive's damage block's enable word.
+const WORKER_ENABLE: u32 = 0x78;
+
 /// `CEngine::Set48` (0x50d310) on the engine: the option block (`+0x48`), which the damage options hold from here on.
-pub(super) fn engine(host: &dyn Host, mem: &mut Mem, engine: u32, options: u32) {
+pub(super) fn engine(host: &dyn Host, engine: u32, options: u32) {
     host.ran_direct();
-    crate::engine_driveline::layout::set_options(mem, engine, options);
     let mut typed = host.boot_typed_mut();
     let typed = &mut *typed;
     assert_eq!(typed.car.engine.image.engine, engine, "the boot's engine");
@@ -42,10 +43,10 @@ pub(super) fn engine(host: &dyn Host, mem: &mut Mem, engine: u32, options: u32) 
 }
 
 /// `E51Wheel::UnkA860` (0x53a860) on `wheel` with `(record, fade, wear)`: the wheel's damage record (`+0x7f0`), the
-/// strut's fade pair and the tyre's wear table, the last two held by the strut and the tyre from here on.
-pub(super) fn wheel(host: &dyn Host, mem: &mut Mem, wheel: u32, record: u32, fade: u32, wear: u32) {
+/// strut's fade pair (`CState::SetUnk10`, 0x52da40, the strut's `+0x10`) and the tyre's wear table (`CScratch::Set414`,
+/// 0x532490, the scratch's `+0x414`), the last two held by the strut and the tyre from here on.
+pub(super) fn wheel(host: &dyn Host, wheel: u32, record: u32, fade: u32, wear: u32) {
     host.ran_direct();
-    crate::wheel::layout::tyre_tail_setup(mem, wheel, record, fade, wear);
     let mut typed = host.boot_typed_mut();
     let typed = &mut *typed;
     let k = typed.car.wheels.wheels.iter().position(|w| w.as_ref().is_some_and(|(at, _)| *at == wheel));

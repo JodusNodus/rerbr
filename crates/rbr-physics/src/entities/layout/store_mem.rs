@@ -14,9 +14,6 @@ use crate::rigid_body::layout::SolidWords;
 use crate::stage;
 use crate::store::defs::DefBlocks;
 
-const WALKER_COUNT: u32 = 8;
-/// The two walker marks of a CEntity (the walker, then its serial).
-const WALKER_MARKS: [u32; 2] = [0x4, 0x20];
 /// The solid's force and torque accumulators.
 const BODY_FORCE: u32 = 0x370;
 const BODY_TORQUE: u32 = 0x310;
@@ -62,18 +59,6 @@ impl EntityStore for Mem {
         identity_root()
     }
 
-    fn walker_count(&self, walker: u32) -> u32 {
-        self.u32(walker + WALKER_COUNT)
-    }
-
-    fn store_walker(&mut self, this: u32, mark: u32, walker: u32) {
-        self.set_u32(this + WALKER_MARKS[mark as usize], walker);
-    }
-
-    fn store_serial(&mut self, this: u32, mark: u32, serial: u32) {
-        self.set_u32(this + WALKER_MARKS[mark as usize] + 4, serial);
-    }
-
     fn clear_accumulators(&mut self, this: u32) -> u32 {
         clear_solid_accumulators(self, this)
     }
@@ -100,7 +85,7 @@ impl EntityStore for Mem {
     }
 
     fn load_node(&self, at: u32) -> Node {
-        Node { child: self.u32(at + NODE_CHILD), depth: crate::exe_view::node_depth(self, at) }
+        Node { child: self.u32(at + NODE_CHILD), depth: self.u32(at + NODE_DEPTH) }
     }
 
     fn store_pair(&mut self, node: u32, first: u32, second: u32) -> u32 {
@@ -112,7 +97,7 @@ impl EntityStore for Mem {
     fn load_entity_frame(&self, at: u32) -> EntityFrame {
         EntityFrame {
             parent: self.u32(at + FRAME_PARENT),
-            depth: crate::exe_view::node_depth(self, at),
+            depth: self.u32(at + FRAME_DEPTH),
             owner: self.u32(at + FRAME_OWNER),
         }
     }

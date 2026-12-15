@@ -16,6 +16,7 @@
 
 use crate::mem::Mem;
 
+pub mod boot_store;
 pub mod defs;
 mod layout;
 pub mod typed;

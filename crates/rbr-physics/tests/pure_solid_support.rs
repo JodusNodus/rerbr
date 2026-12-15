@@ -54,6 +54,6 @@ fn def_flag_reads_the_definitions_word_at_plus_1ec() {
 /// The definition block of the body at `body` (its `CSolid::CDef`, at `+0x34`).
 fn solid_blocks(mem: &Mem, body: u32) -> DefBlocks {
     let mut blocks = DefBlocks::default();
-    blocks.add_solid_def(mem, mem.u32(body + 0x34));
+    blocks.add_solid_def(mem, mem.u32(body + 0x34), rbr_physics::rigid_body::layout::DEF_SIZE);
     blocks
 }

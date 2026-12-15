@@ -90,8 +90,6 @@ pub struct Singletons {
     signal_manager: u32,
     telemetry: u32,
     cell_grid: u32,
-    /// The root identity node's count word (`+8`; its image words are retired with the entities').
-    identity_count: u32,
 }
 
 use crate::physics_core::layout::{CELL_GRID_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
@@ -103,10 +101,6 @@ impl Singletons {
             signal_manager: mem.u32(SIGNAL_MANAGER),
             telemetry: mem.u32(TELEMETRY_GLOBAL),
             cell_grid: mem.u32(CELL_GRID_GLOBAL),
-            identity_count: match root_node() {
-                0 => 0,
-                root => mem.u32(root + 8),
-            },
         }
     }
 
@@ -153,18 +147,4 @@ pub fn telemetry<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
 /// The cell grid (`g_8eb794`): the run's capture, else `mem`'s word at boot.
 pub fn cell_grid<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     RUN.get().map_or_else(|| mem.u32(CELL_GRID_GLOBAL), |run| run.cell_grid)
-}
-
-/// The root identity node's address (`0x7cbb00`'s word, exe data).
-fn root_node() -> u32 {
-    rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data")
-}
-
-/// The depth word (`+8`, the count the events' handles take) of the node or frame at `at`: the root identity node's is
-/// the run's capture, any other's `mem`'s. In a run the root's image words are retired.
-pub fn node_depth<R: crate::store::Raw + ?Sized>(mem: &R, at: u32) -> u32 {
-    match RUN.get() {
-        Some(run) if at == root_node() => run.identity_count,
-        _ => mem.u32(at + 8),
-    }
 }

@@ -108,6 +108,8 @@ pub struct Runner {
     /// The image the runs read and write (their clones share its bytes: [`Runner::lend`]). Between steps the code here
     /// reaches it through [`Runner::image`] and [`Runner::image_mut`] only.
     raw: Mem,
+    /// The boot's route (`store::boot_store`), until [`Runner::end_boot`].
+    boot_route: Option<(std::ops::Range<u32>, Arc<dyn crate::mem::Backend>)>,
     /// The image [`Runner::image`] and [`Runner::image_mut`] hand out: the same bytes, and with the `poison` feature the
     /// gate's checks ([`gate`]).
     mem: Mem,
@@ -166,10 +168,15 @@ impl Runner {
         let run_depth = Arc::new(AtomicUsize::new(0));
         let heap = Arc::new(Mutex::new(RunHeap::new(run_depth.clone())));
         let pages = mem.pages().cloned();
+        // A boot's route (its definition store over the boot heap, `store::boot_store`) widens the region the
+        // backend holds down to the route's start until the boot ends ([`Runner::end_boot`]). A route over the
+        // allocator's region is another runner's image (a clone of [`Runner::image`]), which the backend wraps whole.
+        let boot_route = mem.route().filter(|(range, _)| range.end <= ALLOCATOR_HEAP_BASE);
+        let low = boot_route.as_ref().map_or(ALLOCATOR_HEAP_BASE, |(range, _)| range.start);
         let backend = Arc::new(RunMemory { base: Base::new(mem), heap: heap.clone() });
-        // Paged memory outside the allocator's region is read and written directly.
+        // Paged memory outside the allocator's region (and the boot route) is read and written directly.
         let mut mem = match pages {
-            Some(pages) => Mem::with_pages_around(pages, ALLOCATOR_HEAP_BASE..ALLOCATOR_HEAP_END, backend),
+            Some(pages) => Mem::with_pages_around(pages, low..ALLOCATOR_HEAP_END, backend),
             None => Mem::with_backend(backend),
         };
         if let Some(runtime) = runtime {
@@ -185,6 +192,7 @@ impl Runner {
             #[cfg(feature = "poison")]
             gate,
             raw: mem,
+            boot_route,
             heap,
             run_depth,
             spare: RefCell::default(),
@@ -370,10 +378,35 @@ impl Runner {
         heap.pages = Some(pages.clone());
         drop(heap);
         let runtime = self.raw.ngp_runtime().cloned();
-        let mut raw = Mem::with_pages(pages);
+        let mut raw = match &self.boot_route {
+            Some((range, backend)) => Mem::with_pages_around(pages, range.clone(), backend.clone()),
+            None => Mem::with_pages(pages),
+        };
         if let Some(runtime) = runtime {
             raw.set_ngp_runtime(runtime);
         }
+        self.set_image(raw);
+    }
+
+    /// Ends the boot's route (its definition store, frozen by now): the image is the pages again, with the
+    /// allocator's region alone held by the backend, so a step's accesses take today's one region check.
+    pub fn end_boot(&mut self) {
+        if self.boot_route.take().is_none() {
+            return;
+        }
+        let pages = self.raw.pages().cloned().expect("a boot route is over pages");
+        let tracked = self.heap.lock().unwrap_or_else(|p| p.into_inner()).pages.is_none();
+        let mut raw = if tracked {
+            let base = Base::Backend(Arc::new(pages.clone()));
+            let backend = Arc::new(RunMemory { base, heap: self.heap.clone() });
+            Mem::with_pages_around(pages, ALLOCATOR_HEAP_BASE..ALLOCATOR_HEAP_END, backend)
+        } else {
+            Mem::with_pages(pages)
+        };
+        if let Some(runtime) = self.raw.ngp_runtime().cloned() {
+            raw.set_ngp_runtime(runtime);
+        }
+        self.spare.borrow_mut().clear();
         self.set_image(raw);
     }
 

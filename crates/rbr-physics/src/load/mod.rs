@@ -90,6 +90,11 @@ impl Registry {
         self.entries.iter().position(|e| e.name == name).map(|i| i as u32)
     }
 
+    /// Entry `kind`'s definition (0 for a factory the files do not use), as `E39_EntfCreate` reads it.
+    pub fn entry_def(&self, kind: u32) -> u32 {
+        self.entries[kind as usize].def
+    }
+
     /// The definition of `name` when `factory` made it.
     pub fn def(&self, factory: &str, name: &str) -> Option<u32> {
         self.entries.iter().find(|e| e.name == name && e.factory == factory).map(|e| e.def)

@@ -96,7 +96,7 @@ pub(crate) fn on_grids<T>(
 /// The contact record at `at` as a step leaves it at this point: a held solver row's, else the image's. For the
 /// rigid body's contact (`CSolid::BigA`), which reads the solver's rows.
 pub(crate) fn read_contact(host: &dyn Host, mem: &Mem, at: u32) -> Contact {
-    (host.typed().car.collision.contact(mem, at)).unwrap_or_else(|| crate::rigid_body::layout::load_contact(mem, at))
+    (host.typed().car.collision.contact(at)).unwrap_or_else(|| crate::rigid_body::layout::load_contact(mem, at))
 }
 
 /// The count of the body's contact list (`None` without one), as a step leaves it at this point: a held solver row's,
