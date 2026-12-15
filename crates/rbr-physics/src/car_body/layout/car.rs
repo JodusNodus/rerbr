@@ -4,7 +4,7 @@
 
 use super::car_parts::{wheel_list_at, TimeKeeperDiff};
 use super::construct::{DEF_DANGEROUS_ACCELERATION, DEF_DRAG_COEFFICIENT, DEF_FRONTAL_AREA};
-use super::typed::{cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
+use super::typed::{cell_dirty_slot, cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
 use crate::car_body::helpers::{self, SurfaceBlend};
 use crate::car_body::links::{Link, LinkRef, Links, List, ListRef};
 use crate::car_body::store::{CarStore, Cell};
@@ -185,19 +185,27 @@ pub fn cell_at(car: u32, cell: Cell) -> u32 {
 
 /// The store: the bodies are the layout's reads and writes, the car's typed fields through `CarFields`.
 impl<S: CarFields> CarStore for S {
-    /// The CReal of `cell`: its dirty flag, a header word, on the image; its value typed when the car holds it (the
-    /// value of a cell the matrix's indices put elsewhere is the image's at its address).
+    /// The CReal of `cell`: its dirty flag and value typed when the car holds them (a cell the
+    /// matrix's indices put elsewhere is the image's at its address, header words likewise).
     fn cell(&self, car: u32, cell: Cell) -> Real {
         let at = cell_at(car, cell);
         let value = match cell_value_slot(at.wrapping_sub(car) + 0xc) {
             Some(s) => self.field(car, s),
             None => self.f32(at + 0xc),
         };
-        Real { dirty: self.u32(at + 8), value }
+        let dirty = match cell_dirty_slot(at.wrapping_sub(car) + 8) {
+            Some(s) => self.field(car, s),
+            None => self.u32(at + 8),
+        };
+        Real { dirty, value }
     }
 
     fn store_cell(&mut self, car: u32, cell: Cell, v: Real) {
-        self.set_u32(cell_at(car, cell) + 8, v.dirty);
+        let at = cell_at(car, cell);
+        match cell_dirty_slot(at.wrapping_sub(car) + 8) {
+            Some(s) => self.set_field(car, s, v.dirty),
+            None => self.set_u32(at + 8, v.dirty),
+        }
         self.set_cell_value(car, cell, v.value);
     }
 
