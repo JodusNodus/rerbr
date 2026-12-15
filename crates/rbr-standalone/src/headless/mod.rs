@@ -302,6 +302,7 @@ pub fn run(
     let mut noise_kept_through_driving: Option<BTreeSet<usize>> = None;
     let mut boot_pointers_kept_through_driving: Option<BTreeSet<usize>> = None;
     out.stop = Some("the recording ends".into());
+    let mut panicked = false;
     let looping = Instant::now();
     for (i, frame) in frames.iter().enumerate() {
         if i >= controls_end.max(go_frame) && i > first {
@@ -391,6 +392,7 @@ pub fn run(
             match panic::catch_unwind(AssertUnwindSafe(|| game.frame_with(now, input, &mut exact, &mut school))) {
                 Ok(events) => events,
                 Err(e) => {
+                    panicked = true;
                     out.stop = Some(format!(
                         "step {} (frame {i}, {} substeps): {} in {}, after {} binding runs of the step",
                         frame.pre,
@@ -529,6 +531,10 @@ pub fn run(
     }
     if let Some(log) = steer_log {
         log.finish()?;
+    }
+    // A step that panicked left no typed state to read (its guard dropped it): the stop is the report.
+    if panicked {
+        return Ok(out);
     }
     let words = rbr_physics::step::read::frame_words(&playback.runner);
     out.noise_kept_at_stop = compare.kept_words(&words);
