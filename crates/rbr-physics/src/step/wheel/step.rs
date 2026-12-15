@@ -8,7 +8,7 @@ use crate::engine_driveline::layout::{self as drive_layout, DriveView};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::EdgeHit;
-use crate::physics_core::layout::detect_calls::{sweep_edge_pairs, EdgeHost};
+use crate::physics_core::layout::detect_calls::{sweep_edges_of, EdgeHost};
 use crate::physics_core::layout::{KernelArgs, KernelHit};
 use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{self as tyre_layout, entries, StepArgs, StepOut, TyreView};
@@ -166,10 +166,29 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]) {
-        // The record goes to the frame's mesh scratch and comes back as words.
-        let out = self.frame + layout::PROBE_MESH_OUT;
-        let hit = crate::step::collision::mesh_ray_query_in(self.host, &mut self.mem, object, start, test, out, 0);
-        (hit, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
+        // The record's words as the block copy reads them (the word at +0xc is never copied).
+        let Some(r) = crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, object, start, test, 0) else {
+            return (0, [0; 15]);
+        };
+        let f = f32::to_bits;
+        let words = [
+            f(r.point.x),
+            f(r.point.y),
+            f(r.point.z),
+            0,
+            f(r.normal.x),
+            f(r.normal.y),
+            f(r.normal.z),
+            f(r.plane_offset),
+            f(r.channels[0]),
+            f(r.channels[1]),
+            r.surfaces[0],
+            r.surfaces[1],
+            f(r.t),
+            r.flags[0],
+            r.flags[1],
+        ];
+        (1, words)
     }
 
     fn cast_ray(&mut self, a: Vec3, b: Vec3) -> (u32, [u32; 16]) {
@@ -177,10 +196,25 @@ impl layout::GroundCalls for Ground<'_> {
         // The start's lane w is `RESIDUE` (NaN-fill verdict, notes/physics.md); the hit goes to the binding's hit scratch and comes back as words.
         let a = a.extend(f32::from_bits(crate::step::RESIDUE));
         let mut edges = EdgeDirect { host: self.host, mem: self.mem.clone() };
-        let out = self.frame + layout::PROBE_HIT;
         let hits = self.hits.as_mut().expect("the probe collected its entities before its casts");
-        let obj = sweep_edge_pairs(&mut self.mem, &mut edges, a, b, hits, out);
-        (obj, std::array::from_fn(|k| self.mem.u32(out + 4 * k as u32)))
+        let best = sweep_edges_of(&mut edges, a, b, hits);
+        // The hit buffer's words as the block copy reads them: the point, the normal, 1.0 and 0.0, the hit word twice,
+        // the distance (1.01 when nothing hit) and zeros; the last word is never written (`RESIDUE`).
+        let mut words = [0u32; 16];
+        if let Some(best) = best {
+            let (point, normal) = (best.hit.point, best.hit.normal);
+            for (k, v) in
+                [point.x, point.y, point.z, point.w, normal.x, normal.y, normal.z, normal.w].into_iter().enumerate()
+            {
+                words[k] = v.to_bits();
+            }
+            words[8] = 1.0f32.to_bits();
+            words[10] = best.hit.hit_word;
+            words[11] = best.hit.hit_word;
+        }
+        words[12] = best.map_or(crate::physics_core::detect::EDGE_START_DIST, |best| best.hit.dist).to_bits();
+        words[15] = crate::step::RESIDUE;
+        (best.map_or(0, |best| best.id), words)
     }
 
     fn hit_flag(&mut self, hit: u32) -> u32 {
@@ -202,11 +236,9 @@ impl layout::GroundCalls for Ground<'_> {
         on_wheel_store(host, mem, |m| layout::update_ray_block(m, wheel, block.slot(), limit, floor));
     }
 
-    fn segment_sweep(&mut self, a: Vec3, b: Vec3) -> (u32, f32) {
-        // The sweep's tags and distance at the probe's sweep words.
-        let (out, dist) = (self.frame + layout::PROBE_SWEEP_OUT, self.frame + layout::PROBE_SWEEP_DIST);
-        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b, out, dist);
-        (0, self.mem.f32(dist))
+    fn segment_sweep(&mut self, a: Vec3, b: Vec3) {
+        // Its tags and distance went to frame words nothing reads (the probe takes no hit from it).
+        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b);
     }
 
     fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {

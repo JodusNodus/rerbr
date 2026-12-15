@@ -48,10 +48,7 @@ pub use host::{
     blend_ops, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform, ConstructCalls,
     EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, WalkCalls,
 };
-pub use probe::{
-    ground_probe, GroundCalls, ProbeTuning, RayBlockId, WheelTuning, PROBE_HIT, PROBE_HIT_DIST, PROBE_MESH_OUT,
-    PROBE_PROLOGUE, PROBE_SWEEP_DIST, PROBE_SWEEP_OUT,
-};
+pub use probe::{ground_probe, GroundCalls, ProbeTuning, RayBlockId, WheelTuning, PROBE_HIT_DIST, PROBE_PROLOGUE};
 pub use refresh_pose::{
     hub_path, refresh, RefreshCalls, CAR_GLOBAL, DEBUG_GLOBAL, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT,
     DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT, DEF_STEERING_AXIS,

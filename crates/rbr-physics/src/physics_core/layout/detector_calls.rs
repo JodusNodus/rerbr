@@ -9,13 +9,13 @@ use super::entity_lists::EntityListStore;
 use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::typed::CoreFields;
-use super::vectors::{set_vec4s, vec3s};
+use super::vectors::vec3s;
 use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::layout::CollisionView;
 use crate::collision::layout::Vec4Pair;
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
-use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
+use crate::physics_core::detect::Xy;
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
 use crate::store::Raw;
 
@@ -29,25 +29,6 @@ pub fn set_cells(mem: &mut Mem, at: u32, cells: [u32; 4]) {
     for (k, cell) in cells.into_iter().enumerate() {
         mem.set_u32(at + 4 * k as u32, cell);
     }
-}
-
-/// Writes the result object of an edge sweep (`out`): the distance (`+0x30`, the start value 1.01 when nothing hit),
-/// zeros at `+0x34` and `+0x38`, and, on a hit, the hit point (`+0`), the normal (`+0x10`), 1.0 and 0.0 (`+0x20` and
-/// `+0x24`, meanings not known), the hit word (`+0x28` and `+0x2c`) and the distance.
-pub fn set_edge_result(mem: &mut Mem, out: u32, best: Option<EdgeBest>) {
-    let dist = best.map_or(EDGE_START_DIST, |best| best.hit.dist);
-    if let Some(best) = best {
-        let hit = best.hit;
-        set_vec4s(mem, out, &[hit.point]);
-        set_vec4s(mem, out + 0x10, &[hit.normal]);
-        mem.set_f32(out + 0x20, 1.0);
-        mem.set_f32(out + 0x24, 0.0);
-        mem.set_u32(out + 0x28, hit.hit_word);
-        mem.set_u32(out + 0x2c, hit.hit_word);
-    }
-    mem.set_f32(out + 0x30, dist);
-    mem.set_u32(out + 0x34, 0);
-    mem.set_u32(out + 0x38, 0);
 }
 
 /// A collision grid's word that disables it (`E37Get67C`, 0x4f7e40) and its byte the kernel tests (+0x68d).
