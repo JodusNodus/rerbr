@@ -1033,13 +1033,6 @@ impl<'a> DriveView<'a> {
     }
 }
 
-impl DriveView<'_> {
-    /// The gear's scale (the damage block's `+0x48` at `shift`) as an offset from the drive.
-    fn gear_scale_offset(&self, damage: u32, shift: u32) -> u32 {
-        damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift).wrapping_sub(self.at.image.drive)
-    }
-}
-
 impl Raw for DriveView<'_> {
     fn mem(&self) -> &Mem {
         self.mem
@@ -1180,7 +1173,7 @@ impl DriveView<'_> {
                 Some(band) => defs::checked(band, || GearBand::load(self.mem, objects.def, gear)),
                 None => GearBand::load(self.mem, objects.def, gear),
             },
-            scale: f32::from_bits(self.word(Part::Drive, self.gear_scale_offset(objects.damage, shift))),
+            scale: self.f32(objects.damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift)),
             dt: f32::from_bits(self.word(Part::Drive, GEAR_DT_AT.wrapping_add(shift))),
         }
     }
@@ -1188,8 +1181,8 @@ impl DriveView<'_> {
     /// Writes the gear's scale and time step (at the gear `gear_work` read), the scale first.
     pub fn store_gear_work(&mut self, value: &GearWork) {
         let shift = value.gear.wrapping_mul(4);
-        let scale_at = self.gear_scale_offset(self.objects().damage, shift);
-        self.set_word(Part::Drive, scale_at, value.scale.to_bits());
+        let scale_at = self.objects().damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift);
+        self.set_u32(scale_at, value.scale.to_bits());
         self.set_word(Part::Drive, GEAR_DT_AT.wrapping_add(shift), value.dt.to_bits());
     }
 

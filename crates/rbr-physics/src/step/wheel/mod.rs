@@ -66,7 +66,8 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
     let mut view = WheelView::new(mem, Some(&t.car.wheels))
         .with_car(Some(&t.car.own))
         .with_defs(Some(&t.defs))
-        .with_entities(Some(&t.entities));
+        .with_entities(Some(&t.entities))
+        .with_stage_blocks(Some(&t.stage_blocks));
     run(&mut view)
 }
 

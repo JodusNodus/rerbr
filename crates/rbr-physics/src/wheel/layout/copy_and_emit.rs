@@ -106,14 +106,14 @@ pub fn apply_setup(
 /// `y` and `z`. The material entries are read before the host calls, as the asm reads them.
 pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: u32, x: u32, y: u32, z: f32) {
     let manager = mem.world_def() + DEF_MATERIALS;
-    let s1 = material::tag_entry(mem.mem(), manager, x);
-    let s2 = material::tag_entry(mem.mem(), manager, y);
+    let s1 = material::tag_entry_with(manager, x, |at| mem.material_u8(at));
+    let s2 = material::tag_entry_with(manager, y, |at| mem.material_u8(at));
     let (a, b) = host.blend_coefficients(
         this + TYRE_SCRATCH,
-        mem.u32(s1 + MAT_CLASS),
-        mem.u32(s2 + MAT_CLASS),
-        mem.f32(s1 + MAT_WATER_FACTOR),
-        mem.f32(s2 + MAT_WATER_FACTOR),
+        mem.material_u32(s1 + MAT_CLASS),
+        mem.material_u32(s2 + MAT_CLASS),
+        mem.material_f32(s1 + MAT_WATER_FACTOR),
+        mem.material_f32(s2 + MAT_WATER_FACTOR),
     );
     host.blend_materials(this + BLEND_OPS, s1, s2, a, b, z);
     mem.set(this, slot::last_tags, [x, y, z.to_bits()]);

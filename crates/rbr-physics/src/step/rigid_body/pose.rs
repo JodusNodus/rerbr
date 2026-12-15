@@ -7,7 +7,7 @@ use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP};
+use super::{with_solids, CELL_GRID, SCRATCH_BELOW_ESP};
 use crate::step::entities::dispatch;
 use crate::step::Host;
 
@@ -64,7 +64,7 @@ impl PoseHost for Pose<'_> {
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
         self.host.ran_direct();
-        let drive = self.mem.u32(DRIVE);
+        let drive = self.host.typed().drive_line;
         crate::stage::layout::on_stage(&self.host.typed(), &self.mem, |line| {
             crate::engine_driveline::layout::line_search::position_of(line, drive, [at.x, at.y, at.z], value)
         })

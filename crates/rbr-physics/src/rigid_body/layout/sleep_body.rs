@@ -294,7 +294,7 @@ impl Body {
             Some(()) => {
                 let flags = (w.word(this + ENTITY_FLAGS) & !0xff) | u32::from(self.body_flags);
                 w.set_word(this + ENTITY_FLAGS, flags);
-                self.store_unheld(w.mem_mut(), this);
+                self.store_unheld(w, this);
             }
             None => self.write_words(w, this),
         }
@@ -332,13 +332,13 @@ impl Body {
     }
 
     /// [`Body::write_words`]' other words, on the image.
-    fn store_unheld(&self, mem: &mut Mem, this: u32) {
-        mem.set_u32(this + 0x178, self.sampled_dirty);
-        mem.set_u32(this + 0x30, self.state_owner);
-        mem.set_u32(this + 0x1D8, self.tweak_a_dirty);
-        mem.set_u32(this + 0x1E8, self.tweak_b_dirty);
-        mem.set_u32(this + HOOK, self.hook);
-        mem.set_u32(this + RING_TAIL, self.ring_tail);
+    fn store_unheld<W: SolidWords + ?Sized>(&self, w: &mut W, this: u32) {
+        w.set_word(this + 0x178, self.sampled_dirty);
+        w.set_word(this + 0x30, self.state_owner);
+        w.set_word(this + 0x1D8, self.tweak_a_dirty);
+        w.set_word(this + 0x1E8, self.tweak_b_dirty);
+        w.set_word(this + HOOK, self.hook);
+        w.set_word(this + RING_TAIL, self.ring_tail);
     }
 
     fn write_words<W: SolidWords + ?Sized>(&self, w: &mut W, this: u32) {

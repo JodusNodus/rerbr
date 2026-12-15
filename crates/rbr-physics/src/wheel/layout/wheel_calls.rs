@@ -35,7 +35,7 @@ pub fn update_ray_block<S: WheelStore>(
         block[(BLOCK_TAG_2 / 4) as usize] = tag;
         block[(BLOCK_WEIGHT / 4) as usize] = 0.0f32.to_bits();
     }
-    super::tag_blend::update(mem.mem_mut(), &mut block);
+    super::tag_blend::update(&*mem, &mut block);
     let d = f32::from_bits(block[(RAY_DISTANCE / 4) as usize]) - f32::from_bits(block[(BLOCK_TOTAL / 4) as usize]);
     let out = ray::limit_ray(d, limit, floor);
     block[(BLOCK_DIFF / 4) as usize] = out.difference.to_bits();
