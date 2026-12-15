@@ -60,6 +60,8 @@ struct ContactCalls<'a> {
     a: u32,
     /// The frame point `compose` made (the original's slot at `scratch + 0x40`).
     point: Vec4,
+    /// The contact's composed point (the row's `+0x40`).
+    composed: Vec4,
 }
 
 impl BodyCalls for ContactCalls<'_> {
@@ -87,16 +89,21 @@ impl ContactHost for ContactCalls<'_> {
     /// `ComposeA (e+0x40, walker, frame point*)` on the body.
     fn compose(&mut self, _vector: Vec4) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
-        let done =
-            crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.scratch + 0x40);
+        let done = crate::step::entities::compose_a(
+            self.host,
+            &mut self.mem,
+            self.this,
+            self.composed,
+            walker,
+            self.scratch + 0x40,
+        );
         self.point = done;
         done
     }
 
     fn sample(&mut self) -> Result<(u32, u32), HostUnavailable> {
-        let dir = Vec4::load(&self.mem, self.e + 0x40);
-        let [second, first] = crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, dir);
+        let [second, first] =
+            crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, self.composed);
         Ok((first, second))
     }
 
@@ -105,7 +112,7 @@ impl ContactHost for ContactCalls<'_> {
         let hook = super::solid_word(self.host, &self.mem, self.this + 0x3cc);
         let target = layout::vtable_target(&self.mem, hook, SLOT_SAMPLE_HOOK);
         // The hook's eighth word (the offset's address) is never read by the damage handler's slots.
-        let at = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
+        let at = self.composed;
         let impact = crate::car_body::layout::Impact {
             first: h.first,
             second: h.second,
@@ -148,10 +155,18 @@ impl ContactHost for ContactCalls<'_> {
 /// `CSolid::BigA` entered at `esp` with `(a, b, force, depth, e, range)`, as the binding runs it: eax.
 pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args: [u32; 6]) -> u32 {
     let [a, b, force, depth, e, range] = args;
-    let mut calls =
-        ContactCalls { mem: mem.clone(), host, this, scratch: aligned_frame(esp) - 0x70, e, a, point: Vec4::default() };
-    let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
     let contact = crate::step::collision::read_contact(host, mem, e);
+    let mut calls = ContactCalls {
+        mem: mem.clone(),
+        host,
+        this,
+        scratch: aligned_frame(esp) - 0x70,
+        e,
+        a,
+        point: Vec4::default(),
+        composed: contact.vector,
+    };
+    let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
     let range = f32::from_bits(range);
     with_solids(host, mem, |s| layout::contact_worker(s, this, out, contact, range, &mut calls))
         .expect("the host answers every call")

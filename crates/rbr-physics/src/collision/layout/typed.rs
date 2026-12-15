@@ -9,9 +9,9 @@
 //! held as `EntityId`s from their initialisation or the lift's walk of the solver's list), and the cell links' records
 //! from their registration. Per call (no step holds them) the view is the image. The rest stays
 //! in the image: the grids' load-time words (the vertices the bodies' transforms read at their addresses, the edges,
-//! counts and sample tables), the solver's event list and the events' other words, the bodies' offset-row link (`+0x3b0`), and each
-//! contact row's composed point (`+0x40`): the rigid body's contact composes it, samples it and hands it to the body's
-//! hook at its address (`CSolid::BigA`'s `ComposeA`, `Sample` and slot-2 calls). The bodies' position, progress and
+//! counts and sample tables), the solver's event list and the events' other words, and the bodies' offset-row link
+//! (`+0x3b0`). Each contact row's composed point (`+0x40`) is the row's: the rigid body's contact composes it, samples
+//! it and hands it to the body's hook as a value (`CSolid::BigA`). The bodies' position, progress and
 //! contact-row link (`+0x140`, `+0x290`, `+0x274`) are the entities' words: held ones through
 //! [`CollisionView::with_entities`], else the image.
 
@@ -69,13 +69,11 @@ pub fn prepare_ground_scratch(mem: &mut Mem) {
 const CONTACT_ROWS: usize = 8;
 const CONTACT_ROW_SIZE: u32 = 0x60;
 const CONTACT_ROW_FIRST: u32 = 0x10;
-/// A contact row's composed point, which stays in the image.
-const CONTACT_ROW_COMPOSED: u32 = 0x40;
 
 crate::object! {
-    /// One contact row (0x60 bytes, `contact_solver::ContactRow`) but its composed point (`+0x40`, in the image): the
-    /// suppression flag, the material tag, the ids, the restitutions, the frictions, the point, the plane and the other
-    /// point. The rigid body reads it as its contact ([`Contact`]).
+    /// One contact row (0x60 bytes, `contact_solver::ContactRow`): the suppression flag, the material tag, the ids,
+    /// the restitutions, the frictions, the point, the plane, the composed point and the other point. The rigid
+    /// body reads it as its contact ([`Contact`]).
     pub struct ContactRowObj, size 0x60 {
         suppressed @ 0x00: u32,
         tag @ 0x04: u32,
@@ -84,6 +82,7 @@ crate::object! {
         friction @ 0x18: [f32; 2],
         point @ 0x20: Vec4,
         plane @ 0x30: Vec4,
+        composed @ 0x40: Vec4,
         other @ 0x50: Vec4,
     }
 }
@@ -98,14 +97,14 @@ impl ContactRowObj {
             friction: row.friction,
             point: row.point,
             plane: row.plane,
+            composed: row.composed,
             other: row.other,
         }
     }
 
-    /// The row as the rigid body's contact reads it, with its composed point `composed` (`rigid_body::layout::
-    /// load_contact`'s words: the tag, the restitutions as the stiffness and force cap, the frictions as the tangent
+    /// The row as the rigid body's contact reads it (`rigid_body::layout::load_contact`'s words: the tag, the restitutions as the stiffness and force cap, the frictions as the tangent
     /// caps, the point, the plane as the normal and the composed point as the vector).
-    pub fn contact(&self, composed: Vec4) -> Contact {
+    pub fn contact(&self) -> Contact {
         Contact {
             id: self.tag,
             stiffness: self.restitution[0],
@@ -114,7 +113,7 @@ impl ContactRowObj {
             tangent_cap_1: self.friction[1],
             point: self.point,
             normal: self.plane,
-            vector: composed,
+            vector: self.composed,
         }
     }
 }
@@ -130,7 +129,7 @@ crate::object! {
 }
 
 /// A body's contact rows in the solver: the header (body held as an `EntityId` when in the entity table) and the 8
-/// rows (their composed points in the image).
+/// rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContactRows {
     pub head: RowsHeadObj,
@@ -535,7 +534,7 @@ impl CarCollision {
 
     /// The held records' words at their addresses, for the frame record's lay-over (`CarTyped::image_words`):
     /// the bodies' cell links inside the car and wheel spans. The counts, rows, grids' bytes and cell table lie
-    /// outside those spans (the frame record filters), and a row's composed point stays current in the image.
+    /// outside those spans (the frame record filters).
     pub fn image_words(&self) -> Vec<(u32, u32)> {
         self.links.image_words()
     }
@@ -649,7 +648,7 @@ impl CarCollision {
 
     /// The contact record at `at` as the rigid body reads it, when it is a row of the held solver's (`None` for any
     /// other address).
-    pub fn contact(&self, mem: &Mem, at: u32) -> Option<Contact> {
+    pub fn contact(&self, at: u32) -> Option<Contact> {
         let offset = at.wrapping_sub(self.image.contact_rows_at(0));
         let (k, within) = (offset / SOLVER_CONTACT_ROW, offset % SOLVER_CONTACT_ROW);
         let first = within.wrapping_sub(CONTACT_ROW_FIRST);
@@ -660,8 +659,7 @@ impl CarCollision {
         {
             return None;
         }
-        let composed = Vec4::load(mem, at + CONTACT_ROW_COMPOSED);
-        Some(self.rows(k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact(composed)))
+        Some(self.rows(k as usize, |r| r.rows[(first / CONTACT_ROW_SIZE) as usize].contact()))
     }
 
     /// The count of the contact rows at `rows`, when they are the held solver's.
@@ -1202,7 +1200,6 @@ impl CollisionStore for CollisionView<'_> {
         match self.contact_rows(rows).filter(|_| index < CONTACT_ROWS as u32) {
             Some((h, k)) => {
                 h.rows(k, |r| r.rows[index as usize] = ContactRowObj::of(row));
-                row.composed.store(self.mem, ContactRows::row_at(rows, index as usize) + CONTACT_ROW_COMPOSED);
             }
             None => CollisionStore::store_contact_row(self.mem, rows, index, row),
         }
