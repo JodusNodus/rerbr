@@ -486,6 +486,11 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   jitter alone): the road's frame-to-frame change 0.36 to 0.47 of 255, pixels past 4 from 0.69 to 1.04 %, a fine
   speckle near the camera, no crawl. 1080p ultra wet chase: stage 22 scene and screen reflections each 0.1 to 0.3 ms
   more (noisy), 44O the same.
+- Damp tarmac (2026-12-15, `TARMAC_DAMP_*` in `water.wgsl`): against four photographs of damp forest roads (the far
+  road a silver sheen of the sky, the near road the darkest part), ours was flat from far to near (41M, eye height,
+  overcast: 113 to 124 luminance). The film's roughness 0.38 to 0.18 (the sheen; 0.12 would pass the wet road's 0.16
+  to 0.29), varied by 0.08 either way in patches of 0.8 and 2.5 m (the gloss only: user's call, no dry-against-wet
+  patches; 0.12 broke the sun's streak harder), and the asphalt 0.8 darker again. Gravel and dirt unchanged.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the

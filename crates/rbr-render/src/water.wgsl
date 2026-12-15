@@ -107,8 +107,14 @@ const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
 const TARMAC_RAIN: f32 = 0.1;
 const TARMAC_POOL: f32 = 0.7;
 // A damp tarmac road holds `TARMAC_DAMP` all over: even, as its grip is (user decision 2026-12-03; drying patches read
-// as changes of grip).
+// as changes of grip). Its film is smoother than the wet road's mix gives it (`TARMAC_DAMP_ROUGH`, was 0.38: the
+// photographs' damp roads take the sky as a silver sheen toward the distance) by `TARMAC_DAMP_VARY` either way in
+// patches of 0.8 and 2.5 m, the gloss alone (worn and fresher asphalt: the wetness and the darkness stay even), and
+// the asphalt `TARMAC_DAMP_DARK` darker again, the near road the darkest (user's choice, 2026-12-15).
 const TARMAC_DAMP: f32 = 0.55;
+const TARMAC_DAMP_ROUGH: f32 = 0.18;
+const TARMAC_DAMP_DARK: f32 = 0.8;
+const TARMAC_DAMP_VARY: f32 = 0.08;
 const DAMP_FILM: f32 = 0.4;
 const FILM_MOST: f32 = 0.95;
 const FILM_BEND: f32 = 3.0;
@@ -403,7 +409,11 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
         f *= mix(mix(1.0, relief.x, FILM_GRAIN) + FILM_POCK_FLASH * relief.w, 1.0, puddle);
     }
     var soaked = mix(GROUND_SOAK * frame.wetness.x, 1.0, clamp(wet * 2.0, 0.0, 1.0));
-    let rough = mix(TARMAC_ROUGH.x, TARMAC_ROUGH.y, wet);
+    var rough = mix(TARMAC_ROUGH.x, TARMAC_ROUGH.y, wet);
+    if (drying && tarmac > 0.0) {
+        let wear = 0.6 * value_noise(v.world / 2.5 + vec3<f32>(61.0)) + 0.4 * value_noise(v.world / 0.8 + vec3<f32>(23.0));
+        rough = mix(rough, TARMAC_DAMP_ROUGH + TARMAC_DAMP_VARY * (2.0 * wear - 1.0), tarmac);
+    }
     if (tarmac > 0.0) {
         let grain = mix(relief.x + FILM_POCK_FLASH * relief.w, 1.0, puddle);
         let gloss = environment_reflectance(1.0 - grazing, rough) * grain;
@@ -489,7 +499,9 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     let film = puddled(v, stones);
     let tarmac = smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, v.wet.x);
     var soaked = soak(colour, film.soaked) * mix(1.0, mix(PUDDLE_DARK, TARMAC_POOL, tarmac), film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle));
-    if (frame.wetness.x >= 1.0) {
+    if (frame.wetness.x < 1.0) {
+        soaked *= mix(1.0, TARMAC_DAMP_DARK, tarmac);
+    } else {
         soaked *= mix(1.0, FILM_DARK, clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle) * (1.0 - tarmac));
     }
     let view = normalize(frame.eye.xyz - v.world);
