@@ -930,6 +930,24 @@ sparse cars. Known by: the car's `group` and `year` (identity fields already in 
 `Rally2`/`Group A`/`N`/`B`/`R`/`Rally4` -> production), or an explicit optional `aero.class` (`production` |
 `winged`) a source sets; the group rule as the fallback, the field winning.
 
+## Aero and drivetrain loss on the experimental profile's evidence (`physics/gap-aero-driveline`)
+
+Our car now rests on the evidence `Profile::EXPERIMENTAL` does, from the core and for a spec whose aero/efficiency source is an
+NGP file (`source_of(..) == Ngp`; another source's figures stand as stated). In `rerbr-car-physics`: `aero::Aero::build` adds
+the devices' drag `defaults::WING_DRAG` (0.074 m⁻²) × (lift area)² to the drag area (lift area = the file's downforce over
+`0.5 ρ v_ref²` at our air; fit on the 2017-21 WRCs' telemetry, 1.74 m² against the files' 0.81 with 3.54 m² of lift) and takes
+`NGP_DOWNFORCE_LEVEL` 0.5 of the file's downforce (hard-braking gain of nine rallies); `driveline` takes an NGP four-wheel-drive
+file's efficiency as `min(file, 1 - AWD_LOSS)`, `AWD_LOSS` 0.17 (real WRCs lose 17-20 %; user 2026-11-11), two-wheel-drive files
+keep theirs (8-10 %, as the profile). Evidence rows: `notes/engine-model.md` "Wheel power", `notes/tyre-model.md` "The
+experimental profiles' aero". Not ported: the profile's `max(file, 17)` is the same rule; NGP's loss on the positive gain only
+(ours loses on the overrun too, `1/η`, physical and untouched); the wings term's density (ours 1.225 against NGP's 1.204: 3.5 %
+of the devices' drag). Measured, 8 cars, `experimental`, pad-tarmac, flat, noise 0: accel 14 -> 16/32, top 12/16 -> 12/16,
+coast 14 -> 16/24; the Fiesta Rally2 (the only car with large downforce) coast `b_free` 0.00028 -> 0.00053 (NGP 0.00054), the
+AWD cars' t150 -4.4 % -> -1 % median. What is left: the Fiesta's 0-60 (ours 0.6 s slow, a launch gap before this change) and
+its 60-150 sections 5 % slow; the 8 cars' t60 median -15 %. Coast terms at 100 km/h (m/s²; both sides declutched, so no
+driveline term on either): Fiesta Rally2 (AWD) rolling 0.093 / 0.087, aero 0.413 / 0.416 (ours / NGP); 208 Rally4 (FWD) rolling
+0.090 / 0.085, aero 0.217 / 0.213: aero agrees within 1.5 %, rolling stays 5-7 % high (the tyre's).
+
 ## Fidelity round: transient handling (`physics/car-handling`)
 
 Traces: `RERBR_CT_TRACE_DIR` now also writes each pad run (`<n>-pad-<kind>.csv`: pose, sideslip, drive, controls, body
