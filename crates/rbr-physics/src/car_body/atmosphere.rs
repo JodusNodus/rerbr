@@ -5,7 +5,7 @@
 //! (its `.rdata` `0x10148a48..0x10148ad4`), so the physics stays bit-exact without reading them from the DLL.
 
 /// The air at one height.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Atmosphere {
     /// K.
     pub temperature: f32,

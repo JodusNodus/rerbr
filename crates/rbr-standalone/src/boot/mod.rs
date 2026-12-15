@@ -442,6 +442,10 @@ pub struct Image {
     pub ngp: car_init::Data,
     /// The block for NGP's idle table (`car_init::IDLE_TABLE_SIZE` bytes), which its init builds.
     pub idle_table: u32,
+    /// NGP's engine words as the DLL's load leaves them (`car_init::speed_ring`), which its init completes.
+    pub ngp_engine: rbr_physics::ngp::layout::address::NgpEngine,
+    /// The bodies' solid definitions, captured after the physics files' walk.
+    pub solid_defs: rbr_physics::store::defs::Blocks,
     /// The race's [`Race::ffb_sensitivity`], for NGP's init.
     pub ffb_sensitivity: [i32; 3],
     /// What the boot built, for the report.
@@ -608,6 +612,14 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     }
     load_layout::store_registry(&mut mem, &registry);
     built.push(("registry entries", registry.entries().len() as u64));
+    // The bodies' solid definitions, as the files' walk (their last writer) leaves them; the car's and the wheels'
+    // are captured whole after NGP's init.
+    let mut solid_defs = rbr_physics::store::defs::Blocks::default();
+    for entry in registry.entries() {
+        if matches!(entry.factory.as_str(), "Solid" | "HingedBody" | "MountedBody" | "CarBody") {
+            solid_defs.add_solid_def(&mem, entry.def);
+        }
+    }
 
     // The car's setups: the owners, their files, the race's choices.
     let complete = heap.take(load_layout::COMPLETE_SETUP_SIZE);
@@ -824,7 +836,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     collision_copies(&mut mem, copies);
     mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
-    car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
+    let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
     let typed_entities = Entities::new_at_boot(&mem, car, state, &entity_members);
     cells.finish_boot(&mem);
@@ -848,6 +860,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         options,
         ngp: NGP,
         idle_table,
+        ngp_engine,
+        solid_defs,
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
@@ -877,8 +891,13 @@ pub fn car_typed(inputs: &rbr_physics::store::typed::CarInputs, race: &Race) -> 
     rbr_physics::store::typed::CarBoot::new(inputs, race.damage_level(), damage_word)
 }
 
-/// NGP's per-car init (`car_init::init`) as the race starts, after `UpdateA720`.
-pub fn ngp_init(mem: &mut Mem, image: &Image, boot: &mut rbr_physics::store::typed::CarBoot) {
+/// NGP's per-car init (`car_init::init`) and stage init as the race starts, after `UpdateA720`: the last writers of
+/// the definitions, which are captured here, and of NGP's step-written words.
+pub fn ngp_init(
+    mem: &mut Mem,
+    image: &Image,
+    mut boot: rbr_physics::store::typed::CarBoot,
+) -> rbr_physics::store::typed::Initialized {
     let car = car_init::Car {
         car: image.car,
         setup: image.setup,
@@ -887,7 +906,8 @@ pub fn ngp_init(mem: &mut Mem, image: &Image, boot: &mut rbr_physics::store::typ
         ffb_sensitivity: image.ffb_sensitivity,
     };
     let tables = rbr_formats::ngp::current().expect("boot loaded NGP data");
-    car_init::init(mem, image.ngp, car, tables, boot);
+    let mut ngp_engine = image.ngp_engine.clone();
+    let air = car_init::init(mem, image.ngp, car, tables, &mut boot, &mut ngp_engine);
     // The replay manager is the boot's stand-in (`load::new_replay_stand_in`, its first words only): NGP's copy of
     // the timestep into the manager (+0x18b908) would land in whatever block lies there (a stage block's word on
     // track-12_O), so the init runs with no manager.
@@ -895,6 +915,10 @@ pub fn ngp_init(mem: &mut Mem, image: &Image, boot: &mut rbr_physics::store::typ
     mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
     stage_init(mem, physics::def_global(mem), tables);
     mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
+    // NGP's per-car words are addressed from its base.
+    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
+    let defs = rbr_physics::store::defs::Defs::capture(mem, image.car, image.solid_defs.clone());
+    rbr_physics::store::typed::Initialized { car: boot, defs, air, ngp_engine }
 }
 
 #[cfg(test)]
@@ -976,6 +1000,47 @@ mod tests {
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
     }
 
+    /// What `ngp_init` built against the image it leaves: each captured definition block holds the image's bytes,
+    /// the blocks and decoded definitions a construction frame reads over the bodies (`Defs::lift`) among them, and
+    /// NGP's step-written words as the image holds them.
+    fn assert_init_matches(mem: &Mem, image: &Image, init: &rbr_physics::store::typed::Initialized) {
+        use rbr_physics::store::defs::Defs;
+        let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
+        let bytes = |range: &std::ops::Range<u32>| mem.read(range.start, range.len());
+        for (range, name) in init.defs.blocks.watched() {
+            assert_eq!(init.defs.blocks.slice(range.start, range.len()), Some(&bytes(&range)[..]), "{name}");
+        }
+        let e = &image.entities;
+        let bodies: Vec<u32> = e
+            .ids()
+            .filter(|&id| matches!(e.kind(id), rbr_physics::entities::layout::Kind::Body(_)))
+            .map(|id| e.address(id))
+            .collect();
+        let lifted = Defs::lift(mem, image.car, &bodies);
+        for (range, name) in lifted.blocks.watched() {
+            assert_eq!(init.defs.blocks.slice(range.start, range.len()), Some(&bytes(&range)[..]), "{name}");
+        }
+        assert_eq!(Defs { blocks: init.defs.blocks.clone(), ..lifted }, init.defs);
+        for (at, word) in init.air.image_words() {
+            assert_eq!(mem.u32(at), word, "ngp air at {at:#x}");
+        }
+        let engine = &init.ngp_engine;
+        let range = |name: &str| engine.retired().into_iter().find(|(_, n)| n == name).map(|(range, _)| range);
+        assert_eq!(mem.u32(range("ngp engine modes").unwrap().start), engine.modes);
+        let ring = range("ngp speed ring").unwrap().start;
+        assert_eq!(
+            [8, 0xc, 0x10].map(|at| mem.u32(ring + at)),
+            [engine.ring.map_size, engine.ring.off, engine.ring.size_word]
+        );
+        let floats = |range: Option<std::ops::Range<u32>>| -> Vec<f64> {
+            range.map_or(Vec::new(), |r| {
+                bytes(&r).chunks(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect()
+            })
+        };
+        assert_eq!(floats(range("ngp idle xs")), engine.idle.xs.to_vec());
+        assert_eq!(floats(range("ngp idle ys")), engine.idle.ys.to_vec());
+    }
+
     #[test]
     fn direct_car_state_matches_the_load_with_fresh_and_carried_damage() {
         let (Some(data), Some(archive)) = (Data::from_env(), std::env::var_os("RBR_NGP_PHYSICS")) else {
@@ -1032,18 +1097,17 @@ mod tests {
                         owned: boot.owned(),
                         writable: false,
                     }));
-                    let mut direct = car_typed(&read_boot_inputs(&inputs, &image), &race);
+                    let direct = car_typed(&read_boot_inputs(&inputs, &image), &race);
                     assert_car_matches(runner.image(), &direct);
                     let mut inputs = Mem::with_backend(std::sync::Arc::new(BootInputs {
                         mem: runner.image().clone(),
                         owned: direct.owned(),
                         writable: true,
                     }));
-                    ngp_init(&mut inputs, &image, &mut direct);
-                    let defs = rbr_physics::store::defs::Defs::lift(&inputs, image.car, &[]);
+                    let init = ngp_init(&mut inputs, &image, direct);
                     let mem = runner.image();
-                    assert_car_matches(mem, &direct);
-                    assert_eq!(defs, rbr_physics::store::defs::Defs::lift(mem, image.car, &[]));
+                    assert_car_matches(mem, &init.car);
+                    assert_init_matches(mem, &image, &init);
                 }
             }
         })
