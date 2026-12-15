@@ -48,6 +48,9 @@ pub struct StepContacts {
     pub deepest: f32,
     /// The total impulse's size, N s.
     pub impulse: f32,
+    /// The largest single contact impulse's size, N s, and where it acted (world): what the sound hears of a hit.
+    pub strongest: f32,
+    pub strongest_at: [f32; 3],
     /// The props awake after the step and the impulse between the car and them (N s).
     pub props_awake: usize,
     pub prop_impulse: f32,
@@ -124,7 +127,11 @@ impl Contacts {
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
         let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let mut total = glam::Vec3::ZERO;
+        let (mut strongest, mut strongest_at) = (0.0f32, glam::Vec3::ZERO);
         for (at, j) in impulses {
+            if j.length() > strongest {
+                (strongest, strongest_at) = (j.length(), at);
+            }
             car.apply_impulse(at.to_array(), j.to_array());
             total += j;
         }
@@ -134,6 +141,8 @@ impl Contacts {
             count: contacts.len(),
             deepest: contacts.iter().map(|c| c.depth).fold(0.0, f32::max),
             impulse: total.length(),
+            strongest,
+            strongest_at: strongest_at.to_array(),
             props_awake: self.props.last.awake,
             prop_impulse: self.props.last.car_impulse,
         };

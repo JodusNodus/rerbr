@@ -54,6 +54,10 @@ pub struct WheelSound {
     /// The contact point's speed over the ground, m/s, and the spin the ground speed does not explain, rad/s.
     pub ground_speed: f32,
     pub spin_slip: f32,
+    /// The contact point's speed along the rolling direction against the tyre's rim, `|R spin - v_forward|`, and
+    /// across it `|v_left|`, m/s: how fast the patch drags over the ground.
+    pub slip_speed: f32,
+    pub lateral_speed: f32,
     /// The strut's velocity along its travel, m/s: negative compressing (NGP's sign).
     pub strut_velocity: f32,
     /// The compression speed, m/s, while the strut rides its bump rubber, else 0.
@@ -491,6 +495,8 @@ impl CarPhysics for Car {
                 slide: contact_force.slide,
                 ground_speed: v_fwd.hypot(v_left),
                 spin_slip: (self.wheels[i].spin - v_fwd / self.corners[i].radius).abs(),
+                slip_speed: (self.wheels[i].spin * self.corners[i].radius - v_fwd).abs(),
+                lateral_speed: v_left.abs(),
                 ..self.wheels[i].sound
             };
             let tangential = fwd_w * contact_force.forward + left_w * contact_force.left;

@@ -711,6 +711,17 @@ impl<'a> Live<'a> {
             // steps, so its queues stay empty; `notes/physical-live-plan.md`).
             let splits = split_record(&self.game, self.stage, self.saves.as_ref());
             self.last = self.physical_picture(race_hud(race_clock, self.penalties), &splits);
+            // The body's hits since the last picture, as PEV1's `CSigCarDamage` events (the NGP car's come from the
+            // runner's particle state).
+            let hits: Vec<_> = self
+                .physical
+                .as_mut()
+                .map(Physical::take_impacts)
+                .unwrap_or_default()
+                .iter()
+                .map(|hit| (particles::CAR_DAMAGE, hit.payload()))
+                .collect();
+            self.last.events = particles::events_record(&hits);
         } else {
             let mut tyres = self.playback.runner.take_tyre_particles();
             if pending.substeps > 1 {
