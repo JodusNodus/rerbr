@@ -102,8 +102,7 @@ impl ContactHost for ContactCalls<'_> {
     }
 
     fn sample(&mut self) -> Result<(u32, u32), HostUnavailable> {
-        let [second, first] =
-            crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, self.composed);
+        let [second, first] = crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, self.composed);
         Ok((first, second))
     }
 

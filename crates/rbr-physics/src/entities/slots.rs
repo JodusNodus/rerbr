@@ -1,7 +1,6 @@
 //! The entity slot that dispatches to the entity's own slots, gated by the global flags. The memory it reads (the flags)
 //! is in `layout`; the dispatch is here.
 
-
 /// The calls the dispatch makes on the entity. The flags are read at each test, since the calls may change them. The callees
 /// get the arguments `[e, f, g]`: the pair objects (`a`, `c`) the original passes by address are the implementor's values.
 pub trait FlagDispatch {
@@ -33,4 +32,3 @@ pub fn dispatch_by_flags(calls: &mut impl FlagDispatch, args: [u32; 3]) -> u32 {
     }
     calls.second_call(args)
 }
-

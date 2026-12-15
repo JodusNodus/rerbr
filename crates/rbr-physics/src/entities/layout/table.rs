@@ -705,8 +705,9 @@ impl PartialEq for Entity {
     fn eq(&self, other: &Self) -> bool {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
-        let words =
-            |s: &Self| (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.marks.get(), s.parent.get(), s.owner.get());
+        let words = |s: &Self| {
+            (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.marks.get(), s.parent.get(), s.owner.get())
+        };
         (
             self.at,
             self.kind,
@@ -1640,7 +1641,9 @@ impl Entities {
             return std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)));
         }
         match self.find(at) {
-            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() => {
+            Some((e, off))
+                if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() =>
+            {
                 std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)))
             }
             // Bulk blocks are solid vectors (offsets at or past 0x100): no list word or head lies in one.
@@ -1667,7 +1670,9 @@ impl Entities {
             return;
         }
         match self.find(at) {
-            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() => {
+            Some((e, off))
+                if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() =>
+            {
                 (0..16).step_by(4).zip(words).for_each(|(k, word)| self.set_word(mem, at.wrapping_add(k), word));
             }
             // Bulk blocks are solid vectors: no list word or head lies in one.
