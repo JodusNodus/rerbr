@@ -1,6 +1,6 @@
 //! The collision state a step holds typed (`notes/physics.md` "Store seam"): the solver's contact and offset rows with
-//! their counts, and the step-written bytes of the car's grids (the sample bytes the edge tests leave, which the event
-//! builder and the grid hit take). Their tables ([`RowsHeadObj`] and [`ContactRowObj`] in [`ContactRows`],
+//! their counts, and the car's grids whole (ids 0-9: the load-time mesh data, the hit bytes the edge tests leave
+//! included, and the vertices the one edge add moves). Their tables ([`RowsHeadObj`] and [`ContactRowObj`] in [`ContactRows`],
 //! [`OffsetRowObj`], the counts, [`GridHitsObj`]), the storage a step holds ([`CarCollision`]), its store
 //! ([`CollisionView`]).
 //!
@@ -8,8 +8,8 @@
 //! lowered after it, the image's boot words poisoned; so are the events' body and partner words (pool and heap alike,
 //! held as `EntityId`s from their initialisation or the lift's walk of the solver's list), and the cell links' records
 //! from their registration. Per call (no step holds them) the view is the image. The rest stays
-//! in the image: the grids' load-time words (the vertices the bodies' transforms read at their addresses, the edges,
-//! counts and sample tables), the solver's event list and the events' other words, and the bodies' offset-row link
+//! in the image: the grids' pointed-to arrays (held as stage blocks, read through the view), the solver's event
+//! list and the events' other words, and the bodies' offset-row link
 //! (`+0x3b0`). Each contact row's composed point (`+0x40`) is the row's: the rigid body's contact composes it, samples
 //! it and hands it to the body's hook as a value (`CSolid::BigA`). The bodies' position, progress and
 //! contact-row link (`+0x140`, `+0x290`, `+0x274`) are the entities' words: held ones through

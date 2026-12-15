@@ -220,6 +220,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   hinged rate dirty (`+0x408`); the wheel's own state (orientation, matrix); the core's counter dirty; the brake wall's
   leaf collector; the CarBody state flag and bounds; the contact rows' composed points; the fence groups' `+0x3c` (the
   `Fences` map); the hinged and mounted bodies' walker marks (`+0x4/+0x8/+0x20/+0x24`, the frame nodes of a walk).
+  Held since S7b-2 (boot constants, each retired): the car's collision grids whole (bank ids 0-9 in
+  `CollisionTyped::car_grids`, re-lifted at `Typed::at_boot` after setup adoption moved the hinged grids;
+  their pointed-to arrays are stage blocks like the bank grids'); every entity's two frame objects and state
+  vtable word in `Entities` (a hinged or mounted body's four walker-mark words stay in its marks cell).
   The image keeps the retired words' boot values; image identity against the base build then differs in
   exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;

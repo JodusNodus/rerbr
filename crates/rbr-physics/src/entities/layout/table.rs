@@ -1,7 +1,8 @@
 //! One entity table for the solids and the lists: every entity reachable from the four state lists and their
 //! children, sorted by address, with the car's solids found first. `EntityId` is an entry's position. Per entry: the
 //! address, the kind (`kind_of`, lifted once), the six list words, the parent (+0x44, every entry) and the owner
-//! (+0x3d0, hinged and mounted bodies only) as ids, and, for a solid, its held words. The car's body slots
+//! (+0x3d0, hinged and mounted bodies only) as ids, the two frame objects and the state vtable word, and, for a
+//! solid, its held words. The car's body slots
 //! (car+0x470..+0x49c, four wheels, then four hinged, then four mounted) are held as ids too. One search per address answers both.
 
 use std::cell::Cell;
