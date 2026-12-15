@@ -140,9 +140,19 @@ const fn own_table(size: u32, fields: &'static [FieldInfo]) -> OwnTable {
     OwnTable { size, fields, start, named }
 }
 
-/// The hinged and the mounted body's own tables.
+crate::object! {
+    /// A wheel's own state (the embedded `E47SolidState` at `+0x3d0`, `wheel::layout::STATE`): the orientation it
+    /// refreshes its rotation from and the rotation matrix `Vf17x` writes each step (the state's `+0x20` and `+0x30`).
+    pub struct WheelState, size 0x424 {
+        orientation @ 0x3f0: [f32; 4],
+        matrix @ 0x400: [f32; 9],
+    }
+}
+
+/// The hinged, the mounted body's and the wheel's own tables.
 pub static HINGED_OWN: OwnTable = own_table(Hinged::SIZE, Hinged::FIELDS);
 pub static MOUNTED_OWN: OwnTable = own_table(Mounted::SIZE, Mounted::FIELDS);
+pub static WHEEL_OWN: OwnTable = own_table(WheelState::SIZE, WheelState::FIELDS);
 
 impl OwnTable {
     /// The index of the word at byte `off` of the body, where the table names it.

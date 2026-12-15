@@ -12,7 +12,7 @@ use super::kind::{kind_of, Body, Kind};
 use crate::car_body::layout::{hinged_slot, mounted_slot, wheel_list_at};
 use crate::mem::Mem;
 use crate::physics_core::layout::{physics, state_of};
-use crate::rigid_body::layout::{HeldSolid, OwnTable, HINGED_OWN, MOUNTED_OWN};
+use crate::rigid_body::layout::{HeldSolid, OwnTable, HINGED_OWN, MOUNTED_OWN, WHEEL_OWN};
 
 /// An entity's index in the table: its position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -688,6 +688,7 @@ fn own_of(kind: Kind) -> Option<&'static OwnTable> {
     match kind {
         Kind::Body(Body::Hinged) => Some(&HINGED_OWN),
         Kind::Body(Body::Mounted) => Some(&MOUNTED_OWN),
+        Kind::Body(Body::Wheel) => Some(&WHEEL_OWN),
         _ => None,
     }
 }
@@ -775,7 +776,7 @@ impl Entities {
             for k in 0..4 {
                 let wheels = ["wheel0 solid", "wheel1 solid", "wheel2 solid", "wheel3 solid"];
                 let hinged = ["hinged0 solid", "hinged1 solid", "hinged2 solid", "hinged3 solid"];
-                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], None);
+                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], Some(&WHEEL_OWN));
                 name(mem.u32(hinged_slot(car, k)), hinged[k as usize], Some(&HINGED_OWN));
             }
             for k in 0..4 {
