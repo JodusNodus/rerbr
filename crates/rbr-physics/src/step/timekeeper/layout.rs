@@ -173,7 +173,6 @@ fn set_f64(mem: &mut Mem, at: u32, value: f64) {
     mem.set_u32(at + 4, (bits >> 32) as u32);
 }
 
-
 crate::object! {
     /// The time card's held words (`CTimeCard`): the counters and flags the step reads and writes, the
     /// origin and finish doubles and the split entries (distance, time, set flag). The vtable, the
@@ -397,41 +396,41 @@ impl TimeKeeperOwn {
         for (i, split) in value.splits().iter().enumerate() {
             if let Some(t) = split.time {
                 match i {
-                0 => s.split_0_time = t,
-                1 => s.split_1_time = t,
-                2 => s.split_2_time = t,
-                3 => s.split_3_time = t,
-                4 => s.split_4_time = t,
-                5 => s.split_5_time = t,
-                6 => s.split_6_time = t,
-                7 => s.split_7_time = t,
-                8 => s.split_8_time = t,
-                9 => s.split_9_time = t,
-                10 => s.split_10_time = t,
-                11 => s.split_11_time = t,
-                12 => s.split_12_time = t,
-                13 => s.split_13_time = t,
-                14 => s.split_14_time = t,
-                15 => s.split_15_time = t,
+                    0 => s.split_0_time = t,
+                    1 => s.split_1_time = t,
+                    2 => s.split_2_time = t,
+                    3 => s.split_3_time = t,
+                    4 => s.split_4_time = t,
+                    5 => s.split_5_time = t,
+                    6 => s.split_6_time = t,
+                    7 => s.split_7_time = t,
+                    8 => s.split_8_time = t,
+                    9 => s.split_9_time = t,
+                    10 => s.split_10_time = t,
+                    11 => s.split_11_time = t,
+                    12 => s.split_12_time = t,
+                    13 => s.split_13_time = t,
+                    14 => s.split_14_time = t,
+                    15 => s.split_15_time = t,
                     _ => {}
                 }
                 match i {
-                0 => s.split_0_set = 1,
-                1 => s.split_1_set = 1,
-                2 => s.split_2_set = 1,
-                3 => s.split_3_set = 1,
-                4 => s.split_4_set = 1,
-                5 => s.split_5_set = 1,
-                6 => s.split_6_set = 1,
-                7 => s.split_7_set = 1,
-                8 => s.split_8_set = 1,
-                9 => s.split_9_set = 1,
-                10 => s.split_10_set = 1,
-                11 => s.split_11_set = 1,
-                12 => s.split_12_set = 1,
-                13 => s.split_13_set = 1,
-                14 => s.split_14_set = 1,
-                15 => s.split_15_set = 1,
+                    0 => s.split_0_set = 1,
+                    1 => s.split_1_set = 1,
+                    2 => s.split_2_set = 1,
+                    3 => s.split_3_set = 1,
+                    4 => s.split_4_set = 1,
+                    5 => s.split_5_set = 1,
+                    6 => s.split_6_set = 1,
+                    7 => s.split_7_set = 1,
+                    8 => s.split_8_set = 1,
+                    9 => s.split_9_set = 1,
+                    10 => s.split_10_set = 1,
+                    11 => s.split_11_set = 1,
+                    12 => s.split_12_set = 1,
+                    13 => s.split_13_set = 1,
+                    14 => s.split_14_set = 1,
+                    15 => s.split_15_set = 1,
                     _ => {}
                 }
             }

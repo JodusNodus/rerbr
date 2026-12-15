@@ -511,7 +511,8 @@ impl<S: CarFields> CarStore for S {
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff {
         let (origin, finish) = self.time_card_words(keeper);
         // `current` is the address of the physics clock (the core's field) as the step passes it.
-        let end = finish.unwrap_or_else(|| self.core_field(current.wrapping_sub(core_slot::elapsed.at), core_slot::elapsed));
+        let end =
+            finish.unwrap_or_else(|| self.core_field(current.wrapping_sub(core_slot::elapsed.at), core_slot::elapsed));
         TimeKeeperDiff { origin, end }
     }
 
