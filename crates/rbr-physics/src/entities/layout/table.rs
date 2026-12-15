@@ -314,6 +314,63 @@ impl HeldWall {
     }
 }
 
+/// The car body's state (`CCarBody::CState`, embedded at +0xd0) words `Vf44x` writes: the grid flag (+0x1c), and the
+/// two bounds vectors (+0x20, +0x30) it copies there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldCarBody {
+    pub flag: u32,
+    pub plus: [u32; 4],
+    pub minus: [u32; 4],
+}
+
+impl HeldCarBody {
+    const FLAG_AT: u32 = 0xec;
+    const PLUS_AT: u32 = 0xf0;
+    const MINUS_AT: u32 = 0x100;
+    const END: u32 = 0x110;
+
+    fn lift(mem: &Mem, at: u32) -> Self {
+        HeldCarBody {
+            flag: mem.u32(at + Self::FLAG_AT),
+            plus: std::array::from_fn(|k| mem.u32(at + Self::PLUS_AT + 4 * k as u32)),
+            minus: std::array::from_fn(|k| mem.u32(at + Self::MINUS_AT + 4 * k as u32)),
+        }
+    }
+
+    fn read(self, off: u32) -> Option<u32> {
+        match off {
+            Self::FLAG_AT => Some(self.flag),
+            _ if (Self::PLUS_AT..Self::PLUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                Some(self.plus[((off - Self::PLUS_AT) / 4) as usize])
+            }
+            _ if (Self::MINUS_AT..Self::MINUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                Some(self.minus[((off - Self::MINUS_AT) / 4) as usize])
+            }
+            _ => None,
+        }
+    }
+
+    fn write(&mut self, off: u32, value: u32) -> bool {
+        match off {
+            Self::FLAG_AT => self.flag = value,
+            _ if (Self::PLUS_AT..Self::PLUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                self.plus[((off - Self::PLUS_AT) / 4) as usize] = value
+            }
+            _ if (Self::MINUS_AT..Self::MINUS_AT + 16).contains(&off) && off.is_multiple_of(4) => {
+                self.minus[((off - Self::MINUS_AT) / 4) as usize] = value
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn mix(self, mix: &mut impl FnMut(u32)) {
+        mix(self.flag);
+        self.plus.into_iter().for_each(&mut *mix);
+        self.minus.into_iter().for_each(&mut *mix);
+    }
+}
+
 /// A world entity's typed state (for `Kind::World(_)`). `Ground` holds no extra fields beyond the common entity
 /// header (its probe reads the stage's `Stage` store).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,6 +379,8 @@ pub enum HeldWorld {
     Wall(HeldWall),
     Dummy(HeldDummy),
     Mesh(HeldMesh),
+    /// The car body's state words (a body kind).
+    CarBody(HeldCarBody),
 }
 
 /// An entity the boot constructed. World records come from the file constructors; bodies keep the fields their
@@ -467,6 +526,7 @@ impl HeldWorld {
             HeldWorld::Wall(_) => HeldWall::END,
             HeldWorld::Dummy(_) => HeldDummy::END,
             HeldWorld::Mesh(_) => HeldMesh::END,
+            HeldWorld::CarBody(_) => HeldCarBody::END,
         }
     }
 
@@ -476,6 +536,7 @@ impl HeldWorld {
             HeldWorld::Wall(w) => w.read(off),
             HeldWorld::Dummy(d) => d.read(off),
             HeldWorld::Mesh(m) => m.read(off),
+            HeldWorld::CarBody(b) => b.read(off),
         }
     }
 
@@ -483,6 +544,7 @@ impl HeldWorld {
         match self {
             HeldWorld::Wall(w) => w.write(off, value),
             HeldWorld::Dummy(d) => d.write(off, value),
+            HeldWorld::CarBody(b) => b.write(off, value),
             HeldWorld::Ground | HeldWorld::Mesh(_) => false,
         }
     }
@@ -497,6 +559,9 @@ impl HeldWorld {
                 out.push((at + HeldDummy::SPAN_AT..at + HeldDummy::POST_AT + 4, format!("dummy {at:#x} segments")));
                 out.push((at + HeldDummy::CENTER_AT..at + HeldDummy::HALF_AT + 12, format!("dummy {at:#x} extents")));
                 out.push((at + HeldDummy::GROUP_AT..at + HeldDummy::GROUP_AT + 4, format!("dummy {at:#x} group")));
+            }
+            HeldWorld::CarBody(_) => {
+                out.push((at + HeldCarBody::FLAG_AT..at + HeldCarBody::END, format!("car body {at:#x} state")));
             }
             HeldWorld::Mesh(_) => {
                 out.push((at + HeldMesh::LOWER_AT..at + HeldMesh::UPPER_AT + 16, format!("mesh {at:#x} bounds")));
@@ -521,6 +586,13 @@ impl HeldWorld {
                     f(HeldDummy::HALF_AT + 4 * k as u32, d.half[k as usize]);
                 }
                 f(HeldDummy::GROUP_AT, d.group);
+            }
+            HeldWorld::CarBody(b) => {
+                f(HeldCarBody::FLAG_AT, b.flag);
+                for k in 0..4 {
+                    f(HeldCarBody::PLUS_AT + 4 * k as u32, b.plus[k as usize]);
+                    f(HeldCarBody::MINUS_AT + 4 * k as u32, b.minus[k as usize]);
+                }
             }
             HeldWorld::Mesh(m) => {
                 for k in 0..4 {
@@ -547,6 +619,10 @@ impl HeldWorld {
                 mix(3);
                 m.mix(mix);
             }
+            HeldWorld::CarBody(b) => {
+                mix(4);
+                b.mix(mix);
+            }
         }
     }
 }
@@ -556,12 +632,12 @@ fn has_bounds(kind: Kind) -> bool {
     matches!(kind, Kind::Body(_))
 }
 
-/// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
 /// Whether `kind` holds its key (+0x30): every solid body but the car, whose sort key is the car state's.
 fn has_key(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Solid | Body::Wheel | Body::Hinged | Body::Mounted))
 }
 
+/// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
@@ -830,6 +906,7 @@ impl Entities {
                 };
                 let world = match kind {
                     Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
+                    Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(mem, at))),
                     Kind::Body(_) => None,
                 };
                 let (excl_set, excl_count, excl_members) = match seed {
@@ -1523,7 +1600,7 @@ impl Entities {
             return std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)));
         }
         match self.find(at) {
-            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 => {
+            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() => {
                 std::array::from_fn(|k| self.word(mem, at.wrapping_add(4 * k as u32)))
             }
             // Bulk blocks are solid vectors (offsets at or past 0x100): no list word or head lies in one.
@@ -1550,7 +1627,7 @@ impl Entities {
             return;
         }
         match self.find(at) {
-            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 => {
+            Some((e, off)) if off == PARENT_AT || (off == OWNER_AT && has_owner(e.kind)) || off < 0x100 || e.world.is_some() => {
                 (0..16).step_by(4).zip(words).for_each(|(k, word)| self.set_word(mem, at.wrapping_add(k), word));
             }
             // Bulk blocks are solid vectors: no list word or head lies in one.

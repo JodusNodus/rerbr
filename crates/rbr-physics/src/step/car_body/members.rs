@@ -200,7 +200,7 @@ pub(super) fn state_vf44x_at(host: &dyn Host, mem: &mut Mem, state: u32) -> u32 
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = StateCallees { mem: mem.clone(), host };
-    layout::reset_body_grid(&mut calls, mem, state, scratch_at(esp))
+    on_car_in(host, mem, |m| layout::reset_body_grid(&mut calls, m, state, scratch_at(esp)))
         .expect("the state has no owner (the original faults)")
 }
 
