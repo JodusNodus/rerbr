@@ -5,7 +5,6 @@ use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
 use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
-use crate::mem::Mem;
 
 /// An impact as the damage hook takes it (its eight stack words, the two vectors by value; the eighth word is
 /// never read by the hook): the two zone ids, the inner id, the impact's length and the word stored with the hit
@@ -619,11 +618,11 @@ pub fn set_body_state<S: CarStore>(mem: &mut S, this: u32, args: [u32; 4]) -> u3
 }
 
 /// `CCarDamageHandler::DmgD300` (0x4ed300) (name ours): ignores the handler and stack words and returns zero.
-pub fn always_zero(_mem: &mut Mem, _this: u32, _args: [u32; 4]) -> u32 {
+pub fn always_zero<S: CarStore>(_mem: &mut S, _this: u32, _args: [u32; 4]) -> u32 {
     functors::zero()
 }
 
 /// `NPhysics::E35_Zero2F0` (0x4ed2f0): ignores the handler and stack words and returns zero.
-pub fn second_zero(_mem: &mut Mem, _this: u32, _args: [u32; 4]) -> u32 {
+pub fn second_zero<S: CarStore>(_mem: &mut S, _this: u32, _args: [u32; 4]) -> u32 {
     functors::second_zero()
 }
