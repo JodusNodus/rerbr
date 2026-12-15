@@ -122,6 +122,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
                         .or_else(|| t.car.struts.borrow().fade_word(handler + at))
                         .or_else(|| t.damage_options.borrow().word(handler + at))
                         .or_else(|| t.link_target_word(handler + at))
+                        .or_else(|| t.damage_handler.as_ref().and_then(|h| h.word(handler + at)))
                 })
                 .unwrap_or_else(|| s.mem.u32(handler + at))
         })
@@ -133,8 +134,14 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     let handler = damage_handler(mem, car);
-    std::array::from_fn(|zone| {
-        f32::from_bits(mem.u32(handler + rbr_recording::damage::HANDLER_ZONES + 4 * zone as u32))
+    runner.with_held(|held| {
+        std::array::from_fn(|zone| {
+            let at = handler + rbr_recording::damage::HANDLER_ZONES + 4 * zone as u32;
+            let word = held
+                .and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at)))
+                .unwrap_or_else(|| mem.u32(at));
+            f32::from_bits(word)
+        })
     })
 }
 

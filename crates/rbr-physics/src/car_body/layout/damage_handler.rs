@@ -2,9 +2,59 @@
 //! damage functors (`Dmg*`).
 
 use crate::car_body::damage::{self, DamageTuning};
+use crate::car_body::layout::{DAMAGE_HANDLER, DAMAGE_OPS_SIZE};
+use crate::mem::Mem;
 use crate::car_body::damage_functors::{self as functors, Event};
 use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
+
+/// The car's damage handler object (`E36DamageOps`, [`DAMAGE_OPS_SIZE`] bytes: the functor tables, the
+/// 64 zones and their floats, the seed and the hit block) in typed storage, lifted from the boot image
+/// once: the damage ports read and write its words here only, by address.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DamageHandlerOwn {
+    pub base: u32,
+    words: std::cell::RefCell<Vec<u32>>,
+}
+
+impl DamageHandlerOwn {
+    /// The handler at the car's +0x9f4 pointer, lifted where the image holds the whole object.
+    pub fn lift(mem: &Mem, car: u32) -> Option<Self> {
+        let base = mem.u32(car + DAMAGE_HANDLER);
+        if base == 0 || mem.try_read(base, DAMAGE_OPS_SIZE as usize).is_none() {
+            return None;
+        }
+        let words = (0..DAMAGE_OPS_SIZE / 4).map(|k| mem.u32(base + 4 * k)).collect();
+        Some(Self { base, words: std::cell::RefCell::new(words) })
+    }
+
+    /// The handler's word at `at`, where `at` is one of its words.
+    pub fn word(&self, at: u32) -> Option<u32> {
+        let off = at.wrapping_sub(self.base);
+        if off < DAMAGE_OPS_SIZE && off % 4 == 0 {
+            self.words.borrow().get((off / 4) as usize).copied()
+        } else {
+            None
+        }
+    }
+
+    /// Stores the handler's word at `at`; false outside the object.
+    pub fn set_word(&self, at: u32, value: u32) -> bool {
+        let off = at.wrapping_sub(self.base);
+        if off < DAMAGE_OPS_SIZE && off % 4 == 0 {
+            if let Some(word) = self.words.borrow_mut().get_mut((off / 4) as usize) {
+                *word = value;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The object's whole span, named.
+    pub fn owned(&self) -> Vec<(std::ops::Range<u32>, String)> {
+        vec![(self.base..self.base + DAMAGE_OPS_SIZE, "damage handler".to_string())]
+    }
+}
 
 /// An impact as the damage hook takes it (its eight stack words, the two vectors by value; the eighth word is
 /// never read by the hook): the two zone ids, the inner id, the impact's length and the word stored with the hit

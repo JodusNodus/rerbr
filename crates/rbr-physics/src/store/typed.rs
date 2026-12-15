@@ -62,6 +62,9 @@ pub struct Typed {
     /// The hinge link targets' two words by address, registered at attach (and lifted for the
     /// boot-attached bodies): the side objects `detach` clears and `Vf6cx` tests, held here only.
     pub link_targets: LinkTargets,
+    /// The car's damage handler object, lifted from the boot image: the damage ports' words by
+    /// address live here only.
+    pub damage_handler: Option<crate::car_body::layout::DamageHandlerOwn>,
 }
 
 /// The hinge link targets held by address: each target's two words, by their own addresses.
@@ -104,6 +107,7 @@ impl Typed {
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
+            damage_handler: crate::car_body::layout::DamageHandlerOwn::lift(mem, car),
         };
         typed.register_boot_link_targets(mem);
         typed
@@ -144,6 +148,7 @@ impl Typed {
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
+            damage_handler: crate::car_body::layout::DamageHandlerOwn::lift(mem, car),
         };
         typed.register_boot_link_targets(mem);
         typed
@@ -212,6 +217,9 @@ impl Typed {
         }
         for at in self.link_targets.borrow().keys() {
             retired.push((*at..*at + 4, "hinge link target".to_string()));
+        }
+        if let Some(handler) = &self.damage_handler {
+            retired.extend(handler.owned());
         }
         retired.push((
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,

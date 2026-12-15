@@ -3,8 +3,8 @@
 //! on the image, [`CarView`]'s on the held state), the car in typed storage ([`CarOwn`]). The solid's
 //! words (`< +0x470`: pose, velocities, accumulators) are the solids' ([`SolidWords`], held with
 //! [`CarView::with_solids`]); the pointers, the parts (drive, engine, VCU scratch, lights, passenger), the value cells'
-//! headers (`SetDirty`), the damage handler and every word another subsystem reads or writes at its address stay in the
-//! image.
+//! headers (`SetDirty`) and every word another subsystem reads or writes at its address stay in the
+//! image (the damage handler object is held whole, [`super::DamageHandlerOwn`]).
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -419,6 +419,8 @@ pub struct CarView<'a> {
     time_keeper: Option<&'a crate::step::timekeeper::layout::TimeKeeperOwn>,
     /// The hinge link targets, where given (`Vf6cx`'s hinge state words are theirs).
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
+    /// The damage handler object, where given (the damage ports' by-address words are its).
+    damage_handler: Option<&'a super::DamageHandlerOwn>,
 }
 
 impl<'a> CarView<'a> {
@@ -434,6 +436,7 @@ impl<'a> CarView<'a> {
             damage: None,
             time_keeper: None,
             link_targets: None,
+            damage_handler: None,
         }
     }
 
@@ -465,6 +468,11 @@ impl<'a> CarView<'a> {
     /// The store with the hinge link targets held too (none: their words on the image).
     pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
         CarView { link_targets, ..self }
+    }
+
+    /// The store with the damage handler held too (none: its words on the image).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a super::DamageHandlerOwn>) -> Self {
+        CarView { damage_handler, ..self }
     }
 
     /// The damage options' word at the aligned `at`, where the block holds it.
@@ -541,7 +549,10 @@ impl Raw for CarView<'_> {
     #[inline]
     fn u32(&self, at: u32) -> u32 {
         if at & 3 == 0 {
-            self.own_word(at).or_else(|| self.damage_word(at)).unwrap_or_else(|| self.mem.u32(at))
+            self.own_word(at)
+                .or_else(|| self.damage_word(at))
+                .or_else(|| self.damage_handler.and_then(|h| h.word(at)))
+                .unwrap_or_else(|| self.mem.u32(at))
         } else {
             u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
         }
@@ -577,7 +588,10 @@ impl Raw for CarView<'_> {
     #[inline]
     fn set_u32(&mut self, at: u32, value: u32) {
         if at & 3 == 0 {
-            if !self.set_own_word(at, value) && !self.set_damage_word(at, value) {
+            if !self.set_own_word(at, value)
+                && !self.set_damage_word(at, value)
+                && !self.damage_handler.map_or(false, |h| h.set_word(at, value))
+            {
                 self.mem.set_u32(at, value)
             }
         } else {
