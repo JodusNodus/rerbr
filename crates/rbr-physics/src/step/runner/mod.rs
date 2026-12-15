@@ -824,8 +824,8 @@ impl Host for Runner {
         Some(&self.models)
     }
 
-    fn time_keeper(&self) -> Option<Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn>> {
-        Ref::filter_map(self.typed(), |t| t.time_keeper.as_ref()).ok()
+    fn time_keeper(&self) -> Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn> {
+        Ref::filter_map(self.typed(), |t| t.time_keeper.as_ref()).expect("a run on a car holds its time keeper")
     }
 
     fn typed(&self) -> Ref<'_, Typed> {

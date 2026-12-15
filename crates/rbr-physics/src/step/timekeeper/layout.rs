@@ -1,6 +1,6 @@
-//! The time keeper's and the time card's words in the image (`src/rbr/RBR_E21.h`; the offsets are the asm's
-//! of `Record` (0x4a0540), `Update` (0x4a0320) and `Check` (0x4a0450)). The card is read into `rbr_gameplay::timing`'s
-//! typed value and the words the port produced are written back.
+//! The time keeper's and the time card's words (`src/rbr/RBR_E21.h`; the offsets are the asm's
+//! of `Record` (0x4a0540), `Update` (0x4a0320) and `Check` (0x4a0450)): their typed homes
+//! ([`TimeKeeperOwn`]) for the step, and the boot image `store_new` writes for the lift to take.
 
 use crate::mem::Mem;
 use rbr_formats::markers::MAX_SPLITS;
@@ -17,7 +17,7 @@ const SAMPLED: u32 = 0x8;
 const STILL: u32 = 0xc;
 
 /// The card: the start and finish distances (`m_f30`, `m_f48`), the split count (+0x10) and passed count (+0x14), `cur`
-/// and `last` (`m_f1c`), `flag20`, the hold (`i24`), the origin (`d38`) and its flag (`flag40`), the finish time (`d50`)
+/// and `last` (`m_f1c`), the flag20 word, the hold (`i24`), the origin (`d38`) and its flag (`flag40`), the finish time (`d50`)
 /// and its flag (`flag58`). The splits are 0x18-byte entries from +0x60: distance (+0), time (+8) and its set flag (+0x10).
 const START: u32 = 0x30;
 const FINISH: u32 = 0x48;
@@ -25,7 +25,6 @@ const COUNT: u32 = 0x10;
 const PASSED: u32 = 0x14;
 const CUR: u32 = 0x18;
 const LAST: u32 = 0x1c;
-const FLAG20: u32 = 0x20;
 const HOLD: u32 = 0x24;
 const ORIGIN: u32 = 0x38;
 const STARTED: u32 = 0x40;
@@ -47,67 +46,6 @@ pub fn payload(cp: &Checkpoint) -> [u32; 5] {
     [0, kind, cp.time.to_bits(), index, u32::from(cp.fired)]
 }
 
-/// The card pointer of the keeper at `keeper`.
-pub fn card(mem: &Mem, keeper: u32) -> u32 {
-    mem.u32(keeper + CARD)
-}
-
-/// The keeper at `keeper`, as the typed port reads it.
-pub fn load_keeper(mem: &Mem, keeper: u32) -> TimeKeeper {
-    TimeKeeper {
-        card: load_card(mem, card(mem, keeper)),
-        sampled: mem.f32(keeper + SAMPLED),
-        still: mem.u32(keeper + STILL),
-    }
-}
-
-/// `Update`'s writes: the sampled distance and the still count.
-pub fn store_sampling(mem: &mut Mem, keeper: u32, value: &TimeKeeper) {
-    mem.set_f32(keeper + SAMPLED, value.sampled);
-    mem.set_u32(keeper + STILL, value.still);
-}
-
-/// The card at `card`, as the typed port reads it. A split is passed when its set flag is nonzero.
-pub fn load_card(mem: &Mem, card: u32) -> TimeCard {
-    let count = mem.u32(card + COUNT);
-    let entry = |i: u32| card + ENTRIES + ENTRY * i;
-    let mut value = (0..count).fold(TimeCard::default(), |c, i| c.push(mem.f32(entry(i))));
-    for i in (0..count).filter(|&i| mem.u32(entry(i) + ENTRY_SET) != 0) {
-        value = value.append(i as usize, f64_at(mem, entry(i) + ENTRY_TIME));
-    }
-    value.start = mem.f32(card + START);
-    value.finish = mem.f32(card + FINISH);
-    value.passed = mem.u32(card + PASSED) as usize;
-    value.cur = mem.f32(card + CUR);
-    value.last = mem.f32(card + LAST);
-    value.started = mem.u32(card + STARTED) != 0;
-    value.origin = f64_at(mem, card + ORIGIN);
-    value.finish_time = (mem.u32(card + FINISHED) != 0).then(|| f64_at(mem, card + FINISH_TIME));
-    value.hold = mem.u32(card + HOLD) as i32;
-    value
-}
-
-/// The words the port can change, written with the value it produced (an unchanged word is written as it is). The
-/// finish time and the splits' times are written only once they are set.
-pub fn store_card(mem: &mut Mem, card: u32, value: &TimeCard) {
-    mem.set_u32(card + PASSED, value.passed as u32);
-    mem.set_f32(card + CUR, value.cur);
-    mem.set_f32(card + LAST, value.last);
-    mem.set_u32(card + STARTED, u32::from(value.started));
-    set_f64(mem, card + ORIGIN, value.origin);
-    if let Some(t) = value.finish_time {
-        mem.set_u32(card + FINISHED, 1);
-        set_f64(mem, card + FINISH_TIME, t);
-    }
-    for (i, split) in value.splits().iter().enumerate() {
-        if let Some(t) = split.time {
-            let entry = card + ENTRIES + ENTRY * i as u32;
-            mem.set_u32(entry + ENTRY_SET, 1);
-            set_f64(mem, entry + ENTRY_TIME, t);
-        }
-    }
-}
-
 /// The keeper's and the card's vtables, and the card's two constructor arguments (+8, +0xc; `Init` passes 0) and its
 /// second time (`m_d28`, the constructor's 12 hours like the origin).
 const KEEPER_VTABLE: u32 = 0x0073_0b60;
@@ -117,13 +55,14 @@ const D28: u32 = 0x28;
 
 /// A new keeper at `keeper` with its card at `card`, holding `value`: what `CTimeKeeper::Init` (0x4a0150) and the card's
 /// constructor (0x49ff80, every entry cleared) write, then the timing load's keys (`Load` 0x4a01f0, which
-/// `TimeKeeper::load` models: the count, the start, the finish and the splits' distances) and the words `store_card`
-/// writes. The constructor leaves `flag20` and the padding words (+4, +0x34, +0x44, +0x4c, +0x5c, each entry's +4 and
+/// `TimeKeeper::load` models: the count, the start, the finish and the splits' distances) and the words a step's
+/// store writes. The constructor leaves `flag20` and the padding words (+4, +0x34, +0x44, +0x4c, +0x5c, each entry's +4 and
 /// +0x14) as they are.
 pub fn store_new(mem: &mut Mem, keeper: u32, card: u32, value: &TimeKeeper) {
     mem.set_u32(keeper, KEEPER_VTABLE);
     mem.set_u32(keeper + CARD, card);
-    store_sampling(mem, keeper, value);
+    mem.set_f32(keeper + SAMPLED, value.sampled);
+    mem.set_u32(keeper + STILL, value.still);
     let new = TimeCard::default();
     mem.set_u32(card, CARD_VTABLE);
     mem.set_u32(card + ARGS, 0);
@@ -142,12 +81,24 @@ pub fn store_new(mem: &mut Mem, keeper: u32, card: u32, value: &TimeKeeper) {
     }
     mem.set_f32(card + START, value.card.start);
     mem.set_f32(card + FINISH, value.card.finish);
-    store_card(mem, card, &value.card);
-}
-
-/// `Check`'s start writes `flag20` with `started` (the port does not keep it; nothing else reads it).
-pub fn set_flag20(mem: &mut Mem, card: u32) {
-    mem.set_u32(card + FLAG20, 1);
+    // The words the port can change, with the loaded value (an unchanged word is written as it is).
+    let value = &value.card;
+    mem.set_u32(card + PASSED, value.passed as u32);
+    mem.set_f32(card + CUR, value.cur);
+    mem.set_f32(card + LAST, value.last);
+    mem.set_u32(card + STARTED, u32::from(value.started));
+    set_f64(mem, card + ORIGIN, value.origin);
+    if let Some(t) = value.finish_time {
+        mem.set_u32(card + FINISHED, 1);
+        set_f64(mem, card + FINISH_TIME, t);
+    }
+    for (i, split) in value.splits().iter().enumerate() {
+        if let Some(t) = split.time {
+            let entry = card + ENTRIES + ENTRY * i as u32;
+            mem.set_u32(entry + ENTRY_SET, 1);
+            set_f64(mem, entry + ENTRY_TIME, t);
+        }
+    }
 }
 
 /// The physics definition's `MaxTimeStep`, the step `Check` divides by.
@@ -159,11 +110,6 @@ pub fn max_time_step(mem: &Mem) -> f32 {
 /// `slot::step_counter`) is the value `Update` takes mod 100.
 pub fn state(mem: &Mem) -> u32 {
     mem.u32(mem.u32(APP) + 0x20)
-}
-
-/// The double at `at` (two words, low first).
-pub fn f64_at(mem: &Mem, at: u32) -> f64 {
-    f64::from_bits(u64::from(mem.u32(at)) | u64::from(mem.u32(at + 4)) << 32)
 }
 
 /// Writes the double `value` at `at`.
@@ -305,7 +251,7 @@ impl TimeKeeperOwn {
         self.card.borrow().lower(mem, self.card_at);
     }
 
-    /// The card as the typed port reads it (the typed fields, [`load_card`]'s twin).
+    /// The card as the typed port reads it, from the typed fields.
     pub fn load_card(&self) -> TimeCard {
         let s = self.card.borrow();
         let distance = |i: usize| match i {
@@ -381,7 +327,8 @@ impl TimeKeeperOwn {
         value
     }
 
-    /// The words the port can change, into the typed fields ([`store_card`]'s twin).
+    /// The words the port can change, into the typed fields. The finish time and the splits'
+    /// times are written only once they are set.
     pub fn store_card(&self, value: &TimeCard) {
         let mut s = self.card.borrow_mut();
         s.passed = value.passed as u32;
@@ -437,7 +384,7 @@ impl TimeKeeperOwn {
         }
     }
 
-    /// `Check`'s start write ([`set_flag20`]'s twin).
+    /// `Check`'s start write: `flag20` with `started` (the port does not keep it; nothing else reads it).
     pub fn set_flag20(&self) {
         self.card.borrow_mut().flag20 = 1;
     }
@@ -448,7 +395,7 @@ impl TimeKeeperOwn {
         TimeKeeper { card: self.load_card(), sampled: keeper.sampled, still: keeper.still }
     }
 
-    /// `Update`'s writes ([`store_sampling`]'s twin).
+    /// `Update`'s writes: the sampled distance and the still count.
     pub fn store_sampling(&self, value: &TimeKeeper) {
         let mut keeper = self.keeper.borrow_mut();
         keeper.sampled = value.sampled;
@@ -482,24 +429,10 @@ mod tests {
     }
 
     #[test]
-    fn load_then_store_writes_the_same_words() {
-        let mut mem = Mem::new();
-        card_at(&mut mem, 0x1000);
-        let len = ENTRIES as usize + 2 * ENTRY as usize;
-        let before = mem.read(0x1000, len);
-        let value = load_card(&mem, 0x1000);
-        assert_eq!(value.splits().len(), 2);
-        assert_eq!(value.splits()[0].time, Some(2.0));
-        assert_eq!(value.splits()[1].time, None);
-        store_card(&mut mem, 0x1000, &value);
-        assert_eq!(mem.read(0x1000, len), before);
-    }
-
-    #[test]
     fn the_typed_card_loads_and_stores_the_same_words() {
         let mut mem = Mem::new();
-        card_at(&mut mem, 0x1000);
         mem.map(0x1000, &[0; ENTRIES as usize + 16 * ENTRY as usize]);
+        card_at(&mut mem, 0x1000);
         // The keeper at 0x2000 with its card at 0x1000, the application root pointing at a keeper word.
         mem.map(0x2000, &[0; 0x10]);
         mem.set_u32(0x2004, 0x1000);
@@ -509,7 +442,14 @@ mod tests {
         assert_eq!(own.keeper_at, 0x2000);
         assert_eq!(own.card_at, 0x1000);
         let value = own.load_card();
-        assert_eq!(value, load_card(&mem, 0x1000));
+        assert_eq!(value.start, 100.0);
+        assert_eq!(value.finish, 400.0);
+        assert_eq!(value.passed, 1);
+        assert!(value.started);
+        assert_eq!(value.origin, 10.0);
+        assert_eq!(value.splits().len(), 2);
+        assert_eq!(value.splits()[0].time, Some(2.0));
+        assert_eq!(value.splits()[1].time, None);
         own.store_card(&value);
         let len = ENTRIES as usize + 2 * ENTRY as usize;
         let before = mem.read(0x1000, len);

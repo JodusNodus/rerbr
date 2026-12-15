@@ -520,7 +520,8 @@ impl<S: CarFields> CarStore for S {
     /// Both words through the held stores: the body is a held solid (its link word is the solid's), so
     /// the link comes from the typed state, never the image.
     fn hinged_state_word(&self, wheel: u32, k: u32) -> u32 {
-        self.word(self.word(wheel + 0x650) + 4 * k)
+        let at = self.word(wheel + 0x650) + 4 * k;
+        CarFields::link_target_word(self, at).unwrap_or_else(|| self.word(at))
     }
 
     /// The wheel at +0x470 + 4 i (`CCar::m_wheels`), or None when the slot is empty (`GetDir` reads wheels 0 and 1):
