@@ -216,6 +216,12 @@ impl Defs {
         }
         let engine = EngineObjects::at(mem, crate::car_body::layout::engine_at(car)).def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
+        if engine != 0 {
+            // The definition's whole span: the curve and blend tables inline in it (past the decoded
+            // words) are read per step through the engine view's held blocks, never the image.
+            let span = crate::engine_driveline::layout::ENGINE_DEF_BYTES;
+            blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
+        }
         defs.blocks = Arc::new(blocks);
         defs.ngp = CarTuning::read(mem);
         defs
