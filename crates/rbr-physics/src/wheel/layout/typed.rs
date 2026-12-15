@@ -621,6 +621,19 @@ impl WheelStore for WheelView<'_> {
         self.defs.expect("the wheel store holds no definitions").debug_flags & 0x20 != 0
     }
 
+    /// The physics definition's debug word from the held definitions' lifted copy ([`Defs::debug_flags`]):
+    /// the refresh's debug gate; without held definitions, the image's chain.
+    #[inline]
+    fn flag_word(&self) -> u32 {
+        match self.defs {
+            Some(d) => d.debug_flags,
+            None => {
+                let global = self.mem.u32(super::refresh_pose::DEBUG_GLOBAL);
+                self.mem.u32(self.mem.u32(global + 0x24) + 0x160E0)
+            }
+        }
+    }
+
     #[inline]
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T {
         match self.held(this) {

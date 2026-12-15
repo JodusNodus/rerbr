@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use crate::mem::{Block, Mem};
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 
 use super::frame::{settle_material, Outside, Table, WORDS};
 use super::frame_types::{ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords};
@@ -458,12 +458,11 @@ impl TyreImage {
         let wear = tyre.scratch.wear;
         let sector = tyre.state.sector;
         let sector_wear = *wear.get(sector as usize).ok_or(Outside { index: sector as i32, len: wear.len() })?;
-        let read = |table: u32, k: u32| {
-            let image = || mem.u32(word_at(def + table, k));
-            f32::from_bits(match held.and_then(|d| d.surface(table, k)) {
-                Some(v) => defs::checked(v.to_bits(), image),
-                None => image(),
-            })
+        let read = |table: u32, k: u32| match held {
+            Some(d) => d.surface(table, k).unwrap_or_else(|| {
+                panic!("tyre surface +{table:#x} entry {k} has no typed home (setup at {def:#x})")
+            }),
+            None => f32::from_bits(mem.u32(word_at(def + table, k))),
         };
         Ok(SurfaceInput {
             base_first: read(BASE_FRICTION, first),
@@ -563,7 +562,13 @@ pub struct TyreDef {
     pub design_wetness: f32,
     pub wet_slope: [f32; CLASSES],
     pub wear_factor: [f32; CLASSES],
+    /// The surface tables' contiguous span (`BASE_FRICTION..` its end): a class index past its own table
+    /// reads the next table's words in the original, so the span answers any in-range `(table, k)`.
+    surface_span: [f32; SURFACE_SPAN],
 }
+
+/// The surface span's word count (`BASE_FRICTION..WEAR_FACTOR + 4 * CLASSES`).
+const SURFACE_SPAN: usize = 19;
 
 impl TyreDef {
     /// The setup at `def`, from the image.
@@ -575,6 +580,7 @@ impl TyreDef {
             design_wetness: mem.f32(def + DESIGN_WETNESS),
             wet_slope: mem.f32s(def + WET_SLOPE),
             wear_factor: mem.f32s(def + WEAR_FACTOR),
+            surface_span: mem.f32s(def + BASE_FRICTION),
         }
     }
 
@@ -626,16 +632,13 @@ impl TyreDef {
         self.setup.carcass_width
     }
 
-    /// Entry `k` of the surface table at `table` (`k` 0 of the design wetness), `None` past it.
+    /// Entry `k` of the surface table at `table`, from the held span: `None` outside
+    /// `BASE_FRICTION..WEAR_FACTOR + 4 * CLASSES` (the word the original reads there has no typed home).
     fn surface(&self, table: u32, k: u32) -> Option<f32> {
-        let k = k as usize;
-        match table {
-            BASE_FRICTION => self.base_friction.get(k).copied(),
-            DESIGN_WETNESS => (k == 0).then_some(self.design_wetness),
-            WET_SLOPE => self.wet_slope.get(k).copied(),
-            WEAR_FACTOR => self.wear_factor.get(k).copied(),
-            _ => None,
-        }
+        let idx = table.wrapping_sub(BASE_FRICTION) / 4 + k;
+        (table.wrapping_sub(BASE_FRICTION).is_multiple_of(4) && table >= BASE_FRICTION && table <= WEAR_FACTOR)
+            .then(|| self.surface_span.get(idx as usize).copied())
+            .flatten()
     }
 
     /// Every answer of the setup at `def` against the image's: the setup, the hub offset and each table entry. The
