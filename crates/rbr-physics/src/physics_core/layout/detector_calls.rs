@@ -10,11 +10,13 @@ use super::globals::physics;
 use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
 use super::typed::CoreFields;
 use super::vectors::{set_vec4s, vec3s};
+use crate::collision::layout::CollisionView;
 use crate::collision::layout::Vec4Pair;
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
 use crate::physics_core::detect::{EdgeBest, Xy, EDGE_START_DIST};
 use crate::physics_core::detectors::{all_below_zero, probe_box, probe_skips, PROBE_MAX_HITS};
+use crate::store::Raw;
 
 /// A 2-D point: the first two floats of the vector at `at`.
 pub fn xy(mem: &Mem, at: u32) -> Xy {
@@ -80,26 +82,26 @@ pub fn detector_frame(entry: u32, locals: u32) -> u32 {
 }
 
 /// Whether `grid` is a collision grid with its disabling word set (`E37Get67C`).
-fn grid_disabled(mem: &Mem, grid: u32) -> bool {
-    grid != 0 && mem.u32(grid + GRID_DISABLED_AT) != 0
+fn grid_disabled(store: &impl Raw, grid: u32) -> bool {
+    grid != 0 && store.u32(grid + GRID_DISABLED_AT) != 0
 }
 
 /// `CL2GiganticPenetrationDetector::Vf04` (0x5242c0) on the detector at `this` (+4 its owner, +0x3c its word) with
 /// `other`. The gates (not the owner itself, the owner's grid, `other`'s grid enabled, the owner's exclusion test,
 /// `other`'s slot 0x110), the owner's grid in `other`'s frames and the box around both, and on an overlap the
 /// owner's response with its grid and `other`.
-pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl GiantHost, this: u32, other: u32) {
-    let owner = mem.u32(this + 4);
+pub fn giant_penetration_detect(view: &mut CollisionView, host: &mut impl GiantHost, this: u32, other: u32) {
+    let owner = view.held(this + 4);
     if owner == other || host.entity_grid(owner) == 0 {
         return;
     }
     let grid = host.entity_grid(other);
-    if grid_disabled(mem, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0 {
+    if grid_disabled(view, grid) || host.exclusion_test(owner, other) == 0 || host.grid_active(other) == 0 {
         return;
     }
     let (lo, hi) = host.boxes(owner, other);
     if host.overlaps(other, lo, hi) != 0 {
-        host.pair_response(owner, other, mem.u32(this + 0x3c));
+        host.pair_response(owner, other, view.held(this + 0x3c));
     }
     host.clear_grids();
 }
@@ -110,7 +112,7 @@ pub fn giant_penetration_detect(mem: &mut Mem, host: &mut impl GiantHost, this: 
 /// on the wall and on `other`'s children.
 pub fn l1_penetration_detect(store: &mut impl EntityListStore, host: &mut impl L1PenHost, this: u32, other: u32) {
     let grid = host.entity_grid(other);
-    if grid_disabled(store.mem(), grid) || host.has_grid(other) == 0 {
+    if grid_disabled(&*store, grid) || host.has_grid(other) == 0 {
         return;
     }
     let (lo, hi) = host.entity_box(other);
@@ -146,7 +148,7 @@ pub struct KernelArgs {
 /// up to `PROBE_MAX_HITS`, that pass the mask, the exclusion, their grid (set, its byte +0x68d set) and the overlap
 /// (slot 0xcc) go to `out` (+0 the count, +4 the entities, their grids in their frame from +0x30, 0x6b0 bytes each).
 /// Returns whether any did (eax).
-pub fn kernel_collect(mem: &mut Mem, host: &mut impl KernelHost, args: KernelArgs) -> bool {
+pub fn kernel_collect(view: &mut CollisionView, host: &mut impl KernelHost, args: KernelArgs) -> bool {
     let KernelArgs { center, half_size, mask, excluded, out } = args;
 
     const OUT_ENTITIES: u32 = 4;
@@ -155,42 +157,43 @@ pub fn kernel_collect(mem: &mut Mem, host: &mut impl KernelHost, args: KernelArg
     if out == 0 {
         return false;
     }
-    mem.set_u32(out, 0);
+    view.set_u32(out, 0);
     let (lo, hi) = probe_box(center, half_size);
     for cell in host.cells(Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
         if cell == 0 {
             continue;
         }
-        let mut node = host.cell_first(mem, cell);
-        while node != 0 && mem.u32(out) < PROBE_MAX_HITS {
-            let pass = match host.tests(mem, node, mask, excluded) {
+        let mut node = host.cell_first(view.mem(), cell);
+        while node != 0 && view.u32(out) < PROBE_MAX_HITS {
+            let pass = match host.tests(view.mem_mut(), node, mask, excluded) {
                 Some(KernelTest::Fail { next }) => {
                     node = next;
                     continue;
                 }
                 Some(KernelTest::Pass) => true,
                 None => {
-                    let entity = mem.u32(node + CELL_NODE_ENTITY_AT);
-                    let flags = host.entity_flags(mem, entity);
+                    let entity = view.link_body(node);
+                    let flags = host.entity_flags(view.mem(), entity);
                     !probe_skips(flags, mask, entity, excluded)
                         && host.entity_grid(entity) != 0
-                        && mem.u8(host.entity_grid(mem.u32(node + CELL_NODE_ENTITY_AT)) + GRID_SOLID_AT) != 0
-                        && host.overlaps(mem.u32(node + CELL_NODE_ENTITY_AT), lo, hi) != 0
+                        && view.u8(host.entity_grid(entity) + GRID_SOLID_AT) != 0
+                        && host.overlaps(entity, lo, hi) != 0
                 }
             };
             if pass {
-                let n = mem.u32(out);
-                mem.set_u32(out + OUT_ENTITIES + 4 * n, mem.u32(node + CELL_NODE_ENTITY_AT));
-                mem.set_u32(out, n + 1);
+                let entity = view.link_body(node);
+                let n = view.u32(out);
+                view.set_u32(out + OUT_ENTITIES + 4 * n, entity);
+                view.set_u32(out, n + 1);
                 let record = out + n * RECORD_SIZE + OUT_RECORDS;
                 if record != 0 {
-                    host.record(mem.u32(node + CELL_NODE_ENTITY_AT), record);
+                    host.record(entity, record);
                 }
             }
-            node = host.cell_next(mem, node);
+            node = host.cell_next(view.mem(), node);
         }
     }
-    mem.u32(out) != 0
+    view.u32(out) != 0
 }
 
 /// What `E46_Kernel5bd0`'s tests read of the entity at a cell node: the entity, its flags, its vtable's

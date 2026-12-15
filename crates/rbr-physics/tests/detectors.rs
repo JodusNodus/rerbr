@@ -2,6 +2,7 @@
 //! detector makes, in order, with their values (0x5242c0, 0x524480, 0x5257e0, 0x525a20, 0x525bd0, 0x526ad0, 0x526cc0,
 //! 0x526d20), and the pure parts.
 
+use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
@@ -383,7 +384,7 @@ fn kernel_collects_the_entities_that_pass() {
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 8, excluded: 0, out };
-    assert!(layout::kernel_collect(&mut mem, &mut host, args));
+    assert!(layout::kernel_collect(&mut CollisionView::image(&mut mem), &mut host, args));
     assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
     assert_eq!(host.names(), ["cells", "118", "118", "ov", "record"]);
     assert_eq!(host.log[3], ("ov", None, vec![BODY, 0, 0, 0, 0, 0, 0]));
@@ -398,13 +399,13 @@ fn giant_detector_combines_the_box_and_responds() {
     mem.set_u32(det + 4, BODY);
     mem.set_u32(det + 0x3c, 7);
     let mut host = Script::new(0);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     // No grid on the owner: the second gate ends it.
     assert_eq!(host.names(), ["118"]);
     let grid = 0x0330_0000;
     block(&mut mem, grid, 0x700);
     let mut host = Script::new(grid);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     assert_eq!(host.names(), ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear"]);
     let pair = host.log.iter().find(|c| c.0 == "pair").unwrap();
     assert_eq!(pair, &("pair", None, vec![BODY, other, 7]));
@@ -454,7 +455,7 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     let mut mem = world();
     let mut host = Script::new(0);
     let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 0, excluded: 0, out: 0 };
-    assert!(!layout::kernel_collect(&mut mem, &mut host, args));
+    assert!(!layout::kernel_collect(&mut CollisionView::image(&mut mem), &mut host, args));
     assert!(host.log.is_empty());
 
     // Nine entities in one cell: the count stops at eight.
@@ -473,7 +474,7 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
     let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 0, excluded: 0, out };
-    assert!(layout::kernel_collect(&mut mem, &mut host, args));
+    assert!(layout::kernel_collect(&mut CollisionView::image(&mut mem), &mut host, args));
     assert_eq!(mem.u32(out), 8);
     assert_eq!(host.names().iter().filter(|&&n| n == "record").count(), 8);
 }
@@ -491,9 +492,9 @@ fn detectors_stop_at_a_disabled_grid() {
     layout::l1_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);
     let mut host = Script::new(grid);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, BODY);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, BODY);
     assert!(host.log.is_empty());
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);
 }
 
