@@ -100,6 +100,11 @@ pub fn roll_table_of(mem: &Mem) -> [u32; 4] {
     std::array::from_fn(|k| mem.u32(super::ROLL_TABLE + 4 * k as u32))
 }
 
+/// The roll table as the exe's data starts it (zero where the exe's data holds nothing): a boot's input.
+pub fn roll_table_at_start() -> [u32; 4] {
+    std::array::from_fn(|k| rbr_formats::exe_data::u32(super::ROLL_TABLE + 4 * k as u32).unwrap_or(0))
+}
+
 /// The roll table's index at the aligned address `at`.
 #[inline(always)]
 fn roll_slot(at: u32) -> Option<usize> {

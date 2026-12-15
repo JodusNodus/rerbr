@@ -243,7 +243,7 @@ impl CarInputs {
             vcu: crate::vcu::layout::VcuInputs::read(mem, car, vcu_setup),
             drive: crate::engine_driveline::layout::DriveInputs::read(mem, car),
             engine: crate::engine_driveline::layout::EngineImage::of(mem, crate::car_body::layout::engine_at(car)),
-            engine_roll: crate::engine_driveline::layout::roll_table_of(mem),
+            engine_roll: crate::engine_driveline::layout::roll_table_at_start(),
             tyres: crate::tyre::layout::TyresInputs::read(mem, car, tyre_setups),
             wheels: crate::wheel::layout::WheelsInputs::read(mem, car),
             own_def: CarOwn::definition_of(mem, car),
