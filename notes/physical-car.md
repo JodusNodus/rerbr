@@ -1016,6 +1016,37 @@ Units are ΔN in N at 0.8 g, front / rear.
 - Verdict: no error found in our car and no change. The remaining gap is NGP's below-ground load path, which is not a
   physical roll centre, against our kinematic one.
 
+## Braking decomposed (`physics/gap-braking`)
+
+Locked braking from 100/150 km/h, `experimental` pairing, flat, noise 0, `RERBR_CT_TRACE_DIR` traces of both sides (Alpine
+RWD, C2 FWD, Audi quattro A2 AWD, VW Golf). Both cars lock all four wheels within 0.1-0.7 s; the terms:
+
+| Term (Alpine, 0.5-1 s into the 100 km/h stop) | ours | NGP | Verdict |
+| --- | --- | --- | --- |
+| Wheel load sum (incl. downforce) | 12.6 kN | 11.8-12.6 kN | same weight; front share 0.59 both |
+| Front/rear load under braking | 3.7/2.6 kN | 3.8/2.2 kN (noisy) | pitch transfer agrees within the noise |
+| Brake torque, front/rear | `max_torque` per wheel (μ_mid·P·A·R) | cold pad μ 0.38 → 0.445 over 600 K, speed fade | model difference (below) |
+| Locked deceleration | 7.3 m/s² (μ 0.74) | 8.8 m/s² (μ 0.95) | **the gap: the tyre's locked μ** |
+| Aero, rolling, engine (clutch open) | not a term of the gap | | declutched at 1.0 pedal on both |
+
+- Cause 1 (fixed): the car handed the brush the world's kinetic friction (pad tag 37: 1.04) next to the static one (1.30).
+  The brush's sliding μ_C is already fitted to published locked-wheel data (the pack compounds calibrate at a unit surface,
+  `surf_s_cal = surf_k_cal = 1`) and NGP's hook feeds the static grip to both (`notes/tyre-model.md` "Grip"). So the
+  material's kinetic over static (0.8) was counted twice: locked μ 0.74 against 0.95, and the same fall past the peak in
+  every sliding wheel. The car now passes the static level as the one grip (`car.rs`, test
+  `the_tyres_get_the_surface_s_static_friction_as_their_grip`).
+- Before → after, the 8 cars (Escort Cosworth, Evo II, quattro A2, Alpine, C2, Fiesta Rally2, 911 SC RS, 208 Rally4):
+  brake100 0 → 23/32, brake150 4 → 13/40, brake-threshold 30 → 31/32, brake-turn 9 → 9/24 (unchanged: its cause is not
+  the grip level). Distance medians 100 km/h: ours +17 % → −3 %.
+- Model difference, not changed: NGP's pad friction follows the disc temperature (0.38 at 0 °C, 0.445 at 600 °C, falling
+  to 0.01 at 800 °C) and fades with rolling speed (`engine_driveline/brake.rs`); our spec has the mid value only. A cold
+  NGP brake makes less torque for the first 0.3-0.6 s, so the Audi's fronts roll near the peak (12.9 m/s²) while ours
+  lock at 0.25 s (ours 40.2 m, NGP 37.6 m). A disc temperature model is the brakes' "later" item.
+- Model difference, not changed: from 150 km/h the sign of the remaining gap goes both ways (Escort/Evo ours +5 %, Alpine/
+  Fiesta/911 −6..−7 %), with ours 0.5 m/s² harder at 35-40 m/s and level at 5 m/s. The hook runs the tyre's thermal model
+  (the surface heats in the slide, the rubber grip with it); the car's tyre input has no temperatures (`wheel.rs`: "left
+  out against the hook"). The tyre model is shared and not changed here.
+
 ## Spec fields per subsystem
 
 Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`
