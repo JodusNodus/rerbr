@@ -226,7 +226,7 @@ impl layout::GroundCalls for Ground<'_> {
                 self.host.ran_direct();
                 0
             }
-            Kind::Body(_) => crate::step::rigid_body::vf85_at(self.host, &self.mem, hit),
+            Kind::Body(_) => crate::step::rigid_body::vf85_at(self.host, &mut self.mem, hit),
         }
     }
 
