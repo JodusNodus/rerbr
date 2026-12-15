@@ -160,8 +160,7 @@ impl PhaseSummaries {
 
 /// Where `Game`'s time card and clock differ from the bound keeper's and the physics clock in `mem`, field by field.
 fn keeper_difference(game: &Game, runner: &runner::Runner) -> Option<String> {
-    let mem = runner.image();
-    let (ours, bound) = (game.time_card(), runner::time_keeper(mem).card);
+    let (ours, bound) = (game.time_card(), rbr_physics::step::read::time_keeper(runner).card);
     let mut out = vec![];
     let mut field = |name: &str, a: &dyn std::fmt::Debug, b: &dyn std::fmt::Debug| {
         let (a, b) = (format!("{a:?}"), format!("{b:?}"));

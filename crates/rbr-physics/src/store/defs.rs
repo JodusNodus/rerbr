@@ -162,6 +162,9 @@ pub struct Defs {
     /// The physics definition keeper's address (through the physics global), whose block the lift
     /// captures whole: the gravity, drag-gate and debug words live at its `+0x160a0` end.
     pub keeper: u32,
+    /// The physics object's address (the physics global's word), lifted like the keeper: the word
+    /// chases that read it per step (the timer card, the drag gate) take it from here under a held store.
+    pub world: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -197,9 +200,8 @@ impl Defs {
         blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        defs.keeper = image_word(crate::physics_core::layout::PHYSICS_GLOBAL)
-            .and_then(|physics| image_word(physics + 0x24))
-            .unwrap_or(0);
+        defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
+        defs.keeper = image_word(defs.world + 0x24).unwrap_or(0);
         defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
         if defs.keeper != 0 {
             // The keeper's tail past the material manager's entries (which follow its header in the
@@ -237,6 +239,23 @@ impl Defs {
             // words) are read per step through the engine view's held blocks, never the image.
             let span = crate::engine_driveline::layout::ENGINE_DEF_BYTES;
             blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
+            // The blend tables' record arrays and sub-tables, walked by their pointers (the readers'
+            // own shape): the outer count at the table, each record's count and sub-table pointer.
+            for off in [crate::engine_driveline::layout::BOOST_TABLE, crate::engine_driveline::layout::BAND_TABLE] {
+                let at = engine + off;
+                let (Some(count), Some(records)) = (image_word(at), image_word(at + 4)) else { continue };
+                if count == 0 || count > 4096 || records == 0 || mem.try_read(records, count as usize * 0xC).is_none() {
+                    continue;
+                }
+                blocks.add(mem, records, count * 0xC, "engine blend records");
+                for k in 0..count {
+                    let row = records + 0xC * k;
+                    let (Some(n), Some(base)) = (image_word(row + 4), image_word(row + 8)) else { continue };
+                    if n != 0 && n <= 4096 && base != 0 && mem.try_read(base, n as usize * 0xC).is_some() {
+                        blocks.add(mem, base, n * 0xC, "engine blend sub-table");
+                    }
+                }
+            }
         }
         defs.blocks = Arc::new(blocks);
         defs.ngp = CarTuning::read(mem);

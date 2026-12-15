@@ -388,7 +388,13 @@ impl HingeStore for SolidView<'_> {
     }
 
     fn car_speed(&self, state: u32) -> f32 {
-        f(self, state + STATE_SPEED)
+        // The car's speed-before word from its held state where the view holds the car (the slip
+        // reads the word `set_speed_pre` wrote this step), else the image's at the state object.
+        self.car()
+            .and_then(|own| {
+                own.read(state.wrapping_sub(crate::car_body::layout::STATE), crate::car_body::layout::slot::speed_pre)
+            })
+            .unwrap_or_else(|| f(self, state + STATE_SPEED))
     }
 
     /// The inputs `SimE1D0` reads (`PivotInput`). The probe and the compose's `a` are taken only when their gate word's
