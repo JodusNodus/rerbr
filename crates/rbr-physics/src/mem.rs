@@ -257,6 +257,14 @@ impl Mem {
         Self::of(Storage::Paged { pages, hole: (hole.start, hole.end), backend: Some(backend) })
     }
 
+    /// The range a backend holds around the pages ([`Mem::with_pages_around`]), and the backend.
+    pub fn route(&self) -> Option<(std::ops::Range<u32>, Arc<dyn Backend>)> {
+        match &self.storage {
+            Storage::Paged { hole: (lo, hi), backend: Some(backend), .. } => Some((*lo..*hi, backend.clone())),
+            _ => None,
+        }
+    }
+
     /// The backend that holds this memory, if it is not the byte map.
     pub fn backend(&self) -> Option<Arc<dyn Backend>> {
         match &self.storage {

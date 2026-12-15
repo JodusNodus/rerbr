@@ -101,7 +101,8 @@ pub fn store_new(mem: &mut Mem, keeper: u32, card: u32, value: &TimeKeeper) {
     }
 }
 
-/// The physics definition's `MaxTimeStep`, the step `Check` divides by.
+/// The physics definition's `MaxTimeStep` in a test's image (the held one is `Defs::max_time_step`).
+#[cfg(test)]
 pub fn max_time_step(mem: &Mem) -> f32 {
     mem.f32(mem.u32(mem.u32(APP) + 0x24) + 0x1608c)
 }

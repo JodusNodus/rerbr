@@ -53,7 +53,7 @@ use crate::handles;
 
 mod hosts;
 
-use hosts::{BootHeap, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE};
+use hosts::{BootHeap, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
 
 /// NGP.dll's base in the reference runs; its `.data` (`0x10171000..0x10178000` at the file base) starts zeroed.
 const NGP: car_init::Data = car_init::Data { base: runtime::BASE };
@@ -426,6 +426,8 @@ fn season_stand_in(mem: &mut Mem, heap: &BootHeap, options: ChampionshipOptions)
 /// The built image and where the step starts.
 pub struct Image {
     pub mem: Mem,
+    /// The definition store the boot heap's definitions, setups and options are in, until the boot's end freezes it.
+    pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
     pub regions: Vec<(u32, u32)>,
     /// `StepForward`'s entry registers (the physics object in ecx), its return slot, and where the control goes.
     pub regs: Regs,
@@ -559,7 +561,10 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
-    let mut mem = Mem::with_pages(pages.clone());
+    // The boot heap is routed to the definition store (`store::boot_store`): its blocks the store's, the rest the
+    // pages'.
+    let store = std::sync::Arc::new(rbr_physics::store::boot_store::BootStore::new(pages.clone()));
+    let mut mem = Mem::with_pages_around(pages.clone(), HEAP_BASE..HEAP_END, store.clone());
     let mut built = Vec::new();
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
@@ -576,7 +581,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
     mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
-    let heap = BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)) };
+    let heap = BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone() };
 
     // The application's state word and the signal manager on it (`CPC_Application`'s constructor).
     let app = heap.take(APPLICATION_SIZE);
@@ -619,13 +624,13 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let mut solid_defs = rbr_physics::store::defs::Blocks::default();
     for entry in registry.entries() {
         if matches!(entry.factory.as_str(), "Solid" | "HingedBody" | "MountedBody" | "CarBody") {
-            solid_defs.add_solid_def(&mem, entry.def);
+            solid_defs.add_solid_def(&mem, entry.def, store.len_at(entry.def));
         }
     }
 
     // The car's setups: the owners, their files, the race's choices.
-    let complete = heap.take(load_layout::COMPLETE_SETUP_SIZE);
-    let options = heap.take(load_layout::SETUP_OPTIONS_SIZE);
+    let complete = heap.take_stored(load_layout::COMPLETE_SETUP_SIZE);
+    let options = heap.take_stored(load_layout::SETUP_OPTIONS_SIZE);
     load::construct_complete_setup(&mut mem, complete);
     load::construct_setup_options(&mut mem, options);
     mem.set_u32(COMPLETE_SETUP, complete);
@@ -857,6 +862,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     Ok(Image {
         regions: pages.regions(),
         mem,
+        store,
         regs: Regs { ecx: physics_at, esp: STEP_SLOT, ..Regs::default() },
         slot: STEP_SLOT,
         control_at: STACK_LO,
@@ -923,14 +929,14 @@ pub fn read_boot_inputs(mem: &Mem, image: &Image) -> rbr_physics::store::typed::
 }
 
 /// NGP's per-car init (`car_init::init`) and stage init as the race starts, after `UpdateA720`, on the boot's typed
-/// state (`typed`, its adopted definitions dropped first): the last writers of the definitions, which are captured
+/// state (`typed`, the definitions `UpdateMrr` ran on dropped first): the last writers of the definitions, which are captured
 /// here, and of NGP's step-written words.
 pub fn ngp_init(
     mem: &mut Mem,
     image: &Image,
     typed: &mut rbr_physics::store::typed::Typed,
 ) -> rbr_physics::store::typed::Initialized {
-    typed.drop_adopted_defs();
+    typed.drop_mrr_defs();
     let car = car_init::Car {
         car: image.car,
         setup: image.setup,
@@ -951,6 +957,8 @@ pub fn ngp_init(
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let defs = rbr_physics::store::defs::Defs::capture(mem, &typed.car, image.solid_defs.clone());
+    let mut setup_options = rbr_physics::store::defs::Blocks::default();
+    setup_options.add(mem, image.options, load_layout::SETUP_OPTIONS_SIZE, "setup options");
     let mut stage_blocks = image.stage_blocks.clone();
     rbr_physics::stage::blocks::capture_materials(&mut stage_blocks, mem);
     rbr_physics::store::typed::Initialized {
@@ -959,6 +967,8 @@ pub fn ngp_init(
         ngp_engine,
         stage_blocks: std::sync::Arc::new(stage_blocks),
         drive_line: image.drive_line,
+        setup_options,
+        store: image.store.clone(),
     }
 }
 

@@ -32,6 +32,13 @@ pub struct Typed {
     pub core: Core,
     pub stage: Arc<Stage>,
     pub defs: Defs,
+    /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
+    /// the readers after the boot take its words from.
+    pub setup_options: Blocks,
+    /// The frozen definition store's ranges (`store::boot_store`) outside every owned, retired and watched one: the
+    /// page copies of its blocks ([`BootStore::freeze`](crate::store::boot_store::BootStore::freeze)), constants a
+    /// step reads and never writes, so watched ([`Typed::watched`]).
+    pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
     /// on it.
@@ -82,6 +89,10 @@ pub struct Initialized {
     /// material manager's entries where NGP's stage init finishes them.
     pub stage_blocks: Arc<Blocks>,
     pub drive_line: u32,
+    /// The setup options' block, captured from the store.
+    pub setup_options: Blocks,
+    /// The boot's definition store, which [`Typed::finish_boot`] freezes.
+    pub store: Arc<crate::store::boot_store::BootStore>,
 }
 
 /// The hinge link targets held by address: each target's two words, by their own addresses.
@@ -91,7 +102,7 @@ impl Typed {
     /// The typed state the boot holds for `UpdateMrr` (`Runner::hold_for_boot`): the world the build constructed
     /// (`core`, `collision`, `entities`), the car's state after setup adoption (`car`) and the definitions as
     /// adoption leaves them (captured over `solid_defs`, the bodies' solid definitions: [`Defs::capture`], for
-    /// `UpdateMrr` alone until [`Typed::drop_adopted_defs`]), the stage's geometry blocks and drive line as the stage load captured them
+    /// `UpdateMrr` alone until [`Typed::drop_mrr_defs`]), the stage's geometry blocks and drive line as the stage load captured them
     /// (`stage_blocks`, `drive_line`: the material manager's entries are [`Typed::finish_boot`]'s). The damage handler is the car's damage source as the build left it; the
     /// homes inside it (the damage options, the struts' fade pairs, the tyres' wear, the hinge link targets) take
     /// their words from it at `UpdateMrr`'s attaches. NGP's words are [`Typed::finish_boot`]'s.
@@ -117,6 +128,8 @@ impl Typed {
             core,
             stage,
             defs: Defs::default(),
+            setup_options: Blocks::default(),
+            boot_store: Vec::new(),
             entities,
             air: NgpAir::default(),
             ngp_engine: RefCell::new(NgpEngine::default()),
@@ -137,22 +150,30 @@ impl Typed {
         typed
     }
 
-    /// The definitions `UpdateMrr` ran on ([`Typed::at_boot`]'s), dropped before NGP's init captures the final ones.
-    pub fn drop_adopted_defs(&mut self) {
+    /// Drops the definitions `UpdateMrr` ran on ([`Typed::at_boot`]'s): a boot-only staging snapshot read from the
+    /// definition store (`store::boot_store`) for `UpdateMrr`, not a second home, so `DefBlocks::word` stays one
+    /// lookup. Dropped once `UpdateMrr` has returned, before NGP's init writes the definitions the boot's end
+    /// captures ([`Typed::finish_boot`]).
+    pub fn drop_mrr_defs(&mut self) {
         self.defs = Defs::default();
     }
 
-    /// The boot's typed state finished by NGP's init (`init`: the definitions captured at their last writers and
-    /// NGP's step-written words).
+    /// The boot's typed state finished by NGP's init (`init`: the definitions and the setup options captured from
+    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here, its blocks
+    /// copied into the pages and the copies watched ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
-        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line } = init;
+        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup_options, store } = init;
         self.stage_blocks = stage_blocks;
         self.drive_line = drive_line;
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
         self.frame_boot = crate::step::runner::frame_bytes(mem).into();
         self.defs = defs;
+        self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
+        store.freeze();
+        let taken = [self.owned(), self.retired(), self.defs.watched()].concat();
+        self.boot_store = crate::store::boot_store::outside(store.ranges(), &taken);
         self
     }
 
@@ -264,10 +285,12 @@ impl Typed {
             .with_damage_handler(self.damage_handler.as_ref())
     }
 
-    /// The byte ranges a step must not write, named: the held definitions' and the stage blocks'.
+    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the rest of the
+    /// frozen definition store's page copies.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut watched = self.defs.watched();
         watched.extend(self.stage_blocks.watched());
+        watched.extend(self.boot_store.iter().cloned());
         watched
     }
 

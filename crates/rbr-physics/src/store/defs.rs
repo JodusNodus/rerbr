@@ -33,6 +33,8 @@ use crate::wheel::layout as wheel;
 /// The physics object's definition pointer (`+0x24`) and the definition's flags word (`+0x160cc`): the words
 /// `physics_core::layout::def_flags` reads.
 const PHYSICS_DEF: u32 = 0x24;
+/// The physics definition's `MaxTimeStep` value.
+const MAX_TIME_STEP: u32 = 0x1608C;
 const DEF_FLAGS: u32 = 0x160CC;
 
 /// The car's definition's size, and the wheel definition's with where its strut definition and tyre setup lie in it.
@@ -115,9 +117,10 @@ impl Blocks {
         self.slice(at, len).is_some()
     }
 
-    /// The solid definition (`CSolid::CDef`) at `def`: a body's, a car's or a wheel's at the start of its own.
-    pub fn add_solid_def(&mut self, mem: &Mem, def: u32) {
-        self.add(mem, def, crate::rigid_body::layout::DEF_SIZE, "solid def");
+    /// The solid definition (`CSolid::CDef`) at `def`: a body's, a car's or a wheel's at the start of its own, within
+    /// its allocation's `len` bytes (a car body's `CCarBody::CDef` is shorter).
+    pub fn add_solid_def(&mut self, mem: &Mem, def: u32, len: u32) {
+        self.add(mem, def, crate::rigid_body::layout::DEF_SIZE.min(len), "solid def");
     }
 
     /// The ranges the blocks stand for, named.
@@ -270,6 +273,12 @@ impl Defs {
         defs.blocks = Arc::new(blocks);
         defs.ngp = CarTuning::read(mem);
         defs
+    }
+
+    /// The physics definition's `MaxTimeStep` (the keeper's `+0x1608c`), the step `CTimeKeeper::Check` divides by and
+    /// the game's clock steps.
+    pub fn max_time_step(&self) -> f32 {
+        self.blocks.float(self.keeper + MAX_TIME_STEP)
     }
 
     /// NGP's per-car words: only NGP's hooks ask.

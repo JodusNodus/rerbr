@@ -287,6 +287,6 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
 /// The definition block of the body at `body` (its `CSolid::CDef`, at `+0x34`).
 fn solid_blocks(mem: &Mem, body: u32) -> DefBlocks {
     let mut blocks = DefBlocks::default();
-    blocks.add_solid_def(mem, mem.u32(body + 0x34));
+    blocks.add_solid_def(mem, mem.u32(body + 0x34), rbr_physics::rigid_body::layout::DEF_SIZE);
     blocks
 }
