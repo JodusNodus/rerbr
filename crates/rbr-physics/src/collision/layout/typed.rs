@@ -819,12 +819,12 @@ impl<'a> CollisionView<'a> {
         self.held_word(at)
     }
 
-    /// A word: a held stage block's where one holds it, else a body's word.
+    /// A word: a held stage block's where one holds it, a held car grid's where one holds it, else a body's word.
     #[inline]
     fn held_word(&self, at: u32) -> u32 {
         match self.stage_slice(at, 4) {
             Some(b) => u32::from_le_bytes(b.try_into().expect("four bytes")),
-            None => self.body_word(at),
+            None => self.car_word(at).unwrap_or_else(|| self.body_word(at)),
         }
     }
 
