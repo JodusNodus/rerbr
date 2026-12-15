@@ -370,9 +370,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 - The boot's `CCar::UpdateA720` is two runs in its frame: the setups' adoption on the image (`Runner::adopt_setups`,
   nothing held), then `Typed::at_boot` (the constructors' state, `CarBoot::new`, and the definitions as adoption
   leaves them, a staging snapshot of the definition store) held (`Runner::hold_for_boot`, poisoned like a step's) and `UpdateMrr`
-  (`Runner::update_mrr`) on it: no lift, no lower. Its attaches set each pointer in both copies
-  (`step::car_body::attach`: the handler `car+0x9f4`, the drive's and engine's damage options, the wheel's record,
-  fade and wear); `Typed::finish_boot` asserts the typed captures equal the image's. The handler is built from its
+  (`Runner::update_mrr`) on it: no lift, no lower. Its attaches set each pointer in its typed capture only
+  (`step::car_body::attach`: the handler `car+0x9f4`, the drive's damage block `+0x170` (the car's sensor block
+  `car+0x620`), the engine's options `+0x48`, the wheel's record, fade and wear); the frame record lays them over
+  (`CarTyped::pointer_words`), and readers take them from the captures. The handler is built from its
   writers (`DamageHandlerOwn::at`, its words other homes hold released at their attach); the options from the
   attaches (`DamageOptions::attach_engine`/`attach_drive`). Then `ngp_init` on the held car: it drops the staging
   snapshot first (`Typed::drop_mrr_defs`) and captures the final ones; `finish_boot` takes them and recaptures the stage blocks (`ngp_init`
@@ -380,8 +381,8 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   every car on 54, four damage levels, fresh and carried damage (2026-12-15).
 - `CarBoot` holds the constructors' state (`construct_car`'s and the subsystems' zero-filled defaults, loaded
   definitions and setups); `UpdateMrr`'s neutral packet, wheel refresh and damage wiring run on it. NGP's init
-  updates the typed drive, engine and tyre state and mirrors its writes to the image (`car+0x148` through the entity
-  table, with an image mirror its later reads take); `car+0xfec` is the drive state's engine speed. No
+  updates the typed drive, engine and tyre state from the typed captures, with no image mirrors (`car+0x148` through
+  the entity table); `car+0xfe8` stays an image word (not a mirror). No
   `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::capture`): guarded
   equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
   including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`).
