@@ -23,9 +23,9 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, subste
     if let Some(control) = control {
         emit(runner, regs, slot, control);
     }
-    runner.raw.clone().set_u32(slot + 4, substeps);
+    runner.step_mem().set_u32(slot + 4, substeps);
     let entry = Regs { esp: slot, ..regs };
-    let mut mem = runner.raw.clone();
+    let mut mem = runner.step_mem();
     runner.with_frame(STEP_FORWARD, &entry, || {
         crate::step::physics_core::step_forward_at(runner.host(), &mut mem, &entry, substeps)
     })
@@ -38,7 +38,7 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     let at = runner.raw.u32(SIGNALS) + EMIT_OFFSET;
     let entry = Regs { ecx: at, esp: slot, ..regs };
     let car = runner.raw.u32(CAR_PTR);
-    let mut mem = runner.raw.clone();
+    let mut mem = runner.step_mem();
     let payload = crate::step::car_body::payload_words(&mem, control);
     runner.with_frame(EMIT, &entry, || {
         crate::step::car_body::update_seed_at(runner.host(), &mut mem, car, payload);
@@ -99,7 +99,7 @@ impl Playback {
     /// The car's typed state is in typed storage over the step: lifted before it unless it is held already, and held
     /// after it (lowered on a stop); readers between steps see it through [`Runner::image`]. The payload and the return slot are the step's own stack words.
     pub fn step(&self, control: Option<&[u8; CONTROL_BYTES]>, substeps: u32) -> Return {
-        let mut mem = self.runner.raw.clone();
+        let mut mem = self.runner.step_mem();
         let control = control.map(|c| {
             mem.map(self.control_at, c);
             self.control_at
@@ -115,7 +115,7 @@ impl Playback {
     /// typed state when it is held across steps.
     pub fn notify_a_vector(&self) -> [f32; 4] {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let mem = self.runner.raw.clone();
+        let mem = self.runner.step_mem();
         let entry = Regs { esp: self.slot, ..self.regs };
         let scratch = (self.slot - 0x100) & !0xf;
         let (car, frame) = (mem.u32(CAR_PTR), crate::entities::layout::identity_root());
@@ -142,7 +142,7 @@ impl Playback {
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
         crate::fpu::set_precision(Precision::Pc53);
         let _typed = HeldTyped::hold(&self.runner);
-        let mut mem = self.runner.raw.clone();
+        let mut mem = self.runner.step_mem();
         let car = mem.u32(CAR_PTR);
         let entry = Regs { ecx: mem.u32(SIGNALS) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
@@ -154,7 +154,7 @@ impl Playback {
     pub fn emit(&self, control: &[u8; CONTROL_BYTES]) {
         let _run = RunGuard::new(&self.runner.run_depth);
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
-        self.runner.raw.clone().map(self.control_at, control);
+        self.runner.step_mem().map(self.control_at, control);
         emit(&self.runner, self.regs, self.slot, self.control_at);
         self.runner.held_changed();
     }

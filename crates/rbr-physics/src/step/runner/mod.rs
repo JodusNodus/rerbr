@@ -615,6 +615,16 @@ impl Runner {
         }
     }
 
+    /// The memory a step, an emit or a call between steps runs on: the image, and under the `poison` feature the image
+    /// with the typed state's words poisoned, so a read or write of a held word anywhere in the run panics.
+    pub(super) fn step_mem(&self) -> Mem {
+        #[cfg(feature = "poison")]
+        if let Some(poisoned) = self.poisoned.borrow().as_ref() {
+            return poisoned.clone();
+        }
+        self.raw.clone()
+    }
+
     /// A clone of `mem`, from the spare ones when one still shares its bytes.
     #[inline(always)]
     fn lend(&self) -> Mem {
