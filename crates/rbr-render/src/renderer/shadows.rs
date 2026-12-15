@@ -218,6 +218,10 @@ impl Casting<'_> {
             if mesh.backdrop_bounds.is_some_and(|(centre, half)| beside(matrix, centre + drop, half)) {
                 continue;
             }
+            // An instanced mesh's placements beside the map (in front of it they cast still, on the near plane).
+            if mesh.cull_bounds.is_some_and(|(centre, half)| beside(matrix, centre, half)) {
+                continue;
+            }
             let distance = mesh.bounds.zip(eye).map_or(0.0, |((centre, _), eye)| centre.distance(eye));
             casters.extend(
                 mesh.draws

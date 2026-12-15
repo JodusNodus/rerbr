@@ -89,6 +89,34 @@ impl Car {
         self.driveline.shift_rpm(gear)
     }
 
+    /// The idle speed, rad/s (the aids' reference).
+    pub fn idle_speed(&self) -> f32 {
+        self.driveline.idle_rad_s
+    }
+
+    /// The crank speed of the curve's peak torque, rad/s (where the aids' clutch is fully in).
+    pub fn peak_torque_speed(&self) -> f32 {
+        self.driveline.peak_torque_speed()
+    }
+
+    /// The signed total ratio (gear × final drive) of `gear` in the drive's numbers (-1 reverse, 0 neutral).
+    pub fn gear_ratio(&self, gear: i32) -> f32 {
+        self.driveline.ratio(gear)
+    }
+
+    /// The speed the driven wheels turn the gearbox input at in the gear now, rad/s: the wheels' mean spin times the
+    /// gear's ratio, positive in either direction of travel the gear drives (0 in neutral). The crank's speed when
+    /// the clutch is locked.
+    pub fn gearbox_input_speed(&self) -> f32 {
+        let spins = |range: std::ops::Range<usize>| range.map(|i| self.wheels[i].spin).sum::<f32>();
+        let mean = match self.driveline.layout {
+            Layout::Fwd => 0.5 * spins(0..2),
+            Layout::Rwd => 0.5 * spins(2..4),
+            Layout::Awd => 0.25 * spins(0..4),
+        };
+        mean * self.driveline.ratio(self.drive_state.gear)
+    }
+
     /// Lets the tyres' contact patches go (their states as at placement), as rolling the car a little would: a
     /// car lowered onto its wheels keeps the scrub of its wheels' track change as side force, which holds it up.
     pub fn relax_tyres(&mut self) {
@@ -204,10 +232,20 @@ impl Car {
         ground_frame(spin, n, self.corners[i].side)
     }
 
+    /// The second argument of corner `i`'s kinematics: the rack, or for a twist-beam corner the other wheel of its
+    /// axle's travel (`travel_of`).
+    fn kin_arg(&self, i: usize, rack: f32, travel_of: impl Fn(usize) -> f32) -> f32 {
+        if self.corners[i].kin.is_twist_beam() {
+            travel_of(i ^ 1)
+        } else {
+            rack
+        }
+    }
+
     fn wheel_pose(&self, i: usize) -> WheelPose {
         let c = &self.corners[i];
         let w = &self.wheels[i];
-        let pose = c.kin.at(w.travel, self.rack);
+        let pose = c.kin.at(w.travel, self.kin_arg(i, self.rack, |j| self.wheels[j].travel));
         // Orientation: the wheel frame (rolling, left = the axle pointing left, up), rolled by the roll angle about
         // its left axis, axes expressed in the contract's body frame.
         let left = pose.spin_axis * c.side;
@@ -261,7 +299,7 @@ impl CarPhysics for Car {
                     self.pos_cg,
                     self.cg_iso,
                     self.prev_travel[i],
-                    rack,
+                    self.kin_arg(i, rack, |j| self.prev_travel[j]),
                     dt,
                     world,
                     loaded,

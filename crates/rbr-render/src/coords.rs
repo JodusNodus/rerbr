@@ -6,10 +6,12 @@
 //! - The view and the projection are left-handed too ([`view_matrix`], [`projection`]). wgpu's clip
 //!   space matches D3D's (x right, y up, depth 0 to 1), so the image is the one the game draws with
 //!   no mirroring.
-//! - Depth is reversed ([`perspective`]): 1 at the near plane, 0 at the far one, tested with `Greater`, cleared to
-//!   [`DEPTH_CLEAR`]. With a float depth buffer that keeps about the same relative precision at every distance; the
-//!   game's `0..1` depth (D24, near planes of 0.1 m from the cars' camera files, far 10 km) left about a millimetre
-//!   at 50 m, and signs fought their backings.
+//! - Depth is reversed ([`perspective`]): 1 at the near plane, 0 at infinity (no far plane), tested with `Greater`,
+//!   cleared to [`DEPTH_CLEAR`]. With a float depth buffer that keeps about the same relative precision at every
+//!   distance; the game's `0..1` depth (D24, near planes of 0.1 m from the cars' camera files, far 10 km) left about a
+//!   millimetre at 50 m, and signs fought their backings. The game's 10 km far plane cut the backdrop we draw farther
+//!   than it lies (`BACKDROP_BEHIND` in `shader.wgsl`): 352 Passo Valle's mountains, 3.4 to 5.4 km out, lost wedges.
+//!   A depth of 0 unprojects to a point at infinity (w 0): take a ray's direction from two finite depths.
 //! - Front faces: D3D culls counter-clockwise triangles by default (`D3DCULL_CCW`), so the front
 //!   face is the one that looks clockwise on screen. That is [`FRONT_FACE`] with back-face culling.
 //! - Vertex colour is a D3DCOLOR `u32`, stored little-endian as bytes B, G, R, A.
@@ -25,8 +27,6 @@ pub const FOV_DEGREES: f32 = 50.0;
 pub const FOV_RANGE_DEGREES: std::ops::RangeInclusive<f32> = 30.0..=120.0;
 /// Near plane, metres.
 pub const NEAR: f32 = 0.15;
-/// Far plane, metres (`notes/formats.md` "Shaders and vertex layouts": about 10,000).
-pub const FAR: f32 = 10_000.0;
 /// How far from the origin stage geometry counts, metres: past it a vertex or box is the file's garbage. SS Ai-Petri's
 /// and Uchan-Su's blocks hold vertices and boxes about `f32::MAX`, which stretched the sun's world layer over them and
 /// darkened the stage; Inland Road II's stray vertex 19 000 km off made the sky occlusion's grid wrap its size.
@@ -36,7 +36,7 @@ pub(crate) const STAGE_LIMIT: f32 = 50_000.0;
 pub(crate) fn on_stage(p: Vec3) -> bool {
     p.abs().max_element() <= STAGE_LIMIT
 }
-/// The depth the main view's buffers are cleared to: the far plane under the reversed depth.
+/// The depth the main view's buffers are cleared to: infinitely far under the reversed depth.
 pub const DEPTH_CLEAR: f32 = 0.0;
 /// Winding of triangles that face the viewer (see the module comment).
 pub const FRONT_FACE: wgpu::FrontFace = wgpu::FrontFace::Cw;
@@ -57,14 +57,15 @@ pub fn projection(fov: f32, aspect: f32) -> Mat4 {
     perspective(fov, aspect, NEAR)
 }
 
-/// [`projection`] with near plane `near`, metres, and reversed depth (1 at `near`, 0 at [`FAR`]).
+/// [`projection`] with near plane `near`, metres, and reversed depth (1 at `near`, 0 at infinity).
 pub fn perspective(fov: f32, aspect: f32, near: f32) -> Mat4 {
     reversed(vertical_fov(fov, aspect), aspect, near)
 }
 
-/// The reversed-depth perspective for vertical field of view `fovy`: D3D's with the near and far planes swapped.
+/// The reversed-depth perspective for vertical field of view `fovy`, without a far plane: depth `near / d` at view
+/// distance `d`.
 pub fn reversed(fovy: f32, aspect: f32, near: f32) -> Mat4 {
-    directx::perspective(fovy, aspect, FAR, near)
+    directx::perspective_infinite_reverse(fovy, aspect, near)
 }
 
 /// The reversed-depth perspective of an off-axis view (a triple screen's side, `crate::triple`): the image's edges as
@@ -75,8 +76,8 @@ pub fn off_axis(left: f32, right: f32, bottom: f32, top: f32, near: f32) -> Mat4
     Mat4::from_cols(
         Vec4::new(2.0 / width, 0.0, 0.0, 0.0),
         Vec4::new(0.0, 2.0 / height, 0.0, 0.0),
-        Vec4::new(-(right + left) / width, -(top + bottom) / height, near / (near - FAR), 1.0),
-        Vec4::new(0.0, 0.0, -near * FAR / (near - FAR), 0.0),
+        Vec4::new(-(right + left) / width, -(top + bottom) / height, 0.0, 1.0),
+        Vec4::new(0.0, 0.0, near, 0.0),
     )
 }
 
