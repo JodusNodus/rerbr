@@ -702,6 +702,16 @@ impl<'a> CollisionView<'a> {
         self.stage.and_then(|s| s.slice(at, len))
     }
 
+    /// The body filed in `link` (its +12 word): the held links' item where held, else the image's.
+    pub(crate) fn link_body(&self, link: u32) -> u32 {
+        self.node_owner(link)
+    }
+
+    /// A held stage block's or body's word at `at`, else the image's.
+    pub(crate) fn held(&self, at: u32) -> u32 {
+        self.held_word(at)
+    }
+
     /// A word: a held stage block's where one holds it, else a body's word.
     #[inline]
     fn held_word(&self, at: u32) -> u32 {

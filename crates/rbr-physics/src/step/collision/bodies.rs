@@ -324,7 +324,7 @@ impl NotifyFilteredHost for Notify<'_> {
 /// `CBodyLink::NotifyFiltered` entered at `esp` on the list head with the visitor, as the binding runs it.
 pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head: u32, visitor: u32) {
     let mut calls = Notify { host, sp: esp - 0x10 };
-    links::notify_filtered(mem, head, visitor, &mut calls);
+    super::on_collision(host, mem, |s| links::notify_filtered(s, head, visitor, &mut calls));
 }
 
 /// `CBody::Vf11C` on `body` with `(lo, hi)` entered at `sp`, run here, its two copies too, none of
