@@ -100,10 +100,8 @@ pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
         let held = held.expect("a booted run holds its typed state");
         held.core.read(held.core.physics, crate::physics_core::layout::typed::slot::timer_keeper)
     });
-    match keeper {
-        Some(keeper) => crate::step::timekeeper::layout::load_keeper(mem, keeper),
-        None => crate::step::runner::time_keeper(mem),
-    }
+    let keeper = keeper.expect("the held core holds the keeper word");
+    crate::step::timekeeper::layout::load_keeper(mem, keeper)
 }
 
 /// The physics clock after the step: the held core's.
