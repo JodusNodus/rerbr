@@ -20,12 +20,11 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::car_body::store::CarStore;
-use crate::engine_driveline::layout::{DriveDefinition, DriveObjects, EngineDefinition, EngineObjects};
+use crate::engine_driveline::layout::{DriveDefinition, EngineDefinition};
 use crate::mem::Mem;
 use crate::ngp::layout::address::CarTuning;
 use crate::physics_core::layout::physics_global;
-use crate::spring_damper::layout::{self as strut, ControllerObj};
+use crate::spring_damper::layout as strut;
 use crate::spring_damper::Definition;
 use crate::tyre::layout::TyreDef;
 use crate::vcu::layout as vcu;
@@ -192,16 +191,18 @@ fn add<T>(list: &mut PerWheel<T>, k: usize, at: u32, lift: impl FnOnce(u32) -> T
 }
 
 impl Defs {
-    /// The definitions of the car at `car` (its wheels', their struts' and tyres', its own, its VCU's, its drive's and
-    /// its engine's), the physics definition's and NGP's per-car words, from `mem` as their last writer leaves them
-    /// (the boot's `ngp_init`), with the blocks captured before them (`blocks`: the bodies' solid definitions, which
-    /// a car's or wheel's own block takes in).
-    pub fn capture(mem: &Mem, car: u32, mut blocks: DefBlocks) -> Self {
+    /// The definitions of the boot's car `car` (its wheels', their struts' and tyres', its own, its VCU's, its
+    /// drive's and its engine's, found by the typed captures of their pointers), the physics definition's and NGP's
+    /// per-car words, from `mem` as their last writer leaves them (the boot's `ngp_init`), with the blocks captured
+    /// before them (`blocks`: the bodies' solid definitions, which a car's or wheel's own block takes in).
+    pub fn capture(mem: &Mem, car: &crate::store::typed::CarTyped, mut blocks: DefBlocks) -> Self {
         let mut defs = Defs::default();
-        for (k, at) in mem.wheel_pointers(car).into_iter().enumerate().filter(|&(_, at)| at != 0) {
-            let def = mem.u32(at + wheel::DEF);
-            let strut_def = ControllerObj::definition.load(mem, at + wheel::STRUT);
-            let tyre_def = mem.u32(at + wheel::TYRE_DEF);
+        let struts = car.struts.borrow();
+        for k in 0..4 {
+            let Some(pointers) = car.wheels.pointers[k] else { continue };
+            let def = pointers.def;
+            let strut_def = struts.images[k].expect("a boot wheel's strut").definition;
+            let tyre_def = pointers.tyre_def;
             assert!(
                 def == 0 || (strut_def == def + WHEEL_STRUT && tyre_def == def + WHEEL_TYRE),
                 "a wheel's strut definition and tyre setup lie in its definition"
@@ -213,7 +214,7 @@ impl Defs {
             add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
             add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
         }
-        blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
+        blocks.add(mem, car.own.def, CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
         defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
@@ -234,14 +235,14 @@ impl Defs {
                 blocks.add(mem, tail, defs.keeper + 0x16100 - tail, "physics def");
             }
         }
-        let unit = vcu::ScratchObj::def.load(mem, crate::car_body::layout::scratch_at(car));
+        let unit = car.vcu.image.def;
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });
-        let drive = DriveObjects::at(mem, crate::car_body::layout::drive_at(car)).def;
+        let drive = car.drive.image.def;
         if drive != 0 {
             defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(mem, drive) });
             blocks.add(mem, mem.u32(physics_global(mem) + PHYSICS_DEF) + DEF_FLAGS, 4, "physics def flags");
         }
-        let engine = EngineObjects::at(mem, crate::car_body::layout::engine_at(car)).def;
+        let engine = car.engine.image.def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
         if engine != 0 {
             // The definition's whole span: the curve and blend tables inline in it (past the decoded

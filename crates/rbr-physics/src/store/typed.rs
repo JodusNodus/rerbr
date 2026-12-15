@@ -84,20 +84,14 @@ pub struct Initialized {
     pub drive_line: u32,
 }
 
-/// The definitions as setup adoption leaves them (`Defs::capture` after `adopt_setups`), for `UpdateMrr` alone: the
-/// held typed state's until NGP's init captures the final ones ([`Typed::drop_adopted_defs`]); the two captures never
-/// live together. S5 replaces it with one mutable boot store, which setup adoption and NGP's init write and the boot's
-/// end freezes.
-#[derive(Debug)]
-pub struct AdoptedDefs(pub Defs);
-
 /// The hinge link targets held by address: each target's two words, by their own addresses.
 pub type LinkTargets = RefCell<std::collections::HashMap<u32, u32>>;
 
 impl Typed {
     /// The typed state the boot holds for `UpdateMrr` (`Runner::hold_for_boot`): the world the build constructed
     /// (`core`, `collision`, `entities`), the car's state after setup adoption (`car`) and the definitions as
-    /// adoption leaves them (`adopted`), the stage's geometry blocks and drive line as the stage load captured them
+    /// adoption leaves them (captured over `solid_defs`, the bodies' solid definitions: [`Defs::capture`], for
+    /// `UpdateMrr` alone until [`Typed::drop_adopted_defs`]), the stage's geometry blocks and drive line as the stage load captured them
     /// (`stage_blocks`, `drive_line`: the material manager's entries are [`Typed::finish_boot`]'s). The damage handler is the car's damage source as the build left it; the
     /// homes inside it (the damage options, the struts' fade pairs, the tyres' wear, the hinge link targets) take
     /// their words from it at `UpdateMrr`'s attaches. NGP's words are [`Typed::finish_boot`]'s.
@@ -110,7 +104,7 @@ impl Typed {
         collision: CarCollision,
         entities: Entities,
         boot: CarBoot,
-        adopted: AdoptedDefs,
+        solid_defs: crate::store::defs::Blocks,
         stage_blocks: Arc<Blocks>,
         drive_line: u32,
     ) -> Self {
@@ -122,7 +116,7 @@ impl Typed {
             car: CarTyped::from_boot(collision, boot),
             core,
             stage,
-            defs: adopted.0,
+            defs: Defs::default(),
             entities,
             air: NgpAir::default(),
             ngp_engine: RefCell::new(NgpEngine::default()),
@@ -136,13 +130,14 @@ impl Typed {
             damage_handler: None,
             frame_boot: crate::step::runner::frame_bytes(mem).into(),
         };
+        typed.defs = Defs::capture(mem, &typed.car, solid_defs);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
         typed.damage_handler = crate::car_body::layout::DamageHandlerOwn::at(mem, base, elsewhere);
         typed
     }
 
-    /// The definitions `UpdateMrr` ran on ([`AdoptedDefs`]), dropped before NGP's init captures the final ones.
+    /// The definitions `UpdateMrr` ran on ([`Typed::at_boot`]'s), dropped before NGP's init captures the final ones.
     pub fn drop_adopted_defs(&mut self) {
         self.defs = Defs::default();
     }

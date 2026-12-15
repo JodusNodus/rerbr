@@ -895,14 +895,8 @@ pub fn adopt_setups(runner: &Runner, image: &Image) {
 pub fn hold_for_mrr(runner: &Runner, image: &Image) {
     let mem = runner.image();
     let car = rbr_physics::store::typed::CarBoot::new(&read_boot_inputs(mem, image));
-    let adopted = {
-        let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-        rbr_physics::store::typed::AdoptedDefs(rbr_physics::store::defs::Defs::capture(
-            mem,
-            image.car,
-            image.solid_defs.clone(),
-        ))
-    };
+    // NGP's per-car words in the captured definitions are addressed from its base.
+    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::at_boot(
         mem,
         image.car,
@@ -911,7 +905,7 @@ pub fn hold_for_mrr(runner: &Runner, image: &Image) {
         image.collision.clone(),
         image.entities.clone(),
         car,
-        adopted,
+        image.solid_defs.clone(),
         std::sync::Arc::new(image.stage_blocks.clone()),
         image.drive_line,
     );
@@ -958,7 +952,7 @@ pub fn ngp_init(
     mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-    let defs = rbr_physics::store::defs::Defs::capture(mem, image.car, image.solid_defs.clone());
+    let defs = rbr_physics::store::defs::Defs::capture(mem, &typed.car, image.solid_defs.clone());
     let mut stage_blocks = image.stage_blocks.clone();
     rbr_physics::stage::blocks::capture_materials(&mut stage_blocks, mem);
     rbr_physics::store::typed::Initialized {
