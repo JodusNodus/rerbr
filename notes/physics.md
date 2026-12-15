@@ -679,7 +679,7 @@ count, entities and 0x6b0-byte records) is a `Vec<KernelHit>` the wheel probe ho
 detector's sub-grid (+0x30) and the stack words the response staged for its arguments are read by nothing (the five drives
 are identical without them). All the detector paths (giant, L1/L2 collision, L2 penetration both sides, the kernel, the edge
 casts) are reached on every drive. `FetchY`'s address form and its entity-table binding are gone (no step caller; none
-reached on the drives). The box tests' pair objects (`overlaps_box`'s `lo`/`hi`) are `ContactEnd`s. The address grid copy (`copy_grid`, `GridOpsHost`, `bounds_union`) is deleted: no step caller. The wheel probe's mesh record, cast hit and sweep, the grid sync's transformed vectors and the damping event's payload are values; the probe's sweep result was never read.
+reached on the drives). The brake-wall raycast's 28-byte hit is a `[u32; 7]` the car step fills in place. A cell's link block built in a step is an allocation id (`alloc_link_block`) with its heads held as zero records: the step writes nothing to the runner heap (survey: scratch heap 0). The box tests' pair objects (`overlaps_box`'s `lo`/`hi`) are `ContactEnd`s. The address grid copy (`copy_grid`, `GridOpsHost`, `bounds_union`) is deleted: no step caller. The wheel probe's mesh record, cast hit and sweep, the grid sync's transformed vectors and the damping event's payload are values; the probe's sweep result was never read.
 
 ## Entities
 
