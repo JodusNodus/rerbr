@@ -1788,6 +1788,8 @@ visibility with a bilateral upsample by view distance (`contact_at`; the texture
 Rg16Float), so a silhouette's far side takes none of the car's. On the sky's and bounce's light only, never the sun's.
 Combined with the bake by `min(baked, screen)` (`combine_ao`): both see the same stage, so a product darkens it twice;
 the min leaves open ground to the bake and shows the screen term only where it is darker (the car, crowd, grass roots).
+Until 2026-12-15 only the crowns' occlusion went into the min and the sky the vertex sees was multiplied by it; now the
+sky's term takes both (`own_light`, "Colour chart" below).
 Positions are rebuilt as offsets from the eye (`gtao_offset`, by `GtaoRun::relative`, the clip space to the eye's offset
 made in `f64`, 2026-12-03): rebuilt in world `f32` far out on a stage, a near face's millimetre steps rounded into a grid of
 false occlusion (the bonnet view's paint: visibility 0.6-0.78 in a ~20 px dot grid, cut into the coat's reflection by
@@ -2933,7 +2935,7 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   off (`--ambient 0`) Odry's chart and ground were both black (both shaded), so there the lit draws' sky light is about
   3x the stage's: the probe ratio `surroundings` gives (held at least 0.3, toward the open sky) against the computed
   sky the vertex sees; at Sipirkakim the ground beside the chart lay in a shadow the chart a metre above it missed.
-  Not acted on (the car's and the crowd's light, not the grade): in forest shade they read brighter than the ground.
+  Fixed 2026-12-15 (below): the probe ratio is of display colours and the day's linear light took it as linear.
 - Whole frames (chart masked out) go the other way: most of a stage is muted (foliage, gravel, road, below 0.35), so
   the vibrance adds colour there; without it the frames' mid-tone chroma is x0.90 (8 shots, x0.81 to x1.04).
 - Against photographs (2026-12-15; 32 Wikimedia Commons photos of rally roads and forest roads by condition,
@@ -2961,6 +2963,23 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
     the frame with a channel at 250 or more, Pengonpohja 1.0 to 3.7% (with the sun's exposure), others under +1.5%.
   - Tried and dropped: `VIBRANCE` 0.45 with `DESATURATE` 0.1 (+5% chroma, hardly seen); open snow's key (0.9 over the
     land's 0.2, 4.5) with every snow stage taking it (snow frames' median 72 against 50, Vargasen 10% clipped).
+- The lit draws and the stage in shade (2026-12-15; clay builds with the light's terms by debug view, 4-6 shots):
+  - `surroundings` measures the ambient as cube over open sky in display colours (the probes through `ungraded`, the
+    sky cube's display colour), and `light_sum` multiplied the day's linear light by it: a forest's 0.1 of the sky lit
+    the car and crowd at 0.1^(1/2.2) = 0.35, the clay's 3x. Now linear by day (the game's light keeps it): the grey card
+    in shade 100-108 to 74-78 of 255; ground over chart Odry 0.33 to 0.64, 621 0.59 to 1.16, 580 0.77 to 1.44 (the
+    band beside it partly sunlit). The 0.3 floor alone at 0.03 changed nothing (the ratios sat above it).
+  - The stage's sky multiplied the sky the vertex sees by GTAO, though `combine_ao` means the darker of the two (only
+    the crowns' occlusion went into it): Odry's road sees 0.06-0.1 of the sky and took GTAO's 0.1-0.3 near the car on
+    top. Now the sky's term takes `combine_ao(min(ambient_occlusion, 1 - v.sky.z), contact)`, the bounce keeps
+    `combine_ao(ambient_occlusion, contact)`; Odry's clay ratio 0.33 to 0.42, open ground unchanged.
+  - Frames' mid-tone chroma unchanged (x1.00 and x1.01).
+- Where the frames' colour goes (2026-12-15, after the changes above): 3 throwaway builds on 4 outside shots, mid-tone
+  chroma against main: `ALBEDO_CHROMA_CUT` 0 +3%, `TUFT_SKY_TINT` 1 0%, haze off (`fogged`) +6%; none is the gap. The
+  photos' lower 60 %: median mid-tone chroma ours 12.1 against 12.6, the 90th 23.7 against 28.4 (golden 24.0 against
+  42.1, 3 photos); L* median 35 against 45, 75th 49 against 59. The gap is in the mid-tones' brightness and the most
+  colourful tail, and golden hour's shade: the grey card b* -24 to -31 there (`day_light`'s white balance to the
+  open ground's light, partly to a low sun, user's call 2026-11-01).
 
 ## Open
 

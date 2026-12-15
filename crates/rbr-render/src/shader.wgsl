@@ -1630,7 +1630,8 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     let ground_sky = open_sky_light(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
     let sky_unit = frame.day_sky.rgb;
     let sun_unit = frame.day_sun.rgb;
-    var sky = sky_unit * (1.0 - v.sky.z) * open_sky_light(n, sky_direction(v.sky.xy, n)) / max(ground_sky, vec3<f32>(1e-4));
+    // The sky the vertex sees (`1 - v.sky.z`) is taken with the screen's occlusion at the end (`combine_ao`).
+    var sky = sky_unit * open_sky_light(n, sky_direction(v.sky.xy, n)) / max(ground_sky, vec3<f32>(1e-4));
     // A fence span lets `through` of the light on its other side through (`fences::THROUGH`): the sun's on that side,
     // and its sky and bounce taken as this side's (an upright film sees much the same either way).
     let through = select(0.0, v.specular.z, is_fence(v));
@@ -1692,12 +1693,16 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
         let g = ground_bounce(v.world, n);
         bounce = BOUNCE * (sky_unit * g.sky + sun_unit * g.sun * (1.0 - under_cloud));
     }
-    // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`).
+    // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`). The sky's takes the
+    // darker of it and the sky the vertex sees, as `combine_ao` means: multiplied, the road under Odry's trees (0.06 of
+    // the sky) took the screen's 0.3 near the car on top.
     var contact = 1.0;
     if (SUN_MASK) {
         contact = contact_at(pixel, v.world);
     }
-    return pow(hue, vec3<f32>(2.2)) * (((sky + bounce) * (combine_ao(ambient_occlusion, contact) * (1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
+    let sky_seen = combine_ao(min(ambient_occlusion, 1.0 - v.sky.z), contact);
+    let ambient_seen = combine_ao(ambient_occlusion, contact);
+    return pow(hue, vec3<f32>(2.2)) * (((sky * sky_seen + bounce * ambient_seen) * ((1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
 }
 
 // A grass tuft's or low bush's pixel (`foliage::with_plants`: `specular.y` 1, `wet` its share of height, `uv1` the way
@@ -2214,7 +2219,10 @@ fn light_sum(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>, k:
         let g = ground_bounce(world, n);
         bounce = BOUNCE * (k.y * sun * g.sun + k.x * sky * ground_sky * g.sky);
     }
-    return k.x * sky * hemisphere * ambient * body_visible + k.y * sun * ndl + bounce * body_visible;
+    // `surroundings` measures the ambient as a ratio of display colours: the day's linear light takes it as linear.
+    // Taken as it was, a forest's sky share of 0.1 lit the car with 0.35 of the open sky, three times the road's.
+    let around = select(ambient, pow(ambient, vec3<f32>(2.2)), day);
+    return k.x * sky * hemisphere * around * body_visible + k.y * sun * ndl + bounce * body_visible;
 }
 
 // The light of the sky above the horizon alone on a face turned `n`, relative to an up-facing one's, in the colour
@@ -2280,8 +2288,8 @@ fn ground_at(xz: vec2<f32>) -> GroundLight {
 }
 
 // The car's light from its surroundings (renderer choice): the reflection cube blurred to 4 texels a face (mip 5)
-// around the normal, relative to the open sky there, scales the ambient (`rgb`, `AMBIENT_TINT` of it by colour, so
-// the ground and trees tint it); the cube toward the sun blurred to 16 texels a face (mip 3), relative to the sky
+// around the normal, relative to the open sky there, scales the ambient (`rgb`, a ratio of display colours, linear by
+// day in `light_sum`; `AMBIENT_TINT` of it by colour, so the ground and trees tint it); the cube toward the sun blurred to 16 texels a face (mip 3), relative to the sky
 // there, gives how much of the sun reaches the car past trees and hills (`a`; the blur spreads the sun's disc, so an
 // open sky measures about 0.4 and a forest about 0.1), at least `SUN_LEAST` (light through the leaves). All 1 before
 // the cube is drawn.
