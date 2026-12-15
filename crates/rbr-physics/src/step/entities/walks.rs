@@ -2,6 +2,7 @@
 //! `E43PairWalk::MB560` (`crate::entities::walk`, 0x51afe0-0x51b560) and the walk functor. A walk reads the
 //! node's child list, asks each child's gate and runs its pass through the entity-kind dispatch.
 
+use crate::collision::grid_copy::GridCopy;
 use crate::entities::frame::Hook;
 use crate::entities::layout;
 use crate::entities::store::EntityStore;
@@ -52,6 +53,8 @@ struct Walk<'a> {
     host: &'a dyn Host,
     esp: u32,
     depths: Depths,
+    /// A pre-order walk's detector's two grids (an `E46L2Detector`'s), for its functor.
+    grids: Option<&'a [GridCopy; 2]>,
 }
 
 impl Walk<'_> {
@@ -117,13 +120,21 @@ impl PreOrder for Walk<'_> {
             return;
         }
         assert!(
-            crate::step::physics_core::dispatch_detector_vf04(self.host, &mut self.mem, sp, target, functor, child),
+            crate::step::physics_core::dispatch_detector_vf04(
+                self.host,
+                &mut self.mem,
+                sp,
+                target,
+                functor,
+                self.grids,
+                child
+            ),
             "unknown entity walk functor {target:#x}"
         );
     }
 
     fn descend(&mut self, child: u32, functor: u32) {
-        walk_at(self.host, &self.mem, self.at(self.depths.call), child, EntityWalk::PreOrder(functor));
+        walk_at(self.host, &self.mem, self.at(self.depths.call), child, EntityWalk::PreOrder(functor, self.grids));
     }
 }
 
@@ -135,25 +146,25 @@ impl NameWalk for Walk<'_> {
     }
 
     fn walk_children_pre(&mut self, node: u32, functor: u32) {
-        walk_at(self.host, &self.mem, self.at(self.depths.call), node, EntityWalk::PreOrder(functor));
+        walk_at(self.host, &self.mem, self.at(self.depths.call), node, EntityWalk::PreOrder(functor, self.grids));
     }
 }
 
 /// An entity's walk over its children (`crate::entities::tree`), as its binding runs it.
 #[derive(Clone, Copy)]
-pub(crate) enum EntityWalk {
+pub(crate) enum EntityWalk<'a> {
     /// A gated walk: `CEntity::E43Vf20` (`Substep`), `E43Vf48` (`Init`), `E43Vf58` (`CarHook`), `E43Vf5C` (`Force`)
     /// or `E43Vf64` (`Torque`).
     Gated(ChildCall),
     /// `CEntity::E43Vf6C` with `dt`.
     Integrate(u32),
-    /// `CEntity::E43_Walk1F0` with the functor.
-    PreOrder(u32),
+    /// `CEntity::E43_Walk1F0` with the functor, and the two grids its detector holds.
+    PreOrder(u32, Option<&'a [GridCopy; 2]>),
     /// `CEntity::Vf40`.
     Name,
 }
 
-impl EntityWalk {
+impl EntityWalk<'_> {
     /// The depths of the walk's calls.
     fn depths(self) -> Depths {
         match self {
@@ -164,7 +175,7 @@ impl EntityWalk {
             EntityWalk::Gated(ChildCall::Torque) => VF64_DEPTHS,
             EntityWalk::Gated(call) => unreachable!("no binding walks {call:?}"),
             EntityWalk::Integrate(_) => INTEGRATE_DEPTHS,
-            EntityWalk::PreOrder(_) => PRE_ORDER_DEPTHS,
+            EntityWalk::PreOrder(..) => PRE_ORDER_DEPTHS,
             EntityWalk::Name => NAME_DEPTHS,
         }
     }
@@ -173,7 +184,7 @@ impl EntityWalk {
 /// `walk` of `node` as a call at `sp` (0: placed by the host) makes it, run here as its binding runs it, in a frame at
 /// the call's entry, counted as a run ([`Host::ran_direct`]) without the call's words (none is read after them:
 /// residue audit, notes/physics.md "Store seam"). Eax is 0.
-pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk) -> u32 {
+pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk<'_>) -> u32 {
     let mem = mem.clone();
     host.ran_direct();
     let esp = host.call_esp(sp);
@@ -182,18 +193,20 @@ pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: Enti
 }
 
 /// `walk` of `node` entered at `esp`: the binding's body.
-fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk) {
+fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk<'_>) {
     let depths = walk.depths();
     match walk {
-        EntityWalk::Gated(call) => walk_gated(&mut Walk { mem, host, esp, depths }, node, call),
-        EntityWalk::Integrate(dt) => integrate(&mut Walk { mem, host, esp, depths }, node, dt),
-        EntityWalk::PreOrder(functor) => walk_pre_order(&mut Walk { mem, host, esp, depths }, node, functor),
+        EntityWalk::Gated(call) => walk_gated(&mut Walk { mem, host, esp, depths, grids: None }, node, call),
+        EntityWalk::Integrate(dt) => integrate(&mut Walk { mem, host, esp, depths, grids: None }, node, dt),
+        EntityWalk::PreOrder(functor, grids) => {
+            walk_pre_order(&mut Walk { mem, host, esp, depths, grids }, node, functor)
+        }
         EntityWalk::Name => {
             // Its functor object is in the original's frame, at entry-20: the vtable and the callback.
             let functor = esp - NAME_FUNCTOR_AT;
             mem.set_u32(functor, NAME_FUNCTOR_VTABLE);
             mem.set_u32(functor + 4, layout::SLOT16_FORWARD);
-            name_walk(&mut Walk { mem, host, esp, depths }, node, functor);
+            name_walk(&mut Walk { mem, host, esp, depths, grids: None }, node, functor);
         }
     }
 }

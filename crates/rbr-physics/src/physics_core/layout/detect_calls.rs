@@ -4,10 +4,12 @@
 //! (0x523d60). The grid's `LookupTwin` (0x4e03b0) and the edge test `EdgeEdge` (0x4f8280) are the caller's (`GridHost`,
 //! `EdgeHost`).
 
+use crate::collision::grid_copy::GridCopy;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::{self, EdgeHit, Xy};
 use crate::physics_core::layout;
+use crate::physics_core::layout::KernelHit;
 use crate::store::defs::DefBlocks;
 
 /// The CDef flag that widens the cell lookup (`0x2000` of the CDef's flags, +0x160cc).
@@ -34,39 +36,33 @@ pub fn box_cells_of(mem: &Mem, defs: &DefBlocks, host: &mut impl GridHost, a: Xy
     detect::box_cells(|x, y| host.cell_link_at(grid, x, y), a, b, widened)
 }
 
-/// The caller's side of the edge test: `E37GridOps::EdgeEdge` on the pair object at `pair` with the corners `a` and `b`
-/// (thiscall, six stack pointers). A hit returns its point, distance, normal and hit word; a miss returns `None`.
+/// The caller's side of the edge test: `E37GridOps::EdgeEdge` on a collected grid with the corners `a` and `b`
+/// (thiscall, six stack pointers). A hit returns its point, distance, normal and hit word and leaves the grid's hit
+/// bytes; a miss returns `None`.
 pub trait EdgeHost {
-    fn edge_edge(&mut self, pair: u32, a: Vec4, b: Vec3) -> Option<EdgeHit>;
+    fn edge_edge(&mut self, grid: &mut GridCopy, a: Vec4, b: Vec3) -> Option<EdgeHit>;
 }
 
 /// `E45_M46A0` (0x5246a0, fastcall with ecx = self, which the port does not read; four stack arguments): sweeps the
-/// edge pairs of the list at `list` between the corners `a` and `b`, writes the result object `out`, and returns the
-/// best hit's id (0 when nothing hit). A null list returns 0 before anything is written.
-pub fn sweep_edge_pairs(mem: &mut Mem, host: &mut impl EdgeHost, a: Vec4, b: Vec3, list: u32, out: u32) -> u32 {
-    match sweep_edges_of(mem, host, a, b, list) {
-        None => 0,
-        Some(best) => {
-            layout::set_edge_result(mem, out, best);
-            best.map_or(0, |best| best.id)
-        }
-    }
-}
-
-/// The best edge hit of the sweep as a value (`E45_M46A0`'s result): `None` for a null list (nothing written), else
-/// `Some(best)` (`None` inside: nothing hit), which the out-pointer form writes to the result object.
-pub fn sweep_edges_of(
-    mem: &Mem,
+/// edge pairs of the collected `list` between the corners `a` and `b`, writes the result object `out`, and returns
+/// the best hit's id (0 when nothing hit).
+pub fn sweep_edge_pairs(
+    mem: &mut Mem,
     host: &mut impl EdgeHost,
     a: Vec4,
     b: Vec3,
-    list: u32,
-) -> Option<Option<detect::EdgeBest>> {
-    if list == 0 {
-        return None;
-    }
-    let pairs = layout::edge_pairs(mem, list);
-    Some(detect::edge_sweep(|pair| host.edge_edge(pair, a, b), &pairs))
+    list: &mut [KernelHit],
+    out: u32,
+) -> u32 {
+    let best = sweep_edges_of(host, a, b, list);
+    layout::set_edge_result(mem, out, best);
+    best.map_or(0, |best| best.id)
+}
+
+/// The best edge hit of the sweep as a value (`E45_M46A0`'s result): `None` when nothing hit.
+pub fn sweep_edges_of(host: &mut impl EdgeHost, a: Vec4, b: Vec3, list: &mut [KernelHit]) -> Option<detect::EdgeBest> {
+    let pairs: Vec<(usize, u32)> = list.iter().enumerate().map(|(i, hit)| (i, hit.entity)).collect();
+    detect::edge_sweep(|i| host.edge_edge(&mut list[i].grid, a, b), &pairs)
 }
 
 /// The vtable `CL2PenetrationDetector` stores (0x73f5c0).

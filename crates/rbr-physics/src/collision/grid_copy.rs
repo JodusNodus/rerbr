@@ -16,6 +16,14 @@ pub struct ContactEnd {
     pub node: u32,
 }
 
+/// A grid object as the detectors hand it to a contact slot: the original's `(matrix, node)` pair object, whose matrix
+/// is a grid copy in the detector's frame and whose node is the one the slot carries it from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FramedGrid<'a> {
+    pub grid: &'a GridCopy,
+    pub node: u32,
+}
+
 /// A copied contact grid. The points past `count` are not held (the original's are the source's untransformed ones,
 /// which no walk reads).
 #[derive(Clone, Debug, PartialEq)]

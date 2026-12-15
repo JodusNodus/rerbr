@@ -96,9 +96,9 @@ fn dummy_vf110_answers_present() {
 #[derive(Debug, PartialEq)]
 enum Event {
     Flags,
-    D8([u32; 5]),
+    D8([u32; 3]),
     Vf114(u32),
-    Dc([u32; 5]),
+    Dc([u32; 3]),
 }
 
 /// A scripted entity: the flags object's answer and the slots' answers.
@@ -118,7 +118,7 @@ impl FlagDispatch for D4Script {
         (FLAGS_OBJECT, self.bits)
     }
 
-    fn first_call(&mut self, args: [u32; 5]) -> u32 {
+    fn first_call(&mut self, args: [u32; 3]) -> u32 {
         self.log.push(Event::D8(args));
         self.d8
     }
@@ -128,7 +128,7 @@ impl FlagDispatch for D4Script {
         self.vf114
     }
 
-    fn second_call(&mut self, args: [u32; 5]) -> u32 {
+    fn second_call(&mut self, args: [u32; 3]) -> u32 {
         self.log.push(Event::Dc(args));
         self.dc
     }
@@ -138,13 +138,13 @@ fn script(bits: u8, d8: u32, vf114: u32, dc: u32) -> D4Script {
     D4Script { bits, d8, vf114, dc, log: vec![] }
 }
 
-const ARGS: [u32; 5] = [0x0100_0004, 0x0100_000c, 0x0500_0000, 0x0600_0000, 0x0700_0000];
+const ARGS: [u32; 3] = [0x0500_0000, 0x0600_0000, 0x0700_0000];
 
 #[test]
 fn d4_calls_vf_d8_then_vf114_and_vf_dc_when_both_flags_are_set() {
     let mut s = script(3, 0, 1, 7);
     assert_eq!(slots::dispatch_by_flags(&mut s, ARGS), 7);
-    assert_eq!(s.log, vec![Event::Flags, Event::D8(ARGS), Event::Flags, Event::Vf114(ARGS[2]), Event::Dc(ARGS),]);
+    assert_eq!(s.log, vec![Event::Flags, Event::D8(ARGS), Event::Flags, Event::Vf114(ARGS[0]), Event::Dc(ARGS),]);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn d4_stops_when_vf_d8_answers_nonzero() {
 fn d4_skips_vf_dc_when_vf114_answers_zero() {
     let mut s = script(2, 0, 0, 7);
     assert_eq!(slots::dispatch_by_flags(&mut s, ARGS), 0);
-    assert_eq!(s.log, vec![Event::Flags, Event::Flags, Event::Vf114(ARGS[2])]);
+    assert_eq!(s.log, vec![Event::Flags, Event::Flags, Event::Vf114(ARGS[0])]);
 }
 
 #[test]

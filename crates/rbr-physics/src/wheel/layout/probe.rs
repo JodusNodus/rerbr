@@ -9,21 +9,15 @@ use super::typed::{slot, Slot};
 use crate::math::vec::{Vec3, Vec4};
 
 /// The probe's scratch, as offsets from the body's frame `S` (its `esp` after the prologue, see `PROBE_PROLOGUE`): the
-/// E46 output `rayWork` at `PROBE_RAYS` (the list `E45_M46A0` reads), the eight ray objects of `PROBE_RAY_SIZE` bytes
-/// from `PROBE_RAY_BLOCKS` (the constructor and destructor iterators' array, 0x30 past the list), the hit buffer
-/// `PROBE_HIT` (0x40 bytes: the hit's words, its distance at `PROBE_HIT_DIST`), the mesh cast's surface-record scratch
-/// `PROBE_MESH_OUT` (the record's words at the ray block's `RAY_HIT_POINT` on), the sweep's 16-byte output and its
-/// distance, and the vectors the casts take by pointer.
+/// hit buffer `PROBE_HIT` (0x40 bytes: the hit's words, its distance at `PROBE_HIT_DIST`), the mesh cast's
+/// surface-record scratch `PROBE_MESH_OUT` (the record's words at the ray block's `RAY_HIT_POINT` on), the sweep's
+/// 16-byte output and its distance, and the vectors the casts take by pointer. The E46 output (`rayWork`, the list
+/// `E45_M46A0` reads) and the eight ray objects of the constructor and destructor iterators are values of the probe.
 pub const PROBE_HIT: u32 = 0x90;
 pub const PROBE_HIT_DIST: u32 = 0x30;
 pub const PROBE_MESH_OUT: u32 = 0x00;
 pub const PROBE_SWEEP_OUT: u32 = 0xD0;
 pub const PROBE_SWEEP_DIST: u32 = 0x40;
-pub const PROBE_RAYS: u32 = 0xE0;
-pub const PROBE_RAY_BLOCKS: u32 = 0x110;
-pub const PROBE_RAY_SIZE: u32 = 0x6B0;
-/// The bytes of the scratch the probe uses: up to the end of the eight rays.
-pub const PROBE_SCRATCH: u32 = PROBE_RAY_BLOCKS + 8 * PROBE_RAY_SIZE;
 /// The body's frame below the entry's aligned `ebp`: the SEH record and its try level (16 bytes), the `_chkstk`
 /// allocation (0x3694) and the three saved registers (12 bytes). `S` is that `esp`; the callees run below it.
 pub const PROBE_PROLOGUE: u32 = 0x36B0;

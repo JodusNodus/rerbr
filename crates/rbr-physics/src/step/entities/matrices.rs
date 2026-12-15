@@ -8,7 +8,7 @@
 use std::cell::Ref;
 use std::ops::Range;
 
-use crate::collision::grid_copy::GridCopy;
+use crate::collision::grid_copy::{FramedGrid, GridCopy};
 use crate::entities::carry::{carry, carry_grid, Frames, Passage};
 use crate::entities::frame::Hook;
 use crate::entities::layout::Entities;
@@ -164,20 +164,19 @@ pub(crate) fn fetch_y_at(host: &dyn Host, mem: &mut Mem, this: u32, out: u32, ar
     out
 }
 
-/// [`fetch_y`] as a value: the grid of the transform `this` as a copy in `arg`'s frame, the points carried (the box and
+/// [`fetch_y`] as a value: the framed grid `this` as a copy in `arg`'s frame, the points carried (the box and
 /// the rest the plain copy's). The second table's carry runs for its calls' sake: nothing reads its rows.
-pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: u32, arg: u32) -> GridCopy {
-    let t = mem.load_transform(this);
-    let mut grid = GridCopy::snapshot(&*mem, t.matrix);
+pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, arg: u32) -> GridCopy {
+    let mut grid = this.grid.clone();
     let count = usize::from(grid.count);
     assert!(count <= GRID_BOXES, "FetchY boxes {count} exceed the caller's tables");
     let mut unread = [Vec4::default(); GRID_BOXES];
     let mut frames =
         HeldFrames { mem, esp: 0, walk_depth: WALK_CALL, entities: held_entities(host), out: 0..0, on_held: false };
     assert!(
-        carry_grid(&mut frames, t.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
+        carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
         "the FetchY grid walk backs out at node {:#x} to {:#x}",
-        t.node,
+        this.node,
         arg
     );
     if frames.on_held {

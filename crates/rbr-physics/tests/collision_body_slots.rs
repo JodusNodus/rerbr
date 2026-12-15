@@ -1,13 +1,18 @@
 //! CBody::VfD8 (0x4e3070) against a scripted host: the calls' order and arguments, the hit path (compose, event, sample,
 //! append) and the miss path.
 
-use rbr_physics::collision::grid_copy::{ContactEnd, GridCopy};
+use rbr_physics::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use rbr_physics::collision::layout::body_slots::{
     self, BoxEdgeHitCalls, BoxEdgeHitFrame, EdgeHitsCalls, EdgeHitsFrame, GridHitCalls,
 };
 use rbr_physics::math::vec::Vec4;
 
-const FRAME: EdgeHitsFrame = EdgeHitsFrame { a: 0x100, b: 0x104, payload: 0x400, sub_block: 0x420, aux: 0x440 };
+/// The two operands: one grid in two nodes, which tell them apart.
+fn operands(grid: &GridCopy) -> [FramedGrid<'_>; 2] {
+    [FramedGrid { grid, node: 0x100 }, FramedGrid { grid, node: 0x104 }]
+}
+
+const FRAME: EdgeHitsFrame = EdgeHitsFrame { payload: 0x400, sub_block: 0x420, aux: 0x440 };
 
 /// Logs every call; the scripted answers are a grid of `count` edges, the pairs that hit (`hits`), and whether an
 /// event can be allocated.
@@ -24,7 +29,8 @@ impl EdgeHitsCalls for Script {
         self.log.push("seeds".to_string());
     }
 
-    fn fetch_grid(&mut self, matrix: u32, worker: u32) -> GridCopy {
+    fn fetch_grid(&mut self, matrix: FramedGrid<'_>, worker: u32) -> GridCopy {
+        let matrix = matrix.node;
         self.log.push(format!("fetch_grid {matrix:#x} {worker:#x}"));
         // Vertex `k` of the grid fetched through `matrix` is (matrix, k).
         let mut grid = GridCopy::empty();
@@ -103,7 +109,9 @@ fn script(count: u32, hits: &[u32], allocate: bool) -> Script {
 #[test]
 fn vf_d8_without_edges_seeds_fetches_and_clears() {
     let mut calls = script(0, &[], true);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 0);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 0);
     assert_eq!(
         calls.log,
         [
@@ -138,7 +146,9 @@ fn lines(parts: &[&[&str]]) -> Vec<String> {
 #[test]
 fn vf_d8_records_a_hit_with_its_event_and_returns_one() {
     let mut calls = script(2, &[1], true);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 1);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 1);
     let mut expected = lines(&[&HEAD]);
     expected.extend(edge(0));
     expected.extend(edge(1));
@@ -159,7 +169,9 @@ fn vf_d8_records_a_hit_with_its_event_and_returns_one() {
 #[test]
 fn vf_d8_without_an_event_appends_null_and_returns_one() {
     let mut calls = script(1, &[0], false);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 1);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 1);
     let mut expected = lines(&[&HEAD]);
     expected.extend(edge(0));
     expected.extend(lines(&[
@@ -172,7 +184,9 @@ fn vf_d8_without_an_event_appends_null_and_returns_one() {
 #[test]
 fn vf_d8_misses_every_pair_and_returns_zero() {
     let mut calls = script(2, &[], true);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 0);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 0);
     let mut expected = lines(&[&HEAD]);
     expected.extend(edge(0));
     expected.extend(edge(1));

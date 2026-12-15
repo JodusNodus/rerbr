@@ -3,7 +3,7 @@
 //! by address. Each counts as a run (`Host::ran_direct`), as the call did. Which class holds what is from the vtables
 //! (`data/entity-dispatch.md` lists only the receivers the recorded drives called by address).
 
-use crate::collision::grid_copy::ContactEnd;
+use crate::collision::grid_copy::{ContactEnd, FramedGrid};
 use crate::collision::layout as collision;
 use crate::entities::layout::{zero_hook, Body, Kind, World};
 use crate::entities::tree::ChildCall;
@@ -270,9 +270,7 @@ pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
 pub fn entity_grid(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_at(host, mem, entity) {
-        Kind::Body(_) => {
-            crate::step::collision::body_grid_of(host, mem, entity)
-        }
+        Kind::Body(_) => crate::step::collision::body_grid_of(host, mem, entity),
         Kind::World(_) => zero_hook(),
     }
 }
@@ -379,7 +377,16 @@ pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, descs:
 /// Slot 0xd8, the edge-hit pass: the car's tail jump to the body's (`CCar::VfD8x` to `CBody::VfD8`) and the
 /// body's (`CBody::VfD8`) for every other body. The world's entities hold functions the step has no port of.
 #[allow(clippy::too_many_arguments)]
-pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
+pub fn edge_hits(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
+    other: u32,
+    list: u32,
+) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {
@@ -391,7 +398,16 @@ pub fn edge_hits(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: 
 /// Slot 0xdc, the pair pass (`CBody::VfDC`) for every body. The world's entities hold functions the step has
 /// no port of.
 #[allow(clippy::too_many_arguments)]
-pub fn pair_pass(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, a: u32, b: u32, other: u32, list: u32) -> u32 {
+pub fn pair_pass(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
+    other: u32,
+    list: u32,
+) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {
@@ -425,7 +441,7 @@ pub fn penetration_response(
     mem: &mut Mem,
     this: u32,
     sp: u32,
-    pair: u32,
+    pair: FramedGrid<'_>,
     other: u32,
     extra: u32,
 ) -> u32 {

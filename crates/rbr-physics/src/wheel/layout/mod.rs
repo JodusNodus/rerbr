@@ -50,7 +50,7 @@ pub use host::{
 };
 pub use probe::{
     ground_probe, GroundCalls, ProbeTuning, RayBlockId, WheelTuning, PROBE_HIT, PROBE_HIT_DIST, PROBE_MESH_OUT,
-    PROBE_PROLOGUE, PROBE_RAYS, PROBE_RAY_BLOCKS, PROBE_RAY_SIZE, PROBE_SCRATCH, PROBE_SWEEP_DIST, PROBE_SWEEP_OUT,
+    PROBE_PROLOGUE, PROBE_SWEEP_DIST, PROBE_SWEEP_OUT,
 };
 pub use refresh_pose::{
     hub_path, refresh, RefreshCalls, CAR_GLOBAL, DEBUG_GLOBAL, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT,
