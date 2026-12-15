@@ -459,9 +459,9 @@ impl TyreImage {
         let sector = tyre.state.sector;
         let sector_wear = *wear.get(sector as usize).ok_or(Outside { index: sector as i32, len: wear.len() })?;
         let read = |table: u32, k: u32| match held {
-            Some(d) => d.surface(table, k).unwrap_or_else(|| {
-                panic!("tyre surface +{table:#x} entry {k} has no typed home (setup at {def:#x})")
-            }),
+            Some(d) => d
+                .surface(table, k)
+                .unwrap_or_else(|| panic!("tyre surface +{table:#x} entry {k} has no typed home (setup at {def:#x})")),
             None => f32::from_bits(mem.u32(word_at(def + table, k))),
         };
         Ok(SurfaceInput {

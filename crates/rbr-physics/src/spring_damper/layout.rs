@@ -249,12 +249,7 @@ pub fn ngp_environment(typed: &Typed, controller: u32, progressive: bool) -> sup
 }
 
 /// Runs DamperAccumA (heat accumulation) on its capacity pair and running temperature. 0x52e3a0.
-pub fn accumulate_heat<S: DamperBlocks>(
-    mem: &mut S,
-    capacity: HeatCapacity,
-    heat: f32,
-    temperature_at: u32,
-) {
+pub fn accumulate_heat<S: DamperBlocks>(mem: &mut S, capacity: HeatCapacity, heat: f32, temperature_at: u32) {
     let mut temperature = mem.f32(temperature_at);
     super::accumulate_heat(capacity, heat, &mut temperature);
     mem.set_f32(temperature_at, temperature);
@@ -269,11 +264,7 @@ pub fn accumulate_heat_scaled<S: DamperBlocks>(mem: &mut S, scale: f32, heat: f3
 }
 
 /// Runs DamperClamp on typed transfer values. 0x52e400.
-pub fn clamp_value<S: DamperBlocks>(
-    mem: &mut S,
-    parameters: ClampParameters,
-    target_at: u32,
-) -> f32 {
+pub fn clamp_value<S: DamperBlocks>(mem: &mut S, parameters: ClampParameters, target_at: u32) -> f32 {
     let mut target = mem.load_weighted(target_at);
     let result = super::clamp_value(parameters, &mut target);
     mem.store_weighted(target_at, target);

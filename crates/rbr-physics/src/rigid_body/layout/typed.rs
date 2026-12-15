@@ -421,7 +421,10 @@ impl<'a> SolidView<'a> {
     }
 
     /// The view with the hinged bodies' decoded definitions held (`store::defs`).
-    pub fn with_hinges(self, hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>) -> Self {
+    pub fn with_hinges(
+        self,
+        hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>,
+    ) -> Self {
         SolidView { hinges, ..self }
     }
 

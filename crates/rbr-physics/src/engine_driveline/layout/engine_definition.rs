@@ -243,7 +243,8 @@ impl EngineDefinition {
             };
             let count = u32::from_le_bytes(count.try_into().expect("a word"));
             let records_at = u32::from_le_bytes(records.try_into().expect("a word"));
-            if count == 0 || count > 4096 || records_at == 0 || mem.try_read(records_at, count as usize * 0xC).is_none() {
+            if count == 0 || count > 4096 || records_at == 0 || mem.try_read(records_at, count as usize * 0xC).is_none()
+            {
                 return Vec::new();
             }
             (0..count)
@@ -322,7 +323,10 @@ impl EngineDefinition {
     /// The `CURVE_KNOTS` knots of the curve at `base` (a definition offset: [`VE_CURVE`], [`BACK_PRESSURE_CURVE`]).
     pub fn curve_knots(&self, base: u32) -> Vec<CurveKnot> {
         (0..CURVE_KNOTS as u32)
-            .map(|k| CurveKnot { key: self.held_f32(base + 0x20 * k + 0x0c), value: self.held_f32(base + 0x20 * k + 0x1c) })
+            .map(|k| CurveKnot {
+                key: self.held_f32(base + 0x20 * k + 0x0c),
+                value: self.held_f32(base + 0x20 * k + 0x1c),
+            })
             .collect()
     }
 
