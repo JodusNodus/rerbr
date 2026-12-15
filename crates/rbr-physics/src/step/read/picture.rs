@@ -88,12 +88,6 @@ pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recordi
         .collect()
 }
 
-/// The car's damage handler.
-fn damage_handler(mem: &crate::mem::Mem, car: u32) -> u32 {
-    use crate::car_body::layout::DAMAGE_HANDLER;
-    mem.u32(car + DAMAGE_HANDLER)
-}
-
 /// Whether the car can still drive (`CCarDamageHandler::Test3B20`): the
 /// engine runs and two wheels are on.
 pub fn drivable(runner: &Runner) -> bool {
@@ -101,7 +95,7 @@ pub fn drivable(runner: &Runner) -> bool {
     let car = mem.u32(CAR_PTR);
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
-            .unwrap_or_else(|| damage_handler(mem, car))
+            .expect("the car's damage handler is held")
     });
     runner.with_held(|held| {
         crate::car_body::damage::drivable_with(handler, |at| {
@@ -138,7 +132,7 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let car = mem.u32(CAR_PTR);
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
-            .unwrap_or_else(|| damage_handler(mem, car))
+            .expect("the car's damage handler is held")
     });
     runner.with_held(|held| {
         std::array::from_fn(|zone| {
