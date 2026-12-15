@@ -371,8 +371,11 @@ impl CarPhysics for Car {
             let s0 = world.surface(hit.surface_tags[0]);
             let s1 = world.surface(hit.surface_tags[1]);
             let b = hit.surface_blend.clamp(0.0, 1.0);
+            // One grip, the static level, as the surface scales the tyre (the brush's μ_S and μ_C both): its sliding
+            // friction is already fitted to published locked-wheel data (locked over peak 0.65-0.8 on dry asphalt), so
+            // the material's own kinetic over static (NGP's table 0.8) on top counts the slide's loss twice (locked
+            // braking 25 % low, the brush's fall past the peak too deep). `notes/physical-car.md` "Braking decomposed".
             let surf_static = s0.friction_static + (s1.friction_static - s0.friction_static) * b;
-            let surf_kinetic = s0.friction_kinetic + (s1.friction_kinetic - s0.friction_kinetic) * b;
             let wetness = (s0.wetness + (s1.wetness - s0.wetness) * b).clamp(0.0, 1.0);
             // Contact-point velocity: body motion plus the wheel's own along its path.
             let n = probe.normal;
@@ -398,7 +401,7 @@ impl CarPhysics for Car {
                     class: [s0.class, s1.class],
                     blend: b,
                     friction_static: surf_static,
-                    friction_kinetic: surf_kinetic,
+                    friction_kinetic: surf_static,
                     wetness,
                     soil_depth: hit.soil_depth,
                 },
