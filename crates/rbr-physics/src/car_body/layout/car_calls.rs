@@ -18,7 +18,7 @@ use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
 use crate::rigid_body::impulse::ImpulseArgs;
 use crate::stage::store::StageStore;
-use crate::{fpu, ntweak, rigid_body};
+use crate::{fpu, rigid_body};
 
 /// The native callees used by `CCar::Vf128x` (0x4e6100): `ComposeA` (the frame compose on `entity`), `Collide6000`
 /// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
@@ -177,7 +177,7 @@ fn set_light<S: CarStore>(mem: &mut S, this: u32, x: u32, state_word: u32, chang
         return block;
     }
     let value = block + state_word - 0xc;
-    ntweak::set_dirty(mem.mem_mut(), value);
+    mem.set_u32(value + 8, 1);
     mem.set_u32(value + 0xc, x);
     let changes = mem.u32(this + 0x14);
     mem.set_u32(changes + change, 1);

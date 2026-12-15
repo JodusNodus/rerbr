@@ -385,6 +385,12 @@ impl<'a> SolidView<'a> {
         SolidView { collision, ..self }
     }
 
+    /// Whether the damage handler or the car's typed words hold the word at `at` (a block there goes word by word).
+    fn word_held(&self, at: u32) -> bool {
+        self.damage_handler.is_some_and(|h| h.word(at).is_some())
+            || self.car.is_some_and(|c| c.address_word(at).is_some())
+    }
+
     /// The car's typed state, where given.
     pub(crate) fn car(&self) -> Option<&'a CarOwn> {
         self.car
@@ -490,6 +496,9 @@ impl SolidWords for SolidView<'_> {
         if let Some(word) = self.damage_handler.and_then(|h| h.word(at)) {
             return word;
         }
+        if let Some(word) = self.car.and_then(|own| own.address_word(at)) {
+            return word;
+        }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {
@@ -502,7 +511,9 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        if self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
+        if self.damage_handler.is_some_and(|h| h.set_word(at, value))
+            || self.car.is_some_and(|own| own.set_address_word(at, value))
+        {
             return;
         }
         match self.car.filter(|own| at == own.at + 0x30) {
@@ -534,21 +545,21 @@ impl SolidWords for SolidView<'_> {
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
         // A block inside the damage handler goes word by word through its typed words.
-        match self.damage_handler.filter(|h| h.word(at).is_some()) {
-            Some(_) => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
-            None => self.entities.words(self.mem, at),
+        match self.word_held(at) {
+            true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
+            false => self.entities.words(self.mem, at),
         }
     }
 
     #[inline]
     fn set_words4(&mut self, at: u32, words: [u32; 4]) {
-        match self.damage_handler.filter(|h| h.word(at).is_some()) {
-            Some(_) => {
+        match self.word_held(at) {
+            true => {
                 for (k, word) in words.iter().enumerate() {
                     self.set_word(at + 4 * k as u32, *word);
                 }
             }
-            None => self.entities.set_words4(self.mem, at, words),
+            false => self.entities.set_words4(self.mem, at, words),
         }
     }
     #[inline]

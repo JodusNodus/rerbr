@@ -64,8 +64,12 @@ crate::object! {
         boost_scaled @ 0x38: f32,
         /// The misfire output word (`Sim8CF0`'s counterpart in the state record).
         misfire_out @ 0x3c: f32,
+        /// `Sim8890`'s radiator flow (`overheat_step`'s output at +0x40).
+        radiator_flow @ 0x40: f32,
         excess_flow @ 0x44: f32,
         excess_ratio @ 0x48: f32,
+        /// The four cylinders' fired flags (`slot_roll`: 1 when the slot fires).
+        cylinder_fired @ 0x4c: [u32; 4],
         turbo_speed @ 0x5c: f32,
         boost @ 0x60: [f32; 4],
         band @ 0x70: [f32; 4],
@@ -323,7 +327,7 @@ impl EngineImage {
     }
 
     /// The state record's own words' offsets (`misfire_out`, the damper tweaks' headers): typed, not owned (see [`Self::owned`]).
-    const RECORD_WORDS: [u32; 3] = [0x3c, 0x1e4, 0x1f4];
+    const RECORD_WORDS: [u32; 5] = [0x3c, 0x40, 0x4c, 0x1e4, 0x1f4];
 
     /// The state record's own words' ranges: retired after boot like every other typed word, so a stale image
     /// access panics under poison.
@@ -449,6 +453,8 @@ impl CarEngine {
     pub fn sync_record_words(&self, mem: &Mem) {
         let mut typed = self.typed.borrow_mut();
         typed.state.misfire_out = mem.f32(self.image.state + 0x3c);
+        typed.state.radiator_flow = mem.f32(self.image.state + 0x40);
+        typed.state.cylinder_fired = std::array::from_fn(|k| mem.u32(self.image.state + 0x4c + 4 * k as u32));
         let header = |at: u32| [mem.u32(at), mem.u32(at + 4)];
         typed.state.smoothed_header = header(self.image.state + 0x1e4);
         typed.state.solved_header = header(self.image.state + 0x1f4);

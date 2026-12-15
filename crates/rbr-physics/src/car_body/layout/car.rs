@@ -69,7 +69,6 @@ pub const VELOCITY: u32 = 0x1c0;
 pub const STEER_TARGET_RATE: u32 = 0xb1c;
 pub const SPEED: u32 = 0x15fc;
 pub const SPEED_PRE: u32 = 0x1600;
-pub const DIR_BACK: u32 = 0x1610;
 pub const OVERLOAD_FLAG: u32 = 0x1668;
 pub const WALL_PENETRATION: u32 = 0x166c;
 pub const OVERRIDE_TIMER: u32 = 0x1670;
@@ -649,10 +648,10 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::forward_speed, v);
     }
 
-    /// The direction opposite the velocity, four lanes (+0x1610, `m_dirBack`), on the image: the hinged bodies copy it
-    /// by its address (`SimCFF0`'s `E01Vec4::CopyFrom` of the state's +0xc10).
+    /// The direction opposite the velocity, four lanes (+0x1610, `m_dirBack`): the hinged bodies copy it by its
+    /// address (`SimCFF0`'s `E01Vec4::CopyFrom` of the state's +0xc10), read through the car's typed words.
     fn set_dir_back(&mut self, car: u32, v: Vec4) {
-        v.store(self, car + DIR_BACK);
+        self.set_field(car, slot::dir_back, v);
     }
 
     /// The velocity with its fourth lane (+0x1c0, four lanes; `velocity` is the first three).

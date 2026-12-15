@@ -257,7 +257,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn passenger_velocity(&self, passenger: u32) -> Vec4 {
-        Vec4::load(self, passenger + VELOCITY_AT)
+        Vec4::from(self.f32s::<4>(passenger + VELOCITY_AT))
     }
 
     fn passenger_velocity_at(&self, passenger: u32) -> u32 {
@@ -269,12 +269,15 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn host_pull_vectors(&self, host: u32) -> (Vec4, Vec4) {
-        (Vec4::load(self, host + HOST_PULL_RATE_AT), Vec4::load(self, host + HOST_PULL_OFFSET_AT))
+        (Vec4::from(self.f32s::<4>(host + HOST_PULL_RATE_AT)), Vec4::from(self.f32s::<4>(host + HOST_PULL_OFFSET_AT)))
     }
 
     fn store_host_pull_vectors(&mut self, host: u32, rate: Vec4, offset: Vec4) {
-        rate.store(self, host + HOST_PULL_RATE_AT);
-        offset.store(self, host + HOST_PULL_OFFSET_AT);
+        for (at, row) in [(HOST_PULL_RATE_AT, rate), (HOST_PULL_OFFSET_AT, offset)] {
+            for (k, lane) in [row.x, row.y, row.z, row.w].into_iter().enumerate() {
+                self.set_f32(host + at + 4 * k as u32, lane);
+            }
+        }
     }
 
     fn mounted_address(&self, body: EntityId) -> u32 {

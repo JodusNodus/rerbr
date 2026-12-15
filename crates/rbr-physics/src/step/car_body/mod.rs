@@ -35,17 +35,8 @@ pub(crate) use step::{apply_forces_at, run_countdown_at, step_car_at, step_contr
 /// Runs `run` on the car's store: the step's car, its wheels and its solids
 /// in typed storage while the host holds them ([`Host::typed`]), any other car, and every car per call, on the image
 /// (`layout::CarView`).
-fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CarView) -> T) -> T {
-    let t = host.typed();
-    let view = CarView::new(mem, Some(&t.car.own), Some(&t.car.wheels));
-    run(&mut view
-        .with_defs(Some(&t.defs))
-        .with_core(Some(&t.core))
-        .with_entities(Some(&t.entities))
-        .with_damage(Some(&t.damage_options))
-        .with_time_keeper(t.time_keeper.as_ref())
-        .with_link_targets(Some(&t.link_targets))
-        .with_damage_handler(t.damage_handler.as_ref()))
+pub(crate) fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut CarView) -> T) -> T {
+    run(&mut host.typed().car_view(mem))
 }
 
 /// [`on_car`] when the host holds the car at `car`, counted as a run ([`Host::ran_direct`]): a caller's direct call of

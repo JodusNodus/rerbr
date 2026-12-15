@@ -150,57 +150,48 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     })
 }
 
-/// The body record (car and wheel bytes) after the step: the image's spans, with the words of every subsystem
-/// no longer lowered laid over from the typed state (`CarTyped::image_words`, then the car and wheel entities'
-/// words from `Entities::image_words_at`). The spans are read behind the
-/// gate (`Runner::frame_record_image`): under `poison` a retired word read there would panic, though it is
-/// overwritten right after.
+/// The body record (car and wheel bytes) after the step: the boot's spans ([`Typed::frame_boot`]) with the words
+/// of every typed home laid over (`CarTyped::image_words`, then the car and wheel entities' words from
+/// `Entities::image_words_at`). A runner holding no typed state (a boot's construct frames) has the image's.
 pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
     use crate::car_body::layout::wheel_list_at;
-    let mem = runner.image();
-    let mut bytes = crate::step::runner::frame_bytes(runner.frame_record_image());
-    let car = mem.u32(CAR_PTR);
-    let car_len = bytes.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES;
-    // The wheel slots are the entities' words (retired): the held table where held, else the image's.
-    let wheels: [u32; rbr_recording::WHEELS] = runner.with_held(|held| {
-        std::array::from_fn(|k| {
-            held.and_then(|t| t.entities.read(wheel_list_at(car, k as u32)))
-                // Behind the gate, as the spans are: an unheld runner's slots are the image's (stale after a
-                // stop dropped the typed state, as every retired subsystem's words then are).
-                .unwrap_or_else(|| runner.frame_record_image().u32(wheel_list_at(car, k as u32)))
-        })
-    });
-    let lay = |bytes: &mut [u8], at: u32, word: u32| {
-        let index = if at >= car && (at - car) as usize + 4 <= car_len {
-            Some((at - car) as usize)
-        } else {
-            wheels.iter().enumerate().find_map(|(k, &wheel)| {
-                (wheel != 0 && at >= wheel && (at - wheel) as usize + 4 <= rbr_recording::WHEEL_BYTES)
-                    .then(|| car_len + k * rbr_recording::WHEEL_BYTES + (at - wheel) as usize)
-            })
-        };
-        if let Some(at) = index {
-            bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
-        }
-    };
     runner.with_held(|held| {
-        if let Some(t) = held {
-            for (at, word) in t.car.image_words(car) {
-                lay(&mut bytes, at, word);
+        let Some(t) = held else { return crate::step::runner::frame_bytes(runner.unheld_image()) };
+        let mut bytes = t.frame_boot.to_vec();
+        let car = t.car.own.at;
+        let car_len = bytes.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES;
+        let wheels: [u32; rbr_recording::WHEELS] = std::array::from_fn(|k| {
+            t.entities.read(wheel_list_at(car, k as u32)).expect("the car's wheel slots are held entity words")
+        });
+        let lay = |bytes: &mut [u8], at: u32, word: u32| {
+            let index = if at >= car && (at - car) as usize + 4 <= car_len {
+                Some((at - car) as usize)
+            } else {
+                wheels.iter().enumerate().find_map(|(k, &wheel)| {
+                    (wheel != 0 && at >= wheel && (at - wheel) as usize + 4 <= rbr_recording::WHEEL_BYTES)
+                        .then(|| car_len + k * rbr_recording::WHEEL_BYTES + (at - wheel) as usize)
+                })
+            };
+            if let Some(at) = index {
+                bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
             }
-            // The car and wheel entities' words lie in the spans (their solids, links, flags, bounds and, for
-            // the car, its body slots), and a step no longer lowers them: laid over last, as the old lower wrote
-            // them last.
-            for base in [car].into_iter().chain(wheels.iter().copied()) {
-                if base != 0 {
-                    for (at, word) in t.entities.image_words_at(base) {
-                        lay(&mut bytes, at, word);
-                    }
+        };
+        for (at, word) in t.car.image_words(car) {
+            lay(&mut bytes, at, word);
+        }
+        // The car and wheel entities' words lie in the spans (their solids, links, flags, bounds and, for the
+        // car, its body slots): laid over last.
+        for base in [car].into_iter().chain(wheels.iter().copied()) {
+            if base != 0 {
+                for (at, word) in t.entities.image_words_at(base) {
+                    lay(&mut bytes, at, word);
                 }
             }
         }
-    });
-    bytes
+        #[cfg(feature = "poison")]
+        t.assert_frame_unwritten(runner.frame_record_image(), &bytes, car, &wheels);
+        bytes
+    })
 }
 
 /// The body record's words (`frame_bytes` as 4-byte words, -0.0 as 0.0 as in a recording frame).
