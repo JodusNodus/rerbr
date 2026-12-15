@@ -61,8 +61,7 @@ mod tests {
     use rbr_car_spec::Downforce;
 
     fn car(source: Source) -> Car {
-        let mut car = Car::default();
-        car.source = Some(source);
+        let mut car = Car { source: Some(source), ..Car::default() };
         car.aero.drag_coefficient = Some(0.35);
         car.aero.frontal_area = Some(2.0);
         car.aero.downforce = Some(Downforce { reference_speed: 41.666668, front: 1700.0, rear: 2000.0 });

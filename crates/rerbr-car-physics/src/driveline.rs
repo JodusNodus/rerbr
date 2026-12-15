@@ -955,8 +955,7 @@ mod tests {
 
     fn spec_with(layout: Layout, efficiency: f64, source: rbr_car_spec::car::Source) -> SpecCar {
         use rbr_car_spec::car::{Axis, Curve};
-        let mut car = SpecCar::default();
-        car.source = Some(source);
+        let mut car = SpecCar { source: Some(source), ..SpecCar::default() };
         car.engine.torque = Some(Curve {
             x: Axis::new("engine speed", "rpm"),
             y: Axis::new("torque", "N·m"),
