@@ -411,7 +411,9 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
                 events.push((rbr_recording::particles::EXHAUST, payload));
             }
         }
-        if let Some(words) = lamp_words(&s.mem, s.car) {
+        if let Some(words) = lamp_words(&s.mem, s.car, |at| {
+            s.held.and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at)))
+        }) {
             let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
             for (k, w) in words.iter().enumerate() {
                 payload[4 * k..4 * k + 4].copy_from_slice(&w.to_le_bytes());
