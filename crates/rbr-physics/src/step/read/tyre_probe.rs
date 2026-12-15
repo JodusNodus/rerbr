@@ -152,8 +152,11 @@ fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
 pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
     let _ = runner.image();
     let mut mem = runner.frame_record_image().clone();
+    // The wear tables' addresses: the held tyres' (the image keeps no copy of the scratch's `+0x414`).
+    let mut wears = [None; 4];
     runner.with_held(|held| {
         if let Some(t) = held {
+            wears = t.car.tyres.borrow().images.map(|image| image.map(|image| image.wear));
             t.car.tyres.borrow().lower(&mut mem);
             t.car.wheels.lower(&mut mem);
             // The atmosphere and drag factor are retired from the image: lay the typed words over the captured
@@ -180,7 +183,7 @@ pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
             try_u32(mem, scratch + STATE).ok_or(format!("wheel {k}: state unmapped"))?,
             try_u32(mem, scratch + DEF).ok_or(format!("wheel {k}: setup unmapped"))?,
             try_u32(mem, scratch + 0x410).ok_or(format!("wheel {k}: record unmapped"))?,
-            try_u32(mem, scratch + 0x414).ok_or(format!("wheel {k}: wear table unmapped"))?,
+            wears[k].ok_or(format!("wheel {k}: no held tyre"))?,
         );
         for (base, len) in
             [(scratch, SCRATCH_LEN), (state, STATE_LEN), (definition, DEF_LEN), (wear, WEAR_LEN), (record, RECORD_LEN)]

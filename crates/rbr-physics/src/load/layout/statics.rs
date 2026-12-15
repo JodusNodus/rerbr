@@ -1,12 +1,11 @@
 //! The `.data` the step reads before the physics load writes it: the statics, the car meshes, the profiler sample,
-//! the replay stand-in, the signal manager and the registry.
+//! the replay stand-in and the signal manager.
 
 use crate::load::car_grids::{CarMesh, SampleMap};
-use crate::load::Registry;
 use crate::mem::Mem;
 use crate::physics_core::layout::construct::Heap;
 use crate::physics_core::layout::prof_calls::EnterHost;
-use crate::physics_core::layout::{REGISTRY, TELEMETRY_GLOBAL};
+use crate::physics_core::layout::TELEMETRY_GLOBAL;
 use crate::{collision, physics_core};
 
 /// The block a static initializer (0x7239d0) fills: a cleared vector, then three `.rdata` constants (1.0, 2.2 and 0.75),
@@ -163,22 +162,3 @@ pub fn construct_signal_manager(mem: &mut Mem, at: u32, state: u32) {
 /// The signal manager's members and their size: the block `CPC_Application` allocates (0x109e8).
 pub const SIGNAL_COUNT: u32 = 127;
 pub const SIGNAL_SIZE: u32 = 0x218;
-
-/// The definition registry's count (`+8`) and its entries (`+0x1c`, 0x14 bytes each: the definition, then the name's
-/// token-heap block).
-const REGISTRY_COUNT: u32 = 8;
-const REGISTRY_ENTRIES: u32 = 0x1C;
-const REGISTRY_ENTRY: u32 = 0x14;
-
-/// The registry (`CDefFactory` at 0x7c8040) in memory as `CDefManager::Vf14` (0x501ef0) leaves it: the count and each
-/// entry's definition, which `E39_EntfCreate` reads. The name words are not stored (nothing the step or the placements
-/// run reads them).
-pub fn store_registry(mem: &mut Mem, registry: &Registry) {
-    let at = REGISTRY;
-    mem.set_u32(at + REGISTRY_COUNT, registry.entries().len() as u32);
-    for (k, entry) in registry.entries().iter().enumerate() {
-        let entry_at = at + REGISTRY_ENTRIES + REGISTRY_ENTRY * k as u32;
-        mem.map(entry_at, &[0; REGISTRY_ENTRY as usize]);
-        mem.set_u32(entry_at, entry.def);
-    }
-}

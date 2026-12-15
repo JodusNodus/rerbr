@@ -73,7 +73,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn debug_flags(&self) -> u32 {
-        self.u32(self.physics_keeper() + DEBUG_FLAGS_AT)
+        Def::word(self.defs(), self.physics_keeper() + DEBUG_FLAGS_AT)
     }
 
     fn gravity_point(&self) -> Option<[f32; 3]> {
@@ -81,13 +81,11 @@ impl<S: CoreFields> CoreStore for S {
         if def == NO_GRAVITY {
             return None;
         }
-        let at = def + GRAVITY_AT;
-        // The gravity vector from the held def blocks where the keeper block was captured, else the image's.
-        Some([0, 4, 8].map(|k| self.defs().get(at + k).map_or_else(|| self.f32(at + k), f32::from_bits)))
+        Some([0, 4, 8].map(|k| Def::float(self.defs(), def + GRAVITY_AT + k)))
     }
 
     fn step_interval(&self, this: u32) -> f32 {
-        self.f32(self.u32(this + PHYSICS_DEF_AT) + STEP_INTERVAL_AT)
+        Def::float(self.defs(), self.u32(this + PHYSICS_DEF_AT) + STEP_INTERVAL_AT)
     }
 
     fn single_step_pending(&self, this: u32) -> u32 {
@@ -446,7 +444,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn accumulate_hook(&self) -> bool {
         let physics = physics_global(self.mem());
-        let log_flags = self.u32(self.u32(physics + PHYSICS_DEF_AT) + LOG_FLAGS_AT);
+        let log_flags = Def::word(self.defs(), self.u32(physics + PHYSICS_DEF_AT) + LOG_FLAGS_AT);
         (log_flags | self.core_field(physics, slot::drag_flags)) & LOG_HOOK_FLAG != 0
     }
 
@@ -460,7 +458,10 @@ impl<S: CoreFields> CoreStore for S {
 
     fn copy_gravity(&mut self, to: u32) {
         let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
-        CoreStore::copy_vec4(self, def + GRAVITY_AT, to);
+        let words = [0, 4, 8, 12].map(|k| Def::word(self.defs(), def + GRAVITY_AT + k));
+        for (k, value) in [0, 4, 8, 12].into_iter().zip(words) {
+            self.set_u32(to + k, value);
+        }
     }
 }
 

@@ -189,6 +189,11 @@ impl DamageOptions {
         self.base
     }
 
+    /// The drive's damage block's base address (the drive's `+0x170`, the car's sensor block at `+0x620`).
+    pub fn drive_base(&self) -> u32 {
+        self.drive_base
+    }
+
     /// The aligned word at `at`, where the block holds it.
     #[inline]
     pub fn word(&self, at: u32) -> Option<u32> {
@@ -284,6 +289,11 @@ impl EngineImage {
     pub fn of(mem: &Mem, engine: u32) -> Self {
         let objects = EngineObjects::at(mem, engine);
         EngineImage { engine, state: objects.state, def: objects.def, options: objects.options }
+    }
+
+    /// The option block's pointer as the image laid it (`+0x48`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.engine + super::engine_objects::ENGINE_OPTIONS_PTR, self.options)
     }
 
     /// The engine's objects: the pointers read at boot.
@@ -427,12 +437,6 @@ impl CarEngine {
     pub fn of(mem: &Mem, engine: u32) -> Self {
         let image = EngineImage::of(mem, engine);
         CarEngine { image, typed: RefCell::new(image.lift(mem)) }
-    }
-
-    /// Writes the engine's state back to the image: the boot image and the per-call path only (a step never
-    /// lowers it; the frame record lays its words over from [`CarEngine::image_words`]).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.typed.borrow(), mem);
     }
 
     /// Every owned word at its image address, in the tables' order: the words [`EngineImage::lower`] writes, for
@@ -787,7 +791,7 @@ mod tests {
         view.set_u8(ENGINE + 0x1d, 0x77);
         let state = EngineState::load(&view, STATE);
         let own = EngineOwn::load(&view, ENGINE);
-        engine.lower(&mut mem);
+        engine.image.lower(&engine.typed.borrow(), &mut mem);
         let mut want = image(0);
         for &at in &words {
             if at != ENGINE + ENGINE_STATE_PTR {
