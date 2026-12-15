@@ -108,6 +108,7 @@ impl Typed {
         boot: CarBoot,
     ) -> Self {
         boot.wheels.sync_blend_ops(mem);
+        boot.engine.sync_record_words(mem);
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));

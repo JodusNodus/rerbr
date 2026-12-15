@@ -292,10 +292,16 @@ impl EngineImage {
         e.state.lower(mem, self.state);
     }
 
-    /// The owned byte ranges with their names.
+    /// The owned byte ranges with their names. The state record's own words (`misfire_out` and the
+    /// damper lanes) are not owned: the boot constructors write their image copy before the typed
+    /// engine is built (and may not read owned words back), so the image copy serves the per-call
+    /// store until the sync at `Typed::from_boot` seeds the typed fields from it.
     pub fn owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         let own = EngineObj::owned(self.engine).map(|r| (r, "engine".to_string()));
-        own.chain(EngineStateObj::owned(self.state).map(|r| (r, "engine state".to_string())))
+        let state = EngineStateObj::owned(self.state)
+            .filter(move |r| ![0x3c, 0x1e4, 0x1f4].contains(&(r.start - self.state)))
+            .map(|r| (r, "engine state".to_string()));
+        own.chain(state)
     }
 
     /// The engine's tables at their addresses, for the twin's compare.
@@ -404,6 +410,15 @@ impl CarEngine {
     /// Whether this is the engine at `engine`.
     pub fn is(&self, engine: u32) -> bool {
         self.image.engine == engine
+    }
+
+    /// The state record's own words (`misfire_out`, the damper lanes) lifted from the finished boot
+    /// image into the typed state (see [`EngineImage::owned`]).
+    pub fn sync_record_words(&self, mem: &Mem) {
+        let mut typed = self.typed.borrow_mut();
+        typed.state.misfire_out = mem.f32(self.image.state + 0x3c);
+        typed.state.damper_smoothed = Lane::load(mem, self.image.state + 0x1e4);
+        typed.state.damper_solved = Lane::load(mem, self.image.state + 0x1f4);
     }
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
