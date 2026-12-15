@@ -690,13 +690,39 @@ pub struct CarDrive {
     pub typed: RefCell<DriveTyped>,
 }
 
+/// What a boot's drive reads from the image: its objects, the definition's lane scale, whether the game mode starts the
+/// engine off, and the transfer word.
+#[derive(Clone, Copy, Debug)]
+pub struct DriveInputs {
+    pub image: DriveImage,
+    pub has_definition: bool,
+    pub lane_scaled: f32,
+    pub engine_starts_off: bool,
+    pub transfer: f32,
+}
+
+impl DriveInputs {
+    /// Reads the drive of the car at `car` from the image.
+    pub fn read(mem: &Mem, car: u32) -> Self {
+        let drive = crate::car_body::layout::drive_at(car);
+        let image = DriveImage::of(mem, drive);
+        let def = mem.u32(drive + DRIVE_DEF_PTR);
+        DriveInputs {
+            image,
+            has_definition: def != 0,
+            lane_scaled: mem.f32(def + 0x630),
+            engine_starts_off: super::construct::engine_starts_off(mem),
+            transfer: mem.f32(image.state - 0x98),
+        }
+    }
+}
+
 impl CarDrive {
     /// The constructor's state after `UpdateMrr` sends its neutral packet. Only definitions, pointers and the
     /// game mode come from `mem`; NGP initializes the engine speed and temperature lanes later.
-    pub fn new_at_boot(mem: &Mem, car: u32) -> Self {
+    pub fn new_at_boot(car: u32, inputs: &DriveInputs) -> Self {
         use crate::ntweak::layout::{INTEGER_NAME, REAL_NAME, REAL_VTABLE};
-        let drive = crate::car_body::layout::drive_at(car);
-        let image = DriveImage::of(mem, drive);
+        let image = inputs.image;
         let real = Real { label: REAL_VTABLE, name: REAL_NAME, dirty: 0, value: 0.0 };
         // The solution is cleared by the part constructor, the matrices by the state's; the car word is the
         // owner the car constructor sets when there is a definition (it reads no owned word).
@@ -704,25 +730,21 @@ impl CarDrive {
             throttle: Lane { dirty: 1, value: 0.0 },
             clutch_slip: Lane { dirty: 1, value: 0.0 },
             lane_scale: Lane { dirty: 1, value: 1.0 },
-            lane_scaled: Lane { dirty: 1, value: mem.f32(mem.u32(drive + DRIVE_DEF_PTR) + 0x630) },
+            lane_scaled: Lane { dirty: 1, value: inputs.lane_scaled },
             wheel_offset: [real; 4],
             wheel_bias: [real; 4],
             ..Default::default()
         };
         let state = DriveStateObj {
             ring: RatioRing { count: 2, ..Default::default() },
-            engine_speed: if super::construct::engine_starts_off(mem) {
-                0.0
-            } else {
-                super::construct::START_ENGINE_SPEED
-            },
+            engine_speed: if inputs.engine_starts_off { 0.0 } else { super::construct::START_ENGINE_SPEED },
             pack_gain: 1.0,
             shift_from: [INTEGER_NAME, 1],
             gear: 1,
             commanded_aux: INTEGER_NAME,
             commanded: IntLane { dirty: 1, value: 1 },
             rng: 0x0013_0807,
-            car: if mem.u32(drive + DRIVE_DEF_PTR) != 0 { car } else { 0 },
+            car: if inputs.has_definition { car } else { 0 },
             step_count: Lane { dirty: 1, value: 0.0 },
             branch: 2,
             pending: 1,
@@ -749,7 +771,7 @@ impl CarDrive {
             counter: IntLane { dirty: 1, value: 0 },
             ..Default::default()
         });
-        let transfer = mem.f32(image.state - 0x98);
+        let transfer = inputs.transfer;
         CarDrive { image, typed: RefCell::new(DriveTyped { own, state, wheels, transfer }) }
     }
 

@@ -43,8 +43,8 @@ pub use drive_line::{
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{
-    wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView, Part,
-    WheelObj,
+    wheel_at, with_drive, CarDrive, DriveImage, DriveInputs, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView,
+    Part, WheelObj,
 };
 pub use engine_calls::{
     abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,
@@ -52,7 +52,7 @@ pub use engine_calls::{
     ROLL_TABLE,
 };
 pub use engine_definition::{torque_cut, turbo, EngineDefinition, ENGINE_DEF_BYTES, EXHAUST_ROWS};
-pub use engine_figures::{engine_figures, EngineFigures};
+pub use engine_figures::{engine_figures, EngineFigures, NGP_ENGINE_MODES};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,

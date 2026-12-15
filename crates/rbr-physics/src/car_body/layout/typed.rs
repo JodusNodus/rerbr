@@ -207,14 +207,19 @@ pub struct CarOwn {
 impl CarOwn {
     /// The constructor's zero-filled state after `UpdateMrr` sends its first neutral control packet. The clock
     /// has not stepped yet, so the first control mark is zero; NGP's init does not change these fields.
-    pub fn new_at_boot(mem: &Mem, car: u32) -> Self {
+    pub fn new_at_boot(car: u32, def: u32) -> Self {
         let state = CarState {
             step_count: 1,
             step_mark_timers: [0, u32::MAX, u32::MAX, u32::MAX],
             override_timer: super::construct::OVERRIDE_TIMER_INITIAL,
             ..Default::default()
         };
-        CarOwn { at: car, def: u32::load(mem, car + CAR_DEF), state: RefCell::new(state) }
+        CarOwn { at: car, def, state: RefCell::new(state) }
+    }
+
+    /// The car at `car`'s definition pointer, as the boot constructor takes it ([`CarOwn::new_at_boot`]).
+    pub fn definition_of(mem: &Mem, car: u32) -> u32 {
+        u32::load(mem, car + CAR_DEF)
     }
 
     /// The car at `car`, lifted from the image.

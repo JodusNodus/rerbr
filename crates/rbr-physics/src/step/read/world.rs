@@ -51,7 +51,7 @@ impl WorldQuery for StageWorld<'_> {
                     .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            view.ground_hit(from, dir, len)
+            view.ground_hit(held, from, dir, len)
         })
     }
 
@@ -73,31 +73,20 @@ impl WorldQuery for StageWorld<'_> {
 
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
-        let mem = self.image();
-        // The material entries from the held stage blocks where the runner holds them (the manager's
-        // entries are captured there), else the image's.
+        let mem = &*self.image();
+        if mem.u32(material::PHYSICS_DEF) == 0 {
+            return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
+        }
+        // The material manager's words are the held stage blocks' (retired from the image), else the image's.
         self.runner.with_held(|held| {
-            let mem = &*mem;
-            if mem.u32(material::PHYSICS_DEF) == 0 {
-                return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
-            }
-            let entry = material::tag_entry(mem, material::manager(mem), tag);
-            match held {
-                Some(t) => {
-                    let blocks = &t.stage_blocks;
-                    SurfaceRead {
-                        class: blocks.word(entry + material::CLASS_AT),
-                        friction_static: blocks.float(entry + material::STATIC_AT),
-                        friction_kinetic: blocks.float(entry + material::KINETIC_AT),
-                        wetness: blocks.float(entry + material::WATER_FACTOR_AT),
-                    }
-                }
-                None => SurfaceRead {
-                    class: mem.u32(entry + material::CLASS_AT),
-                    friction_static: mem.f32(entry + material::STATIC_AT),
-                    friction_kinetic: mem.f32(entry + material::KINETIC_AT),
-                    wetness: mem.f32(entry + material::WATER_FACTOR_AT),
-                },
+            let word = |at: u32| held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
+            let byte = |at: u32| (word(at & !3) >> (8 * (at & 3))) as u8;
+            let entry = material::tag_entry_with(material::manager(mem), tag, byte);
+            SurfaceRead {
+                class: word(entry + material::CLASS_AT),
+                friction_static: f32::from_bits(word(entry + material::STATIC_AT)),
+                friction_kinetic: f32::from_bits(word(entry + material::KINETIC_AT)),
+                wetness: f32::from_bits(word(entry + material::WATER_FACTOR_AT)),
             }
         })
     }

@@ -13,7 +13,7 @@ use crate::collision::layout::CarCollision;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::DefBlocks;
+use crate::store::defs::{Blocks, DefBlocks};
 use crate::store::typed::CarTyped;
 use crate::store::{Object, Raw, Tabled, Value};
 
@@ -258,12 +258,13 @@ pub struct CoreView<'a> {
     collision: Option<&'a CarCollision>,
     car: Option<&'a CarTyped>,
     defs: Option<&'a DefBlocks>,
+    stage: Option<&'a Blocks>,
 }
 
 impl<'a> CoreView<'a> {
     /// The store over `mem` with `core` held (none: every word on the image).
     pub fn new(mem: &'a mut Mem, core: Option<&'a Core>) -> Self {
-        CoreView { mem, core, entities: None, collision: None, car: None, defs: None }
+        CoreView { mem, core, entities: None, collision: None, car: None, defs: None, stage: None }
     }
 
     /// The store with the step's held definitions.
@@ -285,6 +286,17 @@ impl<'a> CoreView<'a> {
     pub fn with_car(self, car: Option<&'a CarTyped>) -> Self {
         CoreView { car, ..self }
     }
+
+    /// The store with the stage's held collision blocks too (none: the stage's data on the image).
+    pub fn with_stage_blocks(self, stage: Option<&'a Blocks>) -> Self {
+        CoreView { stage, ..self }
+    }
+
+    /// The held stage bytes at `at..at+len` where a block holds them whole.
+    #[inline]
+    fn stage_slice(&self, at: u32, len: usize) -> Option<&[u8]> {
+        self.stage.and_then(|s| s.slice(at, len))
+    }
 }
 
 impl Raw for CoreView<'_> {
@@ -295,6 +307,35 @@ impl Raw for CoreView<'_> {
     #[inline]
     fn mem_mut(&mut self) -> &mut Mem {
         self.mem
+    }
+
+    /// A held stage block's byte where one holds it, else the image's.
+    #[inline]
+    fn u8(&self, at: u32) -> u8 {
+        self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0])
+    }
+
+    #[inline]
+    fn u32(&self, at: u32) -> u32 {
+        self.stage.and_then(|s| s.get(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+
+    #[inline]
+    fn f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+
+    #[inline]
+    fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
+        match self.stage_slice(at, 4 * N) {
+            Some(b) => std::array::from_fn(|k| u32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("a word"))),
+            None => self.mem.u32s(at),
+        }
+    }
+
+    #[inline]
+    fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
+        self.u32s(at).map(f32::from_bits)
     }
 }
 
