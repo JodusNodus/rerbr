@@ -534,7 +534,7 @@ addr,module,rust_item
 0x524250,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::body_pair_detect
 0x5242c0,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::giant_penetration_detect
 0x524480,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::l2_penetration_detect
-0x5246a0,physics_core/layout/detect_calls.rs,physics_core::layout::detect_calls::sweep_edge_pairs
+0x5246a0,physics_core/layout/detect_calls.rs,physics_core::layout::detect_calls::sweep_edges_of
 0x524c70,physics_core/layout/construct.rs,physics_core::layout::construct::construct_physics_def
 0x524e80,physics_core/layout/construct.rs,physics_core::layout::construct::construct_scratch
 0x525500,physics_core/step.rs,physics_core::step::step_bodies
