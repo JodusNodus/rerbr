@@ -237,6 +237,23 @@ impl Defs {
             // words) are read per step through the engine view's held blocks, never the image.
             let span = crate::engine_driveline::layout::ENGINE_DEF_BYTES;
             blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
+            // The blend tables' record arrays and sub-tables, walked by their pointers (the readers'
+            // own shape): the outer count at the table, each record's count and sub-table pointer.
+            for off in [crate::engine_driveline::layout::BOOST_TABLE, crate::engine_driveline::layout::BAND_TABLE] {
+                let at = engine + off;
+                let (Some(count), Some(records)) = (image_word(at), image_word(at + 4)) else { continue };
+                if count == 0 || count > 4096 || records == 0 || mem.try_read(records, count as usize * 0xC).is_none() {
+                    continue;
+                }
+                blocks.add(mem, records, count * 0xC, "engine blend records");
+                for k in 0..count {
+                    let row = records + 0xC * k;
+                    let (Some(n), Some(base)) = (image_word(row + 4), image_word(row + 8)) else { continue };
+                    if n != 0 && n <= 4096 && base != 0 && mem.try_read(base, n as usize * 0xC).is_some() {
+                        blocks.add(mem, base, n * 0xC, "engine blend sub-table");
+                    }
+                }
+            }
         }
         defs.blocks = Arc::new(blocks);
         defs.ngp = CarTuning::read(mem);
