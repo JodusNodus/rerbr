@@ -65,6 +65,10 @@ car_state! {
     pub struct CarState, size 0x1d60 {
         /// The entity sort key (`CCar::Get30`'s word at +0x30).
         sort_key @ 0x30: u32,
+        /// The passenger object's host and step-host pointers (+0x8b0 + 0x14/+0x40), constants the
+        /// core store reads by address through this view.
+        passenger_host @ 0x8c4: u32,
+        passenger_step_host @ 0x8f0: u32,
         /// The control update's step counter and, at its first four thousand-step marks, the timer word and the
         /// payload's steering.
         step_count @ 0x950: u32,
@@ -365,6 +369,28 @@ impl<'a> CarView<'a> {
     fn held(&self, car: u32) -> Option<&'a CarOwn> {
         self.own.filter(|own| own.at == car)
     }
+
+    /// The held car's word at `at` where the core store reads car words by address (the passenger
+    /// object's host pointers): the typed field's, never the image's stale copy.
+    fn own_word(&self, at: u32) -> Option<u32> {
+        let own = self.own?;
+        match at.wrapping_sub(own.at) {
+            0x8c4 => own.read(own.at, slot::passenger_host),
+            0x8f0 => own.read(own.at, slot::passenger_step_host),
+            _ => None,
+        }
+    }
+
+    /// Stores the held car's word at `at` (the same by-address words [`CarView::own_word`]).
+    fn set_own_word(&mut self, at: u32, value: u32) -> bool {
+        let Some(own) = self.own else { return false };
+        match at.wrapping_sub(own.at) {
+            0x8c4 => (slot::passenger_host.set)(&mut own.state.borrow_mut(), value),
+            0x8f0 => (slot::passenger_step_host.set)(&mut own.state.borrow_mut(), value),
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl Raw for CarView<'_> {
@@ -390,7 +416,9 @@ impl Raw for CarView<'_> {
     #[inline]
     fn u32(&self, at: u32) -> u32 {
         if at & 3 == 0 {
-            self.damage_word(at).unwrap_or_else(|| self.mem.u32(at))
+            self.own_word(at)
+                .or_else(|| self.damage_word(at))
+                .unwrap_or_else(|| self.mem.u32(at))
         } else {
             u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
         }
@@ -426,7 +454,7 @@ impl Raw for CarView<'_> {
     #[inline]
     fn set_u32(&mut self, at: u32, value: u32) {
         if at & 3 == 0 {
-            if !self.set_damage_word(at, value) {
+            if !self.set_own_word(at, value) && !self.set_damage_word(at, value) {
                 self.mem.set_u32(at, value)
             }
         } else {
