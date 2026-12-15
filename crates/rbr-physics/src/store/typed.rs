@@ -108,6 +108,7 @@ impl Typed {
         boot: CarBoot,
     ) -> Self {
         boot.wheels.sync_blend_ops(mem);
+        boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
@@ -355,6 +356,7 @@ impl CarTyped {
         retired.extend(self.engine.record_owned());
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
+        retired.extend(self.own.dirty_owned());
         retired.extend(self.wheels.owned());
         retired.extend(self.wheels.blend_owned());
         retired.extend(self.collision.retired());

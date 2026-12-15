@@ -207,14 +207,22 @@ pub trait CarFields: CoreFields {
     /// store has it, else the chase. (Not the time keeper's, at +0x40: a different object.)
     fn physics_keeper(&self) -> u32 {
         let world = self.world_addr();
-        if world != 0 { self.u32(world + 0x24) } else { 0 }
+        if world != 0 {
+            self.u32(world + 0x24)
+        } else {
+            0
+        }
     }
 
     /// The physics state's address (the timer card): the held core's where a store holds it, else
     /// the world's +0x20 word.
     fn timer_state(&self) -> u32 {
         let world = self.world_addr();
-        if world != 0 { self.u32(world + 0x20) } else { 0 }
+        if world != 0 {
+            self.u32(world + 0x20)
+        } else {
+            0
+        }
     }
 
     /// The field `slot` of the car at `car`.
@@ -328,9 +336,41 @@ impl CarOwn {
     }
 
     /// Every owned byte range, named by its field.
+    /// Every owned word at its image address, except the cells' dirty words: the boot
+    /// constructors read those on the image (the guard forbids owned reads), so they retire
+    /// after boot instead ([`CarOwn::dirty_owned`], the blend block's pattern). The lift takes
+    /// their finished boot values into the typed fields.
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let at = self.at;
-        CarState::FIELDS.iter().map(|f| (at + f.at..at + f.at + f.len, format!("car {}", f.name))).collect()
+        CarState::FIELDS
+            .iter()
+            .filter(|f| !f.name.ends_with("_dirty"))
+            .map(|f| (at + f.at..at + f.at + f.len, format!("car {}", f.name)))
+            .collect()
+    }
+
+    /// Takes the boot constructors' image writes into the typed fields the image-only
+    /// constructors fill: the cells' dirty words, the entity sort key, the graph word and the
+    /// passenger host pointers (the blend block's pattern; the lift-shaped boot paths that
+    /// construct the state typed-first never wrote them through the view).
+    pub fn sync_boot_words(&self, mem: &Mem) {
+        let mut state = self.state.borrow_mut();
+        for s in CELL_DIRTIES
+            .into_iter()
+            .chain([slot::sort_key, slot::graph_2d, slot::passenger_host, slot::passenger_step_host])
+        {
+            s.set(&mut state, mem.u32(self.at + s.at));
+        }
+    }
+
+    /// The cells' dirty words' ranges, retired after boot (see [`CarOwn::owned`]).
+    pub fn dirty_owned(&self) -> Vec<(Range<u32>, String)> {
+        let at = self.at;
+        CarState::FIELDS
+            .iter()
+            .filter(|f| f.name.ends_with("_dirty"))
+            .map(|f| (at + f.at..at + f.at + f.len, format!("car {}", f.name)))
+            .collect()
     }
 }
 
@@ -436,9 +476,7 @@ impl Raw for CarView<'_> {
     #[inline]
     fn u32(&self, at: u32) -> u32 {
         if at & 3 == 0 {
-            self.own_word(at)
-                .or_else(|| self.damage_word(at))
-                .unwrap_or_else(|| self.mem.u32(at))
+            self.own_word(at).or_else(|| self.damage_word(at)).unwrap_or_else(|| self.mem.u32(at))
         } else {
             u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
         }
