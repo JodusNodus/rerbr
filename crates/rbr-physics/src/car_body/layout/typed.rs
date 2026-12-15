@@ -337,7 +337,7 @@ impl CarOwn {
         self.state.borrow().damage_handler
     }
 
-    /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; its image copy is the caller's).
+    /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; the image keeps no copy).
     pub fn set_damage_handler(&self, handler: u32) {
         self.state.borrow_mut().damage_handler = handler;
     }

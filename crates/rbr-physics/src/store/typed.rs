@@ -143,7 +143,7 @@ impl Typed {
     }
 
     /// The boot's typed state finished by NGP's init (`init`: the definitions captured at their last writers and
-    /// NGP's step-written words), checked against the image's copies of the pointers `UpdateMrr` set.
+    /// NGP's step-written words).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
         let Initialized { defs, air, ngp_engine, stage_blocks, drive_line } = init;
         self.stage_blocks = stage_blocks;
@@ -153,47 +153,7 @@ impl Typed {
         self.defs = defs;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
-        self.assert_pointers(mem);
         self
-    }
-
-    /// Every pointer capture `UpdateMrr`'s attaches set equals its image copy (`step::car_body::attach`).
-    fn assert_pointers(&self, mem: &Mem) {
-        let car = &self.car;
-        assert_eq!(
-            car.own.damage_handler(),
-            mem.u32(car.own.at + crate::car_body::layout::DAMAGE_HANDLER),
-            "car damage handler"
-        );
-        assert_eq!(
-            car.drive.image,
-            crate::engine_driveline::layout::DriveImage::of(mem, car.drive.image.drive),
-            "drive pointers"
-        );
-        assert_eq!(
-            car.engine.image,
-            crate::engine_driveline::layout::EngineImage::of(mem, car.engine.image.engine),
-            "engine pointers"
-        );
-        for (k, image) in car.struts.borrow().images.iter().enumerate() {
-            if let Some(image) = image {
-                assert_eq!(
-                    *image,
-                    crate::spring_damper::layout::StrutImage::of(mem, image.controller),
-                    "wheel{k} strut pointers"
-                );
-            }
-        }
-        for (k, image) in car.tyres.borrow().images.iter().enumerate() {
-            if let Some(image) = image {
-                assert_eq!(*image, crate::tyre::layout::TyreImage::of(mem, image.scratch), "wheel{k} tyre pointers");
-            }
-        }
-        for (k, (wheel, pointers)) in car.wheels.wheels.iter().zip(&car.wheels.pointers).enumerate() {
-            if let (Some((at, _)), Some(pointers)) = (wheel, pointers) {
-                assert_eq!(*pointers, crate::wheel::layout::WheelPointers::of(mem, *at), "wheel{k} pointers");
-            }
-        }
     }
 
     /// Registers the hinge link target at `at` (`UpdateMrr`'s hinged attach): its two words, inside the damage

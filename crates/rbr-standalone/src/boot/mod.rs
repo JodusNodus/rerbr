@@ -1112,7 +1112,6 @@ mod tests {
                     }));
                     let init = ngp_init(&mut inputs, &image, &mut typed);
                     assert_init_matches(runner.image(), &image, &init);
-                    // The pointers `UpdateMrr` set agree with their image copies (`Typed::finish_boot`'s check).
                     typed.finish_boot(runner.image(), init);
                 }
             }

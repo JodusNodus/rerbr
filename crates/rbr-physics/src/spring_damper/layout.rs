@@ -208,13 +208,6 @@ pub fn construct_state(mem: &mut Mem, at: u32, owner: u32) -> u32 {
     at
 }
 
-/// `CState::SetUnk10` (0x52da40) writes its argument at `this+0x10`. Its one caller (`E51Wheel::UnkA860`) calls it on
-/// the strut, whose `+0x10` is the fade pointer: this is the fade pointer's writer, the damage handler's damper pair of
-/// the wheel (the wheel's `+0x3ce4 + 8k`).
-pub fn set_fade_pointer(mem: &mut Mem, controller_at: u32, fade_at: u32) {
-    ControllerObj::fade.store(mem, controller_at, fade_at);
-}
-
 /// Copies a CSetup's nine CReal bodies into the matching CDef fields. 0x52dbd0.
 /// A setup copy on the image: the definition stays there; the owned adoption runs on `Suspension`.
 pub fn apply_setup(mem: &mut Mem, controller_at: u32, setup_at: u32) {
