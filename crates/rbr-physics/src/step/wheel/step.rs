@@ -144,17 +144,17 @@ impl layout::GroundCalls for Ground<'_> {
     }
 
     fn ray_blocks_init(&mut self) {
-        // The binding's own ray-blocks scratch, as the probe's frame had it (the words are not read in the port).
-        let rays = self.frame + layout::PROBE_RAY_BLOCKS;
-        for i in 0..8 {
-            crate::step::collision::ray_seeds_at(self.host, &mut self.mem, rays + i * 0x6B0);
+        // The array constructor of the probe's eight ray objects, each counted as the run it was. The words it seeds
+        // are read by nothing (NaN-fill verdict, notes/physics.md): the collect overwrites the records it hands out.
+        for _ in 0..8 {
+            self.host.ran_direct();
         }
     }
 
     fn ray_blocks_fini(&mut self) {
-        let rays = self.frame + layout::PROBE_RAY_BLOCKS;
-        for i in (0..8).rev() {
-            crate::step::collision::ray_clear_at(self.host, &mut self.mem, rays + i * 0x6B0);
+        // The array destructor's clears: counted only (NaN-fill verdict, notes/physics.md).
+        for _ in 0..8 {
+            self.host.ran_direct();
         }
     }
 

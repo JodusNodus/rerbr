@@ -1168,6 +1168,13 @@ impl CollisionStore for CollisionView<'_> {
         hits.map(u32::from)
     }
 
+    fn grid_hit_bytes(&self, grid: u32) -> [u8; 2] {
+        match self.grid(grid) {
+            Some((h, k)) => h.typed.borrow().grids[k],
+            None => self.bank_hits(grid).unwrap_or_else(|| [self.u8(grid + 0x688), self.u8(grid + 0x689)]),
+        }
+    }
+
     fn store_grid_sample_bytes(&mut self, grid: u32, bytes: [u8; 2]) {
         self.set_hits(grid, bytes);
     }

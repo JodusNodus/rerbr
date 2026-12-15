@@ -26,7 +26,7 @@ pub(super) const WALL_LEAVES: u32 = 0x7c;
 /// `a` and `b` (and the original's six output pointers `c`..`h`). On a hit of `VfE8`, of its four vectors the first
 /// is the hit (`c`) and the second the normal (`e`); the fourth's `y` (`d`) and the zeros of `f`, `g` and `h` the
 /// walks never read. `None` for no hit.
-pub fn brake_wall_contact(host: &mut impl WallSegmentHost, this: u32, a: u32, b: u32) -> Option<[Vec4; 2]> {
+pub fn brake_wall_contact<E>(host: &mut impl WallSegmentHost<E>, this: u32, a: E, b: E) -> Option<[Vec4; 2]> {
     let out = host.segment_hit(this, a, b)?;
     Some([out[0], out[1]])
 }

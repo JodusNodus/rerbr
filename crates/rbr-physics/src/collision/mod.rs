@@ -13,6 +13,7 @@ pub mod entry;
 pub mod events;
 pub mod face_sweep;
 pub mod grid_contact;
+pub mod grid_copy;
 pub mod grid_edge;
 pub mod layout;
 pub mod mesh;
