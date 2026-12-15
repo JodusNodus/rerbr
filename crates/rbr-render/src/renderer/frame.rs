@@ -1081,8 +1081,13 @@ impl Renderer {
                 stats.meshes_culled += 1;
                 continue;
             }
-            // The backdrop's pieces, which have no bounds (no reach, no levels), outside the view draw nothing.
-            if mesh.backdrop_bounds.is_some_and(|(center, half_extent)| !frustum.intersects_box(center, half_extent)) {
+            // The backdrop's pieces, which have no bounds (no reach, no levels), outside the view draw nothing, nor do an
+            // instanced mesh's placements.
+            if [mesh.backdrop_bounds, mesh.cull_bounds]
+                .iter()
+                .flatten()
+                .any(|&(center, half_extent)| !frustum.intersects_box(center, half_extent))
+            {
                 stats.meshes_culled += 1;
                 continue;
             }

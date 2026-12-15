@@ -70,7 +70,10 @@ impl Renderer {
             .iter()
             .map(|&i| &self.meshes[i])
             .filter(|mesh| {
-                !mesh.bounds.is_some_and(|(center, half)| !frustum.intersects_box(center, half))
+                ![mesh.bounds, mesh.cull_bounds]
+                    .iter()
+                    .flatten()
+                    .any(|&(center, half)| !frustum.intersects_box(center, half))
                     && !mesh.cell_hidden(view_projection)
             })
             .flat_map(|mesh| {

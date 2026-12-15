@@ -8,7 +8,7 @@
 //! eye ray, past their boxes), the car's meshes (their model-space parts are placed in the shader), interactive
 //! props (they move), the GPU grass (drawn direct), a draw that tests no depth (it draws over whatever stands in
 //! front), and a mesh with no bounds. Instanced meshes carry their placements' union box ([`stage::placed`]
-//! `Group::bounds`), their vertex shader's crown touching only normals; no vertex shader here displaces a vertex
+//! `Group::cull`), their vertex shader's crown touching only normals; no vertex shader here displaces a vertex
 //! past its mesh's box (`placed` moves only the car's instance-1 parts, the backdrop push only the sky layer).
 
 use super::meshes::{GpuDraw, GpuMesh, SCENE_ARGS};
@@ -63,7 +63,7 @@ impl CullBox {
             || mesh.layer == Layer::Sky
             || draw.pipeline.made
             || !draw.pipeline.depth_test;
-        let Some((centre, half)) = mesh.bounds.filter(|_| !keep) else { return CullBox::KEEP };
+        let Some((centre, half)) = mesh.cull_bounds.or(mesh.bounds).filter(|_| !keep) else { return CullBox::KEEP };
         let (low, high) = (centre - half, centre + half);
         CullBox { low: low.extend(0.0).to_array(), high: high.extend(0.0).to_array(), flag: 1, pad: [0; 3] }
     }
