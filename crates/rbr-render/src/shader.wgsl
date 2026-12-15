@@ -151,7 +151,8 @@ struct Mode {
     // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`).
     lamp: vec4<f32>,
     // x and y texture 0's and texture 1's bank shares (`terrain_detail::bank_shares`; `terrain_bank`); z 1 for the near
-    // ground (`stage::DrawState::ground`, `detail_draw`); w texture 0's relief strength (`puddles::relief_grains`).
+    // ground (`stage::DrawState::ground`, `detail_draw`) plus texture 0's deep loose layer's share; w its relief strength
+    // (`puddles::relief_grains`).
     bank: vec4<f32>,
     // x a BTB normal map in `normal_texture`: 0 none, 1 on `uv0`, 2 on `uv1` (`stage::Surface::normal`, `bumped`); y the
     // slope's scale once z is rebuilt (`stage::NormalMap::doubled`), zw the uv scale the map is read at
@@ -969,7 +970,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's
     // slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
-    var raised = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0));
+    var raised = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0), RELIEF_DRY);
     if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
         raised = relief(v, surface);
         surface = surface * raised.colour;
@@ -1123,7 +1124,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // The light on the road: its lit colour's luminance over its albedo's (a white face's, as the splashes take it).
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
         let light = dot(graded(colour), luma) / max(dot(albedo, luma), 0.01);
-        colour = wet_plus(colour, v, light, pixel, select(-1.0, sun_seen, own));
+        colour = wet_plus(colour, v, raised.water, light, pixel, select(-1.0, sun_seen, own));
     }
     // The near ground (`stage::DrawState::ground`) gets fine detail where its textures are blurred.
     if (detail_draw()) {
