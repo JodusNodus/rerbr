@@ -119,7 +119,7 @@ impl State<'_> {
     /// The car's drive state.
     pub fn drive(&mut self) -> DriveState {
         let held = self.held.expect("the car's drive is read from the held state");
-        held.car.drive.view(&mut self.mem).state()
+        held.car.drive.view(&mut self.mem, &held.damage_options).state()
     }
 
     /// The held state the car's constant pointers come from.

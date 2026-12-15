@@ -814,13 +814,10 @@ impl CarDrive {
         (0..WHEELS).find(|&k| wheel_at(self.image.state, k) == at)
     }
 
-    /// The drive as a store: its state here, its definition, damage block and pointers in `mem`.
-    pub fn view<'a>(&'a self, mem: &'a mut Mem) -> DriveView<'a> {
-        DriveView {
-            mem,
-            at: DriveRef { image: self.image, held: Some(&self.typed), defs: None, damage: None },
-            damage: None,
-        }
+    /// The drive as a store: its state here, its damage block's words in `damage`, its definition and pointers in
+    /// `mem`.
+    pub fn view<'a>(&'a self, mem: &'a mut Mem, damage: &'a RefCell<DamageOptions>) -> DriveView<'a> {
+        DriveView { mem, at: DriveRef { image: self.image, held: Some(&self.typed), defs: None, damage: None }, damage }
     }
 
     /// Every owned byte range, named.
@@ -830,10 +827,16 @@ impl CarDrive {
 }
 
 /// Runs `run` on the drive at `drive` per call: each store access lifts the drive from the image and lowers what it
-/// changes, so the image holds the drive between accesses (the drive's step calls other entries through the host).
-pub fn with_drive<T>(mem: &mut Mem, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
+/// changes, so the image holds the drive between accesses (the drive's step calls other entries through the host);
+/// its damage block's words are `damage`'s.
+pub fn with_drive<T>(
+    mem: &mut Mem,
+    drive: u32,
+    damage: &RefCell<DamageOptions>,
+    run: impl FnOnce(&mut DriveView) -> T,
+) -> T {
     let at = DriveRef { image: DriveImage::of(mem, drive), held: None, defs: None, damage: None };
-    run(&mut DriveView { mem, at, damage: None })
+    run(&mut DriveView { mem, at, damage })
 }
 
 /// A drive's typed state for its accesses: held (typed storage), or the image's (lifted per access).
@@ -945,7 +948,8 @@ impl<'a> DriveRef<'a> {
                 ratio: terms.map(|t| t.value),
                 enabled: {
                     let at = objects.damage + DAMAGE_LOCKS_ENABLED;
-                    self.damage.and_then(|d| d.borrow().word(at)).unwrap_or_else(|| mem.u32(at)) != 0
+                    let damage = self.damage.expect("the drive's damage block is the damage options'");
+                    damage.borrow().word(at).expect("the damage options hold the drive's damage block") != 0
                 },
                 max_torque,
                 torque: terms.map(|t| t.scale),
@@ -982,13 +986,13 @@ impl<'a> DriveRef<'a> {
 }
 
 /// A drive over its typed state ([`CarDrive::view`], or per access on the image, [`with_drive`]), and a
-/// [`DriveBlocks`] for the VCU: the definition, the damage block, the pointers and the words named in the module
-/// doc read and written on the image.
+/// [`DriveBlocks`] for the VCU: the damage block's words in the damage options, the definition, the pointers and
+/// the words named in the module doc read and written on the image.
 pub struct DriveView<'a> {
     mem: &'a mut Mem,
     at: DriveRef<'a>,
-    /// The damage blocks' typed home, where given (the drive block's words are its writers' and readers').
-    damage: Option<&'a RefCell<DamageOptions>>,
+    /// The damage blocks' one home: every word it holds is read and written there only.
+    damage: &'a RefCell<DamageOptions>,
 }
 
 impl<'a> DriveView<'a> {
@@ -1015,21 +1019,16 @@ impl<'a> DriveView<'a> {
         }
     }
 
-    /// The view with the damage options held too (none: the damage blocks on the image).
-    pub fn with_damage(self, damage: Option<&'a RefCell<DamageOptions>>) -> Self {
-        DriveView { damage, ..self }
-    }
-
     /// The damage home's word at the aligned `at`, where it holds it.
     #[inline]
     fn damage_word(&self, at: u32) -> Option<u32> {
-        self.damage.and_then(|d| d.borrow().word(at))
+        self.damage.borrow().word(at)
     }
 
     /// Writes the damage home's word at the aligned `at`; false where it does not hold it.
     #[inline]
     fn set_damage_word(&mut self, at: u32, value: u32) -> bool {
-        self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value))
+        self.damage.borrow_mut().set_word(at, value)
     }
 }
 
@@ -1224,8 +1223,16 @@ impl DriveView<'_> {
         self.at.write(self.mem, |d, _| d.wheels[wheel as usize].latch_bound = value)
     }
 
+    /// The word at a part's `offset`: the damage options' where they hold it (the gear scales in the damage block,
+    /// at the drive's offsets), the typed state's where it holds it, else the image's.
     pub fn word(&self, part: Part, offset: u32) -> u32 {
         let image = self.at.image;
+        let at = image.base(part).wrapping_add(offset);
+        if at & 3 == 0 {
+            if let Some(word) = self.damage_word(at) {
+                return word;
+            }
+        }
         self.at.read(self.mem, |d| {
             d.held_word(part, offset)
                 .unwrap_or_else(|| u32::from_le_bytes(word_bytes(d, &image, self.mem, part, offset)))
@@ -1234,6 +1241,10 @@ impl DriveView<'_> {
 
     pub fn set_word(&mut self, part: Part, offset: u32, value: u32) {
         let image = self.at.image;
+        let at = image.base(part).wrapping_add(offset);
+        if at & 3 == 0 && self.set_damage_word(at, value) {
+            return;
+        }
         self.at.write(self.mem, |d, mem| {
             if !d.set_held_word(part, offset, value) {
                 set_word_bytes(d, &image, mem, part, offset, value.to_le_bytes());
@@ -1261,7 +1272,7 @@ impl DriveBlocks for DriveView<'_> {
     }
 
     fn outputs(&self, _drive: u32) -> Outputs {
-        self.at.with_damage(self.damage).outputs(self.mem)
+        self.at.with_damage(Some(self.damage)).outputs(self.mem)
     }
 
     fn store_outputs(&mut self, _drive: u32, value: &Outputs) {
@@ -1324,7 +1335,9 @@ mod tests {
     fn a_word_reads_and_writes_as_its_bytes_do() {
         let mut mem = image(0);
         let drive = CarDrive::of(&mem, DRIVE);
-        let mut view = drive.view(&mut mem);
+        // No damage block: the options hold none of these words.
+        let damage = RefCell::new(DamageOptions::default());
+        let mut view = drive.view(&mut mem, &damage);
         // Every word of both objects: the named fast paths and the byte path agree with the image.
         let words: Vec<(Part, u32)> = (0..0x200)
             .step_by(4)

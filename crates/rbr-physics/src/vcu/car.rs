@@ -36,13 +36,7 @@ impl<F: FnMut()> VcuCallees<'_, F> {
     fn drive<T>(&mut self, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
         assert!(self.typed.car.drive.is(drive), "{HELD}");
         (self.on_direct)();
-        run(&mut self
-            .typed
-            .car
-            .drive
-            .view(&mut self.mem)
-            .with_defs(Some(&self.typed.defs))
-            .with_damage(Some(&self.typed.damage_options)))
+        run(&mut self.typed.car.drive.view(&mut self.mem, &self.typed.damage_options).with_defs(Some(&self.typed.defs)))
     }
 
     fn engine<T>(&mut self, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {

@@ -60,7 +60,7 @@ pub fn ratio_ring_newest(runner: &Runner) -> f32 {
     state(runner, |s| {
         let drive = drive_at(s.car);
         let ring = match s.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.view(&mut s.mem).ratio_ring(),
+            Some(t) => t.car.drive.view(&mut s.mem, &t.damage_options).ratio_ring(),
             None => RatioRing::load(&s.mem, ratio_ring_at(s.drive_objects().state)),
         };
         ring.values[ring.index as usize]
