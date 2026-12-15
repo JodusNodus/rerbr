@@ -70,6 +70,13 @@ pub struct Params {
     pub damp_rebound: [f64; 4],
     /// The tyre's vertical rate at the static load, N/m.
     pub tyre_rate: [f64; 4],
+    /// The hubs' masses, kg, and the body they leave: its mass, its CG's distances to the axles (`a` front, `b` rear,
+    /// the hubs taken out of the whole car's centre of gravity) and its pitch inertia.
+    pub unsprung: [f64; 4],
+    pub sprung_mass: f64,
+    pub sprung_a: f64,
+    pub sprung_b: f64,
+    pub sprung_iy: f64,
 }
 
 /// The theory's inputs; the motion ratios are read at the ride height the car settles to (the rear arm's changes with
@@ -110,7 +117,20 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
         let (lo, hi) = (static_load[i] * 0.9, static_load[i] * 1.1);
         f64::from(hi - lo) / f64::from(tyres[i].loaded_radius(lo, radius) - tyres[i].loaded_radius(hi, radius))
     });
+    let unsprung: [f64; 4] = std::array::from_fn(|i| spec.corners[i].unsprung_mass.unwrap_or(45.0));
+    let hub_x: [f64; 4] = std::array::from_fn(|i| f64::from(car.kinematics(i).at(0.0, 0.0).centre.x));
+    let total = spec.mass.unwrap();
+    let sprung_mass = total - unsprung.iter().sum::<f64>();
+    let dx = -(0..4).map(|i| unsprung[i] * (hub_x[i] - cg[0])).sum::<f64>() / sprung_mass;
+    let hub_z: [f64; 4] = std::array::from_fn(|i| f64::from(car.kinematics(i).at(0.0, 0.0).centre.z));
+    let sprung_iy = spec.inertia.unwrap()[1]
+        - (0..4).map(|i| unsprung[i] * ((hub_x[i] - cg[0]).powi(2) + (hub_z[i] - cg[2]).powi(2))).sum::<f64>();
     Params {
+        unsprung,
+        sprung_mass,
+        sprung_a: l - (cg[0] + dx),
+        sprung_b: cg[0] + dx,
+        sprung_iy,
         mass: spec.mass.unwrap(),
         a: l - cg[0],
         b: cg[0],
@@ -201,4 +221,26 @@ pub fn roll_stiffness(p: &Params, axle: usize) -> f64 {
     let k = p.wheel_rate[i] + 2.0 * kb;
     let eff = k * kt / (k + kt);
     0.5 * eff * p.track[axle] * p.track[axle]
+}
+
+/// A complex number for the theories' characteristic equations.
+#[derive(Clone, Copy, Debug)]
+pub struct C(pub f64, pub f64);
+impl C {
+    pub fn add(self, o: C) -> C {
+        C(self.0 + o.0, self.1 + o.1)
+    }
+    pub fn sub(self, o: C) -> C {
+        C(self.0 - o.0, self.1 - o.1)
+    }
+    pub fn mul(self, o: C) -> C {
+        C(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+    }
+    pub fn div(self, o: C) -> C {
+        let d = o.0 * o.0 + o.1 * o.1;
+        C((self.0 * o.0 + self.1 * o.1) / d, (self.1 * o.0 - self.0 * o.1) / d)
+    }
+    pub fn re(x: f64) -> C {
+        C(x, 0.0)
+    }
 }

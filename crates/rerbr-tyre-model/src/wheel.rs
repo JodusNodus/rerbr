@@ -121,6 +121,11 @@ pub trait Tyre {
     fn loaded_radius(&self, _load: f32, radius: f32) -> f32 {
         radius
     }
+    /// The tyre's vertical force (N) at `deflection` (m) of the unloaded outer `radius`: the inverse of
+    /// [`Tyre::loaded_radius`]. The default is a linear spring of 200 kN/m (a stand-in for a tyre with no vertical curve).
+    fn vertical_force(&self, deflection: f32, _radius: f32) -> f32 {
+        200_000.0 * deflection.max(0.0)
+    }
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -164,6 +169,41 @@ impl Vertical {
     }
 }
 
+/// The tyre's vertical force at penetration `pen` (m) at the outer radius `outer`: the inverse of [`penetration`]
+/// (NGP's `contact_patch` quadratic branch in f64 with a tread term; the plain spring without one). Zero at or
+/// under zero penetration.
+pub fn vertical_force(pen: f64, outer: f64, v: &Vertical) -> f64 {
+    if pen.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return 0.0;
+    }
+    if v.tread_elasticity <= 0.0 || v.stiffness <= 0.0 {
+        return pen * v.stiffness.max(0.0);
+    }
+    let pen = pen.min(outer * 0.5);
+
+    let half = ((2.0 * outer - pen) * pen).max(0.0).sqrt();
+    if half <= 0.0 {
+        return 0.0;
+    }
+    let hub = outer - pen;
+    let tread_area = v.coverage * 2.0 * half * v.carcass_width;
+    let pressure_stiffness = v.pressure_ratio * v.air_pressure;
+    let chord_lever = pen / half * hub;
+    let chord_excess = chord_lever - half;
+    let quad_shape = chord_excess / (pen * pen);
+    let linear_shape = chord_lever - quad_shape * pen * 2.0;
+    let linear = linear_shape * pressure_stiffness * v.carcass_width * 2.0 + v.stiffness;
+    let quadratic = quad_shape * pressure_stiffness * v.carcass_width * 2.0;
+    let tread_stiffness = v.tread_elasticity * tread_area / (v.thickness + v.tread_depth).max(1e-9);
+    if quadratic == 0.0 {
+        return pen * (v.stiffness + tread_stiffness);
+    }
+    let u2 = (linear + tread_stiffness) / quadratic;
+    let v5 = u2 * u2 * 0.25 + tread_stiffness * pen / quadratic;
+    let deflection = -u2 * 0.5 - v5.max(0.0).sqrt();
+    (quadratic * deflection + linear) * deflection
+}
+
 /// The tyre's penetration under `load` (N) at the outer radius `outer` (m): how far the hub sits below the
 /// unloaded radius. The hard-surface solve of [`Vertical`] with a tread term, bisected on the penetration;
 /// the plain spring without one. Always within `[0, outer / 2]`.
@@ -176,30 +216,7 @@ pub fn penetration(load: f64, outer: f64, v: &Vertical) -> f64 {
     if v.tread_elasticity <= 0.0 || v.stiffness <= 0.0 {
         return if v.stiffness > 0.0 { (load / v.stiffness).min(outer * 0.5) } else { 0.0 };
     }
-    // The carcass-alone force at a penetration (NGP's `contact_patch` quadratic branch, in f64).
-    let force_at = |pen: f64| -> f64 {
-        let half = ((2.0 * outer - pen) * pen).max(0.0).sqrt();
-        if half <= 0.0 {
-            return 0.0;
-        }
-        let hub = outer - pen;
-        let tread_area = v.coverage * 2.0 * half * v.carcass_width;
-        let pressure_stiffness = v.pressure_ratio * v.air_pressure;
-        let chord_lever = pen / half * hub;
-        let chord_excess = chord_lever - half;
-        let quad_shape = chord_excess / (pen * pen);
-        let linear_shape = chord_lever - quad_shape * pen * 2.0;
-        let linear = linear_shape * pressure_stiffness * v.carcass_width * 2.0 + v.stiffness;
-        let quadratic = quad_shape * pressure_stiffness * v.carcass_width * 2.0;
-        let tread_stiffness = v.tread_elasticity * tread_area / (v.thickness + v.tread_depth).max(1e-9);
-        if quadratic == 0.0 {
-            return pen * (v.stiffness + tread_stiffness);
-        }
-        let u2 = (linear + tread_stiffness) / quadratic;
-        let v5 = u2 * u2 * 0.25 + tread_stiffness * pen / quadratic;
-        let deflection = -u2 * 0.5 - v5.max(0.0).sqrt();
-        (quadratic * deflection + linear) * deflection
-    };
+    let force_at = |pen: f64| vertical_force(pen, outer, v);
     let (mut lo, mut hi) = (0.0f64, outer * 0.5);
     if force_at(hi) < load {
         return hi;
@@ -370,6 +387,10 @@ impl Tyre for Brush {
 
     fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
         loaded_radius(f64::from(radius), f64::from(load.max(0.0)), &self.compound.vertical) as f32
+    }
+
+    fn vertical_force(&self, deflection: f32, radius: f32) -> f32 {
+        vertical_force(f64::from(deflection), f64::from(radius), &self.compound.vertical) as f32
     }
 
     fn contact(&mut self, x: &Input) -> Force {

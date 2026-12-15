@@ -59,6 +59,11 @@ pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
 /// `hoosier-2023-gravel-rally-tyre-sizing`, `apracing-2019-brake-calipers`); road MacPherson fronts measure about
 /// 40 kg (`beissbarth-1999-in-situ-shock-absorber-test-patent`). No weighed rally upright found: medium.
 pub const UNSPRUNG_MASS: f32 = 45.0;
+/// The tyre's vertical damping as a fraction of critical against the hub's mass at the tyre's secant stiffness
+/// (`c = 2 ζ sqrt(k_t m_u)`): 0.05, so about 190 N s/m on a Golf corner. A textbook quarter car carries 1447 N s/m on
+/// 120 kN/m and 36 kg (ζ 0.35, `salem-2018-quarter-car`, an example, not a measurement); passenger tyres measure
+/// in the low hundredths. The damping only keeps the hub's contact from ringing on a step. Guess (low).
+pub const TYRE_DAMPING_RATIO: f32 = 0.05;
 
 /// Steering-arm length, m, of the straight table (no linkage in the core): it turns rack travel into a road-wheel
 /// angle (`angle = rack / arm`). Where the core states `steering.road_wheel_lock_rad` the arm is the rack's travel
