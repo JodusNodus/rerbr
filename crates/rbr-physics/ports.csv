@@ -561,9 +561,7 @@ addr,module,rust_item
 0x5278d0,physics_core/layout/construct.rs,physics_core::layout::construct::def_new_state
 0x527c60,physics_core/layout/physics_object.rs,physics_core::layout::physics_object::construct_physics
 0x5284f0,physics_core/layout/physics_object.rs,physics_core::layout::physics_object::def_new_physics
-0x528690,physics_core/layout/prof_calls.rs,physics_core::layout::prof_calls::prof_exit
 0x528820,physics_core/layout/prof_calls.rs,physics_core::layout::prof_calls::prof_enter
-0x528880,physics_core/layout/prof_calls.rs,physics_core::layout::prof_calls::prof_chan_enter
 0x528980,tyre/locate.rs,tyre::locate::locate
 0x528b00,physics_core/layout/vectors.rs,physics_core::layout::vectors::vec_add
 0x528c20,physics_core/layout/vectors.rs,physics_core::layout::vectors::mat_mul

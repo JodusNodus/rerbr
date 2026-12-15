@@ -142,7 +142,7 @@ pub fn child_walk(host: &dyn Host, mem: &mut Mem, call_sp: u32, entity: u32, dt:
             crate::step::car_body::step_controls_at(host, mem, entity, dt);
         }
         Kind::Body(Body::Wheel) => {
-            crate::step::wheel::hook_at(host, mem, call_sp, entity, dt.to_bits());
+            crate::step::wheel::hook_at(host, mem, entity, dt.to_bits());
         }
         _ => {
             walk_at(host, mem, call_sp, entity, EntityWalk::Gated(ChildCall::CarHook(dt.to_bits())));

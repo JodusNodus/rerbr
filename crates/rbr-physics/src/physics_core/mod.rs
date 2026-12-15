@@ -17,7 +17,6 @@ pub mod pacing;
 pub mod passenger;
 pub mod passenger_step;
 pub mod pose;
-pub mod prof;
 pub mod signal;
 pub mod step;
 pub mod store;

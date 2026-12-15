@@ -516,6 +516,7 @@ The step's node slots by when it calls them (names ours): S20 `PRE_STEP_SLOT`, S
 `INIT_PASS_SLOT`, S54 `POST_CONTACT_SLOT`, S98 `END_STEP_SLOT`; the solids' S80 `TAKES_PART_SLOT`. The mounted pull
 subtracts the definition's `vecGravity`: its key at `+0x160a0`, the vector at `+0x10` of it, the `+0x160b0` the
 accumulate reads (`CoreStore::gravity_key`). The contact loop's hit counts read `DbgFlags` (`+0x160e0`, bit 0x20000).
+The profiler (`E46ProfChan::Enter`, `ProfExit`, the queue and the samples in `.data`) is write-only state with no consumer: the boot enters the frame sample once (`prof_enter`), the steps run only the profiled bodies (`scope`, eax 0x100).
 
 ## Rigid body
 

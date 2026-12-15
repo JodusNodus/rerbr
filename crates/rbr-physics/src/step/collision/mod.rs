@@ -18,7 +18,7 @@ mod vectors;
 
 pub(crate) use bodies::{
     body_box_direct, body_vf40_at, body_vf_cc_direct, box_cells_direct, cell_word, lookup_twin_at, move_to_cell_at,
-    notify_filtered_at, on_cell_links, register_cell_direct, reset_state_at, unlink_at, BodyCallees, VfCcCorners,
+    notify_filtered_at, on_cell_links, register_cell_direct, reset_state_at, BodyCallees, VfCcCorners,
 };
 pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};

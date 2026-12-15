@@ -48,10 +48,6 @@ impl Car<'_> {
     }
 }
 
-/// `StepEngine`'s snapshot step (`Snap9360`) and its profiler sample (`g_8ef668`) and name ("CCar::Hook").
-pub(super) const STEP_ENGINE_SAMPLE: u32 = 0x8EF668;
-pub(super) const STEP_ENGINE_NAME: u32 = 0x738AF4;
-
 impl FrameWalk for Car<'_> {
     fn walk_vector(&mut self, this: u32, a: Vec3, b: u32) -> Vec3 {
         self.walk(this, a, b)
