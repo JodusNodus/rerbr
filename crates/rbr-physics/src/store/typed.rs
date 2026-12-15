@@ -65,6 +65,9 @@ pub struct Typed {
     /// The car's damage handler object, lifted from the boot image: the damage ports' words by
     /// address live here only.
     pub damage_handler: Option<crate::car_body::layout::DamageHandlerOwn>,
+    /// The car and wheel spans' bytes as the boot left them (the frame record's base, immutable): the frame
+    /// record is these with every typed home's words laid over, never the live image.
+    pub frame_boot: Arc<[u8]>,
 }
 
 /// What the boot's `ngp_init` finishes, for [`Typed::from_boot`]: the car's boot state it updated, the definitions
@@ -119,6 +122,7 @@ impl Typed {
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
+            frame_boot: crate::step::runner::frame_bytes(mem).into(),
         };
         typed.register_boot_link_targets(mem);
         typed.lift_damage_handler(mem, car);
@@ -161,6 +165,7 @@ impl Typed {
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
+            frame_boot: crate::step::runner::frame_bytes(mem).into(),
         };
         typed.register_boot_link_targets(mem);
         typed.lift_damage_handler(mem, car);
@@ -296,11 +301,58 @@ impl Typed {
         owned
     }
 
+    /// The car's store over this state and `mem`: the step's car, its wheels and its solids typed, the rest the image's.
+    pub fn car_view<'a>(&'a self, mem: &'a mut Mem) -> crate::car_body::layout::CarView<'a> {
+        crate::car_body::layout::CarView::new(mem, Some(&self.car.own), Some(&self.car.wheels))
+            .with_defs(Some(&self.defs))
+            .with_core(Some(&self.core))
+            .with_entities(Some(&self.entities))
+            .with_damage(Some(&self.damage_options))
+            .with_time_keeper(self.time_keeper.as_ref())
+            .with_link_targets(Some(&self.link_targets))
+            .with_damage_handler(self.damage_handler.as_ref())
+    }
+
     /// The byte ranges a step must not write, named: the held definitions' and the stage blocks'.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut watched = self.defs.watched();
         watched.extend(self.stage_blocks.watched());
         watched
+    }
+
+    /// The check behind the frame record being [`Typed::frame_boot`] under the typed words (the `poison` feature): no
+    /// step wrote an image word of the car or wheel spans that no typed home holds. `record` is the frame record
+    /// built, `live` the image: a word no home holds is the boot's in the record, so it is the boot's in the image.
+    #[cfg(feature = "poison")]
+    pub fn assert_frame_unwritten(&self, live: &Mem, record: &[u8], car: u32, wheels: &[u32]) {
+        let held: std::collections::HashSet<u32> = self
+            .car
+            .image_words(car)
+            .into_iter()
+            .chain([car].into_iter().chain(wheels.iter().copied()).flat_map(|b| self.entities.image_words_at(b)))
+            .map(|(at, _)| at)
+            .collect();
+        let car_len = crate::step::runner::CAR_BYTES;
+        let spans = [(car, 0)]
+            .into_iter()
+            .chain(wheels.iter().enumerate().map(|(k, &w)| (w, car_len + k * rbr_recording::WHEEL_BYTES)));
+        for (k, (base, at_record)) in spans.enumerate() {
+            let len = if k == 0 { car_len } else { rbr_recording::WHEEL_BYTES };
+            if base == 0 {
+                continue;
+            }
+            for off in (0..len as u32).step_by(4).filter(|off| !held.contains(&(base + off))) {
+                let word = live.u32(base + off);
+                let at = at_record + off as usize;
+                assert_eq!(
+                    record[at..at + 4],
+                    word.to_le_bytes(),
+                    "a step wrote the image word {:#x} ({}) that no typed home holds",
+                    base + off,
+                    crate::step::runner::word_name(at / 4)
+                );
+            }
+        }
     }
 }
 
