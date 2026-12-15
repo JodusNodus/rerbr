@@ -170,7 +170,9 @@ impl HeldFrames<'_> {
     }
 
     fn view(&mut self) -> SolidView<'_> {
-        SolidView::new(self.mem, &self.entities).with_drag_flags(Some(self.drag_flags)).with_collision(Some(self.collision))
+        SolidView::new(self.mem, &self.entities)
+            .with_drag_flags(Some(self.drag_flags))
+            .with_collision(Some(self.collision))
     }
 }
 

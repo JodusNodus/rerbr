@@ -110,7 +110,7 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         scope(&mut nested, |ctx| {
             ctx.host.ran_direct();
             super::detection::penetration_check_at(ctx, stack.loop_void(), physics);
-            let events = layout::step_scratch_events(&ctx.mem, physics);
+            let events = crate::step::physics_core::on_core(ctx, |s| layout::step_scratch_events(&*s, physics));
             crate::step::call_or_trivial(ctx.host, stack.loop_arg(), 0x499e70, telemetry, &[events]);
             layout::seed_penetration_exit(&mut ctx.mem, stack);
         });

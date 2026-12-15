@@ -208,6 +208,6 @@ pub fn seed_body_pass_edi(mem: &mut Mem, stack: StepStack) {
 }
 
 /// The current event-list head passed to `Telem70`, reloaded from the physics scratch after `PenCheck`.
-pub fn step_scratch_events(mem: &Mem, physics: u32) -> u32 {
-    CoreStore::scratch_events(mem, physics)
+pub fn step_scratch_events(store: &impl CoreStore, physics: u32) -> u32 {
+    store.scratch_events(physics)
 }

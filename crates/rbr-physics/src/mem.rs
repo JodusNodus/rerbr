@@ -607,14 +607,6 @@ impl Mem {
         self.pages_for(at, 4 * N)?.words(at)
     }
 
-    /// Writes `N` consecutive words from `at` at once when the pages hold them all; false (nothing written) otherwise.
-    #[inline]
-    #[cfg_attr(feature = "image-survey", track_caller)]
-    fn set_paged_u32s<const N: usize>(&self, at: u32, words: [u32; N]) -> bool {
-        self.guard_write(at, 4 * N);
-        self.pages_for(at, 4 * N).is_some_and(|pages| pages.set_words(at, words))
-    }
-
     #[cfg_attr(feature = "image-survey", track_caller)]
     #[inline]
     pub fn f32(&self, at: u32) -> f32 {
@@ -749,24 +741,15 @@ impl Vec3 {
     #[inline]
     #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
-        let mem = mem.mem();
-        if let Some([x, y, z]) = mem.paged_u32s(at) {
-            return Self { x: f32::from_bits(x), y: f32::from_bits(y), z: f32::from_bits(z) };
-        }
-        Self { x: mem.f32(at), y: mem.f32(at + 4), z: mem.f32(at + 8) }
+        let [x, y, z] = mem.u32s(at).map(f32::from_bits);
+        Self { x, y, z }
     }
 
     /// Stores x, y and z; the word after them is not touched.
     #[inline]
     #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
-        let mem = mem.mem_mut();
-        if mem.set_paged_u32s(at, [self.x, self.y, self.z].map(f32::to_bits)) {
-            return;
-        }
-        mem.set_f32(at, self.x);
-        mem.set_f32(at + 4, self.y);
-        mem.set_f32(at + 8, self.z);
+        mem.set_u32s(at, &[self.x, self.y, self.z].map(f32::to_bits));
     }
 }
 
@@ -774,24 +757,14 @@ impl Vec4 {
     #[inline]
     #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
-        let mem = mem.mem();
-        if let Some([x, y, z, w]) = mem.paged_u32s(at) {
-            return Self { x: f32::from_bits(x), y: f32::from_bits(y), z: f32::from_bits(z), w: f32::from_bits(w) };
-        }
-        Self { x: mem.f32(at), y: mem.f32(at + 4), z: mem.f32(at + 8), w: mem.f32(at + 12) }
+        let [x, y, z, w] = mem.u32s(at).map(f32::from_bits);
+        Self { x, y, z, w }
     }
 
     #[inline]
     #[cfg_attr(feature = "image-survey", track_caller)]
     pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
-        let mem = mem.mem_mut();
-        if mem.set_paged_u32s(at, [self.x, self.y, self.z, self.w].map(f32::to_bits)) {
-            return;
-        }
-        mem.set_f32(at, self.x);
-        mem.set_f32(at + 4, self.y);
-        mem.set_f32(at + 8, self.z);
-        mem.set_f32(at + 12, self.w);
+        mem.set_u32s(at, &[self.x, self.y, self.z, self.w].map(f32::to_bits));
     }
 }
 
