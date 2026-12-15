@@ -48,34 +48,40 @@ impl StateHost for Window<'_> {
 
 /// `CSolid::VfDx` (0x52cfd0) on `this` with `a` entered at `sp`: the back step to fraction `a` of the window.
 pub(crate) fn back_step_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: f32) {
-    let esp = crate::step::enter(host, sp);
-    let frame = crate::step::car_body::Frame::new(host, esp);
-    let mut calls = Window { mem: mem.clone(), host: &frame, this, esp };
-    with_solids(&frame, mem, |s| layout::solid_back_step(s, &mut calls, this, a))
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    let mut calls = Window { mem: mem.clone(), host, this, esp };
+    with_solids(host, mem, |s| layout::solid_back_step(s, &mut calls, this, a))
         .expect("an original callee is unavailable");
 }
 
 /// `CSolid::VfEx` (0x52d110) on `this` with `a` entered at `sp`: the rest of the window (`a` seconds of its time).
 pub(crate) fn advance_rest_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: f32) {
-    let esp = crate::step::enter(host, sp);
-    let frame = crate::step::car_body::Frame::new(host, esp);
-    let mut calls = Window { mem: mem.clone(), host: &frame, this, esp };
-    with_solids(&frame, mem, |s| layout::solid_advance_rest(s, &mut calls, this, a))
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    let mut calls = Window { mem: mem.clone(), host, this, esp };
+    with_solids(host, mem, |s| layout::solid_advance_rest(s, &mut calls, this, a))
         .expect("an original callee is unavailable");
 }
 
 /// `CSolid::E43Vf48` (0x529dc0, slot 18): `CEntity::E43Vf48` on the body, then the window's start. Returns `this + 0x2e0`.
 pub(crate) fn window_start_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
     crate::step::entities::walk_at(
-        &host_frame,
+        host,
         mem,
         esp - 0x10,
         this,
         crate::step::entities::EntityWalk::Gated(crate::entities::tree::ChildCall::Init),
     );
-    with_solids(&host_frame, mem, |s| layout::solid_window_start(s, this));
+    with_solids(host, mem, |s| layout::solid_window_start(s, this));
     this + 0x2e0
 }
 
@@ -86,7 +92,7 @@ pub(crate) fn window_start_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32
 struct Wake<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    frame: u32,
+    scratch: u32,
     eax: u32,
 }
 
@@ -98,13 +104,13 @@ impl core_layout::FilingHost for Wake<'_> {
 
 impl core_layout::RefileHost for Wake<'_> {
     fn parent_refile(&mut self, parent: u32) -> Result<u32, HostUnavailable> {
-        Ok(dispatch::refile(self.host, &mut self.mem, self.frame - 0x10, parent))
+        Ok(dispatch::refile(self.host, &mut self.mem, self.scratch - 0x10, parent))
     }
 }
 
 impl layout::RestHost for Wake<'_> {
     fn start_window(&mut self, mem: &mut Mem, this: u32) -> Result<(), HostUnavailable> {
-        dispatch::init_pass(self.host, mem, self.frame - 0x10, this);
+        dispatch::init_pass(self.host, mem, self.scratch - 0x10, this);
         Ok(())
     }
 
@@ -148,33 +154,37 @@ fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
 /// `CSolid::E43Vf90` (0x52bf30, slot 36): the body's wake (`layout::solid_wake`).
 pub(crate) fn e43vf90_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     check_filing(host, mem, this);
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut wake = Wake { host: &host_frame, mem: mem.clone(), frame: aligned_frame(esp) - 0x64, eax: 0 };
-    with_solids(&host_frame, mem, |s| layout::solid_wake(s, &mut wake, this))
-        .expect("an original callee is unavailable");
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    let mut wake = Wake { host, mem: mem.clone(), scratch: aligned_frame(esp) - 0x64, eax: 0 };
+    with_solids(host, mem, |s| layout::solid_wake(s, &mut wake, this)).expect("an original callee is unavailable");
     wake.eax
 }
 
 /// `CSolid::E43Vf94` (0x52c130, slot 37): the body's sleep (`layout::solid_sleep`).
 pub(crate) fn e43vf94_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     check_filing(host, mem, this);
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut sleep = Wake { host: &host_frame, mem: mem.clone(), frame: aligned_frame(esp) - 0x64, eax: 0 };
-    with_solids(&host_frame, mem, |s| layout::solid_sleep(s, &mut sleep, this))
-        .expect("an original callee is unavailable");
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    let mut sleep = Wake { host, mem: mem.clone(), scratch: aligned_frame(esp) - 0x64, eax: 0 };
+    with_solids(host, mem, |s| layout::solid_sleep(s, &mut sleep, this)).expect("an original callee is unavailable");
     sleep.eax
 }
 
 /// `CSolid::E43Vf158` (0x52c030, slot 86): make a parentless body very soft, refile it, then emit SLEEP.
 pub(crate) fn e43vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
     check_filing(host, mem, this);
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
     let frame = ((esp - 4) & !0xF) - 0x64;
-    let mut soft = Wake { host: &host_frame, mem: mem.clone(), frame, eax: 0 };
-    with_solids(&host_frame, mem, |s| layout::solid_soften(s, &mut soft, this, frame))
+    let mut soft = Wake { host, mem: mem.clone(), scratch: frame, eax: 0 };
+    with_solids(host, mem, |s| layout::solid_soften(s, &mut soft, this, frame))
         .expect("an original callee is unavailable")
 }
 
@@ -203,10 +213,12 @@ pub(crate) fn scratch_reset_after_entity_at(host: &dyn Host, mem: &mut Mem, sp: 
         SCRATCH_RESET,
         "the scratch's slot 1 is not E47SolidScratch::Vf04"
     );
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut entity = EntityVf54 { host: &host_frame, mem: mem.clone(), this, sp: esp - 8 };
-    with_solids(&host_frame, mem, |s| layout::scratch_reset_after_entity(s, this, &mut entity))
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    let mut entity = EntityVf54 { host, mem: mem.clone(), this, sp: esp - 8 };
+    with_solids(host, mem, |s| layout::scratch_reset_after_entity(s, this, &mut entity))
         .expect("an original callee is unavailable");
     this + 0x280 + 0x120
 }

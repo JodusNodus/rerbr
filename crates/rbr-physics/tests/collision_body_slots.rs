@@ -1,21 +1,18 @@
 //! CBody::VfD8 (0x4e3070) against a scripted host: the calls' order and arguments, the hit path (compose, event, sample,
 //! append) and the miss path.
 
+use rbr_physics::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use rbr_physics::collision::layout::body_slots::{
     self, BoxEdgeHitCalls, BoxEdgeHitFrame, EdgeHitsCalls, EdgeHitsFrame, GridHitCalls,
 };
+use rbr_physics::math::vec::Vec4;
 
-const FRAME: EdgeHitsFrame = EdgeHitsFrame {
-    a: 0x100,
-    b: 0x104,
-    ray_a: 0x200,
-    ray_b: 0x300,
-    payload: 0x400,
-    sub_block: 0x420,
-    aux: 0x440,
-    desc: 0x450,
-    twin: 0x460,
-};
+/// The two operands: one grid in two nodes, which tell them apart.
+fn operands(grid: &GridCopy) -> [FramedGrid<'_>; 2] {
+    [FramedGrid { grid, node: 0x100 }, FramedGrid { grid, node: 0x104 }]
+}
+
+const FRAME: EdgeHitsFrame = EdgeHitsFrame { payload: 0x400, sub_block: 0x420, aux: 0x440 };
 
 /// Logs every call; the scripted answers are a grid of `count` edges, the pairs that hit (`hits`), and whether an
 /// event can be allocated.
@@ -28,12 +25,19 @@ struct Script {
 }
 
 impl EdgeHitsCalls for Script {
-    fn ray_seeds(&mut self, ray: u32) {
-        self.log.push(format!("seeds {ray:#x}"));
+    fn seeded(&mut self) {
+        self.log.push("seeds".to_string());
     }
 
-    fn fetch_y(&mut self, matrix: u32, out: u32, worker: u32) {
-        self.log.push(format!("fetch_y {matrix:#x} {out:#x} {worker:#x}"));
+    fn fetch_grid(&mut self, matrix: FramedGrid<'_>, worker: u32) -> GridCopy {
+        let matrix = matrix.node;
+        self.log.push(format!("fetch_grid {matrix:#x} {worker:#x}"));
+        // Vertex `k` of the grid fetched through `matrix` is (matrix, k).
+        let mut grid = GridCopy::empty();
+        for (k, point) in grid.points.iter_mut().enumerate() {
+            *point = Vec4 { x: matrix as f32, y: k as f32, z: 0.0, w: 0.0 };
+        }
+        grid
     }
 
     fn other_second_transform(&mut self) -> u32 {
@@ -51,10 +55,6 @@ impl EdgeHitsCalls for Script {
         0x3
     }
 
-    fn combine(&mut self, out: u32, src: u32, worker: u32) {
-        self.log.push(format!("combine {out:#x} {src:#x} {worker:#x}"));
-    }
-
     fn sub_block_init(&mut self, block: u32) {
         self.log.push(format!("sub_block {block:#x}"));
     }
@@ -63,10 +63,11 @@ impl EdgeHitsCalls for Script {
         self.count
     }
 
-    fn grid_hit(&mut self, twin: u32, desc: u32, payload: u32) -> bool {
+    fn grid_hit(&mut self, twin: ContactEnd, desc: ContactEnd, payload: u32) -> bool {
         let edge = self.edge;
         self.edge += 1;
-        self.log.push(format!("grid_hit {twin:#x} {desc:#x} {payload:#x}"));
+        let end = |e: ContactEnd| format!("({}, {}) @{:#x}", e.point.x, e.point.y, e.node);
+        self.log.push(format!("grid_hit {} {} {payload:#x}", end(twin), end(desc)));
         self.hits.contains(&edge)
     }
 
@@ -96,8 +97,8 @@ impl EdgeHitsCalls for Script {
         self.log.push(format!("append {event:#x}"));
     }
 
-    fn ray_clear(&mut self, ray: u32) {
-        self.log.push(format!("clear {ray:#x}"));
+    fn cleared(&mut self) {
+        self.log.push("clear".to_string());
     }
 }
 
@@ -108,48 +109,34 @@ fn script(count: u32, hits: &[u32], allocate: bool) -> Script {
 #[test]
 fn vf_d8_without_edges_seeds_fetches_and_clears() {
     let mut calls = script(0, &[], true);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 0);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 0);
     assert_eq!(
         calls.log,
         [
-            "seeds 0x200",
-            "seeds 0x300",
+            "seeds",
+            "seeds",
             "vf34",
-            "fetch_y 0x100 0x200 0x34",
+            "fetch_grid 0x100 0x34",
             "vf30",
-            "fetch_y 0x104 0x300 0x30",
+            "fetch_grid 0x104 0x30",
             "sub_block 0x420",
-            "clear 0x300",
-            "clear 0x200",
+            "clear",
+            "clear",
         ]
     );
 }
 
 /// The calls before the edge loop, and the clears after it.
-const HEAD: [&str; 7] = [
-    "seeds 0x200",
-    "seeds 0x300",
-    "vf34",
-    "fetch_y 0x100 0x200 0x34",
-    "vf30",
-    "fetch_y 0x104 0x300 0x30",
-    "sub_block 0x420",
-];
-const TAIL: [&str; 2] = ["clear 0x300", "clear 0x200"];
+const HEAD: [&str; 7] =
+    ["seeds", "seeds", "vf34", "fetch_grid 0x100 0x34", "vf30", "fetch_grid 0x104 0x30", "sub_block 0x420"];
+const TAIL: [&str; 2] = ["clear", "clear"];
 
-/// One edge's calls before the other body's test: the descriptors (`desc` from ray b's edge record, `twin` from ray
-/// a's) and the test itself.
-fn edge(offset: u32) -> Vec<String> {
-    let b = 0x300 + offset;
-    let a = 0x200 + offset;
-    [
-        "vf30".to_string(),
-        format!("combine 0x450 {b:#x} 0x30"),
-        "vf34".to_string(),
-        format!("combine 0x460 {a:#x} 0x34"),
-        "grid_hit 0x460 0x450 0x400".to_string(),
-    ]
-    .into()
+/// One edge's calls before the other body's test: the ends (`desc` from ray b's vertex, `twin` from ray a's, each with
+/// the other body's matrix) and the test itself.
+fn edge(index: u32) -> Vec<String> {
+    ["vf30".to_string(), "vf34".to_string(), format!("grid_hit (256, {index}) @0x34 (260, {index}) @0x30 0x400")].into()
 }
 
 fn lines(parts: &[&[&str]]) -> Vec<String> {
@@ -159,10 +146,12 @@ fn lines(parts: &[&[&str]]) -> Vec<String> {
 #[test]
 fn vf_d8_records_a_hit_with_its_event_and_returns_one() {
     let mut calls = script(2, &[1], true);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 1);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 1);
     let mut expected = lines(&[&HEAD]);
-    expected.extend(edge(0x40));
-    expected.extend(edge(0x50));
+    expected.extend(edge(0));
+    expected.extend(edge(1));
     expected.extend(lines(&[
         &[
             "this_transform",
@@ -180,9 +169,11 @@ fn vf_d8_records_a_hit_with_its_event_and_returns_one() {
 #[test]
 fn vf_d8_without_an_event_appends_null_and_returns_one() {
     let mut calls = script(1, &[0], false);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 1);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 1);
     let mut expected = lines(&[&HEAD]);
-    expected.extend(edge(0x40));
+    expected.extend(edge(0));
     expected.extend(lines(&[
         &["this_transform", "compose 0x440 0x400 0x3", "alloc", "sample_b 0 0x0", "append 0x0"],
         &TAIL,
@@ -193,10 +184,12 @@ fn vf_d8_without_an_event_appends_null_and_returns_one() {
 #[test]
 fn vf_d8_misses_every_pair_and_returns_zero() {
     let mut calls = script(2, &[], true);
-    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME), 0);
+    let grid = GridCopy::empty();
+    let [a, b] = operands(&grid);
+    assert_eq!(body_slots::record_edge_hits(&mut calls, &FRAME, a, b), 0);
     let mut expected = lines(&[&HEAD]);
-    expected.extend(edge(0x40));
-    expected.extend(edge(0x50));
+    expected.extend(edge(0));
+    expected.extend(edge(1));
     expected.extend(lines(&[&TAIL]));
     assert_eq!(calls.log, expected);
 }
@@ -258,12 +251,13 @@ impl BoxEdgeHitCalls for F4Script {
         0x600
     }
 
-    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) {
+    fn fetch_x(&mut self, matrix: u32, out: u32, t: u32) -> Vec4 {
         self.log.push(format!("fetch_x {matrix:#x} {out:#x} {t:#x}"));
+        Vec4 { x: out as f32, ..Vec4::default() }
     }
 
-    fn edge_edge(&mut self, from: u32, to: u32, hit: u32, t: u32, normal: u32, material: u32) -> bool {
-        self.log.push(format!("edge_edge {from:#x} {to:#x} {hit:#x} {t:#x} {normal:#x} {material:#x}"));
+    fn edge_edge(&mut self, from: Vec4, to: Vec4, hit: u32, t: u32, normal: u32, material: u32) -> bool {
+        self.log.push(format!("edge_edge {} {} {hit:#x} {t:#x} {normal:#x} {material:#x}", from.x, to.x));
         self.hit
     }
 
@@ -304,7 +298,7 @@ fn vf_f4_fetches_both_boxes_then_composes_on_a_hit() {
             "fetch_x 0x100 0x200 0x500",
             "vf30",
             "fetch_x 0x104 0x210 0x600",
-            "edge_edge 0x200 0x210 0x108 0x10c 0x110 0x118",
+            "edge_edge 512 528 0x108 0x10c 0x110 0x118",
             "store_hit 0x114 0x118 0x11c",
             "vf30",
             "compose 0x600 0x108 0x108",

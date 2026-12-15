@@ -109,8 +109,12 @@ impl StepStack {
         self.below(0x3c)
     }
 
-    /// The SEH state at entry: clear.
+    /// The SEH state at entry: clear. The frame's words are stack scratch by construction (the deepest
+    /// slot is `below(0x54)`, the argument slot at `entry + 4`), registered as such for the survey
+    /// summary so its reads and writes classify as scratch, not persistent state.
     pub(crate) fn enter(self, store: &mut impl Raw) {
+        #[cfg(feature = "image-survey")]
+        store.mem_mut().survey_scratch(std::slice::from_ref(&(self.below(0x54)..self.entry + 8)));
         store.set_u32(self.exception_state(), 0);
     }
 

@@ -25,6 +25,13 @@ pub enum Cell {
 }
 
 pub trait CarStore: SolidWords {
+    /// The physics definition keeper's word at `off` from the held def blocks, where the store
+    /// captured the keeper block; `None` reads the image's.
+    fn keeper_word(&self, off: u32) -> Option<u32>;
+    /// The physics definition keeper's address (the world's +0x24 word).
+    fn physics_keeper(&self) -> u32;
+    /// The time keeper's address (the physics object's held +0x40 word).
+    fn timer_keeper(&self) -> u32;
     /// The value cell `cell` of the car.
     fn cell(&self, car: u32, cell: Cell) -> Real;
     /// Stores the value cell `cell` (its dirty flag and value).
@@ -110,6 +117,8 @@ pub trait CarStore: SolidWords {
     /// The world settings' flag word: debug and option bits (the graphs, the keeper branch of the publish step, the
     /// damage handler's material name).
     fn settings_flags(&self) -> u32;
+    /// The world manager's flag word (`+0x160cc`, the physics definition's, held while the step holds the definitions).
+    fn manager_flags(&self) -> u32;
     /// The mounted body in slot `i` of the car's four, or 0.
     fn mounted_body(&self, car: u32, i: u32) -> u32;
     /// The brake-wall penetration, m: the wall drag acts only while it is above 0.
@@ -142,7 +151,6 @@ pub trait CarStore: SolidWords {
     /// The timer gap's arguments: the keeper (the object the call is on) and the address of the timer's double.
     fn timer_gap_args(&self) -> (u32, u32);
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff;
-    fn load_f64(&self, at: u32) -> f64;
     /// Word `k` of the hinged body's damage triple (the hinged bodies are the car's doors: the damage handler clears
     /// the triple's words as they fail).
     fn hinged_state_word(&self, hinged: u32, k: u32) -> u32;

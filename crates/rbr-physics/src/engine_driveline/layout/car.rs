@@ -9,14 +9,15 @@ use crate::engine_driveline::drive_step::DriveStepHost;
 use crate::engine_driveline::drive_worker::{self, FreeWheelHost, GearHost, MatInverseHost, MatVecHost};
 use crate::engine_driveline::engine_output::{self as ngp_engine, EngineDamage, TorqueIn};
 use crate::engine_driveline::layout::{
-    self, curve_input_at, wheel_at, with_worker, BrakeBlock, CurveInput, CurveRow, CurveState, CurveTables,
-    DriveObjects, DriveView, EngineObjects, EngineOwn, EngineState, EngineTuning, EngineView,
+    self, wheel_at, with_worker, BrakeBlock, CurveRow, CurveState, CurveTables, DriveView, EngineObjects, EngineOwn,
+    EngineState, EngineTuning, EngineView,
 };
 use crate::engine_driveline::{axle, diff, drive, drive_curve, engine, mat4, starter};
 use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
+use crate::store::defs::DefBlocks;
 use crate::store::typed::Typed;
-use crate::store::{Raw, Value};
+use crate::store::Raw;
 use crate::vcu::car as vcu_car;
 
 thread_local! {
@@ -40,13 +41,19 @@ fn scaled_pedal(wheel: u32, pedal: f32) -> f32 {
 /// Runs `run` on the held engine at `engine`. Panics if `engine` is not the car's.
 pub fn on_engine<T>(typed: &Typed, mem: &mut Mem, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {
     assert!(typed.car.engine.is(engine), "the engine at {engine:#x} is not the car's");
-    run(&mut typed.car.engine.view(mem).with_defs(Some(&typed.defs)))
+    run(&mut typed
+        .car
+        .engine
+        .view(mem)
+        .with_defs(Some(&typed.defs))
+        .with_damage(Some(&typed.damage_options))
+        .with_damage_handler(typed.damage_handler.as_ref()))
 }
 
 /// Runs `run` on the held drive at `drive`. Panics if `drive` is not the car's.
 pub fn on_drive<T>(typed: &Typed, mem: &mut Mem, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
     assert!(typed.car.drive.is(drive), "the drive at {drive:#x} is not the car's");
-    run(&mut typed.car.drive.view(mem).with_defs(Some(&typed.defs)))
+    run(&mut typed.car.drive.view(mem, &typed.damage_options).with_defs(Some(&typed.defs)))
 }
 
 /// Whether `drive` is the drive a step holds.
@@ -56,12 +63,10 @@ pub fn is_held(typed: &Typed, drive: u32) -> bool {
 
 /// The car the drive at `drive`'s state names (`+0x580`): the held drive's typed word where it is the car's, else
 /// the image's.
-pub fn drive_car(typed: &Typed, mem: &Mem, drive: u32) -> u32 {
-    if typed.car.drive.is(drive) {
-        typed.car.drive.car()
-    } else {
-        mem.u32(DriveObjects::at(mem, drive).state + 0x580)
-    }
+/// The car of the car's own drive (the only drive a step's calls reach).
+pub fn drive_car(typed: &Typed, drive: u32) -> u32 {
+    assert!(typed.car.drive.is(drive), "drive_car on a drive that is not the car's");
+    typed.car.drive.car()
 }
 
 /// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes.
@@ -88,10 +93,10 @@ pub fn reset_drive_part(typed: &Typed, mem: &mut Mem, drive: u32) {
 }
 
 /// `E39_Worker4060` on the curve state `state`, the block `c` and the def `n` (read on `mem`).
-pub fn row_value_of(mem: &Mem, state: &mut CurveState, dt: f32, c: u32, n: u32, s: f32) -> f64 {
-    let row = CurveRow::load(mem, layout::curve_row_at(n, BrakeBlock::row_index(mem, c)));
-    let tables = CurveTables::load(mem, n);
-    let block_gain = BrakeBlock::gain(mem, c);
+pub fn row_value_of(defs: &DefBlocks, state: &mut CurveState, dt: f32, c: u32, n: u32, s: f32) -> f64 {
+    let row = CurveRow::load(defs, layout::curve_row_at(n, BrakeBlock::row_index(defs, c)));
+    let tables = CurveTables::load(defs, n);
+    let block_gain = BrakeBlock::gain(defs, c);
     drive_curve::row_value(dt, &row, state, &tables, block_gain, s)
 }
 
@@ -108,9 +113,8 @@ pub fn engine_running(typed: &Typed, mem: &mut Mem, engine: u32) -> bool {
 
 /// `0x100456c0`'s work, timed by simulation time (the hold kept at NGP's stamp) or by the wall clock set for the step.
 pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
-    const STARTER_HELD: u32 = 0x1017_6718;
-    let held_at = ngp::at(STARTER_HELD).expect("hooked only with NGP");
-    let kept = u64::from(mem.u32(held_at)) | u64::from(mem.u32(held_at + 4)) << 32;
+    ngp::at(0x1017_6718).expect("hooked only with NGP");
+    let kept = typed.ngp_engine.borrow().starter_held;
     let band = typed.defs.ngp().idle_band;
     let (v, kept) = on_drive(typed, mem, drive, |d| {
         with_worker(d, |w| {
@@ -126,29 +130,27 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
             (starter::starter(w, dt, band, held), kept)
         })
     });
-    mem.set_u32(held_at, kept as u32);
-    mem.set_u32(held_at + 4, (kept >> 32) as u32);
+    typed.ngp_engine.borrow_mut().starter_held = kept;
     v
 }
 
 /// `0x10046880`'s work; `Err` (before any writes) without NGP's settings or for a state that isn't a wheel's.
 pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> Result<f32, &'static str> {
-    let [a1, c, n, x, dt] = args;
+    let defs = &*typed.defs.blocks;
+    let [a1, c, n, _x, dt] = args;
     let state = typed.car.drive.image.objects().state;
-    let car = drive_car(typed, mem, drive);
+    let car = drive_car(typed, drive);
     let u = a1.wrapping_sub(state).wrapping_sub(0x48) / 200;
     if u > 3 || wheel_at(state, u) != a1 {
         return Err("the curve state is not a wheel's");
     }
-    let settings = mem.u32(mem.u32(ngp::at(ngp::SETTINGS).expect("hooked only with NGP")));
-    if settings == 0 {
-        return Err("NGP's settings object is not made yet");
-    }
+    let settings = typed.defs.ngp().settings.ok_or("NGP's settings object is not made yet")?;
     let front = u < 2;
     let handbrake = vcu_car::unit_of(typed, car).scratch.pedals.handbrake;
-    let rear_split =
-        diff::diff_types(mem.u32(n + 0x640))[0] == 3 && !front && mem.f32(typed.car.vcu.image.def + 0x198) >= handbrake;
-    let block = BrakeBlock::load(mem, c);
+    let rear_split = diff::diff_types(defs.word(n + 0x640))[0] == 3
+        && !front
+        && defs.float(typed.car.vcu.image.def + 0x198) >= handbrake;
+    let block = BrakeBlock::load(defs, c);
     let brake = Brake {
         ratio: block.ratio,
         piston_area: block.piston_area,
@@ -158,25 +160,21 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         heat_absorption: block.heat_absorption,
         specific_heat: block.specific_heat,
         mass: block.mass,
-        convection_factor: mem.f32(c + 0x4c),
-        layer_mass_share: mem.f32(c + 0x5c),
-        vent_area: mem.f32(c + 0xac),
+        convection_factor: defs.float(c + 0x4c),
+        layer_mass_share: defs.float(c + 0x5c),
+        vent_area: defs.float(c + 0xac),
     };
     let handbrake_factor = typed.defs.ngp().handbrake_factor;
-    let released = front && mem.u32(typed.car.drive.image.objects().damage + 0x80) == 0;
-    let speed_fade = mem.f32(settings + if front { 0xfe8 } else { 0x1168 });
-    let car_speed = typed
-        .car
-        .own
-        .read(car, car_slot::forward_speed)
-        .unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at));
-    let air_temperature = ngp::data_f32(mem, 0x1017_1adc);
-    let own_input = x == curve_input_at(drive);
-    let image_input = (!own_input).then(|| CurveInput::load(mem, x));
+    let damage = typed.car.drive.image.objects().damage;
+    let speed_fade = settings.speed_fade[usize::from(!front)];
+    let car_speed =
+        typed.car.own.read(car, car_slot::forward_speed).expect("the own car's forward speed slot is typed");
+    let air_temperature = typed.air.atmosphere().temperature;
     let dt_f = f32::from_bits(dt);
     let o = on_drive(typed, mem, drive, |d| {
         let wheel = d.curve_state(u);
-        let input = image_input.unwrap_or_else(|| d.curve_input());
+        let input = d.curve_input();
+        let released = front && d.u32(damage + 0x80) == 0;
         let i = BrakeIn {
             brake,
             wheel_speed: wheel.slope,
@@ -195,7 +193,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         };
         let o = brake_step(&i, |force| {
             let mut wheel = d.curve_state(u);
-            let v = row_value_of(d.mem(), &mut wheel, force, c, n, dt_f);
+            let v = row_value_of(defs, &mut wheel, force, c, n, dt_f);
             d.store_curve_state(u, &wheel);
             v as f32
         });
@@ -205,16 +203,12 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         d.store_curve_state(u, &wheel);
         o
     });
-    let row = ngp::at(0x1017_662c).unwrap() + 0x3c * u;
-    for (k, v) in o.telemetry.into_iter().enumerate() {
-        mem.set_f32(row + 4 * k as u32, v);
-    }
+    // The telemetry row (0x1017662c + 0x3c*wheel) has no reader; the brake step's values stay unrecorded.
     if let Some(t) = o.transfer {
         if u >= 2 {
             on_drive(typed, mem, drive, |d| d.store_latch_bound(u - 2, d.latch_bound(u - 2) + t));
         } else {
-            let slot = state + 200 * u - 0x98;
-            mem.set_f32(slot, mem.f32(slot) + t);
+            on_drive(typed, mem, drive, |d| d.add_transfer(u, t));
         }
     }
     Ok(o.torque)
@@ -251,10 +245,10 @@ pub struct ModelEngineIn {
     pub engine_temperature: f32,
 }
 
-/// `CDrive::Step1E0` on the held drive at `drive`: the drive's step, with the gear change's payload at `payload_at`.
-pub fn step_drive<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32, payload_at: u32) {
+/// `CDrive::Step1E0` on the held drive at `drive`: the drive's step, with its nested calls placed at `esp` (the gear change's payload is a value).
+pub fn step_drive<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32, esp: u32) {
     env.ran_direct();
-    let mut calls = Step1Calls { typed, mem: mem.clone(), env, this: drive, payload_at };
+    let mut calls = Step1Calls { typed, mem: mem.clone(), env, this: drive, esp };
     let scale = typed.defs.ngp().drive_scale;
     on_drive(typed, mem, drive, |d| layout::step_drive(&mut calls, d, dt, scale));
 }
@@ -264,7 +258,7 @@ struct Step1Calls<'a, E> {
     mem: Mem,
     env: &'a mut E,
     this: u32,
-    payload_at: u32,
+    esp: u32,
 }
 
 /// `E39_MatVec` on values: the four columns of `m` (16 bytes each as stored) times `v`, lane by lane in the
@@ -310,9 +304,8 @@ impl<E: DriveStepEnv> GearHost for Step1Calls<'_, E> {
 impl<E: DriveStepEnv> DriveStepHost for Step1Calls<'_, E> {
     fn car_forwarder(&mut self, car: u32, dt: f32, speed: f32) -> f64 {
         let engine = crate::car_body::layout::engine_at(car);
-        let esp = (self.payload_at - 0x1000) & !0xf;
-        let torque =
-            engine_wrapper(self.typed, &mut self.mem, self.env, engine, esp, dt, speed).expect("NGP engine wrapper");
+        let torque = engine_wrapper(self.typed, &mut self.mem, self.env, engine, self.esp, dt, speed)
+            .expect("NGP engine wrapper");
         self.env.ran_direct();
         torque
     }
@@ -332,29 +325,35 @@ impl<E: DriveStepEnv> DriveStepHost for Step1Calls<'_, E> {
 }
 
 fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32) {
+    let defs = &*typed.defs.blocks;
     let objects = typed.car.drive.image.objects();
     let (def, obj) = (objects.def, objects.damage);
-    let word = mem.u32(def + 0x640);
+    let word = defs.word(def + 0x640);
     let kind = diff::drive_type(word);
-    let settings = mem.u32(mem.u32(ngp::at(ngp::SETTINGS).expect("hooked only with NGP")));
-    assert_ne!(settings, 0, "NGP's settings object is not made yet");
+    let settings = typed.defs.ngp().settings.expect("NGP's settings object is made");
     assert!(
-        !(4..8).contains(&kind) || (0..4).all(|k| mem.u32(def + 0x158 + 0xf0 * k) <= 3),
+        !(4..8).contains(&kind) || (0..4).all(|k| defs.word(def + 0x158 + 0xf0 * k) <= 3),
         "a wheel's pack index is past the axles"
     );
-    assert!(!matches!(kind, 4 | 5) || axle_fits(mem, def, kind - 3), "the axle's blocks or packs are out of range");
+    assert!(!matches!(kind, 4 | 5) || axle_fits(defs, def, kind - 3), "the axle's blocks or packs are out of range");
     env.ran_direct();
     env.apply_downforce(mem, drive);
-    let loss = env.loss(kind, mem.u32(settings + 0xe88));
+    let loss = env.loss(kind, settings.loss);
     let tuning = (4..8).contains(&kind).then(|| {
-        let car = drive_car(typed, mem, drive);
+        let car = drive_car(typed, drive);
         let locks = typed.car.vcu.image.def;
         diff::DiffTuning {
-            locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| mem.f32(locks + o))),
+            locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| defs.float(locks + o))),
             handbrake: vcu_car::unit_of(typed, car).scratch.pedals.handbrake,
-            handbrake_release: mem.f32(locks + 0x198),
-            max_torque: [0, 1, 2].map(|g| mem.f32(def + 0x58 + 0x60 * g)),
-            enabled: [4, 0xc, 0x14].map(|o| mem.u32(obj + o)),
+            handbrake_release: defs.float(locks + 0x198),
+            max_torque: [0, 1, 2].map(|g| defs.float(def + 0x58 + 0x60 * g)),
+            enabled: [4, 0xc, 0x14].map(|o| {
+                typed
+                    .damage_options
+                    .borrow()
+                    .word(obj + o)
+                    .unwrap_or_else(|| panic!("the drive damage block at {obj:#x} holds no enable at +{o:#x}"))
+            }),
             split: typed.defs.ngp().split,
             viscous_gain: typed.defs.ngp().viscous_gain,
         }
@@ -381,10 +380,10 @@ fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, dri
     on_drive(typed, mem, drive, |d| with_worker(d, |w| drive_worker::wheel_worker(w, &mut wheel_host, dt, split)));
 }
 
-fn axle_fits(m: &Mem, def: u32, g: u32) -> bool {
+fn axle_fits(m: &DefBlocks, def: u32, g: u32) -> bool {
     [0x28, 0x38].into_iter().all(|o| {
-        let k = m.u32(def + 0x60 * g + o);
-        k < 4 && m.u32(def + 0x158 + 0xf0 * k) <= 2
+        let k = m.word(def + 0x60 * g + o);
+        k < 4 && m.word(def + 0x158 + 0xf0 * k) <= 2
     })
 }
 
@@ -412,11 +411,7 @@ impl<E: DriveStepEnv> FreeWheelHost for WheelCalls<'_, E> {
 }
 
 /// NGP's speed ring, idle table, lookup vtable entry and air words.
-const SPEED_RING: u32 = 0x1017_67b0;
-const IDLE_TABLE: u32 = 0x1017_67e8;
 const TABLE_LOOKUP: u32 = 0x1004_a700;
-const AIR_PRESSURE: u32 = 0x1017_1ad8;
-const AIR_TEMPERATURE: u32 = 0x1017_1adc;
 /// `E43PairWalk::MFc00` (0x519c00), the car's slot 12 identity getter.
 const NODE_OF: u32 = 0x519c00;
 
@@ -477,36 +472,49 @@ fn engine_wrapper<E: DriveStepEnv>(
 ) -> Result<f64, &'static str> {
     let car = typed.car.own.at;
     let health_at = typed.car.engine.image.options;
-    let rev_limit = ngp_engine::rev_limit(mem.f32(typed.car.vcu.image.def + 0x188));
-    let was_alive = mem.u32(health_at + 0x74) != 0;
-    let health = ngp_engine::worn_health(mem.f32(health_at + 0x58), speed, rev_limit, dt);
+    let defs = &*typed.defs.blocks;
+    let rev_limit = ngp_engine::rev_limit(defs.float(typed.car.vcu.image.def + 0x188));
+    let was_alive = typed
+        .damage_options
+        .borrow()
+        .word(health_at + 0x74)
+        .unwrap_or_else(|| panic!("the option block at {health_at:#x} holds no alive word"))
+        != 0;
+    let health = {
+        let options = typed.damage_options.borrow();
+        let at = health_at + 0x58;
+        let held =
+            options.float(at).unwrap_or_else(|| panic!("the option block at {health_at:#x} holds no health word"));
+        ngp_engine::worn_health(held, speed, rev_limit, dt)
+    };
     let dies = was_alive && ngp_engine::is_fatal(health);
     let alive = was_alive && !dies;
-    let modes = mem.u32(ngp::at(0x1017_67d4).unwrap());
-    let table = mem.u32(ngp::at(IDLE_TABLE).unwrap());
-    let ring = ngp::at(SPEED_RING).unwrap();
-    if alive && modes & ngp_engine::IDLE_MODEL_MODE != 0 && table != 0 {
-        if mem.u32(mem.u32(table) + 0x14) != ngp::at(TABLE_LOOKUP).unwrap() {
-            return Err("NGP's idle table is of another class");
-        }
-        let Some((.., block_at)) = ring_slot(mem, ring).filter(|_| mem.u32(mem.u32(ring)) == ring) else {
-            return Err("NGP's speed ring would grow its map");
-        };
-        if mem.u32(block_at) == 0 {
-            let block = env.alloc_ring_block();
-            mem.set_u32(block_at, block);
+    let modes = typed.ngp_engine.borrow().modes;
+    if alive && modes & ngp_engine::IDLE_MODEL_MODE != 0 {
+        let mut runtime = typed.ngp_engine.borrow_mut();
+        if runtime.idle.present {
+            if runtime.idle.lookup != ngp::at(TABLE_LOOKUP).unwrap() {
+                return Err("NGP's idle table is of another class");
+            }
+            let Some((.., block)) = runtime.ring.slot().filter(|_| runtime.ring.valid) else {
+                return Err("NGP's speed ring would grow its map");
+            };
+            if !runtime.ring.block_present(block) {
+                env.alloc_ring_block();
+                runtime.ring.note_block(block);
+            }
         }
     }
     if was_alive {
-        mem.set_f32(health_at + 0x58, health);
+        typed.damage_options.borrow_mut().set_float(health_at + 0x58, health);
     }
     if dies {
-        mem.set_u32(health_at + 0x74, 0);
+        typed.damage_options.borrow_mut().set_word(health_at + 0x74, 0);
         env.ran_direct();
         env.engine_fire();
     }
     env.apply_atmosphere(mem, car);
-    let tuning = typed.defs.ngp().engine(mem);
+    let tuning = typed.defs.ngp().engine(typed.air.atmosphere());
     let mut calls = EngineSimCalls { typed, mem: mem.clone(), env, scratch: esp - 0x800, tuning };
     let r_value = on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, engine, dt, speed, &tuning));
     if !alive || !engine_running(typed, mem, engine) {
@@ -527,29 +535,35 @@ fn engine_wrapper<E: DriveStepEnv>(
         shift_idle_scale: torque_cut,
         stage_enabled: turbo,
         modes,
-        has_idle_table: table != 0,
+        has_idle_table: typed.ngp_engine.borrow().idle.present,
         braking: typed.defs.ngp().braking,
         max_torque: typed.defs.ngp().viscous_gain,
         stall_speed: typed.defs.ngp().wrapper_stall_speed,
         idle_band: typed.defs.ngp().idle_band,
-        density: ngp::data_f32(mem, 0x1017_1ae0),
+        density: typed.air.atmosphere().density,
         friction_torque,
-        damage: EngineDamage {
-            parts: [0x8, 0x18, 0x28, 0x38].map(|o| mem.f32(health_at + o)),
-            damage_a: mem.f32(health_at + 0x54),
-            health: mem.f32(health_at + 0x58),
-            condition: mem.f32(health_at + 0x5c),
-            damage_b: mem.f32(health_at + 0x60),
+        damage: {
+            let options = typed.damage_options.borrow();
+            let held = |off: u32| {
+                options
+                    .float(health_at + off)
+                    .unwrap_or_else(|| panic!("the option block at {health_at:#x} holds no word at +{off:#x}"))
+            };
+            EngineDamage {
+                parts: [0x8, 0x18, 0x28, 0x38].map(held),
+                damage_a: held(0x54),
+                health: held(0x58),
+                condition: held(0x5c),
+                damage_b: held(0x60),
+            }
         },
     };
     if env.engine_model_set() {
         let history = i.modes & ngp_engine::IDLE_MODEL_MODE != 0 && i.has_idle_table;
-        let stalled = history && ring_shift(mem, ring, speed, i.stall_speed) && i.stall_speed > speed;
-        let body_speed = typed
-            .car
-            .own
-            .read(car, car_slot::forward_speed)
-            .unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at));
+        let stalled =
+            history && typed.ngp_engine.borrow_mut().ring.shift(speed, i.stall_speed) && i.stall_speed > speed;
+        let body_speed =
+            typed.car.own.read(car, car_slot::forward_speed).expect("the own car's forward speed slot is typed");
         let input = ModelEngineIn {
             dt,
             speed,
@@ -557,8 +571,8 @@ fn engine_wrapper<E: DriveStepEnv>(
             throttle: i.throttle,
             shift_cut: i.shift_cooldown > 0.0,
             damage: ngp_engine::damage_factor(&i.damage),
-            pressure: ngp::data_f32(mem, AIR_PRESSURE),
-            temperature: ngp::data_f32(mem, AIR_TEMPERATURE),
+            pressure: typed.air.atmosphere().pressure,
+            temperature: typed.air.atmosphere().temperature,
             friction: i.friction_torque,
             stalled,
             engine_temperature,
@@ -566,40 +580,12 @@ fn engine_wrapper<E: DriveStepEnv>(
         let v = env.model_torque(mem, car, input).expect("a model is set");
         return Ok(f64::from(v));
     }
-    let [xs, end, ys] = if table != 0 { [8, 0xc, 0x14].map(|o| mem.u32(table + o)) } else { [0; 3] };
-    let n = (end.wrapping_sub(xs) / 8) as usize;
-    let table_mem = mem.clone();
-    let double = move |at: u32| f64::from_bits(u64::from(table_mem.u32(at)) | u64::from(table_mem.u32(at + 4)) << 32);
-    let slot = |base: u32, k: isize| base.wrapping_add((8 * k) as u32);
+    let idle = typed.ngp_engine.borrow().idle.clone();
     let v = ngp_engine::torque(
         &i,
         r_value,
-        || ring_shift(mem, ring, speed, i.stall_speed),
-        |x| ngp_engine::idle_table_lookup(n, |k| double(slot(xs, k)), |k| double(slot(ys, k)), x) as f32,
+        || typed.ngp_engine.borrow_mut().ring.shift(speed, i.stall_speed),
+        |x| ngp_engine::idle_table_lookup(idle.xs.len(), |k| idle.xs[k as usize], |k| idle.ys[k as usize], x) as f32,
     );
     Ok(ngp_engine::output(v))
-}
-
-fn ring_slot(m: &Mem, ring: u32) -> Option<(u32, u32, u32, u32)> {
-    let (map, map_size) = (m.u32(ring + 4), m.u32(ring + 8));
-    let size = m.u32(ring + 0x10).wrapping_sub(1);
-    let off = if size == 0 { 0 } else { m.u32(ring + 0xc).wrapping_add(1) };
-    if off.wrapping_add(size) & 3 == 0 && map_size <= size.wrapping_add(4) >> 2 {
-        return None;
-    }
-    let off = off & map_size.wrapping_mul(4).wrapping_sub(1);
-    let pos = off.wrapping_add(size);
-    Some((off, size, pos & 3, map + 4 * ((pos >> 2) & map_size.wrapping_sub(1))))
-}
-
-fn ring_shift(m: &mut Mem, ring: u32, speed: f32, stall_speed: f32) -> bool {
-    let (off, size, index, block_at) = ring_slot(m, ring).expect("checked before any writes");
-    m.set_f32(m.u32(block_at) + 4 * index, speed);
-    m.set_u32(ring + 0xc, off);
-    m.set_u32(ring + 0x10, size + 1);
-    let (map, map_size) = (m.u32(ring + 4), m.u32(ring + 8));
-    !(off..off.wrapping_add(size + 1)).any(|k| {
-        let block = m.u32(map + 4 * ((k >> 2) & map_size.wrapping_sub(1)));
-        m.f32(block + 4 * (k & 3)) > stall_speed
-    })
 }

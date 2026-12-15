@@ -7,6 +7,7 @@ use super::rows::{RowFrame, RowKind, RowMap};
 use super::store::RigidStore;
 use super::{impulse, response, rows};
 use crate::math::quat::Quat;
+use crate::math::vec::Vec3;
 use crate::rigid_body::layout::Vec4;
 
 /// The body's matrix times the `count` rows at `rows`, stored back in place.
@@ -65,12 +66,12 @@ pub fn solid_inverse_mass(store: &impl RigidStore, this: u32) -> f32 {
     store.inverse_mass(this)
 }
 
-/// `out` = `(point - pos) x w + v`, the velocity of the point at `point` on the body. The first three lanes of each
-/// are read and `out`'s are written (its fourth is not).
-pub fn point_velocity<S: RigidStore>(store: &mut S, this: u32, point: u32, out: u32) {
+/// `(point - pos) x w + v`, the velocity of `point` (a value) on the body: three lanes, as the address form read
+/// and wrote them.
+pub fn point_velocity_at<S: RigidStore>(store: &S, this: u32, point: Vec4) -> crate::math::vec::Vec3 {
     let motion = store.motion(this);
-    let d = store.vec3(point) - motion.position;
-    store.store_vec3(out, d.cross3(motion.angular_velocity) + motion.linear_velocity);
+    let d = point.xyz() - motion.position;
+    d.cross3(motion.angular_velocity) + motion.linear_velocity
 }
 
 /// Whether the body's definition is very soft.
@@ -78,42 +79,40 @@ pub fn def_flag(store: &impl RigidStore, this: u32) -> bool {
     store.def_very_soft(this)
 }
 
-/// `args` are the addresses `a`, `b`, `c` (vectors), `gate` (the int), `e` and `f` (the floats, written back), with the
-/// definition's local inverse inertia diagonal and inverse mass.
-pub fn response_combine_at<S: RigidStore>(store: &mut S, this: u32, [a, b, c, gate, e, f]: [u32; 6]) {
-    let def = store.definition(this);
-    let input = ResponseInput {
-        a: store.row(a),
-        b: store.row(b),
-        c: store.row(c),
-        inverse_inertia: def.local_inverse_inertia,
-        inverse_mass: def.inverse_mass,
-    };
-    let (f_out, e_out) = dot::response_combine(&input, gate, store.f32(f), store.f32(e));
-    store.set_f32(f, f_out);
-    store.set_f32(e, e_out);
-}
-
-/// The response at `point`; the three returned lanes go to `output`.
-pub fn solid_response<S: RigidStore>(
+/// The dot-product response on the vectors `a`, `b`, `c`, with the slip `gate` and the two running floats `acc` (the
+/// original's `e` and `f`, updated in place): their new values, with the definition's local inverse inertia diagonal
+/// and inverse mass.
+pub fn response_combine_at<S: RigidStore>(
     store: &mut S,
     this: u32,
-    point: u32,
-    output: u32,
-    host: &mut impl ResponseHost,
-) -> u32 {
+    [a, b, c]: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+) -> [f32; 2] {
+    let def = store.definition(this);
+    let input = ResponseInput { a, b, c, inverse_inertia: def.local_inverse_inertia, inverse_mass: def.inverse_mass };
+    let (f_out, e_out) = dot::response_combine(&input, gate, acc[1], acc[0]);
+    [e_out, f_out]
+}
+
+/// The response at `point`: the velocity of the body there (the original writes its three lanes to the caller's
+/// output; the fourth is the caller's).
+pub fn solid_response<S: RigidStore>(store: &mut S, this: u32, point: Vec4, host: &mut impl ResponseHost) -> Vec3 {
     let body = store.body(this);
-    let value = response::response(&body, store.row(point), host);
-    store.store_row3(output, value);
-    output
+    response::response(&body, point, host).xyz()
 }
 
 /// Clamps the velocity along `dir` with the impulse limits: the axis and accumulator share one word, and `dir`'s
 /// fourth lane is read as supplied, including any stale stack value.
-pub fn clamp_velocity_along<S: RigidStore>(store: &mut S, this: u32, dir: u32, penetration: f32, mu: f32) -> u32 {
+pub fn clamp_velocity_along<S: RigidStore>(
+    store: &mut S,
+    this: u32,
+    direction: Vec4,
+    penetration: f32,
+    mu: f32,
+) -> u32 {
     let (limit, scale) = store.impulse_limits();
     let accumulator = store.linear_velocity(this);
-    let direction = store.row(dir);
     if let Some(updated) = impulse::contact_impulse(accumulator, direction, penetration, limit, scale, mu) {
         store.store_linear_velocity(this, updated);
     }

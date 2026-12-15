@@ -88,7 +88,7 @@ pub trait RigidStore: Raw {
     fn ring_tail(&self, this: u32) -> u32;
     /// The pair the impulse tail gives the hook: the word the hook takes is the first when the pair's third lane
     /// passes the physics half, else the second.
-    fn hook_pair(&self, pair: u32) -> HookPair;
+    fn hook_pair(&self, materials: [u32; 3]) -> HookPair;
     fn ring_header(&self, ring: u32) -> RingHeader;
     /// Writes the entry at `index`: its three words and the vector at `src`.
     fn store_ring_entry(&mut self, ring: u32, index: u32, words: [u32; 3], src: u32);

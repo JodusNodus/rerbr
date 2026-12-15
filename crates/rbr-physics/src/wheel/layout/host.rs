@@ -2,7 +2,6 @@
 //! them. The host answers with its own memory: the ports, or a record in the tests.
 
 use crate::math::vec::Vec4;
-use crate::ntweak;
 use crate::rigid_body::host::HostUnavailable;
 use crate::wheel::layout::store::WheelStore;
 use crate::wheel::layout::WHEEL_SIZE;
@@ -119,15 +118,9 @@ pub fn blend_ops<S: WheelStore>(mem: &mut S, this: u32, a: u32, b: u32, c: f32, 
 /// One word of `blend_ops`: `a`'s word times `wa`, plus `b`'s times `wb`, each product rounded (the x87 at 24 bits).
 fn blend_word<S: WheelStore>(mem: &mut S, this: u32, a: u32, b: u32, at: u32, wa: f32, wb: f32) {
     let (va, vb) = (mem.f32(a + at), mem.f32(b + at));
-    ntweak::set_dirty(mem.mem_mut(), this + at - 0xC);
-    mem.set_f32(this + at, va * wa + vb * wb);
-}
-
-/// The call `CWheel::Unk96e0` (0x5396e0) makes on its local `CE36SubBlock`.
-pub trait SubBlockInit {
-    /// `CE36SubBlock::Init` (0x4f3e80, thiscall): zeroes the block's three words, which the sector pick then writes in
-    /// full.
-    fn init_sub_block(&mut self, block: u32);
+    // The word's CBase dirty word (at - 0xc, its dirty at +0x8): the block word at `at/4 - 1`, set to 1.
+    mem.set_blend_ops_word(this, at / 4 - 1, 1);
+    mem.set_blend_ops_word(this, at / 4, (va * wa + vb * wb).to_bits());
 }
 
 /// The calls `E51Wheel::M3D030` (0x53d030) makes outside the wheel, one method each. The arguments and results are typed

@@ -3,17 +3,17 @@
 use crate::car_body::body_grid::GridCalls;
 use crate::car_body::probe::{self};
 use crate::car_body::{self as car, layout};
-use crate::entities::layout::{kind_of, Body, Kind};
+use crate::entities::layout::{Body, Kind};
 use crate::math::quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::rigid_body::impulse::ImpulseArgs;
+use crate::step::entities::kind_at;
 
-use super::car_calls::{probe_scratch, Car, CarVf54};
-use super::{on_car_in, Frame};
+use super::car_calls::{probe_scratch, scratch_at, Car, CarVf54};
+use super::on_car_in;
 use crate::car_body::store::CarStore;
 use crate::step::collision::BodyCallees;
-use crate::step::enter;
-use crate::step::entities::Op;
 use crate::step::rigid_body::set_solid_word;
 use crate::step::Host;
 
@@ -28,7 +28,7 @@ struct Collide6000Host<'a> {
 }
 
 impl<'a> Collide6000Host<'a> {
-    fn new(host: &'a dyn Host, mem: &Mem, entry: u32, _car: u32) -> Self {
+    fn new(host: &'a dyn Host, mem: &Mem, entry: u32) -> Self {
         let body = ((entry - 4) & !0xf) - 0x60;
         Collide6000Host { host, mem: mem.clone(), body }
     }
@@ -40,12 +40,13 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     }
 
     fn edge_edge(&mut self, grid: u32, dir: Vec4, origin: Vec4) -> u32 {
-        let (v40, v50) = (self.body + 0x30, self.body + 0x20);
-        dir.store(&mut self.mem, v40);
-        origin.store(&mut self.mem, v50);
-        let args = [v40, v50, self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18];
         self.host.ran_direct();
-        u32::from(crate::step::collision::edge_edge_at(self.host, &mut self.mem, grid, args))
+        let found = crate::step::collision::edge_edge_at(self.host, &mut self.mem, grid, dir, origin.xyz());
+        crate::step::collision::store_edge_hit(
+            &mut self.mem,
+            found,
+            [self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18],
+        )
     }
 
     fn hits_grid(&mut self, car: u32) -> u32 {
@@ -58,98 +59,81 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     }
 }
 
-/// `CCar::Vf128x`'s frame: the composed point at -0x1c; the compose and the probe enter at -0x3c, the solid's
-/// impulse at -0x50.
+/// `CCar::Vf128x`'s frame: the composed point at -0x1c; the compose enters at -0x3c. The probe and the solid's
+/// impulse run on the host below the frame.
 const IMPULSE_POINT_BELOW: u32 = 0x1c;
-const IMPULSE_CALLS_SP_BELOW: u32 = 0x3c;
-const IMPULSE_SOLID_SP_BELOW: u32 = 0x50;
-
 struct Vf128xHost<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    frame: u32,
+    scratch: u32,
 }
 
 impl layout::CarImpulseCalls for Vf128xHost<'_> {
-    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4 {
-        let out = self.frame - IMPULSE_POINT_BELOW;
-        crate::step::entities::op(
-            self.host,
-            self.frame - IMPULSE_CALLS_SP_BELOW,
-            entity,
-            Op::ComposeA { src: a, o2: car, out },
-        );
-        Vec4::load(&self.mem, out)
+    fn compose_frames(&mut self, entity: u32, a: Vec4, car: u32) -> Vec4 {
+        let out = self.scratch - IMPULSE_POINT_BELOW;
+        crate::step::entities::compose_a(self.host, &mut self.mem, entity, a, car, out)
     }
 
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2] {
-        collide6000_at(self.host, &mut self.mem, self.frame - IMPULSE_CALLS_SP_BELOW, car, point)
+        collide6000_at(self.host, &mut self.mem, car, point)
     }
 
-    fn solid_impulse(&mut self, car: u32, args: [u32; 8]) {
-        crate::step::rigid_body::solid_impulse_at(
-            self.host,
-            &mut self.mem,
-            self.frame - IMPULSE_SOLID_SP_BELOW,
-            car,
-            args,
-        );
+    fn solid_impulse(&mut self, car: u32, args: ImpulseArgs) {
+        crate::step::rigid_body::solid_impulse_at(self.host, &mut self.mem, 0, car, args);
     }
 }
 
 /// `CCar::Clear480` (0x4e58f0) on `car` with `tag`: clear matching hinged slots (car+0x480..) through the held slot
 /// ids after the nested SimFD00 decision.
-pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, sp: u32, _car: u32, tag: u32) {
-    let esp = enter(host, sp);
-    let mut scratch = mem.clone();
+pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, _car: u32, tag: u32) {
+    host.ran_direct();
     // The slots as ids; the detach runs on the bodies' addresses, the clear through the held slot ids.
     let typed = host.typed();
     for i in 0..4 {
         let body = typed.entities.hinged_slot(i).map_or(0, |id| typed.entities.address(id));
-        if body == tag && crate::step::entities::sim_fd00_at(host, &mut scratch, esp - 0x10, body) != 0 {
+        if body == tag && crate::step::entities::sim_fd00_at(host, mem, 0, body) != 0 {
             typed.entities.set_hinged_slot(i, None);
         }
     }
 }
 
 fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec4) -> [u32; 2] {
-    let mut calls = Collide6000Host::new(host, mem, esp, car);
+    let mut calls = Collide6000Host::new(host, mem, esp);
     layout::edge_probe(mem, car, dir, &mut calls)
 }
 
-/// `Collide6000` (0x4e6000) on `car` as the host's call at `sp`: the probe on `dir`, the words for `c` and `b`.
-pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, dir: Vec4) -> [u32; 2] {
-    let esp = enter(host, sp);
+/// `Collide6000` (0x4e6000) on `car`: the probe on `dir`, the words for `c` and `b`.
+pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, car: u32, dir: Vec4) -> [u32; 2] {
+    host.ran_direct();
+    let esp = host.call_esp(0);
     collide6000_body(host, mem, esp, car, dir)
 }
 
 /// `CCar::Vf128x` (0x4e6100) on `car` entered at `entry` with eight words: matrix compose, collision probe and solid
-/// impulse dispatch.
-pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: [u32; 8]) {
-    let mut calls = Vf128xHost { host, mem: mem.clone(), frame: entry };
-    layout::car_impulse(mem, car, args, &mut calls);
+/// impulse dispatch. The caller counted the run and its entry esp stages the composed point.
+pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u32, args: ImpulseArgs) {
+    let mut calls = Vf128xHost { host, mem: mem.clone(), scratch: entry };
+    layout::car_impulse(car, args, &mut calls);
 }
 
 pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
 
 /// `CCar::Vf40x` (0x4e7fb0): `CSolid::Vf40` and then slot 17 of `+0xa00`.
-pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
-    assert_eq!(kind_of(mem, car), Kind::Body(Body::Car));
-    let esp = enter(host, sp);
-    let frame = Frame::new(host, esp);
-    crate::step::rigid_body::vf16_helper_at(&frame, mem, car);
+pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
+    assert_eq!(kind_at(host, mem, car), Kind::Body(Body::Car));
+    host.ran_direct();
+    crate::step::rigid_body::vf16_helper_at(host, mem, car);
     // `CCar::CState` inherits the empty `NTweak::CBase::Unk44` hook.
-    frame.ran_direct();
+    host.ran_direct();
     0
 }
 
 /// `CCarBody::Vf40x` (0x4eb960): `CBody::Vf40` (0x4e1120) and then slot 17 of `+0xd0`.
-pub(crate) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) -> u32 {
-    assert_eq!(kind_of(mem, body), Kind::Body(Body::CarBody));
-    let esp = enter(host, sp);
-    let frame = Frame::new(host, esp);
-    crate::step::collision::body_vf40_at(&frame, mem, 0, body);
-    state_vf44x_at(&frame, mem, 0, body + 0xd0)
+pub(crate) fn body_vf40x_at(host: &dyn Host, mem: &mut Mem, body: u32) -> u32 {
+    assert_eq!(kind_at(host, mem, body), Kind::Body(Body::CarBody));
+    host.ran_direct();
+    crate::step::collision::body_vf40_at(host, mem, body);
+    state_vf44x_at(host, mem, body + 0xd0)
 }
 
 /// `E34Quat::ToQuat` (0x4e4d10): `out = ToQuat(matrix)`, the 3x3 matrix at `matrix` into the quaternion at `out`.
@@ -182,43 +166,41 @@ pub(crate) fn vf24x_at(host: &dyn Host, car: u32) -> u32 {
     0
 }
 
-/// Slot 0x90 on a solid-derived body: wake it through `CSolid::E43Vf90`, keeping its nested calls' frame depth.
-pub(super) fn wake_at(host: &dyn Host, mem: &mut Mem, call_sp: u32, body: u32) {
-    match kind_of(mem, body) {
+/// Slot 0x90 on a solid-derived body: wake it through `CSolid::E43Vf90`.
+pub(super) fn wake_at(host: &dyn Host, mem: &mut Mem, body: u32) {
+    match kind_at(host, mem, body) {
         Kind::Body(Body::CarBody) | Kind::World(_) => panic!("slot 0x90 (wake) on a non-solid at {body:#x}"),
         Kind::Body(_) => {
-            crate::step::rigid_body::e43vf90_at(host, mem, call_sp, body);
+            crate::step::rigid_body::e43vf90_at(host, mem, 0, body);
         }
     }
 }
 
 /// `CCar::Vf54x` (0x4e7f90): the E47 scratch reset followed by slot 1 of `m_scratch1690`.
-pub(crate) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = CarVf54 { mem: mem.clone(), host: &host_frame, car };
-    on_car_in(&host_frame, mem, |m| layout::reset_scratch_and_dispatch(&mut calls, m, car))
+pub(crate) fn reset_scratch_and_dispatch_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
+    host.ran_direct();
+    let mut calls = CarVf54 { mem: mem.clone(), host, car };
+    on_car_in(host, mem, |m| layout::reset_scratch_and_dispatch(&mut calls, m, car))
         .unwrap_or_else(|_| unreachable!("the host answers every call"))
 }
 
-/// `MotionProbe` (0x4e7730, thiscall `(out*)`) on `car`, as the host's call at `sp`: the car's integer surface probe, its
+/// `MotionProbe` (0x4e7730, thiscall `(out*)`) on `car`: the car's integer surface probe, its
 /// `out` word stored; returns eax.
-pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32, out: u32) -> u32 {
-    let esp = enter(host, sp);
-    let frame = Frame::new(host, esp);
-    let mut calls = Car { mem: mem.clone(), host: &frame, scratch: probe_scratch(esp) };
-    let outcome = on_car_in(&frame, mem, |m| probe::motion_probe(&mut calls, m, car));
-    mem.set_u32(out, outcome.out());
-    outcome.ret()
+pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, car: u32) -> (u32, u32) {
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = Car { mem: mem.clone(), host, scratch: probe_scratch(esp) };
+    let outcome = on_car_in(host, mem, |m| probe::motion_probe(&mut calls, m, car));
+    (outcome.ret(), outcome.out())
 }
 
 /// `CCarBody::CState::Vf44x` (0x4eb6a0, slot 17): sets the flag, clears the owner's grid over the bounds and copies them
 /// to the state.
-pub(super) fn state_vf44x_at(host: &dyn Host, mem: &mut Mem, sp: u32, state: u32) -> u32 {
-    let esp = enter(host, sp);
-    let host_frame = Frame::new(host, esp);
-    let mut calls = StateCallees { mem: mem.clone(), host: &host_frame };
-    layout::reset_body_grid(&mut calls, mem, state, super::car_calls::scratch_at(esp))
+pub(super) fn state_vf44x_at(host: &dyn Host, mem: &mut Mem, state: u32) -> u32 {
+    host.ran_direct();
+    let esp = host.call_esp(0);
+    let mut calls = StateCallees { mem: mem.clone(), host };
+    layout::reset_body_grid(&mut calls, mem, state, scratch_at(esp))
         .expect("the state has no owner (the original faults)")
 }
 
@@ -279,5 +261,7 @@ pub(crate) fn body_to_world_pair_at(host: &dyn Host, mem: &Mem, car: u32, a: u32
     host.ran_direct();
     let own = crate::step::entities::dispatch::frame_of(host, mem, car);
     let receiver = crate::step::entities::dispatch::frame_of(host, mem, body);
-    crate::step::entities::op(host, 0, receiver, Op::Mb560 { a, b: own, c: b });
+    let row = crate::step::entities::load_row(host, &mut mem.clone(), a);
+    let done = crate::step::entities::mb560(host, &mut mem.clone(), receiver, row, own, b);
+    crate::step::entities::store_row(host, &mut mem.clone(), b, done);
 }

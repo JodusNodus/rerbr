@@ -9,8 +9,7 @@ use crate::rigid_body::host::HostUnavailable;
 use crate::store::Value;
 use crate::wheel::axes::Trig;
 use crate::wheel::layout::{
-    self, CarSlotCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls, SolidCalls, SubBlockInit, WalkCalls,
-    WheelView,
+    self, CarSlotCalls, DefCopyCalls, EmbeddedCalls, HookCalls, Slot, SlotCalls, SolidCalls, WalkCalls, WheelView,
 };
 
 use crate::step::{physics_core, rigid_body, Ctx, Host};
@@ -21,7 +20,6 @@ mod tuning;
 pub(crate) use step::update_strut;
 pub(crate) use tuning::{probe_tuning_mem, step_slip};
 
-use crate::step::entities::Op;
 pub const E43VF5C: u32 = 0x539a90; // CWheel::E43Vf5C: the car's slots 28 and 29, then the clears
 pub const E43VF58: u32 = 0x539a20; // CWheel::E43Vf58 (Hook): the wheel's slot 96, in its profiler scope
 pub const UNK9660: u32 = 0x539660; // CWheel::Unk9660: the phase pick of this+0x5ac, written to the caller's p
@@ -38,16 +36,16 @@ pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp,
 
 /// Dispatch a wheel vtable call directly when `target` is one of the seven wheel methods (`E43Vf20`, `Vf28`, `E43Vf58`,
 /// `E43Vf5C`, `E43Vf6C`, `M3B5B0`, `M3DD30`), returning `Some(eax)`. Returns `None` for any other target.
-pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, wheel: u32, args: &[u32]) -> Option<u32> {
+pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, wheel: u32, args: &[u32]) -> Option<u32> {
     match target {
         E43VF5C => Some(forward_to_car_and_clear_at(host, mem, wheel)),
-        E43VF58 => Some(hook_at(host, mem, sp, wheel, args[0])),
+        E43VF58 => Some(hook_at(host, mem, wheel, args[0])),
         M3B5B0 => Some(refresh_solid_at(host, mem, wheel)),
         M3DD30 => {
-            step::wheel_step_at(host, mem, sp, wheel, f32::from_bits(args[0]));
+            step::wheel_step_at(host, mem, wheel, f32::from_bits(args[0]));
             Some(0)
         }
-        VF28 => Some(step::finish_at(host, mem, sp, wheel)),
+        VF28 => Some(step::finish_at(host, mem, wheel)),
         E43VF20 => {
             clear_and_forward_at(host, mem, wheel, args[0]);
             Some(0)
@@ -68,7 +66,8 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
     let mut view = WheelView::new(mem, Some(&t.car.wheels))
         .with_car(Some(&t.car.own))
         .with_defs(Some(&t.defs))
-        .with_entities(Some(&t.entities));
+        .with_entities(Some(&t.entities))
+        .with_damage_handler(t.damage_handler.as_ref());
     run(&mut view)
 }
 
@@ -211,19 +210,6 @@ pub(crate) fn copy_cf30(host: &dyn Host, mem: &mut Mem, wheel: u32, a: u32, b: u
     layout::apply_setup(&mut calls, &mut libm, mem, wheel, a, b, c);
 }
 
-/// `CE36SubBlock::Init` (0x4f3e80, thiscall) as the original calls it from `Unk96e0`, and from the probe's direct
-/// call of it: the init on an owned image clone, which shares the runner's bytes.
-pub(crate) struct Init<'a> {
-    pub(crate) host: &'a dyn Host,
-    pub(crate) mem: Mem,
-}
-
-impl SubBlockInit for Init<'_> {
-    fn init_sub_block(&mut self, block: u32) {
-        crate::step::car_body::init_sub_block(self.host, &mut self.mem, block);
-    }
-}
-
 /// `M3B5B0`'s scratch: below the return address, as the rigid-body bindings use it for `E46Mat::Mul`'s operands.
 const SCRATCH_BELOW_ESP: u32 = 0x800;
 
@@ -282,16 +268,12 @@ impl SlotCalls for Slots<'_> {
     }
 }
 
-/// The hook's profiler sample (`g_hookChannel`) and its name ("CWheel::Hook").
-const HOOK_SAMPLE: u32 = 0x165f268;
-const HOOK_NAME: u32 = 0x742a54;
-
 /// `CWheel::E43Vf58` (Hook, 0x539a20, vtable slot 22): `layout::hook` in its profiler scope.
-pub(crate) fn hook_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32, p: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
+pub(crate) fn hook_at(host: &dyn Host, mem: &mut Mem, wheel: u32, p: u32) -> u32 {
+    host.ran_direct();
     let mut ctx = Ctx { mem: mem.clone(), host };
-    physics_core::scope(&mut ctx, esp - 0x14, HOOK_SAMPLE, HOOK_NAME, esp - 0x24, |ctx| {
-        let mut calls = Slot96 { mem: ctx.mem.clone(), host: ctx.host, esp };
+    physics_core::scope(&mut ctx, |ctx| {
+        let mut calls = Slot96 { mem: ctx.mem.clone(), host: ctx.host };
         layout::hook(&mut calls, wheel, p);
     })
 }
@@ -300,14 +282,14 @@ pub(crate) fn hook_at(host: &dyn Host, mem: &mut Mem, sp: u32, wheel: u32, p: u3
 struct Slot96<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    esp: u32,
 }
 
 impl HookCalls for Slot96<'_> {
     fn step(&mut self, wheel: u32, p: u32) {
-        use crate::entities::layout::{kind_of, Body, Kind};
-        assert_eq!(kind_of(&self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x180 (wheel step)");
-        step::wheel_step_at(self.host, &mut self.mem, (self.esp - 0x1000) & !0xf, wheel, f32::from_bits(p));
+        use crate::entities::layout::{Body, Kind};
+        use crate::step::entities::kind_at;
+        assert_eq!(kind_at(self.host, &self.mem, wheel), Kind::Body(Body::Wheel), "slot 0x180 (wheel step)");
+        step::wheel_step_at(self.host, &mut self.mem, wheel, f32::from_bits(p));
     }
 }
 
@@ -340,16 +322,9 @@ pub(crate) struct Walk<'a> {
 
 impl WalkCalls for Walk<'_> {
     fn pair_walk(&mut self, walker: u32, a: Option<Vec4>, car: u32) -> Vec4 {
-        let a = match a {
-            Some(v) => {
-                v.store(&mut self.mem, self.scratch);
-                self.scratch
-            }
-            None => 0,
-        };
+        // None carried the row at address 0 (zero words): the zero row.
         let c = self.scratch + 0x10;
-        crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a, b: car, c });
-        Vec4::load(&self.mem, c)
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, a.unwrap_or_default(), car, c)
     }
 }
 

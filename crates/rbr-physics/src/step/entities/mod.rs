@@ -25,7 +25,10 @@ pub(crate) use entity_slots::{
 use frame::{frame_hook_direct, old_frame_hook_direct};
 pub(crate) use hinge::{sim_e4f0_at, sim_efe0, sim_f350_at, sim_fd00_at, step_big_at};
 use hinge::{sim_ead0_at, sim_f950_at};
-pub(crate) use matrices::{fetch_x_direct, op, transform_direct, Op};
+pub(crate) use matrices::{
+    compose_a, compose_b, copy_blocks, fetch_grid, fetch_x, fetch_x_direct, load_row, load_rows, mb560, store_row,
+    store_rows, transform_direct, ROWS_BUF,
+};
 use walks::route_pair_grids_at;
 pub(crate) use walks::{walk_at, EntityWalk};
 
@@ -64,13 +67,11 @@ pub const COPY_BLOCKS: u32 = 0x51b460;
 pub const COPY_BLOCKS_THREE_FOUR: u32 = 0x51b500;
 pub const COPY16_WALK: u32 = 0x51b4c0;
 pub const FETCH_X: u32 = 0x51b6c0;
-pub const FETCH_Y: u32 = 0x51b780;
 pub const COMPOSE_B: u32 = 0x51b600;
 const GRID_WALK: u32 = 0x51b410;
 pub const SIM_F950: u32 = 0x51f950;
 pub const SIM_CF10: u32 = 0x51cf10;
 pub const SIM_EAD0: u32 = 0x51ead0;
-pub(crate) const ENTITY_VF118: u32 = 0x519ac0;
 
 /// Dispatch an entity (`CEntity`, `CEntityFrame`, `E43PairWalk`, `E33Mat34`, `CHingedRigidBody`) vtable call
 /// directly when `target` is one of its methods.
@@ -90,24 +91,46 @@ pub(crate) fn dispatch_entity(
         VF20 => Some(walk_at(host, mem, sp, this, EntityWalk::Gated(ChildCall::Substep(args[0])))),
         INTEGRATE => Some(walk_at(host, mem, sp, this, EntityWalk::Integrate(args[0]))),
         NAME_WALK => Some(walk_at(host, mem, sp, this, EntityWalk::Name)),
-        MB560 => Some(op(host, sp, this, Op::Mb560 { a: args[0], b: args[1], c: args[2] })),
-        COPY16_WALK => Some(op(host, sp, this, Op::ComposeA { src: args[0], o2: args[1], out: args[2] })),
-        COMPOSE_B => Some(op(host, sp, this, Op::ComposeB { src: args[0], o2: args[1], out: args[2] })),
-        FETCH_X => Some(op(host, sp, this, Op::FetchX { out: args[0], arg: args[1] })),
-        FETCH_Y => Some(op(host, sp, this, Op::FetchY { out: args[0], arg: args[1] })),
-        PAIR_COMBINE | PAIR_COMBINE_TWIN => Some(op(host, sp, this, Op::Combine { a: args[0], b: args[1] })),
-        COPY_BLOCKS => Some(op(
-            host,
-            sp,
-            this,
-            Op::CopyBlocks { src: args[0], o2: args[1], dst: args[2], n: args[3], three_four: false },
-        )),
-        COPY_BLOCKS_THREE_FOUR => Some(op(
-            host,
-            sp,
-            this,
-            Op::CopyBlocks { src: args[0], o2: args[1], dst: args[2], n: args[3], three_four: true },
-        )),
+        // The matrix ops dispatch on values: the row(s) load at the boundary, the result stores back at the
+        // destination address, eax that address (`this` for the pair store).
+        MB560 => {
+            let row = load_row(host, mem, args[0]);
+            let done = mb560(host, mem, this, row, args[1], args[2]);
+            store_row(host, mem, args[2], done);
+            Some(args[2])
+        }
+        COPY16_WALK => {
+            let row = load_row(host, mem, args[0]);
+            let done = compose_a(host, mem, this, row, args[1], args[2]);
+            store_row(host, mem, args[2], done);
+            Some(args[2])
+        }
+        COMPOSE_B => {
+            let row = load_row(host, mem, args[0]);
+            let done = compose_b(host, mem, this, row, args[1], args[2]);
+            store_row(host, mem, args[2], done);
+            Some(args[2])
+        }
+        FETCH_X => {
+            let done = fetch_x(host, mem, this, args[1], args[0]);
+            store_row(host, mem, args[0], done);
+            Some(args[0])
+        }
+        PAIR_COMBINE | PAIR_COMBINE_TWIN => {
+            use crate::entities::store::EntityStore;
+            Some(mem.store_pair(this, args[0], args[1]))
+        }
+        COPY_BLOCKS | COPY_BLOCKS_THREE_FOUR => {
+            use crate::rigid_body::layout::Vec4;
+            let three_four = target == COPY_BLOCKS_THREE_FOUR;
+            let n = args[3] as usize;
+            assert!(n <= ROWS_BUF, "CopyBlocks dispatch rows {n} exceed {ROWS_BUF}");
+            let (mut rows, mut out) = ([Vec4::default(); ROWS_BUF], [Vec4::default(); ROWS_BUF]);
+            load_rows(host, mem, args[0], &mut rows[..n]);
+            copy_blocks(host, mem, this, &rows[..n], args[1], three_four, args[2], &mut out[..n]);
+            store_rows(host, mem, args[2], &out[..n]);
+            Some(args[2])
+        }
         GRID_WALK => Some(route_pair_grids_at(host, mem, sp, this, args[0], args[1], args[2])),
         PAIR_MAB10 | PAIR_MAB20 | PAIR_MAB30 | PAIR_MAB40 => {
             host.ran_direct();
@@ -142,4 +165,10 @@ pub(crate) fn dispatch_entity(
         SIM_EAD0 => Some(sim_ead0_at(host, mem, sp, this)),
         _ => None,
     }
+}
+
+/// The kind of the entity at `entity`: its table entry's, lifted once. The vtable word on the image is read only
+/// for an address that is not an entry (an object the table does not hold).
+pub(crate) fn kind_at(host: &dyn Host, mem: &crate::mem::Mem, entity: u32) -> crate::entities::layout::Kind {
+    host.typed().entities.kind_at(entity).unwrap_or_else(|| crate::entities::layout::kind_of(mem, entity))
 }

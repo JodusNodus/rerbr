@@ -1,7 +1,6 @@
 //! `CHingedRigidBody`'s words: the limit, slip, pivot, signal, solve, `SimDB40`/`SimD860`/`SimEFE0`/`SimD160`
 //! inputs and stores, the limit update, `SimF950` and the scratch of the hinge step in the original's frames.
 
-use super::frames::ROOT_IDENTITY;
 use super::table::EntityId;
 use crate::car_body;
 use crate::entities::hinge_axes::{self, AxesHandles};
@@ -129,22 +128,29 @@ const STATE_SIGNAL: u32 = 0xE438;
 
 crate::object! {
     /// The hinged body's own words a step writes (beyond its solid's; names the model's): the limit springs'
-    /// positions, the angle and the rate (the values of their NTweak reals; the headers, dirty words with them, stay on
-    /// the image), the pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
-    /// value. Held with the body's solid (`rigid_body::layout::Solids`). On the image: the owner, link and definition
-    /// pointers, and the walks' outputs at their addresses (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0` and `+0x610`).
+    /// positions, the angle block and the angle and the rate (the values of their NTweak reals and the block's two
+    /// words — the second is the angle tweak's dirty word, held with the block; the headers stay on the image), the
+    /// pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
+    /// value, the walks' outputs (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0` and `+0x610`: the hosts walk on the image at
+    /// the address, then the result is taken into the held words, `Hinged::walk_out`) and the link pointer. Held with
+    /// the body's solid (`rigid_body::layout::Solids`). On the image: the owner and definition pointers.
     pub struct Hinged, size 0x660 {
         spring_position @ 0x3e8: [f32; 2],
+        angle_block @ 0x3f4: [u32; 2],
         angle @ 0x3fc: f32,
         rate @ 0x40c: f32,
         orientation_matrix @ 0x550: [[f32; 3]; 3],
         frame_matrix @ 0x574: [[f32; 3]; 3],
         rotation @ 0x598: [[f32; 3]; 3],
+        offset @ 0x5c0: [f32; 4],
         offset_copy @ 0x5d0: [f32; 4],
         offset_result_copy @ 0x5e0: [f32; 4],
+        carried_axis @ 0x5f0: [f32; 4],
         point_acceleration @ 0x600: [f32; 3],
+        angular_acceleration @ 0x610: [f32; 4],
         frame_angular_acceleration @ 0x620: f32,
         solved @ 0x624: f32,
+        link @ 0x650: u32,
     }
 }
 
@@ -319,7 +325,8 @@ impl HingeStore for SolidView<'_> {
     /// `*(this+0x650) != 0` makes `SimEAD0` return at once.
     fn hinge_linked(&self, body: EntityId) -> bool {
         let this = self.body_address(body);
-        self.word(self.word(this + HINGE_LINK)) != 0
+        let link = self.word(this + HINGE_LINK);
+        self.link_target_word(link).unwrap_or_else(|| self.word(link)) != 0
     }
 
     /// `SimEAD0` solves only for a body with an owner car (the held owner id).
@@ -372,7 +379,7 @@ impl HingeStore for SolidView<'_> {
             face_normal_bf: def + DEF_FACE_NORMAL_BF,
             car,
             state,
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             car_vector: state + STATE_VECTOR,
             position: vec3(self, this + HINGE_POSITION),
             composed_hinge_point: vec3(self, def + DEF_COMPOSED_HINGE_POINT),
@@ -382,7 +389,13 @@ impl HingeStore for SolidView<'_> {
     }
 
     fn car_speed(&self, state: u32) -> f32 {
-        f(self, state + STATE_SPEED)
+        // The car's speed-before word from its held state where the view holds the car (the slip
+        // reads the word `set_speed_pre` wrote this step), else the image's at the state object.
+        self.car()
+            .and_then(|own| {
+                own.read(state.wrapping_sub(crate::car_body::layout::STATE), crate::car_body::layout::slot::speed_pre)
+            })
+            .unwrap_or_else(|| f(self, state + STATE_SPEED))
     }
 
     /// The inputs `SimE1D0` reads (`PivotInput`). The probe and the compose's `a` are taken only when their gate word's
@@ -392,7 +405,7 @@ impl HingeStore for SolidView<'_> {
         let def = self.word(this + HINGE_DEF);
         let car = owner_car(self, body);
         PivotInput {
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             car,
             car_acceleration_xy: [self.word(car + CAR_ACCELERATION), self.word(car + CAR_ACCELERATION + 4)],
             car_acceleration_z: f(self, car + CAR_ACCELERATION_Z),
@@ -461,7 +474,7 @@ impl HingeStore for SolidView<'_> {
         let def = self.word(this + HINGE_DEF);
         let held = hinged(self, body);
         OffsetInput {
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             car: owner_car(self, body),
             rotation_row: held.own(Hinged::rotation)[1],
             axes_rf: mat3(self, def + DEF_AXES_RF),
@@ -557,7 +570,7 @@ impl HingeStore for SolidView<'_> {
             car: owner_car(self, body),
             hinge_point_rf: def + DEF_HINGE_POINT_RF,
             hinge_axis_rf: def + DEF_HINGE_AXIS_RF,
-            identity: self.word(ROOT_IDENTITY),
+            identity: super::frames::identity_root(),
             transformed_hinge_point: this + HINGE_OFFSET,
             carried_hinge_axis: this + HINGE_CARRIED_AXIS,
             body: this,

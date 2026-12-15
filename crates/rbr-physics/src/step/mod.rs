@@ -3,7 +3,6 @@
 //! words, runs the port, makes the original callees its port leaves to its caller through the [`Host`], and says
 //! what the original's `ret` leaves: eax, the x87 result and the bytes it pops.
 
-mod call_memo;
 pub mod car_body;
 pub mod collision;
 pub mod entities;
@@ -11,7 +10,6 @@ pub mod events;
 pub mod game_log;
 pub mod models;
 pub mod physics_core;
-mod probe_cache;
 pub mod read;
 pub mod rigid_body;
 pub mod runner;
@@ -138,6 +136,11 @@ pub trait Host {
     /// definitions' (the runner lifts it on demand, [`runner::Runner::construct`]).
     fn typed(&self) -> std::cell::Ref<'_, crate::store::typed::Typed> {
         unimplemented!("a test host holds no typed state")
+    }
+    /// The held time keeper: the one home of the keeper and card words. A step that runs the
+    /// timekeeper ports without it is a bug, as with [`Host::typed`].
+    fn time_keeper(&self) -> std::cell::Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn> {
+        unimplemented!("a test host holds no time keeper")
     }
     /// Lowers and releases a construction-scoped typed lift ([`runner::Runner::construct`]) after a direct call that
     /// mutated the car's pointers or definitions in the image. A no-op outside `construct`.

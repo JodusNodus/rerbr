@@ -2,9 +2,10 @@
 
 use super::drive_objects::IntLane;
 use super::drive_typed::DriveView;
-use super::drive_typed::{DriveObj, DriveStateObj, WheelObj};
+use super::drive_typed::{DriveStateObj, WheelObj};
 use super::worker::{DriveWorker, GearWork};
 use crate::mem::Mem;
+use crate::store::defs::DefBlocks;
 
 /// The E39 curve words of the def (`n`): the rows at `+0x4ec`, `0xb0` apart, and the three ten-knot tables at `+0x59c`,
 /// `+0x5c4` and `+0x5ec`. The last knot of the third table is the value at `+0x610`. Names are ours.
@@ -52,13 +53,13 @@ pub struct CurveRow {
 
 impl CurveRow {
     /// The row at `at` (see [`curve_row_at`]).
-    pub fn load(mem: &Mem, at: u32) -> Self {
+    pub fn load(defs: &DefBlocks, at: u32) -> Self {
         CurveRow {
-            breaks: std::array::from_fn(|k| mem.u32(at + 0xC + 0x10 * k as u32)),
-            values: std::array::from_fn(|k| mem.f32(at + 0x6C + 0x10 * k as u32)),
-            gain: mem.f32(at + 0x4C),
-            rate: mem.f32(at + 0x5C),
-            limit: mem.u32(at + 0xAC),
+            breaks: std::array::from_fn(|k| defs.word(at + 0xC + 0x10 * k as u32)),
+            values: std::array::from_fn(|k| defs.float(at + 0x6C + 0x10 * k as u32)),
+            gain: defs.float(at + 0x4C),
+            rate: defs.float(at + 0x5C),
+            limit: defs.word(at + 0xAC),
         }
     }
 }
@@ -72,11 +73,11 @@ pub struct CurveTables {
 }
 
 impl CurveTables {
-    pub fn load(mem: &Mem, def: u32) -> Self {
+    pub fn load(defs: &DefBlocks, def: u32) -> Self {
         CurveTables {
-            a: mem.f32s(def + CURVE_TABLE_A_AT),
-            b: mem.f32s(def + CURVE_TABLE_B_AT),
-            c: mem.f32s(def + CURVE_TABLE_C_AT),
+            a: std::array::from_fn(|k| defs.float(def + CURVE_TABLE_A_AT + 4 * k as u32)),
+            b: std::array::from_fn(|k| defs.float(def + CURVE_TABLE_B_AT + 4 * k as u32)),
+            c: std::array::from_fn(|k| defs.float(def + CURVE_TABLE_C_AT + 4 * k as u32)),
         }
     }
 }
@@ -122,17 +123,6 @@ pub struct CurveInput {
     pub handbrake_torque: f32,
 }
 
-impl CurveInput {
-    /// The block at `at` on the image (a drive's `+0x10`): for a pointer that is not a held drive's.
-    pub fn load(mem: &Mem, at: u32) -> Self {
-        let drive = at.wrapping_sub(CURVE_INPUT_AT);
-        CurveInput {
-            brake_torque: DriveObj::brake_torque.load(mem, drive).value,
-            handbrake_torque: DriveObj::lane_scaled.load(mem, drive).value,
-        }
-    }
-}
-
 /// A wheel's brake block of the def (`c`, the block `Hook4160` reads): the curve
 /// row index (`+0xdc`) and the words NGP's brake reads as its per-wheel keys (`Brake*_NGP`, see
 /// [`crate::engine_driveline::brake::Brake`]): the effective radius (`+0x6c`, the block gain of 1.02's curve workers), the ratio
@@ -152,28 +142,28 @@ pub struct BrakeBlock {
 }
 
 impl BrakeBlock {
-    pub fn load(mem: &Mem, at: u32) -> Self {
+    pub fn load(defs: &DefBlocks, at: u32) -> Self {
         BrakeBlock {
-            index: mem.u32(at + 0xDC),
-            effective_radius: mem.f32(at + 0x6C),
-            ratio: mem.f32(at + 0xEC),
-            piston_area: mem.f32(at + 0xCC),
-            plate_area: mem.f32(at + 0x9C),
-            internal_convection: mem.f32(at + 0xBC),
-            heat_absorption: mem.f32(at + 0x8C),
-            specific_heat: mem.f32(at + 0x7C),
-            mass: mem.f32(at + 0x3C),
+            index: defs.word(at + 0xDC),
+            effective_radius: defs.float(at + 0x6C),
+            ratio: defs.float(at + 0xEC),
+            piston_area: defs.float(at + 0xCC),
+            plate_area: defs.float(at + 0x9C),
+            internal_convection: defs.float(at + 0xBC),
+            heat_absorption: defs.float(at + 0x8C),
+            specific_heat: defs.float(at + 0x7C),
+            mass: defs.float(at + 0x3C),
         }
     }
 
     /// The block's gain (`+0x6c`, the effective radius) that the curve workers scale by.
-    pub fn gain(mem: &Mem, at: u32) -> f32 {
-        mem.f32(at + 0x6C)
+    pub fn gain(defs: &DefBlocks, at: u32) -> f32 {
+        defs.float(at + 0x6C)
     }
 
     /// The block's row index (`+0xdc`) that `drive_curve::row_value` picks the row by.
-    pub fn row_index(mem: &Mem, at: u32) -> u32 {
-        mem.u32(at + 0xDC)
+    pub fn row_index(defs: &DefBlocks, at: u32) -> u32 {
+        defs.word(at + 0xDC)
     }
 }
 

@@ -118,6 +118,9 @@ impl Stage {
         Stage {
             line: line.and_then(|at| Some((at, lift_line(mem, at)?))),
             materials: lift_materials(mem, MATERIAL_TABLE).map(|m| (MATERIAL_TABLE, m)),
+            // The image keeps the .col base (the collision system's IMAGE word) but no length, so
+            // a lift from the image alone cannot name the extent; the load records it (see `Stage::col`).
+            col: None,
         }
     }
 
@@ -219,7 +222,7 @@ impl Stage {
 
     /// The store over the typed stage, the image for what it does not hold.
     pub fn view<'a>(&'a self, mem: &'a Mem) -> StageView<'a> {
-        StageView { stage: Some(self), mem }
+        StageView { stage: Some(self), mem, lifted_line: None, compare: true }
     }
 }
 
@@ -239,7 +242,7 @@ pub fn round_trip(mem: &Mem) -> Result<usize, String> {
 
 /// Runs `run` on the stage's store over `typed`'s stage, the image for the words it does not hold.
 pub fn on_stage<T>(typed: &crate::store::typed::Typed, mem: &Mem, run: impl FnOnce(&StageView) -> T) -> T {
-    run(&StageView::new(Some(&typed.stage), mem))
+    run(&StageView::new(Some(&typed.stage), mem).with_drive_line(typed.drive_line))
 }
 
 /// The stage's store ([`StageStore`]) a binding runs on: the typed stage while a step holds it, the image for the
@@ -247,11 +250,27 @@ pub fn on_stage<T>(typed: &crate::store::typed::Typed, mem: &Mem, run: impl FnOn
 pub struct StageView<'a> {
     stage: Option<&'a Stage>,
     mem: &'a Mem,
+    /// The lifted `DRIVE_LINE` word, where the step holds it (the word is boot-written, constant after).
+    lifted_line: Option<u32>,
+    /// With `poison`, whether each typed answer is checked against the image's (off for a reader after the step, where
+    /// the image is stale by design).
+    #[cfg_attr(not(feature = "poison"), allow(dead_code))]
+    compare: bool,
 }
 
 impl<'a> StageView<'a> {
     pub fn new(stage: Option<&'a Stage>, mem: &'a Mem) -> Self {
-        StageView { stage, mem }
+        StageView { stage, mem, lifted_line: None, compare: true }
+    }
+
+    /// The view that answers from the typed stage alone, never comparing with the image (a reader after the step).
+    pub fn typed_only(self) -> Self {
+        StageView { compare: false, ..self }
+    }
+
+    /// The view with the lifted drive line (none: [`StageStore::drive_line`] has no home).
+    pub fn with_drive_line(self, drive_line: u32) -> Self {
+        StageView { lifted_line: Some(drive_line), ..self }
     }
 
     fn point(&self, line: u32, k: u32) -> Option<&'a DriveLinePoint> {
@@ -273,7 +292,7 @@ impl<'a> StageView<'a> {
     #[inline(always)]
     fn checked<T: PartialEq + std::fmt::Debug>(&self, typed: T, _image: impl FnOnce(&Mem) -> T) -> T {
         #[cfg(feature = "poison")]
-        {
+        if self.compare {
             let image = _image(&self.mem.unpoisoned());
             assert_eq!(typed, image, "the typed stage's answer differs from the image's");
         }
@@ -287,7 +306,7 @@ fn bits(v: Vec4) -> [u32; 4] {
 
 impl StageStore for StageView<'_> {
     fn drive_line(&self) -> u32 {
-        self.mem.u32(DRIVE_LINE)
+        self.lifted_line.expect("the stage view holds the lifted drive line")
     }
 
     fn line_count(&self, line: u32) -> u32 {

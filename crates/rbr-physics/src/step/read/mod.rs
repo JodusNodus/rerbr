@@ -71,7 +71,11 @@ impl State<'_> {
         let view = CarView::new(&mut self.mem, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
             .with_defs(held.map(|t| &t.defs))
             .with_core(held.map(|t| &t.core))
-            .with_entities(held.map(|t| &t.entities));
+            .with_entities(held.map(|t| &t.entities))
+            .with_damage(held.map(|t| &t.damage_options))
+            .with_time_keeper(held.and_then(|t| t.time_keeper.as_ref()))
+            .with_link_targets(held.map(|t| &t.link_targets))
+            .with_damage_handler(held.and_then(|t| t.damage_handler.as_ref()));
         read(&view, self.car)
     }
 
@@ -79,6 +83,7 @@ impl State<'_> {
     pub fn wheel_view(&mut self) -> WheelView<'_> {
         let held = self.held;
         WheelView::new(&mut self.mem, held.map(|t| &t.car.wheels))
+            .with_damage_handler(held.and_then(|t| t.damage_handler.as_ref()))
     }
 
     /// The float of a solid at the address `at`.
@@ -93,7 +98,8 @@ impl State<'_> {
             .and_then(|t| {
                 let tyres = t.car.tyres.borrow();
                 tyres.id_of(scratch).map(|id| {
-                    tyres.frame(&self.mem, id, t.car.wheels.read(wheel, crate::wheel::layout::slot::wheel_angle))
+                    let setup = tyres.images[id.0].and_then(|image| t.defs.tyre(image.def)).map(|def| def.setup());
+                    tyres.frame(&self.mem, id, t.car.wheels.read(wheel, crate::wheel::layout::slot::wheel_angle), setup)
                 })
             })
             .unwrap_or_else(|| frame_of(&self.mem, scratch))
@@ -113,7 +119,7 @@ impl State<'_> {
     /// The car's drive state.
     pub fn drive(&mut self) -> DriveState {
         let held = self.held.expect("the car's drive is read from the held state");
-        held.car.drive.view(&mut self.mem).state()
+        held.car.drive.view(&mut self.mem, &held.damage_options).state()
     }
 
     /// The held state the car's constant pointers come from.
@@ -147,7 +153,15 @@ impl State<'_> {
     ) -> T {
         let engine = engine_at(self.car);
         match self.held.filter(|t| t.car.engine.is(engine)) {
-            Some(t) => held(&t.car.engine.view(&mut self.mem).with_defs(Some(&t.defs)), engine),
+            Some(t) => held(
+                &t.car
+                    .engine
+                    .view(&mut self.mem)
+                    .with_defs(Some(&t.defs))
+                    .with_damage(Some(&t.damage_options))
+                    .with_damage_handler(t.damage_handler.as_ref()),
+                engine,
+            ),
             None => image(&self.mem, engine),
         }
     }

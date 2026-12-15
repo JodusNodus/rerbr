@@ -1,27 +1,27 @@
 {
  "car_body": {
   "bind": 0,
-  "frame": 2,
+  "frame": 0,
   "host": 3,
-  "layout": 300,
-  "model": 105,
-  "slot": 45,
-  "sp": 42
+  "layout": 288,
+  "model": 94,
+  "slot": 24,
+  "sp": 4
  },
  "collision": {
   "bind": 0,
   "frame": 0,
-  "host": 0,
-  "layout": 344,
-  "model": 14,
-  "slot": 100,
-  "sp": 77
+  "host": 6,
+  "layout": 349,
+  "model": 20,
+  "slot": 93,
+  "sp": 46
  },
  "engine_driveline": {
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 499,
+  "layout": 454,
   "model": 0,
   "slot": 1,
   "sp": 0
@@ -30,16 +30,16 @@
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 351,
-  "model": 23,
-  "slot": 104,
-  "sp": 50
+  "layout": 343,
+  "model": 21,
+  "slot": 87,
+  "sp": 44
  },
  "ngp": {
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 192,
+  "layout": 189,
   "model": 0,
   "slot": 0,
   "sp": 0
@@ -48,25 +48,25 @@
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 176,
-  "model": 38,
+  "layout": 178,
+  "model": 36,
   "slot": 12,
-  "sp": 22
+  "sp": 20
  },
  "rigid_body": {
   "bind": 0,
   "frame": 0,
   "host": 2,
-  "layout": 83,
-  "model": 36,
-  "slot": 49,
-  "sp": 23
+  "layout": 76,
+  "model": 33,
+  "slot": 39,
+  "sp": 18
  },
  "spring_damper": {
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 51,
+  "layout": 44,
   "model": 0,
   "slot": 0,
   "sp": 0
@@ -84,7 +84,7 @@
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 106,
+  "layout": 86,
   "model": 0,
   "slot": 0,
   "sp": 0
@@ -93,7 +93,7 @@
   "bind": 0,
   "frame": 0,
   "host": 0,
-  "layout": 45,
+  "layout": 38,
   "model": 0,
   "slot": 0,
   "sp": 0
@@ -102,9 +102,9 @@
   "bind": 0,
   "frame": 0,
   "host": 2,
-  "layout": 191,
-  "model": 24,
-  "slot": 32,
-  "sp": 13
+  "layout": 108,
+  "model": 10,
+  "slot": 25,
+  "sp": 3
  }
 }

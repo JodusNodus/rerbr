@@ -43,10 +43,15 @@ impl WorldQuery for StageWorld<'_> {
         let mut mem = self.image();
         self.runner.with_held(|held| {
             let mut view = match held {
-                Some(t) => t.car.collision.view(&mut mem).with_entities(Some(&t.entities)),
+                Some(t) => t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            view.ground_hit(from, dir, len)
+            view.ground_hit(held, from, dir, len)
         })
     }
 
@@ -54,7 +59,12 @@ impl WorldQuery for StageWorld<'_> {
         let mut mem = self.image();
         self.runner.with_held(|held| {
             let mut view = match held {
-                Some(t) => t.car.collision.view(&mut mem).with_entities(Some(&t.entities)),
+                Some(t) => t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
             view.ground_triangles(low, high, out)
@@ -67,19 +77,30 @@ impl WorldQuery for StageWorld<'_> {
         if mem.u32(material::PHYSICS_DEF) == 0 {
             return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
         }
-        let entry = material::tag_entry(mem, material::manager(mem), tag);
-        SurfaceRead {
-            class: mem.u32(entry + material::CLASS_AT),
-            friction_static: mem.f32(entry + material::STATIC_AT),
-            friction_kinetic: mem.f32(entry + material::KINETIC_AT),
-            wetness: mem.f32(entry + material::WATER_FACTOR_AT),
-        }
+        // The material manager's words are the held stage blocks' (retired from the image), else the image's.
+        self.runner.with_held(|held| {
+            let word = |at: u32| held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
+            let byte = |at: u32| (word(at & !3) >> (8 * (at & 3))) as u8;
+            let entry = material::tag_entry_with(material::manager(mem), tag, byte);
+            SurfaceRead {
+                class: word(entry + material::CLASS_AT),
+                friction_static: f32::from_bits(word(entry + material::STATIC_AT)),
+                friction_kinetic: f32::from_bits(word(entry + material::KINETIC_AT)),
+                wetness: f32::from_bits(word(entry + material::WATER_FACTOR_AT)),
+            }
+        })
     }
 }
 
 /// The time keeper after the step, for the autopilot's finish check.
 pub fn time_keeper(runner: &Runner) -> rbr_gameplay::timing::TimeKeeper {
-    crate::step::runner::time_keeper(runner.unheld_image())
+    runner.with_held(|held| {
+        held.expect("a booted run holds its typed state")
+            .time_keeper
+            .as_ref()
+            .expect("a booted run holds its time keeper")
+            .load_keeper()
+    })
 }
 
 /// The physics clock after the step: the held core's.

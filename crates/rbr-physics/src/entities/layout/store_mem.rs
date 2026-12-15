@@ -2,7 +2,7 @@
 //! frames and transforms, the dummy object, the exclusion sets and the car's body slots.
 
 use super::entity_slots::EXCL_SET;
-use super::frames::ROOT_IDENTITY;
+use super::frames::identity_root;
 use crate::entities::frame::EntityFrame;
 use crate::entities::ground::Contact;
 use crate::entities::store::EntityStore;
@@ -12,6 +12,7 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::layout::SolidWords;
 use crate::stage;
+use crate::store::defs::DefBlocks;
 
 const WALKER_COUNT: u32 = 8;
 /// The two walker marks of a CEntity (the walker, then its serial).
@@ -22,14 +23,14 @@ const BODY_TORQUE: u32 = 0x310;
 
 /// Offsets of the child link and the depth of a walked node (`E43PairWalk::W9D0` and the others), and of the two words a
 /// pair node holds (`E43PairWalk::MD50`, `MD70`).
-const NODE_CHILD: u32 = 0x04;
-const NODE_DEPTH: u32 = 0x08;
+pub(crate) const NODE_CHILD: u32 = 0x04;
+pub(crate) const NODE_DEPTH: u32 = 0x08;
 const PAIR_FIRST: u32 = 0x00;
 const PAIR_SECOND: u32 = 0x04;
 
-const FRAME_PARENT: u32 = 0x04;
-const FRAME_DEPTH: u32 = 0x08;
-const FRAME_OWNER: u32 = 0x0c;
+pub(crate) const FRAME_PARENT: u32 = 0x04;
+pub(crate) const FRAME_DEPTH: u32 = 0x08;
+pub(crate) const FRAME_OWNER: u32 = 0x0c;
 
 const GRID_COUNT_FIRST: u32 = 0x68D;
 
@@ -47,9 +48,6 @@ const SEGMENT_HIT: u32 = 0x8;
 const FLAGS_OBJECT: u32 = 0x24;
 const FLAGS_BYTE: u32 = 0x160CC;
 
-/// The entity's vtable slot 71 (+0x11c), whose target the query reads.
-const QUERY_SLOT: u32 = 0x11c;
-
 /// Clears the solid's force and then its torque accumulator (`CSolid::E43ClearAcc`), held or on the image. Returns the
 /// torque accumulator's address.
 pub fn clear_solid_accumulators<W: SolidWords + ?Sized>(solids: &mut W, this: u32) -> u32 {
@@ -61,7 +59,7 @@ pub fn clear_solid_accumulators<W: SolidWords + ?Sized>(solids: &mut W, this: u3
 
 impl EntityStore for Mem {
     fn identity(&self) -> u32 {
-        self.u32(ROOT_IDENTITY)
+        identity_root()
     }
 
     fn walker_count(&self, walker: u32) -> u32 {
@@ -123,13 +121,9 @@ impl EntityStore for Mem {
         Transform { matrix: self.u32(at), node: self.u32(at + 4) }
     }
 
-    fn query_slot_target(&self, entity: u32) -> u32 {
-        self.u32(self.u32(entity) + QUERY_SLOT)
-    }
-
-    fn entity_flags(&self) -> (u32, u8) {
+    fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {
         let object = self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + FLAGS_OBJECT);
-        (object, self.u8(object + FLAGS_BYTE))
+        (object, defs.word(object + FLAGS_BYTE) as u8)
     }
 
     fn dummy_extents(&self, this: u32) -> (Vec3, Vec3) {

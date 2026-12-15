@@ -452,6 +452,7 @@ pub struct Image {
     pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
     /// The physics core's typed state built directly at boot.
     pub core: rbr_physics::physics_core::layout::Core,
+    /// The `.col` image's address and size, as placed from the stage file.
     /// The entities and collision cells constructed while loading this world.
     pub entities: rbr_physics::entities::layout::Entities,
     pub collision: rbr_physics::collision::layout::CarCollision,
@@ -722,6 +723,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let typed_stage = std::sync::Arc::new(rbr_physics::stage::typed::Stage {
         line: typed_line,
         materials: typed_materials.map(|m| (stage::MATERIAL_TABLE, m)),
+        col: Some((col_image, col.len() as u32)),
     });
 
     // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
@@ -828,7 +830,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     cells.finish_boot(&mem);
     let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
     let typed_collision =
-        collision::CarCollision::new_at_boot(collision::CollisionImage::of(&mem).solver, cells, links);
+        collision::CarCollision::new_at_boot(&mem, collision::CollisionImage::of(&mem).solver, cells, links);
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
@@ -862,29 +864,17 @@ pub fn update_a720(runner: &Runner, image: &Image) {
     runner.update_a720(image.slot - 0x100, image.car, image.seed);
 }
 
-/// The car systems whose state can be built directly after setup adoption, before NGP changes the definitions.
-pub fn car_typed(mem: &Mem, image: &Image, race: &Race) -> rbr_physics::store::typed::CarBoot {
-    let damage_word = |at| race.damage.as_ref().and_then(|damage| damage.get(at)).unwrap_or(0);
+/// What the car systems' constructors read from the image, once, after setup adoption and before NGP changes the
+/// definitions: the one place the car's boot state reads the image.
+pub fn read_boot_inputs(mem: &Mem, image: &Image) -> rbr_physics::store::typed::CarInputs {
     let setups = load::setups(image.setup);
-    rbr_physics::store::typed::CarBoot {
-        struts: rbr_physics::spring_damper::layout::CarStruts::new_at_boot(
-            mem,
-            image.car,
-            race.damage_level(),
-            damage_word,
-        ),
-        vcu: rbr_physics::vcu::layout::CarVcu::new_at_boot(mem, image.car, setups.vcu),
-        drive: rbr_physics::engine_driveline::layout::CarDrive::new_at_boot(mem, image.car),
-        engine: rbr_physics::engine_driveline::layout::CarEngine::new_at_boot(mem, image.car),
-        tyres: rbr_physics::tyre::layout::CarTyres::new_at_boot(
-            mem,
-            image.car,
-            setups.wheels.map(|w| w.tyre),
-            damage_word,
-        ),
-        wheels: rbr_physics::wheel::layout::CarWheels::new_at_boot(mem, image.car, damage_word),
-        own: car_body::layout::CarOwn::new_at_boot(mem, image.car),
-    }
+    rbr_physics::store::typed::CarInputs::read(mem, image.car, setups.vcu, setups.wheels.map(|w| w.tyre))
+}
+
+/// The car's typed boot state from its [`read_boot_inputs`], and the race's damage (level and carried words).
+pub fn car_typed(inputs: &rbr_physics::store::typed::CarInputs, race: &Race) -> rbr_physics::store::typed::CarBoot {
+    let damage_word = |at| race.damage.as_ref().and_then(|damage| damage.get(at)).unwrap_or(0);
+    rbr_physics::store::typed::CarBoot::new(inputs, race.damage_level(), damage_word)
 }
 
 /// NGP's per-car init (`car_init::init`) as the race starts, after `UpdateA720`.
@@ -1036,13 +1026,13 @@ mod tests {
                     runner.ngp_base = image.ngp.base;
                     runner.set_stage(image.stage.clone());
                     update_a720(&runner, &image);
-                    let boot = car_typed(runner.image(), &image, &race);
+                    let boot = car_typed(&read_boot_inputs(runner.image(), &image), &race);
                     let inputs = Mem::with_backend(std::sync::Arc::new(BootInputs {
                         mem: runner.image().clone(),
                         owned: boot.owned(),
                         writable: false,
                     }));
-                    let mut direct = car_typed(&inputs, &image, &race);
+                    let mut direct = car_typed(&read_boot_inputs(&inputs, &image), &race);
                     assert_car_matches(runner.image(), &direct);
                     let mut inputs = Mem::with_backend(std::sync::Arc::new(BootInputs {
                         mem: runner.image().clone(),
@@ -1050,10 +1040,10 @@ mod tests {
                         writable: true,
                     }));
                     ngp_init(&mut inputs, &image, &mut direct);
-                    let defs = rbr_physics::store::defs::Defs::lift(&inputs, image.car);
+                    let defs = rbr_physics::store::defs::Defs::lift(&inputs, image.car, &[]);
                     let mem = runner.image();
                     assert_car_matches(mem, &direct);
-                    assert_eq!(defs, rbr_physics::store::defs::Defs::lift(mem, image.car));
+                    assert_eq!(defs, rbr_physics::store::defs::Defs::lift(mem, image.car, &[]));
                 }
             }
         })

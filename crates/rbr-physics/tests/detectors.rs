@@ -2,13 +2,15 @@
 //! detector makes, in order, with their values (0x5242c0, 0x524480, 0x5257e0, 0x525a20, 0x525bd0, 0x526ad0, 0x526cc0,
 //! 0x526d20), and the pure parts.
 
+use rbr_physics::collision::grid_copy::{FramedGrid, GridCopy};
+use rbr_physics::collision::layout::CollisionView;
 use rbr_physics::math::vec::{Vec3, Vec4};
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
     CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, L1CollHost, L1PenHost, L2CollHost,
-    L2PenHost, PenCheckHost,
+    L2Held, L2PenHost, PenCheckHost,
 };
 use rbr_physics::physics_core::layout::{self, KernelArgs};
 
@@ -20,6 +22,13 @@ struct Script {
     fraction: f64,
     d0_answer: u32,
     cells_out: [u32; 4],
+    /// Whether the scripted grid has its disabling word set.
+    disabled: bool,
+}
+
+/// A grid carrying `tag`, to tell the scripted grids apart.
+fn marked(tag: u8) -> GridCopy {
+    GridCopy { tag, ..GridCopy::empty() }
 }
 
 /// The box the scripted entity answers.
@@ -31,7 +40,7 @@ fn bits(vectors: &[Vec4]) -> Vec<u32> {
 
 impl Script {
     fn new(grid: u32) -> Self {
-        Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0, cells_out: [0; 4] }
+        Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0, cells_out: [0; 4], disabled: false }
     }
 
     /// `sp` is `None` for the calls that take no entry stack pointer.
@@ -64,6 +73,9 @@ impl EntityGates for Script {
         self.call("118", None, &[entity]);
         self.grid
     }
+    fn grid_disabled(&mut self, grid: u32) -> bool {
+        grid != 0 && self.disabled
+    }
     fn grid_active(&mut self, entity: u32) -> u32 {
         self.call("110", None, &[entity]);
         1
@@ -83,16 +95,17 @@ impl EntityGates for Script {
 }
 
 impl GiantHost for Script {
-    fn boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4) {
+    fn boxes(&mut self, owner: u32, other: u32) -> (Vec4, Vec4, GridCopy) {
         self.call("boxes", None, &[owner, other]);
-        BOX
+        (BOX.0, BOX.1, marked(0x40))
     }
     fn overlaps(&mut self, other: u32, lo: Vec4, hi: Vec4) -> u32 {
         let args = [vec![other], bits(&[lo, hi])].concat();
         self.call("overlaps", None, &args);
         1
     }
-    fn pair_response(&mut self, owner: u32, other: u32, extra: u32) -> u32 {
+    fn pair_response(&mut self, owner: u32, other: u32, extra: u32, grid: &GridCopy) -> u32 {
+        assert_eq!(grid.tag, 0x40);
         self.call("pair", None, &[owner, other, extra]);
         self.d0_answer
     }
@@ -124,22 +137,25 @@ impl L1PenHost for Script {
 }
 
 impl L1CollHost for Script {
-    fn fill_grids(&mut self, other: u32) {
+    fn fill_grids(&mut self, other: u32) -> [GridCopy; 2] {
         self.call("grids", None, &[other]);
+        [marked(1), marked(2)]
     }
     fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
         Script::entity_box(self, entity)
     }
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
-        Script::build_l2(self, owner, lo, hi, scale, word);
+    fn build_l2(&mut self, owner: u32, scale: u32, word: u32) {
+        self.call("ctor", None, &[owner, scale, word]);
     }
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
         Script::cells(self, lo, hi)
     }
-    fn notify_cell(&mut self, cell: u32) {
+    fn notify_cell(&mut self, cell: u32, held: &L2Held) {
+        assert_eq!([held.grids[0].tag, held.grids[1].tag], [1, 2]);
         self.call("notify", None, &[cell]);
     }
-    fn visit_l2(&mut self, node: u32) {
+    fn visit_l2(&mut self, node: u32, held: &L2Held) {
+        assert_eq!([held.grids[0].tag, held.grids[1].tag], [1, 2]);
         self.call("l2", None, &[node]);
     }
     fn clear_grids(&mut self) {
@@ -167,24 +183,26 @@ impl L2PenHost for Script {
 }
 
 impl L2CollHost for Script {
-    fn overlaps(&mut self, other: u32, lo: u32, hi: u32) -> u32 {
-        self.call("ov", None, &[other, lo, hi]);
+    fn overlaps(&mut self, other: u32) -> u32 {
+        self.call("ov", None, &[other]);
         1
     }
-    fn owner_grids(&mut self, detector: u32, other: u32) -> [u32; 2] {
-        self.call("owner grids", None, &[detector, other]);
-        [0xd, 0xb]
+    fn owner_grids(&mut self, other: u32) -> [GridCopy; 2] {
+        self.call("owner grids", None, &[other]);
+        [marked(0xd), marked(0xb)]
     }
-    fn other_grids(&mut self, owner: u32, other: u32) -> [u32; 2] {
+    fn other_grids(&mut self, owner: u32, other: u32) -> [GridCopy; 2] {
         self.call("other grids", None, &[owner, other]);
-        [0xa, 0xc]
+        [marked(0xa), marked(0xc)]
     }
     fn frames(&mut self, entity: u32) -> (u32, u32) {
         self.call("frames", None, &[entity]);
         (0x30, 0x34)
     }
-    fn body_pair_response(&mut self, entity: u32, args: [u32; 7]) {
-        self.call("d4", None, &[vec![entity], args.to_vec()].concat());
+    fn body_pair_response(&mut self, entity: u32, pairs: [FramedGrid<'_>; 2], rest: [u32; 3]) {
+        let [a, c] = pairs;
+        let args = [entity, u32::from(a.grid.tag), a.node, u32::from(c.grid.tag), c.node].into_iter();
+        self.call("d4", None, &args.chain(rest).collect::<Vec<_>>());
     }
     fn clear_other_grids(&mut self) {
         self.call("clear other", None, &[]);
@@ -203,8 +221,9 @@ impl KernelHost for Script {
         self.call("ov", None, &[vec![entity], lanes.to_vec()].concat());
         1
     }
-    fn record(&mut self, entity: u32, record: u32) {
-        self.call("record", None, &[entity, record]);
+    fn record(&mut self, entity: u32) -> GridCopy {
+        self.call("record", None, &[entity]);
+        GridCopy::empty()
     }
 }
 
@@ -221,12 +240,6 @@ impl CollisionRunHost for Script {
 }
 
 impl CollideHost for Script {
-    fn chan_enter(&mut self, sp: u32, chan: u32, sample: u32, name: u32) {
-        self.call("enter", Some(sp), &[chan, sample, name]);
-    }
-    fn prof_exit(&mut self, sp: u32, chan: u32) {
-        self.call("exit", Some(sp), &[chan]);
-    }
     fn run_collision_detectors(&mut self, physics: u32, word: u32) {
         self.call("6a70", None, &[physics, word]);
     }
@@ -345,19 +358,13 @@ fn collide_work_steps_once_and_counts() {
     assert_eq!([4, 8, 0xc, 0x14, 0x18].map(|k| mem.u32(PHYSICS + k)), [3, 3, 3, 1, 1]);
     assert_eq!(
         host.names(),
-        [
-            "enter", "6a70", "exit", "t70", "sweep", "fraction", "hits", "hits", "5640", "pass", "48", "5760", "t90",
-            "post", "54", "48"
-        ]
+        ["6a70", "t70", "sweep", "fraction", "hits", "hits", "5640", "pass", "48", "5760", "t90", "post", "54", "48"]
     );
-    let sp = |name| host.log.iter().find(|c| c.0 == name).unwrap().1;
-    assert_eq!(sp("enter"), Some(ENTRY - 0x40));
-    assert_eq!(sp("exit"), Some(ENTRY - 0x34));
-    assert_eq!(host.log[8].2, vec![PHYSICS, 0.5f32.to_bits()]);
-    assert_eq!(host.log[10], ("48", Some(ENTRY - 0x34), vec![BODY]));
-    assert_eq!(host.log[11].2, vec![PHYSICS, 2.0f32.to_bits()]);
-    assert_eq!(host.log[14], ("54", None, vec![BODY]));
-    assert_eq!(host.log[15], ("48", Some(ENTRY - 0x30), vec![BODY]));
+    assert_eq!(host.log[6].2, vec![PHYSICS, 0.5f32.to_bits()]);
+    assert_eq!(host.log[8], ("48", Some(ENTRY - 0x34), vec![BODY]));
+    assert_eq!(host.log[9].2, vec![PHYSICS, 2.0f32.to_bits()]);
+    assert_eq!(host.log[12], ("54", None, vec![BODY]));
+    assert_eq!(host.log[13], ("48", Some(ENTRY - 0x30), vec![BODY]));
 }
 
 #[test]
@@ -366,15 +373,14 @@ fn collide_work_ends_the_window_above_the_overshoot() {
     let mut host = Script::new(0);
     host.fraction = 1.5;
     layout::collide_window(&mut mem, &mut host, PHYSICS, 2.0, ENTRY);
-    assert_eq!(host.names(), ["enter", "6a70", "exit", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
+    assert_eq!(host.names(), ["6a70", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
 }
 
 #[test]
 fn kernel_collects_the_entities_that_pass() {
     let mut mem = world();
-    let (a, b, out, cell, node, grid) = (0x0300_0000, 0x0300_0010, 0x0310_0000, 0x0320_0000, 0x0320_0100, 0x0330_0000);
+    let (a, cell, node, grid) = (0x0300_0000, 0x0320_0000, 0x0320_0100, 0x0330_0000);
     block(&mut mem, a, 0x20);
-    block(&mut mem, out, 0x4000);
     block(&mut mem, cell, 0x200);
     block(&mut mem, grid, 0x700);
     mem.set_u32(cell, node);
@@ -382,12 +388,12 @@ fn kernel_collects_the_entities_that_pass() {
     mem.set_u8(grid + 0x68d, 1);
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
-    let args = KernelArgs { center: a, half_size: b, mask: 8, excluded: 0, out };
-    assert!(layout::kernel_collect(&mut mem, &mut host, args));
-    assert_eq!((mem.u32(out), mem.u32(out + 4)), (1, BODY));
+    let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 8, excluded: 0 };
+    let hits = layout::kernel_collect(&mut CollisionView::image(&mut mem), &mut host, args);
+    assert_eq!(hits.iter().map(|h| h.entity).collect::<Vec<_>>(), [BODY]);
     assert_eq!(host.names(), ["cells", "118", "118", "ov", "record"]);
     assert_eq!(host.log[3], ("ov", None, vec![BODY, 0, 0, 0, 0, 0, 0]));
-    assert_eq!(host.log[4], ("record", None, vec![BODY, out + 0x30]));
+    assert_eq!(host.log[4], ("record", None, vec![BODY]));
 }
 
 #[test]
@@ -398,13 +404,13 @@ fn giant_detector_combines_the_box_and_responds() {
     mem.set_u32(det + 4, BODY);
     mem.set_u32(det + 0x3c, 7);
     let mut host = Script::new(0);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     // No grid on the owner: the second gate ends it.
     assert_eq!(host.names(), ["118"]);
     let grid = 0x0330_0000;
     block(&mut mem, grid, 0x700);
     let mut host = Script::new(grid);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     assert_eq!(host.names(), ["118", "118", "excl", "110", "boxes", "overlaps", "pair", "clear"]);
     let pair = host.log.iter().find(|c| c.0 == "pair").unwrap();
     assert_eq!(pair, &("pair", None, vec![BODY, other, 7]));
@@ -445,22 +451,16 @@ fn l1_collision_detector_fills_an_l2_detector() {
     // The first wall has the skip flag: the L2 detector runs on the second only.
     assert_eq!(host.names(), ["118", "10c", "grids", "120", "ctor", "cells", "l2", "clear"]);
     assert_eq!(host.log[6], ("l2", None, vec![second]));
-    let ctor = [vec![other], bits(&[BOX.0, BOX.1]), vec![2.0f32.to_bits(), 5]].concat();
+    let ctor = vec![other, 2.0f32.to_bits(), 5];
     assert_eq!(host.log[4], ("ctor", None, ctor));
 }
 
 #[test]
-fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
+fn kernel_stops_at_eight() {
     let mut mem = world();
-    let mut host = Script::new(0);
-    let args = KernelArgs { center: 0, half_size: 0, mask: 0, excluded: 0, out: 0 };
-    assert!(!layout::kernel_collect(&mut mem, &mut host, args));
-    assert!(host.log.is_empty());
-
     // Nine entities in one cell: the count stops at eight.
-    let (a, out, cell, nodes, grid) = (0x0300_0000, 0x0310_0000, 0x0320_0000, 0x0320_0100, 0x0330_0000);
+    let (a, cell, nodes, grid) = (0x0300_0000, 0x0320_0000, 0x0320_0100, 0x0330_0000);
     block(&mut mem, a, 0x20);
-    block(&mut mem, out, 0x4000);
     block(&mut mem, cell, 0x400);
     block(&mut mem, grid, 0x700);
     mem.set_u8(grid + 0x68d, 1);
@@ -472,9 +472,9 @@ fn kernel_without_an_output_makes_no_call_and_stops_at_eight() {
     }
     let mut host = Script::new(grid);
     host.cells_out = [cell, 0, 0, 0];
-    let args = KernelArgs { center: a, half_size: a + 0x10, mask: 0, excluded: 0, out };
-    assert!(layout::kernel_collect(&mut mem, &mut host, args));
-    assert_eq!(mem.u32(out), 8);
+    let args = KernelArgs { center: Vec3::default(), half_size: Vec3::default(), mask: 0, excluded: 0 };
+    let hits = layout::kernel_collect(&mut CollisionView::image(&mut mem), &mut host, args);
+    assert_eq!(hits.len(), 8);
     assert_eq!(host.names().iter().filter(|&&n| n == "record").count(), 8);
 }
 
@@ -487,13 +487,14 @@ fn detectors_stop_at_a_disabled_grid() {
     mem.set_u32(grid + 0x67c, 1);
     mem.set_u32(det + 4, BODY);
     let mut host = Script::new(grid);
+    host.disabled = true;
     layout::l1_penetration_detect(&mut mem, &mut host, det, other);
     layout::l1_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);
     let mut host = Script::new(grid);
-    layout::giant_penetration_detect(&mut mem, &mut host, det, BODY);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, BODY);
     assert!(host.log.is_empty());
-    layout::giant_penetration_detect(&mut mem, &mut host, det, other);
+    layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);
 }
 
@@ -568,7 +569,7 @@ fn e46_l2_runs_both_sides_in_the_original_order() {
         ]
     );
     let args = |i: usize| host.log[i].2.clone();
-    assert_eq!(args(3), vec![other, det + 8, det + 0x10]);
+    assert_eq!(args(3), vec![other]);
     assert_eq!(args(5), vec![other]);
     assert_eq!(args(6), vec![BODY, 0xd, 0x34, 0xb, 0x30, other, 0x77, 0x78]);
     assert_eq!(args(9), vec![BODY]);

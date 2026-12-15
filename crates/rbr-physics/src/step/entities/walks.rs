@@ -10,6 +10,7 @@ use crate::entities::tree::{
 };
 use crate::entities::walk::{self, Node, Walk as PairOps, Walker};
 use crate::mem::Mem;
+use crate::physics_core::layout::detector_hosts::L2Held;
 
 use super::frame::{frame_hook_at, old_frame_hook_at, FrameOwner};
 use crate::rigid_body::layout::SolidWords;
@@ -52,6 +53,8 @@ struct Walk<'a> {
     host: &'a dyn Host,
     esp: u32,
     depths: Depths,
+    /// A pre-order walk's detector's held values (an `E46L2Detector`'s), for its functor.
+    held: Option<&'a L2Held>,
 }
 
 impl Walk<'_> {
@@ -111,18 +114,27 @@ impl PreOrder for Walk<'_> {
         // so only the functor and the refresh count as runs.
         if target == super::FUNCTOR_VF04X {
             assert_eq!(self.mem.u32(functor + 4), layout::SLOT16_FORWARD, "unknown entity walk callback");
-            let esp = crate::step::enter(self.host, sp);
+            self.host.ran_direct();
+            let esp = self.host.call_esp(sp);
             super::dispatch::refresh_state(self.host, &mut self.mem, esp.wrapping_sub(8), child);
             return;
         }
         assert!(
-            crate::step::physics_core::dispatch_detector_vf04(self.host, &mut self.mem, sp, target, functor, child),
+            crate::step::physics_core::dispatch_detector_vf04(
+                self.host,
+                &mut self.mem,
+                sp,
+                target,
+                functor,
+                self.held,
+                child
+            ),
             "unknown entity walk functor {target:#x}"
         );
     }
 
     fn descend(&mut self, child: u32, functor: u32) {
-        walk_at(self.host, &self.mem, self.at(self.depths.call), child, EntityWalk::PreOrder(functor));
+        walk_at(self.host, &self.mem, self.at(self.depths.call), child, EntityWalk::PreOrder(functor, self.held));
     }
 }
 
@@ -134,25 +146,25 @@ impl NameWalk for Walk<'_> {
     }
 
     fn walk_children_pre(&mut self, node: u32, functor: u32) {
-        walk_at(self.host, &self.mem, self.at(self.depths.call), node, EntityWalk::PreOrder(functor));
+        walk_at(self.host, &self.mem, self.at(self.depths.call), node, EntityWalk::PreOrder(functor, self.held));
     }
 }
 
 /// An entity's walk over its children (`crate::entities::tree`), as its binding runs it.
 #[derive(Clone, Copy)]
-pub(crate) enum EntityWalk {
+pub(crate) enum EntityWalk<'a> {
     /// A gated walk: `CEntity::E43Vf20` (`Substep`), `E43Vf48` (`Init`), `E43Vf58` (`CarHook`), `E43Vf5C` (`Force`)
     /// or `E43Vf64` (`Torque`).
     Gated(ChildCall),
     /// `CEntity::E43Vf6C` with `dt`.
     Integrate(u32),
-    /// `CEntity::E43_Walk1F0` with the functor.
-    PreOrder(u32),
+    /// `CEntity::E43_Walk1F0` with the functor, and the two grids its detector holds.
+    PreOrder(u32, Option<&'a L2Held>),
     /// `CEntity::Vf40`.
     Name,
 }
 
-impl EntityWalk {
+impl EntityWalk<'_> {
     /// The depths of the walk's calls.
     fn depths(self) -> Depths {
         match self {
@@ -163,7 +175,7 @@ impl EntityWalk {
             EntityWalk::Gated(ChildCall::Torque) => VF64_DEPTHS,
             EntityWalk::Gated(call) => unreachable!("no binding walks {call:?}"),
             EntityWalk::Integrate(_) => INTEGRATE_DEPTHS,
-            EntityWalk::PreOrder(_) => PRE_ORDER_DEPTHS,
+            EntityWalk::PreOrder(..) => PRE_ORDER_DEPTHS,
             EntityWalk::Name => NAME_DEPTHS,
         }
     }
@@ -172,26 +184,29 @@ impl EntityWalk {
 /// `walk` of `node` as a call at `sp` (0: placed by the host) makes it, run here as its binding runs it, in a frame at
 /// the call's entry, counted as a run ([`Host::ran_direct`]) without the call's words (none is read after them:
 /// residue audit, notes/physics.md "Store seam"). Eax is 0.
-pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk) -> u32 {
+pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: EntityWalk<'_>) -> u32 {
     let mem = mem.clone();
-    let esp = crate::step::enter(host, sp);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
     run_walk(host, mem, esp, node, walk);
     0
 }
 
 /// `walk` of `node` entered at `esp`: the binding's body.
-fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk) {
+fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk<'_>) {
     let depths = walk.depths();
     match walk {
-        EntityWalk::Gated(call) => walk_gated(&mut Walk { mem, host, esp, depths }, node, call),
-        EntityWalk::Integrate(dt) => integrate(&mut Walk { mem, host, esp, depths }, node, dt),
-        EntityWalk::PreOrder(functor) => walk_pre_order(&mut Walk { mem, host, esp, depths }, node, functor),
+        EntityWalk::Gated(call) => walk_gated(&mut Walk { mem, host, esp, depths, held: None }, node, call),
+        EntityWalk::Integrate(dt) => integrate(&mut Walk { mem, host, esp, depths, held: None }, node, dt),
+        EntityWalk::PreOrder(functor, grids) => {
+            walk_pre_order(&mut Walk { mem, host, esp, depths, held: grids }, node, functor)
+        }
         EntityWalk::Name => {
             // Its functor object is in the original's frame, at entry-20: the vtable and the callback.
             let functor = esp - NAME_FUNCTOR_AT;
             mem.set_u32(functor, NAME_FUNCTOR_VTABLE);
             mem.set_u32(functor + 4, layout::SLOT16_FORWARD);
-            name_walk(&mut Walk { mem, host, esp, depths }, node, functor);
+            name_walk(&mut Walk { mem, host, esp, depths, held: None }, node, functor);
         }
     }
 }
@@ -208,7 +223,7 @@ pub(super) struct PairWalk<'a> {
 
 impl PairOps for PairWalk<'_> {
     fn node(&self, at: u32) -> Node {
-        self.mem.load_node(at)
+        self.host.typed().entities.identity_node(at).unwrap_or_else(|| self.mem.load_node(at))
     }
 
     fn hook(&mut self, at: u32, hook: Hook, a: u32, b: u32) {
@@ -304,8 +319,8 @@ pub(super) fn walk_depth(which: Walker) -> u32 {
 
 /// `E43PairWalk::WB410` (0x51b410) entered at `sp`: the dispatcher to the grid walkers (`FetchY`'s grid walk).
 pub(super) fn route_pair_grids_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, o2: u32, a: u32, b: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut pairs = PairWalk { mem, host: &host_frame, esp, walk_depth: walk_depth(Walker::RoutePairGrids) };
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    let mut pairs = PairWalk { mem, host, esp, walk_depth: walk_depth(Walker::RoutePairGrids) };
     walk::run(&mut pairs, Walker::RoutePairGrids, this, o2, a, b)
 }

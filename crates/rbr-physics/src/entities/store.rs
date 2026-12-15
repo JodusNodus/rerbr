@@ -14,6 +14,7 @@ use super::layout::EntityId;
 use super::transform::Transform;
 use super::walk::Node;
 use crate::math::vec::Vec3;
+use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 
 /// What the hinge advance reads of the body before it advances the hinge.
@@ -126,11 +127,8 @@ pub trait EntityStore: Raw {
     fn store_pair(&mut self, node: u32, first: u32, second: u32) -> u32;
     fn load_entity_frame(&self, at: u32) -> EntityFrame;
     fn load_transform(&self, at: u32) -> Transform;
-    /// The entity's query slot target.
-    fn query_slot_target(&self, entity: u32) -> u32;
-
     /// The flags object and its flag byte.
-    fn entity_flags(&self) -> (u32, u8);
+    fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8);
     /// The dummy's box centre and half extents.
     fn dummy_extents(&self, this: u32) -> (Vec3, Vec3);
     /// The dummy's span group, span segment and post segment.

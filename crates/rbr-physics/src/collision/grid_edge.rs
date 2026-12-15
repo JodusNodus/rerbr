@@ -2,12 +2,11 @@
 //! and the edge move, generic over the store. The sweeps are `face_sweep` and `edge_pair`; the grid reads are
 //! `CollisionStore`.
 
-use super::cells;
-use super::edge_pair::{self as pair, PairGrid};
-use super::face_sweep::{self, Bounds, Face, FaceGrid, FaceHit};
-use super::layout::grid_hosts::GridOpsHost;
+use super::edge_pair as pair;
+use super::face_sweep::{self, Bounds, Face, FaceGrid};
+use super::grid_copy::{CopyReads, GridCopy};
 use super::store::CollisionStore;
-use crate::math::vec::Vec3;
+use crate::math::vec::{Vec3, Vec4};
 
 /// The reads a sweep makes of a grid, each asked at the sweep's branch point.
 struct GridReads<'a, S: CollisionStore> {
@@ -57,147 +56,78 @@ impl<S: CollisionStore> FaceGrid for GridReads<'_, S> {
     }
 }
 
-impl<S: CollisionStore> PairGrid for GridReads<'_, S> {
-    fn row_count(&self) -> u32 {
-        u32::from(self.store.grid_pair_count(self.grid))
-    }
-
-    fn row(&self, index: u32) -> [u8; 2] {
-        self.store.grid_pair_row(self.grid, index)
-    }
-
-    fn vertex(&self, slot: u8) -> Vec3 {
-        self.store.grid_vertex(self.grid, slot)
-    }
-
-    fn sample_slot(&self, slot: u8) -> u8 {
-        self.store.grid_sample_slot(self.grid, slot)
-    }
-
-    fn sample_pair(&self, sample: u8) -> [u8; 2] {
-        self.store.grid_sample_pair(self.grid, sample)
-    }
-
-    fn sample_dimensions(&self) -> Option<(u16, u16)> {
-        self.store.grid_sample_dimensions(self.grid)
-    }
-
-    fn sample_bytes(&self, first: i32, second: i32) -> [u8; 2] {
-        self.store.grid_sample_bytes(self.grid, first, second)
-    }
+/// The first hit of a segment sweep through a grid's faces, as values: the hit point (the start plus the segment
+/// scaled by the distance, in four lanes), the distance, the normal and the material word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeEdgeHit {
+    pub point: Vec4,
+    pub distance: f32,
+    pub normal: Vec4,
+    pub material: u32,
 }
 
-/// Sweeps the segment through the grid's triangle faces and stores the first hit. True on a hit.
-pub fn edge_edge<S: CollisionStore>(
-    store: &mut S,
-    grid: u32,
-    [start_at, end_at, point_at, distance_at, normal_at, word_at]: [u32; 6],
-) -> bool {
-    let start = store.vec4(start_at);
-    let end = store.vec3(end_at);
-    let hit = face_sweep::sweep_faces(&mut GridReads { store: &*store, grid }, start, end);
-    if let Some(hit) = hit {
-        store_edge_edge_hit(store, grid, start_at, end_at, point_at, distance_at, normal_at, word_at, hit);
-    }
-    hit.is_some()
-}
-
-/// The output writes the sweep makes only after its first accepted face.
-#[allow(clippy::too_many_arguments)]
-pub fn store_edge_edge_hit<S: CollisionStore>(
-    store: &mut S,
-    grid: u32,
-    start_at: u32,
-    end_at: u32,
-    point_at: u32,
-    distance_at: u32,
-    normal_at: u32,
-    word_at: u32,
-    hit: FaceHit,
-) {
-    let start = store.vec4(start_at);
-    let end = store.vec3(end_at);
-    let delta = [end.x - start.x, end.y - start.y, end.z - start.z, 0.0];
-    store.set_f32(distance_at, hit.distance);
-    store.store_vec4(normal_at, hit.normal);
-    let t = store.f32(distance_at);
-    for (lane, step) in delta.into_iter().enumerate() {
-        let at = (lane as u32) * 4;
-        let value = store.f32(start_at + at) + step * t;
-        store.set_f32(point_at + at, value);
-    }
-    store.set_u32(word_at, hit.material);
+/// Sweeps the segment `start`..`end` through the grid's triangle faces: the first hit as values, its sample bytes
+/// stored into the grid as the sweep leaves them. `None` on a miss (nothing stored).
+pub fn edge_edge<S: CollisionStore>(store: &mut S, grid: u32, start: Vec4, end: Vec3) -> Option<EdgeEdgeHit> {
+    let hit = face_sweep::sweep_faces(&mut GridReads { store: &*store, grid }, start, end)?;
     if let Some(samples) = hit.samples {
         store.store_grid_sample_bytes(grid, samples);
     }
+    Some(edge_hit(start, end, hit))
 }
 
-/// Copies the source grid into `this` and moves its points through the transform `a` against `b`, rebinding them.
-/// With no source the grid's rays are seeded. Returns `this`. `None` (nothing changed) for no grid with a source,
-/// or a single point.
-pub fn copy_grid<S: CollisionStore>(
-    host: &mut impl GridOpsHost,
-    store: &mut S,
-    this: u32,
-    src: u32,
-    a: u32,
-    b: u32,
-) -> Option<u32> {
-    if src == 0 {
-        if this != 0 {
-            host.ray_seeds(this);
-        }
-        return Some(this);
+/// [`edge_edge`] on a copied grid: its hit bytes are the value's.
+pub fn edge_edge_copy<S: CollisionStore + ?Sized>(
+    store: &S,
+    grid: &mut GridCopy,
+    start: Vec4,
+    end: Vec3,
+) -> Option<EdgeEdgeHit> {
+    let hit = face_sweep::sweep_faces(&mut CopyReads { store, grid }, start, end)?;
+    if let Some(samples) = hit.samples {
+        grid.hits = samples;
     }
-    if this == 0 || store.grid_edge_count(src) == 1 {
-        return None;
-    }
-    store.copy_grid(this, src);
-    if store.grid_edge_count(this) == 0 {
-        return Some(this);
-    }
-    let (points, other) = store.grid_blocks(this);
-    let n = u32::from(store.grid_edge_count(this));
-    host.copy_blocks_one_two(a, points, b, points, n);
-    let n = u32::from(store.grid_edge_count(this));
-    host.copy_blocks_three_four(a, other, b, other, n);
-    let n = u32::from(store.grid_edge_count(this));
-    let (lo, hi) = cells::point_bounds((0..n).map(|k| store.vec4(points + 16 * k)));
-    let half = cells::half_extent(lo, hi, store.grid_half_scale(this));
-    store.store_grid_bounds(this, lo, hi, lo.lerp(hi, 0.5), half);
-    Some(this)
+    Some(edge_hit(start, end, hit))
 }
 
-/// Moves each of the grid's points by the vector at `vec` on three lanes; lane 3 is kept. The vector is read again
-/// for each point. Returns the number of points moved.
-pub fn grid_add_edge<S: CollisionStore>(store: &mut S, this: u32, vec: u32) -> u32 {
+/// The sweep's hit as the walks take it: the point is the start plus the segment scaled by the distance.
+fn edge_hit(start: Vec4, end: Vec3, hit: face_sweep::FaceHit) -> EdgeEdgeHit {
+    let delta = [end.x - start.x, end.y - start.y, end.z - start.z, 0.0];
+    let t = hit.distance;
+    let point = Vec4 {
+        x: start.x + delta[0] * t,
+        y: start.y + delta[1] * t,
+        z: start.z + delta[2] * t,
+        w: start.w + delta[3] * t,
+    };
+    EdgeEdgeHit { point, distance: hit.distance, normal: hit.normal, material: hit.material }
+}
+
+/// Moves each of the grid's points by `vec` on three lanes; lane 3 is kept. Returns the number of points moved.
+pub fn grid_add_edge<S: CollisionStore>(store: &mut S, this: u32, vec: Vec3) -> u32 {
     let mut moved = 0;
     while moved < u32::from(store.grid_edge_count(this)) {
         let at = store.grid_edge(this, moved);
-        let sum = store.vec3(at) + store.vec3(vec);
+        let sum = store.vec3(at) + vec;
         store.store_vec3(at, sum);
         moved += 1;
     }
     moved
 }
 
-/// The edge-pair test of the two edges through the grid's rows. `t` is always written (1.01 when no row beat it);
-/// the hit, normal and sample bytes only on a hit. Returns 1 on a hit, else 0.
-pub fn edge_pair<S: CollisionStore>(store: &mut S, grid: u32, args: [u32; 10]) -> u32 {
-    let [a0_at, a1_at, b0_at, b1_at, hit_at, t_at, normal_at, ..] = args;
-    let result = {
-        let view = GridReads { store: &*store, grid };
-        let [a0, a1, b0, b1] = [a0_at, a1_at, b0_at, b1_at].map(|at| store.vec4(at));
-        pair::edge_pair(&view, a0, a1, b0, b1)
-    };
-    store.set_f32(t_at, result.t);
+/// The edge-pair test of the two edges `[a0, a1, b0, b1]` through a copied grid's rows: `t` is always given (1.01 when
+/// no row beat it); the hit and normal only on a hit, whose sample bytes are the value's hit bytes.
+pub fn edge_pair_copy<S: CollisionStore + ?Sized>(
+    store: &S,
+    grid: &mut GridCopy,
+    [a0, a1, b0, b1]: [Vec4; 4],
+) -> (f32, Option<[Vec4; 2]>) {
+    let result = pair::edge_pair(&CopyReads { store, grid }, a0, a1, b0, b1);
     let Some(hit) = result.hit else {
-        return 0;
+        return (result.t, None);
     };
-    store.store_vec4(hit_at, hit.point);
-    store.store_vec4(normal_at, hit.normal);
     if let Some(bytes) = hit.samples {
-        store.store_grid_sample_bytes(grid, bytes);
+        grid.hits = bytes;
     }
-    1
+    (result.t, Some([hit.point, hit.normal]))
 }

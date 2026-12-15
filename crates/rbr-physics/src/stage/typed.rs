@@ -84,6 +84,9 @@ impl Materials {
 pub struct Stage {
     pub line: Option<(u32, DriveLine)>,
     pub materials: Option<(u32, Materials)>,
+    /// The `.col` image's address and file size, recorded once at the load (the image keeps the
+    /// base at the collision system's `IMAGE` word but no length, so only the load can name it).
+    pub col: Option<(u32, u32)>,
 }
 
 impl Stage {

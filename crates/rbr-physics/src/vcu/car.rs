@@ -36,13 +36,19 @@ impl<F: FnMut()> VcuCallees<'_, F> {
     fn drive<T>(&mut self, drive: u32, run: impl FnOnce(&mut DriveView) -> T) -> T {
         assert!(self.typed.car.drive.is(drive), "{HELD}");
         (self.on_direct)();
-        run(&mut self.typed.car.drive.view(&mut self.mem).with_defs(Some(&self.typed.defs)))
+        run(&mut self.typed.car.drive.view(&mut self.mem, &self.typed.damage_options).with_defs(Some(&self.typed.defs)))
     }
 
     fn engine<T>(&mut self, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {
         assert!(self.typed.car.engine.is(engine), "{HELD}");
         (self.on_direct)();
-        run(&mut self.typed.car.engine.view(&mut self.mem).with_defs(Some(&self.typed.defs)))
+        run(&mut self
+            .typed
+            .car
+            .engine
+            .view(&mut self.mem)
+            .with_defs(Some(&self.typed.defs))
+            .with_damage(Some(&self.typed.damage_options)))
     }
 
     fn lights<T>(&mut self, run: impl FnOnce(&mut Mem) -> T) -> T {
@@ -89,7 +95,13 @@ impl<F: FnMut()> VcuCalls for VcuCallees<'_, F> {
         assert!(self.typed.car.vcu.is(self.scratch), "{HELD}");
         let mut mem = self.mem.clone();
         (self.on_direct)();
-        let view = self.typed.car.vcu.view(&mut mem, Some(&self.typed.car.drive)).with_defs(Some(&self.typed.defs));
+        let view = self
+            .typed
+            .car
+            .vcu
+            .view(&mut mem, Some(&self.typed.car.drive))
+            .with_defs(Some(&self.typed.defs))
+            .with_damage(Some(&self.typed.damage_options));
         layout::query_slip(&view, self)
     }
 }
@@ -106,7 +118,16 @@ fn with_unit<T, F: FnMut()>(
     let tuning = if engine_model { at_model_idle(tuning) } else { tuning };
     let mut calls = VcuCallees { typed, mem: mem.clone(), scratch, on_direct };
     assert!(typed.car.vcu.is(scratch), "the VCU at {scratch:#x} is not the car's");
-    run(&mut typed.car.vcu.view(mem, Some(&typed.car.drive)).with_defs(Some(&typed.defs)), &mut calls, &tuning)
+    run(
+        &mut typed
+            .car
+            .vcu
+            .view(mem, Some(&typed.car.drive))
+            .with_defs(Some(&typed.defs))
+            .with_damage(Some(&typed.damage_options)),
+        &mut calls,
+        &tuning,
+    )
 }
 
 /// `CScratchSim::Step` (0x537f50) on the held unit at `scratch`.

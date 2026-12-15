@@ -61,21 +61,31 @@ pub struct TyreProbeFrame {
 pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
     state(runner, |s| TyreProbeFrame {
         car: s.car,
-        wheels: s.wheels().map(|wheel| {
+        wheels: std::array::from_fn(|k| {
+            let wheel = s.wheels()[k];
             let mem = &s.mem;
             let scratch = wheel + TYRE_SCRATCH;
             let definition = mem.u32(scratch + DEF);
             let def =
                 s.held.and_then(|t| t.defs.tyre(definition)).copied().unwrap_or_else(|| TyreDef::lift(mem, definition));
-            let block = wheel + RAY_CENTRE;
-            let block_tags = [mem.u32(block + BLOCK_TAG_1), mem.u32(block + BLOCK_TAG_2)];
+            // The centre block's words from the held wheel (its image words are retired), else the image's.
+            let centre = s
+                .held
+                .and_then(|t| t.car.wheels.wheels[k].as_ref().map(|(_, wheel)| wheel.borrow().ray_centre))
+                .unwrap_or_else(|| {
+                    let block = wheel + RAY_CENTRE;
+                    std::array::from_fn(|i| mem.u32(block + 4 * i as u32))
+                });
+            let block_tags = [centre[(BLOCK_TAG_1 / 4) as usize], centre[(BLOCK_TAG_2 / 4) as usize]];
             let manager = def_global(mem) + DEF_MATERIALS;
+            // The material manager's words are the stage blocks' (retired from the image), else the image's.
+            let manager_word = |at: u32| s.held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
             let materials = [block_tags[0], block_tags[1], 0].map(|tag| {
                 let entry = material::entry(manager, tag);
                 TyreProbeMaterial {
-                    values: [0x48, 0x58, 0x68, 0x78, 0xE8, 0xF8].map(|off| mem.f32(entry + off)),
-                    words: [0x144, 0x148].map(|off| mem.u32(entry + off)),
-                    flags: mem.u8(entry + MAT_FLAGS),
+                    values: [0x48, 0x58, 0x68, 0x78, 0xE8, 0xF8].map(|off| f32::from_bits(manager_word(entry + off))),
+                    words: [0x144, 0x148].map(|off| manager_word(entry + off)),
+                    flags: (manager_word((entry + MAT_FLAGS) & !3) >> (8 * ((entry + MAT_FLAGS) & 3))) as u8,
                 }
             });
             let frame = s.tyre(wheel);
@@ -86,7 +96,7 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
                 definition,
                 frame,
                 block_tags,
-                block_weight: mem.f32(block + BLOCK_WEIGHT),
+                block_weight: f32::from_bits(centre[(BLOCK_WEIGHT / 4) as usize]),
                 materials,
                 blended_material,
                 type_word: mem.u32(definition + 0xC),
@@ -146,6 +156,17 @@ pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
         if let Some(t) = held {
             t.car.tyres.borrow().lower(&mut mem);
             t.car.wheels.lower(&mut mem);
+            // The atmosphere and drag factor are retired from the image: lay the typed words over the captured
+            // `.data` block below, as the frame record lays its spans over. The wheels' lower above likewise
+            // lays the definition frames over; the tyre setups' by-load tables follow here.
+            for (at, word) in t.air.image_words() {
+                mem.set_u32(at, word);
+            }
+            for held in t.defs.tyres.iter().flatten() {
+                for (at, word) in held.def.scaled_image_words(held.at) {
+                    mem.set_u32(at, word);
+                }
+            }
         }
     });
     let mem = &mem;

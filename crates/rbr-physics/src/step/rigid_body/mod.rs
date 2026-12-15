@@ -25,7 +25,7 @@ pub(crate) use contact::{contact_vote_at, e43vf70_at};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 pub(crate) use pose::e43vf6c_at;
 pub(crate) use slots::{
-    clamp_velocity_along_at, dot_products_at, e43vf74_at, solid_impulse_at, step76_at, step77_at, vf20_jump_at, vf85_at,
+    clamp_velocity_along_at, dot_products_at, e43vf74_at, probe_ground_at, solid_impulse_at, vf20_jump_at, vf85_at,
 };
 use slots::{
     e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at, quat_transform_rows_at,
@@ -41,7 +41,11 @@ pub(crate) use window::{
 /// host: a nested run reads and writes the same words.
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
     let t = host.typed();
-    run(&mut SolidView::new(mem, &t.entities))
+    run(&mut SolidView::new(mem, &t.entities)
+        .with_defs(Some(&t.defs.blocks))
+        .with_car(Some(&t.car.own))
+        .with_link_targets(Some(&t.link_targets))
+        .with_damage_handler(t.damage_handler.as_ref()))
 }
 
 /// The word at `at` as a step leaves it: a held entity's if one names it, else the image's. For readers of a solid's
@@ -93,7 +97,6 @@ pub const VF54_HELPER: u32 = 0x52b6b0;
 pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
 const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
 pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
-pub(crate) const WALKER: u32 = 0x7cbb00; // the identity-node pointer global used by E43PairWalk
 const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)
@@ -138,7 +141,8 @@ pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, thi
             Some(0)
         }
         E43VF64 => {
-            let esp = crate::step::enter(host, sp);
+            host.ran_direct();
+            let esp = host.call_esp(sp);
             e43vf64_at(host, mem, esp, this);
             Some(0)
         }
@@ -171,7 +175,7 @@ impl MulHost for Callees<'_> {
 
 impl crate::collision::layout::body_hosts::BodyResetHost for Callees<'_> {
     fn reset_state(&mut self, state: u32) -> u32 {
-        crate::step::collision::reset_state_at(self.host, &self.mem, 0, state)
+        crate::step::collision::reset_state_at(self.host, &self.mem, state)
     }
 
     fn reset_entity(&mut self, body: u32) -> u32 {

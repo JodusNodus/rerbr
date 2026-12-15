@@ -9,7 +9,6 @@ use super::state::{
     StateHost, BODY_SCRATCH_VTABLE, BODY_STATE_VTABLE, REAL_NAME, REAL_VTABLE, STATE_OWNER, STATE_REAL,
 };
 use super::vec_ops::Vec4Pair;
-pub use crate::entities::layout::ROOT_IDENTITY as IDENTITY_WORKER_SLOT;
 pub use crate::physics_core::layout::vtable_target as vtable_slot;
 
 /// CBody's vtable, which CBody::CBody (0x4e3460) stores at the body's first word.
@@ -130,28 +129,17 @@ pub fn ctor(
 pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid, clear_grid};
 
 /// The frame of CBody::VfD8 (`body_slots::record_edge_hits`) below its entry stack pointer `esp`, 16-byte aligned: the
-/// two ray buffers (0x6b0 bytes each) and the payload, aux matrix and descriptors, all above the callees (the host
-/// places them 0x1000 below `esp`).
-pub fn record_edge_hits_frame(esp: u32, a: u32, b: u32) -> body_slots::EdgeHitsFrame {
+/// payload and aux matrix, above the callees (the host places them 0x1000 below `esp`).
+pub fn record_edge_hits_frame(esp: u32) -> body_slots::EdgeHitsFrame {
     let base = esp & !0xf;
     let payload = base - 0x80;
-    body_slots::EdgeHitsFrame {
-        a,
-        b,
-        ray_a: base - 0xde0,
-        ray_b: base - 0x730,
-        payload,
-        sub_block: payload + 0x20,
-        aux: base - 0x40,
-        desc: base - 0x30,
-        twin: base - 0x20,
-    }
+    body_slots::EdgeHitsFrame { payload, sub_block: payload + 0x20, aux: base - 0x40 }
 }
 
-/// The eight arguments CBody::VfE8 pushes for its slot 0xf4 (`VfF4`), in the original's order: `a`, `b`, the record
-/// and the record's words at +0x34, +0x10, +0x28, +0x20 and +0x24.
-pub fn grid_hit_args(a: u32, b: u32, record: u32) -> [u32; 8] {
-    [a, b, record, record + 0x34, record + 0x10, record + 0x28, record + 0x20, record + 0x24]
+/// The six words CBody::VfE8 pushes for its slot 0xf4 (`VfF4`) after the two ends, in the original's order: the
+/// record and the record's words at +0x34, +0x10, +0x28, +0x20 and +0x24.
+pub fn grid_hit_rest(record: u32) -> [u32; 6] {
+    [record, record + 0x34, record + 0x10, record + 0x28, record + 0x20, record + 0x24]
 }
 
 /// The grid's flag bytes (+0x688, +0x689) of the body's grid, read and cleared (CBody::VfE8's hit path).
@@ -172,9 +160,9 @@ pub fn store_grid_hit(mem: &mut Mem, record: u32, flags: (u32, u32), body: u32) 
 
 /// The frame of CBody::VfF4 (`body_slots::box_edge_hit`) below its entry stack pointer `esp`: the two box temporaries,
 /// above the callees (which run below `box_edge_hit_sp`).
-pub fn box_edge_hit_frame(esp: u32, args: [u32; 8]) -> body_slots::BoxEdgeHitFrame {
+pub fn box_edge_hit_frame<E>(esp: u32, [first, second]: [E; 2], rest: [u32; 6]) -> body_slots::BoxEdgeHitFrame<E> {
     let base = (esp - 4) & !0xf;
-    let [first, second, hit, t, normal, cleared, material, material_out] = args;
+    let [hit, t, normal, cleared, material, material_out] = rest;
     body_slots::BoxEdgeHitFrame {
         first,
         second,

@@ -3,13 +3,13 @@
 //! car's pose and velocities are their solids' words, held over a step.
 
 use super::hinge_state::HINGE_OWNER;
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::entities::{hinge_detach, hinge_impulse};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core;
 use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::{CELL_GRID_GLOBAL, INIT_PASS_SLOT, POST_CONTACT_SLOT, SIGNAL_MANAGER};
+use crate::rigid_body::impulse::ImpulseArgs;
 use crate::rigid_body::layout::SolidWords;
 
 /// The original callees of the impulse (`CHingedRigidBody::SimF350`), at their entry stack pointers.
@@ -25,7 +25,7 @@ pub trait ImpulseCalls {
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4;
     /// The car's slot 0x128 with the impulse at `point`, the scaled axis and the magnitude: the hinge's axial part
     /// to the car.
-    fn car_impulse(&mut self, car: u32, point: u32, scaled: Vec4, arg4: u32, magnitude: f32, arg7: u32);
+    fn car_impulse(&mut self, car: u32, args: ImpulseArgs);
     fn clear_car(&mut self, car: u32, body: u32);
     fn exclude(&mut self, body: u32, car: u32);
 }
@@ -35,17 +35,15 @@ pub trait ImpulseCalls {
 /// breaks the hinge (the link cleared, the body cleared from the car and excluded from it). Host calls and local buffers
 /// use the original's aligned frame base, which is `(entry_esp - 4) & !0xf`. On the solids' store: the hinge rate and
 /// the hinge point are the body's held words.
-pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: [u32; 8], calls: &mut impl ImpulseCalls) {
+pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseArgs, calls: &mut impl ImpulseCalls) {
     let load = |mem: &S, at: u32| Vec4::from(mem.words::<4>(at).map(f32::from_bits));
     // The owner car (+0x3d0) through the held word (the owner id's address while held).
     let car = mem.word(this + HINGE_OWNER);
     let def = mem.u32(this + 0x34);
     let t = calls.xform(car, def + 0x2c0);
 
-    let point = args[0];
-    let impulse = args[1];
-    let p = load(mem, point);
-    let b = load(mem, impulse);
+    let p = args.point;
+    let b = args.vector;
     let origin = load(mem, this + 0x5c0);
     let arm = Vec3 { x: p.x - origin.x, y: p.y - origin.y, z: p.z - origin.z };
     let cross = arm.cross3(b.xyz());
@@ -56,20 +54,23 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: [u32; 8]
     let rate = mem.f32(this + 0x40c) + projection / denominator;
     mem.set_f32(this + 0x40c, rate);
 
-    let dot_impulse = load(mem, impulse);
-    let dot = dot_impulse.z * t.z + dot_impulse.y * t.y;
-    let dot = dot + dot_impulse.x * t.x;
+    let dot = b.z * t.z + b.y * t.y;
+    let dot = dot + b.x * t.x;
     let (dot, clamped) = hinge_impulse::clamp_axial_impulse(dot, mem.f32(0x731d00), mem.f32(0x73d3bc));
     let scaled = calls.scale(t, dot);
 
     if mem.u32(def + 0x50c) == 0 {
         let passed_dot = hinge_impulse::car_magnitude(dot);
-        calls.car_impulse(mem.word(this + HINGE_OWNER), point, scaled, args[4], passed_dot, args[7]);
+        calls.car_impulse(mem.word(this + HINGE_OWNER), hinge_impulse::car_impulse_args(args, scaled, passed_dot));
     }
     if clamped && mem.u32(def + 0x50c) == 0 {
-        let link = mem.u32(this + 0x650);
-        mem.set_u32(link, 0);
-        mem.set_u32(link + 4, 0);
+        let link = mem.word(this + 0x650);
+        if !mem.set_link_target_word(link, 0) {
+            mem.set_u32(link, 0);
+        }
+        if !mem.set_link_target_word(link + 4, 0) {
+            mem.set_u32(link + 4, 0);
+        }
         calls.clear_car(car, this);
         calls.exclude(this, car);
     }
@@ -136,7 +137,7 @@ pub trait PoseToWorldCalls {
 /// `CHingedRigidBody::SimDA60` (0x51da60): the body's position and orientation go to the world through its car, and the
 /// start pose takes them.
 pub fn pose_to_world<S: SolidWords>(mem: &mut S, this: u32, calls: &mut impl PoseToWorldCalls) {
-    let walker = mem.word(ROOT_IDENTITY);
+    let walker = crate::entities::layout::identity_root();
     let car = mem.word(this + HINGE_OWNER);
     let position = calls.compose_a(car, this + BODY_POSITION, walker);
     store4(mem, this + BODY_POSITION, position);

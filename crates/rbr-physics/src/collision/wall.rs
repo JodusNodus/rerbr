@@ -2,6 +2,7 @@
 //! `brake_wall`; the hosts are in `layout/wall_tree.rs`.
 
 use super::brake_wall::{self, segment_hit, SegmentHit};
+use super::grid_copy::ContactEnd;
 use super::layout;
 use super::layout::wall_tree::{RaycastCalls, WallEndsHost, WallQueryHost};
 use super::store::CollisionStore;
@@ -62,8 +63,8 @@ pub fn query_point<S: CollisionStore>(store: &mut S, wall: u32, point: u32, coll
 }
 
 /// Collects the leaf nodes overlapping a box.
-pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: u32, collector: u32) -> u32 {
-    let shape = Shape::Box(store.f32s(bounds));
+pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
+    let shape = Shape::Box(bounds);
     query(store, wall, shape, collector)
 }
 
@@ -74,8 +75,8 @@ pub fn query_wall_box<S: CollisionStore>(
     host: &mut impl WallQueryHost,
     store: &mut S,
     this: u32,
-    a: u32,
-    b: u32,
+    a: ContactEnd,
+    b: ContactEnd,
 ) -> u32 {
     let mut corners = [[0.0; 2]; 2];
     for (corner, matrix) in corners.iter_mut().zip([a, b]) {
@@ -113,7 +114,7 @@ pub fn wall_raycast<S: CollisionStore>(
     store: &mut S,
     wall: u32,
     point: u32,
-    out: u32,
+    out: &mut [u32; 7],
     hits: u32,
 ) -> u32 {
     if query_point(store, wall, point, hits) == 0 {
@@ -127,13 +128,15 @@ pub fn wall_raycast<S: CollisionStore>(
     let latch = if store.wall_latch(wall) != 0 { 2 } else { 0 };
     let gate = word >> 15;
     let flags = latch | gate;
-    store.store_wall_probe(out, &hit, flags);
+    // The record's words: the normal, 0.0, the penetration, the signed distance and the flags; word 3 is left as it was.
+    out[..3].copy_from_slice(&[hit.normal[0].to_bits(), hit.normal[1].to_bits(), 0.0f32.to_bits()]);
+    out[4..].copy_from_slice(&[hit.penetration.to_bits(), hit.signed_distance.to_bits(), flags]);
     store.set_wall_latch(wall, 0);
     if word & 0x4000 == 0 {
         return 1;
     }
-    store.store_wall_flags(out, flags | 4);
-    calls.emit_penetration(store.penetration_emitter(), out);
+    out[6] = flags | 4;
+    calls.emit_penetration(store.penetration_emitter(), out[6]);
     0
 }
 
@@ -141,11 +144,13 @@ pub fn wall_raycast<S: CollisionStore>(
 /// against each edge of the wall's leaf segments, in order, until one hits. A crossing within an edge sets the
 /// latch; unless the index word's bit 14 is set it is the hit: `out` gets the point, the normal (`z` = 0), the offset,
 /// `t` and the wall. Returns 1 on a hit, else 0.
-pub fn wall_segment_hit<S: CollisionStore>(
-    host: &mut impl WallEndsHost,
+pub fn wall_segment_hit<S: CollisionStore, E: Copy>(
+    host: &mut impl WallEndsHost<E>,
     store: &mut S,
     this: u32,
-    [a, b, _c, out, flag]: [u32; 5],
+    [a, b]: [E; 2],
+    out: u32,
+    flag: u32,
 ) -> u32 {
     if out == 0 || flag == 0 {
         return 0;
@@ -184,7 +189,7 @@ pub fn wall_probe<S: CollisionStore>(
     store: &mut S,
     manager: u32,
     xy: [u32; 2],
-    out: u32,
+    out: &mut [u32; 7],
     tmp: u32,
 ) -> u32 {
     let wall = store.manager_wall(manager);

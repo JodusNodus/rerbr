@@ -3,7 +3,7 @@
 //! the grid edge, the drive line sample (`Split17C`), the vote probe, the countdown, the respawn pose (`Slot97`) and the
 //! respawn.
 
-use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4, WORLD};
+use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
 use super::car_parts::FLOW_OBJECT;
 use super::construct::SIGNALS;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};
@@ -12,11 +12,11 @@ use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
 use crate::car_body::store::{CarStore, Cell};
 use crate::car_body::{accessors, edge, scratch_dispatch, steering_ffb};
 use crate::engine_driveline::layout::{line_search, spline_at};
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::math::quat::{self};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
+use crate::rigid_body::impulse::ImpulseArgs;
 use crate::stage::store::StageStore;
 use crate::{fpu, ntweak, rigid_body};
 
@@ -24,22 +24,21 @@ use crate::{fpu, ntweak, rigid_body};
 /// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
 /// compose and the probe enter at the original's depth below it, and the solid's impulse at its own.
 pub trait CarImpulseCalls {
-    /// `ComposeA` on `entity` with the vector at `a` through the car: the composed point.
-    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4;
+    /// `ComposeA` on `entity` with the vector `a` through the car: the composed point.
+    fn compose_frames(&mut self, entity: u32, a: Vec4, car: u32) -> Vec4;
     /// `Collide6000` on the composed point: the probe's two flag words (the words for `c` and `b`).
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2];
     /// `CSolid::E43Vf128` with the probe's flags in place of its third and fourth words.
-    fn solid_impulse(&mut self, car: u32, args: [u32; 8]);
+    fn solid_impulse(&mut self, car: u32, args: ImpulseArgs);
 }
 
 /// `CCar::Vf128x` (name ours: the car's impulse): the point `a` composed from the root identity's frame into the car's,
 /// the edge probe on it, then the solid's impulse with the probe's two flags in place of its third and fourth words.
 /// Locals `m`, `f1`, and `f2` occupy the same addresses as the original frame, since both calls take their addresses.
-pub fn car_impulse<S: CarStore>(mem: &mut S, car: u32, args: [u32; 8], calls: &mut impl CarImpulseCalls) {
-    let [a, b, _, _, e, f, _, _] = args;
-    let point = calls.compose_frames(mem.u32(ROOT_IDENTITY), a, car);
+pub fn car_impulse(car: u32, args: ImpulseArgs, calls: &mut impl CarImpulseCalls) {
+    let point = calls.compose_frames(crate::entities::layout::identity_root(), args.point, car);
     let [flag_c, flag_b] = calls.edge_probe(car, point);
-    calls.solid_impulse(car, [a, b, flag_b, flag_c, e, f, args[6], args[7]]);
+    calls.solid_impulse(car, ImpulseArgs { ids: [flag_b, flag_c], ..args });
 }
 
 /// The native calls `CCar::Collide6000` makes: the car's grid (its vtable slot 0x118, `target`) and
@@ -113,20 +112,12 @@ pub fn lane_test<S: CarStore>(
     Some(assist::lane_verdict(d, to_world))
 }
 
-/// `CCar::Assist8DF0(a, b, c)` (0x4e8df0, `ret 12`, thiscall on the car; name ours: the outside-assistance worker). `entry` is the entry esp: the frame is the
-/// original's aligned one (the code word at +0xc, the seed block at +0x20, below it). The probe is cleared into +0x1680,
+/// `CCar::Assist8DF0(a, b, c)` (0x4e8df0, `ret 12`, thiscall on the car; name ours: the outside-assistance worker).
+/// The code word (at the original frame's +0xc) and the seed block (at +0x20: words 1 to 6 and 8 zeroed, words 0
+/// and 7 unwritten, the residue 0) are values here. The probe is cleared into +0x1680,
 /// `b` and `c` go to +0x15e4 and +0x1670, and the partial-contact flag (+0x9f0) is `1.0 < +0x9e8` when `a` is nonzero.
 /// The code is 1 when the flag is set, else 3 less the lane test's result (2 or 3); its emit is on the outside signal.
-pub fn outside_assistance<S: CarStore>(
-    calls: &mut impl AssistCalls,
-    mem: &mut S,
-    car: u32,
-    entry: u32,
-    a: u32,
-    b: u32,
-    c: u32,
-) {
-    let frame = ((entry - 4) & !0xf) - 0x40;
+pub fn outside_assistance<S: CarStore>(calls: &mut impl AssistCalls, mem: &mut S, car: u32, a: u32, b: u32, c: u32) {
     mem.set_respawn_countdown(car, f32::from_bits(b));
     mem.set_override_timer(car, f32::from_bits(c));
     mem.clear_assistance_block(car);
@@ -136,21 +127,16 @@ pub fn outside_assistance<S: CarStore>(
         let partial = u32::from(1.0 < mem.partial_contact(car));
         mem.set_partial_contact_flag(car, partial);
         let code = if partial != 0 { 1 } else { 3 - u32::from(calls.lane_test(car) != 0) };
-        mem.set_u32(frame + 0xC, code);
-        calls.emit_outside(frame + 0xC);
+        calls.emit_outside(code);
     }
     calls.reset_car(car);
-    for word in [0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x20] {
-        mem.set_u32(frame + 0x20 + word, 0);
-    }
-    calls.apply_control(car, frame + 0x20);
+    calls.apply_control(car, [0; 9]);
     calls.set_dirty(super::cell_at(car, Cell::FfbTorque));
     mem.set_cell_value(car, Cell::FfbTorque, 0.0);
 }
 
 /// The two calls in `CCar::Vf158x`: slot 0 on the car (the name getter, `CEntity::Vf00`) and the tail-call to the solid's
-/// slot 86 (`CSolid::E43Vf158`, `rigid_body::layout::solid_soften`). The impl holds the soften's entry esp; the name
-/// enters 8 bytes below it, the solid's soften at it.
+/// slot 86 (`CSolid::E43Vf158`, `rigid_body::layout::solid_soften`).
 pub trait CarSoftenCalls<S = Mem> {
     fn entity_name(&mut self, mem: &S, target: u32, car: u32);
     fn solid_soften(&mut self, mem: &mut S, car: u32) -> u32;
@@ -166,11 +152,10 @@ pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, 
     calls.solid_soften(mem, car)
 }
 
-/// `E34_RetireA` (0x4e8fa0, `__fastcall` on the car, no args): the retire emit with the code 3 (its local, the word at
-/// `entry - 4`), then `Assist8DF0` with `(1, 0.5, 4.0)` when the flow holds, else `(0, 30.0, 4.0)`.
-pub fn retire_announce<S: CarStore>(calls: &mut impl RetireCalls, mem: &mut S, car: u32, entry: u32) {
-    mem.set_u32(entry - 4, 3);
-    calls.emit_retire(entry - 4);
+/// `E34_RetireA` (0x4e8fa0, `__fastcall` on the car, no args): the retire emit with the code 3, then
+/// `Assist8DF0` with `(1, 0.5, 4.0)` when the flow holds, else `(0, 30.0, 4.0)`.
+pub fn retire_announce<S: CarStore>(calls: &mut impl RetireCalls, mem: &mut S, car: u32) {
+    calls.emit_retire(3);
     if mem.flow_holds(mem.u32(FLOW_OBJECT)) != 0 {
         calls.assist(car, 1, 0x3F00_0000, 0x4080_0000);
     } else {
@@ -293,14 +278,10 @@ pub fn vote_probe<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, probe
 }
 
 /// [`vote_probe`] as the motion probe calls it: the probe at `a` (the car's position, through the solids' store);
-/// on a hit `b` takes the hit. Returns 1 on a hit, else 0.
-pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32, b: u32) -> u32 {
+/// the hit on a hit.
+pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a: u32) -> Option<Vec4> {
     let probe = solid_vec4(mem, a);
-    let Some(hit) = vote_probe(mem, calls, probe) else {
-        return 0;
-    };
-    hit.store(mem, b);
-    1
+    vote_probe(mem, calls, probe)
 }
 
 /// `CCar::Vf98x` (0x4e6dd0, thiscall, no args) (name ours). With the countdown `+0x15e4` at zero (ordered; NaN is not zero): the
@@ -332,7 +313,7 @@ pub fn run_countdown<S: CarStore>(
         calls.start_window(mem, car);
         return;
     }
-    let tick = mem.f32(mem.u32(mem.u32(WORLD) + 0x24) + 0x1608C);
+    let tick = f32::from_bits(mem.keeper_word(0x1608C).unwrap_or_else(|| mem.u32(mem.physics_keeper() + 0x1608C)));
     let left = timer - tick;
     mem.set_respawn_countdown(car, left);
     if left < 0.0 {
@@ -349,8 +330,8 @@ const BASIS_WEIGHT: f32 = 0.4;
 const SAMPLE_SCALE: f32 = -0.261_799_4;
 
 /// The calls `CCar::Slot97` (the car's vtable slot 97, 0x4e5270) makes out of its own body: the car's slot 96
-/// (`CCar::Vf180`), with the output vector and the quaternion. The impl holds the pose's frame and stages them in its
-/// slots.
+/// (`CCar::Vf180`), with the output vector and the quaternion, as values. The impl holds the pose's frame for the
+/// worker's scratch placement below it.
 pub trait RespawnPoseCalls<S = Mem> {
     fn respawn_car(&mut self, mem: &mut S, car: u32, out: Vec4, quat: Vec4);
 }
@@ -382,8 +363,8 @@ pub trait RespawnCalls<S = Mem> {
 /// (`ToQuat`). The output vector is `sel + 0.4 * b`. With the car's word at +0x9f0 set, `q` is normalized after the
 /// product `(0.8 * s, 1) * q`... and +0x9f0 clears, with the output's z raised by 0.4. Then slot 96 takes the output and
 /// `q`. Nothing happens for a null car. Only `ToQuat` takes the variant; the rest isn't checked under NGP. `b_w` is
-/// the frame's stale lane 3 of the basis `b` (the original stages `b` in three lanes and reads four: the output's w,
-/// car `+0x14c`); the impl reads it from its frame without writing it first.
+/// the basis `b`'s lane 3 as the original stages it in three lanes and reads four (the output's w, car `+0x14c`):
+/// the caller passes the residue (`rbr_step::RESIDUE`; evidence in notes/physics.md "Stack residue is behaviour").
 pub fn respawn_pose<S: CarStore>(
     mem: &mut S,
     calls: &mut impl RespawnPoseCalls<S>,

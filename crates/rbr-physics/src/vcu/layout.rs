@@ -763,17 +763,6 @@ fn setup_flags(mem: &Mem, setup: u32) -> SetupFlags {
     }
 }
 
-/// The request packet at `at`.
-pub fn packet(mem: &Mem, at: u32) -> Packet {
-    Packet {
-        pedals: Pedals { throttle: mem.f32(at), brake: mem.f32(at + 0x04), handbrake: mem.f32(at + 0x08) },
-        fixed_clutch: mem.f32(at + 0x0c),
-        carried_word: mem.u32(at + 0x10),
-        flags: mem.u8(at + 0x14),
-        value: mem.u32(at + 0x18),
-    }
-}
-
 /// Where a unit's typed state lives in the image: its scratch, and the definition and state the scratch points at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VcuImage {
@@ -846,16 +835,27 @@ pub struct CarVcu {
     pub unit: std::cell::Cell<Unit>,
 }
 
+/// What a boot's VCU reads from the image: its objects and the setup's flags.
+#[derive(Clone, Copy, Debug)]
+pub struct VcuInputs {
+    pub image: VcuImage,
+    pub flags: SetupFlags,
+}
+
+impl VcuInputs {
+    /// Reads the VCU of the car at `car`, its setup at `setup`, from the image.
+    pub fn read(mem: &Mem, car: u32, setup: u32) -> Self {
+        VcuInputs { image: VcuImage::of(mem, crate::car_body::layout::scratch_at(car)), flags: setup_flags(mem, setup) }
+    }
+}
+
 impl CarVcu {
     /// The constructor's state after `CopyDef` and `UpdateMrr`'s neutral packet. Reads only the loaded setup and
     /// object pointers, not the scratch or state's changing fields. NGP's init leaves this state unchanged.
-    pub fn new_at_boot(mem: &Mem, car: u32, setup: u32) -> Self {
+    pub fn new_at_boot(inputs: &VcuInputs) -> Self {
         let scratch = Scratch { pedals: Pedals { handbrake: 1.0, ..Default::default() }, ..Default::default() }
-            .with_setup(setup_flags(mem, setup));
-        CarVcu {
-            image: VcuImage::of(mem, crate::car_body::layout::scratch_at(car)),
-            unit: std::cell::Cell::new(Unit { scratch, state: State::default() }),
-        }
+            .with_setup(inputs.flags);
+        CarVcu { image: inputs.image, unit: std::cell::Cell::new(Unit { scratch, state: State::default() }) }
     }
 
     /// The VCU of the car at `car`, lifted from the image.
@@ -905,7 +905,7 @@ impl CarVcu {
     /// The unit as a store: its state here, its definition and pointers in `mem`; the drive's blocks `drive`'s where it
     /// is the unit's drive, else the image's.
     pub fn view<'a>(&'a self, mem: &'a mut Mem, drive: Option<&'a CarDrive>) -> VcuView<'a> {
-        VcuView { mem, image: &self.image, unit: &self.unit, drive, defs: None }
+        VcuView { mem, image: &self.image, unit: &self.unit, drive, defs: None, damage: None }
     }
 
     /// Every owned byte range, named.
@@ -923,12 +923,21 @@ pub struct VcuView<'a> {
     unit: &'a std::cell::Cell<Unit>,
     drive: Option<&'a CarDrive>,
     defs: Option<&'a Defs>,
+    damage: Option<&'a std::cell::RefCell<crate::engine_driveline::layout::DamageOptions>>,
 }
 
 impl<'a> VcuView<'a> {
     /// The view with the step's typed definitions (`None`: the definition on the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         VcuView { defs, ..self }
+    }
+
+    /// The view with the damage options' typed home (`None`: the drive's damage block on the image).
+    pub fn with_damage(
+        self,
+        damage: Option<&'a std::cell::RefCell<crate::engine_driveline::layout::DamageOptions>>,
+    ) -> Self {
+        VcuView { damage, ..self }
     }
 
     fn def(&self) -> Def {
@@ -969,7 +978,7 @@ impl<'a> VcuView<'a> {
     }
 
     fn drive(&self, drive: u32) -> DriveRef<'_> {
-        DriveRef::of(self.mem, self.drive, drive).with_defs(self.defs)
+        DriveRef::of(self.mem, self.drive, drive).with_defs(self.defs).with_damage(self.damage)
     }
 }
 

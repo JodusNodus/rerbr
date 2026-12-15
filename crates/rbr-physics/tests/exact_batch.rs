@@ -8,9 +8,8 @@ use rbr_physics::fpu::Precision;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::AccumHost;
-use rbr_physics::physics_core::layout::{
-    accumulate_forces, mat_scale_rows, prof_chan_enter, prof_enter, prof_exit, vec_add,
-};
+use rbr_physics::physics_core::layout::{accumulate_forces, mat_scale_rows, prof_enter, vec_add, CoreView};
+use rbr_physics::store::defs::Defs;
 
 const BASE: u32 = 0x10000;
 
@@ -41,8 +40,8 @@ fn light_setters_dirty_the_value_and_flag_the_change() {
 struct Emits(Vec<(u32, u32)>);
 
 impl RaycastCalls for Emits {
-    fn emit_penetration(&mut self, this: u32, out: u32) {
-        self.0.push((this, out));
+    fn emit_penetration(&mut self, this: u32, flags: u32) {
+        self.0.push((this, flags));
     }
 }
 
@@ -71,20 +70,20 @@ fn raycast_entry_copies_the_point_and_runs_the_wall() {
     let mut mem = Mem::new();
     mem.map(BASE, &vec![0; 0x8000]);
     mem.map(0x893600, &[0; 0x10]);
-    let (manager, point, tmp, out) = (BASE, BASE + 0x100, BASE + 0x200, BASE + 0x300);
+    let (manager, point, tmp) = (BASE, BASE + 0x100, BASE + 0x200);
     mem.set_u32(point, 0);
     mem.set_u32(point + 4, 0x4000_0000);
-    mem.set_u32(out + 0xc, 0x7777);
+    let mut out = [0, 0, 0, 0x7777, 0, 0, 0];
     let mut emits = Emits::default();
     let xy = mem.u32s(point);
-    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, out, tmp), 0);
+    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out, tmp), 0);
     assert_eq!((mem.u32(tmp), mem.u32(tmp + 4)), (0, 0x4000_0000));
     assert!(emits.0.is_empty());
 
     let wall = BASE + 0x1000;
     mem.set_u32(manager + 4, wall);
     mem.set_u32(wall + 0x214, 1);
-    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, out, tmp), 0);
+    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out, tmp), 0);
     assert_eq!(mem.u32(wall + 0x214), 0);
     assert!(emits.0.is_empty());
 }
@@ -95,27 +94,25 @@ fn wall_raycast_answers_the_first_segment_the_point_is_inside_of() {
     let mut mem = Mem::new();
     mem.map(BASE, &vec![0; 0x8000]);
     mem.map(0x893600, &[0; 0x10]);
-    let (wall, point, out, hits) = (BASE + 0x1000, BASE + 0x100, BASE + 0x300, BASE + 0x400);
+    let (wall, point, hits) = (BASE + 0x1000, BASE + 0x100, BASE + 0x400);
     mem.set_u32(hits + 0x190, 0);
     mem.set_f32(point, 0.0);
     mem.set_f32(point + 4, 0.0);
-    mem.set_u32(out + 0xc, 0x7777);
+    let mut out = [0, 0, 0, 0x7777, 0, 0, 0];
     wall_with_leaf(&mut mem, wall, 0);
 
     let mut emits = Emits::default();
     mem.set_u32(wall + 0x214, 1);
-    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, out, hits), 1);
+    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out, hits), 1);
     assert_eq!(mem.u32(wall + 0x214), 0);
-    let got = [0, 4, 8, 0x10, 0x14, 0x18].map(|at| mem.u32(out + at));
-    assert_eq!(got, [1.0f32.to_bits(), 0, 0, 0, 1.0f32.to_bits(), 2]);
-    assert_eq!(mem.u32(out + 0xc), 0x7777);
+    assert_eq!(out, [1.0f32.to_bits(), 0, 0, 0x7777, 0, 1.0f32.to_bits(), 2]);
     assert!(emits.0.is_empty());
 
     mem.set_u32(0x893600, 0x1234_0000);
     wall_with_leaf(&mut mem, wall, 0x4000);
-    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, out, hits), 0);
-    assert_eq!(mem.u32(out + 0x18), 4);
-    assert_eq!(emits.0, [(0x1234_0000 + 0xa780, out)]);
+    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out, hits), 0);
+    assert_eq!(out[6], 4);
+    assert_eq!(emits.0, [(0x1234_0000 + 0xa780, 4)]);
 }
 
 #[test]
@@ -128,40 +125,11 @@ fn seg_test_builds_the_query_and_defaults_the_output() {
         mem.set_u32(b + 4 * lane, 20 + lane);
     }
     mem.set_u32(this + 0x1014, 3);
-    assert_eq!(seg_test(&mut mem, this, a, b, 0, query), 0);
+    let centre = rbr_physics::math::vec::Vec3 { x: f32::from_bits(10), y: f32::from_bits(11), z: f32::from_bits(12) };
+    let half = rbr_physics::math::vec::Vec3 { x: f32::from_bits(20), y: f32::from_bits(21), z: f32::from_bits(22) };
+    assert_eq!(seg_test(&mut mem, this, centre, half, 0), 0);
     assert_eq!(mem.u32(this + 0x1014), 0);
-    assert_eq!(mem.read(query, 24)[..4], 10u32.to_le_bytes());
-    assert_eq!(mem.u32(query + 12), 20);
-    assert_eq!(mem.u32(query + 20), 22);
-}
-
-/// The host writes the counter before the port reads it; here the test has already stored it.
-struct Counter;
-
-impl ProfHost for Counter {
-    fn counter(&mut self, _at: u32) -> u32 {
-        0
-    }
-}
-
-#[test]
-fn prof_exit_stores_ticks_seconds_and_rate() {
-    let _pc24 = Precision::Pc24.scope();
-    let mut mem = memory();
-    let (handle, sample) = (BASE, BASE + 0x100);
-    mem.set_u32(handle, sample);
-    mem.map(0x165b000, &[0; 0x1000]);
-    mem.set_u32(0x165b208, 1000);
-    mem.set_u32(sample + 0x10, 100);
-    mem.set_u32(sample + 0x14, 7);
-    let local = BASE + 0x300;
-    mem.set_u32(local, 600);
-    mem.set_u32(local + 4, 7);
-    assert_eq!(prof_exit(&mut Counter, &mut mem, handle, local), 7);
-    assert_eq!(mem.u32(sample + 0x18), 500);
-    let seconds = f64::from_bits(mem.u32(sample + 0x20) as u64 | (mem.u32(sample + 0x24) as u64) << 32);
-    assert_eq!(seconds, 0.5);
-    assert_eq!(mem.u32(sample + 0x2c), 2.0f64.to_bits().wrapping_shr(32) as u32);
+    assert_eq!(mem.read(query, 24), vec![0; 24], "no query scratch is staged");
 }
 
 /// The profiler's host for the enter: the counter reads 1, and the unlinks are recorded.
@@ -187,7 +155,7 @@ fn prof_enter_queues_the_sample_at_the_tail() {
     let _pc24 = Precision::Pc24.scope();
     let mut mem = memory();
     mem.map(0x165f000, &[0; 0x200]);
-    let (first, second, chan) = (BASE + 0x100, BASE + 0x200, BASE + 0x300);
+    let (first, second) = (BASE + 0x100, BASE + 0x200);
     let mut host = Queue::default();
     assert_eq!(prof_enter(&mut host, &mut mem, first, 0x55), 1);
     assert_eq!((mem.u32(0x165f108), mem.u32(0x165f10c), mem.u32(0x165f110)), (first, first, 1));
@@ -197,9 +165,9 @@ fn prof_enter_queues_the_sample_at_the_tail() {
     assert_eq!((mem.u32(first), mem.u32(second + 4)), (second, first));
     assert!(host.unlinked.is_empty());
     // A linked sample leaves its queue first (the count drops and is raised again).
-    assert_eq!(prof_chan_enter(&mut host, &mut mem, chan, first, 0x77, 1), 1);
+    assert_eq!(prof_enter(&mut host, &mut mem, first, 0x77), 1);
     assert_eq!(host.unlinked, vec![first]);
-    assert_eq!((mem.u32(chan), mem.u8(chan + 4), mem.u32(0x165f110)), (first, 1, 2));
+    assert_eq!(mem.u32(0x165f110), 2);
 }
 
 #[test]
@@ -263,7 +231,8 @@ impl AccumHost for Accum {
 #[test]
 fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     let _pc24 = Precision::Pc24.scope();
-    let (globals, physics, def, body, object, temp) = (0x1659000, 0x1659100, 0x200000, 0x300000, 0x310000, 0x320000);
+    let (globals, physics, def, body, object, temp, car) =
+        (0x1659000, 0x1659100, 0x200000, 0x300000, 0x310000, 0x320000, 0x400000);
     let setup = |inverse_mass: f32, flags: u32| {
         let mut mem = Mem::new();
         mem.map(globals, &[0; 0x1000]);
@@ -271,6 +240,11 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
         mem.map(body, &[0; 0x100]);
         mem.map(object, &[0; 0x200]);
         mem.map(temp, &[0; 0x100]);
+        // A car-shaped region (its vtable, its zero slots) and the word `CarTuning::read` probes for NGP's
+        // base, so the body's held definitions lift from this image.
+        mem.map(car, &[0; 0x1000]);
+        mem.map(0x8ef000, &[0; 0x1000]);
+        mem.set_u32(car, 0x0073_8b44);
         mem.set_u32(0x1659b70, physics);
         mem.set_u32(physics + 0x24, def);
         mem.set_u32(physics + 0x38, flags);
@@ -284,8 +258,12 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     };
 
     let mut mem = setup(0.5, 0);
+    let blocks = Defs::lift(&mem, car, &[body]).blocks;
     let mut calls = Accum::default();
-    assert_eq!(accumulate_forces(&mut mem, &mut calls, body, temp), Some(()));
+    assert_eq!(
+        accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp),
+        Some(())
+    );
     assert_eq!(calls.0, ["base", "point", "walk", "accumulate"]);
     assert_eq!(mem.f32(temp + 8), -4.0);
     let force = calls.1.expect("the force is accumulated");
@@ -293,13 +271,15 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
 
     // The log flag on the physics object calls the hook first.
     let mut mem = setup(0.5, 0x4000);
+    let blocks = Defs::lift(&mem, car, &[body]).blocks;
     let mut calls = Accum::default();
-    accumulate_forces(&mut mem, &mut calls, body, temp);
+    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0[..2], ["hook", "base"]);
 
     // A zero inverse mass stops after the base.
     let mut mem = setup(0.0, 0);
+    let blocks = Defs::lift(&mem, car, &[body]).blocks;
     let mut calls = Accum::default();
-    accumulate_forces(&mut mem, &mut calls, body, temp);
+    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0, ["base"]);
 }

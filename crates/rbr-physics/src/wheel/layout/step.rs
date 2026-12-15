@@ -1,17 +1,15 @@
 //! `E51Wheel::M3DD30` (0x53dd30), the wheel step: the ground contact, the strut's spring and the slip.
 
 use super::fields::{
-    BLEND_OPS, DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT,
-    DEF_FLAGS, DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
-    DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, HUB_VELOCITY, MATRIX_ROW_1, MATRIX_ROW_2, PROBE_DIRECTION, STRUT,
-    STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK,
-    WORLD_AXLE, WORLD_DEF, WORLD_HUB,
+    DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT, DEF_FLAGS,
+    DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
+    DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, MATRIX_ROW_1, MATRIX_ROW_2, STRUT, STRUT_INNER_BUMP_POS,
+    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK, WORLD_DEF,
 };
 use super::refresh_pose::{hub_path, DEF_IS_STEERED};
 use super::store::WheelStore;
 use super::typed::slot;
 use crate::car_body::layout as car_layout;
-use crate::entities::layout::ROOT_IDENTITY;
 use crate::fpu::round_x87;
 use crate::math::vec::{Vec3, Vec4};
 use crate::physics_core::layout::SIGNAL_MANAGER;
@@ -130,8 +128,7 @@ pub struct GroundProbeOut {
     pub normal: Vec4,
 }
 
-/// What the ground contact leaves for the step's tail: all zero off the ground, but for the normal, which is the
-/// probe's whenever it ran.
+/// What the ground contact leaves for the step's tail: all zero off the ground.
 #[derive(Default)]
 struct Contact {
     /// The tyre's reaction torque and sticking load, for the drive.
@@ -167,10 +164,10 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     // The travel: the strut's two stops bound it between their limits (the travel at +0x5bc).
     let strut = this + STRUT;
     let name = calls.strut_name(strut);
-    let low = mem.f32(name + STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
+    let low = mem.def_f32(name, STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
     let name = calls.strut_name(strut);
     let travel_old = mem.get(this, slot::strut_length);
-    let high = mem.f32(name + STRUT_OUTER_BUMP_POS) + TRAVEL_HIGH_MARGIN;
+    let high = mem.def_f32(name, STRUT_OUTER_BUMP_POS) + TRAVEL_HIGH_MARGIN;
     let travel = if low <= travel_old {
         if travel_old > high {
             high
@@ -195,17 +192,19 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     let row2 = solid3(mem, this + MATRIX_ROW_2).extend(0.0);
     let row1 = solid3(mem, this + MATRIX_ROW_1);
     let world_hub = calls.world_compose(car, this);
-    let root = mem.u32(ROOT_IDENTITY);
-    car_walk(calls, car, row2, root).scale(-1.0).store(mem, this + PROBE_DIRECTION);
-    mem.set_solid_vec4(this + WORLD_AXLE, car_walk(calls, car, mem.get(this, slot::axle), root));
+    let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
+    mem.set(this, slot::probe_direction, car_walk(calls, car, row2, root).scale(-1.0));
+    // The world axle's three lanes (lane 3 keeps its value, as the asm's three-lane store leaves it).
+    let walked_axle = car_walk(calls, car, mem.get(this, slot::axle), root);
+    mem.set(this, slot::world_axle, Vec4 { w: mem.get(this, slot::world_axle).w, ..walked_axle });
     calls.carcass_edges(this, world_hub);
-    world_hub.store(mem, this + WORLD_HUB);
+    mem.set(this, slot::world_hub, world_hub);
     let spin = calls.spin_rate(car, mem.load_index(this));
     mem.set(this, slot::spin_rate, spin);
 
     // The ground probe, when the world's flag is set, and the contact when it finds one.
     let world = mem.u32(car_layout::WORLD);
-    let probing = mem.u32(mem.u32(world + WORLD_DEF) + DEF_FLAGS) & FLAG_PROBE != 0;
+    let probing = mem.def_u32(mem.u32(world + WORLD_DEF), DEF_FLAGS) & FLAG_PROBE != 0;
     let probe = probing.then(|| calls.ground_probe(this));
     let contact = match probe {
         Some(probe) if probe.hit != 0 => ground_contact(mem, calls, this, dt, car, (row1, path), probe),
@@ -213,7 +212,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
             mem.set(this, slot::on_ground, 0);
             calls.set_penetration_depth(this + TYRE_SCRATCH, 0.0);
             calls.set_tyre_active(this + TYRE_SCRATCH, 0);
-            Contact { normal: probe.map_or(Vec4::default(), |p| p.normal), ..Contact::default() }
+            Contact::default()
         }
     };
     spring_and_slip(mem, calls, this, dt, car, def, slip, Contact { path, ..contact });
@@ -237,7 +236,7 @@ fn ground_contact<S: WheelStore>(
 ) -> Contact {
     mem.set(this, slot::on_ground, 1);
     let knuckle_world = calls.to_world(car, this);
-    let root = mem.u32(ROOT_IDENTITY);
+    let root = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
     let hub_walk = car_walk(calls, car, mem.solid_vec4(this + HUB_POSITION), root);
     // The hub's velocity: the car's spin across the hub, its linear velocity unless the car is the null object
     // (`car == -0x1b0`), and the strut's along the knuckle.
@@ -247,7 +246,7 @@ fn ground_contact<S: WheelStore>(
     let s = mem.get(this, slot::strut_velocity);
     // The cross leaves the fourth lane as the stack had it (0.0), and the last sum runs over four.
     let hub_vel = (knuckle_world.xyz().scale(s) + hub_lin).extend(knuckle_world.w * s + 0.0);
-    hub_vel.store(mem, this + HUB_VELOCITY);
+    mem.set(this, slot::hub_velocity, hub_vel);
     calls.init_sub_block();
 
     // The hub's velocity against the ground body's at the contact, when there is one (three lanes: the fourth is
@@ -258,16 +257,17 @@ fn ground_contact<S: WheelStore>(
     } else {
         hub_vel
     };
+    let blend_ops = mem.get(this, slot::blend_ops);
     let args = StepArgs {
         spin: mem.get(this, slot::spin_rate),
         dt,
         hub_height: mem.get(this, slot::speed_scale),
         slip_area_scale: mem.get(this, slot::sweep_residue),
-        material: crate::tyre::layout::load_material(mem.mem(), this + BLEND_OPS),
+        material: std::array::from_fn(|i| blend_ops[crate::tyre::layout::WORDS[i] as usize]),
         debug_words: mem.get(this, slot::last_tags),
-        copy_debug_words: crate::tyre::layout::load_step_flag(mem.mem()),
+        copy_debug_words: mem.debug_flags(),
         normal: probe.normal,
-        axle: Vec4::load(mem, this + WORLD_AXLE),
+        axle: mem.get(this, slot::world_axle),
         velocity,
         contact_point: probe.point,
         torque_in: Vec4::default(),
@@ -383,7 +383,6 @@ fn spring_and_slip<S: WheelStore>(
         let v = v * mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack);
         calls.add_steer_torque(car, v);
         calls.steer_torque(&|| {
-            let at = |at: u32| mem.f32s::<3>(at);
             let lanes = |v: Vec3| [v.x, v.y, v.z];
             SteerTorque {
                 wheel: wheel_index,
@@ -392,7 +391,7 @@ fn spring_and_slip<S: WheelStore>(
                 torque: lanes(hub_torque),
                 arm: lanes(arm),
                 strut_dir: [dir.x, dir.y, dir.z],
-                axle: [lanes(mem.get(this, slot::axle).xyz()), at(this + WORLD_AXLE)],
+                axle: [lanes(mem.get(this, slot::axle).xyz()), lanes(mem.get(this, slot::world_axle).xyz())],
                 travel: [lanes(mem.get(this, slot::neg_knuckle_z).xyz()), lanes(contact.knuckle_world.xyz())],
                 normal: lanes(contact.normal.xyz()),
                 gain: mem.get(this, slot::inv_arm) * mem.get(this, slot::inv_rack),
@@ -419,7 +418,7 @@ fn spring_and_slip<S: WheelStore>(
 
     let damage = mem.load_damage(this);
     let world = mem.u32(car_layout::WORLD);
-    let damage_on = mem.u32(mem.u32(world + WORLD_DEF) + DEF_FLAGS) & FLAG_DAMAGE != 0;
+    let damage_on = mem.def_u32(mem.u32(world + WORLD_DEF), DEF_FLAGS) & FLAG_DAMAGE != 0;
     if damage_on {
         let v = mem.f32(damage + DAMAGE_FACTOR) * damper_sum;
         if v > mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_THRESHOLD) {

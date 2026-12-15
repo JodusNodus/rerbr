@@ -35,20 +35,20 @@ mod step_forward;
 pub mod typed;
 mod vectors;
 
-pub use awake::{awake_bodies, AwakeBody, INTERACTIVE_HANDLE_BASE};
+pub use awake::{awake_bodies, awake_bodies_held, AwakeBody, INTERACTIVE_HANDLE_BASE};
 pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder, collide_window};
 pub use detector_calls::{
-    body_pair_detect, detector_frame, edge_pairs, giant_penetration_detect, kernel_collect, kernel_entity,
-    l1_collision_detect, l1_penetration_detect, l2_collision_detect, l2_penetration_detect, penetration_check,
-    run_collision_detectors, set_cells, set_edge_result, xy, KernelArgs, KernelEntity, GIANT_LOCALS, KERNEL_LOCALS,
-    L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS, L2PEN_LOCALS,
+    body_pair_detect, detector_frame, giant_penetration_detect, kernel_collect, kernel_entity, l1_collision_detect,
+    l1_penetration_detect, l2_collision_detect, l2_penetration_detect, penetration_check, run_collision_detectors,
+    set_cells, xy, KernelArgs, KernelEntity, KernelHit, GIANT_LOCALS, KERNEL_LOCALS, L1COLL_LOCALS, L1PEN_LOCALS,
+    L2COLL_LOCALS, L2PEN_LOCALS,
 };
 pub use entity_lists::EntityListStore;
 pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
-    cell_grid, def_debug_flags, def_flags, entity_list, physics, physics_global, relay_link, relay_target,
-    release_target, set_cell_grid, signal_manager, state_of, wall_manager, Registrar, CELL_GRID_GLOBAL, PHYSICS_GLOBAL,
-    REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL, ZERO_VEC4,
+    cell_grid, def_debug_flags, def_flags, entity_list, held_def_flags, physics, physics_global, relay_link,
+    relay_target, release_target, set_cell_grid, signal_manager, state_of, wall_manager, Registrar, CELL_GRID_GLOBAL,
+    PHYSICS_GLOBAL, REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL, ZERO_VEC4,
 };
 pub use lists::{
     copy_vec4, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32, set_mounted_state,
@@ -66,7 +66,7 @@ pub use physics_ctor::{
     set_physics_hook, set_physics_pointers, set_physics_tail, set_scratch_vtable, store_material, store_physics_def,
     store_physics_front, store_solver_def, store_state, Ported, CONN_AT,
 };
-pub use prof_calls::{prof_chan_enter, prof_enter, prof_exit, store_frequency};
+pub use prof_calls::{prof_enter, store_frequency};
 pub use signal_emit::{emit, SignalHost};
 pub use step_forward::{
     seed_body_pass_edi, seed_penetration_entry, seed_penetration_exit, seed_step_forward_entry, step_forward,

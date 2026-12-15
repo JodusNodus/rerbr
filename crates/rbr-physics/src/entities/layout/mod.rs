@@ -15,7 +15,7 @@ mod hinge_state;
 mod kind;
 mod materials;
 mod passage;
-mod store_mem;
+pub(crate) mod store_mem;
 mod table;
 mod walk_nodes;
 
@@ -29,9 +29,8 @@ pub use crate::entities::layout::kind::{kind_of, Body, Kind, World};
 pub use crate::entities::material_table::Indexed;
 pub use crate::entities::slots::init_walker_marks;
 pub use classes::{
-    TweakKind, BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_NAME, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS,
-    GROUND_SINGLETON, GROUND_SIZE, GROUND_TWEAK_DICT, GROUND_TWEAK_MEMBERS, GROUND_VTABLE, HINGED_DEF_NAME,
-    HINGED_TWEAK_DICT, MATERIAL_TWEAK_DICT,
+    BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS, GROUND_SINGLETON, GROUND_SIZE,
+    GROUND_TWEAK_MEMBERS, GROUND_VTABLE,
 };
 pub use collide_init::{collide_init, CollideHost};
 pub use construct::{
@@ -43,13 +42,8 @@ pub use detach::{
     MountedDetachCalls, PoseToWorldCalls,
 };
 pub use entity_slots::{overlaps_box, parent_address, penetration_response, zero_hook};
-pub use fence::{
-    add_bend, add_fixed, add_particle, add_pin, add_spring, build_fence_group, build_fence_post, build_fence_span,
-    construct_segment, d3dx_vec3_normalize, destroy_segment, init_bend_pool, init_particle_pool, init_pin_pool,
-    init_segment, init_segment_pool, init_spring_table, ClothPoolCalls, FenceGroupCalls, FenceSegmentCalls,
-    SegmentInitCalls, SegmentPoolCalls,
-};
-pub use frames::{construct_entity_frame, ROOT_IDENTITY};
+pub use fence::{build_fence_group, FenceGroupCalls, Fences};
+pub use frames::{construct_entity_frame, identity_root, ROOT_IDENTITY};
 pub use functor::{call_stored, Calls as FunctorCalls, SLOT16_FORWARD};
 pub use hinge_state::{
     angle_tweak, build_hinge_axes, car_speed, limit_object, pivot_frame, position_at, rate_tweak, scaled_vector,

@@ -1,5 +1,6 @@
 //! The entities' small virtual slots: `CEntity`, `CDummyObject`, `CGround`, the exclusion test and the limit update.
 
+use crate::collision::grid_copy::{ContactEnd, FramedGrid};
 use crate::entities::exclusion::{exclusion_test, Excluder, ParentTest};
 use crate::entities::ground;
 use crate::entities::hinge_stops;
@@ -11,7 +12,6 @@ use crate::entities::store::EntityStore;
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
 
-use crate::step::entities::Op;
 use crate::step::rigid_body::with_solids;
 use crate::step::{aligned_frame, Host};
 
@@ -50,29 +50,36 @@ pub(crate) fn exclusion_test_at(host: &dyn Host, this: u32, other: u32) -> u32 {
 struct DummyCallsAt<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    frame: u32,
+    scratch: u32,
 }
 
 impl DummyCalls for DummyCallsAt<'_> {
-    fn origins(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
-        [(a, self.frame + 0x1c), (b, self.frame + 0xc)].map(|(this, out)| {
-            crate::step::entities::op(self.host, self.frame - 0x10, this, Op::FetchX { out, arg });
-            Vec3::load(&self.mem, out)
+    fn origins(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2] {
+        [(a, self.scratch + 0x1c), (b, self.scratch + 0xc)].map(|(end, out)| {
+            let done = crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, arg, out);
+            Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }
 
     fn group_on_hit(&mut self, group: u32) {
-        super::e90::build(self.host, &mut self.mem, self.frame - 0x8, group);
+        super::e90::build(self.host, &mut self.mem, self.scratch - 0x8, group);
     }
 }
 
 /// `CDummyObject::VfCC` (0x6009b0) on `dummy` entered at `entry` with `(a, b)`: the overlap of the dummy's box with
 /// the span of the two origins. Returns 0 on every path.
-pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entry: u32, a: u32, b: u32) -> u32 {
-    let frame = aligned_frame(entry).wrapping_sub(0x3c);
-    let mut calls = DummyCallsAt { host, mem: mem.clone(), frame };
+pub(crate) fn dummy_overlaps_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    dummy: u32,
+    entry: u32,
+    a: ContactEnd,
+    b: ContactEnd,
+) -> u32 {
+    let scratch = aligned_frame(host.call_esp(entry)).wrapping_sub(0x3c);
+    let mut calls = DummyCallsAt { host, mem: mem.clone(), scratch };
     if let Some(crate::entities::layout::HeldWorld::Dummy(d)) = host.typed().entities.world_at(dummy) {
-        let identity = mem.u32(crate::entities::layout::ROOT_IDENTITY);
+        let identity = crate::entities::layout::identity_root();
         let [origin_a, origin_b] = crate::entities::dummy::DummyCalls::origins(&mut calls, a, b, identity);
         let (c, half_span) = crate::entities::dummy::span(origin_a, origin_b);
         let center = crate::math::vec::Vec3 {
@@ -90,12 +97,12 @@ pub(crate) fn dummy_overlaps_at(host: &dyn Host, mem: &mut Mem, dummy: u32, entr
             // `group_on_hit` (`E90Group::Build`) may have just populated `span` (+0x7c) and `post` (+0x80).
             let span_seg = host.typed().entities.word(mem, dummy + 0x7c);
             if span_seg != 0 {
-                let flags = mem.u32(span_seg + 0x5c);
-                mem.set_u32(span_seg + 0x5c, flags | 0x8);
+                host.typed().fences.borrow_mut().or_flags(span_seg, 8);
             }
             let post = host.typed().entities.word(mem, dummy + 0x80);
-            let flags = mem.u32(post + 0x5c);
-            mem.set_u32(post + 0x5c, flags | 0x8);
+            if post != 0 {
+                host.typed().fences.borrow_mut().or_flags(post, 8);
+            }
         }
         return 0;
     }
@@ -111,15 +118,18 @@ struct FlagDispatchAt<'a> {
     host: &'a dyn Host,
     this: u32,
     esp: u32,
+    /// The two grid objects the caller passes (`a` and `c`).
+    pairs: [FramedGrid<'a>; 2],
 }
 
 impl FlagDispatch for FlagDispatchAt<'_> {
     fn flags(&mut self) -> (u32, u8) {
-        self.mem.entity_flags()
+        self.mem.entity_flags(&self.host.typed().defs.blocks)
     }
 
-    fn first_call(&mut self, args: [u32; 5]) -> u32 {
-        let [a, b, other, _, list] = args;
+    fn first_call(&mut self, args: [u32; 3]) -> u32 {
+        let [other, _, list] = args;
+        let [a, b] = self.pairs;
         crate::step::entities::dispatch::edge_hits(
             self.host,
             &mut self.mem.clone(),
@@ -137,8 +147,9 @@ impl FlagDispatch for FlagDispatchAt<'_> {
         crate::step::entities::dispatch::contact_check(self.host, self.mem, e)
     }
 
-    fn second_call(&mut self, args: [u32; 5]) -> u32 {
-        let [a, b, other, _, list] = args;
+    fn second_call(&mut self, args: [u32; 3]) -> u32 {
+        let [other, _, list] = args;
+        let [a, b] = self.pairs;
         crate::step::entities::dispatch::pair_pass(
             self.host,
             &mut self.mem.clone(),
@@ -153,15 +164,19 @@ impl FlagDispatch for FlagDispatchAt<'_> {
 }
 
 /// `CEntity::E43VfD4` (0x519ae0) on `this` entered at `entry` with its seven arguments: the two gated dispatches on
-/// the entity. `a`..`d` are staged at `entry + 4`..`entry + 0x10` so `a` and `c` can be passed by address.
-pub(crate) fn body_pair_response_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 7]) -> u32 {
-    let entry = crate::step::enter(host, sp);
-    for (i, word) in args[..4].iter().enumerate() {
-        mem.set_u32(entry + 4 + 4 * i as u32, *word);
-    }
-    let [_, _, _, _, e, f, g] = args;
-    let mut calls = FlagDispatchAt { mem, host, this, esp: entry };
-    slots::dispatch_by_flags(&mut calls, [entry + 4, entry + 0xc, e, f, g])
+/// the entity. `pairs` are the grid objects the original takes by address as `a` and `c`; `rest` is `(e, f, g)`.
+pub(crate) fn body_pair_response_at(
+    host: &dyn Host,
+    mem: &Mem,
+    this: u32,
+    sp: u32,
+    pairs: [FramedGrid<'_>; 2],
+    rest: [u32; 3],
+) -> u32 {
+    host.ran_direct();
+    let entry = host.call_esp(sp);
+    let mut calls = FlagDispatchAt { mem, host, this, esp: entry, pairs };
+    slots::dispatch_by_flags(&mut calls, rest)
 }
 
 /// `CGround::VfE8` on the ground entered at `entry` with `(a, b, record)`.
@@ -170,11 +185,11 @@ pub(crate) fn ground_box_test_at(
     mem: &mut Mem,
     ground: u32,
     entry: u32,
-    a: u32,
-    b: u32,
+    ends: [ContactEnd; 2],
     record: u32,
 ) -> u32 {
-    let mut calls = ProbeCallsAt { mem: mem.clone(), host, frame: aligned_frame(entry) };
+    let mut calls = ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(host.call_esp(entry)) };
+    let [a, b] = ends;
     layout::box_probe(mem, ground, a, b, record, &mut calls)
 }
 
@@ -183,37 +198,29 @@ pub(crate) fn ground_box_test_at(
 struct ProbeCallsAt<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
 }
 
-impl ground::ProbeCalls for ProbeCallsAt<'_> {
-    fn transforms(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2] {
-        [(a, self.frame - 0x50), (b, self.frame - 0x60)].map(|(this, out)| {
-            crate::step::entities::op(self.host, self.frame - 0x7c, this, Op::FetchX { out, arg });
-            Vec3::load(&self.mem, out)
+impl ground::ProbeCalls<ContactEnd> for ProbeCallsAt<'_> {
+    fn transforms(&mut self, a: ContactEnd, b: ContactEnd, arg: u32) -> [Vec3; 2] {
+        [(a, self.scratch - 0x50), (b, self.scratch - 0x60)].map(|(end, out)| {
+            let done = crate::step::entities::compose_a(self.host, &mut self.mem, end.node, end.point, arg, out);
+            Vec3 { x: done.x, y: done.y, z: done.z }
         })
     }
 
     fn query(&mut self, host: u32, [first, second]: [Vec3; 2]) -> Option<[f32; 13]> {
-        let (first_at, second_at, out) = (self.frame - 0x50, self.frame - 0x60, self.frame - 0x40);
+        let (first_at, second_at, out) = (self.scratch - 0x50, self.scratch - 0x60, self.scratch - 0x40);
         first.store(&mut self.mem, first_at);
         second.store(&mut self.mem, second_at);
         // The collision system's slot 0: a direct call with a vtable check.
-        let hit = crate::step::collision::system_vf00_at(
-            self.host,
-            &mut self.mem,
-            self.frame - 0x80,
-            host,
-            first_at,
-            second_at,
-            out,
-        );
+        let hit = crate::step::collision::system_vf00_at(self.host, &mut self.mem, host, first_at, second_at, out);
         (hit != 0).then(|| self.mem.f32s::<13>(out))
     }
 
     fn copy_hit(&mut self, to: u32) {
         // `E01Vec4::CopyFrom`, a leaf binding: the copy here, counted as its run.
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, self.frame - 0x40);
+        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, self.scratch - 0x40);
     }
 }
 

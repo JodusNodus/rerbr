@@ -133,7 +133,8 @@ Determinism and versions. Masked here: words differing at the first step and con
 
 The gate matrix is the NGP drives `rbr-standalone --boot` runs to the end of their recording. It holds drive2 attempt
 5 (`rsf/drive2`, snow, Ford Focus RS WRC 06, RSF car 55: 84084/84084), drive1 attempt 2 (tarmac, Fiesta Rally3, RSF
-car 88: 103802/103802), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
+car 88: 103802/103802 as recorded; capped at 48143 since the RSF reinstall's stage 176 data diverges there on every
+tip, until a re-recording), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
 there), the driverless playbacks below and the NGP playback-made pairs of `harness/matrix.py` (NGP's four car slots).
 Not covered: a hand drive with front- or rear-wheel drive, wet or heavy damage (only the playbacks reach those), and
 RSF's own stages from a playback.
@@ -310,3 +311,5 @@ summed over a hybrid CPU's PMUs; needs `perf_event_paranoid` at most 2). Elsewhe
   Instruments; `xctrace` sets neither that nor GPU counters). Start view: stage 2.0-3.6 ms of 2.6-4.5 ms.
 
 Detail (plugin modes, C++ transplant flow, timings): rbr-recomp `harness/README.md`.
+- Image survey (the imageless-step progress meter): build with `cargo build --profile gate --target-dir target/survey -p rbr-standalone --features rbr-physics/image-survey`, then run a drive with `RBR_IMAGE_SURVEY=<path>` set; every post-boot image access is appended once per (address, length, kind, caller) for grouping by owner.
+- Summary mode: with `RBR_IMAGE_SURVEY_SUMMARY=1` instead, accesses aggregate in memory per owner (the held `Typed`'s owned ranges) and caller and print at thread exit, persistent words only — scratch (the runner's heap window, the playback-registered stack and control ranges) is counted separately and excluded. The persistent table is the remaining "no persistent state on the image" list within the run's coverage.

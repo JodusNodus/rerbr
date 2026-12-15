@@ -40,6 +40,35 @@ pub struct OutputBlock {
     pub valid: u32,
 }
 
+impl OutputBlock {
+    /// Each word at its offset in the caller's struct (the tyre-particle payload's layout); the offsets not
+    /// listed are gaps the block does not write.
+    pub fn words(&self) -> [(u32, u32); 19] {
+        let [a, b, m] = [self.edge_a, self.edge_b, self.motion].map(|v| [v.x, v.y, v.z, v.w].map(f32::to_bits));
+        [
+            (0x10, a[0]),
+            (0x14, a[1]),
+            (0x18, a[2]),
+            (0x1c, a[3]),
+            (0x20, b[0]),
+            (0x24, b[1]),
+            (0x28, b[2]),
+            (0x2c, b[3]),
+            (0x50, m[0]),
+            (0x54, m[1]),
+            (0x58, m[2]),
+            (0x5c, m[3]),
+            (0x80, self.mark_a.to_bits()),
+            (0x84, self.mark_b.to_bits()),
+            (0x88, self.soil_flow.to_bits()),
+            (0x90, self.sink_depth_bits),
+            (0x94, self.slip_phase_bits),
+            (0x98, self.slip_area.to_bits()),
+            (0xac, self.valid),
+        ]
+    }
+}
+
 /// `0` below zero, `1` above one, else `v` (two compares, so a NaN is kept).
 pub fn clamp01(v: f32) -> f32 {
     if 0.0 > v {
@@ -103,5 +132,39 @@ pub fn write_output_block(f: &mut Frame) -> OutputBlock {
         slip_phase_bits,
         slip_area,
         valid: 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbr_recording::particles::{TyreParticles, PAYLOAD_BYTES};
+
+    /// The block's words land where the viewer's payload reader takes them.
+    #[test]
+    fn words_are_the_payload_readers_fields() {
+        let v = |k: f32| Vec4 { x: k, y: k + 0.25, z: k + 0.5, w: k + 0.75 };
+        let block = OutputBlock {
+            edge_a: v(1.0),
+            edge_b: v(2.0),
+            motion: v(3.0),
+            mark_a: 4.0,
+            mark_b: 5.0,
+            soil_flow: 6.0,
+            sink_depth_bits: 7.0f32.to_bits(),
+            slip_phase_bits: 8.0f32.to_bits(),
+            slip_area: 9.0,
+            valid: 1,
+        };
+        let mut payload = [0u8; PAYLOAD_BYTES];
+        for (at, word) in block.words() {
+            payload[at as usize..at as usize + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        let read = TyreParticles::from_payload(&payload).unwrap();
+        assert_eq!(read.edges, [[1.0, 1.25, 1.5], [2.0, 2.25, 2.5]]);
+        assert_eq!(read.velocity, [3.0, 3.25, 3.5]);
+        assert_eq!([read.rubber, read.smoke, read.mass], [4.0, 5.0, 6.0]);
+        assert_eq!([read.depth, read.dirt, read.splash], [7.0, 8.0, 9.0]);
+        assert!(read.contact);
     }
 }

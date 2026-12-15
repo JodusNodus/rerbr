@@ -2,7 +2,7 @@
 //! hold, else it keeps slipping in the real direction. With no model (`GearHost` default) NGP's worker is unchanged.
 
 use rbr_physics::engine_driveline::drive_worker::{clutch_torque, GearHost};
-use rbr_physics::engine_driveline::layout::{with_drive, with_gear};
+use rbr_physics::engine_driveline::layout::{with_drive, with_gear, DamageOptions};
 use rbr_physics::mem::Mem;
 
 const THIS: u32 = 0x1000_0000;
@@ -42,7 +42,15 @@ struct After {
 /// clutch-engaged speed `locked`, the clutch torque limit `b`.
 fn call(model: bool, engine: f32, locked: f32, a: f32, b: f32) -> After {
     let mut mem = Mem::new();
-    for (at, len) in [(THIS, 0x400), (DEF, 0x2000), (STATE, 0x2000), (OBJ, 0x400), (WORLD, 0x100), (OPTIONS, 0x16100)] {
+    for (at, len) in [
+        (THIS, 0x400),
+        (DEF, 0x2000),
+        (STATE - 0x1000, 0x1000),
+        (STATE, 0x2000),
+        (OBJ, 0x400),
+        (WORLD, 0x100),
+        (OPTIONS, 0x16100),
+    ] {
         mem.map(at, &vec![0; len]);
     }
     mem.map(0x0165_9b70, &WORLD.to_le_bytes());
@@ -58,7 +66,11 @@ fn call(model: bool, engine: f32, locked: f32, a: f32, b: f32) -> After {
     mem.set_f32(STATE + 0x384, locked / C);
     mem.set_f32(DEF + 0x664, SLIP_GAIN_A);
     mem.set_f32(DEF + 0x674, 0.017);
-    let out = with_drive(&mut mem, THIS, |d| with_gear(d, |w, g| clutch_torque(w, g, &mut Host(model), a, [b, C, D])));
+    // The damage block at OBJ, held as a step holds it.
+    let damage = std::cell::RefCell::new(DamageOptions::lift(&mem, 0, OBJ));
+    let out = with_drive(&mut mem, THIS, &damage, |d| {
+        with_gear(d, |w, g| clutch_torque(w, g, &mut Host(model), a, [b, C, D]))
+    });
     After { out, engine: mem.f32(STATE + 0x45c), word: mem.u32(STATE + 0x368) as i32, trigger: mem.u32(STATE + 0x578) }
 }
 

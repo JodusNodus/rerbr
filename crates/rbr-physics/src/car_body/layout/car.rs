@@ -4,7 +4,7 @@
 
 use super::car_parts::{wheel_list_at, TimeKeeperDiff};
 use super::construct::{DEF_DANGEROUS_ACCELERATION, DEF_DRAG_COEFFICIENT, DEF_FRONTAL_AREA};
-use super::typed::{cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
+use super::typed::{cell_dirty_slot, cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
 use crate::car_body::helpers::{self, SurfaceBlend};
 use crate::car_body::links::{Link, LinkRef, Links, List, ListRef};
 use crate::car_body::store::{CarStore, Cell};
@@ -185,19 +185,39 @@ pub fn cell_at(car: u32, cell: Cell) -> u32 {
 
 /// The store: the bodies are the layout's reads and writes, the car's typed fields through `CarFields`.
 impl<S: CarFields> CarStore for S {
-    /// The CReal of `cell`: its dirty flag, a header word, on the image; its value typed when the car holds it (the
-    /// value of a cell the matrix's indices put elsewhere is the image's at its address).
+    fn keeper_word(&self, off: u32) -> Option<u32> {
+        CarFields::keeper_word(self, off)
+    }
+
+    fn physics_keeper(&self) -> u32 {
+        CarFields::physics_keeper(self)
+    }
+
+    fn timer_keeper(&self) -> u32 {
+        self.core_field(CarFields::world_addr(self), crate::physics_core::layout::typed::slot::timer_keeper)
+    }
+
+    /// The CReal of `cell`: its dirty flag and value typed when the car holds them (a cell the
+    /// matrix's indices put elsewhere is the image's at its address, header words likewise).
     fn cell(&self, car: u32, cell: Cell) -> Real {
         let at = cell_at(car, cell);
         let value = match cell_value_slot(at.wrapping_sub(car) + 0xc) {
             Some(s) => self.field(car, s),
             None => self.f32(at + 0xc),
         };
-        Real { dirty: self.u32(at + 8), value }
+        let dirty = match cell_dirty_slot(at.wrapping_sub(car) + 8) {
+            Some(s) => self.field(car, s),
+            None => self.u32(at + 8),
+        };
+        Real { dirty, value }
     }
 
     fn store_cell(&mut self, car: u32, cell: Cell, v: Real) {
-        self.set_u32(cell_at(car, cell) + 8, v.dirty);
+        let at = cell_at(car, cell);
+        match cell_dirty_slot(at.wrapping_sub(car) + 8) {
+            Some(s) => self.set_field(car, s, v.dirty),
+            None => self.set_u32(at + 8, v.dirty),
+        }
         self.set_cell_value(car, cell, v.value);
     }
 
@@ -258,7 +278,7 @@ impl<S: CarFields> CarStore for S {
 
     /// `CCar::Get30` (0x4e67f0): the word at `this + 0x30`, the entity's sort key.
     fn sort_key(&self, car: u32) -> u32 {
-        self.u32(car + 0x30)
+        self.field(car, slot::sort_key)
     }
 
     /// `CCar::Get15F8` (0x4e6770, thiscall, st0): the float at `this + 0x15f8`, the car speed the slip query reads.
@@ -401,14 +421,17 @@ impl<S: CarFields> CarStore for S {
 
     /// The word at +0x16ac (`CCar::Vf64x`): zero or not decides the external call.
     fn graph_2d(&self, car: u32) -> u32 {
-        self.u32(car + 0x16ac)
+        self.field(car, slot::graph_2d)
+    }
+
+    /// The world manager's flag word (the physics definition's `+0x160cc`).
+    fn manager_flags(&self) -> u32 {
+        self.def_u32(self.u32(self.u32(WORLD) + 0x24), 0x160cc)
     }
 
     /// The keeper's word at +0x160e0 (`CCar::Vf64x` tests bit 0x10 of it).
     fn settings_flags(&self) -> u32 {
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
-        self.u32(keeper + 0x160e0)
+        self.keeper_word(0x160e0).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160e0))
     }
 
     /// The mounted body in slot `i` of the car's four (+0x490 + 4 i), or 0: the held slots while held, else the
@@ -432,8 +455,13 @@ impl<S: CarFields> CarStore for S {
         self.def_f32(self.def_address(car), 0x16c)
     }
 
-    /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`.
+    /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`, from the
+    /// held def blocks where the lift captured the keeper, else the image's.
     fn gravity(&self) -> Vec3 {
+        if let Some(x) = self.keeper_word(0x160b0) {
+            let word = |off| self.keeper_word(off).unwrap_or_else(|| panic!("keeper word at {off:#x} not captured"));
+            return Vec3 { x: f32::from_bits(x), y: f32::from_bits(word(0x160b4)), z: f32::from_bits(word(0x160b8)) };
+        }
         let world = self.u32(WORLD);
         let keeper = self.u32(world + 0x24);
         Vec3::load(self, keeper + 0x160b0)
@@ -442,9 +470,10 @@ impl<S: CarFields> CarStore for S {
     /// The time keeper's gate (`CCar::DragAndSpinDamp`): bit 0x4000 of the keeper's word at +0x160f4 or of the world's
     /// word at +0x38. The keeper is the world's pointer at +0x24.
     fn drag_pre_step_gate(&self) -> bool {
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
-        (self.u32(keeper + 0x160f4) | self.u32(world + 0x38)) & 0x4000 != 0
+        let world = self.world_addr();
+        let keeper_word =
+            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+        (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x4000 != 0
     }
 
     /// The body the car's transform reads (`+0x4a0`, `CCar::Xform6870`). The asm checks it for null first (the assert path).
@@ -465,7 +494,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The world's timer card (`*(world + 0x20)`, the timers' owner).
     fn timer_card(&self) -> u32 {
-        self.u32(self.u32(WORLD) + 0x20)
+        self.timer_state()
     }
 
     /// The timer's double (`*(timer card + 0x20)`: the physics clock), which the timekeeper records and the drive line's
@@ -487,28 +516,23 @@ impl<S: CarFields> CarStore for S {
     /// The timer gap's arguments (`0x4a0290`): the keeper, which is the world's word at +0x40 (`ecx`), and the address of
     /// the timer's double, the card's +0x20 plus 0x20 (pushed).
     fn timer_gap_args(&self) -> (u32, u32) {
-        let world = self.u32(WORLD);
-        (self.u32(world + 0x40), self.u32(world + 0x20) + 0x20)
+        (self.core_field(self.world_addr(), core_slot::timer_keeper), self.timer_state() + 0x20)
     }
 
     fn time_keeper_diff(&self, keeper: u32, current: u32) -> TimeKeeperDiff {
-        let card = self.u32(keeper + 4);
+        let (origin, finish) = self.time_card_words(keeper);
         // `current` is the address of the physics clock (the core's field) as the step passes it.
-        let end = if self.u32(card + 0x58) != 0 {
-            self.load_f64(card + 0x50)
-        } else {
-            self.core_field(current.wrapping_sub(core_slot::elapsed.at), core_slot::elapsed)
-        };
-        TimeKeeperDiff { origin: self.load_f64(card + 0x38), end }
-    }
-
-    fn load_f64(&self, at: u32) -> f64 {
-        f64::from_bits(u64::from(self.u32(at)) | u64::from(self.u32(at + 4)) << 32)
+        let end =
+            finish.unwrap_or_else(|| self.core_field(current.wrapping_sub(core_slot::elapsed.at), core_slot::elapsed));
+        TimeKeeperDiff { origin, end }
     }
 
     /// The word at +0x650 of a wheel's object, dereferenced `k` words: `*(wheel + 0x650) + 4 k` (`Vf6cx`'s tests).
+    /// Both words through the held stores: the body is a held solid (its link word is the solid's), so
+    /// the link comes from the typed state, never the image.
     fn hinged_state_word(&self, wheel: u32, k: u32) -> u32 {
-        self.u32(self.u32(wheel + 0x650) + 4 * k)
+        let at = self.word(wheel + 0x650) + 4 * k;
+        CarFields::link_target_word(self, at).unwrap_or_else(|| self.word(at))
     }
 
     /// The wheel at +0x470 + 4 i (`CCar::m_wheels`), or None when the slot is empty (`GetDir` reads wheels 0 and 1):
@@ -601,7 +625,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The damage handler pointer (+0x9f4): the damage object the car is wired to.
     fn damage_handler(&self, car: u32) -> u32 {
-        self.u32(car + DAMAGE_HANDLER)
+        self.field(car, slot::damage_handler)
     }
 
     /// Sets the 50g flag (+0x1668, `m_flag50g`) to 1.
@@ -609,10 +633,10 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::overload_flag, 1);
     }
 
-    /// Stores the speed before the update (+0x1600, `m_speedPre`), on the image: the hinged bodies read it there
-    /// (`CHingedRigidBody::SimCFF0`, the state's +0xc00).
+    /// Stores the speed before the update (+0x1600, `m_speedPre`): the hinged bodies read it from
+    /// the held state (`CHingedRigidBody::SimCFF0`, the state's +0xc00).
     fn set_speed_pre(&mut self, car: u32, v: f32) {
-        self.set_f32(car + SPEED_PRE, v);
+        self.set_field(car, slot::speed_pre, v);
     }
 
     /// Stores the speed (+0x15fc, `m_speed`).

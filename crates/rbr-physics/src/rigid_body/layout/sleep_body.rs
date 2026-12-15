@@ -14,6 +14,7 @@ use super::{
 use crate::math::quat::Quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::store::defs::DefBlocks;
 
 /// The parent frame a body is attached to (`CSolid+0x44` non-null). Only the flag the pose step reads is here: bit
 /// 0x4 of the parent's flags byte at +0x60 makes the parent transform the child's position. The asm tests `0x60(%ecx)`
@@ -60,15 +61,32 @@ pub struct Def {
 }
 
 impl Def {
+    /// The word of a solid's definition at `at`, from the held definitions (`defs` holds the car's, the wheels'
+    /// and every body's in the table at `Typed`'s lift): a word they do not hold is an error, and no definition
+    /// word is read from the image in a step.
+    #[inline]
+    pub fn word(defs: &DefBlocks, at: u32) -> u32 {
+        defs.word(at)
+    }
+
+    /// [`Def::word`] as a float.
+    #[inline]
+    pub fn float(defs: &DefBlocks, at: u32) -> f32 {
+        f32::from_bits(Self::word(defs, at))
+    }
+
     /// Reads the sleep settings of the definition at `at`.
-    pub fn load(mem: &Mem, at: u32) -> Self {
+    pub fn load(defs: &DefBlocks, at: u32) -> Self {
+        let word = |off: u32| Self::word(defs, at + off);
+        let f = |off: u32| f32::from_bits(word(off));
+        let [x, y, z, w] = [0, 4, 8, 12].map(|k| f(DEF_LOCAL_INVERSE_INERTIA + k));
         Def {
-            sleepable: mem.u32(at + DEF_SLEEPABLE),
-            sleep_delay: mem.f32(at + DEF_SLEEP_DELAY),
-            linear_sleep_velocity: mem.f32(at + DEF_LINEAR_SLEEP_VELOCITY),
-            angular_sleep_velocity: mem.f32(at + DEF_ANGULAR_SLEEP_VELOCITY),
-            inverse_mass: mem.f32(at + DEF_INVERSE_MASS),
-            local_inverse_inertia: Vec4::load(mem, at + DEF_LOCAL_INVERSE_INERTIA),
+            sleepable: word(DEF_SLEEPABLE),
+            sleep_delay: f(DEF_SLEEP_DELAY),
+            linear_sleep_velocity: f(DEF_LINEAR_SLEEP_VELOCITY),
+            angular_sleep_velocity: f(DEF_ANGULAR_SLEEP_VELOCITY),
+            inverse_mass: f(DEF_INVERSE_MASS),
+            local_inverse_inertia: Vec4 { x, y, z, w },
         }
     }
 }
@@ -175,13 +193,13 @@ impl Body {
         let parent = w.word(this + PARENT);
         let body_flags = w.word(this + ENTITY_FLAGS) as u8;
         match w.held(this) {
-            Some(solid) => Self::from_held(solid, w.mem(), this, parent, body_flags),
+            Some(solid) => Self::from_held(solid, w, this, parent, body_flags),
             None => Self::read_words(w, this),
         }
     }
 
     /// [`Body::read_words`] with the solid held: its typed state's words at once, the rest the image's.
-    fn from_held(s: &HeldSolid, mem: &Mem, this: u32, parent: u32, body_flags: u8) -> Self {
+    fn from_held<W: SolidWords + ?Sized>(s: &HeldSolid, w: &W, this: u32, parent: u32, body_flags: u8) -> Self {
         let quat = |[x, y, z, w]: [f32; 4]| Quat { x, y, z, w };
         Body {
             linear_velocity: Vec4::from(s.get(Solid::linear_velocity)),
@@ -200,9 +218,9 @@ impl Body {
             parent,
             step_flags: s.get(Solid::step_flags),
             sampled: s.get(Solid::sampled),
-            sampled_dirty: mem.u32(this + 0x178),
+            sampled_dirty: w.mem().u32(this + 0x178),
             scratch: Vec4::from(s.get(Solid::scratch)),
-            scratch_scale: mem.f32(this + SCRATCH_SCALE),
+            scratch_scale: f32::from_bits(w.word(this + SCRATCH_SCALE)),
             angular_accel: Vec4::from(s.get(Solid::angular_accel)),
             linear_accel: Vec4::from(s.get(Solid::linear_accel)),
             prev_angular_velocity: Vec4::from(s.get(Solid::prev_angular_velocity)),
@@ -211,13 +229,19 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: mem.u32(this + 0x30),
+            state_owner: w.sort_key_word(this).unwrap_or_else(|| {
+                if std::ptr::eq(s.own_fields(), <crate::entities::layout::Hinged as crate::store::Object>::FIELDS) {
+                    w.word(this + 0x30)
+                } else {
+                    w.mem().u32(this + 0x30)
+                }
+            }),
             force: Vec4::from(s.get(Solid::force)),
-            tweak_a_dirty: mem.u32(this + 0x1D8),
-            tweak_b_dirty: mem.u32(this + 0x1E8),
+            tweak_a_dirty: s.get(Solid::dirty),
+            tweak_b_dirty: w.mem().u32(this + 0x1E8),
             very_soft: s.get(Solid::very_soft),
-            hook: mem.u32(this + HOOK),
-            ring_tail: mem.u32(this + RING_TAIL),
+            hook: w.word(this + HOOK),
+            ring_tail: w.mem().u32(this + RING_TAIL),
         }
     }
 

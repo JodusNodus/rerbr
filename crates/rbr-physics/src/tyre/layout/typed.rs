@@ -539,26 +539,17 @@ const DESIGN_WETNESS: u32 = 0x2DC;
 const WET_SLOPE: u32 = 0x2E0;
 const WEAR_FACTOR: u32 = 0x2F8;
 const CLASSES: usize = 6;
-/// The four by-load tables (stiffnesses and frictions) NGP's step wrapper scales by the surface around `Step` and
-/// restores after it (`rbr_step::tyre::step_wrapper`): a step writes them, so they stay on the image.
-const SCALED: Range<u32> = 0x204..0x284;
-/// The setup's bytes [`TyreDef`] holds: what a step reads (the frame's setup, the hub offset, the surface tables) but
-/// [`SCALED`].
-pub const DEF_BYTES: [Range<u32>; 2] = [DEF_DEBUG_ID..SCALED.start, SCALED.end..0x314];
-
-/// The by-load tables at `def` ([`SCALED`]), from the image, as [`setup_at`] reads them.
-fn scaled_tables(mem: &Mem, def: u32) -> [Table; 4] {
-    let words: [f32; 0x21] = mem.f32s(def + SCALED.start - 4);
-    std::array::from_fn(|k| Table {
-        below: words[8 * k],
-        len: 8,
-        entries: std::array::from_fn(|i| words[8 * k + 1 + i]),
-    })
-}
+/// The four by-load tables (stiffnesses and frictions, `+0x204..+0x284`) NGP's step wrapper scales by the surface
+/// around `Step` and restores after it: typed state of the tyre's held definition ([`TyreDef::setup_scaled`]),
+/// retired from the image (the word at `+0x200`, the first table's `below`, a step does not write).
+pub const SCALED_TABLES: Range<u32> = 0x204..0x284;
+/// The setup's bytes [`TyreDef`] holds: what a step reads (the frame's setup with the by-load tables, the hub
+/// offset, the surface tables).
+pub const DEF_BYTES: Range<u32> = DEF_DEBUG_ID..0x314;
 
 /// A tyre's setup (`m_def`) as a step reads it, held read only with the step's definitions (`store::defs`): the
-/// frame's setup, the `HubOffset` the wheel reads (`+0x6c`) and the surface tables. The setup's by-load tables are
-/// read on the image ([`TyreDef::setup`]).
+/// frame's setup (its by-load tables included, scaled per step by [`TyreDef::setup_scaled`]), the `HubOffset`
+/// the wheel reads (`+0x6c`) and the surface tables.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TyreDef {
     setup: Setup,
@@ -582,16 +573,47 @@ impl TyreDef {
         }
     }
 
-    /// The setup at `def` (this one's address): the held words, the by-load tables from `mem`.
-    pub fn setup(&self, mem: &Mem, def: u32) -> Setup {
-        let [cornering_stiffness, traction_stiffness, cornering_friction, traction_friction] = scaled_tables(mem, def);
-        Setup {
-            cornering_stiffness_by_load: cornering_stiffness,
-            traction_stiffness_by_load: traction_stiffness,
-            cornering_friction_by_load: cornering_friction,
-            traction_friction_by_load: traction_friction,
-            ..self.setup
+    /// The setup, with its by-load tables as lifted.
+    pub fn setup(&self) -> Setup {
+        self.setup
+    }
+
+    /// The setup with the two stiffness by-load tables' entries scaled by `scale` (NGP's step wrapper scales the
+    /// image words `+0x204..+0x244` around `Step` and restores them after; the traction table's `below` word is
+    /// the cornering table's last entry, scaled once with it). `None`: as lifted.
+    pub fn setup_scaled(&self, scale: Option<f32>) -> Setup {
+        let mut setup = self.setup;
+        if let Some(k) = scale {
+            for table in [&mut setup.cornering_stiffness_by_load, &mut setup.traction_stiffness_by_load] {
+                for entry in &mut table.entries {
+                    *entry *= k;
+                }
+            }
+            setup.traction_stiffness_by_load.below = setup.cornering_stiffness_by_load.entries[7];
         }
+        setup
+    }
+
+    /// The by-load tables' words at their image addresses (the entries in table order), for a whole-block
+    /// capture's lay-over (`step::read::tyre_probe_image`).
+    pub fn scaled_image_words(&self, def: u32) -> Vec<(u32, u32)> {
+        let tables = [
+            &self.setup.cornering_stiffness_by_load,
+            &self.setup.traction_stiffness_by_load,
+            &self.setup.cornering_friction_by_load,
+            &self.setup.traction_friction_by_load,
+        ];
+        tables
+            .into_iter()
+            .enumerate()
+            .flat_map(|(k, table)| {
+                table
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(move |(i, entry)| (def + SCALED_TABLES.start + 32 * k as u32 + 4 * i as u32, entry.to_bits()))
+            })
+            .collect()
     }
 
     /// The setup's `CarcassWidth`.
@@ -614,10 +636,10 @@ impl TyreDef {
     /// Every answer of the setup at `def` against the image's: the setup, the hub offset and each table entry. The
     /// bytes compared, or the first answer that differs.
     pub fn differential(&self, mem: &Mem, def: u32) -> Result<usize, String> {
-        if self.setup(mem, def) != setup_at(mem, def) {
+        if self.setup() != setup_at(mem, def) {
             return Err(format!("tyre setup at {def:#010x}: the typed setup differs from the image's"));
         }
-        let mut bytes = DEF_BYTES.iter().map(|r| (r.end - r.start) as usize).sum::<usize>();
+        let mut bytes = (DEF_BYTES.end - DEF_BYTES.start) as usize;
         let mut words = vec![(crate::wheel::layout::TYRE_DEF_HUB_OFFSET, self.hub_offset)];
         for table in [BASE_FRICTION, WET_SLOPE, WEAR_FACTOR] {
             words.extend((0..CLASSES as u32).map(|k| (table + 4 * k, self.surface(table, k).unwrap())));
@@ -647,30 +669,62 @@ pub struct CarTyres {
     pub tyres: Tyres,
 }
 
+/// What a boot tyre reads from the image: its objects, and the setup's and definition's values the state starts from.
+#[derive(Clone, Copy, Debug)]
+pub struct TyreInputs {
+    pub image: TyreImage,
+    pub vertical_stiffness: f32,
+    pub tread_elasticity: f32,
+    pub tread_coverage: f32,
+    pub air_pressure: f32,
+}
+
+/// The four tyres' inputs.
+#[derive(Clone, Debug)]
+pub struct TyresInputs {
+    pub wheels: [TyreInputs; 4],
+}
+
+impl TyresInputs {
+    /// Reads the tyres of the car at `car` from the image, with each wheel's tyre setup at `setups`.
+    pub fn read(mem: &Mem, car: u32, setups: [u32; 4]) -> Self {
+        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        TyresInputs {
+            wheels: std::array::from_fn(|k| {
+                assert_ne!(wheels[k], 0, "a boot car has four wheels");
+                let image = TyreImage::of(mem, wheels[k] + crate::wheel::layout::TYRE_SCRATCH);
+                let setup = setups[k];
+                let kind = mem.u32(setup + 0x2c);
+                TyreInputs {
+                    image,
+                    vertical_stiffness: mem.f32(kind + 0x78),
+                    tread_elasticity: mem.f32(kind + 0x88),
+                    tread_coverage: mem.f32(image.def + 0xbc),
+                    air_pressure: mem.f32(setup + 0x28),
+                }
+            }),
+        }
+    }
+}
+
 impl CarTyres {
     /// The constructor's scratch and state after setup adoption, before NGP's per-car init. Reads only object
     /// pointers, setup values and carried tread wear. NGP's init updates the typed state alongside its definitions.
-    pub fn new_at_boot(mem: &Mem, car: u32, setups: [u32; 4], damage_word: impl Fn(u32) -> u32) -> Self {
+    pub fn new_at_boot(inputs: &TyresInputs, damage_word: impl Fn(u32) -> u32) -> Self {
         use crate::ntweak::layout::REAL_NAME;
-        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
-        let images = wheels.map(|wheel| {
-            assert_ne!(wheel, 0, "a boot car has four wheels");
-            Some(TyreImage::of(mem, wheel + crate::wheel::layout::TYRE_SCRATCH))
-        });
+        let images = inputs.wheels.map(|wheel| Some(wheel.image));
         let tyres = std::array::from_fn(|k| {
-            let image = images[k].unwrap();
-            let setup = setups[k];
-            let kind = mem.u32(setup + 0x2c);
+            let input = &inputs.wheels[k];
             let segment = Segment { hi: 1, ..Default::default() };
             let temperature = f32::from_bits(0x43a9_1333);
             let mut state = StateWords {
                 started_dirty: 1,
                 effective_radius: super::construct::INITIAL_EFFECTIVE_RADIUS,
-                vertical_stiffness: mem.f32(kind + 0x78),
-                tread_elasticity: mem.f32(kind + 0x88),
-                tread_coverage: mem.f32(image.def + 0xbc),
+                vertical_stiffness: input.vertical_stiffness,
+                tread_elasticity: input.tread_elasticity,
+                tread_coverage: input.tread_coverage,
                 inner_air_temperature: f32::from_bits(0x43a6_9333),
-                air_pressure: mem.f32(setup + 0x28),
+                air_pressure: input.air_pressure,
                 inner_air_volume: f32::from_bits(0x3acd_e32e),
                 pressure_segment: segment,
                 load_segment: segment,
@@ -849,13 +903,14 @@ impl CarTyres {
     }
 
     /// The tyre in slot `id`'s frame.
-    pub fn frame(&self, mem: &Mem, id: TyreId, angle: Option<f32>) -> Frame {
-        self.images[id.0].expect("a tyre in its slot").frame(mem, self.tyres.get(id), angle)
+    pub fn frame(&self, mem: &Mem, id: TyreId, angle: Option<f32>, setup: Option<Setup>) -> Frame {
+        let image = self.images[id.0].expect("a tyre in its slot");
+        image.frame_with(mem, self.tyres.get(id), setup.unwrap_or_else(|| image.setup(mem)), angle)
     }
 
     /// The tyres as a view: their state here, their setups, pointers and contact angles in `mem`.
     pub fn view<'a>(&'a mut self, mem: &'a Mem) -> TyreView<'a> {
-        TyreView { mem, images: &self.images, tyres: &mut self.tyres, defs: None, wheels: None }
+        TyreView { mem, images: &self.images, tyres: &mut self.tyres, defs: None, wheels: None, scale: None }
     }
 
     /// Every owned byte range, named by its wheel slot and part.
@@ -884,6 +939,8 @@ pub struct TyreView<'a> {
     tyres: &'a mut Tyres,
     defs: Option<&'a Defs>,
     wheels: Option<&'a crate::wheel::layout::CarWheels>,
+    /// The surface scale on the held setup's stiffness tables for this run (NGP's step wrapper's, `None` unscaled).
+    scale: Option<f32>,
 }
 
 impl<'a> TyreView<'a> {
@@ -895,6 +952,11 @@ impl<'a> TyreView<'a> {
     /// The view with the step's held wheels (`None`: every wheel's contact angle on the image).
     pub fn with_wheels(self, wheels: Option<&'a crate::wheel::layout::CarWheels>) -> Self {
         TyreView { wheels, ..self }
+    }
+
+    /// The surface scale on the held setup's stiffness tables for this run.
+    pub fn set_scale(&mut self, scale: Option<f32>) {
+        self.scale = scale;
     }
 }
 
@@ -913,7 +975,7 @@ impl TyreView<'_> {
     pub fn load_frame(&self, tyre: TyreId) -> Frame {
         let image = self.image(tyre);
         let setup = match self.held(tyre) {
-            Some(def) => defs::checked(def.setup(self.mem, image.def), || image.setup(self.mem)),
+            Some(def) => def.setup_scaled(self.scale),
             None => image.setup(self.mem),
         };
         let angle = self.wheels.and_then(|w| w.read(image.record, crate::wheel::layout::slot::wheel_angle));

@@ -11,6 +11,8 @@ use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use rbr_recording::pose;
 use std::io::Write;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use rbr_recording::particles::PAYLOAD_BYTES;
 
@@ -46,7 +48,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
     use rbr_physics::entities::layout::Entities;
     use rbr_physics::mem::Mem;
 
-    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision) {
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision, words: bool) {
         let lifted_cells = CellTable::lift(mem);
         lifted_cells.finish_boot(mem);
         assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
@@ -56,7 +58,8 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
         let owned: Vec<_> = collision.links.owned().into_iter().map(|(range, _)| range).collect();
         let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
         assert!(owned == lifted_owned, "every filed link is held");
-        for (range, name) in collision.links.owned() {
+        // The held words are the only copy once the boot is done (retired): the image is read before only.
+        for (range, name) in collision.links.owned().into_iter().filter(|_| words) {
             for k in 0..3 {
                 assert_eq!(
                     collision.links.word(mem, range.start, k),
@@ -83,11 +86,11 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
             let stage = stage_data(data, &name, race.car).unwrap();
             let state = rbr_gameplay::stage::Stage::quick_race(stage.number, stage.car).load_ready().state();
             let image = boot::build(data, &name, state.value(), &race).unwrap();
-            check(&image.mem, image.car, &image.entities, &image.collision);
+            check(&image.mem, image.car, &image.entities, &image.collision, true);
             let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
             playback.runner.with_held(|held| {
                 let typed = held.expect("boot installs the typed world");
-                check(playback.runner.image(), image.car, &typed.entities, &typed.car.collision);
+                check(&image.mem, image.car, &typed.entities, &typed.car.collision, false);
             });
         }
     });
@@ -113,21 +116,24 @@ fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
 
         let image_path = dir.join("held.image");
         crate::tyre_probe::write_image(&playback.runner, 9, &image_path).unwrap();
-        let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
-        let raw_probe_path = dir.join("image.probe");
-        let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
-        probe.dump(&image, 7).unwrap();
-        probe.dump(&image, 8).unwrap();
-        probe.dump(&image, 9).unwrap();
-        drop(probe);
-        let raw_image_path = dir.join("image.image");
-        crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
-        assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
-        assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
-        assert_eq!(
-            std::fs::read(image_path.with_extension("txt")).unwrap(),
-            std::fs::read(raw_image_path.with_extension("txt")).unwrap()
-        );
+        // Under poison the retired words are not in the image: a probe of the raw image has nothing to compare.
+        if !rbr_physics::mem::POISON {
+            let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
+            let raw_probe_path = dir.join("image.probe");
+            let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
+            probe.dump(&image, 7).unwrap();
+            probe.dump(&image, 8).unwrap();
+            probe.dump(&image, 9).unwrap();
+            drop(probe);
+            let raw_image_path = dir.join("image.image");
+            crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
+            assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
+            assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
+            assert_eq!(
+                std::fs::read(image_path.with_extension("txt")).unwrap(),
+                std::fs::read(raw_image_path.with_extension("txt")).unwrap()
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     });
 }
@@ -773,6 +779,28 @@ fn ngp_control_input_emit_adds_the_direct_gears_with_the_automatic_gearbox_off()
     assert_eq!(poll(&input, &state).flags, 0);
 }
 
+/// A writer that counts the step records written to it and keeps the newest input seq they carry.
+struct StepCounter<'a> {
+    out: &'a mut Vec<u8>,
+    progress: Arc<(AtomicU32, AtomicU32)>,
+}
+
+impl Write for StepCounter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use rbr_recording::realtime::{Step, STEP_BYTES, STP1};
+        if bytes.len() >= 4 + STEP_BYTES && bytes[..4] == STP1 {
+            let step = Step::from_body(bytes[4..4 + STEP_BYTES].try_into().unwrap());
+            self.progress.1.store(step.seq, Ordering::Relaxed);
+            self.progress.0.fetch_add(1, Ordering::Relaxed);
+        }
+        self.out.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// `--live`: an NGP boot on the process's clock runs a frame per 1/720 s step with the newest input, sends a step
 /// record after each and an answer per 7 ms, and its logged frames replay bit for bit through `--frames`.
 #[test]
@@ -782,6 +810,9 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let boot = || Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let live = boot();
         let (reader, mut writer) = std::io::pipe().unwrap();
+        // What the loop has answered with so far: its step records, and the newest input's seq they carry.
+        let progress = Arc::new((AtomicU32::new(0), AtomicU32::new(0)));
+        let seen = Arc::clone(&progress);
         // The first input, the start, then the steering swept for 0.6 s with a gear up and the throttle on.
         let feeder = std::thread::spawn(move || {
             let send = |w: &mut std::io::PipeWriter, tag, seq, input: Input| {
@@ -799,13 +830,19 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
                 send(&mut writer, INPUT, seq, input);
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            // Give the realtime loop time to consume seq 60 before closing the pipe even under heavy parallel test load.
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            // Close the pipe once the loop has stepped on seq 60 and a few frames besides, however loaded the machine.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while (seen.1.load(Ordering::Relaxed) < 60 || seen.0.load(Ordering::Relaxed) < 25)
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         });
         let log = std::env::temp_dir().join(format!("rbr-realtime-frames-{}.bin", std::process::id()));
         let file = Box::new(std::fs::File::create(&log).unwrap());
         let mut out = Vec::new();
-        let (live, long) = serve_realtime(live, reader, &mut out, None, Some(file)).unwrap();
+        let sink = StepCounter { out: &mut out, progress: Arc::clone(&progress) };
+        let (live, long) = serve_realtime(live, reader, sink, None, Some(file)).unwrap();
         feeder.join().unwrap();
         // The first answer, then step records and answers.
         let (mut rest, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);
@@ -1417,10 +1454,18 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
             let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
-                let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
-                if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
-                    continue;
-                }
+                // The wheel slots are the entities' words (retired): the held table where held.
+                let wheel = runner
+                    .with_held(|held| {
+                        held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
+                    })
+                    .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+                // The centre block is a typed wheel word (a step no longer lowers it).
+                let block = runner.with_held(|held| {
+                    use rbr_physics::wheel::layout::slot;
+                    held.and_then(|t| t.car.wheels.read(wheel, slot::ray_centre))
+                });
+                let Some(block) = block.filter(|block| wheel != 0 && block[0] != 0) else { continue };
                 probe_hits += 1;
                 // The probe's ray copies are typed wheel words (a step no longer lowers them).
                 let copies = runner.with_held(|held| {
@@ -1442,9 +1487,9 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
                 }
                 let dir = delta.map(|v| v / len);
                 let hit = world.ground(from, dir, len);
-                let point = [0x10, 0x14, 0x18].map(|o| mem.f32(wheel + 0xc20 + o));
-                let tags = [mem.u32(wheel + 0xc20 + 0x38), mem.u32(wheel + 0xc20 + 0x3c)];
-                let weight = mem.f32(wheel + 0xc20 + 0x34);
+                let point = [4, 5, 6].map(|i| f32::from_bits(block[i]));
+                let tags = [block[14], block[15]];
+                let weight = f32::from_bits(block[13]);
                 let remapped = [tags[0], if tags[1] == 254 { tags[0] } else { tags[1] }];
                 let same = hit.is_some_and(|h| {
                     h.point.iter().zip(point).all(|(a, b)| (a - b).abs() < 1e-3)
@@ -1509,10 +1554,21 @@ fn ground_drive(
         }
         let mem = playback.runner.image();
         let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
-        let pos = [0x140, 0x144, 0x148].map(|o| mem.f32(car + o));
+        // The car's position and wheel slots are the entities' words (retired): the held table where held.
+        let pos = rbr_physics::step::read::car_pose(&playback.runner).position;
         for k in 0..4u32 {
-            let wheel = mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k));
-            if wheel == 0 || mem.u32(wheel + 0xc20) == 0 {
+            let wheel = playback
+                .runner
+                .with_held(|held| {
+                    held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
+                })
+                .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+            // The centre ray block is a typed wheel word (a step no longer lowers it): its hit word gates the ray.
+            let centre_hit = playback.runner.with_held(|held| {
+                use rbr_physics::wheel::layout::slot;
+                held.and_then(|t| t.car.wheels.read(wheel, slot::ray_centre)).map(|block| block[0])
+            });
+            if wheel == 0 || centre_hit.unwrap_or(0) == 0 {
                 continue;
             }
             // The probe's ray copies are typed wheel words (a step no longer lowers them).

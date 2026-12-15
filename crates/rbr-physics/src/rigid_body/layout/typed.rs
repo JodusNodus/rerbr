@@ -3,17 +3,19 @@
 //! own solids (the car, its wheels and its hinged and mounted bodies) and the stage's props (one entity table,
 //! keyed by the solid's address), and their store ([`SolidView`]: a held word is the typed state's, any other
 //! the image's). The pointers, the flags byte, the NTweak headers and dirty words (`SetDirty`), the scale `+0xd0`, the
-//! state's diagonal and gate and the scratch block's other words stay in the image. The step holds them
+//! state's diagonal and gate and the scratch block's pointers and unlisted words stay in the image. The step holds them
 //! (`Typed::lift`); their readers at their addresses in other subsystems run on `SolidWords` stores (notes).
 
 use std::cell::Cell;
 use std::ops::Range;
 
 use super::mem_store::SolidWords;
+use crate::car_body::layout::CarOwn;
 use crate::entities::layout::Entities;
 use crate::entities::layout::Hinged;
 use crate::mem::Mem;
 use crate::physics_core::layout::mounted_body::Mounted;
+use crate::store::defs::DefBlocks;
 use crate::store::{Field, FieldInfo, Object, Raw, Value};
 
 crate::object! {
@@ -23,9 +25,11 @@ crate::object! {
         orientation @ 0x100: [f32; 4],
         matrix @ 0x110: [f32; 10],
         position @ 0x140: [f32; 4],
+        extent @ 0x150: [f32; 4],
         sampled @ 0x17c: f32,
         angular_velocity @ 0x190: [f32; 4],
         linear_velocity @ 0x1c0: [f32; 4],
+        dirty @ 0x1d8: u32,
         is_active @ 0x1dc: u32,
         very_soft @ 0x1ec: u32,
         prev_angular_velocity @ 0x200: [f32; 4],
@@ -39,12 +43,19 @@ crate::object! {
         progress @ 0x290: f32,
         start_orientation @ 0x2a0: [f32; 4],
         start_angular_velocity @ 0x2e0: [f32; 4],
+        scratch_v70 @ 0x2f0: [f32; 4],
+        scratch_v80 @ 0x300: [f32; 4],
         scratch @ 0x310: [f32; 4],
         angular_accel @ 0x320: [f32; 4],
         start_position @ 0x330: [f32; 4],
         start_linear_velocity @ 0x340: [f32; 4],
+        scratch_vd0 @ 0x350: [f32; 4],
+        scratch_ve0 @ 0x360: [f32; 4],
         force @ 0x370: [f32; 4],
         linear_accel @ 0x380: [f32; 4],
+        scratch_w110 @ 0x390: u32,
+        scratch_v120 @ 0x3a0: [f32; 4],
+        scratch_w130 @ 0x3b0: u32,
         step_flags @ 0x3b4: u32,
     }
 }
@@ -106,7 +117,7 @@ pub struct OwnTable {
 }
 
 /// The words an own table spans at most.
-const OWN_WORDS: usize = 0x90;
+const OWN_WORDS: usize = 0xa0;
 
 const fn own_table(size: u32, fields: &'static [FieldInfo]) -> OwnTable {
     let start = fields[0].at;
@@ -171,20 +182,6 @@ impl HeldOwn {
         HeldOwn { table, words: Cell::new(words), lifted: Cell::new(words) }
     }
 
-    /// As [`HeldSolid::lower`].
-    fn lower(&self, mem: &mut Mem, at: u32, changed: bool) {
-        let (words, image) = (self.words.get(), self.lifted.get());
-        if changed && words == image {
-            return;
-        }
-        for run in self.table.runs() {
-            if !changed || words[run.clone()] != image[run.clone()] {
-                mem.set_u32s(at + self.table.start + 4 * run.start as u32, &words[run]);
-            }
-        }
-        self.lifted.set(words);
-    }
-
     #[inline]
     fn cell(&self, off: u32) -> Option<&Cell<u32>> {
         self.table.slot(off).map(|i| &self.words.as_array_of_cells()[i])
@@ -195,8 +192,6 @@ impl HeldOwn {
 /// word, so a nested run reads and writes the same words; a word the table does not name is read and never used), and
 /// the span as the image holds it (as lifted, then as last lowered: the state stays held across steps). A hinged or a
 /// mounted body holds its own words too ([`OwnTable`]); `size` is its object's (a solid's, else its own table's).
-/// `dirty` is whether a word was stored since the lift or the last lower, so the lower skips the untouched solids
-/// (thousands of props a step never writes).
 #[derive(Clone, Debug)]
 pub struct HeldSolid {
     pub at: u32,
@@ -204,7 +199,6 @@ pub struct HeldSolid {
     size: u32,
     words: Cell<[u32; WORDS]>,
     lifted: Cell<[u32; WORDS]>,
-    dirty: Cell<bool>,
     own: Option<HeldOwn>,
 }
 
@@ -221,7 +215,7 @@ impl HeldSolid {
         let lifted = mem.u32s(at + HELD.start);
         let size = own.map_or(Solid::SIZE, |t| t.size);
         let own = own.map(|t| HeldOwn::lift(mem, at, t));
-        HeldSolid { at, name, size, words: Cell::new(lifted), lifted: Cell::new(lifted), dirty: Cell::new(false), own }
+        HeldSolid { at, name, size, words: Cell::new(lifted), lifted: Cell::new(lifted), own }
     }
 
     /// The fields of the body's own words its table names (none for a solid alone).
@@ -234,29 +228,32 @@ impl HeldSolid {
         self.size
     }
 
-    /// Writes back the named words, each run of them at once; with `changed`, only the runs that differ from the
-    /// image's copy (`lifted`): the image still holds the others, since nothing writes a held word on it while the solid
-    /// is held (the `poison` check). A solid stored nothing into since the lift or the last lower is skipped at one
-    /// branch. The copy is then what was written.
-    pub(crate) fn lower(&self, mem: &mut Mem, changed: bool) {
-        if changed && !self.dirty.take() {
-            return;
-        }
-        if let Some(own) = &self.own {
-            own.lower(mem, self.at, changed);
-        }
-        let (words, image) = (self.words.get(), self.lifted.get());
-        if changed && words == image {
-            return;
-        }
+    /// Each named word at its byte offset in the object, the solid's then its own, as (offset, typed value,
+    /// lifted value): the one encoder behind the boot lower (write where they differ, then
+    /// [`HeldSolid::sync_lifted`]) and the frame record's lay-over (the typed value).
+    pub fn each_word(&self, mut f: impl FnMut(u32, u32, u32)) {
+        let (words, lifted) = (self.words.get(), self.lifted.get());
         for &(from, to) in &RUNS[..RUNS_LEN] {
-            let run = from as usize..to as usize;
-            if !changed || words[run.clone()] != image[run.clone()] {
-                mem.set_u32s(self.at + HELD.start + 4 * from as u32, &words[run]);
+            for k in from as usize..to as usize {
+                f(HELD.start + 4 * k as u32, words[k], lifted[k]);
             }
         }
-        self.lifted.set(words);
-        self.dirty.set(false);
+        if let Some(own) = &self.own {
+            let (own_words, own_lifted) = (own.words.get(), own.lifted.get());
+            for run in own.table.runs() {
+                for k in run {
+                    f(own.table.start + 4 * k as u32, own_words[k], own_lifted[k]);
+                }
+            }
+        }
+    }
+
+    /// The lifted copy becomes the typed state (after the boot lower wrote the differing words).
+    pub(crate) fn sync_lifted(&self) {
+        self.lifted.set(self.words.get());
+        if let Some(own) = &self.own {
+            own.lifted.set(own.words.get());
+        }
     }
 
     /// Each named word in turn, the solid's then its own (for the typed-state hash).
@@ -291,13 +288,11 @@ impl HeldSolid {
         match slot(off) {
             Some(i) => {
                 self.cells()[i].set(value);
-                self.dirty.set(true);
                 true
             }
             None => match self.own.as_ref().and_then(|o| o.cell(off)) {
                 Some(c) => {
                     c.set(value);
-                    self.dirty.set(true);
                     true
                 }
                 None => false,
@@ -323,7 +318,6 @@ impl HeldSolid {
         for k in 0..T::LEN / 4 {
             self.cells()[first + k as usize].set(value.word(k).expect("a field of whole words"));
         }
-        self.dirty.set(true);
     }
 
     /// The own word at byte `at` of the body (a hinged or mounted body's [`OwnTable`] names it).
@@ -346,7 +340,6 @@ impl HeldSolid {
         for k in 0..T::LEN / 4 {
             self.own_cell(f.at + 4 * k).set(value.word(k).expect("a field of whole words"));
         }
-        self.dirty.set(true);
     }
 }
 
@@ -354,12 +347,47 @@ impl HeldSolid {
 pub struct SolidView<'a> {
     mem: &'a mut Mem,
     entities: &'a Entities,
+    defs: Option<&'a DefBlocks>,
+    car: Option<&'a CarOwn>,
+    link_targets: Option<&'a crate::store::typed::LinkTargets>,
+    damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
+    collision: Option<&'a crate::collision::layout::CarCollision>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities }
+        SolidView { mem, entities, defs: None, car: None, link_targets: None, damage_handler: None, collision: None }
+    }
+
+    /// The view with the step's held definitions.
+    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+        SolidView { defs, ..self }
+    }
+
+    /// The view with the car's typed state held too (the car words the hinge ports read).
+    pub fn with_car(self, car: Option<&'a CarOwn>) -> Self {
+        SolidView { car, ..self }
+    }
+
+    /// The view with the hinge link targets held too (the detach's cleared words).
+    pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
+        SolidView { link_targets, ..self }
+    }
+
+    /// The view with the damage handler held too (the damage words the rigid-body ports touch).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>) -> Self {
+        SolidView { damage_handler, ..self }
+    }
+
+    /// The view with the collision's held records too (an event record is a frame node the walks read).
+    pub fn with_collision(self, collision: Option<&'a crate::collision::layout::CarCollision>) -> Self {
+        SolidView { collision, ..self }
+    }
+
+    /// The car's typed state, where given.
+    pub(crate) fn car(&self) -> Option<&'a CarOwn> {
+        self.car
     }
 
     /// The entity table the view reads held words through.
@@ -400,6 +428,24 @@ impl Raw for SolidView<'_> {
         self.set_word(at, value)
     }
     #[inline]
+    fn u8(&self, at: u32) -> u8 {
+        match self.damage_handler.and_then(|h| h.word(at & !3)) {
+            Some(w) => w.to_le_bytes()[(at & 3) as usize],
+            None => self.mem.u8(at),
+        }
+    }
+    #[inline]
+    fn set_u8(&mut self, at: u32, value: u8) {
+        match self.damage_handler.and_then(|h| h.word(at & !3)) {
+            Some(w) => {
+                let mut bytes = w.to_le_bytes();
+                bytes[(at & 3) as usize] = value;
+                self.damage_handler.expect("checked above").set_word(at & !3, u32::from_le_bytes(bytes));
+            }
+            None => self.mem.set_u8(at, value),
+        }
+    }
+    #[inline]
     fn set_f32(&mut self, at: u32, value: f32) {
         self.set_word(at, value.to_bits())
     }
@@ -420,6 +466,11 @@ impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
 
 impl SolidWords for SolidView<'_> {
     #[inline]
+    fn defs(&self) -> &DefBlocks {
+        self.defs.expect("the view holds the step's definitions")
+    }
+
+    #[inline]
     fn image(&mut self) -> Option<&mut Mem> {
         None
     }
@@ -430,23 +481,75 @@ impl SolidWords for SolidView<'_> {
     }
 
     #[inline]
+    fn record_word(&self, at: u32) -> Option<u32> {
+        self.collision.and_then(|c| c.word(Some(self.entities), at))
+    }
+
+    #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities.word(self.mem, at)
+        if let Some(word) = self.damage_handler.and_then(|h| h.word(at)) {
+            return word;
+        }
+        // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
+        // word: the awake walk reads it here, never the retired image copy.
+        match self.car.filter(|own| at == own.at + 0x30) {
+            Some(own) => own
+                .read(own.at, crate::car_body::layout::slot::sort_key)
+                .unwrap_or_else(|| self.entities.word(self.mem, at)),
+            None => self.entities.word(self.mem, at),
+        }
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        self.entities.set_word(self.mem, at, value)
+        if self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
+            return;
+        }
+        match self.car.filter(|own| at == own.at + 0x30) {
+            Some(own) => {
+                own.write(own.at, crate::car_body::layout::slot::sort_key, value);
+            }
+            None => self.entities.set_word(self.mem, at, value),
+        }
+    }
+
+    fn sort_key_word(&self, this: u32) -> Option<u32> {
+        self.car.filter(|own| this == own.at).and_then(|own| own.read(own.at, crate::car_body::layout::slot::sort_key))
+    }
+
+    fn link_target_word(&self, at: u32) -> Option<u32> {
+        self.link_targets.map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
+    }
+
+    fn set_link_target_word(&mut self, at: u32, value: u32) -> bool {
+        match self.link_targets {
+            Some(targets) => {
+                *targets.borrow_mut().get_mut(&at).expect("a hinge link target registers at attach") = value;
+                true
+            }
+            None => false,
+        }
     }
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.entities.words(self.mem, at)
+        // A block inside the damage handler goes word by word through its typed words.
+        match self.damage_handler.filter(|h| h.word(at).is_some()) {
+            Some(_) => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
+            None => self.entities.words(self.mem, at),
+        }
     }
 
     #[inline]
     fn set_words4(&mut self, at: u32, words: [u32; 4]) {
-        self.entities.set_words4(self.mem, at, words)
+        match self.damage_handler.filter(|h| h.word(at).is_some()) {
+            Some(_) => {
+                for (k, word) in words.iter().enumerate() {
+                    self.set_word(at + 4 * k as u32, *word);
+                }
+            }
+            None => self.entities.set_words4(self.mem, at, words),
+        }
     }
     #[inline]
     fn held(&self, this: u32) -> Option<&HeldSolid> {
@@ -537,11 +640,12 @@ mod tests {
         mem.set_u32(hinged + 0x3f8, 7);
         let entities = Entities::lift(&mem, car, &[]);
         assert_eq!(entities.read(hinged + Hinged::angle.at), Some(0.5f32.to_bits()));
-        assert_eq!(entities.read(hinged + 0x3f8), None, "the angle's dirty word is the image's");
+        assert_eq!(entities.read(hinged + 0x3f8), Some(7), "the angle block's second word is held with the block");
         assert!(entities.write(hinged + Hinged::solved.at, 2.0f32.to_bits()));
-        assert!(!entities.write(hinged + 0x610, 1), "the walk's output is the image's");
+        assert!(entities.write(hinged + 0x610, 1), "the walk's output is held");
+        assert!(entities.write(hinged + Hinged::link.at, 0x1234), "the link pointer is held");
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 0.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(hinged + Hinged::solved.at), 2.0);
         assert!(entities.owned().iter().any(|(r, name)| r.start == hinged + 0x624 && name == "hinged0 solid solved"));
     }
@@ -568,7 +672,7 @@ mod tests {
         assert_eq!(entities.read(prop + POSITION), Some(1.0f32.to_bits()));
         assert!(entities.write(prop + LINEAR_VELOCITY, 2.0f32.to_bits()));
         assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 0.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32(prop + LINEAR_VELOCITY), 2.0);
         assert!(entities.owned().iter().any(|(r, name)| r.start == prop + 0x140 && name == "prop solid position"));
     }
@@ -593,11 +697,11 @@ mod tests {
         assert_eq!(view.u32(car + 0x34), 0x1234);
         assert_eq!(mem.f32(car + LINEAR_VELOCITY), 0.0);
         assert_eq!(mem.f32(other + LINEAR_VELOCITY), 6.0);
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32s::<4>(car + LINEAR_VELOCITY), [2.0, 3.0, 4.0, 5.0]);
         // Held on: a word back at its lifted value is lowered too (the image holds the last lower's).
         SolidView::new(&mut mem, &entities).store_linear_velocity(car, crate::math::vec::Vec4::default());
-        entities.lower(&mut mem);
+        entities.lower_boot(&mut mem);
         assert_eq!(mem.f32s::<4>(car + LINEAR_VELOCITY), [0.0; 4]);
     }
 }

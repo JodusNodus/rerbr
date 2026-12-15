@@ -36,9 +36,9 @@ pub fn contact(out: &[f32; 13], owner: u32) -> Contact {
 }
 
 /// The calls the box probe makes. The impl holds the probe frame, which places each call at the original's depth.
-pub trait ProbeCalls {
+pub trait ProbeCalls<E = u32> {
     /// The transform fetches on `a`, then `b`, with `arg` (walks of their own): the two points.
-    fn transforms(&mut self, a: u32, b: u32, arg: u32) -> [Vec3; 2];
+    fn transforms(&mut self, a: E, b: E, arg: u32) -> [Vec3; 2];
     /// The host's box query between the points: its 13 floats on a hit.
     fn query(&mut self, host: u32, points: [Vec3; 2]) -> Option<[f32; 13]>;
     /// The copy of the query's first four floats to `to`.
@@ -48,13 +48,13 @@ pub trait ProbeCalls {
 /// The ground probe on the ground `ground`, with transforms `a` and `b` and the record `d`: the fetch of both
 /// transforms, the host's query on them (its 13 floats on a hit), and on a hit the record: the copy of `out[0..4]`,
 /// then the scatter ([`contact`]). Returns 1 on a hit, else 0.
-pub fn box_probe<S: EntityStore>(
+pub fn box_probe<S: EntityStore, E: Copy>(
     store: &mut S,
     ground: u32,
-    a: u32,
-    b: u32,
+    a: E,
+    b: E,
     d: u32,
-    calls: &mut impl ProbeCalls,
+    calls: &mut impl ProbeCalls<E>,
 ) -> u32 {
     let identity = store.identity();
     let points = calls.transforms(a, b, identity);

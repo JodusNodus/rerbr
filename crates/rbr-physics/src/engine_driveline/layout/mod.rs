@@ -43,22 +43,27 @@ pub use drive_line::{
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{
-    wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView, Part,
-    WheelObj,
+    wheel_at, with_drive, CarDrive, DriveImage, DriveInputs, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView,
+    Part, WheelObj,
 };
 pub use engine_calls::{
     abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,
     exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, set_options, slot_roll, torque_curve,
     ROLL_TABLE,
 };
-pub use engine_definition::{torque_cut, turbo, EngineDefinition, ENGINE_DEF_BYTES, EXHAUST_ROWS};
-pub use engine_figures::{engine_figures, EngineFigures};
+pub use engine_definition::{
+    torque_cut, turbo, EngineDefinition, BAND_TABLE, BOOST_TABLE, ENGINE_DEF_BYTES, EXHAUST_ROWS,
+};
+pub use engine_figures::{engine_figures, EngineFigures, NGP_ENGINE_MODES};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,
     misfire_roll, overheat_step, smooth_damper, solve_damper, turbo_energy_step,
 };
-pub use engine_typed::{CarEngine, EngineImage, EngineObj, EngineStateObj, EngineTyped, EngineView};
+pub use engine_typed::{
+    roll_table_at_start, roll_table_of, CarEngine, DamageOptions, EngineImage, EngineObj, EngineStateObj, EngineTyped,
+    EngineView,
+};
 pub use present::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
 pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
 pub use step::step_drive;

@@ -1,16 +1,15 @@
 //! `CCollisionSolver`: its constructor and the offsets of its rows. The passes over them are
 //! `collision::solver_pass`, generic over `CollisionStore`; `mem_store.rs` reads and writes the rows.
 
-use crate::mem::Mem;
+use crate::store::Raw;
 
 use super::list;
-pub(super) use crate::entities::layout::ROOT_IDENTITY as FRAME_GLOBAL;
 
 // The E38 solver (`CCollisionSolver`, the object at the physics' +0x28 plus 0x10): the event list head at +4 (count at
 // +0xc), the contact rows at +0x20 (0x310 bytes each, count at +0x18) and the offset rows at +0xc430 (0x90 bytes each,
 // count at +0xc420). An event links through +0xc; its body is at +0xa0 and its partner at +0x98.
-pub(super) const SOLVER_EVENTS: u32 = 4;
-pub(super) const SOLVER_EVENT_COUNT: u32 = 0xc;
+pub(crate) const SOLVER_EVENTS: u32 = 4;
+pub(crate) const SOLVER_EVENT_COUNT: u32 = 0xc;
 pub(super) const SOLVER_CONTACT_COUNT: u32 = 0x18;
 pub(super) const SOLVER_CONTACT_ROWS: u32 = 0x20;
 pub(super) const SOLVER_CONTACT_ROW: u32 = 0x310;
@@ -34,7 +33,7 @@ const SOLVER_DEF: u32 = 0x14;
 
 /// Panics unless `solver` is a `CCollisionSolver`: a slot that only the solver ever receives becomes a direct
 /// call with this check, not a kind match.
-pub fn expect_solver(mem: &Mem, solver: u32) {
+pub fn expect_solver<W: Raw + ?Sized>(mem: &W, solver: u32) {
     let vtable = mem.u32(solver);
     assert!(vtable == SOLVER_VTABLE, "solver slot on vtable {vtable:#x} at {solver:#x}");
 }
@@ -42,7 +41,7 @@ pub fn expect_solver(mem: &Mem, solver: u32) {
 /// `CCollisionSolver::CtorSolver(def)` (0x4fc930, thiscall, `ret 4`) on the solver at `solver`: the vtable, the event
 /// list (+4) and the word after it cleared, the definition, the list drained with the pool flag, then the contact and
 /// offset counts cleared. Returns the solver.
-pub fn ctor_solver(mem: &mut Mem, solver: u32, def: u32) -> u32 {
+pub fn ctor_solver<W: Raw + ?Sized>(mem: &mut W, solver: u32, def: u32) -> u32 {
     mem.set_u32(solver, SOLVER_VTABLE);
     let head = solver + SOLVER_EVENTS;
     for word in 0..4 {
@@ -68,20 +67,10 @@ pub fn contact_row_frame(sp: u32) -> ContactRowFrame {
     ContactRowFrame { composed: base + 0x60, compose_sp: base - 16 }
 }
 
-/// The event impulse's frame (`solve_event`, entered at `sp`): its vectors (the normal, the relative velocity, the
-/// slip direction, the slip velocity and the impulse), the responses' floats and the word the first response writes
-/// but nothing reads, and the entry stack pointers of the relative velocity, the responses and the impulse.
+/// The event impulse's frame (`solve_event`, entered at `sp`): the entry stack pointers of the relative velocity, the
+/// responses and the impulse (its vectors and floats are values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SolveEventFrame {
-    pub normal: u32,
-    pub velocity: u32,
-    pub direction: u32,
-    pub slip: u32,
-    pub impulse: u32,
-    pub response: u32,
-    pub along: u32,
-    pub across: u32,
-    pub unused: u32,
     pub velocity_sp: u32,
     pub response_sp: u32,
     pub impulse_sp: u32,
@@ -89,18 +78,5 @@ pub struct SolveEventFrame {
 
 pub fn solve_event_frame(sp: u32) -> SolveEventFrame {
     let base = super::aligned(sp) - 0x90;
-    SolveEventFrame {
-        normal: base + 0x40,
-        velocity: base + 0x50,
-        direction: base + 0x60,
-        slip: base + 0x70,
-        impulse: base + 0x80,
-        response: base + 0x18,
-        along: base + 0x20,
-        across: base + 0x1c,
-        unused: base + 0x24,
-        velocity_sp: base - 8,
-        response_sp: base - 24,
-        impulse_sp: base - 20,
-    }
+    SolveEventFrame { velocity_sp: base - 8, response_sp: base - 24, impulse_sp: base - 20 }
 }

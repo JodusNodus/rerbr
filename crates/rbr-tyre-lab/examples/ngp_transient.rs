@@ -42,6 +42,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rbr_physics::fpu::{set_precision, Precision};
+use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rbr_physics::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
 use rbr_physics::tyre::layout::{self, entries, Frame, WORDS};
@@ -248,13 +249,6 @@ impl Rig {
             ARGS_AT + 0x340,
         );
         rig.mem.map(ARGS_AT, &vec![0; 0x400]);
-        // `load_step_flag` reads the game's debug word (`[0x1659b70]+0x24 -> +0x160e0`, bit 0x20);
-        // production runs have it clear, so a zeroed stand-in keeps the flag off without the globals.
-        rig.mem.map(0x0165_9B70, &[0; 8]);
-        rig.mem.set_u32(0x0165_9B70, 0x0165_9B80);
-        rig.mem.map(0x0165_9B80, &[0; 0x30]);
-        rig.mem.set_u32(0x0165_9B80 + 0x24, 0x0165_9C00);
-        rig.mem.map(0x0165_9C00, &vec![0; 0x16100]);
         for (k, v) in [0.0, 1.0, 0.0, 0.0].iter().enumerate() {
             rig.mem.set_f32(nrm + 4 * k as u32, *v);
         }
@@ -364,11 +358,11 @@ impl Rig {
             .as_mut()
             .map(|m| move |x: &ForceInput| m.forces(scratch, &ForceInput { surface_classes: classes, ..*x }));
         let model = forces.as_mut().map(|f| f as &mut dyn FnMut(&ForceInput) -> Option<ForceOutput>);
-        let (args, ptrs) = layout::load_step(&self.mem, &words);
+        let args = load_step(&self.mem, &words);
         let thermal = &self.thermal;
         let out = layout::with_tyre(&mut self.mem, scratch, |v, t| entries::step(v, t, &args, thermal, model))
             .expect("the flat-road step stays in the frame");
-        layout::store_step(&mut self.mem, &ptrs, &out);
+        store_step(&mut self.mem, &words, &out);
         layout::with_tyre(&mut self.mem, scratch, |v, t| entries::relax_and_count(v, t, DT, thermal));
         let angle = self.mem.f32(self.record + 0x5AC) + spin * DT;
         self.mem.set_f32(self.record + 0x5AC, angle);
@@ -1162,4 +1156,36 @@ fn thermal_keys(rig: &mut Rig, fz: f32) {
     println!("wet_cooling_80 {:.3}", dry.state.tread_temperature - wet.state.tread_temperature);
     println!("# wet_cooling_80 dry {:.1} K wet {:.1} K", dry.state.tread_temperature, wet.state.tread_temperature);
     rig.water = water;
+}
+
+/// The tyre step's arguments from its sixteen stack words (spin, dt, hub height, slip scale, then pointers).
+fn load_step(mem: &Mem, w: &[u32]) -> layout::StepArgs {
+    layout::StepArgs {
+        spin: f32::from_bits(w[0]),
+        dt: f32::from_bits(w[1]),
+        hub_height: f32::from_bits(w[2]),
+        slip_area_scale: f32::from_bits(w[3]),
+        material: std::array::from_fn(|i| mem.u32(w[4] + 4 * WORDS[i])),
+        debug_words: std::array::from_fn(|k| mem.u32(w[5] + 4 * k as u32)),
+        // The game's debug flag (bit 0x20 of the physics definition's debug word) is clear in production runs.
+        copy_debug_words: false,
+        normal: Vec4::load(mem, w[6]),
+        axle: Vec4::load(mem, w[8]),
+        velocity: Vec4::load(mem, w[9]),
+        contact_point: Vec4::load(mem, w[10]),
+        torque_in: Vec4::load(mem, w[12]),
+    }
+}
+
+/// The tyre step's outputs through its stack words' pointers (force, torque, reaction torque, sticking load, block).
+fn store_step(mem: &mut Mem, w: &[u32], out: &layout::StepOut) {
+    out.force.store(mem, w[11]);
+    out.torque.store(mem, w[12]);
+    mem.set_f32(w[13], out.reaction_torque);
+    if let Some(load) = out.sticking_load {
+        mem.set_f32(w[14], load);
+    }
+    if let Some(block) = &out.block {
+        layout::store_output_block(mem, w[15], block);
+    }
 }

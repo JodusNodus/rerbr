@@ -243,22 +243,15 @@ pub fn construct_controller(mem: &mut Mem, at: u32, definition: u32, state: u32)
     at
 }
 
-/// The bump stop's settings for the strut whose controller is at `controller`: NGP's progressive flag (the settings'
-/// bit 0x20000 with the game object's `+0x69c` bit 0) and the car definition's gap (`+0x41c`) and rebound ratio
-/// (`+0x1fc`). `settings` and `game` are NGP's objects.
-pub fn ngp_environment(
-    typed: &Typed,
-    mem: &Mem,
-    controller: u32,
-    settings: u32,
-    game: u32,
-) -> super::suspension::Environment {
+/// The bump stop's settings for the strut whose controller is at `controller`: NGP's `progressive` flag and the wheel
+/// definition's gap (`+0x41c`) and rebound ratio (`+0x1fc`).
+pub fn ngp_environment(typed: &Typed, controller: u32, progressive: bool) -> super::suspension::Environment {
     let owner = typed.car.struts.borrow().image_at(controller).expect("a strut of the car").owner;
     let car_def = typed.car.wheels.pointers_of(owner).expect("a wheel of the car").def;
     super::suspension::Environment {
-        progressive: mem.u32(settings + 0xe38) & 0x20000 != 0 && mem.u32(game + 0x69c) & 1 != 0,
-        gap_offset: mem.f32(car_def + 0x41c),
-        rebound_ratio: mem.f32(car_def + 0x1fc),
+        progressive,
+        gap_offset: typed.defs.blocks.float(car_def + 0x41c),
+        rebound_ratio: typed.defs.blocks.float(car_def + 0x1fc),
     }
 }
 
@@ -571,28 +564,39 @@ pub struct CarStruts {
     pub struts: Struts,
 }
 
-impl CarStruts {
-    /// Builds the state `UpdateMrr` leaves from the loaded suspension definitions and carried damage. Call after
-    /// setup adoption but before NGP clamps the definitions: the effective damping uses the pre-NGP values.
-    /// Only definition values and object pointers come from `mem`; no changing strut state is lifted.
-    pub fn new_at_boot(mem: &Mem, car: u32, damage_level: u32, damage_word: impl Fn(u32) -> u32) -> Self {
+/// What a boot's struts read from the image: each wheel's strut objects and its definition.
+#[derive(Clone, Debug)]
+pub struct StrutsInputs {
+    pub images: [StrutImage; 4],
+    pub definitions: [Definition; 4],
+}
+
+impl StrutsInputs {
+    /// Reads the struts of the car at `car` from the image.
+    pub fn read(mem: &Mem, car: u32) -> Self {
         let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
         let images = wheels.map(|wheel| {
             assert_ne!(wheel, 0, "a boot car has four wheels");
             StrutImage::of(mem, wheel + crate::wheel::layout::STRUT)
         });
+        StrutsInputs { images, definitions: images.map(|image| definition(mem, image.definition)) }
+    }
+}
+
+impl CarStruts {
+    /// Builds the state `UpdateMrr` leaves from the loaded suspension definitions and carried damage. Call after
+    /// setup adoption but before NGP clamps the definitions: the effective damping uses the pre-NGP values.
+    /// Only definition values and object pointers come in ([`StrutsInputs`]); no changing strut state is lifted.
+    pub fn new_at_boot(inputs: &StrutsInputs, damage_level: u32, damage_word: impl Fn(u32) -> u32) -> Self {
+        let images = inputs.images;
         let multiplier = crate::car_body::damage_ops::level_fractions(damage_level).body;
         let struts = std::array::from_fn(|k| {
-            let image = images[k];
             let fade = FadeState {
                 test_multiplier: multiplier,
                 amount: f32::from_bits(damage_word(crate::car_body::layout::handler::wheel_pair(0, k as u32) + 4)),
             };
-            let mut suspension = super::suspension::Suspension {
-                definition: definition(mem, image.definition),
-                fade,
-                ..Default::default()
-            };
+            let mut suspension =
+                super::suspension::Suspension { definition: inputs.definitions[k], fade, ..Default::default() };
             suspension.update_and_reset(k as u32);
             Some(Strut { controller: suspension.controller, damping: suspension.damping, fade, ..Default::default() })
         });

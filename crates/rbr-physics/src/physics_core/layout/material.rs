@@ -60,15 +60,20 @@ pub const PHYSICS_DEF: u32 = 0x0165_9b6c;
 pub const DEF_MATERIALS_AT: u32 = 0x18;
 
 /// The material manager of the physics definition in `mem` (0 without one).
-pub fn manager(mem: &Mem) -> u32 {
+pub fn manager(mem: &impl crate::store::Raw) -> u32 {
     mem.u32(PHYSICS_DEF) + DEF_MATERIALS_AT
 }
 
 /// `CMaterialManager::Tag520940` (0x520940): the entry of material `tag`, which is the first entry for tag 0, for a tag
 /// out of range, and for a material whose flag byte has bit 0 clear. The manager's `Tag520940` is its only user of
 /// the flag byte.
-pub fn tag_entry(mem: &Mem, manager: u32, tag: u32) -> u32 {
-    if tag >= TAGS || (tag != 0 && layout::byte(mem, manager + tag * SIZE + FLAG_BYTE_AT) & 1 == 0) {
+pub fn tag_entry<R: crate::store::Raw + ?Sized>(mem: &R, manager: u32, tag: u32) -> u32 {
+    tag_entry_with(manager, tag, |at| layout::byte(mem, at))
+}
+
+/// [`tag_entry`] with the flag bytes from `byte` (the held stage blocks', where the image no longer has them).
+pub fn tag_entry_with(manager: u32, tag: u32, byte: impl Fn(u32) -> u8) -> u32 {
+    if tag >= TAGS || (tag != 0 && byte(manager + tag * SIZE + FLAG_BYTE_AT) & 1 == 0) {
         return entry(manager, 0);
     }
     entry(manager, tag)

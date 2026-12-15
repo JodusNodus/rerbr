@@ -1,16 +1,14 @@
 //! The classes the entity layer builds in the game: the vtables, names, sizes and tweak dictionaries of the defs and
 //! objects, and the singleton of the ground. `CHingedRigidBody::CDef` and `CMaterial` give their name and dictionary to
-//! the game's reflection calls (`Vf4c`, `Unk20`), which the bindings answer from here.
+//! the game's reflection calls (`Vf4c`, `Unk20`), which the bindings answer from here. Of the words here, only the
+//! ground singleton word is an image word a boot writes (`ground_make`); no step reads it, so none is lifted or
+//! retired. The class-name and tweak-dictionary address constants that had no reader in the workspace are pruned.
 
 pub use crate::ntweak::layout::BASE_VTABLE;
 
 /// `E43EntityDef`'s vtable after construction (0x73cc04); after release the def's vtable is `BASE_VTABLE` (0x72e444).
 pub const ENTITY_DEF_VTABLE: u32 = 0x73CC04;
 
-/// `CGround::CDef::Vf4c` (0x51ba20): the def's class name, "DefGround".
-pub const GROUND_DEF_NAME: u32 = 0x73cf0c;
-/// `CGround::CDef::Unk20` (0x51bb00): the tweak-key dictionary of `NPhysics::CGround::CDef`, 4 records.
-pub const GROUND_TWEAK_DICT: u32 = 0x0165926c;
 pub const GROUND_DEF_VTABLE: u32 = 0x73CEAC;
 pub const GROUND_VTABLE: u32 = 0x73CF1C;
 /// The def, allocated by the factory (`CGround::CDef::New9`).
@@ -21,13 +19,6 @@ pub const GROUND_SIZE: u32 = 0x64;
 pub const GROUND_OPTIONS: u32 = 0x80;
 /// The ground singleton `CGround::CDef::Vf50` keeps.
 pub const GROUND_SINGLETON: u32 = 0x0165_9268;
-
-/// `CHingedRigidBody::CDef::Vf4c` (0x51cc30): the def's class name, "DefHingedRigidBody".
-pub const HINGED_DEF_NAME: u32 = 0x73d20c;
-/// `CHingedRigidBody::CDef::Unk20` (0x51cc40): the tweak-key dictionary of `NPhysics::CHingedRigidBody::CDef`, 30 records.
-pub const HINGED_TWEAK_DICT: u32 = 0x01659284;
-/// `CMaterial::Unk20` (0x520820): the tweak-key dictionary of `NPhysics::CMaterial`.
-pub const MATERIAL_TWEAK_DICT: u32 = 0x01659aec;
 
 /// A tweak member of the ground's def, built by its constructor: `NTweak::CInteger` (0x52ff20) or `NTweak::CUnsigned`
 /// (0x52fec0). Each writes two vtable words, then zero words (the value at +0xc). The keys are `Left`, `Top` (integers)

@@ -1,17 +1,19 @@
 //! The broad queries: `E36Collect` and the sphere/box tests, the rays and segment sweeps, the grid ops and samples.
 
-use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
-use crate::collision::layout::grid_hosts::{AllocHost, GridOpsHost};
+use crate::collision::grid_copy::GridCopy;
+use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost};
+use crate::collision::layout::grid_hosts::AllocHost;
 use crate::collision::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
 use crate::collision::layout::{self, CollisionView, GridSyncHost};
+use crate::collision::store::SurfaceRecord;
 use crate::math::vec::{clear_vec4, Vec3, Vec4};
 use crate::mem::Mem;
+use crate::physics_core::detect::Xy;
 use crate::store::Raw;
 
-use super::{Callees, SAMPLE_TABLE};
+use super::Callees;
 use crate::entities::layout::{sample_indexed, Indexed};
 use crate::stage::layout::on_stage;
-use crate::step::entities::Op;
 use crate::step::rigid_body::OPERATOR_NEW;
 use crate::step::Host;
 
@@ -24,14 +26,12 @@ struct CollectCalls<'a> {
 }
 
 impl CollectCalls<'_> {
-    /// `target` (`COMPOSE` or `PAIR_WALK`) on `receiver` with `(from, matrix, to)`: replayed while what it reads
-    /// stays as it was (`call_memo`), else run directly.
+    /// `target` (`COMPOSE` or `PAIR_WALK`) on `receiver` with `(from, matrix, to)`, run directly.
     fn transform(&mut self, target: u32, receiver: u32, args: [u32; 3]) {
-        let (host, sp) = (self.host, self.frame.transform_sp);
-        let [from, matrix, to] = args;
-        let run = |mem: &mut Mem| crate::step::entities::transform_direct(host, mem, sp, target, receiver, args);
-        let key = crate::step::call_memo::Key([sp, target, receiver, from, matrix, to]);
-        assert!(crate::step::call_memo::call(host, &mut self.mem, key, run), "unknown collect transform {target:#x}");
+        assert!(
+            crate::step::entities::transform_direct(self.host, &mut self.mem, target, receiver, args),
+            "unknown collect transform {target:#x}"
+        );
     }
 }
 
@@ -51,24 +51,25 @@ impl CollectHost for CollectCalls<'_> {
     }
 
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4 {
-        // The cells' slot is free: the walk took the query's heads as values.
-        let out = self.frame.cells;
-        self.transform(COMPOSE, receiver, [hit, matrix, out]);
-        Vec4::load(&self.mem, out)
+        // The compose is placed at the cells' slot (free: the walk took the query's heads as values).
+        // The shape is a captured stage block's record (the held block's row).
+        let held = super::on_grids(self.host, &mut self.mem.clone(), &[0], |s| s.stage_row(hit));
+        let row = held.unwrap_or_else(|| panic!("the shape record at {hit:#x} in a held stage block"));
+        crate::step::entities::compose_a(self.host, &mut self.mem, receiver, row, matrix, self.frame.cells)
     }
 
     fn transform_scaled(&mut self, receiver: u32, axis: usize, scaled: Vec4, matrix: u32) -> Vec4 {
-        let (from, to) = (self.frame.scaled[axis], self.frame.axes[axis]);
-        scaled.store(&mut self.mem, from);
-        self.transform(PAIR_WALK, receiver, [from, matrix, to]);
-        Vec4::load(&self.mem, to)
+        // The walk is placed at the axis' slot.
+        crate::step::entities::mb560(self.host, &mut self.mem, receiver, scaled, matrix, self.frame.axes[axis])
     }
 
     fn query_cells(&mut self, lo: Vec3, hi: Vec3) -> [u32; 4] {
         let f = self.frame;
-        lo.store(&mut self.mem, f.lo);
-        hi.store(&mut self.mem, f.hi);
-        super::box_cells_direct(self.host, &mut self.mem, f.lo, f.hi).unwrap_or_else(|| {
+        let corners = [lo, hi].map(|c| Xy { x: c.x, y: c.y });
+        super::box_cells_direct(self.host, &mut self.mem, corners[0], corners[1]).unwrap_or_else(|| {
+            // Only the original's call reads the corners by address.
+            lo.store(&mut self.mem, f.lo);
+            hi.store(&mut self.mem, f.hi);
             crate::step::physics_core::box_cells_at(self.host, &mut self.mem, f.lo, f.hi, f.cells);
             [0, 4, 8, 12].map(|k| self.mem.u32(f.cells + k))
         })
@@ -94,65 +95,42 @@ pub(crate) fn collect_at(
 ) -> u32 {
     let frame = ((esp - 4) & !0xF) - 0xF0;
     let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
-    super::on_collision(host, mem, |s| layout::entry::collect(s, frame, world, body, list_out, count_out, &mut calls))
-}
-
-/// `E38RaySeeds` on the ray object `ray` as a call makes it, counted as a run ([`Host::ran_direct`]), without the call's
-/// words or its `Clear` calls' (none is read after them: residue audit, notes/physics.md "Store seam").
-pub(crate) fn ray_seeds_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
-    /// The two vectors the seeds clear, cleared after them (the words do not overlap).
-    struct Clears([u32; 2], usize);
-    impl RayHost for Clears {
-        fn vec4_clear(&mut self, at: u32) -> u32 {
-            self.0[self.1] = at;
-            self.1 += 1;
-            at
-        }
-    }
-    host.ran_direct();
-    let mut clears = Clears([0; 2], 0);
-    super::on_grids(host, mem, &[ray], |s| layout::ray_seeds(&mut clears, s, ray));
-    for &at in &clears.0[..clears.1] {
-        clear_vec4().store(mem, at);
-    }
-}
-
-/// `E38RayClear` on the ray object `ray` as a call makes it, as [`ray_seeds_at`].
-pub(crate) fn ray_clear_at(host: &dyn Host, mem: &mut Mem, ray: u32) {
-    host.ran_direct();
-    layout::ray_clear(mem, ray);
+    super::on_collision(host, mem, |s| layout::entry::collect(s, world, body, list_out, count_out, &mut calls))
 }
 
 /// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
 /// `None` where the binding declines (nothing changed on that path).
-pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, esp: u32, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
-    let count = u32::from(mem.u8(grid + 0x68d));
-    if count > 127 {
-        return None;
-    }
-    let scratch = esp - 0x800 - 16 * count;
-    Some(super::on_collision(host, mem, |s| layout::sync_grid(&mut Callees(host), s, grid, a, b, c, scratch)))
+pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, grid: u32, a: u32, b: u32, c: u32) -> Option<u32> {
+    super::on_collision(host, mem, |s| {
+        let count = u32::from(s.u8(grid + 0x68d));
+        if count > 127 {
+            return None;
+        }
+        // The scratch below the caller's frame, at the placement a call here takes (the callers counted their enters).
+        let scratch = host.call_esp(0) - 0x800 - 16 * count;
+        Some(layout::sync_grid(&mut Callees(host), s, grid, a, b, c, scratch))
+    })
 }
 
-/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples.
-pub(crate) fn mesh_ray_query_in(
+/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples, the hit record
+/// as a value.
+pub(crate) fn mesh_ray_hit_in(
     host: &dyn Host,
     mem: &mut Mem,
     grid: u32,
-    start: u32,
-    end: u32,
-    out: u32,
+    start: Vec3,
+    end: Vec3,
     list: u32,
-) -> u32 {
+) -> Option<SurfaceRecord> {
     host.ran_direct();
     let mut samples = Samples { mem: mem.clone(), host };
-    layout::mesh_ray_query(&mut samples, mem, grid, start, end, out, list)
+    super::on_collision(host, mem, |s| layout::mesh_ray_hit(&mut samples, s, grid, start, end, list))
 }
 
 /// A material table sample (0x520240) on the held stage's table, counted as a run: texel on hit, else 0.
 pub(crate) fn sample_indexed_at(host: &dyn Host, mem: &Mem, byte: u32, low: f32, high: f32) -> u32 {
     host.ran_direct();
-    let found = on_stage(&host.typed(), mem, |s| sample_indexed(s, SAMPLE_TABLE, byte as u8, low, high));
+    let found = on_stage(&host.typed(), mem, |s| sample_indexed(s, host.typed().sample_table, byte as u8, low, high));
     match found {
         Indexed::Texel(texel) => texel,
         Indexed::OutOfRange | Indexed::NoTable => 0,
@@ -172,20 +150,13 @@ impl SampleHost for Samples<'_> {
 }
 
 /// `CCollisionSystem::Vf00` (0x4fe810), the segment query on `system` (`layout::segment_query`); returns 1 on a hit.
-pub(crate) fn system_vf00_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    sp: u32,
-    system: u32,
-    origin: u32,
-    end: u32,
-    out: u32,
-) -> u32 {
+pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin: u32, end: u32, out: u32) -> u32 {
     layout::expect_collision_system(mem, system);
-    let esp = crate::step::enter(host, sp);
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let frame = layout::system_frame(esp);
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
-    layout::segment_query(&mut calls, mem, system, origin, end, out, frame)
+    super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out, frame))
 }
 
 /// The lookups of `CCollisionSystem::Vf00` through the host.
@@ -200,43 +171,67 @@ impl SampleHost for SystemCallsAt<'_> {
     }
 }
 
-/// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries.
-/// The query's `scratch` is below the caller's frame, as the binding stages it.
-pub(crate) fn segment_sweep_in(
-    host: &dyn Host,
-    mem: &mut Mem,
-    scratch: u32,
-    start: u32,
-    end: u32,
-    out: u32,
-    distance: u32,
-) {
+/// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries,
+/// from `start` to `end` as values; the hit it finds goes nowhere (the wheel probe reads none).
+pub(crate) fn segment_sweep_in(host: &dyn Host, mem: &mut Mem, scratch: u32, start: Vec3, end: Vec3) {
     host.ran_direct();
-    super::on_collision(host, mem, |s| {
-        layout::segment_sweep(&mut Callees(host), s, scratch, start, end, out, distance)
-    });
+    let mut calls = SweepCells { host, stage: scratch };
+    super::on_collision(host, mem, |s| layout::segment_sweep(&mut calls, s, start, end));
+}
+
+/// The segment sweep's cell queries, staging the box and heads at `stage` in the image for the address-taking
+/// cell query.
+struct SweepCells<'a> {
+    host: &'a dyn Host,
+    stage: u32,
+}
+
+impl CellQueryHost<CollisionView<'_>> for SweepCells<'_> {
+    fn query_cells(&mut self, store: &mut CollisionView, lo: Vec3, hi: Vec3) -> [u32; 4] {
+        let mem = store.mem_mut();
+        lo.store(mem, self.stage);
+        hi.store(mem, self.stage + 0x10);
+        let cells = self.stage + 0x20;
+        match super::box_cells_direct(self.host, mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
+            Some(found) => {
+                crate::physics_core::layout::set_cells(mem, cells, found);
+                found
+            }
+            None => {
+                crate::step::physics_core::box_cells_at(self.host, mem, self.stage, self.stage + 0x10, cells);
+                [0, 1, 2, 3].map(|k| mem.u32(cells + 4 * k))
+            }
+        }
+    }
 }
 
 impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
     fn copy_transform(
         &mut self,
-        _: &mut crate::collision::layout::CollisionView<'_>,
+        view: &mut crate::collision::layout::CollisionView<'_>,
         a: u32,
         edges: u32,
         worker: u32,
         out: u32,
         count: u32,
-    ) {
-        crate::step::entities::op(
-            self.0,
-            0,
-            a,
-            Op::CopyBlocks { src: edges, o2: worker, dst: out, n: count, three_four: false },
-        );
+    ) -> Vec<Vec4> {
+        let n = count as usize;
+        assert!(n <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {n} exceed the buffer");
+        // The edge vectors are the grid's (held by the collision view), not the image's.
+        let mut rows = [Vec4::default(); crate::step::entities::ROWS_BUF];
+        for (k, row) in rows[..n].iter_mut().enumerate() {
+            *row = crate::collision::store::CollisionStore::vec4(&*view, edges + 16 * k as u32);
+        }
+        let mut done = vec![Vec4::default(); n];
+        self.0.with_image(&mut |mem| {
+            crate::step::entities::copy_blocks(self.0, mem, a, &rows[..n], worker, false, out, &mut done);
+            None
+        });
+        done
     }
 
-    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, src: u32) {
-        super::copy_vec4(self.0, mem.mem_mut(), dst, src);
+    fn copy_vec4(&mut self, mem: &mut crate::collision::layout::CollisionView<'_>, dst: u32, value: Vec4) {
+        super::copy_vec4_value(self.0, mem.mem_mut(), dst, value);
     }
 }
 
@@ -251,20 +246,24 @@ impl RayHost for Callees<'_> {
     }
 }
 
-impl Callees<'_> {
-    /// `E45_M40C0` over the box `lo`..`hi` to `cells`: the held table's cells as values, else `box_cells_at`.
-    fn cell_query(&mut self, store: &mut CollisionView, _sp: u32, lo: u32, hi: u32, cells: u32) {
-        let mem = store.mem_mut();
-        match super::box_cells_direct(self.0, mem, lo, hi) {
-            Some(found) => crate::physics_core::layout::set_cells(mem, cells, found),
-            None => crate::step::physics_core::box_cells_at(self.0, mem, lo, hi, cells),
-        }
-    }
-}
-
 impl CellQueryHost<CollisionView<'_>> for Callees<'_> {
-    fn query_cells(&mut self, store: &mut CollisionView, lo: u32, hi: u32, cells: u32) {
-        self.cell_query(store, 0, lo, hi, cells);
+    fn query_cells(&mut self, store: &mut CollisionView, lo: Vec3, hi: Vec3) -> [u32; 4] {
+        // The cell query still takes its box by address: staged below the caller's placement (consumed by the
+        // query, its heads read back as values).
+        let stage = self.0.call_esp(0) - 0x60;
+        let (mem, cells) = (store.mem_mut(), stage + 0x20);
+        lo.store(mem, stage);
+        hi.store(mem, stage + 0x10);
+        match super::box_cells_direct(self.0, mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
+            Some(found) => {
+                crate::physics_core::layout::set_cells(mem, cells, found);
+                found
+            }
+            None => {
+                crate::step::physics_core::box_cells_at(self.0, mem, stage, stage + 0x10, cells);
+                [0, 1, 2, 3].map(|k| mem.u32(cells + 4 * k))
+            }
+        }
     }
 }
 
@@ -274,10 +273,9 @@ impl AllocHost for Callees<'_> {
     }
 }
 
-/// `E39_SegTest70` entered at `esp` with `(a, b, out)` on the collider, as the binding runs it: the query box is
-/// at `esp - 0x18`.
-pub(crate) fn segment_test_at(mem: &mut Mem, esp: u32, host: u32, a: u32, b: u32, out: u32) -> u32 {
-    layout::segment_test(mem, host, a, b, out, esp - 0x18)
+/// `E39_SegTest70` with `(a, b, out)` on the collider, as the binding runs it: the query box as values.
+pub(crate) fn segment_test_at(host: &dyn Host, mem: &mut Mem, this: u32, a: Vec3, b: Vec3, out: u32) -> u32 {
+    super::on_collision(host, mem, |s| layout::segment_test(s, this, a, b, out))
 }
 
 /// `E38Ops::M_EBC0`'s material table samples (0x520240).
@@ -292,88 +290,39 @@ impl SampleHost for FaceQueryCalls<'_> {
     }
 }
 
-/// `E38Ops::M_EBC0` entered at `esp` with `(point, out, list)` on the collider, as the binding runs it: 1 on a hit.
-pub(crate) fn face_query_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    _esp: u32,
-    host_arg: u32,
-    point: u32,
-    out: u32,
-    list: u32,
-) -> u32 {
+/// [`face_query_at`] with the point as a value and the hit record as one.
+pub(crate) fn face_hit_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point: Vec3) -> Option<SurfaceRecord> {
     let mut calls = FaceQueryCalls { host, mem: mem.clone() };
-    layout::face_query(&mut calls, mem, host_arg, point, out, list)
+    super::on_collision(host, mem, |s| layout::face_hit(&mut calls, s, host_arg, point, 0))
 }
 
-/// The calls of `E37GridOps::M6610`, holding its entry esp: the seeds cleared where the binding stages them,
-/// the copies as matrix calls.
-struct GridOps<'a> {
-    host: &'a dyn Host,
-    mem: Mem,
-    entry: u32,
-}
-
-impl GridOpsHost for GridOps<'_> {
-    fn ray_seeds(&mut self, grid: u32) {
-        // `E38RaySeeds`' port, whose binding reads nothing but its argument.
-        super::ray_seeds_at(self.host, &mut self.mem, grid);
+/// `E37GridOps::M6610` as a value: the copy of the grid at `src` carried from `a`'s frame to `b`'s. The source's
+/// snapshot, its points carried (the second table's carry runs for its calls' sake: nothing reads its rows), the box
+/// rebuilt from the points. No source: the seeded grid. `None` for a source of a single point.
+pub(crate) fn copy_grid_value_at(host: &dyn Host, mem: &mut Mem, src: u32, a: u32, b: u32) -> Option<GridCopy> {
+    if src == 0 {
+        host.ran_direct();
+        return Some(GridCopy::empty());
     }
+    let grid = super::on_grids(host, mem, &[src], |s| GridCopy::snapshot(&*s, src));
+    carry_grid_copy(host, mem, grid, a, b)
+}
 
-    fn copy_blocks_one_two(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        crate::step::entities::op(
-            self.host,
-            self.entry - 0x28,
-            a,
-            Op::CopyBlocks { src, o2, dst, n, three_four: false },
-        );
+/// [`copy_grid_value_at`] of a grid held as a value (a copy a detector holds): carried from `a`'s frame to `b`'s.
+pub(crate) fn carry_grid_copy(host: &dyn Host, mem: &mut Mem, mut grid: GridCopy, a: u32, b: u32) -> Option<GridCopy> {
+    if grid.count == 1 {
+        return None;
     }
-
-    fn copy_blocks_three_four(&mut self, a: u32, src: u32, o2: u32, dst: u32, n: u32) {
-        crate::step::entities::op(
-            self.host,
-            self.entry - 0x28,
-            a,
-            Op::CopyBlocks { src, o2, dst, n, three_four: true },
-        );
+    let count = usize::from(grid.count);
+    if count == 0 {
+        return Some(grid);
     }
-}
-
-/// `E37GridOps::M6610` entered at `entry` with `(src, a, b)`, as the binding runs it: the grid, or `None` where the
-/// binding declines (nothing changed on that path). The seeds run here too ([`super::ray_seeds_at`]).
-pub(crate) fn copy_grid_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    entry: u32,
-    grid: u32,
-    src: u32,
-    a: u32,
-    b: u32,
-) -> Option<u32> {
-    let mut calls = GridOps { host, mem: mem.clone(), entry };
-    super::on_grids(host, mem, &[grid, src], |s| layout::copy_grid(&mut calls, s, grid, src, a, b))
-}
-
-/// `CColGrid::SampleA` on `grid` with `(index, t, out_1, out_2)`. Eax as the original leaves it: `out_1`, or 0 (the grid's
-/// data word) when the grid has no data.
-pub(crate) fn sample_a_at(mem: &mut Mem, grid: u32, index: u32, t: f32, out_1: u32, out_2: u32) -> u32 {
-    let samples = layout::edge_sample(mem, grid, index as usize, t);
-    store_samples(mem, grid, out_1, out_2, samples)
-}
-
-/// `CColGrid::SampleB` on `grid` with `(index, out_1, out_2)`. Eax as [`sample_a_at`]'s.
-pub(crate) fn sample_b_at(mem: &mut Mem, grid: u32, index: u32, out_1: u32, out_2: u32) -> u32 {
-    let samples = layout::vertex_sample(mem, grid, index as usize);
-    store_samples(mem, grid, out_1, out_2, samples)
-}
-
-/// The samples' stores of SampleA and SampleB; returns their eax.
-fn store_samples(mem: &mut Mem, grid: u32, out_1: u32, out_2: u32, samples: (u32, u32)) -> u32 {
-    let empty = layout::ColGrid::new(grid).data(mem) == 0;
-    layout::store_samples(mem, out_1, out_2, samples);
-    if empty {
-        0
-    } else {
-        out_1
-    }
+    assert!(count <= crate::step::entities::ROWS_BUF, "CopyBlocks rows {count} exceed the buffer");
+    let (mut done, unread) = ([Vec4::default(); crate::step::entities::ROWS_BUF], [Vec4::default(); 30]);
+    let rows = grid.points;
+    crate::step::entities::copy_blocks(host, mem, a, &rows[..count], b, false, 0, &mut done[..count]);
+    grid.points[..count].copy_from_slice(&done[..count]);
+    crate::step::entities::copy_blocks(host, mem, a, &unread[..count], b, true, 0, &mut done[..count]);
+    grid.rebound();
+    Some(grid)
 }

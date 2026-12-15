@@ -3,11 +3,10 @@
 //! `Mem` keeps every field on the image (`fields.rs`); [`WheelView`](super::WheelView) holds the step's wheels.
 
 use super::fields::{
-    BLOCK_DIFF, CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF,
-    DEF_AXIS_INCLINATION, DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE,
-    DEF_MAX_DEFORM_SIDE, DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, RAY_HIT,
-    RAY_NORMAL, RAY_OFFSET, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF,
-    XFORM_CAR,
+    CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF, DEF_AXIS_INCLINATION,
+    DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE, DEF_MAX_DEFORM_SIDE,
+    DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH,
+    TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF, XFORM_CAR,
 };
 use super::refresh_pose::{
     DEBUG_GLOBAL, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT,
@@ -19,12 +18,29 @@ use super::typed::{slot, Slot};
 use crate::math::vec::{Vec3, Vec4};
 use crate::store::{Raw, Value};
 use crate::wheel::axes::{AxleWobbleIn, HubDamageIn, HubDamageUpdate, Inclination, InclinedAxle, TopMountDeformIn};
-use crate::wheel::contact::RayBlock;
 use crate::wheel::refresh::SuspensionDef;
 
 pub trait WheelStore: Raw {
     /// The field `slot` of the state of the wheel at `this`.
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T;
+
+    /// Word `index` of the blend ops block at `ops` (the tyre's `this + BLEND_OPS`): the held wheel's
+    /// word where held, else the image's.
+    fn blend_ops_word(&self, ops: u32, index: u32) -> u32 {
+        self.u32(ops + 4 * index)
+    }
+
+    /// Stores word `index` of the blend ops block at `ops`: the held wheel's word where held, else the image's.
+    fn set_blend_ops_word(&mut self, ops: u32, index: u32, value: u32) {
+        self.set_u32(ops + 4 * index, value);
+    }
+
+    /// The game's debug flags for the tyre step: bit 0x20 of the physics definition's flags word
+    /// (`g_1659b70 -> +0x24 -> +0x160e0`), through the image; a typed store reads its held copy.
+    fn debug_flags(&self) -> bool {
+        let physics = self.u32(crate::physics_core::layout::PHYSICS_GLOBAL);
+        self.u32(self.u32(physics + 0x24) + 0x160E0) & 0x20 != 0
+    }
     /// Stores the field `slot` of the state of the wheel at `this`.
     fn set<T: Value>(&mut self, this: u32, slot: Slot<T>, value: T);
 
@@ -46,14 +62,6 @@ pub trait WheelStore: Raw {
 
     // The image's words.
 
-    /// Loads the ray block at `at` (the hit word is read first, as the original does).
-    fn load_ray_block(&self, at: u32) -> RayBlock {
-        RayBlock {
-            normal: (self.u32(at + RAY_HIT) != 0).then(|| Vec4::load(self, at + RAY_NORMAL)),
-            offset: self.f32(at + RAY_OFFSET),
-            difference: self.f32(at + BLOCK_DIFF),
-        }
-    }
     /// The tyre's setup: the pointer at `this+0xf10`.
     fn tyre_def(&self, this: u32) -> u32 {
         self.u32(this + TYRE_DEF)
@@ -66,13 +74,17 @@ pub trait WheelStore: Raw {
     fn load_carcass_width(&self, this: u32) -> f32 {
         self.f32(self.tyre_def(this) + TYRE_DEF_CARCASS_WIDTH)
     }
-    /// The word at `off` of the wheel definition at `def` (the image's; a typed store's held definition's where it
-    /// holds the word, `WheelView`).
+    /// The word at `off` of the wheel definition at `def` (the image's; a typed store's held definition's, `WheelView`).
     fn def_u32(&self, def: u32, off: u32) -> u32 {
         self.u32(def + off)
     }
     fn def_f32(&self, def: u32, off: u32) -> f32 {
         f32::from_bits(self.def_u32(def, off))
+    }
+    /// Stores the vector at `off` of the definition at `def` (the image's; a typed store's held frames where it
+    /// holds them, `WheelView::store_def_vec4`).
+    fn store_def_vec4(&mut self, def: u32, off: u32, v: Vec4) {
+        v.store(self, def + off);
     }
     /// The vector at `off` of the wheel definition at `def`, its lanes in order.
     fn def_vec4(&self, def: u32, off: u32) -> Vec4 {

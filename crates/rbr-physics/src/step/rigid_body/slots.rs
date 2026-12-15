@@ -3,7 +3,7 @@
 
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
-use crate::rigid_body::impulse::{self, ImpulseHost};
+use crate::rigid_body::impulse::{self, ImpulseArgs, ImpulseHost};
 use crate::rigid_body::layout::{self, Def, SolidView, Vec4};
 use crate::rigid_body::scratch::FlushHost;
 use crate::rigid_body::store::RigidStore;
@@ -12,27 +12,27 @@ use crate::stage::layout as stage_layout;
 use crate::store::Raw;
 
 use super::force_pass::vcall_at;
-use super::{with_solids, SLOT_HOOK, WALKER};
-use crate::step::entities::Op;
+use super::{with_solids, SLOT_HOOK};
 use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
-/// `CSolid::Step76` (0x529c80) on `this`: the velocity of `point` on the body written to `out`.
-pub(crate) fn step76_at(host: &dyn Host, mem: &mut Mem, this: u32, point: u32, out: u32) {
+/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1), on the held definitions.
+pub(crate) fn vf85_at(host: &dyn Host, mem: &mut Mem, this: u32) -> u32 {
     host.ran_direct();
-    with_solids(host, mem, |s| layout::point_velocity(s, this, point, out));
+    with_solids(host, mem, |s| u32::from(layout::def_flag(s, this)))
 }
 
-/// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1).
-pub(crate) fn vf85_at(host: &dyn Host, mem: &Mem, this: u32) -> u32 {
-    host.ran_direct();
-    u32::from(layout::def_flag(mem, this))
-}
-
-/// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products. Returns `e`.
-pub(crate) fn dot_products_at(host: &dyn Host, mem: &mut Mem, this: u32, args: [u32; 6]) -> u32 {
-    with_solids(host, mem, |s| layout::response_combine_at(s, this, args));
-    args[4]
+/// `CSolid::E43Vf138` (0x52b990) on `this` with `(a, b, c, dp, e*, f*)`: the two dot products, on the vectors, the
+/// gate and the two floats `e`, `f` held: their new values.
+pub(crate) fn dot_products_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    vectors: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+) -> [f32; 2] {
+    with_solids(host, mem, |s| layout::response_combine_at(s, this, vectors, gate, acc))
 }
 
 /// The original callees of `E43Vf128`, through the host, at the original's stack: the two transforms (`S30`, the body's
@@ -41,28 +41,30 @@ struct ImpulseCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     body: u32,
-    frame: u32,
+    scratch: u32,
 }
 
 impl ImpulseHost for ImpulseCalls<'_> {
     /// `S30 (out*)`, then `MB560 (src*, pose, out*)` with the walker as ecx.
     fn transform_by_body(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.frame + 0x40, self.frame + 0x30);
+        let (src, out) = (self.scratch + 0x40, self.scratch + 0x30);
         v.store(&mut self.mem, src);
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-        let walker = self.mem.u32(WALKER);
-        crate::step::entities::op(self.host, self.frame - 0x10, walker, Op::Mb560 { a: src, b: pose, c: out });
-        Vec4::load(&self.mem, out)
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        done
     }
 
     /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx.
     fn transform_by_walker(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.frame + 0x50, self.frame + 0x60);
+        let (src, out) = (self.scratch + 0x50, self.scratch + 0x60);
         v.store(&mut self.mem, src);
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-        crate::step::entities::op(self.host, self.frame - 0x10, pose, Op::Mb560 { a: src, b: walker, c: out });
-        Vec4::load(&self.mem, out)
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        done
     }
 }
 
@@ -71,21 +73,43 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         crate::step::entities::dispatch::frame_of(self.host, store.mem(), body)
     }
 
-    fn compose(&mut self, store: &mut SolidView, sp: u32, point: u32, matrix: u32, out: u32) {
-        crate::step::entities::op(self.host, sp, store.mem().u32(WALKER), Op::ComposeA { src: point, o2: matrix, out });
+    fn compose(&mut self, store: &mut SolidView, _sp: u32, point: Vec4, matrix: u32) -> Vec4 {
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
+        let row = point;
+        // The composed point is written at the frame's out word; the hook takes it by value.
+        let out = self.scratch + 0x70;
+        crate::step::entities::compose_a(self.host, store.mem_mut(), walker, row, matrix, out)
     }
 
-    fn hook(&mut self, store: &mut SolidView, sp: u32, hook: u32, args: [u32; 8]) {
+    fn hook(&mut self, store: &mut SolidView, sp: u32, hook: u32, call: layout::HookCall) {
         let target = layout::vtable_target(store.mem(), hook, SLOT_HOOK);
-        if target == 0x4f12a0 {
-            crate::step::car_body::damage_slot1_at(self.host, store.mem_mut(), sp, hook, args);
+        if target == 0x4f12a0 || target == 0x4ec140 {
+            // The damage handler reads the composed point and the event's point by value (it never reads the slip).
+            let a = call.args;
+            let impact = crate::car_body::layout::Impact {
+                first: a.ids[0],
+                second: a.ids[1],
+                id: call.pair,
+                length: a.size.to_bits(),
+                word: a.slip_speed.to_bits(),
+                at: call.composed,
+                point: a.point,
+            };
+            if target == 0x4f12a0 {
+                crate::step::car_body::damage_slot1_at(self.host, store.mem_mut(), hook, impact);
+            } else {
+                crate::step::car_body::damage_impact_scale_at(self.host, store.mem_mut(), hook, impact);
+            }
             return;
         }
-        if target == 0x4ec140 {
-            crate::step::car_body::damage_impact_scale_at(self.host, store.mem_mut(), sp, hook, args);
-            return;
-        }
-        vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &args);
+        // Another hook is called by address: the composed point and the slip are staged in the frame.
+        let a = call.args;
+        let (slip, point) = (call.out - 0x10, call.out - 0x20);
+        crate::step::entities::store_row(self.host, store.mem_mut(), call.out, call.composed);
+        crate::step::entities::store_row(self.host, store.mem_mut(), slip, a.slip);
+        crate::step::entities::store_row(self.host, store.mem_mut(), point, a.point);
+        let words = [a.ids[0], a.ids[1], call.pair, a.size.to_bits(), a.slip_speed.to_bits(), call.out, point, slip];
+        vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &words);
     }
 
     fn ring_append(&mut self, store: &mut SolidView, ring: u32, args: [u32; 4]) {
@@ -97,16 +121,17 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
 
 /// `CSolid::E43Vf128` (0x52a0e0) on `this` entered at `sp` with eight words: the impulse at the point, then the hook
 /// and the ring tail (`layout::impulse_tail`).
-pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, args: [u32; 8]) {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let [point, impulse, ..] = args;
-    let def = Def::load(mem, mem.u32(this + 0x34));
-    let (mut body, point, impulse) = with_solids(&host_frame, mem, |s| (s.body(this), s.row(point), s.row(impulse)));
-    let mut calls = ImpulseCalls { mem: mem.clone(), host: &host_frame, body: this, frame: aligned_frame(esp) - 0x80 };
-    impulse::impulse(&mut body, &def, point, impulse, &mut calls);
-    let frame = calls.frame;
-    with_solids(&host_frame, mem, |s| {
+pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, args: ImpulseArgs) {
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    let def = Def::load(&host.typed().defs.blocks, mem.u32(this + 0x34));
+    let (mut body, point) = with_solids(host, mem, |s| (s.body(this), args.point));
+    let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
+    impulse::impulse(&mut body, &def, point, args.vector, &mut calls);
+    let frame = calls.scratch;
+    with_solids(host, mem, |s| {
         s.store_body(this, &body);
         layout::impulse_tail(s, this, args, frame, &mut calls)
     });
@@ -120,7 +145,7 @@ pub(super) fn e43vfa0_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, c
 
 /// `E46Impulse::Impulse640` (0x529640) on `this` with `(dir*, penetration, mu)`: the brake-wall impulse's four-lane
 /// accumulation.
-pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32, dir: u32, penetration: f32, mu: f32) {
+pub(crate) fn clamp_velocity_along_at(host: &dyn Host, mem: &mut Mem, this: u32, dir: Vec4, penetration: f32, mu: f32) {
     host.ran_direct();
     with_solids(host, mem, |s| layout::clamp_velocity_along(s, this, dir, penetration, mu));
 }
@@ -221,28 +246,32 @@ pub(super) fn scale_add_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows:
 struct Step77Vote<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    frame: u32,
+    scratch: u32,
     pos_at: u32,
 }
 
 impl VoteHost for Step77Vote<'_> {
     fn vote(&mut self, _pos: Vec4, point: Vec4) -> Result<Option<Vote>, HostUnavailable> {
-        let (local, out) = (self.frame - 0x50, self.frame - 0x40);
+        let (local, out) = (self.scratch - 0x50, self.scratch - 0x40);
         point.store(&mut self.mem, local);
         let system = stage_layout::CollisionQuery::BodyProbe.system(&self.mem);
-        let voted = vcall_at(&self.mem, self.host, self.frame - 0x70, system, 0, &[self.pos_at, local, out]).eax != 0;
+        let voted = vcall_at(&self.mem, self.host, self.scratch - 0x70, system, 0, &[self.pos_at, local, out]).eax != 0;
         Ok(voted.then(|| Vote { index: self.mem.u32(out + 0x20), scale: self.mem.f32(out + 0x30) }))
     }
 }
 
-/// `CSolid::Step77` (0x529d30) on `body` at `sp` with `(a*, b*)`: the vote for the body's position lowered by `*b`
-/// (`vote::probe_ground`).
-pub(crate) fn step77_at(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, a: u32, b: u32) {
-    let esp = crate::step::enter(host, sp);
+/// `CSolid::Step77` (0x529d30) on `body` with the drop `drop` as a value: the vote for the body's position lowered
+/// by it (`vote::probe_ground`), returning the index word and the new drop the address form wrote through `a*`/`b*`.
+pub(crate) fn probe_ground_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    body: u32,
+    drop: f32,
+) -> crate::rigid_body::vote::GroundProbe {
+    host.ran_direct();
+    let esp = host.call_esp(0);
     let pos_at = body + 0x140;
-    let mut vote = Step77Vote { mem: mem.clone(), host, frame: aligned_frame(esp), pos_at };
+    let mut vote = Step77Vote { mem: mem.clone(), host, scratch: aligned_frame(esp), pos_at };
     let pos = with_solids(host, mem, |s| s.row(pos_at));
-    let out = probe_ground(pos, mem.f32(b), &mut vote).expect("an original callee is unavailable");
-    mem.set_u32(a, out.index);
-    mem.set_f32(b, out.drop);
+    probe_ground(pos, drop, &mut vote).expect("an original callee is unavailable")
 }

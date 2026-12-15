@@ -8,23 +8,23 @@ use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::AccumHost;
 
-use super::{TEMPS, WALKER};
-use crate::step::entities::{dispatch, Op};
+use super::TEMPS;
+use crate::step::entities::dispatch;
 use crate::step::rigid_body::solid_word;
 use crate::step::Host;
 
 /// `CCar::Vf5cx` (0x4e5c60): `CSolid::E43Vf5C` (`CEntity::E43Vf5C` then slot 24) on `car`.
 pub(crate) fn dispatch_vf5c_at(host: &dyn Host, mem: &mut Mem, sp: u32, car: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
+    host.ran_direct();
+    let _ = sp;
     crate::step::entities::walk_at(
-        &host_frame,
+        host,
         mem,
         0,
         car,
         crate::step::entities::EntityWalk::Gated(crate::entities::tree::ChildCall::Force),
     );
-    accumulate_forces_at(&host_frame, mem, 0, car);
+    accumulate_forces_at(host, mem, 0, car);
     0
 }
 
@@ -59,8 +59,8 @@ impl layout::RefileHost for EntityVf158<'_> {
 /// `CEntity::E43Vf158` (0x519aa0): its own WallRel filing or its parent's slot 86.
 /// The list words go through the held lists (`on_core_in`).
 pub(crate) fn entity_vf158_at(host: &dyn Host, mem: &mut Mem, sp: u32, entity: u32) -> u32 {
-    let esp = crate::step::enter(host, sp);
-    let mut calls = EntityVf158 { host, mem: mem.clone(), sp: esp };
+    host.ran_direct();
+    let mut calls = EntityVf158 { host, mem: mem.clone(), sp: host.call_esp(sp) };
     super::on_core_in(host, mem, |core| layout::refile_through_parent(core, &mut calls, entity))
         .expect("entity slot-86 filing is not CSolid")
 }
@@ -107,11 +107,11 @@ impl GridHost for Cells<'_> {
 pub(crate) fn box_cells_at(host: &dyn Host, mem: &mut Mem, a: u32, b: u32, out: u32) {
     host.ran_direct();
     let mut cells = Cells { mem: mem.clone(), host };
-    detect::box_cells(mem, &mut cells, a, b, out);
+    detect::box_cells(mem, &host.typed().defs.blocks, &mut cells, a, b, out);
 }
 
 /// The body's calls of `E46_Accum250`: the hook and the point's `S30` through its vtable, the base and the walk (on the
-/// walker, the global at `WALKER`), and the accumulate `S70`.
+/// walker, the identity-node global), and the accumulate `S70`.
 struct Accum<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -133,8 +133,10 @@ impl AccumHost for Accum<'_> {
     }
 
     fn walk(&mut self, copy: u32, point: u32, out: u32) {
-        let walker = self.mem.u32(WALKER);
-        crate::step::entities::op(self.host, 0, walker, Op::Mb560 { a: copy, b: point, c: out });
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, copy);
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, point, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
     fn accumulate(&mut self, body: u32, force: Vec4) {
@@ -144,9 +146,9 @@ impl AccumHost for Accum<'_> {
 
 /// `CSolid::E43Vf60` (0x529250, `E46_Accum250`).
 pub(crate) fn accumulate_forces_at(host: &dyn Host, mem: &mut Mem, sp: u32, solid: u32) {
-    let esp = crate::step::enter(host, sp);
-    let host_frame = crate::step::car_body::Frame::new(host, esp);
-    let mut calls = Accum { mem: mem.clone(), host: &host_frame };
-    super::on_core_in(&host_frame, mem, |core| layout::accumulate_forces(core, &mut calls, solid, temps_at(esp)))
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    let mut calls = Accum { mem: mem.clone(), host };
+    super::on_core_in(host, mem, |core| layout::accumulate_forces(core, &mut calls, solid, temps_at(esp)))
         .expect("the physics object's gravity pointer is the original's sentinel (its read is address 0)");
 }

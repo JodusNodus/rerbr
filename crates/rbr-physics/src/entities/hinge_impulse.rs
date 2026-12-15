@@ -3,10 +3,12 @@
 //! definition's bounds, is what the car is given and what decides whether the hinge breaks off.
 
 use crate::math::vec::Vec4;
+use crate::rigid_body::impulse::ImpulseArgs;
 
-/// The arguments sent to the car's impulse call. The zeros are part of the original call.
-pub fn car_impulse_args(point: u32, axial_impulse: u32, arg4: u32, magnitude: f32, arg7: u32) -> [u32; 8] {
-    [point, axial_impulse, 0, 0, arg4, magnitude.to_bits(), 0, arg7]
+/// The arguments sent to the car's impulse call: the hinge's own arguments with the axial vector, the magnitude as the
+/// size, and zeros for the ids and the slip speed (part of the original call).
+pub fn car_impulse_args(args: ImpulseArgs, axial_impulse: Vec4, magnitude: f32) -> ImpulseArgs {
+    ImpulseArgs { vector: axial_impulse, ids: [0, 0], size: magnitude, slip_speed: 0.0, ..args }
 }
 
 /// The torque's component about the hinge axis: `axis . torque`, summed `z*z + y*y` first, then `x*x`, as the original does.

@@ -2,10 +2,11 @@
 
 use super::contact::{self, Contact, ContactHost};
 use super::host::HostUnavailable;
-use super::impulse;
+use super::impulse::{self, ImpulseArgs};
 use super::layout;
 use super::store::RigidStore;
 use super::vote::{self, ContactVoteHost};
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout as core_layout;
 
@@ -70,12 +71,23 @@ const RING_BIT: u32 = 0x0100_0000;
 pub trait ImpulseTailCalls<S = Mem> {
     /// The body's pose query on `body`: returns the body's pose.
     fn pose(&mut self, store: &mut S, body: u32) -> u32;
-    /// Composes `point` with the walker's `matrix` into `out`.
-    fn compose(&mut self, store: &mut S, sp: u32, point: u32, matrix: u32, out: u32);
-    /// The hook's call with its eight arguments.
-    fn hook(&mut self, store: &mut S, sp: u32, hook: u32, args: [u32; 8]);
+    /// Composes `point` with the walker's `matrix`: the composed point.
+    fn compose(&mut self, store: &mut S, sp: u32, point: Vec4, matrix: u32) -> Vec4;
+    /// The hook's call with the impulse's words, the pair's word and the composed point (the original's frame
+    /// holds it at `out`).
+    fn hook(&mut self, store: &mut S, sp: u32, hook: u32, call: HookCall);
     /// Appends to the ring tail.
     fn ring_append(&mut self, store: &mut S, ring: u32, args: [u32; 4]);
+}
+
+/// What the impulse tail gives the hook: the impulse's words, the pair's chosen word, and the point composed with the
+/// body's pose, which the original's frame holds at `out`.
+#[derive(Clone, Copy, Debug)]
+pub struct HookCall {
+    pub args: ImpulseArgs,
+    pub pair: u32,
+    pub composed: Vec4,
+    pub out: u32,
 }
 
 /// The impulse tail, after the velocities. With a hook, the hook gets the point composed with the body's pose and
@@ -84,25 +96,24 @@ pub trait ImpulseTailCalls<S = Mem> {
 pub fn impulse_tail<S: RigidStore>(
     store: &mut S,
     this: u32,
-    args: [u32; 8],
+    args: ImpulseArgs,
     frame: u32,
     calls: &mut impl ImpulseTailCalls<S>,
 ) {
-    let point = args[0];
+    let point = args.point;
     let frame = layout::impulse_tail_frame(frame);
     let out = frame.composed;
     if store.hook(this) != 0 {
         let pose = calls.pose(store, this);
-        calls.compose(store, frame.compose_sp, point, pose, out);
-        let pair = args[4];
-        let pair = store.hook_pair(pair);
+        let composed = calls.compose(store, frame.compose_sp, point, pose);
+        let pair = store.hook_pair(args.materials);
         let word = if impulse::hook_takes_first(pair.third, pair.half) { pair.first } else { pair.second };
         let hook = store.hook(this);
-        let hook_args = [args[2], args[3], word, args[5], args[6], out, point, args[7]];
-        calls.hook(store, frame.hook_sp, hook, hook_args);
+        calls.hook(store, frame.hook_sp, hook, HookCall { args, pair: word, composed, out });
     }
     if core_layout::def_debug_flags(store.mem()) & RING_BIT != 0 && store.ring_tail(this) != 0 {
-        calls.compose(store, frame.compose_sp, point, this, out);
+        let composed = calls.compose(store, frame.compose_sp, point, this);
+        store.store_row(out, composed);
         let ring = store.ring_tail(this);
         calls.ring_append(store, ring, [out, 0, 1.0f32.to_bits(), 0]);
     }

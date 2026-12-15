@@ -59,7 +59,6 @@ addr,module,rust_item
 0x4e0a70,collision/layout/col_grids.rs,collision::layout::col_grids::edge_count
 0x4e0a80,collision/layout/col_grids.rs,collision::layout::col_grids::active
 0x4e0ad0,collision/layout/col_grids.rs,collision::layout::col_grids::pair_count
-0x4e0ae0,collision/layout/vec_ops.rs,collision::layout::vec_ops::bounds_union
 0x4e0b70,collision/layout/dictionary.rs,collision::layout::dictionary::lookup
 0x4e0bd0,collision/layout/dictionary.rs,collision::layout::dictionary::count
 0x4e0c00,collision/layout/dictionary.rs,collision::layout::dictionary::entry
@@ -252,7 +251,6 @@ addr,module,rust_item
 0x4f5ff0,collision/edge_pair.rs,collision::edge_pair::row_walk
 0x4f6550,collision/mesh.rs,collision::mesh::ray_seeds
 0x4f65b0,collision/grid_edge.rs,collision::grid_edge::grid_add_edge
-0x4f6610,collision/grid_edge.rs,collision::grid_edge::copy_grid
 0x4f6740,collision/mesh.rs,collision::mesh::ray_clear
 0x4f6770,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::copy_grid
 0x4f7090,collision/body.rs,collision::body::sync_grid
@@ -306,7 +304,7 @@ addr,module,rust_item
 0x4fe2d0,collision/mesh.rs,collision::mesh::point_triangle
 0x4fe570,stage/layout/files.rs,stage::layout::files::load_col
 0x4fe810,collision/mesh.rs,collision::mesh::segment_query
-0x4febc0,collision/mesh.rs,collision::mesh::face_query
+0x4febc0,collision/mesh.rs,collision::mesh::face_hit
 0x4ff070,collision/mesh.rs,collision::mesh::segment_test
 0x4ff170,collision/mesh.rs,collision::mesh::seg_test
 0x4ffc60,stage/layout/files.rs,stage::layout::files::load_col
@@ -416,7 +414,6 @@ addr,module,rust_item
 0x519c00,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::node_of
 0x519c10,entities/layout/walk_nodes.rs,entities::layout::walk_nodes::old_frame_of
 0x519d60,entities/layout/entity_slots.rs,entities::layout::entity_slots::zero_hook
-0x519db0,entities/layout/store_mem.rs,entities::layout::store_mem::query_slot_target
 0x519e20,math/vec.rs,math::vec::clear_vec4
 0x519e90,entities/layout/entity_slots.rs,entities::layout::entity_slots::overlaps_box
 0x519ea0,entities/layout/entity_slots.rs,entities::layout::entity_slots::penetration_response
@@ -537,7 +534,7 @@ addr,module,rust_item
 0x524250,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::body_pair_detect
 0x5242c0,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::giant_penetration_detect
 0x524480,physics_core/layout/detector_calls.rs,physics_core::layout::detector_calls::l2_penetration_detect
-0x5246a0,physics_core/layout/detect_calls.rs,physics_core::layout::detect_calls::sweep_edge_pairs
+0x5246a0,physics_core/layout/detect_calls.rs,physics_core::layout::detect_calls::sweep_edges_of
 0x524c70,physics_core/layout/construct.rs,physics_core::layout::construct::construct_physics_def
 0x524e80,physics_core/layout/construct.rs,physics_core::layout::construct::construct_scratch
 0x525500,physics_core/step.rs,physics_core::step::step_bodies
@@ -562,9 +559,7 @@ addr,module,rust_item
 0x5278d0,physics_core/layout/construct.rs,physics_core::layout::construct::def_new_state
 0x527c60,physics_core/layout/physics_object.rs,physics_core::layout::physics_object::construct_physics
 0x5284f0,physics_core/layout/physics_object.rs,physics_core::layout::physics_object::def_new_physics
-0x528690,physics_core/layout/prof_calls.rs,physics_core::layout::prof_calls::prof_exit
 0x528820,physics_core/layout/prof_calls.rs,physics_core::layout::prof_calls::prof_enter
-0x528880,physics_core/layout/prof_calls.rs,physics_core::layout::prof_calls::prof_chan_enter
 0x528980,tyre/locate.rs,tyre::locate::locate
 0x528b00,physics_core/layout/vectors.rs,physics_core::layout::vectors::vec_add
 0x528c20,physics_core/layout/vectors.rs,physics_core::layout::vectors::mat_mul
@@ -580,7 +575,7 @@ addr,module,rust_item
 0x529840,rigid_body/layout/solid_ctor.rs,rigid_body::layout::solid_ctor::construct_def
 0x529a50,rigid_body/rotation.rs,rigid_body::rotation::refresh_rotation
 0x529af0,rigid_body/layout/scratch_state.rs,rigid_body::layout::scratch_state::store_scratch_reset
-0x529c80,rigid_body/solid_rows.rs,rigid_body::solid_rows::point_velocity
+0x529c80,rigid_body/solid_rows.rs,rigid_body::solid_rows::point_velocity_at
 0x529d30,rigid_body/vote.rs,rigid_body::vote::probe_ground
 0x529dc0,rigid_body/solid_window.rs,rigid_body::solid_window::solid_window_start
 0x529e60,entities/layout/detach.rs,entities::layout::detach::clear_accumulators
@@ -763,21 +758,5 @@ addr,module,rust_item
 0x6009b0,entities/dummy.rs,entities::dummy::dummy_span_test
 0x600b20,entities/dummy.rs,entities::dummy::dummy_box
 0x600c80,entities/dummy.rs,entities::dummy::present
-0x600ff0,entities/layout/fence.rs,entities::layout::fence::construct_segment
-0x601030,entities/layout/fence.rs,entities::layout::fence::destroy_segment
-0x601270,entities/layout/fence.rs,entities::layout::fence::init_segment_pool
 0x601470,entities/layout/fence.rs,entities::layout::fence::build_fence_group
-0x6026a0,entities/layout/fence.rs,entities::layout::fence::init_particle_pool
-0x6027a0,entities/layout/fence.rs,entities::layout::fence::init_spring_table
-0x6028b0,entities/layout/fence.rs,entities::layout::fence::init_bend_pool
-0x602930,entities/layout/fence.rs,entities::layout::fence::init_pin_pool
-0x6029b0,entities/layout/fence.rs,entities::layout::fence::build_fence_span
-0x602fe0,entities/layout/fence.rs,entities::layout::fence::build_fence_post
-0x605b60,entities/layout/fence.rs,entities::layout::fence::init_segment
-0x605f30,entities/layout/fence.rs,entities::layout::fence::add_particle
-0x605fb0,entities/layout/fence.rs,entities::layout::fence::add_spring
-0x606070,entities/layout/fence.rs,entities::layout::fence::add_fixed
-0x606090,entities/layout/fence.rs,entities::layout::fence::add_pin
-0x6060b0,entities/layout/fence.rs,entities::layout::fence::add_bend
-0x627235,entities/layout/fence.rs,entities::layout::fence::d3dx_vec3_normalize
 0x70c2c4,math/ftol.rs,math::ftol::trunc_i64

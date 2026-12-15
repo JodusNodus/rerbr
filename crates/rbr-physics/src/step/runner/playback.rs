@@ -24,7 +24,6 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<u32>, subste
         emit(runner, regs, slot, control);
     }
     runner.raw.clone().set_u32(slot + 4, substeps);
-    crate::step::call_memo::new_step();
     let entry = Regs { esp: slot, ..regs };
     let mut mem = runner.raw.clone();
     runner.with_frame(STEP_FORWARD, &entry, || {
@@ -40,8 +39,9 @@ pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: u32) {
     let entry = Regs { ecx: at, esp: slot, ..regs };
     let car = runner.raw.u32(CAR_PTR);
     let mut mem = runner.raw.clone();
+    let payload = crate::step::car_body::payload_words(&mem, control);
     runner.with_frame(EMIT, &entry, || {
-        crate::step::car_body::update_seed_at(runner.host(), &mut mem, 0, car, control);
+        crate::step::car_body::update_seed_at(runner.host(), &mut mem, car, payload);
     });
 }
 
@@ -71,8 +71,6 @@ pub const SENTINEL: u32 = 0xfeed_0000;
 /// The words `UpdateSeed` gives `Assist8DF0` after a call for help: 1, 0.5 and 4.0.
 const ASSIST_WORDS: [u32; 3] = [1, 0x3F00_0000, 0x4080_0000];
 
-const FRAME: u32 = crate::car_body::transform::FRAME;
-
 /// An image's playback: every step enters `StepForward` from the image's call slot with its registers, and a step's
 /// control payload is written at the bottom of the image's stack.
 pub struct Playback {
@@ -86,6 +84,13 @@ impl Playback {
     /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` entered from
     /// `slot` with `regs`, the control payload written at `control_at`.
     pub fn from_image(mem: Mem, regs: Regs, slot: u32, control_at: u32, keep_going: bool) -> Self {
+        // The summary mode's scratch: the call stack below the entry slot (0x1000 a nesting level,
+        // 1 MiB registered) and the per-step control payload buffer.
+        #[cfg(feature = "image-survey")]
+        mem.survey_scratch(&[
+            slot.wrapping_sub(0x10_0000)..slot.wrapping_add(0x1000),
+            control_at..control_at.wrapping_add(CONTROL_BYTES as u32),
+        ]);
         let ngp_base = crate::ngp::layout::address::base_in(&mem);
         Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot, control_at }
     }
@@ -113,13 +118,17 @@ impl Playback {
         let mem = self.runner.raw.clone();
         let entry = Regs { esp: self.slot, ..self.regs };
         let scratch = (self.slot - 0x100) & !0xf;
-        let (car, frame) = (mem.u32(CAR_PTR), mem.u32(FRAME));
+        let (car, frame) = (mem.u32(CAR_PTR), crate::entities::layout::identity_root());
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
         self.runner.with_frame(STEP_FORWARD, &entry, || {
-            let args = [car + 0x220, car, scratch];
-            let [a, b, c] = args;
-            crate::step::entities::op(self.runner.host(), 0, frame, crate::step::entities::Op::Mb560 { a, b, c });
+            let host = self.runner.host();
+            host.with_image(&mut |mem| {
+                let row = crate::step::entities::load_row(host, mem, car + 0x220);
+                let done = crate::step::entities::mb560(host, mem, frame, row, car, scratch);
+                crate::step::entities::store_row(host, mem, scratch, done);
+                None
+            });
         });
         self.runner.held_changed();
         mem.f32s(scratch)
@@ -137,7 +146,7 @@ impl Playback {
         let car = mem.u32(CAR_PTR);
         let entry = Regs { ecx: mem.u32(SIGNALS) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
-            crate::step::car_body::assist_at(self.runner.host(), &mut mem, 0, car, ASSIST_WORDS);
+            crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);
         });
     }
 

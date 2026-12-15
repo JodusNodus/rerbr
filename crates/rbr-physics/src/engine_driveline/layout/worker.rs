@@ -4,7 +4,7 @@ use super::drive_objects::{DriveState, IntLane, Lane};
 use super::step::{DAMAGE_TORQUE_GAIN, DEF_MODE, DEF_RATIO_GAIN};
 use crate::mem::Mem;
 use crate::physics_core::layout::def_flags;
-use crate::store::Value;
+use crate::store::{Raw, Value};
 
 /// One axle record of the definition (`CDef`, 0x60 bytes each, four from `+0x0`): the direction word (`+0x18`), the two
 /// block indices (`+0x28`, `+0x38`), the scale (`+0x48`) and the active index (`+0x68`). The names are ours.
@@ -316,6 +316,11 @@ pub struct DriveOwn {
 /// field names are ours.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriveDamage {
+    /// The diff enables (`+0x4`, 8 apart; names ours): the handler's `fail_differential` clears one
+    /// when a differential breaks.
+    pub enabled: [u32; 3],
+    /// The released word (`+0x80`; names ours): zero while a front differential is released.
+    pub released: u32,
     /// The gate trip (`+0x70`; names ours): `Step1E0` clears it when the trip is taken.
     pub gate_trip: u32,
     /// The torque gain (`+0x84`; names ours): `Step1E0` scales the clutch torque by it.
@@ -331,9 +336,11 @@ pub struct DriveDamage {
 }
 
 impl DriveDamage {
-    /// The block at `obj` (the damage handler's, on the image: its functors write it too).
-    pub fn load(mem: &Mem, obj: u32) -> Self {
+    /// The block at `obj` (the damage handler's, held in the damage options: its functors write it too).
+    pub fn load<S: Raw>(mem: &S, obj: u32) -> Self {
         DriveDamage {
+            enabled: std::array::from_fn(|k| mem.u32(obj + 4 + 8 * k as u32)),
+            released: mem.u32(obj + 0x80),
             wheel_enabled: std::array::from_fn(|k| mem.u32(obj + 0x18 + 0xC * k as u32)),
             rate: mem.f32(obj + 0x74),
             enable: mem.u32(obj + 0x78),
@@ -345,7 +352,11 @@ impl DriveDamage {
         }
     }
 
-    pub fn store(&self, mem: &mut Mem, obj: u32) {
+    pub fn store<S: Raw>(&self, mem: &mut S, obj: u32) {
+        for (k, v) in self.enabled.iter().enumerate() {
+            mem.set_u32(obj + 4 + 8 * k as u32, *v);
+        }
+        mem.set_u32(obj + 0x80, self.released);
         for (k, v) in self.wheel_enabled.iter().enumerate() {
             mem.set_u32(obj + 0x18 + 0xC * k as u32, *v);
         }

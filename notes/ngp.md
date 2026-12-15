@@ -54,7 +54,7 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
 
 - Repointed constants are fixed (NGP `.rdata`, `0x1014fbxx`) or state (`.data`, `0x10171xxx`-`0x101767xx`: per-car
   init values, per-step atmosphere). The 33 per-car init floats the step reads are held typed after boot
-  (`address::CarTuning`, `notes/physics.md` "Per subsystem"); the atmosphere words, the drag factor and the tables stay on the image.
+  (`address::CarTuning`, `notes/physics.md` "Per subsystem"); the atmosphere words and the drag factor are held typed (`address::NgpAir` on `Typed`, retired from the image); its tables stay on the image.
 - `.rdata`: `CBase::Parse` replaced in 8 `NTweak` vtables (key parsers); no physics vtable slot changes
   (`StepForward`'s `0x73f994` untouched, the harness hook coexists).
 - NGP reaches the original through `0x101109d0` (exe VA -> pristine code). Its trampolines and emit wrappers run
@@ -136,7 +136,7 @@ at PC=24). At 53 bits an x87 chain rounds once at its store and st0 returns stay
 `0x1004b5a0` (`car_body::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
 293.15 - 0.0065 h (`10171adc`), p = 101300 (1 - 0.0065 h / 288.15)^5.255 (`10171ad8`), rho = p / (287 T)
 (`10171ae0`), `101767c8..d0` = 1/p, 1.15 p, 0.9871668 p. Weather does not enter. Read by the engine and heat
-models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030).
+models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030). The six words and the drag factor live in `NgpAir` on `Typed`, lifted once after `ngp_init` and retired from the image; `apply_atmosphere` and the downforce update write them there.
 The coefficients (standard atmosphere, ideal gas; `.rdata` `0x10148a48..0x10148ad4`) are built in with 778's bits,
 not read from the DLL (2026-12-09); the temperature lapse is one f32 step below 0.0065 (`0x3bd4fdf3`).
 

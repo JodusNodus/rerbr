@@ -42,7 +42,7 @@ pub use compare::{
 };
 use heap::{Base, RunGuard, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
-pub use image::{app_state, set_app_state, time_keeper, CAR_BYTES, CAR_PTR};
+pub use image::{app_state, set_app_state, CAR_BYTES, CAR_PTR};
 pub use playback::{step, Playback, SENTINEL};
 pub(crate) use stand_in::is_ret;
 pub use stand_in::{stand_in, StandIn};
@@ -252,6 +252,11 @@ impl Runner {
             poisoned.watch_writes(typed.watched());
             *self.poisoned.borrow_mut() = Some(poisoned);
         }
+        #[cfg(feature = "image-survey")]
+        if !self.constructing.get() {
+            self.raw.survey_begin();
+            self.raw.survey_ranges(typed.owned());
+        }
         *self.held.borrow_mut() = Some(typed);
         self.set_stale(false);
     }
@@ -305,7 +310,7 @@ impl Runner {
             let mut mem = self.lend();
             let regs = Regs { ecx: car, esp: sp, ..Default::default() };
             self.with_frame(0x4ea720, &regs, || {
-                crate::step::car_body::update_a720_at(self.host(), &mut mem, sp, car, seed);
+                crate::step::car_body::update_a720_at(self.host(), &mut mem, car, seed);
             });
             self.give_back(mem);
             self.run_depth.fetch_sub(1, Ordering::Relaxed);
@@ -318,6 +323,8 @@ impl Runner {
     pub fn construct<R>(&self, build: impl FnOnce() -> R) -> R {
         self.lower_typed(false);
         self.constructing.set(true);
+        #[cfg(feature = "image-survey")]
+        self.raw.survey_end();
         let out = build();
         self.constructing.set(false);
         self.release_scoped();
@@ -338,17 +345,14 @@ impl Runner {
     }
 
     /// Lowers the held typed state into the image where it changed since the last lower, and drops it (the stage's
-    /// stays as it is): the next step lifts again.
+    /// stays as it is): the next step lifts again. At boot (`boot`) the retired words are written back for the
+    /// construction frames; after it nothing is lowered (every held word is retired, its typed copy the only one).
     pub(crate) fn lower_typed(&self, boot: bool) {
         #[cfg(feature = "poison")]
         self.poisoned.borrow_mut().take();
         if let Some(typed) = self.held.borrow_mut().take() {
-            if self.stale.get() {
-                if boot {
-                    typed.lower_boot(&mut self.raw.clone());
-                } else {
-                    typed.lower(&mut self.raw.clone());
-                }
+            if boot && self.stale.get() {
+                typed.lower_boot(&mut self.raw.clone());
             }
         }
         self.set_stale(false);
@@ -357,7 +361,12 @@ impl Runner {
     /// Drops the held typed state without lowering it (the image is about to be written whole: [`Runner::restore`]).
     fn drop_typed(&self) {
         #[cfg(feature = "poison")]
-        self.poisoned.borrow_mut().take();
+        {
+            self.poisoned.borrow_mut().take();
+            // The image is written whole next (a restart's boot image): nothing is retired from it until a typed state
+            // is held again ([`Runner::set_typed`] retires it afresh).
+            self.gate.retire(&[]);
+        }
         self.held.borrow_mut().take();
         self.set_stale(false);
     }
@@ -443,9 +452,8 @@ impl Runner {
     #[inline(never)]
     fn lower_held(&self) {
         assert_eq!(self.run_depth.load(Ordering::Relaxed), 0, "the image is lowered between steps only");
-        if let Some(typed) = self.held.borrow().as_ref() {
-            typed.lower(&mut self.raw.clone());
-        }
+        // Nothing is lowered between steps any more: every held word is retired (its typed copy the only one),
+        // so only the staleness flag clears.
         self.set_stale(false);
     }
 
@@ -814,6 +822,10 @@ impl Host for Runner {
 
     fn models(&self) -> Option<&crate::step::models::Models> {
         Some(&self.models)
+    }
+
+    fn time_keeper(&self) -> Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn> {
+        Ref::filter_map(self.typed(), |t| t.time_keeper.as_ref()).expect("a run on a car holds its time keeper")
     }
 
     fn typed(&self) -> Ref<'_, Typed> {

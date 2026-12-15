@@ -12,7 +12,6 @@ mod passenger_step;
 mod slots;
 mod step_forward;
 
-use crate::step::rigid_body::WALKER;
 pub(crate) use detection::{dispatch_detector_vf04, kernel_collect_in};
 pub(crate) use mounted_body::{mounted_pose_update, mounted_vf64_at, mounted_vf6c_at};
 pub(crate) use passenger_step::step as passenger_step;
@@ -31,9 +30,12 @@ const TEMPS: u32 = 0x100;
 pub(crate) fn on_core_in<T>(host: &dyn crate::step::Host, mem: &mut Mem, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let t = host.typed();
     run(&mut CoreView::new(mem, Some(&t.core))
+        .with_defs(Some(&t.defs.blocks))
         .with_entities(Some(&t.entities))
         .with_collision(Some(&t.car.collision))
-        .with_car(Some(&t.car)))
+        .with_stage_blocks(Some(&t.stage_blocks))
+        .with_car(Some(&t.car))
+        .with_damage_handler(t.damage_handler.as_ref()))
 }
 
 /// [`on_core_in`] on a binding's memory and host.

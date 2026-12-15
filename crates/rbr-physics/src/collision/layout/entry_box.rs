@@ -1,6 +1,7 @@
 //! The collision entry's box (E36's collision object) and contact slots, and the sphere and OBB test inputs.
 
 use crate::mem::Mem;
+use crate::store::Raw;
 
 use crate::collision::obb::ObbFrame;
 use crate::math::vec::Vec4;
@@ -94,21 +95,12 @@ impl EntryContact {
 }
 
 /// The OBB axis `axis` (0 to 2) of a collision shape: its direction vector at +0x20, +0x30, +0x40.
-pub fn shape_axis(mem: &Mem, shape: u32, axis: usize) -> Vec4 {
-    Vec4::load(mem, shape + 0x20 + axis as u32 * 0x10)
+pub fn shape_axis<R: Raw + ?Sized>(mem: &R, shape: u32, axis: usize) -> Vec4 {
+    let at = shape + 0x20 + axis as u32 * 0x10;
+    Vec4 { x: mem.f32(at), y: mem.f32(at + 4), z: mem.f32(at + 8), w: mem.f32(at + 12) }
 }
 
 /// The half-length of OBB axis `axis` (0 to 2) of a collision shape: the float at +0x10, +0x14, +0x18.
-pub fn shape_extent(mem: &Mem, shape: u32, axis: usize) -> f32 {
+pub fn shape_extent<R: Raw + ?Sized>(mem: &R, shape: u32, axis: usize) -> f32 {
     mem.f32(shape + 0x10 + axis as u32 * 4)
-}
-
-/// The half extents of the box test's input at `at` (its second vector; the collector stores them there).
-pub fn obb_input_extents(at: u32) -> u32 {
-    at + 0x10
-}
-
-/// The radius of the sphere test's input at `at`, after its centre.
-pub fn sphere_input_radius(at: u32) -> u32 {
-    at + 0x10
 }

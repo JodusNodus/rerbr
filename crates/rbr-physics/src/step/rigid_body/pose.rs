@@ -7,8 +7,8 @@ use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP, WALKER};
-use crate::step::entities::{dispatch, Op};
+use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP};
+use crate::step::entities::dispatch;
 use crate::step::Host;
 
 /// The entity walk's callee entry, below the binding's entry stack pointer `esp`. `CSolid::E43Vf6C` (0x52cc30) makes its
@@ -54,13 +54,12 @@ impl PoseHost for Pose<'_> {
         let body = typed.entities.id(self.this).expect("body not in table");
         let parent = typed.entities.parent(body).map_or(0, |id| typed.entities.address(id));
         drop(typed);
-        let (local_at, out_at) = (self.scratch + 0x38, self.scratch + 0x20);
-        local.store(&mut self.mem, local_at);
+        // The compose is placed at the original's out slot; nothing reads its words, the result is the value.
+        let out_at = self.scratch + 0x20;
         let node = dispatch::frame_of(self.host, &self.mem, parent);
-        let walker = self.mem.u32(WALKER);
+        let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         // ComposeA takes the three arguments the identity getter leaves on the original's stack.
-        crate::step::entities::op(self.host, 0, node, Op::ComposeA { src: local_at, o2: walker, out: out_at });
-        Vec4::load(&self.mem, out_at)
+        crate::step::entities::compose_a(self.host, &mut self.mem, node, local, walker, out_at)
     }
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
@@ -102,13 +101,18 @@ impl IntegrateHost for Pose<'_> {
 
 /// `CSolid::E43Vf6C` (0x52cc30) on `this` with `dt` entered at `sp`.
 pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) {
-    let esp = crate::step::enter(host, sp);
-    let frame = crate::step::car_body::Frame::new(host, esp);
-    e43vf6c_body(&frame, mem, esp, this, dt);
+    host.ran_direct();
+    let esp = host.call_esp(sp);
+    // The callee's own frame: its calls placed by the host (sp 0) land below it.
+    let host = &crate::step::car_body::Frame::new(host, esp);
+    e43vf6c_body(host, mem, esp, this, dt);
 }
 
 fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
-    let def = Def::load(mem, host.typed().car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)));
+    let def = {
+        let typed = host.typed();
+        Def::load(&typed.defs.blocks, typed.car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)))
+    };
     let (mut body, parent) = with_solids(host, mem, |s| {
         let body = s.body(this);
         let parent = (body.parent != 0).then(|| ParentFrame::load_with(s, body.parent));
