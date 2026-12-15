@@ -26,8 +26,8 @@ use frame::{frame_hook_direct, old_frame_hook_direct};
 pub(crate) use hinge::{sim_e4f0_at, sim_efe0, sim_f350_at, sim_fd00_at, step_big_at};
 use hinge::{sim_ead0_at, sim_f950_at};
 pub(crate) use matrices::{
-    compose_a, compose_b, copy_blocks, fetch_grid, fetch_x, fetch_x_direct, fetch_y_at, load_row, load_rows, mb560,
-    store_row, store_rows, transform_direct, ROWS_BUF,
+    compose_a, compose_b, copy_blocks, fetch_grid, fetch_x, fetch_x_direct, load_row, load_rows, mb560, store_row,
+    store_rows, transform_direct, ROWS_BUF,
 };
 use walks::route_pair_grids_at;
 pub(crate) use walks::{walk_at, EntityWalk};
@@ -67,7 +67,6 @@ pub const COPY_BLOCKS: u32 = 0x51b460;
 pub const COPY_BLOCKS_THREE_FOUR: u32 = 0x51b500;
 pub const COPY16_WALK: u32 = 0x51b4c0;
 pub const FETCH_X: u32 = 0x51b6c0;
-pub const FETCH_Y: u32 = 0x51b780;
 pub const COMPOSE_B: u32 = 0x51b600;
 const GRID_WALK: u32 = 0x51b410;
 pub const SIM_F950: u32 = 0x51f950;
@@ -117,7 +116,6 @@ pub(crate) fn dispatch_entity(
             store_row(host, mem, args[0], done);
             Some(args[0])
         }
-        FETCH_Y => Some(fetch_y_at(host, mem, this, args[0], args[1])),
         PAIR_COMBINE | PAIR_COMBINE_TWIN => {
             use crate::entities::store::EntityStore;
             Some(mem.store_pair(this, args[0], args[1]))
