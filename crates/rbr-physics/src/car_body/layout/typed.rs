@@ -488,6 +488,31 @@ impl<'a> CarView<'a> {
         self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value))
     }
 
+    /// The word at the aligned `at` where a typed home inside the damage handler's span holds it: the damage
+    /// options' blocks, the registered hinge link targets (the handler's hinged body words, which its functors
+    /// clear) and the handler object's other words.
+    #[inline]
+    fn handler_word(&self, at: u32) -> Option<u32> {
+        self.damage_word(at)
+            .or_else(|| self.link_targets.and_then(|t| t.borrow().get(&at).copied()))
+            .or_else(|| self.damage_handler.and_then(|h| h.word(at)))
+    }
+
+    /// Writes the word at the aligned `at` in its home of [`CarView::handler_word`]; false where none holds it.
+    #[inline]
+    fn set_handler_word(&mut self, at: u32, value: u32) -> bool {
+        if self.set_damage_word(at, value) {
+            return true;
+        }
+        if let Some(targets) = self.link_targets {
+            if let Some(word) = targets.borrow_mut().get_mut(&at) {
+                *word = value;
+                return true;
+            }
+        }
+        self.damage_handler.is_some_and(|h| h.set_word(at, value))
+    }
+
     fn held(&self, car: u32) -> Option<&'a CarOwn> {
         self.own.filter(|own| own.at == car)
     }
@@ -541,7 +566,7 @@ impl Raw for CarView<'_> {
     /// its bytes).
     #[inline]
     fn u8(&self, at: u32) -> u8 {
-        match self.damage_word(at & !3).or_else(|| self.damage_handler.and_then(|h| h.word(at & !3))) {
+        match self.handler_word(at & !3) {
             Some(w) => w.to_le_bytes()[(at & 3) as usize],
             None => self.mem.u8(at),
         }
@@ -550,10 +575,7 @@ impl Raw for CarView<'_> {
     #[inline]
     fn u32(&self, at: u32) -> u32 {
         if at & 3 == 0 {
-            self.own_word(at)
-                .or_else(|| self.damage_word(at))
-                .or_else(|| self.damage_handler.and_then(|h| h.word(at)))
-                .unwrap_or_else(|| self.mem.u32(at))
+            self.own_word(at).or_else(|| self.handler_word(at)).unwrap_or_else(|| self.mem.u32(at))
         } else {
             u32::from_le_bytes(std::array::from_fn(|i| self.u8(at.wrapping_add(i as u32))))
         }
@@ -576,26 +598,20 @@ impl Raw for CarView<'_> {
 
     #[inline]
     fn set_u8(&mut self, at: u32, value: u8) {
-        if let Some(w) = self.damage_word(at & !3) {
-            let mut bytes = w.to_le_bytes();
-            bytes[(at & 3) as usize] = value;
-            self.set_damage_word(at & !3, u32::from_le_bytes(bytes));
-        } else if let Some(w) = self.damage_handler.and_then(|h| h.word(at & !3)) {
-            let mut bytes = w.to_le_bytes();
-            bytes[(at & 3) as usize] = value;
-            self.damage_handler.expect("checked above").set_word(at & !3, u32::from_le_bytes(bytes));
-        } else {
-            self.mem.set_u8(at, value);
+        match self.handler_word(at & !3) {
+            Some(w) => {
+                let mut bytes = w.to_le_bytes();
+                bytes[(at & 3) as usize] = value;
+                self.set_handler_word(at & !3, u32::from_le_bytes(bytes));
+            }
+            None => self.mem.set_u8(at, value),
         }
     }
 
     #[inline]
     fn set_u32(&mut self, at: u32, value: u32) {
         if at & 3 == 0 {
-            if !self.set_own_word(at, value)
-                && !self.set_damage_word(at, value)
-                && !self.damage_handler.is_some_and(|h| h.set_word(at, value))
-            {
+            if !self.set_own_word(at, value) && !self.set_handler_word(at, value) {
                 self.mem.set_u32(at, value)
             }
         } else {
@@ -622,17 +638,13 @@ impl SolidWords for CarView<'_> {
         // The damage options' blocks (inside the handler span) are theirs where they name the
         // word; the handler object's other words are its typed object's; the rest is the
         // entities' or the image's.
-        self.damage_word(at)
-            .or_else(|| self.damage_handler.and_then(|h| h.word(at)))
+        self.handler_word(at)
             .unwrap_or_else(|| self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at)))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        if self.set_damage_word(at, value) {
-            return;
-        }
-        if self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
+        if self.set_handler_word(at, value) {
             return;
         }
         match self.entities {
