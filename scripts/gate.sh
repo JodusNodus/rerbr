@@ -75,6 +75,8 @@ run_timed() {
     local dog_pid=$!
     wait "$cmd_pid"
     local st=$?
+    # The watchdog's sleep first: killing the subshell alone leaves it running out its time.
+    pkill -P "$dog_pid" 2>/dev/null
     kill "$dog_pid" 2>/dev/null
     wait "$dog_pid" 2>/dev/null || true
     if [ "$st" -eq 143 ] || [ "$st" -eq 137 ]; then
