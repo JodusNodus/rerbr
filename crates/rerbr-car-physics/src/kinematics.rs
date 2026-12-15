@@ -98,6 +98,18 @@ pub struct StrutPoints {
     pub spin_axis: DVec3,
 }
 
+/// A front strut's steering axis as published figures (no hardpoints): caster, kingpin inclination and scrub radius at
+/// rest, wheels straight (the fields of `AxleGeometry`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SteerAxis {
+    /// Rad, positive with the axis's top behind its foot.
+    pub caster: f64,
+    /// Rad, positive with the axis's top inboard.
+    pub kingpin: f64,
+    /// m, positive with the axis meeting the ground inboard of the contact patch.
+    pub scrub: f64,
+}
+
 /// A twist-beam corner's points at its init pose (ISO car frame), for the left wheel; the right is the mirror.
 #[derive(Clone, Copy, Debug)]
 pub struct BeamPoints {
@@ -226,7 +238,11 @@ impl Strut {
 
 impl Kinematics {
     /// The straight-line fallback: the centre rises `motion_ratio` m per m of `q` along the body's vertical, and the
-    /// rack turns a steered wheel about the vertical by `rack / steering_arm` (rad, rightward for positive `rack`).
+    /// rack turns a steered wheel by `rack / steering_arm` (rad, rightward for positive `rack`) about the vertical, or
+    /// about the steering axis `axis` states (caster, kingpin inclination and scrub radius as published figures, for
+    /// a strut with no hardpoints): the spin axis and the wheel centre turn about that line, so the mechanical trail,
+    /// the camber change with steer and the scrub's lever follow it.
+    #[allow(clippy::too_many_arguments)]
     pub fn straight(
         centre: Vec3,
         spin_axis: Vec3,
@@ -235,22 +251,39 @@ impl Kinematics {
         rack_full: f32,
         steering_arm: f32,
         steered: bool,
+        axis: Option<SteerAxis>,
     ) -> Kinematics {
         let (q0, dq, nq) = grid(q_range);
         let (s0, ds, ns) = rack_grid(rack_full, steered);
         let mut nodes = Vec::with_capacity(nq * ns);
         let up = DVec3::Z;
+        let (centre, spin0) = (centre.as_dvec3(), spin_axis.as_dvec3());
+        // The steering line: its direction and the point where it meets the ground.
+        let (dir, foot) = match axis.filter(|_| steered) {
+            Some(a) => {
+                let side = if centre.y >= 0.0 { 1.0 } else { -1.0 };
+                let dir = DVec3::new(-a.caster.tan(), -side * a.kingpin.tan(), 1.0).normalize();
+                // The contact patch: the wheel's lowest point under the centre, the loaded radius being the centre's
+                // height; the line meets the ground a trail ahead of it and a scrub radius inboard.
+                let v = up - spin0 * up.dot(spin0);
+                let contact = centre - v * (centre.z / v.z);
+                let foot = DVec3::new(contact.x + centre.z * a.caster.tan(), contact.y - side * a.scrub, 0.0);
+                (dir, foot)
+            }
+            None => (up, centre),
+        };
         for is in 0..ns {
             let s = s0 + ds * is as f64;
             let yaw = -s / f64::from(steering_arm);
             for iq in 0..nq {
                 let q = q0 + dq * iq as f64;
-                nodes.push(Node {
-                    centre: centre.as_dvec3() + up * (f64::from(motion_ratio) * q),
-                    j: up * f64::from(motion_ratio),
-                    spin: rotate(spin_axis.as_dvec3(), up, yaw),
-                    steer: up,
-                });
+                let rise = up * (f64::from(motion_ratio) * q);
+                let (centre, j) = if axis.is_some() && steered {
+                    (foot + rotate(centre + rise - foot, dir, yaw), rotate(up * f64::from(motion_ratio), dir, yaw))
+                } else {
+                    (centre + rise, up * f64::from(motion_ratio))
+                };
+                nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), steer: dir });
             }
         }
         Kinematics { source: Source::Straight, q0, dq, nq, s0, ds, ns, nodes, extrapolated: 0, roll_steer: None }
@@ -640,11 +673,62 @@ mod tests {
 
     #[test]
     fn the_straight_table_is_the_old_vertical_motion() {
-        let k = Kinematics::straight(Vec3::new(2.5, 0.75, 0.3), Vec3::Y, 1.1, (-0.1, 0.1), 0.07, 0.08, true);
+        let k = Kinematics::straight(Vec3::new(2.5, 0.75, 0.3), Vec3::Y, 1.1, (-0.1, 0.1), 0.07, 0.08, true, None);
         let p = k.at(0.05, 0.0);
         assert!((p.centre - Vec3::new(2.5, 0.75, 0.3 + 0.055)).length() < 1e-6);
         assert!((p.j - Vec3::new(0.0, 0.0, 1.1)).length() < 1e-6);
         assert!((k.steer_gain() - 1.0 / 0.08).abs() < 0.05, "{}", k.steer_gain());
+    }
+
+    /// A left front straight table on a published steering axis: caster 6 deg, kingpin 12 deg, scrub 10 mm.
+    fn published_axis() -> (Kinematics, SteerAxis) {
+        let axis = SteerAxis { caster: 6f64.to_radians(), kingpin: 12f64.to_radians(), scrub: 0.010 };
+        let k =
+            Kinematics::straight(Vec3::new(2.5, 0.75, 0.3), Vec3::Y, 1.1, (-0.1, 0.1), 0.07, 0.08, true, Some(axis));
+        (k, axis)
+    }
+
+    #[test]
+    fn a_published_steering_axis_leans_back_and_in_at_the_top() {
+        let (k, a) = published_axis();
+        let d = k.at(0.0, 0.0).steer_axis;
+        // Caster is the lean back in side view, kingpin inclination the lean in (toward -y on a left wheel) in front view.
+        assert!(((-f64::from(d.x)).atan2(f64::from(d.z)) - a.caster).abs() < 1e-6, "{d}");
+        assert!(((-f64::from(d.y)).atan2(f64::from(d.z)) - a.kingpin).abs() < 1e-6, "{d}");
+        // The rest pose is the stated one.
+        assert!((k.at(0.0, 0.0).centre - Vec3::new(2.5, 0.75, 0.3)).length() < 1e-6);
+    }
+
+    #[test]
+    fn the_wheel_turns_about_the_axis_with_the_trail_and_scrub_the_figures_state() {
+        let (k, a) = published_axis();
+        // The axis meets the ground a trail R tan(caster) ahead of the patch and a scrub radius inboard of it (R the
+        // centre's height); the centre keeps its distance from that line and its height along it as the rack moves.
+        let foot = DVec3::new(2.5 + 0.3 * a.caster.tan(), 0.75 - 0.010, 0.0);
+        let rest = k.at(0.0, 0.0);
+        let d = rest.steer_axis.as_dvec3();
+        let (rest_c, rest_along) = (rest.centre.as_dvec3() - foot, (rest.centre.as_dvec3() - foot).dot(d));
+        // (At the table's rack nodes, 1.05 x 0.07 / 8 m apart: between them the table is linear.)
+        for rack in [-5.0f32, 3.0, 7.0].map(|n| n * 1.05 * 0.07 / 8.0) {
+            let p = k.at(0.0, rack);
+            let c = p.centre.as_dvec3() - foot;
+            assert!(((c.dot(d)) - rest_along).abs() < 1e-5, "{rack}");
+            assert!(((c - d * c.dot(d)).length() - (rest_c - d * rest_along).length()).abs() < 1e-5, "{rack}");
+        }
+        // A rightward rack steers a left wheel to the right, whose centre then moves toward the patch's inside.
+        assert!(k.at(0.0, 0.05).spin_axis.x > 0.0);
+    }
+
+    #[test]
+    fn positive_caster_gives_the_outside_wheel_negative_camber_with_steer() {
+        let (k, _) = published_axis();
+        // The left wheel steered right is the outer one; its spin axis rises (the top leans further in).
+        let (rest, outer, inner) = (k.at(0.0, 0.0), k.at(0.0, 0.05), k.at(0.0, -0.05));
+        assert!(outer.spin_axis.z > rest.spin_axis.z, "{outer:?}");
+        assert!(inner.spin_axis.z < rest.spin_axis.z, "{inner:?}");
+        // Without the axis the vertical turn leaves the camber alone.
+        let plain = Kinematics::straight(Vec3::new(2.5, 0.75, 0.3), Vec3::Y, 1.1, (-0.1, 0.1), 0.07, 0.08, true, None);
+        assert!(plain.at(0.0, 0.05).spin_axis.z.abs() < 1e-7);
     }
 
     #[test]
