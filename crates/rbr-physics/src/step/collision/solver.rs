@@ -12,6 +12,7 @@ use crate::rigid_body::impulse::ImpulseArgs;
 use crate::store::Raw;
 
 use super::{on_collision, Callees};
+use crate::collision::store::CollisionStore;
 use crate::step::Host;
 
 /// `E37EvOps::Query4390` on the event with its two rows and the slip gate, as the binding runs it: the two floats
@@ -334,11 +335,11 @@ pub(crate) fn relative_velocity_at(host: &dyn Host, mem: &mut Mem, esp: u32, eve
 }
 
 /// `E33MakeEvent` with its nine words. Eax is the event, or 0.
-pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, words: [u32; 9]) -> u32 {
+pub(crate) fn make_event_at(host: &dyn Host, mem: &mut Mem, esp: u32, args: event::MakeEventArgs) -> u32 {
     let mut calls = MakeEventCalls { host, mem: mem.clone(), s: layout::make_event_frame(esp) };
     // The payload's last word (the event's data[15]) is not written: `crate::step::RESIDUE`.
     let tail = crate::step::RESIDUE;
-    on_collision(host, mem, |s| layout::make_event_at(&mut calls, s, words, tail))
+    on_collision(host, mem, |s| layout::make_event_at(&mut calls, s, args, tail))
 }
 
 /// E33MakeEvent's calls, at the original's stack pointers below its frame `s`: the bodies' slot 0x118 (4 below),
@@ -365,16 +366,16 @@ impl event::MakeEventHost<CollisionView<'_>> for MakeEventCalls<'_> {
         event: u32,
         kind: u32,
         body_a: u32,
-        aux_a: u32,
-        aux_b: u32,
+        points: [Vec4; 2],
         data: &[u32; 16],
     ) -> u32 {
         let payload = layout::make_event_payload(self.s);
         layout::store_payload(mem.mem_mut(), payload, data);
-        let args = [kind, body_a, aux_a, aux_b, payload, 0];
         self.host.ran_direct();
         let esp = self.host.call_esp(self.s - 0x1c);
-        init_full_at(self.host, mem.mem_mut(), esp, event, args)
+        on_collision(self.host, mem.mem_mut(), |s| {
+            layout::init_full(&mut Callees(self.host), s, event, [kind, body_a, payload, 0], points, esp)
+        })
     }
 }
 
@@ -396,5 +397,9 @@ impl event::AllocEventHost for AllocAt<'_> {
 
 /// `CCollisionEvent::InitFull` on `event` with `(kind, body, point_a, point_b, payload, tag)`. Eax is the event.
 pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
-    on_collision(host, mem, |s| layout::init_full(&mut Callees(host), s, event, args, esp))
+    let [kind, body, point_a, point_b, payload, tag] = args;
+    on_collision(host, mem, |s| {
+        let points = [point_a, point_b].map(|at| s.vec4(at));
+        layout::init_full(&mut Callees(host), s, event, [kind, body, payload, tag], points, esp)
+    })
 }

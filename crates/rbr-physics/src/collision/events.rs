@@ -155,7 +155,8 @@ pub fn init_full<S: CollisionStore>(
     host: &mut impl EventBodyHost,
     store: &mut S,
     event: u32,
-    [kind, body, point_a, point_b, payload, tag]: [u32; 6],
+    [kind, body, payload, tag]: [u32; 4],
+    [point_a, point_b]: [Vec4; 2],
     sp: u32,
 ) -> u32 {
     let call_sp = layout::init_event_sp(sp);
@@ -164,11 +165,11 @@ pub fn init_full<S: CollisionStore>(
     let (compose_out, walk_out) = store.event_contact_outputs(event);
     let body = store.event_body(event);
     let frame = host.transform(call_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-    let composed = host.compose(call_sp, frame, store.vec4(point_a), event, compose_out);
+    let composed = host.compose(call_sp, frame, point_a, event, compose_out);
     store.store_vec4(compose_out, composed);
     let body = store.event_body(event);
     let frame = host.transform(call_sp, store.vtable_slot(body, TRANSFORM_SLOT), body);
-    let walked = host.pair_walk(call_sp, frame, store.vec4(point_b), event, walk_out);
+    let walked = host.pair_walk(call_sp, frame, point_b, event, walk_out);
     store.store_vec4(walk_out, walked);
     store.count_event();
     event
@@ -189,17 +190,17 @@ pub fn alloc_event<S: CollisionStore>(store: &mut S, size: u32, host: &mut impl 
     event
 }
 
-/// The nine argument words the event builder accepts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The nine argument words the event builder accepts, the four vectors they point at as values.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MakeEventArgs {
     pub kind: u32,
-    pub vector_a: u32,
+    pub vector_a: Vec4,
     pub p3: u32,
     pub body_a: u32,
     pub body_b: u32,
-    pub aux_a: u32,
-    pub aux_b: u32,
-    pub vector_b: u32,
+    pub aux_a: Vec4,
+    pub aux_b: Vec4,
+    pub vector_b: Vec4,
     pub z2: u32,
 }
 
@@ -213,8 +214,7 @@ pub trait MakeEventHost<S = Mem> {
         event: u32,
         kind: u32,
         body_a: u32,
-        aux_a: u32,
-        aux_b: u32,
+        points: [Vec4; 2],
         data: &[u32; 16],
     ) -> u32;
 }
@@ -245,9 +245,17 @@ pub fn payload<S: CollisionStore>(
         data[9] = tag;
     }
 
-    for lane in 0..4 {
-        data[lane] = store.u32(args.vector_a + lane as u32 * 4);
-        data[lane + 4] = store.u32(args.vector_b + lane as u32 * 4);
+    for (lane, (a, b)) in [
+        (args.vector_a.x, args.vector_b.x),
+        (args.vector_a.y, args.vector_b.y),
+        (args.vector_a.z, args.vector_b.z),
+        (args.vector_a.w, args.vector_b.w),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        data[lane] = a.to_bits();
+        data[lane + 4] = b.to_bits();
     }
     data[13] = args.p3;
     data[14] = args.body_b;
@@ -268,7 +276,7 @@ pub fn make_event<S: CollisionStore>(
         return 0;
     }
 
-    let event = host.init_full(store, event, args.kind, args.body_a, args.aux_a, args.aux_b, &data);
+    let event = host.init_full(store, event, args.kind, args.body_a, [args.aux_a, args.aux_b], &data);
     if event != 0 {
         let grid_a = host.body_grid(store, args.body_a);
         if grid_a != 0 {
@@ -284,10 +292,8 @@ pub fn make_event<S: CollisionStore>(
 pub fn make_event_at<S: CollisionStore>(
     host: &mut impl MakeEventHost<S>,
     store: &mut S,
-    words: [u32; 9],
+    args: MakeEventArgs,
     stack_tail: u32,
 ) -> u32 {
-    let [kind, vector_a, p3, body_a, body_b, aux_a, aux_b, vector_b, z2] = words;
-    let args = MakeEventArgs { kind, vector_a, p3, body_a, body_b, aux_a, aux_b, vector_b, z2 };
     make_event(store, args, stack_tail, host)
 }

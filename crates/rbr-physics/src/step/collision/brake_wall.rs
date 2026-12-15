@@ -80,10 +80,10 @@ impl WallSegmentHost for WallSlotE8<'_> {
     }
 }
 
-/// `CBrakeWall::VfF0` on the wall with its eight pointers.
-pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, args: [u32; 8]) -> u32 {
+/// `CBrakeWall::VfF0` on the wall with its two descriptors: the hit and the normal.
+pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, descs: [u32; 2]) -> Option<[Vec4; 2]> {
     let mut calls = WallSlotE8 { mem: mem.clone(), host, esp: host.call_esp(0) };
-    layout::brake_wall_contact(&mut calls, mem, wall, args)
+    layout::brake_wall_contact(&mut calls, wall, descs[0], descs[1])
 }
 
 /// The fetches of `CBrakeWall::VfE8`, holding its entry esp: each end at the original's stack pointer, into the

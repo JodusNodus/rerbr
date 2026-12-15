@@ -281,13 +281,12 @@ fn carried(
 /// `E33Mat34::FetchX` (thiscall on `matrix`, `(out, arg)`) done here when its walk is of a node and itself, as
 /// the probes' identity walks are: none of the call's words or its walk's is written and the matrix is copied;
 /// returns `out` (eax). `None` when the walk would run.
-pub(crate) fn fetch_x_direct(host: &dyn Host, mem: &mut Mem, matrix: u32, out: u32, arg: u32) -> Option<u32> {
+pub(crate) fn fetch_x_direct(host: &dyn Host, mem: &mut Mem, matrix: u32, arg: u32) -> Option<Vec4> {
     let t = mem.load_transform(matrix);
     if t.node != arg {
         return None;
     }
-    super::walks::copy_vec4(host, mem, out, t.matrix);
-    Some(out)
+    Some(load_row(host, mem, t.matrix))
 }
 
 /// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`

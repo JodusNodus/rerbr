@@ -25,8 +25,7 @@ impl CollideHost for CollideCalls<'_> {
     fn gate_boxes(&mut self, body: u32) -> (Vec4, Vec4) {
         // The gate boxes at `+0xc0` and `+0xb0` (the port's `GATE_A` and `GATE_B`), through the kind dispatch.
         let (a, b) = (self.s + 0xc0, self.s + 0xb0);
-        crate::step::entities::dispatch::entity_box(self.host, &mut self.mem, body, self.s - 0xc, a, b);
-        (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))
+        crate::step::entities::dispatch::entity_box(self.host, &mut self.mem, body, self.s - 0xc, a, b)
     }
 
     fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {

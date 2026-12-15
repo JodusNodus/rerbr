@@ -193,14 +193,15 @@ impl ClearGridHost for BodyCallees<'_> {
 }
 
 impl CornerHost for BodyCallees<'_> {
-    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> u32 {
+    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> Vec4 {
+        let mut done = Vec4::default();
         self.0
             .with_image(&mut |mem| {
-                let done = crate::step::entities::fetch_x(self.0, mem, matrix, worker, out);
-                crate::step::entities::store_row(self.0, mem, out, done);
-                Some(out)
+                done = crate::step::entities::fetch_x(self.0, mem, matrix, worker, out);
+                Some(0)
             })
-            .expect("FetchX requires runner image")
+            .expect("FetchX requires runner image");
+        done
     }
 }
 
@@ -240,11 +241,9 @@ pub(crate) fn body_vf_cc_direct(
     }
     let scratch = sp - 0x800;
     let mut calls = DirectVfCcCalls { mem: mem.clone(), host, direct: true };
-    let flag = super::on_collision(host, mem, |s| layout::aabb_pretest(&mut calls, s, body, first, second, scratch));
-    *last = calls.direct.then(|| VfCcCorners {
-        key: (sp, first, second, host.entered()),
-        corners: [Vec4::load(mem, scratch), Vec4::load(mem, scratch + 16)],
-    });
+    let (flag, corners) =
+        super::on_collision(host, mem, |s| layout::aabb_pretest(&mut calls, s, body, first, second, scratch));
+    *last = calls.direct.then(|| VfCcCorners { key: (sp, first, second, host.entered()), corners });
     Some(flag)
 }
 
@@ -264,16 +263,11 @@ struct DirectVfCcCalls<'a> {
 }
 
 impl CornerHost for DirectVfCcCalls<'_> {
-    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> u32 {
-        match crate::step::entities::fetch_x_direct(self.host, &mut self.mem, matrix, out, worker) {
-            Some(eax) => eax,
-            None => {
-                self.direct = false;
-                let done = crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, worker, out);
-                crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-                out
-            }
-        }
+    fn fetch_x(&mut self, matrix: u32, out: u32, worker: u32) -> Vec4 {
+        crate::step::entities::fetch_x_direct(self.host, &mut self.mem, matrix, worker).unwrap_or_else(|| {
+            self.direct = false;
+            crate::step::entities::fetch_x(self.host, &mut self.mem, matrix, worker, out)
+        })
     }
 }
 
@@ -327,17 +321,13 @@ pub(crate) fn notify_filtered_at(host: &dyn Host, mem: &mut Mem, esp: u32, head:
     links::notify_filtered(mem, head, visitor, &mut calls);
 }
 
-/// `CBody::Vf11C` on `body` with `(lo, hi)` entered at `sp`, run here, its two copies too, none of
-/// the calls' words written; false (nothing done) without a given `sp`.
-pub(crate) fn body_box_direct(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32, lo: u32, hi: u32) -> bool {
+/// `CBody::Vf11C` on `body` entered at `sp`, run here, its two copies too, none of the calls' words written: the
+/// two corners; `None` (nothing done) without a given `sp`.
+pub(crate) fn body_box_direct(host: &dyn Host, mem: &mut Mem, sp: u32, body: u32) -> Option<(Vec4, Vec4)> {
     if sp == 0 {
-        return false;
+        return None;
     }
     let (lower, upper) = Body::new(body).bounds_at();
-    crate::step::rigid_body::with_solids(host, mem, |s| {
-        for (to, from) in [(lo, lower), (hi, upper)] {
-            layout::vec4_copy_from(s, to, from);
-        }
-    });
-    true
+    use crate::rigid_body::store::RigidStore;
+    Some(crate::step::rigid_body::with_solids(host, mem, |s| (s.row(lower), s.row(upper))))
 }

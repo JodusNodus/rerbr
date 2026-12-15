@@ -204,15 +204,10 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
         hit
     }
 
-    /// The pushes are `dt`, the word at +0x10, the word at +0x14 and the buffer, so the callee reads `f` and `p` as the
-    /// port takes them from the buffer. The callee may rewrite the buffer, so the bytes are read back into the hit.
+    /// The pushes are `dt`, the word at +0x10, the word at +0x14 and the buffer; the callee reads the normal and
+    /// writes nothing of it.
     fn impulse(&mut self, _mem: &mut S, car: u32, out: &mut WallHit, f: f32, _p: u32, dt: f32) {
-        let at = self.scratch + BUF;
-        self.put_bytes(at, &out.to_bytes());
-        crate::step::rigid_body::clamp_velocity_along_at(self.host, &mut self.mem, car, at, f, dt);
-        let mut bytes = [0u8; 28];
-        self.get_bytes(at, &mut bytes);
-        *out = WallHit::from_bytes(&bytes);
+        crate::step::rigid_body::clamp_velocity_along_at(self.host, &mut self.mem, car, out.normal, f, dt);
     }
 
     fn emit_brake_wall(&mut self, _mem: &mut S, out: &WallHit) {
