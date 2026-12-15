@@ -3,7 +3,7 @@
 //! the grid edge, the drive line sample (`Split17C`), the vote probe, the countdown, the respawn pose (`Slot97`) and the
 //! respawn.
 
-use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4, WORLD};
+use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
 use super::car_parts::FLOW_OBJECT;
 use super::construct::SIGNALS;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};

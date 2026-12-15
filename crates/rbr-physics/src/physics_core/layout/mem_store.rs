@@ -2,7 +2,7 @@
 //! globals' typed words, `Mem`'s per call or `CoreView`'s held), with the offsets of the rest: the pointers, the body
 //! list's nodes, the collision events, the passenger and the mounted body, on the image.
 
-use super::globals::{physics, physics_global, SIGNAL_MANAGER};
+use super::globals::{physics_global, SIGNAL_MANAGER};
 use super::mounted_body::Mounted;
 use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG, PHYSICS_FLAGS_AT};
 use super::typed::{slot, CoreFields};

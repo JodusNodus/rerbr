@@ -471,7 +471,8 @@ impl<S: CarFields> CarStore for S {
     /// word at +0x38. The keeper is the world's pointer at +0x24.
     fn drag_pre_step_gate(&self) -> bool {
         let world = self.world_addr();
-        let keeper_word = self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+        let keeper_word =
+            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
         (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x4000 != 0
     }
 

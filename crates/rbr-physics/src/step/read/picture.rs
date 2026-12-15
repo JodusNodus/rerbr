@@ -137,9 +137,8 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     runner.with_held(|held| {
         std::array::from_fn(|zone| {
             let at = handler + rbr_recording::damage::HANDLER_ZONES + 4 * zone as u32;
-            let word = held
-                .and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at)))
-                .unwrap_or_else(|| mem.u32(at));
+            let word =
+                held.and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at))).unwrap_or_else(|| mem.u32(at));
             f32::from_bits(word)
         })
     })

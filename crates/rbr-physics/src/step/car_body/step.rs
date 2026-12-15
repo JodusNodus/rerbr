@@ -150,7 +150,6 @@ const BUF: u32 = 0x80;
 
 /// The globals and callees `Vf6cx` takes from the original (its asm's pushes are the host call's words, in order).
 const RAYCAST_MANAGER: u32 = 0x7C63C8;
-const TIMEKEEPER: u32 = 0x40;
 
 impl Car<'_> {
     /// Writes the bytes at `at`.

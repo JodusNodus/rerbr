@@ -55,12 +55,13 @@ pub use damage_ctor::{
     init_damage_ops_tables, DamageOpsCalls, ResetPorts, DAMAGE_HOST_SIZE, DAMAGE_OPS_SIZE,
 };
 pub use damage_handler::{
-    DamageHandlerOwn, always_zero, apply_functors, apply_impact, bend_top_mount, break_hinged_body, break_hinged_lock,
+    always_zero, apply_functors, apply_impact, bend_top_mount, break_hinged_body, break_hinged_lock,
     break_lamps_kind_1, break_lamps_kind_2, break_lamps_kind_3, break_lamps_kind_4, break_lamps_kind_5,
     break_lamps_kind_6, cap_clutch, chip_windshield, crack_windshield, damage_radiator, damage_rand,
     drain_oil_pressure, engine_gate, fail_brake_circuit, fail_differential, fail_driveshaft, fail_hydraulics,
     fail_starter, fail_water_pump, grow_cooling_wear, impact_scale, leak_oil_cooler, ring_store, second_zero,
-    set_body_state, wear_gearbox, zone_scaled, DamageHitCalls, Impact, ImpactCalls, DAMAGE_PAYLOAD_WORDS,
+    set_body_state, wear_gearbox, zone_scaled, DamageHandlerOwn, DamageHitCalls, Impact, ImpactCalls,
+    DAMAGE_PAYLOAD_WORDS,
 };
 pub use lamps::lamp_words;
 pub use offsets::{

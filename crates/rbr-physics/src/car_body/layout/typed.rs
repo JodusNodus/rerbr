@@ -389,7 +389,8 @@ impl CarOwn {
     /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
     /// retired after boot, synced at `from_boot`.
     fn boot_synced(name: &str) -> bool {
-        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key" | "damage_handler")
+        name.ends_with("_dirty")
+            || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key" | "damage_handler")
     }
 
     /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).
@@ -794,10 +795,7 @@ mod tests {
             assert!(cell_value_slot(at + 0xc).is_some(), "{at:#x}");
         }
         // The pointers, the solid's words, the cells' headers and the parts are not owned.
-        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690]
-            .into_iter()
-            .chain([DIR_BACK])
-        {
+        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690].into_iter().chain([DIR_BACK]) {
             assert!(CarState::field_at(at).is_none(), "{at:#x}");
         }
     }

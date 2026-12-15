@@ -2,11 +2,11 @@
 //! damage functors (`Dmg*`).
 
 use crate::car_body::damage::{self, DamageTuning};
-use crate::car_body::layout::{DAMAGE_HANDLER, DAMAGE_OPS_SIZE};
-use crate::mem::Mem;
 use crate::car_body::damage_functors::{self as functors, Event};
+use crate::car_body::layout::{DAMAGE_HANDLER, DAMAGE_OPS_SIZE};
 use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
+use crate::mem::Mem;
 
 /// The car's damage handler object (`E36DamageOps`, [`DAMAGE_OPS_SIZE`] bytes: the functor tables, the
 /// 64 zones and their floats, the seed and the hit block) in typed storage, lifted from the boot image
