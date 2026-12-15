@@ -55,6 +55,15 @@ crate::object! {
         misfire @ 0x10: [f32; 3],
         radiator @ 0x1c: [f32; 2],
         coolant @ 0x24: [f32; 2],
+        /// The speed copy (`Sim8CF0` writes `speed` there) and the engine word it sets beside it.
+        speed_copy @ 0x2c: f32,
+        engine_word_copy @ 0x30: u32,
+        /// The turbo step's words: the turbo speed's copy, the boost pressure scaled by the air's inverse
+        /// pressure, and the excess flow and ratio the blow-off terms leave.
+        turbo_speed_copy @ 0x34: f32,
+        boost_scaled @ 0x38: f32,
+        excess_flow @ 0x44: f32,
+        excess_ratio @ 0x48: f32,
         turbo_speed @ 0x5c: f32,
         boost @ 0x60: [f32; 4],
         band @ 0x70: [f32; 4],
@@ -597,7 +606,7 @@ mod tests {
         for off in [0x4, 0x8, 0x44, 0x48] {
             assert!(EngineObj::field_at(off).is_none(), "engine {off:#x}");
         }
-        for off in (0x2c..0x5c).step_by(4).chain([0xc, 0x274, 0x278]) {
+        for off in (0x3c..0x44).step_by(4).chain((0x4c..0x5c).step_by(4)).chain([0xc, 0x274, 0x278]) {
             assert!(EngineStateObj::field_at(off).is_none(), "state {off:#x}");
         }
     }
@@ -610,6 +619,19 @@ mod tests {
         mem.map(STATE, &bytes(0x280, 2));
         mem.set_u32(ENGINE + ENGINE_STATE_PTR, STATE);
         mem
+    }
+
+    #[test]
+    fn view_writes_the_held_state_word() {
+        let mut mem = image(0);
+        let engine = CarEngine {
+            image: EngineImage::of(&mem, ENGINE),
+            typed: RefCell::new(EngineImage::of(&mem, ENGINE).lift(&mem)),
+        };
+        let before = mem.u32(STATE + 0x184);
+        engine.view(&mut mem).set_f32(STATE + 0x184, 3.5);
+        assert_eq!(engine.typed.borrow().state.signed_rate, 3.5);
+        assert_eq!(mem.u32(STATE + 0x184), before, "the image word is not written");
     }
 
     #[test]

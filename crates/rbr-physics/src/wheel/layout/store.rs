@@ -23,6 +23,24 @@ use crate::wheel::refresh::SuspensionDef;
 pub trait WheelStore: Raw {
     /// The field `slot` of the state of the wheel at `this`.
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T;
+
+    /// Word `index` of the blend ops block at `ops` (the tyre's `this + BLEND_OPS`): the held wheel's
+    /// word where held, else the image's.
+    fn blend_ops_word(&self, ops: u32, index: u32) -> u32 {
+        self.u32(ops + 4 * index)
+    }
+
+    /// Stores word `index` of the blend ops block at `ops`: the held wheel's word where held, else the image's.
+    fn set_blend_ops_word(&mut self, ops: u32, index: u32, value: u32) {
+        self.set_u32(ops + 4 * index, value);
+    }
+
+    /// The game's debug flags for the tyre step: bit 0x20 of the physics definition's flags word
+    /// (`g_1659b70 -> +0x24 -> +0x160e0`), through the image; a typed store reads its held copy.
+    fn debug_flags(&self) -> bool {
+        let physics = self.u32(crate::physics_core::layout::PHYSICS_GLOBAL);
+        self.u32(self.u32(physics + 0x24) + 0x160E0) & 0x20 != 0
+    }
     /// Stores the field `slot` of the state of the wheel at `this`.
     fn set<T: Value>(&mut self, this: u32, slot: Slot<T>, value: T);
 

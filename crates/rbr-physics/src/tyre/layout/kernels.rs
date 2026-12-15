@@ -109,11 +109,6 @@ pub fn read_table(mem: &Mem, at: u32, len: usize) -> Table {
     }
 }
 
-/// Loads the copied words of the material block at `at`.
-pub fn load_material(mem: &Mem, at: u32) -> Material {
-    std::array::from_fn(|i| mem.u32(at + 4 * WORDS[i]))
-}
-
 /// `CTyreMatData::CopyFrom` (0x535040)'s store: the copied words into the block at `at`; the other words are left as
 /// they are.
 pub fn store_material(mem: &mut Mem, at: u32, material: &Material) {
@@ -126,14 +121,6 @@ pub fn store_material(mem: &mut Mem, at: u32, material: &Material) {
 /// and writes. A pointer: the image's.
 pub fn store_wear_table(mem: &mut Mem, this: u32, table: u32) {
     mem.set_u32(this + WEAR_TABLE, table);
-}
-
-/// The game's debug flags for `Step`: the word at `g_1659b70 -> +0x24 -> +0x160e0` (`& 0x20`). When it is set, `Step`
-/// copies its `f` debug_words to `this+0x4c8`. The three words are read here, and the test maps them as node windows.
-pub fn load_step_flag(mem: &Mem) -> bool {
-    let physics = mem.u32(0x0165_9B70);
-    let def = mem.u32(physics + 0x24);
-    mem.u32(def + 0x160E0) & 0x20 != 0
 }
 
 /// Stores the output block at `out`.

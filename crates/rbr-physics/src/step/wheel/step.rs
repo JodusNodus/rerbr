@@ -663,7 +663,8 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
     let heat = ngp.surface_heat.expect("NGP's tyre step before NGP made its settings");
     let step = |mem: &mut Mem, scale: Option<f32>| {
         // Reload material after `ngp_step_typed` applied NGP's speed factor to the patch's three loads.
-        let args = StepArgs { material: tyre_layout::load_material(mem, patch), ..*args };
+        let ops = typed.car.wheels.read(patch - BLEND_OPS, wheel_slot::blend_ops).expect("the held tyre's blend ops");
+        let args = StepArgs { material: std::array::from_fn(|i| ops[tyre_layout::WORDS[i] as usize]), ..*args };
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {

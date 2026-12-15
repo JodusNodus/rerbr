@@ -156,6 +156,9 @@ pub struct Defs {
     pub engine: Option<Held<EngineDefinition>>,
     /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
     pub ngp: Option<CarTuning>,
+    /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
+    /// after the boot that builds the definition; the tyre step copies its debug words when bit 0x20 is set.
+    pub debug_flags: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -189,6 +192,12 @@ impl Defs {
             add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
         }
         blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
+        // Through the physics global where the image has it (a synthetic image may not map it).
+        let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
+        defs.debug_flags = image_word(crate::physics_core::layout::PHYSICS_GLOBAL)
+            .and_then(|physics| image_word(physics + 0x24))
+            .and_then(|def| image_word(def + 0x160E0))
+            .unwrap_or(0);
         // After the car's and wheels' blocks: a car's or wheel's solid definition is its own block's start.
         for at in bodies {
             blocks.add(

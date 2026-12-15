@@ -1,8 +1,8 @@
 //! `E51Wheel::M3DD30` (0x53dd30), the wheel step: the ground contact, the strut's spring and the slip.
 
 use super::fields::{
-    BLEND_OPS, DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT,
-    DEF_FLAGS, DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
+    DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT, DEF_FLAGS,
+    DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
     DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, MATRIX_ROW_1, MATRIX_ROW_2, STRUT, STRUT_INNER_BUMP_POS,
     STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK, WORLD_DEF,
 };
@@ -257,14 +257,15 @@ fn ground_contact<S: WheelStore>(
     } else {
         hub_vel
     };
+    let blend_ops = mem.get(this, slot::blend_ops);
     let args = StepArgs {
         spin: mem.get(this, slot::spin_rate),
         dt,
         hub_height: mem.get(this, slot::speed_scale),
         slip_area_scale: mem.get(this, slot::sweep_residue),
-        material: crate::tyre::layout::load_material(mem.mem(), this + BLEND_OPS),
+        material: std::array::from_fn(|i| blend_ops[crate::tyre::layout::WORDS[i] as usize]),
         debug_words: mem.get(this, slot::last_tags),
-        copy_debug_words: crate::tyre::layout::load_step_flag(mem.mem()),
+        copy_debug_words: mem.debug_flags(),
         normal: probe.normal,
         axle: mem.get(this, slot::world_axle),
         velocity,
