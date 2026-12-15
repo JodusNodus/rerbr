@@ -156,9 +156,12 @@ impl layout::DamageHitCalls for DamageHit<'_> {
     }
 
     fn copy_vec4<S: CarStore>(&mut self, mem: &mut S, dst: u32, value: Vec4) {
-        // `E01Vec4::CopyFrom`, counted as its run: the value is the source's row.
+        // `E01Vec4::CopyFrom`, counted as its run: the value is the source's row. Word by word through the
+        // store, so the handler's typed home takes them (`Vec4::store` writes the raw image).
         self.host.ran_direct();
-        value.store(mem, dst);
+        for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
+            mem.set_f32(dst + 4 * k as u32, lane);
+        }
     }
 
     fn emit_damage(&mut self, words: [u32; layout::DAMAGE_PAYLOAD_WORDS]) {
