@@ -40,6 +40,9 @@ pub(super) struct GpuMesh {
     /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
+    /// For an instanced mesh, the centre and half extents of its own placements ([`crate::stage::placed::Group::cull`]),
+    /// inside `bounds`, by which the views cull it; `bounds` still bands it.
+    pub(super) cull_bounds: Option<(Vec3, Vec3)>,
     /// Casts into the sun's near cascades ([`Mesh::sun_cascades`]); the far layer, the lamps' and the bakes take it
     /// either way.
     pub(super) sun_cascades: bool,

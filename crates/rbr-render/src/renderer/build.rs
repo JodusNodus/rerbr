@@ -437,6 +437,7 @@ impl Renderer {
                         car: false,
                         sky_dome: false,
                         backdrop_bounds: None,
+                        cull_bounds: None,
                         sun_cascades: true,
                         instances: None,
                         shade,
@@ -507,6 +508,7 @@ impl Renderer {
                 backdrop_bounds: mesh_bounds(&mesh.vertices)
                     .filter(|_| backdrop && mesh.bounds.is_none())
                     .map(|b| (b.center, b.half_extent)),
+                cull_bounds: None,
                 sun_cascades: mesh.sun_cascades,
                 instances: None,
                 shade,
