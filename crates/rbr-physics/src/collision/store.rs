@@ -317,18 +317,6 @@ pub trait CollisionStore: Raw {
     fn grid_edge(&self, grid: u32, index: u32) -> u32 {
         CollisionStore::grid_edge(self.mem(), grid, index)
     }
-    /// The addresses of the grid's box corners, low and high.
-    fn grid_corners(&self, grid: u32) -> (u32, u32) {
-        CollisionStore::grid_corners(self.mem(), grid)
-    }
-    /// The address of the grid's centre.
-    fn grid_centre(&self, grid: u32) -> u32 {
-        CollisionStore::grid_centre(self.mem(), grid)
-    }
-    /// The six bytes of the grid's edge record `index`: the two vertices and the sample indices.
-    fn grid_pair(&self, grid: u32, index: u32) -> [u8; 6] {
-        ColGrid::new(grid).pair(self, index as usize)
-    }
     /// The body's grid flag bytes, read and cleared.
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
         CollisionStore::take_body_grid_flags(self.mem_mut(), body)
@@ -559,23 +547,6 @@ pub trait CollisionStore: Raw {
     fn store_grid_sample_bytes(&mut self, grid: u32, bytes: [u8; 2]) {
         self.set_u8(grid + 0x688, bytes[0]);
         self.set_u8(grid + 0x689, bytes[1]);
-    }
-    /// The vertex in slot `slot` of the grid's vertex table.
-    fn grid_vertex(&self, grid: u32, slot: u8) -> Vec3 {
-        let at = grid + (u32::from(slot) + 4) * 0x10;
-        Vec3 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8) }
-    }
-    /// The two vertex slots of edge-pair row `index`.
-    fn grid_pair_row(&self, grid: u32, index: u32) -> [u8; 2] {
-        let row = grid + index.wrapping_mul(6);
-        [self.u8(row + 0x484), self.u8(row + 0x485)]
-    }
-    fn grid_sample_slot(&self, grid: u32, slot: u8) -> u8 {
-        self.u8(grid + 0x690 + u32::from(slot))
-    }
-    fn grid_sample_pair(&self, grid: u32, sample: u8) -> [u8; 2] {
-        let at = self.u32(grid + 0x400) + 2 * u32::from(sample);
-        [self.u8(at), self.u8(at + 1)]
     }
     /// Makes `grid` a copy of `src`.
     fn copy_grid(&mut self, grid: u32, src: u32) {

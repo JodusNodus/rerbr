@@ -411,14 +411,6 @@ impl CollisionStore for Mem {
         ColGrid::new(grid).edge(index)
     }
 
-    fn grid_corners(&self, grid: u32) -> (u32, u32) {
-        (grid, grid + 0x10)
-    }
-
-    fn grid_centre(&self, grid: u32) -> u32 {
-        grid + 0x20
-    }
-
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
         take_grid_flags(self, body)
     }

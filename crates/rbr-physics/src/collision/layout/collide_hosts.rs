@@ -12,10 +12,6 @@ use crate::math::vec::{Vec3, Vec4};
 /// The vectors they take and return are values; the ones the original's callees take by address are staged by the
 /// implementation in VfD0's frame. The slot calls are on the entity's vtable.
 pub trait GridContactHost {
-    /// `E38RaySeeds` (0x4f6550) on a grid in the frame.
-    fn ray_seeds(&mut self, grid: u32);
-    /// `E38RayClear` (0x4f6740) on a grid in the frame.
-    fn ray_clear(&mut self, grid: u32);
     /// `E33Mat34::CollideInit` (0x51bd30), thiscall on the other entity with `(body, 0, list)`: eax. VfD0's
     /// grid walk only; the implementation places it at its `call_sp(4)`.
     fn collide_init(&mut self, other: u32, body: u32, list: u32) -> u32;
@@ -35,16 +31,12 @@ pub trait GridContactHost {
     fn contact_query(&mut self, sp: u32, entity: u32, descs: [ContactEnd; 2]) -> Option<[Vec4; 2]>;
     /// Slot 1 (`Append`), thiscall on the event list with the event.
     fn append(&mut self, list: u32, event: u32);
-    /// `E33Mat34::FetchY` (0x51b780), thiscall on `matrix` with `(out, transform)`.
-    fn fetch_y(&mut self, sp: u32, matrix: u32, out: u32, transform: u32);
     /// `ComposeA` (0x51b4c0), thiscall on `transform` with `(point, other, out)`: the composed row (`out` is its
     /// placement).
     fn compose(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4;
     /// `ComposeB` (0x51b600), thiscall on `transform` with `(point, other, out)`; name ours, by use (the walks pass
     /// normals).
     fn compose_normal(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4;
-    /// `E37GridOps::M6610` (0x4f6610), thiscall on the frame's grid with `(src, a, b)`.
-    fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32);
     /// `E38RaySeeds` (0x4f6550) on a grid of the point/edge walk's frame, which the walk holds as a value.
     fn seeded(&mut self);
     /// `E38RayClear` (0x4f6740) on a grid of the point/edge walk's frame.
@@ -86,9 +78,9 @@ pub trait PairContactHost: GridContactHost {
     /// Slot 0x34 (`Vf34`), thiscall on an entity: its second transform. VfDC's pair walk only; the
     /// implementation places it at its `call_sp(1)`.
     fn second_transform(&mut self, entity: u32) -> u32;
-    /// `E37GridOps::EdgePair` (0x4f8560), thiscall on the frame's grid with the two edges' ends: `t` (always written)
-    /// and, on a hit, the hit and the normal.
-    fn edge_pair(&mut self, grid: u32, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>);
+    /// `E37GridOps::EdgePair` (0x4f8560), thiscall on the walk's copied grid with the two edges' ends: `t` (always
+    /// written) and, on a hit, the hit and the normal (the hit bytes go to the grid).
+    fn edge_pair(&mut self, grid: &mut GridCopy, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>);
     /// `E33MakeEvent` (0x4e0d00), cdecl `(1, hit, t, body, other, at, &g_8ef7e0, normal, 0)`: the event. `t` is the
     /// word EdgePair left; the vectors are staged in the frame.
     #[allow(clippy::too_many_arguments)]

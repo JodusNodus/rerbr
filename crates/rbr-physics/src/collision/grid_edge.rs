@@ -3,7 +3,7 @@
 //! `CollisionStore`.
 
 use super::cells;
-use super::edge_pair::{self as pair, PairGrid};
+use super::edge_pair as pair;
 use super::face_sweep::{self, Bounds, Face, FaceGrid};
 use super::grid_copy::{CopyReads, GridCopy};
 use super::layout::grid_hosts::GridOpsHost;
@@ -54,36 +54,6 @@ impl<S: CollisionStore> FaceGrid for GridReads<'_, S> {
     }
 
     fn sample_bytes(&mut self, first: i32, second: i32) -> [u8; 2] {
-        self.store.grid_sample_bytes(self.grid, first, second)
-    }
-}
-
-impl<S: CollisionStore> PairGrid for GridReads<'_, S> {
-    fn row_count(&self) -> u32 {
-        u32::from(self.store.grid_pair_count(self.grid))
-    }
-
-    fn row(&self, index: u32) -> [u8; 2] {
-        self.store.grid_pair_row(self.grid, index)
-    }
-
-    fn vertex(&self, slot: u8) -> Vec3 {
-        self.store.grid_vertex(self.grid, slot)
-    }
-
-    fn sample_slot(&self, slot: u8) -> u8 {
-        self.store.grid_sample_slot(self.grid, slot)
-    }
-
-    fn sample_pair(&self, sample: u8) -> [u8; 2] {
-        self.store.grid_sample_pair(self.grid, sample)
-    }
-
-    fn sample_dimensions(&self) -> Option<(u16, u16)> {
-        self.store.grid_sample_dimensions(self.grid)
-    }
-
-    fn sample_bytes(&self, first: i32, second: i32) -> [u8; 2] {
         self.store.grid_sample_bytes(self.grid, first, second)
     }
 }
@@ -183,15 +153,19 @@ pub fn grid_add_edge<S: CollisionStore>(store: &mut S, this: u32, vec: Vec3) -> 
     moved
 }
 
-/// The edge-pair test of the two edges `[a0, a1, b0, b1]` through the grid's rows. `t` is always given (1.01 when no
-/// row beat it); the hit and normal only on a hit, whose sample bytes are stored into the grid.
-pub fn edge_pair<S: CollisionStore>(store: &mut S, grid: u32, [a0, a1, b0, b1]: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
-    let result = pair::edge_pair(&GridReads { store: &*store, grid }, a0, a1, b0, b1);
+/// The edge-pair test of the two edges `[a0, a1, b0, b1]` through a copied grid's rows: `t` is always given (1.01 when
+/// no row beat it); the hit and normal only on a hit, whose sample bytes are the value's hit bytes.
+pub fn edge_pair_copy<S: CollisionStore + ?Sized>(
+    store: &S,
+    grid: &mut GridCopy,
+    [a0, a1, b0, b1]: [Vec4; 4],
+) -> (f32, Option<[Vec4; 2]>) {
+    let result = pair::edge_pair(&CopyReads { store, grid }, a0, a1, b0, b1);
     let Some(hit) = result.hit else {
         return (result.t, None);
     };
     if let Some(bytes) = hit.samples {
-        store.store_grid_sample_bytes(grid, bytes);
+        grid.hits = bytes;
     }
     (result.t, Some([hit.point, hit.normal]))
 }

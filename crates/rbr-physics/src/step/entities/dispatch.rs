@@ -3,6 +3,7 @@
 //! by address. Each counts as a run (`Host::ran_direct`), as the call did. Which class holds what is from the vtables
 //! (`data/entity-dispatch.md` lists only the receivers the recorded drives called by address).
 
+use crate::collision::grid_copy::ContactEnd;
 use crate::collision::layout as collision;
 use crate::entities::layout::{zero_hook, Body, Kind, World};
 use crate::entities::tree::ChildCall;
@@ -328,50 +329,41 @@ pub fn second_frame_of(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     crate::entities::layout::old_frame_of(entity)
 }
 
-/// Slot 0xe8, the box test: a body's (`CBody::VfE8`); the ground's probe (`CGround::VfE8`); a brake wall's
-/// segment hit (`CBrakeWall::VfE8`); none for a dummy object or a mesh (`CEntity::VfE8`, 0).
-#[allow(clippy::too_many_arguments)]
-pub fn box_test(
+/// Slot 0xe8, the box test on a query's two ends: a body's (`CBody::VfE8`); the ground's probe (`CGround::VfE8`); a
+/// brake wall's segment hit (`CBrakeWall::VfE8`); none for a dummy object or a mesh (`CEntity::VfE8`, 0).
+pub fn ends_test(
     host: &dyn Host,
     mem: &mut Mem,
     this: u32,
     sp: u32,
-    a: u32,
-    b: u32,
-    c: u32,
+    ends: [ContactEnd; 2],
     record: u32,
     last: u32,
 ) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {
-        Kind::Body(_) => crate::step::collision::body_box_test_at(host, mem, this, entry, a, b, record, last),
-        Kind::World(World::Ground) => crate::step::entities::ground_box_test_at(host, mem, this, entry, a, b, record),
-        Kind::World(World::Wall) => crate::step::collision::wall_box_test_at(host, mem, this, [a, b, c, record, last]),
+        Kind::Body(_) => crate::step::collision::body_box_test_at(host, mem, this, entry, ends, record, last),
+        Kind::World(World::Ground) => crate::step::entities::ground_box_test_at(host, mem, this, entry, ends, record),
+        Kind::World(World::Wall) => crate::step::collision::wall_ends_test_at(host, mem, this, ends, record, last),
         Kind::World(World::Dummy) | Kind::World(World::Mesh) => zero_hook(),
     }
 }
 
-/// Slot 0xf4, the edge test on the body's grid (`CBody::VfF4`). Only bodies hold it; the world's entities hold
-/// functions the step has no port of.
-pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 8]) -> u32 {
+/// Slot 0xf4, the edge test on the body's grid (`CBody::VfF4`) with the two ends and six words. Only bodies hold it;
+/// the world's entities hold functions the step has no port of.
+pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, ends: [ContactEnd; 2], rest: [u32; 6]) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {
-        Kind::Body(_) => crate::step::collision::body_edge_test_at(host, mem, this, entry, args),
+        Kind::Body(_) => crate::step::collision::body_edge_test_at(host, mem, this, entry, ends, rest),
         kind => panic!("slot 0xf4 (edge test) on {kind:?} at {this:#x}"),
     }
 }
 
 /// Slot 0xf0, the contact query: a brake wall's segment contact (`CBrakeWall::VfF0`); none for a dummy object or
 /// a mesh (`CEntity::VfF0`, 0). Bodies and the ground hold functions the step has no port of.
-pub fn contact_query(
-    host: &dyn Host,
-    mem: &mut Mem,
-    this: u32,
-    _sp: u32,
-    descs: [crate::collision::grid_copy::ContactEnd; 2],
-) -> Option<[Vec4; 2]> {
+pub fn contact_query(host: &dyn Host, mem: &mut Mem, this: u32, _sp: u32, descs: [ContactEnd; 2]) -> Option<[Vec4; 2]> {
     host.ran_direct();
     match kind_at(host, mem, this) {
         Kind::World(World::Wall) => crate::step::collision::wall_contact_at(host, mem, this, descs),
