@@ -306,7 +306,7 @@ addr,module,rust_item
 0x4fe2d0,collision/mesh.rs,collision::mesh::point_triangle
 0x4fe570,stage/layout/files.rs,stage::layout::files::load_col
 0x4fe810,collision/mesh.rs,collision::mesh::segment_query
-0x4febc0,collision/mesh.rs,collision::mesh::face_query
+0x4febc0,collision/mesh.rs,collision::mesh::face_hit
 0x4ff070,collision/mesh.rs,collision::mesh::segment_test
 0x4ff170,collision/mesh.rs,collision::mesh::seg_test
 0x4ffc60,stage/layout/files.rs,stage::layout::files::load_col
