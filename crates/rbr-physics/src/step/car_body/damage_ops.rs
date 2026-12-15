@@ -2,6 +2,7 @@
 
 use crate::car_body::damage;
 use crate::car_body::layout;
+use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
@@ -69,7 +70,7 @@ enum Functor {
 }
 
 impl Functor {
-    fn run(self, mem: &mut Mem, this: u32, args: [u32; 4]) -> u32 {
+    fn run<S: CarStore>(self, mem: &mut S, this: u32, args: [u32; 4]) -> u32 {
         match self {
             Functor::Radiator => layout::damage_radiator(mem, this, args),
             Functor::GrowCoolingWear => layout::grow_cooling_wear(mem, this, args),
@@ -149,7 +150,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
             Some(Functor::Speech) => ring_store_at(self.host, &mut self.mem, this, args),
             Some(kind) => {
                 self.host.ran_direct();
-                kind.run(&mut self.mem, this, args)
+                super::on_car_in(self.host, &mut self.mem, |m| kind.run(m, this, args))
             }
             None => self.host.call_at(0, function, this, &args).eax,
         }
