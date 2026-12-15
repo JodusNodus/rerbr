@@ -230,7 +230,7 @@ impl Body {
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
             state_owner: w.sort_key_word(this).unwrap_or_else(|| {
-                if std::ptr::eq(s.own_fields(), <crate::entities::layout::Hinged as crate::store::Object>::FIELDS) {
+                if [<crate::entities::layout::Hinged as crate::store::Object>::FIELDS, <crate::physics_core::layout::mounted_body::Mounted as crate::store::Object>::FIELDS].iter().any(|f| std::ptr::eq(s.own_fields(), *f)) {
                     w.word(this + 0x30)
                 } else {
                     w.mem().u32(this + 0x30)
