@@ -136,6 +136,9 @@ scopes switch to 53 bits and restore. Under NGP the race runs at PC=53 (0x27f), 
   `point_mid`/`edge_mid` lane w before a write (`RESIDUE`), `cast_ray`'s start lane w (`RESIDUE`), the picked-contact
   store at `PROBE_MESH_OUT` (deleted), the held dummy's box corners lane w (`RESIDUE`). The three-lane walk rows' lane 3
   (above) stood NaN-filled in the same run.
+  - The wheel probe's eight ray objects (`PROBE_RAY_BLOCKS`, the E46 collect's record slots): their array constructor's
+    seeds and destructor's clears were filled with a NaN, which changed nothing on the five drives; deleted, the
+    eight runs of each stay counted.
   - `E36Collect`'s box input half extents lane 3 is not a candidate: the box test reads x, y, z only.
 
 ## Memory and porting rules
