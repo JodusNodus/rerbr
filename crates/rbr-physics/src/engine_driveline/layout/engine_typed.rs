@@ -332,8 +332,7 @@ pub struct CarEngine {
 impl CarEngine {
     /// The engine constructor's state. `UpdateMrr`'s engine call is a no-op; NGP updates the gas and coolant
     /// terms on these values when it initialises the car. Reads only the state pointer.
-    pub fn new_at_boot(mem: &Mem, car: u32) -> Self {
-        let image = EngineImage::of(mem, crate::car_body::layout::engine_at(car));
+    pub fn new_at_boot(image: EngineImage) -> Self {
         let mut air =
             crate::spring_damper::UpdateTerms { scale: 0.0, numerator: 293.15, denominator: 110_300.0, response: 0.03 };
         crate::spring_damper::solve_scale(&mut air, 287.0);

@@ -43,8 +43,8 @@ pub use drive_line::{
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{
-    wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView, Part,
-    WheelObj,
+    wheel_at, with_drive, CarDrive, DriveImage, DriveInputs, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView,
+    Part, WheelObj,
 };
 pub use engine_calls::{
     abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,

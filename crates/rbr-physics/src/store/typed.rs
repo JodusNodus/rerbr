@@ -218,7 +218,51 @@ pub struct CarBoot {
     pub own: CarOwn,
 }
 
+/// Everything the car's boot constructors read from the boot image, gathered once ([`CarInputs::read`]): object
+/// pointers, definition values and setup values. [`CarBoot::new`] builds the car's typed state from it alone.
+#[derive(Clone, Debug)]
+pub struct CarInputs {
+    pub car: u32,
+    pub struts: crate::spring_damper::layout::StrutsInputs,
+    pub vcu: crate::vcu::layout::VcuInputs,
+    pub drive: crate::engine_driveline::layout::DriveInputs,
+    pub engine: crate::engine_driveline::layout::EngineImage,
+    pub tyres: crate::tyre::layout::TyresInputs,
+    pub wheels: crate::wheel::layout::WheelsInputs,
+    pub own_def: u32,
+}
+
+impl CarInputs {
+    /// Reads the car at `car`'s inputs from the boot image, its VCU setup at `vcu_setup` and its four tyre setups at
+    /// `tyre_setups`.
+    pub fn read(mem: &Mem, car: u32, vcu_setup: u32, tyre_setups: [u32; 4]) -> Self {
+        CarInputs {
+            car,
+            struts: crate::spring_damper::layout::StrutsInputs::read(mem, car),
+            vcu: crate::vcu::layout::VcuInputs::read(mem, car, vcu_setup),
+            drive: crate::engine_driveline::layout::DriveInputs::read(mem, car),
+            engine: crate::engine_driveline::layout::EngineImage::of(mem, crate::car_body::layout::engine_at(car)),
+            tyres: crate::tyre::layout::TyresInputs::read(mem, car, tyre_setups),
+            wheels: crate::wheel::layout::WheelsInputs::read(mem, car),
+            own_def: CarOwn::definition_of(mem, car),
+        }
+    }
+}
+
 impl CarBoot {
+    /// The constructors' state from `inputs`, with the race's damage level and carried damage words.
+    pub fn new(inputs: &CarInputs, damage_level: u32, damage_word: impl Fn(u32) -> u32 + Copy) -> Self {
+        Self {
+            struts: CarStruts::new_at_boot(&inputs.struts, damage_level, damage_word),
+            vcu: CarVcu::new_at_boot(&inputs.vcu),
+            drive: CarDrive::new_at_boot(inputs.car, &inputs.drive),
+            engine: CarEngine::new_at_boot(inputs.engine),
+            tyres: CarTyres::new_at_boot(&inputs.tyres, damage_word),
+            wheels: CarWheels::new_at_boot(&inputs.wheels, damage_word),
+            own: CarOwn::new_at_boot(inputs.car, inputs.own_def),
+        }
+    }
+
     /// The image path kept for callers that lift an existing simulation.
     fn lift(mem: &Mem, car: u32) -> Self {
         Self {

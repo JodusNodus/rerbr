@@ -669,30 +669,62 @@ pub struct CarTyres {
     pub tyres: Tyres,
 }
 
+/// What a boot tyre reads from the image: its objects, and the setup's and definition's values the state starts from.
+#[derive(Clone, Copy, Debug)]
+pub struct TyreInputs {
+    pub image: TyreImage,
+    pub vertical_stiffness: f32,
+    pub tread_elasticity: f32,
+    pub tread_coverage: f32,
+    pub air_pressure: f32,
+}
+
+/// The four tyres' inputs.
+#[derive(Clone, Debug)]
+pub struct TyresInputs {
+    pub wheels: [TyreInputs; 4],
+}
+
+impl TyresInputs {
+    /// Reads the tyres of the car at `car` from the image, with each wheel's tyre setup at `setups`.
+    pub fn read(mem: &Mem, car: u32, setups: [u32; 4]) -> Self {
+        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        TyresInputs {
+            wheels: std::array::from_fn(|k| {
+                assert_ne!(wheels[k], 0, "a boot car has four wheels");
+                let image = TyreImage::of(mem, wheels[k] + crate::wheel::layout::TYRE_SCRATCH);
+                let setup = setups[k];
+                let kind = mem.u32(setup + 0x2c);
+                TyreInputs {
+                    image,
+                    vertical_stiffness: mem.f32(kind + 0x78),
+                    tread_elasticity: mem.f32(kind + 0x88),
+                    tread_coverage: mem.f32(image.def + 0xbc),
+                    air_pressure: mem.f32(setup + 0x28),
+                }
+            }),
+        }
+    }
+}
+
 impl CarTyres {
     /// The constructor's scratch and state after setup adoption, before NGP's per-car init. Reads only object
     /// pointers, setup values and carried tread wear. NGP's init updates the typed state alongside its definitions.
-    pub fn new_at_boot(mem: &Mem, car: u32, setups: [u32; 4], damage_word: impl Fn(u32) -> u32) -> Self {
+    pub fn new_at_boot(inputs: &TyresInputs, damage_word: impl Fn(u32) -> u32) -> Self {
         use crate::ntweak::layout::REAL_NAME;
-        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
-        let images = wheels.map(|wheel| {
-            assert_ne!(wheel, 0, "a boot car has four wheels");
-            Some(TyreImage::of(mem, wheel + crate::wheel::layout::TYRE_SCRATCH))
-        });
+        let images = inputs.wheels.map(|wheel| Some(wheel.image));
         let tyres = std::array::from_fn(|k| {
-            let image = images[k].unwrap();
-            let setup = setups[k];
-            let kind = mem.u32(setup + 0x2c);
+            let input = &inputs.wheels[k];
             let segment = Segment { hi: 1, ..Default::default() };
             let temperature = f32::from_bits(0x43a9_1333);
             let mut state = StateWords {
                 started_dirty: 1,
                 effective_radius: super::construct::INITIAL_EFFECTIVE_RADIUS,
-                vertical_stiffness: mem.f32(kind + 0x78),
-                tread_elasticity: mem.f32(kind + 0x88),
-                tread_coverage: mem.f32(image.def + 0xbc),
+                vertical_stiffness: input.vertical_stiffness,
+                tread_elasticity: input.tread_elasticity,
+                tread_coverage: input.tread_coverage,
                 inner_air_temperature: f32::from_bits(0x43a6_9333),
-                air_pressure: mem.f32(setup + 0x28),
+                air_pressure: input.air_pressure,
                 inner_air_volume: f32::from_bits(0x3acd_e32e),
                 pressure_segment: segment,
                 load_segment: segment,

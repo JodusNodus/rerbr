@@ -64,7 +64,7 @@ pub use step::{wheel_step, ForcePath, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
 pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};
-pub use typed::{slot, CarWheels, Slot, Wheel, WheelPointers, WheelView};
+pub use typed::{slot, CarWheels, Slot, Wheel, WheelInputs, WheelPointers, WheelView, WheelsInputs};
 pub use wheel_calls::{
     apply_hub_torque, car_frames, carcass_edges, carcass_edges_typed, clear_and_forward, deform_top_mount, edge_force,
     edge_forces, edge_forces_typed, forward_to_car_and_clear, pick_contact, spin_cross, spin_cross_typed,

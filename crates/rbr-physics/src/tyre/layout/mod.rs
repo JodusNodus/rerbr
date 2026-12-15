@@ -36,7 +36,10 @@ pub use kernels::{
 };
 pub use objects::ScratchObj;
 pub use scratch_ctor::{construct_scratch, init_scratch, SCRATCH_SIZE};
-pub use typed::{frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreView, DEF_BYTES, MATERIAL, SCALED_TABLES};
+pub use typed::{
+    frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreInputs, TyreView, TyresInputs, DEF_BYTES, MATERIAL,
+    SCALED_TABLES,
+};
 
 // The `CScratch` (`this`) words, its state (`m_state`, `this+0x14`) and its setup (`m_def`, `this+0x10`).
 

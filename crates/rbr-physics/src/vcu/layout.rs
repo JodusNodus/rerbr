@@ -835,16 +835,27 @@ pub struct CarVcu {
     pub unit: std::cell::Cell<Unit>,
 }
 
+/// What a boot's VCU reads from the image: its objects and the setup's flags.
+#[derive(Clone, Copy, Debug)]
+pub struct VcuInputs {
+    pub image: VcuImage,
+    pub flags: SetupFlags,
+}
+
+impl VcuInputs {
+    /// Reads the VCU of the car at `car`, its setup at `setup`, from the image.
+    pub fn read(mem: &Mem, car: u32, setup: u32) -> Self {
+        VcuInputs { image: VcuImage::of(mem, crate::car_body::layout::scratch_at(car)), flags: setup_flags(mem, setup) }
+    }
+}
+
 impl CarVcu {
     /// The constructor's state after `CopyDef` and `UpdateMrr`'s neutral packet. Reads only the loaded setup and
     /// object pointers, not the scratch or state's changing fields. NGP's init leaves this state unchanged.
-    pub fn new_at_boot(mem: &Mem, car: u32, setup: u32) -> Self {
+    pub fn new_at_boot(inputs: &VcuInputs) -> Self {
         let scratch = Scratch { pedals: Pedals { handbrake: 1.0, ..Default::default() }, ..Default::default() }
-            .with_setup(setup_flags(mem, setup));
-        CarVcu {
-            image: VcuImage::of(mem, crate::car_body::layout::scratch_at(car)),
-            unit: std::cell::Cell::new(Unit { scratch, state: State::default() }),
-        }
+            .with_setup(inputs.flags);
+        CarVcu { image: inputs.image, unit: std::cell::Cell::new(Unit { scratch, state: State::default() }) }
     }
 
     /// The VCU of the car at `car`, lifted from the image.

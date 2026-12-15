@@ -212,27 +212,83 @@ impl WheelPointers {
     }
 }
 
+/// What a boot wheel's pose reads from the image: its pointers, the definition values the pose kernels take, and the
+/// definition's initial frames, gathered once ([`WheelsInputs::read`]).
+#[derive(Clone, Debug)]
+pub struct WheelInputs {
+    pub at: u32,
+    pub pointers: WheelPointers,
+    pub inclination_damage_angle: f32,
+    pub axis_inclination: f32,
+    pub max_deform_up: f32,
+    pub max_deform_side: f32,
+    pub top_mount_up_axis: Vec4,
+    pub top_mount: Vec4,
+    pub top_mount_side_axis: Vec4,
+    pub inner_bump_pos: f32,
+    pub outer_bump_pos: f32,
+    pub suspension: crate::wheel::refresh::SuspensionDef,
+    pub hub_offset: f32,
+    pub frames: [u32; 32],
+}
+
+/// The four wheels' inputs and the debug flag.
+#[derive(Clone, Debug)]
+pub struct WheelsInputs {
+    pub wheels: [WheelInputs; 4],
+    pub debug_flag: bool,
+}
+
+impl WheelsInputs {
+    /// Reads the inputs of the car at `car`'s four wheels from the image.
+    pub fn read(mem: &Mem, car: u32) -> Self {
+        use super::fields::*;
+        let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);
+        let wheels = pointers.map(|at| {
+            assert_ne!(at, 0, "a boot car has four wheels");
+            let strut_def = crate::spring_damper::layout::ControllerObj::definition.load(mem, at + STRUT);
+            let pointers = WheelPointers::of(mem, at);
+            WheelInputs {
+                at,
+                pointers,
+                inclination_damage_angle: mem.load_def_f32(at, DEF_INCLINATION_DAMAGE_ANGLE),
+                axis_inclination: mem.load_def_f32(at, DEF_AXIS_INCLINATION),
+                max_deform_up: mem.load_def_f32(at, DEF_MAX_DEFORM_UP),
+                max_deform_side: mem.load_def_f32(at, DEF_MAX_DEFORM_SIDE),
+                top_mount_up_axis: mem.load_def_vec(at, DEF_TOP_MOUNT_UP_AXIS),
+                top_mount: mem.load_def_vec(at, DEF_TOP_MOUNT),
+                top_mount_side_axis: mem.load_def_vec(at, DEF_TOP_MOUNT_SIDE_AXIS),
+                inner_bump_pos: mem.f32(strut_def + STRUT_INNER_BUMP_POS),
+                outer_bump_pos: mem.f32(strut_def + STRUT_OUTER_BUMP_POS),
+                suspension: mem.load_suspension_def(at),
+                hub_offset: mem.hub_offset_of(mem.u32(at + TYRE_DEF)),
+                frames: if pointers.def != 0 { mem.u32s(pointers.def + DEF_FRAMES.start) } else { [0; 32] },
+            }
+        });
+        WheelsInputs { wheels, debug_flag: mem.debug_flag() }
+    }
+}
+
 impl CarWheels {
     /// The constructor's zero-filled state with the suspension pose `UpdateMrr` builds. Call before NGP clamps
     /// definitions. The geometry is the refresh's pure kernels, with rest travel, zero steering and wheel angle,
     /// and the race's carried wheel damage; no changing wheel or car field is read.
-    pub fn new_at_boot(mem: &Mem, car: u32, damage_word: impl Fn(u32) -> u32) -> Self {
+    pub fn new_at_boot(inputs: &WheelsInputs, damage_word: impl Fn(u32) -> u32) -> Self {
         use super::fields::*;
         use crate::wheel::{axes, refresh, strut};
-        let pointers = crate::car_body::store::CarStore::wheel_pointers(mem, car);
         let wheels = std::array::from_fn(|k| {
-            let at = pointers[k];
-            assert_ne!(at, 0, "a boot car has four wheels");
+            let w = &inputs.wheels[k];
+            let at = w.at;
             let damage = |off| f32::from_bits(damage_word(crate::car_body::layout::handler::wheel(0, k as u32) + off));
-            let def_f32 = |off| mem.load_def_f32(at, off);
-            let def_vec = |off| mem.load_def_vec(at, off);
+            let def_f32 = |value: f32| value;
+            let def_vec = |value: Vec4| value;
             let mut trig = axes::X87Trig;
             let inclined = axes::inclined_axle(
                 &mut trig,
                 &axes::Inclination {
                     hub_damage: damage(DAMAGE_HUB),
-                    damage_angle: def_f32(DEF_INCLINATION_DAMAGE_ANGLE),
-                    axis_inclination: def_f32(DEF_AXIS_INCLINATION),
+                    damage_angle: def_f32(w.inclination_damage_angle),
+                    axis_inclination: def_f32(w.axis_inclination),
                 },
             );
             let vec4 = |v: crate::math::vec::Vec3| Vec4 { x: v.x, y: v.y, z: v.z, w: 0.0 };
@@ -251,19 +307,15 @@ impl CarWheels {
             let deformed_top_mount = axes::deformed_top_mount(&axes::TopMountDeformIn {
                 up_damage: damage(DAMAGE_TOP_MOUNT_UP),
                 side_damage: damage(DAMAGE_TOP_MOUNT_SIDE),
-                max_up: def_f32(DEF_MAX_DEFORM_UP),
-                max_side: def_f32(DEF_MAX_DEFORM_SIDE),
-                up_axis: def_vec(DEF_TOP_MOUNT_UP_AXIS),
-                mount: def_vec(DEF_TOP_MOUNT),
-                side_axis: def_vec(DEF_TOP_MOUNT_SIDE_AXIS),
+                max_up: def_f32(w.max_deform_up),
+                max_side: def_f32(w.max_deform_side),
+                up_axis: def_vec(w.top_mount_up_axis),
+                mount: def_vec(w.top_mount),
+                side_axis: def_vec(w.top_mount_side_axis),
             });
-            let strut_def = crate::spring_damper::layout::ControllerObj::definition.load(mem, at + STRUT);
             let input = refresh::PoseIn {
-                travel: strut::rest_travel(
-                    mem.f32(strut_def + STRUT_INNER_BUMP_POS),
-                    mem.f32(strut_def + STRUT_OUTER_BUMP_POS),
-                ),
-                def: mem.load_suspension_def(at),
+                travel: strut::rest_travel(w.inner_bump_pos, w.outer_bump_pos),
+                def: w.suspension,
                 steering_damage: damage(DAMAGE_STEERING),
                 top_mount: deformed_top_mount,
                 axle: wobbled_axle,
@@ -274,7 +326,7 @@ impl CarWheels {
             let axle = frame.rotation[0];
             let (_, drive_axle_dir) = refresh::place_hub(
                 Vec4 { x: axle[0], y: axle[1], z: axle[2], w: 0.0 },
-                mem.hub_offset_of(mem.u32(at + TYRE_DEF)),
+                w.hub_offset,
                 frame.hub_position,
                 input.def.drive_axle_mount_offset,
                 input.def.drive_axle_joint,
@@ -300,26 +352,40 @@ impl CarWheels {
                 inv_arm: frame.inv_arm,
                 inv_rack: frame.inv_rack,
                 drive_axle_dir,
-                debug_rows: if mem.debug_flag() { frame.knuckle_axes } else { [Vec4::default(); 3] },
+                debug_rows: if inputs.debug_flag { frame.knuckle_axes } else { [Vec4::default(); 3] },
                 rod_mount: frame.rod_mount,
                 steering_rod: frame.steering_rod,
                 ..Default::default()
             };
             Some((at, RefCell::new(wheel)))
         });
-        let held_pointers = pointers_of(mem, &pointers);
-        CarWheels { wheels, pointers: held_pointers, frames: Self::lift_frames(mem, &held_pointers) }
+        let held_pointers = inputs.wheels.each_ref().map(|input| Some(input.pointers));
+        CarWheels { wheels, pointers: held_pointers, frames: Self::frames_of(inputs) }
     }
 
     /// The definitions' frames (`def+0x880..0x900`) in `mem`, once per distinct definition.
     fn lift_frames(mem: &Mem, pointers: &[Option<WheelPointers>; 4]) -> [Option<(u32, RefCell<[u32; 32]>)>; 4] {
+        Self::distinct_frames(pointers, |def| mem.u32s(def + DEF_FRAMES.start))
+    }
+
+    /// The same frames from a boot's inputs.
+    fn frames_of(inputs: &WheelsInputs) -> [Option<(u32, RefCell<[u32; 32]>)>; 4] {
+        let pointers = inputs.wheels.each_ref().map(|input| Some(input.pointers));
+        let k =
+            |def| inputs.wheels.iter().find(|input| input.pointers.def == def).map_or([0; 32], |input| input.frames);
+        Self::distinct_frames(&pointers, k)
+    }
+
+    fn distinct_frames(
+        pointers: &[Option<WheelPointers>; 4],
+        words: impl Fn(u32) -> [u32; 32],
+    ) -> [Option<(u32, RefCell<[u32; 32]>)>; 4] {
         let mut frames: [Option<(u32, RefCell<[u32; 32]>)>; 4] = Default::default();
         for held in pointers.iter().flatten() {
             let def = held.def;
             if def != 0 && !frames.iter().flatten().any(|(at, _)| *at == def) {
                 let slot = frames.iter_mut().find(|slot| slot.is_none()).expect("four wheels at most");
-                let words: [u32; 32] = mem.u32s(def + DEF_FRAMES.start);
-                *slot = Some((def, RefCell::new(words)));
+                *slot = Some((def, RefCell::new(words(def))));
             }
         }
         frames
