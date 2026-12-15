@@ -107,3 +107,33 @@ fn the_outside_front_wheel_gains_negative_camber_with_steer() {
     assert!(lf.at(0.0, rack).spin_axis.z > lf.at(0.0, 0.0).spin_axis.z);
     assert!(rf.at(0.0, rack).spin_axis.z < rf.at(0.0, 0.0).spin_axis.z);
 }
+
+/// The hub stands the tyre's loaded radius off the ground at the load the wheel carries, anti-roll bar included: in
+/// a steady sideways push (0.4 g at the centre of gravity) the outer front tyre carries the bar's share of the load
+/// transfer, and its deflection must follow it (the corner's travel was solved at the spring's force alone, so the
+/// hub stood too high by the bar's share over the tyre's rate and the body rolled too little).
+#[test]
+fn the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar() {
+    let spec = spec();
+    let mut car = rerbr_car_physics::build(&spec).expect("builds");
+    let mut world = FlatPlane;
+    let dt = 0.007;
+    car.place(rerbr_car_physics::support::placed_pose(&car));
+    let accel = 0.4 * 9.80665;
+    for _ in 0..(3.0 / dt) as usize {
+        let at = car.pose().to_world(car.body().cg);
+        car.apply_impulse(at, [car.body().mass * accel * dt, 0.0, 0.0]);
+        car.step(dt, &rerbr_car_contract::CarControl::default(), &mut world);
+    }
+    let (pose, wheels) = (car.pose(), car.wheels());
+    let tyres = rerbr_car_physics::default_tyres();
+    let radius = spec.tyres[0].radius.unwrap() as f32;
+    let load_front = (wheels[0].load, wheels[1].load);
+    assert!((load_front.0 - load_front.1).abs() > 500.0, "the push transfers load: {load_front:?}");
+    for (i, w) in wheels.iter().enumerate() {
+        let hub = pose.to_world(w.pose.centre())[2];
+        let stands = tyres[i].loaded_radius(w.load, radius);
+        eprintln!("wheel {i}: load {:.0} N, hub {:.5} m, tyre says {:.5} m", w.load, hub, stands);
+        assert!((hub - stands).abs() < 2e-4, "wheel {i}: hub {hub} m, the tyre at {} N stands {stands} m", w.load);
+    }
+}
