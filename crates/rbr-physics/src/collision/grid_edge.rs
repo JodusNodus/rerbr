@@ -5,6 +5,7 @@
 use super::cells;
 use super::edge_pair::{self as pair, PairGrid};
 use super::face_sweep::{self, Bounds, Face, FaceGrid};
+use super::grid_copy::{CopyReads, GridCopy};
 use super::layout::grid_hosts::GridOpsHost;
 use super::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
@@ -101,6 +102,28 @@ pub struct EdgeEdgeHit {
 /// stored into the grid as the sweep leaves them. `None` on a miss (nothing stored).
 pub fn edge_edge<S: CollisionStore>(store: &mut S, grid: u32, start: Vec4, end: Vec3) -> Option<EdgeEdgeHit> {
     let hit = face_sweep::sweep_faces(&mut GridReads { store: &*store, grid }, start, end)?;
+    if let Some(samples) = hit.samples {
+        store.store_grid_sample_bytes(grid, samples);
+    }
+    Some(edge_hit(start, end, hit))
+}
+
+/// [`edge_edge`] on a copied grid: its hit bytes are the value's.
+pub fn edge_edge_copy<S: CollisionStore + ?Sized>(
+    store: &S,
+    grid: &mut GridCopy,
+    start: Vec4,
+    end: Vec3,
+) -> Option<EdgeEdgeHit> {
+    let hit = face_sweep::sweep_faces(&mut CopyReads { store, grid }, start, end)?;
+    if let Some(samples) = hit.samples {
+        grid.hits = samples;
+    }
+    Some(edge_hit(start, end, hit))
+}
+
+/// The sweep's hit as the walks take it: the point is the start plus the segment scaled by the distance.
+fn edge_hit(start: Vec4, end: Vec3, hit: face_sweep::FaceHit) -> EdgeEdgeHit {
     let delta = [end.x - start.x, end.y - start.y, end.z - start.z, 0.0];
     let t = hit.distance;
     let point = Vec4 {
@@ -109,10 +132,7 @@ pub fn edge_edge<S: CollisionStore>(store: &mut S, grid: u32, start: Vec4, end: 
         z: start.z + delta[2] * t,
         w: start.w + delta[3] * t,
     };
-    if let Some(samples) = hit.samples {
-        store.store_grid_sample_bytes(grid, samples);
-    }
-    Some(EdgeEdgeHit { point, distance: hit.distance, normal: hit.normal, material: hit.material })
+    EdgeEdgeHit { point, distance: hit.distance, normal: hit.normal, material: hit.material }
 }
 
 /// Copies the source grid into `this` and moves its points through the transform `a` against `b`, rebinding them.

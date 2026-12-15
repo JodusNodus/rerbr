@@ -1,6 +1,7 @@
 //! The body-against-entity contacts: the point, edge and pair walks over the grids, generic over the store.
 
 use super::grid_contact::{self as collide_big, ContactKind};
+use super::grid_copy::{ContactEnd, GridCopy};
 use super::grid_edge::EdgeEdgeHit;
 use super::layout::body_contacts::{grid_walk_frame, pair_walk_frame, GridWalkFrame, PairWalkFrame};
 use super::layout::collide_hosts::{GridContactHost, PairContactHost};
@@ -37,6 +38,9 @@ struct Walk {
     back: Vec4,
     point_mid: Held,
     edge_mid: Held,
+    /// This body's grid in the other entity's frame, and the other entity's grid in its own.
+    grid: GridCopy,
+    other_grid: GridCopy,
 }
 
 /// Contacts of the body `this` against the entity `other`: this body's grid goes into the other entity's frame.
@@ -54,66 +58,59 @@ pub fn grid_contacts<S: CollisionStore>(
     sp: u32,
 ) -> u32 {
     let f = grid_walk_frame(sp);
-    let grid = f.at(GridWalkFrame::GRID);
-    host.ray_seeds(grid);
+    host.seeded();
     if (store.entity_flags(other) as i8) < 0 {
         let result = host.collide_init(other, this, list);
-        host.ray_clear(grid);
+        host.cleared();
         return result;
     }
     if host.grid_active(other) == 0 {
-        host.ray_clear(grid);
+        host.cleared();
         return 0;
     }
     let transform = host.transform(other);
-    host.fetch_y(f.call_sp(3), matrix, grid, transform);
-    let from = store.vec4(store.grid_centre(grid));
+    let grid = host.fetch_grid(f.call_sp(3), matrix, transform);
+    let from = grid.centre;
     if store.world_flags() & WORLD_POINT_CONTACTS != 0
         && (store.entity_flags(other) & ENTITY_SLOT_QUERY != 0 || host.grid(other) == 0)
     {
-        // The slot's descriptors point at the centre: it is in the frame.
-        store.store_vec4(f.at(GridWalkFrame::FROM), from);
-        let result = slot_contacts(host, store, &f, this, other, list);
-        host.ray_clear(grid);
+        let result = slot_contacts(host, store, &f, &grid, this, other, list);
+        host.cleared();
         return result;
     }
     // The pushes interleave with the calls: the first transform is the grid copy's last argument.
-    let other_grid = f.at(GridWalkFrame::OTHER_GRID);
     let last = host.transform(other);
     let middle = host.transform(other);
     let src = host.grid(other);
-    host.grid_copy(f.call_sp(4), other_grid, src, middle, last);
-    let back = store.vec4(store.grid_centre(other_grid));
-    let mut walk = Walk { from, back, point_mid: Held::default(), edge_mid: Held::default() };
+    let other_grid = host.copy_grid(f.call_sp(4), src, middle, last);
+    let back = other_grid.centre;
+    let mut walk = Walk { from, back, point_mid: Held::default(), edge_mid: Held::default(), grid, other_grid };
     let away = host.active(other) != 0 || host.active(this) == 0;
     let mut result = 0;
     if store.world_flags() & WORLD_POINT_CONTACTS != 0 {
-        let n = u32::from(store.grid_edge_count(grid));
+        let n = u32::from(walk.grid.count);
         for i in 0..n {
             result |= point_contact(host, store, &f, &mut walk, this, other, list, i, away);
         }
         if result != 0 {
-            host.ray_clear(other_grid);
-            host.ray_clear(grid);
+            host.cleared();
+            host.cleared();
             return result;
         }
     }
     if store.world_flags() & WORLD_EDGE_CONTACTS != 0 {
-        if store.grid_status_flag(other_grid) & 2 != 0
-            || store.grid_edge_count(other_grid) == 0
-            || store.grid_edge_count(grid) == 0
-        {
-            host.ray_clear(other_grid);
-            host.ray_clear(grid);
+        if walk.other_grid.status & 2 != 0 || walk.other_grid.count == 0 || walk.grid.count == 0 {
+            host.cleared();
+            host.cleared();
             return 0;
         }
-        let m = u32::from(store.grid_pair_count(grid));
+        let m = u32::from(walk.grid.pair_count);
         for i in 0..m {
             result |= edge_contact(host, store, &f, &mut walk, this, other, list, i, away);
         }
     }
-    host.ray_clear(other_grid);
-    host.ray_clear(grid);
+    host.cleared();
+    host.cleared();
     result
 }
 
@@ -123,27 +120,27 @@ fn slot_contacts<S: CollisionStore>(
     host: &mut impl GridContactHost,
     store: &mut S,
     f: &GridWalkFrame,
+    grid: &GridCopy,
     this: u32,
     other: u32,
     list: u32,
 ) -> u32 {
-    let grid = f.at(GridWalkFrame::GRID);
-    let (desc_a, desc_b) = (f.at(GridWalkFrame::DESC_A), f.at(GridWalkFrame::DESC_B));
+    // The query's ends: the grid's centre, then each point, both carried from the other's frame.
     let transform = host.transform(other);
-    host.combine(f.call_sp(3), desc_a, f.at(GridWalkFrame::FROM), transform);
-    let n = u32::from(store.grid_edge_count(grid));
+    let desc_a = ContactEnd { point: grid.centre, node: transform };
+    let n = u32::from(grid.count);
     let mut result = 0;
     for i in 0..n {
         let transform = host.transform(other);
-        host.combine_twin(f.call_sp(3), desc_b, store.grid_edge(grid, i), transform);
+        let desc_b = ContactEnd { point: grid.point(i), node: transform };
         let Some([hit, normal]) = host.contact_query(f.call_sp(9), other, [desc_a, desc_b]) else {
             continue;
         };
         let transform = host.transform(this);
-        let at = host.fetch_x(f.call_sp(3), desc_b, f.at(GridWalkFrame::AT), transform);
+        let at = host.compose(desc_b.node, desc_b.point, transform, f.at(GridWalkFrame::AT));
         let event = host.make_event(f.call_sp(10), ContactKind::Point, hit, this, other, at, normal);
         let (first, second) = store.event_sample_slots(event);
-        host.vertex_sample(f.at(GridWalkFrame::GRID), i, first, second);
+        host.vertex_sample(grid, i, first, second);
         host.append(list, event);
         result = 1;
     }
@@ -165,14 +162,13 @@ fn point_contact<S: CollisionStore>(
     i: u32,
     away: bool,
 ) -> u32 {
-    let point = store.vec4(store.grid_edge(f.at(GridWalkFrame::GRID), i));
-    let Some(first) = edge_test(host, f, walk.from, point) else {
+    let point = walk.grid.point(i);
+    let Some(first) = edge_test(host, &mut walk.other_grid, walk.from, point) else {
         return 0;
     };
     let (mut hit, mut normal) = (first.point, first.normal);
-    let at = if let Some(reverse) = edge_test(host, f, point, walk.from) {
-        let Some(probed) = probe(host, f, walk, Mid::Point, first.point, reverse.point, away, ContactKind::Point)
-        else {
+    let at = if let Some(reverse) = edge_test(host, &mut walk.other_grid, point, walk.from) {
+        let Some(probed) = probe(host, walk, Mid::Point, first.point, reverse.point, away, ContactKind::Point) else {
             return 0;
         };
         (hit, normal) = (probed.hit, probed.normal);
@@ -186,7 +182,7 @@ fn point_contact<S: CollisionStore>(
     (hit, normal) = to_world(host, store, f, other, hit, normal);
     let event = host.make_event(f.call_sp(10), ContactKind::Point, hit, this, other, at, normal);
     let (first, second) = store.event_sample_slots(event);
-    host.vertex_sample(f.at(GridWalkFrame::GRID), i, first, second);
+    host.vertex_sample(&walk.grid, i, first, second);
     host.append(list, event);
     1
 }
@@ -205,18 +201,16 @@ fn edge_contact<S: CollisionStore>(
     i: u32,
     away: bool,
 ) -> u32 {
-    let grid = f.at(GridWalkFrame::GRID);
-    let [first, second, ..] = store.grid_pair(grid, i);
-    let (start, end) = (store.grid_edge(grid, u32::from(first)), store.grid_edge(grid, u32::from(second)));
-    let (start, end) = (store.vec4(start), store.vec4(end));
-    let Some(forward) = edge_test(host, f, start, end) else {
+    let [first, second, ..] = walk.grid.pair(i);
+    let (start, end) = (walk.grid.point(u32::from(first)), walk.grid.point(u32::from(second)));
+    let Some(forward) = edge_test(host, &mut walk.other_grid, start, end) else {
         return 0;
     };
-    let Some(reverse) = edge_test(host, f, end, start) else {
+    let Some(reverse) = edge_test(host, &mut walk.other_grid, end, start) else {
         return 0;
     };
     let mid_at = f.at(GridWalkFrame::EDGE_MID);
-    let Some(probed) = probe(host, f, walk, Mid::Edge, forward.point, reverse.point, away, ContactKind::Edge) else {
+    let Some(probed) = probe(host, walk, Mid::Edge, forward.point, reverse.point, away, ContactKind::Edge) else {
         return 0;
     };
     let span = host.sub(end, start);
@@ -234,14 +228,14 @@ fn edge_contact<S: CollisionStore>(
     let normal = host.compose_normal(transform, probed.normal, store.frame_root(), f.at(GridWalkFrame::NORMAL));
     let event = host.make_event(f.call_sp(10), ContactKind::Edge, hit, this, other, mid, normal);
     let (first, second) = store.event_sample_slots(event);
-    host.edge_sample(f.at(GridWalkFrame::GRID), i, ratio, first, second);
+    host.edge_sample(&walk.grid, i, ratio, first, second);
     host.append(list, event);
     1
 }
 
 /// One edge test on the other entity's grid: the hit, with its normal and material.
-fn edge_test(host: &mut impl GridContactHost, f: &GridWalkFrame, from: Vec4, to: Vec4) -> Option<EdgeEdgeHit> {
-    host.edge_edge(f.at(GridWalkFrame::OTHER_GRID), from, to.xyz())
+fn edge_test(host: &mut impl GridContactHost, other_grid: &mut GridCopy, from: Vec4, to: Vec4) -> Option<EdgeEdgeHit> {
+    host.edge_edge(other_grid, from, to.xyz())
 }
 
 /// The probe's midpoint slot: the point walk's (the second descriptor's) or the edge walk's, with its address.
@@ -264,7 +258,6 @@ struct Probed {
 #[allow(clippy::too_many_arguments)]
 fn probe(
     host: &mut impl GridContactHost,
-    f: &GridWalkFrame,
     walk: &mut Walk,
     mid: Mid,
     hit: Vec4,
@@ -281,7 +274,7 @@ fn probe(
     // The direction's lane w (the stack's, scaled by the normalisation) is read by nothing: the add takes x, y and z.
     let dir = host.normalize(direction.extend(0.0));
     let probe = host.add(mid, dir);
-    let hit = edge_test(host, f, probe, mid)?.point;
+    let hit = edge_test(host, &mut walk.other_grid, probe, mid)?.point;
     let normal = dir.xyz().extend(collide_big::plane_offset(dir.xyz(), hit.xyz()));
     Some(Probed { hit, normal, mid })
 }

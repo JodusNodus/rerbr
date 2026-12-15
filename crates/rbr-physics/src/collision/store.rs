@@ -551,6 +551,10 @@ pub trait CollisionStore: Raw {
     fn grid_sample_bytes(&self, grid: u32, first: i32, second: i32) -> [u8; 2] {
         edge_edge_sample_bytes(self, grid, first, second)
     }
+    /// The grid's two hit bytes (`+0x688`), where the store holds them.
+    fn grid_hit_bytes(&self, grid: u32) -> [u8; 2] {
+        [self.u8(grid + 0x688), self.u8(grid + 0x689)]
+    }
     /// The grid's sample result bytes.
     fn store_grid_sample_bytes(&mut self, grid: u32, bytes: [u8; 2]) {
         self.set_u8(grid + 0x688, bytes[0]);

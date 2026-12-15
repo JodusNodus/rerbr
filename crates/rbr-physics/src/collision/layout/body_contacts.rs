@@ -3,7 +3,8 @@
 
 pub use crate::collision::body_contact::{grid_contacts, pair_contacts};
 
-/// The scratch frame of the point/edge walk (`VfD0`), addressed from its base `s`.
+/// The scratch frame of the point/edge walk (`VfD0`), addressed from its base `s`. Its two grids (at `+0x110` and
+/// `+0x7c0`, 0x6b0 bytes each) and the slot walk's descriptors and centre are values of the walk.
 pub struct GridWalkFrame {
     s: u32,
 }
@@ -19,20 +20,11 @@ impl GridWalkFrame {
     pub const MATERIAL: u32 = 0x1c;
     pub const HIT: u32 = 0x20;
     pub const NORMAL: u32 = 0x40;
-    pub const DESC_A: u32 = 0x5c;
     pub const U: u32 = 0x64;
     pub const T: u32 = 0x6c;
-    /// The point walk's second descriptor and the point contact's midpoint (its w lane the stack's).
-    pub const DESC_B: u32 = 0x70;
-    /// The centre of this body's grid, which the slot walk's descriptors point at.
-    pub const FROM: u32 = 0x80;
     /// The edge contact's midpoint (its w lane the stack's until its compose writes it).
     pub const EDGE_MID: u32 = 0x90;
     pub const AT: u32 = 0xc0;
-    /// This body's grid in the other entity's frame.
-    pub const GRID: u32 = 0x110;
-    /// The other entity's grid in its own frame.
-    pub const OTHER_GRID: u32 = 0x7c0;
 
     pub fn at(&self, offset: u32) -> u32 {
         self.s + offset

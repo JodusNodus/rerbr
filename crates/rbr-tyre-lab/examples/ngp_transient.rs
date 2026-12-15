@@ -249,13 +249,6 @@ impl Rig {
             ARGS_AT + 0x340,
         );
         rig.mem.map(ARGS_AT, &vec![0; 0x400]);
-        // `load_step_flag` reads the game's debug word (`[0x1659b70]+0x24 -> +0x160e0`, bit 0x20);
-        // production runs have it clear, so a zeroed stand-in keeps the flag off without the globals.
-        rig.mem.map(0x0165_9B70, &[0; 8]);
-        rig.mem.set_u32(0x0165_9B70, 0x0165_9B80);
-        rig.mem.map(0x0165_9B80, &[0; 0x30]);
-        rig.mem.set_u32(0x0165_9B80 + 0x24, 0x0165_9C00);
-        rig.mem.map(0x0165_9C00, &vec![0; 0x16100]);
         for (k, v) in [0.0, 1.0, 0.0, 0.0].iter().enumerate() {
             rig.mem.set_f32(nrm + 4 * k as u32, *v);
         }
@@ -1172,9 +1165,10 @@ fn load_step(mem: &Mem, w: &[u32]) -> layout::StepArgs {
         dt: f32::from_bits(w[1]),
         hub_height: f32::from_bits(w[2]),
         slip_area_scale: f32::from_bits(w[3]),
-        material: layout::load_material(mem, w[4]),
+        material: std::array::from_fn(|i| mem.u32(w[4] + 4 * WORDS[i])),
         debug_words: std::array::from_fn(|k| mem.u32(w[5] + 4 * k as u32)),
-        copy_debug_words: layout::load_step_flag(mem),
+        // The game's debug flag (bit 0x20 of the physics definition's debug word) is clear in production runs.
+        copy_debug_words: false,
         normal: Vec4::load(mem, w[6]),
         axle: Vec4::load(mem, w[8]),
         velocity: Vec4::load(mem, w[9]),

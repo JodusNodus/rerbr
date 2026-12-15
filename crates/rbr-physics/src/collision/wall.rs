@@ -141,11 +141,13 @@ pub fn wall_raycast<S: CollisionStore>(
 /// against each edge of the wall's leaf segments, in order, until one hits. A crossing within an edge sets the
 /// latch; unless the index word's bit 14 is set it is the hit: `out` gets the point, the normal (`z` = 0), the offset,
 /// `t` and the wall. Returns 1 on a hit, else 0.
-pub fn wall_segment_hit<S: CollisionStore>(
-    host: &mut impl WallEndsHost,
+pub fn wall_segment_hit<S: CollisionStore, E: Copy>(
+    host: &mut impl WallEndsHost<E>,
     store: &mut S,
     this: u32,
-    [a, b, _c, out, flag]: [u32; 5],
+    [a, b]: [E; 2],
+    out: u32,
+    flag: u32,
 ) -> u32 {
     if out == 0 || flag == 0 {
         return 0;

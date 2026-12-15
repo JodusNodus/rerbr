@@ -1,6 +1,7 @@
 //! The host calls of the body-contact walks (`grid_contacts`, `pair_contacts`).
 
 use crate::collision::grid_contact::ContactKind;
+use crate::collision::grid_copy::{ContactEnd, GridCopy};
 use crate::collision::grid_edge::EdgeEdgeHit;
 use crate::math::vec::{Vec3, Vec4};
 
@@ -31,18 +32,11 @@ pub trait GridContactHost {
     fn active(&mut self, entity: u32) -> u32;
     /// Slot 0xf0, thiscall on the other entity with the descriptors `[a, b]` (and the frame's output words): the
     /// contact's hit and normal, or `None` for no contact.
-    fn contact_query(&mut self, sp: u32, entity: u32, descs: [u32; 2]) -> Option<[Vec4; 2]>;
+    fn contact_query(&mut self, sp: u32, entity: u32, descs: [ContactEnd; 2]) -> Option<[Vec4; 2]>;
     /// Slot 1 (`Append`), thiscall on the event list with the event.
     fn append(&mut self, list: u32, event: u32);
     /// `E33Mat34::FetchY` (0x51b780), thiscall on `matrix` with `(out, transform)`.
     fn fetch_y(&mut self, sp: u32, matrix: u32, out: u32, transform: u32);
-    /// `E33Mat34::FetchX` (0x51b6c0), thiscall on `matrix` with `(out, transform)`: the fetched row (`out` is its
-    /// placement).
-    fn fetch_x(&mut self, sp: u32, matrix: u32, out: u32, transform: u32) -> Vec4;
-    /// `E33Mat34::Combine` (0x51ab90), thiscall on `desc` with `(point, transform)`.
-    fn combine(&mut self, sp: u32, desc: u32, point: u32, transform: u32);
-    /// `E33Mat34::CombineTwin` (0x51ab70), thiscall on `desc` with `(point, transform)`.
-    fn combine_twin(&mut self, sp: u32, desc: u32, point: u32, transform: u32);
     /// `ComposeA` (0x51b4c0), thiscall on `transform` with `(point, other, out)`: the composed row (`out` is its
     /// placement).
     fn compose(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4;
@@ -51,9 +45,17 @@ pub trait GridContactHost {
     fn compose_normal(&mut self, transform: u32, point: Vec4, other: u32, out: u32) -> Vec4;
     /// `E37GridOps::M6610` (0x4f6610), thiscall on the frame's grid with `(src, a, b)`.
     fn grid_copy(&mut self, sp: u32, grid: u32, src: u32, a: u32, b: u32);
-    /// `E37GridOps::EdgeEdge` (0x4f8280), thiscall on the frame's grid with `(from, to, hit, t, normal, material)`:
-    /// the hit, or `None` for a miss.
-    fn edge_edge(&mut self, grid: u32, from: Vec4, to: Vec3) -> Option<EdgeEdgeHit>;
+    /// `E38RaySeeds` (0x4f6550) on a grid of the point/edge walk's frame, which the walk holds as a value.
+    fn seeded(&mut self);
+    /// `E38RayClear` (0x4f6740) on a grid of the point/edge walk's frame.
+    fn cleared(&mut self);
+    /// `E33Mat34::FetchY` (0x51b780), thiscall on `matrix` with `(out, transform)`: the grid it fills as a value.
+    fn fetch_grid(&mut self, sp: u32, matrix: u32, transform: u32) -> GridCopy;
+    /// `E37GridOps::M6610` (0x4f6610), thiscall on a grid of the frame with `(src, a, b)`: the copy as a value.
+    fn copy_grid(&mut self, sp: u32, src: u32, a: u32, b: u32) -> GridCopy;
+    /// `E37GridOps::EdgeEdge` (0x4f8280) on the walk's grid with `(from, to, hit, t, normal, material)`: the hit, or
+    /// `None` for a miss. A hit leaves the grid's hit bytes.
+    fn edge_edge(&mut self, grid: &mut GridCopy, from: Vec4, to: Vec3) -> Option<EdgeEdgeHit>;
     /// `E01Vec4::Normalize` (0x43c6a0), thiscall on the vector: all four lanes.
     fn normalize(&mut self, vector: Vec4) -> Vec4;
     /// `E21Vec3::Add` (0x4a19e0), thiscall on `a` with `(out, b)`: `b + a` on x, y and z, w the stale word.
@@ -73,10 +75,10 @@ pub trait GridContactHost {
         at: Vec4,
         normal: Vec4,
     ) -> u32;
-    /// `CColGrid::SampleB` (0x4e0950), thiscall on the grid with `(index, out_a, out_b)`.
-    fn vertex_sample(&mut self, grid: u32, index: u32, out_a: u32, out_b: u32);
-    /// `CColGrid::SampleA` (0x4e0840), thiscall on the grid with `(index, t, out_a, out_b)`.
-    fn edge_sample(&mut self, grid: u32, index: u32, t: f32, out_a: u32, out_b: u32);
+    /// `CColGrid::SampleB` (0x4e0950), thiscall on the walk's grid with `(index, out_a, out_b)`.
+    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, out_a: u32, out_b: u32);
+    /// `CColGrid::SampleA` (0x4e0840), thiscall on the walk's grid with `(index, t, out_a, out_b)`.
+    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, out_a: u32, out_b: u32);
 }
 
 /// The calls CBody::VfDC (0x4e2850) makes beyond VfD0's, each entered at `sp` as the original's.
