@@ -388,7 +388,7 @@ impl layout::StepCalls for Step<'_> {
         let f = self.scratch;
         let (a, b) = (this + HUB_POSITION, f + 0x80);
         let mut compose = Compose { host: self.host };
-        car_transform::world_compose(&mut compose, &self.mem, car, a, b);
+        car_transform::world_compose(&mut compose, car, a, b);
         Vec4::load(&self.mem, b)
     }
 
@@ -399,7 +399,7 @@ impl layout::StepCalls for Step<'_> {
         // The knuckle's three lanes: the held wheel's typed value, as the binding reads them.
         let v = super::read_wheel(self.host, &self.mem, this, wheel_slot::neg_knuckle_z).xyz();
         let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
-        let w = car_transform::to_world(&mut walk, &self.mem, car, v);
+        let w = car_transform::to_world(&mut walk, car, v);
         // Three lanes written, the fourth untouched, as the binding leaves it; its word at `f + 0x1CC` is never
         // written, and holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19
         // 0x0), so the w lane is `RESIDUE` (0.0).

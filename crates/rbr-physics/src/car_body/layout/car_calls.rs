@@ -35,7 +35,7 @@ pub trait CarImpulseCalls {
 /// `CCar::Vf128x` (name ours: the car's impulse): the point `a` composed from the root identity's frame into the car's,
 /// the edge probe on it, then the solid's impulse with the probe's two flags in place of its third and fourth words.
 /// Locals `m`, `f1`, and `f2` occupy the same addresses as the original frame, since both calls take their addresses.
-pub fn car_impulse<S: CarStore>(_mem: &mut S, car: u32, args: ImpulseArgs, calls: &mut impl CarImpulseCalls) {
+pub fn car_impulse(car: u32, args: ImpulseArgs, calls: &mut impl CarImpulseCalls) {
     let point = calls.compose_frames(crate::entities::layout::identity_root(), args.point, car);
     let [flag_c, flag_b] = calls.edge_probe(car, point);
     calls.solid_impulse(car, ImpulseArgs { ids: [flag_b, flag_c], ..args });
