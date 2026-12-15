@@ -210,9 +210,9 @@ impl Typed {
         if let Some(keeper) = &self.time_keeper {
             retired.extend(keeper.owned());
         }
-        for at in self.link_targets.borrow().keys() {
-            retired.push((*at..*at + 4, "hinge link target".to_string()));
-        }
+        // The hinge link targets are not retired yet: the picture's carried-damage read still
+        // takes their words from the image (kept equal by the detach's dual write); retire them
+        // when that walk reads the typed targets.
         retired.push((
             crate::car_body::layout::DRIVE_LINE..crate::car_body::layout::DRIVE_LINE + 4,
             "drive line pointer".to_string(),

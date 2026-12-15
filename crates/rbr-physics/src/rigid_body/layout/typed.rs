@@ -468,6 +468,10 @@ impl SolidWords for SolidView<'_> {
         match self.link_targets {
             Some(targets) => {
                 *targets.borrow_mut().get_mut(&at).expect("a hinge link target registers at attach") = value;
+                // The picture's carried-damage read still takes these words from the image
+                // (agent-1807's walk): keep its copy equal until it reads the typed targets,
+                // then retire the words with it.
+                self.mem.set_u32(at, value);
                 true
             }
             None => false,
