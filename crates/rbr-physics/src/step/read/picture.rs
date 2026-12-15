@@ -100,7 +100,11 @@ pub fn drivable(runner: &Runner) -> bool {
     let mem = runner.unheld_image();
     let car = mem.u32(CAR_PTR);
     let handler = damage_handler(mem, car);
-    crate::car_body::damage::drivable(mem, handler)
+    runner.with_held(|held| {
+        crate::car_body::damage::drivable_with(handler, |at| {
+            held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| mem.u32(at))
+        })
+    })
 }
 
 /// The damage the car carries out of the stage. The tyres' wear tables sit in the handler's carried words and
