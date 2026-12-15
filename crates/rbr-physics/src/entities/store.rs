@@ -103,15 +103,11 @@ pub trait HingeStore: Raw {
     fn state_signal(&self) -> u32;
 }
 
-/// The entity layer: the walker marks, the ground probe's record, nodes, frames, transforms, the dummy object, the
+/// The entity layer: the ground probe's record, nodes, frames, transforms, the dummy object, the
 /// exclusion sets and the car's body slots.
 pub trait EntityStore: Raw {
-    /// The root identity object and its walker count.
+    /// The root identity object.
     fn identity(&self) -> u32;
-    fn walker_count(&self, walker: u32) -> u32;
-    /// The walker's stores into walker mark `mark` (0 or 1): the walker, then its serial.
-    fn store_walker(&mut self, this: u32, mark: u32, walker: u32);
-    fn store_serial(&mut self, this: u32, mark: u32, serial: u32);
     /// Clears the force and then the torque accumulator. Returns the torque accumulator's address.
     fn clear_accumulators(&mut self, this: u32) -> u32;
 

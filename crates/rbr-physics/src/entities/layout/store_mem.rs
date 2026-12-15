@@ -14,9 +14,6 @@ use crate::rigid_body::layout::SolidWords;
 use crate::stage;
 use crate::store::defs::DefBlocks;
 
-const WALKER_COUNT: u32 = 8;
-/// The two walker marks of a CEntity (the walker, then its serial).
-const WALKER_MARKS: [u32; 2] = [0x4, 0x20];
 /// The solid's force and torque accumulators.
 const BODY_FORCE: u32 = 0x370;
 const BODY_TORQUE: u32 = 0x310;
@@ -60,18 +57,6 @@ pub fn clear_solid_accumulators<W: SolidWords + ?Sized>(solids: &mut W, this: u3
 impl EntityStore for Mem {
     fn identity(&self) -> u32 {
         identity_root()
-    }
-
-    fn walker_count(&self, walker: u32) -> u32 {
-        self.u32(walker + WALKER_COUNT)
-    }
-
-    fn store_walker(&mut self, this: u32, mark: u32, walker: u32) {
-        self.set_u32(this + WALKER_MARKS[mark as usize], walker);
-    }
-
-    fn store_serial(&mut self, this: u32, mark: u32, serial: u32) {
-        self.set_u32(this + WALKER_MARKS[mark as usize] + 4, serial);
     }
 
     fn clear_accumulators(&mut self, this: u32) -> u32 {

@@ -26,11 +26,13 @@ crate::object! {
         matrix @ 0x110: [f32; 10],
         position @ 0x140: [f32; 4],
         extent @ 0x150: [f32; 4],
+        sampled_dirty @ 0x178: u32,
         sampled @ 0x17c: f32,
         angular_velocity @ 0x190: [f32; 4],
         linear_velocity @ 0x1c0: [f32; 4],
         dirty @ 0x1d8: u32,
         is_active @ 0x1dc: u32,
+        tweak_b_dirty @ 0x1e8: u32,
         very_soft @ 0x1ec: u32,
         prev_angular_velocity @ 0x200: [f32; 4],
         prev_linear_velocity @ 0x220: [f32; 4],
@@ -57,11 +59,12 @@ crate::object! {
         scratch_v120 @ 0x3a0: [f32; 4],
         scratch_w130 @ 0x3b0: u32,
         step_flags @ 0x3b4: u32,
+        ring_tail @ 0x3c8: u32,
     }
 }
 
 /// The span of a solid its table covers: a word outside it is never typed.
-pub(crate) const HELD: Range<u32> = 0x100..0x3b8;
+pub(crate) const HELD: Range<u32> = 0x100..0x3cc;
 
 /// The words of the held span.
 const WORDS: usize = ((HELD.end - HELD.start) / 4) as usize;
@@ -137,9 +140,19 @@ const fn own_table(size: u32, fields: &'static [FieldInfo]) -> OwnTable {
     OwnTable { size, fields, start, named }
 }
 
-/// The hinged and the mounted body's own tables.
+crate::object! {
+    /// A wheel's own state (the embedded `E47SolidState` at `+0x3d0`, `wheel::layout::STATE`): the orientation it
+    /// refreshes its rotation from and the rotation matrix `Vf17x` writes each step (the state's `+0x20` and `+0x30`).
+    pub struct WheelState, size 0x424 {
+        orientation @ 0x3f0: [f32; 4],
+        matrix @ 0x400: [f32; 9],
+    }
+}
+
+/// The hinged, the mounted body's and the wheel's own tables.
 pub static HINGED_OWN: OwnTable = own_table(Hinged::SIZE, Hinged::FIELDS);
 pub static MOUNTED_OWN: OwnTable = own_table(Mounted::SIZE, Mounted::FIELDS);
+pub static WHEEL_OWN: OwnTable = own_table(WheelState::SIZE, WheelState::FIELDS);
 
 impl OwnTable {
     /// The index of the word at byte `off` of the body, where the table names it.
@@ -212,11 +225,6 @@ impl HeldSolid {
         let size = own.map_or(Solid::SIZE, |t| t.size);
         let own = own.map(|t| HeldOwn::lift(mem, at, t));
         HeldSolid { at, name, size, words: Cell::new(mem.u32s(at + HELD.start)), own }
-    }
-
-    /// Whether the entity table holds its key (`+0x30`): a hinged or a mounted body's (`has_owner`).
-    pub fn holds_key(&self) -> bool {
-        self.own.is_some()
     }
 
     /// The fields of the body's own words its table names (none for a solid alone).
@@ -516,7 +524,7 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn record_word(&self, at: u32) -> Option<u32> {
-        self.collision.and_then(|c| c.word(Some(self.entities), at))
+        self.collision.and_then(|c| c.word(Some(self.entities), at)).or_else(|| self.entities.read(at))
     }
 
     #[inline]

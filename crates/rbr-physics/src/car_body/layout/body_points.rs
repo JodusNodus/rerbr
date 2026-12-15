@@ -14,7 +14,7 @@ pub fn reset_body_grid<S: CarStore>(calls: &mut impl GridCalls, mem: &mut S, sta
     if owner == 0 {
         return None;
     }
-    mem.set_u32(state + 0x1c, 1);
+    mem.set_word(state + 0x1c, 1);
     let (plus, minus) = car_body::body_grid::grid_bounds();
     plus.store(mem, scratch);
     minus.store(mem, scratch + 0x10);

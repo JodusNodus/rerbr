@@ -181,7 +181,7 @@ impl Frames for HeldFrames<'_> {
 
     fn node(&self, at: u32) -> Node {
         let held = |off| self.collision.word(Some(&self.entities), at + off);
-        self.entities.identity_node(at).unwrap_or_else(|| match held(0) {
+        self.entities.node_at(at).unwrap_or_else(|| match held(0) {
             Some(_) => Node {
                 child: held(layout::store_mem::NODE_CHILD).expect("an event record holds its node words"),
                 depth: held(layout::store_mem::NODE_DEPTH).expect("an event record holds its node words"),

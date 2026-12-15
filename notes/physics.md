@@ -216,6 +216,10 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   lab's footprint capture (`tyre_probe_image`) is the other behind-the-gate exception: it lowers the tyres
   explicitly and records their whole footprints, typed values untouched. The drive's and engine's per-call
   image path (held `None`) remains for tests and unheld readers only; no step runs it.
+  Held since S7b-1 (each with its range retired): every solid's sampled/tweak-b dirty, ring tail and key (`+0x30`); the
+  hinged rate dirty (`+0x408`); the wheel's own state (orientation, matrix); the core's counter dirty; the brake wall's
+  leaf collector; the CarBody state flag and bounds; the contact rows' composed points; the fence groups' `+0x3c` (the
+  `Fences` map); the hinged and mounted bodies' walker marks (`+0x4/+0x8/+0x20/+0x24`, the frame nodes of a walk).
   The image keeps the retired words' boot values; image identity against the base build then differs in
   exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;

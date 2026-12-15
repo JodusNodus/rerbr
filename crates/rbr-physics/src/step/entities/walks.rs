@@ -223,7 +223,7 @@ pub(super) struct PairWalk<'a> {
 
 impl PairOps for PairWalk<'_> {
     fn node(&self, at: u32) -> Node {
-        self.host.typed().entities.identity_node(at).unwrap_or_else(|| self.mem.load_node(at))
+        self.host.typed().entities.node_at(at).unwrap_or_else(|| self.mem.load_node(at))
     }
 
     fn hook(&mut self, at: u32, hook: Hook, a: u32, b: u32) {
