@@ -382,7 +382,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 - `CarBoot` holds the constructors' state (`construct_car`'s and the subsystems' zero-filled defaults, loaded
   definitions and setups); `UpdateMrr`'s neutral packet, wheel refresh and damage wiring run on it. NGP's init
   updates the typed drive, engine and tyre state from the typed captures, with no image mirrors (`car+0x148` through
-  the entity table); `car+0xfe8` stays an image word (not a mirror). No
+  the entity table); `car+0xfe8` stays an image word (not a mirror); `car+0xfec` is the drive state's engine speed. No
   `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::capture`): guarded
   equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
   including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`).
