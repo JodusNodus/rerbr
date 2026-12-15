@@ -139,7 +139,11 @@ impl Typed {
             replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),
             replay_state: {
                 let at = mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL);
-                if at != 0 { mem.u32(at + 0x10) } else { 0 }
+                if at != 0 {
+                    mem.u32(at + 0x10)
+                } else {
+                    0
+                }
             },
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
