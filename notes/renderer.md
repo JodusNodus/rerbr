@@ -2472,6 +2472,9 @@ Since 2026-11-29 (user: the cabin "so white, so bright vs the outside" at a low 
 Local exposure's start by day and the pixel's own light (ours, 2026-12-05, user: "a lot of black hue around stuff", a white car under an overcast sky, Chevron's white lines; `LOCAL_FROM`, `LOCAL_OWN` in `post.wgsl`): the broad light is a blur and knows no edges, so the dark beside a bright thing was exposed down with it (a white Delta's glass and trim 0.4 to 0.5 stops, the asphalt along a white line, the trees before an overcast sky), and starting 2 stops over `KEY` it greyed white surfaces themselves (the Delta's roof 249 to 231 of 255, an overcast sky 221 to 202-218). The broad light now counts at a pixel no more than 1 stop over the pixel's own light, and by day the start is 2.5 stops (the night's values as they were; 3 clipped the view out of a cabin, 621 overcast cockpit 0.1, 0.7, 2.9 % at 2, 2.5, 3, and sunlit snow). On the Delta shot the dark and mid pixels the old rule reached read as with the local exposure off (63 and 127 of 255; the old rule 61 and 122). The 47 reference shots against before: 4 byte-identical, 10 under 1 % RMSE, 20 from 1 to 3 % (sunny and golden: mid-tones as they were, skies and highlights 6 to 14 levels brighter), 8 from 3 to 6 % (overcast and rain), the 5 snow shots 14 to 20 %. More clips at a low sun and from a cabin: golden 621 fly-by 2.0 to 4.1 % of the frame, 621 overcast cockpit 0.2 to 0.7 %, Hafren 2 cockpit 0.7 to 1.5 %. Night Gabiria chase 2.7 % RMSE: the car's rear about its tail lamps is no longer exposed down with them. The Fiat 131's bonnet (open above): Luceram 12:30 cockpit shows no dark band, and with `CAR_SUN`'s cut off the picture is byte-identical, so the cut may no longer be needed (not removed).
 A stage drawn without a car is an outside view (`Renderer::outside_view` starts true, 2026-12-05): started false, a carless camera took the in-car meter weights and the 2 to 3.5 m cut of the broad light, a seam across a white line 3.5 m ahead (Chevron's lab shots).
 Tone curve: Natural Mod Filter 42.1's in place of GT7's (user's pick from the shots, 2026-11-21; its Pure tone map, used as is, `notes/references`; `post.wgsl` `tone_curve`): Uchimura's curve per channel in linear Rec.709 (m 0.1, l 0.3, contrast and black 1, so `x` to the shoulder then an exponential to the peak), then a vibrance in display light (+0.25 below saturation 0.35, scaled by 1 - saturation; -0.2 of the excess above). The exposed light is scaled by `TONE_SCALE` 0.3905 so `KEY` still shows at 0.415 of white; HDR peaks the curve at the headroom. GT7's `whitened` went with it: a lamp past white now stays red (Sardian M3 tails, white cores before). The 37 reference shots against GT7 from the same build: saturation down 15% on average (-32% to +22%; sunny and golden scenes most, snow and fog least), RMSE 2.0-4.5% (Calobra 7.9% and Joux Verte 7.2% include main's foliage change); `GLARE_WHITE` kept at GT7's white. HDR not looked at on a display.
+Tuned against photographs (user's pick 2026-12-15, "fit" of three; "Colour chart" below): Uchimura's full curve
+(`TONE_A` contrast 1.1, `TONE_C` black 1.2, `TONE_L` 0.15), `TONE_SCALE` 0.5522 (half a stop up): `KEY` shows at 0.50
+of white, the shoulder from 0.22 (was 0.37).
 
 The stage's shadow in the cabin (2026-11-11, `cabin_stage_lit`): a box of the first cascade's texels `CABIN_PENUMBRA`
 (6 cm) to each side, 1 to 4 texels by the map's detail, in `texel_filter`'s taps for any width (k + 1 bilinear taps a
@@ -2980,6 +2983,15 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   42.1, 3 photos); L* median 35 against 45, 75th 49 against 59. The gap is in the mid-tones' brightness and the most
   colourful tail, and golden hour's shade: the grey card b* -24 to -31 there (`day_light`'s white balance to the
   open ground's light, partly to a low sun, user's call 2026-11-01).
+- The tone curve fitted to the photographs (2026-12-15, user's pick; `post.wgsl` `TONE_*`): Uchimura's full curve
+  (contrast `a`, black `c`; at 1 and 1 byte-identical to the filter's), its parameters fitted on a grid to the photos'
+  lower-frame L* percentiles (5, 25, 50, 75, 95; rms 1.8-2.1 for the best), three rendered on 6 shots (day, golden,
+  rain, snow, DiRT Rally). Lower 60 %, photos / before / mild (+1/3 stop, a 1.1, c 1.2, l 0.2) / fit (+1/2, 1.1, 1.2,
+  0.15, taken) / fit with contrast (+1/2, 1.2, 1.2, 0.1): median L* 44.9 / 35.9 / 41.4 / 43.9 / 44.3, 75th 58.8 /
+  45.6 / 51.5 / 54.2 / 55.1, 95th 78.4 / 76.6 / 83.1 / 84.6 / 85.2; mid-tone chroma 12.6 / 11.2 / 12.9 / 13.0 / 13.5
+  (the gap was the mid-tones' darkness), its 90th 28.4 / 24.0 / 29.1 / 29.6 / 31.0. Sipirkakim's sunny sky paler, its
+  pixels with a channel at 250 or more 11 to 19% (clouds and far hills still read); snow 0%, Hafren 1.8 to 1.9%.
+  Contrast alone (a 1.15) left the median where it was: it pivots at `TONE_M`, about the frames' median.
 
 ## Open
 
