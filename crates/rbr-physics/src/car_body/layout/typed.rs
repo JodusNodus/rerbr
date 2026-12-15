@@ -336,15 +336,17 @@ impl CarOwn {
     }
 
     /// Every owned byte range, named by its field.
-    /// Every owned word at its image address, except the cells' dirty words: the boot
-    /// constructors read those on the image (the guard forbids owned reads), so they retire
-    /// after boot instead ([`CarOwn::dirty_owned`], the blend block's pattern). The lift takes
-    /// their finished boot values into the typed fields.
+    /// Every owned word at its image address, except the boot-synced words
+    /// ([`CarOwn::synced_owned`]: the constructors write them on the image, so they retire
+    /// after boot and sync at `from_boot`, the blend block's pattern) and the sort key (read on
+    /// the image by the picture's awake walk through the solids' store; nothing writes it after
+    /// boot, and the from_boot sync keeps the typed copy equal, so the two homes never diverge
+    /// — retire it when that walk reads the typed state).
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let at = self.at;
         CarState::FIELDS
             .iter()
-            .filter(|f| !f.name.ends_with("_dirty"))
+            .filter(|f| !Self::boot_synced(f.name) && f.name != "sort_key")
             .map(|f| (at + f.at..at + f.at + f.len, format!("car {}", f.name)))
             .collect()
     }
@@ -359,16 +361,23 @@ impl CarOwn {
             .into_iter()
             .chain([slot::sort_key, slot::graph_2d, slot::passenger_host, slot::passenger_step_host])
         {
-            s.set(&mut state, mem.u32(self.at + s.at));
+            (s.set)(&mut state, mem.u32(self.at + s.at));
         }
     }
 
-    /// The cells' dirty words' ranges, retired after boot (see [`CarOwn::owned`]).
-    pub fn dirty_owned(&self) -> Vec<(Range<u32>, String)> {
+    /// The boot constructors write these fields on the image only (the cells' dirty words, the
+    /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
+    /// retired after boot, synced at `from_boot`.
+    fn boot_synced(name: &str) -> bool {
+        name.ends_with("_dirty") || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host")
+    }
+
+    /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).
+    pub fn synced_owned(&self) -> Vec<(Range<u32>, String)> {
         let at = self.at;
         CarState::FIELDS
             .iter()
-            .filter(|f| f.name.ends_with("_dirty"))
+            .filter(|f| Self::boot_synced(f.name))
             .map(|f| (at + f.at..at + f.at + f.len, format!("car {}", f.name)))
             .collect()
     }

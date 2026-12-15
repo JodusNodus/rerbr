@@ -110,6 +110,7 @@ impl Typed {
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
+        core.sync_boot_words(mem);
         let car_typed = CarTyped::from_boot(collision, boot);
         let defs = Defs::lift(mem, car, &body_addresses(&entities));
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
@@ -356,7 +357,7 @@ impl CarTyped {
         retired.extend(self.engine.record_owned());
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
-        retired.extend(self.own.dirty_owned());
+        retired.extend(self.own.synced_owned());
         retired.extend(self.wheels.owned());
         retired.extend(self.wheels.blend_owned());
         retired.extend(self.collision.retired());

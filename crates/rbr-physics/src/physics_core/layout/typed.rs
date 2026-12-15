@@ -181,6 +181,16 @@ impl Core {
     }
 
     /// The physics object the physics global points at, and its state, lifted from the image.
+    /// Takes the boot constructors' image writes into the typed fields they fill on the image
+    /// only (the drag word and the time keeper's address, set on the physics object at boot
+    /// before the typed core exists).
+    pub fn sync_boot_words(&self, mem: &Mem) {
+        let mut state = self.state.get();
+        state.physics.drag_flags = mem.u32(self.physics + slot::drag_flags.at);
+        state.physics.timer_keeper = mem.u32(self.physics + slot::timer_keeper.at);
+        self.state.set(state);
+    }
+
     pub fn lift(mem: &Mem) -> Self {
         let physics = mem.u32(PHYSICS_GLOBAL);
         let state_at = mem.u32(physics + super::step_forward::STEP_STATE_AT);
