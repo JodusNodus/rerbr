@@ -92,7 +92,7 @@ impl Typed {
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
-        let typed = Typed {
+        let mut typed = Typed {
             car: car_typed,
             core: Core::lift(mem),
             stage,
@@ -107,9 +107,10 @@ impl Typed {
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
-            damage_handler: crate::car_body::layout::DamageHandlerOwn::lift(mem, car),
+            damage_handler: None,
         };
         typed.register_boot_link_targets(mem);
+        typed.lift_damage_handler(mem, car);
         typed
     }
 
@@ -133,7 +134,7 @@ impl Typed {
         let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let damage_base = car_typed.engine.image.options;
         let drive_damage_base = car_typed.drive.image.damage;
-        let typed = Typed {
+        let mut typed = Typed {
             car: car_typed,
             core,
             stage,
@@ -148,10 +149,19 @@ impl Typed {
             damage_options: RefCell::new(DamageOptions::lift(mem, damage_base, drive_damage_base)),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             link_targets: RefCell::new(std::collections::HashMap::new()),
-            damage_handler: crate::car_body::layout::DamageHandlerOwn::lift(mem, car),
+            damage_handler: None,
         };
         typed.register_boot_link_targets(mem);
+        typed.lift_damage_handler(mem, car);
         typed
+    }
+
+    /// Lifts the car's damage handler object without the words every other home holds inside it (the
+    /// damage options, the tyres' wear, the struts' fade, ...): one home per word.
+    fn lift_damage_handler(&mut self, mem: &Mem, car: u32) {
+        debug_assert!(self.damage_handler.is_none());
+        let elsewhere = self.retired().into_iter().map(|(range, _)| range).collect();
+        self.damage_handler = crate::car_body::layout::DamageHandlerOwn::lift(mem, car, elsewhere);
     }
 
     /// Registers the hinge link targets of the car's boot-attached hinged bodies (their link word
@@ -167,13 +177,16 @@ impl Typed {
         }
     }
 
-    /// Registers the hinge link target at `at` from the image (at attach, and at the lift for the
-    /// boot-attached bodies): its two words are held here only from then on.
+    /// Registers the hinge link target at `at` (at attach, and at the lift for the boot-attached bodies): its two
+    /// words are held here only from then on, taken from the damage handler where it held them (a target inside
+    /// the handler), else from the image.
     pub fn register_link_target(&self, at: u32, mem: &Mem) {
         if at != 0 {
             let mut targets = self.link_targets.borrow_mut();
-            targets.insert(at, mem.u32(at));
-            targets.insert(at + 4, mem.u32(at + 4));
+            for word in [at, at + 4] {
+                let value = self.damage_handler.as_ref().and_then(|h| h.release(word)).unwrap_or_else(|| mem.u32(word));
+                targets.insert(word, value);
+            }
         }
     }
 

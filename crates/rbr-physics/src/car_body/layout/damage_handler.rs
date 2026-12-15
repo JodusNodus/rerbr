@@ -10,44 +10,61 @@ use crate::mem::Mem;
 
 /// The car's damage handler object (`E36DamageOps`, [`DAMAGE_OPS_SIZE`] bytes: the functor tables, the
 /// 64 zones and their floats, the seed and the hit block) in typed storage, lifted from the boot image
-/// once: the damage ports read and write its words here only, by address.
+/// once: the damage ports read and write its words here only, by address. The words another typed home
+/// holds (the engine and drive blocks and the seed in `DamageOptions`, the tyres' wear, the struts' fade, ...)
+/// are not its: one home per word.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DamageHandlerOwn {
     pub base: u32,
     words: std::cell::RefCell<Vec<u32>>,
+    /// The ranges inside the object another typed home holds.
+    elsewhere: std::cell::RefCell<Vec<std::ops::Range<u32>>>,
 }
 
 impl DamageHandlerOwn {
-    /// The handler at the car's +0x9f4 pointer, lifted where the image holds the whole object.
-    pub fn lift(mem: &Mem, car: u32) -> Option<Self> {
+    /// The handler at the car's +0x9f4 pointer, lifted where the image holds the whole object, without the
+    /// words in `elsewhere` (other homes' ranges; those outside the object are dropped).
+    pub fn lift(mem: &Mem, car: u32, elsewhere: Vec<std::ops::Range<u32>>) -> Option<Self> {
         let base = mem.u32(car + DAMAGE_HANDLER);
         if base == 0 || mem.try_read(base, DAMAGE_OPS_SIZE as usize).is_none() {
             return None;
         }
         let words = (0..DAMAGE_OPS_SIZE / 4).map(|k| mem.u32(base + 4 * k)).collect();
-        Some(Self { base, words: std::cell::RefCell::new(words) })
+        let span = base..base + DAMAGE_OPS_SIZE;
+        let elsewhere: Vec<_> = elsewhere.into_iter().filter(|r| r.start < span.end && span.start < r.end).collect();
+        Some(Self { base, words: std::cell::RefCell::new(words), elsewhere: std::cell::RefCell::new(elsewhere) })
+    }
+
+    /// The word index of `at`, where the object holds it.
+    #[inline]
+    fn index(&self, at: u32) -> Option<usize> {
+        let off = at.wrapping_sub(self.base);
+        (off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) && !self.elsewhere.borrow().iter().any(|r| r.contains(&at)))
+            .then_some((off / 4) as usize)
     }
 
     /// The handler's word at `at`, where `at` is one of its words.
     pub fn word(&self, at: u32) -> Option<u32> {
-        let off = at.wrapping_sub(self.base);
-        if off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) {
-            self.words.borrow().get((off / 4) as usize).copied()
-        } else {
-            None
-        }
+        self.index(at).and_then(|k| self.words.borrow().get(k).copied())
     }
 
     /// Stores the handler's word at `at`; false outside the object.
     pub fn set_word(&self, at: u32, value: u32) -> bool {
-        let off = at.wrapping_sub(self.base);
-        if off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) {
-            if let Some(word) = self.words.borrow_mut().get_mut((off / 4) as usize) {
+        if let Some(k) = self.index(at) {
+            if let Some(word) = self.words.borrow_mut().get_mut(k) {
                 *word = value;
                 return true;
             }
         }
         false
+    }
+
+    /// Hands the word at `at` to another home (a hinge link target registered at attach): returns its value
+    /// where the object held it, and holds it no more.
+    pub fn release(&self, at: u32) -> Option<u32> {
+        let word = self.word(at)?;
+        self.elsewhere.borrow_mut().push(at..at + 4);
+        Some(word)
     }
 
     /// The object's whole span, named.
