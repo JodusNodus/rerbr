@@ -51,7 +51,7 @@ impl WorldQuery for StageWorld<'_> {
                     .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            view.ground_hit(from, dir, len)
+            view.ground_hit(held, from, dir, len)
         })
     }
 

@@ -782,7 +782,13 @@ impl<'a> CollisionView<'a> {
     /// clone between steps, as the read API does). The region is mapped zeroed once (see
     /// [`prepare_ground_scratch`], called when it is not mapped yet) and reused: every byte a call reads it wrote
     /// earlier in the call. The probe's path is untouched.
-    pub fn ground_hit(&mut self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
+    pub fn ground_hit(
+        &mut self,
+        typed: Option<&crate::store::typed::Typed>,
+        from: [f32; 3],
+        dir: [f32; 3],
+        len: f32,
+    ) -> Option<rerbr_car_contract::GroundHit> {
         use super::solver_hosts::SampleHost;
         use crate::collision::mesh::{mesh_ray_query, query_box_faces};
         use crate::entities::layout::sample_indexed;
@@ -790,11 +796,19 @@ impl<'a> CollisionView<'a> {
         use crate::physics_core::layout::material;
         use crate::stage::layout::{CollisionQuery, MATERIAL_TABLE};
 
-        /// The material samples, as the step's direct samples take them: the stage table's texel, else 0.
-        struct GroundSamples(Mem);
-        impl SampleHost for GroundSamples {
+        /// The material samples, as the step's direct samples take them: the stage table's texel, else 0. The table is
+        /// the held stage's where one is held (retired from the image).
+        struct GroundSamples<'a>(Mem, Option<&'a crate::store::typed::Typed>);
+        impl SampleHost for GroundSamples<'_> {
             fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
-                match sample_indexed(&self.0, MATERIAL_TABLE, byte as u8, low, high) {
+                let found = match self.1 {
+                    Some(t) => {
+                        let view = crate::stage::layout::StageView::new(Some(&t.stage), &self.0).typed_only();
+                        sample_indexed(&view, MATERIAL_TABLE, byte as u8, low, high)
+                    }
+                    None => sample_indexed(&self.0, MATERIAL_TABLE, byte as u8, low, high),
+                };
+                match found {
                     Indexed::Texel(texel) => texel,
                     _ => 0,
                 }
@@ -830,7 +844,7 @@ impl<'a> CollisionView<'a> {
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
         query_box_faces(self, grid, centre, half, LIST);
-        let mut samples = GroundSamples(self.mem.clone());
+        let mut samples = GroundSamples(self.mem.clone(), typed);
         if mesh_ray_query(&mut samples, self, grid, START, END, OUT, LIST) == 0 {
             return None;
         }
