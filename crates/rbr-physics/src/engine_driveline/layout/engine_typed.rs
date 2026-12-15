@@ -189,6 +189,11 @@ impl DamageOptions {
         self.base
     }
 
+    /// The drive's damage block's base address (the drive's `+0x170`, the car's sensor block at `+0x620`).
+    pub fn drive_base(&self) -> u32 {
+        self.drive_base
+    }
+
     /// The aligned word at `at`, where the block holds it.
     #[inline]
     pub fn word(&self, at: u32) -> Option<u32> {

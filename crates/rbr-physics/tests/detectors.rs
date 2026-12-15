@@ -12,7 +12,9 @@ use rbr_physics::physics_core::layout::detector_hosts::{
     CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, L1CollHost, L1PenHost, L2CollHost,
     L2Held, L2PenHost, PenCheckHost,
 };
+use rbr_physics::physics_core::layout::typed::CoreView;
 use rbr_physics::physics_core::layout::{self, KernelArgs};
+use rbr_physics::store::defs::DefBlocks;
 
 /// Logs every call as (name, entry sp, arguments); answers the slot 0x118 with `grid`, the gates and the overlap with
 /// 1, and the solver's fraction with `fraction`.
@@ -295,6 +297,13 @@ const BODY: u32 = 0x0140_0000;
 const SOLVER_VTABLE: u32 = 0x0142_0000;
 const ENTRY: u32 = 0x0200_0ffc;
 
+/// The physics definition's tail (its flag words) at `DEF`, held as a step holds it.
+fn def_tail(mem: &Mem) -> DefBlocks {
+    let mut blocks = DefBlocks::default();
+    blocks.add(mem, DEF + 0x16080, 0x80, "physics def");
+    blocks
+}
+
 fn world() -> Mem {
     let mut mem = Mem::new();
     block(&mut mem, ENTRY - 0x2000, 0x2010);
@@ -354,7 +363,14 @@ fn collide_work_steps_once_and_counts() {
     mem.set_u32(DEF + 0x160e0, 0x20000);
     mem.set_u32(PHYSICS + 0xc, 1);
     let mut host = Script::new(0);
-    let passes = layout::collide_window(&mut mem, &mut host, PHYSICS, 2.0, ENTRY);
+    let blocks = def_tail(&mem);
+    let passes = layout::collide_window(
+        &mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)),
+        &mut host,
+        PHYSICS,
+        2.0,
+        ENTRY,
+    );
     assert_eq!(passes, 1);
     assert_eq!([4, 8, 0xc, 0x14, 0x18].map(|k| mem.u32(PHYSICS + k)), [3, 3, 3, 1, 1]);
     assert_eq!(
@@ -373,7 +389,8 @@ fn collide_work_ends_the_window_above_the_overshoot() {
     let mut mem = world();
     let mut host = Script::new(0);
     host.fraction = 1.5;
-    layout::collide_window(&mut mem, &mut host, PHYSICS, 2.0, ENTRY);
+    let blocks = def_tail(&mem);
+    layout::collide_window(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut host, PHYSICS, 2.0, ENTRY);
     assert_eq!(host.names(), ["6a70", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
 }
 

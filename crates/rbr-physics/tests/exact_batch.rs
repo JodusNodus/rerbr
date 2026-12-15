@@ -258,7 +258,7 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     };
 
     let mut mem = setup(0.5, 0);
-    let blocks = solid_blocks(&mem, body);
+    let blocks = accum_blocks(&mem, body, def);
     let mut calls = Accum::default();
     assert_eq!(
         accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp),
@@ -271,17 +271,24 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
 
     // The log flag on the physics object calls the hook first.
     let mut mem = setup(0.5, 0x4000);
-    let blocks = solid_blocks(&mem, body);
+    let blocks = accum_blocks(&mem, body, def);
     let mut calls = Accum::default();
     accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0[..2], ["hook", "base"]);
 
     // A zero inverse mass stops after the base.
     let mut mem = setup(0.0, 0);
-    let blocks = solid_blocks(&mem, body);
+    let blocks = accum_blocks(&mem, body, def);
     let mut calls = Accum::default();
     accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0, ["base"]);
+}
+
+/// The body's definition block and the physics definition's tail (the gravity and the log flags) at `def`.
+fn accum_blocks(mem: &Mem, body: u32, def: u32) -> DefBlocks {
+    let mut blocks = solid_blocks(mem, body);
+    blocks.add(mem, def + 0x16080, 0x80, "physics def");
+    blocks
 }
 
 /// The definition block of the body at `body` (its `CSolid::CDef`, at `+0x34`).
