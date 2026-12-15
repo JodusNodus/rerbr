@@ -392,7 +392,7 @@ impl Mem {
                                 .lines()
                                 .filter_map(|l| l.trim().strip_prefix("at "))
                                 .find(|l| l.contains("rbr-physics/src/step/") || l.contains("rbr-standalone/src"))
-                                .map(|l| l.rsplitn(3, ':').last().unwrap_or(l).to_string())
+                                .map(|l| l.rsplitn(2, ':').last().unwrap_or(l).to_string())
                                 .unwrap_or_default()
                         } else {
                             String::new()
