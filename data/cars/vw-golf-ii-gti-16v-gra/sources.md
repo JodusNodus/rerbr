@@ -41,7 +41,7 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | steering.road_wheel_lock_rad | 0.6 | rad | turning circle 10.5 m (autodata-vw-golf-ii-gti-16v-139hp) with wheelbase 2.475, track 1.427 gives outer ~29 deg, inner ~40 deg (mean 0.60 rad); sw lock / ratio = 0.49 rad mean; picked 0.60 as the inner angle, evidence range 33-37 deg (evidence note, STEERING_ARM) | G | weak | the two bounds disagree: 0.49 rad (ratio) vs 0.60-0.69 (turning circle) |
 | steering.rack_travel_per_turn | 0.039 | m | 2 pi x steering arm 0.13 m / ratio 20.8 (arm 0.13-0.15 m on real racks, evidence note STEERING_ARM) | G | weak |  |
 | brakes.total_torque | 5257.0 | N m | 2 mu P A r per wheel: mu 0.5 (pad, evidence note), P front 70 bar rear 50 bar (no servo in Group A, form ext 2 "without servo"; guess), front 4-piston bore 41.3 mm, 280 mm vented disc, rear 2-piston 41.3 mm on 240 mm (fia-1986-homologation-a5295-golf-gti-16v ext 5/2ER, techracingcars-vw-golf-mk2-gti-16v-group-a); r_eff = disc radius less 32/30 mm (guess) | D | secondary | calipers and discs from homologation extensions, pressure and mu guesses |
-| brakes.front_share | 0.771 | - | from the same sizing | D | secondary |  |
+| brakes.front_share | 0.70 (S: setup, the driver's bias choice; sized 0.771) | - | from the same sizing, which rests on guessed line pressures (70/50 bar); front-drive rally cars run about 0.65-0.70 on an adjustable bias (user 2026-12-15: the fronts lost grip under braking in every mode) | D | secondary |  |
 | brakes.disc_radius | [0.14, 0.12] | m [front, rear] | techracingcars-vw-golf-mk2-gti-16v-group-a: Lockheed/Girling front 280 mm vented, rear 240 mm (homologated sizes) | M | official |  |
 | brakes.disc_mass | [5.0, 2.2] | kg [front, rear] | vented 280 x 24 mm cast iron guess; solid 240 x 10 mm guess | G | none |  |
 | tyres.*.width/radius tarmac | [0.21, 0.2975] | m | techracingcars-vw-golf-mk2-gti-16v-group-a: Pirelli SG90 tarmac 210/595-15 (width mm / diameter mm); rim 15 in | D | secondary | read as width/diameter; the form itself lists 14 in rims (item 801: 355.6 mm) for the base car |
@@ -74,12 +74,13 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 
 ## Setup choices (S: tuned for drivability, `--car-tests` pad-tarmac, flat world, step steer, lift and brake in a turn)
 
-Three setup values moved off their sourced values, one lever at a time, each kept inside a plausible Group A range and not fitted to NGP's behaviour. Before (the sourced values) the physical car rotated 4.5 deg/s one second after a lift in the turn and the filled NGP car overshot a low-speed step steer 8.9 % (plain pairing):
+Four setup values moved off their sourced values, one lever at a time, each kept inside a plausible Group A range and not fitted to NGP's behaviour. Before (the sourced values) the physical car rotated 4.5 deg/s one second after a lift in the turn and the filled NGP car overshot a low-speed step steer 8.9 % (plain pairing):
 
 - Front anti-roll bar 17184 -> 24000 N/m (front K_phi 30 -> 42 kN m/rad, inside the Rally4 8-47 kN m/rad range; gravel 6874 -> 9600 in the same ratio): lift rotation 4.5 -> 3.0 deg/s physical, understeer gradient up on both cars, step yaw gain at 23 m/s down 2 %. The sourced value is a stiffness guess (G), so a firmer front is a free setup choice.
 - Rear toe-in 0.10 -> 0.21 deg per wheel (the factory +25' total, the value the row's own source gives; both surfaces): the filled NGP car's low-speed step overshoot 8.9 -> 4.1 %, high-speed beta_ss down, lift rotation slightly less.
 - Front diff coast lock 0.25 -> 0.4 (helical bias 1.7:1 -> 2.3:1, still a plausible Torsen/helical range): lift rotation 4.5 -> 3.7 deg/s physical.
 - Together: lift dr1 4.5 -> 2.5 deg/s (physical), 0.16 -> 0.15 (NGP-filled plain); step-high beta_ss 2.5 -> 2.3 / 1.1 -> 0.84; step-low overshoot 2.8 -> 2.5 / 8.9 -> 4.1; understeer gradient 0.158 -> 0.162 / 0.190 -> 0.206. Not taken: front bar 30000 (lift 2.1 but peak lateral g 1.196 -> 1.188), beam stiffness up (more lift rotation), rear beam softer (below the sourced Rally4 beam).
+- Brake bias 0.771 -> 0.70 front (user 2026-12-15, after driving: the fronts lost grip under braking in every mode); the sized value rests on guessed line pressures, and 0.70 is the top of a front-drive rally car's usual bias range. Not measured on the pad.
 
 ## Crew and fuel (running mass, CG, inertia)
 
