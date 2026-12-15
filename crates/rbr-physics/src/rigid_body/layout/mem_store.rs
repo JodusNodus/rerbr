@@ -273,7 +273,7 @@ impl<W: SolidWords> RigidStore for W {
     fn hook_pair(&self, materials: [u32; 3]) -> HookPair {
         HookPair {
             third: f32::from_bits(materials[2]),
-            half: self.f32(HALF),
+            half: crate::exe_view::f32(HALF),
             first: materials[0],
             second: materials[1],
         }

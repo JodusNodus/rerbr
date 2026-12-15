@@ -56,7 +56,8 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
 
     let dot = b.z * t.z + b.y * t.y;
     let dot = dot + b.x * t.x;
-    let (dot, clamped) = hinge_impulse::clamp_axial_impulse(dot, crate::exe_view::f32(0x731d00), crate::exe_view::f32(0x73d3bc));
+    let (dot, clamped) =
+        hinge_impulse::clamp_axial_impulse(dot, crate::exe_view::f32(0x731d00), crate::exe_view::f32(0x73d3bc));
     let scaled = calls.scale(t, dot);
 
     if mem.u32(def + 0x50c) == 0 {
