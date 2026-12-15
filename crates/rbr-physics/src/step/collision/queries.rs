@@ -326,20 +326,3 @@ pub(crate) fn carry_grid_copy(host: &dyn Host, mem: &mut Mem, mut grid: GridCopy
     grid.rebound();
     Some(grid)
 }
-
-/// `CColGrid::SampleB` on `grid` with `(index, out_1, out_2)`. Eax as [`sample_a_at`]'s.
-pub(crate) fn sample_b_at(mem: &mut Mem, grid: u32, index: u32, out_1: u32, out_2: u32) -> u32 {
-    let samples = layout::vertex_sample(mem, grid, index as usize);
-    store_samples(mem, grid, out_1, out_2, samples)
-}
-
-/// The samples' stores of SampleA and SampleB; returns their eax.
-fn store_samples(mem: &mut Mem, grid: u32, out_1: u32, out_2: u32, samples: (u32, u32)) -> u32 {
-    let empty = layout::ColGrid::new(grid).data(mem) == 0;
-    layout::store_samples(mem, out_1, out_2, samples);
-    if empty {
-        0
-    } else {
-        out_1
-    }
-}

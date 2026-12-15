@@ -15,7 +15,7 @@ mod hinge_state;
 mod kind;
 mod materials;
 mod passage;
-mod store_mem;
+pub(crate) mod store_mem;
 mod table;
 mod walk_nodes;
 

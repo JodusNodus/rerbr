@@ -351,12 +351,13 @@ pub struct SolidView<'a> {
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
+    collision: Option<&'a crate::collision::layout::CarCollision>,
 }
 
 impl<'a> SolidView<'a> {
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None, car: None, link_targets: None, damage_handler: None }
+        SolidView { mem, entities, defs: None, car: None, link_targets: None, damage_handler: None, collision: None }
     }
 
     /// The view with the step's held definitions.
@@ -377,6 +378,11 @@ impl<'a> SolidView<'a> {
     /// The view with the damage handler held too (the damage words the rigid-body ports touch).
     pub fn with_damage_handler(self, damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>) -> Self {
         SolidView { damage_handler, ..self }
+    }
+
+    /// The view with the collision's held records too (an event record is a frame node the walks read).
+    pub fn with_collision(self, collision: Option<&'a crate::collision::layout::CarCollision>) -> Self {
+        SolidView { collision, ..self }
     }
 
     /// The car's typed state, where given.
@@ -472,6 +478,11 @@ impl SolidWords for SolidView<'_> {
     #[inline]
     fn image_ref(&self) -> Option<&Mem> {
         None
+    }
+
+    #[inline]
+    fn record_word(&self, at: u32) -> Option<u32> {
+        self.collision.and_then(|c| c.word(Some(self.entities), at))
     }
 
     #[inline]

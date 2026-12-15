@@ -67,10 +67,12 @@ pub trait GridContactHost {
         at: Vec4,
         normal: Vec4,
     ) -> u32;
-    /// `CColGrid::SampleB` (0x4e0950), thiscall on the walk's grid with `(index, out_a, out_b)`.
-    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, out_a: u32, out_b: u32);
-    /// `CColGrid::SampleA` (0x4e0840), thiscall on the walk's grid with `(index, t, out_a, out_b)`.
-    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, out_a: u32, out_b: u32);
+    /// `CColGrid::SampleB` (0x4e0950), thiscall on the walk's grid with `(index, out_a, out_b)`: the two words it
+    /// stores.
+    fn vertex_sample(&mut self, grid: &GridCopy, index: u32) -> (u32, u32);
+    /// `CColGrid::SampleA` (0x4e0840), thiscall on the walk's grid with `(index, t, out_a, out_b)`: the two words it
+    /// stores.
+    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32) -> (u32, u32);
 }
 
 /// The calls CBody::VfDC (0x4e2850) makes beyond VfD0's, each entered at `sp` as the original's.

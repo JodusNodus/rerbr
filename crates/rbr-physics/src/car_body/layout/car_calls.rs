@@ -24,8 +24,8 @@ use crate::{fpu, ntweak, rigid_body};
 /// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
 /// compose and the probe enter at the original's depth below it, and the solid's impulse at its own.
 pub trait CarImpulseCalls {
-    /// `ComposeA` on `entity` with the vector at `a` through the car: the composed point.
-    fn compose_frames(&mut self, entity: u32, a: u32, car: u32) -> Vec4;
+    /// `ComposeA` on `entity` with the vector `a` through the car: the composed point.
+    fn compose_frames(&mut self, entity: u32, a: Vec4, car: u32) -> Vec4;
     /// `Collide6000` on the composed point: the probe's two flag words (the words for `c` and `b`).
     fn edge_probe(&mut self, car: u32, point: Vec4) -> [u32; 2];
     /// `CSolid::E43Vf128` with the probe's flags in place of its third and fourth words.

@@ -9,6 +9,7 @@ use std::cell::Ref;
 use std::ops::Range;
 
 use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
+use crate::collision::layout::CarCollision;
 use crate::entities::carry::{carry, carry_grid, Frames, Passage};
 use crate::entities::frame::Hook;
 use crate::entities::layout::Entities;
@@ -16,8 +17,9 @@ use crate::entities::layout::{self, GRID_FIRST_BOXES, GRID_SECOND_BOXES};
 use crate::entities::store::EntityStore;
 use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
-use crate::rigid_body::layout::{SolidView, Vec4};
+use crate::rigid_body::layout::{SolidView, SolidWords, Vec4};
 use crate::rigid_body::store::RigidStore;
+use crate::store::Raw;
 
 use super::walks::walk_depth;
 use crate::step::rigid_body::held_entities;
@@ -122,8 +124,15 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
     let count = usize::from(grid.count);
     assert!(count <= GRID_BOXES, "FetchY boxes {count} exceed the caller's tables");
     let mut unread = [Vec4::default(); GRID_BOXES];
-    let mut frames =
-        HeldFrames { mem, esp: 0, walk_depth: WALK_CALL, entities: held_entities(host), out: 0..0, on_held: false };
+    let mut frames = HeldFrames {
+        mem,
+        esp: 0,
+        walk_depth: WALK_CALL,
+        entities: held_entities(host),
+        collision: &host.typed().car.collision,
+        out: 0..0,
+        on_held: false,
+    };
     assert!(
         carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
         "the FetchY grid walk backs out at node {:#x} to {:#x}",
@@ -146,6 +155,7 @@ struct HeldFrames<'a> {
     esp: u32,
     walk_depth: u32,
     entities: Ref<'a, Entities>,
+    collision: &'a CarCollision,
     out: Range<u32>,
     /// Whether the carry read a held solid's pose words (as `not_kept_on_held`).
     on_held: bool,
@@ -157,7 +167,7 @@ impl HeldFrames<'_> {
     }
 
     fn view(&mut self) -> SolidView<'_> {
-        SolidView::new(self.mem, &self.entities)
+        SolidView::new(self.mem, &self.entities).with_collision(Some(self.collision))
     }
 }
 
@@ -165,7 +175,14 @@ impl Frames for HeldFrames<'_> {
     type Mark = (u32, u32);
 
     fn node(&self, at: u32) -> Node {
-        self.entities.identity_node(at).unwrap_or_else(|| self.mem.load_node(at))
+        let held = |off| self.collision.word(Some(&self.entities), at + off);
+        self.entities.identity_node(at).unwrap_or_else(|| match held(0) {
+            Some(_) => Node {
+                child: held(layout::store_mem::NODE_CHILD).expect("an event record holds its node words"),
+                depth: held(layout::store_mem::NODE_DEPTH).expect("an event record holds its node words"),
+            },
+            None => self.mem.load_node(at),
+        })
     }
 
     fn passage(&mut self, at: u32, hook: Hook) -> Option<Passage> {
@@ -181,7 +198,10 @@ impl Frames for HeldFrames<'_> {
         let out = self.out.clone();
         let passage = layout::passage(&self.view(), at, hook, &out);
         if matches!(passage, Some(Passage::Body(_))) {
-            let owner = self.mem.load_entity_frame(at).owner;
+            let view = self.view();
+            let owner = view
+                .record_word(at + layout::store_mem::FRAME_OWNER)
+                .unwrap_or_else(|| view.mem().u32(at + layout::store_mem::FRAME_OWNER));
             self.on_held |= self.held(owner + crate::rigid_body::layout::POSITION);
         }
         passage
@@ -230,6 +250,7 @@ fn carried(
         esp: 0,
         walk_depth: WALK_CALL,
         entities: held_entities(host),
+        collision: &host.typed().car.collision,
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
     };

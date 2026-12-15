@@ -23,14 +23,14 @@ const BODY_TORQUE: u32 = 0x310;
 
 /// Offsets of the child link and the depth of a walked node (`E43PairWalk::W9D0` and the others), and of the two words a
 /// pair node holds (`E43PairWalk::MD50`, `MD70`).
-const NODE_CHILD: u32 = 0x04;
-const NODE_DEPTH: u32 = 0x08;
+pub(crate) const NODE_CHILD: u32 = 0x04;
+pub(crate) const NODE_DEPTH: u32 = 0x08;
 const PAIR_FIRST: u32 = 0x00;
 const PAIR_SECOND: u32 = 0x04;
 
-const FRAME_PARENT: u32 = 0x04;
-const FRAME_DEPTH: u32 = 0x08;
-const FRAME_OWNER: u32 = 0x0c;
+pub(crate) const FRAME_PARENT: u32 = 0x04;
+pub(crate) const FRAME_DEPTH: u32 = 0x08;
+pub(crate) const FRAME_OWNER: u32 = 0x0c;
 
 const GRID_COUNT_FIRST: u32 = 0x68D;
 

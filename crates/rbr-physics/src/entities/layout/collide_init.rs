@@ -42,9 +42,9 @@ pub trait CollideHost {
     /// composed point, the host's zero table and the 16 payload words. Returns the event.
     fn init_event(&mut self, sp: u32, event: u32, kind: u32, body: u32, contact: (Vec4, &[u32; 16])) -> u32;
     /// `CColGrid::SampleB` (0x4e0950) on the grid with `(index, out_a, out_b)`.
-    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, out_a: u32, out_b: u32);
+    fn vertex_sample(&mut self, grid: &GridCopy, index: u32, event: u32);
     /// `CColGrid::SampleA` (0x4e0840) on the grid with `(index, t, out_a, out_b)`.
-    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, out_a: u32, out_b: u32);
+    fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, event: u32);
     /// The event sink's slot 1 (0x4fc9a0) with `event`.
     fn report(&mut self, sink: u32, event: u32);
     /// `E11_VecLerp` (0x473c90) on `a` with `(b, t)`.
@@ -66,9 +66,6 @@ fn collide_host(mem: &Mem) -> u32 {
 
 /// bodyA's flags (+0x60), which `CollideInit` reads between its passes (bit 3: the second pass runs).
 const BODY_FLAGS: u32 = 0x60;
-
-/// The two samples `SampleA`/`SampleB` write into a collision event (`CCollisionEvent`, +0xa4 and +0xa8).
-const EVENT_SAMPLES: [u32; 2] = [0xA4, 0xA8];
 
 /// `CollideInit`'s frame: `s` is esp after the prologue (`push ebp`, `and esp, -0x10`, the exception record, 0x848
 /// bytes of locals and three saved registers). The offsets are the asm's `esp`-relative ones; only the placements
@@ -208,8 +205,7 @@ pub fn collide_init(host: &mut impl CollideHost, mem: &Mem, this: u32, body: u32
         let found = Hit::new(&found);
         frame.take_query(&found);
         let event = report_contact(host, &mut frame, body, edge, &found, collide::HIT_KIND);
-        let [a, b] = EVENT_SAMPLES.map(|k| event + k);
-        host.vertex_sample(&grid, i, a, b);
+        host.vertex_sample(&grid, i, event);
         host.report(sink, event);
         hit = true;
     }
@@ -363,8 +359,7 @@ fn pair_hit(
     let span_vector = Vec3 { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
     let to_second = host.length(to_second_vector);
     let span = host.length(span_vector);
-    let [out_a, out_b] = EVENT_SAMPLES.map(|k| event + k);
-    host.edge_sample(grid, index, to_second / span, out_a, out_b);
+    host.edge_sample(grid, index, to_second / span, event);
     host.report(sink, event);
     true
 }

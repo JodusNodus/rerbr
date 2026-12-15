@@ -135,6 +135,14 @@ pub trait CoreFields: SolidWords {
     fn collision(&self) -> Option<&CarCollision> {
         None
     }
+    /// The word at `at` of a collision event or a list head: the held collision state's, else the image's (the per-call
+    /// path).
+    fn held_event_word(&self, at: u32) -> u32 {
+        match self.collision() {
+            Some(c) => c.word(self.entity_lists(), at).unwrap_or_else(|| self.u32(at)),
+            None => self.u32(at),
+        }
+    }
     /// The setup pointer (`+0x34`) of the body at `body`: the held car's or wheel's captured one, else the image's.
     fn body_def(&self, body: u32) -> u32 {
         self.u32(body + 0x34)

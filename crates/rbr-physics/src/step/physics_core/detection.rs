@@ -493,15 +493,19 @@ impl CollideHost for Passes<'_> {
         // `E38_004FC500`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
         f64::from(
-            crate::collision::layout::min_contact_time(&mut self.mem, solver)
-                .expect("a released event's slot 0x1c is not CCollisionEvent::Vf1Cx"),
+            crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+                crate::collision::layout::min_contact_time(s, solver)
+            })
+            .expect("a released event's slot 0x1c is not CCollisionEvent::Vf1Cx"),
         )
     }
 
     fn solver_hit_count(&mut self, solver: u32) -> u32 {
         // `E38_004FBCA0`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
-        crate::collision::layout::event_count(&self.mem, solver)
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::layout::event_count(s, solver)
+        })
     }
 
     fn solver_pass(&mut self, solver: u32) {
