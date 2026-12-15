@@ -149,6 +149,11 @@ pub(crate) struct Conditions {
 const WET_EXPOSURE: f32 = 0.2;
 const OVERCAST_SATURATION: f32 = 0.15;
 
+/// The saturation every frame takes (ours, 2026-12-15), as a camera's standard picture style renders colours a little
+/// over the scene's: the ColorChecker lit as the scene (`viewer --chart`) read x0.83 to x0.89 of its own chroma at the
+/// same grey through our light and tone curve, and whole frames x0.6 of 32 photographs' mid-tone chroma.
+const SATURATION: f32 = 1.15;
+
 /// How many stops darker a sunlit day is exposed under our sun lighting (ours; times
 /// [`DayLight::sun_share`](crate::skylight::DayLight::sun_share), so cloud, twilight and night keep the meter's
 /// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). The metered mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photo's 120 to 140.
@@ -190,14 +195,15 @@ pub(crate) fn daylight(level: f32) -> f32 {
 }
 
 /// The post pass's [`Conditions`] for `atmosphere`: the exposure lower by [`WET_EXPOSURE`] times the
-/// [precipitation](crate::atmosphere::Atmosphere::precipitation), the saturation higher by [`OVERCAST_SATURATION`]
-/// from a light to a heavy cloud ([`cloud_cover`](crate::atmosphere::Atmosphere::cloud_cover) 0.42 to 0.9).
+/// [precipitation](crate::atmosphere::Atmosphere::precipitation), the saturation [`SATURATION`] and higher by
+/// [`OVERCAST_SATURATION`] from a light to a heavy cloud ([`cloud_cover`](crate::atmosphere::Atmosphere::cloud_cover)
+/// 0.42 to 0.9).
 pub(crate) fn conditions(atmosphere: &crate::atmosphere::Atmosphere) -> Conditions {
     let overcast = ((atmosphere.cloud_cover() - 0.42) / (0.9 - 0.42)).clamp(0.0, 1.0);
     Conditions {
         pre_exposure: if atmosphere.night { NIGHT_PRE_EXPOSURE } else { DAY_PRE_EXPOSURE },
         exposure: (1.0 - WET_EXPOSURE * atmosphere.precipitation()) * atmosphere.exposure.unwrap_or(1.0),
-        saturation: (1.0 + OVERCAST_SATURATION * overcast) * atmosphere.saturation.unwrap_or(1.0),
+        saturation: SATURATION * (1.0 + OVERCAST_SATURATION * overcast) * atmosphere.saturation.unwrap_or(1.0),
     }
 }
 
@@ -630,9 +636,9 @@ mod tests {
         use crate::atmosphere::Atmosphere;
         let of = |section: &str| conditions(&Atmosphere { section: Some(section.into()), ..Atmosphere::default() });
         let clear = of("54E_crisp_clear");
-        assert_eq!(clear, Conditions { pre_exposure: DAY_PRE_EXPOSURE, exposure: 1.0, saturation: 1.0 });
+        assert_eq!(clear, Conditions { pre_exposure: DAY_PRE_EXPOSURE, exposure: 1.0, saturation: SATURATION });
         let heavy = of("54O_E_heavyrain_heavycloud");
-        assert_eq!((heavy.exposure, heavy.saturation), (1.0 - WET_EXPOSURE, 1.0 + OVERCAST_SATURATION));
+        assert_eq!((heavy.exposure, heavy.saturation), (1.0 - WET_EXPOSURE, SATURATION * (1.0 + OVERCAST_SATURATION)));
         assert_eq!(of("54O_E_lightrain_heavycloud").exposure, 1.0 - WET_EXPOSURE / 2.0);
         // The fog sections are not darkened, nor the dry overcast.
         assert_eq!(of("54O_E_lightfog_heavycloud").exposure, 1.0);
