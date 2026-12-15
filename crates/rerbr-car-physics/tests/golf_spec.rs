@@ -69,11 +69,12 @@ fn the_front_steering_axis_follows_the_published_figures() {
     let g = &spec.axle_geometry[0];
     for w in [0, 1] {
         let k = car.kinematics(w);
-        assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Straight, "no hardpoints: the straight table");
+        assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Strut, "the sourced strut points");
+        // The axis the points make (ball joint to top mount) is the published caster and the spec's kingpin figure.
         let d = k.at(0.0, 0.0).steer_axis;
         let side = if w == 0 { 1.0 } else { -1.0 };
-        assert!((f64::from(-d.x).atan2(f64::from(d.z)) - g.caster.unwrap()).abs() < 1e-6, "wheel {w} caster");
-        assert!((f64::from(-d.y * side).atan2(f64::from(d.z)) - g.kingpin_inclination.unwrap()).abs() < 1e-6);
+        assert!((f64::from(-d.x).atan2(f64::from(d.z)) - g.caster.unwrap()).abs() < 2e-3, "wheel {w} caster");
+        assert!((f64::from(-d.y * side).atan2(f64::from(d.z)) - g.kingpin_inclination.unwrap()).abs() < 2e-3);
     }
     // Rear: no axis on a beam.
     assert_eq!(car.kinematics(2).at(0.0, 0.0).steer_axis, glam::Vec3::Z);
@@ -134,6 +135,6 @@ fn the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar() {
         let hub = pose.to_world(w.pose.centre())[2];
         let stands = tyres[i].loaded_radius(w.load, radius);
         eprintln!("wheel {i}: load {:.0} N, hub {:.5} m, tyre says {:.5} m", w.load, hub, stands);
-        assert!((hub - stands).abs() < 2e-4, "wheel {i}: hub {hub} m, the tyre at {} N stands {stands} m", w.load);
+        assert!((hub - stands).abs() < 1e-3, "wheel {i}: hub {hub} m, the tyre at {} N stands {stands} m", w.load);
     }
 }

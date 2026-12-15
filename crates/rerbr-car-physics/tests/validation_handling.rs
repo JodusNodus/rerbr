@@ -187,7 +187,7 @@ thread_local!(static GAIN: std::cell::Cell<Option<(f64, f64)>> = const { std::ce
 
 /// H3: the steady yaw-rate gain of that step against the bicycle's, within 10 %.
 #[test]
-#[ignore = "finding: the car's steady yaw-rate gain at 25 m/s is 20 % under the bicycle's (K 1.02 against 0.51 deg/g, H1): more understeer than the tyre curves and the loads explain; suspects: the twist beam's roll steer (kinematics.rs `Kinematics::twist_beam`), camber thrust with roll"]
+#[ignore = "finding: the car's steady yaw-rate gain at 25 m/s is 20 % under the bicycle's (K 1.02 against 0.51 deg/g, H1): more understeer than the tyre curves and the loads explain; the sourced geometry (roll centres, camber gain, Ackermann, the beam arms' plan angle) did not move it (K 1.03 and 1.02 deg/g at 20 and 26 m/s before and after), so the suspects are the tyre curves and the bicycle's own assumptions (load transfer, aligning moment)"]
 fn h3_step_steer_steady_yaw_gain() {
     h2_step_steer_yaw_response();
     let (got, want) = GAIN.with(|c| c.get()).unwrap();
