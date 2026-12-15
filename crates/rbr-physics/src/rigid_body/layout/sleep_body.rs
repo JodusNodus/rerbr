@@ -218,7 +218,7 @@ impl Body {
             parent,
             step_flags: s.get(Solid::step_flags),
             sampled: s.get(Solid::sampled),
-            sampled_dirty: w.mem().u32(this + 0x178),
+            sampled_dirty: s.get(Solid::sampled_dirty),
             scratch: Vec4::from(s.get(Solid::scratch)),
             scratch_scale: f32::from_bits(w.word(this + SCRATCH_SCALE)),
             angular_accel: Vec4::from(s.get(Solid::angular_accel)),
@@ -229,16 +229,13 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: w.sort_key_word(this).unwrap_or_else(|| match s.holds_key() {
-                true => w.word(this + 0x30),
-                false => w.mem().u32(this + 0x30),
-            }),
+            state_owner: w.sort_key_word(this).unwrap_or_else(|| w.word(this + 0x30)),
             force: Vec4::from(s.get(Solid::force)),
             tweak_a_dirty: s.get(Solid::dirty),
-            tweak_b_dirty: w.mem().u32(this + 0x1E8),
+            tweak_b_dirty: s.get(Solid::tweak_b_dirty),
             very_soft: s.get(Solid::very_soft),
             hook: w.word(this + HOOK),
-            ring_tail: w.mem().u32(this + RING_TAIL),
+            ring_tail: s.get(Solid::ring_tail),
         }
     }
 
@@ -286,19 +283,15 @@ impl Body {
         if let Some(mem) = w.image() {
             return self.write_words(mem, this);
         }
-        match w.held(this).map(|solid| (self.store_held(solid), solid.holds_key()).1) {
-            Some(key) => {
+        match w.held(this) {
+            Some(solid) => {
+                self.store_held(solid);
                 let flags = (w.word(this + ENTITY_FLAGS) & !0xff) | u32::from(self.body_flags);
                 w.set_word(this + ENTITY_FLAGS, flags);
-                // The state owner where it is held (the car's sort key, a hinged or mounted body's key) and the hook (the
+                // The state owner (the car's sort key, the entity table's key for every other body) and the hook (the
                 // entities'), as `read` reads them.
-                if key || w.sort_key_word(this).is_some() {
-                    w.set_word(this + 0x30, self.state_owner);
-                } else {
-                    w.mem_mut().set_u32(this + 0x30, self.state_owner);
-                }
+                w.set_word(this + 0x30, self.state_owner);
                 w.set_word(this + HOOK, self.hook);
-                self.store_unheld(w.mem_mut(), this);
             }
             None => self.write_words(w, this),
         }
@@ -334,14 +327,9 @@ impl Body {
         s.set(Solid::force, vec(self.force));
         s.set(Solid::dirty, self.tweak_a_dirty);
         s.set(Solid::very_soft, self.very_soft);
-        s.set(Solid::dirty, self.tweak_a_dirty);
-    }
-
-    /// [`Body::write_words`]' other words (not the state owner, the hook or the dirty word), on the image.
-    fn store_unheld(&self, mem: &mut Mem, this: u32) {
-        mem.set_u32(this + 0x178, self.sampled_dirty);
-        mem.set_u32(this + 0x1E8, self.tweak_b_dirty);
-        mem.set_u32(this + RING_TAIL, self.ring_tail);
+        s.set(Solid::sampled_dirty, self.sampled_dirty);
+        s.set(Solid::tweak_b_dirty, self.tweak_b_dirty);
+        s.set(Solid::ring_tail, self.ring_tail);
     }
 
     fn write_words<W: SolidWords + ?Sized>(&self, w: &mut W, this: u32) {

@@ -556,7 +556,12 @@ fn has_bounds(kind: Kind) -> bool {
     matches!(kind, Kind::Body(_))
 }
 
-/// Whether `kind` holds an owner link (+0x3d0) and a key (+0x30): hinged and mounted bodies only.
+/// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
+/// Whether `kind` holds its key (+0x30): every solid body but the car, whose sort key is the car state's.
+fn has_key(kind: Kind) -> bool {
+    matches!(kind, Kind::Body(Body::Solid | Body::Wheel | Body::Hinged | Body::Mounted))
+}
+
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
@@ -817,7 +822,7 @@ impl Entities {
                         mem.u32(at + DEF_AT),
                         mem.u32(at + SCALE_AT),
                         mem.u32(at + HOOK_AT),
-                        if has_owner(kind) { mem.u32(at + KEY_AT) } else { 0 },
+                        if has_key(kind) { mem.u32(at + KEY_AT) } else { 0 },
                     )
                 } else {
                     (0, 0, 0, 0)
@@ -967,7 +972,7 @@ impl Entities {
             f(e.at + DEF_AT, e.definition.get());
             f(e.at + SCALE_AT, e.scale.get());
             f(e.at + HOOK_AT, e.hook.get());
-            if has_owner(e.kind) {
+            if has_key(e.kind) {
                 f(e.at + KEY_AT, e.key.get());
             }
         }
@@ -1014,7 +1019,7 @@ impl Entities {
                 out.push((e.at + DEF_AT..e.at + DEF_AT + 4, format!("entity {:#x} definition", e.at)));
                 out.push((e.at + SCALE_AT..e.at + SCALE_AT + 4, format!("entity {:#x} scale", e.at)));
                 out.push((e.at + HOOK_AT..e.at + HOOK_AT + 4, format!("entity {:#x} hook", e.at)));
-                if has_owner(e.kind) {
+                if has_key(e.kind) {
                     out.push((e.at + KEY_AT..e.at + KEY_AT + 4, format!("entity {:#x} key", e.at)));
                 }
             }
@@ -1359,7 +1364,7 @@ impl Entities {
                     HOOK_AT => return Some(e.hook.get()),
                     _ => {}
                 }
-                if has_owner(e.kind) && off == KEY_AT {
+                if has_key(e.kind) && off == KEY_AT {
                     return Some(e.key.get());
                 }
             }
@@ -1426,7 +1431,7 @@ impl Entities {
                     }
                     _ => {}
                 }
-                if has_owner(e.kind) && off == KEY_AT {
+                if has_key(e.kind) && off == KEY_AT {
                     e.key.set(value);
                     return true;
                 }
