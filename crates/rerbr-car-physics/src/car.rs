@@ -242,6 +242,19 @@ impl Car {
         }
     }
 
+    /// Each corner's anti-roll bar force along its element, N: per axle the pair from the corners' travel difference,
+    /// 0 for an axle with no bar or a wheel off the ground.
+    fn bar_forces(&self, probes: &[Probe; 4]) -> [f32; 4] {
+        let mut out = [0.0f32; 4];
+        for (axle, &rate) in self.anti_roll_bars.iter().enumerate() {
+            let (l, rgt) = (2 * axle, 2 * axle + 1);
+            if rate > 0.0 && probes[l].on_ground && probes[rgt].on_ground {
+                (out[l], out[rgt]) = suspension::anti_roll_bar_forces(rate, probes[l].travel, probes[rgt].travel);
+            }
+        }
+        out
+    }
+
     fn wheel_pose(&self, i: usize) -> WheelPose {
         let c = &self.corners[i];
         let w = &self.wheels[i];
@@ -284,28 +297,29 @@ impl CarPhysics for Car {
         let mut probes: [Option<Probe>; 4] = [None; 4];
         let mut contacts = [TyreForce::default(); 4];
         let omega_world = r * self.ang_vel;
-        for (i, slot) in probes.iter_mut().enumerate() {
-            // The centre stands at the tyre's loaded radius under the corner's load, and that load is the
-            // element's force at the travel that radius gives: solve the two together by iteration within the
-            // step (starting from last step's loaded radius), never by carrying the deflection across steps,
-            // which pumps the bounce. The spring force (not the damping-inclusive load) is asked at, so the
-            // iteration contracts by the spring-to-tyre stiffness ratio instead of hunting on the rate term.
+        // The centre stands at the tyre's loaded radius under the corner's load, and that load is the element's
+        // force at the travel that radius gives: solve the two together by iteration within the step (starting
+        // from last step's loaded radius), never by carrying the deflection across steps, which pumps the bounce.
+        // The spring force (not the damping-inclusive load) is asked at, so the iteration contracts by the
+        // spring-to-tyre stiffness ratio instead of hunting on the rate term.
+        let run = |i: usize, loaded: f32, prev: &[f32; 4]| {
+            suspension::probe(
+                &self.corners[i],
+                &r,
+                self.pos_cg,
+                self.cg_iso,
+                self.prev_travel[i],
+                self.kin_arg(i, rack, |j| prev[j]),
+                dt,
+                world,
+                loaded,
+            )
+        };
+        let mut loaded: [f32; 4] = std::array::from_fn(|i| self.wheels[i].loaded_radius);
+        let mut cur = self.prev_travel;
+        for i in 0..4 {
             let outer = self.corners[i].radius;
-            let mut loaded = self.wheels[i].loaded_radius;
-            let run = |loaded: f32| {
-                suspension::probe(
-                    &self.corners[i],
-                    &r,
-                    self.pos_cg,
-                    self.cg_iso,
-                    self.prev_travel[i],
-                    self.kin_arg(i, rack, |j| self.prev_travel[j]),
-                    dt,
-                    world,
-                    loaded,
-                )
-            };
-            let mut probe = run(loaded);
+            let mut probe = run(i, loaded[i], &cur);
             if probe.on_ground {
                 for _ in 0..2 {
                     let static_load = probe.normal_load(probe.element_spring, Vec3::ZERO);
@@ -314,37 +328,65 @@ impl CarPhysics for Car {
                         break;
                     }
                     let next = next.clamp(outer * 0.5, outer);
-                    if (next - loaded).abs() < 1e-4 {
-                        loaded = next;
+                    if (next - loaded[i]).abs() < 1e-4 {
+                        loaded[i] = next;
                         break;
                     }
-                    loaded = next;
-                    probe = run(loaded);
+                    loaded[i] = next;
+                    probe = run(i, loaded[i], &cur);
                     if !probe.on_ground {
                         break;
                     }
                 }
             }
-            self.wheels[i].loaded_radius = if probe.on_ground { loaded } else { outer };
-            *slot = Some(probe);
+            cur[i] = probe.travel;
+            probes[i] = Some(probe);
+        }
+        let mut probes = probes.map(|p| p.expect("every corner probed"));
+        // The anti-roll bars carry part of each wheel's load, so part of the tyre's deflection: the bars' forces
+        // from the corners' travels join the spring in the load the tyre is asked at (the pass above left them
+        // out, the partner wheel's travel not being known yet), and the corners whose radius moved are probed again.
+        if self.anti_roll_bars.iter().any(|&k| k > 0.0) {
+            for _ in 0..2 {
+                let bars = self.bar_forces(&probes);
+                let mut moved = false;
+                for i in 0..4 {
+                    if !probes[i].on_ground {
+                        continue;
+                    }
+                    let outer = self.corners[i].radius;
+                    let load = probes[i].normal_load(probes[i].element_spring + bars[i], Vec3::ZERO);
+                    let next = self.tyres[i].loaded_radius(load, outer);
+                    if !next.is_finite() || next <= 0.0 {
+                        continue;
+                    }
+                    let next = next.clamp(outer * 0.5, outer);
+                    if (next - loaded[i]).abs() >= 1e-4 {
+                        loaded[i] = next;
+                        probes[i] = run(i, next, &cur);
+                        cur[i] = probes[i].travel;
+                        moved = true;
+                    }
+                }
+                if !moved {
+                    break;
+                }
+            }
+        }
+        for (i, probe) in probes.iter().enumerate() {
+            self.wheels[i].loaded_radius = if probe.on_ground { loaded[i] } else { self.corners[i].radius };
             self.prev_travel[i] = probe.travel;
             self.wheels[i].travel = probe.travel;
             self.wheels[i].rate = probe.rate;
             self.wheels[i].on_ground = probe.on_ground;
         }
-        let mut probes = probes.map(|p| p.expect("every corner probed"));
 
         // The anti-roll bars: per axle, the bar's force pair from the two corners' element-travel difference,
         // added to the element forces before the loads are taken. Only with both wheels on the ground: a
         // hanging wheel's corner carries nothing to transfer.
-        for axle in 0..2 {
-            let (l, rgt) = (2 * axle, 2 * axle + 1);
-            let rate = self.anti_roll_bars[axle];
-            if rate > 0.0 && probes[l].on_ground && probes[rgt].on_ground {
-                let (fl, fr) = suspension::anti_roll_bar_forces(rate, probes[l].travel, probes[rgt].travel);
-                probes[l].element_force += fl;
-                probes[rgt].element_force += fr;
-            }
+        let bars = self.bar_forces(&probes);
+        for (probe, bar) in probes.iter_mut().zip(bars) {
+            probe.element_force += bar;
         }
         // The normal loads: the element forces through the wheels' paths (virtual work), with the share the tyres'
         // in-plane forces carry along the path (jacking) at the last step's force per newton of load.
