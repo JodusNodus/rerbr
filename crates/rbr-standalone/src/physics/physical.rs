@@ -164,9 +164,10 @@ fn lane_test(line: &DriveLine, hint: f32, pose: &CarPose) -> u32 {
 }
 
 /// The pose (at the body origin) of `car` standing at rest with its centre of gravity over `centre` (x, y), on the
-/// ground found within 10 m above or below it (NGP's vote), tilted to the ground's normal (upright where the ground
-/// is steeper than 60°), facing along `forward`, at the car's own init height (the start's placement); `None`
-/// without ground there.
+/// ground found within 10 m above or below it (NGP's vote), facing along `forward`, at the car's own init height (the
+/// start's placement). Tilted to the plane fitted through the ground under its four wheels (the face under the centre
+/// alone can be a crest's, leaving a wheel hanging and the body on the ground), or to the face under the centre where
+/// a wheel has no ground; upright where that is steeper than 60°. `None` without ground under the centre.
 pub fn on_ground(
     car: &rerbr_car_physics::Car,
     world: &dyn WorldQuery,
@@ -174,16 +175,51 @@ pub fn on_ground(
     forward: [f32; 3],
 ) -> Option<CarPose> {
     use glam::{Mat3, Quat, Vec3};
-    let hit = world.ground([centre[0], centre[1], centre[2] + 10.0], [0.0, 0.0, -1.0], 20.0)?;
-    let n = Vec3::from_array(hit.normal).normalize_or(Vec3::Z);
-    let n = if n.z > 0.5 { n } else { Vec3::Z };
-    let f = Vec3::from_array(forward);
-    let f = (f - n * f.dot(n)).try_normalize()?;
-    let (y, z) = (-f, n);
-    let q = Quat::from_mat3(&Mat3::from_cols(y.cross(z), y, z));
+    let down = |p: Vec3| world.ground([p.x, p.y, p.z + 10.0], [0.0, 0.0, -1.0], 20.0);
+    let hit = down(Vec3::from_array(centre))?;
+    let frame = |n: Vec3| {
+        let n = if n.z > 0.5 { n } else { Vec3::Z };
+        let f = Vec3::from_array(forward);
+        let f = (f - n * f.dot(n)).try_normalize()?;
+        let (y, z) = (-f, n);
+        Some((n, Quat::from_mat3(&Mat3::from_cols(y.cross(z), y, z))))
+    };
+    let (n, q) = frame(Vec3::from_array(hit.normal).normalize_or(Vec3::Z))?;
+    let at = Vec3::from_array(hit.point);
+    let under: Option<Vec<Vec3>> = car
+        .wheels()
+        .iter()
+        .map(|w| down(at + q * Vec3::from_array(w.pose.centre())).map(|h| Vec3::from_array(h.point)))
+        .collect();
+    let (n, q, at) = match under.and_then(|g| plane(&g)) {
+        Some((m, fitted)) => {
+            let (n, q) = frame(fitted)?;
+            // The fitted plane's point under the centre.
+            let d = Vec3::new(at.x - m.x, at.y - m.y, 0.0);
+            (n, q, Vec3::new(at.x, at.y, m.z - (fitted.x * d.x + fitted.y * d.y) / fitted.z))
+        }
+        None => (n, q, at),
+    };
     let cg = q * Vec3::from_array(car.body().cg);
-    let origin = Vec3::from_array(hit.point) + n * car.origin_height_at_init() - Vec3::new(cg.x, cg.y, 0.0);
+    let origin = at + n * car.origin_height_at_init() - Vec3::new(cg.x, cg.y, 0.0);
     Some(CarPose { position: origin.to_array(), orientation: q.to_array(), velocity: [0.0; 3] })
+}
+
+/// The least-squares plane `z = m.z + a (x - m.x) + b (y - m.y)` through `points` (their mean `m`) as `m` and its
+/// upward unit normal; `None` when the points do not span one.
+fn plane(points: &[glam::Vec3]) -> Option<(glam::Vec3, glam::Vec3)> {
+    let m = points.iter().sum::<glam::Vec3>() / points.len() as f32;
+    let (mut xx, mut xy, mut yy, mut xz, mut yz) = (0.0f32, 0.0, 0.0, 0.0, 0.0);
+    for p in points {
+        let d = *p - m;
+        (xx, xy, yy, xz, yz) = (xx + d.x * d.x, xy + d.x * d.y, yy + d.y * d.y, xz + d.x * d.z, yz + d.y * d.z);
+    }
+    let det = xx * yy - xy * xy;
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let (a, b) = ((xz * yy - yz * xy) / det, (yz * xx - xz * xy) / det);
+    Some((m, glam::Vec3::new(-a, -b, 1.0).normalize()))
 }
 
 /// `pose` (the contract's, at the body origin) moved to the point `cg` (the body frame): the pose of the car the
@@ -712,5 +748,26 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
 
     fn drive_line_point(&self, distance: f32) -> Option<[f32; 3]> {
         Some(super::layout::drive_line_point(self.playback, distance))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Vec3;
+
+    #[test]
+    fn the_rescue_tilts_to_the_plane_under_the_wheels() {
+        // Four wheel contacts on a 10 % slope up +x, one 2 cm off it: the plane's normal leans back along -x.
+        let g = [
+            Vec3::new(1.3, 0.8, 0.13),
+            Vec3::new(1.3, -0.8, 0.15),
+            Vec3::new(-1.3, 0.8, -0.13),
+            Vec3::new(-1.3, -0.8, -0.13),
+        ];
+        let (m, n) = super::plane(&g).unwrap();
+        assert!((m.z - 0.005).abs() < 1e-6, "{m}");
+        assert!((n.x / n.z + 0.1038).abs() < 1e-3 && n.y.abs() < 0.01 && n.z > 0.99, "{n}");
+        // In a line (no plane): none.
+        assert!(super::plane(&[Vec3::ZERO, Vec3::X, Vec3::X * 2.0]).is_none());
     }
 }
