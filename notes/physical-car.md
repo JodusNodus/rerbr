@@ -173,6 +173,24 @@ time -0.01 %, `notes/physics.md` "Force path").
   autopilot calls them), the pads `rbr_btb::pad`, the metric definitions `harness/handling.py`, `car_pace.py`,
   `brake_test.py`, `coast_test.py` (ported, same definitions; the scripts stay until replaced).
 
+### The bar: closeness to NGP on the experimental physics (user, 2026-12-13)
+
+The bar is `experimental`, the default `--ct-pairing`: NGP through `NgpCar` on `Profile::EXPERIMENTAL` (the `realistic`
+engine, the brush tyre at `Tuning::MODEL`, `wings+downforce` aero, 17 % four-wheel-drive loss, rate-preserving path)
+against our car on the `realistic` engine and the calibrated brush (`brush-ngp`: the same `rbr_tyre::pack` wheel and
+`Tuning::MODEL`, the pad's tyre kind, brush plus loose-v1). `--ct-engine` overrides our engine; `plain`, `brush`,
+`both` (plain+brush) and `all` remain, and the report's headline is the first pairing run's. Our car takes its aero
+and drivetrain loss from its own spec, which the pairing does not align with the profile's.
+
+42 cars, `pad-tarmac`, flat, noise 0, pass by test, plain (bare NGP, `curve`) -> experimental: rest 404 -> 384/420,
+accel 81 -> 72/168, top 60 -> 52/84, brake100 0 -> 1/168, brake150 3 -> 8/210, brake-threshold 149 -> 156/168, coast
+105 -> 84/126, circle 165 -> 251/294, roll 171 -> 311/504, step-low 104 -> 145/168, step-high 107 -> 127/168, lift
+21 -> 66/84, brake-turn 56 -> 55/126; total 1426 -> 1712/2688 (53.1 -> 63.7 %). The 8 cars of the straight-line round on
+`pad-gravel`: 216/512 (42.2 %). Largest remaining gaps (median over failing cars; causes are likely, not bisected):
+accel t60/t100 (ours 0.5 s quick: drive loss or wheel power path), brake100/150 distance (ours 7-13 m long, 1.4 m/s^2
+low: locked-wheel deceleration of the brush), roll/pitch gradients (ours about 30 % low in roll), coast b_free (ours
+half NGP's: aero drag), brake-turn dr1/db1 (NGP yaws 23 deg/s, ours -2: trail-braking rotation).
+
 ## Slice 3 state: the closeness tests (built on `physics/car-slice3-tests`)
 
 `rerbr-car-tests` holds the pad manoeuvres (moved from `autopilot/pad.rs`; the autopilot calls them, gate and
@@ -191,7 +209,7 @@ the physical car is built from the same pack's spec core by one `build_physical_
 `car_tests.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
 `/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
 subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
-`--ct-tyre` and `--ct-engine` narrow a run. `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
+`--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; `data/cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
 arbitrary pose (the snapshot restart is bit-exact to the pad start only), so the noise floor's start-pose
 perturbation is omitted and the steering perturbation (one payload step, alternating sign, first 0.1 s of the
 run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2
@@ -494,6 +512,30 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   0.006-0.011 → 0.0175-0.0198 (NGP 0.018-0.021); locked braking from 100 km/h 4.96-5.11 → 8.0-8.3 m/s² (NGP
   7.4-7.7: loose-v1's berm, which NGP's tyre has not), distance 76-78 → 46.5-48.3 m (NGP 50.4-52.2); threshold
   braking 6.4-7.7 → 7.3-7.8 m/s² (NGP 6.6-7.2).
+
+## Twist-beam axle (`physics/golf-three-modes`)
+
+`SuspensionKind::TwistBeam` (`rbr-car-spec` `parts.rs`): trailing arms joined by a torsion beam, as the Golf II's rear. The spec says it
+with `suspension[w].kind = twist_beam`, the arm's pivot axis in `lower_arm_pivot` and `lower_arm_axis` (the line through the two
+bushes), and per axle `axle_geometry[a].beam_torsional_stiffness` (N m/rad, the beam alone) and `beam_shear_centre` (a point on the
+shear-centre line, parallel to the pivot axis). Sources: Heissing and Ersoy, *Chassis Handbook* (the twist-beam axle, roll steer from
+the shear-centre height), Milliken and Milliken, *Race Car Vehicle Dynamics* ch. 19 (the beam's shear centre); the library has no
+twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover the kind). `Kinematics::twist_beam` (`kinematics.rs`):
+- Each wheel centre moves on an arc about its pivot axis (the rise fixes the angle; the spin axis turns with the arm), J from a central
+  difference, in the table's travel scaled to the element by `motion_ratio_at_init` as the strut's.
+- Parallel bump turns both arms alike and twists nothing. Roll twists the beam by the arms' angle difference: its torsional stiffness is a
+  bar at the wheels, `K_t / track^2 x MR^2` N/m of element-travel difference (`build.rs`, added to a separate `anti_roll_bar`).
+- Roll steer: the end sections turn by half the angle difference each way about the shear-centre line, the wheel centres shift along the
+  car opposite ways by `(difference/2) x (height over that line)`, and the rigid beam yaws by `-(shift_left - shift_right) / track`;
+  that yaw is applied to both spin axes (the centres' small shift is not applied). Zero with the line at the centres' height, flipping
+  sign across it, linear in the travel difference. The table's second argument is the other wheel's travel (`Car::kin_arg`: the previous
+  step's for the probe, the current for the pose); a strut or straight table reads a rack there.
+- Tests (`kinematics.rs`): arc about the pivot (radius and rise), parallel bump gives no roll steer and mirrored sides, roll gives one axle
+  yaw from both wheels and flips with the roll, vanishes at the centres' height and flips across it, single-wheel bump equals the same
+  difference as a roll and is linear, J against a finite difference; `tests/golf_spec.rs` builds the Golf's rear as a twist beam.
+- Not modelled: the bushes' plan-view angle, the beam's camber change in single-wheel bump beyond the arc's, compliance.
+- Golf II values (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
+  (20 kN m/rad, G); the gravel variant no longer has its own rear bar (a beam does not change with the surface).
 
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 

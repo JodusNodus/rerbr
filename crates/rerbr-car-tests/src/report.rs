@@ -91,15 +91,23 @@ pub struct Report {
     pub world: String,
     pub noise: String,
     pub place: String,
+    /// The pairing the headline bar counts (empty: every row).
+    pub headline: String,
 }
 
 impl Report {
-    /// The bar's share: car × metric pairs passing.
+    /// The rows the headline bar counts: the headline pairing's, else all.
+    pub fn bar_rows(&self) -> Vec<&Row> {
+        self.rows.iter().filter(|r| self.headline.is_empty() || r.pairing == self.headline).collect()
+    }
+
+    /// The bar's share: car × metric pairs passing (the headline pairing's).
     pub fn pass_share(&self) -> f64 {
-        if self.rows.is_empty() {
+        let rows = self.bar_rows();
+        if rows.is_empty() {
             return 1.0;
         }
-        self.rows.iter().filter(|r| r.pass()).count() as f64 / self.rows.len() as f64
+        rows.iter().filter(|r| r.pass()).count() as f64 / rows.len() as f64
     }
 
     /// The pairings present, in first-appearance order.
@@ -116,7 +124,7 @@ impl Report {
     /// Cars that fail a whole test: every metric of one (pairing, car, test) fails.
     pub fn whole_test_failures(&self) -> Vec<(String, String, String)> {
         let mut keys: Vec<(String, String, String)> = Vec::new();
-        for r in &self.rows {
+        for r in self.bar_rows() {
             let k = (r.pairing.clone(), r.car.clone(), r.test.clone());
             if !keys.contains(&k) {
                 keys.push(k);
@@ -190,7 +198,8 @@ impl Report {
 
     /// The markdown summary: metadata, the bar, the subsystem ranking and the worst rows.
     pub fn markdown(&self) -> String {
-        let passed = self.rows.iter().filter(|r| r.pass()).count();
+        let bar_rows = self.bar_rows();
+        let passed = bar_rows.iter().filter(|r| r.pass()).count();
         let mut s = String::new();
         s.push_str("# ReRBR car closeness tests\n\n");
         s.push_str(&format!("- Pairings: {}\n", self.pairings_note));
@@ -199,10 +208,11 @@ impl Report {
         s.push_str(&format!("- Noise floor: {}\n", self.noise));
         s.push_str(&format!("- Placement (`place`): {}\n", self.place));
         s.push_str(&format!(
-            "- Bar (decision 1): {:.1} % of car × metric pairs pass ({}/{}; bar 90 %) and {} car × test(s) fail whole\n",
+            "- Bar (decision 1, pairing {}): {:.1} % of car × metric pairs pass ({}/{}; bar 90 %) and {} car × test(s) fail whole\n",
+            if self.headline.is_empty() { "all" } else { &self.headline },
             self.pass_share() * 100.0,
             passed,
-            self.rows.len(),
+            bar_rows.len(),
             self.whole_test_failures().len()
         ));
         let fails = self.whole_test_failures();
