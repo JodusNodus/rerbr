@@ -129,7 +129,7 @@ pub trait CollisionStore: Raw {
     }
     /// Whether the event releases to the pool, which the release and drain assume.
     fn event_releases_to_pool(&self, event: u32) -> bool {
-        self.u32(self.u32(event) + 0x1c) == EVENT_RELEASE
+        crate::exe_view::slot(self.u32(event), 0x1c) == EVENT_RELEASE
     }
     /// Drains the solver's event list with the pool flag.
     fn drain_event_list(&mut self, solver: u32) {

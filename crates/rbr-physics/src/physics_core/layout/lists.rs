@@ -145,7 +145,7 @@ pub fn set_mounted_state(mem: &mut Mem, body: u32, state: u32) {
 
 /// The function at `object`'s vtable byte offset `slot_offset`.
 pub fn vtable_target(mem: &Mem, object: u32, slot_offset: u32) -> u32 {
-    mem.u32(mem.u32(object) + slot_offset)
+    crate::exe_view::slot(mem.u32(object), slot_offset)
 }
 
 /// The word at `at`.

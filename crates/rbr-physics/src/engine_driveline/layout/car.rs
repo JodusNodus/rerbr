@@ -88,7 +88,7 @@ pub fn engine_pedal(e: &mut EngineView, engine: u32, pedal: u32) {
 pub fn reset_drive_part(typed: &Typed, mem: &mut Mem, drive: u32) {
     const SCRATCH_VF04: u32 = 0x502c00;
     let scratch = drive + layout::DRIVE_SCRATCH;
-    assert_eq!(mem.u32(mem.u32(scratch) + 4), SCRATCH_VF04, "the scratch member's slot 1 is not Vf04");
+    assert_eq!(crate::exe_view::slot(mem.u32(scratch), 4), SCRATCH_VF04, "the scratch member's slot 1 is not Vf04");
     on_drive(typed, mem, drive, layout::clear_drive_lanes);
 }
 
@@ -433,7 +433,7 @@ impl<E: DriveStepEnv> engine::IntakeResetHost for EngineSimCalls<'_, E> {
 
 impl<E: DriveStepEnv> engine::CarWalkHost for EngineSimCalls<'_, E> {
     fn walk_object(&mut self, car: u32) -> u32 {
-        let slot12 = self.mem.u32(self.mem.u32(car) + 4 * 12);
+        let slot12 = crate::exe_view::slot(self.mem.u32(car), 4 * 12);
         assert_eq!(slot12, NODE_OF, "walk_object: slot 12 is not the identity getter");
         self.env.ran_direct();
         car

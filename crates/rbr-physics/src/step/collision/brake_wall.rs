@@ -44,7 +44,7 @@ struct WallCorners<'a> {
 
 impl WallQueryHost for WallCorners<'_> {
     fn frame(&mut self, wall: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(wall) + 0x30);
+        let target = crate::exe_view::slot(self.mem.u32(wall), 0x30);
         crate::step::call_or_trivial(self.host, self.frame.frame_sp, target, wall, &[])
     }
 

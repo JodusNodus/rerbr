@@ -10,7 +10,7 @@ use crate::rigid_body::response::ResponseHost;
 use crate::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
-use super::{with_solids, COLLECT_OBJECT};
+use super::with_solids;
 use crate::step::entities::dispatch;
 use crate::step::events::Event as StepEvent;
 use crate::step::{aligned_frame, Host};
@@ -103,7 +103,7 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
 
 /// A hook virtual call on `this` entered at `sp`.
 pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32, args: &[u32]) -> crate::step::Called {
-    let target = mem.u32(mem.u32(this) + slot);
+    let target = crate::exe_view::slot(mem.u32(this), slot);
     crate::step::wheel::call_wheel(host, this, sp, target, this, args)
 }
 
@@ -183,7 +183,7 @@ impl ListHost for Calls<'_> {
         let (list_cell, count_cell) = (self.temp + LIST_CELL, self.temp + COUNT_CELL);
         self.mem.set_u32(list_cell, 0);
         self.mem.set_u32(count_cell, 0);
-        let world = self.mem.u32(COLLECT_OBJECT);
+        let world = crate::exe_view::data(crate::exe_view::COLLECT_OBJECT);
         // `E36Collect`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(0);

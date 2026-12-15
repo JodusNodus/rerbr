@@ -304,7 +304,7 @@ impl NotifyFilteredHost for Notify<'_> {
     }
 
     fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
-        let target = mem.u32(mem.u32(visitor) + 4);
+        let target = crate::exe_view::slot(mem.u32(visitor), 4);
         assert!(
             crate::step::physics_core::dispatch_detector_vf04(
                 self.host, mem, self.sp, target, visitor, self.held, body

@@ -99,7 +99,7 @@ pub fn build_cell_grid(mem: &mut Mem, host: &mut impl GridBuildHost) {
     if layout::cell_grid(mem) != 0 {
         return;
     }
-    let walls = host.query_wall(mem, layout::wall_manager(mem));
+    let walls = host.query_wall(mem, layout::wall_manager());
     let (min, width, height) = detect::grid_bounds(walls);
     let object = host.alloc_grid(mem);
     let grid = if object == 0 { 0 } else { host.construct_grid(mem, object, min, width, height) };

@@ -65,8 +65,9 @@ const CRT_NEW_ARRAY: u32 = 0x70bf84;
 /// The matching scalar and array delete entries in the executable's CRT block.
 pub(crate) const CRT_DELETE: u32 = 0x70c260;
 const CRT_DELETE_ARRAY: u32 = 0x70c27e;
-/// The import table slot of `QueryPerformanceCounter`.
-pub(crate) const QUERY_PERFORMANCE_COUNTER: u32 = 0x729190;
+/// `QueryPerformanceCounter`'s import slot (`0x729190`) holds this address in a standalone boot: one nothing maps,
+/// which the runner answers as the counter ([`StandIn::Counter`]).
+pub const QUERY_PERFORMANCE_COUNTER: u32 = 0xFEED_3000;
 
 /// The term `CScratch::FillOutputs` (0x532f10, `crate::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
@@ -220,27 +221,36 @@ impl Runner {
     /// ones under the `poison` feature): stepping and restarts run on it and never lift from the image.
     pub fn set_typed(&self, typed: Typed) {
         #[cfg(feature = "poison")]
-        self.gate.retire(&typed.retired());
+        {
+            let mut retired = typed.retired();
+            retired.extend(crate::exe_view::retired());
+            self.gate.retire(&retired);
+        }
         #[cfg(feature = "image-survey")]
         {
             self.raw.survey_begin();
             self.raw.survey_ranges(typed.owned());
         }
-        self.hold(typed);
+        self.hold(typed, true);
     }
 
     /// Holds the typed state the boot is building, for `UpdateMrr` ([`Runner::update_mrr`]) to run on: its owned
     /// ranges poisoned under the `poison` feature, nothing retired yet. [`Runner::take_boot_typed`] takes it back.
     pub fn hold_for_boot(&self, typed: Typed) {
-        self.hold(typed);
+        self.hold(typed, false);
     }
 
-    fn hold(&self, typed: Typed) {
+    /// Holds `typed`; with `exe`, the exe view's ranges are poisoned too (after boot: the boot's construct code
+    /// still reads constants through the image).
+    fn hold(&self, typed: Typed, #[cfg_attr(not(feature = "poison"), allow(unused_variables))] exe: bool) {
         #[cfg(feature = "poison")]
         {
             // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns its owned
             // ranges): the owned ranges are poisoned while held.
-            let owned = typed.owned();
+            let mut owned = typed.owned();
+            if exe {
+                owned.extend(crate::exe_view::retired());
+            }
             self.gate.hold(&owned);
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);

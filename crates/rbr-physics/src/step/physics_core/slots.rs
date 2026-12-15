@@ -88,7 +88,7 @@ fn temps_at(esp: u32) -> u32 {
 
 /// The virtual slot at vtable offset `offset` of the object at `obj`.
 pub(super) fn vslot(mem: &Mem, obj: u32, offset: u32) -> u32 {
-    mem.u32(mem.u32(obj) + offset)
+    crate::exe_view::slot(mem.u32(obj), offset)
 }
 
 /// The cell lookups of the box corners: `CCellGrid::LookupTwin(x, y)` on the grid.

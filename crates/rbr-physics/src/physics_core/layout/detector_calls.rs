@@ -200,8 +200,8 @@ pub fn kernel_entity(
         None => mem.paged_u32(entity + ENTITY_FLAGS_AT)?,
     };
     let vtable = mem.paged_u32(entity)?;
-    let grid_slot = mem.paged_u32(vtable + 0x118)?;
-    let overlap_slot = mem.paged_u32(vtable + 0xcc)?;
+    let grid_slot = crate::exe_view::slot(vtable, 0x118);
+    let overlap_slot = crate::exe_view::slot(vtable, 0xcc);
     let grid = match entities.and_then(|e| e.grid_at(entity)) {
         Some(g) => g,
         None => mem.paged_u32(entity + BODY_GRID_AT)?,

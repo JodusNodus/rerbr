@@ -214,7 +214,7 @@ impl GridContactHost for VfD0Calls<'_> {
         at: Vec4,
         normal: Vec4,
     ) -> u32 {
-        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        let zero = Vec4::default();
         let args = MakeEventArgs {
             kind: kind as u32,
             vector_a: hit,
@@ -254,7 +254,7 @@ impl PairContactHost for VfD0Calls<'_> {
     }
 
     fn pair_event(&mut self, sp: u32, hit: Vec4, t: u32, body: u32, other: u32, at: Vec4, normal: Vec4) -> u32 {
-        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        let zero = Vec4::default();
         let args = MakeEventArgs {
             kind: 1,
             vector_a: hit,

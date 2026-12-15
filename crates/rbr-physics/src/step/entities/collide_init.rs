@@ -6,7 +6,6 @@ use crate::entities::layout;
 use crate::entities::layout::CollideHost;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
-use crate::physics_core::layout::ZERO_VEC4;
 
 use crate::step::Host;
 
@@ -85,7 +84,7 @@ impl CollideHost for CollideCalls<'_> {
         // `CCollisionEvent::InitFull`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
-        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        let zero = Vec4::default();
         crate::step::collision::init_full_values(
             self.host,
             &mut self.mem,
