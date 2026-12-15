@@ -775,11 +775,6 @@ impl CarDrive {
         CarDrive { image, typed: RefCell::new(DriveTyped { own, state, wheels, transfer }) }
     }
 
-    /// The drive of the car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        Self::of(mem, crate::car_body::layout::drive_at(car))
-    }
-
     /// The drive at `drive`, lifted from the image.
     pub fn of(mem: &Mem, drive: u32) -> Self {
         let image = DriveImage::of(mem, drive);

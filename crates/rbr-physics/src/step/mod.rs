@@ -133,8 +133,13 @@ pub trait Host {
         None
     }
     /// The typed storage the bindings run on: the car's, its solids', the physics core's, the stage's and the
-    /// definitions' (the runner lifts it on demand, [`runner::Runner::construct`]).
+    /// definitions' (installed at boot, [`runner::Runner::set_typed`]).
     fn typed(&self) -> std::cell::Ref<'_, crate::store::typed::Typed> {
+        unimplemented!("a test host holds no typed state")
+    }
+    /// The typed state the boot holds, mutably, for `UpdateMrr`'s attaches, which set its pointer captures
+    /// ([`runner::Runner::hold_for_boot`]). No [`Host::typed`] borrow may be live.
+    fn boot_typed_mut(&self) -> std::cell::RefMut<'_, crate::store::typed::Typed> {
         unimplemented!("a test host holds no typed state")
     }
     /// The held time keeper: the one home of the keeper and card words. A step that runs the
@@ -142,9 +147,6 @@ pub trait Host {
     fn time_keeper(&self) -> std::cell::Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn> {
         unimplemented!("a test host holds no time keeper")
     }
-    /// Lowers and releases a construction-scoped typed lift ([`runner::Runner::construct`]) after a direct call that
-    /// mutated the car's pointers or definitions in the image. A no-op outside `construct`.
-    fn flush_constructed(&self) {}
 }
 
 /// The value the game gives a stack word the original reads without anything having written it in the step (residue,

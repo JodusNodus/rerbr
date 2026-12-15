@@ -328,10 +328,3 @@ impl WalkCalls for Walk<'_> {
         crate::step::entities::mb560(self.host, &mut self.mem, walker, a.unwrap_or_default(), car, c)
     }
 }
-
-/// `CWheel::UnkA860` (0x53a860) on `wheel` with `(a, b, c)`: the tyre block and the two setters
-/// (`layout::tyre_tail_setup`).
-pub(crate) fn tyre_tail_setup(host: &dyn Host, mem: &mut Mem, wheel: u32, a: u32, b: u32, c: u32) {
-    host.ran_direct();
-    layout::tyre_tail_setup(mem, wheel, a, b, c);
-}

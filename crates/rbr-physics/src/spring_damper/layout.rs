@@ -490,8 +490,7 @@ impl StrutImage {
         }
     }
 
-    /// The strut's owned words at their image addresses, in the order [`StrutImage::lower_boot`] writes them:
-    /// the one encoding both use.
+    /// The strut's owned words at their image addresses.
     fn words(&self, strut: &Strut) -> Vec<(u32, u32)> {
         let (c, state, fade) = (self.controller, self.state, self.fade);
         let wheel = c - crate::wheel::layout::STRUT;
@@ -522,21 +521,11 @@ impl StrutImage {
         words
     }
 
-    /// The strut's owned words at their image addresses: the words [`StrutImage::lower_boot`] writes, for a
-    /// reader that lays the typed state over the image bytes (the frame record: the controller and state sit
-    /// inside the wheel's recorded bytes, and a step no longer lowers them; the fade pair lies outside the
-    /// record and the lay ignores it).
+    /// The strut's owned words at their image addresses, for a reader that lays the typed state over the image
+    /// bytes (the frame record: the controller and state sit inside the wheel's recorded bytes; the fade pair lies
+    /// outside the record and the lay ignores it).
     pub fn image_words(&self, strut: &Strut) -> Vec<(u32, u32)> {
         self.words(strut)
-    }
-
-    /// Writes the strut's typed state back: every owned word, nothing else. Boot only, while
-    /// `Runner::construct`'s scoped lifts build the image; a step never lowers the struts (they are retired
-    /// from the image, `Typed::retired`).
-    pub fn lower_boot(&self, strut: &Strut, mem: &mut Mem) {
-        for (at, word) in self.words(strut) {
-            mem.set_u32(at, word);
-        }
     }
 
     /// The owned byte ranges with their names (the fade pair's only when the strut has one). Every owned range
@@ -557,18 +546,17 @@ impl StrutImage {
 }
 
 /// Struts in typed storage: where each lives in the image and its state, by slot ([`StrutId`]). A car's are by wheel
-/// ([`CarStruts::lift`]).
+/// ([`CarStruts::new_at_boot`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CarStruts {
     pub images: [Option<StrutImage>; 4],
     pub struts: Struts,
 }
 
-/// What a boot's struts read from the image: each wheel's strut objects and its definition.
+/// What a boot's struts read from the image: each wheel's strut objects.
 #[derive(Clone, Debug)]
 pub struct StrutsInputs {
     pub images: [StrutImage; 4],
-    pub definitions: [Definition; 4],
 }
 
 impl StrutsInputs {
@@ -579,50 +567,15 @@ impl StrutsInputs {
             assert_ne!(wheel, 0, "a boot car has four wheels");
             StrutImage::of(mem, wheel + crate::wheel::layout::STRUT)
         });
-        StrutsInputs { images, definitions: images.map(|image| definition(mem, image.definition)) }
+        StrutsInputs { images }
     }
 }
 
 impl CarStruts {
-    /// Builds the state `UpdateMrr` leaves from the loaded suspension definitions and carried damage. Call after
-    /// setup adoption but before NGP clamps the definitions: the effective damping uses the pre-NGP values.
-    /// Only definition values and object pointers come in ([`StrutsInputs`]); no changing strut state is lifted.
-    pub fn new_at_boot(inputs: &StrutsInputs, damage_level: u32, damage_word: impl Fn(u32) -> u32) -> Self {
-        let images = inputs.images;
-        let multiplier = crate::car_body::damage_ops::level_fractions(damage_level).body;
-        let struts = std::array::from_fn(|k| {
-            let fade = FadeState {
-                test_multiplier: multiplier,
-                amount: f32::from_bits(damage_word(crate::car_body::layout::handler::wheel_pair(0, k as u32) + 4)),
-            };
-            let mut suspension =
-                super::suspension::Suspension { definition: inputs.definitions[k], fade, ..Default::default() };
-            suspension.update_and_reset(k as u32);
-            Some(Strut { controller: suspension.controller, damping: suspension.damping, fade, ..Default::default() })
-        });
-        CarStruts { images: images.map(Some), struts: Struts(struts) }
-    }
-
-    /// The struts of the car at `car`, wheel by wheel, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
-        Self::lift_controllers(mem, wheels.map(|wheel| (wheel != 0).then_some(wheel + crate::wheel::layout::STRUT)))
-    }
-
-    /// The struts whose controllers are at `controllers`, slot by slot, lifted from the image.
-    pub fn lift_controllers(mem: &Mem, controllers: [Option<u32>; 4]) -> Self {
-        let images = controllers.map(|c| c.map(|c| StrutImage::of(mem, c)));
-        CarStruts { images, struts: Struts(images.map(|image| image.map(|image| image.lift(mem)))) }
-    }
-
-    /// Writes every strut's state back to the image. Boot only, while the image is being built
-    /// (`Runner::construct`'s scoped lifts); a step never lowers the struts.
-    pub fn lower_boot(&self, mem: &mut Mem) {
-        for (image, strut) in self.images.iter().zip(&self.struts.0) {
-            if let (Some(image), Some(strut)) = (image, strut) {
-                image.lower_boot(strut, mem);
-            }
-        }
+    /// The constructors' struts at their objects (`inputs`): no fade pair yet (`UpdateMrr`'s wheel attach sets it) and
+    /// zero state, which `UpdateMrr`'s wheel refresh resets from the definitions.
+    pub fn new_at_boot(inputs: &StrutsInputs) -> Self {
+        CarStruts { images: inputs.images.map(Some), struts: Struts(std::array::from_fn(|_| Some(Strut::default()))) }
     }
 
     /// The fade pair's word at `at` (its test multiplier or amount), if `at` is one of them: the carried
@@ -897,7 +850,7 @@ mod tests {
     }
 
     #[test]
-    fn lower_boot_writes_the_lifted_owned_words_and_nothing_else() {
+    fn the_image_words_are_the_lifted_owned_words() {
         let a = image(0);
         let image_a = StrutImage::of(&a, CONTROLLER);
         assert_eq!(
@@ -912,46 +865,28 @@ mod tests {
             }
         );
         let strut = image_a.lift(&a);
-        let mut b = image(0x5a);
-        // Same pointers, so the same image.
-        image_a.lower_boot(&strut, &mut b);
         let owned: Vec<_> = image_a.owned().map(|(r, _)| r).collect();
         assert_eq!(owned.iter().map(|r| r.end - r.start).sum::<u32>(), 19 * 4);
-        for (base, len) in [
-            (CONTROLLER, ControllerObj::SIZE + 0x10),
-            (STATE, StateObj::SIZE),
-            (FADE - 8, 0x18),
-            (WHEEL_DIAGNOSTICS_AT, 0x10),
-        ] {
-            for at in base..base + len {
-                let want = if owned.iter().any(|r| r.contains(&at)) { &a } else { &image(0x5a) };
-                assert_eq!(b.u8(at), want.u8(at), "{at:#x}");
-            }
-        }
-        assert_eq!(StrutImage::of(&b, CONTROLLER).lift(&b), strut);
         for (at, word) in image_a.image_words(&strut) {
-            assert_eq!(b.u32(at), word, "image word at {at:#x}");
+            assert!(owned.iter().any(|r| r.contains(&at)), "{at:#x} is owned");
+            assert_eq!(a.u32(at), word, "image word at {at:#x}");
         }
     }
 
-    /// `run` on the strut at `controller` lifted into a store of its own, written back after it (boot).
-    fn with_strut<T>(mem: &mut Mem, controller: u32, run: impl FnOnce(&mut StrutView, StrutId) -> T) -> T {
-        let mut one = CarStruts::lift_controllers(mem, [Some(controller), None, None, None]);
+    /// `run` on the strut at `controller` lifted into a store of its own, with the strut after it.
+    fn with_strut<T>(mem: &mut Mem, controller: u32, run: impl FnOnce(&mut StrutView, StrutId) -> T) -> (T, Strut) {
+        let images = [Some(StrutImage::of(mem, controller)), None, None, None];
+        let mut one = CarStruts { images, struts: Struts(images.map(|image| image.map(|image| image.lift(mem)))) };
         let out = run(&mut one.view(mem), StrutId(0));
-        one.lower_boot(mem);
-        out
+        (out, one.struts.0[0].expect("the strut is held"))
     }
 
     #[test]
     fn the_reset_emits_the_held_signal_and_takes_its_owner_from_the_image() {
         let mut mem = image(0);
-        let lifted = |mem: &Mem| StrutImage::of(mem, CONTROLLER).lift(mem);
-        let held = lifted(&mem);
-        assert_eq!(
-            with_strut(&mut mem, CONTROLLER, crate::spring_damper::strut::reset_outputs),
-            held.controller.signal
-        );
-        let after = lifted(&mem);
+        let held = StrutImage::of(&mem, CONTROLLER).lift(&mem);
+        let (signal, after) = with_strut(&mut mem, CONTROLLER, crate::spring_damper::strut::reset_outputs);
+        assert_eq!(signal, held.controller.signal);
         let reset = DamperSignal { owner_id: 2, peak_velocity: 0.0, bump_velocity: 0.0, droop_velocity: 0.0, valid: 1 };
         assert_eq!(after.controller.signal, reset);
         assert_eq!((after.damping, after.fade), (held.damping, held.fade));

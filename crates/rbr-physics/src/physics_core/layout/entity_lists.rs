@@ -58,30 +58,30 @@ mod tests {
     }
 
     #[test]
-    fn lift_lower_round_trip_keeps_the_image() {
-        let (mut mem, state, a, b, _w) = lifted_two_bodies();
+    fn lift_holds_the_image_words() {
+        let (mem, state, a, b, _w) = lifted_two_bodies();
         let heads = [mem.u32(state + LIST_OFFSETS[0]), mem.u32(a + 0x10), mem.u32(b + 0x10)];
         let lists = Entities::lift(&mem, 0, &[]);
         assert_eq!(lists.bodies_head(state), Some(a));
         assert_eq!(lists.node_next(a), Some(b));
         assert_eq!(lists.node_next(b), Some(0));
         assert_eq!(lists.second_head(state), Some(0));
-        lists.lower_boot(&mut mem);
-        assert_eq!(mem.u32(state + LIST_OFFSETS[0]), heads[0]);
-        assert_eq!(mem.u32(a + 0x10), heads[1]);
-        assert_eq!(mem.u32(b + 0x10), heads[2]);
+        assert_eq!(lists.read(state + LIST_OFFSETS[0]), Some(heads[0]));
+        assert_eq!(lists.read(a + 0x10), Some(heads[1]));
+        assert_eq!(lists.read(b + 0x10), Some(heads[2]));
     }
 
     #[test]
-    fn held_writes_lower_only_the_changed_words() {
-        let (mut mem, state, a, b, _) = lifted_two_bodies();
+    fn held_writes_change_the_held_words_only() {
+        let (mem, state, a, b, _) = lifted_two_bodies();
+        let image = mem.u32(state + LIST_OFFSETS[0]);
         let lists = Entities::lift(&mem, 0, &[]);
         assert!(lists.write(state + LIST_OFFSETS[0], b));
         assert!(lists.write(a + LINK_OFFSETS[0], 0));
         assert!(!lists.write(0x12345, 1));
-        lists.lower_boot(&mut mem);
-        assert_eq!(mem.u32(state + LIST_OFFSETS[0]), b);
-        assert_eq!(mem.u32(a + LINK_OFFSETS[0]), 0);
+        assert_eq!(lists.read(state + LIST_OFFSETS[0]), Some(b));
+        assert_eq!(lists.read(a + LINK_OFFSETS[0]), Some(0));
+        assert_eq!(mem.u32(state + LIST_OFFSETS[0]), image);
     }
 
     #[test]

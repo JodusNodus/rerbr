@@ -1,6 +1,7 @@
-//! The setup applier. It hands the setup block's words to the drive, the engine, the scratch sim and the four wheels,
-//! stores the setup words into the car's setup (the steering lock and the two roll bar stiffnesses), then runs the
-//! damage wiring. The order is the original's. The setup block, the wheel list and the setup target are read where the
+//! The setup applier (`CCar::UpdateA720` up to its last call). It hands the setup block's words to the drive, the
+//! engine, the scratch sim and the four wheels and stores the setup words into the car's setup (the steering lock and
+//! the two roll bar stiffnesses); `UpdateA720` then runs the damage wiring (`super::wiring`), which the boot runs apart,
+//! on the typed state. The order is the original's. The setup block, the wheel list and the setup target are read where the
 //! original reads them: after the calls before them, since a call can write memory. The host loads them through `layout`
 //! each time (`SetupCalls::setup` and the others).
 
@@ -18,13 +19,11 @@ pub trait SetupCalls {
     fn call(&mut self, callee: u32, object: u32, args: &[u32]);
     /// A word the applier stores (a setup word, at `at`).
     fn store_word(&mut self, at: u32, word: u32);
-    /// The damage wiring on the car.
-    fn wire_damage(&mut self, car: u32);
 }
 
-/// Applies the setup to `car`: the externals, the setup stores into the car's setup, then the damage wiring. Each word is
-/// read right before the call or store that uses it.
-pub fn apply_setup(calls: &mut impl SetupCalls, car: u32) {
+/// Applies the setup to `car`: the externals, then the setup stores into the car's setup. Each word is read right
+/// before the call or store that uses it.
+pub fn adopt_setups(calls: &mut impl SetupCalls, car: u32) {
     let drive = calls.setup().drive;
     calls.call(callee::DRIVE_APPLY, layout::drive_at(car), &[drive]);
     let engine = calls.setup().engine;
@@ -41,5 +40,4 @@ pub fn apply_setup(calls: &mut impl SetupCalls, car: u32) {
     for (&(at, _), word) in SETUP_COPY.iter().zip(words) {
         calls.store_word(target + at, word);
     }
-    calls.wire_damage(car);
 }

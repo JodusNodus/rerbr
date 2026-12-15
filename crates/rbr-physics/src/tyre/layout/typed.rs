@@ -709,8 +709,9 @@ impl TyresInputs {
 
 impl CarTyres {
     /// The constructor's scratch and state after setup adoption, before NGP's per-car init. Reads only object
-    /// pointers, setup values and carried tread wear. NGP's init updates the typed state alongside its definitions.
-    pub fn new_at_boot(inputs: &TyresInputs, damage_word: impl Fn(u32) -> u32) -> Self {
+    /// pointers and setup values; the wear is `UpdateMrr`'s wheel attach's (no wear table yet). NGP's init updates
+    /// the typed state alongside its definitions.
+    pub fn new_at_boot(inputs: &TyresInputs) -> Self {
         use crate::ntweak::layout::REAL_NAME;
         let images = inputs.wheels.map(|wheel| Some(wheel.image));
         let tyres = std::array::from_fn(|k| {
@@ -816,11 +817,7 @@ impl CarTyres {
                 sticking_deflection: 0.0,
                 sticking_torsion: 0.0,
                 abrasion_rate: 0.0,
-                wear: std::array::from_fn(|i| {
-                    f32::from_bits(damage_word(
-                        crate::car_body::layout::handler::wheel_floats(0, k as u32) + 4 * i as u32,
-                    ))
-                }),
+                wear: [0.0; 8],
                 signal: [0; 24],
                 in_contact: 0,
                 sector_copy: 0,
@@ -846,15 +843,6 @@ impl CarTyres {
             Some(Tyre { scratch, state })
         });
         CarTyres { images, tyres: Tyres(tyres) }
-    }
-
-    /// The tyres of the car at `car`, wheel by wheel, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
-        Self::lift_scratches(
-            mem,
-            wheels.map(|wheel| (wheel != 0).then_some(wheel + crate::wheel::layout::TYRE_SCRATCH)),
-        )
     }
 
     /// The tyres whose scratches are at `scratches`, slot by slot, lifted from the image.

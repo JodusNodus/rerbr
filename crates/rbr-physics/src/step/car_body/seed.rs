@@ -153,22 +153,18 @@ impl SetupCalls for Seeded<'_> {
     fn store_word(&mut self, at: u32, word: u32) {
         self.mem.set_u32(at, word);
     }
-
-    fn wire_damage(&mut self, car: u32) {
-        wire_damage_at(self.host, &mut self.mem, car);
-    }
 }
 
 /// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes).
 const MRR_BLOCK: u32 = 0x20;
 
-/// `CCar::UpdateA720` (0x4ea720) on `car` with `seed`: the setups into the car's definitions, then `UpdateMrr`.
-/// The asm keeps its wheel loop's counter in the argument's slot, which the loop leaves at 0; nothing reads the
-/// slot, so no word is left there.
-pub(crate) fn update_a720_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u32) {
+/// `CCar::UpdateA720` (0x4ea720) on `car` with `seed` up to its last call: the setups into the car's definitions, on
+/// the image (the boot's input stage). The asm keeps its wheel loop's counter in the argument's slot, which the loop
+/// leaves at 0; nothing reads the slot, so no word is left there. Its last call, `UpdateMrr`, is [`update_mrr_at`].
+pub(crate) fn adopt_setups_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u32) {
     host.ran_direct();
     let mut calls = Seeded { mem: mem.clone(), host, car, seed };
-    setup::apply_setup(&mut calls, car);
+    setup::adopt_setups(&mut calls, car);
 }
 
 /// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
@@ -178,52 +174,39 @@ struct Mrr<'a> {
 }
 
 impl WiringCalls for Mrr<'_> {
+    fn with_store<T>(&mut self, run: impl FnOnce(&mut layout::CarView) -> T) -> T {
+        super::on_car_in(self.host, &mut self.mem, run)
+    }
+
+    fn set_handler(&mut self, car: u32, damage: u32) {
+        super::attach::handler(self.host, &mut self.mem, car, damage);
+    }
+
     fn call(&mut self, callee: u32, this: u32, args: &[u32]) {
         use crate::car_body::layout::wiring as target;
         match callee {
-            0x4f1000 => {
-                super::damage_ops::damage_level_fractions_at(self.host, &mut self.mem, this);
-                self.host.flush_constructed();
-            }
-            target::DRIVE_ATTACH => {
-                crate::engine_driveline::layout::link_worker(&mut self.mem, this, args[0]);
-                self.host.ran_direct();
-            }
-            target::ENGINE_ATTACH => {
-                crate::engine_driveline::layout::set_options(&mut self.mem, this, args[0]);
-                self.host.ran_direct();
-            }
+            0x4f1000 => super::damage_ops::damage_level_fractions_at(self.host, &mut self.mem, this),
+            target::DRIVE_ATTACH => super::attach::drive(self.host, &mut self.mem, this, args[0]),
+            target::ENGINE_ATTACH => super::attach::engine(self.host, &mut self.mem, this, args[0]),
             target::LIGHTS_ATTACH => {
-                layout::attach_lights(&mut self.mem, this, args[0]);
+                super::on_car_in(self.host, &mut self.mem, |m| layout::attach_lights(m, this, args[0]));
                 self.host.ran_direct();
             }
-            target::WHEEL_ATTACH => {
-                crate::step::wheel::tyre_tail_setup(self.host, &mut self.mem, this, args[0], args[1], args[2]);
-            }
-            target::WHEEL_REFRESH => {
-                crate::step::wheel::update_strut(self.host, &mut self.mem, this);
-                self.host.flush_constructed();
-            }
+            target::WHEEL_ATTACH => super::attach::wheel(self.host, &mut self.mem, this, args[0], args[1], args[2]),
+            target::WHEEL_REFRESH => crate::step::wheel::update_strut(self.host, &mut self.mem, this),
             target::HINGED_ATTACH => {
-                crate::entities::layout::set_hinge_link(&mut self.mem, this, args[0]);
-                let typed = self.host.typed();
-                typed.entities.set_word(&mut self.mem, this + 0x650, args[0]);
-                typed.register_link_target(args[0], &self.mem);
-                drop(typed);
+                crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
+                    crate::entities::layout::set_hinge_link(s, this, args[0])
+                });
+                self.host.typed().register_link_target(args[0]);
                 self.host.ran_direct();
             }
-            target::HINGED_FRAME_SETUP => {
-                crate::step::entities::sim_efe0(self.host, &mut self.mem, this);
-                self.host.flush_constructed();
-            }
+            target::HINGED_FRAME_SETUP => crate::step::entities::sim_efe0(self.host, &mut self.mem, this),
             target::MOUNTED_ATTACH => {
                 crate::physics_core::layout::mounted::set_state(&mut self.mem, this, args[0]);
                 self.host.ran_direct();
             }
-            target::MOUNTED_REFRESH => {
-                crate::step::physics_core::mounted_pose_update(self.host, &mut self.mem, this);
-                self.host.flush_constructed();
-            }
+            target::MOUNTED_REFRESH => crate::step::physics_core::mounted_pose_update(self.host, &mut self.mem, this),
             0x4e91f0 => {
                 let payload = payload_words(&self.mem, args[0]);
                 update_seed_at(self.host, &mut self.mem, this, payload);
@@ -239,12 +222,12 @@ impl WiringCalls for Mrr<'_> {
     }
 }
 
-/// `CCar::UpdateMrr` (0x4e9c70, thiscall `()`) on `car`: the car's wiring to its damage object and its bodies' first
-/// frames. The seed block is at the original's frame offset, so the block's unset word is the stack's as in the
-/// original.
-fn wire_damage_at(host: &dyn Host, mem: &mut Mem, car: u32) {
+/// `CCar::UpdateMrr` (0x4e9c70, thiscall `()`) on `car`, `UpdateA720`'s last call, run in its frame on the typed state
+/// the boot holds (`Runner::hold_for_boot`): the car's wiring to its damage object and its bodies' first frames. The seed block is at the
+/// original's frame offset, so the block's unset word is the stack's as in the original.
+pub(crate) fn update_mrr_at(host: &dyn Host, mem: &mut Mem, car: u32) {
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = Mrr { mem: mem.clone(), host };
-    wiring::wire_damage(&mut calls, mem, car, esp - MRR_BLOCK);
+    wiring::wire_damage(&mut calls, car, esp - MRR_BLOCK);
 }
