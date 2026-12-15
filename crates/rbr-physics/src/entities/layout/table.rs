@@ -37,6 +37,8 @@ const GRID_AT: u32 = 0x64;
 /// A solid's definition pointer (+0x34), scale (+0xd0) and hook object (+0x3cc), held per entry (the census's
 /// read-only tail below and above the solid span); a hinged or mounted body's key (+0x30) likewise.
 const KEY_AT: u32 = 0x30;
+/// A hinged or mounted body's walker marks (the walker and its serial, twice), which its detach stores.
+const MARKS_AT: [u32; 4] = [0x4, 0x8, 0x20, 0x24];
 const DEF_AT: u32 = 0x34;
 const SCALE_AT: u32 = 0xd0;
 const HOOK_AT: u32 = 0x3cc;
@@ -637,7 +639,7 @@ fn has_key(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Solid | Body::Wheel | Body::Hinged | Body::Mounted))
 }
 
-/// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
+/// Whether `kind` holds an owner link (+0x3d0) and the walker marks: hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
@@ -692,6 +694,7 @@ struct Entity {
     scale: Cell<u32>,
     hook: Cell<u32>,
     key: Cell<u32>,
+    marks: Cell<[u32; 4]>,
     excl_count: Cell<u32>,
     excl_members: Box<[Cell<Option<EntityId>>]>,
     solid: Option<HeldSolid>,
@@ -703,7 +706,7 @@ impl PartialEq for Entity {
         let excl =
             |s: &Self| (s.excl_set, s.excl_count.get(), s.excl_members.iter().map(Cell::get).collect::<Vec<_>>());
         let words =
-            |s: &Self| (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.parent.get(), s.owner.get());
+            |s: &Self| (s.definition.get(), s.scale.get(), s.hook.get(), s.key.get(), s.marks.get(), s.parent.get(), s.owner.get());
         (
             self.at,
             self.kind,
@@ -904,6 +907,7 @@ impl Entities {
                 } else {
                     (0, 0, 0, 0)
                 };
+                let marks = if has_owner(kind) { MARKS_AT.map(|off| mem.u32(at + off)) } else { [0; 4] };
                 let world = match kind {
                     Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
                     Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(mem, at))),
@@ -927,6 +931,7 @@ impl Entities {
                     scale: Cell::new(scale),
                     hook: Cell::new(hook),
                     key: Cell::new(key),
+                    marks: Cell::new(marks),
                     excl_count: Cell::new(excl_count),
                     excl_members,
                     solid,
@@ -1019,6 +1024,24 @@ impl Entities {
             .then(|| crate::entities::walk::Node { child: self.identity_words[1], depth: self.identity_words[2] })
     }
 
+    /// The walk node at `at`, where the entity table holds it: the root identity node, or a hinged or mounted body's
+    /// frame (`+0x0`) or old frame (`+0x1c`), whose child and depth are its walker marks.
+    pub fn node_at(&self, at: u32) -> Option<crate::entities::walk::Node> {
+        if let Some(node) = self.identity_node(at) {
+            return Some(node);
+        }
+        let (e, off) = self.find(at)?;
+        let k = match off {
+            0 => 0,
+            0x1c => 2,
+            _ => return None,
+        };
+        has_owner(e.kind).then(|| {
+            let marks = e.marks.get();
+            crate::entities::walk::Node { child: marks[k], depth: marks[k + 1] }
+        })
+    }
+
     /// The root identity node's address (0 without one).
     pub fn identity_at(&self) -> u32 {
         self.identity_at
@@ -1062,6 +1085,9 @@ impl Entities {
         f(e.at + PARENT_AT, self.address_of(e.parent.get()));
         if has_owner(e.kind) {
             f(e.at + OWNER_AT, self.address_of(e.owner.get()));
+            for (off, now) in MARKS_AT.into_iter().zip(e.marks.get()) {
+                f(e.at + off, now);
+            }
         }
         if e.excl_set != 0 {
             f(e.at + EXCL_SET_AT, e.excl_set);
@@ -1106,6 +1132,7 @@ impl Entities {
             }
             out.push((e.at + PARENT_AT..e.at + PARENT_AT + 4, format!("entity {:#x} parent", e.at)));
             if has_owner(e.kind) {
+                out.extend(MARKS_AT.map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} walker mark", e.at))));
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));
             }
             if e.excl_set != 0 {
@@ -1440,6 +1467,11 @@ impl Entities {
             if off == OWNER_AT && has_owner(e.kind) {
                 return Some(self.address_of(e.owner.get()));
             }
+            if has_owner(e.kind) {
+                if let Some(k) = MARKS_AT.iter().position(|&m| m == off) {
+                    return Some(e.marks.get()[k]);
+                }
+            }
             if e.solid.is_some() {
                 match off {
                     DEF_AT => return Some(e.definition.get()),
@@ -1497,6 +1529,14 @@ impl Entities {
             if off == OWNER_AT && has_owner(e.kind) {
                 e.owner.set(id_in(&self.starts, value));
                 return true;
+            }
+            if has_owner(e.kind) {
+                if let Some(k) = MARKS_AT.iter().position(|&m| m == off) {
+                    let mut marks = e.marks.get();
+                    marks[k] = value;
+                    e.marks.set(marks);
+                    return true;
+                }
             }
             if e.solid.is_some() {
                 match off {

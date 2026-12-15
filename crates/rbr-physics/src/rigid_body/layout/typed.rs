@@ -524,7 +524,7 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn record_word(&self, at: u32) -> Option<u32> {
-        self.collision.and_then(|c| c.word(Some(self.entities), at))
+        self.collision.and_then(|c| c.word(Some(self.entities), at)).or_else(|| self.entities.read(at))
     }
 
     #[inline]
