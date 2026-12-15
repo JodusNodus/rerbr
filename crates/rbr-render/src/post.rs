@@ -152,7 +152,10 @@ const OVERCAST_SATURATION: f32 = 0.15;
 /// How many stops darker a sunlit day is exposed under our sun lighting (ours; times
 /// [`DayLight::sun_share`](crate::skylight::DayLight::sun_share), so cloud, twilight and night keep the meter's
 /// exposure, and times the share of the ground in view the clouds leave sunlit, [`Sunlit`]). The metered mean of a forest scene puts sunlit grass at about 195 of 255 on screen, a photo's 120 to 140.
-pub(crate) const SUN_EXPOSURE: f32 = 1.5;
+/// 0.9 since 2026-12-15 (1.5 before): against 32 photographs of rally and forest roads the sunlit frames' mid-tones sat
+/// 7 to 12 L* under the photos' while the rain's (no offset) matched, and the cameras' own exposures put a clear noon
+/// 1.5 to 3 stops over the sunny 16 rule (`notes/renderer.md` "Colour chart").
+pub(crate) const SUN_EXPOSURE: f32 = 0.9;
 
 /// How many stops darker an overcast day is exposed (ours, 2026-12-05; [`cloud_stops`]). The meter exposes for the
 /// ground, and in an overcast sky's flat light white paint, a road's lines and the sky itself sit 2.5 to 3.5 stops over
