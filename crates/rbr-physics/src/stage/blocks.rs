@@ -9,9 +9,10 @@
 //! is scratch a query collects into; no step path writes one on a held object — the view's write guard
 //! refuses it.)
 //!
-//! [`lift`] reads the image once, at `Typed::at_boot`. A boot that builds the stage from
+//! A boot captures them where the stage load finishes ([`capture_geometry`]) and NGP's stage init finishes the
+//! material manager ([`capture_materials`]). A boot that builds the stage from
 //! its files without an image can build the same blocks from the `.col` file with its own relocation
-//! instead, replacing the lift's `.col` capture.
+//! instead, replacing the `.col` capture.
 
 use crate::collision::layout::{col_grid_at, material_manager};
 use crate::mem::Mem;
@@ -30,18 +31,18 @@ const SAMPLE_DATA_SIZE: u32 = 512;
 const SHAPE_SPHERE: u32 = 0x20;
 const SHAPE_BOX: u32 = 0x50;
 
-/// Captures the stage's collision data from the post-load image into read-only blocks. `col` is the
-/// `.col` image's address and file size from the typed [`Stage`](super::typed::Stage), recorded once
-/// at the load (the image keeps the base but no length); a stage lifted from the image alone holds
-/// none and captures no `.col` block.
-pub fn lift(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
+/// The material manager's entries, which the collision queries read a tag's entry from. NGP's stage init is their
+/// last writer (it sets the surfaces' values), so the boot captures them after it.
+pub fn capture_materials(blocks: &mut Blocks, mem: &Mem) {
+    blocks.add(mem, material_manager(mem), 0xc + material::TAGS * material::SIZE, "material manager");
+}
+
+/// The `.col` image and the bank's grids with their arrays, as the stage load (`.col` and `.trk` writers) leaves them.
+pub fn capture_geometry(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
     let mut blocks = Blocks::default();
     if let Some((at, len)) = col {
         blocks.add(mem, at, len, "stage .col image");
     }
-    // The material manager's entries, which the collision queries read a tag's entry from.
-    let manager = material_manager(mem);
-    blocks.add(mem, manager, 0xc + material::TAGS * material::SIZE, "material manager");
     for id in FIRST_CAPTURED_ID..ID_LIMIT {
         let grid = col_grid_at(id);
         if mem.u8(grid + 0x68d) == 0 && mem.u32(grid + 0x680) == 0 {

@@ -35,6 +35,20 @@ pub trait WheelStore: Raw {
         self.set_u32(ops + 4 * index, value);
     }
 
+    /// A word of the material manager's entries: the stage's held blocks' on a typed store (they are held off the
+    /// image), else the image's.
+    fn material_u32(&self, at: u32) -> u32 {
+        self.u32(at)
+    }
+    /// [`WheelStore::material_u32`] as a float.
+    fn material_f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.material_u32(at))
+    }
+    /// A byte of the material manager's entries ([`WheelStore::material_u32`]).
+    fn material_u8(&self, at: u32) -> u8 {
+        self.u8(at)
+    }
+
     /// The game's debug flags for the tyre step: bit 0x20 of the physics definition's flags word
     /// (`g_1659b70 -> +0x24 -> +0x160e0`), through the image; a typed store reads its held copy.
     fn debug_flags(&self) -> bool {

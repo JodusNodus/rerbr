@@ -40,11 +40,6 @@ pub(crate) fn on_car_in<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut
     run(&mut host.typed().car_view(mem))
 }
 
-/// The car body scatters' gate (`CarStore::body_pre_step_gate`) on the held store, for the entity walk's passage test.
-pub(crate) fn body_pre_step_gate(host: &dyn Host, mem: &mut Mem) -> bool {
-    on_car_in(host, mem, |m| crate::car_body::store::CarStore::body_pre_step_gate(m))
-}
-
 /// [`on_car`] when the host holds the car at `car`, counted as a run ([`Host::ran_direct`]): a caller's direct call of
 /// one of its members. `None` per call and for another car, where the caller calls the host.
 pub(crate) fn on_held_car<T>(

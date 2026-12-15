@@ -7,7 +7,7 @@ use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP};
+use super::{with_solids, CELL_GRID, SCRATCH_BELOW_ESP};
 use crate::step::entities::dispatch;
 use crate::step::Host;
 
@@ -64,7 +64,7 @@ impl PoseHost for Pose<'_> {
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
         self.host.ran_direct();
-        let drive = self.mem.u32(DRIVE);
+        let drive = self.host.typed().drive_line;
         crate::stage::layout::on_stage(&self.host.typed(), &self.mem, |line| {
             crate::engine_driveline::layout::line_search::position_of(line, drive, [at.x, at.y, at.z], value)
         })
@@ -111,7 +111,10 @@ pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt:
 fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
     let def = {
         let typed = host.typed();
-        Def::load(&typed.defs.blocks, typed.car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)))
+        Def::load(
+            &typed.defs.blocks,
+            typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)),
+        )
     };
     let (mut body, parent) = with_solids(host, mem, |s| {
         let body = s.body(this);

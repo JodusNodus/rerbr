@@ -4,8 +4,6 @@
 
 use std::ops::Range;
 
-use crate::mem::Mem;
-
 use super::store_mem::{FRAME_DEPTH, FRAME_OWNER, FRAME_PARENT};
 use crate::car_body::store::CarStore;
 use crate::entities::carry::Passage;
@@ -73,7 +71,7 @@ fn pose_read(kind: RowKind) -> [Range<u32>; 2] {
 /// What slot `1 + hook` of the frame at `at` does to rows that end at `out`: `None` for a hook, a gate or an owner slot
 /// not listed above, for a body whose pose words its loop reads `out` reaches (the loop would read the rows it stored),
 /// and for a car body's scatter with its gate set (it calls the body's slot 0). The frame's and vtables' words are the
-/// image's, the owner's pose `store`'s; the car body's gate is `body_gate`'s (the held store's) and its base the image's.
+/// image's, the owner's pose `store`'s; the car body's gate and base are the image's, as its binding reads them.
 /// The word at `at`: a held record's (an event is a frame node), else the image's.
 fn node_word<S: RigidStore + SolidWords>(store: &S, at: u32) -> u32 {
     store.record_word(at).unwrap_or_else(|| store.mem().u32(at))
@@ -83,13 +81,7 @@ fn vtable_of<S: RigidStore + SolidWords>(store: &S, object: u32, slot: u32) -> u
     store.mem().u32(node_word(store, object) + slot)
 }
 
-pub fn passage<S: RigidStore + SolidWords>(
-    store: &S,
-    at: u32,
-    hook: Hook,
-    out: &Range<u32>,
-    body_gate: impl FnOnce(&Mem) -> bool,
-) -> Option<Passage> {
+pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: &Range<u32>) -> Option<Passage> {
     let mem = store.mem();
     let slot = 4 * (1 + hook as u32);
     let target = vtable_of(store, at, slot);
@@ -120,7 +112,9 @@ pub fn passage<S: RigidStore + SolidWords>(
         return Some(Passage::Unchanged);
     }
     if matches!(target, BODY_SUBTRACT_POINTS | BODY_ADD_POINTS) {
-        let base = (!body_gate(mem)).then(|| mem.body_base(owner))??;
+        let keeper = mem.u32(mem.u32(crate::car_body::layout::WORLD) + 0x24);
+        let gate = (mem.u32(keeper + 0x160f4) | store.drag_flags()) & 0x1000 != 0;
+        let base = (!gate).then(|| mem.body_base(owner))??;
         return Some(Passage::Points { base, sub: target == BODY_SUBTRACT_POINTS });
     }
     let kind = solid_rows(target)?;

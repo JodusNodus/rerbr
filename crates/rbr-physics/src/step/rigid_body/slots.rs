@@ -126,7 +126,7 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
     let esp = host.call_esp(sp);
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
-    let def = Def::load(&host.typed().defs.blocks, mem.u32(this + 0x34));
+    let def = Def::load(&host.typed().defs.blocks, super::solid_word(host, mem, this + 0x34));
     let (mut body, point) = with_solids(host, mem, |s| (s.body(this), args.point));
     let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, args.vector, &mut calls);
@@ -173,15 +173,15 @@ impl FlushHost for Flush<'_> {
 }
 
 /// The flush gate of `E43Vf70` and `E43Vf74`: the app's flags (the flush runs with bit 0x4000).
-pub(super) fn flush_gate(mem: &Mem) -> u32 {
+pub(super) fn flush_gate(host: &dyn Host, mem: &Mem) -> u32 {
     let app = mem.u32(APP);
-    mem.u32(app + 0x38) | mem.u32(mem.u32(app + 0x24) + 0x160f4)
+    host.typed().core.drag_flags() | mem.u32(mem.u32(app + 0x24) + 0x160f4)
 }
 
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
 pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, torque: Vec4) {
     host.ran_direct();
-    let flags = flush_gate(mem);
+    let flags = flush_gate(host, mem);
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
     with_solids(host, mem, |s| layout::scratch_accumulate(s, this, torque, flags, &mut flush))
         .expect("an original callee is unavailable");

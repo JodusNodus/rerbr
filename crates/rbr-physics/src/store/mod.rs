@@ -44,11 +44,11 @@ pub trait Raw {
     }
     #[inline]
     fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.mem().u32s(at)
+        std::array::from_fn(|k| self.u32(at.wrapping_add(4 * k as u32)))
     }
     #[inline]
     fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
-        self.mem().f32s(at)
+        self.u32s(at).map(f32::from_bits)
     }
     #[inline]
     fn set_u8(&mut self, at: u32, value: u8) {
@@ -60,7 +60,14 @@ pub trait Raw {
     }
     #[inline]
     fn set_f32(&mut self, at: u32, value: f32) {
-        self.mem_mut().set_f32(at, value)
+        self.set_u32(at, value.to_bits())
+    }
+    /// Writes `words` from `at`, one [`Raw::set_u32`] each (a view's routing applies to every word).
+    #[inline]
+    fn set_u32s(&mut self, at: u32, words: &[u32]) {
+        for (k, &word) in words.iter().enumerate() {
+            self.set_u32(at.wrapping_add(4 * k as u32), word);
+        }
     }
 }
 
@@ -72,5 +79,17 @@ impl Raw for Mem {
     #[inline]
     fn mem_mut(&mut self) -> &mut Mem {
         self
+    }
+    #[inline]
+    fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
+        Mem::u32s(self, at)
+    }
+    #[inline]
+    fn f32s<const N: usize>(&self, at: u32) -> [f32; N] {
+        Mem::u32s(self, at).map(f32::from_bits)
+    }
+    #[inline]
+    fn set_u32s(&mut self, at: u32, words: &[u32]) {
+        Mem::set_u32s(self, at, words)
     }
 }

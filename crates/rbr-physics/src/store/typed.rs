@@ -41,7 +41,8 @@ pub struct Typed {
     pub air: NgpAir,
     /// NGP's engine-runtime words (starter held, modes, speed ring, idle table), beside the air.
     pub ngp_engine: RefCell<NgpEngine>,
-    /// `DRIVE_LINE`'s word, lifted once: the stage's drive line the boot writes and a step only reads.
+    /// `DRIVE_LINE`'s word: the stage's drive line the boot writes and a step only reads (the boot's capture; a
+    /// lifted frame reads it from the image).
     pub drive_line: u32,
     /// The material table's address (`MATERIAL_TABLE`): the stage load builds the table at that fixed
     /// address, lifted once beside `drive_line`; its contents are the typed stage's.
@@ -77,6 +78,10 @@ pub struct Initialized {
     pub defs: Defs,
     pub air: NgpAir,
     pub ngp_engine: NgpEngine,
+    /// The stage's collision data and drive line word, captured where the stage load finishes them, with the
+    /// material manager's entries where NGP's stage init finishes them.
+    pub stage_blocks: Arc<Blocks>,
+    pub drive_line: u32,
 }
 
 /// The definitions as setup adoption leaves them (`Defs::capture` after `adopt_setups`), for `UpdateMrr` alone: the
@@ -92,7 +97,8 @@ pub type LinkTargets = RefCell<std::collections::HashMap<u32, u32>>;
 impl Typed {
     /// The typed state the boot holds for `UpdateMrr` (`Runner::hold_for_boot`): the world the build constructed
     /// (`core`, `collision`, `entities`), the car's state after setup adoption (`car`) and the definitions as
-    /// adoption leaves them (`adopted`). The damage handler is the car's damage source as the build left it; the
+    /// adoption leaves them (`adopted`), the stage's geometry blocks and drive line as the stage load captured them
+    /// (`stage_blocks`, `drive_line`: the material manager's entries are [`Typed::finish_boot`]'s). The damage handler is the car's damage source as the build left it; the
     /// homes inside it (the damage options, the struts' fade pairs, the tyres' wear, the hinge link targets) take
     /// their words from it at `UpdateMrr`'s attaches. NGP's words are [`Typed::finish_boot`]'s.
     #[allow(clippy::too_many_arguments)]
@@ -105,12 +111,13 @@ impl Typed {
         entities: Entities,
         boot: CarBoot,
         adopted: AdoptedDefs,
+        stage_blocks: Arc<Blocks>,
+        drive_line: u32,
     ) -> Self {
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
         core.sync_boot_words(mem);
-        let stage_blocks = Arc::new(crate::stage::blocks::lift(mem, stage.col));
         let mut typed = Typed {
             car: CarTyped::from_boot(collision, boot),
             core,
@@ -119,7 +126,7 @@ impl Typed {
             entities,
             air: NgpAir::default(),
             ngp_engine: RefCell::new(NgpEngine::default()),
-            drive_line: mem.u32(crate::car_body::layout::DRIVE_LINE),
+            drive_line,
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
             fences: RefCell::new(Fences::default()),
@@ -143,10 +150,10 @@ impl Typed {
     /// The boot's typed state finished by NGP's init (`init`: the definitions captured at their last writers and
     /// NGP's step-written words), checked against the image's copies of the pointers `UpdateMrr` set.
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
-        let Initialized { defs, air, ngp_engine } = init;
-        // The stage blocks and the frame record's base at their last writer, as the definitions: `ngp_init` writes
-        // the material manager's entries and span words (the captures `UpdateMrr` ran on are older).
-        self.stage_blocks = Arc::new(crate::stage::blocks::lift(mem, self.stage.col));
+        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line } = init;
+        self.stage_blocks = stage_blocks;
+        self.drive_line = drive_line;
+        // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
         self.frame_boot = crate::step::runner::frame_bytes(mem).into();
         self.defs = defs;
         self.air = air;

@@ -496,7 +496,9 @@ impl RetireCheckCalls for Car<'_> {
 
     fn damage_test(&mut self, obj: u32) -> u32 {
         self.host.ran_direct();
-        car::damage::drivable(&self.mem, obj) as u32
+        let typed = self.host.typed();
+        let damage = typed.damage_options.borrow();
+        car::damage::drivable_with(obj, |at| damage.word(at).unwrap_or_else(|| self.mem.u32(at))) as u32
     }
 
     fn drive_test(&mut self, obj: u32) -> u32 {

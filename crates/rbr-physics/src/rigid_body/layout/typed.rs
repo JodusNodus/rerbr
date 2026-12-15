@@ -214,9 +214,9 @@ impl HeldSolid {
         HeldSolid { at, name, size, words: Cell::new(mem.u32s(at + HELD.start)), own }
     }
 
-    /// Whether this is a hinged body's: the entity table holds its key (`+0x30`).
-    pub fn is_hinged(&self) -> bool {
-        self.own.as_ref().is_some_and(|own| std::ptr::eq(own.table, &HINGED_OWN))
+    /// Whether the entity table holds its key (`+0x30`): a hinged or a mounted body's (`has_owner`).
+    pub fn holds_key(&self) -> bool {
+        self.own.is_some()
     }
 
     /// The fields of the body's own words its table names (none for a solid alone).
@@ -342,6 +342,7 @@ pub struct SolidView<'a> {
     defs: Option<&'a DefBlocks>,
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
+    drag_flags: Option<u32>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
     collision: Option<&'a crate::collision::layout::CarCollision>,
 }
@@ -370,7 +371,16 @@ impl<'a> SolidView<'a> {
 
     /// The store over `mem` with `entities` held.
     pub fn new(mem: &'a mut Mem, entities: &'a Entities) -> Self {
-        SolidView { mem, entities, defs: None, car: None, link_targets: None, damage_handler: None, collision: None }
+        SolidView {
+            mem,
+            entities,
+            defs: None,
+            car: None,
+            link_targets: None,
+            drag_flags: None,
+            damage_handler: None,
+            collision: None,
+        }
     }
 
     /// The view with the step's held definitions.
@@ -386,6 +396,11 @@ impl<'a> SolidView<'a> {
     /// The view with the hinge link targets held too (the detach's cleared words).
     pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
         SolidView { link_targets, ..self }
+    }
+
+    /// The view with the physics object's drag gate word held.
+    pub fn with_drag_flags(self, drag_flags: Option<u32>) -> Self {
+        SolidView { drag_flags, ..self }
     }
 
     /// The view with the damage handler held too (the damage words the rigid-body ports touch).
@@ -533,6 +548,10 @@ impl SolidWords for SolidView<'_> {
             }
             None => self.entities.set_word(self.mem, at, value),
         }
+    }
+
+    fn drag_flags(&self) -> u32 {
+        self.drag_flags.unwrap_or_else(|| self.mem.u32(self.mem.u32(crate::car_body::layout::WORLD) + 0x38))
     }
 
     fn sort_key_word(&self, this: u32) -> Option<u32> {

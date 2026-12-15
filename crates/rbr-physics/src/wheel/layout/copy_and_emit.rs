@@ -106,14 +106,14 @@ pub fn apply_setup(
 /// `y` and `z`. The material entries are read before the host calls, as the asm reads them.
 pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: u32, x: u32, y: u32, z: f32) {
     let manager = mem.world_def() + DEF_MATERIALS;
-    let s1 = material::tag_entry(mem.mem(), manager, x);
-    let s2 = material::tag_entry(mem.mem(), manager, y);
+    let s1 = material::tag_entry_with(manager, x, |at| mem.material_u8(at));
+    let s2 = material::tag_entry_with(manager, y, |at| mem.material_u8(at));
     let (a, b) = host.blend_coefficients(
         this + TYRE_SCRATCH,
-        mem.u32(s1 + MAT_CLASS),
-        mem.u32(s2 + MAT_CLASS),
-        mem.f32(s1 + MAT_WATER_FACTOR),
-        mem.f32(s2 + MAT_WATER_FACTOR),
+        mem.material_u32(s1 + MAT_CLASS),
+        mem.material_u32(s2 + MAT_CLASS),
+        mem.material_f32(s1 + MAT_WATER_FACTOR),
+        mem.material_f32(s2 + MAT_WATER_FACTOR),
     );
     host.blend_materials(this + BLEND_OPS, s1, s2, a, b, z);
     mem.set(this, slot::last_tags, [x, y, z.to_bits()]);
@@ -123,19 +123,34 @@ pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: 
 /// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only (ours, for a tyre
 /// model: `rbr_physics::tyre::model::ForceInput::surface_classes`).
 pub fn surface_classes(mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
-    surface_classes_tags(mem, None, scratch)
+    surface_classes_tags(mem, None, None, scratch)
 }
 
 /// [`surface_classes`] where the wheels are typed: the last blend's tags and weight from the held wheel
 /// where it holds them (a step no longer lowers them), else the image's.
-pub fn surface_classes_typed(wheels: Option<&super::typed::CarWheels>, mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
-    surface_classes_tags(mem, wheels, scratch)
+pub fn surface_classes_typed(
+    wheels: Option<&super::typed::CarWheels>,
+    blocks: Option<&crate::store::defs::Blocks>,
+    mem: &Mem,
+    scratch: u32,
+) -> ([u32; 2], f32) {
+    surface_classes_tags(mem, wheels, blocks, scratch)
 }
 
-fn surface_classes_tags(mem: &Mem, wheels: Option<&super::typed::CarWheels>, scratch: u32) -> ([u32; 2], f32) {
+fn surface_classes_tags(
+    mem: &Mem,
+    wheels: Option<&super::typed::CarWheels>,
+    blocks: Option<&crate::store::defs::Blocks>,
+    scratch: u32,
+) -> ([u32; 2], f32) {
     let this = scratch.wrapping_sub(TYRE_SCRATCH);
     let manager = mem.world_def() + DEF_MATERIALS;
-    let class = |tag: u32| mem.u32(material::tag_entry(mem, manager, tag) + MAT_CLASS);
+    // The material manager's entries are the stage's held blocks' where the step holds them, else the image's.
+    let byte = |at: u32| blocks.and_then(|b| b.slice(at, 1)).map_or_else(|| mem.u8(at), |bytes| bytes[0]);
+    let class = |tag: u32| {
+        let at = material::tag_entry_with(manager, tag, byte) + MAT_CLASS;
+        blocks.and_then(|b| b.get(at)).unwrap_or_else(|| mem.u32(at))
+    };
     let tags = wheels.and_then(|w| w.read(this, slot::last_tags)).unwrap_or_else(|| {
         [mem.u32(this + LAST_TAG_1), mem.u32(this + LAST_TAG_2), mem.f32(this + LAST_WEIGHT).to_bits()]
     });

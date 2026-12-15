@@ -478,13 +478,14 @@ pub struct WheelView<'a> {
     car: Option<&'a CarOwn>,
     defs: Option<&'a Defs>,
     entities: Option<&'a Entities>,
+    stage_blocks: Option<&'a crate::store::defs::Blocks>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
 
 impl<'a> WheelView<'a> {
     /// The store over `mem` with `wheels` held (none: every wheel on the image).
     pub fn new(mem: &'a mut Mem, wheels: Option<&'a CarWheels>) -> Self {
-        WheelView { mem, wheels, car: None, defs: None, entities: None, damage_handler: None }
+        WheelView { mem, wheels, car: None, defs: None, entities: None, stage_blocks: None, damage_handler: None }
     }
 
     /// The store with the car's own state held too: the car's words the wheel reads (`WheelStore::car_field`).
@@ -501,6 +502,11 @@ impl<'a> WheelView<'a> {
     /// reads and writes (`WheelStore::solid_u32`).
     pub fn with_entities(self, entities: Option<&'a Entities>) -> Self {
         WheelView { entities, ..self }
+    }
+
+    /// The store with the stage's held blocks (none: the material manager's entries on the image).
+    pub fn with_stage_blocks(self, stage_blocks: Option<&'a crate::store::defs::Blocks>) -> Self {
+        WheelView { stage_blocks, ..self }
     }
 
     /// The store with the damage handler held too (none: its words on the image).
@@ -576,6 +582,19 @@ impl Raw for WheelView<'_> {
 }
 
 impl WheelStore for WheelView<'_> {
+    #[inline]
+    fn material_u32(&self, at: u32) -> u32 {
+        self.stage_blocks.and_then(|b| b.get(at)).unwrap_or_else(|| self.mem.u32(at))
+    }
+
+    #[inline]
+    fn material_u8(&self, at: u32) -> u8 {
+        match self.stage_blocks.and_then(|b| b.slice(at, 1)) {
+            Some(bytes) => bytes[0],
+            None => self.mem.u8(at),
+        }
+    }
+
     /// Word `index` of the blend ops block at `ops`: the held wheel's typed word (a wheel the table
     /// holds but this tyre is not panics, as `pointers` does); with no wheels held, the image's.
     #[inline]

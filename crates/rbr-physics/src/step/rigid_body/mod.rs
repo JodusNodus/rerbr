@@ -45,6 +45,7 @@ pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&m
         .with_defs(Some(&t.defs.blocks))
         .with_car(Some(&t.car.own))
         .with_link_targets(Some(&t.link_targets))
+        .with_drag_flags(Some(t.core.drag_flags()))
         .with_damage_handler(t.damage_handler.as_ref()))
 }
 
@@ -96,7 +97,6 @@ pub const VF54_HELPER: u32 = 0x52b6b0;
 /// The original callees the bindings call.
 pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
 const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
-pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
 const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)

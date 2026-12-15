@@ -229,7 +229,7 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: w.sort_key_word(this).unwrap_or_else(|| match s.is_hinged() {
+            state_owner: w.sort_key_word(this).unwrap_or_else(|| match s.holds_key() {
                 true => w.word(this + 0x30),
                 false => w.mem().u32(this + 0x30),
             }),
@@ -286,13 +286,13 @@ impl Body {
         if let Some(mem) = w.image() {
             return self.write_words(mem, this);
         }
-        match w.held(this).map(|solid| (self.store_held(solid), solid.is_hinged()).1) {
-            Some(hinged) => {
+        match w.held(this).map(|solid| (self.store_held(solid), solid.holds_key()).1) {
+            Some(key) => {
                 let flags = (w.word(this + ENTITY_FLAGS) & !0xff) | u32::from(self.body_flags);
                 w.set_word(this + ENTITY_FLAGS, flags);
-                // The state owner where it is held (the car's sort key, a hinged body's key) and the hook (the
+                // The state owner where it is held (the car's sort key, a hinged or mounted body's key) and the hook (the
                 // entities'), as `read` reads them.
-                if hinged || w.sort_key_word(this).is_some() {
+                if key || w.sort_key_word(this).is_some() {
                     w.set_word(this + 0x30, self.state_owner);
                 } else {
                     w.mem_mut().set_u32(this + 0x30, self.state_owner);
@@ -334,6 +334,7 @@ impl Body {
         s.set(Solid::force, vec(self.force));
         s.set(Solid::dirty, self.tweak_a_dirty);
         s.set(Solid::very_soft, self.very_soft);
+        s.set(Solid::dirty, self.tweak_a_dirty);
     }
 
     /// [`Body::write_words`]' other words (not the state owner, the hook or the dirty word), on the image.

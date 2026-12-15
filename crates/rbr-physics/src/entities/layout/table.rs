@@ -35,7 +35,7 @@ const WORD_OFFSETS: [u32; 6] = [0x10, 0x14, 0x18, 0x48, 0x4c, 0x50];
 const FLAGS_AT: u32 = 0x60;
 const GRID_AT: u32 = 0x64;
 /// A solid's definition pointer (+0x34), scale (+0xd0) and hook object (+0x3cc), held per entry (the census's
-/// read-only tail below and above the solid span); a hinged body's key (+0x30) likewise.
+/// read-only tail below and above the solid span); a hinged or mounted body's key (+0x30) likewise.
 const KEY_AT: u32 = 0x30;
 const DEF_AT: u32 = 0x34;
 const SCALE_AT: u32 = 0xd0;
@@ -556,7 +556,7 @@ fn has_bounds(kind: Kind) -> bool {
     matches!(kind, Kind::Body(_))
 }
 
-/// Whether `kind` holds an owner link (+0x3d0): hinged and mounted bodies only.
+/// Whether `kind` holds an owner link (+0x3d0) and a key (+0x30): hinged and mounted bodies only.
 fn has_owner(kind: Kind) -> bool {
     matches!(kind, Kind::Body(Body::Hinged | Body::Mounted))
 }
@@ -817,7 +817,7 @@ impl Entities {
                         mem.u32(at + DEF_AT),
                         mem.u32(at + SCALE_AT),
                         mem.u32(at + HOOK_AT),
-                        if kind == Kind::Body(Body::Hinged) { mem.u32(at + KEY_AT) } else { 0 },
+                        if has_owner(kind) { mem.u32(at + KEY_AT) } else { 0 },
                     )
                 } else {
                     (0, 0, 0, 0)
@@ -967,7 +967,7 @@ impl Entities {
             f(e.at + DEF_AT, e.definition.get());
             f(e.at + SCALE_AT, e.scale.get());
             f(e.at + HOOK_AT, e.hook.get());
-            if e.kind == Kind::Body(Body::Hinged) {
+            if has_owner(e.kind) {
                 f(e.at + KEY_AT, e.key.get());
             }
         }
@@ -1014,7 +1014,7 @@ impl Entities {
                 out.push((e.at + DEF_AT..e.at + DEF_AT + 4, format!("entity {:#x} definition", e.at)));
                 out.push((e.at + SCALE_AT..e.at + SCALE_AT + 4, format!("entity {:#x} scale", e.at)));
                 out.push((e.at + HOOK_AT..e.at + HOOK_AT + 4, format!("entity {:#x} hook", e.at)));
-                if e.kind == Kind::Body(Body::Hinged) {
+                if has_owner(e.kind) {
                     out.push((e.at + KEY_AT..e.at + KEY_AT + 4, format!("entity {:#x} key", e.at)));
                 }
             }
@@ -1359,7 +1359,7 @@ impl Entities {
                     HOOK_AT => return Some(e.hook.get()),
                     _ => {}
                 }
-                if e.kind == Kind::Body(Body::Hinged) && off == KEY_AT {
+                if has_owner(e.kind) && off == KEY_AT {
                     return Some(e.key.get());
                 }
             }
@@ -1426,7 +1426,7 @@ impl Entities {
                     }
                     _ => {}
                 }
-                if e.kind == Kind::Body(Body::Hinged) && off == KEY_AT {
+                if has_owner(e.kind) && off == KEY_AT {
                     e.key.set(value);
                     return true;
                 }
