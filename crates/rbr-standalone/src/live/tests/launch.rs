@@ -148,7 +148,9 @@ pub(super) fn drive(
             }
             if let Some(g) = go {
                 let first = matches!(plan, Plan::FirstAtGo | Plan::FirstOnly | Plan::ClutchLaunch) && k == g + 1;
+                // The shift lights, never above where a limiter holds the engine (the realistic one never reaches the limit itself).
                 let up = points.up.get(hud.gear as usize).copied().filter(|u| *u > 0.0).unwrap_or(0.95 * points.limit);
+                let up = up.min(0.97 * points.limit);
                 let top =
                     hud.gear as usize + 1 >= points.up.len() || points.up[hud.gear as usize + 1] == 0.0 && hud.gear > 2;
                 let launched = plan != Plan::ClutchLaunch || launch.is_done();

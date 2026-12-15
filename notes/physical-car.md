@@ -235,7 +235,7 @@ loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/ga
 car is built pack -> spec -> core (`--rsf-car`/`--car-pack`, or `--car-spec` on `brush-default` tyres: a
 spec car has no pack wheels to calibrate from; a retail slot car is refused) with the surface's variant
 and default setup (`variant_for(surface)`), the `brush-ngp` tyres calibrated from the surface file's
-wheels, the `curve` engine; placed at the boot's start pose (x/y/orientation, its init height over the
+wheels, the `realistic` engine (`Profile::PHYSICAL`; the closeness tests keep `curve` unless `--ct-engine`); placed at the boot's start pose (x/y/orientation, its init height over the
 sampled ground). `live` is never stepped, so NGP's car sits parked and frozen at the start: it cannot
 interfere (no car-car contact exists yet, item 5; the ground queries run over the stage's static meshes,
 as on the pads). The autopilot's `Driver` runs at the car's 7 ms step (`per == 1`, so none of its
@@ -292,7 +292,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   (nearest counts to the spec's ratio), `p[2]` the driven wheels' spin, `p[6]`/`p[7]` the clutch's torque at the
   crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]`, the diff's
   teeth, stays the parked car's. Water is `physical::WATER` 90 °C on the dash and in SND1, a placeholder (no cooling
-  model). Boost is the engine model's charge pressure on a turbo car; the live `curve` engine has none, so 0.
+  model). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
   Damage, particles, damper, fires and events are empty.
 - Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`). It is the sum over the
   grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s of
@@ -329,8 +329,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   placeholder), and a car braked to rest in gear: the driveline added the clutch's drive after the brakes' static
   hold, so the braked wheels turned a little each step and the engine ran with them (59 rpm, 0.54 km/h creep: the HUD's
   1 km/h). A braked wheel at rest now holds the drive too while the brake can, and the clutch sees it as fixed, so the
-  engine stops (0 rpm, 0.005 km/h; `braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest`). Open: no boost
-  on the dash under `curve`. Lockstep step + picture + viewer parse
+  engine stops (0 rpm, 0.005 km/h; `braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest`). Boost on the
+  dash and in SND1 under `realistic` ("Live engine round"). Lockstep step + picture + viewer parse
   per frame (autopilot, 30000 frames): ours 153-170 µs, NGP 420-617 µs on both stages.
 
 ## Live engine round (`physics/car-live-engine`)
@@ -372,21 +372,44 @@ Fixes, each with its tests:
 - `Physical` takes `aids::Settings` from the race's options (`Live::set_physical_car`), reports `vcu_enabled` for the
   automatic gears as NGP's poll does, and the launcher passes the player's settings (no longer `auto_gears &=
   keeps_records`; `rbr-standalone` takes `--auto-gears on` with it). Not done: gear guard and neutral lock.
-Measured live after (ours aided; before in brackets; NGP; 0-60 / 0-100 s, the engine at the go):
-| | ours before | ours after | NGP (clutch help, auto gears) |
+- The engine is `realistic` in the live and headless physical car (`Profile::PHYSICAL`, `BuildOptions::default()`; user
+  decision), `curve` stays in the closeness tests unless `--ct-engine realistic`. It does not fire under
+  `ecu::FIRE_RPM` (150 rpm), so a dead engine needs a starter: `defaults::CRANKING_SPEED` 250 rpm and
+  `STARTER_TORQUE_FRACTION` 0.4 of peak torque, both guesses (a starter spins an engine at 150-250 rpm), while the engine
+  is free of the wheels and not running. The stall rule, the aids and the restart are the driveline's and are tested on
+  both models (`tests/stall.rs`, `tests/aids.rs`, `tests/engine_response.rs` run each under `curve` and `realistic`).
+  Turbo cars show boost on the dash and in SND1 (`picture::with_physical` reads `engine_telemetry()`;
+  `the_players_aids_reach_the_physical_car_live` asserts both over 1.2 bar).
+- The headless autopilot has no restart for a dead engine, so `drive_physical` runs with the clutch help: without it the
+  C2 on RSF 345 stalled under the new rule and got stuck at 2571 m. With it, on `realistic`: RSF 504 finishes in
+  41970 steps (HEAD on `curve`: 42036), RSF 345 in 246141 (HEAD: 251870).
+Measured live (ours aided, `realistic`; before = HEAD's bare car on `curve`; NGP with its clutch help; 0-60 / 0-100 s):
+| | ours before | ours after | NGP |
 | --- | --- | --- | --- |
-| RSF 504 Fiesta, first at the go | 2.46 / 5.09 | 2.47 / 5.05 | 2.38 / 5.00 |
-| 504, first in the countdown | 2.43 / 4.97, 11 rpm | 2.05 / 4.59, 1118 rpm (idle) | gear not taken by the countdown's key press in this harness |
-| 504, auto gears, no key | never moves | 2.05 / 4.59 | 2.23 / 4.85 |
-| RSF 345 C2, first at the go | 4.34 / 7.60 | 4.42 / 7.82 | bogs at 850 rpm in the harness |
-| 345, first in the countdown | 4.90 / 8.16, 4 rpm | 4.42 / 7.82, 969 rpm (idle) | gear not taken by the countdown's key press in this harness |
-| 345, auto gears, no key | never moves | 4.42 / 7.82 | 5.11 / 8.89 |
+| 504 Fiesta, first at the go | 2.46 / 5.09 | 2.31 / 4.79 | 2.38 / 5.00 |
+| 504, first in the countdown | 2.43 / 4.97, 11 rpm at the go | 2.37 / 4.84, idle | key not taken in this harness |
+| 504, auto gears, no key | never moves | 2.37 / 4.84 | 2.23 / 4.85 |
+| 504, upshift without drive; 60-100 | 0.03-0.04 s; 2.63 | 0.04 s; 2.48 | 0.06 s; 2.62 |
+| 504, free rev idle->90 % limit; lift->1.2 idle | 0.20 s; 1.50 s | 0.40 s; 3.00 s | 0.20 s; 1.44 s |
+| 345 C2, first at the go | 4.34 / 7.60 | 4.41 / 7.91 | bogs at 850 rpm in this harness |
+| 345, first in the countdown | 4.90 / 8.16, 4 rpm at the go | 4.41 / 7.89, idle | key not taken in this harness |
+| 345, auto gears, no key | never moves | 4.41 / 7.91 | 5.11 / 8.89 |
+| 345, upshift without drive; 60-100; 80-120 | 0.01 s; 3.40; 3.87 | 0.01 s; 3.50; 4.10 | -; 3.78; 3.99 (auto) |
+| 345, free rev idle->90 % limit; lift->1.2 idle | 0.50 s; 3.36 s | 0.49 s; 2.80 s | 0.51 s; 3.30 s |
 Ours is no slower than NGP anywhere it launches; the C2 under NGP's clutch help does not launch from a manual first at
-full throttle in this harness (its band closes the clutch at 0.85 idle and the engine stalls near 850 rpm). The
-closeness tests, 8 cars (plain, flat, noise 0; accel, top, coast, lift): accel 14/32, top 12/16, coast 16/24, lift 4/16
-before and after, every row identical (bare car, no aids). Open for the user: the aids' feel on a wheel and pedals (the
-take-up window, the downshift point), and the gear guard and neutral lock. The clutch input is the game's action as for NGP:
-unbound it rests at 0 (up), an axis that rests pressed is the player's `invert axes = clutch`.
+full throttle in this harness (its band closes the clutch at 0.85 idle and the engine stalls near 850 rpm). The harness
+shifts at the car's shift point capped at 0.97 of the limit (the `realistic` limiter holds the C2 under its own shift
+point). The closeness tests, 8 cars (plain, flat, noise 0; accel, top, coast, lift), HEAD against this branch: `curve`
+accel 14/32, top 12/16, coast 16/24, lift 4/16 (46/88) both; `realistic` accel 11/32, top 12/16, coast 16/24, lift 2/16
+(41/88) both; every row identical (the bare car, no aids). `realistic` passes 5 fewer rows than `curve` there.
+Open for the user:
+- The aids' feel on a wheel and pedals (take-up window, downshift point); the gear guard and neutral lock are not done.
+- `realistic` on the turbo Fiesta Rally2 revs up in 0.40 s from idle (turbo, no boost at idle; NGP and `curve` 0.20 s)
+  and hangs 3.00 s on a lift (anti-lag by the class rule, lower friction; NGP 1.44 s). The NA C2 matches NGP. This is the
+  engine model's, left as is.
+- The guesses: `STALL_SPEED_FRACTION` 0.4, `CRANKING_SPEED`, `STARTER_TORQUE_FRACTION`, the aids' constants (`aids.rs`).
+The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an axis that rests pressed is the player's
+`invert axes = clutch`.
 
 ## Body contacts (contract item 5, stage 1, `physics/car-contacts`)
 
@@ -927,7 +950,7 @@ Growth by fidelity: a minimal complete car first, then measure, then raise the s
    Alignment after slice 2 (architecture check 2026-12-11; each brings the code back to the rules above):
    - The engine through `rbr-engine`'s `Model`, as the crate table says: the car's data (curve, inertia, idle,
      limiter) from the core, the model (curve, realistic) the library's, like the tyre (decision 2). Slice 1's own
-     curve engine and its idle and engine-braking guesses go. Done 2026-12-11: `curve` in `rbr-engine` (curve × throttle, the core's brake coefficient tapering from the limit, the idle hold), `Params` built from the core in `rerbr-car-physics` (`BuildOptions.engine`, default `curve`); new core fields `brake_coefficient`, `inlet_area`, `torque_cut` (mapped in `rbr-ngp-car`, round trip kept) and `turbo` (derived from `EngineType_NGP` bit 0); 42-car pad median 0-100 +22.2 % -> +21.3 %, braking unchanged. The shift's flare/bog (the cut through the whole shift with the clutch open; Escort Cosworth and Evo II losing 0.9 s on 0-100) closed in the clutch round below (order item 5).
+     curve engine and its idle and engine-braking guesses go. Done 2026-12-11: `curve` in `rbr-engine` (curve × throttle, the core's brake coefficient tapering from the limit, the idle hold), `Params` built from the core in `rerbr-car-physics` (`BuildOptions.engine`, default `realistic` since the live engine round); new core fields `brake_coefficient`, `inlet_area`, `torque_cut` (mapped in `rbr-ngp-car`, round trip kept) and `turbo` (derived from `EngineType_NGP` bit 0); 42-car pad median 0-100 +22.2 % -> +21.3 %, braking unchanged. The shift's flare/bog (the cut through the whole shift with the clutch open; Escort Cosworth and Evo II losing 0.9 s on 0-100) closed in the clutch round below (order item 5).
    - The core's strut terms in the core's own meaning: lengths along the strut between its mounts, not NGP's strut
      coordinate (`platform_height + travel`, the free length offset by the helper's minimum, the axle values that
      override the corner's at NGP's init); one bump-stop rate and damping per corner; a mapped diff's scale torque
