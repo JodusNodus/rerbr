@@ -4,16 +4,16 @@
  "group": "Group A",
  "year": 1987,
  "source": "guess",
- "mass": 960.0,
+ "mass": 1140.5,
  "inertia": [
-  290.5,
-  1176.6,
-  1275.9
+  313.9,
+  1216.5,
+  1331.6
  ],
  "cg": [
-  1.5345,
+  1.5435,
   0.0,
-  0.47
+  0.488
  ],
  "wheelbase": 2.475,
  "reference": {
@@ -130,9 +130,9 @@
   {
    "unsprung_mass": 40.0,
    "spring_rate": 90000.0,
-   "bump_damping": 8320.3,
-   "rebound_damping": 11440.4,
-   "spring_free_strut_length": 0.37661,
+   "bump_damping": 9209.7,
+   "rebound_damping": 12663.3,
+   "spring_free_strut_length": 0.38344,
    "bump_stop_length": 0.3,
    "droop_stop_length": 0.40185,
    "bump_stop_rate": 80000.0,
@@ -141,9 +141,9 @@
   {
    "unsprung_mass": 40.0,
    "spring_rate": 90000.0,
-   "bump_damping": 8320.3,
-   "rebound_damping": 11440.4,
-   "spring_free_strut_length": 0.37661,
+   "bump_damping": 9209.7,
+   "rebound_damping": 12663.3,
+   "spring_free_strut_length": 0.38344,
    "bump_stop_length": 0.3,
    "droop_stop_length": 0.40185,
    "bump_stop_rate": 80000.0,
@@ -152,9 +152,9 @@
   {
    "unsprung_mass": 35.0,
    "spring_rate": 70000.0,
-   "bump_damping": 6064.6,
-   "rebound_damping": 8338.8,
-   "spring_free_strut_length": 0.37098,
+   "bump_damping": 6694.8,
+   "rebound_damping": 9205.4,
+   "spring_free_strut_length": 0.37631,
    "bump_stop_length": 0.3,
    "droop_stop_length": 0.40169,
    "bump_stop_rate": 80000.0,
@@ -163,9 +163,9 @@
   {
    "unsprung_mass": 35.0,
    "spring_rate": 70000.0,
-   "bump_damping": 6064.6,
-   "rebound_damping": 8338.8,
-   "spring_free_strut_length": 0.37098,
+   "bump_damping": 6694.8,
+   "rebound_damping": 9205.4,
+   "spring_free_strut_length": 0.37631,
    "bump_stop_length": 0.3,
    "droop_stop_length": 0.40169,
    "bump_stop_rate": 80000.0,
@@ -489,9 +489,9 @@
     "tyre_radius": 0.33,
     "driveline.final_drive": 4.2,
     "cg": [
-     1.5345,
+     1.5435,
      0.0,
-     0.5295
+     0.5475
     ]
    }
   }
@@ -505,21 +505,21 @@
    "variant": "gravel",
    "patch": {
     "corners.LF.spring_rate": 60000.0,
-    "corners.LF.bump_damping": 6793.5,
-    "corners.LF.rebound_damping": 9341.0,
-    "corners.LF.spring_free_strut_length": 0.41955,
+    "corners.LF.bump_damping": 7519.7,
+    "corners.LF.rebound_damping": 10339.5,
+    "corners.LF.spring_free_strut_length": 0.42979,
     "corners.RF.spring_rate": 60000.0,
-    "corners.RF.bump_damping": 6793.5,
-    "corners.RF.rebound_damping": 9341.0,
-    "corners.RF.spring_free_strut_length": 0.41955,
+    "corners.RF.bump_damping": 7519.7,
+    "corners.RF.rebound_damping": 10339.5,
+    "corners.RF.spring_free_strut_length": 0.42979,
     "corners.LR.spring_rate": 40000.0,
-    "corners.LR.bump_damping": 4584.4,
-    "corners.LR.rebound_damping": 6303.5,
-    "corners.LR.spring_free_strut_length": 0.41468,
+    "corners.LR.bump_damping": 5060.8,
+    "corners.LR.rebound_damping": 6958.6,
+    "corners.LR.spring_free_strut_length": 0.42400,
     "corners.RR.spring_rate": 40000.0,
-    "corners.RR.bump_damping": 4584.4,
-    "corners.RR.rebound_damping": 6303.5,
-    "corners.RR.spring_free_strut_length": 0.41468,
+    "corners.RR.bump_damping": 5060.8,
+    "corners.RR.rebound_damping": 6958.6,
+    "corners.RR.spring_free_strut_length": 0.42400,
     "axles.front.anti_roll_bar": 6873.5,
     "axles.front.static_camber_deg": -0.5,
     "axles.rear.static_camber_deg": -0.5
@@ -539,7 +539,7 @@
    "derived": "homologated calipers and discs, guessed pressure and mu"
   },
   "cg": {
-   "derived": "62/38 distribution, CG height a guess"
+   "derived": "62/38 empty distribution, crew and fuel as point masses, CG height a guess"
   },
   "corners.*.bump_damping": "guess",
   "corners.*.rebound_damping": "guess",
@@ -562,7 +562,7 @@
    "derived": "box formula"
   },
   "mass": {
-   "derived": "secondary digest of A-5295 and a dealer page"
+   "derived": "empty car (digest, dealer page) + crew + half a tank, see sources.md"
   },
   "steering.rack_travel_per_turn": "guess",
   "steering.ratio": "published",
