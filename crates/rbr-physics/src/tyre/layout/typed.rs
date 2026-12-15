@@ -636,7 +636,7 @@ impl TyreDef {
     /// `BASE_FRICTION..WEAR_FACTOR + 4 * CLASSES` (the word the original reads there has no typed home).
     fn surface(&self, table: u32, k: u32) -> Option<f32> {
         let idx = table.wrapping_sub(BASE_FRICTION) / 4 + k;
-        (table.wrapping_sub(BASE_FRICTION).is_multiple_of(4) && table >= BASE_FRICTION && table <= WEAR_FACTOR)
+        (table.wrapping_sub(BASE_FRICTION).is_multiple_of(4) && (BASE_FRICTION..=WEAR_FACTOR).contains(&table))
             .then(|| self.surface_span.get(idx as usize).copied())
             .flatten()
     }

@@ -252,17 +252,17 @@ impl EngineDefinition {
                     let row = records_at + 0xC * k;
                     let n = mem.u32(row + 4) as usize;
                     let base = mem.u32(row + 8);
-                    let records = (n <= 4096 && base != 0 && mem.try_read(base, n * 0xC).is_some())
-                        .then(|| {
-                            (0..n as u32)
-                                .map(|j| BlendRec {
-                                    key: mem.f32(base + 0xC * j),
-                                    y1: mem.f32(base + 0xC * j + 4),
-                                    y2: mem.f32(base + 0xC * j + 8),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                    let records = if n <= 4096 && base != 0 && mem.try_read(base, n * 0xC).is_some() {
+                        (0..n as u32)
+                            .map(|j| BlendRec {
+                                key: mem.f32(base + 0xC * j),
+                                y1: mem.f32(base + 0xC * j + 4),
+                                y2: mem.f32(base + 0xC * j + 8),
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     BlendKnot { key: mem.f32(row), records }
                 })
                 .collect()
