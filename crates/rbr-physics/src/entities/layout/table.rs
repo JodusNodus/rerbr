@@ -1083,6 +1083,37 @@ impl Entities {
         }
     }
 
+    /// The frame at `at` (an entity's frame or old frame, or the root identity node) where the table holds
+    /// it: its parent, depth and owner words (a hinged or mounted body's parent and depth are its walker
+    /// marks, the same words).
+    pub fn frame_at(&self, at: u32) -> Option<crate::entities::frame::EntityFrame> {
+        if self.identity_at != 0 && at == self.identity_at {
+            let w = &self.identity_words;
+            return Some(crate::entities::frame::EntityFrame { parent: w[1], depth: w[2], owner: w[3] });
+        }
+        let (e, off) = self.find(at)?;
+        let frame = match off {
+            0 => 0,
+            0x1c => 1,
+            _ => return None,
+        };
+        let frames = e.frames.get();
+        if has_owner(e.kind) {
+            let marks = e.marks.get();
+            Some(crate::entities::frame::EntityFrame {
+                parent: marks[2 * frame],
+                depth: marks[2 * frame + 1],
+                owner: frames[4 * frame + 3],
+            })
+        } else {
+            Some(crate::entities::frame::EntityFrame {
+                parent: frames[4 * frame + 1],
+                depth: frames[4 * frame + 2],
+                owner: frames[4 * frame + 3],
+            })
+        }
+    }
+
     /// The root identity node's address (0 without one).
     pub fn identity_at(&self) -> u32 {
         self.identity_at

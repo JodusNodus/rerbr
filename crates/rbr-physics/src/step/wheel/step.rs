@@ -388,8 +388,10 @@ impl layout::StepCalls for Step<'_> {
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
-        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00).
-        let slot = crate::exe_view::slot(self.mem.u32(car), 0x30);
+        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00). The
+        // car's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.host.typed().entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let slot = crate::exe_view::slot(vtable, 0x30);
         assert_eq!(slot, crate::step::entities::NODE_OF, "car_slot: slot 12 is not the identity getter");
         self.host.ran_direct();
         car
