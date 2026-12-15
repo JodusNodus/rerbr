@@ -673,13 +673,13 @@ as `[u32; 16]`. NaN-filling the contact's never-written words (the hit's lane w,
 changed none of the five drives (first-pass, pair and cancelled-pair contacts reached; the fallback contacts were not).
 The detectors hold theirs as values too: `M6610` is `copy_grid_value_at`/`carry_grid_copy` (`E38RaySeeds`/`E38RayClear` run
 counted, nothing reads their words), the grid a response takes is a `FramedGrid` (the original's `(matrix, node)` pair
-object), an `E46L2Detector`'s two grids (+0x18/+0x1c) ride the visit as `Option<&[GridCopy; 2]>` (`visit`,
+object), an `E46L2Detector`'s two grids (+0x18/+0x1c) and its box ends ride the visit as `Option<&L2Held>` (`physics_core/layout/detector_hosts.rs`) (`visit`,
 `dispatch_detector_vf04`, `notify_filtered_at`, `EntityWalk::PreOrder`), and the probe kernel's output (`E46_Kernel5bd0`'s
 count, entities and 0x6b0-byte records) is a `Vec<KernelHit>` the wheel probe holds for its edge casts. The penetration
 detector's sub-grid (+0x30) and the stack words the response staged for its arguments are read by nothing (the five drives
 are identical without them). All the detector paths (giant, L1/L2 collision, L2 penetration both sides, the kernel, the edge
 casts) are reached on every drive. `FetchY`'s address form and its entity-table binding are gone (no step caller; none
-reached on the drives). The pair objects of the box tests (`overlaps_box`'s `lo`/`hi`, Vec4 addresses) stay at addresses.
+reached on the drives). The box tests' pair objects (`overlaps_box`'s `lo`/`hi`) are `ContactEnd`s. The address grid copy (`copy_grid`, `GridOpsHost`, `bounds_union`) is deleted: no step caller. The wheel probe's mesh record, cast hit and sweep, the grid sync's transformed vectors and the damping event's payload are values; the probe's sweep result was never read.
 
 ## Entities
 
