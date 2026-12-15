@@ -319,13 +319,39 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   The body's hits are PEV1 `CSigCarDamage` events (`Physical::take_impacts`, picture): the step's strongest contact
   impulse over dt (N) times 0.08 (NGP's `impact_scale`), kind 2, above 500. Still empty: damage, particles, fires and
   the splash (no PTC1).
-- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`). It is the sum over the
-  grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s of
-  `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE` (1.0,
-  provisional). It runs through NGP's `ffb_curve` with the boot's `max_torque`, and the trail is
-  `--ffb-tyres` (default `SUGGESTED_TRAIL`). On RSF 504 autopilot drives (over 10 m/s), it has the same
-  sign as NGP's force. Its slope is 333 against NGP's 359 per g of lateral acceleration. Medians: −0.6 g
-  −175/−187, +0.2 g 66/67. It has not been felt on a wheel.
+- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`), adjustable as NGP's with `--ffb-tyres`
+  (2026-12-15). It is the sum over the grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s
+  of `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE` (by the stage's surface),
+  plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
+  launcher's per-car value); the trail is `--ffb-tyres` (default `SUGGESTED_TRAIL`). The wheel-side settings act on
+  the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
+  (`rbr_gameplay::ffb::magnitude`), smoothing, the model's linearity (the tyres switch: 100 %), per-surface and
+  per-car sensitivity (`rbr_input::ffb::reshape` from the sensitivity the boot started with, on the surface the
+  parked NGP car reports, as for NGP), a change from the pause menu, the racing gate and the pause. The menu's FORCE
+  reaches `Live::set_ffb_model`: its surface bit turns the texture on and off, its tyres bit changes only the
+  linearity (our force is always the tyres'). Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture`
+  (RSF 101); the sensitivity and linearity are `rbr_input::ffb`'s own tests (the curve is NGP's).
+  Gaps left: the steering-load histogram (`[ffb_load]`, the controls page's "maxed out" help) is keyed by car, not
+  by physics, so a car's physical drives add to its NGP ones; with the scale below they are alike, and the help
+  reads about right. `muted` and the override timer are NGP's car's, not read.
+- Road texture (`--ffb-surface`, the pause menu's FORCE surface bit): `rbr_ffb::surface_ffb::Texture::step` takes a
+  `Step` (the front wheels' longitudinal and vertical forces about their steering axes, the synthetic profile's
+  vertical force change at a distance) and a `CarInputs`; NGP's `fold` and our `Physical::fold_texture` fill them.
+  Ours: `WheelRead::longitudinal_force` (new) and `load` through the levers of `Axis::of(spec)` (the strut's lower
+  ball joint to its top mount against the patch under the hub, else the stated caster, kingpin, scrub), the
+  synthetic grain at the world's surface class of the wheel's tag (`WorldQuery::surface(tag).class`) through the
+  spec's tyre vertical stiffness (200 kN/m if absent), forward speed from the pose. The mesh's roughness reaches it
+  through the load (no separate ground query). Gravel RSF 101 at weight 1, over 10 m/s: mean |texture| 4.3, p90 9.3,
+  max 31.5 (the soft limit) against NGP's 4.7, 10.1, 31.2.
+- `FFB_SCALE` (gravel 1.5, tarmac 1.0, snow 1.0), measured 2026-12-15 on the headless autopilot, Fiesta Rally2
+  (S 105), over 10 m/s, our `--trace-speed` ffb column against NGP's `--steer-breakdown` `levers`, through the
+  curve: tarmac RSF 107 (first 2.9 km) torque per g 333 ours against NGP's 316, share of time past 0.95 of full
+  force 13.7 % against 11.0 %, past 0.99 2.9 % against 1.8 %, mean |force| 0.639 against 0.637; RSF 117 mean
+  0.521 against 0.518, past 0.95 1.2 % against 1.6 % (NGP's drive there has no usable lateral acceleration);
+  earlier on 504 359 against 333. Gravel RSF 101 (first 3 km): ours 247 per g against NGP's 369, past 0.95 0.2 %
+  against 8.8 %, mean 0.446 against 0.591 (our loose tyre gives less force); at 1.5 ours is 370 per g, past 0.95
+  10.4 %, past 0.99 0.15 % against 0.40 %, mean 0.539. With the texture on gravel: ours 10.8 % past 0.95 against
+  NGP's 9.2 %. Tarmac stays at 1.0; the per-surface sensitivity setting still trims either.
 - `WheelRead` gained `lateral_force` (N, leftward), `aligning_moment` (N·m, counter-clockwise about
   the ground normal) and `contact_forward_speed` (m/s), all 0 when airborne. `NgpCar` gives zeros
   because the signs of NGP's scratch values are not proved.
@@ -335,10 +361,10 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
 - Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
-  `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
+  `--telemetry-udp` and `--auto-gears on`. The gearbox is manual
   only, with no auto gears or clutch help. Call for help and the fall rescue work as NGP's ("Crashes and the outside
   assistance"). In the countdown, with no throttle, the car
-  `--telemetry-udp`, `--ffb-levers` and `--ffb-surface`. The player's clutch help and automatic gears work in
+  `--telemetry-udp` (`--ffb-surface` works since 2026-12-15). The player's clutch help and automatic gears work in
   front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside assistance"). In the countdown, with no throttle, the car
   stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
   jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
@@ -1331,4 +1357,5 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
 8. `physical` stays a dev profile until it passes the bar (a hidden launcher switch to feel it early is fine).
 9. Force feedback (user, 2026-12-11): the physical car drives only our own force model, the one from the tyres
    (`--ffb-tyres`, Settings > Experimental; `rbr_input::ffb`), fed from our car's tyre forces; NGP's force feedback
-   is not carried to it.
+   is not carried to it. Its settings (strength, inverse, smoothing, linearity, per-surface and per-car sensitivity,
+   the pause menu's page) and the road's texture work for it as for NGP's car (2026-12-15, "Live drive").

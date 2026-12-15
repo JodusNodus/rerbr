@@ -46,10 +46,15 @@ const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
 const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
 /// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `gain` over the
-/// steering factor): puts our car's torque in the units NGP's curve and the car's sensitivity take, so a corner
-/// gives about NGP's force there. Provisional (`notes/physical-car.md` "Live"): from the autopilot's trace on RSF
-/// 504, not from a driver's hands.
-pub const FFB_SCALE: f32 = 1.0;
+/// steering factor) by the stage's surface (gravel, tarmac, snow: the sensitivity percentages' order): puts our car's
+/// torque in the units NGP's curve and the car's sensitivity take, so the same settings give about the force NGP's car
+/// gives with `--ffb-tyres` on the same driving. Measured on the headless autopilot drives of the Fiesta Rally2 (S 105),
+/// our torque against NGP's `levers` torque (`--steer-breakdown`) at over 10 m/s, 2026-12-15 (`notes/physical-car.md`
+/// "Force feedback"): tarmac (RSF 107 and 117 over their first 2.9 km, 504 earlier) our mean |force| is 0.639 and
+/// 0.521 against NGP's 0.637 and 0.518, 1.0; gravel (RSF 101, first 3 km) our torque per g of lateral acceleration is
+/// 247 against NGP's 369 (our loose tyre gives less), 1.5, which gives 10.4 % of the time past 0.95 of full force
+/// against NGP's 8.8 %. Snow is not drivable yet: 1.
+pub const FFB_SCALE: [f32; 3] = [1.5, 1.0, 1.0];
 
 /// The chosen car's spec and pack files, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
 /// resolved into the race's `car_pack`) imported pack -> spec, or a `--car-spec` file read as it stands.
@@ -334,19 +339,77 @@ impl Gearing {
 }
 
 /// The force feedback from our car's tyres (decision 9: the only one it has): the mechanical trail (m), the gain on
-/// the column torque (the steering factor times [`FFB_SCALE`]) and NGP's curve's sensitivity for the car (the boot's
+/// the column torque (the steering factor times [`FFB_SCALE`] for the surface) and NGP's curve's sensitivity for the car (the boot's
 /// setup word after `--ffb-sensitivity`, read once).
 #[derive(Clone, Copy, Debug)]
 pub struct Ffb {
     pub trail: f32,
     pub gain: f32,
     pub sensitivity: f32,
+    /// The front axle's steering axis for the road's texture ([`Axis`]).
+    pub axis: Axis,
+}
+
+/// The front axle's steering axis as the road's texture needs it: the levers (m) of a front tyre's longitudinal and
+/// vertical force about it, for the left wheel (the right's are the mirror), and the tyre's vertical stiffness (N/m)
+/// and loaded radius (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Axis {
+    /// The moment about the axis (up) per newton of the longitudinal force at the patch: about `-scrub radius`.
+    pub longitudinal: f32,
+    /// The same per newton of the vertical force: the lean's jacking arm, `-(caster * scrub + kingpin * caster trail)`
+    /// for small angles.
+    pub vertical: f32,
+    pub stiffness: f32,
+}
+
+/// The tyre's vertical stiffness the road's texture takes where the spec states none, N/m (a road tyre's 190-260 kN/m,
+/// `notes/vehicle-dynamics-evidence.md`).
+const VERTICAL_STIFFNESS: f32 = 200_000.0;
+/// The tyre's loaded radius the axis's caster trail takes where the spec states none, m.
+const LOADED_RADIUS: f64 = 0.30;
+
+impl Axis {
+    /// The axis of `spec`'s left front wheel: the line from the strut's lower ball joint to its top mount against the
+    /// patch under the hub at the init pose (the levers are the unit forces' moments about it), else the stated
+    /// caster, kingpin inclination and scrub radius (small angles; the figures it leaves out are zero).
+    pub fn of(spec: &rbr_car_spec::car::Car) -> Axis {
+        let stiffness = spec.tyres[0].vertical_stiffness.map_or(VERTICAL_STIFFNESS, |k| k as f32);
+        let strut = &spec.suspension[0];
+        let choice = strut.top_mount_choice.map_or(0, |c| c.max(0.0) as usize);
+        let points = strut.at_init.as_ref().zip(strut.top_mounts.get(choice));
+        if let Some((init, top)) = points.filter(|(init, _)| init.lower_ball_joint.is_some()) {
+            let ball = init.lower_ball_joint.unwrap_or_default();
+            let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            let cross = |a: [f64; 3], b: [f64; 3]| {
+                [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+            };
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let up = sub(*top, ball);
+            let length = dot(up, up).sqrt();
+            if up[2] > 0.0 && length > 0.0 {
+                let k = up.map(|x| x / length);
+                let r = sub([init.hub[0], init.hub[1], init.contact[2]], ball);
+                let lever = |force: [f64; 3]| dot(k, cross(r, force)) as f32;
+                return Axis { longitudinal: lever([1.0, 0.0, 0.0]), vertical: lever([0.0, 0.0, 1.0]), stiffness };
+            }
+        }
+        let g = &spec.axle_geometry[0];
+        let (caster, kingpin, scrub) =
+            (g.caster.unwrap_or(0.0), g.kingpin_inclination.unwrap_or(0.0), g.scrub_radius.unwrap_or(0.0));
+        let radius = spec.tyres[0].radius.unwrap_or(LOADED_RADIUS);
+        Axis {
+            longitudinal: -scrub as f32,
+            vertical: -(caster.tan() * scrub + kingpin.tan() * radius * caster.tan()) as f32,
+            stiffness,
+        }
+    }
 }
 
 impl Ffb {
     /// The force feedback for the car built from `spec` on the booted `runner`'s car: the mechanical `trail` (m,
     /// `--ffb-tyres`), the steering factor (`rack_travel_per_turn` over the steering arm, the car's `SteerRead`
-    /// factor) times [`FFB_SCALE`], and the parked NGP car's sensitivity (its setup word, the curve's `S`).
+    /// factor) times [`FFB_SCALE`] for the stage's surface, and the parked NGP car's sensitivity (its setup word, the curve's `S`).
     pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner, trail: f32) -> Ffb {
         let per_turn = spec.steering.rack_travel_per_turn.unwrap_or(0.0).abs() as f32;
         if per_turn == 0.0 {
@@ -354,8 +417,10 @@ impl Ffb {
         }
         Ffb {
             trail,
-            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM * FFB_SCALE,
+            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM
+                * FFB_SCALE[rbr_physics::step::read::surface_index(runner).min(2) as usize],
             sensitivity: rbr_physics::step::read::ffb_inputs(runner).max_torque,
+            axis: Axis::of(spec),
         }
     }
 }
@@ -371,6 +436,8 @@ pub struct Physical {
     start_hint: f32,
     pub gearing: Gearing,
     ffb: Option<Ffb>,
+    /// The road's texture (`--ffb-surface`), folded a step at a time ([`Physical::set_texture`]).
+    texture: Option<rbr_ffb::surface_ffb::Texture>,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
     control: CarControl,
     /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
@@ -404,6 +471,7 @@ impl Physical {
             start_hint,
             gearing: Gearing::of(spec),
             ffb: None,
+            texture: None,
             control: CarControl::default(),
             contacts: None,
             impacts: Vec::new(),
@@ -473,6 +541,9 @@ impl Physical {
             contacts.reset();
         }
         self.rescue = Rescue::default();
+        if let Some(texture) = &self.texture {
+            texture.reset();
+        }
         self.place_at(self.start, self.start_hint, settle);
     }
 
@@ -507,6 +578,7 @@ impl Physical {
     pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
         self.control = self.aids.control(dt, car_control(control), &self.car);
         self.car.step(dt, &self.control, world);
+        self.fold_texture(dt, world);
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
@@ -607,17 +679,68 @@ impl Physical {
         self.ffb = Some(ffb);
     }
 
+    /// The road's texture at `weight` (`--ffb-surface`; the pause menu's FORCE) from here on, or none.
+    pub fn set_texture(&mut self, weight: Option<f32>) {
+        self.texture = weight.map(rbr_ffb::surface_ffb::Texture::new);
+    }
+
+    /// Folds the step just taken into the road's texture: the front tyres' longitudinal and vertical forces about
+    /// their steering axes (what the physics mesh's roughness carries) and the synthetic sub-mesh profile's vertical
+    /// force change at the surface's class, through [`rbr_ffb::surface_ffb`]'s filters, in the units of the column
+    /// torque.
+    fn fold_texture(&self, dt: f32, world: &dyn WorldQuery) {
+        use rbr_ffb::surface_ffb::{self, CarInputs, Step};
+        let (Some(texture), Some(ffb)) = (&self.texture, self.ffb) else { return };
+        let pose = self.car.pose();
+        let wheels = self.car.wheels();
+        // Each grounded front wheel with its side (+1 left): the moment about body up of a unit force along its
+        // longitudinal and vertical, and its surface class.
+        let fronts: Vec<(usize, f32, u32, &WheelRead)> = wheels[..2]
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.on_ground)
+            .map(|(k, w)| (k, if k == 0 { 1.0 } else { -1.0 }, w.surface.map_or(0, |tag| world.surface(tag).class), w))
+            .collect();
+        let mesh: f32 = fronts
+            .iter()
+            .map(|(_, side, _, w)| side * (ffb.axis.longitudinal * w.longitudinal_force + ffb.axis.vertical * w.load))
+            .sum();
+        let synthetic = |s: f64| -> f32 {
+            fronts
+                .iter()
+                .map(|(k, side, class, w)| {
+                    let g0 = surface_ffb::roughness([*class; 2], 0.0, 0.0);
+                    let change =
+                        surface_ffb::force_change(ffb.axis.stiffness, surface_ffb::elevation(g0, s, *k), w.load);
+                    side * ffb.axis.vertical * change
+                })
+                .sum()
+        };
+        let forward: f32 = pose.velocity.iter().zip(pose.forward()).map(|(v, f)| v * f).sum();
+        let car = CarInputs { max_torque: ffb.sensitivity, forward_speed: forward };
+        // The column torque's sign and scale, as `physical_torque`'s.
+        texture.step(Step { mesh: -ffb.gain * mesh, synthetic: &|s| -ffb.gain * synthetic(s) }, car, dt);
+    }
+
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
-    /// ([`rbr_ffb::tyre_ffb::physical_torque`]) through NGP's curve at the car's sensitivity; 0 without
+    /// ([`rbr_ffb::tyre_ffb::physical_torque`]) and the road's texture through NGP's curve at the car's sensitivity; 0 without
     /// [`Physical::set_ffb`].
     pub fn wheel_force(&self) -> f32 {
         let Some(ffb) = self.ffb else { return 0.0 };
         rbr_physics::car_body::ffb_curve::curve(self.wheel_torque(), false, ffb.sensitivity)
     }
 
-    /// The front tyres' torque before the curve, in its units (0 without [`Physical::set_ffb`]).
+    /// The road's texture torque before the curve (0 without it).
+    pub fn texture_torque(&self) -> f32 {
+        self.texture.as_ref().map_or(0.0, rbr_ffb::surface_ffb::Texture::torque)
+    }
+
+    /// The front tyres' torque and the road's texture before the curve, in its units (0 without
+    /// [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
-        self.ffb.map_or(0.0, |ffb| rbr_ffb::tyre_ffb::physical_torque(&self.car.wheels(), ffb.trail, ffb.gain))
+        let texture = self.texture_torque();
+        self.ffb
+            .map_or(0.0, |ffb| rbr_ffb::tyre_ffb::physical_torque(&self.car.wheels(), ffb.trail, ffb.gain) + texture)
     }
 
     /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
@@ -884,6 +1007,7 @@ mod tests {
             surface: None,
             on_ground,
             lateral_force: 0.0,
+            longitudinal_force: 0.0,
             aligning_moment: 0.0,
             contact_forward_speed: 0.0,
         }

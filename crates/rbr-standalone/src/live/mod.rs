@@ -407,13 +407,15 @@ impl<'a> Live<'a> {
     /// or the front tyres' with the command's texture weight ([`Live::set_ffb_tyres`]).
     pub fn set_ffb_model(&mut self, bits: u32) {
         use rbr_recording::realtime::{FORCE_SURFACE, FORCE_TYRES};
-        if self.physical.is_some() {
-            eprintln!(
-                "rbr-standalone: the physical car's wheel force is its tyres' (fixed trail), whatever the menu's model"
-            );
+        let on = |bit: u32| bits & bit != 0;
+        if let Some(car) = self.physical.as_mut() {
+            // Its force is always its tyres' (fixed trail), whatever the menu's model; the texture follows the menu.
+            let texture = on(FORCE_SURFACE).then_some(self.ffb_weight);
+            car.set_texture(texture);
+            let state = if texture.is_some() { "with" } else { "without" };
+            eprintln!("rbr-standalone: the physical car's wheel force from the next frame: its tyres', {state} the road's texture");
             return;
         }
-        let on = |bit: u32| bits & bit != 0;
         let tyres = on(FORCE_TYRES);
         let surface = (tyres && on(FORCE_SURFACE)).then_some(self.ffb_weight);
         self.set_ffb(tyres, surface);
@@ -476,15 +478,18 @@ impl<'a> Live<'a> {
 
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
     /// start and settled there at the game's step; its wheel force is its front tyres' with the mechanical `trail`
-    /// (m, `--ffb-tyres`), through NGP's curve at the car's sensitivity (the boot's setup word, read once). The player's
+    /// (m, `--ffb-tyres`), through NGP's curve at the car's sensitivity (the boot's setup word, read once), with `surface`
+    /// the road's texture at that weight added (`--ffb-surface`). The player's
     /// `aids` (the race's clutch help and automatic gears) work in front of the car.
     pub fn set_physical_car(
         &mut self,
         car: rerbr_car_physics::Car,
         spec: &rbr_car_spec::car::Car,
         trail: f32,
+        surface: Option<f32>,
         aids: rerbr_car_physics::aids::Settings,
     ) {
+        self.ffb_weight = surface.unwrap_or(self.ffb_weight);
         let runner = &self.playback.runner;
         let start = physical::start_pose(&car, runner);
         let line = physical::drive_line(runner, &self.stage.track);
@@ -493,6 +498,7 @@ impl<'a> Live<'a> {
             .with_aids(aids)
             .with_contacts(physical::scenery(runner), Some((&mut world, self.clock.step)));
         car.set_ffb(physical::Ffb::of(spec, runner, trail));
+        car.set_texture(surface);
         self.physical = Some(car);
         self.last = self.first_physical_picture();
     }
