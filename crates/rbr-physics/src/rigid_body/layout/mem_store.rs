@@ -78,6 +78,12 @@ pub trait SolidWords: Raw {
     fn held(&self, _this: u32) -> Option<&HeldSolid> {
         None
     }
+    /// The car's sort key at `this` where the store holds the car (the +0x30 word's one home);
+    /// `None` elsewhere (the image's word stands).
+    #[inline]
+    fn sort_key_word(&self, _this: u32) -> Option<u32> {
+        None
+    }
     /// The hinge link target's word at `at` where the store holds the targets (the per-call image
     /// path holds none: `None` reads the image's).
     #[inline]

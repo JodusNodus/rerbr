@@ -472,6 +472,12 @@ impl SolidWords for SolidView<'_> {
         }
     }
 
+    fn sort_key_word(&self, this: u32) -> Option<u32> {
+        self.car
+            .filter(|own| this == own.at)
+            .and_then(|own| own.read(own.at, crate::car_body::layout::slot::sort_key))
+    }
+
     fn link_target_word(&self, at: u32) -> Option<u32> {
         self.link_targets.map(|targets| *targets.borrow().get(&at).expect("a hinge link target registers at attach"))
     }
