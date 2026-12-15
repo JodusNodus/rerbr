@@ -1184,7 +1184,9 @@ impl Entities {
                 out.push((e.at + STATE_OWNER_AT..e.at + STATE_OWNER_AT + 4, format!("entity {:#x} state owner", e.at)));
             }
             // The frame words: all eight, except a hinged or mounted body's walker marks, named below.
-            out.extend(frame_words(e.kind).map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} frame", e.at))));
+            out.extend(
+                frame_words(e.kind).map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} frame", e.at))),
+            );
             if has_owner(e.kind) {
                 out.extend(MARKS_AT.map(|off| (e.at + off..e.at + off + 4, format!("entity {:#x} walker mark", e.at))));
                 out.push((e.at + OWNER_AT..e.at + OWNER_AT + 4, format!("entity {:#x} owner", e.at)));

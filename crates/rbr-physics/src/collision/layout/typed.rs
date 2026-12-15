@@ -917,7 +917,13 @@ impl<'a> CollisionView<'a> {
     fn car_word(&self, at: u32) -> Option<u32> {
         let (h, id, off) = self.car_grid_at(at)?;
         (off + 4 <= GRID_BYTES)
-            .then(|| h.typed.borrow().car_grids.get(id).map(|b| u32::from_le_bytes(b[off..off + 4].try_into().expect("four bytes"))))
+            .then(|| {
+                h.typed
+                    .borrow()
+                    .car_grids
+                    .get(id)
+                    .map(|b| u32::from_le_bytes(b[off..off + 4].try_into().expect("four bytes")))
+            })
             .flatten()
     }
 

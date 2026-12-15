@@ -239,12 +239,7 @@ impl EmbeddedCalls for Dispatch<'_, '_> {
 /// host holds the car, else the image's.
 fn state_vtable(host: &dyn Host, mem: &Mem, state: u32) -> u32 {
     let wheel = state.wrapping_sub(layout::STATE);
-    host.typed()
-        .car
-        .wheels
-        .pointers_of(wheel)
-        .map(|p| p.state_vtable)
-        .unwrap_or_else(|| mem.u32(state))
+    host.typed().car.wheels.pointers_of(wheel).map(|p| p.state_vtable).unwrap_or_else(|| mem.u32(state))
 }
 
 /// `M3B5B0` (0x53b5b0): `CSolid::Vf40` on `wheel`, then `Vf17x` on the wheel state at `+STATE`.
