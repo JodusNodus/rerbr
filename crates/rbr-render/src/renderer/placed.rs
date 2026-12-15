@@ -411,6 +411,7 @@ impl Models {
             car: false,
             sky_dome: false,
             backdrop_bounds: None,
+            cull_bounds: Some(b(group.cull)),
             sun_cascades: group.sun_cascades,
             instances: Some(group.instances.clone()),
             shade,
