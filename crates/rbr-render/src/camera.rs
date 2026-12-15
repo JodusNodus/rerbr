@@ -202,6 +202,14 @@ pub fn eye(view_projection: Mat4) -> Vec3 {
     -(rows.inverse() * Vec3::new(r0.w, r1.w, r3.w))
 }
 
+/// The unit direction of the view ray through clip `x`, `y` (-1 to 1) of the view whose inverse view projection is
+/// `inverse`: from the near plane (depth 1) to depth 0, which lies at infinity (w 0, no far plane,
+/// `coords::reversed`), so the two points are taken apart in homogeneous form, not divided by their w.
+pub fn ray(inverse: Mat4, x: f32, y: f32) -> Vec3 {
+    let (near, far) = (inverse * Vec4::new(x, y, 1.0, 1.0), inverse * Vec4::new(x, y, 0.0, 1.0));
+    (far.truncate() * near.w - near.truncate() * far.w).normalize()
+}
+
 /// The unit direction a perspective `view_projection` looks along: what clip w measures.
 pub fn forward(view_projection: Mat4) -> Vec3 {
     view_projection.row(3).truncate().normalize_or_zero()
@@ -246,6 +254,17 @@ mod tests {
         let camera = FreeFly::looking_along(Vec3::new(10.0, 2.0, -3.0), Vec3::new(0.6, 0.2, 0.8));
         let eye = eye(camera.view_projection(coords::FOV_DEGREES.to_radians(), 16.0 / 9.0));
         assert!((eye - Vec3::new(10.0, 2.0, -3.0)).length() < 1e-3, "{eye}");
+    }
+
+    #[test]
+    fn the_view_rays_are_finite_without_a_far_plane() {
+        let camera = FreeFly::looking_along(Vec3::new(4000.0, 300.0, -2500.0), Vec3::new(0.6, 0.2, 0.8));
+        let inverse = camera.view_projection(coords::FOV_DEGREES.to_radians(), 16.0 / 9.0).inverse();
+        assert!((ray(inverse, 0.0, 0.0) - camera.forward()).length() < 1e-4);
+        for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let ray = ray(inverse, x, y);
+            assert!(ray.is_finite() && ray.dot(camera.forward()) > 0.5, "{ray}");
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ use super::store::RigidStore;
 use super::{emit, window};
 use crate::collision;
 use crate::collision::layout::body_hosts::BodyResetHost;
+use crate::math::vec::Vec4;
 
 /// The window start on the body at `this`, after its children's walk: `emit::window_start`.
 pub fn solid_window_start<S: RigidStore>(store: &mut S, this: u32) {
@@ -72,13 +73,13 @@ pub fn refresh_and_reset<S: RigidStore>(
 pub fn scratch_accumulate<S: RigidStore>(
     store: &mut S,
     this: u32,
-    delta: u32,
+    delta: Vec4,
     gate: u32,
     host: &mut impl FlushHost,
 ) -> Result<(), HostUnavailable> {
     let scale = store.scratch_scale(this);
     let scratch = store.scratch_accum(this);
-    let sum = scratch.add_scaled(store.row(delta), scale);
+    let sum = scratch.add_scaled(delta, scale);
     store.store_scratch_accum(this, sum);
     if gate & FLUSH_BIT != 0 {
         host.flush()?;

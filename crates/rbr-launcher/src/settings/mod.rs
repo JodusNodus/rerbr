@@ -20,7 +20,9 @@ use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
-use crate::graphics_page::{Grass, WetRoads, FRAME_CAPS, MAX_GROUP_VOLUME, MAX_VOLUME, RENDER_SCALES};
+use crate::graphics_page::{
+    Grass, WetRoads, FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS, MAX_GROUP_VOLUME, MAX_VOLUME, RENDER_SCALES,
+};
 use crate::pages::Choice;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
@@ -91,6 +93,8 @@ pub struct Settings {
     pub clouds: Option<Clouds>,
     /// Our rain or snow over the stage; none takes it from the weather.
     pub precipitation: Option<Rain>,
+    /// The road wear (`road_wear`): new, normal or worn; none takes the game's (drawn by the random weather, else
+    /// new). The key `wear` before it always held a wear, so it is not read.
     pub wear: Option<u32>,
     pub tyre: Option<TyreChoice>,
     pub size: Option<(u32, u32)>,
@@ -142,6 +146,8 @@ pub struct Settings {
     pub grass: Option<Grass>,
     pub windscreen: Option<bool>,
     pub motion_blur: Option<bool>,
+    /// Kept as `road_relief`.
+    pub relief: Option<bool>,
     /// One of [`RENDER_SCALES`].
     pub render_scale: Option<u32>,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`): `taa` or `off`, the latter only with a 100% render
@@ -194,6 +200,10 @@ pub struct Settings {
     pub fov_from_screen: Option<bool>,
     /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
     pub hdr: Option<bool>,
+    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's),
+    /// one of [`HDR_PAPER_WHITES`] and [`HDR_PEAKS`].
+    pub hdr_paper_white: Option<u32>,
+    pub hdr_peak: Option<u32>,
     /// The viewer writes a performance log (`viewer --perf-log`, in the player's `logs` folder).
     pub perf_log: Option<bool>,
     /// The Custom weather's start time (`viewer --clock`).
@@ -463,7 +473,7 @@ impl Settings {
             clouds: launcher.choice("clouds"),
             precipitation: launcher.choice("precipitation"),
             wear: launcher
-                .get("wear")
+                .get("road_wear")
                 .and_then(|v| WEARS.iter().position(|wear| *wear == v.as_str()))
                 .map(|wear| wear as u32),
             tyre: launcher.get("tyre").and_then(|v| {
@@ -522,6 +532,7 @@ impl Settings {
             grass: launcher.choice("grass"),
             windscreen: launcher.on_off("windscreen"),
             motion_blur: launcher.on_off("motion_blur"),
+            relief: launcher.on_off("road_relief"),
             render_scale: launcher.number("render_scale").filter(|v| RENDER_SCALES.contains(v)),
             anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
             wet_roads: launcher.choice("wet_roads"),
@@ -561,6 +572,8 @@ impl Settings {
             screen_units: launcher.parsed("screen_units", ScreenUnits::parse),
             fov_from_screen: launcher.on_off("fov_from_screen"),
             hdr: launcher.on_off("hdr"),
+            hdr_paper_white: launcher.number("hdr_paper_white").filter(|v| HDR_PAPER_WHITES.contains(v)),
+            hdr_peak: launcher.number("hdr_peak").filter(|v| HDR_PEAKS.contains(v)),
             perf_log: launcher.on_off("perf_log"),
             start_time: launcher.parsed("start_time", StartTime::parse),
             callout_distance: launcher.number("callout_distance"),
@@ -611,7 +624,7 @@ impl Settings {
             ("fog", choice(self.fog)),
             ("clouds", choice(self.clouds)),
             ("precipitation", choice(self.precipitation)),
-            ("wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
+            ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
             (
                 "tyre",
                 self.tyre.map(|v| match v {
@@ -683,11 +696,14 @@ impl Settings {
             ("screen_units", self.screen_units.map(|units| units.name().to_owned())),
             ("fov_from_screen", on_off_text(self.fov_from_screen)),
             ("hdr", on_off_text(self.hdr)),
+            ("hdr_paper_white", text(self.hdr_paper_white)),
+            ("hdr_peak", text(self.hdr_peak)),
             ("start_time", self.start_time.map(StartTime::to_text)),
             ("perf_log", on_off_text(self.perf_log)),
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
+            ("road_relief", on_off_text(self.relief)),
         ] {
             if let Some(v) = value {
                 out.push_str(&format!("{key} = {v}\n"));
@@ -786,6 +802,7 @@ mod tests {
             grass: Some(Grass::Dense),
             windscreen: Some(false),
             motion_blur: Some(true),
+            relief: Some(false),
             render_scale: Some(75),
             anti_aliasing: Some(AntiAliasing::Off),
             wet_roads: Some(WetRoads::Low),
@@ -811,6 +828,8 @@ mod tests {
             screen_units: Some(ScreenUnits::In),
             fov_from_screen: Some(true),
             hdr: Some(true),
+            hdr_paper_white: Some(240),
+            hdr_peak: Some(0),
             perf_log: Some(true),
             start_time: Some(StartTime::Baked),
             callout_distance: Some(0.5),
@@ -954,7 +973,10 @@ mod tests {
         }
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
-        assert!(text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\n"), "{text}");
+        assert!(
+            text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
+            "{text}"
+        );
         // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
         // longer read, nor written back.
         let old =
@@ -1077,7 +1099,7 @@ mod tests {
                 "fog = heavy\n",
                 "clouds = partly\n",
                 "precipitation = moderate\n",
-                "wear = worn\n",
+                "road_wear = worn\n",
                 "tyre = 5\n",
                 "size = 1920x1080\n",
                 "fov = 72.5\n",
@@ -1141,11 +1163,14 @@ mod tests {
                 "screen_units = in\n",
                 "fov_from_screen = on\n",
                 "hdr = on\n",
+                "hdr_paper_white = 240\n",
+                "hdr_peak = 0\n",
                 "start_time = baked\n",
                 "perf_log = on\n",
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",
+                "road_relief = off\n",
                 "\n",
                 "[controls]\n",
                 "h-shifter = normal\n",
@@ -1229,7 +1254,6 @@ mod tests {
                 "smoothing = 0\n",
                 "tyres = 0\n",
                 "surface = 0\n",
-                "levers = 0\n",
                 "rev_lights = 1\n",
                 "\n",
                 "[ffb_cars]\n",
@@ -1400,10 +1424,12 @@ mod tests {
         assert_eq!(moved.hud_layout, Layout::parse("dash:-40,0").map(|l| Layout { scale: 125, ..l }).ok());
         assert!(moved.to_text().contains("hud_scale = 125\nhud_layout = dash:-40,0\n"), "{}", moved.to_text());
         assert_eq!(Settings::parse("[launcher]\nhud_scale = 900\n").hud_layout, Some(Layout::default()));
-        // The wear and the size: unknown words keep the default, and the writer clamps the wear.
-        assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, Some(2));
-        assert_eq!(Settings::parse("[launcher]\nwear = old\n").wear, None);
-        assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("wear = worn\n"));
+        // The wear and the size: unknown words keep the default, and the writer clamps the wear. The old `wear` key
+        // always held one, so it is not read.
+        assert_eq!(Settings::parse("[launcher]\nroad_wear = worn\n").wear, Some(2));
+        assert_eq!(Settings::parse("[launcher]\nroad_wear = old\n").wear, None);
+        assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, None);
+        assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
         assert_eq!(Settings::parse("[launcher]\nsize = 1920x1080\n").size, Some((1920, 1080)));
         assert_eq!(Settings::parse("[launcher]\nsize = 1920\n").size, None);
         // The weather: empty keeps the default, any other unknown word is a season row.

@@ -1,6 +1,7 @@
 //! Typed views of the memory the engine and drive ports read and write. `load` and `store` are the only code that
 //! knows the original's offsets; the ports take and return the typed values.
 
+pub mod car;
 mod construct;
 mod curve;
 mod drive_calls;
@@ -11,13 +12,16 @@ mod drive_typed;
 mod engine_calls;
 mod engine_def;
 mod engine_definition;
+mod engine_figures;
 mod engine_objects;
 mod engine_sim;
 mod engine_typed;
-mod mem_store;
+pub mod line_search;
+mod present;
 mod setup;
 mod step;
 mod tables;
+mod telemetry;
 mod worker;
 
 pub use construct::{
@@ -30,35 +34,41 @@ pub use curve::{
     CurveRow, CurveState, CurveTables,
 };
 pub use drive_calls::{
-    clear_drive_lanes, clear_lanes, copy_row, distance_at, drive_gate, mat4_inverse_transposed, mat4_mul_vec4,
-    project_point, set_diff_lock, set_wheel_offset_and_bias, table_entry_field_at, transpose_into, wheel_prev_force,
-    wheel_slip, DRIVE_SCRATCH,
+    clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, set_diff_lock,
+    set_wheel_offset_and_bias, table_entry_field_at, wheel_prev_force, wheel_slip, DRIVE_SCRATCH,
 };
 pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
 pub use drive_line::{
-    block_size, entries_held, entry_at, forward_distance_at, last_distance, point_at, sample, set_drive_line,
-    spline_at, tangent_lerp, COUNT_AT, MAX_ENTRIES, STRIDE,
+    block_size, entries_held, entry_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES, STRIDE,
 };
 pub use drive_objects::{Drive, DriveDef, DriveObjects, DriveState, IntLane, Lane};
 pub use drive_typed::{
-    gear_request_at, wheel_at, with_drive, CarDrive, DriveImage, DriveObj, DriveRef, DriveStateObj, DriveTyped,
-    DriveView, WheelObj,
+    wheel_at, with_drive, CarDrive, DriveImage, DriveInputs, DriveObj, DriveRef, DriveStateObj, DriveTyped, DriveView,
+    Part, WheelObj,
 };
 pub use engine_calls::{
-    abs_rpm_term, boost_pressure, compliance, coolant_temperature, discarded_temperatures, engine_running,
-    engine_state_speed, exhaust_blend_at, init_real_lerp, options_first_gate, pedal_cosine, rev_gate, set_cut_flags,
-    set_options, slot_roll, torque_curve, ROLL_TABLE,
+    abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,
+    exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, set_options, slot_roll, torque_curve,
+    ROLL_TABLE,
 };
-pub use engine_definition::{torque_cut, turbo, EngineDefinition, ENGINE_DEF_BYTES};
+pub use engine_definition::{
+    torque_cut, turbo, EngineDefinition, BAND_TABLE, BOOST_TABLE, ENGINE_DEF_BYTES, EXHAUST_ROWS,
+};
+pub use engine_figures::{engine_figures, EngineFigures, NGP_ENGINE_MODES};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
     crank_tick, engine_step, engine_torque, fuel_air_terms, heat_step, intake_entry_update, intake_state_reset,
-    misfire_roll, overheat_step, signal_update, smooth_damper, solve_damper, turbo_energy_step,
+    misfire_roll, overheat_step, smooth_damper, solve_damper, turbo_energy_step,
 };
-pub use engine_typed::{CarEngine, EngineImage, EngineObj, EngineStateObj, EngineTyped, EngineView};
+pub use engine_typed::{
+    roll_table_at_start, roll_table_of, CarEngine, DamageOptions, EngineImage, EngineObj, EngineStateObj, EngineTyped,
+    EngineView,
+};
+pub use present::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
 pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
 pub use step::step_drive;
 pub use tables::{BlendKnot, CurveKnot, UnitSplit};
+pub use telemetry::{engine_telemetry, EngineTelemetry};
 pub use worker::{
     Axle, DriveDamage, DriveOwn, DriveWorker, GearBand, GearWork, LaneScale, RatioRing, Wheel, WheelBlock, WheelTerm,
     WorkerDef, WorkerState, CLUTCH_MATRIX_AT, SOLUTION_AT, STEP_MATRIX_AT, STEP_VEC_AT,

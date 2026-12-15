@@ -23,8 +23,9 @@ pub use crate::physics_core::step::step_bodies;
 /// The calls the damper workers make on the two solids of a collision event (its `+0xa0` and `+0x98`), in the original's
 /// order. The slot 0x80 answers whether the solid takes part; `VfDx` (0x52cfd0) and `VfEx` (0x52d110) are `CSolid`'s.
 pub trait SolidHost {
-    /// The solid's slot 0x80, at `target` (its vtable entry), thiscall on the solid: nonzero when it answers (name ours).
-    fn takes_part(&mut self, target: u32, solid: u32) -> u32;
+    /// The solid's slot 0x80 (name ours: takes part): nonzero when it answers. The step dispatches it on the
+    /// solid's kind (`rbr-step`'s `entities::dispatch`), without the call.
+    fn takes_part(&mut self, solid: u32) -> u32;
     /// `CSolid::VfDx(f)` on the solid (thiscall, one float).
     fn back_step(&mut self, solid: u32, f: f32);
     /// `CSolid::VfEx(f)` on the solid (thiscall, one float).

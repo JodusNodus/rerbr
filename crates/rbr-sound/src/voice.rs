@@ -29,8 +29,6 @@ pub enum Loop {
     /// `data::CarBank::brush`).
     Grass,
     Brush,
-    /// Ours (`crate::impact`): the body scraping along the road or a bank (`data::CarBank::scrape`).
-    Scrape,
     /// Ours (`crate::impact`): loose ground under a body sliding on it with no wheel down (the gravel skid loop).
     Slide,
 }
@@ -59,10 +57,6 @@ pub enum Shot {
     /// `CAR::SQUEEKS Sqe1-18` (`CTireSnd::M7700` 0x4d7700) and `CAR::SUSPENSION Sus1-4` (`M77c0` 0x4d77c0).
     Squeak(usize),
     Bottoming(usize),
-    /// Ours: a tyre running into a puddle (`tyre::Water`), one of the embedded splashes (`data::CarBank::splashes`).
-    Splash(usize),
-    /// Ours: a branch slapping the body (`crate::verge`), one of the embedded hits (`data::CarBank::branches`).
-    Branch(usize),
     /// `CAR::DRIVESHAFT DS1-13` (`CTireSnd::M7590` 0x4d7590), by index.
     DriveShaft(usize),
     /// `CAR::EXHAUST Pop1-11` (`CCarSound::Mf280` 0x4af280), `CARn::EXHAUSTNEW Pop1-11` (`Mf180` 0x4af180) and
@@ -80,11 +74,9 @@ pub enum Shot {
     WiperEngine,
     WiperUp,
     WiperDown,
-    /// Ours: a wiper stroke on wet glass and on dry glass (`effects::Glass`, `data::GlassBank`), by index, and water
-    /// slapping the windscreen.
+    /// Ours: a wiper stroke on wet glass and on dry glass (`effects::Glass`, `data::GlassBank`), by index.
     WiperWet(usize),
     WiperDry(usize),
-    GlassSplat(usize),
 }
 
 /// The per-wheel loops of `CTireSnd` besides the surface voices.
@@ -95,8 +87,6 @@ pub enum WheelLoop {
     /// `TIRE::SURFACES SkidWater`, the splash (`M5fd0`, from `M6560`'s `CSigTireParticles` +0x98); ours, also the
     /// swish in a puddle (`tyre::Water`).
     Wetness,
-    /// Ours: the wet road's tyre roar (`tyre::Water`, `data::CarBank::wet_road`).
-    Hiss,
 }
 
 /// How a one-shot treats the last one of its kind still playing.
@@ -192,6 +182,10 @@ pub enum Command {
     FmodEffect { bus: u16, effect: u8, param: u8, value: f32 },
     /// An FMOD bank's recording `wave` played once into bus `bus` (`None`: the master), as slot `slot`'s one-shot.
     FmodShot { wave: u16, gain: f32, pitch: f32, outside: bool, bus: Option<u16>, slot: Option<u16> },
+    /// Ours: an extra (`crate::extras`, the cues' sounds). A loop takes `gain` and `pitch` until the next command
+    /// (0 silences it); a one-shot plays once. `pan` is the side of an extra out on the stage, its distance gain
+    /// already in `gain`; one at the car or in the cabin takes the car's.
+    Extra { extra: crate::extras::Extra, gain: f32, pitch: f32, pan: f32 },
     /// The gain and pitch slot `slot`'s playing one-shots take now (FMOD follows a playing instrument's automations).
     FmodTrack { slot: u16, gain: f32, pitch: f32, outside: bool },
 }

@@ -8,7 +8,7 @@ use super::fields::{
     SETUP_PLATFORM_HEIGHT, SETUP_PLATFORM_HEIGHT_HEADER, SETUP_STEERING_ROD_LENGTH, SETUP_STEERING_ROD_LENGTH_HEADER,
     SETUP_TOP_MOUNT, SETUP_TOP_MOUNT_POSITION, STATE, STRUT, TYRE_SCRATCH,
 };
-use super::host::{BlendCalls, EmbeddedCalls, EmitCalls, SubBlockInit};
+use super::host::{BlendCalls, EmbeddedCalls};
 use super::probe::WheelTuning;
 use super::refresh_pose::{DEF_STEERING_ROD_LENGTH, DEF_STRUT_DIM_Z};
 use super::store::WheelStore;
@@ -116,19 +116,30 @@ pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: 
         mem.f32(s2 + MAT_WATER_FACTOR),
     );
     host.blend_materials(this + BLEND_OPS, s1, s2, a, b, z);
-    mem.set_u32(this + LAST_TAG_1, x);
-    mem.set_u32(this + LAST_TAG_2, y);
-    mem.set_f32(this + LAST_WEIGHT, z);
+    mem.set(this, slot::last_tags, [x, y, z.to_bits()]);
 }
 
 /// The surface classes (`+0x148`) of the two materials the last `blend_tags` blended on the wheel whose tyre scratch is
 /// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only (ours, for a tyre
 /// model: `rbr_physics::tyre::model::ForceInput::surface_classes`).
 pub fn surface_classes(mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
+    surface_classes_tags(mem, None, scratch)
+}
+
+/// [`surface_classes`] where the wheels are typed: the last blend's tags and weight from the held wheel
+/// where it holds them (a step no longer lowers them), else the image's.
+pub fn surface_classes_typed(wheels: Option<&super::typed::CarWheels>, mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
+    surface_classes_tags(mem, wheels, scratch)
+}
+
+fn surface_classes_tags(mem: &Mem, wheels: Option<&super::typed::CarWheels>, scratch: u32) -> ([u32; 2], f32) {
     let this = scratch.wrapping_sub(TYRE_SCRATCH);
     let manager = mem.world_def() + DEF_MATERIALS;
     let class = |tag: u32| mem.u32(material::tag_entry(mem, manager, tag) + MAT_CLASS);
-    ([class(mem.u32(this + LAST_TAG_1)), class(mem.u32(this + LAST_TAG_2))], mem.f32(this + LAST_WEIGHT))
+    let tags = wheels.and_then(|w| w.read(this, slot::last_tags)).unwrap_or_else(|| {
+        [mem.u32(this + LAST_TAG_1), mem.u32(this + LAST_TAG_2), mem.f32(this + LAST_WEIGHT).to_bits()]
+    });
+    ([class(tags[0]), class(tags[1])], f32::from_bits(tags[2]))
 }
 
 /// `CWheel::Unk9660` (0x539660, thiscall with `p` and `n`): `sector::pick_sector` of `this+0x5ac`, written to `p` in the
@@ -141,23 +152,17 @@ pub fn pick_sector<S: WheelStore>(mem: &mut S, this: u32, p: u32, n: u32) -> u32
     pick.next_wraps
 }
 
-/// `CWheel::Unk96e0` (0x5396e0, thiscall, plain `ret`): `Init` on the local `li` (a host call), `pick_sector` with `n = 4`
-/// into `li`, then the two lerps of the damage record's sector tables. Table A goes to `this+0xd70` (weight 0.15), table
+/// `CWheel::Unk96e0` (0x5396e0, thiscall, plain `ret`): `Init` on the local `li` (a host call; its three words the
+/// sector pick then writes in full, so the pick is a value here and no block is staged), `pick_sector` with `n = 4`,
+/// then the two lerps of the damage record's sector tables. Table A goes to `this+0xd70` (weight 0.15), table
 /// B to `this+0xd74` (weight 0); both from the base 0.2. NGP makes the base and the first weight per-car (`tuning`).
 /// Returns the damage record pointer, the asm's last `eax`.
-pub fn table_lerp_pair<S: WheelStore>(
-    init: &mut impl SubBlockInit,
-    mem: &mut S,
-    this: u32,
-    li: u32,
-    tuning: WheelTuning,
-) -> u32 {
-    init.init_sub_block(li);
-    pick_sector(mem, this, li, 4);
+pub fn table_lerp_pair<S: WheelStore>(mem: &mut S, this: u32, tuning: WheelTuning) -> u32 {
+    let pick = sector::pick_sector(mem.load_angle(this), 4);
     let damage = mem.load_damage(this);
-    let first = mem.u32(li);
-    let next = mem.u32(li + 4);
-    let first_weight = mem.f32(li + 8);
+    let first = pick.first;
+    let next = pick.next;
+    let first_weight = pick.first_weight;
     let a = sector::interpolate(
         mem.f32(damage + DAMAGE_SECTORS_A + 4 * first),
         mem.f32(damage + DAMAGE_SECTORS_A + 4 * next),
@@ -179,51 +184,4 @@ pub fn table_lerp_pair<S: WheelStore>(
 pub fn refresh_solid(host: &mut impl EmbeddedCalls, this: u32) -> Result<u32, HostUnavailable> {
     host.base_refresh(this)?;
     host.state_rotation(this + STATE)
-}
-
-/// `CMultiSignal1<CSigTireParticles>` of `E51MultiTire::Emit` (0x53d0d0): the guard word, the count pointer, the slots
-/// (16 bytes each, from +8, one per count) and the overflow list head at +0x208. The template layout is the physics
-/// core's signal layout (`physics_core::layout::signal_emit`).
-const TIRE_GUARD: u32 = 0x0;
-const TIRE_COUNT: u32 = 0x4;
-const TIRE_SLOTS: u32 = 0x8;
-const TIRE_OVERFLOW: u32 = 0x208;
-/// A signal has 32 slots; the count's limit.
-const TIRE_SLOT_LIMIT: u32 = 0x20;
-/// A connection's `Invoke` is vtable slot 1 (+4); its list link is at +4.
-const INVOKE_SLOT: u32 = 4;
-const CONN_NEXT: u32 = 4;
-
-/// `E51MultiTire::Emit` (0x53d0d0, thiscall, `ret 4`): `sig` goes to each connection of the overflow list, then of the
-/// slot the count selects. A null count pointer returns silently. A set guard logs and returns. An out-of-range count logs
-/// and returns with the guard still set. The original's log calls leave their five arguments on the stack, so they do not
-/// return into the emit; the port stops after each log for the same reason.
-pub fn tire_emit<S: WheelStore>(mem: &mut S, host: &mut impl EmitCalls, this: u32, sig: u32) {
-    let count_at = mem.u32(this + TIRE_COUNT);
-    if count_at == 0 {
-        return;
-    }
-    if mem.u32(this + TIRE_GUARD) != 0 {
-        host.log_recursive();
-        return;
-    }
-    mem.set_u32(this + TIRE_GUARD, 1);
-    let count = mem.u32(count_at);
-    if count >= TIRE_SLOT_LIMIT {
-        host.log_range(count);
-        return;
-    }
-    let slot = this + TIRE_SLOTS + 16 * count;
-    let overflow = this + TIRE_OVERFLOW;
-    if mem.u32(slot) != 0 || mem.u32(overflow) != 0 {
-        for head in [overflow, slot] {
-            let mut conn = mem.u32(head);
-            while conn != 0 {
-                let target = mem.u32(mem.u32(conn) + INVOKE_SLOT);
-                host.invoke(target, conn, sig);
-                conn = mem.u32(conn + CONN_NEXT);
-            }
-        }
-    }
-    mem.set_u32(this + TIRE_GUARD, 0);
 }

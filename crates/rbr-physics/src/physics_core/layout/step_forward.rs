@@ -109,8 +109,12 @@ impl StepStack {
         self.below(0x3c)
     }
 
-    /// The SEH state at entry: clear.
+    /// The SEH state at entry: clear. The frame's words are stack scratch by construction (the deepest
+    /// slot is `below(0x54)`, the argument slot at `entry + 4`), registered as such for the survey
+    /// summary so its reads and writes classify as scratch, not persistent state.
     pub(crate) fn enter(self, store: &mut impl Raw) {
+        #[cfg(feature = "image-survey")]
+        store.mem_mut().survey_scratch(std::slice::from_ref(&(self.below(0x54)..self.entry + 8)));
         store.set_u32(self.exception_state(), 0);
     }
 
@@ -201,10 +205,6 @@ pub fn seed_penetration_exit(mem: &mut Mem, stack: StepStack) {
 /// when it enters Work5500 because its preceding list walk ended at the null link.
 pub fn seed_body_pass_edi(mem: &mut Mem, stack: StepStack) {
     mem.set_u32(stack.work_saved_edi(), 0);
-}
-
-pub fn virtual_target(mem: &impl Raw, node: u32, offset: u32) -> u32 {
-    mem.u32(mem.u32(node) + offset)
 }
 
 /// The current event-list head passed to `Telem70`, reloaded from the physics scratch after `PenCheck`.

@@ -13,6 +13,23 @@ pub struct RayBlock {
     pub difference: f32,
 }
 
+impl RayBlock {
+    /// The block of its 28 words (hit word 0, normal words 8..12, offset word 20, difference word 25), as
+    /// `WheelStore::load_ray_block` read them at its address.
+    pub fn from_words(words: &[u32; 28]) -> Self {
+        RayBlock {
+            normal: (words[0] != 0).then(|| Vec4 {
+                x: f32::from_bits(words[8]),
+                y: f32::from_bits(words[9]),
+                z: f32::from_bits(words[10]),
+                w: f32::from_bits(words[11]),
+            }),
+            offset: f32::from_bits(words[20]),
+            difference: f32::from_bits(words[25]),
+        }
+    }
+}
+
 /// `round24(sqrt(x))` as the x87 gives it at 24-bit precision (see `fpu::round24`).
 fn sqrt24(x: f32) -> f32 {
     crate::fpu::round24((x as f64).sqrt()) as f32

@@ -2,13 +2,13 @@
 //! the walk, `layout` applies the plan on game memory and holds the readers' entries and the tweak words' offsets).
 
 use rbr_formats::lsp::Node;
-use rbr_formats::lsp_keys::{Class, KeyInfo};
+use rbr_formats::lsp_keys::{Class, KeyInfo, ReaderKind};
 use rbr_formats::lsp_keys_ngp::ngp_key_info;
+use rbr_formats::lsp_tables;
 
 use super::layout::{
-    float_word, member_at, BASE_PARSE, BIT_FIELD_PARSE, INNER_GROUP_DEFINE, INNER_GROUP_LINK, INNER_GROUP_SKIP,
-    INTEGER_PARSE, ITEM_BLOCK, NGP_TABLE, NGP_TABLE_VTABLE, REAL_PARSE, UNSIGNED_PARSE, VALUE, VECTOR4_PARSE,
-    VECTOR_PARSE, VECTOR_VALUE,
+    float_word, member_at, INTEGER_VTABLE, ITEM_BLOCK, NGP_TABLE, NGP_TABLE_VTABLE, REAL_VTABLE, UNSIGNED_VTABLE,
+    VALUE, VECTOR4_VTABLE, VECTOR_VALUE, VECTOR_VTABLE,
 };
 use super::store::TweakStore;
 use super::{atof, atoi, is_float, is_integer, quoted_name, set_bit, Unsupported};
@@ -67,6 +67,66 @@ fn ngp_table(items: &[Node], i: usize, member: u32, out: &mut Vec<Action>) -> us
     floats(items, i, NGP_TABLE_LEN, member + NGP_TABLE, out)
 }
 
+/// How a member reads its items.
+#[derive(Clone, Copy)]
+enum Reader {
+    Real,
+    Vector,
+    Vector4,
+    /// An unsigned or an integer: one `atoi`.
+    Integer,
+    NgpTable,
+    BitField(&'static [&'static str]),
+    Object,
+}
+
+/// The member's reader: the key table's where it has one, else (a key NGP appends, whose member is of the type the
+/// constructor made it) by the member's own table word.
+fn reader_of<S: TweakStore>(store: &S, member: u32, info: &KeyInfo) -> Result<Reader, Unsupported> {
+    Ok(match info.reader {
+        ReaderKind::Real => Reader::Real,
+        ReaderKind::Vector => Reader::Vector,
+        ReaderKind::Unsigned | ReaderKind::Integer => Reader::Integer,
+        ReaderKind::Child => Reader::Object,
+        ReaderKind::Bitfield => match lsp_tables::bit_names(info.class, info.key) {
+            Some(names) => Reader::BitField(names),
+            None => return Err(Unsupported("a bit-field of a class not ported")),
+        },
+        ReaderKind::ObjIdQueue => return Err(Unsupported("a member whose reader is not ported")),
+        ReaderKind::Unknown => match store.vtable(member) {
+            REAL_VTABLE => Reader::Real,
+            VECTOR_VTABLE => Reader::Vector,
+            VECTOR4_VTABLE => Reader::Vector4,
+            UNSIGNED_VTABLE | INTEGER_VTABLE => Reader::Integer,
+            NGP_TABLE_VTABLE => Reader::NgpTable,
+            _ => return Err(Unsupported("a member whose reader is not ported")),
+        },
+    })
+}
+
+/// What an object's inner groups do, by its class: an entity definition links the group's name, the definition manager
+/// defines, every other object skips.
+#[derive(Clone, Copy)]
+enum InnerGroup {
+    Skip,
+    Link,
+    Define,
+}
+
+fn inner_group_of(class: Class) -> InnerGroup {
+    match class {
+        Class::SolidDef
+        | Class::CarDef
+        | Class::HingedDef
+        | Class::MountedDef
+        | Class::WheelDef
+        | Class::GroundDef
+        | Class::CarBodyDef => InnerGroup::Link,
+        Class::DefManager => InnerGroup::Define,
+        _ => InnerGroup::Skip,
+    }
+}
+
 /// The word at `at` as the walk has left it so far: its last store, else memory's.
 fn current<S: TweakStore>(store: &S, out: &[Action], at: u32) -> u32 {
     out.iter()
@@ -83,24 +143,22 @@ fn current<S: TweakStore>(store: &S, out: &[Action], at: u32) -> u32 {
 fn bit_field<S: TweakStore>(
     store: &S,
     member: u32,
+    names: &[&str],
     items: &[Node],
     i: usize,
     out: &mut Vec<Action>,
-) -> Result<usize, Unsupported> {
-    let Some(names) = store.bit_names(store.vtable(member)) else {
-        return Err(Unsupported("a bit-field of a class not ported"));
-    };
+) -> usize {
     let at = member + VALUE;
     let mut mask = current(store, out, at);
     let mut next = i;
     while let Some(item) = atom(items.get(next)).filter(|t| t.starts_with(['+', '-'])) {
-        mask = set_bit(mask, &names, item);
+        mask = set_bit(mask, names, item);
         next += 1;
     }
     if next > i {
         out.push(Action::Store(at, mask));
     }
-    Ok(next)
+    next
 }
 
 /// The key record of `key` in `class` from NGP's tables (its renamed and appended keys, `notes/ngp.md` "Load path").
@@ -121,7 +179,7 @@ fn step<'a, S: TweakStore>(
         Node::Atom(t) => t,
         Node::Quoted(_) => return Ok(Some(i + 1)),
         Node::List(group) => {
-            inner_group(store, this, group, out)?;
+            inner_group(this, class, group, out)?;
             return Ok(Some(i + 1));
         }
     };
@@ -133,57 +191,48 @@ fn step<'a, S: TweakStore>(
         return Ok(None);
     }
     let member = member_at(this, &info);
-    if store.vtable(member) == NGP_TABLE_VTABLE {
-        return Ok(Some(ngp_table(items, i, member, out)));
-    }
-    Ok(Some(match store.reader(store.vtable(member)) {
-        REAL_PARSE => floats(items, i, 1, member + VALUE, out),
-        VECTOR_PARSE => floats(items, i, 3, member + VECTOR_VALUE, out),
-        VECTOR4_PARSE => floats(items, i, 4, member + VECTOR_VALUE, out),
-        UNSIGNED_PARSE | INTEGER_PARSE => match atom(items.get(i)).filter(|v| is_integer(v)) {
+    Ok(Some(match reader_of(store, member, &info)? {
+        Reader::NgpTable => ngp_table(items, i, member, out),
+        Reader::Real => floats(items, i, 1, member + VALUE, out),
+        Reader::Vector => floats(items, i, 3, member + VECTOR_VALUE, out),
+        Reader::Vector4 => floats(items, i, 4, member + VECTOR_VALUE, out),
+        Reader::Integer => match atom(items.get(i)).filter(|v| is_integer(v)) {
             Some(v) => {
                 out.push(Action::Store(member + VALUE, atoi(v)));
                 i + 1
             }
             None => i,
         },
-        BIT_FIELD_PARSE => bit_field(store, member, items, i, out)?,
-        BASE_PARSE => match (&items[i], info.child) {
+        Reader::BitField(names) => bit_field(store, member, names, items, i, out),
+        Reader::Object => match (&items[i], info.child) {
             (Node::List(group), Some(child)) => {
                 walk(store, member, child, group, out)?;
                 i + 1
             }
             _ => return Err(Unsupported("a member object without a group of a known class")),
         },
-        _ => return Err(Unsupported("a member whose reader is not ported")),
     }))
 }
 
 /// A group inside the group, handed to the object's inner-group entry once per item after its leading quoted name, each
 /// item's quoted name first copied to a token-heap block. The walk takes a group token only when it holds
 /// whitespace; a group of one item may have none, so the walk declines it.
-fn inner_group<'a, S: TweakStore>(
-    store: &S,
-    this: u32,
-    group: &'a [Node],
-    out: &mut Vec<Action<'a>>,
-) -> Result<(), Unsupported> {
+fn inner_group<'a>(this: u32, class: Class, group: &'a [Node], out: &mut Vec<Action<'a>>) -> Result<(), Unsupported> {
     let [Node::Quoted(name), items @ ..] = group else {
         return Err(Unsupported("an inner group without a name"));
     };
     if items.is_empty() {
         return Err(Unsupported("an inner group of one item"));
     }
-    let entry = store.inner_group_entry(this);
+    let entry = inner_group_of(class);
     for item in items {
         let quoted = quoted_name(item, ITEM_BLOCK);
         out.push(Action::Item(quoted.clone()));
         match (entry, item) {
-            (INNER_GROUP_SKIP, _) => {}
-            (INNER_GROUP_LINK, _) => out.push(Action::Link(this, name.clone())),
-            (INNER_GROUP_DEFINE, Node::List(def)) => out.push(Action::Define(name, quoted, def)),
-            (INNER_GROUP_DEFINE, _) => return Err(Unsupported("a definition that is not a group")),
-            _ => return Err(Unsupported("an inner group of an object with its own inner-group entry")),
+            (InnerGroup::Skip, _) => {}
+            (InnerGroup::Link, _) => out.push(Action::Link(this, name.clone())),
+            (InnerGroup::Define, Node::List(def)) => out.push(Action::Define(name, quoted, def)),
+            (InnerGroup::Define, _) => return Err(Unsupported("a definition that is not a group")),
         }
     }
     Ok(())

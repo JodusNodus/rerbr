@@ -1,9 +1,12 @@
 # Tyre model research (ours, experimental)
 
-Whether a more current tyre model can improve on NGP's, tarmac first. The candidate, brush-v1, runs in the game behind a
-hidden profile, `--physics experimental-brush` (the experimental profile's engine, aero and drivetrain loss with the
-brush, `Profile::EXPERIMENTAL_BRUSH`; `crates/rbr-tyre`, [In game](#in-game)). It is in development and not released:
-`--physics experimental` and the launcher run NGP's tyre (user 2026-11-07). NGP's tyre stays the bit-exact default.
+Whether a more current tyre model can improve on NGP's, tarmac first. The candidate, brush-v1, runs in the game in
+`--physics experimental` (the engine, aero and drivetrain loss with the brush, `Profile::EXPERIMENTAL`; `crates/rbr-tyre`,
+[In game](#in-game)), which the launcher's one Experimental switch runs (user 2026-12-09, `experimental@0.2.0`; before
+it was the hidden `--physics experimental-brush`, now an alias of `experimental`, and `experimental` was the engine
+alone, now `experimental-engine`). The older sections below say `experimental-brush` for the same profile. NGP's tyre
+stays the bit-exact default.
+The tyre models' physics (`brush`, `loose`, `thermal`, `bore`, `calibrate`, `tuning`) lives in `crates/rerbr-tyre-model` (no `rbr-physics`); `crates/rbr-tyre` keeps NGP's hook (`Wheel`, `car`, `fit`) on it and re-exports the moved modules. The car-neutral wheel interface (`wheel.rs`: `Tyre`, inputs/outputs in the physical car's signs, the vertical solve) is implemented by the brush and by NGP's tyre (`rbr-tyre`'s `ngp` adapter on a `Wheel`) for `rerbr-car-physics`; the game's profiles are unchanged.
 Tools: `rbr-standalone --tyre-probe FILE` (read-only frame dumps on `--autopilot` runs) and `crates/rbr-tyre-lab`
 (`sweep`, `materials`; README). Probe dumps, images and CSVs stay in `/tmp/tyre-lab`, never in git.
 
@@ -13,7 +16,7 @@ Measured on the Ford Fiesta Rally2 (`--rsf-car Ford_Fiesta_Rally2_ngp7`), map 85
 step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the probed tables.
 
 - Grip chain: NGP's `Physics/physics.lsp` gives every surface myStatic 0.3 / myKinetic 0.225, but NGP's stage init
-  (`ngp::layout::stage::stage_init`, table `stage[0]` for revisions 778/779) overwrites the materials: tarmac fine
+  (`stage::layout::init::stage_init`, table `stage[0]` for revisions 778/779) overwrites the materials: tarmac fine
   clean dry (37) 1.30/1.04, soil 0. The car init (`ngp/layout/car_init.rs` `tyre()`) writes the kind's tyre preset
   (`Tables::tyres`, kind 0 tarmac dry) and `Performance_NGP` (the old `ReferenceFriction`) 1; load axis and
   stiffness tables scale with the car's mass ratio. Scratch static 1.29, kinetic 1.03 (temperature grip ~0.997);
@@ -32,7 +35,7 @@ step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the p
 - Temperature: `RubMyFct` 0.838 at 20 °C, 1.0 near 65-85 °C, 0.85 at 130 °C, on 0.6 sector surface + 0.4 tread
   temperature; tread 337 K on the skidpad. Stiffness does not depend on temperature.
 - Wear lowers grip (`WearFtr` 0.95-0.975 times the sector's wear); stiffness does not depend on tread depth.
-- Inclination (`ngp::inclination::grip_scale`): 1.0 at 0°, 0.95 at +5°, 0.8875 at +10°, 1.05 from -5° to -10°, on the
+- Inclination (`tyre::inclination::grip_scale`): 1.0 at 0°, 0.95 at +5°, 0.8875 at +10°, 1.05 from -5° to -10°, on the
   cornering friction table only. Camber thrust: `patch_forces` takes 0.1 of the inclination's sine off the lateral
   slip, so C_γ is 0.094-0.098 of Cα, C_γ/Fz 2.61/1.71/1.34 per rad at 2/4/6 kN (lab `camber_pressure`, 1° slip ±1°);
   the step's clamp (`grip::clamp_deflection`) holds no force while the offset slip and the sliding disagree (|α| <
@@ -227,7 +230,13 @@ never below 0.05): the whole friction falls by 0.0037 W per m/s over 60 km/h (0.
 km/h), half of Reimpell & Sponagel's wet peak at the game's 0.7 mm (0.0074; 0.5 / 1 mm interpolated: 0.922 / 0.833,
 where the other drums are, "Wet papers"; their 0.2 mm film 0.0014: 0.987 / 0.967), a user decision (2026-11-11) for a
 rally's wet-weather tyres on a stage, the middle of what one wet rally day reads ("The same pairs by apex speed" and
-"The game's wet tarmac at the car", below); v is the speed over the road, the
+"The game's wet tarmac at the car", below). Since 2026-12-13 a tarmac tyre's loss goes by its type
+(`brush::tarmac_thin_film_loss` on the design wetness, a user decision): dry 0.0050, wet 0.0014 per m/s
+(Reimpell's 0.2 mm curve), on Rally de España 2018's full wets against the other tyres in the same rain ("Full wets
+against the others in the same rain", below); every other tyre keeps 0.0037 (the brush has no damp tarmac tyre: "No
+damp tarmac tyre", below). On NGP's levels at 60 / 100 / 150 km/h,
+over the dry tyre on a dry road: dry tyre 0.790 / 0.746 / 0.691 (was 0.790 / 0.758 / 0.717), wet tyre 0.850 / 0.837 /
+0.820 (was 0.850 / 0.815 / 0.771), wet over dry 1.076 / 1.122 / 1.187 (was 1.076 flat). v is the speed over the road, the
 speed the patch meets the film at, locked or rolling (the sliding speed at the peak, 1-3 m/s, does not grow with
 it). It takes over the new tread's own partial hydroplaning: the factor is thin_film × wet_loss(d) / wet_loss(new)
 (`brush::wet_speed_factor`), so a new tyre takes the thin film alone (no 1.5 % at 100 km/h on top) and a worn one its
@@ -255,8 +264,8 @@ the Fiesta's 2.0 bar (0.967) c_y is 2.3 % below NGP's and c_x 441 kN/m (was 435)
 
 Ours, not from papers: the friction curve's four values and the wet Coulomb loss and its speed scale (fits to one
 tyre's trailer data, two surfaces); the texture depth 0.7 mm and the 8 mm new groove depth (both within the
-published range), the wear gain's fade with W, the thin film's level (half the 0.7 mm film's: a user
-decision on one wet rally day, above) and its linearity in W (damp loses a quarter of wet's)
+published range), the wear gain's fade with W, the thin film's level (half the 0.7 mm film's, the tarmac tyres' by
+type since 2026-12-13: user decisions on two wet rally days, above) and its linearity in W (damp loses a quarter of wet's)
 and its product with the worn tread's hydroplaning against new; leaving out σ's speed term (2026-11-07, user: the measured slope is a passenger tyre's, with its
 excitation frequency mixed in, and puts a rally tyre above the cited 0.12-0.45 m, a motorcycle range);
 taking the longitudinal exponents
@@ -321,7 +330,7 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
 ## In game
 
 - Seam: `rbr_physics::tyre::model` (`ForceInput`, `ForceOutput`, `apply`), asked in `tyre::step` after NGP's sliding
-  solve and the slip phase; `rbr_step::ngp::set_tyre_model` per thread, as the engine's. The model's forces become the
+  solve and the slip phase; `rbr_step::models::Models::set_tyre` on the runner, as the engine's. The model's forces become the
   deflection and torsion `solve_forces` turns back into them (in-game probe: `lateral_force` equals the model's to the
   f32). `solve_forces` takes the model's weight w as an argument: below 2 m/s (NGP's sticking weight > 0) its two
   damping factors and the sliding weight's scale of the trail and of the carcass offset torque become `1 - (1 -
@@ -332,13 +341,30 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
   replaced by `apply`). NGP's soil lateral force stays in the deflection at the model's share
   (`ForceOutput::soil_lateral`, 1 = NGP's whole; loose-v1 lowers it on gravel past 10 m/s sideways). With no model set,
   or w = 0, the code is NGP's: rsf_compare drive2/5 physics PASS 84084/84084, exit 0.
-- Hold torque (NGP's `hold.rs`, kept): a yaw stiction of the patch about the normal axis, `-900 N·m` times the
+- Hold torque (NGP's `hold.rs`): a yaw stiction of the patch about the normal axis, `-900 N·m` times the
   lateral component of a stored in-plane direction, the component capped at `min(0.3, Fz μk / 45000)` × sticking
   weight (the direction slips past it), relaxed at (v - 0.3 m/s) dt; it acts only when the sticking weight is above 0
-  (contact speed < 2 m/s). In game 7-13 N·m at the start hold, 10-33 N·m after a stop, 67-90 N·m peak per run. The
-  brush has no bore torque, so it adds what the brush lacks rather than fighting it (the (1 - w) scaling is gone): every
-  stop time within 0.01 s, reversal share within 0.01, rock-back within 10 mm, four-car finishes within 0.04 s
-  (2026-11-07).
+  (contact speed < 2 m/s). In game 7-13 N·m at the start hold, 10-33 N·m after a stop, 67-90 N·m peak per run. Kept on
+  soil; on hard surfaces bore-v1 takes its place (below). The original relaxes only a positive component, so a twist
+  to the other side stays until the contact passes 2 m/s; under a model that keeps the hold (loose-v1) both signs
+  relax (`HoldInput::both_ways`, 2026-12-08, unit test only: not measured in game).
+- Bore torque (bore-v1, 2026-12-06, branch `tyre/bore-v1`, not merged; `rbr_tyre::bore`, module comment for the sources):
+  Rill's TMeasy bore torque, R_B = 2/3 (L/2 + B/2)/2, its twist (v d_φ + R_B² k) φ' = R_B² k ω_n - v c_φ φ with k the
+  brush's mean secant slip stiffness, c_φ from the measured relaxation length (R_B² C̄₀ / (5a/6), about 4.1 kN·m/rad at
+  4 kN; Rill's own c R_B² gives three times the measured length), the slide R_B μFz √(1 - (F/μFz)²), van der Jagt's
+  rounding of the slide below 0.1 m/s. ω_n is the turn of the contact's rolling axis about the normal between steps
+  (`ForceInput::rolling_axis`, `normal_axis`); `ForceOutput::normal_torque` replaces the hold by the model's weight in
+  `solve_forces` (`None` keeps the hold: NGP's path untouched). Lab (4 kN, μ 1): slide 232 N·m (measured 200-260), the
+  loop's slope 4.1 kN·m/rad (3.5-4), past 0.9 of the slide by 8° from rest (5-8°), relaxation 62 mm (50-80), turn slip
+  at 0.2 m/s and 25/50/100 °/m 112/223/232 N·m (Beal & Brennan 130/195/240). In game: a steady net torque about the
+  normal at rest holds the car's pose in a two-step cycle (yaw ±0.015° per step, 360 Hz; a constant 15 N·m on every
+  wheel does it, ±15 cancelling across each axle or 5 N·m does not), which the twist, read off the pose, carried into
+  the steering torque (±0.5 per step); the torque handed back is the mean of two steps' (`bore::Twist`), leaving rms
+  0.04 / 0.003 / 0.012 per step (Fiesta / Golf / Escort; main 0.006 / 0.003 / 0.004). The pose's cycle stays (speed
+  0.003 m/s at rest on the Fiesta, none on the Golf). Stops from 8 m/s on RSF 568 (3 cars, brake held 4 s): stop
+  times within 0.04 s of main, rock-back 0.27-0.33 m/s (main 0.22-0.33); pad ramp and step steer at 80 km/h: peak g
+  within 0.1 %, step steer within the runs' noise. Not measured in game: the parking torque at the wheel (the driver
+  test), turn slip at walking pace.
 - Trail at rest (2026-11-12, ours): the brush's trail times `|v_long| / 0.5 m/s`, at most 1
   (`brush::trail_rolling_share`, `V_MIN`). `solve_forces` gives the trail's torque the sign of the longitudinal
   velocity and at w = 1 no longer scales it by NGP's sliding weight (0 at rest), so a car rocking on its carcass at
@@ -583,7 +609,7 @@ Against NGP and the targets on the Fiesta Rally2 (`compare` summary; brush-v0 in
   throttle: Golf 38° and back on line never (99° spin before; ngp 17°), Fiesta 39° and back in 4.8 s (54°, never),
   Escort still spins. Limit 82.8/78.7/76.4 km/h, 1.29/1.25/1.19 g (ngp Fiesta 1.27, Golf 1.20). Map 41 600 s: Fiesta
   304.00 s, Golf 314.09.
-- The stiffness level against the library (2026-11-10, `build/tyre-night/sources`; Cα/Fz per rad at 4 kN, MF sets
+- The stiffness level against the library (2026-11-10, `~/rerbr-dev/references/tyre-night/sources`, `build/tyre-night` a link to it; Cα/Fz per rad at 4 kN, MF sets
   computed from PKY1, PKY2, PKY4 at their nominal pressure): 1970s 78-series road tyres 9.2-12.6 (Gent & Walter Figs
   8.68, 8.70, measured, 0.16-0.22 per deg); 205/60R15 11.5 (Pacejka 2nd ed. Table A3.1) and 13.3 (`tno-205-60r15`);
   225/50R18 20.4 (`continental-225-50r18`); 255/55R20 22.2 (`mf61-example`; 23.1 / 20.9 at 2 / 6 kN); semi-slick
@@ -1442,7 +1468,7 @@ the ±1 m mean is within 0.4 mm of the probe's wheel mean on every stage; RSF 34
 - Across: the stages make the verge deeper than the line (gravel at ±3 m 2-8 mm deeper on 104/345, 1 mm on 111),
   and RSF 345 changes the depth along the road (Fine Deep and Fine Shallow alternate, 9 against 17.5 mm).
 - Passes: nothing changes in a run. NGP's sheet lookup reads the `.mat` cells loaded at the start
-  (`ngp::layout::material::sample_slot`); the only variant is the entry the wear word picks at the load (new, normal,
+  (`stage::layout::material::sample_slot`); the only variant is the entry the wear word picks at the load (new, normal,
   worn; a season draws normal or worn, `rbr_gameplay::weather`). Worn moves the line on 104 22.5 → 19.4 mm (wheel
   tracks ±1 m 17.5 mm, centre 19.5, verge 24), on 111 9.0 → 13.6 mm (deeper), on track-11_O 18.6 → 14.6 mm; 345's
   entries are one map. The direction is each stage author's, not a scraped line.
@@ -1879,7 +1905,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   g). The 100 m circle's limit by the front value × 1 / 0.75 / 0.5 / 0.25 / 0: gravel 0.918 / 0.924 / 0.925 / 0.935 /
   0.935 g (NGP's tyre 0.916 / 0.916 / 0.926 / 0.928 / 0.936), tarmac 1.345 / 1.361 / 1.376 / 1.382 / 1.394 (NGP's tyre
   1.312 / 1.324 / 1.337 / 1.346 / 1.355), no peak inside the range: NGP's inclination scale
-  (`ngp::inclination::grip_scale`, 1 % of grip per degree leaning in to 5°, under both tyres and in a straight line too:
+  (`tyre::inclination::grip_scale`, 1 % of grip per degree leaning in to 5°, under both tyres and in a straight line too:
   gravel's full-pedal braking +2.1 % at × 0.5) pays for camber past the 2° Michelin gives its tarmac rally tyre
   (`michelin-pressure-2024`), where the tarmac default stands. The launcher's setup page words the value as the camber
   itself (`setup_page/editor.rs`, "Negative leans the wheel's top inward").
@@ -1916,7 +1942,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   Practical Motoring 2016-12); no figures found.
 - The experimental profiles' aero (2026-11-11, user decisions: the brush profile, then `experimental`;
   `Profile::EXPERIMENTAL.aero` is `wings+downforce`, `--aero ngp` gives the files' back; the model in
-  `rbr_step::ngp::aero_model`, its fit in "The files' downforce against these" below). The i20 on material 49 on
+  `rbr_step::car_body::aero_model`, its fit in "The files' downforce against these" below). The i20 on material 49 on
   loose-v1, the files' aero / the profiles': the circles' limit at r 40 / 100 / 200 m 0.86 / 0.95 / 1.11 g at 68 / 112 /
   170 km/h against 0.83 / 0.88 / 0.90 at 67 / 108 / 153 (at NGP's sideways level, the soil force held from 6 m/s; now
   "Gravel's sideways level"), where Finland 2021's p90 of cornering on its cambered road is 1.17 / 1.06 / 0.99 and its
@@ -2181,8 +2207,40 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   tyre 0.978 / 1.146 = 0.85, 1.044 / 1.272 = 0.82, 1.097 / 1.334 = 0.82; the brush 0.981 / 1.160 = 0.85, 1.020 / 1.264
   = 0.81, 1.062 / 1.363 = 0.78, its thin film at half the 0.7 mm curve's loss (the user, 2026-11-11: raised as "more
   realistic for actual modern rally", then set in the middle of the stage's reading; at 110 km/h it held 0.968 /
-  1.264 = 0.77 on the 0.7 mm curve and 1.052 / 1.264 = 0.83 on the 0.2 mm one). Not measured: a dry-weather tyre on a
-  wet road, which takes the same loss.
+  1.264 = 0.77 on the 0.7 mm curve and 1.052 / 1.264 = 0.83 on the 0.2 mm one). A dry-weather tyre on a wet road took
+  the same loss until 2026-12-13 (the next items).
+- Full wets against the others in the same rain (2026-12-13; scratch: as "Wet tarmac against dry, the same road", the
+  reference the median over 2019's dry passes at the same apexes, 13 drives a road, apexes cornered at 0.8 g up dry;
+  `rally_wot.py fetch 2018|2019 Espa`). Rally de España 2018's Saturday morning, heavy rain on Querol 1 and El
+  Montmell 1: Toyota's three crews on full wets (Toyota's release, read), Ogier on none (quoted), Al Qassimi on soft
+  slicks (quoted), Mikkelsen crossed (stage-end comment, quoted; left out); what Loeb, Sordo, Evans and Suninen fitted
+  is not stated, only that the full wets were Toyota's call. Grip against the dry reference at 49 / 69 / 98 / 138 km/h
+  on the wet pass (29 / 85 / 55 / 5 apexes): full wets (Latvala on both roads, Lappi) 0.91 / 0.89 / 0.87 / 0.92; the
+  others (Loeb, Ogier, Suninen, Evans, Sordo) 0.85 / 0.87 / 0.80 / 0.78; the full wets over the others at the same
+  apex 1.05 (1.00-1.08) / 1.01 (0.99-1.03) / 1.10 (1.07-1.12) / 1.19 (0.92-1.20) (medians, 5-95 % bootstrap over
+  apexes). 2019's drives against their own reference read 0.97-1.04. So the full wet holds its grip to 140 km/h and
+  the other tyres lose 10 % from 69 to 138 km/h (0.0054 per m/s); under 80 km/h the two are within 5 %. Weak: one
+  morning; the second group's tyres partly unknown; the reference cars a year newer (cancels in the same-apex ratio);
+  Al Qassimi, off the limit, falls 0.79 → 0.47 with speed, so part of a fall is the driver's; the archive numbers
+  some crews' 2018 files one stage off (told apart by their positions), which leaves Querol 1 three drives; Tänak's El
+  Montmell 1 (wheel change) left out. The afternoon (rain and mud, tyres mixed and mostly unstated): Querol 2
+  0.80-0.91, El Montmell 2 0.77-0.84 over all apexes. Both levels read above the game's (wet tyre 0.85, dry tyre 0.79
+  under 60 km/h); not changed on one rally.
+- AC EVO's rain, a wet tyre and a slick on one car (2026-12-13; another simulator, context only; the user's laps, its
+  shared memory logged at the physics rate, `~/acevo-telemetry`). Mazda MX-5 ND Cup, Nordschleife, static rain preset,
+  green track: one lap on "Wet (W)", then 6 min on "Slicks (S)"; the dry reference the same car on slicks, 2026-11-13.
+  Tyre μ_y (fy over load, free rolling, slip angle 3.5-9°, 1.8-4.2 kN, p50) over the dry run's at 67 / 98 / 125 / 153
+  / 185 km/h: wet tyre 0.87 / 0.86 / 0.84 / 0.83 / 0.81, slick 0.81 / 0.80 / 0.75 / 0.64 / 0.60, the wet tyre over the
+  slick 1.07 / 1.08 / 1.13 / 1.29 / 1.35 (p90 1.12 / 1.09 / 1.13 / 1.24 / 1.24). The dry slick peaks at 5-7° (μ_y
+  1.32-1.34 at 2.2-3.4 kN) and holds its level from 70 to 190 km/h. EVO scales the whole curve in the rain: the
+  slick's force at 1-2° is 0.77 / 0.77 / 0.68 / 0.55 of dry at 50-90 / 90-130 / 130-170 / 170 km/h up. Measured wet
+  stiffness holds (Svendenius 2007, Table 7.1), so the brush keeps its own.
+- The loss by the tarmac tyre's type, at the car (2026-12-13, `tyre/wet-speed-by-tyre`; the pad runs of "The game's
+  wet tarmac at the car", experimental-brush, peak g at 60 / 110 / 150 km/h, the dry pad 1.144 / 1.248 / 1.351 before
+  and after). Wet tyre on wet (`--tyre 2`): 0.969 / 1.039 / 1.113 = 0.85 / 0.83 / 0.82 (was 0.967 / 1.006 / 1.052 =
+  0.85 / 0.81 / 0.78). Dry tyre on wet (`--tyre 0`): 0.892 / 0.913 / 0.944 = 0.78 / 0.73 / 0.70 (was 0.893 / 0.930 /
+  0.978 = 0.78 / 0.75 / 0.72). Wet tyre over dry tyre 1.09 / 1.14 / 1.18 (was 1.08 at each), against España's 1.01 /
+  1.10 / 1.19 at 69 / 98 / 138 km/h and EVO's 1.07 / 1.13 / 1.29 at 67 / 125 / 153.
 - The files' downforce against these (2026-11-10). No published downforce of a 2017-21 World Rally Car or a Rally2 found
   (searches; wrcwings.tech describes the devices without forces). Five indications that the real cars gain less grip
   with speed than the files' 3700 N at 150 km/h gives, none of them a measure: the tarmac lateral p95 falls with speed
@@ -2882,7 +2940,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   the six cars lie within 5 %, so no tyre, setup or aero value is needed to explain it; at the circle's 70 km/h the
   WRC cars' extra downforce over the Rally2's is ~1 % of the weight and their power does not act. Fix: the scored row
   reads the flat circle (done).
-- Aero (2026-11-09): NGP's downforce (`rbr_physics::ngp::downforce`) is the car's `FrontDownforce_NGP` /
+- Aero (2026-11-09): NGP's downforce (`rbr_physics::car_body::downforce`) is the car's `FrontDownforce_NGP` /
   `RearDownforce_NGP` at 150 km/h on the square of the speed along the car's axis (+0x15f8), so cos²β with sideslip
   (-7 % at 15°), the split fixed; the drag (`car_body::drag`) is Cd·A on the velocity, yaw-free. Fiesta Rally2 (RSF
   `common.lsp`): 1395 + 1705 N (ClA ≈ 3.0 m², 45 % front), Cd·A 0.78 m², 1431 kg: 22 % of the weight at 150 km/h,
@@ -2900,7 +2958,7 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   aero makes the time 0.2 s fast at 9° body slip, up to 0.4 s (tarmac) / 0.3 s (loose) at 15° (Fig. 18), steady state
   only. Not in ReRBR (any physics): a sliding car keeps its front downforce and its drag.
 - Aero with sideslip, a prototype (2026-11-10, `--aero yaw` with an experimental profile, off by default;
-  `rbr_step::ngp::aero_model` on NGP's downforce update): my read of D&R's Figs 10 and 14 (model N at 0 / 15°, 8 /
+  `rbr_step::car_body::aero_model` on NGP's downforce update): my read of D&R's Figs 10 and 14 (model N at 0 / 15°, 8 /
   11 / 14 mm): front lift -1.30 / -0.25, -1.05 / -0.15, -0.85 / +0.05, about linear; rear -1.4, -1.7, -2.0 to -1.8;
   drag 2.85, 3.45, 3.8 to 4.4-4.6 (+54, +30, +21 %). So the front downforce × max(0, 1 - β/17°), the rear NGP's, the
   drag × (1 + 0.35 β/15°) held past 15° (no data there; a guess). `handling.py`, experimental-brush, 140 km/h,
@@ -3325,6 +3383,21 @@ saved rank pages are read below.
   car coast-down on ice found (the ice band is the VTI model with no texture, inferred). Gravel and snow PASS, tarmac
   0.0066 just under the inferred 0.007 floor, ice 0.0025 against 0.007-0.013 (weak data: NGP's 116 halves tarmac's
   RollingResistance).
+- Physical car (`rerbr-tyre-model`'s `wheel::Brush`, not the experimental hook): rolling resistance is the tyre's
+  moment on the wheel, `Force::rolling_moment` = `-coeff · Fz · R` opposing the spin (smoothed to zero at
+  standstill), which `rerbr-car-physics` adds to the wheel torque; it is not a force on the car (as a car force it
+  spun the wheel up through `-R · F` until the brush cancelled it, and the car coasted with ~none). The coefficient
+  is per compound and material class (`wheel::ROLLING_RESISTANCE`, 2026-12-12: gravel 0.018, CRREL TR-10-11's MPG
+  coast; snow 0.015, a guess inside 0.010-0.030; rock 0.02, HDM-4's cobbles 2 × paved; grass 0.05, class 5 on soil
+  (`soil_depth > 0`, `wheel::GRASS_ROLLING`), Pytka's grass airfield; the fallback and ice tarmac's; on pad-gravel the
+  physical car's coast crr is 0.0175-0.0198 against NGP's 0.018-0.021). Tarmac's is 0.0095 (was 0.0065, the label's
+  class A): a soft rally tread, label class D 0.0091-0.0105 (`notes/vehicle-dynamics-evidence.md`); `rbr-tyre`'s `brush_compound` takes the same
+  figure, NGP's tyre tables stating none (its `RollingResistance` is the surface material's, kept in NGP's step
+  outside the patch forces, so the experimental profiles are unchanged). Unit test: a free-rolling wheel under load
+  decelerates at the coefficient (`wheel::tests`). Six-car closeness coast (plain pairing, before/after): fitted
+  held-drag crr median ours 0.0019 → 0.0081 against NGP 0.0064, coast pass 0/18 → 4/18 (crr, crr_free and b_free
+  together); the +0.0062..0.0065 each car gained is the coefficient, and the gap left is the car's pre-existing
+  residual (`b_free` unchanged, median ours 0.00038 against NGP 0.00032).
 
 ## Scorecard
 
@@ -3427,7 +3500,10 @@ Since then:
   `snow-peak-kappa` 0.250 (from 0.26), `snow-car-lateral-rally2` 0.858 (0.69-0.85); eleven ice rows (NGP's ice level and
   shape). With the thin film at half the loss (2026-11-11; the 16 wet and damp rows re-run, 14 PASS before and after):
   `-trl-wet-peak-100-over-32` 0.911 → 0.951 (0.76-1), `-trl-wet-locked-100-over-32` 0.680 → 0.711 (0.56-0.81),
-  `-wet-speed-loss` 0.979 → 0.989 (0.97-1).
+  `-wet-speed-loss` 0.979 → 0.989 (0.97-1). With the loss by the tarmac tyre's type (2026-12-13; the 33 wet, damp and TRL
+  rows re-run, the probe's wheel on the dry tyre, 19 → 18 of 21 PASS): `-trl-wet-peak-100-over-32` 0.952 → 0.938,
+  `-trl-wet-locked-100-over-32` 0.711 → 0.700, `-wet-speed-loss` 0.989 → 0.985, and `-trl-wet-locked-over-peak-100`
+  0.4902 → 0.4899 (0.49-0.52: MISS by 0.0001, was inside by 0.0002; the peak falls 0.05 % less than the locked wheel).
 - Hard-surface Kx (2026-11-13, `tyre/kx-closer`; `brush::HARD_KX_OVER_KY` = 1.1 × `KX_OVER_KY`, loose-v1 keeps 1.4):
   `tarmac-kx-per-fz` 26.6 → 28.2, `-kx-over-ky` 1.16 → 1.23, `-peak-kappa` 0.09 → 0.08 (the band's floor),
   `-brake-in-turn-a2-three-quarters` 0.906 → 0.934, `-kx-load-exponent` 1.098 → 1.087; 103/128 before and after,
@@ -3530,8 +3606,8 @@ are unchanged and left (Open).
 
 ### A per-wheel ABS in the brake test
 
-- Hook: `rbr_step::ngp::set_brake_scale` (thread-local, `None` by default) multiplies each wheel's pedal pressure
-  (`x + 0x60`) at `brake_step`'s one call site (`rbr-step/src/ngp/steps.rs`). Unset, the read is NGP's: rsf_compare
+- Hook: `rbr_step::engine_driveline::set_brake_scale` (thread-local, `None` by default) multiplies each wheel's pedal pressure
+  (`x + 0x60`) at `brake_step`'s one call site (`rbr-step/src/engine_driveline/drive_wrapper.rs`). Unset, the read is NGP's: rsf_compare
   drive2/5 physics 84084/84084 and the merge gate equal. Only the autopilot sets it, for one drive (NGP cars only).
 - Controller (`--brake-abs K`, `autopilot::Brake::Abs`): a 0.2 s declutched lift first, whose second half gives each
   wheel's free-rolling |ωR| / v (an ABS learns its rolling radii); then the full pedal, and each step (720 Hz) a
@@ -3623,6 +3699,10 @@ stays the untuned brush's. The table's model column is the brush before the mode
 
 ## Open
 
+- bore-v1 (branch `tyre/bore-v1`): the parking torque reaches NGP's steering torque unassisted (a car at rest
+  turning its wheels now feels the patch's 200-300 N·m at the tyre); whether force feedback takes it whole, without it
+  or through an assist is the user's call. The load law is Rill's (R_B from the patch); Gough's W^0.5/√p not tried.
+  The pose's two-step cycle at rest under a net torque about the normal (above) is the game's step, not traced.
 - Tyre temperatures ([Tyre temperatures](#tyre-temperatures)): the hot surface makes recovery past the limit harder
   (Golf and Escort full throttle now spin); a driver's test decides. Unmeasured: a slide's surface rise and decay
   (the 35 K in 1 s and τ 0.5 s are the model's alone), the wet road's conductance (wet cooling 3.7 K against 6-7 K,
@@ -3817,22 +3897,17 @@ stays the untuned brush's. The table's model column is the brush before the mode
   operational severity and its influence on performance", The Physics of Tire Traction (Plenum, 1974), doi
   10.1007/978-1-4757-1370-1_2 (paywalled: open against closed patterns at more speeds and depths). Heinz & Grosch
   (Rubber Chem. Technol. 80 (2007) 580-607) since read: T61's entry below.
-- Damp tarmac tyre (2026-11-09, T61, `tyre/damp-tyre`, a user decision, experimental-brush only): NGP's damp tarmac
-  tyre (kind 1, base 1, slope -0.075, design wetness 0.5 on class 2) ties the dry tyre on damp (both 0.98125) and is
-  never the best choice. On the tarmac class's share its factor is now the dry tyre's times R(W)
-  (`brush::damp_tyre_ratio`, linear through 0.98125 dry, 1/0.925 damp, 0.94375/0.925 wet; `damp_tyre_level` over NGP's
-  factor); the tyre type's surface words come on `rbr_tyre::Wheel` (`class_friction`, `class_wet_slope`,
-  `design_wetness`, read in `rbr-standalone`'s `physics/layout.rs`), the tyre told by design wetness 0.5 with tarmac its
-  best class (kind 4, the damp gravel tyre, has gravel best). Lab (`scorecard` on the track-41_M probe, `--tyre 1`,
-  wheel 0, 50 km/h, peak μ_y with against without): dry 1.019, damp 1.080, wet 0.981 (factors 1.0195 / 1.0811 /
-  0.9805): against the dry tyre on a dry road dry 0.981, damp 0.886 (0.82), wet 0.802 (0.818). Brake test, Fiesta
-  Rally2, track-41_M from 50 km/h declutched, `--tyre 1`, locked / best threshold g: dry 1.058 / 1.230 (was 1.041 / 1.212),
-  damp 0.935 / 1.134 (was 0.874 / 1.071),
-  wet 0.758 / 1.040 (was 0.773 / 1.061) (`--tyre 0` damp 0.872 /
-  1.066, `--tyre 2` 0.843 / 1.036: the damp tyre now best on damp). RSF 568 dry 1.063 / 1.264 (was 1.042 / 1.242); its
-  damp and wet are the class-0 fallback (no change). ngp, experimental, brush `--tyre 0` / `2` traces bit-equal,
-  scorecard unchanged. Heinz & Grosch (row above) give compound alone 95-120 % on wet roads, most within ±8 %: the
-  +8 % is inside, though their data are wet traction, not damp.
+- No damp tarmac tyre (2026-12-13, a user decision, every profile with the brush): tarmac has a dry and a wet tyre,
+  the two that rallies run (the WRC's hard and soft dry-pattern tyres and one full wet) and that the wet data are of
+  (España 2018, Deutschland 2017, AC EVO's wet and slick, above). NGP's damp tarmac tyre (kind 1: base 1, slope -0.075,
+  design wetness 0.5 on class 2) ties its dry tyre on damp (both 0.98125) and is never the best choice. Under the brush
+  `rbr-standalone` loads the dry tyre for kind 1, from `--tyre 1` or a recording's tyre word (`Profile::tyre_kind` in
+  `race::race`); the launcher's Tyres list leaves "Tarmac damp" out and Auto takes the dry tyre on a damp tarmac road
+  (`PhysicsProfile::tyre_kind`). The damp gravel tyre (kind 4, gravel's default) stays: the data are tarmac's. NGP's
+  own physics keeps its three tarmac tyres. The rule of 2026-11-09 (T61: the damp tyre's factor the dry tyre's times
+  R(W), 8 % over the dry tyre on damp) is gone with it. The pad (i20 Coupe WRC 2020, `experimental`, ramp peak g at
+  60 / 110 / 150 km/h): damp pad (38) dry tyre 0.948 / 1.017 / 1.094 (0.83 / 0.81 / 0.81 of the dry pad), `--tyre 1`
+  the same to the digit, wet tyre 0.905 / 0.984 / 1.067; wet pad (39) `--tyre 1` 0.892 / 0.913 / 0.944, the dry tyre's.
 - The brake test from 100 km/h: locked fronts cannot steer and the car leaves the line on every stage tried (568,
   320, 482); the TRL 100 km/h point is checked in the lab only. A straight, flat stretch or a held heading would
   fix it.
@@ -3873,9 +3948,10 @@ stays the untuned brush's. The table's model column is the brush before the mode
   do. Rallies differ ± 12 % on each surface where the game's materials span 4-5 %. Of the data wanted above: wet gravel
   has a bound (Wales), and the real traction to 80 % of wheelspin gives no verdict on a driven fall. Left too
   (2026-11-11): the tarmac cornering limit gains 12-18 % from 81 to 180 km/h where the real cars' hardest second does
-  not ("Sustained cornering by speed"), the wet road's loss with speed rests on one wet rally day, which reads
-  between none and the drums' 8 % at 100 km/h ("The same pairs by apex speed"), and the catch's driver is not valid on
-  tarmac ("A driver's catch").
+  not ("Sustained cornering by speed"), the wet road's loss with speed rests on two wet rally days: Deutschland
+  2017 reads between none and the drums' 8 % at 100 km/h ("The same pairs by apex speed"), España 2018 none for the
+  full wet and 10 % from 69 to 138 km/h for the other tyres ("Full wets against the others in the same rain"),
+  and the catch's driver is not valid on tarmac ("A driver's catch").
 - Loose surfaces unmeasured: combined slip on gravel and snow (soft soil only, ibid.); the soil lateral force
   through the whole car is held past 10 m/s on gravel (2026-11-11) and on snow (2026-11-13), on the real cars' whole g
   by sideslip. NGP has no ploughing (the declutched brake test stops 10-17 % longer locked). loose-v1's whole berm (1.3 from a braking slip

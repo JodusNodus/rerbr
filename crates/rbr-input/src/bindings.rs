@@ -62,7 +62,7 @@ pub enum Action {
     /// on).
     Headlights,
     /// Held: the ignition key turned to start, the control's aux bit (`CDrive+0x50`): NGP cranks the engine after a
-    /// 0.5-2.5 s hold (`rbr_physics::ngp::starter`); 1.02 has no starter and ignores it.
+    /// 0.5-2.5 s hold (`rbr_physics::engine_driveline::starter`); 1.02 has no starter and ignores it.
     Ignition,
     Reverse,
     Neutral,

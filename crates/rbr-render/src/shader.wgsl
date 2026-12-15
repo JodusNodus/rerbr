@@ -151,7 +151,8 @@ struct Mode {
     // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`).
     lamp: vec4<f32>,
     // x and y texture 0's and texture 1's bank shares (`terrain_detail::bank_shares`; `terrain_bank`); z 1 for the near
-    // ground (`stage::DrawState::ground`, `detail_draw`).
+    // ground (`stage::DrawState::ground`, `detail_draw`) plus texture 0's deep loose layer's share; w its relief strength
+    // (`puddles::relief_grains`).
     bank: vec4<f32>,
     // x a BTB normal map in `normal_texture`: 0 none, 1 on `uv0`, 2 on `uv1` (`stage::Surface::normal`, `bumped`); y the
     // slope's scale once z is rebuilt (`stage::NormalMap::doubled`), zw the uv scale the map is read at
@@ -178,6 +179,10 @@ struct Mode {
 // `discard`, so a tiled GPU can drop the fragments it hides before shading them.
 override ALPHA_TEST: bool = true;
 override PERF_SHADE: f32 = 0.0;
+// The near ground's relief (`relief`; ours: `Enhance::relief`).
+override RELIEF: bool = false;
+// Paints where each relief material lies (`Relief::shown`; `RERBR_RELIEF=show`, for surveys).
+override RELIEF_SHOW: bool = false;
 // The pipeline's lit class (`renderer::textures::lit_class`, `mode.lit`): 0 the stage's, 1 to 4 the car's. Each
 // pipeline is built with only its class's code; the code of the others held registers (on an M1 Pro every pixel ran
 // several times slower for it). Past 4, `mode.lit` says at run time.
@@ -314,6 +319,8 @@ struct Probes {
 // that every draw reads it; the vertex stage samples it (`vs_clouded`).
 @group(0) @binding(19) var cloud_shadow_map: texture_2d<f32>;
 @group(0) @binding(20) var cloud_shadow_sampler: sampler;
+// The road surfaces' relief tiles (`crate::relief`, `relief_tile` in `terrain_detail.wgsl`).
+@group(0) @binding(23) var relief_tiles: texture_2d_array<f32>;
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
@@ -923,8 +930,12 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The near ground gets the fine structure its thinly spread texture lacks (`terrain_detail`).
     // (Not on layers at their own coordinates: the layered colour holds the steep ground's look and its own fine detail.)
     if (detail_draw() && stage_frame() && mode.cutout == 0u && mode.detail.z != 0.0 && !(layers_draw() && layer_uv())) {
-        // On the banks the texture's streaks are blurred out first (`terrain_even`); the flat keeps its filtering.
         let steep = terrain_steep(v.world);
+        // How far the textures' steep faces are banks (`mode.bank`: not a facade's, a wall's or a fence's), and the
+        // share of the detail this face keeps: a wall's upright face none (`terrain_keep`), every other face all.
+        let bank_share = select(mode.bank.x, mix(mode.bank.x, mode.bank.y, second.a * v.color.a), second_draw());
+        let keep = terrain_keep(v.world, bank_share);
+        // On the banks the texture's streaks are blurred out first (`terrain_even`); the flat keeps its filtering.
         let levels = vec2<f32>(terrain_level(texture0, v.uv0), terrain_level(texture1, v.uv1));
         let blur = steep * TERRAIN_EVEN;
         var even = surface;
@@ -933,13 +944,14 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
             if (second_draw()) {
                 even = mix(even, terrain_even(texture1, v.uv1, levels.y, blur).rgb, second.a * v.color.a);
             }
+            if (keep < 1.0) {
+                even = mix(surface, even, keep);
+            }
         }
         surface = even;
         // On the steep banks the texture painted from above streaks down the fall line: a triplanar sampling of the
-        // draw's own window takes its place (`terrain_bank`), weighted by the steepness and by how far the textures'
-        // steep faces are banks (`mode.bank`: not a facade's, a wall's or a fence's). The flat reads 0 steepness and
-        // keeps its texture bit for bit (the branch is skipped).
-        let bank_share = select(mode.bank.x, mix(mode.bank.x, mode.bank.y, second.a * v.color.a), second_draw());
+        // draw's own window takes its place (`terrain_bank`), weighted by the steepness and by `bank_share`. The flat
+        // reads 0 steepness and keeps its texture bit for bit (the branch is skipped).
         let bank_weight = steep * bank_share;
         let bank_dx = dpdx(v.world);
         let bank_dy = dpdy(v.world);
@@ -954,7 +966,14 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
                 bank_weight
             );
         }
-        surface = surface * terrain_detail(v, steep);
+        surface = surface * terrain_detail(v, steep, keep);
+    }
+    // The near ground's relief (`relief`, `terrain_detail.wgsl`): its normal bent by its material's
+    // slopes for the sun's and the lamps' light, the sun its stones hide, its gaps darker.
+    var raised = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0), RELIEF_DRY);
+    if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u) {
+        raised = relief(v, surface);
+        surface = surface * raised.colour;
     }
     let night = frame.night.x != 0.0;
     // With the computed occlusion the stage's light is ours (`own_light`), its sun shadowed by what hides the sun.
@@ -1034,8 +1053,14 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
         // Lit in linear light (`own_light`), then back to the display colour the rest of the frame works in. A BTB
         // normal map's normal takes the light; the shadows keep the face's.
+        sun_normal = raised.sunward;
+        sun_seen *= raised.sun;
         if (bump_draw()) {
             lit.normal = bumped(v);
+            // The relief's lean on top of the normal map's (Mattila's maps are near flat: alone they left its road so).
+            if (RELIEF && dot(v.normal, v.normal) > 1e-8) {
+                sun_normal = normalize(lit.normal + raised.sunward - normalize(v.normal));
+            }
         }
         colour = pow(own_light(lit, sun_seen, under_cloud) * albedo, vec3<f32>(1.0 / 2.2));
         base = colour;
@@ -1075,8 +1100,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // with our light in lux (`lamp_lux`: over pi a white face's luminance, pre-exposed), added in linear light.
     var lamps = vec3<f32>(0.0);
     if (LAMPS && (night || frame.dusk.w > 0.01)) {
-        let has_normal = dot(v.normal, v.normal) > 1e-8;
-        let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal) * select(-1.0, 1.0, front), has_normal);
+        let has_normal = dot(raised.normal, raised.normal) > 1e-8;
+        let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(raised.normal) * select(-1.0, 1.0, front), has_normal);
         lamps = lamp_sum(v.world, n, mode.cutout != 0u);
         if (street_on()) {
             lamps += street_sum(v.world, n, mode.cutout != 0u);
@@ -1099,7 +1124,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // The light on the road: its lit colour's luminance over its albedo's (a white face's, as the splashes take it).
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
         let light = dot(graded(colour), luma) / max(dot(albedo, luma), 0.01);
-        colour = wet_plus(colour, v, light, pixel, select(-1.0, sun_seen, own));
+        colour = wet_plus(colour, v, raised.water, light, pixel, select(-1.0, sun_seen, own));
     }
     // The near ground (`stage::DrawState::ground`) gets fine detail where its textures are blurred.
     if (detail_draw()) {
@@ -1138,6 +1163,9 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         }
     }
     colour = backlit(colour, first.rgb, v.uv0, 1.0);
+    if (RELIEF_SHOW) {
+        return vec4<f32>(mix(graded(fogged(colour, v.world)), raised.shown.rgb, raised.shown.a), alpha);
+    }
     return vec4<f32>(graded(fogged(colour, v.world)), alpha);
 }
 
@@ -1603,11 +1631,13 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     let ground_sky = open_sky_light(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 1.0, 0.0));
     let sky_unit = frame.day_sky.rgb;
     let sun_unit = frame.day_sun.rgb;
-    var sky = sky_unit * (1.0 - v.sky.z) * open_sky_light(n, sky_direction(v.sky.xy, n)) / max(ground_sky, vec3<f32>(1e-4));
+    // The sky the vertex sees (`1 - v.sky.z`) is taken with the screen's occlusion at the end (`combine_ao`).
+    var sky = sky_unit * open_sky_light(n, sky_direction(v.sky.xy, n)) / max(ground_sky, vec3<f32>(1e-4));
     // A fence span lets `through` of the light on its other side through (`fences::THROUGH`): the sun's on that side,
     // and its sky and bounce taken as this side's (an upright film sees much the same either way).
     let through = select(0.0, v.specular.z, is_fence(v));
-    let facing = dot(n, -frame.sun.xyz);
+    // The ground's relief turns the sun's light alone (`relief`): the sky's is the whole face's.
+    let facing = dot(select(n, normalize(sun_normal), RELIEF && !tuft && dot(sun_normal, sun_normal) > 1e-8), -frame.sun.xyz);
     var sun = sun_unit * (max(facing, 0.0) + through * max(-facing, 0.0)) * sun_seen;
     var bounce = BOUNCE * (sky_unit * v.bounce_sky + sun_unit * v.bounce_sun * (1.0 - under_cloud));
     var occlusion = 1.0;
@@ -1664,12 +1694,16 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
         let g = ground_bounce(v.world, n);
         bounce = BOUNCE * (sky_unit * g.sky + sun_unit * g.sun * (1.0 - under_cloud));
     }
-    // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`).
+    // The contact shading on the sky's and the bounce's light, never the sun's (`contact_light`). The sky's takes the
+    // darker of it and the sky the vertex sees, as `combine_ao` means: multiplied, the road under Odry's trees (0.06 of
+    // the sky) took the screen's 0.3 near the car on top.
     var contact = 1.0;
     if (SUN_MASK) {
         contact = contact_at(pixel, v.world);
     }
-    return pow(hue, vec3<f32>(2.2)) * (((sky + bounce) * (combine_ao(ambient_occlusion, contact) * (1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
+    let sky_seen = combine_ao(min(ambient_occlusion, 1.0 - v.sky.z), contact);
+    let ambient_seen = combine_ao(ambient_occlusion, contact);
+    return pow(hue, vec3<f32>(2.2)) * (((sky * sky_seen + bounce * ambient_seen) * ((1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
 }
 
 // A grass tuft's or low bush's pixel (`foliage::with_plants`: `specular.y` 1, `wet` its share of height, `uv1` the way
@@ -2158,6 +2192,9 @@ fn light(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>) -> vec
     return light_sum(n, sunlit, ambient, world, mode.light.xy);
 }
 
+// The stage face's normal the sun lights (`own_light`): the ground's relief (`relief`), else none (zero).
+var<private> sun_normal: vec3<f32> = vec3<f32>(0.0);
+
 // How much of the ambient and bounce light the car's body lets reach the face being shaded (`body_occlusion`), 1 for
 // everything else.
 var<private> body_visible: f32 = 1.0;
@@ -2183,7 +2220,10 @@ fn light_sum(n: vec3<f32>, sunlit: f32, ambient: vec3<f32>, world: vec3<f32>, k:
         let g = ground_bounce(world, n);
         bounce = BOUNCE * (k.y * sun * g.sun + k.x * sky * ground_sky * g.sky);
     }
-    return k.x * sky * hemisphere * ambient * body_visible + k.y * sun * ndl + bounce * body_visible;
+    // `surroundings` measures the ambient as a ratio of display colours: the day's linear light takes it as linear.
+    // Taken as it was, a forest's sky share of 0.1 lit the car with 0.35 of the open sky, three times the road's.
+    let around = select(ambient, pow(ambient, vec3<f32>(2.2)), day);
+    return k.x * sky * hemisphere * around * body_visible + k.y * sun * ndl + bounce * body_visible;
 }
 
 // The light of the sky above the horizon alone on a face turned `n`, relative to an up-facing one's, in the colour
@@ -2249,8 +2289,8 @@ fn ground_at(xz: vec2<f32>) -> GroundLight {
 }
 
 // The car's light from its surroundings (renderer choice): the reflection cube blurred to 4 texels a face (mip 5)
-// around the normal, relative to the open sky there, scales the ambient (`rgb`, `AMBIENT_TINT` of it by colour, so
-// the ground and trees tint it); the cube toward the sun blurred to 16 texels a face (mip 3), relative to the sky
+// around the normal, relative to the open sky there, scales the ambient (`rgb`, a ratio of display colours, linear by
+// day in `light_sum`; `AMBIENT_TINT` of it by colour, so the ground and trees tint it); the cube toward the sun blurred to 16 texels a face (mip 3), relative to the sky
 // there, gives how much of the sun reaches the car past trees and hills (`a`; the blur spreads the sun's disc, so an
 // open sky measures about 0.4 and a forest about 0.1), at least `SUN_LEAST` (light through the leaves). All 1 before
 // the cube is drawn.
@@ -2802,6 +2842,7 @@ fn ground_share(v: VertexOut) -> f32 {
 // The flat tiling stretches down a steep face into streaks, so it fades out there too: none on the photo panoramas
 // some stages stand upright round the stage in place of terrain (462 Odry, 138 RSI, 166 Hradek).
 const BACKDROP_DETAIL: f32 = 0.6;
+const BACKDROP_DETAIL_MAX: f32 = 1.6;
 const BACKDROP_TILES: vec2<f32> = vec2<f32>(12.0, 47.0);
 
 fn backdrop_detail(world: vec3<f32>) -> f32 {
@@ -2818,7 +2859,7 @@ fn backdrop_detail(world: vec3<f32>) -> f32 {
         let texel = textureSample(texture0, texture_sampler, world.xz / tile + vec2<f32>(0.37 * f32(i))).rgb;
         detail += 0.5 * shown * flat * (dot(texel, vec3<f32>(0.333)) / mean - 1.0);
     }
-    return max(1.0 + BACKDROP_DETAIL * detail, 0.2);
+    return clamp(1.0 + BACKDROP_DETAIL * detail, 0.2, BACKDROP_DETAIL_MAX);
 }
 
 // How much the sun's cascades and far layer cover `world`: 1 near the eye, fading out over the far layer's outer fifth
@@ -2871,11 +2912,32 @@ struct SunPoint {
 }
 
 fn sun_point(world: vec3<f32>, n: vec3<f32>) -> SunPoint {
-    let reach = distance(world, frame.eye.xyz);
+    return sun_point_in(world, n, sun_cascade(distance(world, frame.eye.xyz)));
+}
+
+// The cascade that holds a point `reach` metres from the eye, 3 (the far layer) past the last.
+fn sun_cascade(reach: f32) -> i32 {
     var i = select(select(2, 1, reach <= frame.sun_splits.y), 0, reach <= frame.sun_splits.x);
     if (reach > frame.sun_splits.z) {
         i = 3;
     }
+    return i;
+}
+
+// The last `CASCADE_BLEND` of each cascade's reach fades into the next layer (ours, as the common engines' cascade
+// transition), so the texels and the filter do not change at a line about the eye that moves with the car: the next
+// layer's share at `reach` metres in cascade `i`, 0 in the far layer.
+const CASCADE_BLEND: f32 = 0.2;
+
+fn sun_blend(reach: f32, i: i32) -> f32 {
+    if (i >= 3) {
+        return 0.0;
+    }
+    let split = frame.sun_splits[i];
+    return smoothstep((1.0 - CASCADE_BLEND) * split, split, reach);
+}
+
+fn sun_point_in(world: vec3<f32>, n: vec3<f32>, i: i32) -> SunPoint {
     let p = frame.sun_matrices[i] * vec4<f32>(lifted(world) + n * frame.sun_texels[i] * 1.5, 1.0);
     let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0) {
@@ -3211,7 +3273,9 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
 fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     let far = frame.inverse_view_projection * vec4<f32>(v.ndc, 0.0, 1.0);
     let near = frame.inverse_view_projection * vec4<f32>(v.ndc, 1.0, 1.0);
-    let dir = normalize(far.xyz / far.w - near.xyz / near.w);
+    // `far` is at infinity (w 0, no far plane, `coords::reversed`): the difference of the two points in homogeneous
+    // form, with w > 0 at the near one.
+    let dir = normalize(far.xyz * near.w - near.xyz * far.w);
     // Below the horizon the physically based sky's tables hold the planet's ground, a grey band wherever the eye sees
     // past the backdrop (from a crest, or over the photo panoramas some stages stand round the stage, 462 Odry): the
     // horizon's light goes on there instead, as without them, and no stars, moon or sun.

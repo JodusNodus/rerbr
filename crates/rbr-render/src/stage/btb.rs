@@ -121,6 +121,7 @@ const GROUND_SAMPLES: usize = 64;
 pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Error> {
     let folder = &source(name).ok_or_else(|| Error::Btb(format!("{name}: no BTB folder")))?;
     let scene = Scene::load(folder).map_err(Error::Btb)?;
+    let people = rbr_btb::people::groups(&scene, crate::people::REACH);
     use rbr_btb::phases;
     let mut report = LoadReport::default();
 
@@ -414,12 +415,14 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         textures: BTreeMap::new(),
         start_digits: None,
         snow_ground: false,
+        relief_grains: Default::default(),
         grass_fx,
         collision,
         start,
         atmosphere,
         driveline,
         roads: Some(roads),
+        people,
         report: {
             report.missing_textures = Vec::new();
             report

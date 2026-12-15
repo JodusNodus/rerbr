@@ -6,8 +6,10 @@ use rbr_formats::times::{self, StageTimes};
 use rbr_formats::trk::{self, ChunkPayload, DriveLineRecord};
 use rbr_formats::{dls, lbs, stage_files};
 use rbr_gameplay::flow::FinishZone;
+use rbr_recording::physics::PhysicsId;
 use std::path::Path;
 
+use crate::profile::Profile;
 use crate::saves::Saves;
 use crate::{autopilot, boot};
 
@@ -129,9 +131,11 @@ impl StageData {
         self.unrolled.as_ref().map(|_| (self.track.len() - 1) as f32)
     }
 
-    /// The player's stage record and personal best for this stage and car in the save files in `dir` (`saves.rs`).
-    pub fn saves(&self, dir: &Path, profile: Option<&str>) -> Result<Saves, String> {
+    /// The player's stage record and personal best for this stage and car in the save files in `dir` (`saves.rs`), a
+    /// physics other than NGP's in its own folder of it.
+    pub fn saves(&self, dir: &Path, physics: Profile, profile: Option<&str>) -> Result<Saves, String> {
         let times: Vec<StageTimes> = self.reference.into_iter().collect();
-        Saves::open(dir, profile, &times, self.number, self.car)
+        let id = PhysicsId::current(physics.name).ok_or(format!("no version for the physics {}", physics.name))?;
+        Saves::open(dir, &id, profile, &times, self.number, self.car)
     }
 }

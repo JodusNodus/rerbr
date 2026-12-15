@@ -333,4 +333,8 @@ fn a_car_listed_twice_is_one_model_of_the_field() {
     let cars =
         [named("Audi quattro A2 GrpB", "pack-a2"), named("Audi quattro A2 group B", "pack-a2"), named("M1", "pack-m1")];
     assert_eq!(super::words::class_cars(&cars, "Group B"), ["pack-a2", "pack-m1"]);
+    // A spec car is not a championship car yet.
+    let spec =
+        Car { physics: crate::catalog::Physics::Spec("/h/vehicles/a2/car.json".into()), ..car("spec-a2", "Group B") };
+    assert_eq!(super::words::class_cars(&[cars[0].clone(), spec], "Group B"), ["pack-a2"]);
 }

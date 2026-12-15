@@ -8,17 +8,17 @@ mod rest;
 mod scratch_state;
 mod sleep_body;
 mod solid_ctor;
+mod telemetry;
 mod typed;
 
 pub use crate::physics_core::layout::vtable_target;
 pub use crate::rigid_body::solid_contacts::{
-    contact_vote, contact_worker, impulse_tail, ring_append, ContactOut, ImpulseTailCalls,
+    contact_vote, contact_worker, impulse_tail, ring_append, ContactOut, HookCall, ImpulseTailCalls,
 };
 pub use crate::rigid_body::solid_rows::{
-    body_fold_rows_by_columns, body_fold_rows_by_rows, body_rotate_rows, clamp_velocity_along, def_flag,
-    fold_body_rows, fold_body_rows_reordered, point_velocity, quat_diff_body_rows, quat_plus_body_rows,
-    quat_transform_body_rows, response_combine_at, rows_to_body, scale_add_rows, solid_inverse_mass, solid_response,
-    transform_body_rows, transform_body_rows3,
+    body_rotate_rows, clamp_velocity_along, def_flag, fold_body_rows, point_velocity_at, quat_diff_body_rows,
+    quat_plus_body_rows, quat_transform_body_rows, response_combine_at, rows_to_body, scale_add_rows,
+    solid_inverse_mass, solid_response, transform_body_rows, transform_body_rows3,
 };
 pub use crate::rigid_body::solid_window::{
     refresh_and_reset, refresh_state_rotation, scratch_accumulate, solid_advance_rest, solid_back_step,
@@ -26,23 +26,22 @@ pub use crate::rigid_body::solid_window::{
 };
 pub(crate) use contacts::HALF;
 pub use contacts::{
-    contact_count, contact_list, contact_record, contact_records, impulse_tail_frame, load_contact, store_event,
-    ImpulseTailFrame, CONTACT_LIST,
+    contact_count, contact_list, contact_record, contact_records, impulse_tail_frame, load_contact, ImpulseTailFrame,
+    CONTACT_LIST,
 };
 pub use mem_store::SolidWords;
-pub use rest::{
-    solid_filing, solid_filing_with, solid_sleep, solid_soften, solid_wake, store_body_event, RestHost, VerySoftHost,
-};
+pub use rest::{solid_filing, solid_filing_with, solid_sleep, solid_soften, solid_wake, RestHost, VerySoftHost};
 pub use scratch_state::{
     clear_vec, scratch_reset_after_entity, store_scratch_base_init, store_scratch_reset, walk_children, CELL_LINK,
     SCRATCH_VTABLE,
 };
-pub use sleep_body::{Body, Def, ParentFrame};
+pub use sleep_body::{state_owner, Body, Def, ParentFrame};
 pub use solid_ctor::{
     construct_def, construct_solid, construct_state, new_def, new_solid, place_solid, PlaceHost, SolidCtorHost,
-    DEF_SIZE, SOLID_SIZE,
+    DEF_SIZE, SOLID_SIZE, SOLID_VTABLE,
 };
-pub use typed::{CarSolids, HeldSolid, Solid, SolidView};
+pub use telemetry::{car_motion, CarMotion};
+pub use typed::{HeldSolid, OwnTable, Solid, SolidView, HINGED_OWN, MOUNTED_OWN};
 
 /// The `CSolid` members the ports read and write (`notes/physics.md` "Rigid body", which marks the inferred ones).
 pub const ORIENTATION: u32 = 0x100;

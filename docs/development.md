@@ -45,6 +45,7 @@ tests.
 | `RBR_NGP_DLL` | NGP 7.4.778's `Plugins/NGP.dll`, in place of the install's | the NGP package; the reader checks its SHA-256 |
 | `RBR_NGP` | a folder with `7.4.778/physics.rbz` and NGP car `.lsp` files under `cars-rsf/` | the NGP package and the car packs |
 | `RBR_RSF` | the game folder (the first source) in use when set (an unsaved developer override pairing the game data with sample community packs) | your own install |
+| `RBR_CAR_PACKS` | folders holding NGP pack folders and zips (`:`-separated), for `rbr-ngp-car`'s tests and `scripts/ngp-car-spec-drive-check.sh`; unset skips them | your own packs |
 | `RBR_SAVES` | the `SavedGames` files 1.02 wrote: `pf<name>.rbr`, `.acm`, `pfresult.rst` | play 1.02 once (a new profile, no records) and copy the folder |
 
 **From your disc.** `DISC` is the retail disc's `.iso` or folder, `PATCH` the official 1.02 patch (`RBR_v102.zip` or
@@ -99,6 +100,9 @@ page.
 | Settings field `ngp_physics` (unsaved: `RBR_NGP_PHYSICS`) | NGP's archive |
 | `RBR_RSF` (unsaved, never saved) | the game folder (the first source) in use when set, for pairing the game data with sample community packs |
 | `RBR_CIRCUIT=1` | shows the Circuit page (laps on a circuit), not released yet |
+| `RBR_AC_CARS=1` | offers the Assetto Corsa car import in the launcher's Add, not released yet |
+| `RERBR_OUR_SOUNDS=1` | plays our embedded sound set over every one of the install's `audio.dat` effects (without it, the voices the user labelled perfect play ours already, `notes/sound.md` "Ours for everyone"; the viewer, `rbr-sound` and the launcher's children, which inherit it); the engine, the school's voice and the service park still come from `audio.dat` (`notes/sound.md` "Disc-less ElevenLabs set"). Our set also plays the extras, the sounds 1.02 has no voice for (`notes/sound.md` "Extras, cues and the frame context") |
+| `RERBR_HDR=1` | offers HDR10 and scRGB output on Windows and Linux (experimental): the launcher's HDR row and the viewer's `--hdr` (`hdr_output::offered`); without it both are off there. macOS's extended dynamic range needs nothing |
 
 On Windows the launcher and the viewer open no console window. Started from Explorer or `cmd`, they write stderr to
 `rerbr.log` in the player's files folder, and stdout shows only when redirected (`rerbr.exe --list > list.txt`).
@@ -125,16 +129,16 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-image`](../crates/rbr-image) | image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters | [formats.md](../notes/formats.md) |
 | [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, trees (cards and instanced models), collision checks, preparation | [btb.md](../notes/btb.md) |
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
-| [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) | [engine-model.md](../notes/engine-model.md) |
-| [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch: in development, not released (`--physics experimental-brush` only) | [tyre-model.md](../notes/tyre-model.md) |
+| [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`, with the tyre; `experimental-engine` without) | [engine-model.md](../notes/engine-model.md) |
+| [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch, in ReRBR experimental physics (`--physics experimental`) | [tyre-model.md](../notes/tyre-model.md) |
+| [`rbr-math`](../crates/rbr-math) | shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering | [physics.md](../notes/physics.md) |
 | [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778's physics; `ports.csv` lists the ported functions | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
-| [`rbr-step`](../crates/rbr-step) | the game's physics step (the runner) on the ports and the typed state | [verification.md](../notes/verification.md) |
 | [`rbr-recording`](../crates/rbr-recording) | readers for the recordings, live records and replays | [verification.md](../notes/verification.md) |
 | [`rbr-counters`](../crates/rbr-counters) | instruction and allocation counts per step and frame | [verification.md](../notes/verification.md#measuring-cost) |
 
 | Path | What |
 | --- | --- |
-| `scripts/` | `rust-check.sh`, `gate.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `same-build.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
 | `harness/` | records and replays the original game for the physics checks ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the reference shots and clips |
@@ -149,9 +153,12 @@ physics lives: [physics-map.md](physics-map.md).
   or copies a payload at an existing host sink, without writing to it.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only.
-- Each ReRBR physics profile (`experimental`, `experimental-brush`, `ngp-brush`) has a version in
-  `crates/rbr-recording/src/physics.rs`; times and ghosts are kept per `profile@version`. A change that moves the car
-  differently under a profile raises its version. `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)
+- Each ReRBR physics profile (`experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full`, `ngp-path-full`) has a version in
+  `crates/rbr-recording/src/physics.rs`; times, ghosts and the stage records and personal bests (a folder of
+  `SavedGames` each, `SaveDir::physics`) are kept per line, `profile@major.minor` (`PhysicsId::line`, the folder named
+  `profile@major.minor.0`). A change that moves the car differently under a profile raises its version: a patch keeps
+  the players' records and times, a minor or major raise starts them afresh. A replay plays only on its exact version
+  (kept beside it, `.rrp.physics`). `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)
   hashes a fixed drive of each profile and fails until the version is raised and the new hash pinned.
 - File readers go in `rbr-formats`, one module per format, with a test over every retail file they cover.
 - Physics code names physical quantities; addresses and the original's names stay in `layout` code, the bindings and
@@ -161,6 +168,10 @@ physics lives: [physics-map.md](physics-map.md).
 
 ## Checks
 
+When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". In short, `cargo check` and the touched
+tests while working, `scripts/gate.sh --quick` once on a finished worker branch, `rust-check.sh --batch` and the full
+gate once per batch of merges into an integration branch, by whoever merges, and the full checks below before main.
+
 Before a merge, from the repository root:
 
 ```sh
@@ -168,8 +179,19 @@ scripts/rust-check.sh
 ```
 
 It runs `cargo fmt --check`, clippy with `-D warnings` and the tests for the crates the change touches and the crates
-that depend on them, then prints PASS or FAIL. `RUST_CHECK_ALL=1` checks every crate. It uses half the CPUs
-(`RUST_CHECK_JOBS` sets the cargo jobs) and runs the test binaries side by side.
+that depend on them, then prints PASS or FAIL. `--direct` checks only the directly touched crates for fast inner-loop
+iteration; `RUST_CHECK_ALL=1` checks every crate. It uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
+cargo jobs) and runs the test binaries side by side through `scripts/test.sh`, which also runs one crate's tests that
+way: `scripts/test.sh -p <crate> [-- <filter>]`, `cargo test`'s arguments.
+
+`rust-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
+memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting.
+
+Every worktree has its own `target/`, so a new worktree's first check builds every dependency again. A shared compile
+cache avoids that: install `sccache`, set `rustc-wrapper` to it in `~/.cargo/config.toml` (`[build]`), and run its
+server as a user service (`SCCACHE_START_SERVER=1`, `SCCACHE_NO_DAEMON=1`, `SCCACHE_IDLE_TIMEOUT=0`), so no build
+spawns it: `scripts/heavy.sh` starts `sccache.service` before taking its lock, since a server spawned inside a run
+would live in the run's memory-capped scope. Optional; without it nothing changes.
 
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. The retail files are not published, so CI skips the tests that need them; run those
@@ -182,7 +204,8 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| physics, `rbr-standalone` or `rbr-step` | `scripts/gate.sh` prints PASS: it builds the release binaries and runs `harness/rsf_compare.py $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--perf BASE_BIN` adds the step's cost against another build |
+| physics, `rbr-standalone` or the step | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs the poison build alone on the whole of drive2 attempt 5 (`GATE_QUICK_STEPS` shortens it), a worker branch's one gate; `--perf BASE_BIN` adds the step's cost against another build |
+| a refactor of the physics, the step or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`, cached per commit) |
 
 ## Physics changes
 
@@ -203,7 +226,7 @@ every note as of the split under the same paths. Paths under `src/`, `symbols/` 
 
 ## Reference shots
 
-`scripts/render-shots.py` renders the 47 shots of `data/shots.json` at 1080p with every enhancement on. They are the
+`scripts/render-shots.py` renders the 49 shots of `data/shots.json` at 1080p with every enhancement on. They are the
 README pictures and the reference for graphics changes. The script needs release builds of `rerbr`, `viewer` and
 `rbr-standalone`, an install with NGP and the community stages and cars the shots name, and the upscaler for the
 same textures. Its docstring lists the options.
@@ -219,6 +242,11 @@ For a graphics change:
 For a change to the sky, clouds, haze, rain or exposure, `scripts/weather-sheet.py` renders one view with the sky in
 frame under every cloud cover, moment of the day and rain the launcher offers (100 pictures, one sheet per moment);
 `--doc docs/weather` updates the committed [weather reference](weather/README.md).
+
+For a change to the exposure, tone curve or grade, `viewer --chart camera|up` puts a ColorChecker in the view, lit as
+the scene (a screenshot writes where its patches landed); `scripts/grade-chart.py SHOTS_DIR` reads it against the
+chart's own colours: grey card, white and black, cast, contrast and saturation at the same grey. With
+`render-shots.py --args "--chart camera"` it runs over the reference shots' outside views.
 
 Compare renders made on one machine. GPUs and C libraries round differently: a Mac and an AMD desktop differ by 2-3
 of 255 on average, at foliage edges and dust. The PNGs are game content and stay out of git; `data/shots.json` and
@@ -277,12 +305,13 @@ artifacts only.
 - Linux: `ReRBR-<version>-<arch>.AppImage` (needs the ALSA and udev headers, and libxkbcommon-x11, which it bundles
   with libxkbcommon and libxcb-xkb, their licences beside them: winit needs it on X11 and a bare system has none.
   `scripts/packaging/AppRun` takes the bundled three only where the system has no libxkbcommon-x11, since an old
-  libxkbcommon gives up a newer system's Compose file). Build it on an old distribution to keep the glibc floor low,
+  libxkbcommon gives up a newer system's Compose file; `zsync` embeds `gh-releases-zsync` update info and writes
+  `.AppImage.zsync` beside it for AppImage managers). Build it on an old distribution to keep the glibc floor low,
   for example:
 
   ```sh
   docker run --rm -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/target rust:1-bookworm bash -c \
-    'apt-get update && apt-get install -y cmake libasound2-dev libudev-dev libxkbcommon-x11-0 && scripts/package.sh'
+    'apt-get update && apt-get install -y cmake libasound2-dev libudev-dev libxkbcommon-x11-0 zsync && scripts/package.sh'
   ```
 - Windows: `ReRBR-<version>-windows-x86_64.zip`. Run the script in Git Bash with the MSVC toolchain and cmake. The C
   runtime is linked in, so players need no Visual C++ redistributable. Microsoft's DXC (`dxcompiler.dll`, pinned

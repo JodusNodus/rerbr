@@ -1,7 +1,7 @@
 //! The curve, bracket and blend tables and the `BlendTerms`/`Relaxation` blocks the engine and drive ports read.
 
 use crate::engine_driveline::sim::BlendRec;
-use crate::engine_driveline::store::EngineStore;
+use crate::engine_driveline::store::EngineTables;
 
 /// One knot of an engine curve (`E41_CurveEta`'s records, 0x20 bytes apart): the key at +0x0c, the value at +0x1c.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,7 +22,7 @@ pub struct UnitSplit {
 
 impl UnitSplit {
     /// Writes the record at `at` (the four words; the rest of the object is left alone).
-    pub fn store<S: EngineStore>(&self, mem: &mut S, at: u32) {
+    pub fn store<S: EngineTables>(&self, mem: &mut S, at: u32) {
         mem.store_unit_split(at, self)
     }
 }

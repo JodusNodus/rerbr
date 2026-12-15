@@ -116,6 +116,8 @@ pub struct Loading {
     /// The load's progress, 0 to 1, and what the bar shows.
     done: f32,
     shown: f32,
+    /// A line for the player under the step: why HDR asked for is off (`hdr_output::choose`).
+    pub note: Option<&'static str>,
 }
 
 impl Loading {
@@ -173,7 +175,7 @@ impl Loading {
                 send(Message::Done(loaded));
             })
             .expect("a thread");
-        Loading { title, messages, picture: None, texture: None, step: Step::Stage, done: 0.0, shown: 0.0 }
+        Loading { title, messages, picture: None, texture: None, step: Step::Stage, done: 0.0, shown: 0.0, note: None }
     }
 
     /// What the thread loaded once it is done, or why it could not.
@@ -210,8 +212,9 @@ impl Loading {
             (texture.id(), size * scale)
         });
         let width = picture.map_or(screen.width() * 0.4, |(_, size)| size.x);
-        // The picture, a gap, the title, a gap, the bar, a gap and the step's line.
-        let height = picture.map_or(0.0, |(_, size)| size.y + 24.0) + 28.0 + 16.0 + 6.0 + 10.0 + 16.0;
+        // The picture, a gap, the title, a gap, the bar, a gap and the step's line (and the note's).
+        let note = if self.note.is_some() { 24.0 } else { 0.0 };
+        let height = picture.map_or(0.0, |(_, size)| size.y + 24.0) + 28.0 + 16.0 + 6.0 + 10.0 + 16.0 + note;
         let mut y = screen.center().y - height / 2.0;
         let left = screen.center().x - width / 2.0;
         if let Some((id, size)) = picture {
@@ -228,7 +231,11 @@ impl Loading {
         painter.rect_filled(filled, 3.0, Color32::from_gray(220));
         y += 6.0 + 10.0;
         let line = FontId::proportional(14.0);
-        painter.text(pos2(left, y), Align2::LEFT_TOP, self.step.label(), line, Color32::from_gray(150));
+        painter.text(pos2(left, y), Align2::LEFT_TOP, self.step.label(), line.clone(), Color32::from_gray(150));
+        if let Some(note) = self.note {
+            let amber = Color32::from_rgb(230, 180, 90);
+            painter.text(pos2(screen.center().x, y + 24.0), Align2::CENTER_TOP, note, line, amber);
+        }
     }
 }
 

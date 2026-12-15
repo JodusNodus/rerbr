@@ -14,7 +14,9 @@
 //!
 //! The pure parts are here; [`layout`] runs them on game memory in load order.
 
+pub mod blocks;
 pub mod layout;
+pub mod material;
 pub mod store;
 pub mod typed;
 

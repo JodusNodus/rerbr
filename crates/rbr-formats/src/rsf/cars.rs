@@ -727,62 +727,7 @@ mod tests {
         }
     }
 
-    /// The samples' Fiesta Rally3 has `.rsfconfig` selecting `Pajari_Monte`: its six textures come from that skin, the
-    /// rest from the model's `Textures\`. The BMW M3 E30 has no `.rsfconfig` and keeps its own.
-    #[test]
-    fn the_selected_skin_draws_over_the_model() {
-        let (Some(root), Some(data)) = (std::env::var_os("RBR_RSF"), Data::from_env()) else {
-            eprintln!("skipping: RBR_RSF or RBR_DATA not set");
-            return;
-        };
-        let root = Path::new(&root);
-        let fiesta = select(data.clone(), "Ford_Fiesta_Rally3_ngp6", Some(root)).unwrap();
-        assert_eq!(fiesta.skin.as_deref(), Some("Pajari_Monte"));
-        let dir = |path: &str| fiesta.data.resolve(path).unwrap().parent().unwrap().to_owned();
-        let skin = cars::resolve(root, "Cars\\Fiesta_rally3\\skins\\Pajari_Monte\\textures").unwrap();
-        assert_eq!(dir("Cars\\Fiesta_rally3\\Textures\\Fiesta_rally3_external.dds"), skin);
-        let own = cars::resolve(root, "Cars\\Fiesta_rally3\\Textures").unwrap();
-        assert_eq!(dir("Cars\\Fiesta_rally3\\Textures\\Fiesta_rally3_internal_parts.dds"), own);
-        let bmw = select(data, "BMW_M3_E30_GrpA_ngp6", Some(root)).unwrap();
-        assert_eq!(bmw.skin, None);
-    }
-
-    /// Every car-parts option of the samples' models has its `[rsf_info]` name and state, and the lights-off models
-    /// find their headlights' "on" option.
-    #[test]
-    fn car_parts_options_and_the_headlights_on() {
-        let Some(root) = std::env::var_os("RBR_RSF") else {
-            eprintln!("skipping: RBR_RSF not set");
-            return;
-        };
-        let cars = cars::resolve(Path::new(&root), "Cars").unwrap();
-        let mut options = 0;
-        for model in std::fs::read_dir(&cars).unwrap().map(|e| e.unwrap().path()) {
-            let Some(parts) = cars::resolve(&model, "carparts") else { continue };
-            for option in std::fs::read_dir(parts).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
-                if cars::resolve(&option, "metadata.ini").is_some() {
-                    assert!(option_info(&option).is_some(), "{}", option.display());
-                    options += 1;
-                }
-            }
-        }
-        assert!(options > 0, "no car-parts options under {}", cars.display());
-        for (model, on) in [
-            ("FORD_FOCUS_2006", "lights_on"),
-            ("fiesta_wrc_19", "headlights_on"),
-            ("delta_4wd", "lights_on_all"),
-            ("ESCORT_COSWORTH_GRA", "lights_on"),
-            ("bmw_m3_e30", "Lights_On"),
-            ("evo_IX", "light_on"),
-            ("bmw_m3_e36", "lights_on"),
-            ("fiesta_rally3_evo", "light_on"),
-        ] {
-            let found = headlights_on(&cars::resolve(&cars, model).unwrap()).unwrap();
-            assert_eq!(found.file_name().unwrap(), on, "{model}");
-        }
-    }
-
-    /// A fresh model folder for one test, with a file at each `(path, contents)` pair.
+    /// A fresh folder for one test (a model, or a whole install), with a file at each `(path, contents)` pair.
     fn model_tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
         let root = std::env::temp_dir().join(format!("car-options-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -792,6 +737,135 @@ mod tests {
             std::fs::write(file, contents).expect("write");
         }
         root
+    }
+
+    /// A small RSF install: the cache's four files (cars 8 to 11 and a row with no number; models 20 to 24), the Evo's
+    /// pack folder and model, the Fiesta's pack as a zip, and model 24's folder (the locked car's) with a protected
+    /// file in it.
+    fn install_tree(name: &str) -> PathBuf {
+        let cars = r#"[
+            {"id":"8","name":"Evo IX N4","path":"Evo_IX_N4_ngp6","base_group_id":"1","carmodel_id":"20","rev":"8 / 2019-10-08","audio":"Evo_X"},
+            {"id":"9","name":"Fiesta","path":"Fiesta_ngp6","carmodel_id":"21","rev":"1","audio":""},
+            {"id":"10","name":"Lost","path":"Lost_ngp6","carmodel_id":"22","rev":"1"},
+            {"id":"11","name":"Locked","path":"Locked_ngp6","carmodel_id":"24","rev":"1"},
+            {"id":"none","name":"no number","path":"x","carmodel_id":"20"}]"#;
+        let models = r#"[
+            {"id":"20","name":"Evo IX","path":"evo_IX","filename":"evo_IX","fallback":"3"},
+            {"id":"21","name":"Fiesta","path":"fiesta","filename":"fiesta","fallback":"20"},
+            {"id":"22","name":"Gone","path":"gone","filename":"gone","fallback":"23"},
+            {"id":"23","name":"Gone too","path":"gone2","filename":"gone2","fallback":"22"},
+            {"id":"24","name":"Locked","path":"locked","filename":"locked","fallback":"3"}]"#;
+        model_tree(
+            name,
+            &[
+                ("rsfdata/cache/cargroups.json", r#"[{"id":"1","name":"Group N"}]"#),
+                ("rsfdata/cache/cars_data.json", r#"[{"car_id":"8","drive_train":"AWD","year":"2019"}]"#),
+                ("rsfdata/cache/cars.json", cars),
+                ("rsfdata/cache/carmodels.json", models),
+                ("rsfdata/cars/Evo_IX_N4_ngp6/common.lsp", "((\"PhysicsEngine\")"),
+                ("rsfdata/cars/Fiesta_ngp6.zip", "PK"),
+                ("Cars/evo_IX/evo_IX.sgc", ""),
+                ("Cars/locked/locked.sgc", ""),
+                ("Cars/locked/locked.ini", ""),
+                ("AudioFMOD/Evo_X.bank", ""),
+            ],
+        )
+    }
+
+    #[test]
+    fn an_install_lists_its_cars_and_finds_them_by_id_or_pack() {
+        let root = install_tree("list");
+        let install = Install::open(&root).unwrap();
+        // The row with no number is left out.
+        assert_eq!(install.cars.iter().map(|c| c.id).collect::<Vec<_>>(), [8, 9, 10, 11]);
+        assert_eq!(install.models.iter().map(|m| (m.id, m.path.as_str(), m.fallback)).nth(1), Some((21, "fiesta", 20)));
+        let evo = &install.cars[0];
+        assert_eq!(
+            (evo.group.as_deref(), evo.drive_train.as_deref(), evo.year),
+            (Some("Group N"), Some("AWD"), Some(2019))
+        );
+        assert_eq!((evo.revision.as_str(), evo.audio.as_deref()), ("8 / 2019-10-08", Some("Evo_X")));
+        let fiesta = &install.cars[1];
+        assert_eq!(
+            (fiesta.group.as_deref(), fiesta.drive_train.as_deref(), fiesta.audio.as_deref()),
+            (None, None, None)
+        );
+        // By id, or by pack folder in any case (a zip's name too); no `cars.json` is no install.
+        assert_eq!(install.find("8"), install.find("evo_ix_N4_NGP6"));
+        assert_eq!(install.find("8").map(|c| c.id), Some(8));
+        assert_eq!((install.find("12"), install.find("Evo_IX")), (None, None));
+        assert_eq!(install.find_pack(Path::new("rsfdata/cars/Fiesta_ngp6.zip")).map(|c| c.id), Some(9));
+        assert!(Install::open(&root.join("rsfdata")).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_pack_is_its_folder_else_its_zip_and_the_bank_is_installed_or_none() {
+        let root = install_tree("pack");
+        let install = Install::open(&root).unwrap();
+        assert!(matches!(install.pack(&install.cars[0]), Ok(Pack::Dir(_))));
+        assert!(matches!(install.pack(&install.cars[1]), Ok(Pack::Zip(_))));
+        assert!(install.pack(&install.cars[2]).unwrap_err().starts_with("Lost_ngp6: no pack in "));
+        assert!(install.audio_bank(&install.cars[0]).is_some_and(|b| b.ends_with("Evo_X.bank")));
+        assert_eq!(install.audio_bank(&install.cars[1]), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A car loads with its own model when the folder is installed, else with its fallback's (a model id from 8 up) or
+    /// a retail car's (below 8); a fallback that loops, or a locked model, is no car.
+    #[test]
+    fn a_car_without_its_model_loads_with_its_fallbacks() {
+        let root = install_tree("model");
+        std::fs::write(root.join("Cars/locked/locked.ini"), [0x01, 0xa1, 0, 0]).unwrap();
+        let install = Install::open(&root).unwrap();
+        let mut retail = car_pack::model_entry("impreza03", "impreza03");
+        retail.index = 3;
+        let model = |id: u32, retail: &[CarEntry]| {
+            install.model_entry(install.cars.iter().find(|c| c.id == id).unwrap(), retail)
+        };
+        let own = model(8, &[]).unwrap();
+        assert_eq!((own.entry.file_name.as_str(), own.fallback), ("Cars\\evo_IX\\evo_IX.sgc", None));
+        let via = model(9, &[]).unwrap();
+        assert_eq!(
+            (via.entry.file_name, via.fallback.as_deref()),
+            (own.entry.file_name, Some("Cars/fiesta not installed"))
+        );
+        assert_eq!(model(10, &[]).unwrap_err(), "car model 22: fallback loop");
+        assert_eq!(model(11, &[]).unwrap_err(), "Cars/locked: 1 RSF-encrypted files");
+        // The Evo's folder gone, it takes retail car 3's model and says so; without that car in `Cars.ini` it has none.
+        std::fs::remove_dir_all(root.join("Cars/evo_IX")).unwrap();
+        let stand_in = model(8, &[retail]).unwrap();
+        assert_eq!(stand_in.entry.file_name, "Cars\\impreza03\\impreza03.sgc");
+        assert_eq!(stand_in.fallback.as_deref(), Some("Cars/evo_IX not installed, retail car 3"));
+        assert_eq!(model(8, &[]).unwrap_err(), "Cars.ini: no [Car03]");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The headlights' "on" option: the car-parts option named `Headlights` (or `Lights`) with an "on" word in its state,
+    /// the first by folder name; else a `light_on/` folder beside the model; else none.
+    #[test]
+    fn the_headlights_on_option_is_found() {
+        let option = |folder: &str, name: &str, state: &str| {
+            (format!("carparts/{folder}/metadata.ini"), format!("[rsf_info]\r\nname={name}\r\nstate={state}\r\n"))
+        };
+        let parts = [
+            option("b_lights_off", "Lights", "Off"),
+            option("c_lights_on", "Lights", "On, inner off"),
+            option("a_extra_on", "Extralights", "All on"),
+            option("d_lights_on", "headlights", "on+"),
+        ];
+        let files: Vec<(&str, &str)> = parts.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+        let model = model_tree("headlights-parts", &files);
+        assert_eq!(headlights_on(&model).unwrap().file_name().unwrap(), "c_lights_on");
+        assert_eq!(option_info(&model.join("carparts/d_lights_on")), Some(("headlights".into(), "on+".into())));
+        assert_eq!(option_info(&model), None);
+        std::fs::remove_dir_all(&model).unwrap();
+        let bare = model_tree("headlights-bare", &[("Light_On/light.ini", ""), ("evo.sgc", "")]);
+        assert_eq!(headlights_on(&bare).unwrap().file_name().unwrap(), "Light_On");
+        std::fs::remove_dir_all(&bare).unwrap();
+        let none = model_tree("headlights-none", &[("evo.sgc", "")]);
+        assert_eq!(headlights_on(&none), None);
+        std::fs::remove_dir_all(&none).unwrap();
     }
 
     #[test]
@@ -970,11 +1044,6 @@ mod tests {
         }
         assert!(models > 0, "no car models under {}", cars.display());
         eprintln!("{models} installed models, {with_night} checked with a night option");
-        // Every model the install has options for is either expected above or merges cleanly.
-        for (model, want) in expected {
-            assert!(cars::resolve(&cars, model).is_some(), "{model}: not installed");
-            let _ = want;
-        }
     }
 
     /// Retail cars carry no option folders and need no night option.

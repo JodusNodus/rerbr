@@ -1,0 +1,8 @@
+[package]
+name = "rerbr-car-contract"
+version = "0.1.0"
+edition = "2021"
+description = "The world-car contract (ours): the plain values a car and the world exchange, SI, ISO 8855"
+license = "GPL-3.0-or-later"
+
+[dependencies]

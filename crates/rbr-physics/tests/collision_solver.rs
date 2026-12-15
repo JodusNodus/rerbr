@@ -4,7 +4,7 @@ mod common;
 
 use common::shared_mem;
 use rbr_physics::collision::contact_solver::{self, Correction, SolverContact};
-use rbr_physics::collision::layout::solver_hosts::SolverHost;
+use rbr_physics::collision::layout::solver_hosts::{SolverHost, WakeHost};
 use rbr_physics::collision::layout::{self, Vec4};
 use rbr_physics::fpu::Precision;
 use rbr_physics::math::vec::Vec3;
@@ -41,17 +41,6 @@ impl SolverHost for Log {
         self.masses.iter().find(|m| m.0 == body).unwrap().1
     }
 
-    fn body_test(&mut self, target: u32, body: u32) -> u32 {
-        let slot = target - VTABLE;
-        self.calls.push(Call::Test(body, slot));
-        self.tests.iter().find(|t| t.0 == body && t.1 == slot).map_or(0, |t| t.2)
-    }
-
-    fn body_wake(&mut self, target: u32, body: u32) {
-        assert_eq!(target, VTABLE + 0x90);
-        self.calls.push(Call::Wake(body));
-    }
-
     fn contact_rows(&mut self, solver: u32, body: u32, event: u32, side: u32) {
         assert_eq!(solver, SOLVER);
         self.calls.push(Call::Rows(body, event, side));
@@ -64,6 +53,28 @@ impl SolverHost for Log {
     fn solve_event(&mut self, solver: u32, event: u32) {
         assert_eq!(solver, SOLVER);
         self.calls.push(Call::Solve(event));
+    }
+}
+
+impl Log {
+    fn test(&mut self, body: u32, slot: u32) -> u32 {
+        self.calls.push(Call::Test(body, slot));
+        self.tests.iter().find(|t| t.0 == body && t.1 == slot).map_or(0, |t| t.2)
+    }
+}
+
+impl WakeHost for Log {
+    fn takes_part(&mut self, body: u32) -> u32 {
+        self.test(body, 0x80)
+    }
+
+    fn end_step(&mut self, body: u32) -> u32 {
+        self.test(body, 0x8c)
+    }
+
+    fn wake(&mut self, target: u32, body: u32) {
+        assert_eq!(target, VTABLE + 0x90);
+        self.calls.push(Call::Wake(body));
     }
 }
 

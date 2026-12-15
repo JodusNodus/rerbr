@@ -27,6 +27,7 @@ Parsers: `crates/rbr-formats/src/`; retail tests: `crates/rbr-formats/tests/` (`
 | menu sprites | `PC_Generic_<w>.bnk` | `bnk` | unit `retail_banks_parse` | yes |
 | sound | `audio.dat` inis, `.eng` | `audio`, `eng` | `audio.rs` | yes |
 | FMOD bank | community `.bank` | `fmod` | unit `every_rsf_bank_reads` | partial |
+| FMOD assignment | `AudioFMOD/AudioFMOD.ini` | `fmod_ini` | unit tests | `[CarNN]` only |
 | saves | `SavedGames/*` | `saves` | golden files (`RBR_SAVES`) | season partly raw |
 | ghosts | `.gho`, `.ghc` | `ghost` | `ghost.rs` | yes |
 | animated replay | `.arp` | `arp` | `arp.rs` | yes |
@@ -226,7 +227,7 @@ float; `(22,0)` empty IK) and 20/0 ranges. Two `.sgs` carry trailing bytes (`Sgs
 
 `.lsp` is Lisp-like text, `(("Name" key value ("Child" ...)))`. The exe tokenizer (0x52ec80) cuts one level: an atom
 runs to whitespace (a `)` stuck to it is part of it), a string to its closing `"`, a group to its closing `)`, each end
-byte made NUL; a `)` between tokens ends the level (`ntweak::tokens`). It knows no comments; the
+byte made NUL; a `)` between tokens ends the level. It knows no comments; the
 apply walk (`CBase::Parse` 0x52f0c0) skips unknown atoms, so stripping `;` comments is equivalent. A buffer not
 starting `((` is XOR-decoded (key 0x7d12c8). Car load order: `physics.lsp`, `common.lsp`, `<surface>.lsp`,
 `r_<surface>.lsp`, `<brand>/tyres.lsp`, `setups/d_<surface>.lsp`; later files override per key. Values are stored
@@ -254,6 +255,8 @@ tables. Files with two waves per part do not load in 1.02.
 
 FMOD Studio banks (`AudioFMOD/<audio>.bank` + `.strings.bank`): RIFF `FEV ` objects and FSB5 sound banks
 (Vorbis setup headers in `crates/rbr-sound/data/fsb-vorbis/`); layout in `fmod.rs`.
+Assetto Corsa's car banks (`sfx/<car>.bank`, FMT version 0x46 against RSF's 0x77) are read too, named from their
+`GUIDs.txt` in place of a strings bank (`fmod::guids`); `notes/sound.md` "Assetto Corsa banks".
 
 ## Saves and times
 

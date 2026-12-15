@@ -1,0 +1,302 @@
+//! Building the car from a spec's core (the entry in [`crate`] has already dropped the spec's simulator
+//! simulator-specific data). Everything here reads the core only; a value the core lacks takes its documented default in
+//! [`crate::defaults`], never a per-car figure. The spec is resolved (variant, then setup) before this reads it.
+
+use crate::aero::Aero;
+use crate::car::Car;
+use crate::defaults;
+use crate::driveline::Driveline;
+use crate::kinematics::{BeamPoints, Kinematics, SteerAxis, StrutPoints};
+use crate::suspension::Corner;
+use crate::BuildOptions;
+use glam::{DQuat, DVec3, Vec3};
+use rbr_car_spec::car::Car as SpecCar;
+
+fn plain(v: Option<f64>, default: f32) -> f32 {
+    v.map(|x| x as f32).unwrap_or(default)
+}
+
+/// `loose`: the variant is built for a loose surface (gravel, snow), which picks the surface's fallbacks at the
+/// wheel where the core states no spring or anti-roll bar ([`defaults::SPRING_RATE`]).
+pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<Car, String> {
+    let BuildOptions { tyres, engine, .. } = options;
+    let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
+    let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
+    let cg = spec.cg.ok_or("cg: the core gives none")?;
+    let radius_any = spec.tyre_radius.filter(|r| *r > 0.0);
+    let driveline = Driveline::build(spec)?;
+
+    // Some packs state a signed rack ratio (the rack's own direction in the car frame); the travel's
+    // magnitude is what the road wheels take.
+    let rack_full = spec
+        .steering
+        .rack_travel_at_full_lock()
+        .filter(|r| *r != 0.0)
+        .ok_or("steering: the core gives no rack travel at full lock")? as f32;
+    let rack_full = rack_full.abs();
+    let rack_per_turn = spec.steering.rack_travel_per_turn.map(|v| v.abs() as f32).unwrap_or(0.0);
+    // The straight table's steering arm: the rack's travel at full lock over the core's road-wheel lock, so full rack
+    // gives that lock; the documented constant where the core states none. A strut table's linkage gives its own
+    // lock, and the stated one is only a check there.
+    let steering_arm = spec
+        .steering
+        .road_wheel_lock_rad
+        .filter(|l| l.is_finite() && *l > 0.05 && *l < 1.2)
+        .map(|l| rack_full / l as f32)
+        .unwrap_or(defaults::STEERING_ARM);
+
+    let mut corners = Vec::with_capacity(4);
+    for i in 0..4 {
+        let pose = spec.suspension[i]
+            .at_init
+            .as_ref()
+            .ok_or_else(|| format!("suspension[{i}].at_init: the core gives no rest pose"))?;
+        let front = i < 2;
+        // The fitted wheel's outer (unloaded) radius: the per-axle size where the core states it, else the
+        // car's stated radius. Deflection under load is the tyre model's (its loaded radius places the hub).
+        let radius =
+            spec.tyres[i / 2].radius.or(radius_any).filter(|r| *r > 0.0).ok_or("tyre_radius: the core gives none")?
+                as f32;
+        let width = spec.tyres[i / 2]
+            .tread_width
+            .or(spec.tyres[i / 2].width)
+            .filter(|w| *w > 0.0)
+            .map(|w| w as f32)
+            .unwrap_or(defaults::TYRE_WIDTH);
+        let corner = &spec.corners[i];
+        // The strut terms as the core states them (tarmac): lengths along the strut from its foot, with the
+        // documented fallbacks only where the core gives none. The rest length is the stops' blend the init
+        // pose sits at (0.67 droop + 0.33 bump) plus the platform height; a fallback free length sits there,
+        // just free at init.
+        // The strut lengths relative to the rest length, differed in f64 from the core's own figures: the
+        // corner works in those small differences (see `suspension::Corner`).
+        let len64 = |v: Option<f64>, fallback: f64| v.unwrap_or(fallback);
+        let platform_height = spec.suspension[i].platform_height.unwrap_or(0.0);
+        let bump_len = len64(corner.bump_stop_length, f64::from(defaults::FALLBACK_BUMP_STOP_LENGTH));
+        let droop_len = len64(corner.droop_stop_length, f64::from(defaults::FALLBACK_DROOP_STOP_LENGTH));
+        let strut_length_rest = platform_height + 0.67 * droop_len + 0.33 * bump_len;
+        let spring_zero_rel_rest =
+            (len64(corner.spring_free_strut_length, strut_length_rest) - strut_length_rest) as f32;
+        let bump_stop_rel_rest = (bump_len - strut_length_rest) as f32;
+        let droop_stop_rel_rest = (droop_len - strut_length_rest) as f32;
+        let helper_span = plain(corner.helper_spring_span, 0.0);
+        let helper_rate = plain(corner.helper_spring_rate, 0.0);
+        // The bump stop's effective figures, per corner as the core states them.
+        let bump_stop_rate = plain(corner.bump_stop_rate, defaults::FALLBACK_BUMP_STOP_RATE);
+        let bump_stop_damping = plain(corner.bump_stop_damping, 0.0);
+        let bump_stop_damping_rebound = plain(corner.bump_stop_damping_rebound, bump_stop_damping);
+        let motion_ratio = spec.suspension[i]
+            .motion_ratio_at_init
+            .filter(|r| *r > 0.2 && *r < 3.0)
+            .map(|r| r as f32)
+            .unwrap_or(defaults::FALLBACK_MOTION_RATIO);
+        let unsprung = corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS);
+        let brake_max_torque = spec.brakes.max_torque(i).map(|t| t as f32).or_else(|| {
+            // A source that states only the total: split it by the front share.
+            let total = spec.brakes.total_torque?;
+            let front_share = spec.brakes.front_share.unwrap_or(0.65);
+            let axle = if front { total * front_share } else { total * (1.0 - front_share) };
+            Some((axle / 2.0) as f32)
+        });
+        let brake_max_torque = brake_max_torque.ok_or("brakes: no per-wheel torque in the core")?;
+        // The wheel centre at init: the hub point the pose states, moved along the spin axis by the wheel's offset.
+        let spin = DVec3::from_array(pose.spin_axis).normalize();
+        let hub_offset = spec.tyres[i / 2].hub_offset.unwrap_or(0.0);
+        let centre = DVec3::from_array(pose.hub) + spin * hub_offset;
+        let q_range = (-(droop_stop_rel_rest + 0.02), -(bump_stop_rel_rest - 0.05));
+        // The strut's linkage, its travel counted in the element's metres: the core states the element's ratio
+        // to the wheel (`motion_ratio_at_init`), which for an NGP pack is the linkage's own (the centre's rise per
+        // metre of strut travel, within the derivation's 10 mm difference) and for AC's rates at the wheel is 1.
+        let stated = spec.suspension[i].motion_ratio_at_init.filter(|r| *r > 0.2 && *r < 3.0);
+        // The axle's static toe (per wheel, toe-in positive) on the spin axis, over the toe the pose already has: for
+        // the tables with no strut hardpoints (twist-beam and straight); a strut's linkage closes on its own pose.
+        let toe_in = spec.axles[i / 2].static_toe_deg.map_or(0.0, |t| t.to_radians() - pose.toe);
+        let spin_toed =
+            if toe_in == 0.0 { spin } else { DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin };
+        let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
+            let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
+            let Some(ratio) = stated else { return Some(kin) };
+            let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+            let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+            Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
+        });
+        let kin = beam
+            .or_else(|| {
+                strut_points(spec, i, centre, spin).and_then(|p| {
+                    let kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                    let Some(ratio) = stated else { return Some(kin) };
+                    let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+                    let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+                    Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+                })
+            })
+            .unwrap_or_else(|| {
+                Kinematics::straight(
+                    centre.as_vec3(),
+                    spin_toed.as_vec3(),
+                    motion_ratio,
+                    q_range,
+                    rack_full,
+                    steering_arm,
+                    front,
+                    steer_axis(spec),
+                )
+            });
+        // The core's rates are along the element; a fallback is stated at the wheel, so it takes the element's rate
+        // that gives it there: `wheel × MR²`, MR the wheel's rise per metre of element travel at init.
+        let mr = kin.at(0.0, 0.0).j.z;
+        let at_wheel = |v: Option<f64>, wheel: f32| v.map(|x| x as f32).unwrap_or(wheel * mr * mr);
+        let spring_rate =
+            at_wheel(corner.spring_rate, if loose { defaults::SPRING_RATE } else { defaults::SPRING_RATE_TARMAC });
+        corners.push(Corner {
+            kin,
+            side: if i % 2 == 0 { 1.0 } else { -1.0 },
+            front,
+            spring_rate,
+            bump_damping: at_wheel(corner.bump_damping, defaults::BUMP_DAMPING),
+            rebound_damping: at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING),
+            fast_bump_damping: plain(corner.fast_bump_damping, 0.0),
+            fast_bump_threshold: plain(corner.fast_bump_threshold, f32::INFINITY),
+            spring_zero_rel_rest,
+            helper_span,
+            helper_rate,
+            bump_stop_rel_rest,
+            droop_stop_rel_rest,
+            bump_stop_rate,
+            bump_stop_damping,
+            bump_stop_damping_rebound,
+            strut_length_rest: strut_length_rest as f32,
+            unsprung_mass: unsprung,
+            radius,
+            width,
+            brake_max_torque,
+            wheel_inertia: spec.tyres[i / 2]
+                .spin_inertia
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map(|v| v as f32)
+                .unwrap_or_else(|| defaults::wheel_spin_inertia(radius))
+                .max(0.05),
+        });
+    }
+    let corners: [Corner; 4] = corners.try_into().expect("four corners built");
+
+    // The handbrake's rear-axle torque: the core's where it states one, else (guess) the rear service
+    // brakes' total at full pedal.
+    let handbrake_rear = spec
+        .brakes
+        .handbrake_torque
+        .map(|t| t as f32)
+        .unwrap_or(corners[2].brake_max_torque + corners[3].brake_max_torque);
+
+    // The anti-roll bars: the core's rate per axle (N per metre of element-travel difference along the strut).
+    // Where the core states none, the surface's roll stiffness as a rate at the wheel pair, `K_φ / t²` over the
+    // axle's track at init, through the sides' mean motion ratio to the element (`× MR²`, as the corners').
+    let roll_stiffness =
+        if loose { defaults::ANTI_ROLL_STIFFNESS_GRAVEL } else { defaults::ANTI_ROLL_STIFFNESS_TARMAC };
+    let anti_roll_bars: [f32; 2] = std::array::from_fn(|a| {
+        // A twist-beam axle's beam adds its torsional stiffness as a bar at the wheels: `K_t / t^2` through the
+        // sides' motion ratio, whatever a separate bar adds.
+        let (l, r) = (corners[2 * a].kin.at(0.0, 0.0), corners[2 * a + 1].kin.at(0.0, 0.0));
+        let track = (l.centre.y - r.centre.y).abs().max(0.5);
+        let mr = 0.5 * (l.j.z + r.j.z);
+        let beam = if corners[2 * a].kin.is_twist_beam() {
+            spec.axle_geometry[a].beam_torsional_stiffness.map_or(0.0, |k| k as f32 / (track * track) * mr * mr)
+        } else {
+            0.0
+        };
+        beam + spec.axles[a].anti_roll_bar.map(|v| v as f32).unwrap_or_else(|| {
+            if beam > 0.0 {
+                return 0.0;
+            }
+            let (l, r) = (corners[2 * a].kin.at(0.0, 0.0), corners[2 * a + 1].kin.at(0.0, 0.0));
+            let track = (l.centre.y - r.centre.y).abs().max(0.5);
+            let mr = 0.5 * (l.j.z + r.j.z);
+            roll_stiffness / (track * track) * mr * mr
+        })
+    });
+
+    // The engine model the run chose, built from the driveline's params (the core's engine data).
+    let engine_model = match rbr_engine::model(&engine, &driveline.engine_params) {
+        Ok(Some(model)) => model,
+        Ok(None) => {
+            return Err(format!(
+                "engine model {}: ngp is NGP's port, not the physical car's model (curve or realistic)",
+                engine
+            ))
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(Car::from_parts(
+        spec.name.clone(),
+        mass,
+        [inertia[0] as f32, inertia[1] as f32, inertia[2] as f32],
+        Vec3::new(cg[0] as f32, cg[1] as f32, cg[2] as f32),
+        corners,
+        anti_roll_bars,
+        driveline,
+        Aero::build(spec),
+        tyres,
+        rack_full,
+        rack_per_turn,
+        handbrake_rear,
+        engine_model,
+    ))
+}
+
+/// Whether corner `i` is a left wheel (`[LF, RF, LR, RR]`).
+fn is_left(i: usize) -> bool {
+    i.is_multiple_of(2)
+}
+
+/// The front axle's published steering-axis figures (caster, kingpin inclination, scrub radius), where the core states
+/// any; the ones it leaves out are zero. For a strut with no hardpoints, whose table is the straight one.
+fn steer_axis(spec: &SpecCar) -> Option<SteerAxis> {
+    let g = &spec.axle_geometry[0];
+    (g.caster.is_some() || g.kingpin_inclination.is_some() || g.scrub_radius.is_some()).then(|| SteerAxis {
+        caster: g.caster.unwrap_or(0.0),
+        kingpin: g.kingpin_inclination.unwrap_or(0.0),
+        scrub: g.scrub_radius.unwrap_or(0.0),
+    })
+}
+
+/// A strut corner's points from the core, where it states them all: the body's (lower arm, the chosen top mount, the
+/// rack end and axis) and the knuckle's at init (`at_init`'s ball joint, slide axis and tie-rod joint), with the wheel
+/// centre and spin axis given. `None` for a corner the core does not describe as a strut that far.
+fn strut_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<StrutPoints> {
+    let s = &spec.suspension[i];
+    if s.kind.is_some_and(|k| k != rbr_car_spec::parts::SuspensionKind::Strut) {
+        return None;
+    }
+    let pose = s.at_init.as_ref()?;
+    let v = |p: [f64; 3]| DVec3::from_array(p);
+    let choice = s.top_mount_choice.map_or(0, |c| c.max(0.0) as usize);
+    Some(StrutPoints {
+        arm_pivot: v(s.lower_arm_pivot?),
+        arm_axis: v(s.lower_arm_axis?),
+        top_mount: v(*s.top_mounts.get(choice)?),
+        rack_end: v(s.rack_end?),
+        rack_axis: v(s.rack_axis.unwrap_or([0.0, 1.0, 0.0])).normalize(),
+        ball_joint: v(pose.lower_ball_joint?),
+        slide_axis: v(pose.strut_slide_axis?),
+        rod_outer: v(pose.tie_rod_outer?),
+        centre,
+        spin_axis: spin,
+    })
+}
+
+/// A twist-beam corner's points from the core: the trailing arm's pivot axis (`lower_arm_pivot`, `lower_arm_axis`) and
+/// the axle's shear-centre line. `None` for a corner the core does not describe as a twist-beam arm that far.
+fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<BeamPoints> {
+    let s = &spec.suspension[i];
+    if s.kind? != rbr_car_spec::parts::SuspensionKind::TwistBeam {
+        return None;
+    }
+    let v = |p: [f64; 3]| DVec3::from_array(p);
+    Some(BeamPoints {
+        arm_pivot: v(s.lower_arm_pivot?),
+        arm_axis: v(s.lower_arm_axis?).normalize(),
+        shear_centre: v(spec.axle_geometry[i / 2].beam_shear_centre?),
+        centre,
+        spin_axis: spin,
+    })
+}

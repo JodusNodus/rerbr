@@ -12,7 +12,7 @@
 //! force, and driving (faster spin) gives a negative longitudinal force. Peaks
 //! and mus below use absolute values.
 
-use rbr_physics::ngp::inclination;
+use rbr_physics::tyre::inclination;
 use rbr_physics::tyre::patch_forces::PatchForces;
 use rbr_physics::tyre::surface::{surface_friction, SurfaceInput};
 use rbr_tyre_lab::ngp::{blend_at, limits_at, patch_input};

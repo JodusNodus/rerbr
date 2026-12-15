@@ -29,7 +29,8 @@ if [[ -f $_dev_file ]]; then
 fi
 
 # The harness's folders, each overridable: the original games it runs under Wine, their prefixes, the plugin
-# toolchain and the runs' output.
+# toolchain and the runs' output. RBR_CAR_PACKS (from dev.env, no default) lists folders holding NGP pack
+# folders/zips (`:`-separated) for rbr-ngp-car's tests and ngp-car-spec-drive-check.sh; unset skips them.
 export RBR_DEV=${RBR_DEV:-$HOME/rerbr-dev}
 export RBR_GAME=${RBR_GAME:-$RBR_DEV/game}                  # vanilla 1.02 install (slots: -s<N>, record.sh: -rec)
 export RBR_PREFIX=${RBR_PREFIX:-$RBR_DEV/prefix}            # its Wine prefix (the same suffixes)

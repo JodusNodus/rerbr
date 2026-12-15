@@ -5,18 +5,21 @@ use glam::Vec3;
 use rbr_formats::cars;
 use rbr_formats::data::Data;
 use rbr_recording::pose::CarPose;
+pub use rbr_sound::context::{Controls, Damage, Group, Role};
 pub use rbr_sound::custom_codriver::Choice;
 use rbr_sound::custom_codriver::CustomCoDriver;
 pub use rbr_sound::data::Wave;
 pub use rbr_sound::mixer::Volumes;
-pub use rbr_sound::{Events, Player, Scene, Sky};
+pub use rbr_sound::{Context, Events, Player, Scene, Sky};
 
 use crate::camera::Lens;
 use crate::characters::scripted::Event;
 use crate::glass::{self, model::Kind as Lying};
+use crate::hud::model::{CarStatus, BODYWORK};
 use crate::hud::school::{self, State as SchoolState};
 use crate::particles::wheel_spray::{self, ground::Kind};
 use crate::particles::Particles;
+use crate::playback::Sample;
 use crate::roadside::Roadside;
 
 /// The `Cars/Cars.ini` index of the car in folder `name` (`COROLLA`), or `None`.
@@ -59,12 +62,13 @@ pub fn start(
     }
 }
 
-/// Plays the community car's FMOD bank at `path` (`rbr_sound::fmod`) instead of its slot's 1.02 engine, turbo and
-/// transmission sounds; without it (the reason on stderr) those stay.
-pub fn use_fmod(player: &mut Player, path: &std::path::Path) {
+/// Plays the community car's FMOD bank at `path` (`rbr_sound::fmod`) at the player's `volumes` (`AudioFMOD.ini`)
+/// instead of its slot's 1.02 engine, turbo and transmission sounds; without it (the reason on stderr) those stay.
+pub fn use_fmod(player: &mut Player, path: &std::path::Path, volumes: rbr_formats::fmod_ini::Volumes) {
     match rbr_sound::fmod::FmodCar::load(path) {
-        Ok(car) => {
+        Ok(mut car) => {
             eprintln!("viewer: sound: {} ({} recordings)", path.display(), car.waves.len());
+            car.set_volumes(volumes);
             player.use_fmod(car);
         }
         Err(e) => eprintln!("viewer: sound: no FMOD bank: {e}"),
@@ -109,24 +113,44 @@ pub fn scene(lens: &Lens, car: &CarPose, inside: bool, replay: bool, roadside: O
     }
 }
 
+/// The frame's context for the sound (`rbr_sound::Context`, ours), everything it hears besides the steps' records,
+/// read from what the frame shows and never written: the water under the wheels ([`water`]), the
+/// windscreen ([`glass`]), the verge ([`verge`]) and the woods about the car ([`Roadside::woods`]), the drive's
+/// `sample` for the brake and handbrake controls, the HUD's car `status` for the damage, and the stage's `people`.
+/// Each part is left at its default without its source, which plays as 1.02 does.
+pub fn context(
+    particles: Option<&Particles>,
+    glass: Option<&glass::Drawn>,
+    roadside: Option<&Roadside>,
+    sample: Option<&Sample>,
+    status: Option<CarStatus>,
+    people: &std::sync::Arc<[Group]>,
+) -> Context {
+    Context {
+        water: particles.map(water),
+        glass: glass.map(self::glass),
+        verge: sample.and_then(|s| verge(particles, roadside, &s.car)),
+        controls: sample.map_or_else(Controls::default, |s| Controls { brake: s.control[1], handbrake: s.control[2] }),
+        damage: status.map(|s| Damage { body: f32::from(s.systems[BODYWORK]) / 4.0, tyres: s.tyres }),
+        woods: roadside.zip(sample).map_or(0.0, |(r, s)| r.woods(Vec3::from(s.car.position).truncate())),
+        people: people.clone(),
+    }
+}
+
 /// Each wheel's water for the sound (`rbr_sound::tyre::Water`, ours) from the particles' last frame: the puddle depth
-/// the spray's plume takes ([`wheel_spray::puddle`]), whether it is wet tarmac's film, the ground's wetness and whether
-/// it is loose.
+/// the spray's plume takes ([`wheel_spray::puddle`]), the ground's wetness and whether it is loose.
 pub fn water(particles: &Particles) -> [rbr_sound::tyre::Water; 4] {
     particles.wheel_water().map(|w| rbr_sound::tyre::Water {
         puddle: wheel_spray::puddle(w.standing),
         wet: w.ground.wet,
         loose: matches!(w.ground.kind, Kind::Gravel | Kind::Dirt | Kind::Grass),
-        film: w.film,
     })
 }
 
 /// The windscreen for the sound (`rbr_sound::effects::Glass`, ours) from the glass's last frame: whether the blades
 /// are off the park, the strokes begun and the last one's way, the water under their sweep (the film's mean over the
-/// cells they sweep plus the share of the sweep the water, snow and trails cover; the whole glass without blades), and
-/// the splats since the last call.
-pub fn glass(drawn: &mut glass::Drawn) -> rbr_sound::effects::Glass {
-    let splats = drawn.take_splats();
+/// cells they sweep plus the share of the sweep the water, snow and trails cover; the whole glass without blades).
+pub fn glass(drawn: &glass::Drawn) -> rbr_sound::effects::Glass {
     let g = drawn.glass();
     let swept = |at: glam::Vec2| g.wipers.is_empty() || g.wipers.iter().any(|w| w.swept(at, 0.0, w.sweep, 0.0));
     let (film, cells) = (g.film.iter().enumerate())
@@ -140,7 +164,7 @@ pub fn glass(drawn: &mut glass::Drawn) -> rbr_sound::effects::Glass {
         .sum();
     let wet = if cells > 0 { film / cells as f32 + covered / area } else { 0.0 };
     let last = g.strokes[0];
-    rbr_sound::effects::Glass { moving: g.phase > 0.0, strokes: g.stroke_count, out: last.to > last.from, wet, splats }
+    rbr_sound::effects::Glass { moving: g.phase > 0.0, strokes: g.stroke_count, out: last.to > last.from, wet }
 }
 
 /// The car at the verge for the sound (`rbr_sound::verge::Verge`, ours): each wheel's share in bushes from the

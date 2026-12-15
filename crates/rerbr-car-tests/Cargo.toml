@@ -1,0 +1,13 @@
+[package]
+name = "rerbr-car-tests"
+version = "0.1.0"
+edition = "2021"
+description = "The closeness tests (ours): pad manoeuvres and metrics over the world-car contract, the noise floor and the report"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rerbr-car-contract = { path = "../rerbr-car-contract" }
+
+[lib]
+name = "rerbr_car_tests"
+path = "src/lib.rs"

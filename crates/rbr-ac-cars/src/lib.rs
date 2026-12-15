@@ -1,0 +1,12 @@
+//! Assetto Corsa cars as NGP physics packs (experimental, proof of concept). `source` reads a car's `data` (an
+//! unpacked folder, or the `data.acd` in memory, never written anywhere), `text` the files' syntax, `car` the typed
+//! values the conversion uses. Source files are read in place from the player's install and never copied.
+pub mod acd;
+pub mod add;
+pub mod car;
+pub mod material;
+pub mod model;
+pub mod protection;
+pub mod source;
+pub mod spec;
+pub mod text;

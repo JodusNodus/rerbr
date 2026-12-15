@@ -19,8 +19,8 @@ pub struct Node {
     pub depth: u32,
 }
 
-/// The walkers. Each name gives the hooks it calls and the depth relation it handles (`layout::walker_address` gives
-/// the original's function).
+/// The walkers. Each name gives the hooks it calls and the depth relation it handles (`ports.csv` lists
+/// the original's functions, 0x51a9d0-0x51b410).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Walker {
     /// hooks One and Two, no depth test.
@@ -248,6 +248,4 @@ pub trait FactoryTable {
     fn find(&mut self, name: u32) -> Option<u32>;
     /// Advances the token cursor at `cursor` if it is set.
     fn advance(&mut self, cursor: u32);
-    /// Appends `index` to the list of the walker `owner`.
-    fn append_index(&mut self, owner: u32, index: u32);
 }

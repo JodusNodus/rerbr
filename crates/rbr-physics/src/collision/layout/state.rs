@@ -38,5 +38,16 @@ pub fn state_owner(mem: &Mem, state: u32) -> u32 {
 /// `upper` are addresses in game memory that the host reads and writes.
 pub trait StateHost {
     fn owner_transform(&mut self, owner: u32) -> u32;
+    fn owner_grid(&mut self, mem: &Mem, owner: u32) -> u32 {
+        mem.u32(owner + super::BODY_GRID)
+    }
+    /// Writes the empty-bounds sentinels into `lower` and `upper` (a body's state bounds at `+0x80/+0x90`, held in
+    /// `Entities` when active).
+    fn reset_bounds_words(&mut self, mem: &mut Mem, lower: u32, upper: u32, lower_val: u32, upper_val: u32) {
+        for lane in 0..3 {
+            mem.set_u32(lower + lane * 4, lower_val);
+            mem.set_u32(upper + lane * 4, upper_val);
+        }
+    }
     fn sync_grid(&mut self, grid: u32, transform: u32, lower: u32, upper: u32) -> u32;
 }

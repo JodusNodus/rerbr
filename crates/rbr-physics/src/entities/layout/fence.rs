@@ -1,8 +1,17 @@
 //! The fence cloth (`E90Group`'s build, 0x601270-0x606070): the fence posts and spans of a group, the segment, particle,
 //! spring, pin and bend pools.
+//!
+//! What a step keeps of the cloth is only what anything reads back: the group's block base (its built
+//! marker is also the `+0x3c` word on the group), the segment addresses the build carves (the keys the
+//! dummy span/post words hold), and each segment's `+0x5c` flags — [`Fences`], held clone-by-value. The
+//! rest of the build (the block zero-fill, the pool inits, the particle/spring/pin/bend fills, the
+//! segment plane and links) wrote words nothing in the step, the collision queries, the frame record or
+//! presentation reads — the renderer's cloth is its own simulation from the stage data — so the lean
+//! build allocates the block at the same size, in the same call order, and carves the same segment
+//! addresses, and writes none of it. The allocator's later bases are therefore unchanged.
 
-use crate::entities::fence_span;
-use crate::math::vec::Vec3;
+use std::collections::HashMap;
+
 use crate::mem::Mem;
 
 /// The fence types (`0x7d81a0`, 0x2c bytes each): the spring kind (+4), columns (+8), rows (+0xc), height (+0x10), layers
@@ -44,24 +53,69 @@ fn group_block_size(n: u32, cols: u32, rows: u32, layers: u32) -> u32 {
     span_size.wrapping_mul(spans).wrapping_add(post_size)
 }
 
-/// The next segment of the pool with `count` taken from `data`: its address (from the count before the increment) and the
-/// new count.
-fn next_segment(count: u32, data: u32) -> (u32, u32) {
-    (data.wrapping_add(count.wrapping_mul(SEGMENT_SIZE)), count.wrapping_add(1))
+/// The fence cloth a step keeps: per group its block base, per segment (by the address the build carved
+/// for it) its `+0x5c` flags word. Cloned by value with `Typed`, so a snapshot restore rolls the cloth
+/// back with the allocator heap's bookkeeping.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Fences {
+    /// A group's block base, from its build's allocation.
+    pub groups: HashMap<u32, u32>,
+    /// A segment's flags word (`+0x5c`), by segment address.
+    pub flags: HashMap<u32, u32>,
+}
+
+impl Fences {
+    /// Records a group's build allocation.
+    pub fn note_group(&mut self, group: u32, base: u32) {
+        self.groups.insert(group, base);
+    }
+
+    /// Records a carved segment, its flags starting cleared.
+    pub fn note_segment(&mut self, segment: u32) {
+        self.flags.entry(segment).or_insert(0);
+    }
+
+    /// A segment's flags word (0 where the build never carved it).
+    pub fn flags(&self, segment: u32) -> u32 {
+        self.flags.get(&segment).copied().unwrap_or(0)
+    }
+
+    /// Sets flag bits on a segment's flags word, as a hit leaves them.
+    pub fn or_flags(&mut self, segment: u32, bits: u32) {
+        *self.flags.entry(segment).or_insert(0) |= bits;
+    }
 }
 
 /// The group build's calls into the original. Each stack pointer is relative to the build's entry, before the call
 /// instruction.
 pub trait FenceGroupCalls {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32;
-    fn init(&mut self, sp: u32, pool: u32, count: u32, mem: u32) -> u32;
-    fn build_post(&mut self, sp: u32, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
-    fn build_span(&mut self, sp: u32, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32;
+    /// The impl holds the group build's entry frame, which places each call
+    /// but `build_post` (two depths: the first post and the loop's) at the
+    /// original's depth.
+    fn allocate(&mut self, size: u32) -> u32;
+    fn init(&mut self, pool: u32, count: u32, mem: u32) -> u32;
+    /// The first post enters at `frame - 0x30`, the loop's posts at `frame - 0x34`.
+    fn build_first_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
+    fn build_next_post(&mut self, handler: u32, segment: u32, dummies: u32, mem: u32) -> u32;
+    fn build_span(&mut self, handler: u32, span: u32, prev: u32, post: u32, dummy: u32, mem: u32) -> u32;
+    /// Reads a dummy word (`+0x64` next, `+0xb0` group) through the held entity table when present.
+    fn dummy_word(&self, mem: &Mem, at: u32) -> u32 {
+        mem.u32(at)
+    }
+    /// Stores a dummy segment word (`+0x7c` span, `+0x80` post) through the held entity table when present.
+    fn set_dummy_word(&mut self, mem: &mut Mem, at: u32, value: u32) {
+        mem.set_u32(at, value);
+    }
+    /// Records the group's block base in the held cloth.
+    fn note_group(&mut self, _group: u32, _base: u32) {}
+    /// Records a carved segment in the held cloth.
+    fn register_segment(&mut self, _segment: u32) {}
 }
 
-/// `E90Group::Build` (0x601470): allocate and clear its block, initialize the segment pool, then build and link posts and
-/// spans. The fence handler's post and span construction remains in the original exe.
-pub fn build_fence_group(mem: &mut Mem, group: u32, frame: u32, calls: &mut impl FenceGroupCalls) {
+/// `E90Group::Build` (0x601470), lean: allocate and mark the block, then build and link posts and spans —
+/// in the original's call order and at its carved segment addresses, keeping only the words a later
+/// reader reads (the dummy span/post words; the segments' flags start cleared in [`Fences`]).
+pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupCalls) {
     if mem.u32(group + 0x3c) != 0 {
         return;
     }
@@ -71,636 +125,110 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, frame: u32, calls: &mut impl
     let rows = mem.u32(type_at + 0xc);
     let layers = mem.u32(type_at + 0x24);
     let bytes = group_block_size(n, cols, rows, layers);
-    let allocation = calls.allocate(frame - 0x28, bytes);
+    let allocation = calls.allocate(bytes);
     mem.set_u32(group + 0x3c, allocation);
-    for at in (0..bytes).step_by(4) {
-        mem.set_u32(allocation + at, 0);
-    }
-    for at in (bytes & !3..bytes).step_by(1) {
-        mem.set_u8(allocation + at, 0);
-    }
+    calls.note_group(group, allocation);
 
     let pool = group + 0x40;
-    let mem_end = calls.init(frame - 0x2c, pool, n.wrapping_add(n.wrapping_sub(1)), allocation);
-    let (mut prev, next_count) = next_segment(mem.u32(pool), mem.u32(pool + 0xc));
-    mem.set_u32(pool, next_count);
+    let mem_end = calls.init(pool, n.wrapping_add(n.wrapping_sub(1)), allocation);
     let dummies = mem.u32(group + 0xc);
-    let mut cursor = calls.build_post(frame - 0x30, FENCE_HANDLER, prev, dummies, mem_end);
+    let mut prev = allocation;
+    calls.register_segment(prev);
+    let mut cursor = calls.build_first_post(FENCE_HANDLER, prev, dummies, mem_end);
 
     for i in 0..n.wrapping_sub(1) {
         let dummy = dummies.wrapping_add(i.wrapping_mul(DUMMY_SIZE));
-        let (span, count) = next_segment(mem.u32(pool), mem.u32(pool + 0xc));
-        mem.set_u32(pool, count);
-        let (post, count) = next_segment(mem.u32(pool), mem.u32(pool + 0xc));
-        mem.set_u32(pool, count);
-        cursor = calls.build_post(frame - 0x34, FENCE_HANDLER, post, mem.u32(dummy + 0x64), cursor);
-        cursor = calls.build_span(frame - 0x40, FENCE_HANDLER, span, prev, post, dummy, cursor);
-        mem.set_u32(prev + 0x58, span);
-        mem.set_u32(span + 0x54, prev);
-        mem.set_u32(span + 0x58, post);
-        mem.set_u32(post + 0x54, span);
-        mem.set_u32(dummy + 0x7c, span);
-        mem.set_u32(dummy + 0x80, prev);
+        let span = allocation.wrapping_add((2 * i + 1).wrapping_mul(SEGMENT_SIZE));
+        let post = allocation.wrapping_add((2 * i + 2).wrapping_mul(SEGMENT_SIZE));
+        calls.register_segment(span);
+        calls.register_segment(post);
+        cursor = calls.build_next_post(FENCE_HANDLER, post, calls.dummy_word(mem, dummy + 0x64), cursor);
+        cursor = calls.build_span(FENCE_HANDLER, span, prev, post, dummy, cursor);
+        calls.set_dummy_word(mem, dummy + 0x7c, span);
+        calls.set_dummy_word(mem, dummy + 0x80, prev);
         prev = post;
     }
-    mem.set_u32(dummies + n.wrapping_sub(1).wrapping_mul(DUMMY_SIZE) + 0x80, prev);
-}
-
-/// Calls made by `CFenceHandler::BuildPost` and `BuildSpan`. The stack offsets are relative to the helper's entry
-/// ESP; keeping them here lets the binding reproduce the original's call sites.
-pub trait FenceSegmentCalls {
-    fn init(&mut self, sp: u32, segment: u32, dummy: u32);
-    fn parts_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn springs_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn bends_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn pins_init(&mut self, sp: u32, segment: u32, count: u32, mem: u32) -> u32;
-    fn add_particle(&mut self, sp: u32, segment: u32, pos: u32, inv_mass: f32) -> u32;
-    fn add_pin(&mut self, sp: u32, segment: u32, particle: u32);
-    fn add_spring(&mut self, sp: u32, segment: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32;
-    fn add_fixed(&mut self, sp: u32, segment: u32, spring: u32);
-    fn add_bend(&mut self, sp: u32, segment: u32, spring: u32, particle: u32);
-}
-
-/// The CRT calls `E90SegPool::Init` makes when it owns its array: `operator new`, the `eh vector` constructor and
-/// destructor iterators over the segments (0x78 bytes each, with `E90Seg::E90Seg` and `E90Seg::~E90Seg`), and
-/// `operator delete`. `sp` is the callee's entry esp.
-pub trait SegmentPoolCalls {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32;
-    fn construct_all(&mut self, sp: u32, segments: u32, count: u32);
-    fn destroy_all(&mut self, sp: u32, segments: u32, count: u32);
-    fn release(&mut self, sp: u32, block: u32);
-}
-
-/// `E90SegPool::Init` (0x601270): `count` segments from `block` when it is given (the cursor after them), else an owned
-/// `new[]` array (its count in the word before the segments, each constructed; the cursor is 0). An owned array from
-/// before is destroyed and deleted first. `frame` is the entry esp.
-pub fn init_segment_pool(
-    mem: &mut Mem,
-    pool: u32,
-    count: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl SegmentPoolCalls,
-) -> u32 {
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, 0);
-    let owned = mem.u32(pool + 0xc);
-    if mem.u8(pool + 8) == 0 && owned != 0 {
-        calls.destroy_all(frame - 0x30, owned, mem.u32(owned - 4));
-        calls.release(frame - 0x24, owned - 4);
-        mem.set_u32(pool + 0xc, 0);
-    }
-    if count == 0 {
-        return block;
-    }
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, count);
-    if block != 0 {
-        mem.set_u32(pool + 0xc, block);
-        mem.set_u8(pool + 8, 1);
-        return block.wrapping_add(count.wrapping_mul(SEGMENT_SIZE));
-    }
-    mem.set_u8(pool + 8, 0);
-    let raw = calls.allocate(frame - 0x24, count.wrapping_mul(SEGMENT_SIZE).wrapping_add(4));
-    let data = if raw != 0 {
-        mem.set_u32(raw, count);
-        calls.construct_all(frame - 0x34, raw + 4, count);
-        raw + 4
-    } else {
-        0
-    };
-    mem.set_u32(pool + 0xc, data);
-    block
-}
-
-/// The five pools of an `E90Seg` (`+0` particles, `+0x10` the pointer table, `+0x20`, `+0x30`, `+0x40`): count and
-/// capacity words, the external-storage flag byte (+8) and the storage (+0xc); the table has four words.
-const SEG_POOLS: [u32; 3] = [0x40, 0x30, 0x20];
-
-/// `E90Seg::E90Seg` (0x600ff0, thiscall, no args): every pool's words and flag cleared, in the asm's order (the table's
-/// four words between the first and second pools). Returns `seg`.
-pub fn construct_segment(mem: &mut Mem, seg: u32) -> u32 {
-    for pool in [0, 0x20, 0x30, 0x40] {
-        mem.set_u32(seg + pool, 0);
-        mem.set_u32(seg + pool + 4, 0);
-        mem.set_u8(seg + pool + 8, 0);
-        mem.set_u32(seg + pool + 0xc, 0);
-        if pool == 0 {
-            for at in [0x10, 0x14, 0x18, 0x1c] {
-                mem.set_u32(seg + at, 0);
-            }
-        }
-    }
-    seg
-}
-
-/// `E90Seg::~E90Seg` (0x601030, thiscall, no args): the pools at +0x40, +0x30 and +0x20 emptied (their owned storage
-/// deleted), the table's words cleared (its storage is not deleted), then the particle pool emptied. `frame` is the
-/// entry esp; `release` is `operator delete`.
-pub fn destroy_segment(mem: &mut Mem, seg: u32, frame: u32, calls: &mut impl SegmentPoolCalls) {
-    for pool in SEG_POOLS {
-        empty_segment_pool(mem, seg + pool, frame - 0x20, calls);
-    }
-    for at in [0x10, 0x14, 0x18, 0x1c] {
-        mem.set_u32(seg + at, 0);
-    }
-    empty_segment_pool(mem, seg, frame - 0x20, calls);
-}
-
-/// One pool of `~E90Seg`: count and capacity cleared, owned storage deleted.
-fn empty_segment_pool(mem: &mut Mem, pool: u32, sp: u32, calls: &mut impl SegmentPoolCalls) {
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, 0);
-    let storage = mem.u32(pool + 0xc);
-    if mem.u8(pool + 8) == 0 && storage != 0 {
-        calls.release(sp, storage);
-        mem.set_u32(pool + 0xc, 0);
-    }
-}
-
-/// The original's `E90Pool::Free` prefix: reset the live count and capacity; storage is retained when it is
-/// externally owned. Group builds pass an external block, so the owned-storage delete path is not reached there.
-fn reset_pool(mem: &mut Mem, pool: u32) {
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, 0);
-    if mem.u8(pool + 8) == 0 && mem.u32(pool + 0xc) != 0 {
-        mem.set_u32(pool + 0xc, 0);
-    }
-}
-
-/// `CFenceHandler::BuildPost` (0x602fe0). The pool operations and particle/spring builders remain calls to their
-/// original helpers; this ports the order, arguments, frame positions and pointer setup around those calls.
-pub fn build_fence_post(
-    mem: &mut Mem,
-    handler: u32,
-    post: u32,
-    dummy: u32,
-    mut block: u32,
-    frame: u32,
-    calls: &mut impl FenceSegmentCalls,
-) -> u32 {
-    let group = mem.u32(dummy + 0xb0);
-    let type_at = FENCE_TYPES.wrapping_add(mem.u32(group + 0x30).wrapping_mul(FENCE_TYPE_STRIDE));
-    let rows = mem.u32(type_at + 0xc);
-    let height = mem.f32(type_at + 0x10);
-    let layers = mem.u32(type_at + 0x24);
-    let layer_step = mem.f32(type_at + 0x28);
-
-    calls.init(frame - 0x3c, post, dummy);
-    block = calls.parts_init(frame - 0x40, post, layers.wrapping_mul(rows).wrapping_add(3), block);
-    block = calls.springs_init(frame - 0x40, post + 0x10, 2, block);
-
-    reset_pool(mem, post + 0x20);
-    mem.set_u32(post + 0x20, 0);
-    mem.set_u32(post + 0x24, 1);
-    if block != 0 {
-        mem.set_u32(post + 0x2c, block);
-        mem.set_u8(post + 0x28, 1);
-        block = block.wrapping_add(4);
-    } else {
-        // This path asks the native allocator for storage. The entry remains deliberately unbound when the pure
-        // runtime has no allocator stand-in; the boot always provides the shared block.
-        mem.set_u8(post + 0x28, 0);
-        mem.set_u32(post + 0x2c, 0);
-    }
-    block = calls.bends_init(frame - 0x40, post + 0x30, layers.wrapping_mul(rows), block);
-
-    reset_pool(mem, post + 0x40);
-    mem.set_u32(post + 0x40, 0);
-    mem.set_u32(post + 0x44, 1);
-    if block != 0 {
-        mem.set_u32(post + 0x4c, block);
-        mem.set_u8(post + 0x48, 1);
-        block = block.wrapping_add(4);
-    } else {
-        mem.set_u8(post + 0x48, 0);
-        mem.set_u32(post + 0x4c, 0);
-    }
-
-    let row_step = height / rows.wrapping_sub(1) as f32;
-    let p = frame - 0x18;
-    for layer in 0..layers {
-        for row in 0..rows {
-            mem.set_f32(p, mem.f32(dummy + 0x6c));
-            let y = (1.0f32 - layer_step * layer as f32) - row as f32 * row_step;
-            mem.set_f32(p + 4, y + mem.f32(dummy + 0x70));
-            mem.set_f32(p + 8, mem.f32(dummy + 0x74));
-            calls.add_particle(frame - 0x40, post, p, 0.1);
-        }
-    }
-    mem.set_f32(p, mem.f32(dummy + 0x6c));
-    mem.set_f32(p + 4, mem.f32(dummy + 0x70) + 1.1f32);
-    mem.set_f32(p + 8, mem.f32(dummy + 0x74));
-    let top = calls.add_particle(frame - 0x40, post, p, 0.1);
-    calls.add_pin(frame - 0x3c, post, top);
-    let fixed_a = calls.add_particle(frame - 0x40, post, p, 0.0);
-    let fixed_b = calls.add_particle(frame - 0x40, post, dummy + 0x6c, 0.0);
-    calls.add_spring(frame - 0x48, post, top, fixed_a, 1, 0.1);
-    let spring = calls.add_spring(frame - 0x48, post, top, fixed_b, 0, 1.0);
-    calls.add_fixed(frame - 0x3c, post, spring);
-    for layer in 0..layers {
-        let parts = mem.u32(post + 0xc).wrapping_add(layer.wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
-        for row in 0..rows {
-            calls.add_bend(frame - 0x40, post, spring, parts.wrapping_add(row.wrapping_mul(PARTICLE_SIZE)));
-        }
-    }
-    let _ = handler;
-    block
-}
-
-/// `CFenceHandler::BuildSpan` (0x6029b0). Its helper calls stay at the original entry ESP offsets; the span's
-/// particle grid and spring creation order follow the native loop.
-#[allow(clippy::assign_op_pattern)] // preserve the original floating-point operand order
-pub fn build_fence_span(
-    mem: &mut Mem,
-    _handler: u32,
-    span: u32,
-    prev: u32,
-    next: u32,
-    dummy: u32,
-    mut block: u32,
-    frame: u32,
-    calls: &mut impl FenceSegmentCalls,
-) -> u32 {
-    let group = mem.u32(dummy + 0xb0);
-    let type_at = FENCE_TYPES.wrapping_add(mem.u32(group + 0x2c).wrapping_mul(FENCE_TYPE_STRIDE));
-    let cols = mem.u32(type_at + 8);
-    let rows = mem.u32(type_at + 0xc);
-    let layers = mem.u32(type_at + 0x24);
-    let height = mem.f32(type_at + 0x10);
-    let layer_step = mem.f32(type_at + 0x28);
-    let inner = cols.wrapping_sub(2);
-    let stiffness = mem.u32(type_at + 4);
-
-    calls.init(frame - 0xa4, span, dummy);
-    block = calls.parts_init(frame - 0xa8, span, inner.wrapping_mul(layers).wrapping_mul(rows), block);
-    let spring_count = (rows
-        .wrapping_sub(4)
-        .wrapping_add(rows.wrapping_sub(1).wrapping_mul(cols.wrapping_sub(1)).wrapping_mul(4))
-        .wrapping_add(cols))
-    .wrapping_mul(layers);
-    block = calls.springs_init(frame - 0xa8, span + 0x10, spring_count, block);
-    reset_pool(mem, span + 0x20);
-    reset_pool(mem, span + 0x30);
-    block = calls.pins_init(frame - 0xa8, span + 0x40, inner.wrapping_mul(layers).wrapping_mul(rows), block);
-
-    let step = 1.0f32 / (cols as f32 - 1.0f32);
-    let dy = (mem.f32(mem.u32(dummy + 0x64) + 0x70) - mem.f32(dummy + 0x70)) * step;
-    let dx = mem.f32(mem.u32(dummy + 0x64) + 0x6c) - mem.f32(dummy + 0x6c);
-    let dz = mem.f32(mem.u32(dummy + 0x64) + 0x74) - mem.f32(dummy + 0x74);
-    let row_step = 0.0f32 - height / rows.wrapping_sub(1) as f32;
-    let p = frame - 0x18;
-    let mut last = 0u32;
-    for layer in 0..layers {
-        let mut x = mem.f32(dummy + 0x6c);
-        let mut z = mem.f32(dummy + 0x74);
-        let mut y = (1.0f32 - layer as f32 * layer_step) + mem.f32(dummy + 0x70) + dy;
-        for _column in 1..cols.wrapping_sub(1) {
-            z = z + dz * step;
-            x = x + step * dx;
-            for row in 0..rows {
-                mem.set_f32(p, x);
-                mem.set_f32(p + 4, row_step * row as f32 + y);
-                mem.set_f32(p + 8, z);
-                last = calls.add_particle(frame - 0xa8, span, p, 1.0);
-                calls.add_pin(frame - 0xa4, span, last);
-            }
-            y = dy + y;
-        }
-        let base =
-            mem.u32(span + 0xc).wrapping_add(layer.wrapping_mul(inner).wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
-        let mut q = base;
-        for _column in 1..inner {
-            if rows != 1 && rows.wrapping_sub(1) < 0x8000_0000 {
-                for _row in 0..rows.wrapping_sub(1) {
-                    calls.add_spring(frame - 0xb0, span, q, q + PARTICLE_SIZE, stiffness, 1.0);
-                    calls.add_spring(frame - 0xb0, span, q, q + rows * PARTICLE_SIZE, 0, 1.0);
-                    calls.add_spring(frame - 0xb0, span, q, q + (rows + 1) * PARTICLE_SIZE, 0, 1.0);
-                    calls.add_spring(frame - 0xb0, span, q + PARTICLE_SIZE, q + rows * PARTICLE_SIZE, 0, 1.0);
-                    q = q.wrapping_add(PARTICLE_SIZE);
-                }
-            }
-            q = q.wrapping_add(PARTICLE_SIZE);
-        }
-        q = base.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        for _column in 1..inner {
-            calls.add_spring(frame - 0xb0, span, q, q + rows * PARTICLE_SIZE, 0, 1.0);
-            q = q.wrapping_add(rows.wrapping_mul(PARTICLE_SIZE));
-        }
-        q = base.wrapping_add(inner.wrapping_sub(1).wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
-        for _row in 0..rows.wrapping_sub(1) {
-            calls.add_spring(frame - 0xb0, span, q, q + PARTICLE_SIZE, 0, 1.0);
-            q = q.wrapping_add(PARTICLE_SIZE);
-        }
-        let prev_parts = mem.u32(prev + 0xc).wrapping_add(layer.wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
-        let next_parts = mem.u32(next + 0xc).wrapping_add(layer.wrapping_mul(rows).wrapping_mul(PARTICLE_SIZE));
-        let last_row = last.wrapping_sub(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        for row in 0..rows.wrapping_sub(1) {
-            let p0 = prev_parts.wrapping_add(row.wrapping_mul(PARTICLE_SIZE));
-            let p1 = p0 + PARTICLE_SIZE;
-            let q0 = base.wrapping_add(row.wrapping_mul(PARTICLE_SIZE));
-            let q1 = q0 + PARTICLE_SIZE;
-            let n0 = next_parts.wrapping_add(row.wrapping_mul(PARTICLE_SIZE));
-            let n1 = n0 + PARTICLE_SIZE;
-            let l0 = last_row.wrapping_add(row.wrapping_mul(PARTICLE_SIZE));
-            let l1 = l0 + PARTICLE_SIZE;
-            calls.add_spring(frame - 0xb0, span, p0, q0, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, p0, q1, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, p1, q0, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, n0, l0, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, n0, l1, 0, 1.0);
-            calls.add_spring(frame - 0xb0, span, n1, l0, 0, 1.0);
-        }
-        let last_prev = prev_parts.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        let last_base = base.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        let last_next = next_parts.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        let last_edge = last_row.wrapping_add(rows.wrapping_sub(1).wrapping_mul(PARTICLE_SIZE));
-        calls.add_spring(frame - 0xb0, span, last_prev, last_base, 0, 1.0);
-        calls.add_spring(frame - 0xb0, span, last_next, last_edge, 0, 1.0);
-    }
-    mem.set_u32(span + 0x58, next);
-    mem.set_u32(span + 0x54, prev);
-    mem.set_u32(prev + 0x58, span);
-    mem.set_u32(next + 0x54, span);
-    block
-}
-
-/// The D3DX normalise `E90Seg::Init` calls (`_D3DXVec3Normalize@8`, 0x627235, stdcall): `out = normalize(v)`.
-pub trait SegmentInitCalls {
-    fn normalize(&mut self, sp: u32, out: u32, v: u32);
-}
-
-/// The up vector `E90Seg::Init` uses (0x16fc524), and the bit 0 of 0x16fc530 that says it is stored.
-const SEGMENT_UP: u32 = 0x16fc524;
-const SEGMENT_UP_GUARD: u32 = 0x16fc530;
-
-/// The position of the dummy's neighbour linked at `link` (+0x64 next, +0x68 prev), or of the dummy when it has none.
-fn neighbour_position(mem: &Mem, dummy: u32, link: u32) -> u32 {
-    match mem.u32(dummy + link) {
-        0 => dummy + 0x6c,
-        neighbour => neighbour + 0x6c,
-    }
-}
-
-/// `E90Seg::Init` (0x605b60, thiscall on the segment with `dummy`, ret 4): the owner dummy and cleared links, then the
-/// plane through the dummy along the fence line. The direction and side are normalised in the frame, through the D3DX
-/// calls at the original's stack positions (their vectors are in memory, as the original leaves them).
-pub fn init_segment(mem: &mut Mem, seg: u32, dummy: u32, frame: u32, calls: &mut impl SegmentInitCalls) {
-    mem.set_u32(seg + 0x50, dummy);
-    mem.set_u32(seg + 0x54, 0);
-    mem.set_u32(seg + 0x58, 0);
-    mem.set_u32(seg + 0x5c, 0);
-    if mem.u32(SEGMENT_UP_GUARD) & 1 == 0 {
-        mem.set_u32(SEGMENT_UP_GUARD, mem.u32(SEGMENT_UP_GUARD) | 1);
-        (Vec3 { x: 0.0, y: 1.0, z: 0.0 }).store(mem, SEGMENT_UP);
-    }
-    let up = Vec3::load(mem, SEGMENT_UP);
-    let a = neighbour_position(mem, dummy, 0x68);
-    let b = neighbour_position(mem, dummy, 0x64);
-    let dir_at = frame - 0x1c;
-    let side_at = frame - 0x28;
-    let sp = frame - 0x3c;
-
-    (Vec3::load(mem, b) - Vec3::load(mem, a)).store(mem, dir_at);
-    calls.normalize(sp, dir_at, dir_at);
-    let dir = Vec3::load(mem, dir_at);
-    dir.cross3(up).store(mem, side_at);
-    calls.normalize(sp, side_at, side_at);
-    let side = Vec3::load(mem, side_at);
-    let plane = fence_span::plane(side.cross3(dir), Vec3::load(mem, dummy + 0x6c));
-    for (k, v) in plane.into_iter().enumerate() {
-        mem.set_f32(seg + 0x68 + 4 * k as u32, v);
-    }
-}
-
-/// The allocator and constructor calls of the cloth pool inits, at their stack positions: `operator new[]` (0x70bf84),
-/// `operator delete[]` (0x70c27e), and the element constructor (0x602220) that `NLB_ApplyAll` calls on each element.
-pub trait ClothPoolCalls {
-    fn allocate(&mut self, sp: u32, size: u32) -> u32;
-    fn release(&mut self, sp: u32, block: u32);
-    fn construct(&mut self, sp: u32, element: u32);
-}
-
-/// `E90Pool<T>::Free`, the prefix of each pool init: the count and capacity reset, and owned storage goes to
-/// `delete[]`.
-fn free_pool(mem: &mut Mem, pool: u32, sp: u32, calls: &mut impl ClothPoolCalls) {
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, 0);
-    if mem.u8(pool + 8) == 0 && mem.u32(pool + 0xc) != 0 {
-        calls.release(sp, mem.u32(pool + 0xc));
-        mem.set_u32(pool + 0xc, 0);
-    }
-}
-
-/// `E90Pool<T>::Init` for the pools of plain elements (the bend and pin pools, 0x6028b0 and 0x602930): `n` elements of
-/// `size` bytes from `block` when it is given (the cursor after them), else from `new[]` (the cursor is 0).
-fn init_pod_pool(
-    mem: &mut Mem,
-    pool: u32,
-    n: u32,
-    block: u32,
-    size: u32,
-    sps: (u32, u32),
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    free_pool(mem, pool, sps.0, calls);
-    if n == 0 {
-        return block;
-    }
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, n);
-    if block != 0 {
-        mem.set_u32(pool + 0xc, block);
-        mem.set_u8(pool + 8, 1);
-        return block.wrapping_add(n.wrapping_mul(size));
-    }
-    mem.set_u8(pool + 8, 0);
-    let data = calls.allocate(sps.1, n.wrapping_mul(size));
-    mem.set_u32(pool + 0xc, data);
-    block
-}
-
-/// `E90BendPool::Init` (0x6028b0): the plain-element pool init (`init_pod_pool`) with 12-byte bends.
-pub fn init_bend_pool(
-    mem: &mut Mem,
-    pool: u32,
-    n: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    init_pod_pool(mem, pool, n, block, BEND_SIZE, (frame - 0xc, frame - 0x10), calls)
-}
-
-/// `E90PinPool::Init` (0x602930): the plain-element pool init (`init_pod_pool`) with 4-byte particle pointers.
-pub fn init_pin_pool(mem: &mut Mem, pool: u32, n: u32, block: u32, frame: u32, calls: &mut impl ClothPoolCalls) -> u32 {
-    init_pod_pool(mem, pool, n, block, POINTER_SIZE, (frame - 0xc, frame - 0x10), calls)
-}
-
-/// `E90PartPool::Init` (0x6026a0): `n` particles of 0x28 bytes, from `block` (the cursor after them) or from `new[]`,
-/// each element constructed. The original runs the constructor loop in `NLB_ApplyAll`; the loop is taken here, and the
-/// constructor is called at the stack position `NLB_ApplyAll` gives it.
-pub fn init_particle_pool(
-    mem: &mut Mem,
-    pool: u32,
-    n: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    free_pool(mem, pool, frame - 0x24, calls);
-    if n == 0 {
-        return block;
-    }
-    mem.set_u32(pool, 0);
-    mem.set_u32(pool + 4, n);
-    if block != 0 {
-        mem.set_u32(pool + 0xc, block);
-        mem.set_u8(pool + 8, 1);
-        return block.wrapping_add(n.wrapping_mul(PARTICLE_SIZE));
-    }
-    mem.set_u8(pool + 8, 0);
-    let data = calls.allocate(frame - 0x24, n.wrapping_mul(PARTICLE_SIZE));
-    if data != 0 {
-        for i in 0..n {
-            calls.construct(frame - 0x44, data.wrapping_add(i.wrapping_mul(PARTICLE_SIZE)));
-        }
-    }
-    mem.set_u32(pool + 0xc, data);
-    block
-}
-
-/// `E90PtrTab::Init` (0x6027a0): `n` blocks of 0x20 bytes from `block`, and the `n` pointers to them after the blocks
-/// (the cursor after both), or both from `new[]` (the cursor is 0). The pointer table takes no `Free` first.
-pub fn init_spring_table(
-    mem: &mut Mem,
-    tab: u32,
-    n: u32,
-    block: u32,
-    frame: u32,
-    calls: &mut impl ClothPoolCalls,
-) -> u32 {
-    mem.set_u32(tab, 0);
-    mem.set_u32(tab + 4, 0);
-    mem.set_u32(tab + 8, 0);
-    mem.set_u32(tab + 0xc, 0);
-    if n == 0 {
-        return block;
-    }
-    mem.set_u32(tab + 4, n);
-    let (blocks, ptrs, cursor) = if block != 0 {
-        let ptrs = block.wrapping_add(n.wrapping_mul(SPRING_SIZE));
-        (block, ptrs, ptrs.wrapping_add(n.wrapping_mul(4)))
-    } else {
-        let blocks = calls.allocate(frame - 0x18, n.wrapping_mul(SPRING_SIZE));
-        mem.set_u32(tab + 8, blocks);
-        (blocks, calls.allocate(frame - 0x1c, n.wrapping_mul(4)), 0)
-    };
-    mem.set_u32(tab + 8, blocks);
-    mem.set_u32(tab + 0xc, ptrs);
-    for i in 0..n {
-        mem.set_u32(ptrs.wrapping_add(i.wrapping_mul(4)), blocks.wrapping_add(i.wrapping_mul(SPRING_SIZE)));
-    }
-    cursor
-}
-
-/// `_D3DXVec3Normalize@8` (0x627235, stdcall, ret 8): `out = normalize(v)`, returning `out`. The thunk jumps to the SSE
-/// variant the game's dispatch picked (`Vec3::normalize_d3dx`).
-pub fn d3dx_vec3_normalize(mem: &mut Mem, out: u32, v: u32) -> u32 {
-    (Vec3::load(mem, v).normalize_d3dx()).store(mem, out);
-    out
-}
-
-// The segment's pools as (count, data, element size): `Next()` raises the count and returns the slot of the old
-// count. Particles are 0x28 bytes, bends 0xc; the spring, fixed and pin pools hold pointers.
-const SEG_PARTS: (u32, u32, u32) = (0x00, 0x0c, PARTICLE_SIZE);
-const SEG_SPRINGS: (u32, u32, u32) = (0x10, 0x1c, 4);
-const SEG_FIXED: (u32, u32, u32) = (0x20, 0x2c, 4);
-const SEG_BENDS: (u32, u32, u32) = (0x30, 0x3c, BEND_SIZE);
-const SEG_PINS: (u32, u32, u32) = (0x40, 0x4c, 4);
-
-/// The next slot of the pool `(count, data, size)` at `seg`: the count rises by one and the slot is the old count's.
-fn next_slot(mem: &mut Mem, seg: u32, pool: (u32, u32, u32)) -> u32 {
-    let (count, data, size) = pool;
-    let n = mem.u32(seg + count);
-    mem.set_u32(seg + count, n + 1);
-    mem.u32(seg + data) + n * size
-}
-
-/// `E90Seg::AddParticle` (0x605f30, thiscall, `ret 8`): the next particle takes `pos` as its position and old position,
-/// a zero force and `inv_mass`. Returns the particle.
-pub fn add_particle(mem: &mut Mem, seg: u32, pos: u32, inv_mass: f32) -> u32 {
-    let p = next_slot(mem, seg, SEG_PARTS);
-    for k in 0..3 {
-        let lane = mem.u32(pos + 4 * k);
-        mem.set_u32(p + 4 * k, lane);
-        mem.set_u32(p + 0xc + 4 * k, lane);
-        mem.set_f32(p + 0x18 + 4 * k, 0.0);
-    }
-    mem.set_f32(p + 0x24, inv_mass);
-    p
-}
-
-/// `E90Seg::AddSpring` (0x605fb0, thiscall, `ret 0x10`): the next spring joins particles `a` and `b`, unless their inverse
-/// masses sum to zero (then it returns 0 and adds nothing). The weights, the rest length and its square follow the
-/// asm's order; each x87 step is an f32 step at the game's 24-bit precision.
-pub fn add_spring(mem: &mut Mem, seg: u32, a: u32, b: u32, kind: u32, stiffness: f32) -> u32 {
-    let (inv_a, inv_b) = (mem.f32(a + 0x24), mem.f32(b + 0x24));
-    if inv_b + inv_a == 0.0 {
-        return 0;
-    }
-    let slot = next_slot(mem, seg, SEG_SPRINGS);
-    let s = mem.u32(slot);
-    let w = 1.0 / (inv_b + inv_a);
-    mem.set_u32(s, a);
-    mem.set_u32(s + 4, b);
-    mem.set_f32(s + 8, w * inv_a);
-    mem.set_f32(s + 0xc, inv_b * w);
-    let dx = mem.f32(b) - mem.f32(a);
-    let dy = mem.f32(b + 4) - mem.f32(a + 4);
-    let dz = mem.f32(b + 8) - mem.f32(a + 8);
-    let len = (((dz * dz) + (dx * dx)) + (dy * dy)).sqrt();
-    mem.set_f32(s + 0x10, len);
-    mem.set_f32(s + 0x14, len * len);
-    mem.set_f32(s + 0x18, stiffness);
-    mem.set_u32(s + 0x1c, kind);
-    s
-}
-
-/// `E90Seg::AddFixed` (0x606070, thiscall, `ret 4`): the next fixed-spring slot takes `spring`.
-pub fn add_fixed(mem: &mut Mem, seg: u32, spring: u32) {
-    let slot = next_slot(mem, seg, SEG_FIXED);
-    mem.set_u32(slot, spring);
-}
-
-/// `E90Seg::AddPin` (0x606090, thiscall, `ret 4`): the next pin slot takes `particle`.
-pub fn add_pin(mem: &mut Mem, seg: u32, particle: u32) {
-    let slot = next_slot(mem, seg, SEG_PINS);
-    mem.set_u32(slot, particle);
-}
-
-/// `E90Seg::AddBend` (0x6060b0, thiscall, `ret 8`): the next bend holds `spring` and `particle` and the particle's
-/// projection on the spring: `(p - a) . (b - a) / |b - a|^2` written as `(p.z - a.z)*inv*(dz*inv)` plus the x and y
-/// terms, in that order, with `inv = 1 / |b - a|`.
-pub fn add_bend(mem: &mut Mem, seg: u32, spring: u32, particle: u32) {
-    let bend = next_slot(mem, seg, SEG_BENDS);
-    mem.set_u32(bend, spring);
-    mem.set_u32(bend + 4, particle);
-    let a = mem.u32(spring);
-    let b = mem.u32(spring + 4);
-    let dx = mem.f32(b) - mem.f32(a);
-    let dy = mem.f32(b + 4) - mem.f32(a + 4);
-    let dz = mem.f32(b + 8) - mem.f32(a + 8);
-    let px = mem.f32(particle) - mem.f32(a);
-    let py = mem.f32(particle + 4) - mem.f32(a + 4);
-    let pz = mem.f32(particle + 8) - mem.f32(a + 8);
-    let inv = 1.0 / (((dz * dz) + (dx * dx)) + (dy * dy)).sqrt();
-    let proj = (((pz * inv) * (dz * inv)) + ((px * inv) * (dx * inv))) + ((py * inv) * (dy * inv));
-    mem.set_f32(bend + 8, proj);
+    calls.set_dummy_word(mem, dummies + n.wrapping_sub(1).wrapping_mul(DUMMY_SIZE) + 0x80, prev);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A build host recording its calls: the allocation, the carved segments and the dummy links.
+    #[derive(Default)]
+    struct Recording {
+        allocations: Vec<u32>,
+        segments: Vec<u32>,
+        groups: Vec<(u32, u32)>,
+        dummy_words: Vec<(u32, u32)>,
+    }
+
+    impl FenceGroupCalls for Recording {
+        fn allocate(&mut self, size: u32) -> u32 {
+            self.allocations.push(size);
+            0x7f00_0000
+        }
+
+        fn init(&mut self, _pool: u32, count: u32, mem: u32) -> u32 {
+            mem.wrapping_add(count.wrapping_mul(SEGMENT_SIZE))
+        }
+
+        fn build_first_post(&mut self, _handler: u32, _segment: u32, _dummies: u32, mem: u32) -> u32 {
+            mem
+        }
+
+        fn build_next_post(&mut self, _handler: u32, _segment: u32, _dummies: u32, mem: u32) -> u32 {
+            mem
+        }
+
+        fn build_span(&mut self, _handler: u32, _span: u32, _prev: u32, _post: u32, _dummy: u32, mem: u32) -> u32 {
+            mem
+        }
+
+        fn set_dummy_word(&mut self, _mem: &mut Mem, at: u32, value: u32) {
+            self.dummy_words.push((at, value));
+        }
+
+        fn note_group(&mut self, group: u32, base: u32) {
+            self.groups.push((group, base));
+        }
+
+        fn register_segment(&mut self, segment: u32) {
+            self.segments.push(segment);
+        }
+    }
+
+    /// The lean build allocates the original's block size once, carves the segments in the original's
+    /// order, links the dummies to them, and a second build allocates nothing.
+    #[test]
+    fn the_lean_build_allocates_carves_and_links() {
+        let mut mem = Mem::new();
+        mem.map(0x7d81a0, &vec![0; FENCE_TYPE_STRIDE as usize]);
+        // Type 0: cols 9, rows 2, layers 1 (track-10's fence type).
+        mem.set_u32(0x7d81a0 + 8, 9);
+        mem.set_u32(0x7d81a0 + 0xc, 2);
+        mem.set_u32(0x7d81a0 + 0x24, 1);
+        let (group, dummies) = (0x1000u32, 0x2000u32);
+        mem.map(group, &[0; 0x50]);
+        mem.map(dummies, &vec![0; 3 * DUMMY_SIZE as usize]);
+        mem.set_u32(group, 3);
+        mem.set_u32(group + 0xc, dummies);
+        let mut calls = Recording::default();
+        build_fence_group(&mut mem, group, &mut calls);
+        assert_eq!(calls.allocations, vec![group_block_size(3, 9, 2, 1)]);
+        assert_eq!(mem.u32(group + 0x3c), 0x7f00_0000);
+        assert_eq!(calls.groups, vec![(group, 0x7f00_0000)]);
+        let base = 0x7f00_0000u32;
+        assert_eq!(calls.segments, vec![base, base + 0x78, base + 0xf0, base + 0x168, base + 0x1e0]);
+        assert_eq!(calls.dummy_words.len(), 5);
+        assert_eq!(calls.dummy_words[0], (dummies + 0x7c, base + 0x78));
+        assert_eq!(calls.dummy_words[1], (dummies + 0x80, base));
+        assert_eq!(calls.dummy_words[4], (dummies + 2 * DUMMY_SIZE + 0x80, base + 0x1e0));
+        build_fence_group(&mut mem, group, &mut calls);
+        assert_eq!(calls.allocations.len(), 1, "a built group allocates nothing more");
+    }
+
     #[test]
     fn constants_are_the_originals() {
         assert_eq!(0.1_f32.to_bits(), 0x3dcc_cccd);

@@ -2,12 +2,10 @@
 
 use super::contact::event_before_step_end;
 use super::detectors::{fraction_overshoots, step_fraction, window_bounds, window_left};
-use super::layout::collide_work::{
-    CollideStack, COLLIDE_NAME, COLLIDE_SAMPLES, COLLIDE_SAMPLE_SIZE, EVENT_SOLIDS_AT, TAKES_PART_SLOT,
-};
+use super::layout::collide_work::{CollideStack, EVENT_SOLIDS_AT};
 use super::layout::contact_walk::SolidHost;
 use super::layout::detector_hosts::CollideHost;
-use super::layout::{INIT_PASS_SLOT, POST_CONTACT_SLOT, SOLVER_POST_SLOT};
+use super::layout::SOLVER_POST_SLOT;
 use super::store::CoreStore;
 
 /// The first contact advance on the physics at `this`: over the scratch's event list, each solid of an event
@@ -18,7 +16,7 @@ pub fn advance_contact_bodies<S: CoreStore>(store: &mut S, host: &mut impl Solid
     while event != 0 {
         for at in EVENT_SOLIDS_AT {
             let solid = store.event_solid(event, at);
-            if host.takes_part(store.node_slot(solid, TAKES_PART_SLOT), solid) != 0 && store.solid_advanced(solid) {
+            if host.takes_part(solid) != 0 && store.solid_advanced(solid) {
                 let sample = store.event_penetration(event);
                 host.back_step(solid, sample);
             }
@@ -40,7 +38,7 @@ pub fn advance_contact_bodies_remainder<S: CoreStore>(
         if event_before_step_end(store.event_penetration(event)) {
             for at in EVENT_SOLIDS_AT {
                 let solid = store.event_solid(event, at);
-                if host.takes_part(store.node_slot(solid, TAKES_PART_SLOT), solid) != 0 && store.solid_advanced(solid) {
+                if host.takes_part(solid) != 0 && store.solid_advanced(solid) {
                     host.advance_rest(solid, window);
                 }
             }
@@ -65,7 +63,6 @@ pub fn collide_window<S: CoreStore>(
     entry: u32,
 ) -> u32 {
     let stack = CollideStack::new(entry);
-    let chan = stack.channel();
     let (offset, floor) = window_bounds(window);
     let mut left = window;
     store.set_pass_count(this, 0);
@@ -73,28 +70,25 @@ pub fn collide_window<S: CoreStore>(
     store.set_hits_last(this, 0);
     if window > floor {
         let mut budget = 1;
-        let mut sample = COLLIDE_SAMPLES;
         while budget != 0 {
             budget -= 1;
             store.set_pass_count(this, store.pass_count(this).wrapping_add(1));
-            host.chan_enter(stack.enter_sp(), chan, sample, COLLIDE_NAME);
-            host.run_collision_detectors(stack.worker_sp(), this, 0);
-            host.prof_exit(stack.call_sp(), chan);
+            host.run_collision_detectors(this, 0);
             let events = store.scratch_events(this);
-            host.telemetry_events(stack.worker_sp(), store.telemetry(), events);
-            host.solver_sweep_events(stack.call_sp(), store.solver(this));
-            let fraction = host.solver_fraction(stack.call_sp(), store.solver(this));
+            host.telemetry_events(store.telemetry(), events);
+            host.solver_sweep_events(store.solver(this));
+            let fraction = host.solver_fraction(store.solver(this));
             // The original stores the fraction in its argument slot, which it reuses for the clamped fraction.
             stack.record_fraction(store, fraction as f32);
             if fraction_overshoots(fraction) {
                 left = 0.0;
             } else {
                 if store.debug_flags() & COUNT_HITS_FLAG != 0 {
-                    let hits = host.solver_hit_count(stack.call_sp(), store.solver(this));
+                    let hits = host.solver_hit_count(store.solver(this));
                     store.set_hits(this, hits);
                 }
                 if store.debug_flags() & COUNT_HITS_FLAG != 0 {
-                    let hits = host.solver_hit_count(stack.call_sp(), store.solver(this));
+                    let hits = host.solver_hit_count(store.solver(this));
                     store.set_hits_last(this, hits);
                     if hits > store.hits_maximum(this) {
                         store.set_hits_maximum(this, hits);
@@ -102,34 +96,32 @@ pub fn collide_window<S: CoreStore>(
                 }
                 let step = step_fraction(fraction as f32, offset, left);
                 stack.record_fraction(store, step);
-                host.advance_contact_bodies(stack.worker_sp(), this, step);
-                host.solver_pass(stack.call_sp(), store.solver(this));
+                host.advance_contact_bodies(this, step);
+                host.solver_pass(store.solver(this));
                 let mut node = store.bodies_head(store.physics_state(this));
                 while node != 0 {
-                    host.init_pass(stack.call_sp(), store.node_slot(node, INIT_PASS_SLOT), node);
+                    host.init_pass(stack.call_sp(), node);
                     node = store.node_next(node);
                 }
-                host.advance_contact_bodies_remainder(stack.worker_sp(), this, left);
+                host.advance_contact_bodies_remainder(this, left);
                 left = window_left(step, left);
             }
-            host.telemetry_after_solve(stack.call_sp(), store.telemetry());
+            host.telemetry_after_solve(store.telemetry());
             let solver = store.solver(this);
-            host.solver_post(stack.call_sp(), store.node_slot(solver, SOLVER_POST_SLOT), solver);
-            sample += COLLIDE_SAMPLE_SIZE;
+            host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
             let more = left > floor;
             if !more {
                 break;
             }
         }
     }
-    for slot in [POST_CONTACT_SLOT, INIT_PASS_SLOT] {
+    for post_contact in [true, false] {
         let mut node = store.bodies_head(store.physics_state(this));
         while node != 0 {
-            let target = store.node_slot(node, slot);
-            if slot == POST_CONTACT_SLOT {
-                host.post_contact(stack.slot_sp(), target, node);
+            if post_contact {
+                host.post_contact(node);
             } else {
-                host.init_pass(stack.slot_sp(), target, node);
+                host.init_pass(stack.slot_sp(), node);
             }
             node = store.node_next(node);
         }

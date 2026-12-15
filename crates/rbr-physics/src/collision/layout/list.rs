@@ -1,22 +1,22 @@
 //! E37 intrusive lists: the head and node accessors, the clears, the insert, unlink, release and drains.
 
 use super::event_pool::{FREE_LIST_COUNT, FREE_LIST_HEAD};
-use crate::mem::Mem;
+use crate::store::Raw;
 
 const FREE_LIST_TAIL: u32 = 0x008e_f7f8;
 
 /// E37First (0x4f4b50): return the first word at the list head.
-pub fn first(mem: &Mem, object: u32) -> u32 {
+pub fn first<W: Raw + ?Sized>(mem: &W, object: u32) -> u32 {
     mem.u32(object)
 }
 
 /// E37At8 (0x4f4b70) (name ours): the list's count (its head's word at +8).
-pub fn count(mem: &Mem, object: u32) -> u32 {
+pub fn count<W: Raw + ?Sized>(mem: &W, object: u32) -> u32 {
     mem.u32(object + 8)
 }
 
 /// E37ListOps::Insert (0x4f4b90): push a node at the list head and update its links/count.
-pub fn insert(mem: &mut Mem, head: u32, node: u32) {
+pub fn insert<W: Raw + ?Sized>(mem: &mut W, head: u32, node: u32) {
     let first = mem.u32(head);
     mem.set_u32(node + 0x0c, first);
     mem.set_u32(node + 0x10, 0);
@@ -32,7 +32,7 @@ pub fn insert(mem: &mut Mem, head: u32, node: u32) {
 }
 
 /// E37Unlink (0x4f4bc0): unlink the three-word node and clear its local links.
-pub fn unlink(mem: &mut Mem, node: u32) {
+pub fn unlink<W: Raw + ?Sized>(mem: &mut W, node: u32) {
     let next = mem.u32(node);
     let prev = mem.u32(node + 4);
     let head = mem.u32(node + 8);
@@ -62,7 +62,7 @@ pub fn unlink(mem: &mut Mem, node: u32) {
 }
 
 /// E37PushFront (0x4f4c30): prepend a node to the global collision-event free list.
-pub fn push_front(mem: &mut Mem, node: u32) {
+pub fn push_front<W: Raw + ?Sized>(mem: &mut W, node: u32) {
     let old_head = mem.u32(FREE_LIST_HEAD);
     mem.set_u32(node + 0x0c, old_head);
     mem.set_u32(node + 0x10, 0);
@@ -77,7 +77,7 @@ pub fn push_front(mem: &mut Mem, node: u32) {
 }
 
 /// E37ListOps::Release (0x4f4ea0): decrement and unlink only when the link belongs to this head.
-pub fn release(mem: &mut Mem, head: u32, node: u32) {
+pub fn release<W: Raw + ?Sized>(mem: &mut W, head: u32, node: u32) {
     if mem.u32(node + 8) == head {
         mem.set_u32(head + 8, mem.u32(head + 8).wrapping_sub(1));
         unlink(mem, node);
@@ -85,7 +85,7 @@ pub fn release(mem: &mut Mem, head: u32, node: u32) {
 }
 
 /// E37ListOps::Drain (0x4f4ec0): unlink owned events, optionally demote and pool each one.
-pub fn drain(mem: &mut Mem, head: u32, flag: u32) {
+pub fn drain<W: Raw + ?Sized>(mem: &mut W, head: u32, flag: u32) {
     let mut left = mem.u32(head + 8);
     while left != 0 {
         let node = mem.u32(head);

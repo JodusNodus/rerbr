@@ -1,6 +1,8 @@
 # Rust plan
 
 Goal (user, 2026-10-17): RBR with NGP 7 physics and its NGP cars, on the original and the modded stages.
+Direction (user, 2026-12-08): from there, a more general rally simulation that slowly moves away from being an RBR
+clone ([status.md](status.md), Decisions).
 
 - **Stage and car base:** a standalone Rust program that plays every 1.02 stage and car with NGP physics, the
   gameplay loop behaving exactly like the original.

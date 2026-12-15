@@ -147,8 +147,8 @@ impl Run {
     }
 
     /// The run a saved drive made, when it qualifies: finished and not retired, a live drive (not laps or a lesson),
-    /// on a stage and a road it names. `physics` is what it stepped; none: the profile its command names, from before
-    /// the profiles had versions.
+    /// on a stage and a road it names. `physics` is what it stepped; none: the one kept beside the replay, else the
+    /// profile its command names, from before the profiles had versions (`replay::drove`).
     pub fn from_replay(path: &Path, names: &Names, physics: Option<&PhysicsId>) -> Option<Run> {
         let args = replay::read_args(BufReader::new(File::open(path).ok()?)).ok()?;
         let result = replay::read_result(path).ok()?;
@@ -164,7 +164,7 @@ impl Run {
         let road = Road::parse(value(viewer, "--weather")?)?;
         let physics = match physics {
             Some(id) => id.clone(),
-            None => PhysicsId::unversioned(value(command, "--physics").unwrap_or("ngp"))?,
+            None => replay::drove(path, &args)?,
         };
         let key = car_key(&args)?;
         let key = names.aliases.get(&key).cloned().unwrap_or(key);

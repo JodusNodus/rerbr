@@ -236,10 +236,7 @@ fn build(data: &Data, run: &Run, fill: u8, game_garbage: bool) -> Mem {
     hinges(&lsp::parse(&text).unwrap(), &mut by_name);
     for (id, name) in HINGED {
         let v = by_name[name];
-        for (k, x) in v.into_iter().enumerate() {
-            mem.set_f32(SCRATCH + 0x40 + 4 * k as u32, x);
-        }
-        grid_add_edge(&mut mem, col_grid_at(id), SCRATCH + 0x40);
+        grid_add_edge(&mut mem, col_grid_at(id), rbr_physics::math::vec::Vec3 { x: v[0], y: v[1], z: v[2] });
     }
     mem
 }

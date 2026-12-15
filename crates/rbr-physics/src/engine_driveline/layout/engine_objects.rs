@@ -1,8 +1,7 @@
 //! `CEngine`'s objects: its definition, state, option block and tuning words.
 
 use super::drive_objects::Lane;
-use crate::engine_driveline::store::EngineStore;
-use crate::ngp::atmosphere::Atmosphere;
+use crate::car_body::atmosphere::Atmosphere;
 use crate::store::Raw;
 
 /// `CEngine`'s object pointers (rbr-recomp `notes/physics/engine-driveline.md` 2).
@@ -20,13 +19,18 @@ pub struct EngineObjects {
 }
 
 impl EngineObjects {
-    pub fn at<S: EngineStore>(mem: &S, engine: u32) -> Self {
-        mem.engine_objects(engine)
+    pub fn at<S: Raw>(mem: &S, engine: u32) -> Self {
+        EngineObjects {
+            def: mem.u32(engine + ENGINE_DEF_PTR),
+            state: mem.u32(engine + ENGINE_STATE_PTR),
+            options: mem.u32(engine + ENGINE_OPTIONS_PTR),
+        }
     }
 }
 
 /// The engine stage's air and tuning words, which NGP repoints at its `.data` (rbr-recomp `notes/ngp.md`, "Engine"): the air
-/// at the car's height (`ngp::atmosphere`, updated before every engine step) and per-car words it rescales at load.
+/// at the car's height (`car_body::atmosphere`, updated before every engine step) and per-car words it rescales at load.
+/// 1.02's air words: 293.14, 101300, 1.2040719, 1/101300, 116495 and 100000.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineTuning {
     pub air: Atmosphere,
@@ -42,26 +46,6 @@ pub struct EngineTuning {
     pub misfire_heat: f32,
     /// `SimECF0`'s stall guard speed, 40 rad/s (`0x73089c`); NGP's `10171abc`.
     pub stall_speed: f32,
-}
-
-impl EngineTuning {
-    /// 1.02's constants. Its air words: 293.14 (`0x73b5c8`), 101300 (`0x73b5cc` and the pushed `0x47c5da00`),
-    /// 1.2040719 (`0x73cac0`), 1/101300 (`0x73cab0`), 116495 (`0x73b5d0`) and 100000 (`0x73c9f4`).
-    pub const STOCK: Self = EngineTuning {
-        air: Atmosphere {
-            temperature: 293.140_01,
-            pressure: 101_300.0,
-            density: 1.204_071_9,
-            inv_pressure: 9.871_668_2e-6,
-            pressure_115: 116_495.0,
-            pressure_0987: 100_000.0,
-        },
-        band: [10_000.0, 20_000.0],
-        rev_gate: [500.0, 3500.0, 0.000_222_222_22],
-        misfire_speed: 80.0,
-        misfire_heat: 2_215_000.0,
-        stall_speed: 40.0,
-    };
 }
 
 /// `CEngine::CDef` members (rbr-recomp `notes/physics/renames/engine-driveline.csv`).
@@ -102,12 +86,8 @@ pub struct LoadDef {
 }
 
 impl LoadDef {
-    pub fn load<S: EngineStore>(mem: &S, at: u32) -> Self {
-        mem.load_load_def(at)
-    }
-
     /// The record at `at`, word by word from `mem`.
-    pub(super) fn read<R: Raw>(mem: &R, at: u32) -> Self {
+    pub fn load<R: Raw>(mem: &R, at: u32) -> Self {
         let f = |off: u32| mem.f32(at + off);
         LoadDef {
             load_den: [f(0x138), f(0x178), f(0x1b8), f(0x1f8)],
@@ -119,12 +99,8 @@ impl LoadDef {
 }
 
 impl EngineDef {
-    pub fn load<S: EngineStore>(mem: &S, at: u32) -> Self {
-        mem.load_engine_def(at)
-    }
-
     /// The record at `at`, word by word from `mem`.
-    pub(super) fn read<R: Raw>(mem: &R, at: u32) -> Self {
+    pub fn load<R: Raw>(mem: &R, at: u32) -> Self {
         let f = |off: u32| mem.f32(at + off);
         EngineDef {
             abs_scale: f(ENGINE_DEF_ABS_SCALE),
@@ -155,12 +131,13 @@ pub struct EngineOwn {
 }
 
 impl EngineOwn {
-    pub fn load<S: EngineStore>(mem: &S, engine: u32) -> Self {
-        mem.load_engine_own(engine)
+    pub fn load<S: Raw>(mem: &S, engine: u32) -> Self {
+        EngineOwn { pedal: Lane::load(mem, engine + ENGINE_PEDAL), misfire_level: mem.f32(engine + 0x194) }
     }
 
-    pub fn store<S: EngineStore>(&self, mem: &mut S, engine: u32) {
-        mem.store_engine_own(engine, self)
+    pub fn store<S: Raw>(&self, mem: &mut S, engine: u32) {
+        self.pedal.store(mem, engine + ENGINE_PEDAL);
+        mem.set_f32(engine + 0x194, self.misfire_level);
     }
 }
 
@@ -230,13 +207,78 @@ pub struct EngineState {
 }
 
 impl EngineState {
-    pub fn load<S: EngineStore>(mem: &S, at: u32) -> Self {
-        mem.load_engine_state(at)
+    pub fn load<S: Raw>(mem: &S, at: u32) -> Self {
+        let f = |off: u32| mem.f32(at + off);
+        let u = |off: u32| mem.u32(at + off);
+        EngineState {
+            crank_angle: f(ENGINE_STATE_CRANK_ANGLE),
+            crank_count: u(ENGINE_STATE_CRANK_COUNT),
+            crank_count_prev: u(ENGINE_STATE_CRANK_COUNT_PREV),
+            misfire_rate: f(0x10),
+            misfire_time: f(0x14),
+            misfire_count: f(0x18),
+            misfire_out: f(0x3c),
+            stage: [f(0xb8), f(0xf0), f(0x128), f(0x160)],
+            extra_stage: f(0x80),
+            compliance_dirty: u(ENGINE_STATE_COMPLIANCE_DIRTY),
+            compliance_inverse: f(ENGINE_STATE_COMPLIANCE_INVERSE),
+            speed: f(ENGINE_STATE_ENGINE_SPEED),
+            abs_value_dirty: u(ENGINE_STATE_ABS_VALUE_DIRTY),
+            abs_value: f(ENGINE_STATE_ABS_VALUE),
+            scaled_value_dirty: u(ENGINE_STATE_SCALED_VALUE_DIRTY),
+            scaled_value: f(ENGINE_STATE_SCALED_VALUE),
+            signed_rate: f(0x184),
+            load_a: f(0xbc),
+            load_b: f(0xf4),
+            load_c: f(0x12c),
+            load_d: f(0x164),
+            threshold_value: f(0x23c),
+            torque_accum: f(ENGINE_STATE_TORQUE_ACCUM),
+            torque: f(0x270),
+            slot_a: std::array::from_fn(|i| f(0x94 + 0x38 * i as u32)),
+            slot_b: std::array::from_fn(|i| f(0xac + 0x38 * i as u32)),
+            smoothed: Lane::load(mem, at + ENGINE_STATE_SMOOTHED),
+            solved: Lane::load(mem, at + 0x1f4),
+        }
     }
 
     /// Writes every field back (the ones a kernel did not change keep their bytes).
-    pub fn store<S: EngineStore>(&self, mem: &mut S, at: u32) {
-        mem.store_engine_state(at, self)
+    pub fn store<S: Raw>(&self, mem: &mut S, at: u32) {
+        // One word writer for the record's fields, as `load`'s reader (the lanes store through their own).
+        let state = self;
+        let w = |mem: &mut S, off: u32, word: u32| mem.set_u32(at + off, word);
+        w(mem, ENGINE_STATE_CRANK_ANGLE, state.crank_angle.to_bits());
+        w(mem, ENGINE_STATE_CRANK_COUNT, state.crank_count);
+        w(mem, ENGINE_STATE_CRANK_COUNT_PREV, state.crank_count_prev);
+        w(mem, 0x10, state.misfire_rate.to_bits());
+        w(mem, 0x14, state.misfire_time.to_bits());
+        w(mem, 0x18, state.misfire_count.to_bits());
+        w(mem, 0x3c, state.misfire_out.to_bits());
+        for (off, v) in [0xb8, 0xf0, 0x128, 0x160].into_iter().zip(state.stage) {
+            w(mem, off, v.to_bits());
+        }
+        w(mem, 0x80, state.extra_stage.to_bits());
+        w(mem, ENGINE_STATE_COMPLIANCE_DIRTY, state.compliance_dirty);
+        w(mem, ENGINE_STATE_COMPLIANCE_INVERSE, state.compliance_inverse.to_bits());
+        w(mem, ENGINE_STATE_ENGINE_SPEED, state.speed.to_bits());
+        w(mem, ENGINE_STATE_ABS_VALUE_DIRTY, state.abs_value_dirty);
+        w(mem, ENGINE_STATE_ABS_VALUE, state.abs_value.to_bits());
+        w(mem, ENGINE_STATE_SCALED_VALUE_DIRTY, state.scaled_value_dirty);
+        w(mem, ENGINE_STATE_SCALED_VALUE, state.scaled_value.to_bits());
+        w(mem, 0x184, state.signed_rate.to_bits());
+        w(mem, 0xbc, state.load_a.to_bits());
+        w(mem, 0xf4, state.load_b.to_bits());
+        w(mem, 0x12c, state.load_c.to_bits());
+        w(mem, 0x164, state.load_d.to_bits());
+        w(mem, 0x23c, state.threshold_value.to_bits());
+        w(mem, ENGINE_STATE_TORQUE_ACCUM, state.torque_accum.to_bits());
+        w(mem, 0x270, state.torque.to_bits());
+        for i in 0..4 {
+            w(mem, 0x94 + 0x38 * i as u32, state.slot_a[i].to_bits());
+            w(mem, 0xac + 0x38 * i as u32, state.slot_b[i].to_bits());
+        }
+        state.smoothed.store(mem, at + ENGINE_STATE_SMOOTHED);
+        state.solved.store(mem, at + 0x1f4);
     }
 }
 
@@ -261,22 +303,25 @@ pub struct EngineOptions {
 }
 
 impl EngineOptions {
-    pub fn load<S: EngineStore>(mem: &S, at: u32) -> Self {
-        mem.load_engine_options(at)
+    pub fn load<S: Raw>(mem: &S, at: u32) -> Self {
+        let f = |off: u32| mem.f32(at + off);
+        let u = |off: u32| mem.u32(at + off);
+        EngineOptions {
+            first_gate: f(0x58),
+            second_gate: f(0x5c),
+            stall_terms: [f(0x8), f(0x18), f(0x28), f(0x38)],
+            stage_t: [f(0xc), f(0x1c), f(0x2c), f(0x3c)],
+            fifth_t: f(0x70),
+            rev_gate: u(0x74),
+            load_terms: [f(0x14), f(0x24), f(0x34), f(0x44)],
+            roll_gate: u(0x4),
+        }
     }
 
     /// Writes the words `SimD870` changes (the stall terms); the rest of the block keeps its bytes.
-    pub fn store_stall_terms<S: EngineStore>(&self, mem: &mut S, at: u32) {
-        mem.store_stall_terms(at, self)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constants_are_the_originals() {
-        assert_eq!(EngineTuning::STOCK.air.density.to_bits(), 0x3f9a_1f07);
+    pub fn store_stall_terms<S: Raw>(&self, mem: &mut S, at: u32) {
+        for (i, v) in self.stall_terms.iter().enumerate() {
+            mem.set_f32(at + 0x8 + 0x10 * i as u32, *v);
+        }
     }
 }

@@ -23,6 +23,8 @@ struct Taa {
     jitter: vec4<f32>,
     // x the new frame's base share, y the clip box's half size, z 1 = reset, w the debug view.
     params: vec4<f32>,
+    // The depth's terms: a point `d` along the view's axis has depth x + y / d.
+    depth: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> t: Taa;

@@ -1,7 +1,7 @@
-//! The developer commands of `rbr-dirt-rally`: reading a car's or a stage's files by hand.
+//! The developer commands of `rbr-dirt-rally`: reading a stage's files by hand.
 use std::path::Path;
 
-/// The commands for reading a car's or a stage's files by hand, and the unknown ones.
+/// The commands for reading a stage's files by hand, and the unknown ones.
 pub fn run(command: &str, mut args: impl Iterator<Item = String>) -> Result<(), String> {
     match command {
         "xml" => {
@@ -35,35 +35,6 @@ pub fn run(command: &str, mut args: impl Iterator<Item = String>) -> Result<(), 
                 }
             }
             crate::pssg::Pssg::read(Path::new(&path))?.roots().for_each(|n| show(n, 0, depth));
-            Ok(())
-        }
-        "car-textures" => {
-            let path = args.next().ok_or("car-textures needs a livery .pssg")?;
-            for t in crate::texture::read_car(&crate::pssg::Pssg::read(Path::new(&path))?) {
-                println!("{:<40} {}x{} {:?} {} levels", t.name, t.width, t.height, t.format, t.levels);
-            }
-            Ok(())
-        }
-        "car-texture" => {
-            let (path, name, out) = (args.next(), args.next(), args.next());
-            let (Some(path), Some(name), Some(out)) = (path, name, out) else {
-                return Err("car-texture needs a .pssg, a texture name and an output .dds".into());
-            };
-            let textures = crate::texture::read_car(&crate::pssg::Pssg::read(Path::new(&path))?);
-            let texture = textures.iter().find(|t| t.name == name).ok_or("no such texture")?;
-            std::fs::write(out, texture.dds()).map_err(|e| e.to_string())
-        }
-        "car-info" => {
-            let path = args.next().ok_or("car-info needs a <car>_highlod.pssg")?;
-            let pssg = crate::pssg::Pssg::read(Path::new(&path))?;
-            let parts =
-                if pssg.by_id("LOD0_").is_some() { crate::car::parts(&pssg)? } else { crate::car::interior(&pssg)? };
-            print!("{}", crate::car::info(&parts, args.next().as_deref() == Some("-v")));
-            print!("{}", crate::car::materials(&pssg));
-            // An interior's needles, by its config beside it, in DiRT's frame.
-            if let Ok(config) = std::fs::read_to_string(Path::new(&path).with_extension("xml")) {
-                print!("{}", rbr_formats::car_gauges::write(&crate::needles::read(&pssg, &config)));
-            }
             Ok(())
         }
         other => Err(format!("unknown command {other}; see --help")),

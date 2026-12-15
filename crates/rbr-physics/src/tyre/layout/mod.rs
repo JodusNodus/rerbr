@@ -4,6 +4,8 @@
 //! of the typed state (`typed.rs`) and the block loads and stores (`kernels.rs`) are the only code that knows them;
 //! the physics works on the typed values.
 
+pub mod built;
+pub mod car;
 mod construct;
 pub mod entries;
 mod frame;
@@ -15,9 +17,10 @@ mod scratch_ctor;
 mod typed;
 
 pub use crate::tyre::slip::ContactAxes;
+pub use built::is_built;
 pub use construct::{
     construct_def, construct_options, construct_setup, construct_state, construct_tyre_type, copy_def_from,
-    copy_setup_into_def, set_setup_type, SetupCopies,
+    copy_setup_into_def, def_axes, set_setup_type, SetupCopies,
 };
 pub use frame::{copy_material, material_word, settle_material, Outside, Table, WORDS};
 pub use frame_inputs::{
@@ -27,18 +30,16 @@ pub use frame_inputs::{
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
 pub use kernels::{
-    clear_eight_floats, coefficients_from_words, emit_noise, load_contact_blocks, load_def_pointer,
-    load_limit_stiffnesses, load_material, load_name_object, load_segment, load_state_pointer, load_step,
-    load_step_flag, noise_signal, read_table, scaled_sum, store_contact_blocks, store_friction_limits, store_material,
-    store_output_block, store_patch_forces, store_segment, store_step, store_surface_friction, store_wear_table,
-    word_at, StepArgs, StepOut, StepPtrs,
+    clear_eight_floats, emit_noise, load_def_pointer, load_segment, noise_signal, read_table, scaled_sum,
+    store_material, store_output_block, store_segment, store_surface_friction, store_wear_table, word_at, StepArgs,
+    StepOut,
 };
 pub use objects::ScratchObj;
-pub use scratch_ctor::{
-    construct_scratch, create_scratch, delete_container, delete_scratch, destroy_scratch, destroy_scratch_body,
-    init_scratch, reset_tweak_headers, SCRATCH_SIZE,
+pub use scratch_ctor::{construct_scratch, init_scratch, SCRATCH_SIZE};
+pub use typed::{
+    frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreInputs, TyreView, TyresInputs, DEF_BYTES, MATERIAL,
+    SCALED_TABLES,
 };
-pub use typed::{frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreView, DEF_BYTES, MATERIAL};
 
 // The `CScratch` (`this`) words, its state (`m_state`, `this+0x14`) and its setup (`m_def`, `this+0x10`).
 

@@ -8,6 +8,36 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 
 ## Install and routes
 
+- DiRT Rally 2.0 (2026-11, `nefs.rs`, `install.rs`): the same tree inside NeFS 2.0 archives, read in place and never
+  extracted: `locations/<country>__<area>.nefs` (40, header RSA-scrambled then AES-256-ECB, blocks AES when flag 2
+  then raw deflate when flag 1, raw-stored when the stored size is the plain size; opened in 1 to 7 ms each, header
+  only) holds `tracks/locations/<location>/<area>/route_<n>` with the same file names as DR1; `game/game.nefs`
+  (plain header) holds the data-level files (`audio/materials.xml`, `tracks/sponsors/...`; no `postprocess/effects.xml`
+  or `palettes.pssg`: the lighting/grade readers treat those as missing). 172 routes list from the archives: 156 rally
+  (26 areas of 6), 12 rallycross, `usa/twin_peaks` 0 to 2 (only route_0's course reads, 3.60 km: listed, routes 1/2
+  are not). Stage folders are `DR2_...` where DR1's are `DR_...`. Greece route_0's course reads at 9666.5 m, and its
+  import fails at the same surface codes as the extracted copy's.
+- Headless archives (`exe.rs`): `game/game.dat`, `game_1.dat`, `game_2.dat`, `game_2_1.dat` have no header of their own.
+  Their NeFS 2.0 headers lie plain in `dirtrally2.exe` (4-byte aligned `NeFS`, version 0x20000: found by scanning, the
+  data file named by the header's volume table); each one's writable tables (4 bytes an entry: volume, flags; then
+  8 bytes a shared info) lie apart in the PE `.data` section, found by sliding over it until volume and flags,
+  first duplicate and patched entry agree with the header's entries (ego.nefsedit's `NefsExeHeaderFinder`). All four
+  open in 60 ms with the exe read; entries (files) 390, 2082, 144, 629; `Nefs::open_headless`. Data-level reads
+  (`Install::read_data`, `list_data`) go `game.nefs`, `game_1.dat`, `game.dat`: `game_1.dat` holds
+  `surface_materials.xml`, `language/language_*.lng`, `postprocess/dataset.xml`, `shaderpack`, 1965 streamed frontend
+  textures (0.89 GB, every entry reads to size), and `postprocess/effects.xml` and `palettes.pssg` (the grade, below).
+  Route and area files (`Route::read`, `has`, `names`) go `game_2_1.dat`, `game_2.dat`, then the location archive. The
+  layers hold only `tracks/locations` files: `game_2_1` 629 (521 also in a location archive, 451 of them different, 70
+  identical, 108 new such as `sponsor_grouping_*.xml`, `ornaments.xml`, 2 lighting files; 80 routes touched: `resetlines.cqtc`
+  39, `route_objecttypes.pssg` 21, `route_patchup_ot.pssg` 19, `pfx.xml` 18, `ai_vehicle_track.xml` and
+  `vehicle_track_progress_data.xml` 13, `track.vis` 12, `grids.pssg` 8, `ornaments.bin` 8, sound banks), `game_2` 144 (108
+  all different from the location's, 36 new; 12 routes). The layers share no path with each other. Whether the game
+  reads them in this order is not observed (prior art: acr-extrastages, `notes/references/README.md`).
+- Names (`lng.rs`, `route::title`): `language/language_eng.lng` (`LNGT`, chunks `SIDA` pairs of key and text offsets,
+  `SIDB` keys, `LNGB` UTF-8 texts; 12,597 keys) names every stage: `lng_<area>_route_<n>` (`Anodou Farmakas` is
+  greece_rally_01 route_0). A DR2 title is the stage's name alone (the country is its own field, `route::country`):
+  all 156 rally routes distinct. DR1 titles are still made from the folders.
+
 - `tracks/locations/<location>/<area>/route_<n>`: 12 rally areas (two per location: Finland, France (Col de Turini),
   Germany, Greece, Sweden, Wales), each route_0..5; Pikes Peak (routes 0, 2, 4, 6), three rallycross venues (Höljes and Lydden Hill routes 0 to 2, Hell 0 and 1; see Rallycross below),
   `frontend` (no course). 94 route folders.
@@ -95,7 +125,15 @@ investigation of 2026-11-23 (`/tmp/dr-investigation/*.md` at the time); each sti
 - Collision triangles (before -> after): Greece 679,601 -> 744,165; Finland 1,557,326 -> 1,714,242; Hafren 1,253,583 -> 1,369,544; Col de Turini 887,446 -> 971,150. Largest cell 53,964 -> 47,016 (Greece), 59,331 -> 63,960 (Finland), 60,594 -> 64,293 (Hafren), 60,744 -> 63,645 (Turini) of 65,536: Finland, Hafren and Turini sit near the limit (the existing half-corridor retry covers a breach).
 - Ray check (horizontal 2 m segment through the hull at 0.5 m above ground, within 15 m of the road, built col.col): Greece trunks 673/674 hit (268 hit before: slopes), rails 57/58 (1 before); Finland trunks 3825/3835 (60 before), rails 26/26 (0 before). Hull centres lie within 1 m of their drawn prop's bounds on all checked hulls (`solid_hulls_stand_on_their_drawn_props`).
 - Autopilot (btb-autopilot, car 2) on Ghymno route_0: before and after both reach 5769 m of 9750 through both splits and leave the road at the same spot (gravel bank); no tree or rail hit before it.
-- Not done: `barrierlines.cqtc` / `boundarylines.cqtc` (empty on Greece and Finland; non-empty on Turini, Panzerplatte, rallycross), cone and capsule axes unverified (few solid ones), vegetation stays walk-through.
+- Not done: `barrierlines.cqtc` / `boundarylines.cqtc` (empty on Greece and Finland; non-empty on Turini, Panzerplatte, rallycross), cone and capsule axes unverified (few solid ones), vegetation stays walk-through. Bushes that took a tree's hull are not solid either (`Entity::solid`, below; DR1's `ger_tree_bush_01_*` is the same model).
+
+### DiRT Rally 2.0 props and trees
+
+- Props: instances name `route_objecttypes.pssg#<name>`; the `TEMPLATEENTITYREFERENCE` (`<name>` -> `#<name>.max`) is in `route_objecttypes.pssg` (`objects::resolve` reads the references of both files). Greece route_0: 18585 instances of 116 entities, all with a model; New Zealand 01: 23759 of 134.
+- Bushes are never solid (`Entity::solid`): a bush/hedge/shrub-named entity's `sSolidTree*`/`sWood*` hull is left out. Every other bush of both games takes a `*Vegetation` hull and is driven through; the exceptions are `fra_bush_large_01_a/b/c` (trunk cylinder), `ger_tree_bush_01_a/b`, `gre_bush_round_01e` (low sphere r1.7) and `spn_hedge` (box, foliage only, no trunk mesh), whose foliage reaches the ground against a real tree's 2 m and up. `track.jpk` holds no bush triangles (no vegetation surface code on any of the 40 areas' route_0; its ray hits at bush centres are terrain). Route_0 written hulls before -> after: France 01 8430 -> 6634, France 02 8593 -> 7015, Germany 01 7433 -> 5583, Germany 02 7503 -> 5265, Greece 01 4555 -> 3385, Greece 02 9120 -> 8250, Spain 01 7030 -> 6976, Spain 02 9713 -> 9702; the other 18 rally areas unchanged. Real trunks (olive, peach, fern, fir), `gre_rock_scrub_*` rocks and planters stay solid. Geometry alone does not separate them: `fra_bush_large` (foliage p5 1.07 m, trunk radial 0.19 m) reads like `fra_tree_rockbank` (1.08 m, 0.31 m), while `spn_tree_palm` (p5 0.08 m) and `spn_pine_small` (0.76 m) are bushier than both yet carry a clear single trunk. A survey of every still-solid hull within 15 m of the road (Spain 01/02, spot Greece/Australia) found no other low bush: the lowest still-solid models are saplings and small trees with a trunk cylinder (`douglas_fir_05_d` 3.18 m, trunk r0.03; `swe_small_fir_b` 4.06 m; `spn_tree_palm` 4.19 m; `spn_pine_small` 5.53 m), and the screenshot scrub at Spain 01 3 km is `spn_tree_vine`/`spn_bush_*`/`spn_dry_bush_*`, already vegetation hulls. Keeping the name rule, extended to `_small` saplings drawn from `trees.pssg` (`spn_pine_small`, `swe_small_fir_*`: foliage from the ground, trunk r0.07–0.17; a `_small` hut from `objects.pssg` stays solid). Spain 01 written 6976 -> 6871, Spain 02 9702 -> 9542, Sweden 01 7508 -> 6925, Sweden 02 7752 -> 7059 (DR1 Vargasen likewise); all other areas unchanged.
+- Solid rule unchanged in intent (`Shape::solid`): no impulse class or `bArmco`, not `*Vegetation`, not `sBalloon`. DR2 adds the impulse classes `bRubber`, `bHaybale`, `bDeformableRubber` (tyre walls, bales: give way, not solid) and materials `sWoodSolid`, `sMetalCar` (parked cars, solid with no class), `sArmco`, `sStone*`, `sSolidTree*`, `sLogWood`, `sConcrete`... Over the 40 areas' route_0, intact hulls: no class 280 `sMetal`, 203 `sWood`, 163 `sConcrete`, 128 `sMetalCar`, 109 `sStone`, 103 `sSolidTreeWood`... entities. Greece 4555 solid hulls (83,318 triangles, 3246 under 0.3 m, 11,373 not solid); New Zealand 8356 (145,782).
+- `trees.bin` version 16: 72 byte header (box as two vec4, item count at 0x30, item table 0x3c = 72), 96 byte items (`u32 reference_id`, `u32 index`, 3x3 and position at +8 as DR1, tag at +72); no type table: the area's `trees_references.xml` gives `reference_id` -> `filename` (a `trees.pssg` root without ` Root`, same naming) and the box. Every `trees.bin` of the 40 areas: size = 72 + 96 x items, every reference resolves. Greece 13,970 items, New Zealand 42,623.
+- Physical trees are listed in `objects.ens` too and `trees.bin` has each of them (Greece 13135/13135, NZ 19628/19628, Germany 02 8426/8426, Poland 01 21100/21100 within 1.5 m): drawn once by `trees.bin`, as DR1. Placements land on the collision (Greece 98 % within 1.5 m, median 0.09 m; New Zealand 91 %, median 0.18 m).
 
 ## Course
 
@@ -209,7 +247,8 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
   Road blend (2026-11-24, `ReRbrLayerBlend`, `shade.rs`, `notes/btb.md`): `terrain_road` materials with `DetailBlendScale` and zero `Map2/3UVScaleAndOffset` offsets draw the DXBC's weights: `a = sat(1-R)`,
   `t = sat((h2-a)/(sat(a+S)-a))`, `R' = t²(3-2t)`, `G' = h3*G`, then the chain. h2 and h3 (`TBlendMap2/3`, red, resampled wrapped to the larger size, at the layer's own uv: same scale as the layer) ride in the alpha of
   layer 2's and layer 3's textures, re-encoded BC7 per (layer, map) pair (the layers' own alpha, the specular, is unread by the renderer). Every road material has both maps (`default_black` is real: the skid weight is 0 there);
-  other shaders (`wsm_edge_nm`, `edge_nm`) and roads with a map offset keep the plain weights (formula unread). Greece 3.5 km: the black tyre stripes in the bends are gone (rmse 11 against before, 22% of pixels over 8/255).
+  other shaders (`wsm_edge_nm`, `edge_nm`) keep the plain weights (formula unread). Greece 3.5 km: the black tyre stripes in the bends are gone (rmse 11 against before, 22% of pixels over 8/255).
+  Roads with a `Map2UVScaleAndOffset` offset (2026-12-12, `shade.rs`): Spain's rock-bank roads (`rk*_offset`, `Map2` offset 0.4 to 0.588 in u; none on DR1 Greece/Finland roads, 612 offset terrain materials over DR1's areas, Panzerplatte and Lydden among them) now blend too: a layer's offset the mesh's uv does not carry (the first layer's it does, via `material::uv_transform`) is rolled wrapped into that layer's texture, blend alpha included, and the normal likewise (`texture::shift_wrap`). Spain 01 renders change only at those banks (rmse 9 at 4.6 km, 0 elsewhere).
   Finland, Hafren and Germany change by ruts and pebble-scale borders only (rmse 2 to 8); the roads still read grey and smooth next to DR's light dusty ones, which this blend does not explain (layer textures and the colour-map and
   lightmap diffuse are the same before and after).
   The other shaders take the chain mix of the weights, which is what the data gives there. Vertex colours are used as bytes over 255 (no gamma): snow, rock and road transitions read right. Greece's verges differ from the mask's (a grass layer on banks, less at some road edges): the weights are per pixel
@@ -293,6 +332,17 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
   installed `sponsor_*.pssg` (91 files, each with real `board`, `cloth`, `flag`, `teardrop`, `arch`, `drape`), a quarter of the sorted list apart and wrapping: a real board (alpinestars) instead of grey or the fallback.
   The game's own pick per pack is unknown; the tint files (`sponsor_*_tint.xml`) are not applied. Other stages' shots at 0.3, 2, 4 km are unchanged (mean difference 0).
 
+## DiRT Rally 2.0 textures, shading and light (2026-12-10; stage files `tracksplit.pssg`, `routesplit.pssg` as in 1)
+
+- Texture formats of the stage files (Greece, New Zealand): `dxt1`, `dxt5`, `BC7` and the `_srgb` forms of each (same blocks), `u8`, `u8x4_srgb`, `ui8x4` (a spot-light cookie in `light_textures.pssg`, one cube-start map). `texture.rs` takes the first three; BC7 is passed through as a DX10 `.dds` (the renderer reads BC7; decoding and re-encoding would cost quality). A texture array (`arraySize` 17) reads its first slice only.
+- Greece route_0: every texture its drawn materials name resolves (`tracksplit.pssg` holds them all; env test with `RBR_DIRT_RALLY_2`). 25 `*_lm.tga` in `tracksplit.pssg` are flat mid-grey stand-ins (512/1024, all identical), not baked light; `light_textures.pssg` is spot cookies and no other file holds a lightmap: DiRT Rally 2.0 lights dynamically. `shade.rs` treats a flat lightmap as none (kept it as a 0.6 multiplier first: dark patches on every section). Where the real ambient/sky data lives (`ambientLightMapXScale` in the lighting files) is not readable.
+- Terrain shaders: `terrain_road`, `_rockbank`, `_wsm_blend_nm`, `_wsm_edge_nm`, `_infield_nm`, `_lod`, `_track_vista_d4` keep DiRT Rally's input names (layers `TDiffuseSpecMap1..3`, `TBlendMap2/3`, `TNormalMap1..3`, `TColourMap`, `TAmbientOcclusion`, `Map<N>UVScaleAndOffset`, `DetailBlendScale`) plus `TWetMask`, `PhongColour`; `ColourMapScale` and `TrackAOScale` are gone (`shade.rs` never read them: it fixes the colour map's multiplier at 2). `terrain_rock_d4` is gone. Greece draws with the 1 pipeline unchanged.
+- Skid placeholder (2026-12-12, `texture.rs`): some areas' `tracksplit.pssg` carries a green wireframe car on black under a skid diffuse's name (`skd_02_d` Spain 02, USA 02; `skd_01_d` New Zealand, Argentina, Poland, `skid_metric` Poland 02; 4.04 % pure-green texels, mean 38/50/38, in every case) where the road/wsm shaders read it as `TDiffuseSpecMap3`: Spain 02 showed the cars as green rectangles along the road from 1.9 km on. The real skid textures (grey/brown streaks, the same image for `skd_01_d`/`skd_02_d` within a file) are in the area's `skids1/2/3.pssg` (the `surface_deg.xml` degradation levels; nothing else is in them), which the library never searched. It now searches them after `tracksplit.pssg` and takes a skid diffuse from there when the copy found is the placeholder (`Texture::is_wireframe_car`); sensible tracksplit copies still win. Spain 02 and USA 02 re-import clean; DR1 areas have no `skids*.pssg`, so 1 is unchanged there.
+- Normal maps: DR2's are plain RGB in BC7, green down the image (the DR1 DXT5nm has green up): 45 of 49 Greece pairs integrate to heights that correlate best with their diffuse with green down; `Texture::normal_dds` tells the DXT5nm (vista maps, red 1 blue 0) by its channel means.
+- `terrain_array.fx` (New Zealand, Poland and the other newer areas; no routesplit): one 2D array `TDiffuse`/`TNormal` (17 slices of 2048) over `TColourMap` (the section's colour picture, on `ST0.xy`). Vertex data (52 bytes): `Color` R,G,B = 8*slice+3 (slice = byte>>3), one triple per triangle; `ST0.zw` the tile uv (about 8 m per unit, `MESH_UV_METRES`); `ST1.zw` binary flags per corner choosing which of the triangle's slices the corner is: (1,*) first, (0,1) second, (0,0) third, so weights `[z,(1-z)w,(1-z)(1-w)]` and the rasteriser's interpolation blends them. `shade::split_array` groups triangles into a synthetic material per set of up to four slices (`shade::regroup`, below) (`name\u{1e}0.1.2`, layers `TDiffuseSpecMap<n>` with texture refs `name@slice`, resolved by `Library` through `texture::read_array`) and writes the weights as the vertex colour of DR1's ReRbrLayer path; `WorldUVScale<n>`/`DifUV` give each layer's repeat. Colour maps keep their hue fully for array areas. The dark mass on NZ was the untextured earth cuttings (materials without a diffuse;). Vista masks of array areas are black where the first layer shows (`vista.rs` tells by >20 % of texels with sum under 20). Pale and dark hard-edged polygons on grass came from the grouping by each triangle's own slice set: every vertex is one slice (flags binary) and at shared positions the slices agree (a handful of 38 000 differ), so the data is continuous across edges, but neighbours with different sets drew with different materials (own detail mix and normal map). `regroup` grows regions of edge-sharing triangles (by position, 1 mm) up to four slices a material, a corner weighing each slice of the region's set (zero for the others): of the edges joining different sets 99.9 % have a union within four (NZ 01 route_0, biggest mesh: 24 217 such edges, 4 needing five slices, none six), materials of NZ 01 2718 to 2480, Poland 01 3106 to 2680, and the patchwork is gone from grass and road in the shots.
+- Lighting (`lighting.rs`): `lighting_midday_dry_00.xml` (plain XML, `<param name="v" />`) stands for the day; `sunColour` is the sun's tint. The 1 rules for hazy and overcast rows read other units in 2 (`fogHazeBrightness2` 1000 to 6000, `fogHazeDistance` 5000 everywhere, no `HDRRange`) so 2 leaves the renderer's clear row; rain stands for the bad weather where a `wet` or `rain` file exists. The day's post effect is `<location>_<area>_midday_dry_00` in `game_1.dat`'s `postprocess/effects.xml`: no `ToneMap` `targetLuminance` nor `ColourBalance` `colour`; its `ColourBalance.saturation` (0.75 Greece/Wales, 0.8 Spain/Finland/Australia/Sweden, 0.85 New Zealand/USA; brightness 0.1 to 0.2 and gamma about 2 beside it, `ExposureCompensation` 0 to 0.2) is scaled by 1.6 into `saturation` (1.2 to 1.36: DR2_SATURATION in `lighting.rs`), since the 0.75 to 0.85 in its HDR chain behind its tonemap is not the same quantity as ours on the display-coded frame behind the renderer's photo curve and meter; its `Palette` (weight 1.0 everywhere; 40 of 42 areas `jhs_usa_2_palette`, Sweden `jhs_sweden_palette`) is the grade, read as for 1 (`grade::Grade::day`). `jhs_usa_2_palette` pulls dark tones purple (grey 26 -> 31/19/59, a brown shadow 51/38/26 -> 54/34/55; grey 0.6 stays near neutral 178/181/182): the violet shade on Australia and Spain is the table's. Since 2026-12-11 the importer kept half of a DiRT Rally 2.0 palette (`grade::DR2_WEIGHT`) so our light colours the shade; measured on Spain 01 (1, 3, 6 km, `/tmp/dr2-look`): the palette whole gave the widest luma range (169 -> 182 at 3 km) but mauve roads under our blue ambient, half kept the cast but flat tone, so now the tone curve is kept whole and the colour shifts half (`grade::DR2_TONE`/`DR2_CHROMA`, each node moved by the palette's luminance shift and that of its chroma): range 181 at 3 km, sat 0.162 -> 0.196 with the saturation, colourfulness 17.8 -> 20.7 (6 km: 40.4 -> 48.9); Greece 01 and New Zealand 01 reimported and shot alike (sat up about a sixth, range up a little), Australia/Wales/Finland/USA/Sweden with `saturation` only at their scaled values (1.2 to 1.36, colourfulness up about a quarter, Australia's red dirt and USA's autumn included, nothing garish); 1's palettes stay whole (matched against its frames). Ruled out on Spain: `sky_tint` 0/1 (1 washes the road blue-grey, 0 and 0.2 alike), colour-map hue kept whole (the maps are near-neutral; the shots unchanged), `sun_tint` scaled (the meter takes it back), no grade (warmer but the flattest tone). The flatness that remains on open neutral roads (Greece 01 at 1 km: luma range 84) is the renderer's sun-to-ambient ratio and its sky ambient flooding tree shadow, which no settings key reaches; a `[ReRbrAir]` ambient-strength key is the renderer's to add.
+Routes: every area has six; route_0 and route_1 are its long stage both ways (same length), 2 to 5 shorter parts both ways. Long stages 7.7 (Argentina 02) to 16.6 km (Poland 01); the UK has four areas (Scotland 03/04, Wales 01/02), Twin Peaks route_0 only (3.6 km; 1 and 2 have no `progress_track.xml`). Skies: `tracks/generic/skies/<skyName>.pssg` in `game.nefs` (17 MB each, named by `skyName`), not read: the renderer's own sky is used, as for 1.
+
 ## Sun and place, 2026-11-24
 
 - Light: each area's `lighting_day.xml` (binary XML, `param` elements) carries `rotationangle` and `heightangle` (Greece 01 30/45, 02 61/44, `day_alt` -91/15; Finland -90/45; Sweden -90/40; Wales 01 -161/48,
@@ -312,6 +362,29 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
   untextured, so they drew as a dark blob wider than the road over the trailer (6 and 8 km). `mesh::types` now leaves `volumetrics*` out with the billboards.
 - `Object_Cov` and `Object_2SidedCov` are cut-outs, not opaque (DXT5 alpha is the wire mesh of `wal_wirefnc_mid_a_1_d` and `pke_fence_02_d`, the branches of `wal_gateway_c_2_d`, the cable): `blended` took only
   `*blend*` shaders, so fences drew as solid slabs. `blended` now includes `cov.fx`.
+- Road line on the collision (2026-12-11, `import::onto_ground`): DiRT Rally 2.0's AI road lies off `track.jpk` in places: USA 02 route_0 4.5 m above along all of it (85 % of the points failed the 3 m test), France 02 route_0 on 18 %. The line's heights now walk the collision from its first point (nearest ground within the road's grade of the last point, over a gap the line's own rise). USA 02 0/5151 points without ground, USA 01 unchanged (0/4925). France 02's misses (528/4452 after the walk) were the AI road running beside the road, not missing collision: 1 to 13 m aside through its wide hairpins (road widths 15 to 27 m there) and 4 to 8 m off a 6 m road from 10.1 to 10.6 km, over the slope below it (the VCQT box equals the header's in every cell; no cell over 600 vertices). Its 1018 progress gates (every 11 m) all cross on the ground, so a point without ground moves onto the gates' line (within 16 m), and the start, finish and splits are measured on the line after: France 02 3/4390 points without ground, tarmac; USA 02 unchanged (0/5151).
+- Tree models by density (2026-12-11, `import::tree_reach`, `TREE_BUDGET`): a forest's frame was GPU-bound on tree triangles (USA 01 route_0 chase in the forest, 1080p ultra: 9.7 M triangles, scene pass 8.7 ms, 6.5 ms at 960x540). The trees with a billboard within 200 m of the road give each 250 m stretch a density (mean with its neighbours); a stretch's models swap to billboards at the `PROP_RANGES` step whose view holds 3 M of their triangles, 150 m to the 500 m of before. Route means: USA 01 22.3 triangles a square metre, Poland 01 15.2, Australia 01 9.1, Greece 01 4.3; stretches at 150/225/340/500 m: USA 01 0/43/8/0, Poland 01 5/19/28/16, Australia 01 0/12/16/27, Greece 01 0/0/0/40 (unchanged). USA 01 same view: 5.4 M triangles, scene pass 5.7 ms, frame 8.6 to 7.2 ms; the trees past 340 m read a little more orange as billboards (start and forest fly-bys), the farm section is the same.
+- Vista black holes (2026-12-12, `vista::diffuse`): a blend texel whose channels sum under 20 baked to ground 0 in
+  the non-array reading (weights normalised by their sum, which is 0), so Spain's `vista_inner` (46 to 59 % of its
+  vertices on black texels of `spn_ral_master_vista_mk`, black only 3 % overall) drew a black band across the
+  hillside at 2.5 km (pixel (17,17,42) against (110,99,92) after). Black there is the first layer, as the array
+  reading already had it; DR1 Greece's vista maps hold no black texel and Finland's take the array reading, both
+  unchanged. The bake's mips spread the black with distance.
+- Wide ground tiles and farther swaps, DR2 only (2026-12-12, `import::FAR_CELL`, `NEAR_GROUND2`, `PROP_COST2`,
+  `TREE_BUDGET`): a road view's draws were mostly 128 m ground cells (Spain 01 at 2.5 km: 5505 draws, the vista
+  alone 400 to 800, Poland 01's detailed ground 9999 tile objects); DR2's opaque terrain (detailed, `LOW`, vista)
+  is written in 512 m tiles, one draw a tile (the renderer's solo threshold), decals at the cell. Draws: Spain
+  2500 m 5505 -> 3242, Poland 300 m 5126 -> 3098, USA 300 m 4478 -> 3546, at +0 to +7 % drawn triangles. The frame
+  the tiles bought back pushes the detailed/`LOW` hand-over to 2.5 km (3.75 km as drawn), `PROP_COST` to 90000 and
+  the tree budget to 4.5 M with a 225 m floor (USA's densest stretches swap at 340 m, 510 m as drawn, instead of
+  225 m; its forest view holds 6.76 M triangles against 4.46 M). A far billboard read about 1.6x its model's
+  luminance at the swap (up-tilted normal, denser atlas crown; the atlas and leaf albedos match), so DR2 billboard
+  materials carry `ReRbrLight=0.62,0.62` and the pale silhouette flash is gone at the same ranges. DR1 keeps
+  `NEAR_GROUND`, `PROP_COST`, the tree budget and the cell, and no billboard factor (its billboards read darker
+  than its models, Turini). Frame times at 1080p under a load of 20 to 50 moved by less than the noise (drawn-only
+  medians of 2, ±30 %); the draw and triangle counts above are the deterministic half.
+- Far ground (2026-12-11, `import::terrain`, `NEAR_GROUND`, `DECAL_REACH`): a frame's draws on the converted stages were mostly ground past 3 km (Poland 01 route_1 from the road, 1080p ultra: 9373 draws, 7276 of meshes over 3 km away, LODOut 10000; Finland 01 4572 of 6445; AC Gabiria 1408 in all), each 128 m cell drawing each of its materials (Poland's array terrain splits into 2544), and the CPU's command encoding was the frame (12.5 to 13.7 ms, `finish scene commands` 7 ms). Each terrain file's `LOW` tier (`terrain_lod.fx`, one baked colour picture `TDiffuseAlphaMap` and lightmap a section, 16 to 28 materials, 60 k to 220 k triangles over the detailed tiers' area; Greece keeps it in `routesplit.pssg`) is now drawn from 2 km out (LODIn) and the detailed ground of a file that has one up to 2 km (the renderer reaches 1.5 times both), decals to 500 m; the vista stays whole. Poland 7.6 to 9.2 ms, NZ 02 route_0 4.0-7.2 to 3.9-4.6 ms; shots from the road along both show the same far hills, no seam.
+- DiRT Rally 2.0 prop alpha (2026-12-10, `import::Placer::slot`): a DXT1 diffuse whose 1-bit alpha cuts out is transparent on any shader (Australia's branch cards `aus_decid_tree_01_a_br` drew as dark quads, Spain's `core_barr_fence_high_c` on `Object_Norm`), as are `Object_2Sided_NormAlpha` and `*_alpha_*` diffuse names on `object.fx` (Spain's balustrades); a pickup's DXT5 windows on `object.fx` stay opaque. Argentina's flat brown ground in the high preview is the vista (`terrain_track_vista_d4_array`, baked from its layers' mean colours); it sits level with the near terrain at their edges (median 0 m), and reads right from the road.
 - Shade read blue and violet (Wales, Pikes Peak, Turini): the bakes carry DiRT Rally's own ambient and the renderer's clear-sky ambient came on top. `settings.ini` writes `sky_tint=0.2` (`[ReRbrAir]`, `notes/renderer.md`): 0 left Wales' roads warm brown, 0.3 and 0.5 left Pikes' asphalt blue, 0.2 reads near neutral on all five routes.
 
 ## Rallycross circuits, 2026-11-24
@@ -401,194 +474,12 @@ the line (`notes/btb.md` "Generated pacenotes"). Rallycross has none.
 
 - Cost (2026-11-24, RX 9060 XT, 3840x2160, Ultra, dense grass, autopilot): Finland's cover-map atlas has 4149 pieces and `piece_of` scanned them linearly in the grass compute (grass pass 9.8 ms; GPU frame 25.1 -> 15.1 ms with grass off); a binary search makes it 0.12 ms (17.5 ms frame incl. the grass draws), 37 shots and 6 DR shots RMSE 0. Turini's `scene` 10.4 ms: instanced draws 5.2 (alpha-tested foliage 3.9, opaque 1.0), baked opaque terrain 2.2; lighting off 5.6 (shadow sampling 4.8); grass draws 0.25; `RBR_BTB_INSTANCE=off` 15.9. Instanced groups beyond 250 m of their centre are most of the instanced cost (about 4 of 5 ms; machine shared, noisy): 3 to 4 k-triangle trees run to ~1 km before the billboard. Tree models now stop at 500 m (`TREE_REACH`, 750 m with the renderer's band), then the billboard: Turini GPU frame 16.5 -> 14.4 ms at 4K (scene 11.5 -> 8.5), the frames at 1, 3, 6 km and Finland's at 2, 8 km RMSE 0.8 to 1.5 against before (noise). Swaps at 340 or 510 m saved up to 4 ms but the billboards read darker than the models' needles there; drawing the billboards as instances (the models' light) did not change that.
 
-## Cars (`car.rs`, `car_pack.rs`), 2026-11-24
+## DiRT Rally 2.0: collision, surfaces and grass (2026-12-10)
 
-First car: the Escort Mk II (`cars/models/cme`), drawn by the viewer with NGP physics on a retail stage, on the live path
-(`viewer ... --car-pack <physics pack> --car-model <out>/Cars/<name>/<name>.sgc --live rbr-standalone --live ...`).
-`rbr-dirt-rally car CAR --class CLASS --template <car folder or .sgc> --out DIR [--livery N] [--name NAME]` (the livery is the car's first
-without `--livery`; the class is required: it is in the game's database, not in the car's files).
-
-- Liveries (2026-11-25): the model's own textures are the chosen livery's; each other livery (`livery_NN`, 1 to 11 a car) is a skin of the model,
-  `Cars/<name>/skins/Livery NN/textures/`, which the launcher's Skin box lists for the added car (`car_skins`, a model's own `skins/`). A skin
-  holds only the files a livery's file gives (paint atlases with their baked maps, wheels, glass, lights, their normal maps) that differ from
-  the model's; a reconversion drops the `Livery *` folders first. Every livery of a car holds the same texture names and sizes (17 cars
-  surveyed). Livery names are not in the readable files (the front end's database is `game.bin`, encrypted): the skins are numbered. Cost on
-  the Escort: 10 skins of about 77 MB, 68 s more. Checked: chase shots of the Escort base, 17, 33 and 44 with `--car-skin`.
-
-- Exterior finish keys (2026-11-25, `exterior_finish`; decoded from DiRT's `car_basic` pixel shaders, constants as the cars set them): `Shiny Metal` (`<key>_shiny_metal`, `exterior`), each class's `Wheel` (`exterior`), `Lights Pod` and `Lights Satin` (`gated`: the reflection follows the lit albedo) and `Matt` (`exterior`, no reflection; the kinds tell the renderer the exterior's finishes from the interior's, whose outside copy `e_internal` has no cabin light) are materials of their own on their key's texture, with the interior's `Finish*` keys. `Car Body Paint` keeps none (the renderer's clear coat); discs, grills, suspension, calipers and the rest have none (their shaders do not reflect). `FinishFresnel` = `FresnelMin`, `FresnelMax`, `FresnelPower` (0 1 1 absent). `FinishEnvironment` = `1 1 1 0` (the cube is untinted, `EnvironmentColour` is not read), absent where `FresnelMax` is 0 and for `Matt`. `FinishPhong`: `Matt` = `SpecularHighlightPower`, `SpecularHighlightStrength` (15 1.5 absent), 1 1 1; the others = `MetallicSpecularPower` (10 absent), 1, 1 1 1 (the flake takes the sun's colour). `FinishSpecular` (exterior only; the interior's reader takes 1) = the gain on the specular before it saturates, 2 times the reference it was written with: 1.8 on the body atlas (`specocc`) and the lights atlas (`FULL_SPECULAR` 0.9), 2 on the wheel (its atlas's alpha raw); `Matt`'s highlight takes the specular without the 2 (`pow(..) * scale * spec`), so 0.9.
-
-- Added cars (`added_car.rs`, 2026-11-24): `rbr-dirt-rally add-car CAR [--livery N] [--cars DIR]` adds a DiRT car to the launcher's
-  added cars (`<player folder>/cars`, `rbr-launcher`'s `car_packs`) as a car of its own, on the NGP physics of the gvrc.de car of its model,
-  which must be added first: a copy of that car's pack as `rsfdata/cars/<pack> (DiRT Rally)/`, the model as `Cars/DiRT_<car>/` (the gvrc model as
-  the template), and a `cars.ini` section copying its group, drive, year, revision and bank, with a new id (kept on a re-add). The launcher lists and
-  removes it as any added car. DiRT's own physics is not usable: `*.ctf` and `game.bin` are encrypted (the `.ctf` header names the car in
-  plain text, `Ford Escort RS1800 MK2 - [Tarmac] RWD - v2`); the readable files are AI tables, audio and damage. `MATCHES` pairs 17 of the
-  46 cars with a gvrc car of the same body (cme, 131, str, m3r, mta, 20b, ers, 555, 306, imp, for, c4r, mer, sti, mcr, ffr, pol; some a year or
-  evolution apart: 20b on the 205 Evo 1, imp on the S9, pol and ffr a season later); the others have no gvrc car of their body. The classes in the
-  table are by era, not read. All 17 add, list as startable (`rerbr --list` with `RERBR_HOME` on a copy) and drive; side shots at Gabiria show the
-  wheels in their arches and the crew in the seats. Fit, DiRT's wheelbase against the template's rest wheels: within 30 mm for 11 cars,
-  +44 to +109 mm for ers, 131, ffr, mcr and sti, -144 mm for cme (the gvrc Escort is drawn large: tracks 1.55 against DiRT's 1.43); the body is
-  centred between the axles, so half of it shows at each arch. Tracks differ by up to 11 cm (131, imp, mer front, for rear). The Mini (`mcr`) shows two grey triangles of its interior door frames
-  (`int_door_fl/fr` `Matt`, up to the roof) through the rear of the front side windows from outside.
-- Template wheels: the renderer's rest places (`rbr-render` `car::wheels`), the first class (tarmac, gravel, snow) whose four wheel nodes are
-  more than 0.2 m apart. RSF's Polo WRC 2016, i20s, DS3 WRC and others stack their tarmac wheels at one point: with the tarmac nodes, the Polo's
-  body sat 1.25 m behind the physics and the crew's heads showed on the bonnet.
-
-- All cars (survey of the 46 under `cars/models`, 2026-11-24): the exterior materials are named alike on every car (`Car Body Paint`, `Matt`,
-  `Shiny Metal`, `Cabin`, `Window Glass`, `Lights Glass/Pod/Satin`, `Discs`, `Suspension`, the class wheels and tyres; some cars add `Grills`,
-  `Mud Flaps`, `Aerials`, `Caliper`, `Carbon Fiber` and `Spare <class> ...`), but each car and material has its own `OcclusionMapScale` (the paint 0
-  to 1), read from the file. The interior's materials bind their textures (`TDiffuseAlphaMap`, `TNormalMap`, `TOcclusionMap`, `TSpecularMap`,
-  `TCarbonDiffuseMap`; names vary: `int_<car>_nm` or `int_<car>_main_nm`, `.TGA` on some), so `interior_style` reads them, by shader
-  (`interior`, `_flock`, `_alpha`, `_netting`, `_carbon`, `motec`, `lcd_text`, `mirror`, `interior_windscreen`). Five cars (`i20`, `306`, `6rb`,
-  `fow`, `pol`) index their largest sources with `uint`; some have no `livery_00`. All 46 convert (each with the Escort as template, class
-  `historic`); the i20 and the 208 RX (`20x`: own brake lens, mud flaps, calipers, window net) look right in the Gabiria doc shot from the chase
-  and the cockpit.
-
-- Files per car under `cars/models/<car>/`: `<car>_highlod.pssg` and `_lowlod.pssg` (gzip PSSG, the stages' container),
-  `livery_NN/textures_high/<car>_tex[_tm|_gr|_sn|_wt]_high_NN.pssg`, class textures in `cars/generics/<class>/car_gen_*_high.pssg`,
-  the cockpit in `cars/interiors/models/<car>/` (`int_<car>.pssg`, `int_<car>.xml`). Physics (`*.ctf`, encrypted), engine bundles (`.bdl`) and banks are not read. The car's name
-  is only in the `.ctf` header (plain text, some with stray leading bytes); the folder code and the engine bundle in `audio_car_setup.xml`
-  (`4cyl_na_dat_escort_mkii_dd`) also say which car it is.
-- Scene: `LOD0_` over one `MATRIXPALETTEJOINTNODE` per part (`x0_door_fl`), each holding `MATRIXPALETTEJOINTRENDERINSTANCE`s: a range of a shared
-  `RENDERDATASOURCE` (`streamOffset`, `elementCountFromOffset`; `indexOffset`, `indicesCountFromOffset`; indices count from the range's first
-  vertex), the material (`shader="#Car Body Paint"`) and a joint. Vertices are in the part's own space (the part's node `TRANSFORM` places it:
-  wheels at their hubs, vertices about the hub); `primitive` is on the index source, `SkinIndices` is a scalar `float` stream. Frame: x left,
-  y up, z forward, right handed (the Escort: wheels at z +1.316 and -1.057, x 0.714 and 0.724, hub height 0.398, tyre radius 0.32).
-- Materials hold constants only; textures bind by name: `cme_main` (4096 DXT1, paint and every `Matt` part; one written texture per
-  `OcclusionMapScale`, key `main<percent>`), `cme_cabin`, `cme_glass`, `cme_lights`, `disc`, `caliper`, `cme_wheel` (per class file; the rim and the
-  sidewall share it, key `wheel_<class>`; the spare is drawn once, as the tarmac class's), `tread` (class generics), `suspension` and `grills` (class
-  generics). A normal map is written once per source (`dr_<name>[_<class>].dds`). The livery files' formats are
-  `dxt1_srgb`/`dxt5_srgb` (`texture::read_car`; stage reading is unchanged). UVs need no flip.
-- Into the renderer's car format: z mirrored about the wheels' centre, wheels laid on the template's (wheelbase 2.373 against the RSF Escort's 2.518:
-  the body is 7 cm short at each axle against the physics' hubs), triangle order flipped (the mirror; unflipped, the outer skins were culled).
-  Parts become `e_body` (everything outside, split at 60000 vertices), `e_window_*`, `e_wheel_{tarmac,gravel,snow}_<side>` (rim, tyre and disc, node at
-  the hub), `e_internal` and `i_internal` (the cockpit, below) and `i_body`; the template's collision hulls, helper nodes, points, cameras, lamp and
-  shader settings are kept, so the physics pack's frame holds.
-- Cockpit (`int_cme.pssg`, `mesh::scene`, `car::interior`): no `LOD0_`; a `ROOTNODE` tree of `NODE`/`RENDERNODE`s with `RENDERSTREAMINSTANCE`s (the
-  stages' reader), one node per piece (`int_main` dash and lining, `int_seats`, `int_rollcage`, `int_door_fl/fr`, `int_window_f/fl/fr` glass,
-  `int_dials`, `int_needle_tach`, `int_digi_speed`, `int_indicator_gear/limit/shift_1`, pedals, `int_handbrake`, `int_gearstick`,
-  `int_steering_wheel`, `int_wiper_*` with `_pos_01/02` animation keys, `int_reflection_m/r` mirrors) at its rest pose, already in the exterior's
-  frame (every node's own transform is identity at the car). Not read: the animation files and the environment map.
-  - Materials, by what they bind (key: the texture's name without the car's): the dash, doors, seats, cage, levers and wheel share the atlas
-    `int_cme_main` whatever their shader (`CarTextureNoDirt`, key `int_main`, with every map any of its materials gives it; the car's own maps only,
-    the shared `int_gen_sp` is a 32 texel constant); the gauge faces `int_cme_dials` (`int_dials`), the shift and limit lights `int_indicator`
-    (`int_indicator`, unlit); the alpha and netting shaders' alpha is their opacity (`_alpha` keys). `carbon fibre`'s UVs lie on the atlas's
-    occlusion layout (they showed knobs and decals on the dash top): it draws the weave `int_carbon_diff` with the UVs times its `CarbonUVRepeat`
-    (the Escort 500, most cars 300). The atlas's materials stay apart by DiRT's own constants (2026-11-25, `finish`): materials of `interior.fx`/`interior_alpha.fx` that bind the car's own `TSpecularMap` and no emissive map, every `interior_flock.fx` and `interior_carbon.fx`, are written as `<key>_<id as a slug>` (`int_main_shiny_painted_metal`) on the key's one texture, with `Finish` (`plain`, `flock`, `carbon`), `FinishFresnel` (min max power; carbon min min 1), `FinishEnvironment` (`EnvironmentColour` rgb and 0 sharp or 1 soft cube; absent without a `TICEnvironmentMap`), `FinishPhong` (power scale rgb; carbon `LacquerSpecularPower`, `LacquerSpecularStrength`, white), flock `FinishNoise`, carbon `FinishCarbon` (strength, power, falloff power). Missing constants: Fresnel 0 1 1, Phong 10 1 1 1 1, environment 1 1 1 0, noise 10. The interior's own specular is written raw into the alpha (reference 1; the renderer applies DiRT's Fresnel), the exterior's stays at `FULL_SPECULAR`. The carbon's `TCarbonVectorMap` is its `_bump_bitmap` (`dr_int_carbon_vector.dds`, red kept, blue flipped into green as the normal maps' green is, `car_maps::direction`). The specular map is one grey channel (R = G = B). Interior meshes carry two `ST` streams; DiRT's interior shaders read `TOcclusionMap` on the second (verified in the DX11 shaders), whose layout differs from the atlas's. `car_dirt::transfer` rasterises each triangle of a key in its first UVs and samples the occlusion at the same point in its second, averaging texels several triangles cover (uncovered 255), at the diffuse's size, then bakes as before; carbon (weave UVs repeated) keeps no baked occlusion. The exterior's `car_basic` paint shader reads `<car>_specocc` (alpha: occlusion) on the FIRST UVs; its second UVs carry the mud (`body_mud`, dirt tile, dirt normal). Not drawn: `lcd_text` by its font (the working displays below give
-    those quads a texture of their own). `interior glass windows` (`interior_windscreen.fx`) is `CarIntGlass` with `TDiffuseAlphaMap` (the frit
-    border, the tint band, smears in the alpha) and `TDustMap`'s red laid over it, 0.25 of the way in a grey brown (`car_maps::windscreen`; DiRT
-    raises the dust as the car runs, ours is fixed); the outside copy leaves it out, the body's glass is the windows there. The two mirrors (`int_reflection_m`, `_r`) are parts named `i_mirrorglass_m` and `_r` in the glass class with a flat texel,
-    which `rbr-render`'s mirrors pass takes as glass: `--mirrors 1` shows the road behind in the centre mirror and the flank in the wing mirror.
-  - Sets: `i_internal` and `e_internal` are both this scene (the exterior file's `Cabin` material is DiRT's low-detail copy and is used only for a car
-    without an interior file); the outside copy drops the triangles above the windscreen's top or beyond the side windows, 1 cm on (`clip`, `within_body`; the
-    Escort 1.40 and 0.68, found by eye first; the rear window's top, 1.41, would keep the bands), the cage's roof tubes and the lining
-    that lie in the paint and showed as grey bands along the roof. The steering wheel is the scene's own, taken into the exterior wheel's node, in
-    `i_steeringwheel` and `e_steeringwheel`. `i_body` is the exterior parts `int_cme.xml` keeps active in the cockpit (`active_nodes`: bonnet, wings,
-    doors, the driver's mirror, the engine and under-bonnet, the light rigs) with their exterior materials; the renderer draws only the `i_*` set in the
-    cockpit, so these are what shows of the outside there (not looked at one by one: the bonnet is under the dash line from the head).
-  - The renderer moves the cockpit eye back `COCKPIT_BACK` 0.5 m from `Cam_internal` (`views::cockpit_back`); DiRT's `head-cam` is at the head, among
-    the headrests, so unchanged the eye sat behind them and the seats' top edge crossed the windscreen as a dark bar (found by dropping nodes one at
-    a time; seats moved 0.5 m back, bar gone). `Cam_internal`'s `Pos` is put 0.5 m ahead of the head (`CAMERAS`), the eye lands on it (or 0.05 m
-    behind for the wheel's `WHEEL_BEHIND`).
-- Cockpit against DiRT (2026-11-24, cme, a DiRT head-cam video frame): at the same field of view (the video's is DiRT's widest, 70
-  degrees up and down, `--fov 102` across) the framing, dash, cage, door bars, wheel and mirrors match. The eye ends 0.65 m behind the wheel
-  (`WHEEL_BEHIND`) against DiRT's head-cam's 0.61 m (`position` z -0.32, wheel 0.29). In sun (`--weather dry --clouds clear`) the dash, roof and
-  wheel are as dark as DiRT's. In Gabiria's haze the cabin is greyer, from the ambient light.
-- Cockpits against DiRT screenshots in sun (2026-11-25, ffr, m3r, ers, 15:00): textures match. The interior occlusion is baked at full strength
-  (`INTERIOR_OCCLUSION` 1.0, was 0.5): the footwell and under the dash darken; the lower third's mean grey went 56 to 53 (ffr, DiRT 34), 53 to 48
-  (m3r, DiRT 57), 47 to 43 (ers, DiRT 31). The rest is the renderer's cabin exposure (`CABIN_STOPS`, shared with every car, unchanged) and no sun
-  patches inside the cabin. Not DiRT's: the driver's arms (ours with `driver = on`, `camera_prefs`), nothing more on the dash (the digits, bars and lamps work, `gauges.rs`).
-- Steering wheel: `x0_steering_wheel` becomes `i_steeringwheel` and `e_steeringwheel`, node at the hub, local axes from the part's rows (x, y and the
-  z column negated for the mirrored local vertices; the same sense as the template's matrix, so the renderer's `wheel_turn` turns it the right way).
-  Cockpit, bonnet and bumper cameras: DiRT's `cameras.xml` (BXML, `rbr-dirt-rally xml FILE`) views `head-cam` (`position`), `bumper` and `bonnet`
-  (`offset`) place the template's `Cam_internal`, `Cam_bonnet` and `Cam_bonnet2` (look direction and length kept). The Escort is right-hand drive and
-  the RSF one left (the wheel hub x -0.343 against +0.299): when the wheel is on the other side from `D_driver_use`, the crew nodes (both seats, the
-  gear and handbrake hands) are mirrored in x, so the driver sits at the DiRT wheel; the game's driver clip shifts with the right hand, so the right
-  hand reaches across to the lever on its left.
-- Lamps: `Lights Glass` is the lens, its UVs on the `cme_lights` atlas (red and amber at the tail, white at the reverse, the clear circle at the head;
-  the atlas's alpha is the lens's own, so it is `CarGlass` with that texture, `dr_lens.dds`). The lenses `light_glass_f{l,r}`, `light_combi_glass_b{l,r}`
-  and `light_rev_glass_b{l,r}` are each an unlit part (`Predicate = off`) and a lit one (`_lit`, `on`) on the switch boxes `light_lf`, `brake_lb`,
-  `reverse_lb` and so on, named as the renderer names lamps (`e_light_lf`, `e_light_brake_lb`, `e_light_reverse_lb`), so the headlight key, the brake
-  pedal and the reverse gear light them (the renderer glows a lit lens by its area). DiRT's combined tail and brake lamp is both: the tail's
-  part (`e_light_lb`, `_lit`) always on, so it glows at night, and a brake `_lit` over it, same faces, with no unlit brake part to cover the tail's
-  lit one. The second lamp sets and the bumper's rally lights (`light_2_glass_*`, `light_rig_glass_*`, `light_2_brake_glass_*`) are lamp parts
-  on the same boxes (`e_light_rig_lf` on `light_lf`), so the headlight key lights them; their pods (`light_rig_pod_*`) and the small lenses on the
-  bumpers and wings stay in the body. Beams: the model gets the template's night option as its own `light_on/` (`night_lights`: the template's
-  `rsf::night_options` overlaid in order on its `.ini` and `_settings.ini`, the last value of a key kept; the `point_*` sections and the whole
-  settings written), as the gvrc Mini WRC's lamp points are only in its option folder and the model had no beams at night. The gvrc Escort's
-  `light_ramp_on` sets `[e_lightglass_rf]` twice and disagrees with itself, so the renderer's checked merge is not used.
-  The lit parts draw the lens as `lens_lit` with the livery's `<car>_lights_on` (the lit bulbs and reflectors on the lights atlas's layout,
-  black elsewhere) as its glow map, and `rbr-render`'s `lamp_shown` takes a lit part's glow map in place of its texture for where and in
-  what colour it shines (`lit_styles`): the combined lamp's lit tail shines on its red segment, not over the amber one (cme, ers at 22:30).
-- Look (2026-11-24; the launcher's default is Ultra: `--enhance` lighting, cabin, particles and the rest, which is what these checks use; the renders
-  without them hide the first two):
-  - The cockpit's textures are `CarTextureNoDirt` like the template's `e_internal` (as `CarPlastic`, Ka and Kd 2, it glared teal), at the
-    atlas's own colours. A 4x tone curve on the DXT blocks (for a dash that came out black) washed every car's cockpit grey; side by side with
-    DiRT's head-cam the untouched atlas matches (2026-11-24). Shader constants of the material (`Ambient`, `Diffuse`) change nothing.
-  - Night: an interior material's `TEmissiveMap` (`int_<car>_dials_on`, `int_indicator_on`) is written as `dr_<key>_glow.dds` beside its texture,
-    the renderer's car texture glow mask (`notes/renderer.md`), so the dials and lamps are backlit at night on every car, not only cme's RBRHUD pack.
-  - The paint keeps the template's `Kf` (0.21), so the renderer's clear coat (sky reflection and a broad sheen, on where `Kf` and `FresnelMax` are
-    above 0) is on, as on the stock Escort. Earlier it was forced to 0 because the coat washed the livery's saturated red (168, 7, 10) to pink; with
-    it off the car had no reflection at all ("doesn't look reflective"). On: the boot lid, roof and spoiler mirror the sky, and the red does go
-    pink at grazing angles in hazy light, the yellow decals pale. The diffuse alpha (the specular map over `FULL_SPECULAR` 0.9) scales the coat:
-    paint about 0.5, bare metal and chrome 1, plastics and rubber under 0.25; alpha 0.5 against 0.75 and 1 looked alike (the Fresnel term at a grazing
-    view dominates). `Shiny Metal` is `CarPaint` too (DiRT gives it `carpaint_metallic.fx`; as `CarTextureNoDirt` it had no reflection).
-  - Maps (`car_maps.rs`, 2026-11-24): the renderer's cars read one diffuse (alpha = reflection mask) and, new, a normal map per material
-    (`[<material>_bump_bitmap]` in `_shaders.ini`, `car_parts::bump_path`; `DrawState::surface` with `NormalMap`, the stages' screen-space `bumped()`, so no
-    tangents; `shade_car` takes the bent normal, and the diffuse alpha, in an unblended bump draw, scales the sun highlight, the clear coat's sheen and
-    the cabin's sheen: `gloss`). No retail car has the section: four stock-car shots (day, night, rain, cockpit) render with RMSE 0 against the build
-    without it. Converter side: `cme_specocc` is specular in RGB (the paint 0.43) and baked occlusion in the
-    alpha, on `cme_main`'s UVs; the occlusion goes into the colour in linear light with each material's `OcclusionMapScale` (paint 0.4, `Matt` 0.8,
-    `Shiny Metal` 0.5: keys `main40`, `main80`, `main50`; the interior atlas 0.5 of its 1, `INTERIOR_OCCLUSION`, as the cabin light already shades it), the
-    specular becomes the alpha, and both are written BC7 (a re-encoded 4096 keeps its colours). Normal maps (written BC7, x red, green flipped to run down
-    the image; tread, disc, suspension and grille maps integrate to heights that follow their diffuse with that sign, the wheel's does not tell): body
-    (`cme_main_nm`, DXT5 with x in the alpha), lights and lens, rim and sidewall, tread, disc, suspension, grille, and the interior atlas (`int_cme_nm`, RGB).
-    `cme_main_nm`'s panels (doors, bonnet, roof, wings) hold a foil-like crumple, the damage layer DiRT blends in as the car is hit; it creased the whole
-    door, so `car_maps::flattened` sends the slopes to flat where a 6 texel blur of them is large (the hardware's bolts, vents and edges stay). The
-    damage state itself is not drawn. Also fixed: the tyre's sidewall (`... Tyre Wall`, UVs over all 0..1) is on the wheel's atlas (`wheel_<class>`, with the rim; it
-    had the tread texture, blocks all over the sidewall) and now shows `255/50-16 RADIAL`; the right-hand tyres' lettering reads mirrored.
-  - Needles (`needles.rs`, 2026-11-24): every car's `int_<car>.xml` `<displays type="analog">` names its needle meshes (`value` tach, speed or boost,
-    `node`, `min_value`/`max_value` in the game's unit times `factor`, `long_way`). The interior scene holds each at rest (the range's bottom) and a node
-    `<needle>_max` at the top; the turn between them (axis and angle, the long way round, angle - 360, where `long_way` is 1) is the sweep, about the
-    rest node's place. `car` writes them, mirrored into the template's frame (sweep negated), as `<name>_gauges.ini` (`rbr_formats::car_gauges`) and
-    each needle as a part of its own (`i_needle_tach`); the renderer turns it (`rbr_render::needles`). cme's tach sweeps 341.7 degrees (338.9 by
-    hand on its ticks). Checked in a live drive: cme 5.5 thousand rpm in first at 51 km/h; 555 speed, tach and boost at the HUD's 46 km/h, 5225 rpm
-    and 0.8 bar over the air (the HUD's 1.81 is absolute; DiRT's 555 gauge runs -1 to 2.5, so relative). Of the 17 added cars, 11 have needles
-    (306, imp, for, c4r, ffr, pol name none with a mesh); `analog_dummy` (jitter) needles stay at rest.
-  - Working displays (`gauges.rs`, 2026-11-25): every display of the config's `digital`, `motec` and `indicator_light` lists whose node
-    is in the scene (most configs list digital displays the car lacks) gets a texture of its own (`dr_gauge_<node>.dds`; its faces' material
-    is renamed to it), which a config of an RBRHUD pack (`rbr_render::dials`) beside `Cars/` redraws (`<out>/Plugins/RBRHUD/gauges/<name>/`,
-    one `config<N>.ini` per display, one sprite sheet; the viewer reads it from the root of the `--car-model` path). Digits: DiRT's quad UVs
-    span the whole font strip (64 x 512, ten cells: the digits, or the gear's N, 1 to 8 and R) and the game scrolls them, so the texture is
-    `num_chars` cells side by side, each a font cell stretched to 64 x 64, u across the characters and v down one cell: `SpeedKPH` or `RPM`
-    right-justified (`Number`), the gear a sprite per drive gear (0 reverse, the font's last cell; 1 neutral; 2 first). The font is the node's
-    material's `TEmissiveMap`, whatever its shader (`lcd_text`, or `interior` on the cars whose gear display is a rounded panel): an LCD's
-    (DXT5, black digits in the alpha) on a clear texture, the faces blended over the face behind (`OpacityType=Bitmap`), no glow; an LED's
-    (DXT1, a dim red on black) at its hue's full strength with its brightness as the alpha, on black, glowing at night. Bar graphs (`motec`,
-    306, Impreza, Polo): the face (`TDiffuseAlphaMap`) with each bar of `TDiffuseAlphaMap_2` (the texels of one value of the `u8`
-    `TAlphaMaskMap`, 198 to 234 for 30 bars, 255 elsewhere) lit past its engine speed, the mask's `min_alpha` to `max_alpha` spanning
-    `min_value` to `max_value` (thousands of rpm times `factor` over rad/s); the face's `_on` map is the night glow. Lamps: the lamp's
-    `int_indicator` copy with the lit half (diffuse plus emissive) over the unlit half its UVs show past `cond_min`, a dimmed unlit half (0.4)
-    under it; night glow the lit map at 0.6 on both halves. Checked on 306, Impreza, Polo and Escort in a moving start at 14:00 and 22:30:
-    306 `51` km/h and the bars at about 4.5 thousand rpm on the LCD, `2` on the gear LED; Polo `46` and gear `1`; the Escort's speed on its
-    own LCD quad beside the dials atlas's printed `MPH` (the game's factor is 3.6, km/h); Mini `46` and `4582` rpm; C4 `46` and gear `1`. The
-    display faces go last in the cabin's pieces (`Model::cabin`): the renderer draws shaders in the order of their first faces, and the
-    Mini's dial face (`interior_alpha`, blended) drawn after its LCD quads covered the digits. The oil LCD and the trip computer stay as printed.
-  - The gear display sits at the instrument pod's left edge, behind the wheel's rim from the head, and by day the pod's hood shades it dark (the cabin
-    light keeps only the needle dials' faces at the game's light, `car::cabin::gauge_faces`); it shows at night. A frame of a moving car: needle at
-    its rpm, the digits at its km/h, the shift light lit past 7900 (night, 8.5 thousand rpm), the limit light at 8900 not yet.
-  - The rear bulkhead (`int_main`) shows from outside through the rear quarter glass as a flat dark panel with sharp edges; it is DiRT's geometry,
-    which DiRT never draws from outside.
-- Not done: doors and hoods as their own hinged or damageable parts (no dents), the interior's wipers and the glass's cracks (its dust is fixed), the oil and trip LCDs (static), the damage
-  crumple normals (below), `pc_e_window_*` cracks, the lower LOD; for the other cars: a template of their own model
-  (the physics), the class from the game's database.
-- Checked: loads with 0 missing textures and 0 bad triangles, 18 unit tests (the written mesh parses back, a helper node mirrors, material to class
-  for both files, lamp parts' switch boxes, a settings key set in its section, the template's night option written, the config's active nodes, a part taken into
-  its own space, the outside clip, the vertex split, the cockpit eye ahead of the head, the displays read from the scene's nodes, their pack reading as an RBRHUD pack with every sprite on its sheet, a bar as one mask value's texels, an LED font at full hue, the sheet's rows, images cropping and stretching), the whole crate's 100 tests (with the needles' turn between two placements and the analog displays read) (the added car's section and the match table, with the maps below: occlusion factor, plane lookup, BC7 output, normal repack and its swizzle, the materials' maps from their constants, the interior's from its bindings (the windscreen's with its dust) and an atlas's maps merged, a separate brake lens, the clip from the glass, the shaders file's bump bitmaps); stills of the car alone, on `track-20_N` at the start and in a
-  live autopilot drive (cockpit with the DiRT dash, wheel, gauges, cage, door card, mirrors and eye, bonnet, bumper and chase; side and front from outside; day
-  and night, brake lamps lit and unlit; Ultra settings and `--mirrors 1`). Developer commands: `pssg-tree FILE [DEPTH]`, `car-texture PSSG NAME OUT.dds`,
-  `car-info` on `int_<car>.pssg`. Gauge stills: the needle at idle, 7.3 and 8.8 thousand rpm, the speed digits 0, 18, 31, 45, 60 km/h, day and night (`--clock 22:30`). Not compared with the game: DiRT's shaders (`carpaint_metallic.fx`) are not ported, the paint is RBR's `CarPaint`.
-- Mud (`car_dirt.rs`, 2026-11-24): the class's `body_mud` (generic main file, alpha) is on a layout of its own that every body mesh carries as its second UV set (the first `ST` stream's `zw` where half4, else the second stream); baked per car onto `<car>_main`'s UVs (1024, `dr_dirt.dds`, rasterised per triangle, 2 texels of bleed, 0 where no triangle) and named `Dirt` in `_shaders.ini`, so the renderer's dirt level shows mud at arches, sills and the lower body (cme after 140 s of gravel: `/tmp/car-dirt/after.png`). The vertex `Color` is not used as a weight (unconfirmed). `Matt`, `Mud Flaps`, `Aerials` and `Carbon Fiber` are `CarTexture` (lit as `CarTextureNoDirt` but for the dirt layer) so they take it too.
+- Collision cell (`collision.rs`): the header, the codes, the triangle record and the slots are DR1's; counts are positive; a `VCQT` v1 block sits at 96 (told by it) and the vertices start at 144, 16 bytes: `f32` x and z as fractions of the box, `f32` y absolute, pad. All 172 routes of the 40 areas decode, every gate (111,689) lies on collision within 0.5 m; greece_rally_01 route_0 has 760,321 triangles (DR1's ghymno: 710,212).
+- Surface codes (`surface.rs` module doc has the table and each family's evidence): kind letters plus the area's digit (`GD2`, `TS0`), no wet codes. Resolved by `surface_materials.xml` (`game_1.dat`, BXML, 316 materials; `surface::Materials`): each code's `base_name` chain ends in a DR1 code (`GD0+ > GLD+ > GLD_ > PBSE`), and the DR1 table maps that; no code of any area's collision is unresolved but `SSS+` (`> SWL_`, loose-snow class: kept 117, packed snow). Changes from the earlier name-and-place guess: `GD2/0/3/5/8/9+` (the road of most areas, 7 areas for GD0; 2.4 M triangles over each area's route_0) 49 -> 17 (loose `GLD`, not hard `GHD`: Greece's GD2 lying on DR1's `GHD` was the local DR1 road, not the inheritance; `GD6/7` stay 17); `GGL+` (`> GSL+`, grass) 21 -> 113; `GLL/GLF/GLS+` (`> GLE+`) 17 -> 21; `GWS+` (`> GMW+`) 113 -> 21. Unchanged: `GH#` 49, `GM#`/`GV#` 21, `GB#`/`GT#` 1, `GR#`/`GS#` 113, `DB#`/`DL0` 141, `DR#` 133, `MB0/MD0` 149, `TS#` 37, `TR#` 69, `CO#`/`CN0` 65, `SN#`/`ST0`/`SC1` 9. All of these ids are in the loose class, so each area's `physics=` is unchanged; the road's grip id changes. `ROK+`/`RBK+` (14 areas, 3.7 M triangles over route_0s) inherit `TRM_` (the hard class) and stay rock 49. DR1 has its own `GD2`/`GM2` (`surface::rbr`, used when there is no materials file).
+- Gravel ids by depth (2026-12-10, after "very grippy" on the DR2 stages): NGP gives all gravels nearly one grip (μs 0.865-0.900; NGP.dll via `rbr-tyre-lab --example materials`) and the looseness from the layer (`SoilThickness`: 17 and 21 9 mm, 49 15, 9 and 13 17.5, 41 22.5, 1 and 5 25, 33 30 mm; dirt 133 0.84, 9 mm). DR2's `surface_materials.xml` gives every gravel and dirt one tyre class (`GVLD`) and a `MECHANICS` `depth`: GLD 5 mm, GMD/GHD/GLE/GVO 8, DRT 10, MUD 12, SND 30. RSF's 94 BTB gravel stages drive mostly on 49; its 331 gravel `.mat` grids spread over 49, 17, 33, 13, 9, 41 and 133. Now GLD 13, GMD/GHD/GLE/GVO 41, DRT 5 (from 17, 21/49, 133), the gravel default 13, sand 33 (from 9: DR2's 30 mm); banks, rock, mud unchanged. Rock (`ROK`/`RBK`) stays gravel 49 though DR2 files it under tarmac (`TRM_`): rocky verges of a gravel stage would grip like a road. Not yet driven against an RSF stage.
+- `grass.grs` v15 (and Twin Peaks's v9) read (`grass.rs` module doc): 20-byte vertices, shorter cell header, table length by its ascent. `ground_cover.pssg` reads unchanged on all 40 areas. The tufts' atlas is the billboard material's first texture input (`TDiffuseAlphaMap`): DR2's file also holds its normal and specular maps and a clutter material's atlas.
 
 ## Stage previews, 2026-11-25
 
@@ -603,3 +494,6 @@ without `--livery`; the class is required: it is in the game's database, not in 
 - Run (`content::dirt::add`, started by `Form::start_run`, the Add's own run): one stage after the other into `<player folder>/tracks`, the Add's progress line (`Progress::subject` names "2 of 5: Greece, Ghymno 1, long forward"), Cancel (stops the stage running, nothing left of it; the rest are reported as not added), toast and Last import with Open in Stages. A stage that fails or is already there does not stop the others.
 - Picture: after each stage `preview::render` runs the `viewer` beside the launcher with the launcher's `child_env` (the game folders), about 15 s; no viewer, no picture (the card shows the driveline); a failure adds "(its picture couldn't be made)" to the line and the stage stays.
 - Checked 2026-11-27: `a_real_route_adds_and_lists` (`RBR_DIRT_RALLY`, with `RBR_VIEWER` and `RBR_DATA` also the picture): Ghymno 1 first half converts through the Add in 37 s with its picture and lists as a DiRT Rally import; `the_real_install_lists_every_rally_and_rallycross_route`; `--screenshot` `import-dirt-picker.png` (fixed listing) and `get-more-stages.png`. Not checked: a Windows install's layout, and the folder dialog on Windows or macOS (the launcher's own `job::pick_folder`).
+
+- Shaders of the stage files (survey of every rally area's `tracksplit`/`routesplit`, 2026-12-10): the DR1 terrain set (`road`, `rockbank`, `wsm_blend_nm`, `wsm_edge_nm`, `infield_nm`, `lod`, `track_vista_d4`) in Australia, Finland, France, Germany, Greece 01/02, Spain, Sweden, Wales, USA; `terrain_array` with `track_vista_d4_array` in New Zealand, Poland, Argentina, Scotland 03/04; `terrain_simple`/`terrain_simple_nm` (3 or 4 materials in France 01, Greece 02, Twin Peaks, Scotland 03: one layer, the DR1 input names) go through the layer path as they are; `decal_ao`/`decal_ao_vc` decals. Every terrain, decal and array material of route_0 of all 26 rally areas, the rallycross venues and Twin Peaks has a diffuse input or a layer plan (none bare).
+- Through the archives (`Library::file` read the stage file's bytes before looking in its cache, one inflate of a multi-hundred-MB entry per texture): the Greece resolve test went from over 20 minutes to 16 s. Greece route_0 reaches the end of the props and trees from the archives in 79 s (release, 7 cores).

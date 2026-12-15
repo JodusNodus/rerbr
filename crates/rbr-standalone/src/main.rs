@@ -1,5 +1,5 @@
 //! The standalone program's first, headless form (milestone S0): the gameplay loop
-//! (`rbr_gameplay::game::Game`) drives the Rust physics step (`rbr_step::runner`), with no emulator and no
+//! (`rbr_gameplay::game::Game`) drives the Rust physics step (`rbr_physics::step::runner`), with no emulator and no
 //! original code, from the boot's memory image, and the car and the wheels are compared with the recording after
 //! every step.
 //!
@@ -74,6 +74,8 @@
 //!
 //! `--telemetry-udp ADDR:PORT` (with `--live`, off by default) sends NGP's UDP telemetry packet after each driving
 //! frame (`live/telemetry.rs`); a replay sends none, as NGP.
+//! `--telemetry-out FILE` (with `--boot --recording X`, research tooling) writes that packet after each driving step
+//! for `harness/telemetry_udp.py exact`, which compares it with the original's packets of the recorded drive.
 //!
 //! `--events-out FILE` (with `--boot --recording X`) runs the recording's controls through the live boot and writes the
 //! PTC1 and PEV1 records of each step it answers (`events_out.rs`): the viewer's playback takes the lamps from them.
@@ -96,7 +98,7 @@
 //! is a pure `StepForward` on the image's memory, with the control `Game` emits from the recorded payload. It runs
 //! everything pure: the load settle's `StepForward(40)` frames, the camera's go and the countdown, then driving.
 //! `Game` gives each application state change to the pure memory (`PhysicsStep::app_state`, `SetAppState`'s store),
-//! so a control emitted while driving reaches the car. The compare is `rbr_step::runner::Compare`'s. `Game`'s time
+//! so a control emitted while driving reaches the car. The compare is `rbr_physics::step::runner::Compare`'s. `Game`'s time
 //! card and clock are compared with the bound `CTimeKeeper`'s in `Mem` at the boot and after every step. A call the
 //! runner cannot run stops the run, with its step and address; there is no fallback.
 //!
@@ -114,7 +116,7 @@ use rbr_gameplay::weather::{self, Season};
 use rbr_recording::replay::Replay;
 
 use args::{Args, USAGE};
-use physics::{payload, run_guarded};
+use physics::{payload, physical, run_guarded};
 use stage::{stage_data, StageData};
 
 /// Counts the allocations for `--boot`'s timing line.
@@ -124,6 +126,8 @@ static ALLOCATOR: rbr_counters::Counting = rbr_counters::Counting;
 mod args;
 mod autopilot;
 mod boot;
+mod car_spec;
+mod car_tests;
 mod events_out;
 mod handles;
 mod headless;
@@ -135,9 +139,6 @@ mod rally;
 mod replay_trace;
 mod saves;
 mod stage;
-mod steer_parts;
-mod surface_ffb;
-mod tyre_ffb;
 mod tyre_probe;
 
 fn main() -> ExitCode {
@@ -146,9 +147,14 @@ fn main() -> ExitCode {
     if let Err(e) = rbr_physics::mem::exe_reads::dump() {
         eprintln!("RBR_EXE_READS: {e}");
     }
+    // A `frame-reads` build's stack accesses (`RBR_FRAME_READS`, `scripts/frame-reads.py`).
+    if let Err(e) = rbr_physics::mem::frame_reads::dump() {
+        eprintln!("RBR_FRAME_READS: {e}");
+    }
     code
 }
 
+#[allow(clippy::redundant_locals)] // the shadow rebinds `args` mutably for `--car-tests`
 fn run() -> ExitCode {
     let mut args = match args::args() {
         Ok(a) => a,
@@ -187,12 +193,12 @@ fn run() -> ExitCode {
             }
         }
     }
-    let args = args;
+    let mut args = args;
     let recording = args.recording.as_deref();
     // A pack car's record word is the slot the game holds it in (`car_pack::SLOT`).
-    let car = match (&args.rsf_car, &args.pack_car.pack) {
-        (Some(_), _) | (None, Some(_)) => car_pack::SLOT,
-        (None, None) => args.car.or_else(|| recording.and_then(|r| race::recorded_word(r, 1))).unwrap_or(0),
+    let car = match (&args.rsf_car, &args.pack_car.pack, &args.pack_car.spec) {
+        (Some(_), _, _) | (_, _, Some(_)) | (None, Some(_), None) => car_pack::SLOT,
+        (None, None, None) => args.car.or_else(|| recording.and_then(|r| race::recorded_word(r, 1))).unwrap_or(0),
     };
     let stage = match stage_data(&data, &args.stage, car) {
         Ok(stage) => StageData { btb: args.btb.is_some(), ..stage },
@@ -203,6 +209,9 @@ fn run() -> ExitCode {
     };
     // Stops and port failures are reported per run (headless) or per answer (live), not by the panic hook.
     panic::set_hook(Box::new(|_| {}));
+    if args.car_tests {
+        return car_tests::run(&mut args, &data, &stage);
+    }
     let (data, race) = match race::race(&args, data, &stage, car) {
         Ok(r) => r,
         Err(e) => {
@@ -214,6 +223,9 @@ fn run() -> ExitCode {
         return live(&args, &data, &race, &stage);
     }
     if let Some(out) = &args.autopilot {
+        if args.physics.is_physical() {
+            return autopilot_physical(&args, out, &data, &race, &stage);
+        }
         return autopilot(&args, out, &data, &race, &stage);
     }
     if let (Some(out), Some(recording)) = (&args.events_out, recording) {
@@ -229,13 +241,24 @@ fn run() -> ExitCode {
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
         let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
-        live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
-        if let Some(trail) = args.ffb_tyres {
-            live.set_ffb_tyres(trail, args.ffb_levers, args.ffb_surface);
+        if args.physics.is_physical() {
+            // Our physical car in place of NGP's; its force is its tyres' (decision 9).
+            let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+            physical::drivable(race, &chosen)
+                .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
+            let car = physical::build(data, race, &chosen, args.physics.engine)?;
+            let trail = args.ffb_tyres.unwrap_or(rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+            live.set_physical_car(car, &chosen.spec, trail, physical::aids(race));
+            eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
+        } else {
+            live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
+            if args.ffb_tyres.is_some() {
+                live.set_ffb_tyres(args.ffb_surface);
+            }
         }
         live.set_steering(args.steering);
         if let Some(dir) = &args.saves {
-            let saves = stage.saves(dir, args.profile.as_deref())?;
+            let saves = stage.saves(dir, args.physics, args.profile.as_deref())?;
             live.set_saves(if args.keeps_records() { saves } else { saves.dry() });
         }
         // The start board's clock: `--start-time` (a championship stage's from the season, a quick race's time of
@@ -303,11 +326,11 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 }
                 None => None,
             };
-            live::serve_realtime(live, std::io::stdin(), std::io::stdout(), pilot, log)?
+            live::serve_realtime(live, std::io::stdin(), std::io::stdout(), pilot, log)?.0
         };
         // The stage's end when the viewer closes: the rally's files (ours).
         rally::write(
-            &rally::stage_out(live.mem(), live.game().end_now(), live.game().race_clock().jumped),
+            &rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped),
             args.damage_out.as_deref(),
             args.result_out.as_deref(),
         )
@@ -343,6 +366,56 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
     }
 }
 
+/// `--autopilot OUT --physics physical`: our physical car on the booted stage (`autopilot/physical.rs`):
+/// the stage boots as the NGP drive's, the car is built from the chosen car's spec core (the surface's
+/// variant and default setup, the calibrated brush tyres — `brush-default` for a `--car-spec` car, which
+/// has no pack wheels to calibrate from — and the profile's `curve` engine) and driven by the autopilot
+/// through the contract to the stage's end or `--steps`. `OUT` (and `--trace-speed`, the same text) is the
+/// trace, not a playback: no FRM1 frames exist for a car outside the image. NGP's car is never stepped.
+fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
+    let r = run_guarded("the physical autopilot", || {
+        let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
+        let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+        let car = physical::build(data, race, &chosen, args.physics.engine)?;
+        let start = physical::start_pose(&car, live.runner());
+        let line = physical::drive_line(live.runner(), &stage.track);
+        let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
+            .with_contacts(physical::scenery(live.runner()), None);
+        // The trace's ffb column: the force feedback's torque from the tyres before the curve.
+        physical.set_ffb(physical::Ffb::of(&chosen.spec, live.runner(), rbr_ffb::tyre_ffb::SUGGESTED_TRAIL));
+        let drove = autopilot::physical::drive_physical(
+            &live,
+            physical,
+            stage,
+            args.steps as u32,
+            args.top_speed,
+            args.flat_out,
+            None,
+        );
+        std::fs::write(out, &drove.trace).map_err(|e| format!("{}: {e}", out.display()))?;
+        if let Some(path) = &args.trace_speed {
+            std::fs::write(path, &drove.trace).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(drove)
+    });
+    match r {
+        Ok(d) => {
+            println!(
+                "{}: from step 0, {} steps driven, finish {}, ended by {}",
+                out.display(),
+                d.steps,
+                if d.reached { "reached" } else { "not reached" },
+                d.end
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("rbr-standalone: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `--autopilot OUT`: drives from the boot and writes the playback (`autopilot/`).
 /// `--flat-out` holds full throttle without braking for pace measurement (the steering and the gear shifts stay the
 /// controller's); `--brake-from` brakes fully from a speed to a standstill (`--brake-pedal` at a partial pedal,
@@ -358,7 +431,7 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
         // With `--saves` the drive runs on to the race's end, which submits the stage record and the personal best as
         // the live drive does.
         if let Some(dir) = &args.saves {
-            let saves = stage.saves(dir, args.profile.as_deref())?;
+            let saves = stage.saves(dir, args.physics, args.profile.as_deref())?;
             live.set_saves(if args.keeps_records() { saves } else { saves.dry() });
         }
         autopilot::drive(
@@ -385,12 +458,15 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
                 circle_past: args.circle_past,
                 trace_speed: args.trace_speed.clone(),
                 trace_wheels: args.trace_wheels,
+                trace_hubs: args.trace_hubs,
+                trace_body: args.trace_body,
                 steer_breakdown: args.steer_breakdown.clone(),
                 tyre_probe: args.tyre_probe.clone(),
                 tyre_probe_every: args.tyre_probe_every,
                 tyre_image: args.tyre_image.clone(),
                 tyre_image_step: args.tyre_image_step,
                 manoeuvre: args.manoeuvre,
+                stop_distance: None,
                 plan: args.plan,
                 zones: args.zones.clone(),
                 race: args

@@ -65,6 +65,11 @@ pub fn diffuse_input(m: &Material) -> Option<(&str, &str)> {
             return Some((k.as_str(), v.as_str()));
         }
     }
+    if is_array(m) {
+        if let Some((k, v)) = m.textures.get_key_value("TColourMap") {
+            return Some((k.as_str(), v.as_str()));
+        }
+    }
     DIFFUSE_INPUTS.iter().find_map(|name| m.textures.get_key_value(*name).map(|(k, v)| (k.as_str(), v.as_str())))
 }
 
@@ -73,7 +78,15 @@ pub fn is_vista(m: &Material) -> bool {
     m.shader.starts_with("terrain_track_vista")
 }
 
-/// The `ST` stream the drawn texture reads: the vista's large map the second, every other the first.
+/// DiRT Rally 2.0's terrain (`terrain_array.fx`, New Zealand): its ground is a 2D texture array (`TDiffuse`, 17 slices of
+/// 2048, `TNormal`) picked per vertex by a rule not read yet, over the section's baked colour map (`TColourMap`, a
+/// real colour picture of the ground, not Greece's lavender tint), which is what such a material is drawn with.
+pub fn is_array(m: &Material) -> bool {
+    m.shader == "terrain_array.fx"
+}
+
+/// The `ST` stream the drawn texture reads: the vista's large map and the array terrain's colour map the second, every
+/// other the first.
 pub fn uv_stream(m: &Material) -> usize {
     usize::from(diffuse_input(m).is_some_and(|(input, _)| input == "TlargeColourMap"))
 }

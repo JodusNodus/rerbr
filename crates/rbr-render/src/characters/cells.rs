@@ -8,7 +8,7 @@
 //!   and keeps a flag per cell (`+0xc8`); `E02AnimUpdate` shows a character, and runs its scripts, only while its
 //!   cell's flag is set (`IHH_World::Unk80`).
 //!
-//! Ours: the clip planes are our camera's (its far plane is [`crate::coords::FAR`]); a spawn point outside every cell
+//! Ours: the clip planes are our camera's (no far plane, `crate::coords::reversed`); a spawn point outside every cell
 //! (the game reads past the holder's end then) takes no cell and is tested by itself.
 
 use glam::{Mat4, Vec3, Vec4};
@@ -89,11 +89,11 @@ mod tests {
             // Far off to the side, but large enough to reach into the view.
             Cell { centre: Vec3::new(200.0, 0.0, 50.0), half: Vec3::new(190.0, 1.0, 1.0) },
             Cell { centre: Vec3::new(200.0, 0.0, 50.0), half: Vec3::new(10.0, 1.0, 1.0) },
-            // Past the far plane.
-            Cell { centre: Vec3::new(0.0, 0.0, coords::FAR + 100.0), half: Vec3::splat(1.0) },
+            // Far ahead: the view has no far plane.
+            Cell { centre: Vec3::new(0.0, 0.0, 20_000.0), half: Vec3::splat(1.0) },
         ];
         let planes = planes(vp);
         let shown: Vec<bool> = cells.iter().map(|c| in_view(&planes, c.centre, c.half)).collect();
-        assert_eq!(shown, [true, false, true, false, false]);
+        assert_eq!(shown, [true, false, true, false, true]);
     }
 }

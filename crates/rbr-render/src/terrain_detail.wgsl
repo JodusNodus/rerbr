@@ -12,7 +12,7 @@ const TERRAIN_BLUR: f32 = 3.0;
 const TERRAIN_SCALE: f32 = 2.3;
 const TERRAIN_FLAT: f32 = 0.25;
 
-fn terrain_detail(v: VertexOut, steep: f32) -> f32 {
+fn terrain_detail(v: VertexOut, steep: f32, keep: f32) -> f32 {
     let dx = dpdx(v.world);
     let dy = dpdy(v.world);
     let face = cross(dx, dy);
@@ -24,7 +24,7 @@ fn terrain_detail(v: VertexOut, steep: f32) -> f32 {
     let native = min(length(dpdx(v.uv0) * size), length(dpdy(v.uv0) * size));
     // The flat (roads and verges) only a little: the window may be another material than the ground here (580's
     // tarmac took its atlas's gravel).
-    let strength = TERRAIN_DETAIL * mix(TERRAIN_FLAT, 1.0, steep) * (1.0 - smoothstep(0.5, 1.5, native));
+    let strength = TERRAIN_DETAIL * mix(TERRAIN_FLAT, 1.0, steep) * (1.0 - smoothstep(0.5, 1.5, native)) * keep;
     let window = mode.detail;
     if (strength <= 0.0 || window.z == 0.0) {
         return 1.0;
@@ -186,4 +186,188 @@ fn terrain_level(t: texture_2d<f32>, uv: vec2<f32>) -> f32 {
 fn terrain_steep(world: vec3<f32>) -> f32 {
     let face = cross(dpdx(world), dpdy(world));
     return 1.0 - smoothstep(0.6, 0.85, abs(face.y) / max(length(face), 1e-12));
+}
+
+// The share of the ground's detail (the blur, the window's structure) the face keeps. A facade's, a wall's or a fence's
+// texture (`bank_share` 0, `bank_shares`) takes none of it on a face that stands upright (1 within about 6 degrees of
+// vertical, 0 past about 17): the window tiled across a wall plaids its own pattern and the blur smears its seams.
+// A bank texture (`bank_share` 1) and any face that leans keep all of it.
+fn terrain_keep(world: vec3<f32>, bank_share: f32) -> f32 {
+    let face = cross(dpdx(world), dpdy(world));
+    let upright = 1.0 - smoothstep(0.1, 0.3, abs(face.y) / max(length(face), 1e-12));
+    return 1.0 - (1.0 - bank_share) * upright;
+}
+
+// Ground relief (ours; `RELIEF`, `Enhance::relief`): the near road is lit as a flat face, so a low sun and
+// the car's lamps show none of its stones. The road surface's material tile bends the normal the sun and the lamps
+// light (`relief`); the sky's light keeps the face's normal: bent, the ground only darkened.
+// The road surfaces' material tiles (`crate::relief`: gravel, tarmac, snow; red and green the normal across x and z,
+// blue the height), `RELIEF_TILE` metres a side (the gravel's set at half its size: a road's stones, not a track's), laid flat over the stage and mirrored from tile to tile, on the
+// ground whose collision surface is theirs (`v.wet.x`: a loose road's, tarmac's, snow's) within `RELIEF_NEAR` metres.
+// Each is `RELIEF_DEPTH` metres deep under the face. Within `RELIEF_SHIFT` metres the view's ray is followed down
+// into the height (`RELIEF_STEPS` steps, the crossing between two found by their heights), so the stones hide the
+// gaps behind them, and from there `RELIEF_SHADE_STEPS` steps toward the sun find how much of it the stones about
+// hide (at most `RELIEF_REACH` metres off, `RELIEF_SHADE` of the sun for a stone as high over the ray as the ray has
+// risen). The gaps take `RELIEF_CAVITY` less of the colour than the tops. None on green ground (`relief_green`): a
+// stage's collision may hold a verge's grass as road (BTB Spa's as tarmac and gravel). `vegetation`'s wider test
+// (straw and yellow too) took the sandy gravel roads with it (BTB Arula, RSF 154).
+const RELIEF_GRAVEL: i32 = 0;
+const RELIEF_TARMAC: i32 = 1;
+const RELIEF_SNOW: i32 = 2;
+const RELIEF_TILE: vec3<f32> = vec3<f32>(1.0, 2.0, 2.0);
+const RELIEF_DEPTH: vec3<f32> = vec3<f32>(0.0075, 0.006, 0.025);
+// Under a sun lower than `RELIEF_LOW.y` its light takes less of the lean and the shade, `RELIEF_LOW.z` of them from
+// `RELIEF_LOW.x` down: a low sun on full lean turned a smooth gravel road to cobbles (BTB Karankamäki, golden hour).
+const RELIEF_LOW: vec3<f32> = vec3<f32>(0.1, 0.5, 0.4);
+const RELIEF_NEAR: vec2<f32> = vec2<f32>(30.0, 60.0);
+const RELIEF_SHIFT: vec2<f32> = vec2<f32>(10.0, 20.0);
+const RELIEF_STEPS: i32 = 8;
+const RELIEF_SHADE_STEPS: i32 = 4;
+const RELIEF_REACH: f32 = 0.12;
+const RELIEF_SHADE: f32 = 2.0;
+const RELIEF_CAVITY: f32 = 0.2;
+// A gravel road's deep loose layer (`mode.bank.z` past 1, `puddles::relief_grains`): its share from `RELIEF_DEEP.x` to
+// `.y` gives the lean `RELIEF_DEEP.z` more and the gaps `RELIEF_DEEP.w` more of their darkness, the loose stones on
+// it showing in the shade and under an overcast sky as well as in the sun. Not on a shallow one: the gaps 0.45 darker
+// everywhere drew a pebble mosaic over BTB Karankamäki's and Kuri Bush 2's smooth roads (29 and 37 % deep; stage
+// 22's 79 %, Shepherds Shield's 66 %, Greenhills' 75 and 46 %).
+const RELIEF_DEEP: vec4<f32> = vec4<f32>(0.4, 0.75, 0.4, 0.3);
+
+// How green `rgb` is: its green over its red and blue, 0 to 1.
+fn relief_green(rgb: vec3<f32>) -> f32 {
+    return smoothstep(0.03, 0.12, (rgb.g - max(rgb.r, rgb.b)) / max(rgb.g, 1e-3));
+}
+
+// A tile's slope across x and z (metres a metre, uphill) and, in z, its height at `q` tiles, with `q`'s screen
+// gradients.
+fn relief_tile(q: vec2<f32>, layer: i32, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f32> {
+    let m = 2.0 * fract(0.5 * q);
+    let flip = select(vec2<f32>(-1.0), vec2<f32>(1.0), m < vec2<f32>(1.0));
+    let t = textureSampleGrad(relief_tiles, texture_sampler, 1.0 - abs(1.0 - m), layer, gx, gy).xyz;
+    let n = t.xy * 2.0 - 1.0;
+    return vec3<f32>(-n * flip / sqrt(max(1.0 - dot(n, n), 0.05)), t.z);
+}
+
+struct Relief {
+    // The normals the lamps and the sun light.
+    normal: vec3<f32>,
+    sunward: vec3<f32>,
+    // The share of the sun the stones about let through, and the colour's scale (the gaps darker).
+    sun: f32,
+    colour: f32,
+    // The material and its share, for `RELIEF_SHOW`: gravel red, tarmac blue, snow magenta.
+    shown: vec4<f32>,
+    // What the wet road's water lies over (`puddled`, `RELIEF_DRY`): xy the slope across x and z by the share, z the
+    // height (0 the gaps, 1 the tops), w the share up to 1.
+    water: vec4<f32>,
+}
+
+// No relief under the water.
+const RELIEF_DRY: vec4<f32> = vec4<f32>(0.0, 0.0, 0.5, 0.0);
+
+// The relief's material at `v` (`RELIEF_GRAVEL`, `RELIEF_TARMAC`, `RELIEF_SNOW`), its share (`n` the face's normal,
+// `green` the colour's `relief_green`) and its deep loose layer's (`RELIEF_DEEP`).
+struct ReliefShare {
+    layer: i32,
+    share: f32,
+    deep: f32,
+}
+
+fn relief_share(v: VertexOut, n: vec3<f32>, green: f32) -> ReliefShare {
+    // The material and its share by the surface's mark: a loose road's 0.5, tarmac's 1, snow's `SNOW_MARK`.
+    let road = max(v.wet.x, 0.0);
+    let tarmac = clamp(2.0 * road - 1.0, 0.0, 1.0);
+    let loose = clamp(1.0 - abs(2.0 * road - 1.0), 0.0, 1.0);
+    var layer = select(RELIEF_GRAVEL, RELIEF_TARMAC, tarmac > loose);
+    var share = max(tarmac, loose);
+    if (v.wet.x < -0.5) {
+        layer = RELIEF_SNOW;
+        share = 1.0;
+    }
+    let far = distance(v.world, frame.eye.xyz);
+    // By the surface's grade (`mode.bank.w`): hard dirt little, a fine gravel or tarmac less than a coarse one; a deep
+    // loose layer more (`RELIEF_DEEP`; past 1 the lean and the shade, not the depth).
+    let deep = select(0.0, smoothstep(RELIEF_DEEP.x, RELIEF_DEEP.y, mode.bank.z - 1.0), layer == RELIEF_GRAVEL);
+    share *= (1.0 - smoothstep(RELIEF_NEAR.x, RELIEF_NEAR.y, far)) * smoothstep(0.7, 0.9, n.y) * (1.0 - green) * mode.bank.w
+        * (1.0 + RELIEF_DEEP.z * deep);
+    return ReliefShare(layer, share, deep);
+}
+
+// What the wet road's water lies over at `v` (`Relief::water`) for the screen-space reflections (`under_water` in
+// `ssr.wgsl`): its height and share as `relief` has them but for the view's ray into the height (a few millimetres)
+// and the colour's green test, and no slope: the stones' bent normals scattered the rays (1.2 ms more at 1080p, wet
+// stage 22; the reflection over them looked the same without). `across` and `down` `v.world.xz`'s screen gradients.
+fn relief_water(v: VertexOut, across: vec2<f32>, down: vec2<f32>) -> vec4<f32> {
+    if (dot(v.normal, v.normal) < 1e-8) {
+        return RELIEF_DRY;
+    }
+    let r = relief_share(v, normalize(v.normal), 0.0);
+    if (r.share <= 0.0) {
+        return RELIEF_DRY;
+    }
+    let side = RELIEF_TILE[r.layer];
+    let tile = relief_tile(v.world.xz / side, r.layer, across / side, down / side);
+    return vec4<f32>(0.0, 0.0, tile.z, min(r.share, 1.0));
+}
+
+// `v`'s relief (`v.normal` its face's own side, any length); `surface` its colour. In uniform control flow.
+fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
+    let across = dpdx(v.world.xz);
+    let down = dpdy(v.world.xz);
+    var out = Relief(v.normal, v.normal, 1.0, 1.0, vec4<f32>(0.0), RELIEF_DRY);
+    let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal), dot(v.normal, v.normal) > 1e-8);
+    if (dot(v.normal, v.normal) < 1e-8) {
+        return out;
+    }
+    let r = relief_share(v, n, relief_green(surface));
+    let layer = r.layer;
+    let share = r.share;
+    let deep = r.deep;
+    let far = distance(v.world, frame.eye.xyz);
+    if (share > 0.0) {
+        let side = RELIEF_TILE[layer];
+        let q0 = v.world.xz / side;
+        let gx = across / side;
+        let gy = down / side;
+        let depth = RELIEF_DEPTH[layer] / side;
+        let shifting = 1.0 - smoothstep(RELIEF_SHIFT.x, RELIEF_SHIFT.y, far);
+        var q = q0;
+        if (shifting > 0.0) {
+            // Down the view's ray from the face (height 1) to the tile's floor.
+            let view = normalize(frame.eye.xyz - v.world);
+            let along = -view.xz / max(view.y, 0.2) * depth * shifting;
+            var before = vec2<f32>(1.0, relief_tile(q0, layer, gx, gy).z);
+            for (var i = 1; i <= RELIEF_STEPS; i++) {
+                let ray = 1.0 - f32(i) / f32(RELIEF_STEPS);
+                let height = relief_tile(q0 + along * (1.0 - ray), layer, gx, gy).z;
+                if (height >= ray) {
+                    let over = before.x - before.y;
+                    let under = height - ray;
+                    q = q0 + along * (1.0 - mix(before.x, ray, over / max(over + under, 1e-4)));
+                    break;
+                }
+                before = vec2<f32>(ray, height);
+            }
+        }
+        let tile = relief_tile(q, layer, gx, gy);
+        let to_sun = -frame.sun.xyz;
+        let high = mix(RELIEF_LOW.z, 1.0, smoothstep(RELIEF_LOW.x, RELIEF_LOW.y, to_sun.y));
+        if (shifting > 0.0 && to_sun.y > 0.01) {
+            // Up the sun's ray from the point to the face's height: the most a stone stands over it.
+            var reach = to_sun.xz / to_sun.y * depth * (1.0 - tile.z);
+            reach *= min(1.0, RELIEF_REACH / side / max(length(reach), 1e-6));
+            var over = 0.0;
+            for (var i = 1; i <= RELIEF_SHADE_STEPS; i++) {
+                let t = f32(i) / f32(RELIEF_SHADE_STEPS);
+                over = max(over, (relief_tile(q + reach * t, layer, gx, gy).z - mix(tile.z, 1.0, t)) / t);
+            }
+            out.sun = 1.0 - share * high * shifting * clamp(RELIEF_SHADE * over, 0.0, 1.0);
+        }
+        out.normal = normalize(n - share * vec3<f32>(tile.x, 0.0, tile.y));
+        out.sunward = normalize(n - share * high * vec3<f32>(tile.x, 0.0, tile.y));
+        out.colour = 1.0 + share * (RELIEF_CAVITY + RELIEF_DEEP.w * deep) * (tile.z - 0.5);
+        out.water = vec4<f32>(share * tile.xy, tile.z, min(share, 1.0));
+        out.shown = vec4<f32>(select(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), layer == RELIEF_TARMAC), vec3<f32>(1.0, 0.0, 1.0), layer == RELIEF_SNOW), share);
+    }
+    return out;
 }

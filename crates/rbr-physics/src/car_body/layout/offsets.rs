@@ -52,11 +52,6 @@ pub fn drive_line_position_at(car: u32) -> u32 {
     car + 0x17C
 }
 
-/// The vector the publish step walks into the world frame (+0x220).
-pub fn walk_source_at(car: u32) -> u32 {
-    car + 0x220
-}
-
 /// The control payload's words, as offsets (`notes/gameplay.md` "Control payload"): throttle, brake, handbrake, clutch,
 /// steering, flags, gear and aux.
 pub mod control {

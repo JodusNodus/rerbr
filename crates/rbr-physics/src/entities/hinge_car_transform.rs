@@ -5,38 +5,48 @@
 //! not known, so its pieces are named by use.
 //!
 //! The calls are the caller's ([`CarPathCalls`]), in the original's order. The buffers are the caller's (three 16-byte
-//! scratch vectors). //! them explicitly.
+//! scratch vectors).
+
+use crate::math::vec::Vec4;
 
 /// The calls on the car path. Each takes the object as the original does (the car, the body or the frame taken from it).
 pub trait CarPathCalls {
-    /// The car's frame, written into the buffer `buf`; returns the handle the next call uses.
+    /// The car's frame, placed at the buffer `buf`; returns the handle the next call uses.
     fn car_frame(&mut self, buf: u32) -> u32;
-    /// The body's frame for `(vector, car_frame)`; returns the frame the carry runs on.
-    fn body_frame(&mut self, vector: u32, car_frame: u32) -> u32;
-    /// Carries the vector `a` through `frame` in the pose form (the first leg): `(a, car_frame, out)`.
-    fn carry_pose(&mut self, frame: u32, a: u32, car_frame: u32, out: u32);
+    /// The body's frame for `(vector, car_frame)`; returns the frame the carry runs on. Slot 12 is trivial on every
+    /// body, so the vector's handle is never read.
+    fn body_frame(&mut self, car_frame: u32) -> u32;
+    /// Carries the vector `a` through `frame` in the pose form (the first leg): `(a, car_frame, out)`, the result
+    /// placed at `out`.
+    fn carry_pose(&mut self, frame: u32, a: Vec4, car_frame: u32, out: u32) -> Vec4;
     /// Carries the vector `a` through `frame` (the other legs): `(a, car_frame, out)`.
-    fn carry(&mut self, frame: u32, a: u32, car_frame: u32, out: u32);
-    /// The car's six-argument call (named by use). Returns what the original leaves in its result register.
-    fn car_forward(&mut self, args: [u32; 6]) -> u32;
+    fn carry(&mut self, frame: u32, a: Vec4, car_frame: u32, out: u32) -> Vec4;
+    /// The car's call (named by use) with the three vectors, the gate and the two floats: their new values.
+    fn car_forward(&mut self, vectors: [Vec4; 3], gate: u32, acc: [f32; 2]) -> [f32; 2];
 }
 
-/// The car path. `args` are the six arguments (`a`, `b`, `c` are vector handles), `buffers` the three 16-byte scratch
-/// vectors (the outputs of the compose and the carries). Returns the car's result.
-pub fn forward_through_car<C: CarPathCalls>(calls: &mut C, args: [u32; 6], buffers: [u32; 3]) -> u32 {
-    let [a, b, c, ..] = args;
+/// The car path. `vectors` are the three vectors, `buffers` the placements of the compose's and the carries' three
+/// 16-byte outputs (the car gets the vectors as they were, not the carried ones). Returns the car's floats.
+pub fn forward_through_car<C: CarPathCalls>(
+    calls: &mut C,
+    vectors: [Vec4; 3],
+    gate: u32,
+    acc: [f32; 2],
+    buffers: [u32; 3],
+) -> [f32; 2] {
+    let [a, b, c] = vectors;
     let [buf_a, buf_b, buf_c] = buffers;
     let car_frame = calls.car_frame(buf_a);
-    let frame = calls.body_frame(a, car_frame);
+    let frame = calls.body_frame(car_frame);
     calls.carry_pose(frame, a, car_frame, buf_a);
     carry_at(calls, b, buf_b);
     carry_at(calls, c, buf_c);
-    calls.car_forward(args)
+    calls.car_forward(vectors, gate, acc)
 }
 
 /// One carried leg of the car path: the car's frame into `buf`, the body's frame, then the carry.
-fn carry_at<C: CarPathCalls>(calls: &mut C, vector: u32, buf: u32) {
+fn carry_at<C: CarPathCalls>(calls: &mut C, vector: Vec4, buf: u32) {
     let car_frame = calls.car_frame(buf);
-    let frame = calls.body_frame(vector, car_frame);
+    let frame = calls.body_frame(car_frame);
     calls.carry(frame, vector, car_frame, buf);
 }

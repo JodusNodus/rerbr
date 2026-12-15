@@ -2,7 +2,7 @@
 //! by (rbr-recomp `notes/formats/stage-markers.md`, "Units").
 
 use rbr_formats::trk::DriveLineRecord;
-use rbr_physics::math::rsqrt::rsqrt;
+use rbr_math::math::rsqrt::rsqrt;
 
 /// `E12_Sampler::Sample`'s second `.trk` vector's xyz lanes. Dot150 ignores the aligned fourth lane.
 pub fn sample_direction(records: &[DriveLineRecord], position: f32) -> Option<[f32; 3]> {

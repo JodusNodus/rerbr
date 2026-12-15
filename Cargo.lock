@@ -34,6 +34,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aes"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
+dependencies = [
+ "cfg-if",
+ "cipher",
+ "cpufeatures",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -414,6 +425,16 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
  "windows-link",
+]
+
+[[package]]
+name = "cipher"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
+dependencies = [
+ "crypto-common",
+ "inout",
 ]
 
 [[package]]
@@ -1284,6 +1305,15 @@ name = "inflections"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
+
+[[package]]
+name = "inout"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
+dependencies = [
+ "generic-array",
+]
 
 [[package]]
 name = "intel_tex_2"
@@ -2443,6 +2473,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-ac-cars"
+version = "0.1.0"
+dependencies = [
+ "rbr-ac-tracks",
+ "rbr-btb",
+ "rbr-car-model",
+ "rbr-car-spec",
+ "rbr-formats",
+ "rbr-image",
+ "rbr-ngp-car",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-ac-tracks"
 version = "0.1.0"
 dependencies = [
@@ -2479,6 +2523,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-car-model"
+version = "0.1.0"
+dependencies = [
+ "rbr-formats",
+]
+
+[[package]]
+name = "rbr-car-spec"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-counters"
 version = "0.1.0"
 dependencies = [
@@ -2489,6 +2548,7 @@ dependencies = [
 name = "rbr-dirt-rally"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "flate2",
  "png",
  "rbr-btb",
@@ -2497,7 +2557,6 @@ dependencies = [
  "rbr-image",
  "serde_json",
  "texpresso",
- "zip",
 ]
 
 [[package]]
@@ -2506,6 +2565,14 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "rbr-formats",
+]
+
+[[package]]
+name = "rbr-ffb"
+version = "0.1.0"
+dependencies = [
+ "rbr-physics",
+ "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2523,8 +2590,9 @@ name = "rbr-gameplay"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
- "rbr-physics",
+ "rbr-math",
  "rbr-recording",
+ "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2555,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "rbr-launcher"
-version = "0.1.0-alpha.8"
+version = "0.1.0-alpha.10"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -2564,9 +2632,11 @@ dependencies = [
  "futures-executor",
  "lzma-rust2",
  "rars",
+ "rbr-ac-cars",
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-btb-writer",
+ "rbr-car-spec",
  "rbr-dirt-rally",
  "rbr-formats",
  "rbr-gameplay",
@@ -2578,6 +2648,7 @@ dependencies = [
  "rbr-session",
  "rbr-sound",
  "rustix 1.1.5",
+ "serde_json",
  "sevenz-rust2",
  "sha2",
  "ureq",
@@ -2588,12 +2659,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "rbr-math"
+version = "0.1.0"
+dependencies = [
+ "rbr-formats",
+]
+
+[[package]]
+name = "rbr-ngp-car"
+version = "0.1.0"
+dependencies = [
+ "rbr-car-spec",
+ "rbr-formats",
+ "rbr-physics",
+ "serde_json",
+]
+
+[[package]]
 name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
  "memmap2",
+ "rbr-engine",
  "rbr-formats",
+ "rbr-gameplay",
+ "rbr-math",
  "rbr-recording",
+ "rerbr-car-contract",
  "windows-sys 0.61.2",
 ]
 
@@ -2602,6 +2694,7 @@ name = "rbr-recording"
 version = "0.1.0"
 dependencies = [
  "rbr-formats",
+ "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2633,7 +2726,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-image",
  "rbr-input",
- "rbr-physics",
+ "rbr-math",
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
@@ -2700,30 +2793,27 @@ dependencies = [
 name = "rbr-standalone"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "rbr-btb",
+ "rbr-car-spec",
  "rbr-counters",
  "rbr-engine",
+ "rbr-ffb",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-ngp-car",
  "rbr-physics",
  "rbr-recording",
  "rbr-school",
  "rbr-season",
  "rbr-session",
- "rbr-step",
+ "rbr-sound",
  "rbr-tyre",
-]
-
-[[package]]
-name = "rbr-step"
-version = "0.1.0"
-dependencies = [
- "rbr-engine",
- "rbr-formats",
- "rbr-gameplay",
- "rbr-physics",
- "rbr-recording",
- "rbr-tyre",
+ "rerbr-car-contract",
+ "rerbr-car-physics",
+ "rerbr-car-tests",
+ "rerbr-contacts",
+ "rerbr-tyre-model",
 ]
 
 [[package]]
@@ -2752,7 +2842,9 @@ name = "rbr-tyre"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "rbr-formats",
  "rbr-physics",
+ "rerbr-tyre-model",
 ]
 
 [[package]]
@@ -2836,6 +2928,46 @@ name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
+
+[[package]]
+name = "rerbr-car-contract"
+version = "0.1.0"
+
+[[package]]
+name = "rerbr-car-physics"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rbr-car-spec",
+ "rbr-engine",
+ "rbr-formats",
+ "rbr-ngp-car",
+ "rbr-tyre",
+ "rerbr-car-contract",
+ "rerbr-tyre-model",
+]
+
+[[package]]
+name = "rerbr-car-tests"
+version = "0.1.0"
+dependencies = [
+ "rerbr-car-contract",
+]
+
+[[package]]
+name = "rerbr-contacts"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "rerbr-car-contract",
+]
+
+[[package]]
+name = "rerbr-tyre-model"
+version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "ring"

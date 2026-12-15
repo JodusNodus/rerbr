@@ -11,7 +11,7 @@ use crate::car_browser::{self, Target};
 use crate::catalog::{self, TyreChoice};
 use crate::ghosts::{self, GhostChoice};
 use crate::kit::{self, Rows};
-use crate::pages::{combo, Choice, Issue, Page};
+use crate::pages::{combo, Choice, Issue};
 use crate::responsive;
 use crate::settings::{Clouds, Fog, Rain, CLOUDS, FOGS, RAINS, SEQUENTIAL};
 use crate::stage_browser::{self, Action, StageRow};
@@ -60,9 +60,10 @@ impl Look {
     }
 }
 
-/// The Custom weather's looks, the second ([`Form::apply_look`]) the one Custom starts on.
-const LOOKS: [Look; 7] = [
+/// The Custom weather's looks, the third (Fair, [`Form::apply_look`]) the one Custom starts on.
+const LOOKS: [Look; 8] = [
     look(["Sunny"; 2], Clouds::Clear, Rain::None, Fog::Off, 0),
+    look(["Mackerel sky"; 2], Clouds::Dimpled, Rain::None, Fog::Off, 0),
     look(["Fair"; 2], Clouds::Partly, Rain::None, Fog::Off, 0),
     look(["Cloudy"; 2], Clouds::Broken, Rain::None, Fog::Off, 0),
     look(["Overcast"; 2], Clouds::Heavy, Rain::None, Fog::Off, 0),
@@ -94,7 +95,7 @@ impl Form {
 
     /// For the screenshots: the Custom weather on the Rain look at the default time of day, and with `adjust` its controls open on an own mix.
     pub(crate) fn screenshot_custom_weather(&mut self, adjust: bool) {
-        self.apply_look(LOOKS[5]);
+        self.apply_look(LOOKS[6]);
         self.start_time = StartTime::default();
         self.weather_adjust = adjust;
         if adjust {
@@ -162,15 +163,6 @@ pub(crate) struct Summary {
     pub hover: Option<String>,
 }
 
-/// The experimental physics note in a footer (added right to left: the link first); whether Change was clicked.
-fn experimental_note(ui: &mut Ui, text: &str) -> bool {
-    let change = kit::link(ui, "Change").on_hover_text(crate::physics::NO_RECORDS).clicked();
-    ui.label(RichText::new(text).size(12.0).color(TEXT_LABEL)).on_hover_text(crate::physics::NO_RECORDS);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(6.0, 16.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 3.0, WARN);
-    change
-}
-
 impl Form {
     /// The pinned footer of Rally, Circuit and School: the summary, what blocks the action with its fix, the
     /// experimental note, and the primary action (with a key `hint`: Enter too, and Stop while the viewer runs). True when the action was asked for.
@@ -183,7 +175,6 @@ impl Form {
         label: &str,
         hint: Option<&str>,
     ) -> bool {
-        let note = !self.drive_physics().keeps_records();
         let mut pressed = false;
         kit::footer(ui, id, |ui| {
             // What blocks the action, with its fix; the last event (`status`) is on the sidebar's status line.
@@ -212,10 +203,6 @@ impl Form {
                         let _ = child.kill();
                     }
                     self.crash.stopped = true;
-                }
-                ui.add_space(12.0);
-                if note && experimental_note(ui, "Experimental physics: results aren't saved") {
-                    self.page = Page::Settings;
                 }
                 ui.add_space(12.0);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -436,7 +423,7 @@ impl Form {
                 let wear = catalog::WEARS[weather.wear.min(2) as usize];
                 let tyre = match self.tyre {
                     TyreChoice::Auto => "Auto".to_owned(),
-                    TyreChoice::Fixed(t) => catalog::tyre_label(t).to_owned(),
+                    TyreChoice::Fixed(t) => catalog::tyre_label(self.drive_physics().tyre_kind(t)).to_owned(),
                 };
                 sentence(&format!("{} · {} · {tyre}", weather.mat_words().1, sentence(wear)))
             }
@@ -478,7 +465,7 @@ impl Form {
         if custom != self.clouds.is_some() {
             // Custom's other choices stay for going back to it (the Stage weather does not read them).
             if custom {
-                self.apply_look(LOOKS[1]);
+                self.apply_look(LOOKS[2]);
             } else {
                 self.clouds = None;
             }
@@ -591,7 +578,7 @@ impl Form {
 
     /// The road, the tyre and the wipers.
     fn road_rows(&mut self, rows: &mut Rows) {
-        // The Stage weather's wetness, and the good and random weather's wear, are the variant's: not shown.
+        // The Stage weather's wetness is the variant's: not shown.
         let ghost = self.ghost_weather();
         let tip = "The road's wetness over the weather's: its grip, the viewer's road, the auto tyre and \
                    rbr-standalone follow it";
@@ -607,24 +594,43 @@ impl Form {
             self.wetness = Some(wetness);
         }
 
-        // A specific row, the bad weather and the Custom weather take the chosen wear.
-        let wear_tip = "The road surface: new, normal or worn (the stage's grip table and textures)";
+        // The wears the stage really has (`stage_wear`); none when they are all alike. Drawn is the random weather's.
+        let wear_tip = "The road surface: new, normal or worn (the stage's grip table and textures). Drawn: the \
+                        random weather's, normal or worn as the game draws it";
         if let Some((_, weather)) = &ghost {
             labelled(rows, "Wear", wear_tip, |ui| {
                 _ = ui.label(format!("following the ghost: {}", weather.mat_words().0))
             });
-        } else if self.custom() || self.weather_row.is_some() || self.options.weather == Preset::Bad {
-            let names = catalog::WEARS.map(sentence);
-            let options: Vec<(u32, &str)> = (0..3).map(|i| (i, names[i as usize].as_str())).collect();
-            labelled(rows, "Wear", wear_tip, |ui| _ = kit::segmented(ui, "wear", &mut self.wear, &options));
+        } else if let Ok((stage, weather)) = self.selection() {
+            let offered = self.stage_wears(&stage.name);
+            if !offered.is_empty() {
+                let drawn = !self.custom() && self.weather_row.is_none() && self.options.weather == Preset::Random;
+                let names = catalog::WEARS.map(sentence);
+                let options: Vec<(Option<u32>, &str)> = drawn
+                    .then_some((None, "Drawn"))
+                    .into_iter()
+                    .chain(offered.iter().map(|&w| (Some(w), names[w as usize].as_str())))
+                    .collect();
+                // An unoffered choice shows what runs: the draw, else the weather's wear.
+                let shown = self.wear.filter(|w| offered.contains(w)).or((!drawn).then_some(weather.wear));
+                let mut wear = shown;
+                labelled(rows, "Wear", wear_tip, |ui| _ = kit::segmented(ui, "wear", &mut wear, &options));
+                if wear != shown {
+                    self.wear = wear;
+                }
+            }
         }
 
         let default_tyre = self.selection().ok().and_then(|(_, weather)| self.tyre_id(&weather).ok());
+        // The tyres the drive's physics has (`PhysicsProfile::tyre_kind`): the brush has no damp tarmac tyre.
+        let physics = self.drive_physics();
+        let offered = |tyre: &TyreChoice| !matches!(tyre, TyreChoice::Fixed(kind) if physics.tyre_kind(*kind) != *kind);
+        let tyres: Vec<TyreChoice> = TYRES.into_iter().filter(offered).collect();
         labelled(rows, "Tyres", "Auto takes the game's tyre for the surface and the road's wetness", |ui| {
-            combo(ui, "tyre", DROPDOWN, &mut self.tyre, &TYRES, |tyre| match tyre {
+            combo(ui, "tyre", DROPDOWN, &mut self.tyre, &tyres, |tyre| match tyre {
                 TyreChoice::Auto => default_tyre
                     .map_or_else(|| "Auto".to_owned(), |tyre| format!("Auto — {}", catalog::tyre_label(tyre))),
-                TyreChoice::Fixed(fixed) => catalog::tyre_label(fixed).to_owned(),
+                TyreChoice::Fixed(fixed) => catalog::tyre_label(physics.tyre_kind(fixed)).to_owned(),
             });
         });
 

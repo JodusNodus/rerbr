@@ -306,6 +306,10 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   (Crastazza's ground, 24-bit) that materials name (`tarmac4.jpg`): `scene::TextureFiles::read` decodes them to a
   plain-texel `.dds`. Materials name textures by author
   paths; the file name matches the archive ignoring case (or the stem with `.dds`).
+- A transparent material's draw (`scene::alpha`: opaque, cut-out, translucent) is read from its texture's alpha; BC7 is
+  decoded when a block is of modes 4 to 7 (2026-12-10; it was taken as opaque, so DR2's BC7 decals and tree billboards
+  drew solid). Scotland 04's 358 textures classify in 1.8 s of one thread. The foliage and grass texel tests
+  (`foliage::texels_at`) still skip BC7.
 - Drawn: diffuse, the lerp (vertex alpha is the weight; the renderer's second texture also multiplies it by the second
   texture's alpha, which BTB's does not), `Up`, cull none, the vertex colour holding `(0.4 + N.L)` for the unenhanced
   draw; the renderer's own light, shadows and sky otherwise. `Transparent` by the diffuse texture's alpha

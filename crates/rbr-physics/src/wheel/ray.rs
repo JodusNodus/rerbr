@@ -1,4 +1,4 @@
-//! The ground probe's ray blocks. After a block's materials are blended (`ngp::tag_blend`), its blended total is compared
+//! The ground probe's ray blocks. After a block's materials are blended (`wheel::tag_blend`), its blended total is compared
 //! with its target and the difference limited. The sequence (the reads, the blend and the stores) is
 //! `layout::update_ray_block`; this module holds the pure part.
 

@@ -736,12 +736,14 @@ impl Car {
             textures: self.textures,
             start_digits: None,
             snow_ground: false,
+            relief_grains: Default::default(),
             grass_fx: None,
             collision: None,
             start: None,
             atmosphere: Default::default(),
             driveline: Vec::new(),
             roads: None,
+            people: Vec::new(),
             report: Default::default(),
         };
         (stage, self.report)

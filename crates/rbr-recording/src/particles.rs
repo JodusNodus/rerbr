@@ -151,6 +151,22 @@ pub struct CarDamage {
     pub at: [f32; 3],
 }
 
+impl CarDamage {
+    /// The emit's payload as [`events_record`] carries it (the words [`Event::from_payload`] reads; the rest 0).
+    pub fn payload(&self) -> [u8; EVENT_PAYLOAD_BYTES] {
+        let mut payload = [0u8; EVENT_PAYLOAD_BYTES];
+        let mut put = |at: usize, word: u32| payload[at..at + 4].copy_from_slice(&word.to_le_bytes());
+        put(0, self.code);
+        put(4, self.kind);
+        put(8, self.index);
+        put(0x10, self.force.to_bits());
+        for (k, v) in self.at.into_iter().enumerate() {
+            put(0x20 + 4 * k, v.to_bits());
+        }
+        payload
+    }
+}
+
 /// One particle signal of a step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {

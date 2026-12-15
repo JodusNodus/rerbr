@@ -43,14 +43,16 @@ pub struct WeatherRow {
 }
 
 impl WeatherRow {
-    /// Parses a section name `<id><letter>_[<cloud letter>_]<preset>_<cloud>` of stage `id`.
+    /// Parses a section name `<id><letter>_[<cloud letter>_]<preset>_<cloud>` of stage `id`, in any case (Autiovaara II
+    /// writes `101m_crisp_clear` and `101o_m_norain_heavycloud`).
     pub fn parse(id: u32, section: &str) -> Option<WeatherRow> {
         let rest = section.trim().strip_prefix(&id.to_string())?;
         let mut chars = rest.chars();
-        let letter = index(&LETTERS, &chars.next()?)?;
+        let letter_at = |c: char| index(&LETTERS, &c.to_ascii_uppercase());
+        let letter = letter_at(chars.next()?)?;
         let words: Vec<&str> = chars.as_str().strip_prefix('_')?.split('_').collect();
         let (cloud_letter, preset, cloud) = match words[..] {
-            [l, p, c] if l.len() == 1 => (index(&LETTERS, &l.chars().next()?)?, p, c),
+            [l, p, c] if l.len() == 1 => (letter_at(l.chars().next()?)?, p, c),
             [p, c] => (0, p, c),
             _ => return None,
         };
@@ -469,6 +471,11 @@ mod tests {
         assert_eq!((row.letter_char(), row.cloud_letter, row.preset, row.cloud), ('M', 0, 0, 0));
         assert!(!row.bad());
         assert!(WeatherRow::parse(294, "294O_N_heavyrain_heavycloud").unwrap().bad());
+        // The letters in any case, as the files of 101 write them: the same rows, the section kept as written.
+        let lower = WeatherRow::parse(101, "101o_m_norain_heavycloud").unwrap();
+        assert_eq!((lower.letter_char(), lower.cloud_letter, lower.preset, lower.cloud), ('O', 0, 2, 3));
+        assert_eq!(lower.section, "101o_m_norain_heavycloud");
+        assert_eq!(WeatherRow::parse(101, "101m_crisp_clear").map(|w| w.letter_char()), Some('M'));
         assert_eq!(WeatherRow::parse(101, "10O_E_hazy_partcloud"), None);
         assert_eq!(WeatherRow::parse(101, "101O_E_sunny_partcloud"), None);
         for section in ["101O_E_hazy_partcloud", "129M_crisp_clear", "69S_E_lightfog_heavycloud"] {

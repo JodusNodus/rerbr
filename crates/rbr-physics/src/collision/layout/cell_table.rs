@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use super::cell_grid::{new_link_block, CellGrid};
+use super::cell_grid::{alloc_link_block, CellGrid};
 use super::grid_hosts::AllocHost;
 use crate::collision::cells::{self, CellMap, PointCell};
 use crate::mem::Mem;
@@ -31,14 +31,43 @@ pub struct CellTable {
 }
 
 impl CellTable {
-    /// The world's cell grid (the grid global's), its header lifted from the image.
+    /// The grid header built by the boot constructor. Its initially empty slots are filled by stage placements.
+    pub fn new_at_boot(grid: u32, header: CellGrid) -> Self {
+        CellTable { grid, header, slots: RefCell::default() }
+    }
+
+    /// Holds the filled slots of the grid as the boot image has them (including any `UpdateA720` filled). This reads
+    /// the flat table, never the lists hanging from its link blocks.
+    pub fn finish_boot(&self, mem: &Mem) {
+        let count = self.header.rows.wrapping_mul(self.header.columns).max(0);
+        let mut slots = self.slots.borrow_mut();
+        slots.clear();
+        for cell in 0..count {
+            let block = mem.u32(self.slot_at(cell));
+            if block != 0 {
+                slots.insert(cell, (block, false));
+            }
+        }
+    }
+
+    /// The blocks recorded from the boot-built table.
+    pub(super) fn boot_blocks(&self) -> Vec<u32> {
+        let mut blocks: Vec<_> = self.slots.borrow().values().map(|&(block, _)| block).collect();
+        blocks.sort_unstable();
+        blocks.dedup();
+        blocks
+    }
+
+    /// The world's cell grid (the grid global's), its header and filled slots lifted from the image.
     pub fn lift(mem: &Mem) -> Self {
         let grid = cell_grid(mem);
         let header = match grid {
             0 => CellGrid { origin_x: 0.0, origin_y: 0.0, rows: 0, columns: 0, cells: 0 },
             _ => CellGrid::load(mem, grid),
         };
-        CellTable { grid, header, slots: RefCell::default() }
+        let table = CellTable { grid, header, slots: RefCell::default() };
+        table.finish_boot(mem);
+        table
     }
 
     fn slot_at(&self, cell: i32) -> u32 {
@@ -46,17 +75,15 @@ impl CellTable {
     }
 
     /// The link of the point `(x, y)` on the grid at `grid` (`CCellGrid::LookupTwin` without its lazy build), its slot
-    /// lifted from `image` when no lookup asked for it before; `None` for a grid that is not the held one.
-    pub fn link_at(&self, image: &Mem, grid: u32, x: f32, y: f32) -> Option<CellLink> {
+    /// empty unless the boot or a lookup filled it; `None` for a grid that is not the held one.
+    pub fn link_at(&self, grid: u32, x: f32, y: f32) -> Option<CellLink> {
         if grid == 0 || grid != self.grid {
             return None;
         }
         let h = self.header;
         let map = CellMap { origin_x: h.origin_x, origin_y: h.origin_y, columns: h.columns, rows: h.rows };
         let twin = cells::point_cell(map, x, y);
-        let at = self.slot_at(twin.cell);
-        let (block, _) =
-            *self.slots.borrow_mut().entry(twin.cell).or_insert_with(|| (on_image(image, |m| m.u32(at)), false));
+        let block = self.slots.borrow().get(&twin.cell).map_or(0, |&(block, _)| block);
         Some(match block {
             0 => CellLink::Empty(twin),
             _ => CellLink::Link(block.wrapping_add(twin.sub_cell.wrapping_mul(0x10) as u32)),
@@ -69,16 +96,15 @@ impl CellTable {
     pub fn link_or_build(
         &self,
         host: &mut impl AllocHost,
-        mem: &mut Mem,
         grid: u32,
         x: f32,
         y: f32,
         built: impl FnOnce(u32),
     ) -> Option<u32> {
-        Some(match self.link_at(mem, grid, x, y)? {
+        Some(match self.link_at(grid, x, y)? {
             CellLink::Link(link) => link,
             CellLink::Empty(twin) => {
-                let block = new_link_block(host, mem);
+                let block = alloc_link_block(host);
                 self.slots.borrow_mut().insert(twin.cell, (block, true));
                 built(block);
                 block.wrapping_add(twin.sub_cell.wrapping_mul(0x10) as u32)
@@ -116,12 +142,25 @@ impl CellTable {
             (self.slot_at(0)..self.slot_at(cells), "cell grid slots".to_string()),
         ]
     }
-}
 
-/// `f` on `mem` without the poison of a check build (a lift reads the owned words).
-fn on_image<T>(mem: &Mem, f: impl FnOnce(&Mem) -> T) -> T {
-    #[cfg(feature = "poison")]
-    return f(&mem.unpoisoned());
-    #[cfg(not(feature = "poison"))]
-    f(mem)
+    /// Deterministic FNV-1a 64-bit hash over the grid header and held slots (sorted by cell index).
+    pub fn words_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |h: &mut u64, w: u32| *h = (*h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+        mix(&mut h, self.grid);
+        mix(&mut h, self.header.origin_x.to_bits());
+        mix(&mut h, self.header.origin_y.to_bits());
+        mix(&mut h, self.header.rows as u32);
+        mix(&mut h, self.header.columns as u32);
+        mix(&mut h, self.header.cells);
+        let mut slots: Vec<(i32, u32, bool)> =
+            self.slots.borrow().iter().map(|(&k, &(v, dirty))| (k, v, dirty)).collect();
+        slots.sort_unstable_by_key(|&(k, _, _)| k);
+        for (k, v, dirty) in slots {
+            mix(&mut h, k as u32);
+            mix(&mut h, v);
+            mix(&mut h, u32::from(dirty));
+        }
+        h
+    }
 }

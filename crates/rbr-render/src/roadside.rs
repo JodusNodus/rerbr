@@ -46,6 +46,12 @@ pub const RAYS: [(f32, f32); 4] = [(0.0, 0.0), (0.5, 0.0), (-0.5, 0.0), (0.0, 0.
 const CEILING: [f32; 2] = [1.5, 15.0];
 const CEILING_HARDNESS: f32 = 0.9;
 
+/// The woods (`rbr_sound::cues::weather`, ours): scenery at least [`TREE_HEIGHT`] m tall within [`WOODS_REACH`] m of
+/// the car is a tree, and [`WOODS_FULL`] of them are woods.
+const TREE_HEIGHT: f32 = 4.0;
+const WOODS_REACH: f32 = 30.0;
+const WOODS_FULL: f32 = 10.0;
+
 /// A scenery placement as the probe takes it: an upright cylinder. Vegetation the sound lets through (`growth`) is
 /// kept for the body's contacts with it (`crate::verge`) and left out of the echoes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -222,6 +228,13 @@ impl Roadside {
             .flat_map(move |x| (lo.1..=hi.1).map(move |y| (x, y)))
             .flat_map(|cell| self.cells.get(&cell).into_iter().flatten())
             .map(|&i| (i, &self.posts[i as usize]))
+    }
+
+    /// How wooded the roadside about `p` is, 0 (open) to 1 (woods).
+    pub fn woods(&self, p: Vec2) -> f32 {
+        let tree = |post: &Post| post.top - post.bottom >= TREE_HEIGHT && post.at.distance(p) <= WOODS_REACH;
+        let trees = self.near(p, WOODS_REACH).filter(|(_, post)| tree(post)).count();
+        (trees as f32 / WOODS_FULL).min(1.0)
     }
 
     /// The roadside about the car at `position` facing `forward` (physics frame): its left and right as the car

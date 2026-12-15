@@ -2,6 +2,8 @@
 //! layout is the edge that translates those values to the game's memory.
 //! The operation order and unordered-comparison behavior are fixed.
 
+pub mod bump_stop;
+pub mod car;
 pub mod layout;
 pub mod store;
 pub mod strut;
@@ -205,7 +207,7 @@ pub struct ForceTerms {
 }
 
 /// Sensible heat flow, W: `(hot - cold) * coefficient * area`, with each operation
-/// rounded to x87 precision. NGP replaces it with `ngp::heat::heat_flow_to_air` at the live
+/// rounded to x87 precision. NGP replaces it with `tyre::heat_transfer::heat_flow_to_air` at the live
 /// air temperature.
 pub fn heat_flow(hot: f32, cold: f32, coefficient: f32, area: f32) -> f64 {
     let difference = round_x87(hot as f64 - cold as f64);
@@ -214,7 +216,7 @@ pub fn heat_flow(hot: f32, cold: f32, coefficient: f32, area: f32) -> f64 {
 }
 
 /// Conduction through an area, W: `-(gradient * conductivity * area)`, with each product
-/// rounded to x87 precision. NGP replaces it with `ngp::heat::conduction`, which runs
+/// rounded to x87 precision. NGP replaces it with `tyre::heat_transfer::conduction`, which runs
 /// the same product in f64.
 pub fn conduction(gradient: f32, conductivity: f32, area: f32) -> f64 {
     let product = round_x87(gradient as f64 * conductivity as f64);
@@ -571,10 +573,6 @@ pub fn reset_outputs(controller: &mut Controller, owner_id: u32) -> DamperSignal
         DamperSignal { owner_id, peak_velocity: 0.0, bump_velocity: 0.0, droop_velocity: 0.0, valid: 1 };
     emitted
 }
-
-/// The signal-manager boundary. The local physics port
-/// returns the payload to its caller; listener dispatch is owned by the runtime.
-pub fn emit_signal(_signal: DamperSignal) {}
 
 /// Copies the nine named setup values and their bookkeeping into their definition fields.
 pub fn apply_setup(definition: &mut Definition, setup: SetupValues) {

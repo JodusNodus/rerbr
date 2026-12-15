@@ -2,6 +2,7 @@
 //! `brake_wall`; the hosts are in `layout/wall_tree.rs`.
 
 use super::brake_wall::{self, segment_hit, SegmentHit};
+use super::grid_copy::ContactEnd;
 use super::layout;
 use super::layout::wall_tree::{RaycastCalls, WallEndsHost, WallQueryHost};
 use super::store::CollisionStore;
@@ -62,46 +63,9 @@ pub fn query_point<S: CollisionStore>(store: &mut S, wall: u32, point: u32, coll
 }
 
 /// Collects the leaf nodes overlapping a box.
-pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: u32, collector: u32) -> u32 {
-    let shape = Shape::Box(store.f32s(bounds));
+pub fn query_box<S: CollisionStore>(store: &mut S, wall: u32, bounds: [f32; 4], collector: u32) -> u32 {
+    let shape = Shape::Box(bounds);
     query(store, wall, shape, collector)
-}
-
-/// Whether the wall has a leaf under the ten-unit box around the point's x/y.
-pub fn query_xy_box<S: CollisionStore>(store: &S, wall: u32, point: u32) -> u32 {
-    let [x, y] = store.f32s(point);
-    let shape = Shape::Box([x, y, 10.0, 10.0]);
-    let mut stack = [0u32; 257];
-    stack[1] = store.wall_root(wall);
-    let mut top = 1usize;
-    let mut found = false;
-
-    loop {
-        let node = stack[top];
-        let mut next = top - 1;
-        let (items, link) = store.wall_node(node);
-        if items == 0 {
-            if link != 0 {
-                let [first, second] = store.wall_children(link);
-                if child_hit(store, shape, first) {
-                    stack[top] = first;
-                    next = top;
-                }
-                if child_hit(store, shape, second) {
-                    stack[next + 1] = second;
-                    next += 1;
-                }
-            }
-        } else {
-            found = true;
-        }
-
-        if next == 0 {
-            break;
-        }
-        top = next;
-    }
-    u32::from(found)
 }
 
 /// Queries the wall with the corners' x/y box: each corner is fetched through the host frame, and the box of
@@ -111,27 +75,21 @@ pub fn query_wall_box<S: CollisionStore>(
     host: &mut impl WallQueryHost,
     store: &mut S,
     this: u32,
-    a: u32,
-    b: u32,
-    sp: u32,
+    a: ContactEnd,
+    b: ContactEnd,
 ) -> u32 {
-    let f = layout::wall_box_frame(sp);
-    let (corner_at, bounds_at) = (f.corner, f.bounds);
     let mut corners = [[0.0; 2]; 2];
     for (corner, matrix) in corners.iter_mut().zip([a, b]) {
-        let frame = host.frame(f.frame_sp, this);
-        host.fetch_x(f.fetch_sp, matrix, corner_at, frame);
-        *corner = store.f32s(corner_at);
+        let frame = host.frame(this);
+        let fetched = host.fetch_x(matrix, frame);
+        *corner = [fetched.x, fetched.y];
     }
     let bounds = brake_wall::corners_box(corners[0], corners[1]);
-    for (k, value) in bounds.into_iter().enumerate() {
-        store.set_f32(bounds_at + 4 * k as u32, value);
-    }
     if brake_wall::box_too_wide(bounds[2], bounds[3]) {
         return 0;
     }
     let collector = store.wall_leaves(this);
-    u32::from(host.query_box(f.query_sp, this, bounds_at, collector) != 0)
+    u32::from(host.query_box(this, bounds, collector) != 0)
 }
 
 /// The first leaf segment (in the query's order) whose record the point is inside of: the index word and the hit.
@@ -156,7 +114,7 @@ pub fn wall_raycast<S: CollisionStore>(
     store: &mut S,
     wall: u32,
     point: u32,
-    out: u32,
+    out: &mut [u32; 7],
     hits: u32,
 ) -> u32 {
     if query_point(store, wall, point, hits) == 0 {
@@ -170,13 +128,15 @@ pub fn wall_raycast<S: CollisionStore>(
     let latch = if store.wall_latch(wall) != 0 { 2 } else { 0 };
     let gate = word >> 15;
     let flags = latch | gate;
-    store.store_wall_probe(out, &hit, flags);
+    // The record's words: the normal, 0.0, the penetration, the signed distance and the flags; word 3 is left as it was.
+    out[..3].copy_from_slice(&[hit.normal[0].to_bits(), hit.normal[1].to_bits(), 0.0f32.to_bits()]);
+    out[4..].copy_from_slice(&[hit.penetration.to_bits(), hit.signed_distance.to_bits(), flags]);
     store.set_wall_latch(wall, 0);
     if word & 0x4000 == 0 {
         return 1;
     }
-    store.store_wall_flags(out, flags | 4);
-    calls.emit_penetration(store.penetration_emitter(), out);
+    out[6] = flags | 4;
+    calls.emit_penetration(store.penetration_emitter(), out[6]);
     0
 }
 
@@ -184,21 +144,21 @@ pub fn wall_raycast<S: CollisionStore>(
 /// against each edge of the wall's leaf segments, in order, until one hits. A crossing within an edge sets the
 /// latch; unless the index word's bit 14 is set it is the hit: `out` gets the point, the normal (`z` = 0), the offset,
 /// `t` and the wall. Returns 1 on a hit, else 0.
-pub fn wall_segment_hit<S: CollisionStore>(
-    host: &mut impl WallEndsHost,
+pub fn wall_segment_hit<S: CollisionStore, E: Copy>(
+    host: &mut impl WallEndsHost<E>,
     store: &mut S,
     this: u32,
-    [a, b, _c, out, flag]: [u32; 5],
-    sp: u32,
+    [a, b]: [E; 2],
+    out: u32,
+    flag: u32,
 ) -> u32 {
     if out == 0 || flag == 0 {
         return 0;
     }
-    let frame = layout::wall_ends_frame(sp);
-    let (first, second) = (frame.first, frame.second);
-    host.fetch_x(frame.fetch_sp, a, first, store.frame_root());
-    host.fetch_x(frame.fetch_sp, b, second, store.frame_root());
-    let (p0, p1) = (store.f32s(first), store.f32s(second));
+    let [p0, p1] = [a, b].map(|end| {
+        let fetched = host.fetch_x(end, store.frame_root());
+        [fetched.x, fetched.y, fetched.z]
+    });
     let Some(d) = brake_wall::sweep(p0, p1) else {
         return 0;
     };
@@ -229,7 +189,7 @@ pub fn wall_probe<S: CollisionStore>(
     store: &mut S,
     manager: u32,
     xy: [u32; 2],
-    out: u32,
+    out: &mut [u32; 7],
     tmp: u32,
 ) -> u32 {
     let wall = store.manager_wall(manager);

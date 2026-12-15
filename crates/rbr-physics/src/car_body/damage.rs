@@ -23,10 +23,15 @@ pub fn set_level<S: CarStore>(mem: &mut S, handler: u32, level: u32) {
 /// Whether the car is still drivable (the windshield gate): false when the enable word is zero or the level float is 0.0
 /// (a NaN passes the test). Otherwise true when fewer than three of the four counted words are zero.
 pub fn drivable<S: CarStore>(mem: &S, handler: u32) -> bool {
-    if mem.u32(handler + at::WINDSHIELD_ENABLE_AT) == 0 || mem.f32(handler + at::WINDSHIELD_LEVEL_AT) == 0.0 {
+    drivable_with(handler, |at| mem.u32(at))
+}
+
+/// [`drivable`] on the words `word` gives (the held damage options', where the image no longer has them).
+pub fn drivable_with(handler: u32, word: impl Fn(u32) -> u32) -> bool {
+    if word(handler + at::WINDSHIELD_ENABLE_AT) == 0 || f32::from_bits(word(handler + at::WINDSHIELD_LEVEL_AT)) == 0.0 {
         return false;
     }
-    let zero_words = at::COUNTED_WORDS_AT.iter().filter(|&&word| mem.u32(handler + word) == 0).count();
+    let zero_words = at::COUNTED_WORDS_AT.iter().filter(|&&w| word(handler + w) == 0).count();
     zero_words < 3
 }
 
@@ -75,12 +80,6 @@ pub fn reset_damage<S: CarStore>(calls: &mut impl ResetDamageCalls<S>, mem: &mut
         mem.set_u32(first, at::PAIR_INITIAL);
         mem.set_u32(second, 0);
     }
-}
-
-/// The calls `material_name` makes out of the handler: the material lookup (the test answers it from the records).
-pub trait MaterialNameCalls {
-    /// The address of the material's entry in the manager's material table.
-    fn material_entry(&mut self, table: u32, id: u32) -> u32;
 }
 
 /// Copies the damage state from `src` into the handler: eight groups of eight (a zone word, then a float, each pair in
@@ -192,16 +191,13 @@ pub fn ring_next(cur: u32) -> u32 {
     cur.wrapping_add(1) % 10
 }
 
-/// The impact path's two constants: the engine damage's limit (11000.0) and the impact above which a hit emits (500.0). NGP scales both per car at load (`notes/ngp.md` "Force feedback", the "0.94195 group" factor): it
-/// patches the engine damage's limit and points the emit test at a constant of its own.
+/// The impact path's two constants: the engine damage's limit (11000.0 in 1.02) and the impact above which a hit
+/// emits (500.0 in 1.02). NGP scales both per car at load (`notes/ngp.md` "Force feedback", the "0.94195 group"
+/// factor): it patches the engine damage's limit and points the emit test at a constant of its own.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DamageTuning {
     pub engine_gate_limit: f32,
     pub emit_impact: f32,
-}
-
-impl DamageTuning {
-    pub const STOCK: DamageTuning = DamageTuning { engine_gate_limit: 11000.0, emit_impact: 500.0 };
 }
 
 /// The impact's emit test: a raised zone or an impact above `emit_impact`.

@@ -1,13 +1,12 @@
 //! The stage's reads on the image: the collision-system selection, and `Mem`'s [`StageStore`].
 
-use super::DRIVE_LINE;
+use super::material::SLOT_DATA;
 use crate::engine_driveline::layout::{entry_at, COUNT_AT};
 use crate::entities::layout::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::ngp::layout::material::SLOT_DATA;
-use crate::ngp::material::SIDE;
+use crate::stage::material::SIDE;
 use crate::stage::store::StageStore;
 
 /// Readers of NGP's first collision-system copy (in the original, the operands NGP patches at 0x51bda4, 0x51c726,
@@ -33,7 +32,7 @@ impl CollisionQuery {
 
 impl StageStore for Mem {
     fn drive_line(&self) -> u32 {
-        self.u32(DRIVE_LINE)
+        panic!("the Mem stage store has no lifted drive line; the step's StageView holds Typed's")
     }
 
     fn line_count(&self, line: u32) -> u32 {

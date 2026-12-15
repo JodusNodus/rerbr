@@ -24,7 +24,7 @@ pub fn filtered_torque(override_timer: f32, speed: f32, rack_ratio: f32, torque_
 }
 
 /// The force sent to the wheel for the car's state, in [-1, 1] before the player's strength and direction: NGP's curve
-/// (`ngp::ffb`), in place of 1.02's. It is 0 while the car's force-feedback mute is set.
+/// (`car_body::ffb_curve`), in place of 1.02's. It is 0 while the car's force-feedback mute is set.
 pub fn force<S: CarStore>(mem: &S, car: u32) -> f32 {
-    crate::ngp::ffb::curve(mem.ffb_torque(car).value, mem.ffb_muted(car), mem.max_ff_torque(car))
+    crate::car_body::ffb_curve::curve(mem.ffb_torque(car).value, mem.ffb_muted(car), mem.max_ff_torque(car))
 }

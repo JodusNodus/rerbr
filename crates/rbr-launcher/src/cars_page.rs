@@ -1,7 +1,7 @@
 //! Library > Cars: every car, its details and skins, the cars added and their removal. The car browser's lists
 //! (`car_browser`, in its page mode); the skins are `car_skins`'.
 
-use crate::car_browser::{self, Action, CarBrowser};
+use crate::car_browser::{self, Action, CarBrowser, RemovedCar};
 use crate::get_page::GetMore;
 use crate::kit;
 use crate::pages::Page;
@@ -52,10 +52,14 @@ impl Form {
             Some(Action::GetMore) => self.open_get_more(GetMore::Cars),
             Some(Action::GetMoreSkins) => self.open_get_more(GetMore::Skins),
             Some(Action::Setups(index)) => self.open_car_setup(index),
-            Some(Action::Remove(pack)) => {
+            Some(Action::Remove(removed)) => {
                 self.cars_page.browser.removed();
                 // A failed removal shows as a toast, as a finished download does.
-                if let Err(e) = crate::car_packs::remove(&self.cars_dir(), &pack) {
+                let result = match &removed {
+                    RemovedCar::Pack(pack) => crate::car_packs::remove(&self.cars_dir(), pack),
+                    RemovedCar::Spec(folder) => crate::catalog::remove_spec(&self.vehicles_dir(), folder),
+                };
+                if let Err(e) = result {
                     self.content.toast = Some(crate::content::Toast { lines: vec![(false, e)], import: false });
                 }
                 self.rescan_cars();

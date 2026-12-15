@@ -306,6 +306,10 @@ impl Form {
         if let Some(reason) = car.unavailable() {
             return Some(Issue { text: format!("{}: {reason}", car.name), fix: None });
         }
+        let surface = self.catalog.maps.get(self.map).map_or(0, crate::catalog::Map::surface);
+        if let Some(text) = self.drive_physics().refusal(car, surface, self.page) {
+            return Some(Issue { text: text.into(), fix: None });
+        }
         self.selection().err().map(|text| Issue { text, fix: None })
     }
 
@@ -410,6 +414,7 @@ impl Form {
         self.get_more_modal(ctx);
         self.dirt_modal(ctx);
         self.crash.ui(ctx);
+        crate::update::popup(ctx);
         self.content_drop(ctx);
         // A dropdown's item picked with Enter or Space: egui closes dropdowns only on a mouse click. The focus goes
         // back to the dropdown (the last control focused outside one).

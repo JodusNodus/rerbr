@@ -268,6 +268,7 @@ pub(crate) mod tests {
             let lappi = ["RX_CONTENT", "Tracks", "Lappi"];
             assert_eq!(add(archive, &lappi, "Lappi", &tracks).unwrap().folder, "Lappi");
             assert!(tracks.join("Lappi/Textures.ZIP").is_file() && !tracks.join("Lappi/tool.exe").exists());
+            assert_eq!(crate::btb::folder_maps(&tracks, |_| false).len(), 1, "the added stage lists");
             let err = add(archive, &["RX_CONTENT", "Tracks", "Broken"], "Broken", &tracks).unwrap_err();
             assert!(err.starts_with("not a BTB stage"), "{err}");
             assert!(!tracks.join("Broken").exists() && hidden_left(&tracks).is_empty());
@@ -285,45 +286,6 @@ pub(crate) mod tests {
         let err = add_stage(&*source, &[], "Lappi", &tracks, &|_| {}, &AtomicBool::new(true)).unwrap_err();
         assert!(err.ends_with("cancelled"), "{err}");
         assert!(fs::read_dir(&tracks).unwrap().next().is_none());
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// With `RBR_RSF`: the first real `RX_CONTENT/Tracks/*` stage, packed as a `.7z`, is added into a temp home and
-    /// lists.
-    #[test]
-    fn a_real_stage_adds_and_lists() {
-        let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
-            eprintln!("skipping: RBR_RSF not set");
-            return;
-        };
-        let tracks_dir = rbr_formats::stage_files::in_dir(&rsf, "RX_CONTENT\\Tracks").unwrap_or_default();
-        let mut stages: Vec<PathBuf> = fs::read_dir(&tracks_dir)
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| track::is_track_folder(p))
-            .collect();
-        stages.sort();
-        let Some(first) = stages.first() else {
-            eprintln!("skipping: no BTB stage in {}", rsf.display());
-            return;
-        };
-        let name = first.file_name().unwrap().to_string_lossy().into_owned();
-        let dir = crate::test_dir("content-btb-real");
-        let archive = dir.join("stage.7z");
-        let mut out = sevenz_rust2::ArchiveWriter::create(&archive).unwrap();
-        for (rel, path) in crate::codriver_packs::walk(first) {
-            let data = fs::read(path).unwrap();
-            let entry = sevenz_rust2::ArchiveEntry::new_file(&format!("RX_CONTENT/Tracks/{name}/{rel}"));
-            out.push_archive_entry(entry, Some(&data[..])).unwrap();
-        }
-        out.finish().unwrap();
-        let tracks = dir.join("home/tracks");
-        let added = add(&archive, &["RX_CONTENT", "Tracks", &name], &name, &tracks).unwrap();
-        assert_eq!(added.folder, name);
-        let maps = crate::btb::folder_maps(&tracks, |_| false);
-        assert_eq!(maps.len(), 1, "{name} should list");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -79,6 +79,9 @@ pub fn draw_world(
     lead: bool,
 ) {
     scene.actors.apply(renderer, views);
+    if let Some(chart) = &mut scene.chart {
+        chart.place(renderer, views[centre]);
+    }
     draw_particles(scene, renderer, views[centre]);
     match demo {
         Some((car, ride)) => draw_demo(scene, renderer, ride, car),

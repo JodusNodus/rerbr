@@ -72,11 +72,10 @@ use rbr_gameplay::ini::Ini;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick::SETTLE_SUBSTEPS;
+use rbr_physics::step::runner::Playback;
 use rbr_recording::clock::StepClock;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::CONTROL_BYTES;
-use rbr_step::runner::Playback;
-use rbr_step::timekeeper::layout as keeper_layout;
 use std::panic::{self, AssertUnwindSafe};
 
 /// unless the stage is the rally's last (the season's stage index 5), and its text names the service or the next stage
@@ -115,9 +114,9 @@ impl<'a> Live<'a> {
         let (playback, image) = boot_playback(data, stage, name, race, false)?;
         let built: Vec<String> = image.built.iter().map(|(what, n)| format!("{what} {n}")).collect();
         eprintln!("rbr-standalone: boot built {}", built.join(", "));
-        let dt = keeper_layout::max_time_step(playback.runner.image());
+        let dt = rbr_physics::step::read::max_time_step(&playback.runner);
         let mut game = new_game(
-            Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(playback.runner.image())),
+            Stage::quick_race(stage.number, stage.car).load_ready_with(load_substeps(&playback.runner)),
             stage,
             dt,
             settings,
@@ -155,22 +154,31 @@ impl<'a> Live<'a> {
     fn first_picture(playback: &Playback, game: &Game, stage: &StageData, detach: &[(u32, u32)]) -> Picture {
         let splits = split_record(game, stage, None);
         // Before any frame ran no reset has: the memory words stand as the step left them.
-        let dampers = damper_frame(playback.runner.image(), &[]);
+        let dampers = damper_frame(&playback.runner, &[]);
         let mut last = Picture::of(
-            playback.runner.image(),
+            &playback.runner,
             race_hud(game.race_clock(), 0.0),
             &splits,
             stage.interactive_handle_end,
             &[],
             detach,
             dampers,
+            playback.runner.models.engine_telemetry(),
         );
         let track = stage.track_values.clone();
         // The countdown's frames repeat this one: its dash is the car's as it stands (not an empty record, whose
         // zero battery and engine would light the warnings).
-        last.dash =
-            dash(playback.runner.image(), &stage.track, &track, game.markers().keys(), (None, None), &[], 0, None)
-                .to_bytes();
+        last.dash = dash(
+            &rbr_physics::step::read::dash_state(&playback.runner),
+            &stage.track,
+            &track,
+            game.markers().keys(),
+            (None, None),
+            &[],
+            0,
+            None,
+        )
+        .to_bytes();
         last
     }
 
@@ -224,9 +232,9 @@ impl<'a> Live<'a> {
             rally_next: RallyNext::default(),
             telemetry: None,
             ffb_tyres: None,
-            ffb_choices: (crate::tyre_ffb::SUGGESTED_TRAIL, 1.0),
-            ffb_levers: None,
+            ffb_weight: 1.0,
             ffb_surface: None,
+            physical: None,
             initial,
             initial_game,
             boot_now: 0.0,
@@ -241,8 +249,8 @@ impl<'a> Live<'a> {
         self.playback.runner.restore(&self.initial);
         self.game = self.initial_game.clone();
         // The models' state is their own, not in the memory: back to the stage start's, the car's calibration kept.
-        rbr_step::ngp::restart_engine_model();
-        rbr_step::ngp::restart_tyre_model();
+        self.playback.runner.models.restart_engine();
+        self.playback.runner.models.restart_tyre();
         self.school.clone_from(&self.initial_school);
         self.laps.clone_from(&self.initial_laps);
         self.lap_events.clear();
@@ -262,6 +270,10 @@ impl<'a> Live<'a> {
         self.playback.runner.take_engine_fires();
         self.playback.runner.take_speech();
         self.playback.runner.take_damper_signals();
+        // The road texture's travelled distance and filter: back to the start, so a restart feels as its replay does.
+        if let Some(texture) = self.ffb_surface.as_ref() {
+            texture.reset();
+        }
         self.now = self.boot_now;
         self.answered = 0;
         self.waited = 0;
@@ -272,6 +284,14 @@ impl<'a> Live<'a> {
         self.school_verdict = None;
         self.school_state = None;
         self.last = Self::first_picture(&self.playback, &self.game, self.stage, &self.detach);
+        if self.physical.is_some() {
+            // Our car back at the start, settled again (its own state is not in the restored memory).
+            let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+            if let Some(car) = self.physical.as_mut() {
+                car.place(Some((&mut world, self.clock.step)));
+            }
+            self.last = self.first_physical_picture();
+        }
         if let Some(telemetry) = self.telemetry.as_mut() {
             telemetry.restart();
         }

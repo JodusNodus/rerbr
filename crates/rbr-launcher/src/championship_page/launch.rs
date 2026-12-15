@@ -99,7 +99,7 @@ impl Form {
             car_info: &car_info,
             saved: &saved,
             blocker: blocker.as_ref(),
-            no_records: !self.drive_physics().keeps_records(),
+            ngp_only: !self.drive_physics().keeps_championship(),
             seed,
             archive: Path::new(&archive),
             renamed: &self.catalog.renamed,
@@ -151,7 +151,7 @@ impl Form {
         let StageStart { map, conditions, clock, tyre, setup, damage, args: mut extra } = start;
         // The experimental physics keeps no championship results: its stages don't start (a trial still does).
         let recorded = extra.iter().any(|a| a == "--championship");
-        let weather = match self.drive_physics().keeps_records() || !recorded {
+        let weather = match self.drive_physics().keeps_championship() || !recorded {
             true => self.championship_weather(map, conditions),
             false => Err(CHAMPIONSHIP_NGP_ONLY.to_owned()),
         };

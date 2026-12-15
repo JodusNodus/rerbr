@@ -1,7 +1,7 @@
 //! NGP's pure tyre functions over a probed wheel's parameters ([`Params`]): the load blend of its tables and the inputs
 //! of `patch_forces` and `friction_limits` as the tyre step builds them, on a flat road (no inclination, no sinking).
 
-use rbr_physics::ngp::outputs;
+use rbr_physics::tyre::end_slips as outputs;
 use rbr_physics::tyre::friction_limits::{BlendPair, FrictionLimits, LimitsInput};
 use rbr_physics::tyre::patch_forces::PatchInput;
 use rbr_physics::tyre::slip::slip_directions;
@@ -63,7 +63,7 @@ pub fn patch_input(p: &Params, b: &LoadBlend, fz: f32, patch: f32, vlat: f32, vl
     }
 }
 
-/// NGP's friction limits for the same slip (`ngp::outputs::friction_limits`, as `patch_forces` takes them).
+/// NGP's friction limits for the same slip (`tyre::end_slips::friction_limits`, as `patch_forces` takes them).
 pub fn limits_at(p: &Params, b: &LoadBlend, vlat: f32, vlong: f32, spin: f32) -> FrictionLimits {
     let [lateral_share, longitudinal_share, _] = slip_directions(spin, vlat, vlong, p.effective_radius);
     outputs::friction_limits(&LimitsInput {

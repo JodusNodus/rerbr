@@ -27,6 +27,7 @@ use rbr_formats::fmod::Bus;
 
 use crate::data::{CarBank, Distances, Wave};
 use crate::engine::{mix_gain, mix_scale, Engine, Rng};
+use crate::extras::{self, Bus as ExtraBus, Extra, Heard};
 use crate::reflections::Reflections;
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
@@ -114,6 +115,9 @@ const RACE_SOUNDS: usize = 9;
 pub(crate) const HEADROOM: f32 = 0.5;
 /// Above this the output bends smoothly toward 1 instead of clipping (ours).
 const KNEE: f32 = 0.8;
+/// The extras' one-shots playing at once at most (ours, `crate::extras`): a new one past it is skipped. They are
+/// counted apart from the retail one-shots, whose places under [`SOUND_LIMIT`] they leave alone.
+const EXTRA_SHOTS: usize = 8;
 /// The most a repeated hit's pitch and gain stray from what the model asks, as a share (ours: the same sample at the
 /// same pitch many times a second sounds mechanical).
 const VARIATION: [f32; 2] = [0.04, 0.15];
@@ -164,11 +168,10 @@ struct Banks {
     birds: Vec<Arc<Wave>>,
     bird_hit: Vec<Arc<Wave>>,
     grus: Vec<Arc<Wave>>,
+    /// Ours: the gravel hits heard in the car (`data::CarBank::grus_inside`), empty but in our set.
+    grus_inside: Vec<Arc<Wave>>,
     squeaks: Vec<Arc<Wave>>,
     bottomings: Vec<Arc<Wave>>,
-    /// Ours: the embedded puddle splashes (`tyre::Water`) and branch hits (`crate::verge`).
-    splashes: Vec<Arc<Wave>>,
-    branches: Vec<Arc<Wave>>,
     drive_shafts: Vec<Arc<Wave>>,
     exhaust_pops: Vec<Arc<Wave>>,
     pops: Vec<Arc<Wave>>,
@@ -177,10 +180,9 @@ struct Banks {
     ignition: Vec<Arc<Wave>>,
     dog_rings: Vec<Arc<Wave>>,
     wiper: Vec<Arc<Wave>>,
-    /// Ours: the embedded wiper strokes on wet and dry glass and the windscreen splats (`data::GlassBank`).
+    /// Ours: the embedded wiper strokes on wet and dry glass (`data::GlassBank`).
     wiper_wet: Vec<Arc<Wave>>,
     wiper_dry: Vec<Arc<Wave>>,
-    glass_splats: Vec<Arc<Wave>>,
     surfaces: HashMap<(Material, bool), Arc<Wave>>,
     numbers: Vec<Arc<Wave>>,
     damage: Vec<Arc<Wave>>,
@@ -321,7 +323,7 @@ impl Volumes {
     /// A one-shot's option.
     fn shot(&self, shot: Shot) -> f32 {
         match shot {
-            Shot::Grus(_) | Shot::Splash(_) => self.tyres,
+            Shot::Grus(_) => self.tyres,
             Shot::Go => self.codriver,
             _ => self.effects,
         }
@@ -353,12 +355,17 @@ pub struct Mixer {
     /// By key, so the mix sums them in the same order on every run.
     loops: BTreeMap<Loop, LoopVoice>,
     tyres: [WheelTyres; 4],
-    /// Each wheel's rumble (0-3), wetness (4-7) and wet-road hiss (8-11, ours) loops.
-    wheel_loops: [LoopVoice; 12],
+    /// Each wheel's rumble (0-3) and wetness (4-7) loops.
+    wheel_loops: [LoopVoice; 8],
     rain: Rain,
     /// Ours: the recorded rain heard in the car, light and heavy ([`Command::CabinRain`]).
     cabin_rain: [LoopVoice; 2],
     banks: Banks,
+    /// Ours: the extras (`crate::extras`), empty but in our set: the loops' voices by extra (summed in the same order
+    /// on every run), the one-shots' recordings and those playing.
+    extra_loops: BTreeMap<Extra, LoopVoice>,
+    extra_shots: BTreeMap<Extra, Arc<Wave>>,
+    extra_playing: Vec<Playing>,
     playing: Vec<Playing>,
     /// One-shots and speech stopped early, fading out ([`Playing::stop`]).
     fading: Vec<Playing>,
@@ -414,7 +421,6 @@ impl Mixer {
             (Loop::WiperMotor, voice(&bank.glass.motor)),
             (Loop::Grass, voice(&bank.grass)),
             (Loop::Brush, voice(&bank.brush)),
-            (Loop::Scrape, voice(&bank.scrape)),
             (Loop::Slide, voice(&bank.surfaces[0][1])),
         ]);
         let materials = [Material::Gravel, Material::Tarmac, Material::Snow];
@@ -428,10 +434,9 @@ impl Mixer {
             birds: shared(&bank.birds),
             bird_hit: shared(std::slice::from_ref(&bank.bird_hit)),
             grus: shared(&bank.grus),
+            grus_inside: shared(&bank.grus_inside),
             squeaks: shared(&bank.squeaks),
             bottomings: shared(&bank.bottomings),
-            splashes: shared(&bank.splashes),
-            branches: shared(&bank.branches),
             drive_shafts: shared(&bank.drive_shafts),
             exhaust_pops: shared(&bank.exhaust_pops),
             pops: shared(&bank.pops),
@@ -442,7 +447,6 @@ impl Mixer {
             wiper: shared(&bank.wiper),
             wiper_wet: shared(&bank.glass.wet),
             wiper_dry: shared(&bank.glass.dry),
-            glass_splats: shared(&bank.glass.splats),
             surfaces: materials
                 .iter()
                 .zip(&bank.surfaces)
@@ -474,10 +478,16 @@ impl Mixer {
             inside: false,
             loops,
             tyres: Default::default(),
-            wheel_loops: std::array::from_fn(|k| voice([&bank.rumble, &bank.wetness, &bank.wet_road][k / 4])),
+            wheel_loops: std::array::from_fn(|k| voice([&bank.rumble, &bank.wetness][k / 4])),
             rain: Rain::new(rate),
             cabin_rain: bank.glass.rain.each_ref().map(voice),
             banks,
+            extra_loops: (bank.extras.iter().filter(|(e, _)| e.def().looped).map(|(e, w)| (*e, voice(w)))).collect(),
+            extra_shots: (bank.extras.iter())
+                .filter(|(e, _)| !e.def().looped)
+                .map(|(e, w)| (*e, Arc::new(w.clone())))
+                .collect(),
+            extra_playing: Vec::new(),
             playing: Vec::new(),
             fading: Vec::new(),
             speech: VecDeque::new(),
@@ -523,8 +533,7 @@ impl Mixer {
     fn cabin_hit(&self, shot: Shot) -> (Option<OnePole>, f32) {
         match shot {
             _ if !self.inside => (None, 1.0),
-            // A branch slapping the body rings the shell as a stone does (ours, `crate::verge`).
-            Shot::Grus(_) | Shot::Branch(_) => (Some(OnePole::new(self.rate, STONE_CUTOFF)), STONE_GAIN),
+            Shot::Grus(_) => (Some(OnePole::new(self.rate, STONE_CUTOFF)), STONE_GAIN),
             _ => (self.cabin(), 1.0),
         }
     }
@@ -616,6 +625,7 @@ impl Mixer {
                         (p.gain, p.pitch) = (gain * placed * self.volumes.engine, pitch);
                     }
                 }
+                Command::Extra { extra, gain, pitch, pan } => self.extra(extra, gain, pitch, pan),
                 Command::Shot { shot, gain } => self.shot(shot, gain, None),
                 Command::ShotAt { shot, gain, pan } => self.shot(shot, gain, Some(pan)),
                 Command::Effect { shot, gain, pitch, repeat } => self.effect(shot, gain, pitch, repeat),
@@ -624,12 +634,11 @@ impl Mixer {
                 Command::WheelLoop { wheel, voice, gain, pitch } => {
                     // The rumble plays in the car, without a distance gain. The wetness is a 2D voice on the
                     // software path (`M6cb0`: flags 0x200); ours, as it carries the renderer's water (`tyre::Water`),
-                    // it and the wet road's hiss take the tyres' distance gain and, in the car, their cabin low-pass.
+                    // it takes the tyres' distance gain and, in the car, the cabin low-pass.
                     let (k, placed, cabin) = match voice {
                         WheelLoop::Rumble => (usize::from(wheel) % 4, 1.0, None),
-                        WheelLoop::Wetness | WheelLoop::Hiss => {
-                            let first = if voice == WheelLoop::Hiss { 8 } else { 4 };
-                            (first + usize::from(wheel) % 4, self.placed(Place::Tire), Some(self.cabin()))
+                        WheelLoop::Wetness => {
+                            (4 + usize::from(wheel) % 4, self.placed(Place::Tire), Some(self.cabin()))
                         }
                     };
                     let v = &mut self.wheel_loops[k];
@@ -714,6 +723,42 @@ impl Mixer {
         }
     }
 
+    /// An extra's command (`crate::extras`): where its row says it is heard from gives its distance gain, side and
+    /// filter; a loop takes them, a one-shot plays with them. Without the recording (the install's bank) nothing
+    /// plays.
+    fn extra(&mut self, extra: Extra, gain: f32, pitch: f32, pan: f32) {
+        let def = extra.def();
+        let option = match def.bus {
+            ExtraBus::Effects => self.volumes.effects,
+            ExtraBus::Tyres => self.volumes.tyres,
+        };
+        let (placed, pan, pitch, cutoff) = match def.heard {
+            Heard::Cabin => (f32::from(u8::from(self.inside)), 0.0, pitch, None),
+            Heard::Car { range, shell } => {
+                let cutoff = shell.filter(|_| self.inside);
+                (distance_gain(self.car_distance, range), self.car_pan, pitch * self.doppler, cutoff)
+            }
+            Heard::World { inside } if self.inside => (inside, pan, pitch, Some(extras::SHELL)),
+            Heard::World { .. } => (1.0, pan, pitch, None),
+        };
+        let gain = gain.max(0.0) * placed * option;
+        let low_pass = |cutoff: f32| OnePole::new(self.rate, cutoff);
+        if def.looped {
+            let Some(v) = self.extra_loops.get_mut(&extra) else { return };
+            (v.gain.target, v.pitch, v.pan) = (gain, pitch, pan);
+            match cutoff {
+                None => v.low_pass = None,
+                Some(cutoff) if v.low_pass.is_none() => v.low_pass = Some(low_pass(cutoff)),
+                Some(_) => {}
+            }
+        } else if let Some(wave) = self.extra_shots.get(&extra).filter(|_| gain > 0.0) {
+            if self.extra_playing.len() < EXTRA_SHOTS {
+                let low_pass = cutoff.map(low_pass);
+                self.extra_playing.push(Playing { pan, pitch, low_pass, ..Playing::new(wave.clone(), gain) });
+            }
+        }
+    }
+
     /// Plays a one-shot: a car voice at the car's distance and side, or at side `at` with its distance gain in
     /// `gain`.
     fn shot(&mut self, shot: Shot, gain: f32, at: Option<f32>) {
@@ -737,9 +782,6 @@ impl Mixer {
             | Shot::Grus(_)
             | Shot::Squeak(_)
             | Shot::Bottoming(_)
-            | Shot::Splash(_)
-            | Shot::GlassSplat(_)
-            | Shot::Branch(_)
             | Shot::DriveShaft(_)
             | Shot::ExhaustPop(_)
             | Shot::Pop(_)
@@ -770,13 +812,13 @@ impl Mixer {
     /// [`Mixer::shot`] plays).
     fn bank_of(&self, shot: Shot) -> Option<Bank<'_>> {
         Some(match shot {
+            // Ours: in the car our set's own hits when it has them (still through the shell, `cabin_hit`).
+            Shot::Grus(i) if self.inside && !self.banks.grus_inside.is_empty() => {
+                (&self.banks.grus_inside, i, Place::Grus, None)
+            }
             Shot::Grus(i) => (&self.banks.grus, i, Place::Grus, None),
             Shot::Squeak(i) => (&self.banks.squeaks, i, Place::Default, None),
             Shot::Bottoming(i) => (&self.banks.bottomings, i, Place::Default, None),
-            Shot::Splash(i) => (&self.banks.splashes, i, Place::Tire, None),
-            // Ours: the windscreen, through the cabin as the hits are.
-            Shot::GlassSplat(i) => (&self.banks.glass_splats, i, Place::Flat, None),
-            Shot::Branch(i) => (&self.banks.branches, i, Place::Tire, None),
             Shot::DriveShaft(i) => (&self.banks.drive_shafts, i, Place::Default, None),
             Shot::ExhaustPop(i) => (&self.banks.exhaust_pops, i, Place::ExhaustPop, Some(Family::ExhaustPop)),
             Shot::Pop(i) => (&self.banks.pops, i, Place::ExhaustPop, Some(Family::Pop)),
@@ -904,8 +946,7 @@ impl Mixer {
         let Some((bank, i, place, None)) = self.bank_of(shot) else { return };
         let wave = (!bank.is_empty()).then(|| bank[i % bank.len()].clone());
         if let Some(wave) = wave.filter(|_| self.make(shot)) {
-            // The verge's branch hits come in turn (`crate::verge`) and leave the variation's numbers to the rest.
-            let [vary_pitch, vary_gain] = if matches!(shot, Shot::Branch(_)) { [1.0; 2] } else { self.vary() };
+            let [vary_pitch, vary_gain] = self.vary();
             let (low_pass, cabin) = self.cabin_hit(shot);
             let gain = gain * vary_gain * cabin * self.placed_at(place, distance) * self.volumes.shot(shot);
             let pitch = pitch * vary_pitch * self.doppler;
@@ -929,16 +970,16 @@ impl Mixer {
             // Ours (`crate::verge`): at the car, as the tyres.
             Loop::Grass | Loop::Brush => Some(Place::Tire),
             // Ours (`crate::impact`): at the car, as the impacts.
-            Loop::Scrape | Loop::Slide => Some(Place::Ranged),
+            Loop::Slide => Some(Place::Ranged),
             Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::WiperMotor => None,
         };
         let placed = place.map(|p| (self.placed(p), self.car_pan));
-        // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the scrape rings the shell as
-        // the stones do, the verge's loops duller ([`VERGE_CUTOFF`]).
+        // The wind heard in the car comes through the cabin, as the tyres' roar (ours); the body sliding rings the shell
+        // as the stones do, the verge's loops duller ([`VERGE_CUTOFF`]).
         let cutoff = match voice {
             Loop::Wind => Some(CABIN_CUTOFF),
             Loop::Grass | Loop::Brush => Some(VERGE_CUTOFF),
-            Loop::Scrape | Loop::Slide => Some(STONE_CUTOFF),
+            Loop::Slide => Some(STONE_CUTOFF),
             _ => None,
         };
         let cabin = cutoff.map(|c| self.inside.then(|| OnePole::new(self.rate, c)));
@@ -1005,7 +1046,7 @@ impl Mixer {
             || gain.next(k),
         );
         keep(&mut layer, out, play[1]);
-        for voice in self.loops.values_mut() {
+        for voice in self.loops.values_mut().chain(self.extra_loops.values_mut()) {
             voice.add(&mut layer, self.rate, self.k);
         }
         keep(&mut layer, out, play[2]);
@@ -1038,6 +1079,7 @@ impl Mixer {
         let rate = self.rate;
         self.since_ranged += out.len() as f32 / rate as f32;
         self.playing.retain_mut(|p| p.add(&mut layer, rate));
+        self.extra_playing.retain_mut(|p| p.add(&mut layer, rate));
         self.fading.retain_mut(|p| p.add(&mut layer, rate));
         keep(&mut layer, out, play[7]);
         // The speech voice: the next queued sample once the last has ended and the pause after it has passed (a
@@ -1124,5 +1166,59 @@ mod tests {
         assert_eq!(software_gain(5.0, TIRE_DISTANCES), 1.0);
         assert_eq!(software_gain(25.0, TIRE_DISTANCES), 0.5);
         assert_eq!(software_gain(41.0, TIRE_DISTANCES), 0.0);
+    }
+
+    /// The extras play from our set only, each heard as its row says: the cabin's in the car only, the stage's on
+    /// the cue's side and through the shell in the car, the one-shots under their own budget.
+    #[test]
+    fn extras_play_in_our_set_as_their_rows_say() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+        let play = |extra| Command::Extra { extra, gain: 1.0, pitch: 1.0, pan: 0.5 };
+        mixer.apply(&[Command::Inside(false), play(Extra::CabinWind), play(Extra::Spectators)]);
+        assert_eq!(mixer.extra_loops[&Extra::CabinWind].gain.target, 0.0);
+        let crowd = &mixer.extra_loops[&Extra::Spectators];
+        assert_eq!((crowd.gain.target, crowd.pan, crowd.low_pass.is_some()), (1.0, 0.5, false));
+        mixer.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Spectators), play(Extra::Thunder)]);
+        let wind = &mixer.extra_loops[&Extra::CabinWind];
+        assert_eq!((wind.gain.target, wind.pan), (1.0, 0.0));
+        let crowd = &mixer.extra_loops[&Extra::Spectators];
+        assert_eq!((crowd.gain.target, crowd.pan, crowd.low_pass.is_some()), (0.5, 0.5, true));
+        assert_eq!(mixer.extra_playing.len(), 1);
+        (0..20).for_each(|_| mixer.apply(&[play(Extra::Whistle)]));
+        assert_eq!(mixer.extra_playing.len(), EXTRA_SHOTS);
+        assert!(mixer.playing.is_empty(), "the retail one-shots' count is left alone");
+        let mut out = vec![[0.0; 2]; 4410];
+        mixer.render(&mut out);
+        assert!(out.iter().any(|s| s != &[0.0; 2]) && out.iter().flatten().all(|s| s.is_finite()));
+        if data.audio_dat().is_some() {
+            let mut retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, 1.0);
+            retail.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Thunder)]);
+            assert!(retail.extra_loops.is_empty() && retail.extra_playing.is_empty());
+        }
+    }
+
+    /// Our set's stones play in the car and the retail ones outside; the rattle has a voice in our set only.
+    #[test]
+    fn our_set_has_its_own_stones_in_the_car_and_the_rattle() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+        assert!(mixer.extra_loops.contains_key(&Extra::CabinRattle));
+        let hit = Command::Hit { shot: Shot::Grus(3), gain: 1.0, pitch: 1.0, distance: 0.0 };
+        let played = |mixer: &mut Mixer| {
+            mixer.playing.clear();
+            mixer.apply(&[hit]);
+            mixer.playing.last().map(|p| p.wave.clone()).unwrap()
+        };
+        assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus[3]));
+        mixer.apply(&[Command::Inside(true)]);
+        assert!(Arc::ptr_eq(&played(&mut mixer), &mixer.banks.grus_inside[3]));
+        if data.audio_dat().is_some() {
+            let retail = Mixer::new(&CarBank::install_only(&data, 0).unwrap(), 44_100, 1.0);
+            assert!(retail.extra_loops.is_empty());
+            assert!(retail.banks.grus_inside.is_empty());
+        }
     }
 }

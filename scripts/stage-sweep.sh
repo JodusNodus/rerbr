@@ -14,6 +14,8 @@
 # and dev.env's RBR_DATA, RBR_RSF and RBR_NGP_PHYSICS. Results go to DIR/sweep.tsv (default a temporary folder),
 # logs without the autopilot's progress lines to DIR/logs/.
 set -euo pipefail
+# One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
+[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=dev-env.sh
@@ -104,9 +106,9 @@ printf 'id\tweather\tcar\tvariant\texit\tended_by\tfinish\trace_end\trace_time\t
 for id in ${ids//,/ }; do
     for w in ${weathers//,/ }; do
         for c in ${cars//,/ }; do
-            printf '%s\t%s\t%s\n' "$id" "$w" "$c"
+            printf '%s\t%s\t%s\0' "$id" "$w" "$c"
         done
     done
-done | xargs -P "$jobs" -L1 -d '\n' bash -c 'IFS=$'"'"'\t'"'"' read -r i w c <<<"$0"; drive "$i" "$w" "$c"' |
+done | xargs -0 -P "$jobs" -n1 bash -c 'IFS=$'"'"'\t'"'"' read -r i w c <<<"$0"; drive "$i" "$w" "$c"' |
     sort -n -k1,1 -k2,2 >>"$out/sweep.tsv"
 echo "results: $out/sweep.tsv"

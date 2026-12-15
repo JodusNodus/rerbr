@@ -35,14 +35,14 @@ impl Drive {
 }
 
 /// NGP's full-throttle torque at engine speed `w` (rad/s), as a fraction of the max: the idle table's lookup over
-/// the definition's knots (`rbr_physics::ngp::engine::idle_table_lookup`, the port of the curve lookup). At full
+/// the definition's knots (`rbr_physics::engine_driveline::engine_output::idle_table_lookup`, the port of the curve lookup). At full
 /// throttle the braking term is 0 and the damage, density and 1.05 scales multiply every gear alike, so the fraction
 /// alone orders the gears.
 pub fn torque_at(knots: &[(f32, f32)], w: f32) -> f32 {
     if knots.len() < 2 {
         return knots.first().map_or(0.0, |&(_, y)| y);
     }
-    rbr_physics::ngp::engine::idle_table_lookup(
+    rbr_physics::engine_driveline::engine_output::idle_table_lookup(
         knots.len(),
         |k| f64::from(knots[k as usize].0),
         |k| f64::from(knots[k as usize].1),

@@ -1,21 +1,31 @@
 # ReRBR experimental physics
 
-ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental section switches ours on
-part by part. "Engine" (or `--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it
-replaces three. A mean-value engine model takes the place of NGP's torque formula. The aero adds the drag of the
-wings that make a car's downforce and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in
-the drivetrain, where its file says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). The clutch,
-gearbox, differentials, tyres and damage stay NGP's. "Tyre" switches on the brush tyre model in development, with or
-without the engine: see [ReRBR experimental tyre model](tyre-model.md). "Force feedback: From the tyres" builds the
+ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch (or
+`--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces five. A mean-value
+engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce
+and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in the drivetrain, where its file
+says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
+sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-model.md). The tyre force loads each
+spring along the wheel's real path through the suspension, not along the strut: see
+[Suspension force path](#suspension-force-path). The clutch, gearbox,
+differentials and damage stay NGP's, but for the clutch help's band, which starts at the engine model's idle (0.2.1). (`--physics experimental-engine` runs it without the tyre and `--physics
+ngp-brush` NGP with the tyre alone, `--physics ngp-path` NGP with the force path alone, and the `-full` two either with the full path, without keeping the pack's wheel rate (see [`notes/physics.md`](../notes/physics.md), "Force path"), for comparisons; the launcher does not offer them.) "Force feedback: From the
+tyres" builds the
 wheel's force from the front tyres instead of NGP's steering torque and changes no physics: see
 [Force feedback from the tyres](force-feedback.md).
 
-While they are experimental, a run with the engine or the tyre saves no stage records, personal bests or championship
-results. Its times and best ghosts are kept apart from NGP's, per version (below). Its replays carry the choice and play
-back with it.
+While it is experimental, a run on it keeps its times, stage records, personal bests, circuit laps and best ghosts
+apart from NGP's, per version (below); the game's own save files stay NGP's. Championships and the rally school are
+NGP's only: a championship stage does not start on it, and a lesson's verdict is not saved. Its replays carry the
+choice and play back with it.
 
-Each ReRBR profile has a version number, and times and ghosts are kept per version: a run on `experimental@0.1.0` is
-never ranked with one on another version. A change that moves the car differently raises the profile's version. A test
+Each ReRBR profile has a version number, and times, records and ghosts are kept per major and minor: a run on
+`experimental@0.2.0` ranks with one on 0.2.1, never with one on 0.3.0. A patch raise keeps the players' records, a minor or
+major raise starts them afresh. A replay plays only on the exact version that drove it. The first version with the tyre is 0.2.0; 0.1.0 was
+the engine alone, and its times stay under it. 0.2.1 starts the clutch help's band at the engine model's idle. 0.3.0
+adds the suspension force path (the former `experimental-path`, whose 0.2.0 times stay under it). 0.3.1 gives the dry and
+the wet tarmac tyre each their own loss of grip with speed on a wet road, and runs the dry tarmac tyre in place of the
+damp one. A change that moves the car differently raises the profile's version. A test
 drives each profile with fixed inputs and pins the hash of the result to its version, so it fails until the version is
 raised (`crates/rbr-recording/src/physics.rs`) and the new hash pinned.
 
@@ -45,8 +55,8 @@ idle, engine braking, the limiter and the turbo.
 
 ## What NGP's formula does
 
-The engine wrapper in `NGP.dll` (`0x1004b8e0`, ported in `rbr-step/src/ngp/engine.rs` and
-`rbr-physics/src/ngp/engine.rs`) returns the crank torque each physics step, 720 times a second. Every RallySimFans
+The engine wrapper in `NGP.dll` (`0x1004b8e0`, ported in `rbr-step/src/engine_driveline/engine_output.rs` and
+`rbr-physics/src/engine_driveline/engine_output.rs`) returns the crank torque each physics step, 720 times a second. Every RallySimFans
 car uses its idle-model path:
 
 ```
@@ -924,3 +934,10 @@ The full list, with the line each one supports, is in [notes/engine-model.md](..
 - BMW M3 E30 Group A (touring car) 0-60 mph about 4.3 s: https://www.supercars.net/blog/1990-bmw-m3-group/
 - Porsche 911 SC RS 0-60 mph 5.3 s: https://www.supercars.net/blog/all-brands/porsche/porsche-model-list/porsche-911-g-series/
 - Audi quattro A2 0-100 km/h about 4.5 s: https://www.ableitet.no/audi-rallye-quattro-a2/
+
+## Suspension force path
+
+Part of the experimental physics since 0.3.0 (it was a separate Settings switch before). The tyre force loads each
+spring along the wheel's real path through the suspension, not along the strut as NGP 7's does, keeping each pack's
+own spring and damper rates. Cars roll about a fifth less and settle a little lower. NGP 7's physics with the path
+alone is `--physics ngp-path`, for comparisons.

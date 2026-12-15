@@ -386,7 +386,12 @@ impl Form {
         if let Some(issue) = self.readiness() {
             return Some(issue);
         }
-        self.car().is_none().then(|| Issue { text: "no car on the Drive page".into(), fix: None })
+        let Some(car) = self.car() else {
+            return Some(Issue { text: "no car on the Drive page".into(), fix: None });
+        };
+        self.drive_physics()
+            .refusal(car, 1, crate::pages::Page::School)
+            .map(|text| Issue { text: text.into(), fix: None })
     }
 }
 

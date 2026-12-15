@@ -7,7 +7,7 @@ use super::files::{NoParent, StageHost};
 use super::images::MESH_RECORD;
 use super::{MESH_COUNT, MESH_SLOTS};
 use crate::collision::layout::{alloc_collision_id, cell_link_at, collision_mesh_factory, move_to_cell, unlink, Vec4};
-use crate::entities::layout::{construct_entity, EntityArgs};
+use crate::entities::layout::{construct_entity, BootEntity, EntityArgs, HeldMesh, HeldWorld, World};
 use crate::mem::Mem;
 use crate::physics_core::layout::Filing;
 use crate::physics_core::layout::{self as physics, setup};
@@ -80,7 +80,8 @@ pub fn add_meshes(mem: &mut Mem, host: &mut impl StageHost, array: u32, n: u32, 
         }
         let at = host.alloc(mem, WATER_SIZE);
         if at != 0 {
-            construct_water(mem, at, records + i * MESH_RECORD);
+            let mesh = construct_water(mem, at, records + i * MESH_RECORD);
+            host.built_entity(BootEntity::world(at, World::Mesh, 0x301, 0, HeldWorld::Mesh(mesh)));
         }
         mem.set_u32(array + 4 * count, at);
         attach_water(mem, host, mem.u32(array + 4 * count));
@@ -104,7 +105,7 @@ pub fn construct_open(mem: &mut Mem, at: u32, flags: u32) {
 
 /// `CCollisionMeshWater::CtorWater(record)` (0x4fb110) at `at`: the open mesh (flags 0x200), the record, the corners'
 /// bounds and the four words after the record (`+0xb8` is the exe's 1.0).
-pub fn construct_water(mem: &mut Mem, at: u32, record: u32) {
+pub fn construct_water(mem: &mut Mem, at: u32, record: u32) -> HeldMesh {
     construct_open(mem, at, 0x200);
     mem.set_u32(at, WATER_VTABLE);
     mem.set_u32(at + RECORD, record);
@@ -116,6 +117,8 @@ pub fn construct_water(mem: &mut Mem, at: u32, record: u32) {
     mem.set_f32(at + LEVEL + 4, 0.0);
     mem.set_u32(at + LEVEL + 8, mem.u32(ONE));
     mem.set_f32(at + LEVEL + 0xc, level);
+    let words = |v: Vec4| [v.x, v.y, v.z, v.w].map(f32::to_bits);
+    HeldMesh { lower: words(low), upper: words(high), vertices: record }
 }
 
 /// `CCollisionMeshWater::Vf15CW` (0x4faf00) on `water`: its link goes to the head of the grid cell under its centre

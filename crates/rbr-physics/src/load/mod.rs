@@ -27,7 +27,7 @@
 
 use rbr_formats::lsp::Node;
 
-pub mod car_grids;
+pub use rbr_math::car_grids;
 pub mod layout;
 
 pub use layout::{

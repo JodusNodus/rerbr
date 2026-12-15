@@ -5,7 +5,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rbr_formats::saves::SaveDir;
 use rbr_gameplay::weather::{Draws, Preset};
 use rbr_session::LapBook;
 
@@ -29,13 +28,13 @@ impl StagesPage {
     }
 }
 
-/// What each BTB stage's textures take upscaled (`upscale::folder_size`), by folder, measured on a thread of its own
+/// What upscaling each BTB stage's textures adds (`upscale::folder_added`), by folder, measured on a thread of its own
 /// when the stage is first shown: a large stage's take up to half a second to read. `None` while measuring.
 #[derive(Default)]
 struct Sizes(Arc<Mutex<HashMap<PathBuf, Option<u64>>>>);
 
 impl Sizes {
-    /// The upscaled size of `folder`'s textures once measured; starts measuring it otherwise.
+    /// What upscaling `folder`'s textures adds once measured; starts measuring it otherwise.
     fn get(&self, folder: &Path, ctx: &egui::Context) -> Option<u64> {
         let mut sizes = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(size) = sizes.get(folder) {
@@ -44,7 +43,7 @@ impl Sizes {
         sizes.insert(folder.to_owned(), None);
         let (sizes, folder, ctx) = (self.0.clone(), folder.to_owned(), ctx.clone());
         std::thread::spawn(move || {
-            let size = upscale::folder_size(&folder);
+            let size = upscale::folder_added(&folder);
             sizes.lock().unwrap_or_else(|e| e.into_inner()).insert(folder, size);
             ctx.request_repaint();
         });
@@ -52,12 +51,12 @@ impl Sizes {
     }
 }
 
-/// The Textures fact of a stage whose textures take `size` upscaled: said only when the upscaler leaves them as they
-/// are.
+/// The Textures fact of a stage whose textures upscaling adds `size` to: said only when the upscaler leaves some as they
+/// are for the budget (`upscale::stage_plan`).
 fn textures_fact(size: Option<u64>) -> Option<(&'static str, String)> {
     let size = size.filter(|&s| s > upscale::STAGE_BUDGET)?;
     let gb = size as f64 / (1u64 << 30) as f64;
-    Some(("Textures", format!("kept as they are: too large to upscale ({gb:.1} GB)")))
+    Some(("Textures", format!("partly upscaled: all would add {gb:.1} GB")))
 }
 
 /// Deletes the added stage's `folder`, which must be a folder directly in `tracks` (`<files>/tracks/`): never
@@ -100,7 +99,7 @@ impl Form {
         self.stages_page.browser.start_page(self.map);
         let added = (0..self.catalog.maps.len()).filter(|&i| self.is_added(i)).count();
         self.stages_page.browser.heading = format!("{} stages · {added} added by you", self.catalog.maps.len());
-        let records = self.records();
+        let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
         let (catalog, season) = (&self.catalog, &self.season);
         let upscaling = self.upscale_textures && self.upscaler;
@@ -113,7 +112,7 @@ impl Form {
             let (good, bad) = (weather(Preset::Good), weather(Preset::Bad));
             let mut facts = vec![("Weather", if good == bad { good } else { format!("good {good} · bad {bad}") })];
             if row.circuit {
-                let book = LapBook::load(&SaveDir::new(&records).path).unwrap_or_default();
+                let book = LapBook::load(&physics_saves.path).unwrap_or_default();
                 let best = book.best(row.number, &profile);
                 facts.push((
                     "Best lap",
@@ -206,6 +205,6 @@ mod tests {
         assert_eq!(textures_fact(None), None);
         assert_eq!(textures_fact(Some(upscale::STAGE_BUDGET)), None);
         let fact = textures_fact(Some(10 * (1 << 30)));
-        assert_eq!(fact, Some(("Textures", "kept as they are: too large to upscale (10.0 GB)".to_owned())));
+        assert_eq!(fact, Some(("Textures", "partly upscaled: all would add 10.0 GB".to_owned())));
     }
 }

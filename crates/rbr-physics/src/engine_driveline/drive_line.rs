@@ -1,7 +1,6 @@
 //! The stage's drive line: the road's centre line as control points (position, tangent, distance along the road),
 //! sampled as a cubic Hermite spline. The pure parts are here; the table in memory is `layout::drive_line`.
 
-use crate::fpu;
 use crate::math::vec::Vec4;
 
 /// The original table's capacity in control points (a longer line is ours, `layout::drive_line`).
@@ -33,25 +32,6 @@ pub fn hermite(p0: Vec4, v0: Vec4, p1: Vec4, v1: Vec4, t: f32) -> Vec4 {
     let out = scale_add(power, c2, out);
     power *= t;
     scale_add(power, c3, out)
-}
-
-/// The segment index and the fraction within it for the position `x` along the control points. `x` at or above 2^31
-/// uses the index `0x7fffffff`. NaN and values below -2^31 (which the original logs) take segment 0 and fraction 0,
-/// as do negative integer parts.
-pub fn segment_of(x: f32) -> (i32, f32) {
-    const TWO_31: f32 = 2_147_483_648.0;
-    if x >= TWO_31 {
-        (0x7fff_ffff, x - TWO_31)
-    } else if !(x >= -TWO_31) {
-        (0, 0.0)
-    } else {
-        let i = fpu::trunc_i32(f64::from(x));
-        if i < 0 {
-            (0, 0.0)
-        } else {
-            (i, x - i as f32)
-        }
-    }
 }
 
 /// The distance at the position `x` along `n` control points whose distances are `distance(k)`: the point at

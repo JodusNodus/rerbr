@@ -4,11 +4,11 @@
 //! control against the poll group it delivers, in order); then the first differing call. Exit 1 when an attempt
 //! is not all equal: by the recorded deliveries where the session has them (`equal_by_time`), else after the delivery
 //! search (`equal`; a session without DLV1 cannot tell its deliveries apart by time); exit 3 when no attempt has car
-//! control calls and a profile to compare.
+//! control calls and a profile to compare (no `.acm`, or none of its records names the session's devices).
 
 mod session;
 
-use session::{read, replay, NO_ACM};
+use session::{read, replay, NO_ACM, NO_RECORD};
 use std::path::Path;
 
 fn main() {
@@ -61,7 +61,7 @@ fn main() {
             }
             Err(e) => {
                 println!("attempt {n}: error: {e}");
-                all &= e == NO_ACM;
+                all &= e == NO_ACM || e == NO_RECORD;
             }
         }
     }

@@ -1,0 +1,239 @@
+//! Our physical car on a real stage (`--physics physical --autopilot`, slice 4): the stage boots as
+//! today and stays the world — `StageWorld` ground and surfaces for the car, the typed `DriveLine` for its
+//! progress, the stage's `.trk` driveline for the controller — while the car itself is
+//! `rerbr-car-physics`' (built by [`crate::car_tests::build_physical_car`] from the chosen car's spec core),
+//! placed at the pose the boot gave NGP's car and stepped at its own step (0.007 s) through the contract.
+//! The autopilot drives it through [`SenseCar`]: `pose`, `wheels`, `drive` and `DriveLine::progress`, never
+//! through NGP's image.
+//!
+//! NGP's car stays where the boot left it: `live` is never stepped by this loop, so its car sits parked and
+//! frozen at the start in the booted world. It cannot interfere: there are no contacts between the cars yet
+//! (contract item 5), and the ground queries run over the stage's static meshes, as they do under the pad
+//! closeness tests with NGP's car parked beside the physical one. The gameplay loop (countdown, timing,
+//! finish) is not stepped either: the loop holds the handbrake for the race clock's countdown itself, and
+//! the drive ends at the driveline's end, at `stop_distance` (the closeness tests' first 5 km), when the
+//! controller gives up (stuck, rolled), when the car is over `OFF_ROAD` m off the driveline for
+//! `OFF_ROAD_STEPS` steps, or when it falls (no wheel on the ground, sinking) or its pose goes non-finite.
+//! Saves, records and replays are out of scope (rejected in `args`).
+//!
+//! The controller is the same [`Driver`] the NGP drive runs, at its 7 ms step (`per == 1`, so none of its
+//! NGP-only launch, declutch and stall logic runs: our car has its own clutch, and no clutch help). The
+//! countdown holds the handbrake with the engine revved in neutral, as the NGP drive does. On gravel the
+//! brush runs at the world's friction for the surface: the loose-surface tyre is not wired through the
+//! `Tyre` interface yet (slice 4 reports the behaviour as it is).
+
+use std::fmt::Write as _;
+
+use rbr_gameplay::control::QuantizedControl;
+use rbr_gameplay::race_clock::COUNTDOWN;
+use rbr_physics::step::read::StageWorld;
+use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::aids;
+
+use super::drive::{specific_force, yaw_and_sideslip};
+use super::{distance, point, sub, Driver, Sense, SenseCar, StageSample, OFF_ROAD, OFF_ROAD_STEPS, TOP_SPEED};
+use crate::live::Live;
+use crate::physics::physical::{self, Physical, STEP};
+use crate::stage::StageData;
+
+/// Steps airborne and sinking before the drive ends as fallen through the ground (about 2 s).
+const FALL_STEPS: u32 = 300;
+/// The trace header, the NGP trace's columns (`drive.rs`'s `TRACE_HEADER` plus the past/yaw/beta columns).
+const TRACE_HEADER: &str =
+    "# step time speed thr brk gear engine x y z off str locked wfl wfr wrl wrr ffb glong glat since yaw beta\n";
+
+/// Our physical car behind [`SenseCar`]: the shared adapter ([`Physical`]), stepped by the loop between senses.
+pub type PhysicalCar = Physical;
+
+impl SenseCar for Physical {
+    fn sense(&mut self) -> Sense {
+        sense(self)
+    }
+}
+
+/// The sense through the contract: pose and wheels and drive as reads, progress from the world's drive line after
+/// the last step. `held` is false (the headless loop's countdown is its own; no outside assistance is modelled).
+/// `geared` is the driven wheels' mean spin times the gear's total ratio (0 out of a forward gear).
+pub fn sense(car: &Physical) -> Sense {
+    let drive = car.car.drive();
+    let wheels = car.car.wheels();
+    Sense {
+        pose: car.pose(),
+        parameter: car.parameter(),
+        gear: (drive.gear + 1).max(0) as u32,
+        engine: drive.engine_speed,
+        held: false,
+        wheels: wheels.map(|w| w.rim_speed.abs()),
+        geared: car.gearing.geared(drive.gear, &wheels),
+    }
+}
+
+/// A `QuantizedControl` as the contract's `CarControl` for the physical car: the replay entry's mapping, a gear
+/// select in the HUD's numbers the driver emits (0 reverse, 1 neutral, 2 first, NGP's) as the drive's
+/// ([`physical::car_control`]).
+fn control_of(q: &QuantizedControl) -> CarControl {
+    physical::car_control(q.car_control())
+}
+
+/// How a physical stage drive ended.
+pub struct PhysicalDrove {
+    pub steps: u32,
+    pub end: String,
+    /// Reached the driveline's end (or `stop_distance`).
+    pub reached: bool,
+    pub samples: Vec<StageSample>,
+    /// The trace text (the `--trace-speed` columns; the ffb column is our tyres' torque before the curve, NGP's
+    /// filtered torque's units, 0 without the car's force feedback set).
+    pub trace: String,
+}
+
+/// Drive the physical car from the stage start for at most `steps` of its steps, at most `top` m/s
+/// ([`TOP_SPEED`] if `None`), stopping at `stop_distance` (m along the driveline) if given, else at the
+/// driveline's end (a circuit's unrolled line runs to the step limit). `live` supplies only the booted
+/// world and is never stepped.
+pub fn drive_physical(
+    live: &Live,
+    mut car: PhysicalCar,
+    stage: &StageData,
+    steps: u32,
+    top: Option<f32>,
+    flat_out: bool,
+    stop_distance: Option<f32>,
+) -> PhysicalDrove {
+    let top = top.unwrap_or(TOP_SPEED);
+    // The autopilot drives with the clutch help, the game's default (`DriverAids::default`) and what it drives NGP's
+    // car with: it works the clutch only in its launch law and has no restart for a stalled engine (its NGP stall
+    // logic is off for this car), which a car with a stall rule needs once the engine dies in gear.
+    car.set_aids(aids::Settings { clutch_help: true, auto_gears: false });
+    let (line, line_values) = stage.line();
+    let mut driver = Driver::new(line, line_values.to_vec(), top, None)
+        .with_step(STEP)
+        .with_flat_out(flat_out)
+        .with_obstacles(&stage.obstacles);
+    if let Some(period) = stage.period() {
+        driver = driver.with_period(period);
+    }
+    let rev_limit = car.rev_limit_rpm();
+    if rev_limit > 0.0 {
+        driver = driver.with_limit(rev_limit);
+    }
+    let total = *line_values.last().unwrap_or(&0.0);
+    let finish_dist = if stage.period().is_some() { f32::INFINITY } else { (total - 1.0).max(0.0) };
+    let mut world = StageWorld::new(live.runner());
+    let mut samples: Vec<StageSample> = Vec::new();
+    let mut trace = String::from(TRACE_HEADER);
+    let mut before: Option<[f32; 3]> = None;
+    let mut prev_q = QuantizedControl::default();
+    let mut end = format!("the step limit ({steps})");
+    let mut reached = false;
+    let mut done = 0u32;
+    let mut off_road = 0u32;
+    let mut airborne = 0u32;
+    let (mut contact_steps, mut deepest, mut deepest_step) = (0u32, 0.0f32, 0u32);
+    let (mut props_awake, mut prop_steps) = (0usize, 0u32);
+    for k in 0..steps {
+        done = k + 1;
+        let sense = car.sense();
+        let elapsed = k as f32 * STEP;
+        let pose = sense.pose;
+        if !pose.position.iter().chain(pose.velocity.iter()).chain(pose.orientation.iter()).all(|v| v.is_finite()) {
+            end = format!("a non-finite pose at step {k}");
+            break;
+        }
+        let at_dist = distance(&driver.values, sense.parameter);
+        let off_pt = sub(pose.position, point(driver.track, sense.parameter));
+        let off = off_pt[0].hypot(off_pt[1]);
+        samples.push(StageSample { step: k, t: elapsed - COUNTDOWN, dist: at_dist, speed: pose.speed(), off });
+        let (glong, glat) = before.map_or((0.0, 0.0), |v| specific_force(&pose, v, STEP));
+        before = Some(pose.velocity);
+        let (yaw, beta) = yaw_and_sideslip(&pose);
+        let _ = writeln!(
+            trace,
+            "{k} {elapsed:.4} {:.3} {:.3} {:.3} {} {:.0} {:.2} {:.2} {:.2} {off:.2} {:.3} {:.0} {:.3} {:.3} {:.3} {:.3} {:.3} {glong:.4} {glat:.4} -1 {:.4} {beta:.5}",
+            pose.speed(),
+            f32::from(prev_q.throttle) / 255.0,
+            f32::from(prev_q.brake) / 255.0,
+            sense.gear,
+            sense.engine,
+            pose.position[0],
+            pose.position[1],
+            pose.position[2],
+            f32::from(prev_q.steering) * (2.0 / 255.0),
+            sense.geared,
+            sense.wheels[0],
+            sense.wheels[1],
+            sense.wheels[2],
+            sense.wheels[3],
+            car.wheel_torque(),
+            yaw,
+        );
+        if let Some(limit) = stop_distance {
+            if at_dist >= limit {
+                end = format!("the stop distance ({limit} m)");
+                reached = true;
+                break;
+            }
+        }
+        if at_dist >= finish_dist {
+            end = "the finish (the driveline's end)".to_owned();
+            reached = true;
+            break;
+        }
+        if let Some(why) = &driver.gave_up {
+            end = why.clone();
+            break;
+        }
+        off_road = if off > OFF_ROAD { off_road + 1 } else { 0 };
+        if off_road >= driver.steps(OFF_ROAD_STEPS) {
+            end = format!("off the road at step {k} (over {OFF_ROAD} m from the driveline for {OFF_ROAD_STEPS} steps)");
+            break;
+        }
+        let wheels = car.car.wheels();
+        airborne = if wheels.iter().all(|w| !w.on_ground) { airborne + 1 } else { 0 };
+        if airborne >= FALL_STEPS && pose.velocity[2] < -3.0 {
+            end = format!("fell through the ground at step {k} (airborne, sinking at {:.1} m/s)", pose.velocity[2]);
+            break;
+        }
+        if k % 500 == 0 {
+            eprintln!(
+                "physical: step {k}: at {at_dist:.1} of {total:.1} m, {off:.1} m off the driveline, {:.1} m/s, gear {}, engine {:.0} rad/s, at {:.0},{:.0},{:.1}",
+                pose.speed(),
+                sense.gear,
+                sense.engine,
+                pose.position[0],
+                pose.position[1],
+                pose.position[2]
+            );
+        }
+        // The countdown (the race clock's 7 s): handbrake on, engine revved in neutral, as the NGP drive
+        // holds it (no jump start); the car settles on its suspension meanwhile.
+        let q = if elapsed < COUNTDOWN {
+            driver.countdown(k + 1, &sense).unwrap_or(QuantizedControl {
+                handbrake: 255,
+                throttle: 255,
+                ..QuantizedControl::default()
+            })
+        } else {
+            let finished = at_dist >= finish_dist;
+            driver.control(k + 1, &sense, finished)
+        };
+        prev_q = q;
+        car.step(STEP, control_of(&q), &mut world);
+        let touch = car.contacts();
+        if touch.count > 0 {
+            contact_steps += 1;
+            if touch.deepest > deepest {
+                deepest_step = k;
+            }
+            deepest = deepest.max(touch.deepest);
+        }
+        props_awake = props_awake.max(touch.props_awake);
+        prop_steps += u32::from(touch.prop_impulse > 0.0);
+    }
+    eprintln!(
+        "physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m at step \
+         {deepest_step}); it touched props on {prop_steps} steps, {} moved, at most {props_awake} awake at once",
+        car.prop_poses().len()
+    );
+    PhysicalDrove { steps: done, end, reached, samples, trace }
+}

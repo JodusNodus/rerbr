@@ -4,9 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use rbr_gameplay::control::QuantizedControl;
-use rbr_physics::car_body::store::CarStore;
 use rbr_recording::{read_u32, CONTROL_BYTES, HEADER_BYTES};
-use rbr_step::runner;
 
 use super::*;
 use crate::live::Live;
@@ -34,8 +32,9 @@ impl<'a> Pilot<'a> {
             let (line, values) = stage.line();
             let driver = Driver::new(line, values.to_vec(), TOP_SPEED, None)
                 .with_step(live.step_clock().step)
-                .with_limit(rev_limit(live))
+                .with_limit(live.physical().map_or_else(|| rev_limit(live), |p| p.rev_limit_rpm()))
                 .with_obstacles(&stage.obstacles);
+            let driver = if live.physical().is_some() { driver.with_physical_car() } else { driver };
             let driver = match stage.period() {
                 Some(period) => driver.with_period(period),
                 None => driver,
@@ -58,9 +57,19 @@ impl<'a> Pilot<'a> {
                     QuantizedControl { brake: 255, ..QuantizedControl::default() }
                 } else {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
-                    let finished =
-                        live.school().is_none() && runner::time_keeper(live.mem()).card.finish_time.is_some();
-                    let (step, sense) = (live.next_step(), sense(last?, live));
+                    // Our physical car's finish is the game's card (the image's time keeper follows NGP's parked car).
+                    let finished = live.school().is_none()
+                        && match live.physical() {
+                            Some(_) => live.game().time_card().finish_time.is_some(),
+                            None => rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some(),
+                        };
+                    let (step, sense) = (live.next_step(), {
+                        last?;
+                        match live.physical() {
+                            Some(car) => physical::sense(car),
+                            None => NgpSense::new(live).sense(),
+                        }
+                    });
                     if step >= *report {
                         *report = step + driver.steps(PILOT_REPORT);
                         eprintln!(
@@ -85,6 +94,10 @@ pub struct Drove {
     pub start: u32,
     pub steps: u32,
     pub finish: Option<u32>,
+    /// The first step after the start countdown (the go), if the drive reached it.
+    pub go_step: Option<u32>,
+    /// One sample per driven step (the closeness tests' stage runs).
+    pub samples: Vec<StageSample>,
     pub end: String,
     /// The stage's end for the rally flow, read after the last step.
     pub out: Option<crate::rally::StageOut>,
@@ -125,9 +138,29 @@ const TRACE_HEADER: &str = "# step time speed thr brk gear engine x y z off str 
 /// [`yaw_and_sideslip`]).
 const PAST_HEADER: &str = " since yaw beta";
 
+/// `--trace-body`'s columns: the body's roll and pitch (rad, roll positive to the right) and the four struts' travel (m, FL
+/// FR RL RR).
+const BODY_HEADER: &str = " roll pitch tfl tfr trl trr";
+
+/// [`BODY_HEADER`]'s values for the typed wheel poses `wheels` and the car pose `pose` (contract item 1: the
+/// strut travels are the typed reads', not the frame bytes').
+fn body_columns(wheels: &[rerbr_car_contract::WheelPose; 4], pose: &rbr_recording::pose::CarPose) -> String {
+    let (left, forward) = (pose.rotate([1.0, 0.0, 0.0]), pose.forward());
+    let travel = |w: usize| wheels[w].strut_travel;
+    format!(
+        " {:.5} {:.5} {:.4} {:.4} {:.4} {:.4}",
+        left[2].asin(),
+        forward[2].asin(),
+        travel(0),
+        travel(1),
+        travel(2),
+        travel(3)
+    )
+}
+
 /// The heading of the car's forward axis in the ground plane and the angle from it to the ground velocity (rad,
 /// counter-clockwise positive, z up; 0 under 0.5 m/s).
-fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
+pub(crate) fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
     let f = pose.forward();
     let yaw = f[1].atan2(f[0]);
     let [vx, vy, _] = pose.velocity;
@@ -141,7 +174,7 @@ fn yaw_and_sideslip(pose: &rbr_recording::pose::CarPose) -> (f32, f32) {
 /// What an accelerometer at the car's centre reads, g, along the body's forward (`-Y`) and `+X` axes (left in a
 /// right-handed frame; the lateral sign is not proven, `rbr_recording::pose`): the velocity's change over `dt` less
 /// gravity (z-up, the physics' 9.81 m/s²), so a level brake reads negative `glong`.
-fn specific_force(pose: &rbr_recording::pose::CarPose, before: [f32; 3], dt: f32) -> (f32, f32) {
+pub(crate) fn specific_force(pose: &rbr_recording::pose::CarPose, before: [f32; 3], dt: f32) -> (f32, f32) {
     const GRAVITY: f32 = 9.81;
     let a =
         std::array::from_fn::<f32, 3, _>(|i| (pose.velocity[i] - before[i]) / dt + if i == 2 { GRAVITY } else { 0.0 });
@@ -242,7 +275,7 @@ pub fn drive(
     struct ClearBrakeScale;
     impl Drop for ClearBrakeScale {
         fn drop(&mut self) {
-            rbr_step::ngp::set_brake_scale(None);
+            rbr_physics::engine_driveline::layout::car::set_brake_scale(None);
         }
     }
     let _clear = ClearBrakeScale;
@@ -252,8 +285,11 @@ pub fn drive(
         Some(path) => {
             let mut file =
                 std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?);
-            let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels_header() } else { String::new() };
-            writeln!(file, "{TRACE_HEADER}{PAST_HEADER}{wheels}").map_err(|e| format!("{}: {e}", path.display()))?;
+            let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels_header() } else { String::new() }
+                + if measure.trace_hubs { crate::replay_trace::hubs_header() } else { "" };
+            let body = if measure.trace_body { BODY_HEADER } else { "" };
+            writeln!(file, "{TRACE_HEADER}{PAST_HEADER}{body}{wheels}")
+                .map_err(|e| format!("{}: {e}", path.display()))?;
             Some((file, path.display().to_string(), live.step_clock().step, None))
         }
         None => None,
@@ -272,7 +308,15 @@ pub fn drive(
     let mut hit: Option<u32> = None;
     let mut last: Option<(Vec<u8>, QuantizedControl)> = None;
     let word6 = read_u32(&control, 24).expect("payload word 6");
-    let mut drove = Drove { start, steps: 0, finish: None, end: format!("the step limit ({steps})"), out: None };
+    let mut drove = Drove {
+        start,
+        steps: 0,
+        finish: None,
+        go_step: None,
+        samples: Vec::new(),
+        end: format!("the step limit ({steps})"),
+        out: None,
+    };
     let mut off_road = 0;
     for k in 0..steps {
         let step = start + k;
@@ -288,14 +332,14 @@ pub fn drive(
         file.write_all(&answer[..FRAME_BYTES]).map_err(failed)?;
         drove.steps += 1;
         if let Some(log) = &mut steer_log {
-            log.frame(live.mem(), step, &live.take_steer_torques(), &[])?;
+            log.frame(live.runner(), step, &live.take_steer_torques(), &[])?;
         }
         if let Some(probe) = &mut probe {
-            probe.step(live.mem(), step, false)?;
+            probe.step(live.runner(), step, false)?;
         }
         if measure.tyre_image_step == Some(step) {
             let path = measure.tyre_image.as_ref().expect("--tyre-image-step needs --tyre-image");
-            crate::tyre_probe::write_image(live.mem(), step, path)?;
+            crate::tyre_probe::write_image(live.runner(), step, path)?;
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
         // A lesson ends by the school or at the race's end, not the card (lesson 10's map has no finish, its card a
@@ -307,7 +351,7 @@ pub fn drive(
         let finished = !school
             && measure.circle.is_none()
             && measure.manoeuvre.is_none()
-            && runner::time_keeper(live.mem()).card.finish_time.is_some();
+            && rbr_physics::step::read::time_keeper(live.runner()).card.finish_time.is_some();
         if finished && drove.finish.is_none() {
             drove.finish = Some(step);
         }
@@ -320,7 +364,18 @@ pub fn drive(
             drove.end = format!("{AFTER_FINISH} steps after the finish");
             break;
         }
-        let sense = sense(&answer, &live);
+        let sense = NgpSense::new(&live).sense();
+        let at_dist = distance(&driver.values, sense.parameter);
+        {
+            let off_pt = sub(sense.pose.position, point(driver.track, sense.parameter));
+            drove.samples.push(StageSample {
+                step,
+                t: (step - start) as f32 * live.step_clock().step,
+                dist: at_dist,
+                speed: sense.pose.speed(),
+                off: off_pt[0].hypot(off_pt[1]),
+            });
+        }
         if let Some((trace, path, dt, before)) = &mut trace {
             let time = f64::from(step - start) * f64::from(*dt);
             let thr = f32::from_le_bytes([control[0], control[1], control[2], control[3]]);
@@ -330,7 +385,7 @@ pub fn drive(
             // The distance from the driveline, as the controller's tracking guard reads it (`control`).
             let line = point(driver.track, sense.parameter);
             let off = (at[0] - line[0]).hypot(at[1] - line[1]);
-            let mem = live.mem();
+            let runner = live.runner();
             let (glong, glat) = before.map_or((0.0, 0.0), |v| specific_force(&sense.pose, v, *dt));
             *before = Some(sense.pose.velocity);
             write!(
@@ -348,12 +403,18 @@ pub fn drive(
                 sense.wheels[1],
                 sense.wheels[2],
                 sense.wheels[3],
-                mem.ffb_torque(mem.u32(runner::CAR_PTR)).value,
+                rbr_physics::step::read::ffb_torque_value(runner),
             )
             .map_err(|e| format!("{path}: {e}"))?;
             let (yaw, beta) = yaw_and_sideslip(&sense.pose);
-            let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels(mem) } else { String::new() };
-            writeln!(trace, " {:.4} {yaw:.5} {beta:.5}{wheels}", driver.past_since().unwrap_or(-1.0))
+            let wheels = if measure.trace_wheels { crate::replay_trace::front_wheels(runner) } else { String::new() }
+                + &if measure.trace_hubs { crate::replay_trace::hubs(runner) } else { String::new() };
+            let body = if measure.trace_body {
+                body_columns(&rbr_physics::step::read::wheel_poses(runner), &sense.pose)
+            } else {
+                String::new()
+            };
+            writeln!(trace, " {:.4} {yaw:.5} {beta:.5}{body}{wheels}", driver.past_since().unwrap_or(-1.0))
                 .map_err(|e| format!("{path}: {e}"))?;
         }
         let speed = sense.pose.speed();
@@ -397,10 +458,18 @@ pub fn drive(
                 break;
             }
         }
+        if measure.stop_distance.is_some_and(|limit| at_dist >= limit) {
+            drove.end = format!("the stop distance ({} m) at step {step}", measure.stop_distance.unwrap());
+            break;
+        }
         // The drive waits on the handbrake until the start countdown is out (none in the rally school), as a jump start
         // would add its penalty (and its playback would take it again under `--live --pilot` or in the game), with the
         // engine revved in neutral (NGP's clutch help stalls a car put into first at idle, `notes/ngp.md`).
-        let q = if live.game().race_clock().start_pending(live.game().assist_settings()) {
+        let pending = live.game().race_clock().start_pending(live.game().assist_settings());
+        if !pending && drove.go_step.is_none() {
+            drove.go_step = Some(step);
+        }
+        let q = if pending {
             driver.countdown(step + 1, &sense).unwrap_or(QuantizedControl {
                 handbrake: 255,
                 throttle: 255,
@@ -409,7 +478,7 @@ pub fn drive(
         } else {
             driver.control(step + 1, &sense, finished)
         };
-        rbr_step::ngp::set_brake_scale(driver.brake_scale());
+        rbr_physics::engine_driveline::layout::car::set_brake_scale(driver.brake_scale());
         last = Some((answer[..FRAME_BYTES].to_vec(), q));
         if k % 500 == 0 {
             eprintln!(
@@ -432,13 +501,13 @@ pub fn drive(
     }
     if let Some(probe) = &mut probe {
         let step = start + drove.steps.saturating_sub(1);
-        probe.step(live.mem(), step, true)?;
+        probe.step(live.runner(), step, true)?;
     }
     // The transient lab's memory image: at the chosen step, else the final one (read-only, research tooling).
     if let Some(path) = &measure.tyre_image {
         if measure.tyre_image_step.is_none() {
             let step = start + drove.steps.saturating_sub(1);
-            crate::tyre_probe::write_image(live.mem(), step, path)?;
+            crate::tyre_probe::write_image(live.runner(), step, path)?;
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
     }
@@ -452,7 +521,7 @@ pub fn drive(
     if let Some(log) = steer_log {
         log.finish()?;
     }
-    drove.out = Some(crate::rally::stage_out(live.mem(), live.game().end_now(), live.game().race_clock().jumped));
+    drove.out = Some(crate::rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped));
     Ok(drove)
 }
 

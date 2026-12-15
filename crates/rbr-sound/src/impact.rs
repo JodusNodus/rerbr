@@ -4,8 +4,8 @@
 //! The original plays each emit; ours plays a step's strongest (a frame's substeps can emit several). Only the ranged
 //! set sounds in retail (`SOUNDDEF::SHATTER` and `GLASS` are muted), and the scream in the car.
 //!
-//! Ours: a contact that lasts while the car moves is a scrape, a loop (`data::CarBank::scrape`) in place of 1.02's
-//! impact for every step of it ([`Impacts::step`]).
+//! Ours: a contact that lasts while the car moves plays one impact, not 1.02's one for every step of it
+//! ([`Impacts::step`]); and with no wheel down, the body sliding on loose ground plays the ground's loop.
 
 use rbr_recording::particles::CarDamage;
 
@@ -22,35 +22,27 @@ const SCREAM_POWER: f32 = 8000.0;
 /// Ours: after a ranged impact the next plays only after this many steps (0.15 s) and once the contact has
 /// ended, or sooner when its power is more than [`HARDER`] times the last one's. Scraping along a bank emits every
 /// step, and 1.02 plays each, up to 140 impacts a second (the Lancer drive), a rattle the mixer's cap
-/// of 3 ranged impacts only thins; the scrape loop carries the contact instead.
+/// of 3 ranged impacts only thins.
 const GAP_STEPS: u32 = 21;
 pub(crate) const HARDER: f32 = 1.5;
 /// Ours: a ranged impact's level is its power's share of this (amplitude by the hit's strength); 1.02 plays a
 /// touch of 100 as loud as a crash. The sample still follows the power.
 const FULL_POWER: f32 = 1000.0;
-/// Ours, the scrape: a contact lasts this many steps past its last emit and scrapes from its second one; the loop's
-/// level is [`SCRAPE_GAIN`] times the power's share of [`FULL_POWER`] times the car's speed over [`SCRAPE_SPEED`]
-/// (m/s, silent to full), its pitch [`SCRAPE_PITCH`] over the same, rising in about 30 ms and falling in 150 (a share
-/// of the way each step). At gain 1 the loop (-14 dBFS RMS) sat under the other loops in the car.
+/// Ours, the slide: a contact lasts this many steps past its last emit and counts from its second one. With no wheel
+/// on the ground the body itself is sliding (on its roof or side): the contact then holds [`SLIDE_HOLD`] steps (the
+/// emits pause for up to 0.2 s in a slide), and on loose ground the ground's own loop (`Loop::Slide`) plays at
+/// [`SLIDE_GROUND`] by the car's speed over [`SLIDE_SPEED`] (m/s, silent to full), pitched [`SLIDE_PITCH`] over the
+/// same, rising in about 30 ms and falling in 150 (a share of the way each step). Measured on a roof slide from 110
+/// to 70 km/h (Fiat 131, RSF 1075, in the car): the mix stayed at its driving level, the engine leading.
 const HOLD_STEPS: u32 = 4;
-const SCRAPE_GAIN: f32 = 2.0;
-const SCRAPE_SPEED: [f32; 2] = [1.0, 15.0];
-const SCRAPE_PITCH: [f32; 2] = [0.8, 1.2];
-const SCRAPE_RISE: f32 = 0.25;
-const SCRAPE_FALL: f32 = 0.05;
-/// Ours, the slide: with no wheel on the ground the body itself is sliding (on its roof or side). The contact then
-/// holds [`SLIDE_HOLD`] steps (the emits pause for up to 0.2 s in a slide; the scrape fell by half in each), the
-/// scrape is [`SLIDE_GAIN`] times as loud and [`SLIDE_PITCH`] times its pitch (more of the body on the ground), and
-/// on loose ground the ground's own loop (`Loop::Slide`) plays at [`SLIDE_GROUND`] by the speed, pitched
-/// [`SLIDE_GROUND_PITCH`]. Measured on a roof slide from 110 to 70 km/h (Fiat 131, RSF 1075, in the car): the mix
-/// stayed at its driving level, the engine leading.
 const SLIDE_HOLD: u32 = 30;
-const SLIDE_GAIN: f32 = 2.0;
-const SLIDE_PITCH: f32 = 0.7;
 const SLIDE_GROUND: f32 = 2.0;
-const SLIDE_GROUND_PITCH: [f32; 2] = [0.7, 1.0];
+const SLIDE_SPEED: [f32; 2] = [1.0, 15.0];
+const SLIDE_PITCH: [f32; 2] = [0.7, 1.0];
+const SLIDE_RISE: f32 = 0.25;
+const SLIDE_FALL: f32 = 0.05;
 /// Below this the falling loop is silent.
-const SCRAPE_FLOOR: f32 = 0.001;
+const SLIDE_FLOOR: f32 = 0.001;
 
 /// The impact state between steps.
 #[derive(Debug, Clone, Default)]
@@ -64,12 +56,9 @@ pub struct Impacts {
     /// Steps until the next ranged impact may play, and the last one's power ([`GAP_STEPS`]).
     wait: u32,
     last_power: f32,
-    /// Steps left of the contact, its emitting steps so far, and the scrape loop's level ([`HOLD_STEPS`]).
+    /// Steps left of the contact and its emitting steps so far ([`HOLD_STEPS`]).
     hold: u32,
     run: u32,
-    /// The last emit's power, which the scrape follows between emits (the handler keeps its record).
-    power: f32,
-    scrape: f32,
     /// The ground loop's level in a slide ([`SLIDE_GROUND`]).
     ground: f32,
 }
@@ -93,10 +82,7 @@ impl Impacts {
         self.wait = self.wait.saturating_sub(1);
         let hit = hits.iter().max_by(|a, b| a.force.total_cmp(&b.force)).filter(|h| h.force >= MIN_POWER);
         let new = hit.is_some();
-        if let Some(hit) = hit {
-            self.power = hit.force;
-        }
-        let power = self.power;
+        let power = hit.map_or(0.0, |h| h.force);
         let ranged = hit.is_some_and(|h| (1..4).contains(&(h.kind as i32)));
         let touching = self.hold > 0;
         let mut out = Vec::new();
@@ -119,33 +105,16 @@ impl Impacts {
                 self.run = 0;
             }
         }
-        let pace = ((speed.abs() - SCRAPE_SPEED[0]) / (SCRAPE_SPEED[1] - SCRAPE_SPEED[0])).clamp(0.0, 1.0);
-        let scraping = if self.run > 1 { self.ranged_gain * pace } else { 0.0 };
-        let (heavier, lower) = if slide.is_some() { (SLIDE_GAIN, SLIDE_PITCH) } else { (1.0, 1.0) };
-        let lerp = |[from, to]: [f32; 2]| from + (to - from) * pace;
-        let loops = [
-            (
-                Loop::Scrape,
-                &mut self.scrape,
-                SCRAPE_GAIN * heavier * (power / FULL_POWER).min(1.0),
-                lerp(SCRAPE_PITCH) * lower,
-            ),
-            (
-                Loop::Slide,
-                &mut self.ground,
-                if slide == Some(true) { SLIDE_GROUND } else { 0.0 },
-                lerp(SLIDE_GROUND_PITCH),
-            ),
-        ];
-        for (voice, level, strength, pitch) in loops {
-            let (was, target) = (*level, scraping * strength);
-            *level += (target - was) * if target > was { SCRAPE_RISE } else { SCRAPE_FALL };
-            if *level < SCRAPE_FLOOR && target == 0.0 {
-                *level = 0.0;
-            }
-            if *level > 0.0 || was > 0.0 {
-                out.push(Command::Loop { voice, gain: *level, pitch });
-            }
+        let pace = ((speed.abs() - SLIDE_SPEED[0]) / (SLIDE_SPEED[1] - SLIDE_SPEED[0])).clamp(0.0, 1.0);
+        let target = if self.run > 1 && slide == Some(true) { self.ranged_gain * pace * SLIDE_GROUND } else { 0.0 };
+        let was = self.ground;
+        self.ground += (target - was) * if target > was { SLIDE_RISE } else { SLIDE_FALL };
+        if self.ground < SLIDE_FLOOR && target == 0.0 {
+            self.ground = 0.0;
+        }
+        if self.ground > 0.0 || was > 0.0 {
+            let pitch = SLIDE_PITCH[0] + (SLIDE_PITCH[1] - SLIDE_PITCH[0]) * pace;
+            out.push(Command::Loop { voice: Loop::Slide, gain: self.ground, pitch });
         }
         out
     }
@@ -198,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn a_scrape_plays_its_first_impact_the_harder_ones_and_the_loop() {
+    fn a_contact_plays_its_first_impact_and_the_harder_ones_only() {
         let mut impacts = Impacts::new(1.0, 0.5, 20, 2);
         // An emit every step for a second at 20 m/s: the first impact and the harder one, no others.
         let steps: Vec<Vec<Command>> = (0..143)
@@ -206,48 +175,36 @@ mod tests {
             .collect();
         let shot = |out: &Vec<Command>| out.iter().any(|c| matches!(c, Command::Shot { .. }));
         assert_eq!((0..143).filter(|&k| shot(&steps[k])).collect::<Vec<_>>(), [0, 30]);
-        // The loop opens with the second emit and reaches the full level and pitch.
-        let level = |out: &Vec<Command>| {
-            out.iter().find_map(|c| match *c {
-                Command::Loop { voice: Loop::Scrape, gain, pitch } => Some((gain, pitch)),
-                _ => None,
-            })
-        };
-        assert_eq!((level(&steps[0]), level(&steps[1])), (None, Some((0.5, 1.2))));
-        assert!(level(&steps[142]).unwrap().0 > 1.99);
-        // The contact over: the loop falls to nothing and the next touch is an impact again.
-        let after: Vec<Vec<Command>> = (0..200).map(|_| impacts.step(&[], 20.0, true, None, || 0)).collect();
-        assert_eq!((level(&after[0]).unwrap().0 > 1.8, level(&after[199])), (true, None));
-        assert!(after.iter().all(|out| !shot(out)));
+        // On its wheels the contact makes no loop. The contact over, the next touch is an impact again.
+        assert!(steps.iter().flatten().all(|c| !matches!(c, Command::Loop { .. })));
+        for _ in 0..200 {
+            assert!(impacts.step(&[], 20.0, true, None, || 0).is_empty());
+        }
         assert!(shot(&impacts.step(&hit(500.0), 20.0, true, None, || 0)));
-        // A car at rest against a wall does not scrape.
-        let mut impacts = Impacts::new(1.0, 0.5, 20, 2);
-        assert!((0..50).all(|k| level(&impacts.step(&hit(900.0 + k as f32), 0.5, true, None, || 0)).is_none()));
     }
 
     #[test]
-    fn a_body_sliding_with_no_wheel_down_scrapes_heavier_and_on_loose_ground_plays_it() {
-        let level = |slide: Option<bool>, voice: Loop| {
+    fn a_body_sliding_with_no_wheel_down_holds_its_contact_and_on_loose_ground_plays_the_ground() {
+        let level = |slide: Option<bool>, speed: f32| {
             let mut impacts = Impacts::new(1.0, 0.5, 20, 2);
             let out: Vec<Command> =
-                (0..143).flat_map(|k| impacts.step(&hit(700.0 + (k % 2) as f32), 20.0, true, slide, || 0)).collect();
+                (0..143).flat_map(|k| impacts.step(&hit(700.0 + (k % 2) as f32), speed, true, slide, || 0)).collect();
             let last = out.iter().rev().find_map(|c| match c {
-                Command::Loop { voice: v, gain, pitch } if *v == voice => Some((*gain, *pitch)),
+                Command::Loop { voice: Loop::Slide, gain, pitch } => Some((*gain, *pitch)),
                 _ => None,
             });
             // The emits pause for 20 steps: on its wheels the contact ends, in a slide it holds.
             let held = (0..20).all(|_| {
-                impacts.step(&[], 20.0, true, slide, || 0);
+                impacts.step(&[], speed, true, slide, || 0);
                 impacts.run > 0
             });
             (last, held)
         };
-        let (Some((wheels, pitch)), false) = level(None, Loop::Scrape) else { panic!() };
-        let (Some((roof, lower)), true) = level(Some(false), Loop::Scrape) else { panic!() };
-        assert!((roof / wheels - SLIDE_GAIN).abs() < 1e-3 && (lower / pitch - SLIDE_PITCH).abs() < 1e-6);
-        // The ground's loop only on loose ground.
-        assert_eq!(level(None, Loop::Slide).0, None);
-        assert_eq!(level(Some(false), Loop::Slide).0, None);
-        assert!(level(Some(true), Loop::Slide).0.is_some_and(|(gain, _)| (gain - SLIDE_GROUND).abs() < 1e-3));
+        assert_eq!(level(None, 20.0), (None, false));
+        assert_eq!(level(Some(false), 20.0), (None, true));
+        // The ground's loop only on loose ground, at full level and pitch at speed, a car at rest silent.
+        let (Some((gain, pitch)), true) = level(Some(true), 20.0) else { panic!() };
+        assert!((gain - SLIDE_GROUND).abs() < 1e-3 && (pitch - SLIDE_PITCH[1]).abs() < 1e-6);
+        assert_eq!(level(Some(true), 0.5).0, None);
     }
 }

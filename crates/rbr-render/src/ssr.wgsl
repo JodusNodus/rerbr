@@ -48,7 +48,17 @@ fn fs_reflect(v: VertexOut) -> Traced {
     if (hidden(v)) {
         discard;
     }
-    return Traced(reflect_ray(reflector(v), v.clip.xy), v.clip.z);
+    return Traced(reflect_ray(reflector(v, under_water(v)), v.clip.xy), v.clip.z);
+}
+
+// The road's relief the water lies over at `v` (`relief_water`) on the wet road. In uniform control flow.
+fn under_water(v: VertexOut) -> vec4<f32> {
+    let across = dpdx(v.world.xz);
+    let down = dpdy(v.world.xz);
+    if (RELIEF && detail_draw() && stage_frame() && mode.cutout == 0u && frame.enhance.z != 0.0 && v.wet.x > 0.0) {
+        return relief_water(v, across, down);
+    }
+    return RELIEF_DRY;
 }
 
 // What reflects at a point, its cone by `kind`: the film on a loose road (0), on tarmac (1, plus its roughness,
@@ -67,7 +77,7 @@ const KIND_PAINT: f32 = 4.0;
 
 // The reflecting surface at `v`: the water's or the wet road's normal and reflectance (`puddled`), or the car's paint
 // (`painted`).
-fn reflector(v: VertexOut) -> Reflector {
+fn reflector(v: VertexOut, stones: vec4<f32>) -> Reflector {
     if (lit_class() != 0u) {
         return painted(v);
     }
@@ -78,7 +88,7 @@ fn reflector(v: VertexOut) -> Reflector {
         r.normal = flowing.xyz;
         r.weight = water_fresnel(r.normal, view) * flowing.w;
     } else if (frame.enhance.z != 0.0 && dot(v.normal, v.normal) > 1e-8) {
-        let film = puddled(v);
+        let film = puddled(v, stones);
         r.normal = film.normal;
         r.weight = film.reflectance;
         r.kind = select(select(0.0, KIND_PUDDLE, film.puddle >= 0.5), KIND_TARMAC + film.rough, v.wet.x > TARMAC_SHARE.x);
@@ -150,9 +160,10 @@ fn cone_of(kind: f32) -> vec3<f32> {
     return select(wet, PAINT_CONE, kind == KIND_PAINT);
 }
 
-// The reflection at `r` and its weight, the mean of `SSR_RAYS` rays, `pixel` the traced target's pixel (its noise).
-// Each is a sample of the GGX lobe of `alpha` (`SSR_ALPHA` of the surface's cone, `GLOSS`, `ROUGHNESS` and `STRETCH`,
-// or a puddle's or tarmac film's): at a grazing view the lobe stretches toward the eye by itself.
+// The reflection at `r` and its weight, the mean of `SSR_RAYS` rays (the paint's one), `pixel` the traced target's
+// pixel (its noise). Each is a sample of the GGX lobe of `alpha` (`SSR_ALPHA` of the surface's cone, `GLOSS`,
+// `ROUGHNESS` and `STRETCH`, or a puddle's or tarmac film's): at a grazing view the lobe stretches toward the eye by
+// itself.
 fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
     let view = normalize(frame.eye.xyz - r.world);
     let n = r.normal;
@@ -181,10 +192,15 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
     let tx = normalize(cross(vec3<f32>(0.0, 0.0, 1.0), n) + vec3<f32>(1e-4, 0.0, 0.0));
     let ty = cross(n, tx);
     let local = vec3<f32>(dot(view, tx), dot(view, ty), dot(view, n));
+    // The paint's lobe is a few tenths of a degree (`PAINT_CONE`): one ray, the next of the sequence each frame under
+    // the temporal anti-aliasing (`frame.enhance.w`, the dither's phase), which gathers them (bonnet at 3440x1440 4.3
+    // to 1.6 ms; a still sample left a stipple, the mirrored ray alone a sharper, blotchy image).
+    let rays = select(SSR_RAYS, 1, paint);
+    let first = select(0.0, frame.enhance.w, paint);
     var sum = vec4<f32>(0.0);
     var reached = vec2<f32>(0.0);
-    for (var k = 0; k < SSR_RAYS; k++) {
-        let u = fract(noise + f32(k) * vec2<f32>(0.7548777, 0.5698403));
+    for (var k = 0; k < rays; k++) {
+        let u = fract(noise + (first + f32(k)) * vec2<f32>(0.7548777, 0.5698403));
         let h = visible_normal(local, alpha, vec2<f32>(u.x * (1.0 - SSR_TAIL), u.y));
         let micro = h.x * tx + h.y * ty + h.z * n;
         let ray = reflect(-view, micro);
@@ -195,7 +211,7 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
         reached += vec2<f32>(hit.x, 1.0) * hit.y;
     }
     hit_distance = reached.x / max(reached.y, 1e-6);
-    sum /= f32(SSR_RAYS);
+    sum /= f32(rays);
     let reflection = sum.rgb / max(sum.a, 1e-4);
     if (paint && sum.a > 0.0) {
         // The frame already holds the cube's reflection at the coat's share: laid over at `sum.a` (the coat times the
@@ -221,7 +237,7 @@ fn fs_surface(v: VertexOut) -> @location(0) vec4<f32> {
     if (hidden(v)) {
         discard;
     }
-    let r = reflector(v);
+    let r = reflector(v, under_water(v));
     if (r.weight <= 0.0 || (reflect(normalize(v.world - frame.eye.xyz), r.normal).y <= 0.0 && r.kind != KIND_PAINT)) {
         discard;
     }

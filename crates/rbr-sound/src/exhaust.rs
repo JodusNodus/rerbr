@@ -7,41 +7,39 @@
 //! `CARn::EXHAUSTNEW` pops (`Mf180` 0x4af180) with the gap before the next in samples at 44100 Hz, played by the frame
 //! update (0x4b0940). A rising engine speed ends the run. Each kind has one voice: a new pop stops the last.
 //!
-//! Ours: a rally car's anti-lag ([`AntiLag`]), a crackle of pops with now and then a bang each time the throttle is
-//! lifted at speed, as the misfire word gives only now and then. Under an engine model (ReRBR experimental physics) the
-//! misfire word says while the model's anti-lag runs ([`MODEL_ANTI_LAG`]); from the first such word on, the crackle
-//! plays one short burst each time it starts ([`MODEL_BURST`]), and only then, so a car has one source of pops.
+//! Ours: a turbo car's anti-lag ([`AntiLag`]), one short burst of pops with now and then a bang each time the throttle
+//! is lifted at speed, as the misfire word gives only now and then. Under an engine model (ReRBR experimental physics)
+//! the misfire word says while the model's anti-lag runs ([`MODEL_ANTI_LAG`]); from the first such word on, the burst
+//! plays each time that starts, and only then, so a car has one source of pops.
 
 use rbr_recording::sound::{Sound, MODEL_ANTI_LAG};
 
 use crate::engine::Rng;
 use crate::voice::{Command, Repeat, Shot};
 
-/// The anti-lag (ours): armed once the throttle is past [`ARM`], it fires when the throttle falls to [`LIFT`] above
-/// [`ALS_RPM`], for a burst of a random length in [`BURST`], its pops a random gap in [`GAP`] apart, one in
-/// [`EXHAUST_ONE_IN`] from the exhaust bank and one in [`BANG_ONE_IN`] a bang; the throttle back past [`REAPPLY`] or
-/// the engine under [`END_RPM`] ends it.
+/// The anti-lag (ours), on a car whose turbo turns: armed once the throttle is past [`ARM`], it fires when the throttle
+/// falls to [`LIFT`] above [`ALS_RPM`], for one burst; the throttle back past [`REAPPLY`] or the engine under
+/// [`END_RPM`] ends it. One pop in [`EXHAUST_ONE_IN`] is from the exhaust bank and one in [`BANG_ONE_IN`] a bang.
 const ARM: f32 = 0.6;
 const LIFT: f32 = 0.15;
 const REAPPLY: f32 = 0.3;
 const ALS_RPM: f32 = 3500.0;
 const END_RPM: f32 = 2500.0;
-const BURST: (f32, f32) = (0.35, 0.9);
-const GAP: (f32, f32) = (0.03, 0.12);
 const EXHAUST_ONE_IN: u32 = 6;
 const BANG_ONE_IN: u32 = 16;
-/// While an engine model's anti-lag runs: one burst each time it starts, of a random length in `MODEL_BURST` s (real
-/// rally anti-lag pops for a median 0.5 s per lift), its pops a random gap in `MODEL_GAP` apart. Real gaps run
-/// 0.045-0.3 s (10th to 90th percentile; onsets in two videos, a Polo GTI R5 from the roadside and a Hyundai i20
-/// Rally2 on board; `notes/sound.md`); ours are sparser, for listening comfort (user, 2026-11-07).
-const MODEL_BURST: (f32, f32) = (0.3, 0.7);
-const MODEL_GAP: (f32, f32) = (0.1, 0.35);
-/// The pops' pitch spread, and their gain against the misfire pops'.
+/// The burst, on a lift as while an engine model's anti-lag runs: a random length in `BURST` s (real rally anti-lag
+/// pops for a median 0.5 s per lift), its pops a random gap in `GAP` apart. Real gaps run 0.045-0.3 s (10th to 90th
+/// percentile; onsets in two videos, a Polo GTI R5 from the roadside and a Hyundai i20 Rally2 on board;
+/// `notes/sound.md`); ours are sparser, for listening comfort (user, 2026-11-07). The lift's own burst was denser and
+/// quieter (0.35-0.9 s of pops 0.03-0.12 s apart at 0.45) until 2026-12-07 (user: too much crackling, the cracks not
+/// loud enough).
+const BURST: (f32, f32) = (0.3, 0.7);
+const GAP: (f32, f32) = (0.1, 0.35);
+/// The pops' pitch spread, and their gain against the misfire pops'. 2.5 matched real bangs' level over the rest of
+/// the sound (about 10 dB in the chase view, 7-8 in the car; `notes/sound.md`) but was too much to listen to (user,
+/// 2026-11-07).
 const ALS_PITCH: (f32, f32) = (0.9, 1.1);
-const ALS_GAIN: f32 = 0.45;
-/// Their gain while an engine model's anti-lag runs. 2.5 matched real bangs' level over the rest of the sound (about
-/// 10 dB in the chase view, 7-8 in the car; `notes/sound.md`) but was too much to listen to (user, 2026-11-07).
-const MODEL_GAIN: f32 = 1.0;
+const ALS_GAIN: f32 = 1.6;
 
 /// The anti-lag's state.
 #[derive(Debug, Clone)]
@@ -68,28 +66,30 @@ impl AntiLag {
     }
 
     /// The step's shots at `throttle` (0-1) and `rpm` over `dt` seconds, from banks of `counts` (`CAR::EXHAUST`,
-    /// `CARn::EXHAUSTNEW`, `CAR::BANGS`) at `gains` (exhaust pop, pop, bang). `model` is whether an engine model's
-    /// anti-lag runs, once one has run: then it alone starts and ends the pops, [`MODEL_GAP`] apart.
+    /// `CARn::EXHAUSTNEW`, `CAR::BANGS`) at `gains` (exhaust pop, pop, bang). `turbo` is whether the car's turbo
+    /// turns: without one a lift is quiet. `model` is whether an engine model's anti-lag runs, once one has run: then
+    /// it alone starts and ends the pops.
+    #[allow(clippy::too_many_arguments)]
     fn step(
         &mut self,
         throttle: f32,
         rpm: f32,
+        turbo: bool,
         dt: f32,
         model: Option<bool>,
         counts: [usize; 3],
         gains: [f32; 3],
     ) -> Vec<Command> {
-        let (gap, level) = match model {
+        // A start pops at once, for one burst.
+        let start = match model {
             Some(running) => {
-                // A start pops at once, for one burst; the model's anti-lag ending ends it.
-                if running && !self.running {
-                    self.left = self.uniform(MODEL_BURST);
-                    self.wait = 0.0;
-                } else if !running {
+                // The model's anti-lag ending ends it.
+                if !running {
                     self.left = 0.0;
                 }
+                let start = running && !self.running;
                 self.running = running;
-                (MODEL_GAP, MODEL_GAIN)
+                start
             }
             None => {
                 if throttle >= ARM {
@@ -98,14 +98,15 @@ impl AntiLag {
                 if throttle > REAPPLY || rpm < END_RPM {
                     self.left = 0.0;
                 }
-                if self.armed && throttle <= LIFT && rpm >= ALS_RPM {
-                    self.armed = false;
-                    self.left = self.uniform(BURST);
-                    self.wait = 0.0;
-                }
-                (GAP, ALS_GAIN)
+                let start = self.armed && turbo && throttle <= LIFT && rpm >= ALS_RPM;
+                self.armed &= !start;
+                start
             }
         };
+        if start {
+            self.left = self.uniform(BURST);
+            self.wait = 0.0;
+        }
         let mut out = Vec::new();
         if self.left <= 0.0 {
             return out;
@@ -115,7 +116,7 @@ impl AntiLag {
         if self.wait > 0.0 {
             return out;
         }
-        self.wait = self.uniform(gap);
+        self.wait = self.uniform(GAP);
         let [exhaust, new, bangs] = counts;
         let pick = self.rng.rand();
         let (shot, gain) = if pick.is_multiple_of(BANG_ONE_IN) && bangs > 0 {
@@ -128,7 +129,7 @@ impl AntiLag {
             return out;
         };
         let pitch = self.uniform(ALS_PITCH);
-        out.push(Command::Effect { shot, gain: gain * level, pitch, repeat: Repeat::Overlap });
+        out.push(Command::Effect { shot, gain: gain * ALS_GAIN, pitch, repeat: Repeat::Overlap });
         out
     }
 }
@@ -284,7 +285,8 @@ impl Exhaust {
         self.rpm = rpm as i32;
         let gains = [self.exhaust_pop_gain, self.pop_gain, self.bang_gain];
         let model = self.model.then_some(model_anti_lag);
-        let anti_lag = self.anti_lag.step(sound.engine_f32(1), rpm, dt, model, self.counts, gains);
+        let turbo = sound.engine_f32(2) > 0.0;
+        let anti_lag = self.anti_lag.step(sound.engine_f32(1), rpm, turbo, dt, model, self.counts, gains);
         self.model_pop = model_anti_lag && !anti_lag.is_empty();
         out.extend(anti_lag);
         // The frame update (0x4b0940): at most one pop a frame.
@@ -358,6 +360,7 @@ mod tests {
         let at = |throttle: f32, rpm: f32| {
             let mut s = sound(rpm / RPM_PER_RAD, 0.0);
             s.engine[1] = throttle.to_bits();
+            s.engine[2] = 1.0f32.to_bits();
             s
         };
         let pops = |e: &mut Exhaust, s: &Sound, steps: usize| {
@@ -366,16 +369,21 @@ mod tests {
         // Not armed yet: a closed throttle at speed is quiet.
         assert_eq!(pops(&mut e, &at(0.0, 6000.0), 50), 0);
         assert_eq!(pops(&mut e, &at(1.0, 6000.0), 10), 0);
-        // The lift: pops, at most one every 30 ms, for at most the longest burst.
+        // The lift: one burst, popping at once, then [`GAP`] apart within [`BURST`].
         let n = pops(&mut e, &at(0.0, 6000.0), 200);
-        assert!((3..=30).contains(&n), "{n}");
+        assert!((1..=8).contains(&n), "{n}");
         // Once over, it waits for the next lift; the throttle back cuts a burst short.
         assert_eq!(pops(&mut e, &at(0.0, 6000.0), 50), 0);
         pops(&mut e, &at(1.0, 6000.0), 10);
         assert!(pops(&mut e, &at(0.0, 6000.0), 5) > 0);
         assert_eq!(pops(&mut e, &at(1.0, 6000.0), 50), 0);
-        // Low in the rev range a lift does nothing.
+        // Low in the rev range a lift does nothing, nor does one without a turbo.
         assert_eq!(pops(&mut e, &at(0.0, 3000.0), 50), 0);
+        let mut no_turbo = at(1.0, 6000.0);
+        no_turbo.engine[2] = 0;
+        pops(&mut e, &no_turbo, 10);
+        no_turbo.engine[1] = 0;
+        assert_eq!(pops(&mut e, &no_turbo, 200), 0);
     }
 
     #[test]
@@ -390,7 +398,7 @@ mod tests {
             let out: Vec<_> = (0..steps).map(|_| (shots(&e.step(s, MIN_RPM, 0.007, || 0).0), e.model_pop)).collect();
             (out.iter().map(|(o, _)| o.len()).sum::<usize>(), out.iter().filter(|(_, p)| *p).count())
         };
-        // The model's word: one burst, popping at once, then [`MODEL_GAP`] apart within [`MODEL_BURST`] (1 to 8 pops
+        // The model's word: one burst, popping at once, then [`GAP`] apart within [`BURST`] (1 to 8 pops
         // over 2 s of anti-lag), all of them the model's, with no misfire pop, bang or run from the word itself.
         run(&mut e, &at(1.0, 0.0), 10);
         let (n, model) = run(&mut e, &at(0.0, MODEL_ANTI_LAG), 286);

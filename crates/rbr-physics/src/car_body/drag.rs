@@ -24,10 +24,6 @@ pub trait DragCalls<S = Mem> {
 /// The drag's lever arm from the centre, m: the damping torque starts as `arm x drag`. Its meaning is open.
 const LEVER_ARM: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.05 };
 
-/// 1.02's drag factor, the `1/2` of `Cd * A * |v| / 2`. NGP replaces it with `0.5 rho / 1.20407` from the air density,
-/// which its downforce update writes every step.
-pub const DRAG_FACTOR: f32 = 0.5;
-
 /// The angular speed, rad/s, above which the spin is damped harder.
 const SPIN_LIMIT: f32 = 5.0;
 
@@ -36,7 +32,7 @@ const SPIN_GAIN: f32 = -5.0;
 
 /// Adds the drag and its torque. The drag opposes the car's velocity, scaled by `Cd * A * |v| / 2`; the damping is the
 /// cross product of the lever arm with the drag, plus `k * spin` once the walked spin exceeds `SPIN_LIMIT`, where
-/// `k = (|spin| - 5)^2 * -5 / |spin|`. `factor` is the drag factor ([`DRAG_FACTOR`] in 1.02).
+/// `k = (|spin| - 5)^2 * -5 / |spin|`. `factor` is the drag factor (`0.5` in 1.02).
 pub fn apply_drag<S: CarStore>(calls: &mut impl DragCalls<S>, mem: &mut S, car: u32, factor: f32) {
     if mem.drag_pre_step_gate() {
         calls.pre_step(mem, car);

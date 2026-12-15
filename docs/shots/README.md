@@ -1,6 +1,6 @@
 # Reference shots
 
-JPEGs of the 47 shots of [`data/shots.json`](../../data/shots.json), made by
+JPEGs of the 49 shots of [`data/shots.json`](../../data/shots.json), made by
 `scripts/render-shots.py` (every enhancement on, the autopilot driving). Regenerate them with
 `scripts/render-shots.py --previews docs/shots --gallery docs/shots/README.md`; the graphics workflow is in
 [development.md](../development.md#reference-shots).
@@ -165,6 +165,12 @@ Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally import 1045453), flyby view, golden
 
 ![golden-dr-ghymno2-epic-ledge](golden-dr-ghymno2-epic-ledge.jpg)
 
+### golden-dr2-north-fork-i20-flyby
+
+Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 import 1526427), flyby view, golden
+
+![golden-dr2-north-fork-i20-flyby](golden-dr2-north-fork-i20-flyby.jpg)
+
 ## Rain
 
 ### rain-sipirkakim-gc8-chase
@@ -228,6 +234,12 @@ Ford Escort Mk II RS Grp4, Semetin 2009 (RSF 176), chase view, 07:00
 Toyota GR Yaris Rally2, Crequy (AC import 1126035), chase view, 07:30
 
 ![fog-crequy-yaris-chase](fog-crequy-yaris-chase.jpg)
+
+### fog-dr2-te-awanga-yaris-flyby
+
+Toyota GR Yaris Rally2, Te Awanga Forward (DiRT Rally 2.0 import 1209087), flyby view, 07:30
+
+![fog-dr2-te-awanga-yaris-flyby](fog-dr2-te-awanga-yaris-flyby.jpg)
 
 ## Snow
 

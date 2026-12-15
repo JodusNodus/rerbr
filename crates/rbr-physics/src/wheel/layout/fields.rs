@@ -46,6 +46,8 @@ pub const TYRE_DEF_HUB_OFFSET: u32 = 0x6C;
 /// The tyre's `CarcassWidth` (`tyre_def+0xcc`), which `Blend4` halves.
 pub const TYRE_DEF_CARCASS_WIDTH: u32 = 0xCC;
 
+/// `this+0x8b4`: the arm NGP's downforce moment reads per wheel (named by use: `apply_downforce`).
+pub const ARM: u32 = 0x8B4;
 /// `this+0x34`: the CDef, the wheel's setup (`CWheel::m_def`, `RBR_E51_WheelA.cpp:41`).
 pub const DEF: u32 = 0x34;
 /// `this+0x44`: the car `M3A8A0` makes its transforms on (`RBR_E51_WheelA.cpp:41`), kept when its flags carry bit 3.
@@ -123,6 +125,8 @@ pub const AXLE: u32 = 0x9E0;
 /// `this+0xea0`: the spin rate read again at the end of the step (named by use).
 pub const END_SPIN_RATE: u32 = 0xEA0;
 
+/// The CDef's eight frames `M3A8A0` writes (the car's transforms of its points): words of the step, on the image.
+pub const DEF_FRAMES: std::ops::Range<u32> = 0x880..0x900;
 /// CDef `+0x8e0`, `+0x8a0`, `+0x8f0`: the lerp inputs of `M3AB90` (`RBR_E51_WheelA.cpp:126-137`).
 pub const DEF_TOP_MOUNT_UP_AXIS: u32 = 0x8E0;
 pub const DEF_TOP_MOUNT: u32 = 0x8A0;
@@ -198,6 +202,8 @@ pub const CAR_SCRATCH_WORD: u32 = 0xA10;
 // The ground probe's three ray blocks (`M3D520`, 0x70 bytes each): the centre ray's from the world hub, and the two edge
 // rays' from the carcass edges. A block's `+0x10` takes the 16 hit words of a cast (`physics_core::layout`'s edge result:
 // the point, the normal, 1.0, 0.0, the hit's two words and its distance).
+/// A ray block's words: 0x70 bytes.
+pub const RAY_BLOCK_WORDS: usize = 0x70 / 4;
 /// The centre ray's block (`+0xc20`).
 pub const RAY_CENTRE: u32 = 0xC20;
 /// The block of the ray from `CARCASS_EDGE_MINUS` (`+0xc90`).
@@ -277,6 +283,8 @@ pub const MAT_LERP_B: u32 = 0xB8;
 /// The wheel's strut, a `CSpringDamper` at `this+0xec4` (`RBR_E51_WheelB.cpp:131`, `M3D030`); its name object is read
 /// through `CBase`'s `m_name` (+4, `RBR_E48_NTweak.h:183`).
 pub const STRUT: u32 = 0xEC4;
+/// The damper signal words in the wheel (`WHEEL_DAMPER_SIGNAL` in the packet): the strut's +0x1c, five words.
+pub const DAMPER_SIGNAL: u32 = STRUT + 0x1c;
 pub const CBASE_NAME: u32 = 0x4;
 /// The `CBase` whose dirty flag `M3D030` sets (`this+0x5b0`).
 pub const STRUT_TWEAK: u32 = 0x5B0;

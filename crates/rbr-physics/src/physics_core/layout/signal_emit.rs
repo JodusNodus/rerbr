@@ -13,13 +13,7 @@ pub trait SignalHost<S = Mem> {
     fn log_range(&mut self, count: u32);
 }
 
-/// The caller's side of a connection's owner call: the owner is a cdecl callback with the signal.
-pub trait OwnerHost<S = Mem> {
-    /// `owner(sig)` (cdecl, no `this`).
-    fn call_owner(&mut self, mem: &mut S, owner: u32, sig: u32);
-}
-
-pub use crate::physics_core::emit::{emit, notify_owner};
+pub use crate::physics_core::emit::emit;
 
 #[cfg(test)]
 mod tests {

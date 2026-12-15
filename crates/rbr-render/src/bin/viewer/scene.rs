@@ -84,6 +84,10 @@ pub struct Scene {
     pub echoes: bool,
     /// The stage's lamps (`rbr_render::stage_lamps`).
     pub stage_lamps: Vec<rbr_render::stage_lamps::StageLamp>,
+    /// The people standing along the stage, as the sound hears them (`rbr_sound::cues::crowd`).
+    pub people: std::sync::Arc<[rbr_render::sound::Group]>,
+    /// The colour chart in the view (`--chart`).
+    pub chart: Option<rbr_render::grade_chart::Chart>,
 }
 
 impl Scene {
@@ -115,6 +119,8 @@ impl Scene {
             roadside: None,
             echoes: args.roadside,
             stage_lamps: Default::default(),
+            people: Default::default(),
+            chart: None,
         }
     }
 
@@ -161,26 +167,30 @@ pub fn load(args: &Args, data: &Data, progress: &mut dyn FnMut(Step)) -> Result<
     if let Some(dir) = &args.upscale {
         match upscale::Upscaler::find(dir) {
             Some(upscaler) => {
-                let mut stage_textures = upscale::stage_textures(&scene.stage);
-                // A stage too large upscaled keeps its own textures; its car is still upscaled.
-                let size = upscale::stage_size(&scene.stage.textures, &stage_textures);
-                if size > upscale::STAGE_BUDGET {
-                    let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-                    eprintln!(
-                        "upscale: the stage's textures would take {:.1} GB upscaled, over {:.0} GB: kept as they are",
-                        gb(size),
-                        gb(upscale::STAGE_BUDGET)
-                    );
-                    stage_textures.clear();
-                }
-                // The in-car view's sharper in a 4K frame, by `--size` (the launcher's choice, fullscreen too).
+                // The stage's textures magnified from the road, within the budget, by `--size` (the launcher's
+                // choice, fullscreen too): the temporal upscale samples textures for the frame, not the render scale.
+                let frame = args.size.map_or(720, |(_, height)| height);
+                let planned = std::time::Instant::now();
+                let plan = upscale::stage_plan(&scene.stage, frame);
+                let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+                eprintln!(
+                    "upscale: {} stage textures to upscale ({} of them 2x), {} never magnified, {} past the {:.0} GB \
+                     budget (+{:.1} GB; planned in {:.0} ms)",
+                    plan.picks.len(),
+                    plan.picks.values().filter(|&&max| max < upscale::MAX).count(),
+                    plan.unmagnified,
+                    plan.over_budget,
+                    gb(upscale::STAGE_BUDGET),
+                    gb(plan.added),
+                    planned.elapsed().as_secs_f64() * 1000.0
+                );
+                // The in-car view's sharper in a 4K frame.
                 let interior = scene.playback.as_ref().map(|p| p.interior_textures(&scene.stage)).unwrap_or_default();
-                let height = args.size.map_or(720, |(_, height)| height) as f32 * args.render_scale;
-                let interior_max = upscale::interior_max(height as u32);
+                let interior_max = upscale::interior_max((frame as f32 * args.render_scale) as u32);
                 let pick = |key: stage::TextureRef| match () {
                     _ if interior.contains(&key) => Some(interior_max),
                     _ if key.set == stage::TextureSet::Car => Some(upscale::MAX),
-                    _ => stage_textures.get(&key).copied(),
+                    _ => plan.picks.get(&key).copied(),
                 };
                 let mut told = |done, total| progress(Step::Upscale { done, total });
                 let cache = dir.join(upscale::CACHE);
@@ -259,14 +269,16 @@ fn load_scene<'scope, 'env>(
             progress(Step::Stage);
             let mut stage = stage::load(&maps, name, args.selection).map_err(|e| e.to_string())?;
             let grass = args.enhance.grass;
-            // The grass field needs the surfaces marked; so does a converted stage's road sheen (the roads only).
-            if grass.is_some() || stage.has_sheen() {
+            // The grass field needs the surfaces marked; so do a converted stage's road sheen (the roads only) and the
+            // ground relief.
+            if grass.is_some() || stage.has_sheen() || args.enhance.relief {
                 stage.mark_surfaces(&maps, grass.is_some());
             }
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
             stage.atmosphere.fog = args.fog;
             // `--clouds`, else the stage's own (`[ReRbrAir]` `clouds`).
             stage.atmosphere.clouds = args.clouds.or(stage.atmosphere.clouds);
+            stage.atmosphere.ambient_share = args.ambient;
             // The rain or snow, decided once: `--precipitation`, else ours by the road's wetness (`Rain::of_weather`).
             // The sky, the particles, the glass and the sound all take it ([`Scene::precipitation`]). Ours falls from
             // an overcast sky, whatever the section's (its sun stayed out over it), unless `--clouds` says otherwise.
@@ -301,8 +313,10 @@ fn load_scene<'scope, 'env>(
             let drive = car_name.is_some() && (args.drive.is_some() || args.live.is_some());
             let roadside = drive.then(|| rbr_render::roadside::Roadside::load(data, name, probe.clone()));
             let mut actors = load_actors(data, name, &mut stage, probe.clone(), args, roadside.as_ref());
+            let people = rbr_render::people::groups(&stage, actors.characters.as_ref());
             // Before the car: the playback keeps the car's mesh indices.
             let fences = if args.fences { fences::load(data, &mut stage) } else { None };
+            let mut chart = args.chart.map(|facing| rbr_render::grade_chart::Chart::add(&mut stage, facing));
             let (mut playback, mut live, mut mounts, mut crew, mut car_bounds, mut ghost, mut dials) =
                 (None, None, None, None, None, None, None);
             let mut needles = None;
@@ -474,6 +488,9 @@ fn load_scene<'scope, 'env>(
             if let Some(crew) = &mut crew {
                 crew.locate(&stage);
             }
+            if let Some(chart) = &mut chart {
+                chart.locate(&stage);
+            }
             let fences = fences
                 .zip(car_bounds)
                 .and_then(|(loaded, car)| fences::Drawn::new(loaded, &stage, car))
@@ -503,7 +520,9 @@ fn load_scene<'scope, 'env>(
                 cabin_mask,
                 grass,
                 roadside,
+                people,
                 stage_lamps,
+                chart,
                 ..Scene::bare(stage, args)
             })
         }
@@ -667,6 +686,10 @@ fn light(args: &Args, stage: &mut Stage, name: &str) -> relight::Clock {
         None => (country.as_deref(), *snow),
     };
     stage.atmosphere.climate = relight::climate(map, place_country, place_snow);
+    // A converted (BTB) stage keeps its own look (`[ReRbrAir]`, DiRT Rally's brightness): its snow flag or snow ground
+    // (Monte Carlo's) lit its dry hairpins as snow.
+    let converted = rbr_render::stage::btb_track(name).is_some();
+    stage.atmosphere.snow_stage = !converted && (place_snow || stage.snow_ground);
     let base = stage.atmosphere.clone();
     // `--clock` wins, then `--sun`, then a championship or start-time command's own clock (the bake's, as before), then
     // the hour a converted stage states, then the time of day the section's comment or the stage's name states, else

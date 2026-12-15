@@ -15,7 +15,7 @@ use super::uniforms::{frame_index, FrameBinding, FrameUniform};
 use super::uniforms::{LampUniform, MAX_LAMPS};
 use super::Renderer;
 use super::SHADER;
-use super::{bounce, cloud_volume, meshes, mirrors, motion, occlusion, probes, reflection, shadows};
+use super::{bounce, cloud_volume, meshes, mirrors, motion, occlusion, occlusion_cull, probes, reflection, shadows};
 use crate::dials;
 use crate::effects::Effects;
 use crate::foliage;
@@ -97,6 +97,8 @@ impl Renderer {
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
         // The instanced models' records and crowns are bound with the frame.
         let placed_storage = placed_gpu::Storage::new(&device, &stage.placed);
+        // The road surfaces' relief tiles ([`crate::relief`]).
+        let relief = crate::relief::texture(&device, &queue);
         let frames = [(); 3].map(|_| {
             let buffer = gpu_util::uniform_buffer(&device, "frame", size_of::<FrameUniform>());
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -146,10 +148,12 @@ impl Renderer {
                     },
                     wgpu::BindGroupEntry { binding: 21, resource: placed_storage.records.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 22, resource: placed_storage.crowns.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&relief) },
                 ],
             });
             FrameBinding { buffer, bind_group }
         });
+        let scene_args = super::meshes::scene_args(&device);
         let shadow_frame =
             gpu_util::bind_group(&device, "shadow frame", &shadow_layout, &[frames[0].buffer.as_entire_binding()]);
 
@@ -219,6 +223,7 @@ impl Renderer {
             glows,
             detail,
             banks: terrain_detail::bank_shares(&stage.meshes),
+            grains: stage.relief_grains.clone(),
         };
         rbr_btb::phases::mark("gpu: texture parse + upload");
         let start_board = stage.start_board().and_then(|texture| {
@@ -271,6 +276,7 @@ impl Renderer {
             layout: layout.clone(),
             made_layout: made_layout.clone(),
             grass: enhance.grass.is_some(),
+            relief: enhance.relief,
             low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),
@@ -407,12 +413,13 @@ impl Renderer {
                     let vertices = transformed_vertices(&mesh.vertices, placement);
                     let bounds = mesh_bounds(&vertices);
                     let (slot, first_index) = packing.add(&device, &vertices, &mesh.indices, false);
-                    let draws = mesh
+                    let draws: Vec<GpuDraw> = mesh
                         .draws
                         .iter()
                         .map(|draw| gpu_draw(draw, first_index, false, false, Layer::Solid, None, false, false, false))
                         .collect();
                     interactive_slots.insert(instance.handle, meshes.len());
+                    let (shade, close, far) = meshes::mesh_flags(&draws);
                     meshes.push(GpuMesh {
                         bounds: bounds.map(|b| (b.center, b.half_extent)),
                         cell: instance.cell.map(|b| (b.center, b.half_extent)),
@@ -430,8 +437,12 @@ impl Renderer {
                         car: false,
                         sky_dome: false,
                         backdrop_bounds: None,
+                        cull_bounds: None,
                         sun_cascades: true,
                         instances: None,
+                        shade,
+                        close,
+                        far,
                     });
                 }
                 meshes.append(&mut placed_solid);
@@ -472,7 +483,7 @@ impl Renderer {
                 }
             };
             let made = crate::grass::made::is_made(mesh);
-            let draws = mesh
+            let draws: Vec<GpuDraw> = mesh
                 .draws
                 .iter()
                 .map(|draw| {
@@ -481,6 +492,7 @@ impl Renderer {
                     gpu_draw(draw, first_index, casts_shadow, mirror(draw), mesh.layer, cabin, wet, made, false)
                 })
                 .collect();
+            let (shade, close, far) = meshes::mesh_flags(&draws);
             meshes.push(GpuMesh {
                 bounds: mesh.bounds.map(|b| (b.center, b.half_extent)),
                 cell: mesh.cell.map(|b| (b.center, b.half_extent)),
@@ -496,8 +508,12 @@ impl Renderer {
                 backdrop_bounds: mesh_bounds(&mesh.vertices)
                     .filter(|_| backdrop && mesh.bounds.is_none())
                     .map(|b| (b.center, b.half_extent)),
+                cull_bounds: None,
                 sun_cascades: mesh.sun_cascades,
                 instances: None,
+                shade,
+                close,
+                far,
             });
         }
         meshes.extend(placed_blended);
@@ -556,7 +572,7 @@ impl Renderer {
                 format,
                 depth_size,
                 (&depth_view, sun_mask.contact(), sun_mask.on()),
-                enhance.reflection_scale == ReflectionScale::Full,
+                (enhance.reflection_scale == ReflectionScale::Full, enhance.relief),
             )
         });
         // The froxel volume, the fog of our lighting, reads the height fog and the shadow cascades.
@@ -593,6 +609,9 @@ impl Renderer {
             _ => None,
         };
         rbr_btb::phases::mark("gpu: rest of the renderer (post, shadows, clouds)");
+        let occlusion = scene_args
+            .as_ref()
+            .and_then(|args| occlusion_cull::OcclusionCull::new(&device, args, depth_size, &depth_view));
         Renderer {
             uploads: Uploads::new(&device),
             device,
@@ -625,6 +644,16 @@ impl Renderer {
             buffers,
             frames,
             casters: meshes::casters(&meshes),
+            reflecting: meshes
+                .iter()
+                .enumerate()
+                .filter(|(_, mesh)| {
+                    mesh.draws.iter().any(|draw| {
+                        draw.bind.water || draw.wet_road || (draw.casts_shadow && reflection::paint_reflects(draw))
+                    })
+                })
+                .map(|(i, _)| i)
+                .collect(),
             meshes,
             slots,
             interactive_slots,
@@ -636,6 +665,7 @@ impl Renderer {
             car_dirt: Default::default(),
             cabin_sun: None,
             car_body: None,
+            mesh_grid: Default::default(),
             cabin_mask: None,
             // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).
             outside_view: true,
@@ -654,6 +684,9 @@ impl Renderer {
             shadow_layers,
             shadow_pipelines,
             shadow_frame,
+            scene_args,
+            scene_args_used: Default::default(),
+            occlusion,
             shadow_range,
             sun_range,
             reflection,

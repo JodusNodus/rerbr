@@ -7,8 +7,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Current state (2026-10-19)
 
-- **Physics:** about 850 ported functions (`crates/rbr-physics/ports.csv`), about 490 bindings
-  (`rbr-step`'s `BINDINGS` tables). The per-call hybrid check and the vectors are retired (2026-11-16), and the bindings no run reaches are removed: the recorded
+- **Physics:** about 790 ported functions (`crates/rbr-physics/ports.csv`), about 235 bindings
+  (`rbr-step`'s `BINDINGS` tables, 2026-12-09; `scripts/physics-burndown.py` counts what is left of the image model). The per-call hybrid check and the vectors are retired (2026-11-16), and the bindings no run reaches are removed: the recorded
   drives are the oracle, and the plan is plain Rust calls on typed state with the image only at the edges. The step runs NGP only (`rbr-standalone --boot` needs `--ngp-physics`).
 - **Load path:** `rbr-standalone --boot` builds the physics state from the game files, NGP's `physics.rbz` and
   immutable tables read from the player's verified NGP 7.4.778 DLL; no executable code section or patch array is
@@ -76,6 +76,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Engine, transmission, turbo, pops | done | harness hook for `CEngine +0x101c` |
 | Tyres, suspension, impacts | done | run the frame finish read-only |
 | Wind, rain, ambient, scripted sounds | done | trace `E25Rain::Render90`; listen live |
+| Extras (ours, our set only: handbrake, brake squeal, fan, windows, loose bodywork, burst tyre and rim, mud, cabin air, rain outside, thunder, woods, crowd) | wired (`notes/sound.md` "Extras, cues and the frame context") | not judged by ear; whether NGP's status 4 is a flat tyre |
 | Music | out | - |
 | Stage, sky, car rendering (our lighting only; the retail look removed 2026-12-03) | done | - |
 | HUD, messages, dash lamps, pace-note symbols, units | done | result page from a real finish |
@@ -94,10 +95,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Cockpit mirrors | done (ours) | set for the driver's eye, not as modelled; the Fiesta Rally2: none found; images not anti-aliased |
 | In-car and chase cameras | done | mode 3 ground probe; chase capture |
 | Start orbit, helicam, seat shake | done | - |
-| ReRBR replays (`.rrp`), history and video export | done (ours) | playback re-simulates logged frames; requires the drive's build, install and profile (the setup is kept beside the replay, `.rrp.setup`); `viewer --replay FILE --screenshot PNG --at N` draws the Nth answer headless (the replay runs `--replay-pace free`, not lockstep's `--frames -`) |
+| ReRBR replays (`.rrp`), history and video export | done (ours) | playback re-simulates logged frames; requires the drive's build, install, profile and exact physics version (the setup and physics are kept beside the replay, `.rrp.setup`, `.rrp.physics`); `viewer --replay FILE --screenshot PNG --at N` draws the Nth answer headless (the replay runs `--replay-pace free`, not lockstep's `--frames -`) |
 | Original replays (`.rpl`), replay cameras and filters | out | - |
 | Ghost car (1.02; RSF ghosts not supported) | done | best-ghost store; original run: a ghost with a penalty |
-| NGP UDP telemetry (`--telemetry-udp`, [ngp.md](ngp.md#udp-telemetry)) | done | NGP's own packets not captured for a field-by-field compare; per frame after the step (NGP: per substep before it); no mph |
+| NGP UDP telemetry (`--telemetry-udp`, [ngp.md](ngp.md#udp-telemetry)) | done | equal to NGP 7.5.779's own packets field by field on four RSF sessions, throttle, brake and steering among them (handbrake and clutch were 0 in every session); `totalSteps` one less; per frame after the step (NGP: per substep before it); no mph |
 
 ## Input
 
@@ -120,6 +121,94 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-11 (user): a ReRBR physics version's major and minor decide what the player keeps: records, personal bests,
+  circuit laps, times and best ghosts are kept per line (`PhysicsId::line`, `experimental@0.3.0` for every 0.3
+  release, so the folders from before keep their names); a patch keeps them, a minor or major raise starts them
+  afresh. Replays are kept with their exact version (`.rrp.physics`) and play on it only, since they are stepped
+  again. Old ReRBR replays without one do not play.
+
+- 2026-12-09 (user): rustyAC (`~/Projects/rustyAC`, a Rust port of Assetto Corsa 1.16's `acs.exe`) is a reference only:
+  read it for what AC does with a car's data, and run its tools beside ours to compare, but port no code from it into
+  ReRBR (its GPL files are translated from Kunos' binary). Its MIT OR Apache-2.0 parts keep their existing use
+  (`rbr-ac-cars`'s `acd` key, credited).
+- 2026-12-10 (user): crate names say whose they are. `rbr-` for a crate that implements or reads something of RBR's
+  (its formats, its ported code, its data: `rbr-formats`, `rbr-physics`, `rbr-gameplay`, `rbr-recording`,
+  `rbr-ngp-car`, the BTB crates, `rbr-school`, `rbr-season`); `rerbr-` for ours (the car spec, tyre, engine, maths,
+  image, session, renderer, sound, input, launcher, standalone, the importers from other games). New crates take the
+  rule now (`rerbr-car-contract`, `rerbr-car-physics`, `rerbr-car-tests`, `rerbr-tyre-model`); the existing ones are renamed later, in one change once the open
+  branches are in.
+
+- 2026-12-10 (user): NGP's end state is frozen, not kept. Until our physical car passes its bar (the first milestone,
+  [physical-car.md](physical-car.md)), NGP and the world stay bit-exact against the recordings and the gate holds every
+  change, since it proves the refactors and is what the closeness tests measure against. At the milestone, the last exact build is tagged
+  (NGP play and old records and replays run on it), the main line drops the bit-exact rule and our tests take over the
+  gate's role; NGP stays an importer (packs to specs) and its code a reference while it runs without effort. Not
+  chosen: NGP bit-exact for good beside our car, which freezes the world's behaviour too.
+
+- 2026-12-11 (user): the tyre is not part of the car. It is a model of our physics library, and every car runs on our
+  brush or on NGP's tyre, interchangeably: the car spec states the wheel it fits (size), the run picks the tyre model
+  and compound. Replaces [physical-car.md](physical-car.md) decision 2's "derived at import, kept with the car".
+  Revised the same day (user): our physics builds only our engine and tyre models; bare RBR+NGP physics stays separate
+  and working, so NGP's tyre is not offered to our car (`rbr_tyre::ngp` removed).
+
+- 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
+  reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
+  bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),
+  step 3). The spec -> pack writer stays for the launcher and other tools.
+
+- 2026-12-10 (user): when the car's startup is built without the memory image (the image-retirement order, car
+  first), it takes the car spec as its input, replacing step 3's loader-tree seam (`rbr_ngp_car::init_nodes`)
+  ([car-model.md](car-model.md), step 3).
+
+- 2026-12-09 (user): image identity is advisory. The recordings (the gate), the presentation reads
+  (`scripts/same-build.sh`'s pic, tel, steer and events lines) and the poison build are hard gates; an image word
+  that differs from the base build (same-build's image lines) may be accepted when it is a dead or garbage word, with
+  the reason in the merge commit. Physics stays bit-exact against the recordings. Lets records leave the image
+  without being lowered word for word ([verification.md](verification.md), "Rust checks").
+
+- 2026-12-09 (user): the crate split follows the target, not the image model. `rbr-physics` becomes the simulation
+  (each subsystem's owned state and step, the entity world, `World::step`, events and the read API); loading from the
+  game files replaces the image boot, `layout` and `Mem`; `rbr-step` (bindings, runner, stand-ins) shrinks and goes.
+  Rule: a subsystem whose `rbr-step` bindings reach zero moves its remaining wiring into its `rbr-physics` module and
+  its `rbr-step` file goes, one subsystem at a time, checked with `scripts/same-build.sh`. No big reorganisation.
+  Folded: the strut (`rbr_physics::spring_damper::car`), the tyre (`rbr_physics::tyre::layout::car`), the stage
+  (`rbr_physics::stage::layout::on_stage`).
+- 2026-12-09 (user): next main line, the entity world owned by Rust: the entity lists as vectors, entities and solids
+  by index instead of address, the solver and the walks over those vectors. Staged, each stage bit-exact; the folds go
+  on beside it.
+- 2026-12-09: the physics' signal emits (`CMultiSignal1::Emit` calls by address) are typed events
+  (`crates/rbr-step/src/events.rs`, one `Host::event` method): each port call site stores a plain payload into the
+  runner's `Watch` captures, which every `Runner::take_*` drains unchanged. Empty emits are `ran_direct` only;
+  signals with no host consumer (body state/detach/event, position, car state, respawn, replay, car init,
+  gear change, engine/exhaust noise, checkpoints, control) are dropped. The emit bindings, the `Watch::watch` path,
+  the signal-callee machinery and the NGP emit-wrapper rows are gone; `car_body::Frame` forwards `event`.
+  Bit-exact: the gate and the read check pass.
+- 2026-12-08 (user): the goal is a more general rally simulation that slowly moves away from being an RBR clone.
+  Bit-exactness against the original was there to be sure everything is modelled right, and is to be left "at some
+  point"; no date and no first deviation are set. Until the user decides one, physics and gameplay stay bit-exact
+  against the recordings. Proposed order, not yet agreed: finish the structure refactor under the original as
+  oracle, then pin our own run as the oracle (as the brush profiles are pinned), then deviate one named change at a
+  time.
+- 2026-12-08 (user): the memory image is not kept: the goal is a modern game system. The physics' state lives in
+  Rust structs that own their parts (a car with its wheels, drive, engine and VCU; the world's bodies and props as
+  Rust collections), functions call each other directly, and presentation reads that state through a read API, not
+  the image. The recordings stay the oracle (the gate); "every non-stack word of the image equal" was a refactoring
+  check and goes subsystem by subsystem as its image goes. Order: the car first (its state is typed and held
+  already: readers off `Runner::image()`, direct calls, then built from the game's files without an image), then
+  the entity world (dispatch by kind in Rust, collision grids, pools and lists as collections), then `Mem`, the
+  bindings by address and the `layout` modules ([physics.md](physics.md), "Store seam").
+- 2026-12-09 (user): one ReRBR experimental physics, the engine and the brush tyre together: `--physics experimental` is
+  both (version 0.2.0; 0.1.0 was the engine alone and its times stay under it), the launcher has one Physics switch in
+  Settings > Experimental, `experimental-brush` is an alias of `experimental`, and the engine alone (`experimental-engine`
+  0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles (2026-12-10, user: the hub's own force path joined `experimental`, 0.3.0, `experimental-path` an alias; `ngp-path` is it alone, [physics.md](physics.md), "Force path"). Its stage records, personal bests and circuit laps
+  are kept per line in `SavedGames/physics/<id>/` beside its times and ghosts (2026-12-11 below) (`rbr_standalone::saves`,
+  `SaveDir::physics`), the player's input filter still read from the profile file; a replay's finish only compares.
+  Championships and school verdicts stay NGP's only (not decided to change). Old 0.1.0 `experimental` replays re-run with
+  the tyre now and drift ([cameras-hud-launcher.md](cameras-hud-launcher.md), "Settings page, Physics").
+- 2026-12-08 (user): NGP is the only physics path. The physics is built as one codebase, 1.02's functions with
+  NGP's changes in place, not as 1.02 with NGP beside it: code that only runs on a 1.02 image without NGP (the
+  `is_ngp()` branches, the stock tuning values, the fallbacks to 1.02's bindings) is removed as it is met
+  ([physics.md](physics.md), "Store seam").
 - 2026-12-03 (user): the retail look (the renderer with `lighting` off) is removed: our lighting is the only way the
   renderer draws. Its passes, shader branches, cloud faces and shadow light maps went; `--enhance lighting,cabin,
   anisotropy,decals,water` and the saved `lighting` key are accepted and ignored ([renderer.md](renderer.md),
@@ -152,20 +241,22 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   the profile also carries the aero fitted on the 2017-21 World Rally Cars' telemetry (`wings+downforce`: the downforce
   devices' drag, half the files' downforce) and a four-wheel-drive drivetrain loss of 17 % in place of the files' 12
   ([engine-model.md](engine-model.md), "Wheel power"; [tyre-model.md](tyre-model.md), "The experimental profiles'
-  aero"). NGP 7 stays the default and bit-exact. While experimental, a run with it saves no records, ghosts or
-  championship results; its replays carry the choice. It replaces the input-side throttle model, which is not merged.
+  aero"). NGP 7 stays the default and bit-exact. While experimental, a run with it keeps its times, stage records,
+  personal bests and ghosts per version, apart from NGP's (2026-12-09), and no championship results; its replays carry the choice. It replaces the input-side throttle model, which is not merged.
   The tyre model (`rbr-tyre`): brush-v1 in place of NGP's model of the contact patch on hard surfaces down to
   standstill, loose-v1 on soil, NGP's grip level (gravel's 0.9 of it along the wheel and 1.10 sideways, falling with the
   loose layer's depth, with NGP's soil force held from 10 m/s of sideways speed, and a wet road's loss with speed half
-  the drums': user 2026-11-11, the 1.10 the user's of 2026-11-12, the 10 m/s ours on the user's drives; snow's 0.782 of
+  the drums', a tarmac tyre's by its type (dry 0.0050, wet 0.0014 per m/s; no damp tarmac tyre, NGP's kind 1 runs
+  the dry one): user 2026-11-11 and 2026-12-13, the 1.10 the user's of 2026-11-12, the 10 m/s ours on the user's
+  drives; snow's 0.782 of
   it along the wheel and 0.878 sideways: user 2026-11-13 (closer to the Arctic's stages, 5 % above them at most, then
   1.02 of that after driving the snow pad by hand and 1.05 after RSF 615 by hand), the values ours on the 2017-21 World
   Rally Cars' snow telemetry, NGP's soil force on snow held from 6 m/s (ours, 2026-11-14: the fast slides within 5 % of
   the crews); snow's force along the wheel in two stages and no berm, ours on VTI's trailer curves of packed snow and
   the crews' braking by slip; driving 0.85 of its braking level: user 2026-11-14, on the crews' standing starts (thrust
   over braking 0.82-0.83 on snow, 0.93-0.96 on gravel, the car's gravel at its crews'); [tyre-model.md](tyre-model.md));
-  in development, not released (user 2026-11-07): only the hidden `--physics experimental-brush` runs it; the launcher's
-  Settings page does not offer it, `scripts/launcher.sh --physics experimental-brush` drives it for a session (unsaved).
+  in development until 2026-12-09 (user 2026-11-07): the hidden `--physics experimental-brush` ran it alone; it is now
+  part of `experimental` (below).
 - 2026-11-03 (user): ReRBR needs no 1.02 patch: the 1.02 exe's data words it reads are committed, generated
   (`rbr_formats::exe_data`, `scripts/gen-exe-data.py`, [physics.md](physics.md#exe-data)); the patch's
   `audio.ini` amps and its one script change are built in. The disc setup asked for the disc and NGP only (retired 2026-12-03 for the DVD import, [sources.md](sources.md)).

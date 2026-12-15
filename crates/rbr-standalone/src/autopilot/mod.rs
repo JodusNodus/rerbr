@@ -43,15 +43,14 @@
 
 use rbr_formats::trk::{DriveLineRecord, Vec3};
 use rbr_gameplay::control::QuantizedControl;
-use rbr_recording::hud::HUD2_BYTES;
-use rbr_recording::pose::{self, CarPose};
-use rbr_recording::sound::FmodBlock;
-use rbr_recording::{read_f32, read_u32, CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
-use rbr_step::runner;
+use rbr_physics::step::runner;
+use rbr_recording::pose::CarPose;
+use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
 
 mod drive;
 mod limit;
 pub mod pad;
+pub mod physical;
 pub mod race;
 pub mod start;
 
@@ -59,7 +58,6 @@ pub use drive::{drive, Pilot};
 pub use pad::Manoeuvre;
 
 use crate::live::Live;
-use crate::physics::DRIVELINE_OFFSET;
 
 /// Look-ahead of the steering target: `LOOK_BASE + LOOK_TIME * speed` metres. A base of 6 m cut the inside of slow
 /// hairpins into barriers and banks (RSF 125, 143, 310, 338, 428, 445 rolled or stuck); 3 m drives 465 of the 470 plain
@@ -190,14 +188,9 @@ const RATIO_SETTLE: u32 = 70;
 /// the circle before the ramp leaves city speeds.
 const CIRCLE_START: f32 = 8.0;
 const CIRCLE_RAMP: f32 = 0.5;
-/// `CCar` +0x4b0: the drive (`CDrive`), whose gearbox gives the engine speed of the drive's speed in gear.
-const CAR_DRIVE: u32 = 0x4b0;
-/// `CCar` +0x4b0 +8: the drive state; its +0x45c the engine speed the VCU reads (`CDrive::Get4520`, 0x504520).
-const DRIVE_STATE: u32 = 0x4b8;
-const DRIVE_ENGINE_SPEED: u32 = 0x45c;
-/// `CCar` +0x850: the VCU's definition; its +0x188 the rev limit (`RPMLimit`, rpm).
-const VCU_DEF: u32 = 0x850;
-const VCU_RPM_LIMIT: u32 = 0x188;
+/// The drive's gearbox gives the engine speed of the drive's speed in gear
+/// ([`rbr_physics::step::read::gearbox`]); the drive state's engine speed is what the
+/// VCU reads ([`rbr_physics::step::read::drive_engine_speed`]).
 /// An answer's frame (`live/`); the HUD2 record follows it, with the gear as its word 1.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + runner::CAR_BYTES + WHEELS * WHEEL_BYTES;
 /// `--aim`: the controller steers at the point instead of the driveline while it is closer than `AIM_RANGE` metres and
@@ -366,7 +359,7 @@ fn parameter(values: &[f32], d: f32) -> f32 {
     i as f32 + ((d - values[i]) / span).clamp(0.0, 1.0)
 }
 
-fn distance(values: &[f32], u: f32) -> f32 {
+pub(crate) fn distance(values: &[f32], u: f32) -> f32 {
     rbr_gameplay::driveline::sample_x(values, u.max(0.0)).unwrap_or(*values.last().unwrap())
 }
 
@@ -413,7 +406,7 @@ impl Lap {
 #[derive(Clone)]
 pub struct Sense {
     pub pose: CarPose,
-    /// `CCar` +0x17c.
+    /// The drive-line parameter: `CCar` +0x17c on NGP's car, the world's `DriveLine::progress` on the physical car.
     pub parameter: f32,
     pub gear: u32,
     /// rad/s.
@@ -426,24 +419,97 @@ pub struct Sense {
     pub geared: f32,
 }
 
-/// The car's sense from an answer's frame and HUD record, and the drive's engine speed as the VCU reads it (the drive
-/// state's +0x45c, which the shift points were tuned on; the HUD's is the engine's own).
-pub(crate) fn sense(answer: &[u8], live: &Live) -> Sense {
-    let mem = live.mem();
-    let assist = live.game().race_clock().assist_timer;
-    let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
-    let hud = &answer[FRAME_BYTES..FRAME_BYTES + HUD2_BYTES];
-    let gear = read_u32(hud, 4).expect("HUD gear");
-    let gearbox = crate::live::gearbox(mem, mem.u32(runner::CAR_PTR) + CAR_DRIVE);
-    Sense {
-        pose: pose::car_pose(car).expect("car block"),
-        parameter: read_f32(car, DRIVELINE_OFFSET).expect("car +0x17c"),
-        gear,
-        engine: mem.f32(mem.u32(mem.u32(runner::CAR_PTR) + DRIVE_STATE) + DRIVE_ENGINE_SPEED),
-        held: (0.0..HELD).contains(&assist),
-        wheels: FmodBlock::read_from(mem.u32(runner::CAR_PTR), |a| mem.u32(a)).wheel_speeds.map(f32::abs),
-        geared: u8::try_from(gear).ok().filter(|&g| g >= 2).and_then(|g| gearbox.engine_speed(g)).unwrap_or(0.0),
+/// One step of a stage drive, for the closeness tests (`car_tests`): the run's step, the seconds since its first
+/// step, the distance along the driveline (m), the speed (m/s) and the distance off the driveline (m).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StageSample {
+    pub step: u32,
+    pub t: f32,
+    pub dist: f32,
+    pub speed: f32,
+    pub off: f32,
+}
+
+/// What a drive's controller reads after a step: a car behind the world–car contract (slice 4: the same
+/// [`Sense`] for NGP's car through `NgpRef` and for our physical car, so the controller drives either through
+/// `pose`/`wheels`/`drive`/`steering`/`body` and the world's progress, never through NGP's image). The two
+/// facts the contract does not name ride along per car: the progress parameter (NGP's +0x17c, the physical
+/// car's `DriveLine::progress`) and the engine speed the gear gives (`Sense::geared`, only the NGP-gated
+/// launch and declutch logic reads it), and `held` (NGP's outside-assistance hold from the race clock; the
+/// physical loop holds nothing, its countdown is the loop's).
+pub trait SenseCar {
+    fn sense(&mut self) -> Sense;
+}
+
+/// The sense of `live`'s NGP car: the contract reads over its runner (`NgpRef`: pose, wheels, drive), its
+/// +0x17c progress, the gearbox's geared engine speed and the race clock's assistance hold. The values are
+/// the ones the frame and HUD records carried (the HUD gear is `drive.gear + 1`, the rim speeds the wheels'
+/// |ωR|), so the NGP drive is unchanged.
+pub struct NgpSense<'a> {
+    live: &'a Live<'a>,
+}
+
+impl<'a> NgpSense<'a> {
+    pub fn new(live: &'a Live<'a>) -> Self {
+        NgpSense { live }
     }
+
+    /// [`NgpSense::new`]'s sense, for callers without the trait in scope (the live tests).
+    #[cfg(test)]
+    pub fn of(live: &Live<'a>) -> Sense {
+        NgpSense::new(live).sense()
+    }
+}
+
+impl SenseCar for NgpSense<'_> {
+    fn sense(&mut self) -> Sense {
+        use rerbr_car_contract::CarPhysics;
+        let live = self.live;
+        let runner = live.runner();
+        let car = crate::physics::ngp_car::NgpRef::new(runner);
+        let drive = car.drive();
+        let gear = (drive.gear + 1) as u32;
+        let gearbox = rbr_physics::step::read::gearbox(runner);
+        Sense {
+            pose: car.pose(),
+            parameter: rbr_physics::step::read::car_state(runner).driveline_parameter,
+            gear,
+            engine: drive.engine_speed,
+            held: (0.0..HELD).contains(&live.game().race_clock().assist_timer),
+            wheels: car.wheels().map(|w| w.rim_speed.abs()),
+            geared: u8::try_from(gear).ok().filter(|&g| g >= 2).and_then(|g| gearbox.engine_speed(g)).unwrap_or(0.0),
+        }
+    }
+}
+
+/// The corner ranges of a driveline (the closeness tests' per-corner minimum speeds): the contiguous ranges
+/// where the speed plan's curve limit (at [`LATERAL`], capped at [`TOP_SPEED`]) is under `limit`, each widened
+/// by `pad` m and merged, in driveline metres. A corner a car enters slow and leaves slow reads its minimum
+/// inside the widened range.
+pub(crate) fn corner_ranges(track: &[DriveLineRecord], values: &[f32], limit: f32, pad: f32) -> Vec<(f32, f32)> {
+    let driver = Driver::new(track, values.to_vec(), TOP_SPEED, None);
+    let total = *values.last().unwrap_or(&0.0);
+    let mut ranges: Vec<(f32, f32)> = Vec::new();
+    let mut at = 0.0;
+    while at < total {
+        if driver.curve_limit(at, 0.0, LATERAL) < limit {
+            let from = at;
+            while at < total && driver.curve_limit(at, 0.0, LATERAL) < limit {
+                at += PLAN_STEP;
+            }
+            ranges.push(((from - pad).max(0.0), (at + pad).min(total)));
+        } else {
+            at += PLAN_STEP;
+        }
+    }
+    let mut merged: Vec<(f32, f32)> = Vec::new();
+    for range in ranges {
+        match merged.last_mut() {
+            Some(last) if range.0 <= last.1 + 50.0 => last.1 = last.1.max(range.1),
+            _ => merged.push(range),
+        }
+    }
+    merged.into_iter().filter(|(a, b)| b - a >= 10.0).collect()
 }
 
 /// What the controller is doing: following the driveline, backing up (since the step), or shifting back to first.
@@ -482,6 +548,9 @@ pub struct Driver<'a> {
     pulling: bool,
     /// Physics steps per 1.02 step: the step counts here are 1.02's (7 ms), and NGP steps 1/720 s (5 per 7 ms).
     per: u32,
+    /// The car is our physical car, not NGP's ([`Driver::with_physical_car`]): at NGP's step the NGP-only launch,
+    /// declutch and stall logic stays off.
+    physical_car: bool,
     /// The car's rev limit, rad/s.
     limit: f32,
     /// Steps bogged in first in a row (`BOG`).
@@ -585,6 +654,10 @@ pub struct Measure {
     pub trace_speed: Option<std::path::PathBuf>,
     /// `--trace-wheels`: the trace adds the front wheels' tyre columns.
     pub trace_wheels: bool,
+    /// `--trace-hubs`: the trace adds each wheel's hub point, axle and strut travel.
+    pub trace_hubs: bool,
+    /// `--trace-body`: the trace adds the body's roll and pitch and the struts' travel.
+    pub trace_body: bool,
     /// `--steer-breakdown FILE`: what NGP's steering torque is made of, a CSV row per step, without the controls
     /// (`headless::steer`, research tooling).
     pub steer_breakdown: Option<std::path::PathBuf>,
@@ -603,6 +676,9 @@ pub struct Measure {
     pub race: Option<race::Race>,
     /// `--manoeuvre KIND,KMH,AMP[,EXTRA]` (`pad`, on a pad stage).
     pub manoeuvre: Option<Manoeuvre>,
+    /// Stop the drive once the distance along the driveline reaches this (m), if any (the closeness tests'
+    /// first-5-km stage runs); the NGP drive otherwise runs to the finish or the step limit.
+    pub stop_distance: Option<f32>,
 }
 
 /// `--circle X,Y,R` (pace measurement): a steady-state circle to drive, counter-clockwise, its centre (m) and
@@ -701,7 +777,7 @@ pub enum Brake {
     /// `--brake-abs K`: a per-wheel ABS, the full pedal with each wheel's pressure scaled (`scale`, FL FR RL RR, 0-1)
     /// so its slip ratio from free rolling holds near `target` (`ABS_LIFT`, `ABS_BAND`, `ABS_DUMP`, `ABS_APPLY`).
     /// `free` sums each wheel's free-rolling |ωR| / v over the lift, `lift` counts its steps. The scales go to the
-    /// brake step through `rbr_step::ngp::set_brake_scale` (NGP cars only).
+    /// brake step through `rbr_physics::step::engine_driveline::set_brake_scale` (NGP cars only).
     Abs { target: f32, scale: [f32; 4], free: [f32; 4], lift: u32 },
 }
 
@@ -808,6 +884,7 @@ impl<'a> Driver<'a> {
             ratio: [f32::INFINITY; TOP_GEAR as usize + 1],
             pulling: false,
             per: 1,
+            physical_car: false,
             limit: f32::INFINITY,
             bogged: 0,
             launch_peak: 0.0,
@@ -1019,6 +1096,12 @@ impl<'a> Driver<'a> {
         Self { per: (rbr_recording::STEP_SECONDS / seconds).round().max(1.0) as u32, ..self }
     }
 
+    /// The driver of our physical car (`--live --physics physical --pilot autopilot`): none of NGP's car's own
+    /// launch, declutch and stall logic, whatever the step.
+    pub fn with_physical_car(self) -> Self {
+        Self { physical_car: true, ..self }
+    }
+
     /// The driver holding full throttle without braking (`--flat-out`, pace measurement) or not.
     pub fn with_flat_out(self, flat_out: bool) -> Self {
         Self { flat_out, ..self }
@@ -1060,9 +1143,9 @@ impl<'a> Driver<'a> {
         })
     }
 
-    /// NGP's steps (not 1.02's).
+    /// NGP's car at NGP's steps (not 1.02's, nor our physical car).
     pub(crate) fn is_ngp(&self) -> bool {
-        self.per > 1
+        self.per > 1 && !self.physical_car
     }
 
     /// The driver steering the steady-state `circle` (`--circle`, pace measurement) or none.
@@ -1161,13 +1244,11 @@ impl<'a> Driver<'a> {
 
     /// The flat-out start's torque curve and gear ratios from `live`'s car (`start::Curve`), if they read.
     pub(crate) fn start_curve(live: &Live) -> Option<start::Curve> {
-        let mem = live.mem();
-        let car = mem.u32(runner::CAR_PTR);
-        let knots = crate::physics::torque_knots(mem, live.ngp_base(), car)?;
+        let knots = crate::physics::torque_knots(live.runner())?;
         if knots.len() < 2 {
             return None;
         }
-        let ratios = crate::live::gearbox(mem, car + CAR_DRIVE).ratios.to_vec();
+        let ratios = rbr_physics::step::read::gearbox(live.runner()).ratios.to_vec();
         let torque_peak = start::torque_peak(&knots);
         Some(start::Curve { knots, ratios, torque_peak })
     }
@@ -1334,7 +1415,7 @@ impl<'a> Driver<'a> {
                 flags = self.shift(step, RECOVER_GAP, 0x02);
             }
             Mode::Reverse(since) => {
-                let fast = self.per > 1 && speed > REVERSE_TOP;
+                let fast = self.is_ngp() && speed > REVERSE_TOP;
                 (steer, throttle, brake) = (-steer, if fast { 0.0 } else { REVERSE_THROTTLE }, 0.0);
                 if step >= since + self.steps(REVERSE_MAX)
                     || (step >= since + self.steps(REVERSE_MIN) && error.abs() < AIMED)
@@ -1421,7 +1502,7 @@ impl<'a> Driver<'a> {
                 let g = sense.gear.min(TOP_GEAR) as usize;
                 // NGP's clutch help opens the clutch below about 100 rad/s even under a light throttle (`notes/ngp.md`,
                 // "Controls under NGP"), so a run of NGP's steps learns only above the downshift speed.
-                let engaged = self.per == 1 || sense.engine > SHIFT_DOWN;
+                let engaged = !self.is_ngp() || sense.engine > SHIFT_DOWN;
                 let rolling = sense.wheels.iter().all(|&w| (w - speed).abs() < ROLLING * speed);
                 if self.pulling
                     && engaged
@@ -1434,7 +1515,7 @@ impl<'a> Driver<'a> {
                 }
                 let spinning = sense.engine > SLIP * self.ratio[g] * speed;
                 // NGP's steps (the clutch help above).
-                let ngp = self.per > 1;
+                let ngp = self.is_ngp();
                 let bogged = ngp && sense.gear == FIRST && speed < BOG_SPEED && sense.engine < BOG * self.limit;
                 self.bogged = if bogged && step > self.shifted { self.bogged + 1 } else { 0 };
                 // A standing start (neutral, not moving yet): the revs have peaked when they pass `LAUNCH`
@@ -1554,7 +1635,7 @@ impl<'a> Driver<'a> {
             }
         }
         let (mut aux, mut select) = (0, 0);
-        if self.per > 1 && !self.lesson && !self.free() && self.brake_at.is_none() {
+        if self.is_ngp() && !self.lesson && !self.free() && self.brake_at.is_none() {
             // Race driving under NGP: restart a stalled engine, and hold neutral while locked wheels drag the engine
             // under braking (`DECLUTCH`, `STALLED`).
             self.crank = match self.crank {
@@ -1616,8 +1697,7 @@ impl<'a> Driver<'a> {
 
 /// The car's rev limit (rpm).
 fn rev_limit(live: &Live) -> f32 {
-    let mem = live.mem();
-    mem.f32(mem.u32(mem.u32(runner::CAR_PTR) + VCU_DEF) + VCU_RPM_LIMIT)
+    rbr_physics::step::read::rev_limit(live.runner())
 }
 
 #[cfg(test)]

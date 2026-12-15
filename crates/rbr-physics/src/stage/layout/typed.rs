@@ -9,6 +9,7 @@
 
 use std::ops::Range;
 
+use super::material::SLOT_DATA;
 use super::{DRIVE_LINE, MATERIAL_TABLE};
 use crate::engine_driveline::drive_line::DriveLinePoint;
 use crate::engine_driveline::layout::{entries_held, entry_at, COUNT_AT, MAX_ENTRIES};
@@ -17,7 +18,6 @@ use crate::entities::material_table::MaterialSlot;
 use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::ngp::layout::material::SLOT_DATA;
 use crate::stage::store::StageStore;
 use crate::stage::typed::{DriveLine, LineEntry, Materials, Stage};
 
@@ -118,7 +118,60 @@ impl Stage {
         Stage {
             line: line.and_then(|at| Some((at, lift_line(mem, at)?))),
             materials: lift_materials(mem, MATERIAL_TABLE).map(|m| (MATERIAL_TABLE, m)),
+            // The image keeps the .col base (the collision system's IMAGE word) but no length, so
+            // a lift from the image alone cannot name the extent; the load records it (see `Stage::col`).
+            col: None,
         }
+    }
+
+    /// Builds a typed [`DriveLine`] directly from parsed `.trk` drive-line points, padded to at least `MAX_ENTRIES`
+    /// (zeroed tail matching the image table).
+    pub fn build_drive_line(points: &[DriveLinePoint]) -> DriveLine {
+        let count = points.len() as u32;
+        let held = entries_held(count) as usize;
+        let mut entries = Vec::with_capacity(held);
+        for p in points {
+            entries.push(LineEntry { point: *p, spare: [0, 0] });
+        }
+        let zero_vec = Vec4 { x: 0.0, y: 0.0, z: 0.0, w: 0.0 };
+        let zero = LineEntry {
+            point: DriveLinePoint { position: zero_vec, tangent: zero_vec, distance: 0.0, tag: 0 },
+            spare: [0, 0],
+        };
+        entries.resize(held, zero);
+        DriveLine { entries: entries.into_boxed_slice(), count }
+    }
+
+    /// Builds typed [`Materials`] directly from a `.mat` file's selected maps and raw bytes, matching the table laid
+    /// out at `table` with sheets mapped at `image`.
+    pub fn build_materials(table: u32, image: u32, file: &[u8], maps: &[crate::stage::MaterialMap]) -> Materials {
+        let entries: Vec<_> = maps
+            .iter()
+            .enumerate()
+            .map(|(i, map)| crate::entities::material_table::MaterialEntry {
+                tag: i as u8,
+                low: map.width,
+                high: image + map.cells,
+            })
+            .collect();
+        let built = crate::entities::material_table::MaterialTable::build(table, &entries);
+        let mut slots = vec![MaterialSlot { low: 0, high: 0 }; SLOTS as usize];
+        for (tag, slot) in built.slots {
+            slots[tag as usize] = slot;
+        }
+        let slots = slots.into_boxed_slice();
+        let sheets: Box<[Option<Box<[u8]>>]> = slots
+            .iter()
+            .map(|s| {
+                if s.high == 0 {
+                    return None;
+                }
+                let off = s.high.checked_sub(image)? as usize;
+                let end = off.checked_add(SHEET_BYTES as usize)?;
+                file.get(off..end).map(|slice| slice.to_vec().into_boxed_slice())
+            })
+            .collect();
+        Materials { slots, slots_at: built.self_ref, count: built.count, sheets }
     }
 
     /// The byte ranges the typed stage holds, named, with its bytes for them when `bytes` (what it stands for in the
@@ -169,7 +222,7 @@ impl Stage {
 
     /// The store over the typed stage, the image for what it does not hold.
     pub fn view<'a>(&'a self, mem: &'a Mem) -> StageView<'a> {
-        StageView { stage: Some(self), mem }
+        StageView { stage: Some(self), mem, lifted_line: None, compare: true }
     }
 }
 
@@ -187,16 +240,37 @@ pub fn round_trip(mem: &Mem) -> Result<usize, String> {
     Ok(bytes)
 }
 
+/// Runs `run` on the stage's store over `typed`'s stage, the image for the words it does not hold.
+pub fn on_stage<T>(typed: &crate::store::typed::Typed, mem: &Mem, run: impl FnOnce(&StageView) -> T) -> T {
+    run(&StageView::new(Some(&typed.stage), mem).with_drive_line(typed.drive_line))
+}
+
 /// The stage's store ([`StageStore`]) a binding runs on: the typed stage while a step holds it, the image for the
 /// rest (and without one, the image alone, as `Mem`'s store).
 pub struct StageView<'a> {
     stage: Option<&'a Stage>,
     mem: &'a Mem,
+    /// The lifted `DRIVE_LINE` word, where the step holds it (the word is boot-written, constant after).
+    lifted_line: Option<u32>,
+    /// With `poison`, whether each typed answer is checked against the image's (off for a reader after the step, where
+    /// the image is stale by design).
+    #[cfg_attr(not(feature = "poison"), allow(dead_code))]
+    compare: bool,
 }
 
 impl<'a> StageView<'a> {
     pub fn new(stage: Option<&'a Stage>, mem: &'a Mem) -> Self {
-        StageView { stage, mem }
+        StageView { stage, mem, lifted_line: None, compare: true }
+    }
+
+    /// The view that answers from the typed stage alone, never comparing with the image (a reader after the step).
+    pub fn typed_only(self) -> Self {
+        StageView { compare: false, ..self }
+    }
+
+    /// The view with the lifted drive line (none: [`StageStore::drive_line`] has no home).
+    pub fn with_drive_line(self, drive_line: u32) -> Self {
+        StageView { lifted_line: Some(drive_line), ..self }
     }
 
     fn point(&self, line: u32, k: u32) -> Option<&'a DriveLinePoint> {
@@ -218,7 +292,7 @@ impl<'a> StageView<'a> {
     #[inline(always)]
     fn checked<T: PartialEq + std::fmt::Debug>(&self, typed: T, _image: impl FnOnce(&Mem) -> T) -> T {
         #[cfg(feature = "poison")]
-        {
+        if self.compare {
             let image = _image(&self.mem.unpoisoned());
             assert_eq!(typed, image, "the typed stage's answer differs from the image's");
         }
@@ -232,7 +306,7 @@ fn bits(v: Vec4) -> [u32; 4] {
 
 impl StageStore for StageView<'_> {
     fn drive_line(&self) -> u32 {
-        self.mem.u32(DRIVE_LINE)
+        self.lifted_line.expect("the stage view holds the lifted drive line")
     }
 
     fn line_count(&self, line: u32) -> u32 {

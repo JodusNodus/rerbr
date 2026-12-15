@@ -7,12 +7,12 @@
 //! (Game's application state after the step: the racing gate, `rbr_gameplay::ffb::racing_gate`, sends 0 outside
 //! state 1), `i32 magnitude`: what the wheel is sent for the step while the gate holds, `rbr_gameplay::ffb::{magnitude,
 //! dead_zone}` of the force with `--ffb-settings` and the payload's steering (NGP's thread keeps it past the gate's
-//! closing and sends it when the next attempt's gate opens), and `i32 recorded magnitude`: the same of NGP's curve (`rbr_physics::ngp::ffb::curve`) of the recorded
+//! closing and sends it when the next attempt's gate opens), and `i32 recorded magnitude`: the same of NGP's curve (`rbr_physics::car_body::ffb_curve::curve`) of the recorded
 //! car's filtered torque (`+0xaec`) and gate (`+0x1ec`) with our `S`, which leaves a physics difference out (i32
 //! minimum under 1.02).
 //! `--extra-payloads FILE` emits the payloads FILE lists for a step before the step's own: the control input's earlier
 //! calls at that step (a call for help's payload, flags 0x10, then the frame's), which FRM1 does not keep.
-//! `--wall-clock FILE` gives NGP's starter the recording's wall clock per step (`rbr_step::ngp::set_wall_clock`).
+//! `--wall-clock FILE` gives NGP's starter the recording's wall clock per step (`rbr_physics::step::ngp::set_wall_clock`).
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -23,12 +23,7 @@ use rbr_gameplay::control::CarControl;
 use rbr_gameplay::ffb;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::stage::State;
-use rbr_physics::car_body::steering_ffb;
-use rbr_physics::car_body::store::CarStore;
-use rbr_physics::mem::Mem;
-use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{Frame, MAGIC};
-use rbr_step::runner::{self, CAR_PTR};
 
 use crate::physics::{payload, Runner};
 
@@ -39,6 +34,12 @@ pub struct Hooks<'a> {
     pub extra_payloads: Option<&'a Extra>,
     pub wall_clock: Option<&'a WallClock>,
     pub trace_out: Option<&'a Path>,
+    /// `--trace-ext-out`: write only the `.ext` sidecar, without the large FRM1 trace file.
+    pub trace_ext_out: Option<&'a Path>,
+    /// `--stop-on-diff`: stop at the first step whose unmasked car/wheel words differ from the recording.
+    pub stop_on_diff: bool,
+    /// `--telemetry-out`: our UDP telemetry packet after each driving step (`live/telemetry.rs`).
+    pub telemetry_out: Option<&'a Path>,
     /// `--steer-breakdown`: what the steering torque is made of, per step (`steer.rs`).
     pub steer_breakdown: Option<&'a Path>,
     /// `--ffb-settings`: the player's settings for the trace's magnitude.
@@ -135,9 +136,9 @@ pub fn representable(mut words: [u32; 8]) -> [u32; 8] {
     words
 }
 
-/// `--trace-out`'s two files.
+/// `--trace-out`'s two files (`frames` is `None` for `--trace-ext-out`, which writes only the `.ext` sidecar).
 pub struct Trace {
-    frames: BufWriter<File>,
+    frames: Option<BufWriter<File>>,
     ext: BufWriter<File>,
 }
 
@@ -146,47 +147,59 @@ impl Trace {
         let open = |p: &Path| File::create(p).map(BufWriter::new).map_err(|e| format!("{}: {e}", p.display()));
         let mut ext = path.as_os_str().to_owned();
         ext.push(".ext");
-        Ok(Self { frames: open(path)?, ext: open(Path::new(&ext))? })
+        Ok(Self { frames: Some(open(path)?), ext: open(Path::new(&ext))? })
+    }
+
+    /// `--trace-ext-out`: writes only the `.ext` file (skips the 1.4 GB FRM1 trace).
+    pub fn create_ext(path: &Path) -> Result<Self, String> {
+        let ext = File::create(path).map(BufWriter::new).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self { frames: None, ext })
+    }
+
+    pub fn needs_body(&self) -> bool {
+        self.frames.is_some()
     }
 
     /// One step: `frame`'s counters, the control fed (`None`: the recorded one), Game's state after the step, the
     /// force-feedback settings, our car and wheels in `mem`.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         frame: &Frame,
         control: Option<CarControl>,
         state: State,
         settings: &ffb::Settings,
-        mem: &Mem,
+        trace: &rbr_physics::step::read::TraceState,
+        body: Option<&[u8]>,
+        car_bytes: u32,
     ) -> Result<(), String> {
         let control = control.map_or(frame.control, |c| payload(&c, frame.control_u32s()[6]));
         let steering = f32::from_le_bytes(control[16..20].try_into().unwrap());
-        let body = runner::frame_bytes(mem);
-        let car = mem.u32(CAR_PTR);
-        let car_bytes = (body.len() - rbr_recording::WHEELS * rbr_recording::WHEEL_BYTES) as u32;
-        let u32_at = |at: u32| mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        let sound = Sound::read_from(car, u32_at);
-        let gear = FmodBlock::read_from(car, u32_at).gear as u32;
-        let force = steering_ffb::force(mem, car);
-        let mut ext = vec![frame.post, force.to_bits(), sound.engine[0], gear];
-        ext.extend(sound.tyres.map(|t| t[8]));
-        ext.push(mem.max_ff_torque(car).to_bits());
+        let mut ext = vec![frame.post, trace.force.to_bits(), trace.sound_engine0, trace.gear];
+        ext.extend(trace.tyre_slips);
+        ext.push(trace.max_torque.to_bits());
         let sent = |force: f32| ffb::dead_zone(ffb::magnitude(force, settings), steering, settings) as u32;
-        let word = |at: usize| u32::from_le_bytes(frame.car[at..at + 4].try_into().unwrap());
-        let recorded =
-            sent(rbr_physics::ngp::ffb::curve(f32::from_bits(word(0xaec)), word(0x1ec) != 0, mem.max_ff_torque(car)));
-        ext.extend([state.value(), sent(force), recorded]);
-        let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
-        let frame_bytes: Vec<u8> = header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body).collect();
+        let recorded = sent(rbr_physics::car_body::ffb_curve::curve(
+            trace.recorded_torque,
+            trace.recorded_muted,
+            trace.max_torque,
+        ));
+        ext.extend([state.value(), sent(trace.force), recorded]);
+        if let (Some(frames), Some(body)) = (&mut self.frames, body) {
+            let header = [MAGIC, frame.pre, frame.post, frame.substeps, car_bytes];
+            let frame_bytes: Vec<u8> =
+                header.iter().flat_map(|w| w.to_le_bytes()).chain(control).chain(body.iter().copied()).collect();
+            frames.write_all(&frame_bytes).map_err(|e| format!("--trace-out: {e}"))?;
+        }
         let ext: Vec<u8> = ext.iter().flat_map(|w| w.to_le_bytes()).collect();
-        self.frames
-            .write_all(&frame_bytes)
-            .and_then(|()| self.ext.write_all(&ext))
-            .map_err(|e| format!("--trace-out: {e}"))
+        self.ext.write_all(&ext).map_err(|e| format!("--trace-out: {e}"))
     }
 
     pub fn finish(mut self) -> Result<(), String> {
-        self.frames.flush().and_then(|()| self.ext.flush()).map_err(|e| format!("--trace-out: {e}"))
+        if let Some(frames) = &mut self.frames {
+            frames.flush().map_err(|e| format!("--trace-out: {e}"))?;
+        }
+        self.ext.flush().map_err(|e| format!("--trace-out: {e}"))
     }
 }
 

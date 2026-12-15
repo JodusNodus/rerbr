@@ -51,9 +51,15 @@ const DUMMY_GROUP: u32 = 0xB0;
 /// group per file group, each its dummy pool and one dummy per post (linked to the previous one, `m_group` its
 /// group); then every dummy is filed in its grid cell (`CDummyObject::Relink`). The renderer's calls
 /// (`CFenceRenderer::LoadTextures`, `UpdateLights`) are not the physics'.
-pub fn load_fence(mem: &mut Mem, host: &mut impl AllocHost, file: &fnc::FncFile) {
+pub fn load_fence(
+    mem: &mut Mem,
+    host: &mut impl AllocHost,
+    file: &fnc::FncFile,
+) -> Vec<crate::entities::layout::BootEntity> {
+    use crate::entities::layout::{BootEntity, HeldDummy, HeldWorld, World};
+    let mut entities = Vec::new();
     if physics::cell_grid(mem) == 0 || file.groups.is_empty() {
-        return;
+        return entities;
     }
     let pool = FENCE_HANDLER + FENCE_GROUPS;
     let groups = new_pool(mem, host, pool, file.groups.len() as u32, GROUP_SIZE, construct_group);
@@ -80,6 +86,15 @@ pub fn load_fence(mem: &mut Mem, host: &mut impl AllocHost, file: &fnc::FncFile)
             store_f32s(mem, dummy + DUMMY_HALF, &post.half_extent);
             mem.set_u32(dummy + DUMMY_COLOR, post.color);
             mem.set_u32(dummy + DUMMY_GROUP, group);
+            let next = if j + 1 < g.posts.len() { dummy + DUMMY_SIZE } else { 0 };
+            let held = HeldDummy {
+                span: 0,
+                post: 0,
+                center: post.center.map(f32::to_bits),
+                half: post.half_extent.map(f32::to_bits),
+                group,
+            };
+            entities.push(BootEntity::world(dummy, World::Dummy, 1, next, HeldWorld::Dummy(held)));
         }
     }
     for (i, g) in file.groups.iter().enumerate() {
@@ -88,6 +103,7 @@ pub fn load_fence(mem: &mut Mem, host: &mut impl AllocHost, file: &fnc::FncFile)
             relink_dummy(mem, host, dummies + DUMMY_SIZE * j);
         }
     }
+    entities
 }
 
 /// `E90GroupPool::Init(n, 0)` (0x603350) and `E90DummyPool::Init(n, 0)` (0x603760) on the empty pool at `pool`: its

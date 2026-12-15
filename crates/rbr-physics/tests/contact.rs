@@ -5,14 +5,13 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout;
 use rbr_physics::physics_core::layout::contact_walk::SolidHost;
 
-/// Records the damper calls in order: (what, solid, the slot's target or the float's bits), and answers slot 0x80
-/// with `.1`.
+/// Records the damper calls in order: (what, solid, the float's bits), and answers slot 0x80 with `.1`.
 #[derive(Default)]
 struct Damper(Vec<(&'static str, u32, Option<u32>)>, u32);
 
 impl SolidHost for Damper {
-    fn takes_part(&mut self, target: u32, solid: u32) -> u32 {
-        self.0.push(("80", solid, Some(target)));
+    fn takes_part(&mut self, solid: u32) -> u32 {
+        self.0.push(("80", solid, None));
         self.1
     }
 
@@ -24,10 +23,6 @@ impl SolidHost for Damper {
         self.0.push(("ex", solid, Some(f.to_bits())));
     }
 }
-
-/// Every solid's slot 0x80 is at this address, through the vtable at `VTABLE`.
-const VTABLE: u32 = 0x6000;
-const SLOT_80: u32 = 0x7000;
 
 /// The physics at 0x0f00 with the scratch at 0x1000 and the events from 0x2000 (`+0x14`), linked at +0xc. The first
 /// event's sample is 0.5 and its solids are 0x3000 (`+0xa0`, flagged) and 0x3100 (`+0x98`, not); the second's is 1.5
@@ -44,9 +39,7 @@ fn two_events() -> Mem {
     mem.set_u32(0x2100 + 0xa0, 0x3200);
     mem.set_u32(0x2100 + 0x98, 0x3300);
     mem.set_u32(0x2100 + 0xc, 0);
-    mem.set_u32(VTABLE + 0x80, SLOT_80);
     for (solid, flags) in [(0x3000, 4), (0x3100, 0), (0x3200, 4), (0x3300, 4)] {
-        mem.set_u32(solid, VTABLE);
         mem.set_u8(solid + 0x60, flags);
     }
     mem
@@ -62,12 +55,12 @@ fn work_5640_drives_flagged_answering_solids() {
     assert_eq!(
         host.0,
         [
-            ("80", 0x3000, Some(SLOT_80)),
+            ("80", 0x3000, None),
             dx(0x3000, 0.5),
-            ("80", 0x3100, Some(SLOT_80)),
-            ("80", 0x3200, Some(SLOT_80)),
+            ("80", 0x3100, None),
+            ("80", 0x3200, None),
             dx(0x3200, 1.5),
-            ("80", 0x3300, Some(SLOT_80)),
+            ("80", 0x3300, None),
             dx(0x3300, 1.5),
         ]
     );
@@ -79,10 +72,7 @@ fn work_5760_takes_only_samples_below_one() {
     let mut mem = two_events();
     let mut host = Damper(Vec::new(), 1);
     layout::advance_contact_bodies_remainder(&mut mem, &mut host, 0x0F00, 0.25);
-    assert_eq!(
-        host.0,
-        [("80", 0x3000, Some(SLOT_80)), ("ex", 0x3000, Some(0.25f32.to_bits())), ("80", 0x3100, Some(SLOT_80)),]
-    );
+    assert_eq!(host.0, [("80", 0x3000, None), ("ex", 0x3000, Some(0.25f32.to_bits())), ("80", 0x3100, None),]);
 }
 
 /// A solid that does not answer slot 0x80 is not driven, whatever its flag.

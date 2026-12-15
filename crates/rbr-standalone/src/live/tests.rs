@@ -11,8 +11,12 @@ use crate::physics::{on_big_stack, payload};
 use crate::stage::stage_data;
 use rbr_recording::pose;
 use std::io::Write;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use rbr_recording::particles::PAYLOAD_BYTES;
+
+mod launch;
 
 /// One answer without its HUD and damage records: the header, the payload and the car and wheels.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * WHEEL_BYTES;
@@ -36,6 +40,102 @@ fn quick_race(check: impl FnOnce(&Data, &StageData, boot::Race) + Send) {
         check(&data, &stage, boot::Race::quick_race(11, 5, 3, weather, ngp))
     })
     .unwrap();
+}
+
+#[test]
+fn the_boot_world_has_every_owned_word_before_and_after_setup() {
+    use rbr_physics::collision::layout::{cell_links::CellLinks, CarCollision, CellTable};
+    use rbr_physics::entities::layout::Entities;
+    use rbr_physics::mem::Mem;
+
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision, words: bool) {
+        let lifted_cells = CellTable::lift(mem);
+        lifted_cells.finish_boot(mem);
+        assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
+        let lifted_links = CellLinks::lift(mem, &lifted_cells);
+        let lifted = Entities::lift(mem, car, &lifted_links.bodies(mem));
+        assert!(entities == &lifted, "the boot entity table differs from the constructed image");
+        let owned: Vec<_> = collision.links.owned().into_iter().map(|(range, _)| range).collect();
+        let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
+        assert!(owned == lifted_owned, "every filed link is held");
+        // The held words are the only copy once the boot is done (retired): the image is read before only.
+        for (range, name) in collision.links.owned().into_iter().filter(|_| words) {
+            for k in 0..3 {
+                assert_eq!(
+                    collision.links.word(mem, range.start, k),
+                    mem.u32(range.start + 4 * k),
+                    "{name} at {:#x}, word {k}",
+                    range.start,
+                );
+            }
+        }
+    }
+
+    quick_race(|data, _, race| {
+        let season = Season::load();
+        for (map, preset) in [(11, Preset::Good), (54, Preset::Bad), (41, Preset::Bad)] {
+            let weather = weather::quick_race(&season, map, preset, Draws::default()).unwrap();
+            let name = weather.stage();
+            let race = boot::Race::quick_race(
+                map,
+                5,
+                boot::default_tyre(boot::surface(map)),
+                weather,
+                race.ngp_physics.clone(),
+            );
+            let stage = stage_data(data, &name, race.car).unwrap();
+            let state = rbr_gameplay::stage::Stage::quick_race(stage.number, stage.car).load_ready().state();
+            let image = boot::build(data, &name, state.value(), &race).unwrap();
+            check(&image.mem, image.car, &image.entities, &image.collision, true);
+            let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
+            playback.runner.with_held(|held| {
+                let typed = held.expect("boot installs the typed world");
+                check(&image.mem, image.car, &typed.entities, &typed.car.collision, false);
+            });
+        }
+    });
+}
+
+#[test]
+fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
+    quick_race(|data, stage, race| {
+        let (playback, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
+        let dir = std::env::temp_dir().join(format!("rbr-tyre-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let probe_path = dir.join("held.probe");
+        let mut probe = crate::tyre_probe::TyreProbe::create(&probe_path, Some(7)).unwrap();
+        // A step leaves the typed state held and the image stale. Under poison, a raw frame read here panics.
+        playback.step(None, 1);
+        probe.step(&playback.runner, 6, false).unwrap();
+        probe.frame(&playback.runner, 6, 1).unwrap();
+        assert!(std::fs::read(&probe_path).unwrap().is_empty());
+        probe.step(&playback.runner, 7, false).unwrap();
+        probe.frame(&playback.runner, 8, 2).unwrap();
+        probe.step(&playback.runner, 9, true).unwrap();
+        drop(probe);
+
+        let image_path = dir.join("held.image");
+        crate::tyre_probe::write_image(&playback.runner, 9, &image_path).unwrap();
+        // Under poison the retired words are not in the image: a probe of the raw image has nothing to compare.
+        if !rbr_physics::mem::POISON {
+            let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
+            let raw_probe_path = dir.join("image.probe");
+            let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
+            probe.dump(&image, 7).unwrap();
+            probe.dump(&image, 8).unwrap();
+            probe.dump(&image, 9).unwrap();
+            drop(probe);
+            let raw_image_path = dir.join("image.image");
+            crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
+            assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
+            assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
+            assert_eq!(
+                std::fs::read(image_path.with_extension("txt")).unwrap(),
+                std::fs::read(raw_image_path.with_extension("txt")).unwrap()
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    });
 }
 
 #[test]
@@ -94,7 +194,7 @@ fn a_paced_ngp_live_boot_runs_frames_of_several_steps_at_real_speed() {
             last = Some(live.answer(&payload).unwrap());
             driving += u32::from(!live.game.race_clock().counting_down());
         }
-        let sense = crate::autopilot::sense(&last.unwrap(), &live);
+        let sense = crate::autopilot::NgpSense::of(&live);
         let speed = sense.pose.speed();
         assert!(speed > 3.0, "the pilot did not drive off: {speed:.1} m/s in gear {}", sense.gear);
     });
@@ -142,7 +242,7 @@ fn ngp_ffb_sensitivity_reshapes_the_force_and_nothing_else() {
 }
 
 /// The viewer's Ignition action (its payload's aux bit, `CDrive+0x50`): an NGP engine stalled in first gear at idle
-/// stays stalled with the clutch in, and NGP's starter (`rbr_physics::ngp::starter`) restarts it while the ignition
+/// stays stalled with the clutch in, and NGP's starter (`rbr_physics::engine_driveline::starter`) restarts it while the ignition
 /// is held with the clutch in.
 #[test]
 fn an_ngp_engine_stalled_in_gear_restarts_on_the_held_ignition() {
@@ -415,7 +515,7 @@ fn the_autopilot_drives_lessons_to_their_saved_verdicts() {
             let dir = std::env::temp_dir().join(format!("rbr-school-autopilot-{}-{index}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            live.set_saves(stage.saves(&dir, Some("school")).unwrap());
+            live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("school")).unwrap());
             let neutral = payload(&QuantizedControl::default().car_control(), 0);
             let drove = crate::autopilot::drive(
                 live,
@@ -509,15 +609,8 @@ fn live_damper_words_reset_each_frame() {
             }
             stepped += 1;
             // The picture reset the words it just emitted.
-            let mem = live.playback.runner.image();
-            let car = mem.u32(CAR_PTR);
-            for k in 0..4 {
-                let wheel = mem.u32(car + rbr_recording::sound::CAR_WHEELS + 4 * k as u32);
-                assert_eq!(
-                    mem.f32(wheel + rbr_recording::sound::WHEEL_STRUT + 0x1c + 4),
-                    0.0,
-                    "wheel {k}: the damper peak was not reset"
-                );
+            for (k, peak) in rbr_physics::step::read::damper_peaks(&live.playback.runner).into_iter().enumerate() {
+                assert_eq!(peak, 0.0, "wheel {k}: the damper peak was not reset");
             }
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
             let records = records::read_records(&mut &rest[..]).unwrap();
@@ -576,7 +669,7 @@ fn live_restart_answers_each_frame_again() {
         // finish writes again, against the record as it now stands, with the clock back at its start.
         let dir = std::env::temp_dir().join(format!("rbr-restart-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        live.set_saves(stage.saves(&dir, Some("Ann")).unwrap());
+        live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("Ann")).unwrap());
         live.set_start_clock(3600.0);
         for _ in 0..10 {
             live.answer(&[0; CONTROL_BYTES]).unwrap();
@@ -635,7 +728,12 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
         let season = Season::load();
         let weather = weather::quick_race(&season, 54, Preset::Good, Draws::default()).unwrap();
         let race = boot::Race {
-            car_pack: Some(boot::CarPack { pack: selected.pack, tyre_brand: selected.tyre_brand }),
+            car_pack: Some(boot::CarPack {
+                name: crate::race::pack_name(&selected.pack),
+                pack: Some(selected.pack),
+                tyre_brand: selected.tyre_brand,
+                init_nodes: None,
+            }),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
         let mut live = Live::boot(&data, "track-54_E", &race, &stage, MarkerSettings::default(), false).unwrap();
@@ -669,19 +767,38 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
 
 #[test]
 fn ngp_control_input_emit_adds_the_direct_gears_with_the_automatic_gearbox_off() {
-    // 0x100ed540: the car's VCU scratch +0x50 decides; the gear in use is the drive state's +0x54c.
-    let (car, state) = (0x10_0000, 0x30_0000);
-    let mut mem = Mem::new();
-    mem.set_u32(CAR_PTR, car);
-    mem.set_u32(car + 0x4b0 + 8, state);
-    mem.set_u32(state + 0x54c, 2);
-    mem.set_u32(car + 0x850 + 0x50, 0);
-    // Third gear (gear word 4) held, all eight bound.
+    // The VCU enable and gear in use come from `read::poll_state` (layout readers, covered elsewhere); the poll's
+    // direct-gear rule over them is pure.
+    use rbr_physics::step::read::PollState;
+    // Third gear (gear word 4) held, all eight bound, VCU off, in second.
     let input = Input { gears_held: 1 << 4, gears_bound: 0xff, ..Input::default() };
-    let raw = poll(&input, &mem, None);
+    let state = PollState { car_missing: false, vcu_enabled: 0, gear_in_use: 2 };
+    let raw = poll(&input, &state);
     assert_eq!((raw.flags, raw.gear), (0x04, 5));
-    mem.set_u32(car + 0x850 + 0x50, 1);
-    assert_eq!(poll(&input, &mem, None).flags, 0);
+    let state = PollState { car_missing: false, vcu_enabled: 1, gear_in_use: 2 };
+    assert_eq!(poll(&input, &state).flags, 0);
+}
+
+/// A writer that counts the step records written to it and keeps the newest input seq they carry.
+struct StepCounter<'a> {
+    out: &'a mut Vec<u8>,
+    progress: Arc<(AtomicU32, AtomicU32)>,
+}
+
+impl Write for StepCounter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        use rbr_recording::realtime::{Step, STEP_BYTES, STP1};
+        if bytes.len() >= 4 + STEP_BYTES && bytes[..4] == STP1 {
+            let step = Step::from_body(bytes[4..4 + STEP_BYTES].try_into().unwrap());
+            self.progress.1.store(step.seq, Ordering::Relaxed);
+            self.progress.0.fetch_add(1, Ordering::Relaxed);
+        }
+        self.out.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 /// `--live`: an NGP boot on the process's clock runs a frame per 1/720 s step with the newest input, sends a step
@@ -693,6 +810,9 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let boot = || Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let live = boot();
         let (reader, mut writer) = std::io::pipe().unwrap();
+        // What the loop has answered with so far: its step records, and the newest input's seq they carry.
+        let progress = Arc::new((AtomicU32::new(0), AtomicU32::new(0)));
+        let seen = Arc::clone(&progress);
         // The first input, the start, then the steering swept for 0.6 s with a gear up and the throttle on.
         let feeder = std::thread::spawn(move || {
             let send = |w: &mut std::io::PipeWriter, tag, seq, input: Input| {
@@ -710,11 +830,19 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
                 send(&mut writer, INPUT, seq, input);
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
+            // Close the pipe once the loop has stepped on seq 60 and a few frames besides, however loaded the machine.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while (seen.1.load(Ordering::Relaxed) < 60 || seen.0.load(Ordering::Relaxed) < 25)
+                && std::time::Instant::now() < deadline
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         });
         let log = std::env::temp_dir().join(format!("rbr-realtime-frames-{}.bin", std::process::id()));
         let file = Box::new(std::fs::File::create(&log).unwrap());
         let mut out = Vec::new();
-        let live = serve_realtime(live, reader, &mut out, None, Some(file)).unwrap();
+        let sink = StepCounter { out: &mut out, progress: Arc::clone(&progress) };
+        let (live, long) = serve_realtime(live, reader, sink, None, Some(file)).unwrap();
         feeder.join().unwrap();
         // The first answer, then step records and answers.
         let (mut rest, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);
@@ -731,15 +859,18 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
             rest = &rest[4 + 32 * poses..];
             answers += 1;
         }
-        // 432 frames in 0.6 s, fewer on a loaded machine (a frame that wakes late takes the steps it missed).
-        assert!(steps.len() > 100, "{} step records in 0.6 s", steps.len());
+        // 432 frames in 0.6 s, fewer on a loaded machine: a frame that wakes late takes the steps it missed, and
+        // only such a frame takes more than one.
+        assert!(steps.len() > 20, "{} step records in 0.6 s", steps.len());
         assert!(steps.windows(2).all(|w| w[1].step > w[0].step));
-        let one = steps.windows(2).filter(|w| w[1].step == w[0].step + 1).count();
-        assert!(one * 4 >= steps.len() * 3, "{one} of {} frames one step", steps.len());
+        let many = steps.windows(2).filter(|w| w[1].step > w[0].step + 1).count() as u64;
+        assert!(many <= long, "{many} frames of more than one step, {long} woke late");
         assert_eq!(steps.last().unwrap().seq, 60);
-        // An answer per 7 ms of game time, about one per five steps, and they count every step.
+        // An answer per 7 ms of game time, about one per five steps, and they count every step. A frame answers
+        // once however late it woke, so the answers fall short of that where many frames woke late.
         let ran = live.next_step() - live.start;
-        assert!(answers * 6 >= ran && answers * 5 <= ran + 12, "{answers} answers of {ran} steps");
+        assert!(answers * 5 <= ran + 12, "{answers} answers of {ran} steps");
+        assert!(answers * 6 >= ran || long * 20 > steps.len() as u64, "{answers} answers of {ran} steps");
         assert!(answered <= ran && ran - answered < 6, "the answers count {answered} of {ran} steps");
         let mut answers = Vec::new();
         let line = serve_frames(boot(), &std::fs::read(&log).unwrap()[..], &mut answers, None).unwrap().1;
@@ -764,7 +895,7 @@ fn a_call_for_help_while_moving_asks_to_stop_and_the_drive_goes_on() {
             last = Some(live.answer(&payload).unwrap());
             driving += u32::from(!live.game.race_clock().counting_down());
         }
-        let speed = crate::autopilot::sense(last.as_ref().unwrap(), &live).pose.speed();
+        let speed = crate::autopilot::NgpSense::of(&live).pose.speed();
         assert!(speed > 1.5 && live.menu().help, "{speed:.1} m/s, the call for help offered: {}", live.menu().help);
         let problem = |answer: &[u8]| {
             let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
@@ -797,8 +928,7 @@ fn the_fall_rescue_s_assist_puts_a_moving_car_back() {
             last = Some(live.answer(&payload).unwrap());
             driving += u32::from(!live.game.race_clock().counting_down());
         }
-        let speed =
-            |last: &Option<Vec<u8>>, live: &Live| crate::autopilot::sense(last.as_ref().unwrap(), live).pose.speed();
+        let speed = |_last: &Option<Vec<u8>>, live: &Live| crate::autopilot::NgpSense::of(live).pose.speed();
         let before = speed(&last, &live);
         assert!(before > 10.0 && live.menu().help, "{before:.1} m/s");
         live.playback.assist();
@@ -927,7 +1057,7 @@ fn the_engine_model_reads_the_car_s_engine_and_its_torque_drives() {
         let seen = Seen::default();
         let mut live = boot();
         let governor = Governor { idle: params.idle_speed, top: 0.6 * params.rev_limit, seen: seen.clone() };
-        rbr_step::ngp::set_engine_model(Some(Box::new(governor)));
+        live.playback.runner.models.set_engine(Some(Box::new(governor)));
         let throttle = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let mut answers = Vec::new();
         for k in 0..n {
@@ -941,7 +1071,7 @@ fn the_engine_model_reads_the_car_s_engine_and_its_torque_drives() {
             let want = rbr_physics::engine_driveline::drive_step::ratio_input(f64::from(torque));
             assert_eq!(taken.to_bits(), want.to_bits(), "step {k}: the drive took {taken} for {torque} N·m");
         }
-        rbr_step::ngp::set_engine_model(None);
+        live.playback.runner.models.set_engine(None);
         let seen = seen.lock().unwrap();
         let temperatures: std::collections::BTreeSet<u32> =
             seen.iter().map(|(i, _)| i.engine_temperature.to_bits()).collect();
@@ -1017,10 +1147,10 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
                 let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
                 let records = records::read_records(&mut &rest[..]).unwrap();
                 let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
-                let mem = live.playback.runner.image();
-                let state = Sound::read_from(mem.u32(CAR_PTR), |at| {
-                    mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                });
+                let state = rbr_physics::step::read::sound_record(
+                    &live.playback.runner,
+                    ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
+                );
                 check(Sound::from_bytes(snd).unwrap(), state);
             }
         };
@@ -1035,16 +1165,16 @@ fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
         let governor = Governor { idle: params.idle_speed, top: 0.6 * params.rev_limit, seen: Seen::default() };
         let model = rbr_engine::Model::telemetry(&Turbo(Governor { seen: Seen::default(), ..governor }));
         let mut live = boot();
-        rbr_step::ngp::set_engine_model(Some(Box::new(Turbo(governor))));
+        live.playback.runner.models.set_engine(Some(Box::new(Turbo(governor))));
         drive(&mut live, &|sent, mut state| {
             super::picture::model_turbo(&mut state, &model);
             assert_eq!(sent.engine, state.engine);
         });
-        rbr_step::ngp::set_engine_model(None);
+        live.playback.runner.models.set_engine(None);
     });
 }
 
-/// ReRBR experimental physics (`--physics experimental`, its realistic engine model) on the boot's car: it idles
+/// ReRBR experimental physics' engine (`--physics experimental-engine`, its realistic engine model) on the boot's car: it idles
 /// near `IdleRPM_NGP` in neutral, revs to the limiter on full throttle in neutral, and launches the car in first.
 #[test]
 fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
@@ -1053,7 +1183,7 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
         let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
         let params = crate::physics::engine_params(&boot().playback, car.clone());
         let mut live = boot();
-        live.set_physics(crate::profile::Profile::EXPERIMENTAL, car).unwrap();
+        live.set_physics(crate::profile::Profile::EXPERIMENTAL_ENGINE, car).unwrap();
         let speeds: Vec<f32> = idle_then_revs(&mut live, 3500).iter().map(|a| engine_speed(a)).collect();
         let idle = speeds[1999];
         let top = speeds[2000..].iter().copied().fold(0.0, f32::max);
@@ -1101,10 +1231,13 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
 #[test]
 fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
     /// `(profile, version, hash of the drive's answers)`.
-    const PINNED: [(&str, &str, u64); 3] = [
-        ("experimental", "0.1.0", 0x64887567b6efa9cd),
-        ("experimental-brush", "0.1.0", 0xf4da3255830e2b70),
-        ("ngp-brush", "0.1.0", 0x522bc1d0caf1df7d),
+    const PINNED: [(&str, &str, u64); 6] = [
+        ("experimental", "0.3.1", 0x90d0640ecc5eccce),
+        ("experimental-engine", "0.2.0", 0x1d0b286593f15ff5),
+        ("ngp-brush", "0.1.1", 0x48050103100dc2fa),
+        ("ngp-path", "0.2.0", 0xf942aefa6cff7a5f),
+        ("experimental-path-full", "0.1.1", 0xf09b701199a6118b),
+        ("ngp-path-full", "0.1.0", 0x57ec43255e1448d9),
     ];
     fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
         bytes.iter().fold(hash, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
@@ -1147,7 +1280,8 @@ fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
         // Each drive has a thread of its own: the models and caches live in thread-locals that carry a drive's end into
         // the next one's start.
         let drive = |profile| on_big_stack(|| drive_on_this_thread(profile)).unwrap();
-        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp()) {
+        // `physical` steps no NGP car to pin: its drive is the stage closeness test's (`--ct-tests stage`).
+        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp() && !p.is_physical()) {
             let hash = drive(profile);
             assert_eq!(hash, drive(profile), "{}: the drive is not deterministic", profile.name);
             let version = rbr_recording::physics::PhysicsId::current(profile.name).unwrap().version;
@@ -1216,4 +1350,710 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
         socket.recv(&mut bytes).unwrap();
         assert_eq!(u32_at(&bytes, 0), 1, "the step count after a restart");
     });
+}
+
+/// Contract item 1: the typed pose reads equal the frame-bytes parse at every frame of a booted drive (the
+/// autopilot's own Sense reads them now). Bit for bit, in the bits.
+#[test]
+fn typed_pose_reads_match_the_frame_bytes_parse_at_every_frame() {
+    quick_race(|data, stage, race| {
+        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
+        let neutral = payload(&QuantizedControl::default().car_control(), 0);
+        let mut last = None;
+        let mut frames = 0;
+        for _ in 0..1500 {
+            let control = pilot.payload(&live, last.as_deref()).unwrap_or(neutral);
+            let answer = live.answer(&control).unwrap();
+            assert!(!live.stopped(), "the drive stopped");
+            let runner = live.runner();
+            let body = &answer[HEADER_BYTES + CONTROL_BYTES..FRAME_BYTES];
+            let parsed = pose::car_pose(&body[..CAR_BYTES]).unwrap();
+            let typed = rbr_physics::step::read::car_pose(runner);
+            let bits = |p: &rbr_recording::pose::CarPose| {
+                p.position.iter().chain(&p.orientation).chain(&p.velocity).map(|v| v.to_bits()).collect::<Vec<_>>()
+            };
+            assert_eq!(bits(&typed), bits(&parsed), "car pose at frame {frames}");
+            let parsed_wheels: Vec<_> =
+                (0..WHEELS).map(|w| pose::wheel_pose(&body[CAR_BYTES + w * WHEEL_BYTES..]).unwrap()).collect();
+            let typed_wheels = rbr_physics::step::read::wheel_poses(runner);
+            for k in 0..WHEELS {
+                let (a, b) = (&typed_wheels[k], &parsed_wheels[k]);
+                assert_eq!(
+                    a.anchor.map(f32::to_bits),
+                    b.anchor.map(f32::to_bits),
+                    "wheel {k} anchor at frame {frames}"
+                );
+                assert_eq!(
+                    a.orientation.map(f32::to_bits),
+                    b.orientation.map(f32::to_bits),
+                    "wheel {k} orientation at frame {frames}"
+                );
+                assert_eq!(a.axle.map(f32::to_bits), b.axle.map(f32::to_bits), "wheel {k} axle at frame {frames}");
+                assert_eq!(a.roll.to_bits(), b.roll.to_bits(), "wheel {k} roll at frame {frames}");
+                assert_eq!(a.strut_travel.to_bits(), b.strut_travel.to_bits(), "wheel {k} travel at frame {frames}");
+            }
+            frames += 1;
+            last = Some(answer);
+        }
+        assert_eq!(frames, 1500);
+    });
+}
+
+/// The SND1/FMB1 records and the particle payloads answer from the held state (the drive, engine and tyres
+/// are no longer lowered): at every frame they equal what they read after an explicit lower of the
+/// not-yet-retired subsystems, taken here after `runner.image()`.
+#[test]
+fn presentation_records_match_the_lowered_image_at_every_frame() {
+    quick_race(|data, stage, race| {
+        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
+        let neutral = payload(&QuantizedControl::default().car_control(), 0);
+        let dampers = ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]);
+        let (mut exhaust_frames, mut noise_frames) = (0, 0);
+        let mut last = None;
+        for frame in 0..800 {
+            let control = pilot.payload(&live, last.as_deref()).unwrap_or(neutral);
+            let answer = live.answer(&control).unwrap();
+            assert!(!live.stopped(), "the drive stopped at frame {frame}");
+            let runner = live.runner();
+            let sound = rbr_physics::step::read::sound_record(runner, dampers);
+            let fmod = rbr_physics::step::read::fmod_block(runner);
+            let parts = rbr_physics::step::read::particle_state(runner);
+            exhaust_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::EXHAUST));
+            noise_frames += usize::from(parts.iter().any(|(kind, _)| *kind == rbr_recording::particles::ENGINE_NOISE));
+            runner.image();
+            assert_eq!(sound, rbr_physics::step::read::sound_record(runner, dampers), "sound at frame {frame}");
+            assert_eq!(fmod, rbr_physics::step::read::fmod_block(runner), "fmod at frame {frame}");
+            assert_eq!(parts, rbr_physics::step::read::particle_state(runner), "particles at frame {frame}");
+            last = Some(answer);
+        }
+        assert!(exhaust_frames > 0 && noise_frames > 0, "exhaust {exhaust_frames}, noise {noise_frames}");
+    });
+}
+
+/// Contract item 2: the ground query hits where the wheel probe's centre ray hit, over a booted drive's wheel
+/// probes. The probe's centre block (wheel `+0xc20`, its record at `+0x10`) is compared where it holds a hit;
+/// the centre ray's start and end are its held copies (`+0xdb0`/`+0xdc0`). On this drive the query agrees at
+/// every probe hit (point, tags and blend).
+#[test]
+fn the_ground_query_hits_where_the_wheel_probe_hit() {
+    use rerbr_car_contract::WorldQuery;
+    quick_race(|data, stage, race| {
+        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
+        let neutral = payload(&QuantizedControl::default().car_control(), 0);
+        let mut last = None;
+        let (mut probe_hits, mut agreed, mut disagreed) = (0usize, 0usize, 0usize);
+        for _ in 0..800 {
+            let control = pilot.payload(&live, last.as_deref()).unwrap_or(neutral);
+            let answer = live.answer(&control).unwrap();
+            assert!(!live.stopped(), "the drive stopped");
+            let runner = live.runner();
+            let mem = runner.image();
+            let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
+            let world = rbr_physics::step::read::StageWorld::new(runner);
+            for k in 0..4u32 {
+                // The wheel slots are the entities' words (retired): the held table where held.
+                let wheel = runner
+                    .with_held(|held| {
+                        held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
+                    })
+                    .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+                // The centre block is a typed wheel word (a step no longer lowers it).
+                let block = runner.with_held(|held| {
+                    use rbr_physics::wheel::layout::slot;
+                    held.and_then(|t| t.car.wheels.read(wheel, slot::ray_centre))
+                });
+                let Some(block) = block.filter(|block| wheel != 0 && block[0] != 0) else { continue };
+                probe_hits += 1;
+                // The probe's ray copies are typed wheel words (a step no longer lowers them).
+                let copies = runner.with_held(|held| {
+                    use rbr_physics::wheel::layout::slot;
+                    held.and_then(|t| {
+                        Some((
+                            t.car.wheels.read(wheel, slot::centre_ray_start)?,
+                            t.car.wheels.read(wheel, slot::centre_ray_end)?,
+                        ))
+                    })
+                });
+                let Some((from_v, to_v)) = copies else { continue };
+                let from = [from_v.x, from_v.y, from_v.z];
+                let to = [to_v.x, to_v.y, to_v.z];
+                let delta = std::array::from_fn(|i| to[i] - from[i]);
+                let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if len.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                    continue;
+                }
+                let dir = delta.map(|v| v / len);
+                let hit = world.ground(from, dir, len);
+                let point = [4, 5, 6].map(|i| f32::from_bits(block[i]));
+                let tags = [block[14], block[15]];
+                let weight = f32::from_bits(block[13]);
+                let remapped = [tags[0], if tags[1] == 254 { tags[0] } else { tags[1] }];
+                let same = hit.is_some_and(|h| {
+                    h.point.iter().zip(point).all(|(a, b)| (a - b).abs() < 1e-3)
+                        && h.surface_tags == remapped
+                        && (h.surface_blend - weight).abs() < 1e-6
+                });
+                if same {
+                    agreed += 1;
+                } else {
+                    disagreed += 1;
+                }
+            }
+            last = Some(answer);
+        }
+        eprintln!(
+            "ground vs probe centre hits: {agree} agreed, {disagree} disagreed of {hits} probe hits",
+            agree = agreed,
+            disagree = disagreed,
+            hits = probe_hits
+        );
+        assert!(probe_hits > 1000, "too few probe hits: {probe_hits}");
+        assert_eq!(agreed, probe_hits, "{disagreed} of {probe_hits} probe hits differ from the ground query");
+    });
+}
+
+/// One ground ray (`from`, unit `dir`, `len`) for the queries below.
+type GroundRay = ([f32; 3], [f32; 3], f32);
+
+/// Boots `map` (untracked allocator, as `Live::boot` runs it), drives the start straight on a fixed schedule and
+/// collects the wheel probes' centre rays and a column of rays around the car (down at offsets, sideways, up, far
+/// and short), so the queries below run over hits and misses on a real stage. The boot and drive are the same
+/// schedule the NGP-car test below steps, so the rays are fixed for a stage.
+fn ground_drive(
+    data: &Data,
+    ngp: &std::path::Path,
+    map: u32,
+    preset: Preset,
+) -> (rbr_physics::step::runner::Playback, Vec<GroundRay>) {
+    let season = Season::load();
+    let weather = weather::quick_race(&season, map, preset, Draws::default()).unwrap();
+    let name = weather.stage();
+    let race = boot::Race::quick_race(map, 5, boot::default_tyre(boot::surface(map)), weather, ngp.to_path_buf());
+    let stage = stage_data(data, &name, race.car).unwrap();
+    let (playback, _) = crate::physics::boot_playback(data, &stage, &name, &race, false).unwrap();
+    let mut rays = Vec::new();
+    for step in 0..1600u32 {
+        let q = QuantizedControl {
+            throttle: 255,
+            handbrake: if step < 100 { 255 } else { 0 },
+            ..QuantizedControl::default()
+        };
+        let mut control = q.car_control();
+        if step == 100 {
+            // Select first gear, as the NGP-car test does.
+            control.flags = 0x04;
+            control.gear = Some(1);
+        }
+        let bytes = payload(&control, 0);
+        playback.step(Some(&bytes), 1);
+        if step < 200 || step % 10 != 0 {
+            continue;
+        }
+        let mem = playback.runner.image();
+        let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
+        // The car's position and wheel slots are the entities' words (retired): the held table where held.
+        let pos = rbr_physics::step::read::car_pose(&playback.runner).position;
+        for k in 0..4u32 {
+            let wheel = playback
+                .runner
+                .with_held(|held| {
+                    held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
+                })
+                .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+            // The centre ray block is a typed wheel word (a step no longer lowers it): its hit word gates the ray.
+            let centre_hit = playback.runner.with_held(|held| {
+                use rbr_physics::wheel::layout::slot;
+                held.and_then(|t| t.car.wheels.read(wheel, slot::ray_centre)).map(|block| block[0])
+            });
+            if wheel == 0 || centre_hit.unwrap_or(0) == 0 {
+                continue;
+            }
+            // The probe's ray copies are typed wheel words (a step no longer lowers them).
+            let copies = playback.runner.with_held(|held| {
+                use rbr_physics::wheel::layout::slot;
+                held.and_then(|t| {
+                    Some((
+                        t.car.wheels.read(wheel, slot::centre_ray_start)?,
+                        t.car.wheels.read(wheel, slot::centre_ray_end)?,
+                    ))
+                })
+            });
+            let (from_v, to_v) = match copies {
+                Some((from, to)) => (from, to),
+                None => continue,
+            };
+            let from = [from_v.x, from_v.y, from_v.z];
+            let to = [to_v.x, to_v.y, to_v.z];
+            let delta = std::array::from_fn(|i| to[i] - from[i]);
+            let len = delta.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if len > 0.0 && delta.iter().all(|v| v.is_finite()) {
+                rays.push((from, delta.map(|v| v / len), len));
+            }
+        }
+        let at = |o: [f32; 3]| std::array::from_fn(|i| pos[i] + o[i]);
+        for off in
+            [[0.0, 0.0, 3.0], [5.0, 0.0, 3.0], [-5.0, 0.0, 3.0], [0.0, 5.0, 3.0], [0.0, -5.0, 3.0], [5.0, 5.0, 3.0]]
+        {
+            rays.push((at(off), [0.0, 0.0, -1.0], 8.0));
+        }
+        rays.push((at([0.0, 0.0, 1.0]), [1.0, 0.0, 0.0], 20.0));
+        rays.push((at([0.0, 0.0, 1.0]), [0.0, -1.0, 0.0], 20.0));
+        rays.push((at([0.0, 0.0, 0.0]), [0.0, 0.0, 1.0], 5.0));
+        rays.push((at([0.0, 0.0, 50.0]), [0.0, 0.0, -1.0], 2.0));
+        rays.push((at([0.0, 0.0, 100.0]), [0.0, 0.0, -1.0], 500.0));
+        rays.push((at([0.0, 0.0, 3.0]), [0.0, 0.0, -1.0], 0.001));
+    }
+    (playback, rays)
+}
+
+/// FNV-1a over the bits of one ground result and the surface reads below.
+fn ground_hash(
+    world: &rbr_physics::step::read::StageWorld,
+    rays: &[GroundRay],
+    dump: Option<&std::path::Path>,
+) -> (u64, usize, usize, Vec<String>) {
+    use rerbr_car_contract::WorldQuery;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
+    let (mut hits, mut misses) = (0usize, 0usize);
+    let mut lines = Vec::new();
+    for (from, dir, len) in rays {
+        match world.ground(*from, *dir, *len) {
+            Some(hit) => {
+                hits += 1;
+                mix(1);
+                for v in hit
+                    .point
+                    .iter()
+                    .chain(hit.normal.iter())
+                    .chain([hit.surface_blend, hit.wetness, hit.soil_depth].iter())
+                {
+                    mix(u64::from(v.to_bits()));
+                }
+                for t in hit.surface_tags {
+                    mix(u64::from(t));
+                }
+                lines.push(format!(
+                    "hit p={:08x?} n={:08x?} tags={:?} blend={:08x} wet={:08x} soil={:08x}",
+                    hit.point.map(f32::to_bits),
+                    hit.normal.map(f32::to_bits),
+                    hit.surface_tags,
+                    hit.surface_blend.to_bits(),
+                    hit.wetness.to_bits(),
+                    hit.soil_depth.to_bits()
+                ));
+            }
+            None => {
+                misses += 1;
+                mix(0);
+                lines.push("miss".to_string());
+            }
+        }
+    }
+    for tag in (0..256u32).chain([256, 300, 1000]) {
+        let s = world.surface(tag);
+        mix(u64::from(tag));
+        mix(u64::from(s.class));
+        mix(u64::from(s.friction_static.to_bits()));
+        mix(u64::from(s.friction_kinetic.to_bits()));
+        mix(u64::from(s.wetness.to_bits()));
+        lines.push(format!(
+            "surface {tag} class={} static={:08x} kinetic={:08x} wet={:08x}",
+            s.class,
+            s.friction_static.to_bits(),
+            s.friction_kinetic.to_bits(),
+            s.wetness.to_bits()
+        ));
+    }
+    if let Some(path) = dump {
+        std::fs::write(path, lines.join("\n")).unwrap();
+    }
+    (h, hits, misses, lines)
+}
+
+/// The stage queries behind `WorldQuery` (`StageWorld::ground`/`surface`), bit-identical on a tarmac stage
+/// (track-11) and a gravel stage (track-54): the FNV hashes of every result's bits over the rays `ground_drive`
+/// collects (wheel probes and a column around the car: hits off the road and over the stage's meshes, upward and
+/// short misses) and of the surface read of every tag. The hashes are the values the pre-optimisation
+/// implementation (a fresh image clone and a re-zeroed scratch per call) gave; the query context must not change
+/// one bit. Skipped when the data env is unset. `RBR_GROUND_DUMP=<path>` writes one line per result under it.
+#[test]
+fn ground_and_surface_queries_are_bit_identical() {
+    let (Some(install), Some(patch), Some(ngp)) = (
+        std::env::var_os("RBR_DATA").map(PathBuf::from),
+        std::env::var_os("RBR_PATCH").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    on_big_stack(move || {
+        let data = Data::new(install, Some(patch));
+        let dump = std::env::var_os("RBR_GROUND_DUMP").map(PathBuf::from);
+        for (map, preset, expected) in
+            [(11u32, Preset::Good, 0xec38_3694_e77f_7795u64), (54u32, Preset::Bad, 0xf263_cfa2_a0e9_929du64)]
+        {
+            let (playback, rays) = ground_drive(&data, &ngp, map, preset);
+            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
+            let path = dump.as_ref().map(|p| p.with_extension(format!("track-{map}.txt")));
+            let (hash, hits, misses, _) = ground_hash(&world, &rays, path.as_deref());
+            eprintln!("track-{map}: {} rays, {hits} hits, {misses} misses, hash {hash:#018x}", rays.len());
+            assert!(rays.len() > 500, "too few rays on track-{map}: {}", rays.len());
+            assert!(hits > 200 && misses > 50, "track-{map}: {hits} hits, {misses} misses");
+            assert_eq!(hash, expected, "track-{map} ground/surface results changed");
+        }
+    })
+    .unwrap();
+}
+
+/// The per-call cost of `StageWorld`'s ground and surface queries on a booted stage (tarmac track-11, gravel
+/// track-54), with the image clone's cost beside it: the same rays `ground_drive` collects, queried again and
+/// again on the resting drive. Prints µs per call and the cost per simulated second at four wheels and 720 steps
+/// a second. Ignored: a timing, run with `--ignored --nocapture`.
+#[test]
+#[ignore = "timing: boots a stage and queries it repeatedly"]
+fn ground_query_cost() {
+    let (Some(install), Some(patch), Some(ngp)) = (
+        std::env::var_os("RBR_DATA").map(PathBuf::from),
+        std::env::var_os("RBR_PATCH").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    on_big_stack(move || {
+        use rerbr_car_contract::WorldQuery;
+        use std::time::Instant;
+        let data = Data::new(install, Some(patch));
+        for (map, preset) in [(11u32, Preset::Good), (54u32, Preset::Bad)] {
+            let (playback, rays) = ground_drive(&data, &ngp, map, preset);
+            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
+            let mut sink = 0.0f32;
+            fn timed(map: u32, label: &str, per_pass: usize, passes: usize, mut f: impl FnMut()) {
+                f();
+                let t = Instant::now();
+                for _ in 0..passes {
+                    f();
+                }
+                let us = t.elapsed().as_secs_f64() * 1e6 / (per_pass * passes) as f64;
+                eprintln!(
+                    "track-{map} {label}: {us:.3} us/call, {:.2} ms per simulated second (4 wheels x 720 Hz)",
+                    us * 4.0 * 720.0 / 1000.0
+                );
+            }
+            timed(map, "ground", rays.len(), 20, || {
+                for (from, dir, len) in &rays {
+                    if let Some(h) = world.ground(*from, *dir, *len) {
+                        sink += h.point[0] + h.wetness;
+                    }
+                }
+            });
+            timed(map, "surface", 256, 20, || {
+                for tag in 0..256u32 {
+                    sink += world.surface(tag).friction_static;
+                }
+            });
+            timed(map, "image clone", 1, 100_000, || {
+                std::hint::black_box(playback.runner.unheld_image().clone());
+            });
+            timed(map, "world context", 1, 100_000, || {
+                std::hint::black_box(rbr_physics::step::read::StageWorld::new(&playback.runner));
+            });
+            // The scratch `ground_hit` maps zeroed on every call (`GROUND_SCRATCH` in `collision::layout::typed`).
+            let mut scratch = playback.runner.unheld_image().clone();
+            let zeros = vec![0u8; 0x1_0000];
+            timed(map, "scratch zero", 1, 20_000, || {
+                scratch.map(0x7f80_0000, &zeros);
+                std::hint::black_box(&scratch);
+            });
+            eprintln!("track-{map}: {} rays, sink {sink}", rays.len());
+        }
+    })
+    .unwrap();
+}
+
+/// Contract item 4: NGP's car behind `CarPhysics` steps bit-identically to the direct `Playback` path (identical
+/// frame bytes every step), refuses a foreign `dt` and an unimplemented `place`.
+#[test]
+fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
+    use rerbr_car_contract::{CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+    /// A world that answers nothing: NGP's car ignores its world, which is the point.
+    struct NoWorld;
+    impl WorldQuery for NoWorld {
+        fn ground(&self, _from: [f32; 3], _dir: [f32; 3], _len: f32) -> Option<GroundHit> {
+            None
+        }
+        fn surface(&self, _tag: u32) -> SurfaceRead {
+            SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 }
+        }
+    }
+    quick_race(|data, stage, race| {
+        let control_at = |step: u32| {
+            let q = match step {
+                0..100 => QuantizedControl { throttle: 255, handbrake: 255, ..QuantizedControl::default() },
+                100..900 => QuantizedControl { throttle: 255, ..QuantizedControl::default() },
+                900 => QuantizedControl { flags: 0x01, throttle: 255, ..QuantizedControl::default() },
+                901..1300 => QuantizedControl { throttle: 255, ..QuantizedControl::default() },
+                1300..1500 => QuantizedControl { throttle: 255, steering: 80, ..QuantizedControl::default() },
+                _ => QuantizedControl { brake: 255, ..QuantizedControl::default() },
+            };
+            let mut control = q.car_control();
+            if step == 100 {
+                // Select first gear: a raw payload alone leaves the box in neutral.
+                control.flags = 0x04;
+                control.gear = Some(1);
+            }
+            control
+        };
+        let (direct, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
+        let (wrapped, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
+        let mut car = crate::physics::ngp_car::NgpCar::new(wrapped, 0);
+        let dt = car.dt();
+        let mut world = NoWorld;
+        let (mut saw_engine, mut saw_ground) = (false, false);
+        for step in 0..1700u32 {
+            let control = control_at(step);
+            let bytes = payload(&control, 0);
+            direct.step(Some(&bytes), 1);
+            car.step(dt, &control, &mut world);
+            assert_eq!(
+                rbr_physics::step::read::frame_bytes(&direct.runner),
+                rbr_physics::step::read::frame_bytes(car.runner()),
+                "frame bytes differ at step {step}"
+            );
+            saw_engine |= car.drive().engine_speed > 50.0;
+            saw_ground |= car.wheels().iter().any(|w| w.on_ground);
+        }
+        // Raw Playback from the boot is the pre-Game state (the car at rest, engine idling): the identity over
+        // 1700 full steps is the assertion, with the engine running and the wheels loaded throughout.
+        assert!(saw_engine && saw_ground, "engine {saw_engine}, wheels on ground {saw_ground}");
+        assert!(car.body().mass > 0.0, "mass: {}", car.body().mass);
+        // A foreign dt is refused, and place reports itself unimplemented.
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            car.step(dt * 2.0, &control_at(0), &mut world);
+        }));
+        let msg = refused.unwrap_err().downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("not the game's step"), "dt refusal: {msg}");
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| car.place(car.pose())));
+        let msg = refused.unwrap_err().downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("unimplemented"), "place refusal: {msg}");
+    });
+}
+
+/// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
+/// (tarmac), placed and settled at the start where the boot put NGP's car; the frame's car and wheels are its pose,
+/// the HUD its drive; it drives off under the payloads, and its wheel force centres the wheel in a steady left turn
+/// (a positive torque, steering right; the viewer negates it as it does NGP's). Prints the wheel centres against the
+/// parked NGP car's and the step's cost.
+#[test]
+fn the_physical_car_drives_live_in_place_of_ngp_s() {
+    use rerbr_car_contract::CarPhysics;
+    let (Some(_), Some(root), Some(ngp)) = (
+        Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car = "Ford_Fiesta_Rally2_ngp7";
+    if !root.join("rsfdata/cars").join(car).is_dir() {
+        eprintln!("{car} not installed; skipped");
+        return;
+    }
+    let argv =
+        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        assert_eq!(race.surface, "tarmac");
+        // The bare car's drive (a clutch dump stalls it at the end): the aids have their own test
+        // (`launch::the_players_aids_reach_the_physical_car_live`).
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
+        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let ngp_wheels = rbr_physics::step::read::wheel_poses(live.runner());
+        let hubs = rbr_physics::step::read::hub_offsets(live.runner());
+        let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let built =
+            crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, crate::physics::physical::aids(&race));
+        // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
+        // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
+        let ours = live.physical().unwrap().wheels();
+        let ours_pose = live.physical().unwrap().pose();
+        for k in 0..4 {
+            let ngp_centre = rbr_recording::pose::WheelPose { hub_offset: hubs[k], ..ngp_wheels[k] }.centre();
+            let ours_centre = ours[k].pose.centre();
+            eprintln!(
+                "wheel {k}: NGP anchor {:?} hub offset {:.4} centre {:?}; ours {:?}",
+                ngp_wheels[k].anchor, hubs[k], ngp_centre, ours_centre
+            );
+            assert!((ngp_centre[0].abs() - ours_centre[0].abs()).abs() < 0.06, "wheel {k} across");
+            for i in 1..3 {
+                assert!((ngp_centre[i] - ours_centre[i]).abs() < 0.02, "wheel {k} axis {i}");
+            }
+        }
+        eprintln!("car: NGP {:?}, ours {:?}", ngp_pose.position, ours_pose.position);
+        let off = (0..3).map(|i| (ngp_pose.position[i] - ours_pose.position[i]).powi(2)).sum::<f32>().sqrt();
+        assert!(off < 0.05, "our settled car stands {off} m from NGP's");
+        // The countdown's frame and the settled start: the frame carries our pose.
+        let car_of = |answer: &[u8]| pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+        let first = live.answer(&[0; CONTROL_BYTES]).unwrap();
+        let start = car_of(&first);
+        // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
+        // Returns the distance, the speed, the mean force and the mean lateral acceleration (speed times yaw rate)
+        // over the turn's last second. The straight throws a 100 kg prop standing on the road 20 m on (handle 40677,
+        // `notes/physical-car.md` "Props"); the turn ends after 1.95 s: held longer, it leaves the road and meets
+        // the stage's scenery (the body's contacts, "Body contacts").
+        const STEPS: usize = 5400;
+        fn drive(live: &mut Live, start: [f32; 3], yaw_rate: impl Fn(&Live) -> f32) -> (f32, f32, f32, f32) {
+            let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+            let first_gear = QuantizedControl { flags: 0x01, ..go };
+            let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
+            let (mut forces, mut lateral) = (Vec::new(), Vec::new());
+            let mut end = rbr_recording::pose::CarPose { position: start, orientation: [0.0; 4], velocity: [0.0; 3] };
+            for k in 0..STEPS {
+                let q = match k {
+                    0..700 => QuantizedControl::default(),
+                    700 => first_gear,
+                    701..4000 => go,
+                    _ => left,
+                };
+                let answer = live.answer(&payload(&q.car_control(), 0)).unwrap();
+                end = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+                let words = end.position.iter().chain(&end.orientation).chain(&end.velocity);
+                assert!(words.clone().all(|w| w.is_finite()), "step {k}: {end:?}");
+                if k >= STEPS - 720 {
+                    forces.push(live.wheel_force());
+                    lateral.push(end.speed() * yaw_rate(live));
+                }
+            }
+            let moved = (0..2).map(|i| (end.position[i] - start[i]).powi(2)).sum::<f32>().sqrt();
+            let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+            (moved, end.speed(), mean(&forces), mean(&lateral))
+        }
+        let begun = std::time::Instant::now();
+        let ours = drive(&mut live, start.position, |live| live.physical().unwrap().car.body().angular_velocity[2]);
+        let per_step = begun.elapsed().as_secs_f64() / STEPS as f64 * 1e6;
+        let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+        eprintln!(
+            "ours: moved {:.1} m, {:.1} m/s, HUD gear {} speed {:.1} engine {:.0}; left turn: force {:.3} at {:.2} m/s2; {per_step:.1} us/answer",
+            ours.0, ours.1, hud.gear, hud.speed, hud.engine_speed, ours.2, ours.3
+        );
+        assert!(ours.0 > 20.0, "the car moved {} m", ours.0);
+        assert!(hud.gear >= 2 && hud.speed > 1.0, "{hud:?}");
+        // Left (positive yaw rate) and a positive torque, steering right: the wheel is pulled back to the centre.
+        // NGP's force in left turns has the same sign (the autopilot's traces on RSF 504, `notes/physical-car.md`).
+        assert!(ours.3 > 0.0 && ours.2 > 0.0, "a left turn's force centres the wheel: {ours:?}");
+        // The straight threw the 100 kg prop, and the picture's scenery shows it moved.
+        let thrown = live.physical().unwrap().prop_poses();
+        assert!(thrown.iter().any(|p| p.handle == 40677), "the prop on the straight stands: {thrown:?}");
+        // The sound's gear whine words are ours: in gear under load the gearbox's load (the clutch's torque over
+        // NGP's cap) is over the sound's quiet level, and the dash's water is the placeholder.
+        let sound = rbr_recording::sound::Sound::from_bytes(&live.last.sound).unwrap();
+        let caps = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap();
+        let dash = rbr_recording::dash::Dash::from_bytes(&live.last.dash).unwrap();
+        let word = |i: usize| sound.drivetrain_f32(i);
+        eprintln!(
+            "whine: input {:.1} rad/s, pinion {}, drive {:.1} rad/s, ring {}, loads {:.1}/{:.1} N m (caps {}/{}); water {} boost {}",
+            word(0), sound.drivetrain[1], word(2), sound.drivetrain[3], word(6), word(7), caps.gear_load_cap,
+            caps.diff_load_cap, dash.water, dash.boost
+        );
+        assert!(word(6).min(caps.gear_load_cap) / caps.gear_load_cap > 0.001, "no gearbox load: {sound:?}");
+        assert!(word(0) > 0.0 && word(2) > 0.0 && sound.drivetrain[1] > 0 && sound.drivetrain[3] > 0);
+        assert_eq!((dash.water, sound.water), (crate::physics::physical::WATER, crate::physics::physical::WATER));
+        // A call for help while moving asks to stop first (the dash's car problem 4) and changes nothing.
+        let help = rbr_gameplay::control::CarControl {
+            flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,
+            ..rbr_gameplay::control::CarControl::default()
+        };
+        let moving = live.physical().unwrap().pose().speed();
+        live.answer(&payload(&help, 0)).unwrap();
+        let dash = rbr_recording::dash::Dash::from_bytes(&live.last.dash).unwrap();
+        assert!(moving > 1.5 && dash.problem == Some(4), "{moving} m/s: problem {:?}", dash.problem);
+        // The crash: the left turn held on off the road into the stage's scenery.
+        let left = QuantizedControl { throttle: 200, steering: -60, ..QuantizedControl::default() };
+        let mut hardest = 0.0f32;
+        for _ in 0..2880 {
+            live.answer(&payload(&left.car_control(), 0)).unwrap();
+            hardest = hardest.max(live.physical().unwrap().contacts().impulse);
+        }
+        eprintln!("crash: hardest contact {hardest:.0} N s in a step");
+        assert!(hardest > 50.0, "the turn met nothing: {hardest} N s");
+        // Braked to a stop in gear with the clutch released: the engine stalls (0 rpm) and the car stands (0 km/h).
+        let brake = QuantizedControl { brake: 255, ..QuantizedControl::default() };
+        for _ in 0..2880 {
+            live.answer(&payload(&brake.car_control(), 0)).unwrap();
+        }
+        let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+        let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
+        eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
+        // The dead engine stands at the creep of its wheels times the ratio (0.2 rad/s at the start slope's 5 mm/s),
+        // far from the idle it would hold.
+        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
+        // The call for help at rest: the outside assistance (its penalty after 1 s), the car on the drive line at its
+        // progress half a second on, upright, settled, at rest with its engine running, then free to drive after
+        // the 4 s hold.
+        let (penalties, crashed) = (live.penalties, live.physical().unwrap().pose());
+        live.answer(&payload(&help, 0)).unwrap();
+        for _ in 0..1080 {
+            live.answer(&[0; CONTROL_BYTES]).unwrap();
+        }
+        let car = live.physical().unwrap();
+        let (placed, road) = (car.pose(), car.road_point());
+        let off_line = ((placed.position[0] - road[0]).powi(2) + (placed.position[1] - road[1]).powi(2)).sqrt();
+        let up = placed.rotate([0.0, 0.0, 1.0])[2];
+        let down = car.wheels().iter().filter(|w| w.on_ground).count();
+        let rpm = car.car.drive().engine_speed * 30.0 / std::f32::consts::PI;
+        eprintln!(
+            "rescue: from {:?} to {:?}, {off_line:.2} m off the line, up {up:.3}, {down} wheels down, {:.3} m/s, {rpm:.0} rpm, penalty {} s",
+            crashed.position, placed.position, placed.speed(), live.penalties - penalties
+        );
+        assert!(live.penalties > penalties, "no penalty");
+        assert!(off_line < 0.5 && up > 0.95 && down == 4 && placed.speed() < 0.05 && rpm > 500.0, "not placed: {placed:?}");
+        for _ in 0..2160 {
+            live.answer(&[0; CONTROL_BYTES]).unwrap();
+        }
+        let away = live.physical().unwrap().pose();
+        let go = QuantizedControl { throttle: 200, ..QuantizedControl::default() };
+        live.answer(&payload(&QuantizedControl { flags: 0x01, ..go }.car_control(), 0)).unwrap();
+        for _ in 0..2160 {
+            live.answer(&payload(&go.car_control(), 0)).unwrap();
+        }
+        let gone = (0..2).map(|i| (live.physical().unwrap().pose().position[i] - away.position[i]).powi(2)).sum::<f32>();
+        eprintln!("after the rescue: drove {:.1} m", gone.sqrt());
+        assert!(gone.sqrt() > 5.0, "the rescued car drove {} m", gone.sqrt());
+        // A restart puts the car back where it settled at the boot, the props at their placements, and the first
+        // frames hold it there: no jump or drop.
+        live.restart();
+        assert!(live.physical().unwrap().prop_poses().is_empty(), "a restart leaves props moved");
+        let again = car_of(&live.answer(&[0; CONTROL_BYTES]).unwrap());
+        for _ in 0..720 {
+            live.answer(&[0; CONTROL_BYTES]).unwrap();
+        }
+        let held = live.physical().unwrap().pose();
+        let gap = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+        eprintln!("restart: {:.4} m from the start, {:.4} m moved over 1 s", gap(again.position, start.position), gap(held.position, again.position));
+        assert!(gap(again.position, start.position) < 0.002, "the restart stands {again:?} against {start:?}");
+        assert!(gap(held.position, again.position) < 0.005, "the restarted car moves to {held:?}");
+        // The pause menu's retire ends the race retired, as under NGP.
+        let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+        while live.game.race_clock().time < 2.0 {
+            live.answer(&input(0)).unwrap();
+        }
+        live.answer(&input(RETIRE)).unwrap();
+        let end = live.game.flow().end().expect("the race ended");
+        assert_eq!((end.cause, end.finished()), (rbr_gameplay::flow::EndCause::Retired, false));
+    })
+    .unwrap();
 }

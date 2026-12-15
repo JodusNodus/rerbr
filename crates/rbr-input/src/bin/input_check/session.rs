@@ -5,7 +5,7 @@
 //! else DirectInput's default; the attempt's `.acm` (FIL1) imported into our bindings
 //! (`rbr_input::bindings::Bindings::import`, the devices by the vendor and product ids of their DEV1 product GUID)
 //! and bound from them ([`Bindings::slots`]), as a live drive binds; each poll group (a POL1 of each game device, in
-//! order) through [`Poll::tic`] and NGP's gears; then [`Filter`] and [`CarControl::ngp`] per CTL1.
+//! order) through [`Poll::tic`] and NGP's gears; then [`Filter`] and [`ngp`] per CTL1.
 //!
 //! NGP's input thread polls at 1000 Hz and posts each `CSigCarControlInput`; the physics thread hands them to the
 //! input filter in order, each once (`E16Filter::NotifyB`, DLV1), and runs a burst of steps (back to back, under
@@ -22,7 +22,7 @@
 //! of the same game process; the first attempt starts them fresh.
 
 use rbr_formats::saves::action_map::ActionMap;
-use rbr_gameplay::control::{ngp_direct_gears, CarControl};
+use rbr_gameplay::control::{ngp, ngp_direct_gears};
 use rbr_gameplay::filter::{Cell, Filter, Filtered, Grid, Raw, CHANNELS};
 use rbr_gameplay::poll::{keyboard, Device, Object, Poll, DEFAULT_RANGE, KEYBOARD};
 use rbr_input::bindings::{self, Bindings};
@@ -210,6 +210,9 @@ fn pass_through() -> Grid {
 
 /// The error of an attempt with no profile to bind: nothing to compare.
 pub const NO_ACM: &str = "no .acm (FIL1) in the session";
+/// The error of an attempt whose `.acm` has no record naming the devices the game polled: the bindings the game used
+/// are not known (telem-wheel1's harness wheel appeared twice and its profile names the instance that never moved).
+pub const NO_RECORD: &str = "no .acm record names the session's devices";
 
 /// Replays one attempt's session. `process` carries the devices from the previous attempt of the same game.
 pub fn replay(recs: &[Rec], process: &mut Option<Process>) -> Result<Report, String> {
@@ -233,6 +236,10 @@ pub fn replay(recs: &[Rec], process: &mut Option<Process>) -> Result<Report, Str
         let chosen = &fitting.records[k];
         map.records.iter().position(|r| r == chosen).unwrap_or(k)
     });
+    if record.is_none() {
+        *process = Some(Process { thread, poll });
+        return Err(NO_RECORD.into());
+    }
     let index = |d: Option<bindings::Device>| ids.iter().position(|&(_, id)| id == d);
     let slots: Vec<_> = ours.slots().into_iter().filter_map(|(s, d, o)| Some((s, index(d)?, o))).collect();
     poll.bind(&slots);
@@ -382,7 +389,7 @@ impl Delivery {
                 let selects = filtered.flags & 0x04 != 0 && filtered.gear != 0;
                 let selected = u32::from(filtered.gear).wrapping_sub(1);
                 let current = (selects && recorded[5] & 0x04 == 0).then_some(selected);
-                let ours = CarControl::ngp(&filtered, current).words().map(|w| w.unwrap_or(0));
+                let ours = ngp(&filtered, current).words().map(|w| w.unwrap_or(0));
                 Outcome {
                     step: c.u32(0),
                     ours: if self.current.is_some() { ours } else { [u32::MAX; 8] },

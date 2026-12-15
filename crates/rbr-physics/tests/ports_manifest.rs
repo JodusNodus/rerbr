@@ -13,10 +13,14 @@ fn defines_fn(text: &str, name: &str) -> bool {
     text.match_indices(&format!("fn {name}")).any(|(i, _)| text[i + 3 + name.len()..].starts_with(['(', '<']))
 }
 
-/// The source file for a module path such as `car_body/accessors.rs` (or its `mod.rs` form).
+/// The source file for a module path such as `car_body/accessors.rs` (or its `mod.rs` form), checking both
+/// `rbr-physics/src/` and the extracted `rbr-math/src/` crate (for `math/*`).
 fn module_text(dir: &str, module: &str) -> Option<String> {
-    let path = root().join(dir).join(module);
-    fs::read_to_string(&path).ok().or_else(|| fs::read_to_string(path.with_extension("").join("mod.rs")).ok())
+    let read = |base: PathBuf, rel: &str| {
+        let path = base.join(rel);
+        fs::read_to_string(&path).ok().or_else(|| fs::read_to_string(path.with_extension("").join("mod.rs")).ok())
+    };
+    read(root().join(dir), module).or_else(|| read(root().join("../rbr-math/src"), module))
 }
 
 #[test]

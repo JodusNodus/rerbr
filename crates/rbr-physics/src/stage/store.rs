@@ -1,7 +1,8 @@
 //! The stage's store (`crate::store`): the step's reads of the tables the load builds and the step never writes, the
 //! drive line and the material table with its sheets. `Mem` implements it in `layout/queries.rs` (the image, the
-//! per-call path); `layout::StageView` on the typed stage ([`super::typed::Stage`]) a step holds. The rest of the
-//! stage is the load's construction and stays on `&mut Mem`.
+//! per-call path; its `drive_line` has no home there — the lifted word rides the step's `StageView`);
+//! `layout::StageView` on the typed stage ([`super::typed::Stage`]) a step holds. The rest of the stage is the
+//! load's construction and stays on `&mut Mem`.
 
 use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;

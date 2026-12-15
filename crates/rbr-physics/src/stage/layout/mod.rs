@@ -5,12 +5,14 @@ use crate::mem::Mem;
 mod fence;
 mod files;
 mod images;
+mod init;
+mod material;
 mod meshes;
 mod placement;
 mod queries;
 mod typed;
 pub use queries::CollisionQuery;
-pub use typed::{differential, round_trip, StageView};
+pub use typed::{differential, on_stage, round_trip, StageView};
 
 pub use crate::car_body::layout::DRIVE_LINE;
 pub use fence::load_fence;
@@ -18,6 +20,8 @@ pub use files::{
     build_cell_grid, build_material_table, construct_wall, load_col, load_drive_line, load_materials, load_trk,
     set_wall, StageHost,
 };
+pub use init::{collision_copies, stage_init};
+pub use material::sample_slot;
 pub use meshes::{add_meshes, attach_water, clear_meshes, construct_open, construct_water, load_collision_meshes};
 pub use placement::place;
 pub(crate) use placement::FRAME_HOOKS;

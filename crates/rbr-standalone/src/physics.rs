@@ -11,8 +11,8 @@ use rbr_gameplay::driveline;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::markers::TickInput;
 use rbr_gameplay::stage::{Stage, State};
+use rbr_physics::step::runner::{self, Playback, Stopped};
 use rbr_recording::sound::TyreMax;
-use rbr_step::runner::{self, Playback, Stopped};
 
 use crate::boot;
 use crate::profile::Profile;
@@ -20,21 +20,25 @@ use crate::stage::StageData;
 
 /// `PhysicsEngine.MaxTimeStep` of the retail `physics.lsp`, for an image that does not hold the loaded definition.
 pub const DT: f32 = rbr_recording::STEP_SECONDS;
+pub mod contacts;
 mod layout;
+pub mod ngp_car;
+pub mod physical;
+pub mod rescue;
 
-pub use layout::{load_substeps, payload, torque_knots, DRIVELINE_OFFSET};
+pub use layout::{load_substeps, payload, torque_knots};
 
 /// The car state gameplay reads after a step, independent of its backend storage.
 #[derive(Clone, Copy, Debug)]
-struct CarState {
-    driveline_parameter: f32,
-    velocity: [f32; 3],
-    position: [f32; 3],
-    notify_a_speed: f32,
+pub(crate) struct CarState {
+    pub(crate) driveline_parameter: f32,
+    pub(crate) velocity: [f32; 3],
+    pub(crate) position: [f32; 3],
+    pub(crate) notify_a_speed: f32,
 }
 
 impl CarState {
-    fn sample(self, track: &[DriveLineRecord]) -> StepSample {
+    pub(crate) fn sample(self, track: &[DriveLineRecord]) -> StepSample {
         StepSample {
             driveline_parameter: self.driveline_parameter,
             notify_a_speed: self.notify_a_speed,
@@ -118,38 +122,34 @@ impl PhysicsStep for Runner<'_> {
 }
 
 /// `--physics` (`profile`) on the car in `playback`, `car` its identity: fresh models of the profile's systems for the
-/// runs on this thread (none for NGP 7's). A car without NGP keeps NGP 7's (said once on stderr).
+/// runs on this thread (none for NGP 7's).
 pub fn fit_physics(playback: &Playback, profile: Profile, car: &rbr_engine::Car) -> Result<(), String> {
-    static WITHOUT_NGP: std::sync::Once = std::sync::Once::new();
-    let ngp = rbr_step::ngp::runs_ngp(playback.runner.ngp_base);
-    if !ngp && !profile.is_ngp() {
-        let name = profile.name;
-        WITHOUT_NGP.call_once(|| eprintln!("rbr-standalone: --physics {name}: the car runs without NGP, no effect"));
+    if profile.is_physical() {
+        return Err(
+            "--physics physical steps our physical car against the booted world; it is not fitted into NGP's car"
+                .into(),
+        );
     }
     let engine = match profile.engine {
-        _ if !ngp => None,
         "ngp" => None,
         name => rbr_engine::model(name, &layout::engine_params(playback, car.clone()))?,
     };
-    rbr_step::ngp::set_engine_model(engine);
+    playback.runner.models.set_engine(engine);
     let tyre = match profile.tyre {
-        _ if !ngp => None,
         "ngp" => None,
         name => rbr_tyre::model(name, &layout::tyre_wheels(playback), &profile.tyre_tuning)?,
     };
-    rbr_step::ngp::set_tyre_model(tyre);
-    rbr_step::ngp::set_four_wheel_drive_loss(profile.drive_loss.filter(|_| ngp));
-    rbr_step::ngp::set_aero_model(if ngp { profile.aero } else { "ngp" })
+    playback.runner.models.set_tyre(tyre);
+    playback.runner.models.set_four_wheel_drive_loss(profile.drive_loss);
+    playback.runner.models.set_force_path(profile.force_path);
+    playback.runner.models.set_aero(profile.aero)
 }
 
 /// `--replay-tyre`: the tyre model `name` (`rbr_tyre::model`'s names, untuned) fitted afresh to the car in `playback`, in place of
-/// the profile's from this step on (research; a car without NGP keeps NGP 7's).
+/// the profile's from this step on (research).
 pub fn switch_tyre_model(playback: &Playback, name: &str) -> Result<(), String> {
-    let tyre = match rbr_step::ngp::runs_ngp(playback.runner.ngp_base) {
-        true => rbr_tyre::model(name, &layout::tyre_wheels(playback), &rbr_tyre::Tuning::MODEL)?,
-        false => None,
-    };
-    rbr_step::ngp::set_tyre_model(tyre);
+    let tyre = rbr_tyre::model(name, &layout::tyre_wheels(playback), &rbr_tyre::Tuning::MODEL)?;
+    playback.runner.models.set_tyre(tyre);
     Ok(())
 }
 
@@ -181,7 +181,7 @@ pub fn why(e: &(dyn Any + Send)) -> String {
 
 /// The boot's image at step 0 in the application state `Game` starts in, after `CCar::UpdateA720`, and its
 /// playback. Without `track_allocator` the runner's allocator's blocks are in the image's pages and
-/// its unwritten reads are not logged ([`rbr_step::runner::Runner::untrack_allocator`]).
+/// its unwritten reads are not logged ([`rbr_physics::step::runner::Runner::untrack_allocator`]).
 pub fn boot_playback(
     data: &Data,
     stage: &StageData,
@@ -193,12 +193,31 @@ pub fn boot_playback(
     let image = boot::build(data, name, state.value(), race)?;
     let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
     playback.runner.ngp_base = image.ngp.base;
+    playback.runner.set_stage(image.stage.clone());
     if !track_allocator {
         playback.runner.untrack_allocator();
     }
     panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
         .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
-    boot::ngp_init(&mut playback.runner.image_mut(), &image);
+    let mut car_boot = boot::car_typed(&boot::read_boot_inputs(playback.runner.image(), &image), race);
+    boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut car_boot);
+    let mem = playback.runner.image();
+    let mut entities = image.entities.clone();
+    entities.finish_boot(mem);
+    let mut typed_collision = image.collision.clone();
+    typed_collision.finish_boot(mem, &entities);
+    // The held definitions include NGP's per-car words, which are addressed from its base.
+    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
+    let typed = rbr_physics::store::typed::Typed::from_boot(
+        mem,
+        image.car,
+        image.stage.clone(),
+        image.core.clone(),
+        typed_collision,
+        entities,
+        car_boot,
+    );
+    playback.runner.set_typed(typed);
     Ok((playback, image))
 }
 
@@ -218,3 +237,7 @@ pub fn on_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> std::thread::Resul
 pub fn run_guarded<T: Send>(what: &str, f: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
     on_big_stack(f).unwrap_or_else(|e| Err(format!("{what} panicked outside a step: {}", why(&*e))))
 }
+#[cfg(test)]
+mod contact_runs;
+#[cfg(test)]
+pub mod crash_runs;

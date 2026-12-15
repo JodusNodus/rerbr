@@ -61,7 +61,7 @@ pub struct EdgeBest {
 
 /// The nearest hit over `pairs` (`(pair, id)`), each tested in turn by `test`. A hit replaces the best so far when its
 /// distance is below the best's, which starts at `EDGE_START_DIST` (the strict compare: a NaN distance never replaces).
-pub fn edge_sweep(mut test: impl FnMut(u32) -> Option<EdgeHit>, pairs: &[(u32, u32)]) -> Option<EdgeBest> {
+pub fn edge_sweep<P: Copy>(mut test: impl FnMut(P) -> Option<EdgeHit>, pairs: &[(P, u32)]) -> Option<EdgeBest> {
     let mut best: Option<EdgeBest> = None;
     let mut best_dist = EDGE_START_DIST;
     for &(pair, id) in pairs {

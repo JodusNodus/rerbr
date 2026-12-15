@@ -46,7 +46,8 @@ pub(super) struct ModeUniform {
     pub(super) lamp: [f32; 4],
     /// `x` and `y` texture 0's and texture 1's bank shares
     /// ([`terrain_detail::bank_shares`](crate::terrain_detail::bank_shares)), `z` 1 for the near ground
-    /// ([`DrawState::ground`](crate::stage::DrawState::ground)).
+    /// ([`DrawState::ground`](crate::stage::DrawState::ground)) plus texture 0's deep loose layer's share, `w` its
+    /// relief strength ([`crate::puddles::relief_grains`]).
     pub(super) bank: [f32; 4],
     /// `x` a BTB normal map in `normal_texture`: 0 none, 1 on `uv0`, 2 on `uv1` ([`crate::stage::Surface::normal`]);
     /// `y` its slope's scale once z is rebuilt ([`crate::stage::NormalMap::doubled`]), `zw` the uv scale it is read at
@@ -274,8 +275,9 @@ impl Renderer {
         sky_view_projection: Mat4,
         shadow_matrices: Option<[Mat4; 2]>,
         view: View,
+        height: u32,
     ) {
-        let uniforms = self.frame_uniforms(view_projection, sky_view_projection, shadow_matrices, view);
+        let uniforms = self.frame_uniforms(view_projection, sky_view_projection, shadow_matrices, view, height);
         for (frame, uniform) in self.frames.iter().zip(&uniforms) {
             self.queue.write_buffer(&frame.buffer, 0, bytes_of(uniform));
         }
@@ -306,6 +308,7 @@ impl Renderer {
         sky_view_projection: Mat4,
         shadow_matrices: Option<[Mat4; 2]>,
         view: View,
+        height: u32,
     ) -> [FrameUniform; 3] {
         let reflect = view.with_car();
         let (eye, _) = self.camera(view_projection);
@@ -465,10 +468,9 @@ impl Renderer {
                 cabin_seen: cabin.1,
                 street_light,
                 street,
-                grass: self
-                    .grass_made
-                    .as_ref()
-                    .map_or(crate::grass::Level::uniform(self.enhance.grass), |made| made.profile(view_projection)),
+                grass: self.grass_made.as_ref().map_or(crate::grass::Level::uniform(self.enhance.grass), |made| {
+                    made.profile(view_projection, height)
+                }),
             };
             *slot = uniform;
         }

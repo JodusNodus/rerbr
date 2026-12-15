@@ -59,11 +59,17 @@ pub struct Atmosphere {
     /// The place's climate, which picks the clear day's air (`skylight::Climate`; `relight::climate`, from the stage's
     /// map or country).
     pub climate: crate::skylight::Climate,
+    /// The stage's own files make it a snow stage (an RSF stage's snow surface, or its off-road ground,
+    /// `Stage::snow_ground`; not a converted stage's flag, which keeps its own look), whatever its weather row's words
+    /// (`skylight::snowy`).
+    pub snow_stage: bool,
     /// The share of the height fog's dawn and dusk mist (`height_fog.rs`; a converted stage's `[ReRbrAir]`), else all.
     pub mist: Option<f32>,
     /// How much of the sky's colour the stage's ambient keeps, 0 its luminance in grey to 1 ours (a converted stage's
     /// `[ReRbrAir]` `sky_tint`, for bakes that carry their own ambient), else 1.
     pub sky_tint: Option<f32>,
+    /// The sky's ambient light as a share of the sky tables' (`viewer --ambient`), else `skylight::AMBIENT_SHARE`.
+    pub ambient_share: Option<f32>,
     /// A converted stage's `[ReRbrAir]` grade, on top of the weather's (`post::conditions`): the saturation and the
     /// exposure scale, and the sun's tint of unit luminance (`skylight::sky_uniform`); absent leaves the frame as it was.
     pub saturation: Option<f32>,
@@ -297,8 +303,10 @@ impl Default for Atmosphere {
             night: false,
             sun_elevation: None,
             climate: crate::skylight::Climate::default(),
+            snow_stage: false,
             mist: None,
             sky_tint: None,
+            ambient_share: None,
             saturation: None,
             exposure: None,
             sun_tint: None,

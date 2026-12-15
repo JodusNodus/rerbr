@@ -133,7 +133,8 @@ Determinism and versions. Masked here: words differing at the first step and con
 
 The gate matrix is the NGP drives `rbr-standalone --boot` runs to the end of their recording. It holds drive2 attempt
 5 (`rsf/drive2`, snow, Ford Focus RS WRC 06, RSF car 55: 84084/84084), drive1 attempt 2 (tarmac, Fiesta Rally3, RSF
-car 88: 103802/103802), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
+car 88: 103802/103802 as recorded; capped at 48143 since the RSF reinstall's stage 176 data diverges there on every
+tip, until a re-recording), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
 there), the driverless playbacks below and the NGP playback-made pairs of `harness/matrix.py` (NGP's four car slots).
 Not covered: a hand drive with front- or rear-wheel drive, wet or heavy damage (only the playbacks reach those), and
 RSF's own stages from a playback.
@@ -155,6 +156,12 @@ rbr-standalone stops, so the gate runs to the step before):
 rsf-test1 and rsf-test2 (map 54, Evo IX N4; out of the gate, PASS 32623/32623 and 58619/58619) are idle runs: the car
 never passes 0.3 m/s. An `AUTO` start loads slot 5's car from `Physics/s_i2003` (where RSF copies the chosen pack) with
 `Cars.ini [Car05]`'s model: a model without its pack hangs the load. RSF's own stages (map 176) hang an `AUTO` start.
+A game that ends 80 s after its start without a step (`physics stalled`, 0 stage attempts) shows "Could not find any
+compatible Direct3D devices" behind its window: `RichardBurnsRally.ini`'s `XRes`/`YRes` name a mode the connected
+screen does not have (set them to the screen's for the run). With `[NGP] udpTelemetry=1` and
+`harness/telemetry_udp.py capture` running, a session's packets are its `telemetry.tlm` (telem-idle1, telem-ngp3, telem-keys1, telem-wheel1). Input without a
+driver in an `AUTO` start: keys through XTEST on Xwayland reach the default bindings' throttle, brake and gears
+(arrows up and down, A); a uinput joystick's X axis steers and its Y brakes (positive halves).
 
 The 1.02 drives below do not run in `rbr-standalone` (it steps NGP physics only); they feed viewer
 playback.
@@ -239,7 +246,9 @@ and assumptions for what the session lacks are `session.rs`'s docstring
 Verdicts: PASS needs DLV1 with every delivery's raw control equal to our poll group's (`deliveries equal D of N`; CTL1
 is no gate there, a playback supplies the steering); without DLV1 every call equal after the delivery search is
 PASS-BY-SEARCH (weaker evidence, gates as a pass, shown as such); anything else FAILs, as does a DLV1 session whose
-check does not pair DLV1. Calls with flags 0x30 (pause menu, reset) are skipped. (`deliveries equal D of N`: D == N on
+check does not pair DLV1. Calls with flags 0x30 (pause menu, reset) are skipped. An attempt without an `.acm`, or whose `.acm` has no record naming the session's devices, is not compared
+(exit 3 when no attempt is): telem-wheel1's harness wheel appeared as two devices and its profile names the one that
+never moved, so the game's bindings there are unknown (2026-12-09). (`deliveries equal D of N`: D == N on
 all 7 DLV1 sessions with an `.acm`.)
 
 drive2 (G923 + T500 RS, record 6, no DLV1): every call of attempts 1-6 equal after the search (PASS-BY-SEARCH); by the
@@ -269,9 +278,14 @@ playback's controls, not the wheel's (CTL1 word 4, steering, differs: e2e2 19183
 
 ## Rust checks
 
-`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with
-`integration/handoff` (or `main`), plus dependents. It must print `rust-check: PASS` with `RBR_DATA`, `RBR_PATCH` and
+`scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, plus
+dependents; `--batch` (per batch of merges into an integration branch) tests the touched crates only. It must print `rust-check: PASS` with `RBR_DATA`, `RBR_PATCH` and
 `RBR_RECORDINGS` set. `RUST_CHECK_ALL=1` checks everything.
+
+`scripts/same-build.sh [BASE_REV]` compares a refactor with the base build: what presentation reads, which must be
+SAME. The image is advisory (2026-12-09, [status.md](status.md) decisions) and no longer compared there
+(2026-12-14: retired words keep their boot values by design); `same-image.py` compares it on demand and lists the
+words.
 
 ## Measuring cost
 
@@ -297,3 +311,5 @@ summed over a hybrid CPU's PMUs; needs `perf_event_paranoid` at most 2). Elsewhe
   Instruments; `xctrace` sets neither that nor GPU counters). Start view: stage 2.0-3.6 ms of 2.6-4.5 ms.
 
 Detail (plugin modes, C++ transplant flow, timings): rbr-recomp `harness/README.md`.
+- Image survey (the imageless-step progress meter): build with `cargo build --profile gate --target-dir target/survey -p rbr-standalone --features rbr-physics/image-survey`, then run a drive with `RBR_IMAGE_SURVEY=<path>` set; every post-boot image access is appended once per (address, length, kind, caller) for grouping by owner.
+- Summary mode: with `RBR_IMAGE_SURVEY_SUMMARY=1` instead, accesses aggregate in memory per owner (the held `Typed`'s owned ranges) and caller and print at thread exit, persistent words only — scratch (the runner's heap window, the playback-registered stack and control ranges) is counted separately and excluded. The persistent table is the remaining "no persistent state on the image" list within the run's coverage.

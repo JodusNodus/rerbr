@@ -44,7 +44,7 @@ const OIL_FLOW_PRESSURES: u32 = 0xd8;
 const CYLINDER_PHASE: u32 = 0x108;
 const CYLINDERS: u32 = 4;
 /// The exhaust table's first row (`SimEC40`'s rows, eight words 0x20 bytes apart), on the image.
-pub(super) const EXHAUST_ROWS: u32 = 0x1fc;
+pub const EXHAUST_ROWS: u32 = 0x1fc;
 // The torque curve's scales and coefficients (`SimED70`, `EngineDef`; names not known).
 const TORQUE_SCALES: u32 = 0x21dc;
 const TORQUE_B: u32 = 0x21fc;

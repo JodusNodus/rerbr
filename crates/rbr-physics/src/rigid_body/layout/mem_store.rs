@@ -7,8 +7,8 @@ use super::contacts::{self, HALF, HOOK, RING_TAIL};
 use super::solid_ctor::SOLID_STATE;
 use super::HeldSolid;
 use super::{
-    Body, Def, ParentFrame, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, DEF_INVERSE_MASS, DEF_VERY_SOFT,
-    ENTITY_FLAGS, LINEAR_VELOCITY, POSITION, SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
+    Body, Def, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, DEF_INVERSE_MASS, DEF_VERY_SOFT, ENTITY_FLAGS,
+    LINEAR_VELOCITY, POSITION, SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
 };
 use crate::math::quat::Quat;
 use crate::math::vec::Vec3;
@@ -17,6 +17,7 @@ use crate::physics_core::math::Mat;
 use crate::rigid_body::contact::{Contact, Input};
 use crate::rigid_body::rows::RowFrame;
 use crate::rigid_body::store::{HookPair, Motion, RigidStore, RingHeader, StateRotation};
+use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 
 /// The physics global (`g_1659b70`), whose `+0x24` is the settings object.
@@ -38,6 +39,17 @@ const STATE_MATRIX: u32 = 0x30;
 /// The solids' words as a rigid store finds them: the image's (`Mem`, per call) or, for a solid held in typed storage,
 /// its typed state's (`SolidView`). Every other word (pointers, flags, settings, rings) is read on the image.
 pub trait SolidWords: Raw {
+    /// The step's held definitions. A store without them (the per-call image path) reads no definition: the
+    /// default panics, as a definition read outside a held run would read stale image words.
+    #[inline]
+    fn defs(&self) -> &DefBlocks {
+        panic!("a definition read holds its blocks")
+    }
+    /// The word at `at` where the collision's held records hold it (an event record, a frame node of a walk).
+    #[inline]
+    fn record_word(&self, _at: u32) -> Option<u32> {
+        None
+    }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.mem().u32(at)
@@ -70,6 +82,23 @@ pub trait SolidWords: Raw {
     #[inline]
     fn held(&self, _this: u32) -> Option<&HeldSolid> {
         None
+    }
+    /// The car's sort key at `this` where the store holds the car (the +0x30 word's one home);
+    /// `None` elsewhere (the image's word stands).
+    #[inline]
+    fn sort_key_word(&self, _this: u32) -> Option<u32> {
+        None
+    }
+    /// The hinge link target's word at `at` where the store holds the targets (the per-call image
+    /// path holds none: `None` reads the image's).
+    #[inline]
+    fn link_target_word(&self, _at: u32) -> Option<u32> {
+        None
+    }
+    /// Stores the hinge link target's word at `at` where held; false on the image path.
+    #[inline]
+    fn set_link_target_word(&mut self, _at: u32, _value: u32) -> bool {
+        false
     }
 }
 
@@ -135,20 +164,16 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn definition(&self, this: u32) -> Def {
-        Def::load(self.mem(), self.u32(this + DEFINITION))
-    }
-
-    fn parent_frame(&self, parent: u32) -> ParentFrame {
-        ParentFrame::load(self.mem(), parent)
+        Def::load(self.defs(), self.u32(this + DEFINITION))
     }
 
     fn def_very_soft(&self, this: u32) -> bool {
-        self.u32(self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
+        Def::word(self.defs(), self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
     }
 
     fn inverse_mass(&self, this: u32) -> f32 {
         let definition = self.u32(this + DEFINITION);
-        self.f32(definition + DEF_INVERSE_MASS)
+        Def::float(self.defs(), definition + DEF_INVERSE_MASS)
     }
 
     fn row(&self, at: u32) -> Vec4 {
@@ -227,7 +252,7 @@ impl<W: SolidWords> RigidStore for W {
             inverse_mass: RigidStore::inverse_mass(self, this),
             max_step: self.f32(settings(self.mem()) + MAX_TIME_STEP),
             range,
-            sample: self.u32(this + HOOK) != 0 && self.u8(this + ENTITY_FLAGS) & CONTACT_LIST_FLAG != 0,
+            sample: self.u32(this + HOOK) != 0 && (self.word(this + ENTITY_FLAGS) as u8) & CONTACT_LIST_FLAG != 0,
         }
     }
 
@@ -239,8 +264,13 @@ impl<W: SolidWords> RigidStore for W {
         this + SOLID_STATE
     }
 
-    fn hook_pair(&self, pair: u32) -> HookPair {
-        HookPair { third: self.f32(pair + 8), half: self.f32(HALF), first: self.u32(pair), second: self.u32(pair + 4) }
+    fn hook_pair(&self, materials: [u32; 3]) -> HookPair {
+        HookPair {
+            third: f32::from_bits(materials[2]),
+            half: self.f32(HALF),
+            first: materials[0],
+            second: materials[1],
+        }
     }
 
     fn hook(&self, this: u32) -> u32 {

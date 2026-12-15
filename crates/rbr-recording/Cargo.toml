@@ -22,6 +22,7 @@ name = "rbr_recording"
 path = "src/lib.rs"
 
 [dependencies]
+rerbr-car-contract = { path = "../rerbr-car-contract" }
 
 [dev-dependencies]
 rbr-formats = { path = "../rbr-formats" }

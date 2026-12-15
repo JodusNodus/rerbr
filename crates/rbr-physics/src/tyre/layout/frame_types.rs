@@ -8,7 +8,7 @@ use super::frame::Table;
 use crate::tyre::material::Material;
 
 /// A table search result (`Locate`, see `locate.rs`): the two indices and the fraction, stored as three words.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Segment {
     pub lo: u32,
     pub hi: u32,
@@ -19,7 +19,7 @@ pub struct Segment {
 /// surface normal and the axle, and `contact_frame::build` completes the frame: `rolling` is `normal × axle`
 /// normalised, `lateral` is `rolling × normal`. The slip velocity components are the dot products of the contact
 /// velocity with these axes, in the order lateral, longitudinal (rolling), normal.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ContactFrame {
     pub lateral: Vec4,
     pub rolling: Vec4,
@@ -28,7 +28,7 @@ pub struct ContactFrame {
 
 /// The seven words at `+0x32c` that a contact solve reads and writes (`Contact` in `solve.rs` is built from them).
 /// The soil is the surface material's layer of depth `soil_thickness`; the tyre is the carcass with its tread.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Indentation {
     /// How far the tyre's outer radius reaches below the surface, m (outer radius minus the hub height).
     pub penetration: f32,
@@ -233,7 +233,7 @@ pub struct Scratch {
     pub surface_heat_loss: f32,
     pub frictional_power: f32,
     pub wet_damping: f32,
-    /// `+0x4e8`: NGP's heat power term (`ngp::inclination`), unused by 1.02.
+    /// `+0x4e8`: NGP's heat power term (`tyre::inclination`), unused by 1.02.
     pub ngp_heat_power: f32,
     /// `+0x4f8`: the heat the tread loses to its sector's surface layer, W (the sector step's). `+0x4fc`: the heat the
     /// sidewalls lose, W (the relaxation's).
@@ -247,7 +247,7 @@ pub struct Scratch {
 }
 
 /// The state words the tyre step reads and writes (`m_state`, at `this+0x14`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StateWords {
     /// `+0x0c`: 1 once `step` has run with contact (`sti[3]`); a zero leaves `hold::hold` at once.
     pub active: u32,
@@ -330,7 +330,7 @@ pub struct Setup {
     pub sidewall_height: f32,
     /// `+0x310`: `WetnessWearFtr`.
     pub wet_wear_factor: f32,
-    /// `+0x10c`: NGP's scale of the inclination heat factor (`ngp::inclination::heat_scale`).
+    /// `+0x10c`: NGP's scale of the inclination heat factor (`tyre::inclination::heat_scale`).
     pub inclination_heat_scale: f32,
     /// `+0x110`, `+0x11c`, `+0x128`: the mass and specific heat of the surface layer, the tread under it and the
     /// carcass (`accumulate_heat` divides by their product, the heat capacity, J/K).

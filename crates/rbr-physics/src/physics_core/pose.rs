@@ -4,10 +4,11 @@
 
 use super::layout::mounted_pose::PoseHost;
 use super::store::CoreStore;
+use crate::entities::layout::EntityId;
 
-/// The mounted body's pose update on the body at `body`. The enable state is read through the body's
+/// The mounted body's pose update on the body `body`. The enable state is read through the body's
 /// state first.
-pub fn pose_update<S: CoreStore>(store: &mut S, host: &mut impl PoseHost<S>, body: u32) {
+pub fn pose_update<S: CoreStore>(store: &mut S, host: &mut impl PoseHost<S>, body: EntityId) {
     let state = store.mounted_enable(body);
     let base = store.mounted_base(body);
     host.set_dirty(store, base);

@@ -1,0 +1,110 @@
+{
+ "car_body": {
+  "bind": 0,
+  "frame": 0,
+  "host": 3,
+  "layout": 288,
+  "model": 94,
+  "slot": 24,
+  "sp": 4
+ },
+ "collision": {
+  "bind": 0,
+  "frame": 0,
+  "host": 6,
+  "layout": 349,
+  "model": 20,
+  "slot": 93,
+  "sp": 46
+ },
+ "engine_driveline": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 454,
+  "model": 0,
+  "slot": 1,
+  "sp": 0
+ },
+ "entities": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 343,
+  "model": 21,
+  "slot": 87,
+  "sp": 44
+ },
+ "ngp": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 189,
+  "model": 0,
+  "slot": 0,
+  "sp": 0
+ },
+ "physics_core": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 178,
+  "model": 36,
+  "slot": 12,
+  "sp": 20
+ },
+ "rigid_body": {
+  "bind": 0,
+  "frame": 0,
+  "host": 2,
+  "layout": 76,
+  "model": 33,
+  "slot": 39,
+  "sp": 18
+ },
+ "spring_damper": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 44,
+  "model": 0,
+  "slot": 0,
+  "sp": 0
+ },
+ "stage": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 125,
+  "model": 0,
+  "slot": 0,
+  "sp": 0
+ },
+ "tyre": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 86,
+  "model": 0,
+  "slot": 0,
+  "sp": 0
+ },
+ "vcu": {
+  "bind": 0,
+  "frame": 0,
+  "host": 0,
+  "layout": 38,
+  "model": 0,
+  "slot": 0,
+  "sp": 0
+ },
+ "wheel": {
+  "bind": 0,
+  "frame": 0,
+  "host": 2,
+  "layout": 108,
+  "model": 10,
+  "slot": 25,
+  "sp": 3
+ }
+}

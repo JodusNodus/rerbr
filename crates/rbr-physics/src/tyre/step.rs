@@ -25,8 +25,8 @@ use super::soil::soil_drag;
 use crate::fpu::{precision, round_x87, Precision};
 use crate::math::trig::{one_minus_x87_cos_f64, x87_cos};
 use crate::math::vec::Vec4;
-use crate::ngp::heat::TyreThermal;
-use crate::ngp::inclination;
+use crate::tyre::heat_transfer::TyreThermal;
+use crate::tyre::inclination;
 
 /// The speed (m/s) above which the torsional stiffness stops being reduced, over the 10 m/s it takes, and the factors of
 /// the reduction (0.1 at rest, 1 from 20 m/s on). NGP's output scale is 0.025 (1.02: 0.1).
@@ -54,7 +54,7 @@ fn no_contact(f: &mut Frame, a: &StepArgs) -> StepOut {
 /// One step of the wheel's tyre. Its outputs are the windows the vector test compares (`tests/tyre_vectors.rs`).
 ///
 /// `ngp` is NGP's state. The x87 chains (here and in the callees) run at 53 bits, the inclination wrappers
-/// (`ngp::inclination`) scale the blend pairs and heat lerps before the soil's drag and the heat factor around the heat
+/// (`tyre::inclination`) scale the blend pairs and heat lerps before the soil's drag and the heat factor around the heat
 /// step (NGP's wrapper restores the setup's tables afterwards: they are not stored here), the temperature grip scales
 /// the kinetic friction in place of the static one a second time (1.02 scales the static one twice), and the output
 /// scale is 0.025.
@@ -201,15 +201,17 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
     f.scratch.slip_phase = f.scratch.sliding_weight * sliding_phase + f.scratch.sticking_weight * sticking_phase;
     let mut model_weight = 0.0;
     let mut temperatures = None;
+    let mut normal_torque = None;
     if let Some(tyre_model) = tyre_model {
         let stiffness_scale = if heat_lerps { k } else { 1.0 };
         if let Some(out) = tyre_model(&model::input(f, a.dt, k, stiffness_scale, rubber_grip, ngp)) {
             model::apply(f, &out);
             model_weight = out.weight;
             temperatures = out.temperatures;
+            normal_torque = out.normal_torque;
         }
     }
-    let (force, torque) = forces::solve_forces(f, a.dt, a.torque_in, model_weight);
+    let (force, torque) = forces::solve_forces(f, a.dt, a.torque_in, model_weight, normal_torque);
 
     // The rolling resistance torque is the x87 term; the float store takes its f32 rounding and the reaction torque
     // adds the torsion torque at 24 bits.

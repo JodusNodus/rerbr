@@ -66,7 +66,7 @@ fn scaled_clamped(x: f32, scale: f32) -> f32 {
 }
 
 /// The limits. The end slip is the peak slip times 1.02's 3, capped at 1; here the scale is NGP's 1, and
-/// `ngp::outputs` rescales the lateral one.
+/// `tyre::end_slips` rescales the lateral one.
 pub fn friction_limits(x: &LimitsInput) -> FrictionLimits {
     const END_SLIP_SCALE: f32 = 1.0;
     let w = x.weight;

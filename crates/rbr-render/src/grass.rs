@@ -73,15 +73,19 @@ impl Level {
         [share, full, (1.0 - FADE) * reach, reach]
     }
 
-    /// The profile in a view of `view_projection` ([`Level::profile`]): its reach no farther than a card of [`SPECK`]'s
-    /// height stays [`SPECK`]'s lines of a 1080-line view tall, so the field ends as its cards become specks, which only
-    /// flicker, whatever the view's field of view (ours, 2026-12-02).
-    pub(crate) fn in_view(self, view_projection: Mat4) -> [f32; 4] {
+    /// The profile in a view of `view_projection` drawn `height` pixels high ([`Level::profile`]): its reach no
+    /// farther than a card of [`SPECK`]'s height stays [`SPECK`]'s lines tall, over `height`'s lines but never fewer
+    /// than 1080, so the field ends as its cards become specks, which only flicker, whatever the view's field of view
+    /// (ours, 2026-12-02; per-view lines and the least fade band, 2026-12-07). Views shorter than 1080 lines keep the
+    /// 1080-line reach; taller ones reach farther, up to the level's own reach.
+    pub(crate) fn in_view(self, view_projection: Mat4, height: u32) -> [f32; 4] {
         let [share, full, _, reach] = self.profile();
         // The view's vertical scale: a metre at a metre spans this much of half the view's height.
         let scale = view_projection.row(1).truncate().length();
-        let reach = reach.min(SPECK[0] * scale * 540.0 / SPECK[1]);
-        [share, full, (1.0 - FADE) * reach, reach]
+        let lines = height.max(1080) as f32;
+        let reach = reach.min(SPECK[0] * scale * (lines / 2.0) / SPECK[1]);
+        let fade = ((1.0 - FADE) * reach).min(reach - FADE_LEAST).max(0.0);
+        [share, full, fade, reach]
     }
 
     /// How far from the eye grass draws, metres: the tiles with their middle within this of the eye stream in and
@@ -98,10 +102,15 @@ impl Level {
 
 /// The farthest any [`Level`] draws grass, metres ([`CLOSE_DISTANCE`] covers a tile past it).
 pub(crate) const REACH: f32 = Level::Dense.profile()[3];
-/// The share of a level's reach over which its field fades out, at the end.
+/// The share of a level's reach over which its field fades out, at the end, unless [`FADE_LEAST`] keeps it longer.
 const FADE: f32 = 0.35;
-/// A card's height, metres, and the lines of a 1080-line view it spans where the field ends ([`Level::in_view`]).
-const SPECK: [f32; 2] = [0.12, 1.5];
+/// The least fade band, metres ([`Level::in_view`]): the band the Light level has at its full 100 m reach. Views whose
+/// band is already this wide keep their own fade start.
+const FADE_LEAST: f32 = 35.0;
+/// A card's height, metres, and the line it spans where the field ends, over the view's lines but never fewer than
+/// 1080: the field ends where its cards are a pixel row tall, with margin before it visibly ends
+/// ([`Level::in_view`]).
+const SPECK: [f32; 2] = [0.12, 1.0];
 /// How much farther a tile behind the eye counts, by its distance along the view, when the pool picks the tiles to
 /// hold ([`made::Made::update`]): the pool goes to the field in view (the mirrors show the grass behind the eye).
 const BEHIND: f32 = 3.0;
@@ -1557,13 +1566,26 @@ mod tests {
 
     #[test]
     fn a_view_ends_the_field_where_its_cards_become_specks() {
-        // 60 degrees high: a 0.12 m card spans 1.5 lines of 1080 at 75 m; twice as far at half the angle's tangent.
+        // 60 degrees high: a 0.12 m card spans a line of 1080 at 112 m; twice as far at half the angle's tangent.
         let view = |fov: f32| crate::coords::reversed(fov.to_radians(), 16.0 / 9.0, 0.1);
-        let reach = |fov| Level::Dense.in_view(view(fov))[3];
-        assert!((reach(60.0) - 74.8).abs() < 0.1, "{}", reach(60.0));
+        let profile = |fov: f32, height: u32| Level::Dense.in_view(view(fov), height);
+        let reach = |fov| profile(fov, 1080)[3];
+        assert!((reach(60.0) - 112.2).abs() < 0.1, "{}", reach(60.0));
         assert!(reach(32.2) > 2.0 * reach(60.0) - 1.0);
         assert_eq!(reach(5.0), Level::Dense.profile()[3]);
-        assert_eq!(Level::Dense.in_view(view(60.0))[2], (1.0 - FADE) * reach(60.0));
+        // 1080 lines keep the 1080-line reach; 2160 lines reach twice as far; 720 lines the same as 1080.
+        assert!((profile(60.0, 2160)[3] - 2.0 * reach(60.0)).abs() < 0.2, "{:?}", profile(60.0, 2160));
+        assert_eq!(profile(60.0, 720), profile(60.0, 1080));
+        // A 65-degree chase across 16:9 reaches about 181 m, fading from 65% of it (band over 35 m, unchanged).
+        let chase = crate::coords::vertical_fov(65.0f32.to_radians(), 16.0 / 9.0).to_degrees();
+        let chase = profile(chase, 1080);
+        assert!((chase[3] - 180.8).abs() < 0.3 && (chase[2] - (1.0 - FADE) * chase[3]).abs() < 1e-4, "{chase:?}");
+        // A short reach fades over at least [`FADE_LEAST`]: 80 degrees high reaches 77.2 m, fades from 42.2 m.
+        let short = profile(80.0, 1080);
+        assert!((short[3] - 77.2).abs() < 0.1 && (short[2] - (short[3] - FADE_LEAST)).abs() < 1e-4, "{short:?}");
+        // A long band keeps its own fade start: Light at 100 m fades from 65 m either way.
+        let light = Level::Light.in_view(view(60.0), 2160);
+        assert_eq!((light[3], light[2]), (100.0, 65.0));
     }
 
     #[test]

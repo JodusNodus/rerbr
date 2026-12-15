@@ -130,6 +130,9 @@ pub struct Args {
     pub fog: Option<Fog>,
     /// `--clouds clear|partly|light|heavy`: our cloud cover over the section's (`Atmosphere::clouds`).
     pub clouds: Option<Clouds>,
+    /// `--ambient SHARE`: the sky's ambient light as a share of the sky tables' (`Atmosphere::ambient_share`), 0 to 2;
+    /// the renderer's default is 0.5.
+    pub ambient: Option<f32>,
     /// `--precipitation none|light|moderate|heavy`: our rain or snow over the section's (`Atmosphere::rain`), in the
     /// sky, the particles, the glass and the sound; without it the scene's rule (`scene::load`).
     pub precipitation: Option<Rain>,
@@ -150,8 +153,12 @@ pub struct Args {
     pub screens: Option<Screens>,
     pub screen_aspect: Option<f32>,
     pub triple_monitors: Option<[String; 3]>,
-    /// `--hdr`: the window shows the highlights past the display's SDR white where it can (`present::surface_colour`).
+    /// `--hdr`: the window shows the highlights past the display's SDR white where it can (`hdr_output::choose`).
     pub hdr: bool,
+    /// `--hdr-paper-white NITS`, `--hdr-peak NITS`: the light HDR10 and scRGB show the paper white and the brightest
+    /// at, else the display's (Windows), else HDR10's reference (`hdr_output::Levels`).
+    pub hdr_paper_white: Option<f32>,
+    pub hdr_peak: Option<f32>,
     /// `--title`: what the loading screen names (the launcher's stage and car), else the stage's file name.
     pub title: Option<String>,
     /// `--no-particles` clears it.
@@ -183,6 +190,8 @@ pub struct Args {
     pub gauge_mode: u32,
     /// `--hide-wheel`: the cockpit's steering wheel is not drawn.
     pub hide_wheel: bool,
+    /// `--chart camera|up`: a colour chart in the view, facing the eye or lying flat (`rbr_render::grade_chart`).
+    pub chart: Option<rbr_render::grade_chart::Facing>,
     /// The engine's reflections follow the roadside (`rbr_render::roadside`); `--no-roadside` keeps 1.02's.
     pub roadside: bool,
     /// `--wipers`: the wiper switch at the start (`glass::model::Switch`).
@@ -317,6 +326,7 @@ impl Default for Args {
             relight: true,
             fog: None,
             clouds: None,
+            ambient: None,
             precipitation: None,
             render_scale: 1.0,
             present: Present::default(),
@@ -327,6 +337,8 @@ impl Default for Args {
             screen_aspect: None,
             triple_monitors: None,
             hdr: false,
+            hdr_paper_white: None,
+            hdr_peak: None,
             title: None,
             particles: true,
             frames: 0,
@@ -343,6 +355,7 @@ impl Default for Args {
             dials: true,
             gauge_mode: 1,
             hide_wheel: false,
+            chart: None,
             roadside: true,
             wipers: glass::model::Switch::default(),
             look_back: false,
@@ -364,7 +377,7 @@ impl Default for Args {
 /// `--help`'s text.
 pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [STAGE] [OPTIONS] [--live COMMAND...]
   STAGE: track-NN_X (default track-10_O), a RallySimFans stage folder, or the path of its files without the extension
-  car:        --car NAME [--rsf-car ID|PACK | --car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]] [--car-skin DIR|none]
+  car:        --car NAME [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes M,E,T,X,G,B,F,I,W,D] [--car-key KEY]] [--car-skin DIR|none]
               [--car-year YEAR]
               --damage ZONE:VALUE,...  --crack CODE:INDEX,...
   drive:      --drive RECORDING  --at STEP  --at-periods N  --at-drive RECORDING  --live COMMAND... (the rest of the line)
@@ -380,10 +393,10 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
-              --title TEXT  --pause-menu MOVES  --debug-view MODE
+              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
-              --clouds clear|partly|light|heavy  --precipitation none|light|moderate|heavy
-              --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr
+              --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
+              --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
@@ -405,6 +418,16 @@ pub fn parse_aspect(text: &str) -> Option<f32> {
         None => text.trim().parse::<f32>().ok()?,
     };
     aspect.is_finite().then_some(aspect).filter(|a| *a > 0.0)
+}
+
+/// `flag`'s light in cd/m2 (`value`), in `range`.
+fn nits(value: Option<String>, flag: &str, range: std::ops::RangeInclusive<f32>) -> Result<f32, String> {
+    let value = value.ok_or_else(|| format!("{flag} needs cd/m2 (nits)"))?;
+    value
+        .parse()
+        .ok()
+        .filter(|n| range.contains(n))
+        .ok_or_else(|| format!("{flag} {value}: needs cd/m2 (nits) from {} to {}", range.start(), range.end()))
 }
 
 pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -433,6 +456,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--no-fences" => a.fences = false,
             "--no-dials" => a.dials = false,
             "--hide-wheel" => a.hide_wheel = true,
+            "--chart" => {
+                let value = args.next().ok_or("--chart needs camera or up")?;
+                let facing = rbr_render::grade_chart::Facing::parse(&value);
+                a.chart = Some(facing.ok_or(format!("--chart {value}: camera or up"))?);
+            }
             "--no-roadside" => a.roadside = false,
             "--gauge-mode" => {
                 let value = args.next().ok_or("--gauge-mode needs a mode, 1 on")?;
@@ -466,6 +494,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 a.triple_monitors = Some(names.ok_or_else(|| format!("--triple-monitors {value}: needs three names"))?);
             }
             "--hdr" => a.hdr = true,
+            "--hdr-paper-white" => a.hdr_paper_white = Some(nits(args.next(), "--hdr-paper-white", 40.0..=1000.0)?),
+            "--hdr-peak" => a.hdr_peak = Some(nits(args.next(), "--hdr-peak", 100.0..=10000.0)?),
             "--title" => a.title = Some(args.next().ok_or("--title needs a text")?),
             "--pause-menu" => {
                 let value = args.next().ok_or("--pause-menu needs moves (u, d, l, r, e, b) or -")?;
@@ -577,7 +607,8 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--car-year needs a year")?;
                 a.car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
             }
-            flag @ ("--car-pack" | "--car-model" | "--car-bank" | "--car-key" | "--car-skin") => {
+            flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key"
+            | "--car-skin") => {
                 let value = args.next().ok_or(format!("{flag} needs a value"))?;
                 assert!(a.pack_car.take(flag, &value));
             }
@@ -791,6 +822,16 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 a.selection.sky =
                     Some(Sky::parse(&value).ok_or_else(|| format!("--sky {value}: not a weather section"))?);
             }
+            "--ambient" => {
+                let value = args.next().ok_or("--ambient needs a share of the sky's light, 0 to 2")?;
+                a.ambient = Some(
+                    value
+                        .parse()
+                        .ok()
+                        .filter(|v: &f32| (0.0..=2.0).contains(v))
+                        .ok_or(format!("--ambient {value}: 0 to 2"))?,
+                );
+            }
             "--fog" => {
                 let value = args.next().ok_or("--fog needs off, light or heavy")?;
                 a.fog = Some(Fog::parse(&value).ok_or_else(|| format!("--fog {value}: use off, light or heavy"))?);
@@ -892,10 +933,10 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
         a.stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
-    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-levers`, `--ffb-surface`): with
+    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`): with
     // the tyres' the wheel maps it as a line.
     let given = |flag: &str| a.live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
-    (a.ffb.tyres, a.ffb.levers, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-levers"), given("--ffb-surface"));
+    (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
@@ -1160,6 +1201,11 @@ mod tests {
         let monitors = parse("--triple 27,10,70 --triple-monitors DP-1,DP-2,HDMI-A-1").unwrap().triple_monitors;
         assert_eq!(monitors, Some(["DP-1", "DP-2", "HDMI-A-1"].map(String::from)));
         assert!(!args.hdr && parse("--hdr").unwrap().hdr);
+        let hdr = parse("--hdr --hdr-paper-white 240 --hdr-peak 600").unwrap();
+        assert_eq!((hdr.hdr_paper_white, hdr.hdr_peak), (Some(240.0), Some(600.0)));
+        for bad in ["--hdr-peak 50", "--hdr-peak", "--hdr-paper-white 2000", "--hdr-paper-white NaN"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         let args = parse("--present immediate --max-fps 144").unwrap();
         assert_eq!((args.present, args.max_fps), (Present::Immediate, Some(144.0)));
         for bad in ["--present vsync", "--present", "--max-fps 5", "--max-fps NaN", "--max-fps"] {
@@ -1278,14 +1324,22 @@ mod tests {
             args.pack_car,
             car_pack::Flags {
                 pack: Some(PathBuf::from("/p")),
+                spec: None,
                 model: Some(PathBuf::from("/r/Cars/evo/evo.sgc")),
                 bank: Some(PathBuf::from("/r/b.bank")),
+                volumes: None,
                 key: Some("k".into()),
                 skin: None,
             }
         );
         assert!(parse("--car-pack /p").is_err());
         assert!(parse("--car-pack /p --car-model /r/Cars/evo/evo.sgc --rsf-car 24").is_err());
+        // A spec car forwards the same way, with `--car-spec` in place of `--car-pack`.
+        let spec = parse("--car-spec /cars/specs/evo.json --car-model /r/Cars/evo/evo.sgc --car-key spec-evo").unwrap();
+        assert_eq!(spec.pack_car.spec, Some(PathBuf::from("/cars/specs/evo.json")));
+        assert_eq!(spec.pack_car.pack, None);
+        assert!(parse("--car-spec /cars/specs/evo.json").is_err());
+        assert!(parse("--car-spec /cars/specs/evo.json --car-model /r/Cars/evo/evo.sgc --rsf-car 24").is_err());
     }
 
     #[test]

@@ -12,6 +12,16 @@ of the track becomes a stage in `tracks/` (`AC_<track>`, or `AC_<track>_<layout>
 Assetto Corsa import". A track with a closed AI loop and no timing gates becomes a circuit. Conversion takes seconds for a small
 track and longer for a large one; Cancel leaves nothing behind.
 
+## Cars (experimental, proof of concept)
+
+Import also takes an Assetto Corsa car: a car's folder, `.zip`, `.7z` or `.rar` (cars from Get more cars > AC Rally Central
+are the authors' own downloads). The car is converted on your machine into an added car, listed in Cars as "Added by you ·
+Assetto Corsa import": its own physics from its data (`data.acd` is read as AC reads it), its model and first skin drawn
+on an added car's model as the template, and that car's sound bank. It needs NGP cars of the same drive layout to learn
+the physics from and at least one added car with a model; a car without them is reported with the reason and nothing is
+added. Conversion takes under a minute; Cancel leaves nothing behind. Adding the same car again is refused: remove it
+in Cars first. Details: `notes/ac-cars.md`.
+
 ## On the command line
 
 ```sh

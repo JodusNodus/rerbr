@@ -212,7 +212,7 @@ const STATE_LIGHTS: u32 = 0x9D0;
 const STATE_PASSENGERS: [u32; 2] = [0xA50, 0xB10];
 /// `+0xc70`'s first value (4.0, the float at 0x72d150): the car's override timer (`OVERRIDE_TIMER`, the state at
 /// `STATE`).
-const OVERRIDE_TIMER_INITIAL: f32 = 4.0;
+pub(super) const OVERRIDE_TIMER_INITIAL: f32 = 4.0;
 
 /// `CCar::CState::CState(car, name, unused)` (0x4e6f80, thiscall) on the state at `this`: the base named `name`, the
 /// vtable, the pairs, two vectors and five reals, the inner states (only the engine's reads an argument: `car`, its

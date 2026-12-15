@@ -12,7 +12,7 @@
 use rbr_formats::markers::StageMarkers;
 
 use crate::camera_go::StartCamera;
-use crate::control::{CarControl, QuantizedControl, CALL_FOR_HELP};
+use crate::control::{ngp, CarControl, QuantizedControl, CALL_FOR_HELP};
 use crate::driveline;
 use crate::fall::{self, FallRescue};
 use crate::filter::{self, Filter, Filtered, Grid, Raw};
@@ -113,7 +113,7 @@ pub trait PhysicsStep {
     fn app_state(&mut self, _state: State) {}
 
     /// The drive's gear as NGP's live handler reads it to drop a selection of the gear the drive is in (the drive
-    /// state's +0x570, [`CarControl::ngp`]); `None` when the host does not know it.
+    /// state's +0x570, [`crate::control::ngp`]); `None` when the host does not know it.
     fn drive_gear(&self) -> Option<u32> {
         None
     }
@@ -520,7 +520,7 @@ impl Game {
                 let control = match replay {
                     None => {
                         let fired = Filtered { flags: filtered.flags | u32::from(pending), ..filtered };
-                        CarControl::ngp(&fired, physics.drive_gear())
+                        ngp(&fired, physics.drive_gear())
                     }
                     Some(mut entry) => {
                         entry.flags |= pending;

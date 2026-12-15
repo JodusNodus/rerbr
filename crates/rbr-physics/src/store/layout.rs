@@ -138,6 +138,21 @@ impl Value for Vec3 {
     fn store(self, mem: &mut Mem, at: u32) {
         Vec3::store(self, mem, at)
     }
+    #[inline]
+    fn word(&self, k: u32) -> Option<u32> {
+        [self.x, self.y, self.z].get(k as usize).map(|v| v.to_bits())
+    }
+    #[inline]
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        let v = f32::from_bits(value);
+        match k {
+            0 => self.x = v,
+            1 => self.y = v,
+            2 => self.z = v,
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl Value for Vec4 {
@@ -149,6 +164,22 @@ impl Value for Vec4 {
     #[inline]
     fn store(self, mem: &mut Mem, at: u32) {
         Vec4::store(self, mem, at)
+    }
+    #[inline]
+    fn word(&self, k: u32) -> Option<u32> {
+        [self.x, self.y, self.z, self.w].get(k as usize).map(|v| v.to_bits())
+    }
+    #[inline]
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        let v = f32::from_bits(value);
+        match k {
+            0 => self.x = v,
+            1 => self.y = v,
+            2 => self.z = v,
+            3 => self.w = v,
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -183,7 +214,7 @@ impl<T: Value, const N: usize> Value for [T; N] {
 }
 
 /// An `NTweak::CReal` body as objects embed it: the label (vtable) word, the name, the dirty word and the value.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Real {
     pub label: u32,
     pub name: u32,
@@ -424,41 +455,6 @@ impl Tabled {
             x.iter().zip(&y).position(|(p, q)| p != q).map(|k| (f.name, f.at + k as u32))
         })
     }
-}
-
-/// The tabled objects of the car at `car` (`object!` tables so far: the wheels' typed state, the tyre scratches, the
-/// struts with their states and fade pairs, the VCU scratch and its state, the drive, the engine, the car's own state,
-/// the solver's rows and counts and the car's grids' hit bytes).
-pub fn car_objects(mem: &Mem, car: u32) -> Vec<Tabled> {
-    use crate::{car_body, engine_driveline, spring_damper, tyre, vcu, wheel};
-    let mut out = Vec::new();
-    for (k, wheel) in car_body::store::CarStore::wheel_pointers(mem, car).into_iter().enumerate() {
-        if wheel == 0 {
-            continue;
-        }
-        out.push(Tabled::of::<wheel::layout::Wheel>(format!("wheel{k} state"), wheel));
-        out.push(Tabled::of::<tyre::layout::ScratchObj>(
-            format!("wheel{k} tyre scratch"),
-            wheel + wheel::layout::TYRE_SCRATCH,
-        ));
-        let strut = wheel + wheel::layout::STRUT;
-        out.push(Tabled::of::<spring_damper::layout::ControllerObj>(format!("wheel{k} strut"), strut));
-        let state = spring_damper::layout::ControllerObj::state.load(mem, strut);
-        out.push(Tabled::of::<spring_damper::layout::StateObj>(format!("wheel{k} strut state"), state));
-        let fade = spring_damper::layout::ControllerObj::fade.load(mem, strut);
-        if fade != 0 {
-            out.push(Tabled::of::<spring_damper::layout::FadeObj>(format!("wheel{k} strut fade"), fade));
-        }
-    }
-    let scratch = car_body::layout::scratch_at(car);
-    out.push(Tabled::of::<vcu::layout::ScratchObj>("vcu scratch", scratch));
-    let state = vcu::layout::ScratchObj::state.load(mem, scratch);
-    out.push(Tabled::of::<vcu::layout::StateObj>("vcu state", state));
-    out.extend(engine_driveline::layout::DriveImage::of(mem, car_body::layout::drive_at(car)).tabled());
-    out.extend(engine_driveline::layout::EngineImage::of(mem, car_body::layout::engine_at(car)).tabled());
-    out.push(Tabled::of::<car_body::layout::CarState>("car", car));
-    out.extend(crate::collision::layout::CollisionImage::of(mem).tabled());
-    out
 }
 
 #[cfg(test)]

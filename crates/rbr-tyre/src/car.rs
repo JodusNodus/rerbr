@@ -9,8 +9,11 @@
 //! [`brush::step_dynamic`]) are the model's state, on either surface and across the change between them: they start
 //! from zero when the wheel touches down. Its temperatures are the model's too ([`crate::thermal`]): taken from NGP's
 //! where the brush starts on a wheel (start, restart, touch-down), stepped with the patch's friction power, read by
-//! the grip and the stiffness, and handed back for NGP's tyre to hold in place of its heat step's.
+//! the grip and the stiffness, and handed back for NGP's tyre to hold in place of its heat step's. On a hard surface the
+//! patch's twist about the ground's normal ([`crate::bore`]) is the model's too, in place of NGP's low-speed hold; on
+//! soil NGP's hold stays.
 
+use crate::bore;
 use crate::brush::{self, Calibration, EvalInput, TransState};
 use crate::loose::{self, Loose};
 use crate::thermal::{self, Temperatures};
@@ -27,12 +30,13 @@ struct Tyre {
     loose: Loose,
     /// NGP's stiffness factor at the reference pressure ([`brush::reference_stiffness_factor`]).
     sf_ref: f64,
-    /// NGP's damp tarmac tyre's base, wet slope and design wetness on the tarmac class ([`brush::damp_tyre_level`]);
-    /// `None` for every other tyre.
-    damp_tarmac: Option<(f64, f64, f64)>,
     /// Whether the tyre is studded ([`Wheel::is_studded`]).
     studded: bool,
     state: TransState,
+    /// The patch's twist about the ground's normal ([`bore`]), and the contact's rolling axis at the last step (world
+    /// space; `None` until a step on a hard surface).
+    twist: bore::Twist,
+    axis: Option<[f64; 3]>,
     /// The surface and bulk temperatures ([`thermal`]); `None` until the brush runs with NGP's thermal input.
     temperatures: Option<Temperatures>,
     /// NGP's temperature axis and `RubMyFct` over it.
@@ -62,13 +66,10 @@ impl Brush {
                     ngp: (ngp.cy0 * tuning.stiffness, ngp.cx0 * tuning.stiffness),
                     loose,
                     sf_ref: brush::reference_stiffness_factor(&w.pressure_axis, &w.stiffness_factor),
-                    damp_tarmac: w.is_damp_tarmac().then(|| {
-                        let class = brush::TARMAC_CLASS as usize;
-                        let base = f64::from(w.class_friction[class]);
-                        (base, f64::from(w.class_wet_slope[class]), f64::from(w.design_wetness))
-                    }),
                     studded: w.is_studded(),
                     state: TransState::default(),
+                    twist: bore::Twist::default(),
+                    axis: None,
                     temperatures: None,
                     rubber: (w.temperature_axis.clone(), w.rubber_friction.clone()),
                     running: false,
@@ -96,6 +97,8 @@ impl Model for Brush {
         let thermal = x.thermal.filter(|th| th.rubber_grip > 0.0 && !soil);
         if !(t.running && x.touching) {
             t.state = TransState::default();
+            t.twist = bore::Twist::default();
+            t.axis = None;
         }
         if !(t.running && x.touching) || thermal.is_none() || t.temperatures.is_none() {
             // NGP's temperatures as they stand (its relaxation cools the tyre while it is off the ground).
@@ -121,11 +124,6 @@ impl Model for Brush {
             grip += (brush::STUDDED_ICE - brush::BARE_ICE) * ice;
         }
         grip *= self.tuning.grip(soil, x.surface_classes, x.surface_blend);
-        // NGP's damp tarmac tyre on its tarmac share: the dry tyre's factor times R(W) in place of NGP's.
-        if let Some((base, slope, design)) = t.damp_tarmac {
-            let share = loose::class_share(x.surface_classes, x.surface_blend, brush::TARMAC_CLASS);
-            grip *= 1.0 + (brush::damp_tyre_level(f64::from(x.water_factor), base, slope, design) - 1.0) * share;
-        }
         // NGP's stiffness factor at the pressure, and on a hard surface the slip stiffnesses' fall on low friction (ice).
         let low_mu = if soil { 1.0 } else { brush::low_mu_stiffness_factor(grip) };
         let fz = f64::from(x.normal_force);
@@ -161,12 +159,14 @@ impl Model for Brush {
         let gravel =
             if soil { loose::class_share(x.surface_classes, x.surface_blend, loose::GRAVEL_CLASS) } else { 0.0 };
         let snow = if soil { loose::class_share(x.surface_classes, x.surface_blend, loose::SNOW_CLASS) } else { 0.0 };
-        let steady = if soil {
-            loose::eval(&e, &t.loose, gravel, snow, f64::from(x.soil_thickness))
-        } else {
+        let hard = (!soil).then(|| {
             let cy0 = brush::low_mu_slip_stiffness(grip, t.cal.cy0, t.ngp.0);
             let cx0 = brush::low_mu_slip_stiffness(grip, t.cal.cx0, t.ngp.1);
-            brush::eval(&e, &Calibration { cy0, cx0, ..t.cal })
+            Calibration { cy0, cx0, ..t.cal }
+        });
+        let steady = match &hard {
+            None => loose::eval(&e, &t.loose, gravel, snow, f64::from(x.soil_thickness)),
+            Some(cal) => brush::eval(&e, cal),
         };
         // The carcass stiffnesses at the pressure (the carcass does not soften on ice): the longitudinal one ours, the
         // lateral one NGP's moved to the published pressure law.
@@ -183,6 +183,31 @@ impl Model for Brush {
         }
         t.state = state;
         t.running = true;
+        let normal_torque = hard.and_then(|cal| {
+            let axis = x.rolling_axis.map(f64::from);
+            let turned = t.axis.map_or(0.0, |prev| bore::turn_angle(prev, axis, x.normal_axis.map(f64::from)));
+            t.axis = Some(axis);
+            let at_zero = |c0: f64, m: f64| {
+                brush::stiffness_at(e.fz, e.bulk_temp, e.tread_remaining, e.pressure_factor, c0, m, &cal)
+            };
+            let patch = bore::Patch::new(&bore::PatchInput {
+                half_length: f64::from(x.patch_length) / 2.0,
+                width: f64::from(x.tread_width),
+                limit,
+                force: fx.hypot(fy),
+                zero_slip: (at_zero(cal.cx0, brush::M_CX), at_zero(cal.cy0, brush::M_CY)),
+                secant: (steady.kx, steady.ky),
+                damping: 0.5 * (brush::DAMPING_X + brush::DAMPING_Y),
+            })?;
+            let torque = bore::step(&mut t.twist, &patch, vr, turned, f64::from(x.dt));
+            torque.is_finite().then_some(torque as f32)
+        });
+        if normal_torque.is_none() {
+            t.twist = bore::Twist::default();
+            if soil {
+                t.axis = None;
+            }
+        }
         // The patch's friction power: the force the tyre holds times the slip velocity, each axis.
         let temperatures = thermal.zip(temperatures).map(|(th, temps)| {
             let power = (fx * (e.vx + vr)).abs() + (fy * f64::from(x.lateral_velocity)).abs();
@@ -221,12 +246,15 @@ impl Model for Brush {
                 + (loose::snow_soil_share(f64::from(x.lateral_velocity)) - 1.0) * snow)
                 as f32,
             temperatures: temperatures.map(|n| [n.surface as f32, n.bulk as f32]),
+            normal_torque,
         })
     }
 
     fn restart(&mut self) {
         for t in &mut self.tyres {
             t.state = TransState::default();
+            t.twist = bore::Twist::default();
+            t.axis = None;
             t.temperatures = None;
             t.running = false;
         }
@@ -251,6 +279,9 @@ mod tests {
             effective_radius: 0.3,
             normal_force: 4000.0,
             patch_length: 0.1,
+            tread_width: 0.2,
+            rolling_axis: [0.0, 1.0, 0.0],
+            normal_axis: [0.0, 0.0, 1.0],
             grip: 1.2,
             stiffness_scale: 1.0,
             stiffness_factor: 1.0,
@@ -406,38 +437,21 @@ mod tests {
     }
 
     #[test]
-    fn the_damp_tarmac_tyre_takes_the_dry_tyre_s_factor_times_r_on_tarmac_only() {
-        // NGP's tarmac tyres' surface words (probe `tyre_classes`): damp (kind 1), damp gravel (kind 4).
-        let damp = Wheel {
+    fn the_thin_film_loss_goes_by_the_tarmac_tyre_s_type() {
+        let tarmac = |design_wetness: f32| Wheel {
             class_friction: [0.925, 0.925, 1.0, 0.55, 0.925, 0.975],
-            class_wet_slope: [-0.075, -0.075, -0.075, 0.0, -0.075, -0.075],
-            design_wetness: 0.5,
+            design_wetness,
             ..wheel()
         };
-        let gravel = Wheel { class_friction: [1.0, 1.0, 0.85, 0.625, 1.0, 1.0], ..damp.clone() };
-        assert!(damp.is_damp_tarmac() && !gravel.is_damp_tarmac() && !wheel().is_damp_tarmac());
-        let lateral = |w: &Wheel, x: &ForceInput| {
-            f64::from(
-                settle(&mut Brush::new(std::slice::from_ref(w), &Tuning::default()).unwrap(), x, 2000).lateral_force,
-            )
-        };
-        // Sliding whole (20°), the force follows the grip: the tarmac share takes the level, nothing else moves.
-        for (water_factor, blend, level) in [(0.0, 0.0, 0.98125 / 0.9625), (0.25, 0.0, 1.0 / 0.925), (0.25, 0.5, 0.0)] {
-            let x = ForceInput {
-                water_factor,
-                surface_classes: [brush::TARMAC_CLASS, 0],
-                surface_blend: blend,
-                ..rolling(15.0, 20f32.to_radians())
-            };
-            let level = if blend == 0.0 { level } else { 1.0 + (1.0 / 0.925 - 1.0) / 2.0 };
-            assert!(
-                (lateral(&damp, &x) / lateral(&wheel(), &x) - level).abs() < 0.01,
-                "W {water_factor} blend {blend}"
-            );
-            assert_eq!(lateral(&gravel, &x), lateral(&wheel(), &x));
-        }
-        let x = ForceInput { water_factor: 0.25, surface_classes: [0, 0], ..rolling(15.0, 20f32.to_radians()) };
-        assert_eq!(lateral(&damp, &x), lateral(&wheel(), &x));
+        assert_eq!(tarmac(0.0).thin_film_loss(), brush::THIN_FILM_LOSS_DRY);
+        assert_eq!(tarmac(1.0).thin_film_loss(), brush::THIN_FILM_LOSS_WET);
+        // A gravel tyre and a wheel without the surface words keep the one value.
+        let gravel = Wheel { class_friction: [1.0, 1.0, 0.85, 0.625, 1.0, 1.0], ..tarmac(1.0) };
+        assert_eq!(gravel.thin_film_loss(), brush::THIN_FILM_LOSS);
+        assert_eq!(wheel().thin_film_loss(), brush::THIN_FILM_LOSS);
+        // The calibration carries it into the brush.
+        let cal = fit::calibration(&tarmac(1.0), &Tuning::default()).unwrap();
+        assert_eq!(cal.thin_film_loss, brush::THIN_FILM_LOSS_WET);
     }
 
     /// The wheel's output after `n` steps of `x` from the state `b` holds.

@@ -26,10 +26,11 @@
 //! at its start too; the menus' own `rand()` calls between are not modelled, ours); the Drive page shows the next
 //! draw, and each Start takes it. A preset chooses the stage variant and dry, damp or wet render
 //! folder; map 68's one row is in neither list, so the original stops at its int3 for good and bad; ours gives it that row. Road wetness overrides the row's (the
-//! viewer's road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear (random
-//! draws it, a specific row takes the chosen wear); the time of day is ours, not the stage's baked light; fog is ours
-//! over the stage (`viewer --fog`). The viewer draws the row's weather from its words (`viewer --sky`).
-//! Road wear defaults to new, and the tyre
+//! viewer's road, the auto tyre and `rbr-standalone --wetness` follow); road wear is the `.mat` road wear and ground
+//! textures, chosen for any weather where the stage's wears differ (`stage_wear`; random draws it unless one is
+//! chosen); the time of day is ours, not the stage's baked light; fog is ours over the stage (`viewer --fog`). The
+//! viewer draws the row's weather from its words (`viewer --sky`). Road wear defaults to the game's (new, or the
+//! random draw), and the tyre
 //! defaults to `E74_WeatherKind` for the map surface and derived wetness. `--list` prints the startable map count and
 //! any unavailable-map reasons without opening a window. The field of view is the horizontal one of the in-car views and
 //! the free-fly camera (`viewer --fov`), 30 to 120 degrees, default 50; `viewer --chase-fov` sets the chase view's, default 65. The viewer keeps
@@ -174,6 +175,7 @@ mod setup_page;
 mod sidebar;
 mod sources;
 mod stage_browser;
+mod stage_wear;
 mod stages_page;
 mod theme;
 mod time_of_day;
@@ -192,6 +194,7 @@ use controls_page::ControlsPage;
 use ghosts::GhostChoice;
 use pages::Page;
 use rbr_formats::data::Data;
+use rbr_formats::saves::SaveDir;
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::RaceOptions;
@@ -238,8 +241,8 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            drive ngp, experimental, experimental-brush or ngp-brush for this session, over the
-                            Settings page's experimental switches; never saved
+  --physics NAME            drive ngp, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full for this session, over the
+                            Settings page's experimental switch; never saved
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
@@ -381,6 +384,10 @@ fn run() -> Result<(), String> {
                 continue;
             }
             println!("Startable car: {}", catalog::car_label(car));
+            if let catalog::Physics::Spec(spec) = &car.physics {
+                println!("Spec car: {} — {}", catalog::car_label(car), spec.display());
+                continue;
+            }
             if !matches!(car.physics, catalog::Physics::Pack(_)) {
                 continue;
             }
@@ -478,7 +485,9 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             }
             "--physics" => {
                 let name = value.to_string_lossy();
-                let wrong = || format!("--physics {name}: ngp, experimental or experimental-brush");
+                let wrong = || {
+                    format!("--physics {name}: ngp, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
+                };
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
             _ => return Err(format!("unknown argument {flag}\n{USAGE}")),
@@ -550,7 +559,11 @@ struct Form {
     precipitation: Option<settings::Rain>,
     /// Whether the Drive page shows the Custom weather's own controls.
     weather_adjust: bool,
-    wear: u32,
+    /// The road wear chosen (0 new, 1 normal, 2 worn), applied where the stage offers it (`stage_wear`); none takes
+    /// the game's: drawn by the random weather, else new.
+    wear: Option<u32>,
+    /// Each stage's offered wears (`stage_wear::offered`), read once.
+    stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
     size: (u32, u32),
     sizes: Vec<(u32, u32)>,
@@ -665,6 +678,10 @@ struct Form {
     monitor: Option<(u32, u32)>,
     /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
     hdr: bool,
+    /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's,
+    /// else HDR10's reference), one of [`graphics_page::HDR_PAPER_WHITES`] and [`graphics_page::HDR_PEAKS`].
+    hdr_paper_white: u32,
+    hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
     /// The Custom weather's start time (`viewer --clock`).
@@ -705,6 +722,8 @@ struct Form {
     /// The viewer's log, and the report of a run that failed.
     crash: crash::Watch,
     status: String,
+    /// Why the car started plays another sound than asked for ([`catalog::with_audio_ini`]), until the viewer exits.
+    sound_problem: Option<String>,
     bindings: Bindings,
     /// The wheel's force feedback in live mode (the settings file's `[ffb]` section).
     ffb: rbr_input::ffb::Options,
@@ -756,9 +775,10 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice.
+    /// The physics the drives run: the session's `--physics`, else the saved choice (the physical car's only
+    /// behind `RBR_PHYSICAL`).
     fn drive_physics(&self) -> physics::PhysicsProfile {
-        self.session_physics.unwrap_or(self.physics)
+        self.session_physics.unwrap_or(self.physics).offered(physics::physical_enabled())
     }
 
     /// NGP's `physics.rbz`: the field's, else the first source's with NGP.
@@ -806,10 +826,26 @@ impl Form {
         self.here().join(car_packs::DIR)
     }
 
+    /// The spec cars' folder (`catalog::VEHICLES`): one folder per car.
+    fn vehicles_dir(&self) -> PathBuf {
+        self.here().join(catalog::VEHICLES)
+    }
+
     /// Where the stage records, personal bests and ghosts are: the player's folder's `NGP/` (ours), apart from the
     /// 1.02 ones earlier versions kept beside it.
     fn records(&self) -> PathBuf {
         self.here().join(NGP_RECORDS)
+    }
+
+    /// The save files of the physics a drive steps: NGP's `SavedGames`, another physics' own folder in it, where
+    /// `rbr-standalone --saves` keeps its stage records, personal bests and circuit laps (`SaveDir::physics`).
+    fn physics_saves(&self) -> SaveDir {
+        let (saves, id) = (SaveDir::new(&self.records()), self.drive_physics().id());
+        if id.is_ngp() {
+            saves
+        } else {
+            saves.physics(&id.line().text())
+        }
     }
 
     /// Points the Setup page at the selected car and the map's surface.

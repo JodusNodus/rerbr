@@ -40,7 +40,8 @@ pub fn instance() -> wgpu::Instance {
 }
 
 /// Asks the system for an adapter that can draw to `compatible_surface` (or to any target when
-/// `None`), with BC texture compression, and timestamps inside encoders where it has them (`viewer --profile`).
+/// `None`), with BC texture compression, and where it has them timestamps inside encoders (`viewer --profile`) and
+/// an indirect draw's first instance (the stage's multi-draws, `meshes::scene_args`).
 pub fn request_gpu(instance: &wgpu::Instance, compatible_surface: Option<&wgpu::Surface<'_>>) -> Result<Gpu, GpuError> {
     let adapter = futures_executor::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -55,7 +56,10 @@ pub fn request_gpu(instance: &wgpu::Instance, compatible_surface: Option<&wgpu::
     let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("rbr-render"),
         required_features: wgpu::Features::TEXTURE_COMPRESSION_BC
-            | adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
+            | adapter.features()
+                & (wgpu::Features::TIMESTAMP_QUERY
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+                    | wgpu::Features::INDIRECT_FIRST_INSTANCE),
         // The reflection probes take six layers each (`probes::MOST`).
         // The reflections' fragment stage reads 17 sampled textures, past the default 16, which wgpu 30 checks at
         // the pipeline layout; Metal and desktop Vulkan allow far more.

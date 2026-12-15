@@ -30,12 +30,10 @@ use rbr_formats::lsp;
 pub mod layout;
 pub mod plan;
 pub mod store;
-pub mod tokens;
 
 pub use layout::{
     apply, construct_base, construct_integer, construct_real, construct_unsigned, construct_vector, construct_vector4,
-    name_or_null, parse, plan, set_dirty, stack_alloc, tokenize, ApplyHost, Frame, ParseHost, Plan, DIRTY,
-    EMPTY_TOKENS, TOKEN_HEAP,
+    name_or_null, plan, set_dirty, ApplyHost, Plan, DIRTY,
 };
 
 /// A group the walk does not cover; nothing is written when it says so.
@@ -71,7 +69,7 @@ pub fn quoted_name(item: &lsp::Node, len: u32) -> String {
 
 /// On one item, `+name` or `-name`: the bit of the name `names` has (compared ignoring case) set or cleared in
 /// `mask`. An unknown name leaves the mask; the item is taken all the same.
-pub fn set_bit(mask: u32, names: &[String], item: &str) -> u32 {
+pub fn set_bit(mask: u32, names: &[&str], item: &str) -> u32 {
     let set = item.starts_with('+');
     match names.iter().position(|n| n.eq_ignore_ascii_case(&item[1..])) {
         Some(bit) if set => mask | 1 << bit,
@@ -98,7 +96,7 @@ mod tests {
 
     #[test]
     fn bits_are_named_ignoring_case() {
-        let names: Vec<String> = ["HARD", "VALID"].map(String::from).to_vec();
+        let names = ["HARD", "VALID"];
         assert_eq!(set_bit(0, &names, "+valid"), 2);
         assert_eq!(set_bit(3, &names, "-HARD"), 2);
         assert_eq!(set_bit(1, &names, "+SOFT"), 1);

@@ -30,13 +30,13 @@
 //!
 //! The renderer always draws our lighting (our sky, haze, volumetric clouds and fog, sun shadows, ambient occlusion,
 //! reflection probes and the cabin's light). `--enhance LIST` turns on its options (`renderer::Enhance`): a
-//! comma-separated list of `wet` (the wet roads' film and puddles), `windscreen` (the windscreen as glass), `grass` or
-//! `grass-light` and `blur` (motion blur), or `all` (`wet` and `windscreen`); removed names (`lighting`, `cabin`,
+//! comma-separated list of `wet` (the wet roads' film and puddles), `windscreen` (the windscreen as glass), `relief` (the near roads'
+//! relief), `grass` or `grass-light` and `blur` (motion blur), or `all` (`relief`, `wet` and `windscreen`); removed names (`lighting`, `cabin`,
 //! `anisotropy`, `decals`, `water`, `contact`, `marks`, `particles`, `volumetrics`: always drawn) are accepted and
 //! ignored.
 //! Night is a time of day: `--clock HH:MM` after dusk (the stage lit by the moon and the car's lamps).
 //! `--anti-aliasing taa|off` is the frame's anti-aliasing: one sample a pixel jittered and gathered over the frames (the
-//! default; `RBR_TAA_DEBUG=motion` or `mask` shows its motion or glass mask), or one sample a pixel, the cut-outs
+//! default; `RBR_TAA_DEBUG=motion`, `mask` or `depth` shows its motion, glass mask or uncovered share), or one sample a pixel, the cut-outs
 //! alpha-tested as in 1.02.
 //! `--reflections high|medium|low|off` the screen-space reflections' rays a pixel and steps a ray (4 and 64, 2 and 48,
 //! 1 and 32), or none.
@@ -58,7 +58,7 @@
 //!
 //! `--car <name>` (the car's `Cars.ini` folder, for example `XSARA`) puts the car at the stage start.
 //! `--rsf-car <id|pack>` puts an RSF car (an id or pack name of the install `RBR_RSF`) into slot 5 as RSF does, and
-//! makes its model folder the `--car`; `--car-pack DIR --car-model PATH [--car-bank PATH] [--car-key KEY]` (and `--car-skin DIR|none` for any car)
+//! makes its model folder the `--car`; `--car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]` (and `--car-skin DIR|none` for any car)
 //! puts a pack car the launcher resolved (`--car-model` its model's `.sgc` path); give it before `--live`. A live
 //! drive then plays the car's own FMOD bank (`AudioFMOD/<audio>.bank`, `rbr_sound::fmod`) when it has one.
 //! Without a stage the car is shown alone under an orbit camera: drag with the left button to turn
@@ -263,6 +263,15 @@ fn run() -> Result<(), String> {
         args.car.get_or_insert_with(|| resolved.folder().to_owned());
         fmod_bank = resolved.bank;
         data = resolved.data;
+    } else if args.pack_car.spec.is_some() {
+        // A spec car: no pack to open; its model loads as a pack car's would (`with_model`) and the stepping
+        // process builds its init from the spec. Its bank, when given, is its sound.
+        let (with, model) = args.pack_car.spec_model(data)?;
+        let spec = args.pack_car.spec.as_deref().map(|p| p.display().to_string()).unwrap_or_default();
+        eprintln!("viewer: spec car {spec} (model {})", model.entry.file_name);
+        args.car.get_or_insert_with(|| model.folder().to_owned());
+        fmod_bank = args.pack_car.bank.clone();
+        data = with;
     } else if let (Some(rbr_formats::car_pack::Skin::Dir(dir)), Some(car)) = (&args.pack_car.skin, &args.car) {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
@@ -271,6 +280,10 @@ fn run() -> Result<(), String> {
     // (`--default-bank` forces it on a bank car too, for A/B renders).
     let mut default_fmod = None;
     if fmod_bank.is_none() || args.default_bank {
+        if args.pack_car.spec.is_some() && fmod_bank.is_none() && !args.default_bank {
+            // A spec car has no pack for the default bank's engine params yet (its `--car-bank`, given, plays above).
+            eprintln!("viewer: sound: no default engine bank for a spec car yet");
+        }
         if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
             match rbr_sound::default_bank::EngineParams::for_pack_model(pack, model) {
                 Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
@@ -336,10 +349,12 @@ fn start_sound(
                 // The distance the standalone's markers call at (the launcher's setting).
                 rbr_render::sound::use_codriver(player, data, stage, choice, args::callout_time(live));
             }
-            if let (Some(player), Some(car)) = (&mut player, default_bank) {
+            let volumes = args.pack_car.volumes.unwrap_or_default();
+            if let (Some(player), Some(mut car)) = (&mut player, default_bank) {
+                car.set_volumes(volumes);
                 player.use_fmod(car);
             } else if let (Some(player), Some(path)) = (&mut player, fmod_bank) {
-                rbr_render::sound::use_fmod(player, path);
+                rbr_render::sound::use_fmod(player, path, volumes);
             }
             if let (Some(player), Some(path)) = (&mut player, &args.grind_sound) {
                 match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| rbr_render::sound::Wave::decode(&b)) {

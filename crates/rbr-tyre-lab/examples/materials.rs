@@ -1,4 +1,4 @@
-//! Prints the surface materials NGP's stage init writes (`rbr_physics::ngp::layout::stage::stage_init`, the 778/779
+//! Prints the surface materials NGP's stage init writes (`rbr_physics::stage::layout::init::stage_init`, the 778/779
 //! table) for the given material ids: the ground's bumps (offset, amplitude, frequency), static and kinetic friction,
 //! their soil values, soil thickness, water factor and rolling resistance, and each one's surface class (`+0x148`, the
 //! index of the tyre type's per-class base friction, wet slope and wear factor).

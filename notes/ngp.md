@@ -15,7 +15,7 @@ while empty and blocks Start when missing or unsupported). No plugin instruction
 `.text` and applies no executable patches. Named callees select the NGP bindings, typed boot settings
 (`ngp::layout::runtime::Runtime`) the collision copies, damage gate and head-gasket coefficients
 (`rbr-step/src/ngp/`). drive2 attempt 5 is physics PASS 84084/84084 with the DLL inputs and without code bytes.
-Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`).
+Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`); a v2 car spec with an `ngp` namespace (`--car-spec FILE`, `notes/car-model.md`) is written as a pack in a temporary folder and loaded as one.
 
 ReRBR steps NGP physics only (user decision): `rbr-standalone --boot` needs `--ngp-physics` and refuses a 1.02
 snapshot; the launcher and the viewer's `--live` go through it. The exactness proof is `harness/rsf_compare.py
@@ -53,35 +53,74 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
 ## How NGP changes the exe
 
 - Repointed constants are fixed (NGP `.rdata`, `0x1014fbxx`) or state (`.data`, `0x10171xxx`-`0x101767xx`: per-car
-  init values, per-step atmosphere). Rust adapters read those data words directly.
+  init values, per-step atmosphere). The 33 per-car init floats the step reads are held typed after boot
+  (`address::CarTuning`, `notes/physics.md` "Per subsystem"); the atmosphere words and the drag factor are held typed (`address::NgpAir` on `Typed`, retired from the image); its tables stay on the image.
 - `.rdata`: `CBase::Parse` replaced in 8 `NTweak` vtables (key parsers); no physics vtable slot changes
   (`StepForward`'s `0x73f994` untouched, the harness hook coexists).
 - NGP reaches the original through `0x101109d0` (exe VA -> pristine code). Its trampolines and emit wrappers run
   the original they stand for (`ngp::original_for`); hosts select named callees (`ngp::Call`) and relocate the NGP
   addresses to the snapshot's base.
 - `g_7c755c` (collision system): all 21 operands reading it point at a heap variable holding NGP's own copy (list
-  built at `0x1008c6d7`). The boot constructs three copies (`ngp::layout::stage::collision_copies`) and supplies
+  built at `0x1008c6d7`). The boot constructs three copies (`stage::layout::init::collision_copies`) and supplies
   their addresses directly in its runtime settings; `stage::layout::CollisionQuery` decodes operands only for
   snapshots.
 
 ## Shape in the code
 
 One behaviour (NGP's): patched ports hold only the NGP arm with NGP state required; unchanged ports keep
-their 1.02 vectors at `Precision::Pc24`; NGP ports are SSE, exe ports x87 (`tests/ngp_*.rs`). NGP-only bindings
-decline on 1.02 snapshots (`ngp::only()`; vcu-cov.snap-2000 and vcu-arctic-snow.snap-4000 identical with those
-declined). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
+their 1.02 vectors at `Precision::Pc24`; NGP ports are SSE, exe ports x87 (`tests/ngp_*.rs`). The step has no
+"without NGP" branch: the selectors (`is_ngp()`, `ngp::only()`), the stock tuning values and the fallbacks from held
+state to host calls are gone (a build that panicked in each ran the tests and ten recorded drives without a hit).
+Every run of the runner opens the NGP scope (`ngp::Scope`), the playback's emit-only path included: the recorded
+extra control emits ran without it and read 1.02's VCU tuning (drive2/5 frame 18849; the image is the same with
+NGP's). 1.02's own entries that NGP replaces are not bound: `CScratch::Step` (0x5360c0) and `CSpringDamper::Step`
+(0x52e090), whose NGP wrappers are bound and run the kernels, and `CDriveLine::SampleBig` (0x50b300, its port
+removed: NGP retargets both callers to its own search); none ran on the gate's drives (87M binding runs). The
+standalone has no branch on NGP's presence either (the boot fails without NGP). NGP base from the `CCar::CDef` key dict (`Options.ngp_base`; `rbr-step/src/ngp.rs`).
+
+Where NGP's parts live (moves only, no logic change): `spring_damper::bump_stop` (bump rubber, rebound scale,
+latch); `tyre::{heat_transfer, inclination, end_slips, step_scale}`; `engine_driveline::{brake, drive_wheels,
+axle, diff, starter, engine_output, line_search}`; `car_body::{atmosphere, downforce, ffb_curve}`;
+`wheel::tag_blend`; `stage::{material, layout::{material, init}}`. The step's NGP bindings live with the
+subsystem that holds the physics they call: `spring_damper` (spring and damper wrappers, `damper_step` tuning),
+`tyre` (heat bindings, thermal words, step wrapper, end slips), `engine_driveline::drive_wrapper` (drive wrapper,
+axle worker, wheel leaves, curve term, drive line sample, clutch/split/engine tuning) and `::engine_output`
+(starter, engine wrapper) plus `::brake_scale`, `car_body::aero` (atmosphere/downforce updates, drag factor) and
+`::damage_ops` (damage tuning) plus `::aero_model` and crate-level `models`, `wheel::tuning`, `vcu::vcu_tuning`,
+`stage::sample_slot`. What remains in the two `ngp` modules:
+`rbr-physics`: `sign`, `layout::car_init`, `layout::runtime` (the drive line's memory side is
+`engine_driveline::layout::line_search`, a module of its own beside 1.02's `point_at`); `rbr-step`: NGP.dll's
+addresses, `Call`, the binding table.
 
 ## Stepping
 
-- `MaxTimeStep` 1/720 s (`0x3ab60b61`, `ngp::layout::stage::stage_init`); load budget 150 -> 1500 at `0x482bc0`
+- `MaxTimeStep` 1/720 s (`0x3ab60b61`, `stage::layout::init::stage_init`); load budget 150 -> 1500 at `0x482bc0`
   (`rbr_gameplay::stage::NGP_LOAD_SUBSTEPS`), 38 settle frames of 40 (to step 1520).
 - The stage init writes one of two tables of 2740 words (`ngp::Tables::stage`): the first when `CDef+0x1607c`
   (`PhysicsRevision_NGP`) is 778, the second otherwise. RSF's 7.5.779 with its 779 drives as the first does, so ours
-  takes it for 778 and 779 (`ngp::layout::stage`, `REVISIONS`). Wrong pairing (779 rbz, 778's rule) settles
+  takes it for 778 and 779 (`stage::layout::init`, `REVISIONS`). Wrong pairing (779 rbz, 778's rule) settles
   apart from step 40 with half standing-start traction; matched, rsf-input1 (Fiesta Rally3, Falstone, 2026-10-25)
   and drive2/2 hold STA1 every step.
 - Collision: window `20 * dt` (`0x527447`, `physics_core::step`) and mask `counter & 0x13` (`0x527508`:
   substeps 0, 4, 8, 12 of 32). Ported, not exercised (`SUB_STEPPING` off on every snapshot).
+
+## Stage material table
+
+What `ngp::Tables::stage` writes (dumped from 7.4.778 by a scratch reader over `rbr_formats::ngp::parse`, 2026-12-09):
+
+- Words: `CDef+0x1601c` = 1, `+0x1608c` `MaxTimeStep` 1/720, `+0x160b0..b8` `vecGravity` (0, 0, -9.81), and 144 material
+  records at `CDef+0x30 + 0x160 * id`, each `CMaterial`'s fields at their key offsets
+  ([physics-lsp-fields.md](../data/physics-lsp-fields.md)) plus an unnamed `+0x1c` (0 / 0.5 / 1 dry / damp / wet).
+- `stage[1]` (revisions other than 778/779): every material μs 0.3, μk 0.225, soil 0.24 / 0.18 (142 of 144; two all
+  zero), the stock `physics.lsp` placeholders: a car without NGP's revision drives on no grip of NGP's.
+- `stage[0]` is a generated table, values to 6 decimals: one dry μs per surface (tarmac 1.1875-1.30, gravel
+  0.8625-0.90, dirt 0.76-0.84, grass 0.65-0.70); damp × 0.925, wet × 0.85 of it; sprinkled and covered tarmac 2.5 % and
+  5 % under clean; μk = μs × a ratio by family and wetness (gravel 0.84 / 0.82 / 0.80, tarmac 0.80 / 0.785 / 0.77, dirt
+  0.85, grass 0.875); soil μs = μs × 0.93 / 0.94 / 0.95; soil μk = soil μs × μk/μs × (gravel 0.925, dirt 0.90 / 0.89 /
+  0.88, grass 0.90). Not reproducible from those rules alone: the rounding (mostly half up, 1.0295625 → 1.029562), most
+  μk (7 of 34 damp rows exact), material 92 (damp / wet 0.775 / 0.70 of 1.0), and the wet μs of the Medium, Coarse and
+  BR2 Coarse gravels, rotated at every depth (Medium's is BR2 Coarse's dry × 0.85, Coarse's Medium's, BR2 Coarse's
+  Coarse's). Ice 116 μs 0.1.
 
 ## x87 precision
 
@@ -94,10 +133,12 @@ at PC=24). At 53 bits an x87 chain rounds once at its store and st0 returns stay
 
 ## Atmosphere
 
-`0x1004b5a0` (`ngp::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
+`0x1004b5a0` (`car_body::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
 293.15 - 0.0065 h (`10171adc`), p = 101300 (1 - 0.0065 h / 288.15)^5.255 (`10171ad8`), rho = p / (287 T)
 (`10171ae0`), `101767c8..d0` = 1/p, 1.15 p, 0.9871668 p. Weather does not enter. Read by the engine and heat
-models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030).
+models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030). The six words and the drag factor live in `NgpAir` on `Typed`, lifted once after `ngp_init` and retired from the image; `apply_atmosphere` and the downforce update write them there.
+The coefficients (standard atmosphere, ideal gas; `.rdata` `0x10148a48..0x10148ad4`) are built in with 778's bits,
+not read from the DLL (2026-12-09); the temperature lapse is one f32 step below 0.0065 (`0x3bd4fdf3`).
 
 ## Controls under NGP
 
@@ -107,7 +148,7 @@ unquantized channels, mapped flags, a gear select only when it differs from the 
 `CCar::UpdateSeed` `0x4e91f0` and its own listener walk. Inline when byte `+0xd` is 0, else on an asio strand
 (untested). NGP's `NotifyFilt` emits only in replay mode, so replays stay quantized.
 
-- IGNITION is level-triggered (> 0.99, payload word 7 -> `CDrive+0x50`); the starter (`ngp::starter`) cranks
+- IGNITION is level-triggered (> 0.99, payload word 7 -> `CDrive+0x50`); the starter (`engine_driveline::starter`) cranks
   while held 0.5-2.5 s, timed by `QueryPerformanceCounter` in the game and simulation time in the port (they
   differ off real time). Reference
   drives must not press ignition (the test install starts idling, ~105 rad/s).
@@ -169,7 +210,7 @@ All 421 NGP files parse with `lsp::parse` unchanged: 153 new `*_NGP` keys, 15 ne
 - `SubTics` (-> `reserved_NGP`) and `vecDriveAxleJointPos_VF` (-> `vecPosOffset_NGP`) are renamed but NGP's files
   still use the old names, so the parser skips them.
 - `Features_NGP` (`r_*`): drivetrain type + diff types x 4096 (centre, front, rear) + feature x 65536 (0 2/3-way
-  dampers, 1 4-way, 2 progressive bump stops); the def's packed word `+0x640` (`ngp::diff`).
+  dampers, 1 4-way, 2 progressive bump stops); the def's packed word `+0x640` (`engine_driveline::diff`).
 
 ## Replacements
 
@@ -181,28 +222,29 @@ direct calls in `crates/rbr-physics/tests/ngp_engine.rs` (`scripts/ngp-engine-ve
 ### Engine wrapper
 
 Death and idle-table lookup (`1004b8e0`, jmp `0x4e6657`): `rbr-step/src/ngp.rs` (`engine_wrapper`,
-`engine_dies`), `ngp::engine`. Every car
+`engine_dies`), `engine_driveline::engine_output`. Every car
 has 10-15 idle knots (42 community cars, `physics.rbz` 13-15); 0 and 1 come only from patched snapshots.
 
 Engine model hook (the first part of ReRBR experimental physics (built on NGP 7), `rbr-engine`,
-`notes/engine-model.md`): with a model set on the thread (`rbr_step::ngp::set_engine_model`, `rbr-standalone
+`notes/engine-model.md`): with a model set on the runner (`rbr_step::models::Models::set_engine`, `rbr-standalone
 --physics experimental`, whose profile names each system's model, `rbr-standalone/src/profile.rs`) the running engine's torque is the model's,
 whole (not over 1.05), in place of `ngp_engine::torque`; wear, death, the ring block, the atmosphere, `Sim8E20` and the not-running
 return stay, and the speed ring moves as NGP's formula moves it (idle model only), giving the model the stall. Inputs:
 air pressure `10171ad8` and temperature `10171adc` (`apply_atmosphere`'s order), engine temperature `CState +0x23c` (K,
 358-363 on slot 5's idle and rev, new every tenth step). With none set the code is NGP's (rsf_compare drive2/5 84084).
 
-Tyre model hook (the second part, `rbr-tyre`, `notes/tyre-model.md`): with a model set on the thread
-(`rbr_step::ngp::set_tyre_model`), the tyre step (`rbr_physics::tyre::step`) asks it after the slip phase, with
+Tyre model hook (the second part, `rbr-tyre`, `notes/tyre-model.md`): with a model set on the runner
+(`rbr_step::models::Models::set_tyre`), the tyre step (`rbr_physics::tyre::step`) asks it after the slip phase, with
 NGP's sliding solve already done, and blends its patch forces in by its weight (`rbr_physics::tyre::model::apply`):
 deflection `-(soil + Fy)/(cos·k_lat)` and torsion `-(R·Fx + soil)/k_tors`, so `solve_forces` gives the model's forces;
 trail, phases and friction forces likewise. Below 2 m/s `solve_forces` takes the model's weight and moves its damping
-factors and trail scale toward 1 by it; NGP's hold torque stays. With none set the code is NGP's.
+factors and trail scale toward 1 by it; NGP's hold torque stays unless the model answers with a torque about the
+normal (`ForceOutput::normal_torque`), which replaces it by the weight. With none set the code is NGP's.
 
 Aero and drivetrain loss hooks (ours, both experimental profiles; `notes/engine-model.md`, "Open";
-`notes/tyre-model.md`, "The experimental profiles' aero"): with an aero model set on the thread
-(`rbr_step::ngp::set_aero_model`, `aero_model.rs`) NGP's downforce update takes its factors on the file's downforce,
-front and rear, and on the drag; with a loss set (`set_four_wheel_drive_loss`, `drive_loss.rs`) the drive wrapper's
+`notes/tyre-model.md`, "The experimental profiles' aero"): with an aero model set on the runner
+(`rbr_step::models::Models::set_aero`, `car_body/aero_model.rs`) NGP's downforce update takes its factors on the file's downforce,
+front and rear, and on the drag; with a loss set (`Models::set_four_wheel_drive_loss`) the drive wrapper's
 `after_loss` takes it in place of a four-wheel-drive car's smaller `DriveTrainLoss_NGP` (types 6 and 7, on the positive
 drive gain as NGP's). With none set the code is NGP's (rsf_compare drive2/5 84084).
 
@@ -228,7 +270,7 @@ about `+0x9a0` times `+0x9c0`/`+0x9c4` (`inv_arm`, `inv_rack` from 0x53b900; nam
 0x4e76c0). Per frame `EmitForce` 0x491930 -> `E28_GetFFBVal` 0x4c5f90 -> `m = trunc(-10000 x)` -> `SetFFBValue` 0x4c6b40. Rumble
 (`HandleDamage`, `HandleNoise`) never reaches DirectInput.
 
-NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve`, NGP's `0x10042120`; `sensitivity`,
+NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_curve::curve`, NGP's `0x10042120`; `sensitivity`,
 `rbr_gameplay::ffb::{magnitude, dead_zone, racing_gate}`, `rbr_input::ffb::Wheel`; launcher `[ffb]`,
 `rbr-standalone --ffb-sensitivity G,T,S`, `--trace-out` `.ext` vs `harness/rsf_compare.py`):
 
@@ -252,7 +294,7 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
   an older `[ffb]` `sensitivity_car<id>` reads as `rsf-<id>`, which the launcher moves to the pack key), set on the launcher's Controls page ("Force feedback per car", with a one-off import of
   `rallysimfans_personal.ini`'s) and on the pause menu's Force feedback page (`hud::ffb_page`, the drive's surface
   only). The launcher passes the car's own as `--ffb-sensitivity`. A change in the pause menu takes effect at once in
-  the viewer: FFB1 carries the surface NGP's car took its percentage by (`def + 0x44c0`, `ngp::ffb::surface`; snow on
+  the viewer: FFB1 carries the surface NGP's car took its percentage by (`def + 0x44c0`, `car_body::ffb_curve::surface`; snow on
   map 11, live test), and the wheel reshapes the force from the percentage the car started with `p0` to the new `p`,
   `1 - (1 - |f|)^(p0 / p)` (`ffb::reshape`, exact for NGP's curve: `S` scales by `p / p0`); NGP's car keeps `p0`
   until the next drive, restarts included. A Yaris (RSF car 107) at the global 280 % gravel was heavier than RSF's
@@ -331,7 +373,8 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     gravel (8 loads, cv 11 %; 48 % without); tarmac's scale is 1.4 times gravel's. The 4WD cars' drive torque
     through the scrub radius is not in it (up to 23 % of the sum on the circle).
 - The force from the tyres (ours, 2026-11-13; `rbr-standalone --ffb-tyres MM`, `tyre_ffb.rs`; the launcher's Settings
-  > Experimental "Force feedback: From the tyres", `[ffb] tyres`, passes 25 mm, and the viewer maps it as a line when
+  > Experimental "Force feedback: From the tyres", `[ffb] tyres`, passes 25 mm; since 2026-12-12 every NGP car takes
+  its own levers (below) and `MM` is only the physical car's fixed trail; the viewer maps it as a line when
   its live command has `--ffb-tyres`; records are kept): AC EVO's way in place of NGP's torque sum and filter. The
   user drove it 2026-11-13 and preferred it to NGP's. The player's page: `docs/force-feedback.md`. Its `finalFF`
   (shared memory, GT4, MX-5 ND2, A110 S) fits `a Mz + b Fy` of the front tyres with `b / a` 36-45 mm, linear, no lag,
@@ -356,8 +399,8 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     over the circle (p10-p90 e.g. 11-31 mm). Pneumatic trail there median 14 mm (6-19). At a car's own lever the
     level against 25 mm is 0.72-1.46 (sensitivity takes it) and the long-trail cars' aligning share falls to
     0.26-0.28, AC's 40 mm shape, with less of the lightening.
-  - The car's own levers (ours, 2026-11-23, a trial; `--ffb-levers` with `--ffb-tyres`, `tyre_ffb::Levers`; the
-    launcher's Settings > Experimental "Car's own steering levers", `[ffb] levers`): the fixed trail's moment
+  - The car's own levers (ours, 2026-11-23; `tyre_ffb::Levers`, always with `--ffb-tyres` since 2026-12-12, the
+    `--ffb-levers` flag, `[ffb] levers` and the pause menu's Steering levers row removed): the fixed trail's moment
     replaced by each front wheel's lateral force (the hub's along the contact's `y`) at the contact one tyre
     effective radius under the hub, about the steering axis (`steer_parts::caster`, the lever within ±0.1 m), from
     the frame's last step's kept adds, faded below 1 m/s; the pneumatic trail's moment as before. NGP's own lateral
@@ -423,6 +466,28 @@ NGP keeps the torque and gate and changes the curve and output (`ngp::ffb::curve
     windows: fronts on tarmac 0.016, snow 0.015, gravel 0.054, one on gravel and one on tarmac 0.040, gravel and
     grass 0.070; at 5-30 Hz 68-73 % of it on gravel and tarmac, 50 % on snow; p99 0.25-0.32, at the limit on
     0.00-0.44 % of steps. Not tried on a wheel.
+  - The grain below the mesh (ours, 2026-12-07, part of the trial; `surface_ffb.rs` `elevation`, `steer_parts.rs`
+    `vertical_lever`): per front wheel a synthetic elevation profile under the 2 m the mesh already carries (its median
+    triangle edge is 2.5 m on track-11_O, 41_M and 54_E, measured in-repo, fact), deterministic in the travelled
+    distance (replays and recordings agree; an offline replay of the algorithm predicts the measured change at
+    r = 0.89). Spectrum ISO 8608 `G_d(n) = G_d(n0) (n/n0)^-2`, `n0 = 0.1` cycles/m (fact: ISO 8608:2016, whose class
+    geometric means are A 16, B 64, C 256, D 1024 x10^-6 m^3); `G_d(n0)` tarmac 32 (A/B, inferred), snow 64 (B,
+    guess), gravel 512 (C/D, inferred) rising to 1024 (D) in deep soil (guess), grass 1024 (D, guess), rock 512
+    (guess), else 256; paved well below unpaved is the textbooks' split (e.g. Wong; inferred for rally surfaces, which
+    have no ISO class of their own). Slope -2 within 0.25 and level within 15 % in unit tests. Through the tyre's
+    vertical stiffness (the car's own, 224 kN/m on the Evo IX) bounded by its load, the inclination lever and the
+    rack ratio, the two fronts' difference, through the same band and limit at the same weight. Above 8 m/s, both
+    fronts down, median rms after (before): tarmac 0.0236 (0.0231), snow 0.0193 (0.0165), gravel 0.0607 (0.0538),
+    gravel+tarmac 0.0613 (0.0604), gravel+grass 0.0711 (0.0652); the synthetic fills 10-30 Hz where the mesh falls off
+    (on tarmac 77 % of the synthetic at 10-30 Hz against 54 % of the mesh's); at the limit 0.00-0.21 %. Physics PASS
+    with it on for drive2/5, drive1/2 and rsf-test1/1. Not tried on a wheel.
+  - The grain's own band (ours, 2026-12-07): the synthetic part through 5-150 Hz, NGP's part kept at 5-30 Hz (its
+    40-150 Hz is contact buzz, not road). The step records carry the force 720 times a second to the viewer's reader
+    thread and the wheel thread sends at `rate` (1000), so 150 Hz gets through (fact: `rbr-render` `Live::on_step`,
+    `rbr-input` `ffb::run`); the old "a frame's force" limit is NGP's, which emits once per drawn frame. drive1/2
+    tarmac, above 8 m/s, both fronts on tarmac, the texture column of `--steer-breakdown`: median rms of 0.25 s
+    windows 3.73 to 3.89 (+4 %), share above 30 Hz 0.20 to 0.24; physics PASS (gate). Small because ISO A/B tarmac
+    is fine-grained at millimetres: the grain's level, not its band, holds tarmac back. Not tried on a wheel.
 
 NGP 7.5.779's device calls (RSS1 EFF1 of drive1/2; ours in `rbr_input::ffb::Wheel`): the exe's `CreateFFB`
 (`DIEFF_CARTESIAN | DIEFF_OBJECTIDS`, axes `0x1000002`, `0x1000102`, gain 10000, infinite); NGP's thread only
@@ -554,7 +619,8 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
 
 - Cadence (NGP): `100c4850` on exe signal #1 (`0x49af10`, from `TicPhysicsRecording`), state 1 only: one packet per
   driving substep after `E16Filter::Tic` and the replay counter's increment, before `StepForward`. None in replay
-  playback (state 8), pause, countdown, load, race over. `telemetryTics` (default 5) gates the file recorder only.
+  playback (state 8), pause, the start orbit, load, race over; the count on the start line is state 1 and sends
+  (telem-idle1: 5040 packets of race time 0, 7.0 s). `telemetryTics` (default 5) gates the file recorder only.
   The sender is made at stage load (CSigAppState 0xd) when `udpTelemetry` is set; `udpTelemetryEndpoints` is a `,`
   list of `host:port`. 'U' on NGP's page toggles the setting for the next load.
 - Ours (user decision 2026-11-13): one packet per live frame after its last step (a `--live` frame is one step of
@@ -570,7 +636,29 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
   car `x` (`y`) minus pi/2; yaw: car `+y` in the world from world `x` (`FUN_100b6b30`, `FUN_1002e4e0`).
 - Checked: `live::tests::telemetry_packets_follow_the_frames_they_are_sent_after` (12,000 autopilot frames on
   track-11_O: position, gear, rpm and race time equal to the frame's records; wheel over car speed 0.995 at the median).
-  Not compared with NGP's own packets: the RSF game under Wine had no display output (2026-11-13).
+- Checked against NGP 7.5.779's own packets (2026-12-08; `harness/telemetry_udp.py exact`, the sessions'
+  `telemetry.tlm` against `rbr-standalone --boot --recording ... --telemetry-out`, the bit-exact replay's packet
+  after each driving step; NGP's packet k is ours after step k, sent before step k + 1). The layout is the SDK
+  header's (`sizeof` 664) and groybe/rbr-udp-telem's offset table, whose receiver reads ours.
+  - telem-idle1 (map 10, Focus WRC 06, idle at the game's pace, 43,916 pairs, 720.4 packets a second): 161 of 166
+    fields equal bit for bit in every pair. The rest: `totalSteps` is ours + 1 (NGP counts the packet before the
+    first step); `raceTime`, `speed` and `rpm` are copies the game refreshes once a frame (equal to ours of up to
+    40 steps earlier; the race time within 15 ms); `handbrakePressure` one pair at its edge.
+  - telem-ngp3 (the same car driven by drive2/5's controls, a playback: 8 steps a packet, 10,505 pairs): 146 fields
+    equal in every pair, among them every suspension, brake, tyre, engine temperature and position word and the
+    linear and angular motion but five words within 1 ulp (roll, pitch, yaw, heave, the yaw rates: 3 to 191
+    pairs). `speed`, `rpm`, `gear`, `progress`, `driveLineLocation` and `distanceToEnd` equal ours of an earlier
+    step in every pair but 12 of rpm's.
+  - Fixed by it: `distanceToEnd` is the finish key's distance less the driveline's (the start key's is not taken
+    off; ours was 91.43 m short on map 10).
+  - Controls (map 54, Evo II GrpA, the car standing, input injected: telem-keys1 the keyboard's throttle and
+    brake through XTEST, 27,053 pairs; telem-wheel1 a uinput joystick's steering and brake axes, 36,702 pairs):
+    `throttle`, `brake` and `steering` (0, 0.366 and 1 to the right) equal bit for bit but 2 to 4 pairs at each
+    edge (NGP's packet has the control of the step it is sent before); `gear` equal or ours earlier; 148 fields
+    equal in every pair on both, `distanceToEnd` among them.
+  - Not checked: `handbrake` and `clutch` (0 in every session; they lie between the checked words of the
+    filter's output), steering to the left, and a playback's `raceTime` (the game's clock runs a step a frame
+    there).
 
 ## Open items
 

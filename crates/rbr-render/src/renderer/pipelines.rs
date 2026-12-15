@@ -36,7 +36,7 @@ pub(crate) const SHADER: &str = concat!(
 pub(super) struct PipelineKey {
     cull_back: bool,
     pub(super) blend: bool,
-    depth_test: bool,
+    pub(super) depth_test: bool,
     pub(super) depth_write: bool,
     /// The alpha test (`ALPHA_TEST` in `shader.wgsl`); without it the shader is built with no `discard`.
     alpha_test: bool,
@@ -209,6 +209,8 @@ pub(super) struct Context {
     pub(super) made_layout: wgpu::PipelineLayout,
     /// [`Enhance::grass`], with the stage's grass field (`GRASS` in `shader.wgsl`).
     pub(super) grass: bool,
+    /// [`Enhance::relief`](super::Enhance::relief).
+    pub(super) relief: bool,
     /// [`Detail::Low`](super::Detail::Low) (`LOW_DETAIL` in `cloud_volume.wgsl` and `gtao.wgsl`): fewer steps.
     pub(super) low_detail: f64,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
@@ -437,6 +439,14 @@ impl Context {
                             )),
                         ),
                         ("CUBE_SHIFT", f64::from(self.cube_shift)),
+                        // The near roads' relief (`Enhance::relief`); `RERBR_RELIEF=show` paints its materials.
+                        ("RELIEF", f64::from(u8::from(self.relief))),
+                        (
+                            "RELIEF_SHOW",
+                            f64::from(u8::from(
+                                self.relief && std::env::var_os("RERBR_RELIEF").is_some_and(|v| v == "show"),
+                            )),
+                        ),
                     ],
                     ..Default::default()
                 },
@@ -684,6 +694,15 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
                 },
                 count: None,
             },
+            // The road surfaces' relief tiles (`crate::relief`, `relief` in `terrain_detail.wgsl`).
+            texture_entry(
+                23,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

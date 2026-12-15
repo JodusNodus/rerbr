@@ -36,14 +36,17 @@ use rbr_physics::entities;
 use rbr_physics::load::{self, car_grids, layout as load_layout, Registry};
 use rbr_physics::math::trig;
 use rbr_physics::mem::{Mem, Pages};
-use rbr_physics::ngp::layout::{car_init, runtime, stage as ngp_stage};
 use rbr_physics::physics_core::layout as physics;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
+use rbr_physics::step::runner::Runner;
+use rbr_physics::step::Regs;
+use rbr_physics::{
+    ngp::layout::{car_init, runtime},
+    stage::layout::{collision_copies, stage_init},
+};
 use rbr_school::{Bank, Lesson, SchoolRun};
 use rbr_session::{Course, EndRule, LapRules};
-use rbr_step::runner::Runner;
-use rbr_step::{Host, Regs};
 
 use crate::handles;
 
@@ -133,12 +136,20 @@ pub struct Race {
     pub head_gasket_durability: i32,
 }
 
-/// An NGP car pack with the tyres it runs on.
+/// An NGP car pack with the tyres it runs on. A car that comes from a spec (`--car-spec --car-model`) has no
+/// pack: `pack` is `None`, `name` is the spec's car name and the init trees are its whole input; nothing may
+/// read a pack file of such a car (the boot asks only for the init trees, see `pack_file`).
 #[derive(Clone, Debug)]
 pub struct CarPack {
-    pub pack: car_pack::Pack,
+    pub pack: Option<car_pack::Pack>,
+    /// The car's folder name (a pack's, without `.zip`; a spec car's, its `Car::name`).
+    pub name: String,
     /// The folder of its `Physics/<brand>/tyres.lsp` (`car_pack::Resolved::tyre_brand`).
     pub tyre_brand: &'static str,
+    /// The parsed init files for the race's surface built from the car's spec (`car_spec::from_pack`/`from_spec`,
+    /// `notes/car-model.md` step 3), keyed by their name inside the pack, lowercased: the boot's loader takes
+    /// these trees instead of reading and parsing the pack's files. `None` reads the pack itself.
+    pub init_nodes: Option<std::collections::BTreeMap<String, Vec<rbr_formats::lsp::Node>>>,
 }
 
 impl Race {
@@ -397,9 +408,8 @@ const DAMAGE_SLOTS: u32 = 0x10;
 /// The stack: the control payload at its bottom, `StepForward`'s return slot near its top.
 const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
+pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
-/// `CCar::UpdateA720` (0x4ea720).
-const UPDATE_A720: u32 = 0x004E_A720;
 
 /// The season daemon's pointer (`g_79host28`, `[0x7d6128]`) and the word of it a stage reads: the skill (+0x8e84),
 /// which `E60Flow::M566640` (`car_body::layout::flow_holds`) reads in mode 3.
@@ -438,6 +448,14 @@ pub struct Image {
     pub built: Vec<(&'static str, u64)>,
     /// The handles of the detachable car parts (`rbr_recording::detach::PARTS`): each part's animation object, with its index.
     pub detach: Vec<(u32, u32)>,
+    /// The stage's typed tables (drive line and material table) built directly from the stage files.
+    pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
+    /// The physics core's typed state built directly at boot.
+    pub core: rbr_physics::physics_core::layout::Core,
+    /// The `.col` image's address and size, as placed from the stage file.
+    /// The entities and collision cells constructed while loading this world.
+    pub entities: rbr_physics::entities::layout::Entities,
+    pub collision: rbr_physics::collision::layout::CarCollision,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -445,6 +463,9 @@ fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
 }
 
 fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {
+    if let Some(tree) = spec_nodes(race, &files.dir, name) {
+        return Ok(load::root(&tree).ok_or(format!("{name}: no root group"))?.to_vec());
+    }
     let text = match pack_file(race, &files.dir, name) {
         Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
         // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
@@ -470,7 +491,17 @@ fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &st
 /// that folder from a car pack.
 fn pack_file(race: &Race, dir: &str, name: &str) -> Option<Result<Vec<u8>, String>> {
     let rest = name.strip_prefix(dir)?;
-    Some(race.car_pack.as_ref()?.pack.read(rest))
+    let car = race.car_pack.as_ref()?;
+    match &car.pack {
+        Some(pack) => Some(pack.read(rest)),
+        None => Some(Err(format!("{name}: the car comes from a spec and carries no pack file {rest}"))),
+    }
+}
+
+/// The spec-built parsed tree for `name` (a file under `dir`) when the race's car carries one.
+fn spec_nodes(race: &Race, dir: &str, name: &str) -> Option<Vec<rbr_formats::lsp::Node>> {
+    let rest = name.strip_prefix(dir)?;
+    race.car_pack.as_ref()?.init_nodes.as_ref()?.get(&rest.to_ascii_lowercase()).cloned()
 }
 
 /// The car placement `part` at `at` (its handle, the registry index `index`, the damage handler `hook`), as the car
@@ -625,7 +656,10 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let ground_def = registry.def("Ground", "GROUND").ok_or("the files make no ground definition")?;
     let ground = entities::layout::ground_make(&mut mem, ground_def, 0, 0, &mut heap.clone(), &mut NoCalls);
     let state = physics::state_of(&mem, physics_at);
+    let typed_core = physics::Core::new_at_boot(physics_at, state);
     physics::push_item(&mut mem, physics::entity_list(state, false, false, true), ground);
+    use entities::layout::{BootEntity, Entities, HeldWorld, World};
+    let mut entity_members = vec![BootEntity::world(ground, World::Ground, 0x81, 0, HeldWorld::Ground)];
 
     // The stage world: the cell grid an earlier `E45_MD60` built (no wall yet), the `.col`, the `.trk` (the drive line,
     // the meshes and their placements) and the `.mat`.
@@ -667,20 +701,30 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         meshes: 0,
         failed: None,
         wet: race.weather.wet_meshes(),
+        entities: Vec::new(),
+        cells: None,
     };
     stage::build_cell_grid(&mut mem, &mut calls);
     let col_image = heap.take(col.len() as u32);
     stage::load_col(&mut mem, &mut calls, col_image, &col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
-    stage::load_trk(&mut mem, &mut calls, &track);
+    let typed_line = stage::load_trk(&mut mem, &mut calls, &track);
     if let Some(k) = calls.failed {
         return Err(format!("{stage_name}: stage placement {k} is not ported"));
     }
     built.push(("stage placements", calls.placements as u64));
     built.push(("interactive handles", calls.keyed as u64));
     built.push(("stage meshes", u64::from(calls.meshes)));
+    entity_members.append(&mut calls.entities);
+    let cells = calls.cells.take().expect("the stage constructed the cell grid");
     let mat_image = heap.take(mat.len() as u32);
     let (wear, wetness) = race.weather.mat_words();
-    stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let typed_materials =
+        stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let typed_stage = std::sync::Arc::new(rbr_physics::stage::typed::Stage {
+        line: typed_line,
+        materials: typed_materials.map(|m| (stage::MATERIAL_TABLE, m)),
+        col: Some((col_image, col.len() as u32)),
+    });
 
     // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
     // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
@@ -759,6 +803,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         if k == 0 {
             car = mem.u32(at + PLACEMENT_OBJECT);
         }
+        entity_members.push(BootEntity::body(&mem, mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }));
     }
     built.push(("car placements", CAR_PARTS.len() as u64));
     car_init::copy_tyre_defs(&mut mem, NGP, car);
@@ -766,7 +811,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The fence (`CFenceHandler::Read` on the stage's `.fnc`): its groups and their dummy objects, filed in the cells.
     let fence =
         fnc::parse(&stage_files::read(data, stage_name, "fnc")?).map_err(|e| format!("{stage_name}.fnc: {e}"))?;
-    stage::load_fence(&mut mem, &mut heap.clone(), &fence);
+    entity_members.extend(stage::load_fence(&mut mem, &mut heap.clone(), &fence));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
@@ -776,14 +821,20 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     }
 
     let copies = [(); 3].map(|_| heap.take(stage::SYSTEM_SIZE));
-    ngp_stage::collision_copies(&mut mem, copies);
+    collision_copies(&mut mem, copies);
     mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
+    let typed_entities = Entities::new_at_boot(&mem, car, state, &entity_members);
+    cells.finish_boot(&mem);
+    let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
+    let typed_collision =
+        collision::CarCollision::new_at_boot(&mem, collision::CollisionImage::of(&mem).solver, cells, links);
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
+    rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     Ok(Image {
         regions: pages.regions(),
@@ -800,18 +851,34 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
+        stage: typed_stage,
+        core: typed_core,
+        entities: typed_entities,
+        collision: typed_collision,
     })
 }
 
-/// `CCar::UpdateA720(seed)` on the boot's car through its binding, as the setup's emit runs it, from below the step's
-/// slot: the setups into the definitions and the car, and the bodies' first frames (`UpdateMrr`). Its callees are
-/// bindings and stand-ins as a step's; one with neither stops it as in a step.
+/// `CCar::UpdateA720(seed)` on the boot's car, as the setup's emit runs it, from below the step's
+/// slot: the setups into the definitions and the car, and the bodies' first frames (`UpdateMrr`).
 pub fn update_a720(runner: &Runner, image: &Image) {
-    runner.construct(|| runner.call_at(image.slot - 0x100, UPDATE_A720, image.car, &[image.seed]));
+    runner.update_a720(image.slot - 0x100, image.car, image.seed);
+}
+
+/// What the car systems' constructors read from the image, once, after setup adoption and before NGP changes the
+/// definitions: the one place the car's boot state reads the image.
+pub fn read_boot_inputs(mem: &Mem, image: &Image) -> rbr_physics::store::typed::CarInputs {
+    let setups = load::setups(image.setup);
+    rbr_physics::store::typed::CarInputs::read(mem, image.car, setups.vcu, setups.wheels.map(|w| w.tyre))
+}
+
+/// The car's typed boot state from its [`read_boot_inputs`], and the race's damage (level and carried words).
+pub fn car_typed(inputs: &rbr_physics::store::typed::CarInputs, race: &Race) -> rbr_physics::store::typed::CarBoot {
+    let damage_word = |at| race.damage.as_ref().and_then(|damage| damage.get(at)).unwrap_or(0);
+    rbr_physics::store::typed::CarBoot::new(inputs, race.damage_level(), damage_word)
 }
 
 /// NGP's per-car init (`car_init::init`) as the race starts, after `UpdateA720`.
-pub fn ngp_init(mem: &mut Mem, image: &Image) {
+pub fn ngp_init(mem: &mut Mem, image: &Image, boot: &mut rbr_physics::store::typed::CarBoot) {
     let car = car_init::Car {
         car: image.car,
         setup: image.setup,
@@ -820,13 +887,13 @@ pub fn ngp_init(mem: &mut Mem, image: &Image) {
         ffb_sensitivity: image.ffb_sensitivity,
     };
     let tables = rbr_formats::ngp::current().expect("boot loaded NGP data");
-    car_init::init(mem, image.ngp, car, tables);
+    car_init::init(mem, image.ngp, car, tables, boot);
     // The replay manager is the boot's stand-in (`load::new_replay_stand_in`, its first words only): NGP's copy of
     // the timestep into the manager (+0x18b908) would land in whatever block lies there (a stage block's word on
     // track-12_O), so the init runs with no manager.
     let replay = mem.u32(physics::TELEMETRY_GLOBAL);
     mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
-    ngp_stage::stage_init(mem, physics::def_global(mem), tables);
+    stage_init(mem, physics::def_global(mem), tables);
     mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
 }
 
@@ -834,10 +901,61 @@ pub fn ngp_init(mem: &mut Mem, image: &Image) {
 mod tests {
     use super::*;
 
+    struct BootInputs {
+        mem: Mem,
+        owned: Vec<(std::ops::Range<u32>, String)>,
+        writable: bool,
+    }
+
+    impl rbr_physics::mem::Backend for BootInputs {
+        fn read(&self, at: u32, out: &mut [u8]) -> bool {
+            for (range, name) in &self.owned {
+                assert!(at + out.len() as u32 <= range.start || at >= range.end, "boot reads {name} at {at:#x}");
+            }
+            out.copy_from_slice(&self.mem.read(at, out.len()));
+            true
+        }
+
+        fn write(&self, at: u32, bytes: &[u8]) {
+            assert!(self.writable, "boot constructor writes its inputs");
+            let mut mem = self.mem.clone();
+            mem.map(at, bytes);
+        }
+    }
+
     fn race(car: u32, car_pack: Option<CarPack>) -> Race {
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
         Race { car_pack, ..Race::quick_race(54, car, 4, weather, "ngp".into()) }
+    }
+
+    fn assert_car_matches(mem: &Mem, boot: &rbr_physics::store::typed::CarBoot) {
+        let owned = boot.owned();
+        let mut direct = Mem::new();
+        for (range, _) in &owned {
+            direct.map(range.start, &vec![0; range.len()]);
+        }
+        boot.struts.lower_boot(&mut direct);
+        boot.drive.lower(&mut direct);
+        boot.engine.lower(&mut direct);
+        boot.tyres.lower(&mut direct);
+        boot.wheels.lower(&mut direct);
+        boot.own.lower(&mut direct);
+        // The VCU's typed state is not lowered to its image words, so it is compared as a unit below, not as
+        // bytes: the image scratch holds only CopyDef's flags (the seed's neutral packet reached the typed
+        // state alone), the direct boot state the flags from the setup and that packet.
+        for (range, name) in owned {
+            if name.starts_with("vcu") {
+                continue;
+            }
+            for at in range.step_by(4) {
+                assert_eq!(direct.u32(at), mem.u32(at), "{name} at {at:#x}, car+{:#x}", at.wrapping_sub(boot.own.at));
+            }
+        }
+        let scratch = rbr_physics::car_body::layout::scratch_at(boot.own.at);
+        let mut want = rbr_physics::vcu::layout::VcuImage::of(mem, scratch).lift(mem);
+        want.scratch.pedals = rbr_physics::vcu::layout::Pedals { handbrake: 1.0, ..Default::default() };
+        assert_eq!(boot.vcu.unit.get(), want, "vcu unit");
     }
 
     #[test]
@@ -846,8 +964,89 @@ mod tests {
             [0, 3, 5, 6, 7].map(|car| tyre_brand(&race(car, None))),
             ["michelin", "michelin", "pirelli", "michelin", "pirelli"]
         );
-        let pack = |tyre_brand| Some(CarPack { pack: car_pack::Pack::Dir("p".into()), tyre_brand });
+        let pack = |tyre_brand| {
+            Some(CarPack {
+                pack: Some(car_pack::Pack::Dir("p".into())),
+                name: "p".into(),
+                tyre_brand,
+                init_nodes: None,
+            })
+        };
         assert_eq!(tyre_brand(&race(car_pack::SLOT, pack("michelin"))), "michelin");
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
+    }
+
+    #[test]
+    fn direct_car_state_matches_the_load_with_fresh_and_carried_damage() {
+        let (Some(data), Some(archive)) = (Data::from_env(), std::env::var_os("RBR_NGP_PHYSICS")) else {
+            eprintln!("skipping: RBR_DATA or RBR_NGP_PHYSICS not set");
+            return;
+        };
+        crate::physics::on_big_stack(|| {
+            let weather = rbr_gameplay::weather::quick_race(
+                &rbr_gameplay::weather::Season::load(),
+                54,
+                rbr_gameplay::weather::Preset::Good,
+                Default::default(),
+            )
+            .unwrap();
+            for (car, level, tyre) in [2, 4, 5, 6].into_iter().flat_map(|car| {
+                race_options::DamageLevel::ALL
+                    .into_iter()
+                    .flat_map(move |level| (0..7).map(move |tyre| (car, level, tyre)))
+            }) {
+                for carried in [false, true] {
+                    let mut race = Race::quick_race(54, car, tyre, weather, archive.clone().into());
+                    race.options.damage = level;
+                    if carried {
+                        let mut damage = CarriedDamage::default();
+                        for k in 0..4 {
+                            damage.set(car_body::layout::handler::wheel_pair(0, k) + 4, (k as f32 * 0.25).to_bits());
+                            let wheel = car_body::layout::handler::wheel(0, k);
+                            for (offset, value) in [
+                                (0, (k + 1) as f32 * 0.1),
+                                (4, (k + 1) as f32 * 0.05),
+                                (8, k as f32 * 0.2),
+                                (0x10, (k as f32 - 1.5) * 0.25),
+                            ] {
+                                damage.set(wheel + offset, value.to_bits());
+                            }
+                            for sector in 0..8 {
+                                damage.set(
+                                    car_body::layout::handler::wheel_floats(0, k) + 4 * sector,
+                                    ((k * 8 + sector) as f32 / 32.0).to_bits(),
+                                );
+                            }
+                        }
+                        race.damage = Some(damage);
+                    }
+                    let state = rbr_gameplay::stage::Stage::quick_race(54, car).load_ready().state();
+                    let image = build(&data, &weather.stage(), state.value(), &race).unwrap();
+                    let mut runner = Runner::new(image.mem.clone(), false);
+                    runner.ngp_base = image.ngp.base;
+                    runner.set_stage(image.stage.clone());
+                    update_a720(&runner, &image);
+                    let boot = car_typed(&read_boot_inputs(runner.image(), &image), &race);
+                    let inputs = Mem::with_backend(std::sync::Arc::new(BootInputs {
+                        mem: runner.image().clone(),
+                        owned: boot.owned(),
+                        writable: false,
+                    }));
+                    let mut direct = car_typed(&read_boot_inputs(&inputs, &image), &race);
+                    assert_car_matches(runner.image(), &direct);
+                    let mut inputs = Mem::with_backend(std::sync::Arc::new(BootInputs {
+                        mem: runner.image().clone(),
+                        owned: direct.owned(),
+                        writable: true,
+                    }));
+                    ngp_init(&mut inputs, &image, &mut direct);
+                    let defs = rbr_physics::store::defs::Defs::lift(&inputs, image.car, &[]);
+                    let mem = runner.image();
+                    assert_car_matches(mem, &direct);
+                    assert_eq!(defs, rbr_physics::store::defs::Defs::lift(mem, image.car, &[]));
+                }
+            }
+        })
+        .unwrap();
     }
 }

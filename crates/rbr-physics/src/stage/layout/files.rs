@@ -31,6 +31,8 @@ const DEF_TREE: u32 = 0xC;
 /// The calls the stage load makes outside this module. Allocations go to the heap (`Heap` for objects and arrays,
 /// `AllocHost` for the cell grid's blocks).
 pub trait StageHost: Heap + AllocHost {
+    /// An entity constructed by the stage load. Boot keeps this explicit membership and its typed world fields.
+    fn built_entity(&mut self, _entity: crate::entities::layout::BootEntity) {}
     /// `[0x7c36a8]->Vf1C() == 2`: the wet-surface meshes are built (wet weather).
     fn wet_meshes(&mut self) -> bool;
     /// Slot 7 of `object` with 1: its deleting destructor.
@@ -123,7 +125,8 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
     }
     let at = host.alloc(mem, WALL_SIZE);
     if at != 0 {
-        construct_wall(mem, at, def);
+        let entity = construct_wall(mem, at, def);
+        host.built_entity(entity);
     }
     mem.set_u32(manager + WALL, at);
     file_with_state(mem, at, WALL_FILING);
@@ -131,7 +134,7 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
 
 /// `E34WallVf::E34WallVf(def)` (0x4e4220) at `at`: the entity (options 0x40), the point count and block, and the root
 /// node of the definition's tree, after `CBrakeWall::AddCount` (0x4e3810) has made the tree's pointers absolute.
-pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) {
+pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) -> crate::entities::layout::BootEntity {
     let args = EntityArgs { definition: 0, sort_key: 0, parent: 0, options: 0x40 };
     construct_entity(mem, at, &args, &mut NoParent);
     mem.set_u32(at, WALL_VTABLE);
@@ -139,14 +142,18 @@ pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) {
     mem.set_u32(at + WALL_ROOT + 0x14, 0);
     mem.set_u32(at + WALL_MESH_COUNT, 0);
     mem.set_u32(at + WALL_POINTS, mem.u32(def + DEF_POINTS));
-    mem.set_u32(at + WALL_POINT_BLOCK, def.wrapping_add(mem.u32(def + DEF_POINT_BLOCK)));
+    let points = def.wrapping_add(mem.u32(def + DEF_POINT_BLOCK));
+    mem.set_u32(at + WALL_POINT_BLOCK, points);
     let node = def.wrapping_add(mem.u32(def + DEF_TREE));
     wall::add_count(mem, at, node, node);
-    for i in 0..6 {
-        mem.set_u32(at + WALL_ROOT + 4 * i, mem.u32(node + 4 * i));
+    let root: [u32; 6] = std::array::from_fn(|i| mem.u32(node + 4 * i as u32));
+    for (i, word) in root.into_iter().enumerate() {
+        mem.set_u32(at + WALL_ROOT + 4 * i as u32, word);
     }
     mem.set_u32(at + WALL_MESH_COUNT, 0);
     mem.set_u32(at + WALL_MESH, 0);
+    use crate::entities::layout::{BootEntity, HeldWall, HeldWorld, World};
+    BootEntity::world(at, World::Wall, 0x41, root[0], HeldWorld::Wall(HeldWall { latch: 0, mesh: points }))
 }
 
 /// `E45_MD60` (0x523d60, `physics_core::layout::detect_calls::build_cell_grid`): with no cell grid yet, a new one over
@@ -158,16 +165,23 @@ pub fn build_cell_grid(mem: &mut Mem, host: &mut impl StageHost) {
 /// `CPC_TrackLoaderDaemon::LoadCollisionFile` (0x46a460) and `E09_LoadMaterials` (0x46a290) on a `.mat` file placed at
 /// `image` (which the track state keeps at `+0x148`), then `E44MatTable::Build` (0x520190), which `CSigMaterialMaps`
 /// reaches, on the material table: entry `i` takes run `i`'s width byte and its cells. Nothing is built when no entry
-/// names both words.
-pub fn load_materials(mem: &mut Mem, track_state: u32, image: u32, file: &[u8], wear: &[u8], wetness: &[u8]) {
+/// names both words. Returns the typed material table when one was built.
+pub fn load_materials(
+    mem: &mut Mem,
+    track_state: u32,
+    image: u32,
+    file: &[u8],
+    wear: &[u8],
+    wetness: &[u8],
+) -> Option<crate::stage::typed::Materials> {
     mem.set_u32(track_state + MAT_IMAGE, image);
     mem.map(image, file);
     if file.len() <= 4 {
-        return;
+        return None;
     }
-    if let Some(maps) = images::select_maps(file, wear, wetness) {
-        build_material_table(mem, MATERIAL_TABLE, image, &maps);
-    }
+    let maps = images::select_maps(file, wear, wetness)?;
+    build_material_table(mem, MATERIAL_TABLE, image, &maps);
+    Some(crate::stage::typed::Stage::build_materials(MATERIAL_TABLE, image, file, &maps))
 }
 
 /// `E44MatTable::Build` (0x520190) at `table`, as `CSigMaterialMaps` hands it the maps of the image at `image`: entry
@@ -183,19 +197,28 @@ pub fn build_material_table(mem: &mut Mem, table: u32, image: u32, maps: &[Mater
 
 /// `CPC_TrackState::LoadPhysics` (0x46ed20) on the parsed `.trk`: the drive line (kind 0x14) and the collision meshes
 /// (kind 0x16) in file order. Its script and fence files are other loaders (the fence is [`load_materials`]).
-pub fn load_trk(mem: &mut Mem, host: &mut impl StageHost, file: &trk::TrkFile) {
+/// Returns the typed drive line when the `.trk` contained one.
+pub fn load_trk(
+    mem: &mut Mem,
+    host: &mut impl StageHost,
+    file: &trk::TrkFile,
+) -> Option<(u32, crate::stage::typed::DriveLine)> {
+    let mut line = None;
     for chunk in &file.chunks {
         match &chunk.payload {
-            trk::ChunkPayload::DriveLine(data) => load_drive_line(mem, data),
+            trk::ChunkPayload::DriveLine(data) => line = Some(load_drive_line(mem, data)),
             trk::ChunkPayload::CollisionMeshes(data) => load_collision_meshes(mem, host, data),
             trk::ChunkPayload::Opaque => {}
         }
     }
+    line
 }
 
 /// `E09_LoadDriveLine` (0x46a530) and its `CSigDriveLine`'s receiver, `CDriveLine::SetDriveLine` (0x50aec0), on the
 /// drive line. The original's array of entries is freed after the emit.
-pub fn load_drive_line(mem: &mut Mem, data: &trk::DriveLineData) {
+pub fn load_drive_line(mem: &mut Mem, data: &trk::DriveLineData) -> (u32, crate::stage::typed::DriveLine) {
     let this = mem.u32(DRIVE_LINE);
-    mem.store_drive_line(this, &stage::drive_line_entries(data));
+    let points = stage::drive_line_entries(data);
+    mem.store_drive_line(this, &points);
+    (this, crate::stage::typed::Stage::build_drive_line(&points))
 }

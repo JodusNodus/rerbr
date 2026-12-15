@@ -35,7 +35,7 @@ pub(super) fn bake(
         meshes.iter().filter(|m| m.layer != Layer::Sky && !m.car && m.in_car.is_none()).filter_map(|m| m.bounds);
     let Some(tiles) = Tiles::of(receivers).and_then(|t| t.near(driveline)) else { return 0 };
     let maps = SunShadow::with_layers(device, texture_layout, SIZE, BATCH);
-    let casting = Casting { meshes, buffers, sun: &maps, queue };
+    let casting = Casting { meshes, grid: None, buffers, sun: &maps, queue };
 
     let params = gpu_util::uniform_buffer(device, "sky occlusion", size_of::<Params>());
     let matrices = gpu_util::uniform_buffer(device, "sky occlusion maps", BATCH * size_of::<Mat4>());

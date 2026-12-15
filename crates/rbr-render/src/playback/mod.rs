@@ -142,20 +142,24 @@ impl Part {
 
     /// Its vertices, dented and scraped, placed by `matrix`.
     fn placed(&self, matrix: Mat4) -> Vec<Vertex> {
-        self.rest
-            .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let (offset, scrape) = self.damage.get(i).copied().unwrap_or((Vec3::ZERO, v.color[3]));
-                Vertex {
-                    position: matrix.transform_point3(Vec3::from(v.position) + offset).to_array(),
-                    normal: matrix.transform_vector3(Vec3::from(v.normal)).to_array(),
-                    color: [v.color[0], v.color[1], v.color[2], scrape],
-                    ..crate::car::cabin::turned(v, matrix)
-                }
-            })
-            .collect()
+        placed(&self.rest, &self.damage, matrix)
     }
+}
+
+/// `rest`, dented and scraped by `damage` (per vertex, none when empty), placed by `matrix` ([`Part::placed`]).
+fn placed(rest: &[Vertex], damage: &[(Vec3, u8)], matrix: Mat4) -> Vec<Vertex> {
+    rest.iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let (offset, scrape) = damage.get(i).copied().unwrap_or((Vec3::ZERO, v.color[3]));
+            Vertex {
+                position: matrix.transform_point3(Vec3::from(v.position) + offset).to_array(),
+                normal: matrix.transform_vector3(Vec3::from(v.normal)).to_array(),
+                color: [v.color[0], v.color[1], v.color[2], scrape],
+                ..crate::car::cabin::turned(v, matrix)
+            }
+        })
+        .collect()
 }
 
 /// The detachable parts that are side doors: [`detach::PARTS`] 0 and 1, hung by their hinge angles while
@@ -756,6 +760,7 @@ impl Playback {
         let body = self.body();
         let index = self.index();
         let inputs = self.inputs(index);
+        let mut moving = Vec::new();
         for part in &self.parts {
             let cracked = part.effect.crack.is_none_or(|crack| self.cracks.shows(crack));
             let lamp = part.effect.lamp.is_none_or(|switch| switch.shown(inputs));
@@ -802,8 +807,21 @@ impl Playback {
                         * Mat4::from_translation(-centre)
                 }
             };
-            let vertices = part.placed(matrix);
-            renderer.set_vertices(part.stage, &vertices, mesh_bounds(&vertices));
+            moving.push((part.stage, &part.rest[..], &part.damage[..], matrix));
+        }
+        // The moving parts (wheels, the steering wheel, hung doors: some 40,000 vertices) placed on the CPU each frame,
+        // in parallel: one after the other they took 0.8 ms of the frame.
+        use rayon::prelude::*;
+        let placed: Vec<_> = moving
+            .par_iter()
+            .map(|&(stage, rest, damage, matrix)| {
+                let vertices = placed(rest, damage, matrix);
+                let bounds = mesh_bounds(&vertices);
+                (stage, vertices, bounds)
+            })
+            .collect();
+        for (stage, vertices, bounds) in placed {
+            renderer.set_vertices(stage, &vertices, bounds);
         }
         let (forward, up) =
             (body.transform_vector3(Vec3::NEG_Z).normalize(), body.transform_vector3(Vec3::Y).normalize());

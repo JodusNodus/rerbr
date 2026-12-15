@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the player's download into dist/ (docs/development.md, "Packaging"):
 #   macOS: ReRBR.app (the launcher, the viewer and rbr-standalone), ad-hoc signed, in ReRBR-<version>-macos.dmg;
-#   Linux: ReRBR-<version>-<arch>.AppImage, with the xkbcommon libraries of the system it is built on as a fallback;
+#   Linux: ReRBR-<version>-<arch>.AppImage (and .zsync with embedded gh-releases-zsync update info when zsyncmake is
+#   installed), with the xkbcommon libraries of the system it is built on as a fallback;
 #   Windows (Git Bash, MSVC): ReRBR-<version>-windows-x86_64.zip, the three .exe files and Microsoft's DXC
 #   (dxcompiler.dll and its licences) in a ReRBR folder.
 # All link SDL3 in, built from source (needs cmake), so nothing else needs installing.
@@ -115,7 +116,8 @@ linux() {
     build
     local appdir=$dist/ReRBR.AppDir
     rm -rf "$appdir"
-    mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" "$appdir/usr/share/rerbr"
+    mkdir -p "$appdir/usr/bin" "$appdir/usr/lib" "$appdir/usr/share/rerbr" \
+        "$appdir/usr/share/applications" "$appdir/usr/share/icons/hicolor/256x256/apps"
     # The base layer is compiled into the binaries (`rbr_formats::embedded`); nothing to copy.
     for bin in "${bins[@]}"; do
         cp "$target/play/$bin" "$appdir/usr/bin/"
@@ -131,6 +133,7 @@ linux() {
     cp "$root/scripts/packaging/libxkbcommon-LICENSE" "$root/scripts/packaging/libxcb-COPYING" "$appdir/usr/lib/"
     cp "$root/scripts/packaging/AppRun" "$appdir/AppRun"
     cp "$root/scripts/packaging/icon.png" "$appdir/rerbr.png"
+    cp "$root/scripts/packaging/icon-256.png" "$appdir/usr/share/icons/hicolor/256x256/apps/rerbr.png"
     ln -s rerbr.png "$appdir/.DirIcon"
     cat >"$appdir/rerbr.desktop" <<EOF
 [Desktop Entry]
@@ -142,7 +145,9 @@ Icon=rerbr
 Categories=Game;Simulation;
 Terminal=false
 StartupWMClass=rerbr
+X-AppImage-Version=$version
 EOF
+    cp "$appdir/rerbr.desktop" "$appdir/usr/share/applications/rerbr.desktop"
     local tool runtime
     tool=$(fetch "appimagetool-$arch.AppImage" \
         "https://github.com/AppImage/appimagetool/releases/download/$appimagetool_version/appimagetool-$arch.AppImage")
@@ -152,10 +157,34 @@ EOF
     # (bytes 8-10), which emulated x86_64 (Docker on Apple silicon) refuses to execute.
     cp "$tool" "$tool.run"
     printf '\0\0\0' | dd of="$tool.run" bs=1 seek=8 conv=notrunc status=none
-    APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$arch "$tool.run" --no-appstream --runtime-file "$runtime" "$appdir" \
-        "$dist/ReRBR-$version-$arch.AppImage"
+    local tool_run runtime_abs out_name
+    tool_run=$(readlink -f "$tool.run")
+    runtime_abs=$(readlink -f "$runtime")
+    out_name=ReRBR-$version-$arch.AppImage
+    local repo_slug=${GITHUB_REPOSITORY:-JodusNodus/rerbr}
+    local default_update_info="gh-releases-zsync|${repo_slug%%/*}|${repo_slug#*/}|latest|ReRBR-*-$arch.AppImage.zsync"
+    local update_info=${APPIMAGE_UPDATE_INFO-$default_update_info}
+    local tool_args=(--no-appstream --runtime-file "$runtime_abs")
+    if [[ -n $update_info && $update_info != none ]]; then
+        if command -v zsyncmake >/dev/null 2>&1; then
+            tool_args+=(-u "$update_info")
+        elif [[ -n ${CI:-} ]]; then
+            echo "package.sh: zsyncmake is required in CI to embed AppImage update info" >&2
+            exit 1
+        else
+            echo "package.sh: zsyncmake not found; building without AppImage update info" >&2
+        fi
+    fi
+    # Run inside $dist so appimagetool writes any generated .zsync file beside the AppImage.
+    (
+        cd "$dist"
+        APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$arch "$tool_run" "${tool_args[@]}" "$appdir" "$out_name"
+    )
     rm -rf "$appdir"
-    echo "$dist/ReRBR-$version-$arch.AppImage"
+    echo "$dist/$out_name"
+    if [[ -f $dist/$out_name.zsync ]]; then
+        echo "$dist/$out_name.zsync"
+    fi
 }
 
 windows() {

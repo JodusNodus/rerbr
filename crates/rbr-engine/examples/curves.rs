@@ -16,7 +16,7 @@ use std::fs;
 use std::path::Path;
 
 /// NGP's torque at a fixed speed: (1 − t)·B + t·V, B = −(min(n, limit)/limit)·Brake·MaxTorque, V = Tq(n)·MaxTorque
-/// (0 above the limit) (`rbr_physics::ngp::engine::torque`, friction and density left out).
+/// (0 above the limit) (`rbr_physics::engine_driveline::engine_output::torque`, friction and density left out).
 fn ngp(p: &Params, omega: f64, t: f64) -> f64 {
     let limit = f64::from(p.rev_limit);
     let max = f64::from(p.max_torque);

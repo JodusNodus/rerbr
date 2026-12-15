@@ -1,6 +1,8 @@
 //! E33 intrusive broadphase and cell links.
 
+use crate::collision::layout::typed::CollisionView;
 use crate::mem::Mem;
+use crate::store::Raw;
 
 use super::Link;
 
@@ -27,14 +29,15 @@ pub fn cell_link_ctor(mem: &mut Mem, link: u32) -> u32 {
     link
 }
 
-/// CBodyLink::NotifyFiltered (0x4e0080): visit unfiltered, non-null bodies after this head.
-pub fn notify_filtered(mem: &mut Mem, head: u32, visitor: u32, host: &mut impl NotifyFilteredHost) {
-    let mut link = host.first(mem, head);
+/// CBodyLink::NotifyFiltered (0x4e0080): visit unfiltered, non-null bodies after this head, on the
+/// collision store (the filed body and its flags word from the held state where held).
+pub fn notify_filtered(view: &mut CollisionView, head: u32, visitor: u32, host: &mut impl NotifyFilteredHost) {
+    let mut link = host.first(view.mem(), head);
     while link != 0 {
-        let body = mem.u32(link + 0x0c);
-        if body != 0 && mem.u32(body + 0x60) & 0x20 == 0 {
-            let _ = host.visit(mem, visitor, body);
+        let body = view.link_body(link);
+        if body != 0 && view.held(body + 0x60) & 0x20 == 0 {
+            let _ = host.visit(view.mem_mut(), visitor, body);
         }
-        link = host.next(mem, link);
+        link = host.next(view.mem(), link);
     }
 }

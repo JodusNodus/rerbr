@@ -96,7 +96,6 @@ fn differing(a: &Tables, b: &Tables) -> Vec<&'static str> {
         ("temperatures", a.temperatures == b.temperatures),
         ("tyre ambient", a.tyre_ambient == b.tyre_ambient),
         ("tyre temperature offsets", a.temperature_offsets == b.temperature_offsets),
-        ("atmosphere", a.atmosphere == b.atmosphere),
         ("road surfaces", a.road_surfaces == b.road_surfaces),
     ];
     checks.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()

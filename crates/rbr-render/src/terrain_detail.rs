@@ -60,7 +60,7 @@ pub(crate) fn window(dds: &dds::Dds) -> Option<[f32; 4]> {
     Some([(x * cell) as f32 / w as f32, (y * cell) as f32 / h as f32, side as f32 / w as f32, side as f32 / h as f32])
 }
 
-/// Each texture's bank share, 0 to 1 (`terrain_bank` in `terrain_detail.wgsl` weighs by it): how far its steep faces
+/// Each texture's bank share, 0 to 1 (`terrain_bank` and `terrain_keep` in `terrain_detail.wgsl` weigh by it): how far its steep faces
 /// in the near ground (`DrawState::ground`, as texture 0 or 1; past about 32 degrees) lean back rather than stand. A
 /// ground atlas's steep faces are banks, under 1 % of them within about 12 degrees of vertical (135, Luceram, Sturec);
 /// a facade's, a wall's or a fence's are all that (Sardian's buildings 99 to 100 %); rock between (Sturec 18 to 92 %).

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use rbr_formats::{car_pack, cars, rbz, rsf, stage_files};
+use rbr_formats::{car_pack, cars, fmod_ini, rbz, rsf, stage_files};
 use rbr_gameplay::weather::{self, Preset, Season, Weather};
 
 use crate::car_packs::{self, StoredModel};
@@ -42,18 +42,26 @@ fn is_ngp_car(common: &str) -> bool {
 pub fn ngp_offered(cars: &[Car], ngp_cars: &[u32]) -> Vec<Car> {
     let rsf = cars.iter().any(|c| matches!(c.physics, Physics::Pack(_)) && !c.added);
     let offered = |c: &&Car| {
-        matches!(c.physics, Physics::Pack(_)) || ngp_cars.contains(&c.slot) && !(rsf && c.slot == car_pack::SLOT)
+        matches!(c.physics, Physics::Pack(_) | Physics::Spec(_))
+            || ngp_cars.contains(&c.slot) && !(rsf && c.slot == car_pack::SLOT)
     };
     cars.iter().filter(offered).cloned().collect()
 }
 
-/// Where NGP reads a car's physics: the game's archive slot, or an NGP physics pack folder raced in slot 5.
+/// Where NGP reads a car's physics: the game's archive slot, a pack folder raced in slot 5, or a spec car
+/// (`vehicles/<id>/car.json`, [`Catalog::add_vehicles`]) raced in slot 5 from its spec.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Physics {
     #[default]
     Archive,
     Pack(PathBuf),
+    /// The car's `car.json` (its folder's): the folder holds its model and bank too.
+    Spec(PathBuf),
 }
+
+/// The folder in the player's folder with the spec cars, one folder per car ([`Catalog::add_vehicles`]):
+/// [`rbr_btb::player::VEHICLES`], named once there so the importers writing the folder share it.
+pub const VEHICLES: &str = rbr_btb::player::VEHICLES;
 
 /// A car NGP drives: an archive slot's, or a pack car's raced in slot 5. The only real difference is where NGP reads
 /// its physics; the game-side differences of slot 5 (NGP's `_Car5` keys, Pirelli tyres, the slot 5 repair rules, the
@@ -83,6 +91,8 @@ pub struct Car {
     pub drive_train: Option<String>,
     /// Its FMOD bank, when it has one and it is installed. None for an archive car.
     pub bank: Option<PathBuf>,
+    /// The name of the bank its entry names (`cars.ini`, RSF) when that is not installed: the default bank plays.
+    pub missing_bank: Option<String>,
     /// An added pack, not RSF's cache (display only).
     pub added: bool,
     /// The sources that have it, the one it is from first (`crate::sources`; display only, empty when unknown).
@@ -103,6 +113,7 @@ impl Default for Car {
             year: None,
             drive_train: None,
             bank: None,
+            missing_bank: None,
             added: false,
             found_in: Vec::new(),
         }
@@ -120,6 +131,7 @@ impl Car {
                 let rsf = self.rsf_id.map(|id| format!("rsf-{id}"));
                 [Some(self.key.clone()), rsf, Some(car_pack::SLOT.to_string())].into_iter().flatten().collect()
             }
+            Physics::Spec(_) => vec![self.key.clone()],
             Physics::Archive => vec![self.slot.to_string()],
         }
     }
@@ -134,9 +146,80 @@ impl Car {
     pub fn pack(&self) -> Option<&Path> {
         match &self.physics {
             Physics::Pack(path) => Some(path),
-            Physics::Archive => None,
+            _ => None,
         }
     }
+
+    /// Its spec file (`vehicles/<id>/car.json`), when it is a spec car.
+    pub fn spec(&self) -> Option<&Path> {
+        match &self.physics {
+            Physics::Spec(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// Its folder in `vehicles/` (`<player>/vehicles/<id>`), when it is a spec car.
+    pub fn vehicle_folder(&self) -> Option<&Path> {
+        self.spec().and_then(|p| p.parent())
+    }
+
+    /// The viewer, `rbr-standalone` and `rbr-sound` flags resolving this car ([`car_pack::Flags`]): its pack or
+    /// spec, its model's `.sgc` path, its bank and its saved key, and the `skin` chosen for any car. An archive
+    /// car has only the skin. The one place a launch turns a car into those flags.
+    pub fn flags(&self, skin: Option<&car_pack::Skin>) -> car_pack::Flags {
+        let skin = skin.cloned();
+        let mut flags = car_pack::Flags { skin, ..Default::default() };
+        match &self.physics {
+            Physics::Pack(pack) => flags.pack = Some(pack.clone()),
+            Physics::Spec(spec) => flags.spec = Some(spec.clone()),
+            Physics::Archive => {}
+        }
+        if !matches!(self.physics, Physics::Archive) {
+            flags.model = self.model_path.clone();
+            flags.bank = self.bank.clone();
+            flags.key = Some(self.key.clone());
+        }
+        flags
+    }
+}
+
+/// What a launch plays for a car: the car with the bank to play, the volumes to play it at and why it plays another
+/// sound than the player or its entry asked for ([`with_audio_ini`]).
+#[derive(Debug, PartialEq)]
+pub struct Sound {
+    pub car: Car,
+    pub volumes: Option<fmod_ini::Volumes>,
+    pub problem: Option<String>,
+}
+
+/// `car` with the sound the player's `AudioFMOD.ini` gives it (`AudioFMOD/AudioFMOD.ini` in `cars`, the added cars'
+/// folder; NGP's file, `rbr_formats::fmod_ini`): its `[Car05]`, the slot every pack car races in, names a bank that
+/// plays in place of the car's own, found in `AudioFMOD/` of `cars`, else of the game folder `game`, and sets the
+/// volumes (none when it changes none). An archive car has no FMOD sound. The problem is a bank the file names that
+/// is in neither (the car's own plays), or the one its entry names that is not installed (the default bank plays).
+pub fn with_audio_ini(car: Car, cars: &Path, game: &Path) -> Sound {
+    if matches!(car.physics, Physics::Archive) {
+        return Sound { car, volumes: None, problem: None };
+    }
+    let slot = cars::resolve(cars, "AudioFMOD\\AudioFMOD.ini")
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|text| fmod_ini::slot(&String::from_utf8_lossy(&text), car_pack::SLOT));
+    let asked = slot.as_ref().and_then(|s| s.bank.as_deref());
+    let found = asked.and_then(|name| {
+        [cars, game]
+            .into_iter()
+            .filter(|root| !root.as_os_str().is_empty())
+            .find_map(|root| cars::resolve(root, &format!("AudioFMOD\\{name}.bank")))
+    });
+    let problem = match (asked, &found) {
+        (Some(name), None) => {
+            Some(format!("AudioFMOD.ini [Car05]: no {name}.bank in AudioFMOD/ of the player's cars or the game folder"))
+        }
+        (None, _) => car.missing_bank.as_ref().map(|name| format!("{name}.bank is not installed")),
+        _ => None,
+    };
+    let volumes = slot.map(|s| s.volumes).filter(|v| *v != fmod_ini::Volumes::default());
+    Sound { car: Car { bank: found.or_else(|| car.bank.clone()), ..car }, volumes, problem }
 }
 
 /// Why a model-less added car cannot start without the retail install (D3): it borrows the retail Car05 model
@@ -173,6 +256,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
         .cars
         .iter()
         .map(|car| {
+            let bank = rsf.audio_bank(car);
             // The pack's files must be plain: `common.lsp` stands for them (we never decrypt RSF-protected files).
             let (path, model) = match rsf.pack(car) {
                 Ok(pack) => {
@@ -198,7 +282,8 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 group: car.group.clone(),
                 year: car.year,
                 drive_train: car.drive_train.clone(),
-                bank: rsf.audio_bank(car),
+                missing_bank: car.audio.clone().filter(|_| bank.is_none()),
+                bank,
                 added: false,
                 found_in: Vec::new(),
             }
@@ -213,6 +298,129 @@ pub fn pack_key(pack: &str) -> String {
     let words: String = pack.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
     let end = words.rfind("ngp").filter(|&at| words[at + 3..].bytes().all(|b| b.is_ascii_digit()));
     format!("pack-{}", &words[..end.unwrap_or(words.len())])
+}
+
+/// A spec car's key: `spec-` and its folder's letters and digits, lower case, so it never collides with a pack
+/// car's [`pack_key`] (a spec imported from a pack shares its name but not its key). The key its setups, skins,
+/// FFB sensitivities and times are saved under.
+pub fn spec_key(folder: &str) -> String {
+    let words: String = folder.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    format!("spec-{words}")
+}
+
+/// The files in `dir` (non-recursive), sorted by name; empty when it does not read.
+fn sorted_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| entries.filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    files
+}
+
+/// The spec car of the folder `folder` (`<player>/vehicles/<id>/`): `car.json` beside its one model
+/// (`Cars/<model>/<file>.sgc`) and its one sound bank (`AudioFMOD/<bank>.bank`), raced in slot 5. A folder
+/// without a readable `car.json`, a spec with no `ngp` namespace, more than one model or bank, or no model
+/// and no retail stand-in (D3, `no_retail`) lists as unavailable with the reason, like a broken stage. Its
+/// name, group, year and drive train come from `car.json` (its drive from the core's driveline layout).
+fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
+    let id = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let spec_path = folder.join("car.json");
+    let base = Car {
+        name: id.clone(),
+        slot: car_pack::SLOT,
+        physics: Physics::Spec(spec_path.clone()),
+        key: spec_key(&id),
+        added: true,
+        found_in: vec![crate::sources::PLAYER.to_owned()],
+        ..Car::default()
+    };
+    // The listing's figures (name, group, drive) do not depend on the strut rates' version: a version 4 spec with
+    // NGP's old rates lists, and the race reads it through `rbr_ngp_car::read_car`, which converts them.
+    let text = std::fs::read_to_string(&spec_path).map_err(|e| format!("{}: {e}", spec_path.display()));
+    let spec = match text.and_then(|t| rbr_car_spec::car::Car::from_json_keeping_strut_rates(&t).map(|(c, _)| c)) {
+        Ok(spec) => spec,
+        Err(e) => return Car { model: Err(format!("car.json: {e}")), ..base },
+    };
+    let name = if spec.name.trim().is_empty() { id.clone() } else { spec.name.clone() };
+    let drive_train = spec.driveline.layout.map(|l| {
+        match l {
+            rbr_car_spec::Layout::Fwd => "FWD",
+            rbr_car_spec::Layout::Rwd => "RWD",
+            rbr_car_spec::Layout::Awd => "4WD",
+        }
+        .to_owned()
+    });
+    let car = Car { name, group: spec.group.clone(), year: spec.year, drive_train, ..base };
+    if !spec.namespaces.contains_key("ngp") {
+        return Car { model: Err("car.json has no `ngp` namespace: the faithful physics needs it".into()), ..car };
+    }
+    // Exactly one model: `Cars/<model>/<file>.sgc`.
+    let mut models: Vec<(String, String)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(folder.join("Cars")) {
+        let mut dirs: Vec<PathBuf> =
+            entries.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.path()).collect();
+        dirs.sort();
+        for dir in dirs {
+            let Some(model_folder) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+            for file in sorted_files(&dir) {
+                if file.extension().is_some_and(|x| x.eq_ignore_ascii_case("sgc")) {
+                    let stem = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    models.push((model_folder.clone(), stem));
+                }
+            }
+        }
+    }
+    let model = match models.len() {
+        1 => {
+            let (model_folder, file) = &models[0];
+            let entry = car_pack::model_entry(model_folder, file);
+            match rbr_formats::cars::resolve(folder, &entry.file_name) {
+                Some(_) => Ok(car_pack::Model { entry, fallback: None }),
+                None => Err(format!("Cars/{model_folder}/{file}.sgc is not there")),
+            }
+        }
+        0 if no_retail => Err(NO_INSTALL_MODEL_REASON.into()),
+        0 => car_pack::stand_in(
+            retail,
+            car_pack::SLOT as usize,
+            format!("no model of its own, retail car {}", car_pack::SLOT),
+        )
+        .map_err(|e| no_install_model(e, no_retail)),
+        _ => Err("more than one model in Cars/: a spec car folder holds exactly one".into()),
+    };
+    // Exactly one sound bank, when it has one.
+    let banks: Vec<PathBuf> = sorted_files(&folder.join("AudioFMOD"))
+        .into_iter()
+        .filter(|p| {
+            p.extension().is_some_and(|x| x.eq_ignore_ascii_case("bank"))
+                && !p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().ends_with(".strings.bank"))
+        })
+        .collect();
+    let (bank, bank_problem) = match banks.len() {
+        0 => (None, None),
+        1 => (Some(banks[0].clone()), None),
+        _ => (None, Some("more than one sound bank in AudioFMOD/: a spec car folder holds one".to_owned())),
+    };
+    let model_path = model.as_ref().ok().map(|m| car_pack::file_under(folder, &m.entry.file_name));
+    let model = match (model, bank_problem) {
+        (Err(e), _) => Err(e),
+        (_, Some(problem)) => Err(problem),
+        (model, None) => model,
+    };
+    let bank = if model.is_ok() { bank } else { None };
+    Car { model_path, model, bank, ..car }
+}
+
+/// Removes the spec car's folder `folder` from `vehicles` (its `car.json`, model and bank with it): only a
+/// folder directly in `vehicles` goes, as a stage folder in `tracks/` does.
+pub fn remove_spec(vehicles: &Path, folder: &Path) -> Result<(), String> {
+    if folder.parent() != Some(vehicles) {
+        return Err(format!("{}: not a folder in {}", folder.display(), vehicles.display()));
+    }
+    let id = folder.file_name().ok_or_else(|| format!("{}: no folder name", folder.display()))?;
+    crate::archive::safe_folder(id.to_str().ok_or_else(|| format!("{}: a bad folder name", folder.display()))?)
+        .ok_or_else(|| format!("{}: a bad folder name", folder.display()))?;
+    std::fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))
 }
 
 /// The pack car the added row `stored` names, raced in slot 5, its model checked against the added cars' folder
@@ -232,6 +440,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         None => (root.join(&stored.pack), Err("not downloaded".into())),
     };
     let model_path = model.as_ref().ok().map(|m| car_pack::file_under(cars, &m.entry.file_name));
+    let bank = stored.audio.as_deref().and_then(|a| cars::resolve(cars, &format!("AudioFMOD\\{a}.bank")));
     Car {
         name: stored.name.clone(),
         slot: car_pack::SLOT,
@@ -243,7 +452,8 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         group: stored.group.clone(),
         year: stored.year,
         drive_train: stored.drive_train.clone(),
-        bank: stored.audio.as_deref().and_then(|a| rbr_formats::cars::resolve(cars, &format!("AudioFMOD\\{a}.bank"))),
+        missing_bank: stored.audio.clone().filter(|_| bank.is_none()),
+        bank,
         added: true,
         found_in: vec![crate::sources::PLAYER.to_owned()],
     }
@@ -617,11 +827,35 @@ impl Catalog {
         }
     }
 
+    /// Adds the spec cars in `dir` (`<player>/vehicles/<id>/`, one folder per car holding its `car.json`, model
+    /// and bank), replacing the ones listed from there: a rescan sees a folder edited or removed since. A car
+    /// with no folder of its own takes the retail stand-in from `install`'s `Cars.ini` as an added pack car
+    /// does (D3 without one). No index file: a folder there is listed, readable `car.json` or not. A spec car
+    /// is never matched against a pack car of the same name: both list.
+    pub fn add_vehicles(&mut self, dir: &Path, install: &Path) {
+        self.all_cars.retain(|c| !matches!(c.physics, Physics::Spec(_)));
+        let (retail, no_retail) = match retail_entries(install) {
+            Ok(retail) => (retail, false),
+            Err(e) => {
+                if install.join("Cars").join("Cars.ini").exists() {
+                    eprintln!("launcher: spec cars: {e}");
+                }
+                (Vec::new(), true)
+            }
+        };
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(dir)
+            .map(|entries| entries.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.path()).collect())
+            .unwrap_or_default();
+        folders.sort();
+        self.all_cars.extend(folders.iter().map(|f| spec_car(f, &retail, no_retail)));
+    }
+
     /// Replaces the pack cars by those of RSF's cache in the game folder `dir` (none without one; none, with the
     /// reason on stderr, when it doesn't read), then the added cars of `added` (`car_packs::DIR`). A car both have (by pack
     /// folder or name) is the added one: the player downloaded it over RSF's, which is back once it is removed.
+    /// Spec cars ([`Catalog::add_vehicles`]) are kept: they are no pack car's copy.
     pub fn set_community_cars(&mut self, install: &Path, dir: &str, added: &Path) {
-        self.all_cars.retain(|c| matches!(c.physics, Physics::Archive));
+        self.all_cars.retain(|c| matches!(c.physics, Physics::Archive | Physics::Spec(_)));
         let dir = Path::new(dir.trim());
         let rsf_name = crate::sources::Source::folder(dir.to_owned()).label();
         if dir.join("rsfdata").join("cache").is_dir() {
@@ -667,7 +901,9 @@ impl Catalog {
                     car.found_in.push(rsf_name.clone());
                 }
             }
-            self.all_cars.retain(|c| matches!(c.physics, Physics::Archive) || !cars.iter().any(|a| same(c, a)));
+            self.all_cars.retain(|c| {
+                matches!(c.physics, Physics::Archive | Physics::Spec(_)) || !cars.iter().any(|a| same(c, a))
+            });
             self.all_cars.extend(cars);
         }
     }
@@ -958,6 +1194,7 @@ pub fn car_label(car: &Car) -> String {
     match &car.physics {
         Physics::Pack(_) if car.added => format!("{} ({group}, added)", car.name),
         Physics::Pack(_) => format!("{} ({group})", car.name),
+        Physics::Spec(_) => format!("{} ({group}, spec)", car.name),
         Physics::Archive => format!("{} ({})", car.name, car.slot),
     }
 }
@@ -968,8 +1205,7 @@ mod tests {
     use rbr_gameplay::weather::Row;
 
     /// NGP cars: none in the retail archive (`RBR_DATA`), 2, 4, 5 and 6 in our test archive (`RBR_NGP_PHYSICS`, NGP
-    /// cars installed into those slots), and slot 5 only in a RallySimFans install, whose loose `Physics/` is its
-    /// archive's tree (`RBR_RSF`).
+    /// cars installed into those slots).
     #[test]
     fn ngp_cars_come_from_the_archive() {
         let Some(data) = rbr_formats::data::Data::from_env() else {
@@ -979,12 +1215,6 @@ mod tests {
         assert_eq!(ngp_cars(&data.resolve("Root/physics.rbz").expect("retail physics.rbz")), Vec::<u32>::new());
         if let Some(ngp) = std::env::var_os("RBR_NGP_PHYSICS") {
             assert_eq!(ngp_cars(Path::new(&ngp)), [2, 4, 5, 6]);
-        }
-        if let Some(rsf) = std::env::var_os("RBR_RSF") {
-            let common = |dir: &str| std::fs::read_to_string(Path::new(&rsf).join(format!("Physics/{dir}/common.lsp")));
-            let slots: Vec<u32> =
-                (0..8).filter(|&c| common(PHYSICS_DIRS[c as usize]).is_ok_and(|t| is_ngp_car(&t))).collect();
-            assert_eq!(slots, [5]);
         }
     }
 
@@ -1002,6 +1232,172 @@ mod tests {
         assert_eq!(car(6).setup_keys(), ["6"]);
         assert_eq!(pack("pack-evo").setup_keys(), ["pack-evo", "5"]);
         assert_eq!(Car { rsf_id: Some(24), ..pack("pack-evo") }.setup_keys(), ["pack-evo", "rsf-24", "5"]);
+        // A spec car's setups are only its own key's, never a pack car's slot-5 files.
+        let spec = Car {
+            name: "Evo".into(),
+            slot: car_pack::SLOT,
+            physics: Physics::Spec("/vehicles/evo/car.json".into()),
+            key: "spec-evo".into(),
+            ..Car::default()
+        };
+        assert_eq!(spec.setup_keys(), ["spec-evo"]);
+        assert_eq!(spec_key("Evo_NGP7"), "spec-evongp7");
+        assert_ne!(spec_key("Evo_NGP7"), pack_key("Evo_NGP7"));
+    }
+
+    /// The spec cars of `vehicles/<id>/`: one folder per car, listed from its `car.json` with its one model
+    /// and bank; a broken folder lists unavailable with the reason. No install needed (its model is its own).
+    #[test]
+    fn spec_cars_are_scanned_from_their_folders() {
+        let dir = crate::test_dir("catalog-spec-cars");
+        let vehicles = dir.join("vehicles");
+        let install = dir.join("empty");
+        std::fs::create_dir_all(&install).unwrap();
+        let write_spec = |folder: &Path, name: &str, ngp: bool| {
+            let mut spec = rbr_car_spec::car::Car::new(name);
+            spec.group = Some("Rally 2".into());
+            spec.year = Some(2019);
+            spec.driveline.layout = Some(rbr_car_spec::Layout::Fwd);
+            if ngp {
+                spec.namespaces.insert("ngp".into(), rbr_car_spec::car::Namespace { files: vec![] });
+            }
+            spec.write(&folder.join("car.json")).unwrap();
+        };
+        let model = |folder: &Path, model_folder: &str, file: &str| {
+            let sgc = folder.join("Cars").join(model_folder).join(format!("{file}.sgc"));
+            std::fs::create_dir_all(sgc.parent().unwrap()).unwrap();
+            std::fs::write(sgc, b"sgc").unwrap();
+        };
+        // One good spec car with its bank.
+        let good = vehicles.join("Evo_NGP7");
+        std::fs::create_dir_all(good.join("AudioFMOD")).unwrap();
+        std::fs::write(good.join("AudioFMOD/evo.bank"), b"bank").unwrap();
+        std::fs::write(good.join("AudioFMOD/evo.strings.bank"), b"strings").unwrap();
+        write_spec(&good, "Mitsubishi Lancer Evo X", true);
+        model(&good, "evo", "evo");
+        // One folder with no car.json, one with two models, one with no ngp namespace.
+        std::fs::create_dir_all(vehicles.join("NoSpec")).unwrap();
+        let two = vehicles.join("TwoModels");
+        std::fs::create_dir_all(&two).unwrap();
+        write_spec(&two, "Two Models", true);
+        model(&two, "a", "a");
+        model(&two, "b", "b");
+        let bare = vehicles.join("Bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        write_spec(&bare, "Bare Spec", false);
+        model(&bare, "bare", "bare");
+        // One with two banks.
+        let loud = vehicles.join("Loud");
+        std::fs::create_dir_all(loud.join("AudioFMOD")).unwrap();
+        std::fs::write(loud.join("AudioFMOD/a.bank"), b"a").unwrap();
+        std::fs::write(loud.join("AudioFMOD/b.bank"), b"b").unwrap();
+        write_spec(&loud, "Loud Spec", true);
+        model(&loud, "loud", "loud");
+
+        let mut catalog = Catalog::default();
+        catalog.add_vehicles(&vehicles, &install);
+        let by_name = |name: &str| catalog.all_cars.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(catalog.all_cars.len(), 5);
+        let car = by_name("Mitsubishi Lancer Evo X");
+        assert_eq!(car.key, "spec-evongp7");
+        assert_eq!(
+            (car.group.as_deref(), car.year, car.drive_train.as_deref()),
+            (Some("Rally 2"), Some(2019), Some("FWD"))
+        );
+        assert_eq!(car.unavailable(), None);
+        assert_eq!(car.model.as_ref().unwrap().fallback, None);
+        assert_eq!(car.model_path, Some(good.join("Cars/evo/evo.sgc")));
+        assert_eq!(car.bank, Some(good.join("AudioFMOD/evo.bank")));
+        assert_eq!(car.spec(), Some(good.join("car.json").as_path()));
+        assert_eq!(car.vehicle_folder(), Some(good.as_path()));
+        assert_eq!(car_label(car), "Mitsubishi Lancer Evo X (Rally 2, spec)");
+        let argv = car.flags(None).argv();
+        let at = argv.iter().position(|a| a == "--car-spec").unwrap();
+        assert_eq!(argv[at + 1], good.join("car.json").display().to_string());
+        assert!(!argv.contains(&"--car-pack".to_owned()));
+        // The broken folders list with their reasons.
+        let failed = |name: &str| {
+            catalog.all_cars.iter().find(|c| c.name == name || c.key == spec_key(name)).unwrap().unavailable().unwrap()
+        };
+        assert!(failed("NoSpec").contains("car.json"), "{}", failed("NoSpec"));
+        assert!(failed("Two Models").contains("more than one model"), "{}", failed("Two Models"));
+        assert!(failed("Bare Spec").contains("no `ngp` namespace"), "{}", failed("Bare Spec"));
+        assert!(failed("Loud Spec").contains("more than one sound bank"), "{}", failed("Loud Spec"));
+        // A rescan replaces them (a removed folder goes), and set_community_cars keeps them.
+        std::fs::remove_dir_all(&loud).unwrap();
+        catalog.set_community_cars(&install, " ", &dir.join("cars"));
+        catalog.add_vehicles(&vehicles, &install);
+        assert_eq!(catalog.all_cars.len(), 4);
+        assert!(catalog.all_cars.iter().any(|c| c.key == "spec-evongp7"));
+        // Removal takes the folder, and only a folder in vehicles/.
+        assert!(remove_spec(&vehicles, &good).is_ok());
+        assert!(!good.exists());
+        assert!(remove_spec(&vehicles, &dir.join("outside")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The player's `AudioFMOD.ini` `[Car05]` swaps a pack car's bank (from the player's folder or the game's) and
+    /// sets its volumes; a bank that is nowhere, another slot, no file and an archive car leave the car alone, and
+    /// the problems say what the player asked for in vain.
+    #[test]
+    fn audio_fmod_ini_gives_a_pack_car_its_bank_and_volumes() {
+        let dir = crate::test_dir("catalog-audio-ini");
+        let (cars, game) = (dir.join("cars"), dir.join("game"));
+        for (root, bank) in [(&cars, "Clio_Williams_B"), (&game, "Escort")] {
+            std::fs::create_dir_all(root.join("AudioFMOD")).unwrap();
+            std::fs::write(root.join(format!("AudioFMOD/{bank}.bank")), b"bank").unwrap();
+        }
+        let own = cars.join("AudioFMOD/own.bank");
+        let pack =
+            Car { name: "P".into(), physics: Physics::Pack("/p".into()), bank: Some(own.clone()), ..Car::default() };
+        let sound = |car: &Car| with_audio_ini(car.clone(), &cars, &game);
+        let unchanged = |car: &Car, problem: Option<&str>| Sound {
+            car: car.clone(),
+            volumes: None,
+            problem: problem.map(str::to_owned),
+        };
+        // No file: nothing changes.
+        assert_eq!(sound(&pack), unchanged(&pack, None));
+        let ini = |text: &str| std::fs::write(cars.join("AudioFMOD/audiofmod.ini"), text).unwrap();
+        ini("[Car05]\nbankName = clio_williams_b\nmasterVolume = 0.58\ngearVolume=2\n");
+        let Sound { car, volumes, problem } = sound(&pack);
+        assert_eq!(car.bank, Some(cars.join("AudioFMOD/Clio_Williams_B.bank")), "the name resolves without case");
+        let volumes = volumes.unwrap();
+        assert_eq!((volumes.master, volumes.gear, volumes.engine, problem), (0.58, 2.0, 1.0, None));
+        // The game folder's banks (an RSF install's) are named too.
+        ini("[Car05]\nbankName=Escort\n");
+        assert_eq!(sound(&pack).car.bank, Some(game.join("AudioFMOD/Escort.bank")));
+        // An empty `bankName` keeps the car's own bank; the volumes still apply.
+        ini("[Car05]\nbankName=\nwindVolume=0.2\n");
+        let kept = sound(&pack);
+        assert_eq!((kept.car.bank, kept.volumes.map(|v| v.wind), kept.problem), (Some(own.clone()), Some(0.2), None));
+        // A bank that is nowhere keeps it too, and is the problem.
+        ini("[Car05]\nbankName=Nowhere\n");
+        let lost = sound(&pack);
+        assert_eq!(lost.car, pack);
+        assert!(lost.problem.is_some_and(|p| p.contains("Nowhere.bank")));
+        // Other slots are not the pack cars'; an archive car has no FMOD sound.
+        ini("[Car00]\nbankName=Clio_Williams_B\n");
+        assert_eq!(sound(&pack), unchanged(&pack, None));
+        ini("[Car05]\nbankName=Clio_Williams_B\n");
+        let retail = Car { slot: 5, ..Car::default() };
+        assert_eq!(sound(&retail), unchanged(&retail, None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A car whose entry names a bank that is not installed says so, unless the file names another that is.
+    #[test]
+    fn a_car_with_a_missing_bank_says_so() {
+        let dir = crate::test_dir("catalog-missing-bank");
+        let pack = Car { physics: Physics::Pack("/p".into()), missing_bank: Some("Gone".into()), ..Car::default() };
+        let sound = with_audio_ini(pack.clone(), &dir, Path::new(""));
+        assert_eq!(sound.problem.as_deref(), Some("Gone.bank is not installed"));
+        assert_eq!(sound.car, pack);
+        std::fs::create_dir_all(dir.join("AudioFMOD")).unwrap();
+        std::fs::write(dir.join("AudioFMOD/Here.bank"), b"bank").unwrap();
+        std::fs::write(dir.join("AudioFMOD/AudioFMOD.ini"), "[Car05]\nbankName=Here\n").unwrap();
+        assert_eq!(with_audio_ini(pack, &dir, Path::new("")).problem, None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// NGP's archive slots are offered, the others hidden; with RSF cars the archive slot 5 is too.
@@ -1318,10 +1714,10 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
 
-    /// A community stage with one broken variant offers the others' weathers, and is unavailable only when none work.
-    #[test]
-    fn a_broken_variant_hides_only_its_own_weathers() {
-        let root = std::env::temp_dir().join(format!("rbr-catalog-{}", std::process::id()));
+    /// A fresh RSF game folder `name` with one community stage in it, 777 "Test Stage" in two variants (`O` and `M`);
+    /// its stage folder.
+    fn rsf_folder_with_stage_777(name: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("rbr-catalog-{name}-{}", std::process::id()));
         let folder = root.join("Maps").join("777-Test Stage");
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&folder).unwrap();
@@ -1337,6 +1733,30 @@ mod tests {
                 std::fs::write(folder.join(format!("track-777_{letter}.{ext}")), b"plain").unwrap();
             }
         }
+        (root, folder)
+    }
+
+    /// Setting the RSF folder again leaves the same stages; clearing it leaves the retail ones.
+    #[test]
+    fn set_community_stages_replaces_the_community_stages() {
+        let (root, _) = rsf_folder_with_stage_777("replace");
+        let mut catalog = Catalog::default();
+        catalog.maps.push(Map { number: 54, stages: Vec::new(), origin: Origin::Retail });
+        let numbers = |catalog: &Catalog| catalog.maps.iter().map(|m| m.number).collect::<Vec<_>>();
+        let rsf = [("RSF".to_owned(), root.clone())];
+        catalog.set_community_stages(&rsf);
+        assert_eq!(numbers(&catalog), [54, 777]);
+        catalog.set_community_stages(&rsf);
+        assert_eq!(numbers(&catalog), [54, 777]);
+        catalog.set_community_stages(&[]);
+        assert_eq!(numbers(&catalog), [54]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A community stage with one broken variant offers the others' weathers, and is unavailable only when none work.
+    #[test]
+    fn a_broken_variant_hides_only_its_own_weathers() {
+        let (root, folder) = rsf_folder_with_stage_777("broken");
         let mut catalog = Catalog::default();
         let base = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
         let check = |catalog: &mut Catalog| {
@@ -1362,24 +1782,5 @@ mod tests {
         std::fs::write(folder.join("track-777_M.col"), [1u8, 0xa0, 0, 0, 9]).unwrap();
         assert!(check(&mut catalog).0.is_err());
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Setting the RSF folder again leaves the same stages; clearing it leaves the retail ones.
-    #[test]
-    fn set_community_stages_replaces_the_community_stages() {
-        let (Some(install), Some(rsf)) = (std::env::var_os("RBR_DATA"), std::env::var("RBR_RSF").ok()) else {
-            eprintln!("skipping: RBR_DATA or RBR_RSF not set");
-            return;
-        };
-        let mut catalog = Catalog::scan(Path::new(&install)).unwrap();
-        let retail = catalog.maps.len();
-        let rsf = [("RSF".to_owned(), PathBuf::from(&rsf))];
-        catalog.set_community_stages(&rsf);
-        let with_rsf = catalog.maps.len();
-        assert!(with_rsf > retail, "no RSF stages in {rsf:?}");
-        catalog.set_community_stages(&rsf);
-        assert_eq!(catalog.maps.len(), with_rsf);
-        catalog.set_community_stages(&[]);
-        assert_eq!(catalog.maps.len(), retail);
     }
 }

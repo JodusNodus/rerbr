@@ -90,6 +90,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS));
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
+    catalog.add_vehicles(&here.join(crate::catalog::VEHICLES), &paths.data);
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
     let data = Data::new(&paths.data, paths.patch.clone()).with_layers(paths.layers.clone());
@@ -302,7 +303,8 @@ impl Form {
             clouds: settings.clouds,
             precipitation: settings.precipitation,
             weather_adjust: false,
-            wear: settings.wear.unwrap_or(0).min(2),
+            stage_wears: Default::default(),
+            wear: settings.wear.map(|w| w.min(2)),
             tyre: settings.tyre.unwrap_or(TyreChoice::Auto),
             size,
             sizes: vec![size],
@@ -348,6 +350,7 @@ impl Form {
             graphics: Graphics {
                 grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
                 windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
+                relief: settings.relief.unwrap_or(DEFAULT_GRAPHICS.relief),
                 motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
                 wet_roads: settings.wet_roads.unwrap_or(DEFAULT_GRAPHICS.wet_roads),
                 detail: settings.detail.unwrap_or(DEFAULT_GRAPHICS.detail),
@@ -380,6 +383,8 @@ impl Form {
             monitors: Vec::new(),
             monitor: None,
             hdr: settings.hdr.unwrap_or(false),
+            hdr_paper_white: settings.hdr_paper_white.unwrap_or(0),
+            hdr_peak: settings.hdr_peak.unwrap_or(0),
             perf_log: settings.perf_log.unwrap_or(false),
             start_time: settings.start_time.unwrap_or_default(),
             wipers: settings.wipers.unwrap_or_default(),
@@ -407,6 +412,7 @@ impl Form {
             child: None,
             crash: Default::default(),
             status: String::new(),
+            sound_problem: None,
             bindings: settings.bindings.clone(),
             ffb: settings.ffb.clone(),
             ffb_cars: settings.ffb_cars.clone(),
@@ -449,7 +455,8 @@ impl Form {
         };
         let settings = Settings {
             car: self.car().map(|c| c.name.clone()),
-            map: Some(self.catalog.maps[self.map].number),
+            // No stage listed (no install, or the last one removed): keep the saved one.
+            map: self.catalog.maps.get(self.map).map(|m| m.number).or(viewer.map),
             circuit: self.circuit.map,
             circuit_laps: Some(self.circuit.laps),
             circuit_notes: Some(self.circuit.pace_notes),
@@ -468,7 +475,7 @@ impl Form {
             fog: self.fog,
             clouds: self.clouds,
             precipitation: self.precipitation,
-            wear: Some(self.wear),
+            wear: self.wear,
             tyre: Some(self.tyre),
             size: Some(self.size),
             fov: Some(self.fov),
@@ -493,6 +500,7 @@ impl Form {
             hud_layout: Some(self.hud.layout),
             grass: Some(self.graphics.grass),
             windscreen: Some(self.graphics.windscreen),
+            relief: Some(self.graphics.relief),
             motion_blur: Some(self.graphics.motion_blur),
             wet_roads: Some(self.graphics.wet_roads),
             detail: Some(self.graphics.detail),
@@ -519,6 +527,8 @@ impl Form {
             screen_units: Some(self.screen_units),
             fov_from_screen: Some(self.fov_from_screen),
             hdr: Some(self.hdr),
+            hdr_paper_white: Some(self.hdr_paper_white),
+            hdr_peak: Some(self.hdr_peak),
             perf_log: Some(self.perf_log),
             start_time: Some(self.start_time),
             wipers: Some(self.wipers),
@@ -739,7 +749,7 @@ mod tests {
     fn load_with_no_install_and_no_content_is_empty() {
         let player = crate::test_dir("settings-no-install-empty");
         let settings_file = player.join(crate::SETTINGS_FILE);
-        let settings = Settings { no_install: Some(true), ..Settings::default() };
+        let settings = Settings { no_install: Some(true), map: Some(54), ..Settings::default() };
         std::fs::write(&settings_file, settings.to_text()).unwrap();
         let start = crate::test_start(settings_file.clone(), None, None);
         let mut form = load(&start, read_settings(&settings_file)).expect("no-install empty loads");
@@ -752,6 +762,9 @@ mod tests {
         assert!(form.ghost_weather().is_none());
         assert!(form.selection().is_err());
         assert!(form.catalog.startable_maps(&form.season).is_empty());
+        // Saving with no stage keeps the saved one (#15: it indexed the empty list).
+        assert!(form.save());
+        assert_eq!(read_settings(&settings_file).map, Some(54));
         std::fs::remove_dir_all(&player).unwrap();
     }
 

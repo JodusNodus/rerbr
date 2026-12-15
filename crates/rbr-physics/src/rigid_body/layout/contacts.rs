@@ -3,7 +3,7 @@
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::rigid_body::contact::Contact;
-use crate::rigid_body::contact_list::{Event, Record};
+use crate::rigid_body::contact_list::Record;
 use crate::rigid_body::store::RingHeader;
 use crate::store::Raw;
 
@@ -22,15 +22,6 @@ pub fn contact_records(mem: &Mem, list: u32, count: u32) -> Vec<Record> {
             }
         })
         .collect()
-}
-
-/// The event `BigB` emits, in the original's layout (the weight and kind words, then the three vectors).
-pub fn store_event(mem: &mut Mem, at: u32, event: &Event) {
-    mem.set_f32(at, event.weight);
-    mem.set_u32(at + 0x4, event.kind);
-    event.aux.store(mem, at + 0x10);
-    event.contact.store(mem, at + 0x20);
-    event.point.store(mem, at + 0x30);
 }
 
 /// The body's contact list word (`CSolid+0x274`, also the sleep-armed word): the list's count is at +4, its 0x60-byte
@@ -108,22 +99,14 @@ pub(super) fn store_ring_cursor(mem: &mut Mem, ring: u32, index: u32, count: u32
 }
 
 /// The impulse tail's words in the impulse's frame at `frame` (`CSolid::E43Vf128`'s): the composed point both composes
-/// write, and the entry stack pointers of the pose, the composes, the hook and the ring append.
+/// write, and the entry stack pointers of the composes and the hook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImpulseTailFrame {
     pub composed: u32,
-    pub pose_sp: u32,
     pub compose_sp: u32,
     pub hook_sp: u32,
-    pub ring_sp: u32,
 }
 
 pub fn impulse_tail_frame(frame: u32) -> ImpulseTailFrame {
-    ImpulseTailFrame {
-        composed: frame + 0x70,
-        pose_sp: frame - 8,
-        compose_sp: frame - 0x10,
-        hook_sp: frame - 0x24,
-        ring_sp: frame - 0x14,
-    }
+    ImpulseTailFrame { composed: frame + 0x70, compose_sp: frame - 0x10, hook_sp: frame - 0x24 }
 }

@@ -3,10 +3,10 @@
 //! `None` (NGP's: `ngp`, or a surface the model hands back) NGP's own `patch_forces` answer, as in the game's seam.
 //! Flat road, no sinking, no soil force. The inclination (`camber`, its sine in the wheel's frame, NGP's sign) reaches
 //! both as the tyre step passes it: NGP's patch takes it off the lateral slip, and its table scale
-//! (`ngp::inclination::grip_scale`) scales NGP's cornering friction table and the model's grip. Shared by the `scorecard`,
+//! (`tyre::inclination::grip_scale`) scales NGP's cornering friction table and the model's grip. Shared by the `scorecard`,
 //! `envelope` and `camber_pressure` examples.
 
-use rbr_physics::ngp::inclination;
+use rbr_physics::tyre::inclination;
 use rbr_physics::tyre::patch_forces::{patch_forces, PatchForces};
 use rbr_tyre::{ForceInput, Model};
 
@@ -50,6 +50,10 @@ impl Tyre<'_> {
             effective_radius: p.effective_radius,
             normal_force: fz,
             patch_length: patch,
+            // Not probed; nothing here reads the torque about the normal, and the wheel does not turn.
+            tread_width: 0.2,
+            rolling_axis: [0.0, 1.0, 0.0],
+            normal_axis: [0.0, 0.0, 1.0],
             grip: p.static_friction * k,
             stiffness_scale: 1.0,
             stiffness_factor: p.stiffness_factor,

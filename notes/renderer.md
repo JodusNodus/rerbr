@@ -38,6 +38,14 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   most community stages) and upright photo panorama strips with alpha sky and white vertex colour (many community stages, 462
   Odry; "Panorama backdrops" below). Backdrop code may not take it as flat, facing up or reaching the horizon: the eye
   can see over a strip's top. Check changes on both (41M and 462M, 138M).
+- Output dither (ours, 2026-12-13, proof of concept, `quantised` in `post.wgsl`): the composite adds one step (1/255)
+  of interleaved gradient noise, fixed per pixel, to the display-coded colour before the 8-bit write; none on an HDR
+  display's float target. Without it a dark smooth gradient bands: 45O chase 23:00, sky crop at levels 10 to 20, equal
+  vertical neighbours 58 % and 64 % horizontal, 20 % and 13 % with it (stretched x10 the staircase is gone). Against the
+  same commit without it (`light-sheet.py`, 45O chase and 41M, 3 hours each): mean change 0.25 of 255, none over 2; 76 %
+  of the chase's pure-black pixels stay black (the rest are floats under half a step, not checked); post pass 0.56 ms
+  both (1080p, `--profile`, 2 runs). Reference shots stop being byte-identical (about half the pixels move by one
+  level). Not checked: the curved and triple views, video export bitrate, an OLED in the dark.
 
 ## Architecture
 
@@ -68,6 +76,19 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   byte-identical; night lamp streaks on wet tarmac a little crisper, lakes' bank reflections fuller; 41M's roadside
   sign reflects shorter and one at the bend not at all (the pixel-exact march stops at the verge grass the linear
   steps stepped over). Not run on Metal (naga's SPIR-V check only).
+  GPU occlusion culling of the main view (`renderer::occlusion_cull.rs`, `occlusion_cull.wgsl`; ours, on by default,
+  `RBR_OCCLUSION=off` disables it, `=stats` prints the culled counts per frame): right after the prepass (and the
+  sun's mask) a farthest-depth pyramid (R32F, 8 levels from half the frame, out-of-frame texels depth 0) is built by
+  compute, and a cull pass over the multi-draw arguments recorded after the prepass zeroes the `instance_count` of a
+  draw whose mesh box projects inside the frame, in front of the near plane, and wholly behind the farthest depth
+  laid over the texels its rectangle spans at 2x2. No box for the sky, sky dome or backdrop, the car's meshes,
+  interactive props, the GPU grass, a draw testing no depth, or a mesh with no bounds; instanced meshes carry their
+  placements' union box. Exact by construction (a culled draw's fragments all fail against the laid depth): 41M,
+  352-Passo Valle, 580-Helette and the AC Joux Verte conversion at 1080p, `RBR_OCCLUSION` off against on, 0 differing
+  pixels (AE 0, byte-identical) while 1951 of 2966 draws (844k of 1538k triangles) were culled at Helette and 760 of
+  1201 (702k of 853k) at Joux Verte; the scene span there 4.34/3.65 to 3.16/3.20 ms (two `--profile` pairs on the
+  fixed cascades base, machine shared with other work). Not run on Metal; the unmasked split is dead code while the sun's mask is
+  always on, so only the masked path is exercised.
   Cost at 4K (2026-11-06, RX 9060 XT, offscreen, medians of 3 interleaved; LA wet 127 quattro chase, LAc its cockpit,
   B 450 heavy rain 131 cockpit, dry 21 chase): the composite writes the frame with its reflection in one pass (no copy
   and blend; the glass and effects after it, timed as "particles, glass, rain"), nothing is traced when nothing
@@ -148,6 +169,18 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
   (parallax: a fence's wire against what is behind it) the new frame's share rises to 0.7 from 0.75 to 4 pixels
   (`parallax_share`; still and turning views keep their history). The grass's wind sway is removed (no motion vectors).
   User drove it; not measured. Next if needed: the car exempt from the parallax rule, depth rejection.
+  Uncovered scenery (2026-12-07, user: the roadside smears when turning, Chevron cockpit): scenery coming out from
+  behind something nearer (the A-pillar, the cage, the mirror, a trunk) fetched that thing's history, and the colour
+  clip let it through as copies of its edge trailing over a hedge. Both resolves now keep each output pixel's distance
+  along the view's axis (the 3x3's nearest; `R16Float`, a third target swapped with the history; `Taa.depth` holds the
+  depth's terms, `taa::depth_terms`) and take the new frame where the farthest of the four kept about the reprojected
+  point falls short of the point's previous distance by 1.1 to 1.3 times the 3x3's own range (`uncovered`,
+  `UNCOVERED`; `RBR_TAA_DEBUG=depth` shows it). The user's replay of Chevron (Spa Rally 2026), Fiat 131 cockpit, 4K,
+  `--at 30000 --sequence 60 --sequence-step 4`, against `--anti-aliasing off`: the pillar's ghost lines over the hedge
+  gone at 100 % and at 67 %, dash and cabin unchanged. Autopilot sequences at twice the motion (1080p, 532 chase, Odry
+  chase, Pirttikulma cockpit): Laplacian variance 4 to 14 % up, within 3.6/255 RMSE of before, no new difference from
+  the no-AA frames; a side window whose scenery moves more than its width a frame is taken new whole. The chase views
+  never showed it (nothing in front of the scenery). Pass time not measured.
   Glass over the car (the dash below the windscreen, the cabin behind the windows, lamp lenses) gathers as the rest:
   the mask takes the frame new only where the stage is behind the glass (2026-10-31). The lower windscreen (alpha about
   0.9 at its grazing angle) was taken new every frame, its dash edges and reflected cabin never smoothed; its
@@ -355,6 +388,9 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   (`stage/btb.rs`, 2026-11-20): with cell = bounds the cells culled it at 3 km whatever its range, so Joux Verte's
   mountain (3.6 to 3.8 km, `LODOut` 10000) drew cut off as a cliff. Its range alone culls it now; scene 2.04 to
   2.06 ms at the reference shot.
+- Size, not distance, is the main view's and the mirrors' reach (ours, 2026-12-14; `MIN_PIXELS` in
+  `renderer/frame.rs`): a mesh whose bounding sphere spans under a pixel is not drawn (a 1 m one past about 2 km at
+  1080p), since the view has no far plane.
 - The backdrop's pieces have no bounds (no reach, no levels); each view culls them by their vertices' box
   (`GpuMesh::backdrop_bounds`, 2026-10-31): 580 chase 2.04M to 1.85M triangles, surroundings cube face 0.51 to
   0.35 ms, frames byte-identical.
@@ -378,7 +414,7 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
 - Missing textures (2026-11-04, user decision, were magenta): a draw's first texture that did not load draws plain
   (white: the vertex colour), a cut-out or blended draw's not at all, a second texture adds nothing
   (`renderer/textures.rs` `bind_key`). Savopohja's road, Ponteareas' tent, El Fargue's far cards.
-- BTB stages (RallySimFans track folders, `stage/btb.rs`, `rbr_btb::scene`, `Lod::Band`): [btb.md](btb.md#drawing). Instanced placements (`ReRbrInstanced`, or 8 or more placements by default): `renderer/placed.rs` (per placed vertex ambient records, crowns), `vs_main_placed`.
+- BTB stages (RallySimFans track folders, `stage/btb.rs`, `rbr_btb::scene`, `Lod::Band`): [btb.md](btb.md#drawing). Instanced placements (`ReRbrInstanced`, or 8 or more placements by default): `renderer/placed.rs` (per placed vertex ambient records, crowns), `vs_main_placed`. A group of 16 or more placements of one model, cell and band is split by 32 m squares (`stage::placed::SPLIT`): the views, the sun's maps (sides only), the reflections and the occlusion cull test each square's own box (`GpuMesh::cull_bounds`), the bands still switch by the 128 m cell's box, so the image is unchanged (0 differing pixels at 10 cameras on TM_spa26_chevron, DR2 Spain 02 and Poland 01, 3440x1440 Ultra); GPU frame 0.8-4.6 ms less in Chevron's woods, 0.2-0.8 ms on DR2, CPU unchanged; the tighter occlusion box alone within noise (2026-12-15).
 - Object lanes `(1,1)` (`stage::OBJECT_ALPHA_REF`, kind-byte address modes).
 - Interactive props `(1,6)` (`stage/mod.rs` `InteractivePose`): every retail record drawn at its placement while its
   cell shows; live moves a woken prop by its solid's pose. The car's glass (no depth write) goes over them.
@@ -391,6 +427,13 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   484's backdrop is 16384 x 8192, RX 9060 XT allows 32768; checked capped at 8192, 2026-10-27).
 - Ours: ground detail noise, the backdrop's own texture as its detail (`backdrop_detail` in `shader.wgsl`), road
   shine on specular slots 6 and 8 (the game's formula, our `c90`); the wet film is the `wet` addition.
+- Ours: the backdrop's texture 0 with a defective mip tail repaired at load (`repair_mip_tail` in `upscale.rs`,
+  applied by `repair_sky_tails` in `stage/textures.rs` to the sky layer's `textures[0]` only, 2026-12-08): a 1x1
+  whose luminance is under half or over double the plain mean of the level 3 above the last (over 8/255 apart)
+  gets its last 3 levels rebuilt as the alpha-weighted box filter of the level above, re-encoded in place; the
+  detail factor is clamped to 1.6 (`BACKDROP_DETAIL_MAX`). Evidence: Halenkovice 373's `FARsat.dds` (transparent
+  black 1x1, 0.0 to 0.298) read white through the division by the last mip, now shaded hills (chase at 13000,
+  RMSE 3123); 11 textures repaired over every RSF stage; 41M and 462M byte-identical.
 - Shader hashes (`hash`, `landing_hash` in `shader.wgsl`, `soft_hash` in particles) are Hoskins's "Hash without Sine"
   (2026-11-01). The sine hash's large arguments came out differently on Metal and RADV, so the ground detail's
   patches (up to 22 %) and the exposure after them differed: the same shot at the same commit was mean 13-14 of 255
@@ -401,6 +444,69 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   `z*` atlases, past the upscaler's cap). Load 63-72 ms (52M, 417O); scene pass 1080p 417O rain fly-by 2.74 to 2.84
   ms (golden fly-by, 580 chase and 1440p similar; `RERBR_NO_TERRAIN_DETAIL` A/B). The windows are found over the
   load's threads (2026-10-31): 580's 0.51 s to about 0.05.
+- Ground relief (ours, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; `--enhance relief`, in `all`,
+  the launcher's "Road surface relief", `road_relief`, on but in the Low preset: user decision 2026-12-13; off
+  byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
+  lit and shifted by a material tile for its collision surface (`Vertex::wet`: a loose road's 0.5 gravel, tarmac's 1,
+  the snow mark snow), at a strength by the surface's grade (`puddles::relief_grains`, a texture's mean over its road
+  triangles, `mode.bank.w`: dirt hard 0.3, medium 0.45, soft 0.6; gravel and tarmac fine 0.6, medium 0.8, coarse 1). The switch also marks
+  the road surfaces in dry weather (else only with the grass, a sheen or the wet: no mark, no material). Tiles: three
+  Poly Haven displacement maps (CC0, `assets/relief/CREDITS.md`, `scripts/gen-relief-materials.py`), 1024 texels over
+  2 m (the gravel laid at 1 m and half its depth: a road's stones), the normal and the height in one JPEG, laid flat
+  in stage space and mirrored; depths 7.5 mm, 6 mm and 2.5 cm. Under a low sun its light takes 40 % of the lean and
+  the shade (`RELIEF_LOW`).
+  The normal bends the sun's and the lamps' light only (bent for the sky's, the ground only darkened: 580's banks),
+  added to a road's own normal map's (`bumped`; BTB Mattila's near-flat maps); within 10 to 20 m the view's ray is
+  followed into the height (8 steps) and 4 steps toward the sun shade it; the gaps 20 % darker than the tops; none
+  past 30 to 60 m, none on green ground (`relief_green`). Scene pass 1080p Pirttikulma cockpit 2.21 to 2.31 ms (at
+  the first tuning).
+  Sweep (2026-12-13; 87 stages: 14 retail, 40 RSF, 26 BTB, 7 AC and DiRT conversions; chase, 17:00, dry, base, relief
+  and `RERBR_RELIEF=show` (with the relief on), which paints each material's share): nothing past the painted ground changes (pixels over
+  16/255 outside it: 0 to 0.1 %); the painted ground's mean luminance stays within 5 %. Found and fixed: the
+  texture's own slopes (the first try's term, brighter as higher) drew stripes across retail Shepherds Shield under
+  the lamps and changed ground off the road: removed; gravel 3 cm deep turned BTB Karankamäki's and Kuri Bush 2's
+  smooth roads coarse and 11 % darker: 1.5 cm, the shade and the gaps softer; BTB Spa's grass verges are tarmac and
+  gravel to the collision: none on green ground (`vegetation`'s test took the sandy gravel roads too: BTB Arula, RSF
+  154). RSF 384 Svince's smooth road is `Dirt_Hard_Dry` to the collision and took full gravel:
+  the grades' strengths. Left: a stage whose road carries no mark takes none (RSF 476 La Mussara shakedown: its road is `Undefined` or `Grass_Hard_Dry`); pale or straw verges held as
+  road keep a share (Spa, Zarubka: nothing seen in the stills); Karankamäki's road the most changed.
+  Second sweep (2026-12-13; 14 of those stages at night, from the cockpit, at golden hour and in heavy rain, 5 cockpit
+  drives of 10 frames): nothing outside the painted ground changes; rain and night near unchanged (fine structure 1.0
+  to 1.25 times the base's). Found and fixed: the golden hour's sun turned Karankamäki's road to cobbles (5.3 times:
+  2.5 with `RELIEF_LOW`, the 1 m gravel and the grades); the cockpit's grazing view drew the 2 m gravel as sand
+  ripples (Kuri Bush 3.2 to 2.3, Svince 3.0 to 1.5) and the 4 cm snow as crusted ridges (Autiovaara 1.95 to 1.7).
+  Frame to frame the road's luminance changes 1.0 (tarmac) to 1.3 (gravel) and 1.6 (snow) times the base's: detail
+  moving past, shimmer not told from it. Open: shimmer under the TAA judged by eye in a drive, the tiling's repeat,
+  mirrors and the reflection cubes.
+  Deep loose layer and water (2026-12-15): each road texture also carries the share of its road triangles whose
+  gravel's loose layer is `_Deep` or `_Deeper` (`puddles::relief_grains`, `mode.bank.z` past the ground's 1). From
+  40 to 75 % deep the lean takes 40 % more and the gaps 0.3 more darkness (`RELIEF_DEEP`; at 70 % and 0.4 stage 22's
+  golden-hour chase was too contrasty, user's call 2026-12-15), so the stones show in the
+  shade and under an overcast sky, where the lean alone shows nothing. The grade could not do it: BTB Karankamäki's
+  and Kuri Bush 2's smooth roads are `Gravel_Coarse` (29 and 37 % deep; stage 22 79 %, Shepherds Shield 66 %,
+  Greenhills 75 and 46 %), and the gaps 0.45 darker on every gravel road drew a pebble mosaic over them (fine
+  structure 1.24 to 1.59 times). Tried and dropped: the relief bending the sky's light toward the baked open-sky
+  direction (nothing: the direction is near up); a second layer at 3 times the tile's size (little at the chase's
+  distance, and a tiling risk). The wet road lies over the relief (`Relief::water`, `puddled`'s `stones`, `STONES_*`
+  in `water.wgsl`): damp, a loose road's film sits in the gaps and leaves the tops dry (tarmac's stays even,
+  `TARMAC_DAMP`); the water stands to 35 to 65 % of the height by how wet the road is, the tops above it bending the
+  normal and reflecting 40 % (tarmac 85 %, bent 40 %: its aggregate drew dark specks and took 5 % off the wet road);
+  puddle rims reach into the gaps. The screen-space reflections take the tile's height, not its slope
+  (`relief_water`, `under_water` in `ssr.wgsl`): bent, the rays scattered and the pass took 1.2 ms more at 1080p on
+  wet stage 22, the reflection looking the same. Relief off: byte-identical (52O and 22O, dry, damp, wet). Against the
+  build before, from a free camera 10 m ahead of the start (1280x720, ultra; road region's fine structure), at 70 % and
+  0.4: deep gravel dry 1.06 to 1.36 (Greenhills, Shepherds Shield), damp 1.53 to 1.55, wet 1.11 to 1.28 at 1.7 to
+  4.7 % darker (at 40 % and 0.3: stage 22's chase 1.21, Greenhills damp 1.33, Shepherds Shield 1.14 to 1.19);
+  Karankamäki and Kuri Bush dry 1.00, damp and wet 1.04 to 1.10; tarmac (41M) dry 1.00, damp 1.12 and 1.7 % brighter
+  (the aggregate in the sky's sheen, even across the road), wet 1.03. Stage 22's car waiting at the start (TAA
+  jitter alone): the road's frame-to-frame change 0.36 to 0.47 of 255, pixels past 4 from 0.69 to 1.04 %, a fine
+  speckle near the camera, no crawl. 1080p ultra wet chase: stage 22 scene and screen reflections each 0.1 to 0.3 ms
+  more (noisy), 44O the same.
+- Damp tarmac (2026-12-15, `TARMAC_DAMP_*` in `water.wgsl`): against four photographs of damp forest roads (the far
+  road a silver sheen of the sky, the near road the darkest part), ours was flat from far to near (41M, eye height,
+  overcast: 113 to 124 luminance). The film's roughness 0.38 to 0.18 (the sheen; 0.12 would pass the wet road's 0.16
+  to 0.29), varied by 0.08 either way in patches of 0.8 and 2.5 m (the gloss only: user's call, no dry-against-wet
+  patches; 0.12 broke the sun's streak harder), and the asphalt 0.8 darker again. Gravel and dirt unchanged.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the
@@ -412,6 +518,17 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   stone walls to mush. A uv test (projected from above or not) failed: the banks' uvs follow their faces, the
   streaks are painted in. 135's cockpit bank loses its smears for mottled grass (Clio, 19:30, frame 4900; the gate
   keeps 92 to 100 % of it); scene pass 1080p 3.66 to 3.75 ms there; Sardian byte-identical, banks elsewhere calmer.
+  Upright faces (2026-12-13, #17 "vertical textures are not rendered properly"): the window's structure and the one-level
+  blur still ran on a facade's or a wall's vertical faces (`steep` 1: Sardian's window bands plaid, its cladding seams
+  smeared, dry-stone walls and house walls blurred). `terrain_keep` takes them off where the texture's bank share is
+  0: a face within about 6 degrees of vertical keeps none, past 17 all; a bank texture (share 1) and every leaning
+  face are untouched. Why not per texture: a survey of 20,238 near-ground textures over 542 stages (RSF and BTB) shows
+  no clean cut (buildings 0.3 to 1.0 of their area vertical, gravel and rock banks 0.1 to 0.4, pitched roofs between),
+  and ground atlases do hold 3 to 8 % vertical faces. The 49 reference shots against main's build: 30
+  byte-identical, 19 differ in small patches (Sardian RMSE 1.3 to 1.5 %, the rest under 0.7 %); diffs and crops of 8
+  of them (Sardian x2, 621, Gabiria x2, Semetin, Akina, Joux Verte) show facades, house and stone walls, fences and
+  barriers sharper, trunks and ground unchanged; Sardian's facade matches the detail-off render by eye. Pitched
+  roofs keep the bank path (share 1 where all their faces lean): not looked at.
 
 ## Atmosphere and sky
 
@@ -475,6 +592,7 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   Chevron 1.26 km, ridges 3 km off, luma 185 before, 106 after, 100 at `reach=25`, video 92 (the rest is the far
   ground's summer-ortho albedo); vanilla 41O and 21O under `--clouds heavy`: unchanged, far treeline slightly crisper.
 - Sky ambient tint (ours, prototype): `[ReRbrAir]` `sky_tint` (`Atmosphere::sky_tint`, 0 to 1, absent 1) takes the sky's light on the stage (`day_sky` from `day_light`) that far from its luminance in grey to the clear sky's own colour, for bakes that already carry their ambient (DiRT Rally's: the clear sky's blue and the eye balance read as a blue cast in their shade). It rides `SkyUniform.level.z` (as `1 - tint`, guarded so absent is bit-identical); the sky drawn and the sun's light are unchanged. Reference shots (7 of RBR and AC) RMSE 0 against the build before.
+- Sky ambient share (2026-12-13, `skylight::AMBIENT_SHARE`, `viewer --ambient SHARE` over it): the sky's light on the scene (`day_sky`, `SkyUniform.level.w`) is half the sky tables', every stage; the sun, its bounce and the drawn sky are unchanged. Shade read too close to sunlit ground (flat look on DiRT Rally 2.0 and RallySimFans stages alike); the meter keeps the frame's middle, so forest and dappled shade deepen (Odry chase luma 5th/50th/95th 25/66/160 -> 22/60/166, 532 chase 27/78/222 -> 24/74/226), open frames into flat light barely change; at 0.3 shaded foliage goes murky. Reference shots not re-rendered.
 - Converted stage grade (ours, 2026-11-24, `[ReRbrAir]` `saturation`, `exposure`, `sun_tint`; `Atmosphere::{saturation, exposure, sun_tint}`): `post::conditions` multiplies the weather's exposure and saturation by them (a heavy rain or cloud grade stays under it); `sun_tint` rides `SkyUniform.sun_tint` (`w` 1 when set) and tints `day_light`'s direct light after the balance, only while the sun is up (the moon is not tinted), the sky drawn unchanged. Absent keys leave every path as it was (the branch is skipped). `grade` (`Atmosphere::grade`, `post::Post::new`): the composite samples a 32 x 16 x 16 3D look-up table at its end, on the display-coded colour (the node coordinate is `(c * (n - 1) + 0.5) / n`, trilinear); without the key a 1-texel table is bound and the `GRADE` pipeline override is off, so the composite is built without the sample. The track maker writes these keys from `stage.json options.air` (`notes/track-maker.md`, per-stage grade); TM_chevron fits `saturation=1.3` and a level LUT against the onboard video.
 - Converted stage haze (ours, 2026-11-19, superseded in part by the above): `settings.ini` `[ReRbrAir]` (`rbr_btb::track::Air`) gives a BTB stage its own
   ground-haze hue (`fog_color`, display colour) and clear-sky aerosol depth (`aerosol`, `Atmosphere::aerosol`, 0.05
@@ -499,6 +617,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   the near one and our 3 km stage's far trees showed through it. 1.3x for all left 560's backdrop terrain over the
   field and 580's teal valley over the far stage. Shots: Gabiria, Sipirkakim, Luceram lose layered pale bands
   (RMSE 0.009-0.024), 580 0.007, 27 of 36 under 0.002 (7 byte-identical).
+- No far plane (ours, 2026-12-14, issue 19; `coords::reversed`, infinite reversed depth): the pushed backdrop crossed
+  the game's 10 km plane and was cut, wedges or whole ridges (352 Passo Valle: 35 pieces, no normals, so all 3x, at 2.7
+  to 5.4 km; 298 of 404 RSF folders have backdrop triangles that cross it from some driveline point). 32 views on 16
+  stages: the ridges back (352, 515, 568, 564, 509, 560), nothing else changed (the rest RMSE under 0.0006). Depth 0
+  is at infinity (w 0): a ray's direction comes from `camera::ray` (the sun's cascades took NaN from it, black trees),
+  the TAA's kept distance is capped at 10 km (`taa::DISTANCE_CAP`).
 - Height fog (`height_fog.rs`): the mist at half `FogEnd` (`heavyfog`), three quarters
   (`lightfog`) or all of it at the low ground, thinning with height; the sky to 100 km. Fogged at its own distance,
   as the stage (an earlier 3 km floor left 122 Bruchsal's tree lines as ghosts and its flat backdrop a pale slab from
@@ -621,6 +745,14 @@ probably fit the wrong hour.
   and a 30 km reach left the sheet only above about 20 degrees, out of most chase and flyby shots. From the WMO atlas and descriptions of the mackerel sky: Ac elements 1-5 degrees wide, rows across the shear
   in undulatus, gaps (perlucidus), thinner translucent edges, at low sun the sunward sides lit. Tuned by eye on Odry and
   Komarov (2026-11-19).
+- The marched clouds toward the sun (`volume_sun`, 2026-12-10, after FableFlight's `cloud_phase`/`cloud_glow`, MIT,
+  `references/README.md`): a diffraction peak (g 0.97), light diffused through the body still going away from the sun
+  (g 0.85, falling slowly with the depth) and a silver lining at thin edges (g 0.9), added to the two-lobe phase and the
+  even diffuse light. About 1 % of a cloud's light 90 degrees off the sun, none behind the eye. Joux Verte partly, sun
+  fixed in view (`RBR_SUN_AT=14,163`, camera pitched up 12 degrees): the cloud before the sun warm and glowing where it
+  was flat grey, crop mean 189 to 197; ground and exposure unchanged. Eight golden and day shots and four look-back
+  chases (sun out of frame or 3 degrees up, 20-40 km off): RMSE at most 0.05 %, 3 byte-identical. Pre-existing: the
+  sun's disc shows as a faint ring through the thick cloud (both builds).
 - Moments (`--sun best|golden|midday|dusk|night`, `relight::Moment`; the launcher passes it instead of a clock, `--clock`
   wins; the launcher's default is best; the settings' old `dawn`, `morning` read as best, `afternoon` as golden). Midday,
   dusk, night are where the sun stands (`hour_at`). Best and golden are found on the stage: `sunlit.rs` (CPU ray test from
@@ -1063,6 +1195,11 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   taken off a darker face). The pass now exists with any car paint, so the dry chase and cockpit views pay its
   frame copy and draw the in-car glass after it (chase byte-identical; cockpit RMSE 0.5 % at most, the veil
   included). BMW M3 E36 bonnet, Chevron 7.7 h: screen reflections 1.4 ms at 1080p, 1.8 ms at 4K.
+  One ray a pixel (2026-12-09, issue #14: an RX 6500 XT's bonnet view at 1080p paid 4 ms for the pass): the coat's
+  lobe is ~0.3 degree, so its four rays met the same pixels; the one ray steps on through the lobe's sequence with the
+  TAA's dither phase (`frame.enhance.w`), which gathers them. Dry Gabiria 131 bonnet at 3440x1440, RX 9060 XT: the pass
+  4.28 to 1.65 ms, 63 to 78 fps; four day bonnet shots RMSE 0.13-0.27 % (a still sample: a stipple; the mirrored ray
+  alone: sharper and blotchy, 0.7 %).
 - Rain splashes on wet roads (2026-11-23, `splashes` in `water.wgsl`; the photos' "boiling" road): crowns up to
   1.2 cm in 7 cm cells, 4 a second, seen 40% of the time, drawn round on screen (standing), at least a pixel and
   fainter by the same share, white at 0.6 albedo in the road's light, half opaque; past two cells' reach their mean
@@ -1488,6 +1625,13 @@ not ported.
   taken over 5 taps 4 % of the screen's height apart: `most (1 - exp(-l / most))`. A cap on the sky's light instead
   did nothing at 0.008 (the shaded view is far darker than the sky's light). Cockpit shots RMSE 0.5 % at most (golden
   532 Clio: its milky film over the forest gone), the scratch arcs faint.
+  View behind blurred (2026-12-13, user: "the same environment but white a bit from it"): the 5 sharp taps drew whitish
+  copies of the scenery 4 % of the screen up-left and around where the veil held (911 SC RS cockpit, Embrun-Prunieres,
+  4K, facing the sun with dust: the difference from no `windscreen` best matched the frame shifted -96,-96 px; gone
+  with `windscreen` off, kept with TAA off). Now the geometric mean of the luminance of 3 x 3 taps a texel apart on the
+  screen-space reflections' halvings at about a third of the reach (level 5 at 4K; without them the frame itself): a
+  plain mean of one or four taps let a sunlit rock lift the veil over the shade beside it in 32 px blocks. That frame's
+  mean difference from no `windscreen` 8.3 to 3.7 of 255 over the screen's middle. Not rechecked on the Chevron view.
 - Dials in the reflection at night (2026-10-30, `backlit` in `shader.wgsl`; made for the windscreen's reflection,
   removed 2026-12-03, kept for the mirrors' passes): the windscreen sees the dash some 75
   degrees off its faces, and the flat dials of the meshes showed whole and at their full backlight (Audi quattro A2,
@@ -1649,7 +1793,7 @@ Luceram rain cockpit, Gabiria night, 621 fog, Komarov snow, Pirttikulma mirrors 
 pixel-identical before and after (two baseline runs: one pixel of noise on Gabiria night). The screen-space
 reflections' fallback without the surroundings cube now reads the sky and the probes, as the stage does (it ran the
 retail sky: those pipelines never set `LIGHTING`); unseen at the presets. Left: `blur`, `grass`,
-`grass-light`, `wet`, `windscreen`. The launcher's Quality section (`graphics_page::Graphics`, user decisions
+`grass-light`, `relief`, `wet`, `windscreen`. The launcher's Quality section (`graphics_page::Graphics`, user decisions
 2026-10-29) sets them by preset (Low, Medium, High, Ultra by default; Low is our lighting at `--detail low`, below "Low
 preset") or one by one: 16x anisotropic filtering, the soft decals and the flowing water always on (free or next to it); the soft contact shadow and our tyre marks always drawn, with no switch (the launcher's toggles went 2026-11-19, the old keys are not read; the retail decal and skid marks and the `contact` and `marks` names 2026-12-03, `--enhance contact,marks` accepted and ignored for old replays), `wet` with `--reflections` as "Wet roads" (off; low: no screen-space rays;
 medium; high), `grass` as "Grass by the road", Off, Light (`grass-light`) or Dense (`grass`): Light on High, Dense on
@@ -1671,7 +1815,7 @@ byte-identical before and after (chase, cockpit, heavy rain, 1920x1080).
 | ~~`cabin`~~ (always on) | cockpit lit by its baked sky share, sun only through glass, interior set clear of the stage fog; with the day's light the interior set takes it as the lit draws outside do (45O Xsara and the Evo IX, dry, wet, fog; scene pass within noise; additions off byte-identical, 2026-10-25); the car's glass drawn from both sides, so the far window seen through the near one tints too (the game culls it) |
 | ~~`decals`~~ (always on) | soft ground decals blended after the stage instead of cut at 60/255 (`decals.rs` documents the rule: stages 129, 369, 370 skid marks and 129 sand patches; no retail draw; the factory's blend switch untraced). Upright soft cut-outs keep the cut: blended, the wire mesh vanishes |
 | ~~`lighting`~~ (always on, 2026-12-03) | our lighting in place of the game's look (2026-10-27: one flag for the former `sky`, `sun`, `occlusion` and `clouds`; the half-on looks, the 2D cloud layer and its cloud-face lighting went): the physically based sky with aerial perspective, volumetric fog (height fog, the sun's shafts, the lamps' beams, dust) and volumetric clouds with their shadows; sun shadow cascades and sunlit foliage in place of the baked light maps; ambient occlusion and bounced light computed at load; reflection probes; screen-space ambient occlusion (GTAO, half size, 2026-11-25); the day's exposure. Details below |
-| ~~`hdr`~~ (always on) | float targets, glare (bloom until 2026-11-05), histogram exposure, Natural Mod Filter 42.1's tone curve (`post.wgsl` `tone_curve`, since 2026-11-21, below; GT7's from 2026-11-05, AgX before; what follows on GT7 is its history); the exposure's limits follow the clock's light, heavy rain or snow a fifth darker, heavy cloud 15% more saturated. Local exposure: where the bloom blur is over 2 stops above middle grey (2.5 by day since 2026-12-05, and no more than a stop over the pixel's own light, below), 0.6 off (0.8 since 2026-11-16), so the night beam keeps the road's texture (45O cockpit 23:00: 24% clipped, now none); post pass 2.91-2.94 ms; additions off byte-identical (2026-10-25). Tried and dropped: a 97th-percentile cap (blacked out everything around the beam). Daytime exposure under our sun lighting (`Enhance::lighting`, 2026-10-27; `post::SUN_EXPOSURE` 1.5, `DayLight::sun_share`): 41M chase noon lit grass (188 207 141) to (166 184 124), road 190 to 137; 45O noon grass green 165 to 121, road 178 to 115. 1.5 keeps sunlit grass above a photo's 120-140 green; 2 crushes the shadows (31 to 24). AgX contrast followed the adapting light (Stevens effect): day p95/p99 up ~10 levels, p5 down ~6; post pass 3.34 to 3.35 ms; additions off byte-identical. GT7 in place of AgX (user's pick on the lighting sheet, 2026-11-05; Polyphony Digital's SIGGRAPH 2025 operator, MIT, `notes/references`): its curve per channel blended with its intensity in ICtCp, chroma fading only near white; the exposure's middle grey (`KEY`) where GT7 shows it at AgX's sunny display grey (0.415). No contrast by the adapting light and no 1.1 saturation (AgX's). Sheet, 7 views x 6 hours x dry/wet/fog, AgX against GT7: mean luma within 1-3 levels, p95 up 3-16 (day dry 155 to 164, dusk dry 162 to 175), clipped pixels 0 to 0.3-2.8% (the low sun, the night beam), chroma 5-20% lower, nights about a level darker. Post pass 0.27 to 0.34 ms at 1080p, 0.84 to 1.09 ms at 4K (45O chase, RX 9060 XT radv). It reaches white about 3.3 stops over middle grey; the same operator drives HDR displays by its peak alone. HDR output (`viewer --hdr`, the launcher's HDR, off by default; 2026-11-05): `Rgba16Float` in extended-range sRGB where the surface has it (`present::surface_colour`: Metal's EDR; DX12 has no such space, Vulkan per driver and compositor; else SDR, logged); the paper white stays at the display's SDR white (1) and the curve peaks at the paper white times the display's live headroom (`tone_map_headroom`, read each frame; `HDR` override in `post.wgsl`), so the HUD, egui and the loading screen draw unchanged and screenshots and videos stay SDR. SDR byte-identical on the 11 light-level scenes; offscreen `Rgba16Float` on 44E's lake: headroom 1 within 0.6/255 of SDR, headroom 4 leaves coded values under 0.7 unchanged and takes 5.3% of the pixels (glints, sky) past white up to srgb(4). Seen on a 14" MacBook Pro's XDR display (potential headroom 16): looked good (user, 2026-11-05). Glare in place of the bloom, with the light sources at their real luminances (2026-11-05, after GT7's course; `post.wgsl` `glare_weight`): the Airy pattern of a round aperture over the chain's six levels (least squares, 27% rms in log), the F-number a camera at 1/125 s and ISO 100 takes for the adapting EV100 (f/1.4 to f/22): 5.4% of the light spread in sun, 0.5% at dusk and night; the bloom spread 6% always. The car's lamps (Lights) and, with the sky's tables, the sun's disc at its real size (0.27 degrees, pi times the day's sun over its solid angle) are drawn at their luminance, held under 30000; the local exposure reads the frame's light at most 8 times the display's white (uncapped, it darkened the car's rear about the tail lamps; at white, the night beam burnt out: 45O chase 23:00 3.7% clipped, 2.4% at 8). Tried and dropped: GT7's glare of the light past white alone (did not show, even 16 times as strong), Karis averaging of the first level (no flicker gain, weaker glare). Sheet against GT7 with the bloom: mean change 0.5-1.1 levels, more than 8 levels on 0.5-2.8% of the pixels, most at night (tail lamps, beam); post pass 0.33 to 0.36 ms at 1080p, 1.09 to 1.17 ms at 4K. A near-primary light past white whitens from its own hue before the curve (`whitened` in `post.wgsl`, 2026-11-05): per channel, a red lamp's core went orange (Rec.2020 red's green, 0.07 of it, clips before its blue, 0.02); now its least channel rises to its middle one from the curve's linear part to 4 peaks, so red holds to about 4 times white, pink by 16, white by 32; a hue whose second channel is over 0.4 of its first (amber) keeps the curve's. Night chase tails of the retail Impreza and 206 within 0.0004 RMSE |
+| ~~`hdr`~~ (always on) | float targets, glare (bloom until 2026-11-05), histogram exposure, Natural Mod Filter 42.1's tone curve (`post.wgsl` `tone_curve`, since 2026-11-21, below; GT7's from 2026-11-05, AgX before; what follows on GT7 is its history); the exposure's limits follow the clock's light, heavy rain or snow a fifth darker, heavy cloud 15% more saturated. Local exposure: where the bloom blur is over 2 stops above middle grey (2.5 by day since 2026-12-05, and no more than a stop over the pixel's own light, below), 0.6 off (0.8 since 2026-11-16), so the night beam keeps the road's texture (45O cockpit 23:00: 24% clipped, now none); post pass 2.91-2.94 ms; additions off byte-identical (2026-10-25). Tried and dropped: a 97th-percentile cap (blacked out everything around the beam). Daytime exposure under our sun lighting (`Enhance::lighting`, 2026-10-27; `post::SUN_EXPOSURE` 1.5, `DayLight::sun_share`): 41M chase noon lit grass (188 207 141) to (166 184 124), road 190 to 137; 45O noon grass green 165 to 121, road 178 to 115. 1.5 keeps sunlit grass above a photo's 120-140 green; 2 crushes the shadows (31 to 24). AgX contrast followed the adapting light (Stevens effect): day p95/p99 up ~10 levels, p5 down ~6; post pass 3.34 to 3.35 ms; additions off byte-identical. GT7 in place of AgX (user's pick on the lighting sheet, 2026-11-05; Polyphony Digital's SIGGRAPH 2025 operator, MIT, `notes/references`): its curve per channel blended with its intensity in ICtCp, chroma fading only near white; the exposure's middle grey (`KEY`) where GT7 shows it at AgX's sunny display grey (0.415). No contrast by the adapting light and no 1.1 saturation (AgX's). Sheet, 7 views x 6 hours x dry/wet/fog, AgX against GT7: mean luma within 1-3 levels, p95 up 3-16 (day dry 155 to 164, dusk dry 162 to 175), clipped pixels 0 to 0.3-2.8% (the low sun, the night beam), chroma 5-20% lower, nights about a level darker. Post pass 0.27 to 0.34 ms at 1080p, 0.84 to 1.09 ms at 4K (45O chase, RX 9060 XT radv). It reaches white about 3.3 stops over middle grey; the same operator drives HDR displays by its peak alone. HDR output (`viewer --hdr`, the launcher's HDR, off by default; 2026-11-05): `Rgba16Float` in extended-range sRGB where the display reports its headroom (`hdr_output::choose`: Metal's EDR), else HDR10 (BT.2100 PQ, `Rgb10a2Unorm` on DX12) or scRGB (2026-12-12: Windows with Use HDR on; Linux on a Wayland compositor with HDR, or gamescope, where the Vulkan driver offers them; experimental, only with `RERBR_HDR=1`, `hdr_output::offered`), else SDR, logged and on the loading screen. HDR10 and scRGB draw the frame, the HUD and the menus into an `Rgba16Float` texture as on macOS, then `hdr_output.wgsl` writes it into the window: extended sRGB to linear, times the paper white (cd/m2), BT.709 to BT.2020 and PQ, or over 80 for scRGB; the headroom is the peak over the paper white (`hdr_output::Levels`: `--hdr-paper-white`/`--hdr-peak`, else DXGI's SDR white and peak on Windows, else BT.2408's 203 and 1000; Linux's Vulkan reports neither). No HDR metadata (wgpu 30 has no call for it). GPU tests: 1 at 203 cd/m2 to PQ 0.5806, 4 times it to PQ(812), scRGB 1 at 240 to 3. Windows HDR off: DX12 still offers PQ, so `coarse.high_dynamic_range == false` keeps SDR. The paper white stays at the display's SDR white (1) and the curve peaks at the paper white times the display's live headroom (`tone_map_headroom`, read each frame; `HDR` override in `post.wgsl`), so the HUD, egui and the loading screen draw unchanged and screenshots and videos stay SDR. SDR byte-identical on the 11 light-level scenes; offscreen `Rgba16Float` on 44E's lake: headroom 1 within 0.6/255 of SDR, headroom 4 leaves coded values under 0.7 unchanged and takes 5.3% of the pixels (glints, sky) past white up to srgb(4). Seen on a 14" MacBook Pro's XDR display (potential headroom 16): looked good (user, 2026-11-05). Glare in place of the bloom, with the light sources at their real luminances (2026-11-05, after GT7's course; `post.wgsl` `glare_weight`): the Airy pattern of a round aperture over the chain's six levels (least squares, 27% rms in log), the F-number a camera at 1/125 s and ISO 100 takes for the adapting EV100 (f/1.4 to f/22): 5.4% of the light spread in sun, 0.5% at dusk and night; the bloom spread 6% always. The car's lamps (Lights) and, with the sky's tables, the sun's disc at its real size (0.27 degrees, pi times the day's sun over its solid angle) are drawn at their luminance, held under 30000; the local exposure reads the frame's light at most 8 times the display's white (uncapped, it darkened the car's rear about the tail lamps; at white, the night beam burnt out: 45O chase 23:00 3.7% clipped, 2.4% at 8). Tried and dropped: GT7's glare of the light past white alone (did not show, even 16 times as strong), Karis averaging of the first level (no flicker gain, weaker glare). Sheet against GT7 with the bloom: mean change 0.5-1.1 levels, more than 8 levels on 0.5-2.8% of the pixels, most at night (tail lamps, beam); post pass 0.33 to 0.36 ms at 1080p, 1.09 to 1.17 ms at 4K. A near-primary light past white whitens from its own hue before the curve (`whitened` in `post.wgsl`, 2026-11-05): per channel, a red lamp's core went orange (Rec.2020 red's green, 0.07 of it, clips before its blue, 0.02); now its least channel rises to its middle one from the curve's linear part to 4 peaks, so red holds to about 4 times white, pink by 16, white by 32; a hue whose second channel is over 0.4 of its first (amber) keeps the curve's. Night chase tails of the retail Impreza and 206 within 0.0004 RMSE |
 | ~~`particles`~~ (always on, 2026-12-02) | GPU rain and snow, rain rings, lit soft particles, chimney smoke, wheel spray. The rain or snow is decided once (`Scene::precipitation` in the viewer; `Rain::of_weather`, `Precipitation::of`): `--precipitation`, else with `particles` ours by the road, else the game's by the preset. Rings only in standing water, gone past 60 m over the view's cosine (2026-10-25). Rain looks (2026-10-26): 196000 faint streaks at full rain in place of 56000 bright needles, plus a fullscreen rain mist (a fifth of the lamps' light at night); no drop falls inside the cabin; zero without rain or `particles`, so additions off stay byte-identical. Streak look (2026-10-28): `--flyby`/`--camera` eyes take zero eye velocity (they took the car's ~25 m/s, slanting streaks ~40 degrees); `SHUTTER` 1/30 to 1/60 s; dry and damp shots byte-identical. About +0.5 to 1 ms on 45O chase wet, the denser drops another +1 ms on heavy; 30 chase frames without flicker. Drizzle (2026-10-31): `Precipitation::shower()`, the intensity squared, sets the streak count and the glass rates (light rain 0.25, heavy 1). In-car rain (2026-10-31, `IN_CAR_CLEAR`): none within 6 m of the eye, fading in by 10 m (the cabin alone left long bright streaks across the windscreen; clearing 3 m took a sixth of them, 6 m half, GC8 Luceram heavy); the far rain and the rain in the headlights stay; snow keeps the cabin's 2 m; outside views and the game's own rain unchanged. Day streaks (2026-11-23, `vs_rain`): the drop's colour 1.4 to 1.1 of `effects.sky`, no brighter than the sky behind it: at 1.4 they drew white lines over the overcast sky and the trees, where photos of daytime rain show almost none; they still show against dark banks and the road, and the lamps' term is unchanged. Rain Luceram fly-by RMSE 0.009, cockpit 0.004, Sipirkakim chase 0.003, night Luceram 131 cockpit 0.0001, golden Sa Calobra under 0.0001, 31 byte-identical |
 | `grass` | not in `all` (launcher "Grass by the road", Light or Dense; the reference shots take it): crossed cards of drawn grass blades over the green and straw ground within 40 m of the driveline (`grass.rs`), made on the GPU every frame from tiles baked about the eye (`grass/made.rs`, "Grass made on the GPU" below; until 2026-11-22 streamed by 8 m tile about the eye into 550 fixed tile meshes in 9 pools by card count, as the rest of this row tells), drawn within 118 m (`Lod::Close`), full within 50 m then halving every 25 m, flattened into the ground from 100 to 110 m; each tile holds 1.5x its density (by its nearest point) on 24 steps and the vertex shader shrinks each card by its rank against the density where it stands (`GRASS_THIN`), so the field glides instead of popping; no wind sway (removed 2026-11-29: the motion pass does not draw the grass, so the TAA smeared it; `grass::SWAY` stays as the placement margin). Tiles are made on a worker thread (the near 24 m on the frame itself, uploads capped; tiles ahead of the motion built early). Lit as a dense canopy (`GRASS_*` in `shader.wgsl`): tighter wrap, sky and sun shut out down the blades, a low sun more; the ground's computed sky occlusion, sky direction and bounce read back once at load (`Renderer::grass_light`). 580 chase 1080p scene 5.05 to 5.14 ms (+39k triangles), Gabiria fly-by 3.76 to 3.62 ms (-77k triangles); ~280 MB video memory (2026-10-30; ~540 MB since the reach below). Look (2026-10-30): cards 0.07 to 0.14 m (were 0.1 to 0.2), their foot lighter (`GRASS_BASE` 0.6, `GRASS_SUN_BASE` 0.4 to 0.6), so the field reads as a low meadow, not dark fur; the retail tufts toned to sit with it (`TUFT_TRANSMIT` 0.35). Snow shots unchanged (RMSE under 0.005). Retail tufts lit as our grass (2026-10-30): the stage's tufts and ferns take our grass's light (`GRASS_*`: wrap 0.3, sun and sky shut out down them, no warm tips), keep 0.4 of the sky's colour (`TUFT_SKY_TINT`: their grey-green textures read bluish), no dark-leaf lift, green leaves at most 0.09 linear (`TUFT_GREEN_MOST`, was 0.15; 580's lime ferns read as lit card). Their luma over our grass's in the same 48-pixel tiles: 580 Evo chase 2.4-2.5 to 1.2-1.3, 580 shot 3.7 to 1.5, 532 1.34 to 0.89, Gabiria's pale straw 2.1 to 1.9 (its texels sit in the snow test's range: a straw cap missed them, and moving the range changed Pian's snow tufts). Snow shots RMSE under 0.0035, night Sardian identical. The tile meshes not yet given a tile (no bounds, zeroed cards: 306 of 560 at the Luceram shot) drew their whole capacity in the main view and the mirrors until skipped (2026-10-31): scene 0.5-0.7 ms less (580 chase 5.09 to 4.59, Luceram rain fly-by 3.83 to 3.18), mirrors 0.45-1.0 ms less in the cockpit, the 34 shots byte-identical. Their zeroed vertices no longer go through the load's vertex prep (2026-10-31): all in one place, they made `foliage::with_plants`'s tree grouping quadratic; 580 load 28 to 22 s, the 34 shots 594 to 441 s, byte-identical. Tried and dropped: lighting our blades as upright on banks (no visible change; 580's dark bank is the hill's own shadow). Thatch (2026-10-30): with a field (`GRASS`) the ground under the grass is darker (0.82) and fuller in colour (1.1) by the grass's own test, slope and density by the eye's distance (`thatch` in `shader.wgsl`; not the 20 m band, so the near ground past it is thatched too), so its pale and pink texels no longer show between the blades; the blades brighter (`SHADE` 0.62 to 0.9), less saturated (`SATURATION` 1.15 to 0.85, `LUSH_SHARE` 0.25 to 0.15: lit, 580's came out at blue over green 0.26 against the ground's 0.63, now 0.37 against 0.57) and fuller (240, 180, 180, 140 blades a picture, were 170, 130, 130, 100; the same cards). Blades over the ground between them (median of 32 px tiles): 580 Evo chase 0.51 to 1.12 and 0.31 to 0.86, Gabiria fly-by 0.79 to 1.29, 532 0.48 to 0.90; the field's mean brightness 580 Evo +0.5% and -14%, 580 shot +8%, Gabiria +4%, 532 -8%. Snow shots unchanged; scene pass 580 19.8 ms and 532 11.8 ms both before and after. Reach (2026-10-31): full to 50 m (was 14), halving every 25 m (was 10), to 110 m (was 100); the tile meshes sized by their cards (a full 6400-card mesh for every tile in reach would be ~1.2 GB; sized on 580, 621, 532, 450, 417, 176 and 52, a few of the farthest at Odry 462's densest spot go without). Meshes never filled drew their whole capacity of zero-area cards (no bounds: never culled), about 0.5 to 2.4 M triangles a frame before: now they draw nothing until filled. Full density to 100 m measured 580 chase 29.4 to 39.0 ms a frame, 621 cockpit 12.5 to 29.4 ms (with the empty meshes still drawn); this reach, after the fix: scene pass 580 chase 20.1 to 21.0 ms, 621 cockpit 7.8 to 8.4, Odry chase 10.8 to 8.7, Gabiria fly-by 11.4 both. Streaming without pops (2026-11-18, `grass::Want`, `grown_cards`): patches of grass came and went 65-100 m out while driving (user). A tile's share changed with nearly every metre past 64 m, so tiles were built again all the time, and the slot picker took the smallest mesh that fit, often one holding a tile still in reach whose new share was not built yet: live on 41 (30 s, autopilot, M3 Pro window) tiles with grass in reach lost their mesh on 687 of ~1200 frames, 8.4 builds a frame. Now a tile is built 16 m ahead of its share (`LEAD`), again only 4 m before it runs short or when it holds 3 leads more than it needs, and keeps its mesh until its new share replaces it (no tile in reach gives up its mesh): none lost, 1.0 builds a frame. A tile's cards are ranked lowest first and each view draws only those the shader grows in its box (`GpuMesh::indices_seen_from`, by the box's nearest point), so a share held past the one needed costs memory only; still shots RMSE under 0.0003 against before (edge pixels: the cards' order), scene time within noise. |
 | ~~`water`~~ (always on) | water flowing by its scroll (`water.wgsl`), fading into banks |
@@ -1689,6 +1833,8 @@ visibility with a bilateral upsample by view distance (`contact_at`; the texture
 Rg16Float), so a silhouette's far side takes none of the car's. On the sky's and bounce's light only, never the sun's.
 Combined with the bake by `min(baked, screen)` (`combine_ao`): both see the same stage, so a product darkens it twice;
 the min leaves open ground to the bake and shows the screen term only where it is darker (the car, crowd, grass roots).
+Until 2026-12-15 only the crowns' occlusion went into the min and the sky the vertex sees was multiplied by it; now the
+sky's term takes both (`own_light`, "Colour chart" below).
 Positions are rebuilt as offsets from the eye (`gtao_offset`, by `GtaoRun::relative`, the clip space to the eye's offset
 made in `f64`, 2026-12-03): rebuilt in world `f32` far out on a stage, a near face's millimetre steps rounded into a grid of
 false occlusion (the bonnet view's paint: visibility 0.6-0.78 in a ~20 px dot grid, cut into the coat's reflection by
@@ -1795,13 +1941,25 @@ even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`,
   cards keep their size at any distance and only their number changes (the rank dither past the full distance), so
   the field no longer stretches and shrinks as the eye nears it. The reach is now per view (`Level::in_view`, the
   view's `frame.grass` and `Cull.profile`): no farther than a 0.12 m card spans 1.5 lines of a 1080-line view
-  (`SPECK`), faded over its last 35%; chase at 65 degrees across 16:9 about 120 m, at most the level's 300 m. The
+  (`SPECK`), faded over its last 35%; chase at 65 degrees across 16:9 about 181 m, at most the level's 300 m. The
   ground's field look takes over as the cards go (`grass_cover` = the density's share). Shots against before
   (1080p): RSF and DiRT Rally unchanged (580, Gabiria, 621, Odry, Hafren: under 0.001 RMSE; their grass in view is
   within 60 m), Joux Verte 0.015 (its far slopes finer, no stretched streaks), Sa Calobra 0.0017. Replay videos
   (580, AC Thizy; before above after): unchanged near, the far verge band past ~80 m now ground; motion judged by the
   user, not measured. Cards made in the main view (`RERBR_GRASS_STATS`, game 10-16 s): 580 660-690k to 200-220k,
   Thizy 76-112k to 48-53k. Not done: the tiles still stream to the level's reach (most views stop far short of it).
+- Reach by the view's lines, least fade band, 1-line specks (2026-12-07, #11; `Level::in_view` takes the target's
+  render height, `Made::profile`/`make` and `write_frames`/`frame_uniforms`/`draw_scene` thread it: main
+  `depth_size.1`, a mirror its own size, a cube its side): lines = max(height, 1080), reach no farther than a
+  0.12 m card spans a line (`SPECK` = [0.12, 1.0]), fade from min(0.65 x reach, reach - 35 m) (`FADE_LEAST`),
+  clamped at 0. The 5 reference shots move where grass is in view past the old reach (RMSE, what changed): Luceram
+  cockpit 0.00097 (far bank gains cards), 621 cockpit 0.00025 (1 LSB over the frame), Joux chase 0.00022 (field
+  edge gains cards), 580 chase 0.000055 and Gabiria chase 0.000040 (road-ahead verge gains cards). Light views at
+  the 100 m cap unchanged. Reported case (Halenkovice 373, 14:00, at 9000, chase FOV 90): 1440p reach 76.8 to
+  153.6 m, fade 49.9 to 99.8 (debug print), RMSE 0.00396; 1080p reach 76.8 to 115.2 m, fade 49.9 to 74.9, RMSE
+  0.00390. `a_view_ends_the_field_where_its_cards_become_specks` extended (60 degrees high 112.2 m, 2160 lines
+  twice, 720 same as 1080, 65-degree chase about 181 m fading from 65%, 80 degrees high least band 77.2 m from
+  42.2 m, Light at 100 m from 65 m).
 
 Converted stages' grass dithered (2026-11-24, user report and pick; `grass_dithered` in `shader.wgsl`, `Level::profile`):
 CSP and DiRT Rally atlas cards (kinds 2 to 4) were squashed as they grew in (height by `grass_grown`, the picture's uv
@@ -2016,6 +2174,12 @@ Lighting, in pieces (each measured on its own before the merge):
   the view, but the chase car came out darker: parts of it cast into that cascade and shaded it a frame late). The first
   cascade's depth ranges (`ShadowRange::sun`) cost 0.21 ms a frame at 4096 (reading the layer); caster culling by the
   view's slice cannot be exact: the surroundings and reflection cubes and the mirrors read the cascades all round.
+- Cascade blend (2026-12-14, `CASCADE_BLEND` in `shader.wgsl`, `mask_sun`): the main view's mask fades the last 20% of
+  each cascade's reach (11.2-14, 36-45, 120-150 m) into the next layer, as the common engines' cascade transition, so the
+  first cascade's soft penumbrae and leaf flecks no longer turn into the second's hard texel-filtered edges at a line
+  14 m about the eye that moves with the car (user: shadows changing a little ahead of the car). The other readers
+  (`sun_lit` without the mask, the car's and crowns' lookups) pick one layer as before. DR2 Spain 01 start 1440p Ultra,
+  alternated x3: scene 6.36-6.56 ms before, 6.35-6.38 after; the start views' frames change only in the bands.
 - Clouds: the main view's clouds are volumetric (`renderer/cloud_volume.rs`, `cloud_volume.wgsl`; by night lit by the
   moon) and the game's cloud faces are not drawn (2026-10-25). The layer's kind by the cover: clear cumulus 1.2 km up
   under cirrus, partly 2.2 km thick, light stratocumulus 1.1 km up, overcast a closed deck 0.9 km up. A sunlit layer's
@@ -2353,6 +2517,9 @@ Since 2026-11-29 (user: the cabin "so white, so bright vs the outside" at a low 
 Local exposure's start by day and the pixel's own light (ours, 2026-12-05, user: "a lot of black hue around stuff", a white car under an overcast sky, Chevron's white lines; `LOCAL_FROM`, `LOCAL_OWN` in `post.wgsl`): the broad light is a blur and knows no edges, so the dark beside a bright thing was exposed down with it (a white Delta's glass and trim 0.4 to 0.5 stops, the asphalt along a white line, the trees before an overcast sky), and starting 2 stops over `KEY` it greyed white surfaces themselves (the Delta's roof 249 to 231 of 255, an overcast sky 221 to 202-218). The broad light now counts at a pixel no more than 1 stop over the pixel's own light, and by day the start is 2.5 stops (the night's values as they were; 3 clipped the view out of a cabin, 621 overcast cockpit 0.1, 0.7, 2.9 % at 2, 2.5, 3, and sunlit snow). On the Delta shot the dark and mid pixels the old rule reached read as with the local exposure off (63 and 127 of 255; the old rule 61 and 122). The 47 reference shots against before: 4 byte-identical, 10 under 1 % RMSE, 20 from 1 to 3 % (sunny and golden: mid-tones as they were, skies and highlights 6 to 14 levels brighter), 8 from 3 to 6 % (overcast and rain), the 5 snow shots 14 to 20 %. More clips at a low sun and from a cabin: golden 621 fly-by 2.0 to 4.1 % of the frame, 621 overcast cockpit 0.2 to 0.7 %, Hafren 2 cockpit 0.7 to 1.5 %. Night Gabiria chase 2.7 % RMSE: the car's rear about its tail lamps is no longer exposed down with them. The Fiat 131's bonnet (open above): Luceram 12:30 cockpit shows no dark band, and with `CAR_SUN`'s cut off the picture is byte-identical, so the cut may no longer be needed (not removed).
 A stage drawn without a car is an outside view (`Renderer::outside_view` starts true, 2026-12-05): started false, a carless camera took the in-car meter weights and the 2 to 3.5 m cut of the broad light, a seam across a white line 3.5 m ahead (Chevron's lab shots).
 Tone curve: Natural Mod Filter 42.1's in place of GT7's (user's pick from the shots, 2026-11-21; its Pure tone map, used as is, `notes/references`; `post.wgsl` `tone_curve`): Uchimura's curve per channel in linear Rec.709 (m 0.1, l 0.3, contrast and black 1, so `x` to the shoulder then an exponential to the peak), then a vibrance in display light (+0.25 below saturation 0.35, scaled by 1 - saturation; -0.2 of the excess above). The exposed light is scaled by `TONE_SCALE` 0.3905 so `KEY` still shows at 0.415 of white; HDR peaks the curve at the headroom. GT7's `whitened` went with it: a lamp past white now stays red (Sardian M3 tails, white cores before). The 37 reference shots against GT7 from the same build: saturation down 15% on average (-32% to +22%; sunny and golden scenes most, snow and fog least), RMSE 2.0-4.5% (Calobra 7.9% and Joux Verte 7.2% include main's foliage change); `GLARE_WHITE` kept at GT7's white. HDR not looked at on a display.
+Tuned against photographs (user's pick 2026-12-15, "fit" of three; "Colour chart" below): Uchimura's full curve
+(`TONE_A` contrast 1.1, `TONE_C` black 1.2, `TONE_L` 0.15), `TONE_SCALE` 0.5522 (half a stop up): `KEY` shows at 0.50
+of white, the shoulder from 0.22 (was 0.37).
 
 The stage's shadow in the cabin (2026-11-11, `cabin_stage_lit`): a box of the first cascade's texels `CABIN_PENUMBRA`
 (6 cm) to each side, 1 to 4 texels by the map's detail, in `texel_filter`'s taps for any width (k + 1 bilinear taps a
@@ -2549,7 +2716,62 @@ Measured and dropped:
 - The characters, the car's parts and the glass's panes over rayon: means -0.1 to -0.3, but scene-update p99 went from
   2 to 6-14 ms.
 - Skipping redundant pipeline and bind group sets in the stage passes: no change (wgpu's cost is per draw).
+- Recording the scene's prepass and opaque draws in 2 or 4 passes of their own on threads (2026-12-11, USA 01 forest,
+  4190 draws): the render thread went from 8.3 to 9.2-9.5 ms, the threads' own time from 4.3 to 5.4-9.3: wgpu-core's
+  encoding does not scale across threads.
+
+Multi-draws (2026-12-11, `Renderer::record`, `meshes::scene_args`): a stage pass's run of draws of one state (pipeline,
+draw group, buffers, layer) is one `multi_draw_indexed_indirect`, its arguments written each frame into one buffer
+(32768 draws; past it, or without `INDIRECT_FIRST_INSTANCE`, the draws go one by one as before). The prepass was sorted
+by state already; the main view's opaque draws that test against its depth are now sorted the same way, the rest
+keep their order (runs only). A converted stage's draws are a material's cells: USA 01 4099 prepass draws of 279
+states and 4056 opaque of 260, Poland 01 6341 of 933 and 6298 of 914, RSF Gabiria 365 of 67 and 316 of 45. Offscreen
+`--frames 150` at 1080p ultra, render thread mean and frame: Poland 01 10.96 to 8.43 ms and 11.1 to 8.6 ms (finish
+scene commands 4.80 to 2.14), USA 01 8.29 to 6.75 and 8.8 to 8.7 (the GPU's scene pass is 8.7 ms there: 9.7 M
+triangles, 6.5 ms at 960x540), Gabiria 2.67 to 2.62. wgpu's indirect validation (on in release) costs 0.15 ms of it
+(`WGPU_VALIDATION_INDIRECT_CALL=0`); left on. Shots: 4 RSF shots byte-identical (rain cockpit, night, snow, day
+cockpit); converted stages differ where two opaque surfaces are coplanar, whose later draw wins (Joux Verte 197
+pixels over 2 %: a post and a spectator; Panzerplatte 11, Nordschleife 3, Ghymno 2 and Poland 01 none). The cube
+faces and mirrors batch runs in their order only (surroundings cube face unchanged, 1.17 ms on USA 01).
 - A lookup for the grass ring's held tiles: under noise.
+
+CPU frame on a converted stage (2026-12-14, DiRT Rally 2.0 Spain 01 replay video at 3440x1440, the bench's
+arguments, medians of 3 interleaved ABBA runs; the machine was shared, load 5-15): render 9.19/22.67 to
+6.14/11.84 ms (mean/p99), scene update 3.35/14.08 to 3.21/10.86. Inside render: motion 0.75 to 0.01,
+screen reflections 0.67 to 0.02, scene 1.68 to 1.43, surroundings cube face 0.46 to 0.34, mirrors 0.95 to
+0.88, finish scene commands 1.42 to 1.37. Kept, each exact (Spain 01 cockpit at 24 s and 40 s and chase at
+30 s, Gabiria cockpit at 24 s and chase at 30 s, all byte-identical before/after):
+- The motion pass and the screen reflections scanned every mesh (37,000 on Spain 01) each frame, the motion
+  with a hash lookup per mesh. `Motion` keeps the meshes given or placed (`moving`, ascending; one that no
+  longer moves is passed over by the same test as before) and `draw_reflections` looks at `Renderer::reflecting`
+  alone (the meshes with a water, wet-road or paint draw as first built: a superset, each draw still filtered
+  as it was). `Motion::given` reuses its positions buffer.
+- `draw_scene` gathered each segment's items in separate walks over the shown meshes (the prepass fold, the
+  lit meshes, five segment lists and two partitions): one pass now, each segment in the same order, the same
+  stats. `shown_of`'s per-mesh draw scans are [flags](meshes) taken at build (`shade`, `close`, `far`), its
+  visibility-cell terms are taken once a view, and it no longer measures a box's centre twice.
+- `record` sets only the pipeline or bind group a run changes from the previous run's; the reflections' loop
+  likewise. A run's state is unchanged, so the draws are too.
+- The glass's `merge` and `flow` keep their scratch vectors between steps.
+Measured and dropped: skipping whole grid cells by their union box in the main view's frustum test
+(`mesh_grid::in_frustum`): scene 1.56 to 1.79 ms on Spain 01 (the brute-force early-exit test over the still
+boxes is cheaper there). Left: `finish scene commands` (~1.3 ms) is the scene encoder's `finish` over its
+commands; a render bundle would only move that cost unless the draw list repeats, which a moving car's does
+not. The glass's drops layout and film corners (~0.5 ms in heavy rain) recompute per frame from the car's
+pose; the model-space corner places are static and could be kept, for a few hundredths.
+
+GPU scene and sun-map pass breakdown (2026-12-14, offscreen `--frames 60 --profile` at 3440x1440, bench options, Fiat 131 cockpit
+mid-drive `--at 6000 --at-periods 5`, RX 9060 XT radv). The GPU runs in two clock states run to run, not by build: the same
+build gives scene 3.6 / sun cascades 0.86 ms or 6.7 / 1.3 (every pass about 1.85x, motion 0.10 or 0.14); interleaving does not
+cancel it, so compare only runs in the same state (volumetrics 0.12 ms is the fast one) and take enough runs to get several. Fast
+state, Gabiria 450 rain: scene 3.6 ms = stage and car shading 1.8 (a one-texture shading path: scene 1.8), the sun mask 0.29, GTAO
+0.25, the occlusion pyramid under 0.04, the rest prepass and geometry. Sun cascades 0.86: the first cascade's depth range
+(`ShadowRange::sun`, 4096) about 0.14 (cells 0.09, the two spreads 0.05), the rest the depth draws.
+Tried and dropped (all screenshots byte-identical on 450 rain cockpit and DR2 Spain 01, but no gain): the range at 8-texel
+cells and worked out over the first cascade's projected slice alone (the slice fills most of its own map: -0.04 ms in the
+slow state, within noise); the mask's range shortcut also before `overcast_filter` (the range's reach covers its 9 texel taps:
+scene 3.59 against 3.61, noise; the bench has no overcast path to hit). Not tried: trades on the mask or GTAO (half-size mask,
+fewer slices), stage shading registers.
 
 ### Benchmark (2026-11-02)
 
@@ -2685,14 +2907,46 @@ The stage's backdrop textures (those only the sky layer draws, not the clouds) a
 size (`upscale::BACKDROP_MAX`, user's call 2026-11-01): the panorama strips span a whole turn (462 Odry's 4096x512,
 337 Torre Vecchia's `land_mo` 4096x256), so a 4K view of them was magnified about 6x. Textures shared by the backdrop
 and the ground take the ground's 4096.
-A stage whose textures would take over 3 GB of GPU memory upscaled keeps its own (`upscale::STAGE_BUDGET`,
-`stage_size`; user's call 2026-11-18): its car and cockpit are still upscaled. Measured from the DDS headers (the
-upscaled size with a full chain), over the player's 40 BTB stages 13 pass it, converted ones mostly: Crequy 2025's 4008
-textures 2.8 GB would take 9.8 GB (the viewer's own count the same), Thizy 5.8, EBR Sankt Vith 3.1 (many small ones,
-4x); the Nordschleife 2.0, Akagi 0.5. The launcher's Stages page says so (`upscale::folder_size`, from `Textures.zip`:
-it counts files no material uses and the backdrop's at 4096; 0.1 to 0.6 s a large stage, on a thread).
+A stage's textures are upscaled only where seen from the road their top level is magnified (`upscale::stage_plan`,
+`upscale/need.rs`, 2026-12-11): per triangle its texels per metre against the pixels per
+metre of a frame `--size` high (not times the render scale: the temporal upscale samples for the frame) at its nearest
+distance to the driveline 1.2 m up (at least 1 m and its draw's near level of detail), 50° horizontal at 16:9, times 8
+for the -3 biased near ground; an instanced model by its least dense triangle per placement. At most 1 kept as it
+is, at most 2 upscaled 2x (cache folder `-<2x side>`), else as before; no driveline, the backdrop's and textures no
+measured triangle draws are upscaled as before. The most magnified go first while what they add fits 3 GB of GPU
+memory (`upscale::STAGE_BUDGET`; user's calls 2026-11-18, and 2026-12-11 the added memory, not the total: until then a
+stage past 3 GB in all kept all its own): its car and cockpit are upscaled either way. All upscaled, measured from the
+DDS headers (with a full chain), Crequy 2025's 4008 textures 2.8 GB would take 9.8 GB, Thizy 5.8, EBR Sankt Vith 3.1
+(many small ones, 4x); the Nordschleife 2.0, Akagi 0.5. The launcher's Stages page says a stage is partly upscaled
+past the budget (`upscale::folder_added`, from `Textures.zip`: all files at 4096; 0.1 to 0.6 s a large stage, on a
+thread). 1080p, with a stand-in upscaler (2026-12-11), upscaled / never magnified / past the budget, added GB, plan
+time: retail 10_O 35/0/0 21 ms; RSF Odry 81/2/0 115 ms; RX Burgknop 213/11/0 29 ms; AC Crequy 2025 1287/520/610 +3.0
+1.3 s (14 M triangles, of a 17 s load); Thizy 1375/1025/543 +3.0 0.5 s; Mont Ventoux 800/282/0 +2.3 0.4 s; Akina
+118/88/0 0.15 s; DR2 Finland 01 115/52/0 +0.9 0.3 s; Nordschleife 148/78/0 0.4 s. The skips are mostly on converted
+stages (unbiased ground, dense textures, scenery off the road); retail and RSF ground has the -3 bias.
 Not packaged: the download takes Real-ESRGAN v0.2.5.0's release zip (macOS universal, Linux and Windows x86_64; none for ARM Linux) and the
 model's ncnn files from upscayl/custom-models at 500e6a0, each checked by SHA-256.
+
+### Mesh grid and the car's moving parts (2026-12-13)
+
+DiRT Rally 2.0 Spain 01 live (autopilot, cockpit, i20, dry 10:00, every option at its most, 1688x1356 window, RX 9060 XT)
+was CPU-bound: GPU busy about 7.5 ms and idle 4 to 7 ms a frame, waiting for the main thread. Per frame the passes'
+mesh loops over all 37,000 meshes cost the main thread the surroundings cube face's 1.37 of its 1.48 ms, the main
+view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-log` spans, since removed).
+- `renderer/mesh_grid.rs`: the still meshes (bounds never given anew: the car's parts, crew, interactive props and
+  characters mark themselves moved and are always looked at) in 128 m ground cells by box centre, boxes over 256 m
+  always looked at. The surroundings cube, the probes and the mirrors look at the cells within their reach, the sun's
+  layers at those under their map's box; the main view tests the still boxes, kept side by side, against its frustum
+  before touching a mesh. The rule (every box reaching the rectangle is listed) has a unit test.
+- `Playback::apply` places the moving car parts (4 wheels of 6816 vertices, discs, steering wheel, hung doors: 39,000
+  vertices) in parallel (rayon): `scene update` 2.28 to 1.82 ms.
+- Replay spans, before -> after: surroundings cube face 1.60 -> 0.39 ms, sun cascades (shadow thread) 1.58 -> 0.74,
+  render 8.24 -> 7.42, scene update 2.28 -> 1.82. Live, one 90 s run each: 82.1 -> 94.6 fps (frame mean 12.19 -> 10.58
+  ms, median 11.84 -> 9.96). Frames identical (RMSE 0) with the grid on and off: the replay at 9 s cockpit and chase,
+  and the shots `day-621-i20-cockpit`, `golden-532-fiesta-chase`, `day-joux-verte-celica-chase`,
+  `golden-dr2-north-fork-i20-flyby`.
+- Left: the main view's draw encoding (`scene` 2.2 ms) and `finish scene commands` (1.2 ms) grow with the draws;
+  recording static draws once (render bundles) or on several threads is the next step, a larger change.
 
 ## Lighting sheet
 
@@ -2701,6 +2955,88 @@ summary) renders seven fixed views at 1920x1080 with `--enhance all` and writes 
 (mean, maximum and share over 8 and 32 of 255 of the a/b difference). The same binary as a and b differs on under
 0.01% of pixels (a few up to 50 of 255: shadow and particle noise); judge by the mean and the shares, not the
 maximum. Quick with two binaries: about 2.5 to 4 minutes.
+
+## Colour chart (ours, 2026-12-14)
+
+`viewer --chart camera|up` (`grade_chart.rs`) puts the ColorChecker Classic's 24 patches (X-Rite's sRGB, D65) at their
+albedos 3 m ahead at the view's bottom right, lit as the crowd (the lit draws' day light: sun, sky, ground bounce,
+shadows), upright to the eye or lying flat (drawn deeper by the slant). A screenshot writes `<png>.chart.json`;
+`scripts/grade-chart.py` reads the grey card, white and black, the cast, the contrast (L* per stop from neutral 8 to
+3.5; the chart's own 16.7) and the saturation at the same grey (the chart exposed to ours), and leaves out unevenly lit
+charts. Outside views only (the in-car view lights lit draws with the cabin's light); the chart is in the meter.
+
+- The tone curve alone (offline, the chart metered to `KEY`): middle grey 106 of 255, the chart's white (+2.3 stops)
+  204, white at about +4.4 stops; colour-neutral without the vibrance (lightness-matched dE00 1.1). The vibrance works on
+  linear light, where nearly every real colour's saturation is above `VIBRANCE_MAX` 0.35, so it desaturates: chroma x0.90
+  at the same grey, orange and yellow x0.80.
+- In the engine (8 reference shots' outside views, 7 evenly lit; medians, upright / flat): saturation at the same grey
+  x0.83 / x0.89, x0.92 / x0.99 with `VIBRANCE` and `DESATURATE` 0 (a throwaway build), so the vibrance takes about a
+  tenth and the light the rest; contrast 11.9 / 13.8 L* per stop either way.
+- Open sun (Sipirkakim 52M, day): the grey card 196-204 of 255 (+1.5 stops over the chart's own 122), neutral 8 235-241
+  and white 240-245, so the top 1.5 stops share about 10 levels. Overcast and rain: 110-159.
+- Golden hour (532, Odry chase): the grey card b* -18 to -28, skin tones turned about 100 degrees toward blue; sun and
+  overcast within b* +-3.
+- The lit draws and the stage do not take the same light, so the chart's absolute exposure is not the ground's. A
+  throwaway clay build (the stage's own-light draws at neutral 5's albedo, the chart beside them): the ground next to
+  the flat chart read 0.35 (Sipirkakim 52M), 0.34 (Odry golden) and 0.2 (Sipirkakim rain, soaked) of the chart's
+  light, and 2x it on the snowy 10_O, where the chart's white read 117-190 against brighter snow. With the sky's light
+  off (`--ambient 0`) Odry's chart and ground were both black (both shaded), so there the lit draws' sky light is about
+  3x the stage's: the probe ratio `surroundings` gives (held at least 0.3, toward the open sky) against the computed
+  sky the vertex sees; at Sipirkakim the ground beside the chart lay in a shadow the chart a metre above it missed.
+  Fixed 2026-12-15 (below): the probe ratio is of display colours and the day's linear light took it as linear.
+- Whole frames (chart masked out) go the other way: most of a stage is muted (foliage, gravel, road, below 0.35), so
+  the vibrance adds colour there; without it the frames' mid-tone chroma is x0.90 (8 shots, x0.81 to x1.04).
+- Against photographs (2026-12-15; 32 Wikimedia Commons photos of rally roads and forest roads by condition,
+  `~/rerbr-dev/references/photos` with its manifest; against the 36 outside views of `docs/shots`; whole frame, lower
+  60 % alike): shadows (L* 5th percentile 12-14) and highlights (95th, 85-89) match; the mid-tones sit lower (L* median
+  39 against 47, 75th 56 against 68) and closer (middle-half spread 29 against 38), which agrees with the chart's
+  12-14 L* per stop; mid-tone chroma is x0.6 of the photos' in day, golden hour and fog alike (rain matches), more than
+  the chart's x0.83-0.89 under the same light and grade, so the rest is in what the chart leaves out (the stage's
+  textures, its lighting path, the haze over distance) and the cameras' own profiles (about x1.1-1.25). The photos'
+  EXIF puts clear noon at EV100 12.0-13.6, 1.5-3 stops over sunny 16, so the open sun's grey card at +1.5 stops is a
+  camera's exposure, not a fault. Snow is the outlier: the lower frame's median L* 48 against 66, its 95th 67 against
+  85, its spread 17 against 41. Caveats: landscapes without cars against chase and flyby views, compact cameras, 13
+  photos tagged edited, 3 golden-hour photos.
+- Changed after it (2026-12-15; all 49 reference shots before and after, `render-shots.py`; the photos' statistics
+  over the 34 outside views on their stages, Gabiria's three left out: the runner drew them on retail `track-10_O`):
+  - RSF snow stages by their folder or ground (`Atmosphere::snow_stage`, `skylight::snowy`): Pian del Colle, Peklo and
+    Komarov's rows lack the word, so their frames took no snow exposure nor the snow's ground (Komarov chase median L*
+    29 to 61, Peklo 42 to 63, Pian 38 to 47); the snow shots' lower frame now median 68 against the photos' 66, 95th 84
+    against 85. Converted stages are left out: Monte Carlo's snow flag and snow ground lit Turini's dry hairpin as snow
+    (43 to 63), and DiRT Rally's brightness is its own (`sun_stops`, `notes/dirt-rally.md`).
+  - `SUN_EXPOSURE` 1.5 to 0.9: sunlit RSF and retail frames +3 to 6 L* at the median (532 chase, Odry, Nordschleife,
+    Comb I fog); DiRT Rally's (`sun_stops=0`) unchanged.
+  - `post::SATURATION` 1.15 on every frame: the chart at the same grey x0.98 (was x0.89), frames' mid-tone chroma 9.6
+    to 11.5 against the photos' 15.8. A pale sky's blue channel reaches 255 sooner: Pirttikulma's cockpit 1.2 to 4.3% of
+    the frame with a channel at 250 or more, Pengonpohja 1.0 to 3.7% (with the sun's exposure), others under +1.5%.
+  - Tried and dropped: `VIBRANCE` 0.45 with `DESATURATE` 0.1 (+5% chroma, hardly seen); open snow's key (0.9 over the
+    land's 0.2, 4.5) with every snow stage taking it (snow frames' median 72 against 50, Vargasen 10% clipped).
+- The lit draws and the stage in shade (2026-12-15; clay builds with the light's terms by debug view, 4-6 shots):
+  - `surroundings` measures the ambient as cube over open sky in display colours (the probes through `ungraded`, the
+    sky cube's display colour), and `light_sum` multiplied the day's linear light by it: a forest's 0.1 of the sky lit
+    the car and crowd at 0.1^(1/2.2) = 0.35, the clay's 3x. Now linear by day (the game's light keeps it): the grey card
+    in shade 100-108 to 74-78 of 255; ground over chart Odry 0.33 to 0.64, 621 0.59 to 1.16, 580 0.77 to 1.44 (the
+    band beside it partly sunlit). The 0.3 floor alone at 0.03 changed nothing (the ratios sat above it).
+  - The stage's sky multiplied the sky the vertex sees by GTAO, though `combine_ao` means the darker of the two (only
+    the crowns' occlusion went into it): Odry's road sees 0.06-0.1 of the sky and took GTAO's 0.1-0.3 near the car on
+    top. Now the sky's term takes `combine_ao(min(ambient_occlusion, 1 - v.sky.z), contact)`, the bounce keeps
+    `combine_ao(ambient_occlusion, contact)`; Odry's clay ratio 0.33 to 0.42, open ground unchanged.
+  - Frames' mid-tone chroma unchanged (x1.00 and x1.01).
+- Where the frames' colour goes (2026-12-15, after the changes above): 3 throwaway builds on 4 outside shots, mid-tone
+  chroma against main: `ALBEDO_CHROMA_CUT` 0 +3%, `TUFT_SKY_TINT` 1 0%, haze off (`fogged`) +6%; none is the gap. The
+  photos' lower 60 %: median mid-tone chroma ours 12.1 against 12.6, the 90th 23.7 against 28.4 (golden 24.0 against
+  42.1, 3 photos); L* median 35 against 45, 75th 49 against 59. The gap is in the mid-tones' brightness and the most
+  colourful tail, and golden hour's shade: the grey card b* -24 to -31 there (`day_light`'s white balance to the
+  open ground's light, partly to a low sun, user's call 2026-11-01).
+- The tone curve fitted to the photographs (2026-12-15, user's pick; `post.wgsl` `TONE_*`): Uchimura's full curve
+  (contrast `a`, black `c`; at 1 and 1 byte-identical to the filter's), its parameters fitted on a grid to the photos'
+  lower-frame L* percentiles (5, 25, 50, 75, 95; rms 1.8-2.1 for the best), three rendered on 6 shots (day, golden,
+  rain, snow, DiRT Rally). Lower 60 %, photos / before / mild (+1/3 stop, a 1.1, c 1.2, l 0.2) / fit (+1/2, 1.1, 1.2,
+  0.15, taken) / fit with contrast (+1/2, 1.2, 1.2, 0.1): median L* 44.9 / 35.9 / 41.4 / 43.9 / 44.3, 75th 58.8 /
+  45.6 / 51.5 / 54.2 / 55.1, 95th 78.4 / 76.6 / 83.1 / 84.6 / 85.2; mid-tone chroma 12.6 / 11.2 / 12.9 / 13.0 / 13.5
+  (the gap was the mid-tones' darkness), its 90th 28.4 / 24.0 / 29.1 / 29.6 / 31.0. Sipirkakim's sunny sky paler, its
+  pixels with a channel at 250 or more 11 to 19% (clouds and far hills still read); snow 0%, Hafren 1.8 to 1.9%.
+  Contrast alone (a 1.15) left the median where it was: it pivots at `TONE_M`, about the frames' median.
 
 ## Open
 

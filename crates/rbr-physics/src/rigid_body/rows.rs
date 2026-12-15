@@ -55,20 +55,6 @@ pub fn fold_origin_rows(f: &RowFrame, rows: &mut [Vec4]) {
     }
 }
 
-/// The new `x, y, z` are summed from the old row, in order: `x = (m2 z + m1 y) + m0 x`, `y = (m5 z + m4 y) + m3 x`,
-/// `z = (m7 y + m6 x) + m8 z`. The fourth lane folds the old `x, y, z` against the origin, as `fold_origin_rows`
-/// does.
-pub fn fold_origin_rows_reordered(f: &RowFrame, rows: &mut [Vec4]) {
-    let (m, o) = (&f.m, f.origin);
-    for row in rows {
-        let (x, y, z) = (row.x, row.y, row.z);
-        row.x = (m[2] * z + m[1] * y) + m[0] * x;
-        row.y = (m[5] * z + m[4] * y) + m[3] * x;
-        row.z = (m[7] * y + m[6] * x) + m[8] * z;
-        row.w = 0.0 - ((0.0 - row.w) - ((o.y * y + o.z * z) + o.x * x));
-    }
-}
-
 /// The word after the rotation matrix's nine (the fourth lane of the matrix's third row load). The quaternion-to-matrix
 /// conversion leaves it unset, so it holds whatever stack word the caller had there; the records read it as 0.
 const UNSET_MATRIX_WORD: f32 = 0.0;
@@ -140,32 +126,6 @@ pub fn transform_matrix_row(matrix: &[f32; 9], row: &mut Vec4) {
     row.x = sse::add(sse::add(sse::mul(matrix[1], y), sse::mul(matrix[2], z)), sse::mul(matrix[0], x));
     row.y = sse::add(sse::add(sse::mul(matrix[4], y), sse::mul(matrix[5], z)), sse::mul(matrix[3], x));
     row.z = sse::add(sse::add(sse::mul(matrix[7], y), sse::mul(matrix[8], z)), sse::mul(matrix[6], x));
-}
-
-/// With the matrix built once, `x' = (m0 x + m3 y) + m6 z`, `y' = (m1 x + m4 y) + m7 z`, `z' = (m2 x + m5 y) + m8 z`
-/// (the matrix's columns, packed), and the fourth lane is `0 - ((offset.x x + offset.y y + offset.z z) - w)` with the
-/// old row.
-pub fn fold_rows_by_columns(m: &[f32; 10], offset: Vec4, rows: &mut [Vec4]) {
-    for row in rows {
-        let (x, y, z) = (row.x, row.y, row.z);
-        row.x = (m[0] * x + m[3] * y) + m[6] * z;
-        row.y = (m[1] * x + m[4] * y) + m[7] * z;
-        row.z = (m[2] * x + m[5] * y) + m[8] * z;
-        row.w = 0.0 - (((offset.x * x + offset.y * y) + offset.z * z) - row.w);
-    }
-}
-
-/// As `fold_rows_by_columns` with the `row_sums` sums, and the fourth lane is
-/// `0 - ((0 - w) - ((offset.x x + offset.y y) + offset.z z))` with the old row.
-pub fn fold_rows_by_rows(m: &[f32; 10], offset: Vec4, rows: &mut [Vec4]) {
-    for row in rows {
-        let (x, y, z) = (row.x, row.y, row.z);
-        let [nx, ny, nz] = row_sums(m, x, y, z);
-        row.x = nx;
-        row.y = ny;
-        row.z = nz;
-        row.w = 0.0 - ((0.0 - row.w) - ((offset.x * x + offset.y * y) + offset.z * z));
-    }
 }
 
 /// Which of a body's maps carries rows through its frame (`RowMap`), named by what it does to them.

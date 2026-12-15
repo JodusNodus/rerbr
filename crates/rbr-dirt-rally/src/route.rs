@@ -8,9 +8,8 @@ use crate::binxml::{self, Element};
 use crate::install::Route;
 
 fn read(route: &Route, file: &str) -> Result<Element, String> {
-    let path = route.dir.join(file);
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    binxml::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+    let bytes = route.read(file).map_err(|e| format!("{}/{file}: {e}", route.id()))?;
+    binxml::parse(&bytes).map_err(|e| format!("{}/{file}: {e}", route.id()))
 }
 
 fn point(parent: &Element, name: &str) -> Result<[f32; 3], String> {
@@ -258,7 +257,7 @@ pub struct Call {
 /// The route's calls, sorted by distance; none where the route has no codriver file (Pikes Peak).
 pub fn calls(route: &Route) -> Result<Vec<Call>, String> {
     let file = format!("{}_codriver_1_pro_{}_data.xml", route.area, route.index);
-    if !route.dir.join(&file).is_file() {
+    if !route.has(&file) {
         return Ok(Vec::new());
     }
     parse_calls(&read(route, &file)?)
@@ -341,9 +340,13 @@ pub fn role(route: &Route) -> Option<Role> {
     }
 }
 
-/// A readable name from the folders (the game's stage names are not on disk, its texts are in the encrypted
-/// `game.bin`): `Greece, Ghymno 1, long forward`.
+/// A readable name. DiRT Rally 2.0 names its stages in `language_eng.lng` (`lng_<area>_route_<n>`: `Anodou Farmakas`;
+/// the country is the stage's own field). DiRT Rally's names are not on disk (its texts are in the
+/// encrypted `game.bin`), so they are made from the folders: `Greece, Ghymno 1, long forward`.
 pub fn title(route: &Route) -> String {
+    if let Some(name) = route.text(&format!("lng_{}_route_{}", route.area, route.index)) {
+        return name;
+    }
     if route.is_rallycross() {
         let venue = match route.area.as_str() {
             "holjes_rallycross" => "Höljes".to_owned(),
@@ -387,15 +390,28 @@ fn capitalise(word: &str) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// The ISO 3166 code of the location folder (Col de Turini is Monaco's rally, driven in France).
+/// The ISO 3166 code of the location folder (Col de Turini is Monaco's rally, driven in France; Wales and Scotland are
+/// in `uk`).
 pub fn country(route: &Route) -> Option<&'static str> {
     Some(match route.location.as_str() {
+        "australia" => "AU",
+        "belgium" => "BE",
+        "canada" => "CA",
         "finland" => "FI",
         "france" => "FR",
         "germany" => "DE",
         "greece" => "GR",
+        "latvia" => "LV",
+        "new_zealand" => "NZ",
         "norway" => "NO",
+        "poland" => "PL",
+        "portugal" => "PT",
+        "south_africa" => "ZA",
+        // DiRT Rally 2.0's Argentina.
+        "south_america" => "AR",
+        "spain" => "ES",
         "sweden" => "SE",
+        "uae" => "AE",
         "uk" => "GB",
         "usa" => "US",
         _ => return None,
@@ -407,10 +423,10 @@ pub fn country(route: &Route) -> Option<&'static str> {
 pub fn place(route: &Route) -> Option<[f64; 2]> {
     let area = route.area.as_str();
     Some(match route.location.as_str() {
-        "france" => [43.98, 7.39],  // Col de Turini
-        "germany" => [49.62, 7.30], // Baumholder
-        "usa" => [38.84, -105.04],  // Pikes Peak
-        "norway" => [63.43, 10.93], // Hell
+        "france" => [43.98, 7.39],                                   // Col de Turini
+        "germany" => [49.62, 7.30],                                  // Baumholder
+        "usa" if area.starts_with("pikes_peak") => [38.84, -105.04], // Pikes Peak
+        "norway" => [63.43, 10.93],                                  // Hell
         "sweden" if area.starts_with("holjes") => [60.05, 12.60],
         "uk" if area.starts_with("lydden") => [51.18, 1.20],
         _ => return None,
@@ -433,12 +449,12 @@ mod tests {
     }
 
     fn route(location: &str, area: &str, index: u32) -> Route {
-        Route {
-            location: location.into(),
-            area: area.into(),
+        crate::install::Route::loose_for_tests(
+            location,
+            area,
             index,
-            dir: PathBuf::from(format!("/x/{location}/{area}/route_{index}")),
-        }
+            PathBuf::from(format!("/x/{location}/{area}/route_{index}")),
+        )
     }
 
     fn gate(id: u32, distance: &str) -> Element {
@@ -588,20 +604,33 @@ mod tests {
         let Some(install) = install() else { return };
         let mut parsed = 0;
         for route in install.routes() {
-            for entry in std::fs::read_dir(&route.dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.extension().is_none_or(|e| e != "xml") {
+            for file in route.names() {
+                if !file.ends_with(".xml") {
                     continue;
                 }
-                let bytes = std::fs::read(&path).unwrap();
+                let bytes = route.read(&file).unwrap();
                 if bytes.starts_with(&[0x1a, 0x22, b'R', b'r']) {
-                    binxml::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                    binxml::parse(&bytes).unwrap_or_else(|e| panic!("{}/{file}: {e}", route.id()));
                     parsed += 1;
                 }
             }
         }
         eprintln!("{parsed} binary xml files parsed");
         assert!(parsed >= 93 * 4, "{parsed}");
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): Greece route_0's course reads
+    /// from its archive at the same length as DiRT Rally's Ghymno route_0.
+    #[test]
+    fn the_dirt_rally_2_greece_course_reads() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = Install::at(std::path::Path::new(&game)).expect("RBR_DIRT_RALLY_2 holds no DiRT Rally 2.0 data");
+        let route = install.route("greece/greece_rally_01/route_0").unwrap();
+        assert!(route.is_dirt2());
+        let c = course(&route).unwrap();
+        assert!((c.length() - 9666.5).abs() < 1.0, "{}", c.length());
+        assert!(course(&install.route("usa/twin_peaks/route_0").unwrap()).is_ok());
+        assert!(course(&install.route("usa/twin_peaks/route_1").unwrap()).is_err());
     }
 
     #[test]
@@ -774,5 +803,20 @@ mod tests {
             names.contains(&"Höljes".to_owned()) && names.contains(&"Lydden Hill, layout 2".to_owned()),
             "{names:?}"
         );
+    }
+
+    /// Over the DiRT Rally 2.0 install (`RBR_DIRT_RALLY_2`; skipped when unset): titles from the language file.
+    #[test]
+    fn dirt_rally_2_titles_come_from_the_language_file() {
+        let Some(game) = std::env::var_os("RBR_DIRT_RALLY_2") else { return };
+        let install = Install::at(std::path::Path::new(&game)).unwrap();
+        let title_of = |id: &str| title(&install.route(id).unwrap());
+        assert_eq!(title_of("greece/greece_rally_01/route_0"), "Anodou Farmakas");
+        assert_eq!(title_of("greece/greece_rally_01/route_1"), "Kathodo Leontiou");
+        assert!(install.routes().iter().all(|r| country(r).is_some()));
+        // Every rally route has its own name.
+        let names: std::collections::BTreeSet<String> =
+            install.routes().iter().filter(|r| r.is_rally()).map(title).collect();
+        assert_eq!(names.len(), 156);
     }
 }

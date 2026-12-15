@@ -1,4 +1,5 @@
-//! A stage's `Textures.zip`: files stored once however often they are put, named in the order they arrive.
+//! A stage's `Textures.zip`: files stored once however often they are put, named in the order they arrive. Deflated:
+//! block-compressed DDS still shrinks to about half (flat and padded levels, repeated blocks).
 use std::collections::{hash_map::DefaultHasher, BTreeMap};
 use std::hash::{Hash, Hasher};
 use std::io::Write;
@@ -33,7 +34,7 @@ impl TextureZip {
         self.zip
             .start_file(
                 format!("Textures/{filename}"),
-                zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+                zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
             )
             .map_err(|e| e.to_string())?;
         self.zip.write_all(&bytes).map_err(|e| e.to_string())?;

@@ -3,15 +3,16 @@
 
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
+use crate::store::Raw;
 
 use super::vec_ops::vec4_copy_from;
 use crate::collision::contact_solver::MaterialPair;
 use crate::collision::overlap::SatBox;
 use crate::collision::store::CollisionStore;
-use crate::collision::triangle::{MeshHit, PointTriangle, RayTriangleResult, SegmentTriangle};
+use crate::collision::triangle::{PointTriangle, RayTriangleResult};
 
 pub use crate::collision::mesh::{
-    box_sat_overlap, face_query, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle,
+    box_sat_overlap, face_hit, mesh_ray_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle,
     query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
     world_axes_overlap,
 };
@@ -32,17 +33,14 @@ pub fn system_frame(sp: u32) -> SystemFrame {
     SystemFrame { origin: base + 0x14, direction: base + 0x8, hit: base + 0x20, sample_sp: base - 0x18 }
 }
 
-/// `E38SegmentSweep`'s scratch: the widened box's low and high corners, and the four cell list heads the query
-/// writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SweepScratch {
-    pub lo: u32,
-    pub hi: u32,
-    pub cells: u32,
-}
+/// The collision system's vtable, at +0.
+const COLLISION_SYSTEM_VTABLE: u32 = 0x0073_99f8;
 
-pub fn sweep_scratch(scratch: u32) -> SweepScratch {
-    SweepScratch { lo: scratch, hi: scratch + 0x10, cells: scratch + 0x20 }
+/// Panics unless `system` is the collision system: a slot that only it ever receives becomes a direct call with
+/// this check, not a kind match.
+pub fn expect_collision_system(mem: &Mem, system: u32) {
+    let vtable = mem.u32(system);
+    assert!(vtable == COLLISION_SYSTEM_VTABLE, "collision system slot on vtable {vtable:#x} at {system:#x}");
 }
 
 /// Stores the ray/triangle result's fields: the normal (+12), `distance` (+32), `u` (+36) and `v` (+40). A miss
@@ -59,23 +57,6 @@ pub fn store_ray_triangle_result<S: CollisionStore>(store: &mut S, at: u32, resu
     }
     if let Some(v) = result.v {
         store.set_f32(at + 40, v);
-    }
-}
-
-/// Stores the segment/triangle record's fields: the normal (+0), `t` (+0x14), `u` (+0x18) and `v` (+0x1c). A miss
-/// leaves the fields it never reached untouched.
-pub fn store_segment_triangle<S: CollisionStore>(store: &mut S, at: u32, result: &SegmentTriangle) {
-    if let Some(normal) = result.normal {
-        store.store_vec3(at, normal);
-    }
-    if let Some(t) = result.t {
-        store.set_f32(at + 0x14, t);
-    }
-    if let Some(u) = result.u {
-        store.set_f32(at + 0x18, u);
-    }
-    if let Some(v) = result.v {
-        store.set_f32(at + 0x1c, v);
     }
 }
 
@@ -96,14 +77,14 @@ pub fn store_point_triangle<S: CollisionStore>(store: &mut S, at: u32, result: &
 }
 
 /// Loads a separating-axis box: the centre at +0 and the half extents at +12.
-pub fn load_sat_box(mem: &Mem, at: u32) -> SatBox {
+pub fn load_sat_box<R: Raw + ?Sized>(mem: &R, at: u32) -> SatBox {
     let [x, y, z, hx, hy, hz] = mem.f32s(at);
     SatBox { center: Vec3 { x, y, z }, half_extent: Vec3 { x: hx, y: hy, z: hz } }
 }
 
 /// Loads the two tags and the weight that E38_004FB720 picks from. The table is at +0xac, or at +0x80 when bit 0x800 of
 /// the flags word at +0xe4 is set.
-pub fn load_material_pair(mem: &Mem, object: u32) -> MaterialPair {
+pub fn load_material_pair<R: Raw + ?Sized>(mem: &R, object: u32) -> MaterialPair {
     let table = if mem.u32(object + 0xe4) & 0x800 == 0 { 0xac } else { 0x80 };
     MaterialPair {
         low: mem.u32(object + table),
@@ -113,33 +94,19 @@ pub fn load_material_pair(mem: &Mem, object: u32) -> MaterialPair {
 }
 
 /// The material manager that `Tag520940` is called on: the application's +0x24 pointer, plus 0x18.
-pub fn material_manager(mem: &Mem) -> u32 {
+pub fn material_manager<R: Raw + ?Sized>(mem: &R) -> u32 {
     let application = mem.u32(0x0165_9b70);
     mem.u32(application + 0x24) + 0x18
 }
 
 /// The vertex base of a collision mesh (+0xa0). Vertex `i` is four floats at `base + 16 * i`.
-pub fn mesh_vertices(mem: &Mem, object: u32) -> u32 {
+pub fn mesh_vertices<R: Raw + ?Sized>(mem: &R, object: u32) -> u32 {
     mem.u32(object + 0xa0)
 }
 
 /// Mesh tag `index` (+0xb0 + 4 * index).
-pub fn mesh_tag(mem: &Mem, object: u32, index: usize) -> u32 {
+pub fn mesh_tag<R: Raw + ?Sized>(mem: &R, object: u32, index: usize) -> u32 {
     mem.u32(object + 0xb0 + index as u32 * 4)
-}
-
-/// Stores the four tags of a mesh hit at `at`.
-pub fn store_mesh_hit_tags(mem: &mut Mem, at: u32, hit: &MeshHit) {
-    for (index, tag) in hit.tags.iter().enumerate() {
-        mem.set_u32(at + index as u32 * 4, *tag);
-    }
-}
-
-/// Zeroes the 0x804-byte collision mesh scratch block at `object` (E38_004FAD10, 0x4fad10).
-pub fn store_zero_mesh_scratch(mem: &mut Mem, object: u32) {
-    for offset in (0..0x804).step_by(4) {
-        mem.set_u32(object + offset, 0);
-    }
 }
 
 /// CCollisionMeshOpen::CopyBounds (0x4fb070), thiscall on the mesh with `(a, b)`: its lower bound (+0x70) is copied to

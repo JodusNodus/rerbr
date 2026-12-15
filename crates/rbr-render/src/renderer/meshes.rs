@@ -40,12 +40,30 @@ pub(super) struct GpuMesh {
     /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
+    /// For an instanced mesh, the centre and half extents of its own placements ([`crate::stage::placed::Group::cull`]),
+    /// inside `bounds`, by which the views cull it; `bounds` still bands it.
+    pub(super) cull_bounds: Option<(Vec3, Vec3)>,
     /// Casts into the sun's near cascades ([`Mesh::sun_cascades`]); the far layer, the lamps' and the bakes take it
     /// either way.
     pub(super) sun_cascades: bool,
     /// An instanced mesh's placements ([`crate::stage::placed`]): its draws are drawn once for each, from the pack's
     /// instance buffer ([`MeshBuffers::instances`]); its vertices are the model's, in the model's space.
     pub(super) instances: Option<Range<u32>>,
+    /// Whether any draw is lit ([`BindKey::shade`]): the passes without the car's lit meshes skip such a mesh.
+    pub(super) shade: bool,
+    /// Whether every draw is the grass made on the GPU (`Lod::Close` alone). True of a mesh with no draws.
+    pub(super) close: bool,
+    /// Whether any draw is the far level of detail (`Lod::Far`).
+    pub(super) far: bool,
+}
+
+/// [`GpuMesh::shade`], [`GpuMesh::close`] and [`GpuMesh::far`] over `draws`.
+pub(super) fn mesh_flags(draws: &[GpuDraw]) -> (bool, bool, bool) {
+    (
+        draws.iter().any(|draw| draw.bind.shade.is_some()),
+        draws.iter().all(|draw| draw.lod == Lod::Close),
+        draws.iter().any(|draw| draw.lod == Lod::Far),
+    )
 }
 
 impl GpuMesh {
@@ -225,6 +243,26 @@ impl<'a> Bound<'a> {
         draw: &GpuDraw,
         instance: u32,
     ) {
+        self.bind(pass, mesh);
+        let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
+        pass.draw_indexed(draw.indices.clone(), mesh.slot.base_vertex, instances);
+    }
+
+    /// What [`Bound::draw`] draws of `mesh`, as an indirect draw's arguments (after [`Bound::bind`]).
+    pub(super) fn args(mesh: &GpuMesh, draw: &GpuDraw) -> DrawArgs {
+        let instance = u32::from(mesh.in_car.is_some());
+        let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
+        DrawArgs {
+            index_count: draw.indices.len() as u32,
+            instance_count: instances.len() as u32,
+            first_index: draw.indices.start,
+            base_vertex: mesh.slot.base_vertex,
+            first_instance: instances.start,
+        }
+    }
+
+    /// Binds `mesh`'s buffers, when they are not the ones bound already.
+    pub(super) fn bind(&mut self, pass: &mut wgpu::RenderPass<'_>, mesh: &GpuMesh) {
         if self.buffer != Some(mesh.slot.buffer) {
             let buffers = &self.buffers[mesh.slot.buffer];
             pass.set_vertex_buffer(0, buffers.vertices.slice(..));
@@ -235,9 +273,36 @@ impl<'a> Bound<'a> {
             }
             self.buffer = Some(mesh.slot.buffer);
         }
-        let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
-        pass.draw_indexed(draw.indices.clone(), mesh.slot.base_vertex, instances);
     }
+}
+
+/// An indexed indirect draw's arguments, as the GPU reads them (`wgpu::util::DrawIndexedIndirectArgs`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct DrawArgs {
+    index_count: u32,
+    instance_count: u32,
+    first_index: u32,
+    base_vertex: i32,
+    first_instance: u32,
+}
+
+/// The most draws of a frame that go into multi-draws (the size of [`Renderer::scene_args`]); the rest are drawn one
+/// by one.
+pub(super) const SCENE_ARGS: usize = 1 << 15;
+
+/// The buffer of a frame's multi-draw arguments, where the device can draw them: an indirect draw's first instance,
+/// which tells the car's meshes and the instanced ones' placements, is a feature.
+pub(super) fn scene_args(device: &wgpu::Device) -> Option<wgpu::Buffer> {
+    device.features().contains(wgpu::Features::INDIRECT_FIRST_INSTANCE).then(|| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scene draw arguments"),
+            size: (SCENE_ARGS * size_of::<DrawArgs>()) as u64,
+            // Storage too, for the occlusion cull to zero a culled draw's instance count (`occlusion_cull`).
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        })
+    })
 }
 
 pub(super) struct InteractiveGpu {
@@ -280,6 +345,7 @@ impl Renderer {
         let mesh = &mut self.meshes[*slot];
         self.uploads.write(&self.buffers[mesh.slot.buffer].vertices, vertex_offset(mesh.slot), cast_slice(vertices));
         mesh.bounds = bounds.map(|b| (b.center, b.half_extent));
+        self.mesh_grid.moved(*slot);
         mesh.in_car = None;
         if let Some(motion) = &mut self.motion {
             motion.given(*slot, vertices);
@@ -298,6 +364,7 @@ impl Renderer {
         // An empty part draws nothing wherever it is.
         mesh.in_car = bounds.map(|b| (b.center, b.half_extent));
         mesh.bounds = mesh.in_car.map(|model| placed_box(self.car_body.unwrap_or_default(), model));
+        self.mesh_grid.moved(*slot);
         if let Some(motion) = &mut self.motion {
             motion.placed(*slot);
         }
@@ -318,6 +385,7 @@ impl Renderer {
                 let buffer = &self.buffers[mesh.slot.buffer].vertices;
                 self.uploads.write(buffer, vertex_offset(mesh.slot), cast_slice(&vertices));
                 mesh.bounds = mesh_bounds(&vertices).map(|b| (b.center, b.half_extent));
+                self.mesh_grid.moved(slot);
                 if let Some(motion) = &mut self.motion {
                     motion.given(slot, &vertices);
                 }
@@ -353,6 +421,7 @@ impl Renderer {
                 cast_slice(&vertices),
             );
             mesh.bounds = mesh_bounds(&vertices).map(|b| (b.center, b.half_extent));
+            self.mesh_grid.moved(slot);
             base.current_pose = Some(pose);
             if let Some(motion) = &mut self.motion {
                 motion.given(slot, &vertices);

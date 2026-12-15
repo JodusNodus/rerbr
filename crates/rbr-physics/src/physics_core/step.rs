@@ -3,9 +3,7 @@
 
 use crate::physics_core::layout::contact_walk::NodeHost;
 use crate::physics_core::layout::physics_object::StepHost;
-use crate::physics_core::layout::{
-    StepStack, END_STEP_SLOT, INIT_PASS_SLOT, POST_BODIES_SLOT, POST_CONTACT_SLOT, PRE_STEP_SLOT, SOLVER_POST_SLOT,
-};
+use crate::physics_core::layout::{StepStack, SOLVER_POST_SLOT};
 use crate::physics_core::pacing;
 use crate::physics_core::store::CoreStore;
 
@@ -38,12 +36,12 @@ pub fn step_bodies<S: CoreStore>(store: &mut S, host: &mut impl NodeHost<S>, thi
     });
 }
 
-/// Calls `each` with the target of `slot` and the node, for every node of the list at `head`, linked through the nodes
+/// Calls `each` for every node of the list at `head`, linked through the nodes
 /// (each link is read after its node's call, which may change the list).
-fn walk_slot<S: CoreStore>(store: &S, head: u32, slot: u32, mut each: impl FnMut(u32, u32)) {
+fn walk_nodes<S: CoreStore>(store: &S, head: u32, mut each: impl FnMut(u32)) {
     let mut node = head;
     while node != 0 {
-        each(store.node_slot(node, slot), node);
+        each(node);
         node = store.node_next(node);
     }
 }
@@ -73,9 +71,7 @@ pub fn step_forward<S: CoreStore>(
 
     let state = store.physics_state(this);
     if store.step_counter(state) == 0 {
-        walk_slot(store, store.bodies_head(state), INIT_PASS_SLOT, |target, node| {
-            host.init_pass(stack.first_init_pass(), target, node)
-        });
+        walk_nodes(store, store.bodies_head(state), |node| host.init_pass(stack.first_init_pass(), node));
     }
 
     let base = store.step_interval(this);
@@ -98,67 +94,58 @@ pub fn step_forward<S: CoreStore>(
         let substeps = store.step_counter(state).wrapping_add(1);
         store.set_step_counter(state, substeps);
         let telemetry = store.telemetry();
-        host.telemetry_substep(stack.loop_arg(), telemetry, substeps);
+        host.telemetry_substep(telemetry, substeps);
         store.set_step_index(step);
 
         let state = store.physics_state(this);
-        walk_slot(store, store.bodies_head(state), PRE_STEP_SLOT, |target, node| {
-            host.pre_step(stack.loop_arg(), target, node, base)
-        });
+        walk_nodes(store, store.bodies_head(state), |node| host.pre_step(node, base));
 
         stack.seed_integrate(store, base, this);
         step_bodies(store, host, this, base);
 
         let state = store.physics_state(this);
-        walk_slot(store, store.bodies_head(state), POST_BODIES_SLOT, |target, node| {
-            host.post_bodies(stack.loop_arg(), target, node, base)
-        });
+        walk_nodes(store, store.bodies_head(state), |node| host.post_bodies(node));
 
         let flags = store.step_flags();
         let state = store.physics_state(this);
         if pacing::contact_due(flags, store.step_counter(state)) {
             if flags & CHECK_COLLISIONS != 0 {
-                host.collide_window(stack.loop_arg(), this, scaled);
+                host.collide_window(this, scaled);
             }
 
             if store.step_flags() & CHECK_PENETRATIONS != 0 {
                 let telemetry = store.telemetry();
                 host.penetration_scope(stack, this, telemetry);
 
-                host.solver_clear_rows(stack.loop_void(), store.solver(this));
-                let hit = host.solver_hit_count(stack.loop_void(), store.solver(this));
+                host.solver_clear_rows(store.solver(this));
+                let hit = host.solver_hit_count(store.solver(this));
                 store.set_contact_hit(this, hit);
                 if hit != 0 {
-                    host.solver_sweep_events(stack.loop_void(), store.solver(this));
-                    host.solver_step(stack.loop_void(), store.solver(this));
-                    host.solver_pass(stack.loop_void(), store.solver(this));
+                    host.solver_sweep_events(store.solver(this));
+                    host.solver_step(store.solver(this));
+                    host.solver_pass(store.solver(this));
                 }
                 let telemetry = store.telemetry();
-                host.telemetry_after_solve(stack.loop_void(), telemetry);
+                host.telemetry_after_solve(telemetry);
                 let solver = store.solver(this);
-                host.solver_post(stack.loop_void(), store.node_slot(solver, SOLVER_POST_SLOT), solver);
+                host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
             }
 
             let solver = store.solver(this);
-            host.solver_post(stack.loop_void(), store.node_slot(solver, SOLVER_POST_SLOT), solver);
+            host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
 
             let state = store.physics_state(this);
-            walk_slot(store, store.bodies_head(state), POST_CONTACT_SLOT, |target, node| {
-                host.post_contact(stack.loop_void(), target, node)
-            });
+            walk_nodes(store, store.bodies_head(state), |node| host.post_contact(node));
 
             let state = store.physics_state(this);
-            walk_slot(store, store.bodies_head(state), INIT_PASS_SLOT, |target, node| {
-                host.init_pass(stack.loop_void(), target, node)
-            });
+            walk_nodes(store, store.bodies_head(state), |node| host.init_pass(stack.loop_void(), node));
         }
 
         let state = store.physics_state(this);
         let mut node = store.second_head(state);
         while node != 0 {
             let next = store.node_next(node);
-            let target = store.node_slot(node, END_STEP_SLOT);
-            host.end_step(stack.loop_void(), target, node);
+            host.end_step(node);
             node = next;
         }
 
@@ -171,7 +158,7 @@ pub fn step_forward<S: CoreStore>(
 
     let player = store.player_car();
     if player != 0 {
-        host.reset_drive_part(stack.reset_drive_part(), store.player_drive(player));
+        host.reset_drive_part(store.player_drive(player));
     }
     store.count_step_call();
     stack.seed_exit(store);

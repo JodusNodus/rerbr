@@ -25,6 +25,8 @@ pub struct Mesh {
     pub uv_alt: Option<Vec<[f32; 2]>>,
     /// The second `ST` stream's `xy`: the lightmap (terrain, buildings) or the vista's large map.
     pub uv2: Option<Vec<[f32; 2]>>,
+    /// The second `ST` stream's `zw` where it is half4 (DiRT Rally 2.0 terrain: the two blend flags of a corner).
+    pub blend: Option<Vec<[f32; 2]>>,
     /// `Color` as RGBA. Stored ARGB; terrain keeps its layer 2 and 3 blend weights in R and G with A 255.
     pub colour: Option<Vec<[u8; 4]>>,
     /// Counter-clockwise, right handed.
@@ -33,6 +35,7 @@ pub struct Mesh {
 
 pub(crate) type Mat = [[f32; 4]; 4];
 
+#[cfg(test)]
 pub(crate) const IDENTITY: Mat = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
 
 pub(crate) fn mul(a: &Mat, b: &Mat) -> Mat {
@@ -147,38 +150,6 @@ fn read_source(source: Node) -> Result<(Vec<u32>, Vec<Stream>), String> {
     Ok((indices, streams))
 }
 
-/// A `RENDERDATASOURCE` read whole, for a reader that slices it itself (the cars': one source serves many parts, each
-/// instance naming its range of the vertices and indices).
-pub(crate) struct Geometry {
-    pub indices: Vec<u32>,
-    pub positions: Vec<[f32; 3]>,
-    pub normals: Vec<[f32; 3]>,
-    /// The first `ST` stream's `xy`; empty without one.
-    pub uv: Vec<[f32; 2]>,
-    /// A second UV set: the first `ST` stream's `zw` where it is half4, else the second stream's `xy`; empty without.
-    pub uv2: Vec<[f32; 2]>,
-}
-
-/// The indices and the `Vertex`, `Normal` and first `ST` streams of `source`.
-pub(crate) fn geometry(source: Node) -> Result<Geometry, String> {
-    let (indices, streams) = read_source(source)?;
-    let of = |t: &str| streams.iter().find(|s| s.render_type == t);
-    let st: Vec<&Stream> = streams.iter().filter(|s| s.render_type == "ST").collect();
-    let uv2 = match st.as_slice() {
-        [first, ..] if first.width == 4 => first.values.iter().map(|v| [v[2], v[3]]).collect(),
-        [_, second, ..] => second.values.iter().map(xy).collect(),
-        _ => Vec::new(),
-    };
-    let vec3 = |s: Option<&Stream>| s.map_or(Vec::new(), |s| s.values.iter().map(|v| [v[0], v[1], v[2]]).collect());
-    Ok(Geometry {
-        indices,
-        positions: vec3(of("Vertex")),
-        normals: vec3(of("Normal")),
-        uv: of("ST").map_or(Vec::new(), |s| s.values.iter().map(xy).collect()),
-        uv2,
-    })
-}
-
 fn xy(v: &[f32; 4]) -> [f32; 2] {
     [v[0], v[1]]
 }
@@ -218,6 +189,7 @@ fn build(
         uv: st.get(drawn).map_or(Vec::new(), |s| s.values.iter().map(|v| [v[0] * su + ou, v[1] * sv + ov]).collect()),
         uv_alt: st.first().filter(|s| s.width == 4).map(|s| s.values.iter().map(|v| [v[2], v[3]]).collect()),
         uv2: st.get(1).map(|s| s.values.iter().map(xy).collect()),
+        blend: st.get(1).filter(|s| s.width == 4).map(|s| s.values.iter().map(|v| [v[2], v[3]]).collect()),
         colour: of("Color").first().map(|s| s.bytes.iter().map(|c| [c[1], c[2], c[3], c[0]]).collect()),
         triangles: indices
             .chunks_exact(3)
@@ -271,10 +243,11 @@ fn tier(id: &str) -> &str {
 }
 
 /// Tiers drawn from a terrain file. `LOW` is a decimated copy of the same ground (about half its vertices are the
-/// detailed tiers' own, it covers the area of `SHADOWCASTING` and `HIGH` entirely), and the `*BATCH` tiers are
-/// position-only copies; both would draw the ground twice. `HIGH` and `SHADOWCASTING` hold different surfaces (no shared
-/// vertex in Greece or Finland), `DECAL` overlays and `NONLOD` is the vista.
-const TERRAIN_TIERS: [&str; 4] = ["HIGH", "SHADOWCASTING", "DECAL", "NONLOD"];
+/// detailed tiers' own, it covers the area of `SHADOWCASTING` and `HIGH` entirely; one `terrain_lod` material a
+/// section): the import draws it past the detailed ground's reach. The `*BATCH` tiers are position-only copies.
+/// `HIGH` and `SHADOWCASTING` hold different surfaces (no shared vertex in Greece or Finland), `DECAL` overlays and
+/// `NONLOD` is the vista.
+const TERRAIN_TIERS: [&str; 5] = ["HIGH", "SHADOWCASTING", "DECAL", "NONLOD", "LOW"];
 
 /// The drawn terrain of a `routesplit` or `tracksplit` in world space (their transforms are identity).
 pub fn terrain(pssg: &Pssg) -> Result<Vec<Mesh>, String> {
@@ -290,7 +263,7 @@ pub fn terrain(pssg: &Pssg) -> Result<Vec<Mesh>, String> {
         })?;
     }
     if meshes.is_empty() {
-        return Err("no terrain tiles (HIGH, SHADOWCASTING, DECAL, NONLOD) in this file".into());
+        return Err("no terrain tiles (HIGH, SHADOWCASTING, DECAL, NONLOD, LOW) in this file".into());
     }
     Ok(meshes)
 }

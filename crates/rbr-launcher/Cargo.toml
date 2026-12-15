@@ -1,6 +1,6 @@
 [package]
 name = "rbr-launcher"
-version = "0.1.0-alpha.8"
+version = "0.1.0-alpha.10"
 edition = "2021"
 description = "Launcher window: pick a car, stage, weather and resolution, then start the viewer in live mode on rbr-standalone"
 license = "GPL-3.0-or-later"
@@ -10,9 +10,11 @@ name = "rerbr"
 path = "src/main.rs"
 
 [dependencies]
+rbr-ac-cars = { path = "../rbr-ac-cars" }
 rbr-ac-tracks = { path = "../rbr-ac-tracks" }
 rbr-btb = { path = "../rbr-btb" }
 rbr-btb-writer = { path = "../rbr-btb-writer" }
+rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-season = { path = "../rbr-season" }
@@ -34,6 +36,8 @@ sha2 = "0.10"
 sevenz-rust2 = { version = "0.24", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std"] }
+# The update check's release list.
+serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # A stage's texture archives are copied entry by entry under new names, without recompressing.
 zip = { version = "9.0.1", default-features = false }

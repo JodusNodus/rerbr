@@ -28,10 +28,12 @@ mod enhance;
 mod frame;
 mod gpu;
 mod gtao;
+mod mesh_grid;
 mod meshes;
 mod mirrors;
 mod motion;
 mod occlusion;
+mod occlusion_cull;
 mod offscreen;
 mod pipelines;
 mod placed;
@@ -51,6 +53,8 @@ pub use frame::FrameStats;
 pub use gpu::{instance, request_gpu, Gpu, GpuError};
 pub(crate) use meshes::mesh_bounds;
 use meshes::{GpuMesh, MeshBuffers};
+#[cfg(test)]
+pub(crate) use occlusion_cull::SHADER as OCCLUSION_SHADER;
 pub use offscreen::ReadbackError;
 use pipelines::Context;
 pub(crate) use pipelines::{cutout, placed_layout, texture_entry, vertex_layout, SHADER, TEXTURE};
@@ -83,8 +87,14 @@ pub struct Renderer {
     enhance: Enhance,
     frames: [FrameBinding; 3],
     meshes: Vec<GpuMesh>,
+    /// The still meshes by place, for the passes that draw only what is near ([`mesh_grid`]).
+    mesh_grid: mesh_grid::MeshGrid,
     /// The meshes with a draw that casts the car's shadow, in order ([`meshes::casters`]).
     casters: Vec<usize>,
+    /// The meshes with a draw the screen-space reflections may draw (water, a wet road under a wet sky, or the car's
+    /// paint as first built), in order: [`Renderer::draw_reflections`] looks at these alone, each draw still
+    /// filtered as it was. A superset of the meshes it draws in any frame.
+    reflecting: Vec<usize>,
     /// The meshes' shared vertex and index buffers ([`Packing`]).
     buffers: Vec<MeshBuffers>,
     /// The GPU mesh of each stage mesh, `None` for a mesh with no draws (not uploaded).
@@ -143,6 +153,13 @@ pub struct Renderer {
     /// The low ground the height fog settles on (`None` on a stage without one).
     fog_ground: Option<crate::height_fog::Ground>,
     shadow_frame: wgpu::BindGroup,
+    /// The arguments of the stage passes' multi-draws, written each frame ([`Renderer::record`]); `None` where the
+    /// device cannot draw them (`meshes::scene_args`).
+    scene_args: Option<wgpu::Buffer>,
+    /// How many arguments the frame's passes so far put there.
+    scene_args_used: std::cell::Cell<usize>,
+    /// The main view's GPU occlusion culling, where the device can multi-draw (`RBR_OCCLUSION` disables it).
+    occlusion: Option<occlusion_cull::OcclusionCull>,
     /// The car's shadow map's depth range per block, redrawn with it.
     shadow_range: shadows::ShadowRange,
     /// The sun's first cascade's depth range per block, redrawn with it.
@@ -509,9 +526,10 @@ impl Renderer {
     /// The car body's model space to stage space this frame.
     pub fn set_car_body(&mut self, model_to_stage: Mat4) {
         self.car_body = Some(model_to_stage);
-        for mesh in &mut self.meshes {
+        for (index, mesh) in self.meshes.iter_mut().enumerate() {
             if let Some(model) = mesh.in_car {
                 mesh.bounds = Some(meshes::placed_box(model_to_stage, model));
+                self.mesh_grid.moved(index);
             }
         }
     }

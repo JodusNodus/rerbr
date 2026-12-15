@@ -16,20 +16,8 @@ use crate::effects::EffectGains;
 use crate::scripted::ScriptedGains;
 use crate::world::WorldGains;
 
-/// Ours: the water recordings embedded from `sounds/` (`sounds/CREDITS.md`, CC0): three tyres running into a puddle
-/// ([`CarBank::splashes`]) and a wet road's tyre roar, a loop ([`CarBank::wet_road`]).
-const SPLASHES: [&[u8]; 3] = [
-    include_bytes!("../sounds/splash1.wav"),
-    include_bytes!("../sounds/splash2.wav"),
-    include_bytes!("../sounds/splash3.wav"),
-];
-const WET_ROAD: &[u8] = include_bytes!("../sounds/wet_road.wav");
-/// Ours: the verge's recordings (`crate::verge`, `sounds/CREDITS.md`): the tyres' swish on grass and the body
-/// brushing through bushes, loops ([`CarBank::grass`], [`CarBank::brush`]), and branches slapping the body
-/// ([`CarBank::branches`]).
-/// Ours: the body's recordings (`sounds/CREDITS.md`): the bump stops' knocks, soft to hard
-/// ([`CarBank::bottomings`], `crate::suspension`), and the body scraping the road, a loop ([`CarBank::scrape`],
-/// `crate::impact`).
+/// Ours: the bump stops' knocks, soft to hard, embedded from `sounds/` (`sounds/CREDITS.md`)
+/// ([`CarBank::bottomings`], `crate::suspension`).
 const THUDS: [&[u8]; 8] = [
     include_bytes!("../sounds/thud1.wav"),
     include_bytes!("../sounds/thud2.wav"),
@@ -40,179 +28,75 @@ const THUDS: [&[u8]; 8] = [
     include_bytes!("../sounds/thud7.wav"),
     include_bytes!("../sounds/thud8.wav"),
 ];
-const SCRAPE: &[u8] = include_bytes!("../sounds/scrape.wav");
 /// Ours: a tyre squealing on tarmac (`sounds/CREDITS.md`), six seconds in place of `TIRE::SURFACES SkidTarmac`'s
 /// one ([`CarBank::surfaces`]).
 const SKID_TARMAC: &[u8] = include_bytes!("../sounds/skid_tarmac.wav");
-/// Ours: the disc-less tyre/contact voices (`sounds/CREDITS.md`, CC0 and CC BY 4.0): the rolling and skid
-/// loops per surface, the underbody rumble and the wetness swish (loops), and the off-road rattles and the
-/// gravel hits (one-shots). They fill the matching retail voices when `Root/audio.dat` is absent
-/// ([`CarBank::surfaces`], [`CarBank::rumble`], [`CarBank::wetness`], [`CarBank::offroad`],
+/// A file of the disc-less ElevenLabs set (`sounds/elevenlabs/`, `sounds/CREDITS.md`; built by
+/// `scripts/make-elevenlabs-set.py` from `scripts/elevenlabs-set.tsv`): one by name, or a numbered set by prefix.
+macro_rules! set {
+    ($name:literal) => {
+        include_bytes!(concat!("../sounds/elevenlabs/", $name, ".wav"))
+    };
+    ($prefix:literal; $($n:literal)+) => {
+        [$(include_bytes!(concat!("../sounds/elevenlabs/", $prefix, stringify!($n), ".wav")) as &[u8]),+]
+    };
+}
+/// Ours: the disc-less tyre/contact voices (`sounds/CREDITS.md`): the rolling and skid loops per surface (the
+/// ElevenLabs set), the underbody rumble and the wetness swish (loops, `make-contact-sounds.py`), the off-road knocks
+/// and the gravel hits (one-shots, the ElevenLabs set). They fill the matching retail voices when `Root/audio.dat`
+/// is absent ([`CarBank::surfaces`], [`CarBank::rumble`], [`CarBank::wetness`], [`CarBank::offroad`],
 /// [`CarBank::grus`]); with the install present the retail voices play and these stay unused.
-const ROLL_GRAVEL: &[u8] = include_bytes!("../sounds/roll_gravel.wav");
-const SKID_GRAVEL: &[u8] = include_bytes!("../sounds/skid_gravel.wav");
-const ROLL_TARMAC: &[u8] = include_bytes!("../sounds/roll_tarmac.wav");
-const ROLL_SNOW: &[u8] = include_bytes!("../sounds/roll_snow.wav");
-const SKID_SNOW: &[u8] = include_bytes!("../sounds/skid_snow.wav");
-const RUMBLE: &[u8] = include_bytes!("../sounds/rumble.wav");
-const WETNESS: &[u8] = include_bytes!("../sounds/wetness.wav");
-const OFFROAD: [&[u8]; 7] = [
-    include_bytes!("../sounds/offroad1.wav"),
-    include_bytes!("../sounds/offroad2.wav"),
-    include_bytes!("../sounds/offroad3.wav"),
-    include_bytes!("../sounds/offroad4.wav"),
-    include_bytes!("../sounds/offroad5.wav"),
-    include_bytes!("../sounds/offroad6.wav"),
-    include_bytes!("../sounds/offroad7.wav"),
-];
-const GRUS: [&[u8]; 14] = [
-    include_bytes!("../sounds/grus01.wav"),
-    include_bytes!("../sounds/grus02.wav"),
-    include_bytes!("../sounds/grus03.wav"),
-    include_bytes!("../sounds/grus04.wav"),
-    include_bytes!("../sounds/grus05.wav"),
-    include_bytes!("../sounds/grus06.wav"),
-    include_bytes!("../sounds/grus07.wav"),
-    include_bytes!("../sounds/grus08.wav"),
-    include_bytes!("../sounds/grus09.wav"),
-    include_bytes!("../sounds/grus10.wav"),
-    include_bytes!("../sounds/grus11.wav"),
-    include_bytes!("../sounds/grus12.wav"),
-    include_bytes!("../sounds/grus13.wav"),
-    include_bytes!("../sounds/grus14.wav"),
-];
-const GRASS: &[u8] = include_bytes!("../sounds/grass.wav");
-const BRUSH: &[u8] = include_bytes!("../sounds/brush.wav");
-const BRANCHES: [&[u8]; 4] = [
-    include_bytes!("../sounds/branch1.wav"),
-    include_bytes!("../sounds/branch2.wav"),
-    include_bytes!("../sounds/branch3.wav"),
-    include_bytes!("../sounds/branch4.wav"),
-];
-/// Ours: the windscreen recordings embedded from `sounds/` (`sounds/CREDITS.md`, CC0 and CC-BY 4.0): [`GlassBank`].
-const WIPER_MOTOR: &[u8] = include_bytes!("../sounds/wiper_motor.wav");
-const WIPER_WET: [&[u8]; 2] = [include_bytes!("../sounds/wiper_wet1.wav"), include_bytes!("../sounds/wiper_wet2.wav")];
+const ROLL_GRAVEL: &[u8] = set!("roll_gravel");
+const SKID_GRAVEL: &[u8] = set!("skid_gravel");
+const ROLL_TARMAC: &[u8] = set!("roll_tarmac");
+const ROLL_SNOW: &[u8] = set!("roll_snow");
+const SKID_SNOW: &[u8] = set!("skid_snow");
+const RUMBLE: &[u8] = set!("rumble");
+const WETNESS: &[u8] = set!("wetness");
+const OFFROAD: [&[u8]; 7] = set!("offroad"; 1 2 3 4 5 6 7);
+const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
+/// Ours, disc-less only (the ElevenLabs set): the ranged crashes (`IMPACT::RANGED`, light knocks to heavy), and the
+/// gravel hits heard in the car (`cabin_stones`, the [`GRUS`] lengths and levels; [`CarBank::grus_inside`]), which
+/// the retail bank does not have.
+const RANGED: [&[u8]; 20] = set!("ranged"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
+const GRUS_INSIDE: [&[u8]; 20] = set!("grus_inside"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
+/// Ours, for every install (the ElevenLabs set, `crate::verge`): long grass swishing along the body and the leaves
+/// brushing it, loops ([`CarBank::grass`], [`CarBank::brush`]).
+const GRASS: &[u8] = set!("grass");
+const BRUSH: &[u8] = set!("brush");
+/// Ours: the windscreen's recordings (`sounds/CREDITS.md`): [`GlassBank`]; the motor and the wet strokes from the
+/// ElevenLabs set, the dry strokes and the rain from `sounds/` (CC0 and CC-BY 4.0).
+const WIPER_MOTOR: &[u8] = set!("wiper_motor");
+const WIPER_WET: [&[u8]; 2] = set!("wiper_wet"; 1 2);
 const WIPER_DRY: [&[u8]; 2] = [include_bytes!("../sounds/wiper_dry1.wav"), include_bytes!("../sounds/wiper_dry2.wav")];
-const GLASS_SPLATS: [&[u8]; 3] = [
-    include_bytes!("../sounds/glass_splat1.wav"),
-    include_bytes!("../sounds/glass_splat2.wav"),
-    include_bytes!("../sounds/glass_splat3.wav"),
-];
 const CABIN_RAIN: [&[u8]; 2] = [include_bytes!("../sounds/rain_light.wav"), include_bytes!("../sounds/rain_heavy.wav")];
-/// Ours: the world's and the car's smaller voices embedded from `sounds/` (`sounds/CREDITS.md`): wind and
-/// ambience (`crate::world`: [`CarBank::wind`], [`CarBank::birds`], [`CarBank::siren`]), the scripted events'
-/// ([`CarBank::helicopter`], [`CarBank::bird_hit`]), the countdown's [`CarBank::go`], and the car's effects
-/// (`crate::car`, `crate::exhaust`, `crate::suspension`, `crate::driveshafts`: transmission, turbo, blow-off,
-/// gear changes, driveshaft clunks, dog rings, exhaust pops, bangs, fire, ignition, cooler, squeaks; the gravel hits
-/// are the contact voices' [`GRUS`]).
-/// Freesound CC0 recordings for the acoustic voices, procedural synthesis (seeded, `scripts/make-discless-world.py`)
-/// for the tonal and mechanical ones.
-const WIND: &[u8] = include_bytes!("../sounds/wind.wav");
-const BIRDS: [&[u8]; 7] = [
-    include_bytes!("../sounds/bird1.wav"),
-    include_bytes!("../sounds/bird2.wav"),
-    include_bytes!("../sounds/bird3.wav"),
-    include_bytes!("../sounds/bird4.wav"),
-    include_bytes!("../sounds/bird5.wav"),
-    include_bytes!("../sounds/bird6.wav"),
-    include_bytes!("../sounds/bird7.wav"),
-];
+/// Ours: the world's and the car's smaller voices (`sounds/CREDITS.md`): wind and ambience (`crate::world`:
+/// [`CarBank::wind`], [`CarBank::birds`], [`CarBank::siren`]), the scripted events' ([`CarBank::helicopter`],
+/// [`CarBank::bird_hit`]), the countdown's [`CarBank::go`], and the car's effects (`crate::car`, `crate::exhaust`,
+/// `crate::suspension`, `crate::driveshafts`: transmission, turbo, blow-off, gear changes, driveshaft clunks, dog
+/// rings, exhaust pops, bangs, fire, ignition, cooler, squeaks; the gravel hits are the contact voices' [`GRUS`]).
+/// The ElevenLabs set, but the siren (Freesound CC0, `scripts/make-discless-world.py`).
+const WIND: &[u8] = set!("wind");
+const BIRDS: [&[u8]; 7] = set!("bird"; 1 2 3 4 5 6 7);
 const SIREN: &[u8] = include_bytes!("../sounds/siren.wav");
-const HELICOPTER: &[u8] = include_bytes!("../sounds/helicopter.wav");
-const BIRD_HIT: &[u8] = include_bytes!("../sounds/bird_hit.wav");
-const GO: &[u8] = include_bytes!("../sounds/go.wav");
-const IGNITION: &[u8] = include_bytes!("../sounds/ignition.wav");
-const GEAR_CHANGES: [&[u8]; 3] = [
-    include_bytes!("../sounds/gear1.wav"),
-    include_bytes!("../sounds/gear2.wav"),
-    include_bytes!("../sounds/gear3.wav"),
-];
-const TRANSMISSION: &[u8] = include_bytes!("../sounds/transmission.wav");
-const TURBO: &[u8] = include_bytes!("../sounds/turbo.wav");
-const BLOW_OFF: &[u8] = include_bytes!("../sounds/blow_off.wav");
-const DRIVE_SHAFTS: [&[u8]; 13] = [
-    include_bytes!("../sounds/driveshaft1.wav"),
-    include_bytes!("../sounds/driveshaft2.wav"),
-    include_bytes!("../sounds/driveshaft3.wav"),
-    include_bytes!("../sounds/driveshaft4.wav"),
-    include_bytes!("../sounds/driveshaft5.wav"),
-    include_bytes!("../sounds/driveshaft6.wav"),
-    include_bytes!("../sounds/driveshaft7.wav"),
-    include_bytes!("../sounds/driveshaft8.wav"),
-    include_bytes!("../sounds/driveshaft9.wav"),
-    include_bytes!("../sounds/driveshaft10.wav"),
-    include_bytes!("../sounds/driveshaft11.wav"),
-    include_bytes!("../sounds/driveshaft12.wav"),
-    include_bytes!("../sounds/driveshaft13.wav"),
-];
-const DOG_RINGS: [&[u8]; 8] = [
-    include_bytes!("../sounds/dogring1.wav"),
-    include_bytes!("../sounds/dogring2.wav"),
-    include_bytes!("../sounds/dogring3.wav"),
-    include_bytes!("../sounds/dogring4.wav"),
-    include_bytes!("../sounds/dogring5.wav"),
-    include_bytes!("../sounds/dogring6.wav"),
-    include_bytes!("../sounds/dogring7.wav"),
-    include_bytes!("../sounds/dogring8.wav"),
-];
-const EXHAUST_POPS: [&[u8]; 11] = [
-    include_bytes!("../sounds/epop1.wav"),
-    include_bytes!("../sounds/epop2.wav"),
-    include_bytes!("../sounds/epop3.wav"),
-    include_bytes!("../sounds/epop4.wav"),
-    include_bytes!("../sounds/epop5.wav"),
-    include_bytes!("../sounds/epop6.wav"),
-    include_bytes!("../sounds/epop7.wav"),
-    include_bytes!("../sounds/epop8.wav"),
-    include_bytes!("../sounds/epop9.wav"),
-    include_bytes!("../sounds/epop10.wav"),
-    include_bytes!("../sounds/epop11.wav"),
-];
-const POPS: [&[u8]; 11] = [
-    include_bytes!("../sounds/pop1.wav"),
-    include_bytes!("../sounds/pop2.wav"),
-    include_bytes!("../sounds/pop3.wav"),
-    include_bytes!("../sounds/pop4.wav"),
-    include_bytes!("../sounds/pop5.wav"),
-    include_bytes!("../sounds/pop6.wav"),
-    include_bytes!("../sounds/pop7.wav"),
-    include_bytes!("../sounds/pop8.wav"),
-    include_bytes!("../sounds/pop9.wav"),
-    include_bytes!("../sounds/pop10.wav"),
-    include_bytes!("../sounds/pop11.wav"),
-];
-const BANGS: [&[u8]; 6] = [
-    include_bytes!("../sounds/bang1.wav"),
-    include_bytes!("../sounds/bang2.wav"),
-    include_bytes!("../sounds/bang3.wav"),
-    include_bytes!("../sounds/bang4.wav"),
-    include_bytes!("../sounds/bang5.wav"),
-    include_bytes!("../sounds/bang6.wav"),
-];
-const FIRE: &[u8] = include_bytes!("../sounds/fire.wav");
-/// Ours: the driver's shouts on a hard hit (`crate::impact`): two effort grunts.
-const SCREAMS: [&[u8]; 2] = [include_bytes!("../sounds/scream1.wav"), include_bytes!("../sounds/scream2.wav")];
-const COOLER: &[u8] = include_bytes!("../sounds/cooler.wav");
-const SQUEAKS: [&[u8]; 18] = [
-    include_bytes!("../sounds/squeak1.wav"),
-    include_bytes!("../sounds/squeak2.wav"),
-    include_bytes!("../sounds/squeak3.wav"),
-    include_bytes!("../sounds/squeak4.wav"),
-    include_bytes!("../sounds/squeak5.wav"),
-    include_bytes!("../sounds/squeak6.wav"),
-    include_bytes!("../sounds/squeak7.wav"),
-    include_bytes!("../sounds/squeak8.wav"),
-    include_bytes!("../sounds/squeak9.wav"),
-    include_bytes!("../sounds/squeak10.wav"),
-    include_bytes!("../sounds/squeak11.wav"),
-    include_bytes!("../sounds/squeak12.wav"),
-    include_bytes!("../sounds/squeak13.wav"),
-    include_bytes!("../sounds/squeak14.wav"),
-    include_bytes!("../sounds/squeak15.wav"),
-    include_bytes!("../sounds/squeak16.wav"),
-    include_bytes!("../sounds/squeak17.wav"),
-    include_bytes!("../sounds/squeak18.wav"),
-];
+const HELICOPTER: &[u8] = set!("helicopter");
+const BIRD_HIT: &[u8] = set!("bird_hit");
+const GO: &[u8] = set!("go");
+const IGNITION: &[u8] = set!("ignition");
+const GEAR_CHANGES: [&[u8]; 3] = set!("gear"; 1 2 3);
+const TRANSMISSION: &[u8] = set!("transmission");
+const TURBO: &[u8] = set!("turbo");
+const BLOW_OFF: &[u8] = set!("blow_off");
+const DRIVE_SHAFTS: [&[u8]; 13] = set!("driveshaft"; 1 2 3 4 5 6 7 8 9 10 11 12 13);
+const DOG_RINGS: [&[u8]; 8] = set!("dogring"; 1 2 3 4 5 6 7 8);
+const EXHAUST_POPS: [&[u8]; 11] = set!("epop"; 1 2 3 4 5 6 7 8 9 10 11);
+const POPS: [&[u8]; 11] = set!("pop"; 1 2 3 4 5 6 7 8 9 10 11);
+const BANGS: [&[u8]; 6] = set!("bang"; 1 2 3 4 5 6);
+const FIRE: &[u8] = set!("fire");
+/// Ours: the driver's shouts on a hard hit (`crate::impact`): three effort grunts.
+const SCREAMS: [&[u8]; 3] = set!("scream"; 1 2 3);
+const COOLER: &[u8] = set!("cooler");
+const SQUEAKS: [&[u8]; 18] = set!("squeak"; 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
 
 /// Ours: the windscreen's embedded recordings, which play as the renderer's glass model shows it
 /// ([`crate::effects::Glass`]) and for the rain heard in the car ([`crate::world::cabin_rain`]).
@@ -224,8 +108,6 @@ pub struct GlassBank {
     /// park.
     pub wet: Vec<Wave>,
     pub dry: Vec<Wave>,
-    /// Water slapping the windscreen.
-    pub splats: Vec<Wave>,
     /// Rain on the roof and windscreen heard inside, light and heavy, loops.
     pub rain: [Wave; 2],
 }
@@ -238,7 +120,6 @@ impl GlassBank {
             motor: Wave::decode(WIPER_MOTOR)?,
             wet: all(&WIPER_WET)?,
             dry: all(&WIPER_DRY)?,
-            splats: all(&GLASS_SPLATS)?,
             rain: [light?, heavy?],
         })
     }
@@ -291,6 +172,31 @@ impl Wave {
     }
 }
 
+/// The level every co-driver voice plays at: the RMS of its speech, dBFS (ours: as decoded, packs range from -16,
+/// the built-in, to -4.5).
+pub const SPEECH_LEVEL: f32 = -12.0;
+
+/// Brings a voice's clips to [`SPEECH_LEVEL`] with one gain, so its takes keep their levels relative to each other.
+/// The RMS is over the 20 ms frames above -50 dBFS (the pauses left out).
+pub fn level_speech(clips: &mut [Wave]) {
+    let gate = (32768.0f64 * 32768.0) * 1e-5;
+    let (mut energy, mut frames) = (0.0f64, 0usize);
+    for clip in clips.iter() {
+        for frame in clip.samples.chunks_exact((clip.rate / 50).max(1) as usize) {
+            let e = frame.iter().map(|&s| f64::from(s) * f64::from(s)).sum::<f64>() / frame.len() as f64;
+            if e > gate {
+                (energy, frames) = (energy + e, frames + 1);
+            }
+        }
+    }
+    if frames == 0 {
+        return;
+    }
+    let rms_db = 10.0 * (energy / frames as f64 / (32768.0 * 32768.0)).log10();
+    let gain = 10f64.powf((f64::from(SPEECH_LEVEL) - rms_db) / 20.0) as f32;
+    clips.iter_mut().flat_map(|clip| &mut clip.samples).for_each(|s| *s *= gain);
+}
+
 /// A clip of the built-in co-driver's voice (`sounds/codriver`).
 macro_rules! daniel {
     ($name:literal) => {
@@ -340,9 +246,11 @@ impl CoDriverBank {
     /// `notes/standalone-plan.md` "Direction").
     pub fn builtin() -> Result<CoDriverBank, String> {
         let decode = |bytes: &&[u8]| Wave::decode_ogg(bytes);
-        let numbers = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;
-        let damage =
+        let mut numbers: Vec<Wave> = BUILTIN_NUMBERS.iter().map(decode).collect::<Result<_, _>>()?;
+        let mut damage: Vec<Wave> =
             std::iter::once(Ok(Wave::default())).chain(BUILTIN_DAMAGE.iter().map(decode)).collect::<Result<_, _>>()?;
+        level_speech(&mut numbers);
+        level_speech(&mut damage);
         Ok(CoDriverBank { numbers, damage })
     }
 }
@@ -377,6 +285,9 @@ impl SchoolBank {
 /// Everything one car's sound plays.
 #[derive(Debug, Clone)]
 pub struct CarBank {
+    /// Ours: the extras' recordings (`crate::extras`), the cues' sounds. The install's bank has them all (replaced for
+    /// everyone, [`CarBank::replace_perfect`]); its pure 1.02 form has none, which leaves the cues off.
+    pub extras: Vec<(crate::extras::Extra, Wave)>,
     /// NGP's road membership table, read from the player's plugin.
     pub road_surfaces: Vec<u32>,
     pub engine: Arc<eng::Engine>,
@@ -393,20 +304,17 @@ pub struct CarBank {
     /// disc-less, our embedded rumble and wetness loops ([`RUMBLE`], [`WETNESS`]).
     pub rumble: Wave,
     pub wetness: Wave,
-    /// Ours (`tyre::Water`): the embedded puddle splashes and wet-road loop ([`SPLASHES`], [`WET_ROAD`]).
-    pub splashes: Vec<Wave>,
-    pub wet_road: Wave,
-    /// Ours (`crate::verge`): the embedded grass and brush loops and branch hits ([`GRASS`], [`BRUSH`], [`BRANCHES`]).
+    /// Ours (`crate::verge`): the embedded grass and brush loops ([`GRASS`], [`BRUSH`]).
     pub grass: Wave,
     pub brush: Wave,
-    pub branches: Vec<Wave>,
-    /// Ours (`crate::impact`): the embedded scrape loop ([`SCRAPE`]).
-    pub scrape: Wave,
     /// `IMPACT::GRUS Snd1-20` (the gravel hits; `LoadWaves` starts at 1, so `Snd0` is unused; disc-less, our
     /// embedded hits, [`GRUS`]), `CAR::SQUEEKS Sqe1-18`,
     /// the bump stops' knocks (ours, the embedded [`THUDS`] soft to hard; 1.02's are `CAR::SUSPENSION Sus1-4`, two
     /// samples twice) and `CAR::DRIVESHAFT DS1-13`.
     pub grus: Vec<Wave>,
+    /// Ours, our set only (empty in the retail bank): the gravel hits heard in the car, in place of [`CarBank::grus`]
+    /// there ([`GRUS_INSIDE`], `crate::mixer`).
+    pub grus_inside: Vec<Wave>,
     pub squeaks: Vec<Wave>,
     pub bottomings: Vec<Wave>,
     pub drive_shafts: Vec<Wave>,
@@ -495,18 +403,88 @@ pub(crate) fn amps(data: &Data) -> Result<Amps, String> {
     Ok(Amps::read(&audio::parse_ini(&bytes).map_err(|e| format!("audio.ini: {e}"))?))
 }
 
+/// `RERBR_OUR_SOUNDS=1`: our embedded set plays the retail voices even with `audio.dat` present (ours; read once
+/// per process). The car's engine, its filter and the mix settings still come from the install
+/// ([`CarBank::load_with`]), as do the sounds with no replacement of ours: the rally school's voice
+/// (`Models::load_school`) and the service park's (`menu::MenuBank`).
+pub fn our_sounds() -> bool {
+    static OURS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OURS.get_or_init(|| our_sounds_from(std::env::var_os("RERBR_OUR_SOUNDS").as_deref()))
+}
+
+/// The switch's value: set to `1`.
+fn our_sounds_from(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| v == "1")
+}
+
 impl CarBank {
-    /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]).
-    /// Without `audio.dat` (a disc-less setup) our embedded sounds fill the retail voices (tyre and contact
-    /// loops, stones, world, ambience and effects; [`ROLL_GRAVEL`], [`WIND`] et al.) with the FMOD bank playing the
-    /// engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]).
+    /// Car `car`'s (the `Cars.ini` index, 0-7) sounds from `Root/audio.dat` and the amps ([`amps`]), with the voices
+    /// labelled perfect ours in their place ([`CarBank::replace_perfect`]).
+    /// Without `audio.dat` (a disc-less setup), or with [`our_sounds`], our embedded sounds fill the retail voices
+    /// (tyre and contact loops, stones, world, ambience and effects; [`ROLL_GRAVEL`], [`WIND`] et al.) with the FMOD
+    /// bank playing the engine and the built-in co-driver's countdown and damage calls ([`CoDriverBank::builtin`]).
     pub fn load(data: &Data, car: u32) -> Result<CarBank, String> {
-        let Some(path) = data.audio_dat() else {
+        Self::load_with(data, car, our_sounds())
+    }
+
+    /// [`load`](Self::load) with the switch given: `ours` plays our set with `audio.dat` present, keeping the
+    /// install's engine (`.eng`, for retail cars without an FMOD bank), the car's filter and the mix settings.
+    pub fn load_with(data: &Data, car: u32, ours: bool) -> Result<CarBank, String> {
+        if data.audio_dat().is_none() {
             eprintln!("sound: no Root/audio.dat: our embedded sounds play the retail voices");
             return Self::without_audio_dat(data);
-        };
+        }
+        let retail = Self::install_only(data, car)?;
+        if !ours {
+            return Ok(retail.replace_perfect(Self::without_audio_dat(data)?));
+        }
+        eprintln!("sound: our set (RERBR_OUR_SOUNDS)");
+        Ok(CarBank {
+            road_surfaces: retail.road_surfaces,
+            engine: retail.engine,
+            car: retail.car,
+            gains: retail.gains,
+            world_gains: retail.world_gains,
+            scripted_gains: retail.scripted_gains,
+            effect_gains: retail.effect_gains,
+            distances: retail.distances,
+            ..Self::without_audio_dat(data)?
+        })
+    }
+
+    /// Car `car`'s sounds as the install has them, every voice 1.02's own where `audio.dat` has one (the listening
+    /// page's 1.02 column, `examples/listen.rs`; the game plays [`CarBank::load`]).
+    pub fn install_only(data: &Data, car: u32) -> Result<CarBank, String> {
+        let path = data.audio_dat().ok_or("no Root/audio.dat")?;
         let dat = AudioDat::open(&path)?;
         CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())
+    }
+
+    /// The install's bank with the voices labelled perfect on the listening page (`scripts/sound-listen.sh`,
+    /// `notes/sound.md` "Listening page") ours in place of 1.02's, for everyone: no sample of the install's plays for
+    /// them. Every other voice stays as it was: the ones labelled ok or bad, the unlabelled, and the engine.
+    fn replace_perfect(self, ours: CarBank) -> CarBank {
+        CarBank {
+            extras: ours.extras,
+            turbo: ours.turbo,
+            gear_changes: ours.gear_changes,
+            drive_shafts: ours.drive_shafts,
+            dog_rings: ours.dog_rings,
+            ignition: ours.ignition,
+            cooler: ours.cooler,
+            surfaces: [
+                self.surfaces[0].clone(),
+                [ours.surfaces[1][0].clone(), self.surfaces[1][1].clone()],
+                self.surfaces[2].clone(),
+            ],
+            wetness: ours.wetness,
+            offroad: ours.offroad,
+            screams: ours.screams,
+            wind: ours.wind,
+            birds: ours.birds,
+            bird_hit: ours.bird_hit,
+            ..self
+        }
     }
 
     /// The bank of our embedded sounds (see [`load`]).
@@ -519,6 +497,7 @@ impl CarBank {
         let mut motor = Wave::decode(WIPER_MOTOR)?;
         motor.samples.truncate(motor.rate as usize * 2 / 5);
         Ok(CarBank {
+            extras: crate::extras::bank()?,
             road_surfaces,
             engine: Arc::new(eng::Engine {
                 version: 0x100,
@@ -538,13 +517,10 @@ impl CarBank {
             offroad: all(&OFFROAD)?,
             rumble: embedded(RUMBLE)?,
             wetness: embedded(WETNESS)?,
-            splashes: all(&SPLASHES)?,
-            wet_road: embedded(WET_ROAD)?,
             grass: embedded(GRASS)?,
             brush: embedded(BRUSH)?,
-            branches: all(&BRANCHES)?,
-            scrape: embedded(SCRAPE)?,
             grus: all(&GRUS)?,
+            grus_inside: all(&GRUS_INSIDE)?,
             squeaks: all(&SQUEAKS)?,
             bottomings: all(&THUDS)?,
             drive_shafts: all(&DRIVE_SHAFTS)?,
@@ -557,9 +533,7 @@ impl CarBank {
             cooler: embedded(COOLER)?,
             wiper: [motor, embedded(WIPER_WET[0])?, embedded(WIPER_WET[1])?],
             glass: GlassBank::embedded()?,
-            // `IMPACT::RANGED` stays silent: twenty crash samples would cost another ~0.4 MB
-            // and no open recording of a crash was clean enough; impacts still scrape (`scrape`).
-            ranged: Vec::new(),
+            ranged: all(&RANGED)?,
             screams: all(&SCREAMS)?,
             go: embedded(GO)?,
             codriver: CoDriverBank::builtin()?,
@@ -657,6 +631,7 @@ impl CarBank {
                 .map_err(|e| format!("{file}: {e}"))
         };
         Ok(CarBank {
+            extras: Vec::new(),
             road_surfaces,
             engine,
             transmission: wave("CAR::TRANSMISSION", "Transmission")?,
@@ -669,15 +644,12 @@ impl CarBank {
             offroad: (1..=7).map(|k| wave("CAR::OTHER", &format!("Offroad{k}"))).collect::<Result<_, _>>()?,
             rumble: wave("CAR::RUMBLE", "Rumble")?,
             wetness: wave("TIRE::SURFACES", "SkidWater")?,
-            splashes: SPLASHES.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
-            wet_road: Wave::decode(WET_ROAD)?,
             grass: Wave::decode(GRASS)?,
             brush: Wave::decode(BRUSH)?,
-            branches: BRANCHES.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
             grus: from_one(&impacts, "IMPACT::GRUS", "Snd")?,
+            grus_inside: Vec::new(),
             squeaks: from_one(&effects, "CAR::SQUEEKS", "Sqe")?,
             bottomings: THUDS.iter().map(|b| Wave::decode(b)).collect::<Result<_, _>>()?,
-            scrape: Wave::decode(SCRAPE)?,
             drive_shafts: from_one(&effects, "CAR::DRIVESHAFT", "DS")?,
             exhaust_pops: from_one(&effects, "CAR::EXHAUST", "Pop")?,
             pops: from_one(&effects, &format!("CAR{car}::EXHAUSTNEW"), "Pop")?,
@@ -716,20 +688,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_embedded_water_sounds_decode() {
-        for bytes in SPLASHES.iter().chain([&WET_ROAD]) {
-            let wave = Wave::decode(bytes).unwrap();
-            assert_eq!(wave.rate, 44100);
-            assert!((0.5..2.0).contains(&(wave.samples.len() as f32 / 44100.0)));
-        }
-    }
-
-    #[test]
     fn the_embedded_glass_sounds_decode() {
         let bank = GlassBank::embedded().unwrap();
-        let waves: Vec<&Wave> =
-            [&bank.motor].into_iter().chain(&bank.wet).chain(&bank.dry).chain(&bank.splats).chain(&bank.rain).collect();
-        assert_eq!(waves.len(), 10);
+        let waves: Vec<&Wave> = [&bank.motor].into_iter().chain(&bank.wet).chain(&bank.dry).chain(&bank.rain).collect();
+        assert_eq!(waves.len(), 7);
         for wave in waves {
             assert_eq!(wave.rate, 44100);
             assert!((0.4..4.0).contains(&(wave.samples.len() as f32 / 44100.0)));
@@ -769,7 +731,7 @@ mod tests {
         }
         assert!(rms_db(&bank.rumble) > -60.0, "rumble silent");
         assert!(rms_db(&bank.wetness) > -60.0, "wetness silent");
-        assert_eq!(bank.grus.len(), 14, "gravel hits");
+        assert_eq!(bank.grus.len(), 20, "gravel hits");
         for (k, wave) in bank.grus.iter().enumerate() {
             assert!(rms_db(wave) > -60.0, "grus{k} silent");
         }
@@ -782,6 +744,85 @@ mod tests {
         assert!(bytes < 3 * 1048576, "contact voices {bytes} bytes over 3 MB");
     }
 
+    #[test]
+    fn our_sounds_is_switched_by_a_one() {
+        assert!(our_sounds_from(Some("1".as_ref())));
+        assert!(!our_sounds_from(Some("0".as_ref())));
+        assert!(!our_sounds_from(Some("".as_ref())));
+        assert!(!our_sounds_from(None));
+    }
+
+    /// With the install and the switch, our set plays the retail voices; the engine stays the install's.
+    #[test]
+    fn with_the_switch_our_set_plays_over_the_install() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        if data.audio_dat().is_none() {
+            return;
+        }
+        let retail = CarBank::install_only(&data, 0).expect("retail bank");
+        let ours = CarBank::load_with(&data, 0, true).expect("our bank");
+        let embedded = |bytes| Wave::decode(bytes).unwrap();
+        assert_eq!(ours.wind, embedded(WIND));
+        assert_eq!(ours.transmission, embedded(TRANSMISSION));
+        assert_eq!(ours.grus_inside.len(), GRUS_INSIDE.len());
+        assert!(retail.grus_inside.is_empty() && retail.extras.is_empty());
+        // The user's verdict keeps the tarmac squeal for every bank.
+        assert_eq!(ours.surfaces[1][1], embedded(SKID_TARMAC));
+        assert_eq!(ours.ranged.len(), RANGED.len());
+        assert_ne!(ours.wind, retail.wind);
+        assert!(!ours.engine.banks.is_empty());
+        assert_eq!(ours.engine.banks.len(), retail.engine.banks.len());
+        assert_eq!(ours.car.engine, retail.car.engine);
+    }
+
+    /// With the install and no switch, the voices labelled perfect are ours and everything else is 1.02's.
+    #[test]
+    fn the_install_plays_ours_for_the_perfect_voices_only() {
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        if data.audio_dat().is_none() {
+            return;
+        }
+        let (install, played, ours) = (
+            CarBank::install_only(&data, 0).unwrap(),
+            CarBank::load_with(&data, 0, false).unwrap(),
+            CarBank::load_with(&data, 0, true).unwrap(),
+        );
+        // Ours, whatever the install has (`replace_perfect`).
+        assert_eq!(played.turbo, ours.turbo);
+        assert_eq!(
+            (&played.gear_changes, &played.drive_shafts, &played.dog_rings),
+            (&ours.gear_changes, &ours.drive_shafts, &ours.dog_rings)
+        );
+        assert_eq!((&played.ignition, &played.cooler, &played.wetness), (&ours.ignition, &ours.cooler, &ours.wetness));
+        assert_eq!((&played.offroad, &played.screams, &played.birds), (&ours.offroad, &ours.screams, &ours.birds));
+        assert_eq!(
+            (&played.wind, &played.bird_hit, &played.surfaces[1]),
+            (&ours.wind, &ours.bird_hit, &ours.surfaces[1])
+        );
+        assert_ne!(played.turbo, install.turbo);
+        // The extras: all of them.
+        let names = |bank: &CarBank| bank.extras.iter().map(|(e, _)| *e).collect::<Vec<_>>();
+        assert!(names(&install).is_empty());
+        assert_eq!(names(&played), crate::extras::Extra::ALL);
+        // 1.02's, as before: the ones labelled ok or bad and the unlabelled.
+        assert_eq!(
+            (&played.transmission, &played.blow_off, &played.rumble),
+            (&install.transmission, &install.blow_off, &install.rumble)
+        );
+        assert_eq!(
+            (&played.exhaust_pops, &played.pops, &played.bangs, &played.fire),
+            (&install.exhaust_pops, &install.pops, &install.bangs, &install.fire)
+        );
+        assert_eq!(
+            (&played.surfaces[0], &played.surfaces[2], &played.siren),
+            (&install.surfaces[0], &install.surfaces[2], &install.siren)
+        );
+        assert_eq!((&played.helicopter, &played.go, &played.wiper), (&install.helicopter, &install.go, &install.wiper));
+        assert_eq!((&played.grus, &played.squeaks, &played.ranged), (&install.grus, &install.squeaks, &install.ranged));
+        assert!(played.grus_inside.is_empty());
+        assert_eq!((played.engine.banks.len(), &played.gains), (install.engine.banks.len(), &install.gains));
+    }
+
     /// Disc-less, the built-in co-driver says the countdown's one to three and every damage call.
     #[test]
     fn the_builtin_codriver_bank_has_the_countdown_and_the_damage_calls() {
@@ -792,6 +833,19 @@ mod tests {
         for wave in bank.numbers.iter().chain(&bank.damage[1..]) {
             assert!(wave.rate > 0 && wave.samples.len() > wave.rate as usize / 10, "a clip under 0.1 s");
         }
+    }
+
+    /// A voice comes to the speech level with one gain; its pauses are left out of the measure.
+    #[test]
+    fn a_voice_is_brought_to_the_speech_level() {
+        let tone = |amp: f32| (0..8000).map(|i| amp * (i as f32 * 0.3).sin()).chain([0.0; 8000]).collect();
+        let mut clips = [Wave { rate: 8000, samples: tone(1000.0) }, Wave { rate: 8000, samples: tone(2000.0) }];
+        level_speech(&mut clips);
+        let speech: Vec<f32> = clips.iter().flat_map(|c| c.samples[..8000].to_vec()).collect();
+        let rms = (speech.iter().map(|&s| s * s).sum::<f32>() / speech.len() as f32).sqrt() / 32768.0;
+        assert!((20.0 * rms.log10() - SPEECH_LEVEL).abs() < 0.05, "{}", 20.0 * rms.log10());
+        let peak = |c: &Wave| c.samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!((peak(&clips[1]) / peak(&clips[0]) - 2.0).abs() < 1e-3, "the takes keep their levels");
     }
 
     #[test]

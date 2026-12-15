@@ -119,6 +119,7 @@ impl Voice {
         let notes = calls.notes.iter().map(|(&id, call)| (id, say(call, !CONTROL.contains(&id)))).collect();
         let named = calls.named.iter().map(|(name, call)| (name.clone(), say(call, true))).collect();
         let ranges = calls.ranges.iter().map(|(&m, call)| (m, say(call, true))).collect();
+        crate::data::level_speech(&mut samples);
         skipped.sort();
         if !skipped.is_empty() {
             eprintln!("co-driver: voice {voice} has no take for {}: skipped", skipped.join(", "));

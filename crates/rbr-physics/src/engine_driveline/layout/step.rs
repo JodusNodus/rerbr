@@ -2,15 +2,15 @@
 
 use super::curve::{brake_block_at, curve_input_at, with_gear, with_worker};
 use super::drive_typed::wheel_at;
+use super::drive_typed::DriveView;
 use crate::engine_driveline::drive_step::{self, DriveStepHost};
 use crate::engine_driveline::drive_worker;
-use crate::engine_driveline::store::DriveStore;
 
 /// `CDrive::Step1E0` (0x50a1e0, thiscall, `dt` on the stack): the drive's step, in the original's order. The car
 /// forwarder is a host call; the wheel, pair and gear workers run through their typed ports, each on a fresh load of the
 /// worker, as their bindings do. The speed term, the curve terms and the wheel worker are NGP's rewrites (host calls),
 /// and the clutch input takes NGP's `clutch_scale`. Each host call finds the words before it stored.
-pub fn step_drive<S: DriveStore>(host: &mut impl DriveStepHost, store: &mut S, dt: f32, clutch_scale: f32) {
+pub fn step_drive(host: &mut impl DriveStepHost, store: &mut DriveView, dt: f32, clutch_scale: f32) {
     let this = store.at();
     let objects = store.objects();
     let (def, state) = (objects.def, objects.state);

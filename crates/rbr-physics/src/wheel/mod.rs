@@ -21,4 +21,5 @@ pub mod ray;
 pub mod refresh;
 pub mod sector;
 pub mod strut;
+pub mod tag_blend;
 pub mod walk;

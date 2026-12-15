@@ -102,6 +102,7 @@ fn every_shader_builds_for_vulkan() {
     let taps = [("SSR_RAYS", 1.0), ("SSR_ITERATIONS", 32.0)];
     failures.extend(check("stage quality", crate::renderer::SHADER, &[taps.to_vec()]));
     failures.extend(check("depth pyramid", crate::renderer::PYRAMID_SHADER, &none()));
+    failures.extend(check("occlusion cull", crate::renderer::OCCLUSION_SHADER, &none()));
     let rain = none().into_iter().map(|c| [c, vec![("NEAR_COUNT", 1.0)]].concat()).collect::<Vec<_>>();
     failures.extend(check("rain", &crate::effects::rain_source(), &rain));
     failures.extend(check("particles", &crate::particles::gpu::source(), &none()));
@@ -122,6 +123,7 @@ fn every_shader_builds_for_vulkan() {
     failures.extend(check("shadow range", crate::renderer::RANGE_SHADER, &none()));
     failures.extend(check("mip blit", crate::renderer::BLIT, &none()));
     failures.extend(check("curved warp", crate::curved::SHADER, &none()));
+    failures.extend(check("hdr output", crate::hdr_output::SHADER, &flags(&["PQ"])));
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

@@ -16,10 +16,9 @@ use std::time::{Duration, Instant};
 use rbr_gameplay::ffb::racing_gate;
 use rbr_recording::input::{Input, Payload};
 use rbr_recording::realtime::{
-    self, Logged, Message, Step, FORCE, INPUT, LOGGED_BYTES, LOG_MAGIC, MESSAGE_BYTES, PAUSE, RESTART, RESUME,
+    Logged, Message, Step, FORCE, INPUT, LOGGED_BYTES, LOG_MAGIC, MESSAGE_BYTES, PAUSE, RESTART, RESUME,
 };
 use rbr_recording::{CONTROL_BYTES, STEP_SECONDS};
-use rbr_step::runner;
 
 use super::Live;
 use crate::autopilot::Pilot;
@@ -72,7 +71,7 @@ fn write(out: &mut dyn Write, bytes: &[u8]) -> std::io::Result<()> {
 
 /// The frame's digest after it ran: the log and the `--frames` and `--replay` comparisons check it.
 fn digest(live: &Live) -> u64 {
-    realtime::digest(&runner::frame_bytes(live.playback.runner.image()))
+    rbr_physics::step::read::frame_bytes_digest(&live.playback.runner)
 }
 
 /// Reads the viewer's messages into `shared` until the input ends.
@@ -117,19 +116,19 @@ fn read_feed(mut input: impl Read, shared: Shared) {
 
 /// Serves the real-time protocol: the first input is answered with the first frame, and from the first RESUME the
 /// clock runs the frames until the input ends. `pilot` drives instead of the viewer's input; `log` gets every frame
-/// ([`Logged`]).
+/// ([`Logged`]). Returns the drive and the frames that woke more than a step's time late.
 pub fn serve_realtime<'a>(
     mut live: Live<'a>,
     input: impl Read + Send + 'static,
     mut output: impl Write,
     mut pilot: Option<Pilot<'a>>,
     mut log: Option<Box<dyn Write>>,
-) -> Result<Live<'a>, String> {
+) -> Result<(Live<'a>, u64), String> {
     let shared = spawn_reader(input);
     let (lock, wake) = &*shared;
     let mut feed = wait_first(&shared);
     if let Some(end) = feed.end.take() {
-        return end.map(|()| live);
+        return end.map(|()| (live, 0));
     }
     let payload = feed.input.to_bytes();
     drop(feed);
@@ -223,7 +222,7 @@ pub fn serve_realtime<'a>(
     }
     eprintln!("rbr-standalone: {}", stats.summary(step));
     let end = lock.lock().unwrap().end.take();
-    end.unwrap_or(Ok(())).map(|()| live)
+    end.unwrap_or(Ok(())).map(|()| (live, stats.long))
 }
 
 /// The fraction of a 7 ms answer period that counts as whole: the steps' f64 sum misses 7 ms by an ulp.

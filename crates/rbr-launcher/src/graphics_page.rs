@@ -25,6 +25,8 @@ pub struct Graphics {
     pub grass: Grass,
     /// The windscreen as glass from inside (`windscreen`).
     pub windscreen: bool,
+    /// The near roads' relief (`relief`).
+    pub relief: bool,
     /// The motion blur (`blur`), which no preset changes: a taste, off unless asked for.
     pub motion_blur: bool,
     pub wet_roads: WetRoads,
@@ -134,7 +136,7 @@ impl Choice for Detail {
 /// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
-    /// Our lighting at low detail ([`Detail::Low`]), without grass, the wet roads, the windscreen's glass, the
+    /// Our lighting at low detail ([`Detail::Low`]), without grass, the roads' relief, the wet roads, the windscreen's glass, the
     /// mirrors or the live reflections ([`Rate::OFF`]: the car reflects the probes baked at load).
     Low,
     /// Our lighting, light grass and every addition but the windscreen's glass; the wet roads without the scenery's
@@ -153,6 +155,7 @@ impl Quality {
         let high = Graphics {
             grass: Grass::Light,
             windscreen: true,
+            relief: true,
             motion_blur: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
@@ -165,6 +168,7 @@ impl Quality {
                 detail: Detail::Low,
                 grass: Grass::Off,
                 windscreen: false,
+                relief: false,
                 wet_roads: WetRoads::Off,
                 mirrors: false,
                 reflection_rate: Rate::OFF,
@@ -288,6 +292,47 @@ fn present_label(present: Present) -> (&'static str, &'static str) {
 /// The frame caps offered, frames a second (`viewer --max-fps`); 0, the first, is none.
 pub const FRAME_CAPS: [u32; 7] = [0, 30, 60, 90, 120, 144, 240];
 
+/// The HDR paper whites offered, cd/m2 (`viewer --hdr-paper-white`); 0, the first, is the display's.
+pub const HDR_PAPER_WHITES: [u32; 10] = [0, 80, 100, 120, 160, 203, 240, 280, 320, 400];
+/// The HDR peaks offered, cd/m2 (`viewer --hdr-peak`); 0, the first, is the display's.
+pub const HDR_PEAKS: [u32; 8] = [0, 400, 600, 800, 1000, 1400, 2000, 4000];
+
+/// The HDR switch's hint and hover text on this platform: what it needs to show.
+fn hdr_text() -> (&'static str, &'static str) {
+    if cfg!(target_os = "macos") {
+        (
+            "Highlights past the display's white",
+            "On a display with extended dynamic range (a MacBook Pro's, a Pro Display XDR, an HDR monitor with High \
+             Dynamic Range on in System Settings) the sun, the lamps and their glints show brighter than its white, \
+             as far as its brightness allows; the rest of the frame and the HUD show as without. Elsewhere the \
+             drive shows as without it",
+        )
+    } else if cfg!(target_os = "windows") {
+        (
+            "Needs Use HDR on in Windows' display settings",
+            "On an HDR display the sun, the lamps and their glints show brighter than its white (HDR10); the rest \
+             of the frame and the HUD show as without. Turn on Use HDR in Settings, System, Display first: without \
+             it the drive shows SDR and its loading screen says so",
+        )
+    } else {
+        (
+            "Needs a Wayland desktop with HDR on",
+            "On an HDR display the sun, the lamps and their glints show brighter than its white (HDR10); the rest \
+             of the frame and the HUD show as without. It needs a Wayland session with HDR on in the display \
+             settings (KDE Plasma 6, GNOME 48 or later) or gamescope, and a driver with HDR (a recent Mesa). \
+             Elsewhere (X11) the drive shows SDR and its loading screen says so",
+        )
+    }
+}
+
+/// An HDR level's label: `auto` for 0 (the display's), else its cd/m2.
+fn nits_label(nits: u32, auto: &str) -> String {
+    match nits {
+        0 => auto.to_owned(),
+        nits => format!("{nits} nits"),
+    }
+}
+
 /// A whole-number slider with its unit `suffix` and hover `tip`: full width when there is room, narrower in a
 /// narrow column.
 pub(crate) fn slider(
@@ -365,6 +410,55 @@ pub const MAX_VOLUME: f32 = 4.0;
 pub const MAX_GROUP_VOLUME: f32 = 2.0;
 
 impl Form {
+    /// The HDR switch and, on Windows and Linux with it on, the paper white and the peak (macOS's extended dynamic
+    /// range follows the display's brightness by itself).
+    fn hdr_rows(&mut self, rows: &mut kit::Rows) {
+        let (hint, tip) = hdr_text();
+        rows.switch_row("HDR", Some(hint), &mut self.hdr).on_hover_text(tip);
+        if !self.hdr || cfg!(target_os = "macos") {
+            return;
+        }
+        let windows = cfg!(target_os = "windows");
+        let standard = rbr_render::hdr_output::PAPER_WHITE;
+        let (auto, tip) = if windows {
+            (
+                "Windows' SDR brightness".to_owned(),
+                "How bright white, the HUD and the menus show. Windows' SDR brightness (Settings, System, Display, \
+                 HDR) matches the desktop; raise it in a bright room, lower it in a dark one",
+            )
+        } else {
+            (
+                format!("Standard ({standard} nits)"),
+                "How bright white, the HUD and the menus show: HDR10's reference is 203 nits. Raise it in a bright \
+                 room, lower it in a dark one",
+            )
+        };
+        row_tip(rows, "HDR paper white", tip, |ui| {
+            combo(ui, "hdr paper white", None, &mut self.hdr_paper_white, &HDR_PAPER_WHITES, |n| nits_label(n, &auto))
+                .on_hover_text(tip);
+        });
+        let peak = rbr_render::hdr_output::PEAK;
+        let (auto, tip) = if windows {
+            (
+                "The display's".to_owned(),
+                "The brightest the display shows, where the sun and the lamps peak. Its DisplayHDR rating is a good \
+                 start (DisplayHDR 600: 600 nits). Too high and the brightest highlights clip to white, too low and \
+                 they look dull. The display's is what it tells Windows, which is sometimes wrong",
+            )
+        } else {
+            (
+                format!("Standard ({peak} nits)"),
+                "The brightest the display shows, where the sun and the lamps peak. Its DisplayHDR rating is a good \
+                 start (DisplayHDR 600: 600 nits). Too high and the brightest highlights clip to white, too low and \
+                 they look dull. Linux does not tell games the display's peak: the standard is HDR10's common \
+                 1000 nits, which the compositor fits to the display",
+            )
+        };
+        row_tip(rows, "HDR peak brightness", tip, |ui| {
+            combo(ui, "hdr peak", None, &mut self.hdr_peak, &HDR_PEAKS, |n| nits_label(n, &auto)).on_hover_text(tip);
+        });
+    }
+
     /// The Graphics & sound page: the window, the camera and the HUD on the left; the renderer's quality and the sound
     /// on the right.
     pub fn graphics_page(&mut self, ui: &mut egui::Ui) {
@@ -466,11 +560,8 @@ impl Form {
                     .on_hover_text(tip);
             });
 
-            if rbr_render::present::HDR_OFFERED {
-                let tip = "On an HDR display (a Mac's extended dynamic range) the sun, the lamps and their glints \
-                           show brighter than its white, as far as it reaches at its brightness; the rest of the \
-                           frame and the HUD as without. Elsewhere the window draws as without it";
-                rows.switch_row("HDR", Some("Highlights past the display's white"), &mut self.hdr).on_hover_text(tip);
+            if rbr_render::hdr_output::offered() {
+                self.hdr_rows(rows);
             }
 
             rows.switch_row("FPS counter, top right", None, &mut self.hud.fps);
@@ -664,6 +755,10 @@ impl Form {
             rows.row("Wet roads", |ui| {
                 combo(ui, "wet roads", None, &mut g.wet_roads, &WetRoads::ALL, WetRoads::label).on_hover_text(tip);
             });
+
+            let tip = "Stones, grain and snow lumps on the road near the car, by its surface: lit by the sun and the \
+                       headlights, the stones hiding the gaps behind them. About 0.1 ms a frame at 1080p";
+            rows.switch_row("Road surface relief", None, &mut g.relief).on_hover_text(tip);
 
             let tip = "In the cockpit: the windscreen as real glass, a faint dust film and specks the sun lights up, \
                        wiper scratches and dried water spots. A fraction of a millisecond a frame";

@@ -33,6 +33,8 @@ pub struct Material {
     /// How far it is drawn, metres; `None` for the stage's default (`lod` for alpha, ReRBR's far plane otherwise).
     /// Props are small: they are drawn as far as their size holds.
     pub range: Option<f64>,
+    /// From how far it is drawn, metres (the far ground, `LOW`); props take theirs from [`Instanced::lod_in`].
+    pub lod_in: f64,
     /// The ground the renderer sums per pixel (`ReRbrLayer*`): `dds` stays the fallback of a reader without them.
     pub layers: Option<crate::shade::Layers>,
     /// The normal map (`TNormalMap`) and the specular map (`TSpecularMap`) of a prop, as DDS files.
@@ -40,6 +42,11 @@ pub struct Material {
     pub specular: Option<Vec<u8>>,
     /// Ground the grass may grow on (`ReRbrGrass=1`, where the stage has [`Input::grass`]): the cover map decides where.
     pub grows: bool,
+    /// The side of the tile this material's baked triangles are written in, metres (a wide ground tile is one
+    /// draw); 0 takes the scenery cell ([`SCENERY_CELL`]).
+    pub cell: f64,
+    /// `ReRbrLight`'s ambient and diffuse factors (a far billboard's, [`crate::import::BILLBOARD_LIGHT`]).
+    pub light: Option<[f32; 2]>,
 }
 
 impl Material {
@@ -48,7 +55,7 @@ impl Material {
         let mut put = |dds: &Option<Vec<u8>>| dds.as_ref().map(|d| bank.put(d.clone(), "dds")).transpose();
         let (normal, specular) = (put(&self.normal)?, put(&self.specular)?);
         let highlight = specular.is_some().then_some(HIGHLIGHT);
-        Ok(Extras { normal, specular, highlight, ..Extras::default() })
+        Ok(Extras { normal, specular, highlight, light: self.light, ..Extras::default() })
     }
 }
 
@@ -82,6 +89,8 @@ pub struct Instanced {
 
 /// A route ready to write, in the stage's world.
 pub struct Input {
+    /// Of DiRT Rally 2.0 (an archive), not DiRT Rally (loose files).
+    pub dirt2: bool,
     /// The route folder it comes from, and its id (`greece/ghymno_rally_01/route_0`).
     pub source: PathBuf,
     pub route: String,
@@ -245,9 +254,12 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     // Drawn: each material's triangles in the draw corridor, by ReRBR's scenery cell.
     let mut tiles = BTreeMap::<(usize, (i64, i64)), Builder>::new();
     for (i, t) in input.drawn.iter().enumerate().filter(|(_, t)| draw.contains(&t.pos)) {
-        let cell =
-            |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / SCENERY_CELL).floor() as i64;
         let material = t.material.unwrap_or(0) as usize;
+        let side = match input.materials[material].cell {
+            side if side > 0. => side,
+            _ => SCENERY_CELL,
+        };
+        let cell = |k: usize| (((t.pos[0][k] + t.pos[1][k] + t.pos[2][k]) / 3. - origin[k]) / side).floor() as i64;
         let layers = input.materials[material].layers.as_ref();
         let tile = tiles
             .entry((material, (cell(0), cell(1))))
@@ -363,7 +375,7 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
         // Opaque ground is drawn as far as ReRBR sees, so the valley below and the mountains around stay in view.
         let m = &input.materials[*material];
         let lod = m.range.unwrap_or(if m.transparent { options.lod } else { FAR_REACH });
-        let lod_in = input.instanced.lod_in.get(&(*material as u32)).copied().unwrap_or(0.);
+        let lod_in = input.instanced.lod_in.get(&(*material as u32)).copied().unwrap_or(m.lod_in);
         let entries = format!("LODIn={lod_in}\nLODOut={lod}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n");
         mesh(&mut objects, builder, &section, "identity", &entries)?;
         drawn_triangles += builder.triangles.len();
@@ -384,8 +396,8 @@ fn build(input: &Input, options: &Options, folder: &Path) -> Result<Report, Stri
     let info = ini::TrackInfo {
         name: &input.title,
         physics,
-        author: "Codemasters (DiRT Rally)",
-        version: "DiRT Rally local conversion",
+        author: if input.dirt2 { "Codemasters (DiRT Rally 2.0)" } else { "Codemasters (DiRT Rally)" },
+        version: if input.dirt2 { "DiRT Rally 2.0 local conversion" } else { "DiRT Rally local conversion" },
         length_km: input.length / 1000.,
         comment: &format!("Converted locally from {}", input.route),
         splashscreen: None,
@@ -484,6 +496,7 @@ mod tests {
         let mut collision = strip(-4., 4., 17);
         collision.extend(strip(-30., -4., 113));
         let input = Input {
+            dirt2: false,
             source: "route_0".into(),
             route: "test/test_rally_01/route_0".into(),
             title: "Test".into(),
@@ -547,6 +560,7 @@ mod tests {
         let length = line.length();
         let collision = strip(-4., 24., 17);
         let input = Input {
+            dirt2: false,
             source: "route_0".into(),
             route: "test/test_rallycross/route_0".into(),
             title: "Test".into(),

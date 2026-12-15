@@ -1,7 +1,7 @@
 //! A replay (ours): a live drive kept to watch again. The physics is not stored but run again from the drive's
 //! frames, which replay it bit for bit (`crate::realtime`), so a replay plays only on the build, install and setup
-//! that drove it; each frame's digest tells where it does not. The setup is kept beside the replay
-//! ([`setup_path`]). All values little-endian:
+//! that drove it; each frame's digest tells where it does not. The setup and the physics' version are kept beside the
+//! replay ([`setup_path`], [`physics_path`]). All values little-endian:
 //!
 //! ```text
 //! u8  magic[4]   RRP1
@@ -18,6 +18,7 @@
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
+use crate::physics::PhysicsId;
 use crate::realtime::{Logged, LOGGED_BYTES, LOG_MAGIC};
 use crate::splits::{Splits, SPL1};
 use crate::{invalid, word_at};
@@ -61,6 +62,33 @@ pub fn keep_setup(replay: &Path, setup: Option<&Path>) -> std::io::Result<()> {
             _ => Ok(()),
         },
     }
+}
+
+/// The physics the drive stepped (`PhysicsId::text`), kept beside the replay: a replay is stepped again, so it plays
+/// only on that exact version ([`PhysicsId::is_current`]).
+pub fn physics_path(replay: &Path) -> PathBuf {
+    replay.with_extension("rrp.physics")
+}
+
+/// Keeps the physics `physics` the drive steps beside its replay.
+pub fn keep_physics(replay: &Path, physics: &PhysicsId) -> std::io::Result<()> {
+    std::fs::write(physics_path(replay), physics.text())
+}
+
+/// The physics kept beside the replay; `None` when none reads (a replay from before they were kept: its command's
+/// `--physics` from before versioning, `PhysicsId::unversioned`).
+pub fn kept_physics(replay: &Path) -> Option<PhysicsId> {
+    PhysicsId::parse(std::fs::read_to_string(physics_path(replay)).ok()?.trim())
+}
+
+/// The physics the drive of `replay` with the header `args` stepped: the kept one, else its command's `--physics`
+/// (after `--live`; NGP's without one) from before versioning. `None` for a profile no build has.
+pub fn drove(replay: &Path, args: &[String]) -> Option<PhysicsId> {
+    kept_physics(replay).or_else(|| {
+        let command = &args[args.iter().position(|a| a == "--live").unwrap_or(args.len())..];
+        let profile = command.windows(2).rev().find(|w| w[0] == "--physics").map_or("ngp", |w| w[1].as_str());
+        PhysicsId::unversioned(profile)
+    })
 }
 
 /// Reads only the viewer arguments, leaving `input` at the frame log. Bounds the header before allocating,
@@ -205,6 +233,29 @@ mod tests {
         keep_setup(&replay, None).unwrap();
         assert!(!setup_path(&replay).exists());
         assert!(keep_setup(&replay, Some(&dir.join("gone.lsp"))).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_drive_keeps_its_physics_beside_the_replay() {
+        let dir = std::env::temp_dir().join(format!("rerbr-replay-physics-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let replay = dir.join("drive.rrp");
+        assert_eq!(kept_physics(&replay), None);
+        // One from before they were kept: its command's profile from before versioning, NGP's whole.
+        let args = |physics: &[&str]| -> Vec<String> {
+            ["--title", "x", "--live", "standalone"].iter().chain(physics).map(|s| s.to_string()).collect()
+        };
+        assert_eq!(drove(&replay, &args(&[])), PhysicsId::current("ngp"));
+        let old = drove(&replay, &args(&["--physics", "experimental"])).unwrap();
+        assert_eq!(old.text(), "experimental@unversioned");
+        let id = PhysicsId::current("experimental").unwrap();
+        keep_physics(&replay, &id).unwrap();
+        assert_eq!(physics_path(&replay), dir.join("drive.rrp.physics"));
+        assert_eq!(kept_physics(&replay), Some(id.clone()));
+        assert_eq!(drove(&replay, &args(&["--physics", "ngp"])), Some(id));
+        std::fs::write(physics_path(&replay), "junk").unwrap();
+        assert_eq!(kept_physics(&replay), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

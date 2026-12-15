@@ -5,6 +5,11 @@ on its NGP WOT table. Not bit-exact by design; it never runs in the faithful phy
 the doc comments. Each line gives its evidence: a source (list at the end), or "inferred" with the reason. Tags:
 **generic** (textbook engine physics), **guess** (a number with no source; the gaps).
 
+Beside it, `curve` (`curve_model.rs`): the plain torque-curve engine behind the same `Model` — the WOT curve × throttle
+(cut to the car's shift share while shifting, nothing at the rev limit), less closed-throttle braking
+`(1 − throttle) · brake_coefficient · max_torque · (speed/limit)`, plus the idle governor (it only adds torque, below idle: pulling at its clamp above idle it trebled the lift-off braking, fixed 2026-12-12); the physical car's default
+engine (`notes/physical-car.md`, "Alignment after slice 2").
+
 ## Rules
 
 - f64 inside, f32 at the interface; `libm` for every transcendental; no allocation, hashing, time or randomness per
@@ -195,7 +200,7 @@ the doc comments. Each line gives its evidence: a source (list at the end), or "
   (`examples/plot.py`).
 - η_m = 1, losses explicit; friction fades to 0 within 5 rad/s of standstill (inferred: no stiction at rest).
 - The 1.02 sim's friction torque (`Inputs::friction`: oil starvation, overheating, damage) opposes the motion with the
-  same fade, as NGP applies it (`direction * friction_torque`, rbr-physics `ngp/engine.rs`). Unsigned, a stalled
+  same fade, as NGP applies it (`direction * friction_torque`, rbr-physics `engine_driveline/engine_output.rs`). Unsigned, a stalled
   engine dragged backwards in gear ran away to the −1e4 N·m clamp and drove the car backwards under full brake
   (found by the creep measurement; `the_1_02_friction_opposes_the_motion`).
 
@@ -537,15 +542,17 @@ game").
   15.8 kPa, the Golf's fixed idle stop refilling it at about 37 kPa/s, zero crossing at 85 rad/s) and the engine above
   the wheels' speed, the engine rode the wheels to 0. NGP's idle model keeps that torque at or above 0, so its Golf
   idles at 89. Rule, with a model set only (`GearHost::clutch_holds_only_with_capacity`, set from
-  `rbr_step::ngp::engine_model_is_set`): relock only if `|(locked - old) * slip_gain_a / d - a| <= b`, else keep slipping with the word set to the real slip
+  `Models::engine_is_set` on the runner (`rbr_step::models::Models`): relock only if `|(locked - old) * slip_gain_a / d - a| <= b`, else keep slipping with the word set to the real slip
   direction (`tests/clutch_relock.rs`). Golf now idles 85-89 rad/s through the stop and 106 at a standstill. Shifts
   with a closed pedal (engine above the new gear's speed) now slip at the clutch's capacity instead of snapping: the
   Escort Mk II and Fiesta R2 reach 50 km/h 0.05 and 0.04 s sooner, the Rally2, Celica, Fiat and Golf the same to the
   ms (Escort Mk II, locked braking, 28.9 m, was 26.6).
-- The clutch help's band is NGP's per car (the Golf 89.0-99.5 rad/s, set for NGP's 89 rad/s idle); our idle is
-  `IdleRPM` (104.7), above the band's top, so the clutch is fully closed at our idle and a car braked to a stop on
-  locked wheels with the clutch in gear closes it on them once the engine recovers (not exercised: the autopilot's
-  first gear holds the clutch open).
+- The clutch help's band is NGP's per car, 0.85-0.95 of `IdleRPM` (the Golf 89.0-99.5 rad/s, at NGP's 89 rad/s
+  idle). Our idle is `IdleRPM` (104.7), above that band's top, which left the clutch fully closed at our idle and a
+  car braked to a stop on locked wheels with the clutch in gear closing it on them once the engine recovered. With a
+  model set the band starts at `IdleRPM`, its width kept (the Golf 104.7-115.2; `rbr_step::vcu::at_model_idle`,
+  2026-12-09; experimental 0.2.1, experimental-engine 0.1.1). In gear with the clutch help on (`brake_test.py --clutch-out`,
+  Fiesta Rally2, RSF 345, 50 km/h, experimental): locked 14.5 → 14.4 m, mean rim speed 1.71 → 1.64 m/s; threshold K 0.5 unchanged.
 - Wheel power against the 2017-21 World Rally Cars' telemetry (2026-11-10; `notes/tyre-model.md`, "Real stage
   telemetry": `harness/rally_wot.py fit` on seven tarmac events): 221-234 kW at 6500-7500 rpm at 1390 kg; the i20 Coupe
   WRC 2020 by the same fit 225-239 under ngp and 249-258 with the whole torque (9-16 % over). From the sheet's 380 PS
@@ -561,7 +568,7 @@ game").
   0.32 / 0.24 (8-70 % over); the whole torque on the file's aero and loss 0.59 / 0.50 / 0.43 / 0.34 / 0.27 (19-86 %
   over). Both experimental profiles take the aero `wings+downforce` (`notes/tyre-model.md`, "The experimental profiles'
   aero") and, on a four-wheel-drive car, a 17 % loss in place of its file's smaller `DriveTrainLoss_NGP`
-  (`Profile::drive_loss`, `rbr_step::ngp::drive_loss`: NGP's loss, on the positive drive gain only, so not with the
+  (`Profile::drive_loss`, `rbr_step::models::Models::drive_loss`: NGP's loss, on the positive drive gain only, so not with the
   throttle shut; the installed 4WD files all carry 12, the 2WD ones 8-10 and keep them, no telemetry of one). At the
   wheels a 4WD car is then 1 % under ngp's (0.83 against 0.88 / 1.05), a 2WD car 5 % over. `experimental`: 0.55 / 0.44 /
   0.34 / 0.25 / 0.16 g (8-16 % over), the fit's wheel power 237-246 kW at 6000-7500 rpm (the real 221-234), the start to

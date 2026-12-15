@@ -4,7 +4,7 @@ use super::drive_objects::{DriveState, IntLane, Lane};
 use super::step::{DAMAGE_TORQUE_GAIN, DEF_MODE, DEF_RATIO_GAIN};
 use crate::mem::Mem;
 use crate::physics_core::layout::def_flags;
-use crate::store::Value;
+use crate::store::{Raw, Value};
 
 /// One axle record of the definition (`CDef`, 0x60 bytes each, four from `+0x0`): the direction word (`+0x18`), the two
 /// block indices (`+0x28`, `+0x38`), the scale (`+0x48`) and the active index (`+0x68`). The names are ours.
@@ -132,6 +132,29 @@ impl Value for WheelTerm {
         mem.set_f32(at + 0xC, self.scale);
         mem.set_f32(at + 0x10, self.speed);
     }
+
+    fn word(&self, k: u32) -> Option<u32> {
+        Some(match k {
+            0 => self.value.to_bits(),
+            1 => self.term.to_bits(),
+            2 => self.sign as u32,
+            3 => self.scale.to_bits(),
+            4 => self.speed.to_bits(),
+            _ => return None,
+        })
+    }
+
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        match k {
+            0 => self.value = f32::from_bits(value),
+            1 => self.term = f32::from_bits(value),
+            2 => self.sign = value as i32,
+            3 => self.scale = f32::from_bits(value),
+            4 => self.speed = f32::from_bits(value),
+            _ => return false,
+        }
+        true
+    }
 }
 
 /// One wheel block of the state (`200 i`, `i < 4`). `force` (`+0x88`) and `gate` (`+0x98`) are the lanes the wheels
@@ -208,7 +231,7 @@ pub struct WorkerState {
     pub reset_count: Lane,
     /// The count of the latches (`+0x5a4`).
     pub latch_count: u32,
-    /// The count of the clutch state's changes (`+0x5a8`; names ours): `ngp::drive::clutch_state`
+    /// The count of the clutch state's changes (`+0x5a8`; names ours): `engine_driveline::drive_wheels::clutch_state`
     /// adds one when it changes a block while the pending word is clear.
     pub clutch_change_count: u32,
     /// The count of the wheel worker's repeats (`+0x5ac`).
@@ -293,6 +316,11 @@ pub struct DriveOwn {
 /// field names are ours.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DriveDamage {
+    /// The diff enables (`+0x4`, 8 apart; names ours): the handler's `fail_differential` clears one
+    /// when a differential breaks.
+    pub enabled: [u32; 3],
+    /// The released word (`+0x80`; names ours): zero while a front differential is released.
+    pub released: u32,
     /// The gate trip (`+0x70`; names ours): `Step1E0` clears it when the trip is taken.
     pub gate_trip: u32,
     /// The torque gain (`+0x84`; names ours): `Step1E0` scales the clutch torque by it.
@@ -308,9 +336,11 @@ pub struct DriveDamage {
 }
 
 impl DriveDamage {
-    /// The block at `obj` (the damage handler's, on the image: its functors write it too).
-    pub fn load(mem: &Mem, obj: u32) -> Self {
+    /// The block at `obj` (the damage handler's, held in the damage options: its functors write it too).
+    pub fn load<S: Raw>(mem: &S, obj: u32) -> Self {
         DriveDamage {
+            enabled: std::array::from_fn(|k| mem.u32(obj + 4 + 8 * k as u32)),
+            released: mem.u32(obj + 0x80),
             wheel_enabled: std::array::from_fn(|k| mem.u32(obj + 0x18 + 0xC * k as u32)),
             rate: mem.f32(obj + 0x74),
             enable: mem.u32(obj + 0x78),
@@ -322,7 +352,11 @@ impl DriveDamage {
         }
     }
 
-    pub fn store(&self, mem: &mut Mem, obj: u32) {
+    pub fn store<S: Raw>(&self, mem: &mut S, obj: u32) {
+        for (k, v) in self.enabled.iter().enumerate() {
+            mem.set_u32(obj + 4 + 8 * k as u32, *v);
+        }
+        mem.set_u32(obj + 0x80, self.released);
         for (k, v) in self.wheel_enabled.iter().enumerate() {
             mem.set_u32(obj + 0x18 + 0xC * k as u32, *v);
         }
@@ -350,7 +384,7 @@ pub struct DriveWorker {
 
 /// The words the gear workers read at the state's gear: the gear's band (`CDef`, `+0x688`), the gear's scale (the object's
 /// `+0x48` table) and the gear's time step (`this+0x174`). Only the gear workers load them, since the gear is an index
-/// the other workers never read at. `DriveStore::store_gear_work` writes the scale and the time step after the worker:
+/// the other workers never read at. `DriveView::store_gear_work` writes the scale and the time step after the worker:
 /// the scale can share a word with the object's rate (at gear 11), and the rate is written first.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GearWork {
@@ -380,6 +414,25 @@ impl Value for RatioRing {
         for (k, v) in self.values.iter().enumerate() {
             mem.set_f32(at + 8 + 4 * k as u32, *v);
         }
+    }
+
+    fn word(&self, k: u32) -> Option<u32> {
+        Some(match k {
+            0 => self.count,
+            1 => self.index,
+            2..=9 => self.values[(k - 2) as usize].to_bits(),
+            _ => return None,
+        })
+    }
+
+    fn set_word(&mut self, k: u32, value: u32) -> bool {
+        match k {
+            0 => self.count = value,
+            1 => self.index = value,
+            2..=9 => self.values[(k - 2) as usize] = f32::from_bits(value),
+            _ => return false,
+        }
+        true
     }
 }
 
