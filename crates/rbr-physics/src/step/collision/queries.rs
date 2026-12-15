@@ -52,7 +52,9 @@ impl CollectHost for CollectCalls<'_> {
 
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4 {
         // The compose is placed at the cells' slot (free: the walk took the query's heads as values).
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, hit);
+        // The shape is a captured stage block's record (the held block's row), else a row of the image's.
+        let held = super::on_grids(self.host, &mut self.mem.clone(), &[0], |s| s.stage_row(hit));
+        let row = held.unwrap_or_else(|| crate::step::entities::load_row(self.host, &mut self.mem, hit));
         crate::step::entities::compose_a(self.host, &mut self.mem, receiver, row, matrix, self.frame.cells)
     }
 

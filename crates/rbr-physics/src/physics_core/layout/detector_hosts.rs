@@ -15,6 +15,8 @@ use crate::physics_core::detect::Xy;
 pub trait EntityGates {
     /// Slot 0x118: the entity's collision grid, 0 for none (name ours).
     fn entity_grid(&mut self, entity: u32) -> u32;
+    /// Whether the grid is a collision grid with its disabling word set (`E37Get67C`).
+    fn grid_disabled(&mut self, grid: u32) -> bool;
     /// Slot 0x110 (`CBody::Vf110`): its grid is active.
     fn grid_active(&mut self, entity: u32) -> u32;
     /// Slot 0x10c (`CBody::Vf10C`): it has a grid.

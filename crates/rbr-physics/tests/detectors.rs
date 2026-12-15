@@ -21,6 +21,8 @@ struct Script {
     fraction: f64,
     d0_answer: u32,
     cells_out: [u32; 4],
+    /// Whether the scripted grid has its disabling word set.
+    disabled: bool,
 }
 
 /// The box the scripted entity answers.
@@ -32,7 +34,7 @@ fn bits(vectors: &[Vec4]) -> Vec<u32> {
 
 impl Script {
     fn new(grid: u32) -> Self {
-        Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0, cells_out: [0; 4] }
+        Script { log: Vec::new(), grid, fraction: 0.5, d0_answer: 0, cells_out: [0; 4], disabled: false }
     }
 
     /// `sp` is `None` for the calls that take no entry stack pointer.
@@ -64,6 +66,9 @@ impl EntityGates for Script {
     fn entity_grid(&mut self, entity: u32) -> u32 {
         self.call("118", None, &[entity]);
         self.grid
+    }
+    fn grid_disabled(&mut self, grid: u32) -> bool {
+        grid != 0 && self.disabled
     }
     fn grid_active(&mut self, entity: u32) -> u32 {
         self.call("110", None, &[entity]);
@@ -488,6 +493,7 @@ fn detectors_stop_at_a_disabled_grid() {
     mem.set_u32(grid + 0x67c, 1);
     mem.set_u32(det + 4, BODY);
     let mut host = Script::new(grid);
+    host.disabled = true;
     layout::l1_penetration_detect(&mut mem, &mut host, det, other);
     layout::l1_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "118"]);

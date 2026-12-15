@@ -4,6 +4,7 @@
 use crate::collision::layout::{CollisionImage, CollisionView};
 use crate::mem::Mem;
 use crate::rigid_body::contact::Contact;
+use crate::store::Raw;
 
 use crate::step::Host;
 
@@ -55,6 +56,22 @@ pub(crate) fn on_collision<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&
         .with_entities(Some(&typed.entities))
         .with_defs(Some(&typed.defs.blocks))
         .with_stage_blocks(Some(&typed.stage_blocks)))
+}
+
+/// The word at `grid + at` as the collision store reads it: a bank grid's from its held block, a car grid's and any
+/// other's from the image.
+pub(crate) fn grid_word_at(host: &dyn Host, mem: &Mem, grid: u32, at: u32) -> u32 {
+    on_grids(host, &mut mem.clone(), &[grid], |s| s.u32(grid + at))
+}
+
+/// The byte at `grid + at`, as [`grid_word_at`].
+pub(crate) fn grid_byte_at(host: &dyn Host, mem: &Mem, grid: u32, at: u32) -> u8 {
+    on_grids(host, &mut mem.clone(), &[grid], |s| s.u8(grid + at))
+}
+
+/// The grid of the body `body` (its `+0x64` word), as the entity table holds it: a call's `Vf118` without its count.
+pub(crate) fn body_grid_of(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
+    host.typed().entities.grid_at(body).unwrap_or_else(|| crate::collision::layout::Body::new(body).grid(mem))
 }
 
 /// [`on_collision`] for a call on the grid at `grid` (and `src`), whose held words are only a car grid's: the image's

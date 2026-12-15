@@ -5,7 +5,7 @@ use crate::collision::grid_copy::{ContactEnd, GridCopy};
 use crate::collision::grid_edge::EdgeEdgeHit;
 use crate::collision::layout::body_slots::{self, BoxEdgeHitCalls, EdgeHitsCalls, GridHitCalls};
 use crate::collision::layout::collide_hosts::{GridContactHost, PairContactHost};
-use crate::collision::layout::{self, Body};
+use crate::collision::layout::{self};
 use crate::collision::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
@@ -53,7 +53,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn grid_count(&mut self) -> u32 {
-        layout::grid_edge_count(self.mem, self.this)
+        let grid = super::body_grid_of(self.host, self.mem, self.this);
+        u32::from(super::grid_byte_at(self.host, self.mem, grid, 0x68d))
     }
 
     fn grid_hit(&mut self, twin: ContactEnd, desc: ContactEnd, payload: u32) -> bool {
@@ -90,7 +91,7 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn vertex_sample(&mut self, index: u32, event: u32) {
-        let grid = Body::new(self.this).grid(self.mem);
+        let grid = super::body_grid_of(self.host, self.mem, self.this);
         let (out_a, out_b) = (event + 0xa4, event + 0xa8);
         let mem = &mut self.mem.clone();
         self.host.ran_direct();
@@ -335,7 +336,7 @@ impl BoxEdgeHitCalls<ContactEnd> for F4CallsAt<'_> {
         normal: u32,
         material: u32,
     ) -> bool {
-        let grid = Body::new(self.this).grid(self.mem);
+        let grid = super::body_grid_of(self.host, self.mem, self.this);
         self.host.ran_direct();
         let found = edge_edge_at(self.host, self.mem, grid, from, to.xyz());
         super::edge::store_edge_hit(self.mem, found, [hit, t, normal, material]) != 0

@@ -254,8 +254,9 @@ pub fn grid_active(host: &dyn Host, mem: &Mem, entity: u32) -> u32 {
     host.ran_direct();
     match kind_at(host, mem, entity) {
         Kind::Body(_) => {
-            let grid = host.typed().entities.grid_at(entity).unwrap_or_else(|| collision::Body::new(entity).grid(mem));
-            (grid != 0 && collision::ColGrid::new(grid).active(mem) != 0) as u32
+            let grid = crate::step::collision::body_grid_of(host, mem, entity);
+            // The grid's active byte (`+0x68b`) through the collision store.
+            (grid != 0 && crate::step::collision::grid_byte_at(host, mem, grid, 0x68b) != 0) as u32
         }
         Kind::World(World::Ground) => crate::entities::ground::present() as u32,
         Kind::World(World::Wall) => collision::wall_tree::is_active(),
