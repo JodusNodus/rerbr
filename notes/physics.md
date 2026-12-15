@@ -201,7 +201,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 | `TweakStore` | `ntweak/store.rs` | `Mem` (`ntweak/layout/mod.rs`) |
 | `CollisionStore` (by address; every method defaults to its body over `Raw`) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`, the image-only ones), `CollisionView` (`layout/typed.rs`, the held words and the stage blocks) |
 
-- Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels, the collision's boot state and pool events' ref words, the stage's collision blocks, and the entity world's held words): a subsystem whose
+- Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels, the collision's boot state, its event records (the 128 pool events, heap events, the free list and the solver's list, held typed by address; an event as a frame node is read through `SolidWords::record_word`), the stage's collision blocks, and the entity world's held words): a subsystem whose
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it;
   `lower_boot` still writes the struts', the drive's and the engine's words while `Runner::construct`'s scoped
   lifts build the image). Under
