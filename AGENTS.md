@@ -87,7 +87,7 @@ same paths.
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `gate.sh` (the physics gate), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (weather reference, `docs/weather/`), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh` (the physics gate), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (weather reference, `docs/weather/`), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -116,9 +116,13 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
   with a WIP commit or a patch file.
 - Merge the current integration branch into a worker branch that has fallen behind, before its final check.
 - Report conflicts, failing checks and unresolved questions.
-- Run heavy commands (wide `cargo test`, surveys, sweeps, release builds of many crates) through `scripts/heavy.sh
+- Run heavy commands (wide tests, surveys, sweeps, release builds of many crates) through `scripts/heavy.sh
   COMMAND`: one at a time on the machine, in a memory-capped scope, so a run out of memory is killed alone, not the
-  agent manager it runs under. `rust-check.sh`, `gate.sh` and the sweeps already do. Queue at most one at a time.
+  agent manager it runs under. `rust-check.sh`, `gate.sh`, `test.sh` and the sweeps already do. Queue at most one at
+  a time; `scripts/heavy.sh --status` shows the run holding the lock and the runs waiting. A build of one or two
+  crates does not need it. While a run holds the lock it should use the machine: tests through `scripts/test.sh`
+  (the binaries side by side; `cargo test` runs them one by one), independent drives or commands side by side
+  (`xargs -P`, or `&` and `wait`), and a bisect's or a survey's steps in one run, not one run each.
 - Each worktree has its own `target/`, so a new one compiles everything (twice for the gate: normal and poison).
   Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
   remove worktrees when their line of work ends.
