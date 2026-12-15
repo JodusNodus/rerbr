@@ -126,7 +126,9 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     fn mounted_step_ready(&mut self, body: u32) -> u32 {
         // `E45_M1920` (0x521920).
         self.host.ran_direct();
-        u32::from(crate::physics_core::layout::mounted::flag_is_one(&self.mem, body))
+        u32::from(super::on_car_in(self.host, &mut self.mem, |v| {
+            crate::physics_core::layout::mounted::flag_is_one(v, body)
+        }))
     }
 
     fn mounted_action(&mut self, obj: u32) {
@@ -235,7 +237,9 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     fn mounted_step_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
         // `E45_M1920` (0x521920).
         self.host.ran_direct();
-        u32::from(crate::physics_core::layout::mounted::flag_is_one(&self.mem, body))
+        u32::from(super::on_car_in(self.host, &mut self.mem, |v| {
+            crate::physics_core::layout::mounted::flag_is_one(v, body)
+        }))
     }
 
     fn mounted_step(&mut self, _mem: &mut S, body: u32, dt: f32) {
@@ -245,7 +249,9 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     fn mounted_detach_ready(&mut self, _mem: &mut S, body: u32) -> u32 {
         // `E45_M1940` (0x521940).
         self.host.ran_direct();
-        u32::from(crate::physics_core::layout::mounted::flag_is_two(&self.mem, body))
+        u32::from(super::on_car_in(self.host, &mut self.mem, |v| {
+            crate::physics_core::layout::mounted::flag_is_two(v, body)
+        }))
     }
 
     fn mounted_detach_step(&mut self, _mem: &mut S, body: u32) -> u32 {
