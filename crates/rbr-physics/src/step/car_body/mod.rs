@@ -28,7 +28,7 @@ pub(crate) use members::{
     reset_scratch_and_dispatch_at, to_quat_at, vf24x_at,
 };
 use members::{state_vf44x_at, subtract_points_at};
-pub(crate) use seed::update_a720_at;
+pub(crate) use seed::{adopt_setups_at, update_mrr_at};
 pub(crate) use seed::{append_a980_at, payload_words, update_seed_at};
 pub(crate) use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
 

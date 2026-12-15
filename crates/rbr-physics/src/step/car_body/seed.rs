@@ -153,22 +153,18 @@ impl SetupCalls for Seeded<'_> {
     fn store_word(&mut self, at: u32, word: u32) {
         self.mem.set_u32(at, word);
     }
-
-    fn wire_damage(&mut self, car: u32) {
-        wire_damage_at(self.host, &mut self.mem, car);
-    }
 }
 
 /// `UpdateMrr`'s locals below its return address: the seed block `UpdateSeed` takes (0x20 bytes).
 const MRR_BLOCK: u32 = 0x20;
 
-/// `CCar::UpdateA720` (0x4ea720) on `car` with `seed`: the setups into the car's definitions, then `UpdateMrr`.
-/// The asm keeps its wheel loop's counter in the argument's slot, which the loop leaves at 0; nothing reads the
-/// slot, so no word is left there.
-pub(crate) fn update_a720_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u32) {
+/// `CCar::UpdateA720` (0x4ea720) on `car` with `seed` up to its last call: the setups into the car's definitions, on
+/// the image (the boot's input stage). The asm keeps its wheel loop's counter in the argument's slot, which the loop
+/// leaves at 0; nothing reads the slot, so no word is left there. Its last call, `UpdateMrr`, is [`update_mrr_at`].
+pub(crate) fn adopt_setups_at(host: &dyn Host, mem: &mut Mem, car: u32, seed: u32) {
     host.ran_direct();
     let mut calls = Seeded { mem: mem.clone(), host, car, seed };
-    setup::apply_setup(&mut calls, car);
+    setup::adopt_setups(&mut calls, car);
 }
 
 /// The calls `UpdateMrr` makes (`wire_damage.rs`): the original's, and the dropped car-init emit.
@@ -239,10 +235,10 @@ impl WiringCalls for Mrr<'_> {
     }
 }
 
-/// `CCar::UpdateMrr` (0x4e9c70, thiscall `()`) on `car`: the car's wiring to its damage object and its bodies' first
-/// frames. The seed block is at the original's frame offset, so the block's unset word is the stack's as in the
-/// original.
-fn wire_damage_at(host: &dyn Host, mem: &mut Mem, car: u32) {
+/// `CCar::UpdateMrr` (0x4e9c70, thiscall `()`) on `car`, `UpdateA720`'s last call, run in its frame on the typed state
+/// the boot holds: the car's wiring to its damage object and its bodies' first frames. The seed block is at the
+/// original's frame offset, so the block's unset word is the stack's as in the original.
+pub(crate) fn update_mrr_at(host: &dyn Host, mem: &mut Mem, car: u32) {
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = Mrr { mem: mem.clone(), host };

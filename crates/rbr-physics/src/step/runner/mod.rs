@@ -304,17 +304,30 @@ impl Runner {
     /// Runs `CCar::UpdateA720(seed)` on `car` at `sp`, constructing the car's setup and initial frames on the image.
     pub fn update_a720(&self, sp: u32, car: u32, seed: u32) {
         self.construct(|| {
-            let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
-                .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
-            self.run_depth.fetch_add(1, Ordering::Relaxed);
-            let mut mem = self.lend();
-            let regs = Regs { ecx: car, esp: sp, ..Default::default() };
-            self.with_frame(0x4ea720, &regs, || {
-                crate::step::car_body::update_a720_at(self.host(), &mut mem, car, seed);
-            });
-            self.give_back(mem);
-            self.run_depth.fetch_sub(1, Ordering::Relaxed);
+            self.adopt_setups(sp, car, seed);
+            self.update_mrr(sp, car);
         });
+    }
+
+    /// `CCar::UpdateA720(seed)` on `car` at `sp` up to its last call: the setups into the definitions, on the image.
+    pub fn adopt_setups(&self, sp: u32, car: u32, seed: u32) {
+        self.update_a720_frame(sp, car, |host, mem| crate::step::car_body::adopt_setups_at(host, mem, car, seed));
+    }
+
+    /// `UpdateA720`'s last call, `CCar::UpdateMrr`, in its frame at `sp`.
+    pub fn update_mrr(&self, sp: u32, car: u32) {
+        self.update_a720_frame(sp, car, |host, mem| crate::step::car_body::update_mrr_at(host, mem, car));
+    }
+
+    fn update_a720_frame(&self, sp: u32, car: u32, run: impl FnOnce(&dyn Host, &mut Mem)) {
+        let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
+            .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
+        self.run_depth.fetch_add(1, Ordering::Relaxed);
+        let mut mem = self.lend();
+        let regs = Regs { ecx: car, esp: sp, ..Default::default() };
+        self.with_frame(0x4ea720, &regs, || run(self.host(), &mut mem));
+        self.give_back(mem);
+        self.run_depth.fetch_sub(1, Ordering::Relaxed);
     }
 
     /// Runs `build`, a run that constructs the car (the boot's `CCar::UpdateA720`, which writes the pointers and
