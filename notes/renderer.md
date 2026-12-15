@@ -462,6 +462,35 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   Frame to frame the road's luminance changes 1.0 (tarmac) to 1.3 (gravel) and 1.6 (snow) times the base's: detail
   moving past, shimmer not told from it. Open: shimmer under the TAA judged by eye in a drive, the tiling's repeat,
   mirrors and the reflection cubes.
+  Deep loose layer and water (2026-12-15): each road texture also carries the share of its road triangles whose
+  gravel's loose layer is `_Deep` or `_Deeper` (`puddles::relief_grains`, `mode.bank.z` past the ground's 1). From
+  40 to 75 % deep the lean takes 40 % more and the gaps 0.3 more darkness (`RELIEF_DEEP`; at 70 % and 0.4 stage 22's
+  golden-hour chase was too contrasty, user's call 2026-12-15), so the stones show in the
+  shade and under an overcast sky, where the lean alone shows nothing. The grade could not do it: BTB Karankamäki's
+  and Kuri Bush 2's smooth roads are `Gravel_Coarse` (29 and 37 % deep; stage 22 79 %, Shepherds Shield 66 %,
+  Greenhills 75 and 46 %), and the gaps 0.45 darker on every gravel road drew a pebble mosaic over them (fine
+  structure 1.24 to 1.59 times). Tried and dropped: the relief bending the sky's light toward the baked open-sky
+  direction (nothing: the direction is near up); a second layer at 3 times the tile's size (little at the chase's
+  distance, and a tiling risk). The wet road lies over the relief (`Relief::water`, `puddled`'s `stones`, `STONES_*`
+  in `water.wgsl`): damp, a loose road's film sits in the gaps and leaves the tops dry (tarmac's stays even,
+  `TARMAC_DAMP`); the water stands to 35 to 65 % of the height by how wet the road is, the tops above it bending the
+  normal and reflecting 40 % (tarmac 85 %, bent 40 %: its aggregate drew dark specks and took 5 % off the wet road);
+  puddle rims reach into the gaps. The screen-space reflections take the tile's height, not its slope
+  (`relief_water`, `under_water` in `ssr.wgsl`): bent, the rays scattered and the pass took 1.2 ms more at 1080p on
+  wet stage 22, the reflection looking the same. Relief off: byte-identical (52O and 22O, dry, damp, wet). Against the
+  build before, from a free camera 10 m ahead of the start (1280x720, ultra; road region's fine structure), at 70 % and
+  0.4: deep gravel dry 1.06 to 1.36 (Greenhills, Shepherds Shield), damp 1.53 to 1.55, wet 1.11 to 1.28 at 1.7 to
+  4.7 % darker (at 40 % and 0.3: stage 22's chase 1.21, Greenhills damp 1.33, Shepherds Shield 1.14 to 1.19);
+  Karankamäki and Kuri Bush dry 1.00, damp and wet 1.04 to 1.10; tarmac (41M) dry 1.00, damp 1.12 and 1.7 % brighter
+  (the aggregate in the sky's sheen, even across the road), wet 1.03. Stage 22's car waiting at the start (TAA
+  jitter alone): the road's frame-to-frame change 0.36 to 0.47 of 255, pixels past 4 from 0.69 to 1.04 %, a fine
+  speckle near the camera, no crawl. 1080p ultra wet chase: stage 22 scene and screen reflections each 0.1 to 0.3 ms
+  more (noisy), 44O the same.
+- Damp tarmac (2026-12-15, `TARMAC_DAMP_*` in `water.wgsl`): against four photographs of damp forest roads (the far
+  road a silver sheen of the sky, the near road the darkest part), ours was flat from far to near (41M, eye height,
+  overcast: 113 to 124 luminance). The film's roughness 0.38 to 0.18 (the sheen; 0.12 would pass the wet road's 0.16
+  to 0.29), varied by 0.08 either way in patches of 0.8 and 2.5 m (the gloss only: user's call, no dry-against-wet
+  patches; 0.12 broke the sun's streak harder), and the asphalt 0.8 darker again. Gravel and dirt unchanged.
 - Steep banks (ours; `terrain_bank`, `bank_low` in `terrain_detail.wgsl`, 2026-10-31): past about 50 degrees
   (`terrain_steep`) the stretched base colour is the textures' mean widened along the footprint's major axis to 256
   texels (`TERRAIN_BANK_WIDE`; the fall-line bands average out, the along-slope patches stay), structured by the
