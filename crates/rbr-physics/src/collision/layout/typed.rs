@@ -392,6 +392,22 @@ pub struct CollisionTyped {
     /// The captured bank grids' hit bytes (ids 10+, by grid address), beside the car grids': the one
     /// mutable part of a read-only bank grid, held here so a snapshot clones it by value.
     pub bank_hits: HashMap<u32, [u8; 2]>,
+    /// The brake wall's leaf collector (`wall + 0x7c`, its count at +0x190): the leaves the last box query gathered.
+    pub leaves: Option<LeafList>,
+}
+
+/// The wall's leaf collector: its address and the nodes in the order the query pushed them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LeafList {
+    pub at: u32,
+    pub nodes: Vec<u32>,
+}
+
+impl LeafList {
+    /// The bytes it stands for in the image: the nodes' slots and the count word.
+    fn range(&self) -> Range<u32> {
+        self.at..self.at + super::walls::HITS_COUNT + 4
+    }
 }
 
 impl CollisionTyped {
@@ -449,6 +465,7 @@ impl CollisionTyped {
             lists,
             grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
             bank_hits,
+            leaves: None,
         }
     }
 }
@@ -492,6 +509,11 @@ impl CarCollision {
         owned
     }
 
+    /// Holds the stage's brake wall's leaf collector, empty (the boot's image has none gathered).
+    pub fn hold_wall_leaves(&self, wall: u32) {
+        self.typed.borrow_mut().leaves = Some(LeafList { at: wall + super::walls::WALL_LEAVES, nodes: Vec::new() });
+    }
+
     /// The held events' records, the pool's and the lists' head words, named (a record's address is its key).
     fn event_ranges(&self) -> Vec<(Range<u32>, String)> {
         if self.image.solver == 0 {
@@ -499,6 +521,7 @@ impl CarCollision {
         }
         let t = self.typed.borrow();
         let mut ranges: Vec<_> = super::events::pool_ranges().collect();
+        ranges.extend(t.leaves.iter().map(|l| (l.range(), "wall leaf collector".to_string())));
         ranges.extend(
             t.events
                 .keys()
@@ -714,6 +737,11 @@ impl<'a> CollisionView<'a> {
             Some(h) => Some(&h.typed),
             None => self.bank,
         }
+    }
+
+    /// The typed cell when `collector` is the held wall's leaf list.
+    fn leaf_list(&self, collector: u32) -> Option<&'a RefCell<CollisionTyped>> {
+        self.bank_cell().filter(|c| c.borrow().leaves.as_ref().is_some_and(|l| l.at == collector))
     }
 
     fn bank_hits(&self, grid: u32) -> Option<[u8; 2]> {
@@ -1059,6 +1087,34 @@ impl Raw for CollisionView<'_> {
 }
 
 impl CollisionStore for CollisionView<'_> {
+    fn clear_collector(&mut self, collector: u32) {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow_mut().leaves.as_mut().expect("held").nodes.clear(),
+            None => CollisionStore::clear_collector(self.mem, collector),
+        }
+    }
+
+    fn collector_count(&self, collector: u32) -> u32 {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow().leaves.as_ref().expect("held").nodes.len() as u32,
+            None => CollisionStore::collector_count(&*self.mem, collector),
+        }
+    }
+
+    fn collector_push(&mut self, collector: u32, node: u32) {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow_mut().leaves.as_mut().expect("held").nodes.push(node),
+            None => CollisionStore::collector_push(self.mem, collector, node),
+        }
+    }
+
+    fn collector_leaf(&self, collector: u32, index: u32) -> u32 {
+        match self.leaf_list(collector) {
+            Some(cell) => cell.borrow().leaves.as_ref().expect("held").nodes[index as usize],
+            None => CollisionStore::collector_leaf(&*self.mem, collector, index),
+        }
+    }
+
     fn world_flags(&self) -> u32 {
         match self.defs {
             Some(defs) => defs.word(self.mem.u32(self.mem.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc),
