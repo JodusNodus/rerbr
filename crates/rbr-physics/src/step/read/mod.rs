@@ -83,6 +83,7 @@ impl State<'_> {
     pub fn wheel_view(&mut self) -> WheelView<'_> {
         let held = self.held;
         WheelView::new(&mut self.mem, held.map(|t| &t.car.wheels))
+            .with_damage_handler(held.and_then(|t| t.damage_handler.as_ref()))
     }
 
     /// The float of a solid at the address `at`.
@@ -153,7 +154,12 @@ impl State<'_> {
         let engine = engine_at(self.car);
         match self.held.filter(|t| t.car.engine.is(engine)) {
             Some(t) => held(
-                &t.car.engine.view(&mut self.mem).with_defs(Some(&t.defs)).with_damage(Some(&t.damage_options)),
+                &t.car
+                    .engine
+                    .view(&mut self.mem)
+                    .with_defs(Some(&t.defs))
+                    .with_damage(Some(&t.damage_options))
+                    .with_damage_handler(t.damage_handler.as_ref()),
                 engine,
             ),
             None => image(&self.mem, engine),

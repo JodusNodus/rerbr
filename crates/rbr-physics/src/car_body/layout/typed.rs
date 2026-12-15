@@ -541,7 +541,7 @@ impl Raw for CarView<'_> {
     /// its bytes).
     #[inline]
     fn u8(&self, at: u32) -> u8 {
-        match self.damage_word(at & !3) {
+        match self.damage_word(at & !3).or_else(|| self.damage_handler.and_then(|h| h.word(at & !3))) {
             Some(w) => w.to_le_bytes()[(at & 3) as usize],
             None => self.mem.u8(at),
         }
@@ -576,13 +576,16 @@ impl Raw for CarView<'_> {
 
     #[inline]
     fn set_u8(&mut self, at: u32, value: u8) {
-        match self.damage_word(at & !3) {
-            Some(w) => {
-                let mut bytes = w.to_le_bytes();
-                bytes[(at & 3) as usize] = value;
-                self.set_damage_word(at & !3, u32::from_le_bytes(bytes));
-            }
-            None => self.mem.set_u8(at, value),
+        if let Some(w) = self.damage_word(at & !3) {
+            let mut bytes = w.to_le_bytes();
+            bytes[(at & 3) as usize] = value;
+            self.set_damage_word(at & !3, u32::from_le_bytes(bytes));
+        } else if let Some(w) = self.damage_handler.and_then(|h| h.word(at & !3)) {
+            let mut bytes = w.to_le_bytes();
+            bytes[(at & 3) as usize] = value;
+            self.damage_handler.expect("checked above").set_word(at & !3, u32::from_le_bytes(bytes));
+        } else {
+            self.mem.set_u8(at, value);
         }
     }
 

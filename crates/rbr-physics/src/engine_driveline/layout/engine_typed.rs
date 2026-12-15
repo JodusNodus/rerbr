@@ -455,7 +455,7 @@ impl CarEngine {
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> EngineView<'a> {
-        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None }
+        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None, damage_handler: None }
     }
 
     /// Every owned byte range, named.
@@ -481,6 +481,8 @@ pub struct EngineView<'a> {
     blocks: Option<&'a DefBlocks>,
     /// The damage options' typed home, where given (the option block's words are its writers').
     damage: Option<&'a RefCell<DamageOptions>>,
+    /// The damage handler object, where given (its words outside the option blocks are its).
+    damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
 
 impl<'a> EngineView<'a> {
@@ -494,6 +496,11 @@ impl<'a> EngineView<'a> {
         EngineView { damage, ..self }
     }
 
+    /// The view with the damage handler held too (none: its words outside the option blocks on the image).
+    pub fn with_damage_handler(self, damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>) -> Self {
+        EngineView { damage_handler, ..self }
+    }
+
     /// The held engine's word at the aligned address `at`, where it holds it.
     #[inline(always)]
     fn engine_word(&self, at: u32) -> Option<u32> {
@@ -505,6 +512,9 @@ impl<'a> EngineView<'a> {
     #[inline(always)]
     fn held_word(&self, at: u32) -> Option<u32> {
         if let Some(word) = self.damage.and_then(|d| d.borrow().word(at)) {
+            return Some(word);
+        }
+        if let Some(word) = self.damage_handler.and_then(|h| h.word(at)) {
             return Some(word);
         }
         if let Some(word) = self.engine_word(at) {
@@ -521,6 +531,9 @@ impl<'a> EngineView<'a> {
     #[inline(always)]
     fn set_held_word(&mut self, at: u32, value: u32) -> bool {
         if self.damage.is_some_and(|d| d.borrow_mut().set_word(at, value)) {
+            return true;
+        }
+        if self.damage_handler.is_some_and(|h| h.set_word(at, value)) {
             return true;
         }
         let (image, typed) = self.held;
@@ -574,12 +587,20 @@ impl Raw for EngineView<'_> {
     #[inline(always)]
     fn set_u8(&mut self, at: u32, value: u8) {
         // The writable held words: the damage options' and the engine's (the definition is read only).
-        let held = self.damage.and_then(|d| d.borrow().word(at & !3)).or_else(|| self.engine_word(at & !3));
+        let held = self
+            .damage
+            .and_then(|d| d.borrow().word(at & !3))
+            .or_else(|| self.engine_word(at & !3))
+            .or_else(|| self.damage_handler.and_then(|h| h.word(at & !3)));
         match held {
             Some(w) => {
                 let mut bytes = w.to_le_bytes();
                 bytes[(at & 3) as usize] = value;
-                self.set_held_word(at & !3, u32::from_le_bytes(bytes));
+                if !self.set_held_word(at & !3, u32::from_le_bytes(bytes)) {
+                    self.damage_handler
+                        .expect("the handler held the word")
+                        .set_word(at & !3, u32::from_le_bytes(bytes));
+                }
             }
             None => self.mem.set_u8(at, value),
         }

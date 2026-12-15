@@ -41,7 +41,13 @@ fn scaled_pedal(wheel: u32, pedal: f32) -> f32 {
 /// Runs `run` on the held engine at `engine`. Panics if `engine` is not the car's.
 pub fn on_engine<T>(typed: &Typed, mem: &mut Mem, engine: u32, run: impl FnOnce(&mut EngineView) -> T) -> T {
     assert!(typed.car.engine.is(engine), "the engine at {engine:#x} is not the car's");
-    run(&mut typed.car.engine.view(mem).with_defs(Some(&typed.defs)).with_damage(Some(&typed.damage_options)))
+    run(&mut typed
+        .car
+        .engine
+        .view(mem)
+        .with_defs(Some(&typed.defs))
+        .with_damage(Some(&typed.damage_options))
+        .with_damage_handler(typed.damage_handler.as_ref()))
 }
 
 /// Runs `run` on the held drive at `drive`. Panics if `drive` is not the car's.
