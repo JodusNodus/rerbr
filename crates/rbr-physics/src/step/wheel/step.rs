@@ -694,7 +694,8 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {
-                let surface = layout::surface_classes_typed(Some(&typed.car.wheels), mem, scratch);
+                let surface =
+                    layout::surface_classes_typed(Some(&typed.car.wheels), Some(&typed.stage_blocks), mem, scratch);
                 m.with_tyre(scratch, surface, |model| {
                     tyres::step_typed(&typed, mem, scratch, &args, &thermal, model, scale)
                 })
