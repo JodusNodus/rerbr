@@ -33,8 +33,6 @@ mod stand_in;
 mod watch;
 
 use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
-/// The signal manager (`[0x893600]`).
-pub const SIGNALS: u32 = 0x893600;
 pub use compare::{
     frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words, word_name, Compare,
     Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
@@ -53,7 +51,7 @@ pub const CALL_RET: u32 = 0xfeed_2000;
 
 /// `CPhysics::StepForward`.
 pub const STEP_FORWARD: u32 = 0x5273a0;
-/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[SIGNALS] + EMIT_OFFSET`: the
+/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[0x893600] + EMIT_OFFSET`: the
 /// plugin's playback emits each step's recorded control with it before `StepForward(1)` (the retired `rust_step.py`'s `advance`).
 pub const EMIT: u32 = 0x48cd90;
 const EMIT_OFFSET: u32 = 0xc90;
@@ -148,6 +146,9 @@ pub struct Runner {
     captures: Watch,
     /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`crate::ngp::layout::address::Scope`].
     pub ngp_base: u32,
+    /// The singleton pointers captured at the end of boot ([`Runner::set_typed`] outside construction): the runs read
+    /// them through [`crate::exe_view::Scope`], and their image words are retired.
+    pub singletons: Cell<Option<crate::exe_view::Singletons>>,
     /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
     pub models: crate::step::models::Models,
     /// The typed state from boot on ([`Runner::hold_for_boot`], then [`Runner::set_typed`]), held across steps: a step
@@ -211,6 +212,7 @@ impl Runner {
             models: crate::step::models::Models::default(),
             captures: Watch::default(),
             ngp_base: 0,
+            singletons: Cell::new(None),
             held: RefCell::default(),
             stale: Cell::new(false),
             #[cfg(feature = "poison")]
@@ -235,8 +237,10 @@ impl Runner {
         {
             let mut retired = typed.retired();
             retired.extend(crate::exe_view::retired());
+            retired.extend(crate::exe_view::Singletons::retired());
             self.gate.retire(&retired);
         }
+        self.singletons.set(Some(crate::exe_view::Singletons::capture(&self.raw)));
         #[cfg(feature = "image-survey")]
         {
             self.raw.survey_begin();
@@ -260,7 +264,28 @@ impl Runner {
             // ranges): the owned ranges are poisoned while held.
             let mut owned = typed.owned();
             if exe {
+                // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
+                // home only, and a step's image access to them panics.
+                // (a word named by two retired entries, or inside an owned range, is poisoned once)
+                // (the owned ranges merged, sorted and disjoint, so the first ending after `range.start` is the only
+                // candidate; owned ranges can nest)
+                let mut held: Vec<_> = owned.iter().map(|(r, _)| r.clone()).collect();
+                held.sort_unstable_by_key(|r| r.start);
+                held.dedup_by(|b, a| {
+                    let overlaps = b.start < a.end;
+                    if overlaps {
+                        a.end = a.end.max(b.end);
+                    }
+                    overlaps
+                });
+                for (range, name) in typed.retired() {
+                    let k = held.partition_point(|h| h.end <= range.start);
+                    if !held.get(k).is_some_and(|h| h.start < range.end) {
+                        owned.push((range, name));
+                    }
+                }
                 owned.extend(crate::exe_view::retired());
+                owned.extend(crate::exe_view::Singletons::retired());
             }
             self.gate.hold(&owned);
             let mut poisoned = self.raw.clone();
@@ -559,6 +584,8 @@ impl Runner {
     pub fn enter(&self, addr: u32, mut regs: Regs) -> Return {
         let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
             .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
+        let _exe =
+            (self.run_depth.load(Ordering::Relaxed) == 0).then(|| crate::exe_view::Scope::new(self.singletons.get()));
         let _run = RunGuard::new(&self.run_depth);
         self.entered.set(self.entered.get() + 1);
         self.raw.u32s_into(regs.esp + 4, &mut regs.stack);

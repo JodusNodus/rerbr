@@ -120,7 +120,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
 5. Image retirement: the imageless boot (S1–S6, S7a, S8 done; S5b, the step's definition readers on the decoded
    definitions so the boot store's frozen copies go, in progress), then the rest of S7 from the
-   image survey of 2026-12-15 (drive2 and ap-awd-wet): S7b-1 the state words still on the image (done); S7b-2 the boot-constant reads (the car's collision mesh data, entity headers, frame
+   image survey of 2026-12-15 (drive2 and ap-awd-wet): S7b-1 the state words still on the image (done; after boot the
+   poison covers the owned and the retired ranges); S7b-2 the boot-constant reads (the car's collision mesh data, entity headers, frame
    and walk lists) captured as blocks; S7b-3 the scratch (stack, exe static scratch, heap staging) as values; then
    `Mem` leaves the runner, and the simplification pass (decision 2026-12-15).
 

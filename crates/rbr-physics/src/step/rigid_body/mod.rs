@@ -99,7 +99,6 @@ pub const VF54_HELPER: u32 = 0x52b6b0;
 
 /// The original callees the bindings call.
 pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
-const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
 const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)
 const SLOT_SAMPLE_HOOK: u32 = 0x8; // slot 2 of the hook at the body's +0x3cc (BigA's sample sink)

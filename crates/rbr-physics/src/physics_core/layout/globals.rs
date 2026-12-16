@@ -21,8 +21,8 @@ pub fn wall_manager() -> u32 {
     crate::exe_view::data(WALL_MANAGER_GLOBAL)
 }
 
-pub fn signal_manager(mem: &Mem) -> u32 {
-    mem.u32(SIGNAL_MANAGER)
+pub fn signal_manager<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    crate::exe_view::signal_manager(mem)
 }
 
 /// A registrar node linked into the signal manager by `E46_AppInit`: the node, the manager's list head (its tail is at
@@ -87,8 +87,8 @@ pub fn entity_list(state: u32, end_step: bool, takes_part: bool, wall: bool) -> 
 /// The cell grid global (`g_8eb794`) the detectors look their cells up on (`CCellGrid`).
 pub const CELL_GRID_GLOBAL: u32 = 0x008e_b794;
 
-pub fn cell_grid(mem: &Mem) -> u32 {
-    mem.u32(CELL_GRID_GLOBAL)
+pub fn cell_grid<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    crate::exe_view::cell_grid(mem)
 }
 
 pub fn set_cell_grid(mem: &mut Mem, grid: u32) {

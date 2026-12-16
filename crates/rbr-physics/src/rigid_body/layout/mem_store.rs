@@ -50,6 +50,11 @@ pub trait SolidWords: Raw {
     fn record_word(&self, _at: u32) -> Option<u32> {
         None
     }
+    /// The walk node at `at` where the held entity table holds it (the root identity node, a hinged or mounted frame).
+    #[inline]
+    fn node_at(&self, _at: u32) -> Option<crate::entities::walk::Node> {
+        None
+    }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.mem().u32(at)

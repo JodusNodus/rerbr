@@ -315,6 +315,7 @@ impl Typed {
             .with_time_keeper(self.time_keeper.as_ref())
             .with_link_targets(Some(&self.link_targets))
             .with_damage_handler(self.damage_handler.as_ref())
+            .with_drive(Some(&self.car.drive))
     }
 
     /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the boot

@@ -14,7 +14,7 @@ use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
 use crate::collision::store::{CollisionStore, EntryFrame, RayHit, SurfaceRecord};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
-use crate::physics_core::layout::{vtable_target, SIGNAL_MANAGER};
+use crate::physics_core::layout::vtable_target;
 
 const BODY_FLAGS: u32 = 0x60;
 
@@ -369,7 +369,7 @@ impl CollisionStore for Mem {
     }
 
     fn penetration_emitter(&self) -> u32 {
-        self.u32(SIGNAL_MANAGER) + PENETRATION_EMITTER
+        crate::exe_view::signal_manager(self) + PENETRATION_EMITTER
     }
 
     fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {

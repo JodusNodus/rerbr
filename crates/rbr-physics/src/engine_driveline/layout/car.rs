@@ -293,7 +293,10 @@ impl<E: DriveStepEnv> GearHost for Step1Calls<'_, E> {
 
     fn car_signal_word(&mut self, car: u32) -> u32 {
         self.env.ran_direct();
-        self.mem.u32(car + 0x30)
+        // The car's sort key (`+0x30`): the held car state's, never the retired image copy.
+        let own = &self.typed.car.own;
+        assert_eq!(car, own.at, "the drive's car is the held car");
+        own.read(own.at, crate::car_body::layout::slot::sort_key).expect("the held car state has its sort key")
     }
 
     fn emit_gear_change(&mut self, _payload: [u32; 4]) {
