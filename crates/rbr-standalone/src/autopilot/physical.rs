@@ -275,7 +275,8 @@ pub fn drive_physical(
     }
     if grip_min <= grip_max {
         eprintln!(
-            "physical: the tyres' tread ranged {tread_min:.0} to {tread_max:.0} C (skin {skin_max:.0} at most, carcass {carcass_max:.0} at most), the grip curve (not applied) {grip_min:.3} to {grip_max:.3}, mean {:.3}",
+            "physical: the tyres' tread ranged {tread_min:.0} to {tread_max:.0} C (skin {skin_max:.0} at most, carcass {carcass_max:.0} at most), the grip curve ({}) {grip_min:.3} to {grip_max:.3}, mean {:.3}",
+            if rerbr_tyre_model::tread::GRIP_FROM_TEMPERATURE { "applied" } else { "not applied" },
             grip_sum / grip_n as f64
         );
     }
