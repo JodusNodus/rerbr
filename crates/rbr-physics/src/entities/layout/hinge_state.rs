@@ -104,12 +104,10 @@ const DEF_UNLOCKED: u32 = 0x4EC;
 const DEF_DETACH_HOLD: u32 = 0x50C;
 
 // The owner car (`CCar`, at `car`).
-/// The car's angular velocity (+0x190; its tweak object at +0x180 is the gate the pivot tests the address of), its
-/// acceleration (+0x250, the z word at +0x258) and its angular acceleration (+0x260).
+/// The car's angular velocity (+0x190; its tweak object at +0x180 is the gate the pivot tests the address of) and its
+/// angular acceleration (+0x260), as the addresses the pivot's walks take; its acceleration is [`Solid`]'s.
 const CAR_ANGULAR_VELOCITY_TWEAK: u32 = 0x180;
 const CAR_ANGULAR_VELOCITY: u32 = 0x190;
-const CAR_ACCELERATION: u32 = 0x250;
-const CAR_ACCELERATION_Z: u32 = 0x258;
 const CAR_ANGULAR_ACCELERATION: u32 = 0x260;
 /// The car's state object is at car+0xa00 (`car_body::layout::state_address`); its vector the slip copies is at +0xc10
 /// and its speed word (named by use: the slip squares it) at +0xc00.
@@ -459,14 +457,17 @@ impl HingeStore for SolidView<'_> {
         let def = self.entities().definition(body);
         let d = self.hinge_def(body);
         let car = owner_car(self, body);
+        // The car's filtered linear acceleration (+0x250), its solid's words.
+        let owner = self.entities().owner(body).expect("the pivot runs for a body with an owner car");
+        let accel = self.entities().solid(owner).expect("the owner car is held").get(Solid::accel_linear_filt);
         // The gate tests the address, not the memory.
         let hinge_point_rf = (def.wrapping_add(DEF_HINGE_POINT_RF_TWEAK) != 0).then_some(d.hinge_point_rf);
         let axis = d.hinge_axis_rf;
         PivotInput {
             identity: super::frames::identity_root(),
             car,
-            car_acceleration_xy: [self.word(car + CAR_ACCELERATION), self.word(car + CAR_ACCELERATION + 4)],
-            car_acceleration_z: f(self, car + CAR_ACCELERATION_Z),
+            car_acceleration_xy: [accel[0].to_bits(), accel[1].to_bits()],
+            car_acceleration_z: accel[2],
             car_angular_acceleration: car + CAR_ANGULAR_ACCELERATION,
             car_angular_velocity: if car + CAR_ANGULAR_VELOCITY_TWEAK != 0 { car + CAR_ANGULAR_VELOCITY } else { 0 },
             hinge_point_rf,
