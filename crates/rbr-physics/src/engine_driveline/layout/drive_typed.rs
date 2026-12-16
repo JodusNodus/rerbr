@@ -707,8 +707,9 @@ pub struct DriveInputs {
 }
 
 impl DriveInputs {
-    /// Reads the drive of the car at `car` from the image.
-    pub fn read(mem: &Mem, car: u32) -> Self {
+    /// Reads the drive of the car at `car` from the image, the engine starting off in the game mode where
+    /// `engine_starts_off` (`construct::starts_off`).
+    pub fn read(mem: &Mem, car: u32, engine_starts_off: bool) -> Self {
         let drive = crate::car_body::layout::drive_at(car);
         let image = DriveImage::of(mem, drive);
         let def = mem.u32(drive + DRIVE_DEF_PTR);
@@ -716,7 +717,7 @@ impl DriveInputs {
             image,
             has_definition: def != 0,
             lane_scaled: mem.f32(def + 0x630),
-            engine_starts_off: super::construct::engine_starts_off(mem),
+            engine_starts_off,
             transfer: mem.f32(image.state - 0x98),
         }
     }

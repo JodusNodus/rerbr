@@ -392,14 +392,14 @@ pub struct CarInputs {
 }
 
 impl CarInputs {
-    /// Reads the car at `car`'s inputs from the boot image, its VCU setup at `vcu_setup` and its four tyre setups at
-    /// `tyre_setups`.
-    pub fn read(mem: &Mem, car: u32, vcu_setup: u32, tyre_setups: [u32; 4]) -> Self {
+    /// Reads the car at `car`'s inputs from the boot's build view, its VCU setup at `vcu_setup` and its four tyre
+    /// setups at `tyre_setups`; the game mode's engine start is `engine_starts_off`.
+    pub fn read(mem: &Mem, car: u32, vcu_setup: u32, tyre_setups: [u32; 4], engine_starts_off: bool) -> Self {
         CarInputs {
             car,
             struts: crate::spring_damper::layout::StrutsInputs::read(mem, car),
             vcu: crate::vcu::layout::VcuInputs::read(mem, car, vcu_setup),
-            drive: crate::engine_driveline::layout::DriveInputs::read(mem, car),
+            drive: crate::engine_driveline::layout::DriveInputs::read(mem, car, engine_starts_off),
             engine: crate::engine_driveline::layout::EngineImage::of(mem, crate::car_body::layout::engine_at(car)),
             engine_roll: crate::engine_driveline::layout::roll_table_at_start(),
             tyres: crate::tyre::layout::TyresInputs::read(mem, car, tyre_setups),

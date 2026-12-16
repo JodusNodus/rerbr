@@ -417,6 +417,8 @@ const STEP_SLOT: u32 = STACK_HI - 0x1000;
 /// The built image and where the step starts.
 pub struct Image {
     pub mem: Mem,
+    /// Whether the game mode starts the engine off (`engine_driveline::layout::starts_off`: a school lesson's).
+    pub engine_starts_off: bool,
     /// The definition store the boot heap's definitions, setups and options are in, until the boot's end freezes it.
     pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
     /// The boot's mapped pages (base, size), the build blocks' pages with them ([`regions`]).
@@ -945,6 +947,10 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     let regions = regions(&pages, &heap.built.borrow());
     Ok(Image {
+        engine_starts_off: rbr_physics::engine_driveline::layout::starts_off(
+            race.flow_mode,
+            race.lesson.map_or(0, |lesson| lesson.index()),
+        ),
         regions,
         mem,
         store,
@@ -985,7 +991,7 @@ pub fn adopt_setups(runner: &Runner, image: &Image) {
 /// state from its inputs after setup adoption ([`read_boot_inputs`]) and the definitions as adoption leaves them.
 pub fn hold_for_mrr(runner: &Runner, image: &Image) {
     let mem = runner.image();
-    let car = rbr_physics::store::typed::CarBoot::new(&read_boot_inputs(mem, image));
+    let car = rbr_physics::store::typed::CarBoot::new(&read_boot_inputs(&image.store.view(), image));
     // NGP's per-car words in the captured definitions are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::at_boot(
@@ -1009,11 +1015,12 @@ pub fn update_mrr(runner: &Runner, image: &Image) {
     runner.update_mrr(image.slot - 0x100, image.car);
 }
 
-/// What the car systems' constructors read from the image, once, after setup adoption and before NGP changes the
-/// definitions: the one place the car's boot state reads the image.
-pub fn read_boot_inputs(mem: &Mem, image: &Image) -> rbr_physics::store::typed::CarInputs {
+/// What the car systems' constructors read, once, after setup adoption and before NGP changes the definitions: the
+/// car's objects and definitions as `view` (the boot store's) holds them, and the game mode's engine start.
+pub fn read_boot_inputs(view: &Mem, image: &Image) -> rbr_physics::store::typed::CarInputs {
     let setups = load::setups(image.setup);
-    rbr_physics::store::typed::CarInputs::read(mem, image.car, setups.vcu, setups.wheels.map(|w| w.tyre))
+    let tyres = setups.wheels.map(|w| w.tyre);
+    rbr_physics::store::typed::CarInputs::read(view, image.car, setups.vcu, tyres, image.engine_starts_off)
 }
 
 /// NGP's per-car init (`car_init::init`) and stage init as the race starts, after `UpdateA720`, on the boot's typed
