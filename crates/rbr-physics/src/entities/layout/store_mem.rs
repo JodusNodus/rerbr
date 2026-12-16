@@ -4,7 +4,6 @@
 use super::entity_slots::EXCL_SET;
 use super::frames::identity_root;
 use crate::entities::frame::EntityFrame;
-use crate::entities::ground::Contact;
 use crate::entities::store::EntityStore;
 use crate::entities::transform::Transform;
 use crate::entities::walk::Node;
@@ -65,19 +64,6 @@ impl EntityStore for Mem {
 
     fn probe_host(&self) -> u32 {
         stage::layout::CollisionQuery::GroundProbe.system(self)
-    }
-
-    fn store_probe_contact(&mut self, d: u32, contact: &Contact) {
-        for (i, v) in contact.second.into_iter().enumerate() {
-            self.set_f32(d + 0x10 + 4 * i as u32, v);
-        }
-        for (i, v) in contact.point.into_iter().enumerate() {
-            self.set_f32(d + 0x20 + 4 * i as u32, v);
-        }
-        self.set_u32(d + 0x2C, 0);
-        self.set_u32(d + 0x30, 0);
-        self.set_f32(d + 0x34, contact.depth);
-        self.set_u32(d + 0x38, contact.owner);
     }
 
     fn grid_count(&self, grid: u32) -> u32 {

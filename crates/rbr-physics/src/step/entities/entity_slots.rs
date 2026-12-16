@@ -186,7 +186,7 @@ pub(crate) fn ground_box_test_at(
     ground: u32,
     entry: u32,
     ends: [ContactEnd; 2],
-    record: u32,
+    record: &mut crate::collision::layout::ContactRecord,
 ) -> u32 {
     let mut calls =
         ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(host.call_esp(entry)), hit: [0.0; 13] };
@@ -235,10 +235,11 @@ impl ground::ProbeCalls<ContactEnd> for ProbeCallsAt<'_> {
         Some(self.hit)
     }
 
-    fn copy_hit(&mut self, to: u32) {
+    fn copy_hit(&mut self) -> crate::math::vec::Vec4 {
         // `E01Vec4::CopyFrom`, a leaf binding: the copy here, counted as its run.
+        self.host.ran_direct();
         let [x, y, z, w] = [self.hit[0], self.hit[1], self.hit[2], self.hit[3]];
-        crate::step::collision::copy_vec4_value(self.host, &mut self.mem, to, crate::math::vec::Vec4 { x, y, z, w });
+        crate::math::vec::Vec4 { x, y, z, w }
     }
 }
 

@@ -8,7 +8,6 @@ use super::solver::{
 };
 use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WALL_MESH};
 use super::{take_grid_flags, Body};
-use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::{CollisionStore, EntryFrame, SurfaceRecord};
 use crate::math::vec::Vec4;
@@ -296,18 +295,6 @@ impl CollisionStore for Mem {
 
     fn penetration_emitter(&self) -> u32 {
         crate::exe_view::signal_manager(self) + PENETRATION_EMITTER
-    }
-
-    fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {
-        for (k, v) in hit.point.into_iter().enumerate() {
-            self.set_f32(out + 4 * k as u32, v);
-        }
-        self.set_f32(out + 0x10, hit.normal[0]);
-        self.set_f32(out + 0x14, hit.normal[1]);
-        self.set_f32(out + 0x18, 0.0);
-        self.set_f32(out + 0x1c, hit.offset);
-        self.set_f32(out + 0x34, hit.t);
-        self.set_u32(out + 0x38, wall);
     }
 
     fn body_bounds(&self, body: u32) -> (Vec4, Vec4) {

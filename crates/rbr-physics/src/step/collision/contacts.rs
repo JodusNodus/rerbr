@@ -9,10 +9,13 @@ use crate::collision::layout::{self};
 use crate::collision::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
-use crate::physics_core::layout::ZERO_VEC4;
 
 use super::edge::edge_edge_at;
-use super::solver::{alloc_event_at, init_full_at, make_event_at};
+use super::solver::{alloc_event_at, init_full_values, make_event_at};
+use crate::collision::layout::ContactRecord;
+
+/// The placement a value output's carry keys on (`matrices::carried`'s `out_at`): no solid's pose lies at it.
+const VALUE_OUT: u32 = 0;
 use crate::collision::layout::event_pool::MakeEventArgs;
 use crate::step::Host;
 
@@ -47,8 +50,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         crate::step::entities::dispatch::frame_of(self.host, self.mem, self.this)
     }
 
-    fn sub_block_init(&mut self, block: u32) {
-        crate::step::car_body::init_sub_block(self.host, &mut self.mem.clone(), block);
+    fn sub_block_init(&mut self) {
+        self.host.ran_direct();
     }
 
     fn grid_count(&mut self) -> u32 {
@@ -56,23 +59,21 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         u32::from(super::grid_byte_at(self.host, self.mem, grid, 0x68d))
     }
 
-    fn grid_hit(&mut self, twin: ContactEnd, desc: ContactEnd, payload: u32) -> bool {
+    fn grid_hit(&mut self, twin: ContactEnd, desc: ContactEnd, record: &mut ContactRecord) -> bool {
         crate::step::entities::dispatch::ends_test(
             self.host,
             &mut self.mem.clone(),
             self.other,
             0,
             [twin, desc],
-            payload,
+            record,
             1,
         ) != 0
     }
 
-    fn compose(&mut self, out: u32, payload: u32, worker: u32) {
+    fn compose(&mut self, out: u32, point: Vec4, worker: u32) -> Vec4 {
         let identity = crate::entities::layout::identity_root();
-        let row = crate::step::entities::load_row(self.host, &mut self.mem.clone(), payload);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem.clone(), identity, row, worker, out);
-        crate::step::entities::store_row(self.host, &mut self.mem.clone(), out, done);
+        crate::step::entities::compose_a(self.host, &mut self.mem.clone(), identity, point, worker, out)
     }
 
     fn alloc_event(&mut self) -> u32 {
@@ -81,12 +82,13 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
         alloc_event_at(self.host, mem, layout::EVENT_SIZE)
     }
 
-    fn init_full(&mut self, event: u32, aux: u32, payload: u32) -> u32 {
+    fn init_full(&mut self, event: u32, aux: Vec4, record: &ContactRecord) -> u32 {
         let mem = &mut self.mem.clone();
-        let args = [0, self.this, aux, ZERO_VEC4, payload, 0];
         self.host.ran_direct();
         let esp = self.host.call_esp(0);
-        init_full_at(self.host, mem, esp, event, args)
+        // The second point is the zero vector (`ZERO_VEC4`: cleared at init, never written).
+        let points = [aux, Vec4::default()];
+        init_full_values(self.host, mem, esp, event, [0, self.this, 0], &record.words(), points)
     }
 
     fn vertex_sample(&mut self, index: u32, event: u32) {
@@ -287,10 +289,9 @@ struct E8CallsAt<'a> {
 const VF_E8_CALL_SP: u32 = 0x2c;
 
 impl GridHitCalls<ContactEnd> for E8CallsAt<'_> {
-    fn box_edge_hit(&mut self, a: ContactEnd, b: ContactEnd, record: u32) -> u32 {
-        let rest = layout::grid_hit_rest(record);
+    fn box_edge_hit(&mut self, a: ContactEnd, b: ContactEnd, record: &mut ContactRecord) -> u32 {
         let sp = self.sp - VF_E8_CALL_SP;
-        crate::step::entities::dispatch::edge_test(self.host, &mut *self.mem, self.this, sp, [a, b], rest)
+        crate::step::entities::dispatch::edge_test(self.host, &mut *self.mem, self.this, sp, [a, b], record)
     }
 
     fn take_grid_flags(&mut self) -> (u32, u32) {
@@ -298,8 +299,8 @@ impl GridHitCalls<ContactEnd> for E8CallsAt<'_> {
         super::on_collision(self.host, self.mem, |s| s.take_body_grid_flags(this))
     }
 
-    fn store_hit(&mut self, record: u32, flags: (u32, u32)) {
-        layout::store_grid_hit(self.mem, record, flags, self.this);
+    fn this(&self) -> u32 {
+        self.this
     }
 }
 
@@ -328,37 +329,21 @@ impl BoxEdgeHitCalls<ContactEnd> for F4CallsAt<'_> {
         crate::step::entities::compose_a(self.host, self.mem, end.node, end.point, t, out)
     }
 
-    fn edge_edge(
-        &mut self,
-        from: crate::math::vec::Vec4,
-        to: crate::math::vec::Vec4,
-        hit: u32,
-        t: u32,
-        normal: u32,
-        material: u32,
-    ) -> bool {
+    fn edge_edge(&mut self, from: Vec4, to: Vec4) -> Option<EdgeEdgeHit> {
         let grid = super::body_grid_of(self.host, self.mem, self.this);
         self.host.ran_direct();
-        let found = edge_edge_at(self.host, self.mem, grid, from, to.xyz());
-        super::edge::store_edge_hit(self.mem, found, [hit, t, normal, material]) != 0
+        edge_edge_at(self.host, self.mem, grid, from, to.xyz())
     }
 
-    fn store_hit(&mut self, f: u32, g: u32, h: u32) {
-        layout::store_box_edge_hit(self.mem, f, g, h);
-    }
-
-    fn compose(&mut self, transform: u32, point: u32, out: u32) {
+    // The record is a value: no pose lies in its placement (`VALUE_OUT`).
+    fn compose(&mut self, transform: u32, point: Vec4) -> Vec4 {
         let identity = crate::entities::layout::identity_root();
-        let row = crate::step::entities::load_row(self.host, self.mem, point);
-        let done = crate::step::entities::compose_a(self.host, self.mem, transform, row, identity, out);
-        crate::step::entities::store_row(self.host, self.mem, out, done);
+        crate::step::entities::compose_a(self.host, self.mem, transform, point, identity, VALUE_OUT)
     }
 
-    fn compose_normal(&mut self, transform: u32, point: u32, out: u32) {
+    fn compose_normal(&mut self, transform: u32, point: Vec4) -> Vec4 {
         let identity = crate::entities::layout::identity_root();
-        let row = crate::step::entities::load_row(self.host, self.mem, point);
-        let done = crate::step::entities::compose_b(self.host, self.mem, transform, row, identity, out);
-        crate::step::entities::store_row(self.host, self.mem, out, done);
+        crate::step::entities::compose_b(self.host, self.mem, transform, point, identity, VALUE_OUT)
     }
 }
 
@@ -371,26 +356,26 @@ pub(crate) fn body_box_test_at(
     this: u32,
     entry: u32,
     [a, b]: [ContactEnd; 2],
-    record: u32,
+    record: &mut ContactRecord,
     last: u32,
 ) -> u32 {
     let mut calls = E8CallsAt { mem, host, this, sp: entry };
     body_slots::grid_hit(&mut calls, a, b, record, last)
 }
 
-/// `CBody::VfF4` on the body `this` with its two ends and six words, as the binding runs it: the hit flag. The
-/// transforms go to the kind dispatch.
+/// `CBody::VfF4` on the body `this` with its two ends and the record (its six other words), as the binding runs it:
+/// the hit flag. The transforms go to the kind dispatch.
 pub(crate) fn body_edge_test_at(
     host: &dyn Host,
     mem: &mut Mem,
     this: u32,
     entry: u32,
     ends: [ContactEnd; 2],
-    rest: [u32; 6],
+    record: &mut ContactRecord,
 ) -> u32 {
-    let frame = layout::box_edge_hit_frame(entry, ends, rest);
+    let frame = layout::box_edge_hit_frame(entry, ends);
     let mut calls = F4CallsAt { mem, host, this };
-    body_slots::box_edge_hit(&mut calls, &frame)
+    body_slots::box_edge_hit(&mut calls, &frame, record)
 }
 
 /// `CBody::VfD8` on the body `this` with `(a, b, other, _, list)`, as the binding runs it. The virtuals go to the

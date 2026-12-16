@@ -336,7 +336,7 @@ pub fn ends_test(
     this: u32,
     sp: u32,
     ends: [ContactEnd; 2],
-    record: u32,
+    record: &mut crate::collision::layout::ContactRecord,
     last: u32,
 ) -> u32 {
     host.ran_direct();
@@ -349,13 +349,20 @@ pub fn ends_test(
     }
 }
 
-/// Slot 0xf4, the edge test on the body's grid (`CBody::VfF4`) with the two ends and six words. Only bodies hold it;
-/// the world's entities hold functions the step has no port of.
-pub fn edge_test(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, ends: [ContactEnd; 2], rest: [u32; 6]) -> u32 {
+/// Slot 0xf4, the edge test on the body's grid (`CBody::VfF4`) with the two ends and the contact record (its six
+/// other words). Only bodies hold it; the world's entities hold functions the step has no port of.
+pub fn edge_test(
+    host: &dyn Host,
+    mem: &mut Mem,
+    this: u32,
+    sp: u32,
+    ends: [ContactEnd; 2],
+    record: &mut crate::collision::layout::ContactRecord,
+) -> u32 {
     host.ran_direct();
     let entry = host.call_esp(sp);
     match kind_at(host, mem, this) {
-        Kind::Body(_) => crate::step::collision::body_edge_test_at(host, mem, this, entry, ends, rest),
+        Kind::Body(_) => crate::step::collision::body_edge_test_at(host, mem, this, entry, ends, record),
         kind => panic!("slot 0xf4 (edge test) on {kind:?} at {this:#x}"),
     }
 }

@@ -244,13 +244,6 @@ impl car::body::BodyCalls for BodyCalls<'_> {
     }
 }
 
-/// `NTweak::CE36SubBlock::Init` (0x4f3e80) on `block`: its port, without the call (as [`crate::step::trivial`]: no reader
-/// reads the call's words).
-pub(crate) fn init_sub_block(host: &dyn Host, mem: &mut Mem, block: u32) {
-    host.ran_direct();
-    car::light::sub_block_init(mem, block);
-}
-
 /// `CCar::BodyToWorldPair` (0x4e69c0) on `car` with `(a, b)`: `MB560(a, car's slot 12, b)` on the body's slot 12.
 pub(crate) fn body_to_world_pair_at(host: &dyn Host, mem: &Mem, car: u32, a: u32, b: u32) {
     let body = mem.body(car);

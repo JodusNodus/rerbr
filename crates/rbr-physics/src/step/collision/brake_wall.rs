@@ -101,13 +101,13 @@ impl WallEndsHost<ContactEnd> for ValueEnds<'_> {
     }
 }
 
-/// `CBrakeWall::VfE8` on the wall with the contact query's two ends as values and the record at `out`.
+/// `CBrakeWall::VfE8` on the wall with the contact query's two ends as values and the record.
 pub(crate) fn wall_ends_test_at(
     host: &dyn Host,
     mem: &mut Mem,
     wall: u32,
     ends: [ContactEnd; 2],
-    out: u32,
+    out: &mut crate::collision::layout::ContactRecord,
     flag: u32,
 ) -> u32 {
     let mut calls = ValueEnds { host, mem: mem.clone(), esp: host.call_esp(0) };

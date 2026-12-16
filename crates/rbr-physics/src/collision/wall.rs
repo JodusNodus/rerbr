@@ -4,6 +4,7 @@
 use super::brake_wall::{self, segment_hit, SegmentHit};
 use super::grid_copy::ContactEnd;
 use super::layout::wall_tree::{RaycastCalls, WallEndsHost, WallQueryHost};
+use super::layout::ContactRecord;
 use super::store::CollisionStore;
 
 /// The query shape: a point, or a box (its centre and half extents).
@@ -141,23 +142,23 @@ pub fn wall_raycast<S: CollisionStore>(
     0
 }
 
-/// With `out` and `flag` both set, [`wall_crossing`]: on a hit `out` gets the point, the normal (`z` = 0), the
-/// offset, `t` and the wall. Returns 1 on a hit, else 0.
+/// With `flag` set (the record, the caller's frame, is never null), [`wall_crossing`]: on a hit the record gets the
+/// point, the normal (`z` = 0), the offset, `t` and the wall. Returns 1 on a hit, else 0.
 pub fn wall_segment_hit<S: CollisionStore, E: Copy>(
     host: &mut impl WallEndsHost<E>,
     store: &mut S,
     this: u32,
     ends: [E; 2],
-    out: u32,
+    out: &mut ContactRecord,
     flag: u32,
 ) -> u32 {
-    if out == 0 || flag == 0 {
+    if flag == 0 {
         return 0;
     }
     let Some(hit) = wall_crossing(host, store, this, ends) else {
         return 0;
     };
-    store.store_wall_crossing(out, this, &hit);
+    out.set_wall_crossing(&hit, this);
     1
 }
 
