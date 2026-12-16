@@ -143,6 +143,13 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-16 (user): the simplification pass stops after the runner's host-call deletion (`simplify/runner`). The
+  first slices showed little to delete (solids +138/-133: the original's frame addresses and the stack-keyed caches
+  hold the address views in place), and the NGP port freezes as a reference at the physical car's milestone. The
+  effort goes to the physical car's bar and a clean world interface (the stage, ground and objects behind
+  `WorldQuery`, the part of `rbr-physics` that outlives the freeze). Not done: the car and core views, `SolidView`,
+  the bulk `Mem` signatures, the poison deletion (it goes with the freeze). Revises the 2026-12-15 entry below.
+
 - 2026-12-11 (user): a ReRBR physics version's major and minor decide what the player keeps: records, personal bests,
   circuit laps, times and best ghosts are kept per line (`PhysicsId::line`, `experimental@0.3.0` for every 0.3
   release, so the folders from before keep their names); a patch keeps them, a minor or major raise starts them
