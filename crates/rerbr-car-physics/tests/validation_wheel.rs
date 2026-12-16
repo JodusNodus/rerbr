@@ -176,3 +176,21 @@ fn w3_step_up_settles_30mm_higher_at_the_same_loads() {
         assert!((f64::from(w.load) / l0[i] - 1.0).abs() < 0.01, "wheel {i}: {} against {}", w.load, l0[i]);
     }
 }
+
+/// Cost of the step (release only, `--ignored --nocapture`): microseconds a step of the Golf driving on the plane.
+#[test]
+#[ignore = "a timing, run on demand"]
+fn step_cost() {
+    let mut car = golf();
+    car.place(placed_pose(&car));
+    let control = CarControl { throttle: 1.0, ..Default::default() };
+    for _ in 0..500 {
+        car.step(DT, &control, &mut FlatPlane);
+    }
+    let n = 20000;
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        car.step(DT, &control, &mut FlatPlane);
+    }
+    eprintln!("STEP COST {:.1} us", t.elapsed().as_secs_f64() * 1e6 / f64::from(n));
+}
