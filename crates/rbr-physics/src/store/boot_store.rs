@@ -9,6 +9,10 @@
 //! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): any later
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
 //! are not copied into the pages: their ranges are retired from the image, and a step reads the captures alone.
+//!
+//! It also holds the stage's blocks, built as values by the stage load ([`BootStore::hold`], `crate::stage::blocks`):
+//! read only (a write panics), at their boot heap addresses and in the collision-grid bank, which the route covers
+//! too (it starts at the bank). They are the stage blocks the step reads ([`BootStore::held`]), not copies.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};

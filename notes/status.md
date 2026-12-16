@@ -130,7 +130,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
      definition walk into its own records (no `Mem`), decoded once; C5 the car spec as the input (retail slots
      imported to specs, proven on 8 slots × 3 surfaces); C6 the car's constructors, `frame_boot` and car grids as
      values (`CarInputs::read` goes); C7 `UpdateMrr`'s last image words; C8 the damage handler from the carried
-     damage; T1 the stage's blocks built directly; T2 props, fence, ground and cells as seeds; R1 globals, Core,
+     damage; T1 the stage's blocks built directly (done: built as values and held by the boot store, the car grids'
+     arrays still captured until C6); T2 props, fence, ground and cells as seeds; R1 globals, Core,
      pools; R2 the boot's `Mem` deleted. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
      allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
      raw stage and grid blocks keep the original's layout until then.
