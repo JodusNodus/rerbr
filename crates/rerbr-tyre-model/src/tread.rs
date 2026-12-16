@@ -5,18 +5,19 @@
 //! NGP's numbers is used here: the capacities from the rubber's published properties and the size, the road
 //! coupling from West & Limebeer's, the working window from the maker's table. Grades are in `data/tyres/SOURCES.md`.
 //!
-//! Flows, W: into the skin the tyre's share of the friction power; from it conduction into the tread, convection to
-//! the air and conduction to the road over the patch's non-sliding share; into the tread and the carcass the rolling
-//! resistance's power by their capacities; from the tread conduction into the carcass; from the carcass convection to
-//! the air over the sidewalls. Explicit steps; the skin's time constant, the shortest, is under a second.
+//! Flows, W: into the tread the share of the tread blocks' deformation cycle the rubber keeps ([`deformation_heat`]);
+//! into the skin the tyre's share of the rest of the slip power, the surface's friction; from the skin conduction into
+//! the tread, convection to the air and conduction to the road over the patch's non-sliding share; into the tread and
+//! the carcass the rolling resistance's power by their capacities; from the tread conduction into the carcass; from the
+//! carcass convection to the air over the sidewalls. Explicit steps; the skin's time constant, the shortest, is under
+//! a second.
 
 use crate::thermal::{convection, Temperatures, RUBBER_CONDUCTIVITY, TYRE_SHARE};
 use serde::Deserialize;
 
-/// Whether the brush's grip follows the tread's temperature. Off until the heating is validated against published
-/// tread temperatures (`notes/tyre-catalogue.md`, "Tyre temperature": the tread runs 30-50 °C on RSF 504 against the
-/// maker's 50-90 °C, the hysteresis, brake and gas heat sources are missing): the temperatures are tracked and
-/// reported, the grip factor the brush uses is 1.
+/// Whether the brush's grip follows the tread's temperature. Off (user decision 2026-12-16) until the heating is
+/// validated against published tread temperatures and the grip is chosen to be on (`notes/tyre-catalogue.md`, "Tyre
+/// temperature"): the temperatures are tracked and reported, the grip factor the brush uses is 1.
 pub const GRIP_FROM_TEMPERATURE: bool = false;
 
 /// The air's temperature, K: the contract carries none (a guess, as the brakes' 20 °C: a mild stage day).
@@ -59,14 +60,46 @@ const TREAD_CARCASS_CONDUCTION: f64 = 218.1;
 /// the wheel). No published split (Stefanelli et al., Vehicles 6 (2024) 77, model the disc-to-wheel conduction with a
 /// fitted coefficient). Set to match Pirelli's measured pressure rise on a tarmac stage (`pirelli-ra-asphalt-pdf`: the
 /// medium RA7 from 1.6 bar cold to 2.0-2.3 hot, a mean gas temperature of 66-97 °C, 81 in the middle, from a cold start at
-/// the air's): 1 gives carcass 82-84 °C and tread 71-72 °C after 9-12 minute tarmac stages, the middle of RA7's 50-90 °C
-/// window; 0.5 gives 60 and 55, 0 gives 38 and 40 (`notes/tyre-catalogue.md`).
-const RIM_SHARE: f64 = 1.0;
+/// the air's) under a driver at a person's intensity (the autopilot's plan at 10 and 8 m/s², |a| p95 1.04 g against
+/// 1.03 g on a recorded drive): on RSF 179 0.25 gives the carcass 68 °C at most, 0.4 79, 0.5 87 (`notes/tyre-catalogue.md`
+/// "Tread deformation"). A view factor's size: the rim barrel sees part of the disc, the upright, calliper and air the rest.
+const RIM_SHARE: f64 = 0.4;
 /// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
 /// air's convection (spray and the water film). No published coefficient: set to match Ejsmont et al.'s measurement of
 /// tyres 6-7 K cooler on a wet road (J. Civ. Eng. Archit. 9 (2015) 1302): this tyre rolling at 80 km/h runs 6.7 K
 /// cooler (the test).
 const WET_COOLING: f64 = 0.8;
+/// The tread rubber's loss tangent, tan δ, at its working temperature: tread compounds are specified by it at 60 °C, the
+/// rolling-resistance indicator; 0.06-0.15 for low-rolling-resistance passenger treads, 0.23-0.29 "moderate" (US
+/// 12,371,552 B2, 2025; US 5,239,009; US 8,071,668: 0.063-0.102); a grip compound sits at the moderate band or above, 0.25
+/// its middle (G inside a D band).
+const TREAD_TAN_DELTA: f64 = 0.25;
+
+/// The share of a tread block's elastic energy the rubber keeps as heat over one load and release (the rest is given
+/// back and, the block released at the patch's end, lost to sliding at the surface): one minus the rebound resilience,
+/// `R = exp(-π tan δ)` (a lightly damped body's energy over a half cycle; the rebound test is the tread's other
+/// rolling-resistance indicator): 0.54 at [`TREAD_TAN_DELTA`].
+pub fn deformation_loss() -> f64 {
+    1.0 - (-std::f64::consts::PI * TREAD_TAN_DELTA).exp()
+}
+
+/// The heat the tread keeps of the patch's slip power `slip` (W): [`deformation_loss`] of the tread blocks' elastic
+/// cycle, `deformation` (W, [`elastic_power`]), never more than the slip power itself (energy: every watt the patch
+/// takes is the slip power, the blocks' cycle a part of it; the rest is the surface's friction).
+pub fn deformation_heat(deformation: f64, slip: f64) -> f64 {
+    deformation_loss() * deformation.min(slip).max(0.0)
+}
+
+/// The tread blocks' elastic cycle, W: the energy the forces `fx`, `fy` (N) store in the blocks at the slip
+/// stiffnesses `cx`, `cy` (N per unit slip) passed through the patch at the rolling speed `vr` (m/s), `vr (Fx²/Cx +
+/// Fy²/Cy)`. In the brush's linear range it is the whole slip power (the brush's adhering bristles store `F²/C` per
+/// unit length rolled and give it up at the patch's end: Pacejka, Tire and Vehicle Dynamics, ch. 3); at the limit the
+/// blocks still go through a cycle of about 0.56 of it (parabolic pressure: peak shear μp at 3/4 of the mean),
+/// while the slip power grows with the sliding.
+pub fn elastic_power(fx: f64, fy: f64, cx: f64, cy: f64, vr: f64) -> f64 {
+    let part = |f: f64, c: f64| if c > 0.0 { f * f / c } else { 0.0 };
+    vr.abs() * (part(fx, cx) + part(fy, cy))
+}
 
 /// A type's thermal data (`data/tyres/*.json`): the compound's working window and how grip falls outside it.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -145,7 +178,9 @@ impl Params {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Budget {
     pub seconds: f64,
-    /// In: the tyre's share of the patch's friction power, and the rolling resistance's.
+    /// In: the tread blocks' kept deformation heat ([`deformation_heat`]), the tyre's share of the surface's
+    /// friction, and the rolling resistance's.
+    pub deformation: f64,
     pub friction: f64,
     pub slip_long: f64,
     pub slip_lat: f64,
@@ -169,9 +204,11 @@ pub struct Tread {
 #[derive(Clone, Copy, Debug)]
 pub struct Input {
     pub dt: f64,
-    /// The patch's friction power, longitudinal and lateral, and the rolling resistance's, W.
+    /// The patch's slip power, longitudinal and lateral, the tread blocks' elastic cycle ([`elastic_power`]) and the
+    /// rolling resistance's power, W.
     pub slip_long: f64,
     pub slip_lat: f64,
+    pub deformation: f64,
     pub rolling_power: f64,
     /// The brake disc's radiation onto the rim, W.
     pub rim_power: f64,
@@ -229,14 +266,17 @@ impl Tread {
         let sidewalls = h * p.sidewall_area * (c - AMBIENT);
         let tread_share = p.tread_capacity / (p.tread_capacity + p.carcass_capacity);
         let rim = RIM_SHARE * x.rim_power;
-        let surface =
-            s + (TYRE_SHARE * (x.slip_long + x.slip_lat) - into_tread - to_air - to_road) * x.dt / p.skin_capacity;
-        let bulk = b + (x.rolling_power * tread_share + into_tread - to_carcass) * x.dt / p.tread_capacity;
+        let slip = x.slip_long + x.slip_lat;
+        let kept = deformation_heat(x.deformation, slip);
+        let friction = TYRE_SHARE * (slip - kept);
+        let surface = s + (friction - into_tread - to_air - to_road) * x.dt / p.skin_capacity;
+        let bulk = b + (kept + x.rolling_power * tread_share + into_tread - to_carcass) * x.dt / p.tread_capacity;
         let carcass =
             c + (x.rolling_power * (1.0 - tread_share) + rim + to_carcass - sidewalls) * x.dt / p.carcass_capacity;
         let b = Budget {
             seconds: self.budget.seconds + x.dt,
-            friction: self.budget.friction + TYRE_SHARE * (x.slip_long + x.slip_lat) * x.dt,
+            deformation: self.budget.deformation + kept * x.dt,
+            friction: self.budget.friction + friction * x.dt,
             slip_long: self.budget.slip_long + x.slip_long * x.dt,
             slip_lat: self.budget.slip_lat + x.slip_lat * x.dt,
             rolling: self.budget.rolling + x.rolling_power * x.dt,
@@ -271,6 +311,7 @@ mod tests {
             dt: 1.0 / 144.0,
             slip_long: 0.0,
             slip_lat: power,
+            deformation: 0.0,
             rolling_power: 0.0,
             rim_power: 0.0,
             contact_area: 0.028,
@@ -316,7 +357,7 @@ mod tests {
     fn the_energy_balances() {
         // Over a step the stored heat equals what came in less what left to the air and the road.
         let p = params();
-        let x = Input { rolling_power: 900.0, rim_power: 400.0, ..input(9000.0, 20.0) };
+        let x = Input { rolling_power: 900.0, rim_power: 400.0, deformation: 4000.0, ..input(9000.0, 20.0) };
         let t =
             Tread { temps: Temperatures { surface: 340.0, bulk: 330.0 }, carcass: 320.0, budget: Budget::default() };
         let n = t.step(&p, &x);
@@ -327,7 +368,9 @@ mod tests {
         let out = h * (p.tread_area - x.contact_area) * (t.temps.surface - AMBIENT)
             + ROAD_CONDUCTION * ROAD_SHARE * x.contact_area * (t.temps.surface - AMBIENT - ROAD_OVER_AIR)
             + h * p.sidewall_area * (t.carcass - AMBIENT);
-        let net = (TYRE_SHARE * (x.slip_long + x.slip_lat) + x.rolling_power + RIM_SHARE * x.rim_power - out) * x.dt;
+        let slip = x.slip_long + x.slip_lat;
+        let kept = deformation_heat(x.deformation, slip);
+        let net = (kept + TYRE_SHARE * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power - out) * x.dt;
         assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
     }
 
@@ -340,6 +383,31 @@ mod tests {
         assert!(slide.temps.bulk - start.temps.bulk < 3.0, "{slide:?}");
         let long = run(start, &p, &input(6_000.0, 20.0), 60.0);
         assert!(long.temps.bulk - start.temps.bulk > 1.0, "{long:?}");
+    }
+
+    #[test]
+    fn the_tread_keeps_its_share_of_the_blocks_cycle_and_never_more_than_the_slip_power() {
+        assert!((deformation_loss() - 0.544).abs() < 0.001, "{}", deformation_loss());
+        // The brush's linear range: the cycle is the whole slip power (F = C s, power F s V = V F²/C).
+        let (c, s, v) = (90_000.0, 0.02, 25.0);
+        let f = c * s;
+        let cycle = elastic_power(0.0, f, c, c, v);
+        assert!((cycle - f * s * v).abs() < 1e-9 * cycle, "{cycle}");
+        assert!((deformation_heat(cycle, f * s * v) - deformation_loss() * cycle).abs() < 1e-9);
+        // A slide whose slip power is below the blocks' cycle (an estimate there) keeps at most its share of it.
+        assert!((deformation_heat(5000.0, 2000.0) - deformation_loss() * 2000.0).abs() < 1e-9);
+        assert_eq!(deformation_heat(5000.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn the_same_slip_power_heats_the_tread_more_through_the_blocks_than_through_the_skin() {
+        // 2 kW of slip power at 25 m/s for a minute: as surface friction only, and as the blocks' cycle (linear range).
+        let p = params();
+        let surface = Input { slip_lat: 2000.0, ..input(0.0, 25.0) };
+        let blocks = Input { deformation: 2000.0, ..surface };
+        let (a, b) = (run(Tread::start(), &p, &surface, 60.0), run(Tread::start(), &p, &blocks, 60.0));
+        assert!(b.temps.bulk - a.temps.bulk > 1.5, "{a:?} {b:?}");
+        assert!(b.temps.surface < a.temps.surface, "{a:?} {b:?}");
     }
 
     #[test]
