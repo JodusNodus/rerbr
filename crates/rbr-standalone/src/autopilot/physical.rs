@@ -250,6 +250,27 @@ pub fn drive_physical(
         "physical: the brake discs ranged {coolest_disc:.0} to {peak_disc:.0} C, the pad's lowest friction share {:.2}",
         rerbr_car_physics::brakes::pad_mu_scale(coolest_disc).min(rerbr_car_physics::brakes::pad_mu_scale(peak_disc))
     );
+    let reports: Vec<_> = car.car.tread_reports().into_iter().flatten().collect();
+    if let Some(first) = reports.first() {
+        // The heat budget: the average over the four tyres and the run, W per path (in: the tyre's share of the
+        // friction power and the rolling resistance; out: the tread's air, the road, the sidewalls).
+        let per = |f: fn(&rerbr_tyre_model::tread::Budget) -> f64| {
+            reports.iter().map(|r| f(&r.budget)).sum::<f64>() / reports.len() as f64 / first.budget.seconds.max(1e-9)
+        };
+        eprintln!(
+            "physical: tyre heat budget per tyre, W over {:.0} s: in friction {:.0} (of {:.0} slip power: {:.0} longitudinal, {:.0} lateral) + rolling {:.0} + brake-disc radiation onto the rim {:.0}; out air {:.0}, road {:.0}, sidewalls {:.0}",
+            first.budget.seconds,
+            per(|b| b.friction),
+            2.0 * per(|b| b.friction),
+            per(|b| b.slip_long),
+            per(|b| b.slip_lat),
+            per(|b| b.rolling),
+            per(|b| b.rim),
+            per(|b| b.air),
+            per(|b| b.road),
+            per(|b| b.sidewalls)
+        );
+    }
     if grip_min <= grip_max {
         eprintln!(
             "physical: the tyres' tread ranged {tread_min:.0} to {tread_max:.0} C (skin {skin_max:.0} at most, carcass {carcass_max:.0} at most), the grip curve (not applied) {grip_min:.3} to {grip_max:.3}, mean {:.3}",

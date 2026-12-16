@@ -77,6 +77,8 @@ pub struct Disc {
     radius: f32,
     /// The cooling surface, m²: both faces of the ring and its edge.
     area: f32,
+    /// The heat the disc radiated in the last step, W (its radiation term, over the whole cooling surface).
+    pub radiated: f32,
 }
 
 impl Disc {
@@ -85,7 +87,7 @@ impl Disc {
         let ring = std::f32::consts::PI * radius * radius * (1.0 - INNER_OVER_OUTER * INNER_OVER_OUTER);
         let mass = mass.filter(|m| m.is_finite() && *m > 0.5).unwrap_or(ring * MEAN_THICKNESS * IRON_DENSITY);
         let edge = std::f32::consts::TAU * radius * MEAN_THICKNESS;
-        Disc { temp, mass, radius, area: 2.0 * ring + edge }
+        Disc { temp, mass, radius, area: 2.0 * ring + edge, radiated: 0.0 }
     }
 
     /// The pad's friction share at this temperature.
@@ -108,6 +110,7 @@ impl Disc {
         let kelvin = |c: f32| c + 273.15;
         let radiation = EMISSIVITY * STEFAN_BOLTZMANN * (kelvin(self.temp).powi(4) - kelvin(ambient).powi(4));
         let convection = VENT_FACTOR * self.convection(speed) * (self.temp - ambient);
+        self.radiated = self.area * radiation;
         let cooling = self.area * (convection + radiation);
         self.temp += (heat - cooling) * dt / (self.mass * iron_specific_heat(self.temp));
     }

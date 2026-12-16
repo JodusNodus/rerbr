@@ -1250,6 +1250,10 @@ type's curve of the tread's temperature (the makers' working windows). Stiffness
 reports: `Car::tread_reports`, printed by the physical autopilot with the discs. The car starts at air + 10 K and runs a
 20 °C air (the contract carries none).
 
+- Heating (`physics/tyre-heat`): the tarmac tread ran 30-50 °C because a five-minute stage puts 385 kJ into 16 kJ/K, the skin was tied to the
+  tread (203 W/K, now 25), the tread to carcass was 13 W/K (now West & Limebeer's fitted 88 W/K) and the brake discs' radiation did not reach the tyre
+  (now `Tyre::rim_heat` from `Disc::radiated`, `tread::RIM_SHARE` 1.0 set to match Pirelli's pressure rise). Autopilot, Fiesta Rally2, tread °C at most:
+  RSF 504 45 (was 38), RSF 159 71 (49), RSF 179 72 (40), gravel 345 72 (35). Driver intensity does not heat the tread (the road takes the skin's heat); the grip reads the tread node alone (Pirelli measures in the tread). Details and the budget: `notes/tyre-catalogue.md` "Heat budget". Grip stays off.
 - With the grip effect on (measured before it was switched off), autopilot, Fiesta Rally2: RSF 504 tarmac tread 30-50 °C, grip factor 0.900-1.000 (mean 0.926: below the RA7 window of
   50-90 °C, so about 7 % of grip is lost); RSF 345 gravel soft 30-35 °C, 1.000; hard 30-36 °C, 0.900-0.960. The level is
   set by what is modelled (friction and rolling heat only), see the note's finding.
