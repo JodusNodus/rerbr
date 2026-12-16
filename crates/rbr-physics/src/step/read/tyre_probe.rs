@@ -65,7 +65,11 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
             let wheel = s.wheels()[k];
             let mem = &s.mem;
             let scratch = wheel + TYRE_SCRATCH;
-            let definition = mem.u32(scratch + DEF);
+            // The held tyre's setup pointer where held (the scratch's image word is retired), else the image's.
+            let definition = s.held.map_or_else(
+                || mem.u32(scratch + DEF),
+                |t| crate::tyre::layout::car::def_pointer(t, scratch),
+            );
             let def =
                 s.held.and_then(|t| t.defs.tyre(definition)).copied().unwrap_or_else(|| TyreDef::lift(mem, definition));
             // The centre block's words from the held wheel (its image words are retired), else the image's.
@@ -99,7 +103,10 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
                 block_weight: f32::from_bits(centre[(BLOCK_WEIGHT / 4) as usize]),
                 materials,
                 blended_material,
-                type_word: mem.u32(definition + 0xC),
+                type_word: s
+                    .held
+                    .and_then(|t| t.defs.blocks.get(definition + 0xC))
+                    .unwrap_or_else(|| mem.u32(definition + 0xC)),
                 classes: std::array::from_fn(|k| [def.base_friction[k], def.wet_slope[k], def.wear_factor[k]]),
                 design_wetness: def.design_wetness,
             }
