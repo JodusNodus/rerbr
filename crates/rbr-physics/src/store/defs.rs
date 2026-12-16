@@ -179,12 +179,6 @@ pub struct Defs {
     /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
     /// after the boot that builds the definition; the tyre step copies its debug words when bit 0x20 is set.
     pub debug_flags: u32,
-    /// The physics definition keeper's address (through the physics global), whose block the lift
-    /// captures whole: the gravity, drag-gate and debug words live at its `+0x160a0` end.
-    pub keeper: u32,
-    /// The physics object's address (the physics global's word), lifted like the keeper: the word
-    /// chases that read it per step (the timer card, the drag gate) take it from here under a held store.
-    pub world: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -225,10 +219,12 @@ impl Defs {
         blocks.add(mem, car.own.def, CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
-        defs.keeper = image_word(defs.world + 0x24).unwrap_or(0);
-        defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
-        if defs.keeper != 0 {
+        // The physics object and its keeper are the handover's capture (`exe_view::Singletons`); the lift only
+        // follows them to the keeper's block.
+        let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
+        let keeper = image_word(world + 0x24).unwrap_or(0);
+        defs.debug_flags = image_word(keeper + 0x160E0).unwrap_or(0);
+        if keeper != 0 {
             // The keeper's tail past the material manager's entries (which follow its header in the
             // same allocation and are captured with the stage blocks): the gravity, drag-gate and
             // debug words live there; capturing the whole span would retire the manager twice over.
@@ -238,9 +234,9 @@ impl Defs {
                 + crate::physics_core::layout::material::TAGS * crate::physics_core::layout::material::SIZE;
             // To the clamp words' end (`+0x16120`): the velocity clamp's limit and scale live past the
             // debug word the tail was first cut at.
-            let tail = defs.keeper.max(manager_end);
-            if tail < defs.keeper + 0x16120 {
-                blocks.add(mem, tail, defs.keeper + 0x16120 - tail, "physics def");
+            let tail = keeper.max(manager_end);
+            if tail < keeper + 0x16120 {
+                blocks.add(mem, tail, keeper + 0x16120 - tail, "physics def");
             }
         }
         let unit = car.vcu.image.def;
@@ -282,8 +278,8 @@ impl Defs {
 
     /// The physics definition's `MaxTimeStep` (the keeper's `+0x1608c`), the step `CTimeKeeper::Check` divides by and
     /// the game's clock steps.
-    pub fn max_time_step(&self) -> f32 {
-        self.blocks.float(self.keeper + MAX_TIME_STEP)
+    pub fn max_time_step(&self, keeper: u32) -> f32 {
+        self.blocks.float(keeper + MAX_TIME_STEP)
     }
 
     /// NGP's per-car words: only NGP's hooks ask.

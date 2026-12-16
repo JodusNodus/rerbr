@@ -263,7 +263,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
         let keeper = mem.timer_keeper();
         self.host.ran_direct();
-        let max_time_step = self.host.typed().defs.max_time_step();
+        let max_time_step = self.host.typed().defs.max_time_step(crate::exe_view::keeper(mem));
         let args = (f8, timer, max_time_step);
         crate::step::timekeeper::record_in(self.host, keeper, args);
     }

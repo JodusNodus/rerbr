@@ -238,7 +238,12 @@ impl Runner {
 
     /// The player's car (`g_8ef660`), as the boot hands it over.
     pub fn car(&self) -> u32 {
-        self.singletons.get().expect("the globals are taken when the boot hands over").car()
+        self.globals().car()
+    }
+
+    /// The pointer globals the boot hands over.
+    pub fn globals(&self) -> crate::exe_view::Singletons {
+        self.singletons.get().expect("the globals are taken when the boot hands over")
     }
 
     /// Whether the runner currently holds typed state.

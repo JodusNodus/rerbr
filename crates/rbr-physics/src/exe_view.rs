@@ -174,6 +174,11 @@ impl Singletons {
     pub fn car(&self) -> u32 {
         self.car
     }
+
+    /// The physics object's definition, the keeper.
+    pub fn keeper(&self) -> u32 {
+        self.keeper
+    }
 }
 
 thread_local! {

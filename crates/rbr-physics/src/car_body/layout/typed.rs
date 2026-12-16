@@ -799,13 +799,6 @@ impl SolidWords for CarView<'_> {
 }
 
 impl CoreFields for CarView<'_> {
-    fn physics_keeper(&self) -> u32 {
-        match self.defs.filter(|d| d.keeper != 0) {
-            Some(d) => d.keeper,
-            None => crate::exe_view::keeper(self),
-        }
-    }
-
     #[inline]
     fn core_field<T: Value>(&self, base: u32, slot: CoreSlot<T>) -> T {
         self.core.and_then(|c| c.read(base, slot)).unwrap_or_else(|| T::load(self.mem, base + slot.at))
@@ -822,7 +815,8 @@ impl CoreFields for CarView<'_> {
 impl CarFields for CarView<'_> {
     #[inline]
     fn keeper_word(&self, off: u32) -> Option<u32> {
-        self.defs.filter(|d| d.keeper != 0).and_then(|d| d.blocks.get(d.keeper + off))
+        let keeper = crate::exe_view::keeper(self);
+        self.defs.filter(|_| keeper != 0).and_then(|d| d.blocks.get(keeper + off))
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
@@ -833,20 +827,6 @@ impl CarFields for CarView<'_> {
         match self.time_keeper.filter(|o| o.keeper_at == keeper) {
             Some(o) => o.card_words(),
             None => CarFields::time_card_words(self, keeper),
-        }
-    }
-
-    fn world_addr(&self) -> u32 {
-        match self.defs.filter(|d| d.world != 0) {
-            Some(d) => d.world,
-            None => crate::exe_view::physics(self),
-        }
-    }
-
-    fn physics_keeper(&self) -> u32 {
-        match self.defs.filter(|d| d.keeper != 0) {
-            Some(d) => d.keeper,
-            None => CarFields::physics_keeper(self),
         }
     }
 
