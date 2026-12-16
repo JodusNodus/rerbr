@@ -439,6 +439,10 @@ pub struct Image {
     /// The car's setup and setup options.
     pub setup: u32,
     pub options: u32,
+    /// The setup and options decoded from their blocks after the files' walks, with the race's selections
+    /// applied (setup adoption still copies the image blocks).
+    pub complete_setup: rbr_physics::load::CompleteSetup,
+    pub setup_options: rbr_physics::load::SetupOptions,
     /// NGP.dll's `.data`.
     pub ngp: car_init::Data,
     /// The block for NGP's idle table (`car_init::IDLE_TABLE_SIZE` bytes), which its init builds.
@@ -649,11 +653,23 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         load::options_file(&mut mem, &mut files, options, &root).map_err(|e| format!("{file}: {e:?}"))?;
     }
     let setups = load::setups(complete);
-    load::select_tyre_type(&mut mem, &setups, load::tyre_type(options, race.tyre));
-    load::select_drive_options(&mut mem, setups.drive, load::drive_options(options));
-    load::select_top_mounts(&mut mem, &setups, options);
+    let mut complete_setup = load::CompleteSetup::lift(&mem, complete);
+    let setup_options = load::SetupOptions::lift(&mem, options);
+    let gear_selection = load::select_gear_rows(&complete_setup, &setup_options);
+    load::store_gear_selection(&mut mem, complete, options, &gear_selection);
+    complete_setup.drive.gear_rows = gear_selection.rows;
+    load::store_tyre_type(&mut mem, &setups, options, race.tyre);
+    for wheel in &mut complete_setup.wheels {
+        wheel.tyre_type = race.tyre;
+    }
+    load::store_top_mounts(&mut mem, &setups, options, &complete_setup);
+    for (wheel, wheel_options) in complete_setup.wheels.iter_mut().zip(&setup_options.wheels) {
+        wheel.top_mount_position = load::select_top_mount(wheel, wheel_options);
+    }
     let [auto_gears, gear_guard, neutral_lock, clutch_help] = race.options.aids.words();
-    load::set_driver_aids(&mut mem, &setups, &load::DriverAids { auto_gears, gear_guard, neutral_lock, clutch_help });
+    let aids = load::DriverAids { auto_gears, gear_guard, neutral_lock, clutch_help };
+    complete_setup.vcu.aids = [aids.auto_gears, aids.gear_guard, aids.neutral_lock, aids.clutch_help];
+    load::set_driver_aids(&mut mem, &setups, &aids);
 
     // The physics object (`E46_InitPhysics`'s `CDef::Vf4c`), its event pool, and the `.data` words the step reads.
     let dls =
@@ -870,6 +886,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         seed,
         setup: complete,
         options,
+        complete_setup,
+        setup_options,
         ngp: NGP,
         idle_table,
         ngp_engine,

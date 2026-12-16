@@ -14,11 +14,14 @@
 //! - the complete setup options ([`construct_setup_options`]) take the options file (`r_gravel.lsp`, ...) and
 //!   `tyres.lsp` ([`options_file`]): the car, drive, control unit, engine, spring damper, tyre and wheel options and the
 //!   seven tyre types;
-//! - the settings code stores the player's driver aids in the control unit's setup ([`set_driver_aids`]) and copies
-//!   the gear rows the drive setup names from the drive options into it ([`select_drive_options`]): NGP makes the
-//!   brakes page return at once; the gears page makes the same gear copies. Which path the reference run took is not
-//!   known: no run has logged these calls; and each wheel's top mount its setup's slot names from the wheel options
-//!   into it ([`select_top_mounts`]: the geometry pages);
+//! - the settings code stores the player's driver aids in the control unit's setup, and copies the gear rows the
+//!   drive setup names from the drive options into it: the selections are pure functions of the decoded setup and
+//!   options ([`CompleteSetup::lift`]/[`SetupOptions::lift`], [`select_gear_rows`], [`select_top_mount`]) whose
+//!   results the boot stores back into the image blocks ([`store_gear_selection`], [`store_top_mounts`],
+//!   [`store_tyre_type`], [`set_driver_aids`]) for setup adoption, which still copies the image (slice C2). NGP
+//!   makes the brakes page return at once; the gears page makes the same gear copies. Which path the reference
+//!   run took is not known: no run has logged these calls; and each wheel's top mount its setup's slot names from
+//!   the wheel options into it (the geometry pages);
 //! - the setup's emit points each tyre setup at the race's tyre type, and the car copies the setups into the
 //!   definitions: the drive setup, the control unit's maps and the car setup's words ([`copy_car_setups`]),
 //!   and per wheel the wheel copy ([`copy_setups`]).
@@ -33,8 +36,11 @@ pub mod layout;
 pub use layout::{
     construct_complete_setup, construct_setup_options, copy_car_setups, copy_setups, drive_options,
     emit_animation_object_mesh, emit_car_meshes, enter_frame_sample, new_body, new_car, new_physics_def,
-    new_replay_stand_in, new_wheel, options_file, physics_file, select_drive_options, select_top_mounts,
-    select_tyre_type, set_driver_aids, setup_file, setups, store_statics, tyre_type, BodyKind, Setups, WheelSetup,
+    new_replay_stand_in, new_wheel, normalized_gear_ratios, options_file, physics_file, select_gear_rows,
+    select_top_mount, set_driver_aids, setup_file, setups, store_gear_selection, store_statics, store_top_mounts,
+    store_tyre_type, top_mount_index, tyre_type, tyre_type_offset, AxleSetup, BodyKind, CarSetupOptions, CompleteSetup,
+    DriveSetup, DriveSetupOptions, EngineSetupOptions, GearRow, GearSelection, Range, SetupOptions, Setups,
+    SpringSetupOptions, TyreSetupOptions, VcuSetup, VcuSetupOptions, WheelSetup, WheelSetupOptions, WheelSetupValues,
 };
 
 /// The player's driver aids, from the game's options (`AutoGears`, `GearGuard`, `NeutralLock`, `ClutchHelp`;

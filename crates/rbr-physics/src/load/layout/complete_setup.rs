@@ -149,6 +149,346 @@ pub const SEED_SIZE: u32 = 0x44;
 pub const COMPLETE_SETUP_SIZE: u32 = 0x1700;
 pub const SETUP_OPTIONS_SIZE: u32 = TYRE_TYPES.0 + TYRE_TYPE_COUNT * TYRE_TYPES.1;
 
+/// A tweak range's two read bounds: a real triple's `Min` value word and the `Max` (0x10 later); the `Step` is
+/// read only where a field names it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Range<T> {
+    pub min: T,
+    pub max: T,
+}
+
+/// One gear row's values (`E13Mixed50`, 0x50 bytes): the ratio real, the pinion's and gear's teeth (integers), and the
+/// torque range. The row's tweak headers stay on the image (setup adoption copies them into the definition); the
+/// values are what the selections and NGP's init read.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GearRow {
+    pub ratio: f32,
+    pub pinion: i32,
+    pub gear: i32,
+    pub torque_min: f32,
+    pub torque_max: f32,
+}
+
+/// One axle's drive-setup reals NGP's spring init reads (`0x10059960`): the bump and rebound setups and the bump
+/// stop's position and dampings, in the 24 reals after the gear ids.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AxleSetup {
+    pub bump: f32,
+    pub rebound: f32,
+    pub stop: f32,
+    pub stop_bump: f32,
+    pub stop_rebound: f32,
+}
+
+/// `CDrive::CSetup`'s decoded values: the gear rows the gears page selects (twelve: ten gears, the final drive and
+/// the drop gear), their ids in the drive options, the axles' spring setups, the brake pressures and the handbrake.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DriveSetup {
+    pub gear_rows: [GearRow; 12],
+    pub gear_ids: [u32; 10],
+    pub final_drive_id: u32,
+    pub drop_gear_id: u32,
+    pub axles: [AxleSetup; 2],
+    pub front_brake_pressure: f32,
+    pub rear_brake_pressure: f32,
+    pub handbrake: f32,
+}
+
+/// `CVehicleControlUnit::CSetup`'s decoded values NGP's VCU init reads, and the driver aids the settings code stores.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VcuSetup {
+    /// `AutoGears`, `GearGuard`, `NeutralLock`, `ClutchHelp`.
+    pub aids: [u32; 4],
+    pub center_diff_handbrake_release: f32,
+    pub left_foot_brake_threshold: f32,
+}
+
+/// One wheel position's decoded setup values: its `CWheel::CSetup`'s top-mount slot and selected position, and its
+/// `CTyre::CSetup`'s tyre type (the race's index; the image word stays the pointer adoption dereferences).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelSetupValues {
+    pub top_mount_slot: f32,
+    pub top_mount_position: [f32; 4],
+    pub tyre_type: u32,
+}
+
+/// `CCompleteCarSetup` decoded: only the fields a reader after the walk takes (the selections below, NGP's
+/// `car_init`, and setup adoption when it leaves the image in slice C2; adoption still copies the image block).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompleteSetup {
+    pub drive: DriveSetup,
+    pub vcu: VcuSetup,
+    pub wheels: [WheelSetupValues; 4],
+}
+
+/// `CCar::CSetupOptions`'s decoded ranges NGP's init clamps the car's definition by.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CarSetupOptions {
+    pub steering_lock: Range<f32>,
+    pub front_roll_bar: Range<f32>,
+    pub rear_roll_bar: Range<f32>,
+}
+
+/// `CDrive::CSetupOptions`'s decoded values: the gear rows and their count, NGP's features word and torque split,
+/// the tyre cooling factors, the differentials' torque and map-lock ranges, the brake pressure ranges and the bump
+/// stop ranges (NGP's keys in place of the stock brake ones, `data/ngp-lsp-keys.md`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriveSetupOptions {
+    pub gears: [GearRow; 37],
+    pub gear_count: u32,
+    /// `Features_NGP` (the stock `Gear3OptionsMin`): ORed into the drive definition's flags word.
+    pub features: u32,
+    /// `TorqueSplit_NGP`, a percentage.
+    pub torque_split_pct: u32,
+    pub front_tyre_cooling: u32,
+    pub rear_tyre_cooling: u32,
+    pub tyre_heat_flow: u32,
+    /// Centre, front, rear map-lock percentages.
+    pub diff_lock_pct: [Range<u32>; 3],
+    pub bump_stop_stiffness: Range<f32>,
+    pub bump_stop_stiffness_step: f32,
+    pub bump_stop_damping: Range<f32>,
+    pub bump_stop_damping_step: f32,
+    /// Centre, front, rear.
+    pub diff_torque: [Range<f32>; 3],
+    pub front_brake_pressure: Range<f32>,
+    pub rear_brake_pressure: Range<f32>,
+}
+
+impl Default for DriveSetupOptions {
+    fn default() -> DriveSetupOptions {
+        DriveSetupOptions {
+            gears: [GearRow::default(); 37],
+            gear_count: 0,
+            features: 0,
+            torque_split_pct: 0,
+            front_tyre_cooling: 0,
+            rear_tyre_cooling: 0,
+            tyre_heat_flow: 0,
+            diff_lock_pct: [Range::default(); 3],
+            bump_stop_stiffness: Range::default(),
+            bump_stop_stiffness_step: 0.0,
+            bump_stop_damping: Range::default(),
+            bump_stop_damping_step: 0.0,
+            diff_torque: [Range::default(); 3],
+            front_brake_pressure: Range::default(),
+            rear_brake_pressure: Range::default(),
+        }
+    }
+}
+
+/// `CVehicleControlUnit::CSetupOptions`'s decoded ranges.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VcuSetupOptions {
+    pub diff_map_lock: Range<f32>,
+    pub center_diff_handbrake_release: Range<f32>,
+    pub left_foot_brake_threshold: Range<f32>,
+}
+
+/// `CEngine::CSetupOptions`'s decoded words (NGP's renamed unsigned triple).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EngineSetupOptions {
+    pub idle_rpm: u32,
+    pub max_torque: u32,
+    /// A percentage.
+    pub brake_coefficient: u32,
+}
+
+/// `CSpringDamper::CSetupOptions`'s decoded ranges, one wheel's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpringSetupOptions {
+    pub spring_length: Range<f32>,
+    pub spring_stiffness: Range<f32>,
+    pub helper_spring_length: Range<f32>,
+    pub helper_spring_stiffness: Range<f32>,
+    pub damp_bump: Range<f32>,
+    pub damp_rebound: Range<f32>,
+    pub damp_bump_hi_speed: Range<f32>,
+    pub damp_speed_brake: Range<f32>,
+}
+
+/// `CTyre::CSetupOptions`'s decoded pressure range, one wheel's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TyreSetupOptions {
+    pub pressure: Range<f32>,
+}
+
+/// `CWheel::CSetupOptions`'s decoded values, one wheel's: its ranges and its eight top-mount vectors (the value
+/// lanes of `vecTopMount00`..).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelSetupOptions {
+    pub steering_rod: Range<f32>,
+    pub wheel_axis_inclination: Range<f32>,
+    pub platform_height: Range<f32>,
+    pub top_mounts: [[f32; 4]; 8],
+}
+
+/// `CCompleteCarSetupOptions` decoded: only the fields a reader after the walk takes (NGP's `car_init`, the
+/// selections below, and presentation through [`EngineSetupOptions`]'s idle rpm). The seven tyre types stay on the
+/// image: adoption dereferences the selected one there, and no decoded reader takes their values.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetupOptions {
+    pub car: CarSetupOptions,
+    pub drive: DriveSetupOptions,
+    pub vcu: VcuSetupOptions,
+    pub engine: EngineSetupOptions,
+    pub springs: [SpringSetupOptions; 4],
+    pub tyres: [TyreSetupOptions; 4],
+    pub wheels: [WheelSetupOptions; 4],
+}
+
+/// A tweak's value word, 0xc past its object.
+const VALUE: u32 = 0xC;
+
+fn float(mem: &Mem, at: u32) -> f32 {
+    mem.f32(at)
+}
+
+fn vec4(mem: &Mem, at: u32) -> [f32; 4] {
+    std::array::from_fn(|k| mem.f32(at + 4 * k as u32))
+}
+
+/// The range whose `Min` value word is at `value` (its `Max` 0x10 later).
+fn range(mem: &Mem, value: u32) -> Range<f32> {
+    Range { min: float(mem, value), max: float(mem, value + 0x10) }
+}
+
+fn percent_range(mem: &Mem, value: u32) -> Range<u32> {
+    Range { min: mem.u32(value), max: mem.u32(value + 0x10) }
+}
+
+/// The gear row at `row` (its first tweak's object): ratio, pinion, gear and torque range values.
+fn gear_row(mem: &Mem, row: u32) -> GearRow {
+    GearRow {
+        ratio: float(mem, row + VALUE),
+        pinion: mem.u32(row + 0x10 + VALUE) as i32,
+        gear: mem.u32(row + 0x20 + VALUE) as i32,
+        torque_min: float(mem, row + 0x30 + VALUE),
+        torque_max: float(mem, row + 0x40 + VALUE),
+    }
+}
+
+impl CompleteSetup {
+    /// The setup at `at` as the files' walk (`setup_file`) leaves it, before the selections below replace the
+    /// gear rows, top mounts, tyre types and aids.
+    pub fn lift(mem: &Mem, at: u32) -> CompleteSetup {
+        let drive = at + DRIVE_SETUP;
+        let reals = |k: u32| float(mem, drive + 0x4BC + 0x10 * k + VALUE);
+        let axle = |bump: u32, rebound: u32, stop: u32, stop_bump: u32, stop_rebound: u32| AxleSetup {
+            bump: reals(bump),
+            rebound: reals(rebound),
+            stop: reals(stop),
+            stop_bump: reals(stop_bump),
+            stop_rebound: reals(stop_rebound),
+        };
+        let vcu = at + VCU_SETUP;
+        CompleteSetup {
+            drive: DriveSetup {
+                gear_rows: std::array::from_fn(|k| gear_row(mem, drive + 0x3C + 0x50 * k as u32)),
+                gear_ids: std::array::from_fn(|k| mem.u32(drive + 0x3FC + 0x10 * k as u32 + VALUE)),
+                final_drive_id: mem.u32(drive + 0x49C + VALUE),
+                drop_gear_id: mem.u32(drive + 0x4AC + VALUE),
+                axles: [axle(0, 1, 4, 5, 6), axle(2, 3, 7, 8, 9)],
+                front_brake_pressure: reals(10),
+                handbrake: reals(11),
+                rear_brake_pressure: reals(21),
+            },
+            vcu: VcuSetup {
+                aids: std::array::from_fn(|k| mem.u32(vcu + VALUE + 0x10 * k as u32 + VALUE)),
+                center_diff_handbrake_release: float(mem, vcu + 0x4C + VALUE),
+                left_foot_brake_threshold: float(mem, vcu + 0x5C + VALUE),
+            },
+            wheels: std::array::from_fn(|k| {
+                let wheel = nth(at, WHEEL_SETUPS, k as u32);
+                WheelSetupValues {
+                    top_mount_slot: float(mem, wheel + 0x18),
+                    top_mount_position: vec4(mem, wheel + 0x30),
+                    tyre_type: mem.u32(nth(at, TYRE_SETUPS, k as u32) + 0x2C),
+                }
+            }),
+        }
+    }
+}
+
+impl SetupOptions {
+    /// The options at `at` as the files' walks (`options_file`) leave them, before the gear rows are normalized.
+    pub fn lift(mem: &Mem, at: u32) -> SetupOptions {
+        let drive = at + DRIVE_OPTIONS;
+        let range_at = |object: u32| range(mem, drive + object + VALUE);
+        let word_at = |object: u32| mem.u32(drive + object + VALUE);
+        let vcu = at + VCU_OPTIONS;
+        let engine = at + ENGINE_OPTIONS;
+        SetupOptions {
+            car: {
+                let car = at + CAR_OPTIONS;
+                CarSetupOptions {
+                    steering_lock: range(mem, car + 0xC + VALUE),
+                    front_roll_bar: range(mem, car + 0x3C + VALUE),
+                    rear_roll_bar: range(mem, car + 0x6C + VALUE),
+                }
+            },
+            drive: DriveSetupOptions {
+                gears: std::array::from_fn(|k| gear_row(mem, drive + 0xC + 0x50 * k as u32)),
+                gear_count: mem.u32(drive + 0xB9C + VALUE),
+                features: word_at(0xC0C),
+                torque_split_pct: word_at(0xC1C),
+                front_tyre_cooling: word_at(0xC2C),
+                rear_tyre_cooling: word_at(0xC3C),
+                tyre_heat_flow: word_at(0xC4C),
+                diff_lock_pct: [
+                    percent_range(mem, drive + 0xBAC + VALUE),
+                    percent_range(mem, drive + 0xBCC + VALUE),
+                    percent_range(mem, drive + 0xBEC + VALUE),
+                ],
+                bump_stop_stiffness: range_at(0xE7C),
+                bump_stop_stiffness_step: float(mem, drive + 0xE9C + VALUE),
+                bump_stop_damping: range_at(0xEAC),
+                bump_stop_damping_step: float(mem, drive + 0xECC + VALUE),
+                diff_torque: [range_at(0xD2C), range_at(0xD5C), range_at(0xD8C)],
+                front_brake_pressure: range_at(0xF0C),
+                rear_brake_pressure: range_at(0x108C),
+            },
+            vcu: VcuSetupOptions {
+                diff_map_lock: range(mem, vcu + 0xC + VALUE),
+                center_diff_handbrake_release: range(mem, vcu + 0x6C + VALUE),
+                left_foot_brake_threshold: range(mem, vcu + 0x9C + VALUE),
+            },
+            engine: EngineSetupOptions {
+                idle_rpm: mem.u32(engine + 0xC + VALUE),
+                max_torque: mem.u32(engine + 0x1C + VALUE),
+                brake_coefficient: mem.u32(engine + 0x2C + VALUE),
+            },
+            springs: std::array::from_fn(|k| {
+                let spring = nth(at, SPRING_OPTIONS, k as u32);
+                let at_range = |object: u32| range(mem, spring + object + VALUE);
+                SpringSetupOptions {
+                    spring_length: at_range(0xC),
+                    spring_stiffness: at_range(0x3C),
+                    helper_spring_length: at_range(0x6C),
+                    helper_spring_stiffness: at_range(0x9C),
+                    damp_bump: at_range(0xCC),
+                    damp_rebound: at_range(0xFC),
+                    damp_bump_hi_speed: at_range(0x12C),
+                    damp_speed_brake: at_range(0x15C),
+                }
+            }),
+            tyres: std::array::from_fn(|k| TyreSetupOptions {
+                pressure: range(mem, nth(at, TYRE_OPTIONS, k as u32) + 0xC + VALUE),
+            }),
+            wheels: std::array::from_fn(|k| {
+                let wheel = nth(at, WHEEL_OPTIONS, k as u32);
+                let at_range = |object: u32| range(mem, wheel + object + VALUE);
+                WheelSetupOptions {
+                    steering_rod: at_range(0x120),
+                    wheel_axis_inclination: at_range(0x150),
+                    platform_height: at_range(0x180),
+                    top_mounts: std::array::from_fn(|slot| vec4(mem, wheel + 0x20 + 0x20 * slot as u32 + 0x10)),
+                }
+            }),
+        }
+    }
+}
+
 /// The drive options of `CCompleteCarSetupOptions` at `options`.
 pub fn drive_options(options: u32) -> u32 {
     options + DRIVE_OPTIONS
@@ -159,19 +499,99 @@ pub fn tyre_type(options: u32, n: u32) -> u32 {
     nth(options, TYRE_TYPES, n)
 }
 
-/// The drive setup's gear rows and brakes from the drive options, as the setup pages apply them before the race: the
-/// gears page's `CCarSettingsManager::NormalizeSetup` (0x547300). The brakes page's `vf48` (0x5487d0) is not run: NGP
-/// patches it to return at once, as the setup's members there are NGP's own keys.
-pub fn select_drive_options(mem: &mut Mem, setup: u32, options: u32) {
-    drive::select_gear_rows(mem, setup, options);
+/// The rows `E53SetupRows::Normalize` (0x546f70) recomputes: each of the drive options' first 32 gear rows' ratio
+/// from its teeth ([`crate::engine_driveline::drive::gear_ratio`]).
+pub fn normalized_gear_ratios(options: &SetupOptions) -> [f32; 32] {
+    std::array::from_fn(|k| {
+        let row = &options.drive.gears[k];
+        crate::engine_driveline::drive::gear_ratio(row.gear, row.pinion)
+    })
 }
 
-/// The wheels' top mounts from the options of `CCompleteCarSetupOptions` at `options`, as the geometry pages apply them
-/// before the race (`wheel::layout::select_top_mount`).
-pub fn select_top_mounts(mem: &mut Mem, setups: &Setups, options: u32) {
-    for (n, w) in (0..).zip(&setups.wheels) {
-        wheel::layout::select_top_mount(mem, w.wheel, nth(options, WHEEL_OPTIONS, n));
+/// The gears page's `CCarSettingsManager::NormalizeSetup` (0x547300) as values: the normalized ratios, and the
+/// setup's twelve gear rows after they take the options' rows their ids name (a selected row's ratio is its
+/// normalized one when its id is among the first 32). The brakes page's `vf48` (0x5487d0) is not run: NGP patches
+/// it to return at once, as the setup's members there are NGP's own keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GearSelection {
+    pub normalized_ratios: [f32; 32],
+    pub rows: [GearRow; 12],
+    /// The twelve rows' ids in the drive options: ten gears, the final drive, the drop gear.
+    pub ids: [u32; 12],
+    pub gear_count: u32,
+}
+
+pub fn select_gear_rows(setup: &CompleteSetup, options: &SetupOptions) -> GearSelection {
+    let normalized_ratios = normalized_gear_ratios(options);
+    let mut ids = [0u32; 12];
+    ids[..10].copy_from_slice(&setup.drive.gear_ids);
+    ids[10] = setup.drive.final_drive_id;
+    ids[11] = setup.drive.drop_gear_id;
+    let selected = |id: u32| -> GearRow {
+        let mut row = *options.drive.gears.get(id as usize).expect("a gear row id in the drive options");
+        if id < 32 {
+            row.ratio = normalized_ratios[id as usize];
+        }
+        row
+    };
+    let gear_count = options.drive.gear_count;
+    let mut rows = setup.drive.gear_rows;
+    for k in 0..usize::try_from(gear_count).unwrap_or(usize::MAX).min(10) {
+        rows[k] = selected(ids[k]);
     }
+    rows[10] = selected(ids[10]);
+    rows[11] = selected(ids[11]);
+    GearSelection { normalized_ratios, rows, ids, gear_count }
+}
+
+/// [`select_gear_rows`]'s result on the image blocks at `complete` and `options`: the options' first 32 ratios
+/// normalized (marked dirty), then each selected row copied whole over the setup's (setup adoption copies its
+/// tweak headers into the definition, so the copy is whole, as the original's).
+pub fn store_gear_selection(mem: &mut Mem, complete: u32, options: u32, selection: &GearSelection) {
+    let (setup, drive_options) = (complete + DRIVE_SETUP, options + DRIVE_OPTIONS);
+    for (k, ratio) in selection.normalized_ratios.into_iter().enumerate() {
+        let row = drive_options + 0xC + 0x50 * k as u32;
+        ntweak::set_dirty(mem, row);
+        mem.set_f32(row + VALUE, ratio);
+    }
+    let copy_row = |mem: &mut Mem, id: u32, to: u32| {
+        mem.copy(to, drive_options + 0xC + id.wrapping_mul(0x50), 0x50);
+    };
+    for k in 0..selection.gear_count {
+        copy_row(mem, selection.ids[k as usize], setup + 0x3C + 0x50 * k);
+    }
+    copy_row(mem, selection.ids[10], setup + 0x35C);
+    copy_row(mem, selection.ids[11], setup + 0x3AC);
+}
+
+/// The top-mount index a wheel setup's `TopMountSlot` names (truncated, as the geometry pages read it).
+pub fn top_mount_index(slot: f32) -> u32 {
+    crate::fpu::trunc_i32(f64::from(slot)) as u32
+}
+
+/// The top mount the geometry pages apply before the race (`vf48` 0x548a50/0x548c60): the wheel options' vector
+/// its setup's slot names, as values.
+pub fn select_top_mount(setup: &WheelSetupValues, options: &WheelSetupOptions) -> [f32; 4] {
+    options.top_mounts[top_mount_index(setup.top_mount_slot) as usize]
+}
+
+/// The wheels' top mounts of [`select_top_mount`] on the image blocks at `complete` and `options`: each setup's
+/// vector tweak becomes a whole copy of the named options tweak (adoption reads its value lanes).
+pub fn store_top_mounts(mem: &mut Mem, setups: &Setups, options: u32, setup: &CompleteSetup) {
+    for (n, w) in setups.wheels.iter().enumerate() {
+        wheel::layout::store_top_mount(
+            mem,
+            w.wheel,
+            nth(options, WHEEL_OPTIONS, n as u32),
+            top_mount_index(setup.wheels[n].top_mount_slot),
+        );
+    }
+}
+
+/// The tyre type `index`'s offset in `CCompleteCarSetupOptions` (`TyreType00`..): the pool the setup's emit
+/// points each tyre setup at.
+pub fn tyre_type_offset(index: u32) -> u32 {
+    nth(0, TYRE_TYPES, index)
 }
 
 /// The player's driver aids into the control unit's setup, as the settings code stores them (`vcu::layout::set_driver_aids`).
@@ -189,8 +609,10 @@ pub fn copy_car_setups(mem: &mut Mem, def: u32, setups: &Setups) {
     car_body::layout::copy_setup(mem, def, setups.car);
 }
 
-/// The setup's emit (0x48e620): every tyre setup gets the tyre type the race chose (its index from 0x566250).
-pub fn select_tyre_type(mem: &mut Mem, setups: &Setups, tyre_type: u32) {
+/// The setup's emit (0x48e620) on the image block: every tyre setup gets a pointer to the tyre type `index` in
+/// the options at `options` (its index from 0x566250; [`CompleteSetup`] holds the index).
+pub fn store_tyre_type(mem: &mut Mem, setups: &Setups, options: u32, index: u32) {
+    let tyre_type = options + tyre_type_offset(index);
     for setup in &setups.wheels {
         tyre::layout::set_setup_type(mem, setup.tyre, tyre_type);
     }

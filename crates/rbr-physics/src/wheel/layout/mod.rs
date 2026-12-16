@@ -20,7 +20,7 @@ pub use copy_and_emit::{
 };
 pub use ctors::{
     clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,
-    select_top_mount, setup_ctor, state_ctor, wheel_ctor, FinishCalls, WHEEL_SIZE,
+    setup_ctor, state_ctor, store_top_mount, wheel_ctor, FinishCalls, WHEEL_SIZE,
 };
 pub use fields::{
     ARM, AXLE, BLEND_OPS, BLOCK_BLEND, BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1,

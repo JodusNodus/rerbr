@@ -62,7 +62,7 @@ pub use engine_typed::{
     EngineView,
 };
 pub use present::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
-pub use setup::{drive_setup_into_def, normalize_gear_rows, select_gear_rows};
+pub use setup::drive_setup_into_def;
 pub use step::step_drive;
 pub use tables::{BlendKnot, CurveKnot, UnitSplit};
 pub use telemetry::{engine_telemetry, EngineTelemetry};
