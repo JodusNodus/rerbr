@@ -64,6 +64,8 @@ Sources for the direction: a team's tyre choice at Rally Mexico 2017 (`toyota-20
 
 ## Tyre temperature (physical car; `rerbr-tyre-model/src/tread.rs`, `Type.thermal`)
 
+**The grip effect is off** (`tread::GRIP_FROM_TEMPERATURE`, user decision 2026-12-16): temperatures are tracked and reported, the brush's grip factor is 1, until the heating is validated against published tread temperatures (the tread runs 30-50 °C on RSF 504 against RA7's 50-90 °C; hysteresis, brake and gas heat are missing). The values below are the curve's, ready for when it is switched on.
+
 Per wheel a skin of the tread, the tread under it and the carcass, driven by the patch's friction power and the rolling resistance, cooled by the air and the road; the grip is a curve of the tread's temperature (the mean of the skin and the tread). Temperature only: no wear, no pressure change, and the stiffness's temperature factor (`brush::temp_stiffness_factor`, −0.45 %/K from a passenger tyre) is not fed (`bulk_temp` stays at the calibration point): normalised to a 100 °C window it would stiffen a cold hard compound 1.9 times. The type's values are `thermal` in each JSON (window, reference, slopes, floor, depth); the rest are constants in `tread.rs`. The grip factor is raw(T) / raw(reference): 1 at the temperature the type's levels stand for, so the catalogue's levels are not counted twice. Local library names (`~/rerbr-dev/references/tyre-night/sources/`) are cited as the notes do. NGP's own values are listed only as a cross-check (user decision 2026-12-16: a reference, never the source, never graded D).
 
 | Value | Used | Source / derivation | Grade | NGP cross-check |

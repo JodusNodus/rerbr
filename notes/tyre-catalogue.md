@@ -142,6 +142,12 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 
 ## Tyre temperature (2026-12-16, `physics/tyre-temp`)
 
+**Grip effect OFF (user decision 2026-12-16):** the temperatures are tracked and reported (`Tyre::tread_report`, the autopilot's
+print) but the grip factor the brush uses is 1 (`tread::GRIP_FROM_TEMPERATURE`, false), until the heating is validated against
+published tread temperatures: the tread runs 30-50 °C on RSF 504 against RA7's 50-90 °C, and the hysteresis, brake and gas
+heat sources are missing (finding below). The grip curve, its reference temperatures and its tests stay; the grip figures below
+are the curve's value, not applied, so closeness and stage times are as before the temperature.
+
 The physical car's tyre has a temperature: `rerbr-tyre-model/src/tread.rs` per wheel a skin (0.5 mm), the tread under it and
 the carcass, on `thermal`'s conduction, convection and heat-share functions, with its own capacities (rubber density and
 specific heat, the size's tread band and sidewalls), the road coupling of West & Limebeer and no NGP number. The grip is

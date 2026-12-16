@@ -1237,16 +1237,17 @@ before and after compare. Snow is refused still.
 
 ### Tyre temperature (`physics/tyre-temp`)
 
-The catalogue's tyre has a temperature now (`notes/tyre-catalogue.md` "Tyre temperature", `data/tyres/SOURCES.md`): grip is the
-type's curve of the tread's temperature (the makers' working windows), stiffness stays at the calibration point. Tyre
+The catalogue's tyre tracks a temperature (`notes/tyre-catalogue.md` "Tyre temperature", `data/tyres/SOURCES.md`). The grip effect is
+OFF (`tread::GRIP_FROM_TEMPERATURE`, user decision 2026-12-16: closeness and stage times as without temperature, 281/512); with it on grip is the
+type's curve of the tread's temperature (the makers' working windows). Stiffness stays at the calibration point. Tyre
 reports: `Car::tread_reports`, printed by the physical autopilot with the discs. The car starts at air + 10 K and runs a
 20 °C air (the contract carries none).
 
-- Autopilot, Fiesta Rally2: RSF 504 tarmac tread 30-50 °C, grip factor 0.900-1.000 (mean 0.926: below the RA7 window of
+- With the grip effect on (measured before it was switched off), autopilot, Fiesta Rally2: RSF 504 tarmac tread 30-50 °C, grip factor 0.900-1.000 (mean 0.926: below the RA7 window of
   50-90 °C, so about 7 % of grip is lost); RSF 345 gravel soft 30-35 °C, 1.000; hard 30-36 °C, 0.900-0.960. The level is
   set by what is modelled (friction and rolling heat only), see the note's finding.
-- Closeness, the 8 cars (plain, flat, noise 0, `--ct-tyre catalogue`, before the temperature → after), pass of 512: 281 →
-  260. By test: brake-threshold 32 → 13/32 (the pad's tyre starts at 30 °C, grip 0.9: stops longer), brake100 0 → 7/32,
+- With the grip effect on, closeness, the 8 cars (plain, flat, noise 0, `--ct-tyre catalogue`, before the temperature → after), pass of 512: 281 →
+  260 (off: 281). By test: brake-threshold 32 → 13/32 (the pad's tyre starts at 30 °C, grip 0.9: stops longer), brake100 0 → 7/32,
   brake150 12 → 18/40, circle 40 → 25/56, step-high 20 → 16/32, accel 9 → 11/32, rest 69 → 71/80; the rest equal. NGP's
   tyres on the pad start at 337 K (full grip), ours cold: the short pad tests see the start, not the tyre's steady state.
 

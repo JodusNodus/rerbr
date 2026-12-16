@@ -461,7 +461,10 @@ impl Tyre for Brush {
             pressure_factor: 1.0,
             wetness: f64::from(x.surface.wetness),
             hydroplaning: true,
-            temp_grip: self.thermal.as_ref().map_or(1.0, |(p, t)| tread::grip_factor(&p.data, t.grip_temperature())),
+            temp_grip: match &self.thermal {
+                Some((p, t)) if tread::GRIP_FROM_TEMPERATURE => tread::grip_factor(&p.data, t.grip_temperature()),
+                _ => 1.0,
+            },
             surf_static: f64::from(x.surface.friction_static) * factor,
             surf_kinetic: f64::from(x.surface.friction_kinetic) * factor,
         };
@@ -557,23 +560,22 @@ mod tests {
     }
 
     #[test]
-    fn a_cold_tread_grips_less_than_a_warm_one_and_a_slide_warms_it() {
+    fn the_tread_temperature_is_tracked_and_does_not_move_the_grip_while_the_switch_is_off() {
         let ty = crate::catalogue::for_kind(0);
         let built = ty.build(&ty.reference_size());
-        let mut cold = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        let mut warm = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
         let mut plain = Brush::new(built.compound);
-        // 8° of slip at 15 m/s on the pad's grip for a second.
+        // 8° of slip at 15 m/s for a second: the skin heats, the force is the plain brush's.
         let x = rolling(15.0, 0.14);
-        let (mut f_cold, mut f_plain) = (Force::default(), Force::default());
+        let (mut f_warm, mut f_plain) = (Force::default(), Force::default());
         for _ in 0..140 {
-            f_cold = cold.contact(&x);
+            f_warm = warm.contact(&x);
             f_plain = plain.contact(&x);
         }
-        let report = cold.tread_report().unwrap();
+        let report = warm.tread_report().unwrap();
         assert!(plain.tread_report().is_none());
-        // The tread starts 10 K over the air, 20 °C under the window: 0.9, and the slide warms the skin.
-        assert!(f_cold.left.abs() < f_plain.left.abs() * 0.97, "{} {}", f_cold.left, f_plain.left);
-        assert!(report.surface > report.tread + 3.0 && report.grip < 1.0, "{report:?}");
+        assert!(report.surface > report.tread + 3.0, "{report:?}");
+        assert_eq!(f_warm.left, f_plain.left);
     }
 
     #[test]

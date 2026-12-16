@@ -13,6 +13,12 @@
 use crate::thermal::{convection, Temperatures, RUBBER_CONDUCTIVITY, TYRE_SHARE};
 use serde::Deserialize;
 
+/// Whether the brush's grip follows the tread's temperature. Off until the heating is validated against published
+/// tread temperatures (`notes/tyre-catalogue.md`, "Tyre temperature": the tread runs 30-50 °C on RSF 504 against the
+/// maker's 50-90 °C, the hysteresis, brake and gas heat sources are missing): the temperatures are tracked and
+/// reported, the grip factor the brush uses is 1.
+pub const GRIP_FROM_TEMPERATURE: bool = false;
+
 /// The air's temperature, K: the contract carries none (a guess, as the brakes' 20 °C: a mild stage day).
 pub const AMBIENT: f64 = 293.15;
 /// The road's temperature over the air's, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
