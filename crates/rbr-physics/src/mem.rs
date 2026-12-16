@@ -159,9 +159,6 @@ impl Poison {
     #[cold]
     #[inline(never)]
     fn hit(&self, at: u32, len: usize, (what, tail): (&str, &str)) -> ! {
-        if std::env::var_os("POISONTRACE").is_some() {
-            eprintln!("POISONTRACE {:#x}+{len:#x}\n{}", at, std::backtrace::Backtrace::force_capture());
-        }
         let end = u64::from(at) + len as u64;
         let (lo, _, name) =
             self.0.iter().find(|(lo, hi, _)| u64::from(*lo) < end && at < *hi).expect("a poisoned range");
