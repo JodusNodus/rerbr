@@ -170,7 +170,9 @@ impl Typed {
         // The car's grids as setup adoption leaves them (its hinged grids' vertices moved on the image):
         // their capture is here, at the adopted state, not at the build's lift.
         typed.car.collision.lift_car_grids(mem);
-        typed.defs = Defs::capture(mem, mem, &typed.car, solid_defs);
+        // The staging capture is lifted from the car's definitions alone, as the boot's final one is.
+        let img = Defs::build_image(mem, &typed.car);
+        typed.defs = Defs::capture(mem, &img, &typed.car, solid_defs);
         typed.defs.lift_mounted(mem, &typed.entities);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
