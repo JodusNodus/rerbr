@@ -165,6 +165,10 @@ pub struct Defs {
     pub drive: Option<Held<DriveDefinition>>,
     /// The engine's definition (the words its ports read, served at their addresses by the engine's view).
     pub engine: Option<Held<EngineDefinition>>,
+    /// The hinged bodies' definitions, decoded at the boot's end (after `UpdateMrr`'s refresh built their
+    /// frames, `entities::layout::capture_defs`); empty in the boot's staging capture, whose refresh reads
+    /// the words it has just built from the store.
+    pub hinges: Vec<Held<crate::entities::layout::HingeDef>>,
     /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
     pub ngp: Option<CarTuning>,
     /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
@@ -227,9 +231,11 @@ impl Defs {
             let manager_end = manager
                 + 0xc
                 + crate::physics_core::layout::material::TAGS * crate::physics_core::layout::material::SIZE;
+            // To the clamp words' end (`+0x16120`): the velocity clamp's limit and scale live past the
+            // debug word the tail was first cut at.
             let tail = defs.keeper.max(manager_end);
-            if tail < defs.keeper + 0x16100 {
-                blocks.add(mem, tail, defs.keeper + 0x16100 - tail, "physics def");
+            if tail < defs.keeper + 0x16120 {
+                blocks.add(mem, tail, defs.keeper + 0x16120 - tail, "physics def");
             }
         }
         let unit = car.vcu.image.def;
@@ -291,6 +297,12 @@ impl Defs {
     #[inline]
     pub fn tyre(&self, at: u32) -> Option<&TyreDef> {
         find(&self.tyres, at)
+    }
+
+    /// The hinged definition at `at`, if held.
+    #[inline]
+    pub fn hinge(&self, at: u32) -> Option<&crate::entities::layout::HingeDef> {
+        self.hinges.iter().find(|held| held.at == at).map(|held| &held.def)
     }
 
     /// The VCU's definition at `at`, if held.

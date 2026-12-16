@@ -45,11 +45,14 @@ impl hinge_advance::Calls for F950Host<'_> {
         set_dirty(self.host, &mut self.mem, at);
     }
 
-    fn scale_vector(&mut self, vec: u32, s: f32, out: u32) {
-        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run.
+    fn scale_vector(&mut self, vec: [f32; 4], s: f32, out: u32) {
+        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run. The vector (the
+        // definition's hinge axis) is staged at `-0x50`, as the mounted path stages its axis.
+        let at = self.scratch - 0x50;
+        Vec4::from(vec).store(&mut self.mem, at);
         self.host.ran_direct();
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
-            crate::collision::layout::scaled(solids, vec, out, s)
+            crate::collision::layout::scaled(solids, at, out, s)
         });
     }
 
@@ -118,6 +121,12 @@ impl SlipCalls for SlipHost<'_> {
         layout::vec3(&self.mem, out)
     }
 
+    fn carry_value(&mut self, receiver: u32, vector: [f32; 4], car: u32, out: u32) -> [f32; 3] {
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, Vec4::from(vector), car, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        [done.x, done.y, done.z]
+    }
+
     fn car_speed(&self, state: u32) -> f32 {
         let car = state.wrapping_sub(crate::car_body::layout::STATE);
         let held = self.host.typed().car.own.read(car, crate::car_body::layout::slot::speed_pre);
@@ -150,9 +159,24 @@ impl PivotCalls for PivotHost<'_> {
         [done.x, done.y, done.z]
     }
 
-    fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, car, a, out);
-        layout::vec3(&self.mem, out)
+    fn compose_with_car(&mut self, car: u32, input: Option<[f32; 4]>, out: u32) -> [f32; 3] {
+        // `CCar::BodyCompose` on values (`FrameCompose` of the car's body against the car): the definition's
+        // hinge point value, composed with no image read of it.
+        use crate::car_body::store::CarStore;
+        let body = self.mem.body(car);
+        assert_ne!(body, 0, "body_compose: the body is unset (the original halts)");
+        self.host.ran_direct();
+        self.host.ran_direct();
+        let done = crate::step::entities::compose_a(
+            self.host,
+            &mut self.mem,
+            body,
+            input.map_or(Vec4::default(), Vec4::from),
+            car,
+            out,
+        );
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        [done.x, done.y, done.z]
     }
 }
 
@@ -180,13 +204,24 @@ impl PoseCalls for D160Host<'_> {
         with_hinged(self.host, &mut self.mem, self.this, |s, body| s.store_pose_state(body, state));
     }
 
-    fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
-        crate::step::car_body::compose_body_into_world_at(self.host, &mut self.mem, car, pose, out);
+    fn car_transform(&mut self, car: u32, pose: [f32; 4], out: u32) {
+        // `compose_body_into_world` on values: the definition's hinge point composed with the car's body
+        // against the car, then against the world frame, with no image read of the point.
+        use crate::car_body::store::CarStore;
+        let body = self.mem.body(car);
+        assert_ne!(body, 0, "body_compose: the body is unset (the original halts)");
+        self.host.ran_direct();
+        self.host.ran_direct();
+        let first = crate::step::entities::compose_a(self.host, &mut self.mem, body, Vec4::from(pose), car, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, first);
+        let frame = crate::entities::layout::identity_root();
+        assert_ne!(frame, 0, "compose_body_into_world: the world frame is unset (the original halts here)");
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, first, frame, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
-    fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, vector);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, row, identity, out);
+    fn carry_into_car(&mut self, car: u32, vector: [f32; 4], identity: u32, out: u32) {
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, Vec4::from(vector), identity, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 

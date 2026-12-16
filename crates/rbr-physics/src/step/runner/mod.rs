@@ -71,17 +71,20 @@ pub const QUERY_PERFORMANCE_COUNTER: u32 = 0xFEED_3000;
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
 /// state +0x48) / dt`, which nothing in `Step` changes after it. `None` when the step took the no-contact path, which
 /// clears the block's flag (`+0x47c`).
-fn tyre_term(host: &dyn Host, mem: &Mem, scratch: u32, dt: f32) -> Option<f32> {
-    use crate::tyre::layout::{sig, DEF, DEF_CARCASS_RADIUS, DEF_TREAD_DEPTH};
-    // The tyre's words as the step left them (the held tyre's while the step holds it); the def's are the image's.
-    let (flag, hub, depth) = crate::tyre::layout::car::read(&host.typed(), scratch, |t| {
+fn tyre_term(host: &dyn Host, _mem: &Mem, scratch: u32, dt: f32) -> Option<f32> {
+    use crate::tyre::layout::sig;
+    // The tyre's words as the step left them (the held tyre's while the step holds it), and its definition's
+    // tread depth and carcass radius from the held definition.
+    let typed = host.typed();
+    let (flag, hub, depth) = crate::tyre::layout::car::read(&typed, scratch, |t| {
         (t.scratch.signal[sig::FLAG], t.scratch.hub_height, t.state.penetration_depth)
     });
     if flag == 0 {
         return None;
     }
-    let def = mem.u32(scratch + DEF);
-    Some((mem.f32(def + DEF_TREAD_DEPTH) + mem.f32(def + DEF_CARCASS_RADIUS) - hub - depth) / dt)
+    let def = crate::tyre::layout::car::def_pointer(&typed, scratch);
+    let setup = typed.defs.tyre(def).expect("the stepped tyre's definition is held").setup();
+    Some((setup.tread_depth + setup.carcass_radius - hub - depth) / dt)
 }
 
 /// Why the pure run could not go on: the callee at `addr`, called from the binding at `caller` (0: the driver).

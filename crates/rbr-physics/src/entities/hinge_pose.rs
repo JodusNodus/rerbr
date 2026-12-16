@@ -50,9 +50,9 @@ pub struct PoseHandles {
     /// The body's car: the receiver of the transform and the frame carry.
     pub car: u32,
     /// The definition's hinge point (in the reference frame), which the car transforms.
-    pub hinge_point_rf: u32,
+    pub hinge_point_rf: [f32; 4],
     /// The definition's hinge axis (in the reference frame), which is carried from the identity frame into the car's.
-    pub hinge_axis_rf: u32,
+    pub hinge_axis_rf: [f32; 4],
     /// The identity frame (the root).
     pub identity: u32,
     /// Where the car's transform of the hinge point goes.
@@ -74,9 +74,9 @@ pub trait PoseCalls {
     /// Writes the body's products (`orientation_matrix`, `frame_matrix`) and its position.
     fn store(&mut self, state: &PoseState);
     /// The car transforms the definition's hinge point into `out`.
-    fn car_transform(&mut self, car: u32, pose: u32, out: u32);
+    fn car_transform(&mut self, car: u32, pose: [f32; 4], out: u32);
     /// Carries `vector` from the identity frame into the car's frame, into `out`.
-    fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32);
+    fn carry_into_car(&mut self, car: u32, vector: [f32; 4], identity: u32, out: u32);
     /// Updates the body's rotation about the hinge axis from the hinge angle.
     fn update_hinge_rotation(&mut self, body: u32);
     /// The quaternion of the 3x3 orientation matrix at `matrix`, into `out`.

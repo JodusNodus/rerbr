@@ -13,7 +13,7 @@ use crate::car_body::layout::{CarOwn, Slot as CarSlot};
 use crate::entities::layout::Entities;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw, Value};
 
 /// A field of [`Wheel`]: its offset in the wheel (the image's word) and its place in the typed state.
@@ -621,6 +621,19 @@ impl WheelStore for WheelView<'_> {
         self.defs.expect("the wheel store holds no definitions").debug_flags & 0x20 != 0
     }
 
+    /// The physics definition's debug word from the held definitions' lifted copy ([`Defs::debug_flags`]):
+    /// the refresh's debug gate; without held definitions, the image's chain.
+    #[inline]
+    fn flag_word(&self) -> u32 {
+        match self.defs {
+            Some(d) => d.debug_flags,
+            None => {
+                let global = self.mem.u32(super::refresh_pose::DEBUG_GLOBAL);
+                self.mem.u32(self.mem.u32(global + 0x24) + 0x160E0)
+            }
+        }
+    }
+
     #[inline]
     fn get<T: Value>(&self, this: u32, slot: Slot<T>) -> T {
         match self.held(this) {
@@ -727,7 +740,7 @@ impl WheelStore for WheelView<'_> {
     fn hub_offset_of(&self, tyre_def: u32) -> f32 {
         let image = || self.mem.u32(tyre_def + super::TYRE_DEF_HUB_OFFSET);
         f32::from_bits(match self.defs.and_then(|d| d.tyre(tyre_def)) {
-            Some(d) => defs::checked(d.hub_offset.to_bits(), image),
+            Some(d) => d.hub_offset.to_bits(),
             None => image(),
         })
     }
@@ -744,7 +757,7 @@ impl WheelStore for WheelView<'_> {
         let tyre_def = self.tyre_def(this);
         let image = || self.mem.u32(tyre_def + super::TYRE_DEF_CARCASS_WIDTH);
         f32::from_bits(match self.defs.and_then(|d| d.tyre(tyre_def)) {
-            Some(d) => defs::checked(d.carcass_width().to_bits(), image),
+            Some(d) => d.carcass_width().to_bits(),
             None => image(),
         })
     }

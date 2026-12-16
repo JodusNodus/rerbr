@@ -19,7 +19,7 @@ use super::drive_objects::{IntLane, Lane};
 use super::engine_definition::EngineDefinition;
 use super::engine_objects::{EngineObjects, ENGINE_DEF_PTR, ENGINE_OPTIONS_PTR, ENGINE_STATE_PTR};
 use crate::mem::Mem;
-use crate::store::defs::{self, DefBlocks, Defs, Held};
+use crate::store::defs::{DefBlocks, Defs, Held};
 use crate::store::{Object, Raw, Tabled};
 
 crate::object! {
@@ -532,7 +532,7 @@ impl<'a> EngineView<'a> {
         }
         let held = self.def?;
         match held.def.word(at.wrapping_sub(held.at)) {
-            Some(word) => Some(defs::checked(word, || self.mem.u32(at))),
+            Some(word) => Some(word),
             None => self.blocks?.get(at),
         }
     }

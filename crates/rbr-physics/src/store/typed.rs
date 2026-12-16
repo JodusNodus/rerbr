@@ -35,9 +35,10 @@ pub struct Typed {
     /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
     /// the readers after the boot take its words from.
     pub setup_options: Blocks,
-    /// The frozen definition store's ranges (`store::boot_store`) outside every owned, retired and watched one: the
-    /// page copies of its blocks ([`BootStore::freeze`](crate::store::boot_store::BootStore::freeze)), constants a
-    /// step reads and never writes, so watched ([`Typed::watched`]).
+    /// The boot definition store's ranges (`store::boot_store`) outside every owned, retired and watched one:
+    /// constants a step reads and never writes, retired from the image at the boot's end ([`Typed::retired`])
+    /// and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the owned homes are their
+    /// only copies.
     pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
@@ -162,8 +163,8 @@ impl Typed {
     }
 
     /// The boot's typed state finished by NGP's init (`init`: the definitions and the setup options captured from
-    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here, its blocks
-    /// copied into the pages and the copies watched ([`Typed::boot_store`]).
+    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here
+    /// without copying its blocks into the pages; their ranges retire from the image ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
         let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup_options, store } = init;
         self.stage_blocks = stage_blocks;
@@ -171,6 +172,32 @@ impl Typed {
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
         self.frame_boot = crate::step::runner::frame_bytes(mem).into();
         self.defs = defs;
+        // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
+        // still live here; `freeze` below ends it).
+        self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
+        // The hinged and mounted definitions' blocks beside their decoded homes: the generic def-word reads
+        // (the detach's `def+0x2c0` vector and `def+0x4bc` word, the mounted pull's def row) serve from
+        // `DefBlocks` like every other definition's words.
+        for h in &self.defs.hinges {
+            Arc::make_mut(&mut self.defs.blocks).add(mem, h.at, crate::entities::layout::HINGED_DEF_SIZE, "hinge def");
+        }
+        let mut mounted_defs: Vec<u32> = Vec::new();
+        for id in self.entities.ids() {
+            if self.entities.kind(id) != crate::entities::layout::Kind::Body(crate::entities::layout::Body::Mounted) {
+                continue;
+            }
+            // The mounted body's `+0x34` word is its `CDef`.
+            let def = self.entities.word(mem, self.entities.address(id) + 0x34);
+            if def != 0 && !mounted_defs.contains(&def) {
+                mounted_defs.push(def);
+                Arc::make_mut(&mut self.defs.blocks).add(
+                    mem,
+                    def,
+                    crate::physics_core::layout::mounted_ctor::DEF_SIZE,
+                    "mounted def",
+                );
+            }
+        }
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
@@ -249,6 +276,7 @@ impl Typed {
         retired.extend(self.defs.tyre_scaled_owned());
         retired.extend(self.stage_blocks.watched());
         retired.extend(self.fences.borrow().retired());
+        retired.extend(self.boot_store.iter().cloned());
         retired
     }
 
@@ -290,8 +318,8 @@ impl Typed {
             .with_drive(Some(&self.car.drive))
     }
 
-    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the rest of the
-    /// frozen definition store's page copies.
+    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the boot
+    /// definition store's ranges.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut watched = self.defs.watched();
         watched.extend(self.stage_blocks.watched());

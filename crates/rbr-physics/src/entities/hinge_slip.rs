@@ -16,8 +16,8 @@ use super::hinge_solve::cross;
 pub struct SlipInput {
     /// The hinged body, as an object handle: the receiver of the first carry.
     pub body: u32,
-    /// The face normal in the body frame, as a handle: the first carry's vector.
-    pub face_normal_bf: u32,
+    /// The face normal in the body frame: the first carry's vector (four lanes, as the carry reads it whole).
+    pub face_normal_bf: [f32; 4],
     /// The body's car, as an object handle: the frame the carries go into.
     pub car: u32,
     /// The car's state object, as a handle.
@@ -52,13 +52,15 @@ pub trait SlipCalls {
     /// Carries the vector at `vector` from `receiver`'s frame into `car`'s, output at `out`; returns the output's three
     /// floats.
     fn carry(&mut self, receiver: u32, vector: u32, car: u32, out: u32) -> [f32; 3];
+    /// Carries the value `vector` (the definition's face normal) likewise.
+    fn carry_value(&mut self, receiver: u32, vector: [f32; 4], car: u32, out: u32) -> [f32; 3];
     /// The car state's speed word (named by use: it is squared in the force).
     fn car_speed(&self, state: u32) -> f32;
 }
 
 /// The slip term: the slip force's torque about the hinge axis.
 pub fn slip_torque<C: SlipCalls>(calls: &mut C, input: &SlipInput, handles: &SlipHandles) -> f32 {
-    let face_normal = calls.carry(input.body, input.face_normal_bf, input.car, handles.face_normal);
+    let face_normal = calls.carry_value(input.body, input.face_normal_bf, input.car, handles.face_normal);
     calls.copy_vector(handles.vector_copy, input.car_vector);
     let speed = calls.car_speed(input.state);
     let velocity = calls.carry(input.identity, handles.vector_copy, input.car, handles.velocity);

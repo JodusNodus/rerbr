@@ -88,6 +88,12 @@ pub trait SolidWords: Raw {
     fn held(&self, _this: u32) -> Option<&HeldSolid> {
         None
     }
+    /// The physics definition's debug flags word (`keeper+0x160e0`): the held definitions' lifted copy
+    /// where the store holds it (`SolidView`), else the image chain through the physics global.
+    #[inline]
+    fn debug_flags_word(&self) -> u32 {
+        crate::physics_core::layout::def_debug_flags(self.mem())
+    }
     /// The drag gate's word (`CPhysics+0x38`): the held core's where the store holds it, else the image's.
     #[inline]
     fn drag_flags(&self) -> u32 {
@@ -255,6 +261,10 @@ impl<W: SolidWords> RigidStore for W {
     fn impulse_limits(&self) -> (f32, f32) {
         let settings = settings(self.mem());
         (self.f32(settings + CLAMP_LIMIT), self.f32(settings + CLAMP_SCALE))
+    }
+
+    fn debug_flags(&self) -> u32 {
+        self.debug_flags_word()
     }
 
     fn contact_input(&self, this: u32, contact: Contact, range: f32) -> Input {
