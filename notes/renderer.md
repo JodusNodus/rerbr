@@ -629,7 +629,8 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
 - Volumetric fog, the only fog of our lighting (`crates/rbr-render/src/volumetrics/`, ours; was opt-in
   `--enhance volumetrics`, folded into `lighting` 2026-12-02, with the light shafts' pass, the beams' pass and the
   composite's shafts path deleted; always on since the retail look went, 2026-12-03): one camera-frustum froxel volume
-  (~160x90x64 at 1080p, 0.5-800 m exponential slices, jittered, temporally reprojected), lit once per froxel (the
+  (~160x90x64 at 1080p, 80x45x64 at `--detail low` (2026-12-16: fog scenes 0.35 ms less on an M3 Pro, RMSE 0.001),
+  0.5-800 m exponential slices, jittered, temporally reprojected), lit once per froxel (the
   sun through the cascades times the cloud shadow with an HG lobe, the sky's tables' ambient, the lamps with the
   headlights' shadow map) and composited per pixel by an 8-step march to the frame's depth; the stage keeps the
   analytic fog past 800 m. Replaces the height fog's near part and the light shafts. The height fog feeds the medium, the wheel spray's dry dust a capped world-space trail (2048
@@ -917,6 +918,10 @@ probably fit the wrong hour.
   car's ambient and sun occlusion, wet roads and water.
 - Car shadow: our soft contact shadow, always (the game's `car_dpshad2.tga` decal, `RenderShadows` 0x605670, was
   removed 2026-12-03, user decision; `car_dpshad2.tga` is no longer read).
+  Its map is 1024 a side at `--detail low` (2048 otherwise, `shadows::shadow_size`, 2026-12-16): M3 Pro 1080p Low
+  0.45-1.1 ms a frame less on 4 scenes, stills RMSE under 0.005 against 2048.
+  Tried and dropped (2026-12-16): a 1024 texture cap at Low (foliage and road visibly softer, Pine Ridge) and holding
+  the sun's cascades until the slice leaves them (gains only on a still view; characters' shadows go stale).
 - Playback: body and tarmac tyres from the recorded poses; steering is not recorded.
 - Tyre place (2026-10-28, `rbr_recording::hub`, `WheelPose::centre`): a tyre goes at `anchor + HubOffset * axle`,
   the live process sending the offsets (HUB1; recordings carry none and keep the anchor). The 208 Rally4's and Clio

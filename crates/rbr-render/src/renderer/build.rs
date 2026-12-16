@@ -1,6 +1,6 @@
 //! Building a [`Renderer`]: uploading the stage and making its pipelines and bind groups.
 
-use super::enhance::{AntiAliasing, Enhance, ReflectionScale};
+use super::enhance::{AntiAliasing, Detail, Enhance, ReflectionScale};
 use super::gpu::Gpu;
 use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
@@ -56,7 +56,8 @@ impl Renderer {
         let format = SCENE_FORMAT;
 
         let [frame_layout, shadow_layout, texture_layout] = layouts(&device);
-        let (shadow_view, shadow_layers, shadow_sampler) = shadow_map(&device);
+        let car_shadow_size = shadows::shadow_size(enhance.detail);
+        let (shadow_view, shadow_layers, shadow_sampler) = shadow_map(&device, car_shadow_size);
 
         let quality = sun::Quality::of(&enhance);
         let sun = SunShadow::new(&device, &texture_layout, quality);
@@ -92,7 +93,7 @@ impl Renderer {
             .map(|v| Vec3::from(v.position))
             .filter(|&p| crate::coords::on_stage(p))
             .fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(low, high)| (low.min(p), high.max(p)))));
-        let shadow_range = shadows::ShadowRange::new(&device, &shadow_view);
+        let shadow_range = shadows::ShadowRange::new(&device, &shadow_view, car_shadow_size);
         let car_ground_view = super::car_ground::target(&device);
         // The volumetric clouds' shadow map ([`cloud_volume::shadow_target`]), read by every draw.
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
@@ -595,6 +596,7 @@ impl Renderer {
         let mut volumetrics = crate::volumetrics::Volume::new(
             &device,
             depth_size,
+            enhance.detail == Detail::Low,
             &sun_view,
             cloud_volume.shadow_map(),
             &skylight.sky_view,

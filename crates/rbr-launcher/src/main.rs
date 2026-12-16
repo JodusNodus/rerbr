@@ -629,6 +629,9 @@ struct Form {
     hud: graphics_page::HudChoice,
     /// The Quality section's choices.
     graphics: graphics_page::Graphics,
+    /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen
+    /// (`Gfx::new`) can pick an adapter-appropriate starting preset ([`graphics_page::Quality::for_device`]).
+    graphics_defaulted: bool,
     /// The render scale, percent ([`graphics_page::RENDER_SCALES`]).
     render_scale: u32,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`): the temporal anti-aliasing, or one sample a pixel at

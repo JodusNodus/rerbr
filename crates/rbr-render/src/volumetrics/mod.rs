@@ -55,6 +55,7 @@ pub(crate) const WIND: [f32; 3] = [0.5, -0.05, 0.2];
 /// and the soft particles integrate front-to-back each to its own pixel's depth ([`crate::post`], `particles.wgsl`).
 pub(crate) struct Volume {
     grid: (u32, u32),
+    low_detail: bool,
     lit: [wgpu::TextureView; 2],
     /// The lit texture the last draw wrote (the soft particles sample it at their depth).
     read: usize,
@@ -87,6 +88,7 @@ impl Volume {
     pub(crate) fn new(
         device: &wgpu::Device,
         size: (u32, u32),
+        low_detail: bool,
         sun_map: &wgpu::TextureView,
         cloud_map: &wgpu::TextureView,
         sky: &wgpu::TextureView,
@@ -121,7 +123,8 @@ impl Volume {
         let shader = crate::gpu_util::shader(device, "volumetrics", SHADER);
         let light = crate::gpu_util::compute_pipeline(device, "volumetric light", &shader, "cs_light");
         Volume {
-            grid: grid::size(size),
+            grid: grid::size(size, low_detail),
+            low_detail,
             lit: [dummy_3d(device), dummy_3d(device)],
             read: 0,
             sun_map: sun_map.clone(),
@@ -172,7 +175,7 @@ impl Volume {
     /// Remakes the grid for frames of `size` (the frame's render size). Called once the post pass exists (so the
     /// composite's group can take the lit view), and again of every resize.
     pub(crate) fn bind(&mut self, device: &wgpu::Device, size: (u32, u32)) {
-        self.grid = grid::size(size);
+        self.grid = grid::size(size, self.low_detail);
         let (nx, ny) = self.grid;
         let rgba = wgpu::TextureFormat::Rgba16Float;
         let lit = |label| {
