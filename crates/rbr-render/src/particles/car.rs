@@ -1,11 +1,11 @@
-//! The car's own particles: debris and dust from impacts (`E83System::EmitDebris` 0x5df5f0), the engine fire and its
+//! The car's own particles: debris from impacts (`E83System::EmitDebris` 0x5df5f0), the engine fire and its
 //! smoke (`CSigEngineFire`, `E82E_Sys::Set844` 0x5dd4c0), the engine steam (`E83System::Update`'s level at +0x838,
 //! fed by `EmitTire` and `E82E_Sys::Scale838` 0x5dd400), the exhaust and its pops (`CSigExhaust`, `EmitExhaust`
 //! 0x5dea10), and sparks (ours). Physics frame, z up.
 //!
-//! Faithful: the debris counts per emitter from the impact force (`g_e83DamageKeys` and the four count tables, with the
-//! tilt rule), the debris origin (the record's +0x20), the launch plus 0.025 of the car's velocity (none for the
-//! smoke), debris resting where it lands (`Update`'s ground test for emitters 14 to 17); the fire and fire-smoke rates
+//! Faithful: the debris counts per emitter from the impact force (`g_e83DamageKeys` and the count tables, with the
+//! tilt rule; the dust puffs' table and emitter, `g_e83DebrisSmoke`, are left out, `builtin.rs`), the debris origin
+//! (the record's +0x20), the launch plus 0.025 of the car's velocity, debris resting where it lands (`Update`'s ground test for emitters 14 to 17); the fire and fire-smoke rates
 //! (the file's rate times the fire level, which stays once set); the steam level (+0.1 of each tyre payload's water,
 //! `EngineNoise` word 5 times 20 when positive, falling by 2.5 a second, at most one particle a step, launched with half
 //! the car's velocity); the exhaust (`CSigExhaust`, which the car's frame update `CCar::Vf28x` sends once a rendered
@@ -30,17 +30,15 @@ use super::sim::{Look, Simulation};
 
 /// `g_e83DamageKeys` (0x74d814): the impact forces the count tables are keyed by.
 pub const DAMAGE_KEYS: [f32; 8] = [0.0, 7430.0, 11487.0, 19688.0, 25636.0, 33162.0, 37781.0, 46000.0];
-/// `g_e83DebrisA/B/C/Smoke` (0x74d834 to 0x74d894): particles per emitter by force.
-pub const DEBRIS_COUNTS: [[f32; 8]; 4] = [
+/// `g_e83DebrisA/B/C` (0x74d834 to 0x74d874): particles per emitter by force.
+pub const DEBRIS_COUNTS: [[f32; 8]; 3] = [
     [0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 4.0, 4.0],
     [0.0, 0.0, 1.0, 3.0, 4.0, 5.0, 5.0, 6.0],
     [0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 4.0, 4.0],
-    [0.0, 7.0, 12.0, 18.0, 30.0, 30.0, 30.0, 30.0],
 ];
-const DEBRIS_EMITTERS: [&str; 4] =
-    ["g_debris_a_emitter", "g_debris_b_emitter", "g_debris_c_emitter", "g_debris_smoke_emitter"];
-/// The car's velocity each debris emitter's particles take.
-const DEBRIS_CAR_VELOCITY: [f32; 4] = [0.025, 0.025, 0.025, 0.0];
+const DEBRIS_EMITTERS: [&str; 3] = ["g_debris_a_emitter", "g_debris_b_emitter", "g_debris_c_emitter"];
+/// The share of the car's velocity the debris takes.
+const DEBRIS_CAR_VELOCITY: f32 = 0.025;
 /// `E82E_Sys::Scale838`'s factor and `Update`'s steam rules: particles per level, the fall per second, the car
 /// velocity taken.
 const STEAM_PER_NOISE: f32 = 20.0;
@@ -79,9 +77,9 @@ pub fn table_lerp8(x: f32, vals: &[f32; 8]) -> f32 {
     vals[7]
 }
 
-/// `EmitDebris`' particles per debris emitter (a, b, c, smoke) for an impact of `force` with the car's up axis `up`:
+/// `EmitDebris`' particles per debris emitter (a, b, c) for an impact of `force` with the car's up axis `up`:
 /// past 45 degrees of tilt the force grows, up to 5 times at 90 degrees.
-pub fn debris_counts(force: f32, up: Vec3) -> [u32; 4] {
+pub fn debris_counts(force: f32, up: Vec3) -> [u32; 3] {
     let c = if (-1.0..=1.0).contains(&up.z) { up.z } else { 1.0 };
     let tilt = c.acos();
     let quarter = std::f32::consts::FRAC_PI_4;
@@ -123,7 +121,7 @@ pub struct Pose {
 /// The car effects' pools and levels.
 #[derive(Debug, Clone)]
 pub struct CarEffects {
-    debris: [Option<usize>; 4],
+    debris: [Option<usize>; 3],
     sparks: Option<usize>,
     /// The fire and fire-smoke pools with the file's rates (`LoadFile` keeps them at +0x83c/+0x840).
     fire: [Option<(usize, f32)>; 2],
@@ -190,9 +188,9 @@ impl CarEffects {
             return;
         }
         let counts = debris_counts(force, pose.up);
-        for ((pool, n), scale) in self.debris.iter().zip(counts).zip(DEBRIS_CAR_VELOCITY) {
+        for (pool, n) in self.debris.iter().zip(counts) {
             if let Some(pool) = *pool {
-                sim.emit(pool, at, at, pose.velocity * scale, n as f32, floor);
+                sim.emit(pool, at, at, pose.velocity * DEBRIS_CAR_VELOCITY, n as f32, floor);
             }
         }
         if let (Some(pool), true) = (self.sparks, force > DAMAGE_KEYS[1]) {
@@ -283,18 +281,18 @@ mod tests {
 
     #[test]
     fn the_tables_lerp_between_keys() {
-        assert_eq!(table_lerp8(0.0, &DEBRIS_COUNTS[3]), 0.0);
-        assert_eq!(table_lerp8(7430.0, &DEBRIS_COUNTS[3]), 7.0);
-        assert!((table_lerp8(9458.5, &DEBRIS_COUNTS[3]) - 9.5).abs() < 1e-3);
+        assert_eq!(table_lerp8(0.0, &DEBRIS_COUNTS[1]), 0.0);
+        assert_eq!(table_lerp8(11487.0, &DEBRIS_COUNTS[1]), 1.0);
+        assert!((table_lerp8(15587.5, &DEBRIS_COUNTS[1]) - 2.0).abs() < 1e-3);
         assert_eq!(table_lerp8(1e6, &DEBRIS_COUNTS[1]), 6.0);
     }
 
     #[test]
     fn debris_counts_grow_with_force_and_tilt() {
-        assert_eq!(debris_counts(1000.0, Vec3::Z), [0, 0, 0, 1]);
-        assert_eq!(debris_counts(19688.0, Vec3::Z), [2, 3, 2, 18]);
+        assert_eq!(debris_counts(1000.0, Vec3::Z), [0, 0, 0]);
+        assert_eq!(debris_counts(19688.0, Vec3::Z), [2, 3, 2]);
         // On its side the force is 5 times: past the last key.
-        assert_eq!(debris_counts(19688.0, Vec3::X), [4, 6, 4, 30]);
+        assert_eq!(debris_counts(19688.0, Vec3::X), [4, 6, 4]);
     }
 
     #[test]
