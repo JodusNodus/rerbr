@@ -7,7 +7,7 @@ use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, SCRATCH_BELOW_ESP};
+use super::{with_solids, SCRATCH_BELOW_ESP};
 use crate::step::entities::dispatch;
 use crate::step::Host;
 
@@ -32,7 +32,7 @@ struct Pose<'a> {
 /// `CCellGrid::LookupTwin` at `(x, y)`, then `CCar::AppendA980` with the link node at `link_at`: the cell registration
 /// of the binding entered at `esp`, on the held cells while a step holds them (`collision::register_cell_direct`).
 pub(super) fn register_cell_at(mem: &mut Mem, host: &dyn Host, esp: u32, link_at: u32, x: f32, y: f32) {
-    let grid = mem.u32(CELL_GRID);
+    let grid = crate::exe_view::cell_grid(mem);
     if crate::step::collision::register_cell_direct(host, mem, (esp - 0x1000) & !0xf, grid, link_at, x, y) {
         return;
     }

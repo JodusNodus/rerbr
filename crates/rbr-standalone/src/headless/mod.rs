@@ -22,7 +22,6 @@ use rbr_gameplay::result::StageResult;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick;
 use rbr_physics::step::runner::{self, Compare, Playback};
-use rbr_physics::step::timekeeper::layout as keeper_layout;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::{Frame, CONTROL_BYTES};
 
@@ -202,14 +201,13 @@ fn boot_start(
     mask: &[bool],
 ) -> Result<Start, String> {
     let (playback, image) = boot_playback(data, stage, name, race, true)?;
-    let mem = playback.runner.image();
     let compare = Compare::at_start_of(
         &rbr_physics::step::read::frame_words(&playback.runner),
         image.regions.clone(),
         mask.to_vec(),
         frames,
     );
-    let dt = keeper_layout::max_time_step(mem);
+    let dt = rbr_physics::step::read::max_time_step(&playback.runner);
     Ok(Start {
         playback,
         step: 0,

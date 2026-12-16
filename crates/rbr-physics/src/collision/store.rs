@@ -618,7 +618,7 @@ pub trait CollisionStore: Raw {
     /// identity, the base table, the vectors and ids cleared, the tag, the 16 payload words, the body and the kind in
     /// the flags.
     fn init_event(&mut self, event: u32, kind: u32, body: u32, tag: u32, payload: &[u32; 16]) {
-        event_pool::init_event_words(self, event, kind, tag, payload, body);
+        event_pool::init_event_words(self, event, kind, tag, payload, body, |w, root| w.u32(root + 8));
     }
     /// The global event count, one more.
     fn count_event(&mut self) {

@@ -31,7 +31,7 @@ pub struct TyreWheelSpec {
 /// The car's wheels' tyres, for a tyre model: each one's scratch with its type's tables, as NGP's car init left
 /// them.
 pub fn tyre_wheels(runner: &Runner) -> Vec<TyreWheelSpec> {
-    use crate::tyre::layout::{TyreDef, TyreImage, DEF};
+    use crate::tyre::layout::DEF;
     state(runner, |s| {
         let mem = &s.mem;
         s.wheels()
@@ -40,10 +40,8 @@ pub fn tyre_wheels(runner: &Runner) -> Vec<TyreWheelSpec> {
             .map(|wheel| {
                 let scratch = wheel + TYRE_SCRATCH;
                 let def = mem.u32(scratch + DEF);
-                let (def, setup) = match s.held.and_then(|t| t.defs.tyre(def)) {
-                    Some(held) => (*held, held.setup()),
-                    None => (TyreDef::lift(mem, def), TyreImage::of(mem, scratch).setup(mem)),
-                };
+                let def = s.held.and_then(|t| t.defs.tyre(def)).expect("the tyre's definition is held");
+                let setup = def.setup();
                 TyreWheelSpec {
                     scratch,
                     setup,

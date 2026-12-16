@@ -27,13 +27,6 @@ pub fn pedal_cosine<S: EngineTables>(mem: &mut S, this: u32) {
     Lane { dirty: 1, value }.store(mem, this + 0x24);
 }
 
-/// `CEngine::Set48` (0x50d310, thiscall `(v)`): the options pointer at `+0x48` takes `v` (name ours). Returns eax, which the asm
-/// leaves as `v`.
-pub fn set_options<S: EngineTables>(mem: &mut S, this: u32, v: u32) -> u32 {
-    mem.set_u32(this + 0x48, v);
-    v
-}
-
 /// `CEngine::SetState4` (0x50d340, thiscall `(a, b, c, d)`): the four words at the state's `+0x168`..`+0x174`. Returns
 /// eax, which the asm leaves as the state pointer.
 pub fn set_cut_flags<S: EngineTables>(mem: &mut S, this: u32, words: [u32; 4]) -> u32 {

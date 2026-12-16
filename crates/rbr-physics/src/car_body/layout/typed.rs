@@ -111,7 +111,7 @@ car_state! {
         steer_torque_sum @ 0xadc: f32,
         ffb_torque_dirty @ 0xae8: u32,
         ffb_torque @ 0xaec: f32,
-        steer_slew_dirty @ 0xaf8: u32,
+        // 0xaf8 (the steer-slew cell's dirty word) is the drive's transfer slot (`state - 0x98`): one word, held there.
         steer_slew @ 0xafc: f32,
         steer_target_dirty @ 0xb08: u32,
         steer_target @ 0xb0c: f32,
@@ -179,7 +179,7 @@ const CELL_VALUES: [Slot<f32>; 14] = [
 ];
 
 /// The slots of the value cells' dirty words, typed like their values (a cell's real: header, dirty, value).
-const CELL_DIRTIES: [Slot<u32>; 16] = [
+const CELL_DIRTIES: [Slot<u32>; 15] = [
     slot::roll_bar_0_0_dirty,
     slot::roll_bar_0_1_dirty,
     slot::roll_bar_0_2_dirty,
@@ -190,7 +190,6 @@ const CELL_DIRTIES: [Slot<u32>; 16] = [
     slot::roll_bar_1_3_dirty,
     slot::steer_torque_sum_dirty,
     slot::ffb_torque_dirty,
-    slot::steer_slew_dirty,
     slot::steer_target_dirty,
     slot::steer_target_rate_dirty,
     slot::speed_sum_dirty,
@@ -337,7 +336,7 @@ impl CarOwn {
         self.state.borrow().damage_handler
     }
 
-    /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; its image copy is the caller's).
+    /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; the image keeps no copy).
     pub fn set_damage_handler(&self, handler: u32) {
         self.state.borrow_mut().damage_handler = handler;
     }
@@ -345,12 +344,6 @@ impl CarOwn {
     /// The car at `car`'s definition pointer, as the boot constructor takes it ([`CarOwn::new_at_boot`]).
     pub fn definition_of(mem: &Mem, car: u32) -> u32 {
         u32::load(mem, car + CAR_DEF)
-    }
-
-    /// Writes the state back to the image: the boot image and explicit captures only (a step never lowers it; the
-    /// frame record lays its words over from [`CarOwn::image_words`], and its ranges are retired from the image).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.state.borrow().lower(mem, self.at);
     }
 
     /// Every owned word at its image address, in table order, through the same `word_of` mapping the table's
@@ -500,6 +493,8 @@ pub struct CarView<'a> {
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     /// The damage handler object, where given (the damage ports' by-address words are its).
     damage_handler: Option<&'a super::DamageHandlerOwn>,
+    /// The drive, whose transfer slot is the car's steer-slew dirty word (the same word in the original).
+    drive: Option<&'a crate::engine_driveline::layout::CarDrive>,
 }
 
 impl<'a> CarView<'a> {
@@ -516,6 +511,7 @@ impl<'a> CarView<'a> {
             time_keeper: None,
             link_targets: None,
             damage_handler: None,
+            drive: None,
         }
     }
 
@@ -547,6 +543,11 @@ impl<'a> CarView<'a> {
     /// The store with the hinge link targets held too (none: their words on the image).
     pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
         CarView { link_targets, ..self }
+    }
+
+    /// The store with the drive held too (none: the transfer slot on the image).
+    pub fn with_drive(self, drive: Option<&'a crate::engine_driveline::layout::CarDrive>) -> Self {
+        CarView { drive, ..self }
     }
 
     /// The store with the damage handler held too (none: its words on the image).
@@ -598,17 +599,8 @@ impl<'a> CarView<'a> {
     /// The held car's word at `at` where the core store reads car words by address (the passenger
     /// object's host pointers): the typed field's, never the image's stale copy.
     fn own_word(&self, at: u32) -> Option<u32> {
-        // The signal manager's and telemetry globals: the boot's constant words, lifted on the defs.
-        if let Some(defs) = self.defs {
-            match at {
-                crate::physics_core::layout::SIGNAL_MANAGER if defs.signal_manager != 0 => {
-                    return Some(defs.signal_manager);
-                }
-                crate::physics_core::layout::TELEMETRY_GLOBAL if defs.telemetry != 0 => {
-                    return Some(defs.telemetry);
-                }
-                _ => {}
-            }
+        if let Some(drive) = self.drive.filter(|d| d.image.state.wrapping_sub(0x98) == at) {
+            return Some(drive.typed.borrow().transfer.to_bits());
         }
         let own = self.own?;
         match at.wrapping_sub(own.at) {
@@ -620,6 +612,10 @@ impl<'a> CarView<'a> {
 
     /// Stores the held car's word at `at` (the same by-address words [`CarView::own_word`]).
     fn set_own_word(&mut self, at: u32, value: u32) -> bool {
+        if let Some(drive) = self.drive.filter(|d| d.image.state.wrapping_sub(0x98) == at) {
+            drive.typed.borrow_mut().transfer = f32::from_bits(value);
+            return true;
+        }
         let Some(own) = self.own else { return false };
         match at.wrapping_sub(own.at) {
             0x8c4 => (slot::passenger_host.set)(&mut own.state.borrow_mut(), value),
@@ -932,7 +928,7 @@ mod tests {
         // The cell's dirty word is held with its value; both wait for the lower.
         assert_eq!(mem.u32(CAR_AT + 0xae8), image(0).u32(CAR_AT + 0xae8));
         assert_eq!(mem.u32(CAR_AT + OVERRIDE_TIMER), image(0).u32(CAR_AT + OVERRIDE_TIMER));
-        held.lower(&mut mem);
+        held.state.borrow().lower(&mut mem, CAR_AT);
         assert_eq!(mem.f32(CAR_AT + OVERRIDE_TIMER), 2.5);
         assert_eq!(mem.f32(CAR_AT + WALL_CONTACT), 0.25);
         assert_eq!(mem.f32(CAR_AT + 0xaec), 7.0);
@@ -950,7 +946,7 @@ mod tests {
         let a = image(0);
         let own = lifted(&a);
         let mut b = image(0x5a);
-        own.lower(&mut b);
+        own.state.borrow().lower(&mut b, CAR_AT);
         for (at, word) in own.image_words() {
             assert_eq!(b.u32(at), word, "{at:#x}");
         }

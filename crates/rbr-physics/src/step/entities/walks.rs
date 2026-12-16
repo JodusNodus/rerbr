@@ -245,7 +245,7 @@ impl PairOps for PairWalk<'_> {
         // A `CEntityFrame` or `CEntityOldFrame` hook, run here directly.
         if let Some(hook) = frame_hook_at(target) {
             if sp != 0 {
-                let frame = self.host.typed().entities.frame_at(at).unwrap_or_else(|| self.mem.load_entity_frame(at));
+                let frame = self.host.typed().entities.entity_frame(self.mem, at);
                 let mut owner = FrameOwner { mem: &mut *self.mem, host: self.host, esp: sp };
                 crate::entities::frame::entity_hook(&frame, hook, a, b, &mut owner);
                 return;
@@ -253,7 +253,7 @@ impl PairOps for PairWalk<'_> {
         }
         if let Some(hook) = old_frame_hook_at(target) {
             if sp != 0 {
-                let frame = self.host.typed().entities.frame_at(at).unwrap_or_else(|| self.mem.load_entity_frame(at));
+                let frame = self.host.typed().entities.entity_frame(self.mem, at);
                 let mut owner = FrameOwner { mem: &mut *self.mem, host: self.host, esp: sp };
                 crate::entities::frame::old_hook(&frame, hook, a, b, &mut owner);
                 return;

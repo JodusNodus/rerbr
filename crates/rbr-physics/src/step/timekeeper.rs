@@ -14,13 +14,19 @@ use crate::step::Host;
 use rbr_gameplay::timing::{Checkpoint, CheckpointKind};
 
 /// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
-/// checkpoint emit, its payload at `payload_at`. The caller counts the run. The call's words are not written: none
-/// is read after them.
-pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, timer: f64, payload_at: u32) {
+/// checkpoint emit, its payload at `payload_at`. `max_time_step` is the physics definition's (`Defs::max_time_step`).
+/// The caller counts the run. The call's words are not written: none is read after them.
+pub(crate) fn record_in(
+    host: &dyn Host,
+    mem: &mut Mem,
+    keeper: u32,
+    (f8, timer, max_time_step): (f32, f64, f32),
+    payload_at: u32,
+) {
     let own = host.time_keeper();
     assert_eq!(own.keeper_at, keeper, "Record runs on the held keeper");
     let before = own.load_card();
-    let (after, checkpoint) = before.record(f8, timer, layout::max_time_step(mem));
+    let (after, checkpoint) = before.record(f8, timer, max_time_step);
     let Some(cp) = checkpoint else {
         own.store_card(&after);
         return;
@@ -129,8 +135,9 @@ mod tests {
         // Before the start (origin 43200, clock 43185): the distance is past the start line, so Check's second branch.
         let mut mem = world(43200.0, 43185.0, 0.0);
         let host = Calls { keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)), ..Default::default() };
-        record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x3c);
-        host.keeper.borrow().as_ref().expect("lifted").lower(&mut mem);
+        let dt = layout::max_time_step(&mem);
+        record_in(&host, &mut mem, 0x2000, (150.0, 43185.0, dt), 0x9000 - 0x3c);
+        host.keeper.borrow().as_ref().expect("lifted").lower_for_test(&mut mem);
         assert_eq!(mem.u32(0x1040), 1, "started");
         assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
         assert_eq!(mem.f32(0x101c), 150.0, "last");

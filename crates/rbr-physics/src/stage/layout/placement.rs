@@ -109,6 +109,10 @@ impl<H: StageHost> AllocHost for Calls<'_, H> {
 }
 
 impl<H: StageHost> NotifyHost for Calls<'_, H> {
+    fn entry_def(&mut self, mem: &Mem, kind: u32) -> u32 {
+        self.0.entry_def(mem, kind)
+    }
+
     /// A stage object has no parent; its definition must be a `CSolid::CDef`.
     fn def_new(&mut self, mem: &mut Mem, def: u32, a: u32, b: u32) -> Result<u32, HostUnavailable> {
         check(b == 0 && holds(mem, def, SOLID_DEF_NEW))?;

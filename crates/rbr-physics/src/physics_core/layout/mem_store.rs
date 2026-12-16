@@ -2,7 +2,7 @@
 //! globals' typed words, `Mem`'s per call or `CoreView`'s held), with the offsets of the rest: the pointers, the body
 //! list's nodes, the collision events, the passenger and the mounted body, on the image.
 
-use super::globals::{physics_global, SIGNAL_MANAGER};
+use super::globals::physics_global;
 use super::mounted_body::Mounted;
 use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG};
 use super::typed::{slot, CoreFields};
@@ -10,7 +10,6 @@ use super::PHYSICS_GLOBAL;
 use crate::car_body::layout::CURRENT_CAR;
 use crate::entities::layout::EntityId;
 use crate::physics_core::contact::advanced_by_contact_step;
-use crate::physics_core::layout::TELEMETRY_GLOBAL;
 use crate::physics_core::math::{BodyMotion, Vec4};
 use crate::physics_core::store::CoreStore;
 use crate::rigid_body::layout::Def;
@@ -73,7 +72,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn debug_flags(&self) -> u32 {
-        self.u32(self.physics_keeper() + DEBUG_FLAGS_AT)
+        Def::word(self.defs(), self.physics_keeper() + DEBUG_FLAGS_AT)
     }
 
     fn gravity_point(&self) -> Option<[f32; 3]> {
@@ -81,13 +80,11 @@ impl<S: CoreFields> CoreStore for S {
         if def == NO_GRAVITY {
             return None;
         }
-        let at = def + GRAVITY_AT;
-        // The gravity vector from the held def blocks where the keeper block was captured, else the image's.
-        Some([0, 4, 8].map(|k| self.defs().get(at + k).map_or_else(|| self.f32(at + k), f32::from_bits)))
+        Some([0, 4, 8].map(|k| Def::float(self.defs(), def + GRAVITY_AT + k)))
     }
 
     fn step_interval(&self, this: u32) -> f32 {
-        self.f32(self.u32(this + PHYSICS_DEF_AT) + STEP_INTERVAL_AT)
+        Def::float(self.defs(), self.u32(this + PHYSICS_DEF_AT) + STEP_INTERVAL_AT)
     }
 
     fn single_step_pending(&self, this: u32) -> u32 {
@@ -222,7 +219,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn telemetry(&self) -> u32 {
-        self.u32(TELEMETRY_GLOBAL)
+        crate::exe_view::telemetry(self)
     }
 
     fn set_step_index(&mut self, step: u32) {
@@ -358,11 +355,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn body_event_signal(&self) -> u32 {
-        self.u32(SIGNAL_MANAGER) + BODY_EVENT_SIGNAL
+        crate::exe_view::signal_manager(self) + BODY_EVENT_SIGNAL
     }
 
     fn body_state_signal(&self) -> u32 {
-        self.u32(SIGNAL_MANAGER) + BODY_STATE_SIGNAL
+        crate::exe_view::signal_manager(self) + BODY_STATE_SIGNAL
     }
 
     fn mounted_position(&self, body: EntityId) -> Vec4 {
@@ -446,7 +443,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn accumulate_hook(&self) -> bool {
         let physics = physics_global(self.mem());
-        let log_flags = self.u32(self.u32(physics + PHYSICS_DEF_AT) + LOG_FLAGS_AT);
+        let log_flags = Def::word(self.defs(), self.u32(physics + PHYSICS_DEF_AT) + LOG_FLAGS_AT);
         (log_flags | self.core_field(physics, slot::drag_flags)) & LOG_HOOK_FLAG != 0
     }
 
@@ -460,7 +457,10 @@ impl<S: CoreFields> CoreStore for S {
 
     fn copy_gravity(&mut self, to: u32) {
         let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
-        CoreStore::copy_vec4(self, def + GRAVITY_AT, to);
+        let words = [0, 4, 8, 12].map(|k| Def::word(self.defs(), def + GRAVITY_AT + k));
+        for (k, value) in [0, 4, 8, 12].into_iter().zip(words) {
+            self.set_u32(to + k, value);
+        }
     }
 }
 

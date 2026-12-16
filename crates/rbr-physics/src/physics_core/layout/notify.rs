@@ -23,6 +23,9 @@ pub trait FilingHost {
 /// The calls `CPhysics::E46_Notify67d0` (0x5267d0) makes on the definition and the object a placement makes (virtual
 /// slots: the host answers for the classes it knows, `Err` for the rest), and `E45_MD60`'s.
 pub trait NotifyHost: GridBuildHost + FilingHost {
+    /// The definition of the registry's entry `kind` (`CEntityFactory` at 0x7c8040, entry `kind`'s word at
+    /// `+0x1c + 0x14 * kind`): the boot answers from its `load::Registry`.
+    fn entry_def(&mut self, mem: &Mem, kind: u32) -> u32;
     /// Slot 0x50 of the definition `def` with `a` and `b` (under `E39_EntfCreate`): returns the new object.
     fn def_new(&mut self, mem: &mut Mem, def: u32, a: u32, b: u32) -> Result<u32, HostUnavailable>;
     /// Slot 0x44 of `object` with the placement `placement`.
@@ -34,25 +37,20 @@ pub trait NotifyHost: GridBuildHost + FilingHost {
     fn sleep(&mut self, mem: &mut Mem, object: u32) -> Result<(), HostUnavailable>;
 }
 
-/// The definition registry (`CEntityFactory`, 0x7c8040): entry `i`'s definition at `+0x1c + 0x14 * i`.
-pub const REGISTRY: u32 = 0x007C_8040;
-const REGISTRY_DEFS: u32 = 0x1C;
-const REGISTRY_ENTRY: u32 = 0x14;
 /// `CEntity::Vf00` (0x519950), slot 0 of every object made so far: it only reads (the name).
 const ENTITY_NAME_FN: u32 = 0x0051_9950;
 
-/// `E39_EntfCreate` (0x502070) on the registry at `registry`: entry `kind`'s definition makes the object (its slot 0x50
-/// with `a` and `b`), then the object's slot 0 runs. Returns the object. No object (the original calls through its
-/// null vtable) or a slot 0 other than `CEntity::Vf00` is `Err`.
+/// `E39_EntfCreate` (0x502070): the registry's entry `kind`'s definition ([`NotifyHost::entry_def`]) makes the object
+/// (its slot 0x50 with `a` and `b`), then the object's slot 0 runs. Returns the object. No object (the original calls
+/// through its null vtable) or a slot 0 other than `CEntity::Vf00` is `Err`.
 pub fn create_entity(
     mem: &mut Mem,
     host: &mut impl NotifyHost,
-    registry: u32,
     kind: u32,
     a: u32,
     b: u32,
 ) -> Result<u32, HostUnavailable> {
-    let def = mem.u32(registry + REGISTRY_DEFS + REGISTRY_ENTRY * kind);
+    let def = host.entry_def(mem, kind);
     let object = host.def_new(mem, def, a, b)?;
     if object == 0 || crate::exe_view::slot(mem.u32(object), 0) != ENTITY_NAME_FN {
         return Err(HostUnavailable);
@@ -182,7 +180,7 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
     let kind = signal::placement_kind(mem.u32(placement + PLACEMENT_OBJECT_TYPE), name.as_deref());
     let scratch = mem.u32(physics + PHYSICS_SCRATCH);
     let parent = current_parent(mem, scratch);
-    let object = create_entity(mem, host, REGISTRY, kind, mem.u32(placement + PLACEMENT_HANDLE), parent)?;
+    let object = create_entity(mem, host, kind, mem.u32(placement + PLACEMENT_HANDLE), parent)?;
     mem.set_u32(placement + PLACEMENT_OBJECT, object);
     host.place(mem, object, placement)?;
     let parent = current_parent(mem, scratch);

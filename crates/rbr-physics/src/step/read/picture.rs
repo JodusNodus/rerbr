@@ -88,12 +88,6 @@ pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recordi
         .collect()
 }
 
-/// The car's damage handler.
-fn damage_handler(mem: &crate::mem::Mem, car: u32) -> u32 {
-    use crate::car_body::layout::DAMAGE_HANDLER;
-    mem.u32(car + DAMAGE_HANDLER)
-}
-
 /// Whether the car can still drive (`CCarDamageHandler::Test3B20`): the
 /// engine runs and two wheels are on.
 pub fn drivable(runner: &Runner) -> bool {
@@ -101,7 +95,7 @@ pub fn drivable(runner: &Runner) -> bool {
     let car = mem.u32(CAR_PTR);
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
-            .unwrap_or_else(|| damage_handler(mem, car))
+            .expect("the car's damage handler is held")
     });
     runner.with_held(|held| {
         crate::car_body::damage::drivable_with(handler, |at| {
@@ -138,7 +132,7 @@ pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let car = mem.u32(CAR_PTR);
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
-            .unwrap_or_else(|| damage_handler(mem, car))
+            .expect("the car's damage handler is held")
     });
     runner.with_held(|held| {
         std::array::from_fn(|zone| {
@@ -261,7 +255,10 @@ pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
         gear_load_cap: word(sound::NGP_GEAR_LOAD_CAP),
         diff_load_cap: word(sound::NGP_DIFF_LOAD_CAP),
         min_rpm: word(sound::NGP_MIN_RPM),
-        idle_rpm: mem.u32(mem.u32(sound::SETUP_OPTIONS) + sound::OPTIONS_IDLE_RPM) as i32 as f32,
+        idle_rpm: runner.with_held(|held| {
+            let options = &held.expect("the setup options are read from the held state").setup_options;
+            options.word(mem.u32(sound::SETUP_OPTIONS) + sound::OPTIONS_IDLE_RPM) as i32 as f32
+        }),
     };
     let mut out = Vec::new();
     rbr_recording::live::write_record(&mut out, sound::NSD1, &ngp.to_bytes());
@@ -276,7 +273,7 @@ pub fn sound_record(
     dampers: ([[u32; rbr_recording::sound::DAMPER_WORDS]; 4], [f32; 4]),
 ) -> rbr_recording::sound::Sound {
     use crate::car_body::layout::{drive_at, sensor_brakes_and_battery};
-    use crate::engine_driveline::layout::{coolant_temperature, DriveImage, DriveTyped};
+    use crate::engine_driveline::layout::{coolant_temperature, DriveTyped};
     use rbr_recording::sound::{BATTERY_SCALE, DRIVETRAIN_WORDS, ENGINE_WORDS, STATE_NOISE, TYRE_WORDS};
     let word = |mem: &crate::mem::Mem, at: u32| {
         mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
@@ -329,10 +326,8 @@ pub fn sound_record(
                 }
             }
         };
-        match s.held.filter(|t| t.car.drive.is(drive_addr)) {
-            Some(t) => read_drive(&t.car.drive.typed.borrow()),
-            None => read_drive(&DriveImage::of(&s.mem, drive_addr).lift(&s.mem)),
-        }
+        let held = s.held.filter(|t| t.car.drive.is(drive_addr)).expect("the car's drive is read from the held state");
+        read_drive(&held.car.drive.typed.borrow());
         let tyres = s.wheels().map(|wheel| {
             if wheel == 0 {
                 [0u32; TYRE_WORDS]
@@ -342,7 +337,7 @@ pub fn sound_record(
                 std::array::from_fn(|i| word(&s.mem, wheel + rbr_recording::sound::WHEEL_TYRE_NOISE + 4 * i as u32))
             }
         });
-        let (brakes, battery_scale) = sensor_brakes_and_battery(&s.mem, s.car, damage);
+        let (brakes, battery_scale) = sensor_brakes_and_battery(held.damage_options.borrow().drive_base(), damage);
         let (dampers, strut_velocity) = dampers;
         rbr_recording::sound::Sound {
             engine,
@@ -446,9 +441,10 @@ pub fn dash_state(runner: &Runner) -> DashState {
     use crate::car_body::layout::{drive_line_position_at, sensor_brakes_and_battery};
     state(runner, |s| {
         let car = s.car;
-        let (brakes, battery) = sensor_brakes_and_battery(&s.mem, car, |at| {
-            s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| s.mem.u32(at))
-        });
+        let held = s.held.expect("the dash reads the held state");
+        let options = held.damage_options.borrow();
+        let (brakes, battery) =
+            sensor_brakes_and_battery(options.drive_base(), |at| options.word(at).unwrap_or_else(|| s.mem.u32(at)));
         let (water, engine, boost, engine_runs) = s.engine(dash_engine, dash_engine);
         DashState {
             parameter: s.solid_f32(drive_line_position_at(car)),

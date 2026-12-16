@@ -4,7 +4,6 @@ use super::read_car;
 use crate::car_body::atmosphere::atmosphere;
 use crate::car_body::downforce::{downforce, DownforceIn, Path};
 use crate::car_body::layout::slot as car_slot;
-use crate::car_body::layout::DAMAGE_HANDLER;
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
 use crate::step::rigid_body::{set_solid_word, solid_f32};
@@ -34,7 +33,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     // image's). The damage handler's pointer and its aero words are the car view's (the handler object is
     // typed state).
     let (def, wheels, wheel_arms, damage) = super::on_car_in(host, m, |s| {
-        let dmg = s.u32(car + DAMAGE_HANDLER);
+        let dmg = s.damage_handler(car);
         let pointers = s.wheel_pointers(car);
         let arms = pointers.map(|wheel| s.f32(wheel + ARM));
         (s.def_address(car), pointers, arms, (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))

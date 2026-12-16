@@ -32,6 +32,13 @@ pub struct Typed {
     pub core: Core,
     pub stage: Arc<Stage>,
     pub defs: Defs,
+    /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
+    /// the readers after the boot take its words from.
+    pub setup_options: Blocks,
+    /// The frozen definition store's ranges (`store::boot_store`) outside every owned, retired and watched one: the
+    /// page copies of its blocks ([`BootStore::freeze`](crate::store::boot_store::BootStore::freeze)), constants a
+    /// step reads and never writes, so watched ([`Typed::watched`]).
+    pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
     /// on it.
@@ -86,14 +93,11 @@ pub struct Initialized {
     /// material manager's entries where NGP's stage init finishes them.
     pub stage_blocks: Arc<Blocks>,
     pub drive_line: u32,
+    /// The setup options' block, captured from the store.
+    pub setup_options: Blocks,
+    /// The boot's definition store, which [`Typed::finish_boot`] freezes.
+    pub store: Arc<crate::store::boot_store::BootStore>,
 }
-
-/// The definitions as setup adoption leaves them (`Defs::capture` after `adopt_setups`), for `UpdateMrr` alone: the
-/// held typed state's until NGP's init captures the final ones ([`Typed::drop_adopted_defs`]); the two captures never
-/// live together. S5 replaces it with one mutable boot store, which setup adoption and NGP's init write and the boot's
-/// end freezes.
-#[derive(Debug)]
-pub struct AdoptedDefs(pub Defs);
 
 /// The hinge link targets held by address: each target's two words, by their own addresses.
 pub type LinkTargets = RefCell<std::collections::HashMap<u32, u32>>;
@@ -101,7 +105,8 @@ pub type LinkTargets = RefCell<std::collections::HashMap<u32, u32>>;
 impl Typed {
     /// The typed state the boot holds for `UpdateMrr` (`Runner::hold_for_boot`): the world the build constructed
     /// (`core`, `collision`, `entities`), the car's state after setup adoption (`car`) and the definitions as
-    /// adoption leaves them (`adopted`), the stage's geometry blocks and drive line as the stage load captured them
+    /// adoption leaves them (captured over `solid_defs`, the bodies' solid definitions: [`Defs::capture`], for
+    /// `UpdateMrr` alone until [`Typed::drop_mrr_defs`]), the stage's geometry blocks and drive line as the stage load captured them
     /// (`stage_blocks`, `drive_line`: the material manager's entries are [`Typed::finish_boot`]'s). The damage handler is the car's damage source as the build left it; the
     /// homes inside it (the damage options, the struts' fade pairs, the tyres' wear, the hinge link targets) take
     /// their words from it at `UpdateMrr`'s attaches. NGP's words are [`Typed::finish_boot`]'s.
@@ -114,7 +119,7 @@ impl Typed {
         collision: CarCollision,
         entities: Entities,
         boot: CarBoot,
-        adopted: AdoptedDefs,
+        solid_defs: crate::store::defs::Blocks,
         stage_blocks: Arc<Blocks>,
         drive_line: u32,
     ) -> Self {
@@ -126,7 +131,9 @@ impl Typed {
             car: CarTyped::from_boot(collision, boot),
             core,
             stage,
-            defs: adopted.0,
+            defs: Defs::default(),
+            setup_options: Blocks::default(),
+            boot_store: Vec::new(),
             entities,
             air: NgpAir::default(),
             ngp_engine: RefCell::new(NgpEngine::default()),
@@ -155,69 +162,38 @@ impl Typed {
         // The car's grids as setup adoption leaves them (its hinged grids' vertices moved on the image):
         // their capture is here, at the adopted state, not at the build's lift.
         typed.car.collision.lift_car_grids(mem);
+        typed.defs = Defs::capture(mem, &typed.car, solid_defs);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
         typed.damage_handler = crate::car_body::layout::DamageHandlerOwn::at(mem, base, elsewhere);
         typed
     }
 
-    /// The definitions `UpdateMrr` ran on ([`AdoptedDefs`]), dropped before NGP's init captures the final ones.
-    pub fn drop_adopted_defs(&mut self) {
+    /// Drops the definitions `UpdateMrr` ran on ([`Typed::at_boot`]'s): a boot-only staging snapshot read from the
+    /// definition store (`store::boot_store`) for `UpdateMrr`, not a second home, so `DefBlocks::word` stays one
+    /// lookup. Dropped once `UpdateMrr` has returned, before NGP's init writes the definitions the boot's end
+    /// captures ([`Typed::finish_boot`]).
+    pub fn drop_mrr_defs(&mut self) {
         self.defs = Defs::default();
     }
 
-    /// The boot's typed state finished by NGP's init (`init`: the definitions captured at their last writers and
-    /// NGP's step-written words), checked against the image's copies of the pointers `UpdateMrr` set.
+    /// The boot's typed state finished by NGP's init (`init`: the definitions and the setup options captured from
+    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here, its blocks
+    /// copied into the pages and the copies watched ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
-        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line } = init;
+        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup_options, store } = init;
         self.stage_blocks = stage_blocks;
         self.drive_line = drive_line;
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
         self.frame_boot = crate::step::runner::frame_bytes(mem).into();
         self.defs = defs;
+        self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
-        self.assert_pointers(mem);
+        store.freeze();
+        let taken = [self.owned(), self.retired(), self.defs.watched()].concat();
+        self.boot_store = crate::store::boot_store::outside(store.ranges(), &taken);
         self
-    }
-
-    /// Every pointer capture `UpdateMrr`'s attaches set equals its image copy (`step::car_body::attach`).
-    fn assert_pointers(&self, mem: &Mem) {
-        let car = &self.car;
-        assert_eq!(
-            car.own.damage_handler(),
-            mem.u32(car.own.at + crate::car_body::layout::DAMAGE_HANDLER),
-            "car damage handler"
-        );
-        assert_eq!(
-            car.drive.image,
-            crate::engine_driveline::layout::DriveImage::of(mem, car.drive.image.drive),
-            "drive pointers"
-        );
-        assert_eq!(
-            car.engine.image,
-            crate::engine_driveline::layout::EngineImage::of(mem, car.engine.image.engine),
-            "engine pointers"
-        );
-        for (k, image) in car.struts.borrow().images.iter().enumerate() {
-            if let Some(image) = image {
-                assert_eq!(
-                    *image,
-                    crate::spring_damper::layout::StrutImage::of(mem, image.controller),
-                    "wheel{k} strut pointers"
-                );
-            }
-        }
-        for (k, image) in car.tyres.borrow().images.iter().enumerate() {
-            if let Some(image) = image {
-                assert_eq!(*image, crate::tyre::layout::TyreImage::of(mem, image.scratch), "wheel{k} tyre pointers");
-            }
-        }
-        for (k, (wheel, pointers)) in car.wheels.wheels.iter().zip(&car.wheels.pointers).enumerate() {
-            if let (Some((at, _)), Some(pointers)) = (wheel, pointers) {
-                assert_eq!(*pointers, crate::wheel::layout::WheelPointers::of(mem, *at), "wheel{k} pointers");
-            }
-        }
     }
 
     /// Registers the hinge link target at `at` (`UpdateMrr`'s hinged attach): its two words, inside the damage
@@ -333,12 +309,15 @@ impl Typed {
             .with_time_keeper(self.time_keeper.as_ref())
             .with_link_targets(Some(&self.link_targets))
             .with_damage_handler(self.damage_handler.as_ref())
+            .with_drive(Some(&self.car.drive))
     }
 
-    /// The byte ranges a step must not write, named: the held definitions' and the stage blocks'.
+    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the rest of the
+    /// frozen definition store's page copies.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut watched = self.defs.watched();
         watched.extend(self.stage_blocks.watched());
+        watched.extend(self.boot_store.iter().cloned());
         watched
     }
 
@@ -527,6 +506,22 @@ impl CarTyped {
             words.extend(self.own.image_words());
         }
         words.extend(self.collision.image_words());
+        words.extend(self.pointer_words());
+        words
+    }
+
+    /// The pointers `UpdateMrr`'s attaches set (`step::car_body::attach`), at the image words the original holds them
+    /// in: held by the captures alone, laid over the frame record.
+    fn pointer_words(&self) -> Vec<(u32, u32)> {
+        let mut words: Vec<_> = self.struts.borrow().images.iter().flatten().map(|s| s.pointer_word()).collect();
+        words.extend(self.tyres.borrow().images.iter().flatten().map(|t| t.pointer_word()));
+        for (wheel, pointers) in self.wheels.wheels.iter().zip(&self.wheels.pointers) {
+            if let (Some((at, _)), Some(pointers)) = (wheel, pointers) {
+                words.push((at + crate::wheel::layout::DAMAGE, pointers.damage));
+            }
+        }
+        words.push(self.drive.image.pointer_word());
+        words.push(self.engine.image.pointer_word());
         words
     }
 

@@ -179,8 +179,8 @@ impl WiringCalls for Mrr<'_> {
         super::on_car_in(self.host, &mut self.mem, run)
     }
 
-    fn set_handler(&mut self, car: u32, damage: u32) {
-        super::attach::handler(self.host, &mut self.mem, car, damage);
+    fn set_handler(&mut self, _: u32, damage: u32) {
+        super::attach::handler(self.host, damage);
     }
 
     fn call(&mut self, callee: u32, this: u32, args: &[u32]) {
@@ -188,12 +188,12 @@ impl WiringCalls for Mrr<'_> {
         match callee {
             0x4f1000 => super::damage_ops::damage_level_fractions_at(self.host, &mut self.mem, this),
             target::DRIVE_ATTACH => super::attach::drive(self.host, &mut self.mem, this, args[0]),
-            target::ENGINE_ATTACH => super::attach::engine(self.host, &mut self.mem, this, args[0]),
+            target::ENGINE_ATTACH => super::attach::engine(self.host, this, args[0]),
             target::LIGHTS_ATTACH => {
                 super::on_car_in(self.host, &mut self.mem, |m| layout::attach_lights(m, this, args[0]));
                 self.host.ran_direct();
             }
-            target::WHEEL_ATTACH => super::attach::wheel(self.host, &mut self.mem, this, args[0], args[1], args[2]),
+            target::WHEEL_ATTACH => super::attach::wheel(self.host, this, args[0], args[1], args[2]),
             target::WHEEL_REFRESH => crate::step::wheel::update_strut(self.host, &mut self.mem, this),
             target::HINGED_ATTACH => {
                 crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {

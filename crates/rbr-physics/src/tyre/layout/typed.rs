@@ -136,6 +136,11 @@ impl TyreImage {
         }
     }
 
+    /// The wear table's pointer as the image laid it (the scratch's `+0x414`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.scratch + WEAR_TABLE, self.wear)
+    }
+
     /// Whether the scratch is built ([`is_built`](super::is_built)): its four pointers as the image gave them.
     pub fn is_built(&self) -> bool {
         [self.def, self.state, self.record, self.wear].iter().all(|&at| at != 0)

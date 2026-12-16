@@ -609,6 +609,11 @@ impl DriveImage {
         DriveImage { drive, state: objects.state, def: objects.def, damage: objects.damage }
     }
 
+    /// The damage block's pointer as the image laid it (`+0x170`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.drive + super::drive_objects::DRIVE_DAMAGE_PTR, self.damage)
+    }
+
     /// The drive's objects: the pointers read at boot.
     pub fn objects(&self) -> DriveObjects {
         DriveObjects { def: self.def, state: self.state, damage: self.damage }
@@ -779,12 +784,6 @@ impl CarDrive {
     pub fn of(mem: &Mem, drive: u32) -> Self {
         let image = DriveImage::of(mem, drive);
         CarDrive { image, typed: RefCell::new(image.lift(mem)) }
-    }
-
-    /// Writes the drive's state back to the image: the boot image and the per-call path only (a step never
-    /// lowers it; the frame record lays its words over from [`CarDrive::image_words`]).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.typed.borrow(), mem);
     }
 
     /// The car its state's `+0x580` names (the owner `construct_drive` set there).
@@ -1337,7 +1336,7 @@ mod tests {
             assert_eq!(view.word(part, offset), image(0).u32(at), "{part:?} {offset:#x}");
             view.set_word(part, offset, offset ^ 0xdead_beef);
         }
-        drive.lower(&mut mem);
+        drive.image.lower(&drive.typed.borrow(), &mut mem);
         for &(part, offset) in &words {
             let at = if part == Part::Drive { DRIVE } else { STATE } + offset;
             assert_eq!(mem.u32(at), offset ^ 0xdead_beef, "{part:?} {offset:#x}");

@@ -1474,7 +1474,10 @@ impl CollisionStore for CollisionView<'_> {
         if let Some(h) = self.held {
             h.hold_event(self.mem, event, self.entities);
         }
-        event_pool::init_event_words(self, event, kind, tag, payload, body);
+        event_pool::init_event_words(self, event, kind, tag, payload, body, |w, root| {
+            // The root identity node's depth: the held table's, the image's only without one (the boot).
+            w.entities.and_then(|e| e.node_at(root)).map_or_else(|| w.mem.u32(root + 8), |node| node.depth)
+        });
     }
 
     fn cell_first(&self, cell: u32) -> u32 {

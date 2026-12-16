@@ -2,7 +2,6 @@
 
 use crate::entities::frame::{Form, Hook, Owner};
 use crate::entities::layout;
-use crate::entities::store::EntityStore;
 use crate::mem::Mem;
 
 use super::{
@@ -96,7 +95,7 @@ fn not_kept_on_held(host: &dyn Host, entities: &Entities, first: u32, rest: impl
 pub(super) fn frame_hook_direct(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, a: u32, b: u32, hook: Hook) -> u32 {
     host.ran_direct();
     let esp = host.call_esp(sp);
-    let frame = host.typed().entities.frame_at(this).unwrap_or_else(|| mem.load_entity_frame(this));
+    let frame = host.typed().entities.entity_frame(mem, this);
     let mut owner = FrameOwner { mem, host, esp };
     crate::entities::frame::entity_hook(&frame, hook, a, b, &mut owner)
 }
@@ -137,7 +136,7 @@ pub(super) fn old_frame_hook_direct(
 ) -> u32 {
     host.ran_direct();
     let esp = host.call_esp(sp);
-    let frame = host.typed().entities.frame_at(this).unwrap_or_else(|| mem.load_entity_frame(this));
+    let frame = host.typed().entities.entity_frame(mem, this);
     let mut owner = FrameOwner { mem, host, esp };
     crate::entities::frame::old_hook(&frame, hook, a, b, &mut owner)
 }

@@ -12,7 +12,6 @@ use super::typed::slot;
 use crate::car_body::layout as car_layout;
 use crate::fpu::round_x87;
 use crate::math::vec::{Vec3, Vec4};
-use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{StepArgs, StepOut};
@@ -275,7 +274,7 @@ fn ground_contact<S: WheelStore>(
     let out = calls.tyre_step(this + TYRE_SCRATCH, args);
     let reaction = out.reaction_torque;
     let gated = calls.edge_forces(this, out.force);
-    calls.emit_tyre_particles(this, probe.normal, mem.u32(SIGNAL_MANAGER) + STEP_TIRES_EMIT);
+    calls.emit_tyre_particles(this, probe.normal, crate::exe_view::signal_manager(mem) + STEP_TIRES_EMIT);
 
     // The force and the torque in the car's frame. `edge_forces` leaves the torque as the tyre step gave it.
     let walker = calls.car_slot(car);

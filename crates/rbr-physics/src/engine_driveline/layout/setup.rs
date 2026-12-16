@@ -71,12 +71,6 @@ const DEF_BRAKE_RATIOS: [u32; 4] = [0x20C, 0x2FC, 0x3EC, 0x4DC];
 const SETUP_FRONT_PRESSURE: u32 = 0x55C;
 const SETUP_REAR_PRESSURE: u32 = 0x60C;
 
-/// `E39_Link3AB0(worker)` (0x503ab0) on the drive `drive`: the worker object (`+0x170`) stored and enabled (its `+0x78`).
-pub fn link_worker<S: crate::store::Raw>(mem: &mut S, drive: u32, worker: u32) {
-    mem.set_u32(drive + 0x170, worker);
-    mem.set_u32(worker + 0x78, 1);
-}
-
 /// `CDrive::M8770(setup)` (0x508770) on the drive definition `def` (the drive's `+4`): each copied tweak's name, dirty
 /// flag and value words, then the derived values, each tweak marked dirty first.
 pub fn drive_setup_into_def(mem: &mut Mem, def: u32, setup: u32) {

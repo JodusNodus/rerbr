@@ -365,7 +365,6 @@ addr,module,rust_item
 0x50ced0,engine_driveline/sim.rs,engine_driveline::sim::blend_tables_checked
 0x50d090,engine_driveline/sim.rs,engine_driveline::sim::blend_tables
 0x50d220,engine_driveline/sim.rs,engine_driveline::sim::find_bracket
-0x50d310,engine_driveline/layout/engine_calls.rs,engine_driveline::layout::engine_calls::set_options
 0x50d340,engine_driveline/layout/engine_calls.rs,engine_driveline::layout::engine_calls::set_cut_flags
 0x50d380,engine_driveline/layout/engine_calls.rs,engine_driveline::layout::engine_calls::options_first_gate
 0x50d410,engine_driveline/sim.rs,engine_driveline::sim::abs_rpm_term
@@ -617,7 +616,6 @@ addr,module,rust_item
 0x52d640,rigid_body/layout/solid_ctor.rs,rigid_body::layout::solid_ctor::new_solid
 0x52d750,spring_damper/layout.rs,spring_damper::layout::construct_definition
 0x52d960,ntweak/layout/mod.rs,ntweak::layout::clear_unsigned_value
-0x52da40,spring_damper/layout.rs,spring_damper::layout::set_fade_pointer
 0x52da50,spring_damper/layout.rs,spring_damper::layout::construct_state
 0x52dbd0,spring_damper/layout.rs,spring_damper::layout::apply_setup
 0x52dd70,spring_damper/strut.rs,spring_damper::strut::update_forces
@@ -658,7 +656,6 @@ addr,module,rust_item
 0x5320c0,tyre/friction_limits.rs,tyre::friction_limits::friction_limits
 0x5322e0,tyre/grip.rs,tyre::grip::clamp_deflection
 0x532470,tyre/state.rs,tyre::state::set_active
-0x532490,tyre/layout/kernels.rs,tyre::layout::kernels::store_wear_table
 0x5325f0,tyre/friction_curve.rs,tyre::friction_curve::table_lerp
 0x5326b0,tyre/layout/kernels.rs,tyre::layout::kernels::load_def_pointer
 0x5327d0,tyre/layout/scratch_ctor.rs,tyre::layout::scratch_ctor::init_scratch
@@ -724,7 +721,6 @@ addr,module,rust_item
 0x539a20,wheel/layout/host.rs,wheel::layout::host::hook
 0x539a90,wheel/layout/wheel_calls.rs,wheel::layout::wheel_calls::forward_to_car_and_clear
 0x539eb0,wheel/layout/host.rs,wheel::layout::host::forward_integrate
-0x53a860,wheel/layout/ctors.rs,wheel::layout::ctors::tyre_tail_setup
 0x53a8a0,wheel/layout/wheel_calls.rs,wheel::layout::wheel_calls::car_frames
 0x53a9e0,wheel/axes.rs,wheel::axes::wobbled_axle
 0x53ab00,wheel/axes.rs,wheel::axes::inclined_axle
