@@ -89,11 +89,6 @@ pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, car: u32, payload: 
     super::on_car_in(host, mem, |m| control::apply_control(&mut calls, m, car, payload))
 }
 
-/// The control payload's eight words at `at` in the image, as a value.
-fn payload_words(mem: &Mem, at: u32) -> [u32; 8] {
-    std::array::from_fn(|k| mem.u32(at + 4 * k as u32))
-}
-
 /// `CCar::AppendA980` (0x4ea980) on `to` with `link`: the link goes to the front of `to`'s list (`Unlink` first when
 /// linked elsewhere); a null `to` only unlinks.
 pub(crate) fn append_a980_at(host: &dyn Host, mem: &mut Mem, to: u32, link: u32) {
@@ -205,13 +200,16 @@ impl WiringCalls for Mrr<'_> {
                 self.host.ran_direct();
             }
             target::MOUNTED_REFRESH => crate::step::physics_core::mounted_pose_update(self.host, &mut self.mem, this),
-            0x4e91f0 => {
-                let payload = payload_words(&self.mem, args[0]);
-                update_seed_at(self.host, &mut self.mem, this, payload);
-            }
             target::DRIVE_HOOK => self.host.ran_direct(),
             _ => panic!("unknown damage wiring callee {callee:#x}"),
         }
+    }
+
+    fn apply_control(&mut self, car: u32, block: u32) {
+        // Neutral but for the gear word, which is the frame's (the original leaves it unset).
+        let mut payload = [0; 8];
+        payload[6] = self.mem.u32(block + 0x18);
+        update_seed_at(self.host, &mut self.mem, car, payload);
     }
 
     fn emit(&mut self, _obj: u32, _pair: [u32; 2]) {
