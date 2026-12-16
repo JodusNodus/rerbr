@@ -8,7 +8,7 @@ use crate::rigid_body::layout::{self, Body};
 use crate::rigid_body::store::RigidStore;
 
 use super::pose::register_cell_at;
-use super::{solid_word, with_solids, Callees, SCRATCH_RESET};
+use super::{solid_word, with_solids, Callees};
 use crate::step::entities::dispatch;
 use crate::step::{aligned_frame, Host};
 
@@ -146,7 +146,7 @@ fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
     let parent = crate::entities::layout::parent_address(&typed.entities, mem, this);
     drop(typed);
     assert!(
-        parent != 0 || layout::solid_filing_with(mem, this, |_| 0).is_ok(),
+        parent != 0 || layout::solid_filing_with(mem, this, |at| solid_word(host, mem, at)).is_ok(),
         "the body's filing slots are not CSolid's"
     );
 }
@@ -206,13 +206,9 @@ impl EntityScratchTailHost for EntityVf54<'_> {
     }
 }
 
-/// `E47_Vf54Helper` (0x52b6b0, `layout::scratch_reset_after_entity`): the entity call, then the scratch's slot 1.
+/// `E47_Vf54Helper` (0x52b6b0, `layout::scratch_reset_after_entity`): the entity call, then the scratch's slot 1
+/// (`E47SolidScratch::Vf04`, 0x529af0: every solid's `+0x280` vtable the boot builds).
 pub(crate) fn scratch_reset_after_entity_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) -> u32 {
-    assert_eq!(
-        layout::vtable_target(mem, this + 0x280, 4),
-        SCRATCH_RESET,
-        "the scratch's slot 1 is not E47SolidScratch::Vf04"
-    );
     host.ran_direct();
     let esp = host.call_esp(sp);
     // The callee's own frame: its calls placed by the host (sp 0) land below it.

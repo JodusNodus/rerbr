@@ -9,13 +9,12 @@ use crate::engine_driveline::drive_step::DriveStepHost;
 use crate::engine_driveline::drive_worker::{self, FreeWheelHost, GearHost, MatInverseHost, MatVecHost};
 use crate::engine_driveline::engine_output::{self as ngp_engine, EngineDamage, TorqueIn};
 use crate::engine_driveline::layout::{
-    self, wheel_at, with_worker, BrakeBlock, CurveRow, CurveState, CurveTables, DriveView, EngineObjects, EngineOwn,
-    EngineState, EngineTuning, EngineView,
+    self, wheel_at, with_worker, CurveState, DriveDefinition, DriveView, EngineObjects, EngineOwn, EngineState,
+    EngineTuning, EngineView,
 };
 use crate::engine_driveline::{axle, diff, drive, drive_curve, engine, mat4, starter};
 use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
-use crate::store::defs::DefBlocks;
 use crate::store::typed::Typed;
 use crate::store::Raw;
 use crate::vcu::car as vcu_car;
@@ -83,21 +82,17 @@ pub fn engine_pedal(e: &mut EngineView, engine: u32, pedal: u32) {
     this.store(e, engine);
 }
 
-/// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member (`CScratch::Vf04`,
-/// `clear_lanes`).
+/// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member, whose slot 1 is
+/// `CScratch::Vf04` (0x502c00, `clear_lanes`): a direct call.
 pub fn reset_drive_part(typed: &Typed, mem: &mut Mem, drive: u32) {
-    const SCRATCH_VF04: u32 = 0x502c00;
-    let scratch = drive + layout::DRIVE_SCRATCH;
-    assert_eq!(mem.u32(mem.u32(scratch) + 4), SCRATCH_VF04, "the scratch member's slot 1 is not Vf04");
     on_drive(typed, mem, drive, layout::clear_drive_lanes);
 }
 
 /// `E39_Worker4060` on the curve state `state`, the block `c` and the def `n` (read on `mem`).
-pub fn row_value_of(defs: &DefBlocks, state: &mut CurveState, dt: f32, c: u32, n: u32, s: f32) -> f64 {
-    let row = CurveRow::load(defs, layout::curve_row_at(n, BrakeBlock::row_index(defs, c)));
-    let tables = CurveTables::load(defs, n);
-    let block_gain = BrakeBlock::gain(defs, c);
-    drive_curve::row_value(dt, &row, state, &tables, block_gain, s)
+pub fn row_value_of(drive: &DriveDefinition, state: &mut CurveState, dt: f32, c: u32, n: u32, s: f32) -> f64 {
+    let tables = &drive.tables;
+    let block = tables.brake(n, c);
+    drive_curve::row_value(dt, &tables.rows[block.index as usize], state, &tables.curve, block.effective_radius, s)
 }
 
 /// `CEngine::SimECF0` on `engine`: whether it runs.
@@ -136,8 +131,8 @@ pub fn starter_step(typed: &Typed, mem: &mut Mem, drive: u32, dt: f32) -> f32 {
 
 /// `0x10046880`'s work; `Err` (before any writes) without NGP's settings or for a state that isn't a wheel's.
 pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> Result<f32, &'static str> {
-    let defs = &*typed.defs.blocks;
     let [a1, c, n, _x, dt] = args;
+    let drive_def = typed.defs.drive(n).expect("the drive's definition is held");
     let state = typed.car.drive.image.objects().state;
     let car = drive_car(typed, drive);
     let u = a1.wrapping_sub(state).wrapping_sub(0x48) / 200;
@@ -147,10 +142,11 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
     let settings = typed.defs.ngp().settings.ok_or("NGP's settings object is not made yet")?;
     let front = u < 2;
     let handbrake = vcu_car::unit_of(typed, car).scratch.pedals.handbrake;
-    let rear_split = diff::diff_types(defs.word(n + 0x640))[0] == 3
+    let vcu_def = typed.defs.vcu(typed.car.vcu.image.def).expect("the VCU's definition is held");
+    let rear_split = diff::diff_types(drive_def.tables.type_word)[0] == 3
         && !front
-        && defs.float(typed.car.vcu.image.def + 0x198) >= handbrake;
-    let block = BrakeBlock::load(defs, c);
+        && vcu_def.centre_diff_handbrake_release >= handbrake;
+    let block = *drive_def.tables.brake(n, c);
     let brake = Brake {
         ratio: block.ratio,
         piston_area: block.piston_area,
@@ -160,9 +156,9 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         heat_absorption: block.heat_absorption,
         specific_heat: block.specific_heat,
         mass: block.mass,
-        convection_factor: defs.float(c + 0x4c),
-        layer_mass_share: defs.float(c + 0x5c),
-        vent_area: defs.float(c + 0xac),
+        convection_factor: block.convection_factor,
+        layer_mass_share: block.layer_mass_share,
+        vent_area: block.vent_area,
     };
     let handbrake_factor = typed.defs.ngp().handbrake_factor;
     let damage = typed.car.drive.image.objects().damage;
@@ -193,7 +189,7 @@ pub fn curve_term(typed: &Typed, mem: &mut Mem, drive: u32, args: [u32; 5]) -> R
         };
         let o = brake_step(&i, |force| {
             let mut wheel = d.curve_state(u);
-            let v = row_value_of(defs, &mut wheel, force, c, n, dt_f);
+            let v = row_value_of(drive_def, &mut wheel, force, c, n, dt_f);
             d.store_curve_state(u, &wheel);
             v as f32
         });
@@ -293,7 +289,10 @@ impl<E: DriveStepEnv> GearHost for Step1Calls<'_, E> {
 
     fn car_signal_word(&mut self, car: u32) -> u32 {
         self.env.ran_direct();
-        self.mem.u32(car + 0x30)
+        // The car's sort key (`+0x30`): the held car state's, never the retired image copy.
+        let own = &self.typed.car.own;
+        assert_eq!(car, own.at, "the drive's car is the held car");
+        own.read(own.at, crate::car_body::layout::slot::sort_key).expect("the held car state has its sort key")
     }
 
     fn emit_gear_change(&mut self, _payload: [u32; 4]) {
@@ -325,28 +324,35 @@ impl<E: DriveStepEnv> DriveStepHost for Step1Calls<'_, E> {
 }
 
 fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, drive: u32, dt: f32) {
-    let defs = &*typed.defs.blocks;
     let objects = typed.car.drive.image.objects();
     let (def, obj) = (objects.def, objects.damage);
-    let word = defs.word(def + 0x640);
+    let drive_def = typed.defs.drive(def).expect("the drive's definition is held");
+    let word = drive_def.tables.type_word;
     let kind = diff::drive_type(word);
     let settings = typed.defs.ngp().settings.expect("NGP's settings object is made");
     assert!(
-        !(4..8).contains(&kind) || (0..4).all(|k| defs.word(def + 0x158 + 0xf0 * k) <= 3),
+        !(4..8).contains(&kind) || drive_def.tables.pack_index.iter().all(|&index| index <= 3),
         "a wheel's pack index is past the axles"
     );
-    assert!(!matches!(kind, 4 | 5) || axle_fits(defs, def, kind - 3), "the axle's blocks or packs are out of range");
+    assert!(
+        !matches!(kind, 4 | 5) || drive_def.tables.axle_fits((kind - 3) as usize),
+        "the axle's blocks or packs are out of range"
+    );
     env.ran_direct();
     env.apply_downforce(mem, drive);
     let loss = env.loss(kind, settings.loss);
     let tuning = (4..8).contains(&kind).then(|| {
         let car = drive_car(typed, drive);
-        let locks = typed.car.vcu.image.def;
+        let vcu = typed.defs.vcu(typed.car.vcu.image.def).expect("the VCU's definition is held");
         diff::DiffTuning {
-            locks: [[0x1b8, 0x268], [0x738, 0x7e8], [0x9f8, 0xaa8]].map(|p| p.map(|o| defs.float(locks + o))),
+            locks: [
+                [vcu.centre_throttle_lock[0].value, vcu.centre_brake_lock[0].value],
+                [vcu.front_throttle_lock[0].value, vcu.front_brake_lock[0].value],
+                [vcu.rear_throttle_lock[0].value, vcu.rear_brake_lock[0].value],
+            ],
             handbrake: vcu_car::unit_of(typed, car).scratch.pedals.handbrake,
-            handbrake_release: defs.float(locks + 0x198),
-            max_torque: [0, 1, 2].map(|g| defs.float(def + 0x58 + 0x60 * g)),
+            handbrake_release: vcu.centre_diff_handbrake_release,
+            max_torque: drive_def.lock_max_torque,
             enabled: [4, 0xc, 0x14].map(|o| {
                 typed
                     .damage_options
@@ -378,13 +384,6 @@ fn drive_wrapper<E: DriveStepEnv>(typed: &Typed, mem: &mut Mem, env: &mut E, dri
     let split = typed.defs.ngp().split;
     let mut wheel_host = WheelCalls { env };
     on_drive(typed, mem, drive, |d| with_worker(d, |w| drive_worker::wheel_worker(w, &mut wheel_host, dt, split)));
-}
-
-fn axle_fits(m: &DefBlocks, def: u32, g: u32) -> bool {
-    [0x28, 0x38].into_iter().all(|o| {
-        let k = m.word(def + 0x60 * g + o);
-        k < 4 && m.word(def + 0x158 + 0xf0 * k) <= 2
-    })
 }
 
 struct WheelCalls<'a, E> {
@@ -427,13 +426,16 @@ impl<E: DriveStepEnv> engine::IntakeResetHost for EngineSimCalls<'_, E> {
     fn intake_state_reset(&mut self, this: u32, x: u32) {
         self.env.ran_direct();
         let tuning = self.tuning;
-        on_engine(self.typed, &mut self.mem, this, |e| layout::intake_state_reset(e, this, x, &tuning));
+        let def = &self.typed.defs.engine.as_ref().expect("the car's engine definition is held").def;
+        on_engine(self.typed, &mut self.mem, this, |e| layout::intake_state_reset(e, def, this, x, &tuning));
     }
 }
 
 impl<E: DriveStepEnv> engine::CarWalkHost for EngineSimCalls<'_, E> {
     fn walk_object(&mut self, car: u32) -> u32 {
-        let slot12 = self.mem.u32(self.mem.u32(car) + 4 * 12);
+        // The car's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.typed.entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let slot12 = crate::exe_view::slot(vtable, 4 * 12);
         assert_eq!(slot12, NODE_OF, "walk_object: slot 12 is not the identity getter");
         self.env.ran_direct();
         car
@@ -458,6 +460,10 @@ impl<E: DriveStepEnv> engine::EngineStepHost for EngineSimCalls<'_, E> {
     fn floor_log(&mut self, value: f32) {
         self.env.floor_log(value);
     }
+
+    fn debug_flags(&self) -> u32 {
+        self.typed.defs.physics().debug_flags
+    }
 }
 
 /// `0x1004b8e0` (NGP's engine wrapper) around `Sim8E20` on the held engine.
@@ -472,8 +478,8 @@ fn engine_wrapper<E: DriveStepEnv>(
 ) -> Result<f64, &'static str> {
     let car = typed.car.own.at;
     let health_at = typed.car.engine.image.options;
-    let defs = &*typed.defs.blocks;
-    let rev_limit = ngp_engine::rev_limit(defs.float(typed.car.vcu.image.def + 0x188));
+    let rev_limit =
+        ngp_engine::rev_limit(typed.defs.vcu(typed.car.vcu.image.def).expect("the VCU's definition is held").rpm_limit);
     let was_alive = typed
         .damage_options
         .borrow()
@@ -516,16 +522,17 @@ fn engine_wrapper<E: DriveStepEnv>(
     env.apply_atmosphere(mem, car);
     let tuning = typed.defs.ngp().engine(typed.air.atmosphere());
     let mut calls = EngineSimCalls { typed, mem: mem.clone(), env, scratch: esp - 0x800, tuning };
-    let r_value = on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, engine, dt, speed, &tuning));
+    let def = &typed.defs.engine.as_ref().expect("the car's engine definition is held").def;
+    let r_value =
+        on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, def, engine, dt, speed, &tuning));
     if !alive || !engine_running(typed, mem, engine) {
         return Ok(ngp_engine::output(r_value));
     }
     let (throttle, friction_torque, engine_temperature, torque_cut, turbo) = on_engine(typed, mem, engine, |e| {
         let objects = EngineObjects::at(e, engine);
         let state = EngineState::load(e, objects.state);
-        let def = objects.def;
         let pedal = EngineOwn::load(e, engine).pedal.value;
-        (pedal, state.torque, state.threshold_value, layout::torque_cut(e, def), layout::turbo(e, def))
+        (pedal, state.torque, state.threshold_value, def.torque_cut(), def.turbo())
     });
     let i = TorqueIn {
         speed,

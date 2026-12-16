@@ -2,17 +2,14 @@ use crate::car_body::layout::{drive_at, scratch_at};
 use crate::vcu::layout::Def as VcuDef;
 
 use super::{state, State};
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 
-/// The engine's figures of the loaded car as NGP's car init left them.
+/// The engine's figures of the loaded car as NGP's car init left it, from the held state.
 fn engine_figures(runner: &Runner) -> crate::engine_driveline::layout::EngineFigures {
-    // The definitions, the setup options and NGP's data: a step never writes them, so the unheld image holds them.
-    let mem = runner.unheld_image();
-    let ngp = crate::ngp::layout::car_init::Data { base: runner.ngp_base };
-    let modes = runner
-        .with_held(|held| held.map(|t| t.ngp_engine.borrow().modes))
-        .unwrap_or_else(|| mem.u32(ngp.at(crate::engine_driveline::layout::NGP_ENGINE_MODES)));
-    crate::engine_driveline::layout::engine_figures(mem, mem.u32(CAR_PTR), modes)
+    runner.with_held(|held| {
+        let typed = held.expect("the engine's figures are read from the held state");
+        crate::engine_driveline::layout::engine_figures(typed, typed.ngp_engine.borrow().modes)
+    })
 }
 
 /// NGP's engine torque curve knots (engine speed rad/s, torque as a fraction of the max) for the car. `None` unless
@@ -60,19 +57,18 @@ pub fn ratio_ring_newest(runner: &Runner) -> f32 {
     state(runner, |s| {
         let drive = drive_at(s.car);
         let ring = match s.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.view(&mut s.mem, &t.damage_options).ratio_ring(),
-            None => RatioRing::load(&s.mem, ratio_ring_at(s.drive_objects().state)),
+            Some(t) => t.car.drive.view(&mut s.consts, &t.damage_options).ratio_ring(),
+            None => RatioRing::load(&s.consts, ratio_ring_at(s.drive_objects().state)),
         };
         ring.values[ring.index as usize]
     })
 }
 
-/// The car's VCU definition.
+/// The car's VCU definition: the held one at the held unit's definition address.
 fn vcu_def(s: &State) -> VcuDef {
-    let def = s.mem.u32(scratch_at(s.car));
-    match s.held.and_then(|t| t.defs.vcu(def)) {
-        Some(held) => held.clone(),
-        None => crate::vcu::layout::def(&s.mem, def),
+    match s.held {
+        Some(t) => t.defs.vcu(t.car.vcu.image.def).expect("the car's VCU definition is held").clone(),
+        None => crate::vcu::layout::def(&s.consts, s.consts.u32(scratch_at(s.car))),
     }
 }
 
@@ -105,9 +101,9 @@ pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
                 ratios: std::array::from_fn(|g| held.bands[g].ratio),
             },
             None => rbr_recording::gearbox::Gearbox {
-                drive_speed: drive_speed_key * WorkerDef::load(&s.mem, def).ratio_gain,
-                count: DriveDef::load(&s.mem, def).gear_count,
-                ratios: std::array::from_fn(|g| GearBand::load(&s.mem, def, g as u32).ratio),
+                drive_speed: drive_speed_key * WorkerDef::load(&s.consts, def).ratio_gain,
+                count: DriveDef::load(&s.consts, def).gear_count,
+                ratios: std::array::from_fn(|g| GearBand::load(&s.consts, def, g as u32).ratio),
             },
         }
     })

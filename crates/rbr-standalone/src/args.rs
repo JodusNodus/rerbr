@@ -107,6 +107,10 @@ pub struct Args {
     pub tyre_image: Option<PathBuf>,
     pub tyre_image_step: Option<u32>,
     pub boot: bool,
+    /// `--boot-digest FILE`: write the finished boot's typed-state sections (one `section hash` line each,
+    /// `rbr_physics::store::digest`) and the typed hash of each of the first 120 steps (`step N hash`),
+    /// then stop (for `scripts/same-boot.sh`).
+    pub boot_digest: Option<PathBuf>,
     /// The stage's name or path (`stage_files`); for a community stage chosen by folder or id, filled in `main` once
     /// the weather picks its variant.
     pub stage: String,
@@ -199,7 +203,7 @@ pub struct Args {
     /// our brush against bare NGP, `brush` the attribution pairing, our car on the calibrated brush
     /// against NGP on the same brush through the `ngp-brush` profile).
     pub ct_pairing: Option<String>,
-    /// `--ct-tyre brush-default|brush-ngp`: our car's tyre in the plain pairing (default
+    /// `--ct-tyre catalogue|brush-default|brush-ngp`: our car's tyre in the plain pairing (default
     /// `brush-ngp`, as `pace.rs` chooses; the brush pairing's ours is always `brush-ngp`, the same
     /// brush the profile fits).
     pub ct_tyre: Option<String>,
@@ -284,7 +288,7 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 }
 
 /// `--help`'s text.
-pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
+pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--boot-digest FILE (the finished boot's typed sections and the first 120 steps' typed hashes, for scripts/same-boot.sh)] [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
@@ -297,7 +301,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
        with --live: [--frames-out FILE | --frames FILE|- | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE] [--replay-tyre STEP:MODEL]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry, none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is ignored by the physical car, whose tyres' force is about its own steering lines; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, the front wheels' braking, drive and vertical forces about the steering axis (NGP's, or our physical car's) plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
-       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests over every installed NGP car (RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,stage (stage: RSF 504/345 first 5 km under the autopilot, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-pairing experimental|all|both|plain|brush (default experimental: NGP on the experimental profile against our car on its engine and brush; plain our brush against bare NGP, brush the attribution pairing on the same brush, both = plain+brush)] [--ct-tyre brush-default|brush-ngp (our tyre in the plain pairing, default brush-ngp)] [--ct-engine curve|realistic (our car's engine, default realistic in experimental, else curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
+       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests over every installed NGP car (RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,stage (stage: RSF 504/345 first 5 km under the autopilot, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-pairing experimental|all|both|plain|brush (default experimental: NGP on the experimental profile against our car on its engine and brush; plain our brush against bare NGP, brush the attribution pairing on the same brush, both = plain+brush)] [--ct-tyre catalogue|brush-default|brush-ngp (our tyre in the plain and experimental pairings, default brush-ngp)] [--ct-engine curve|realistic (our car's engine, default realistic in experimental, else curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
        -V, --version prints the version
        -h, --help prints this text";
 
@@ -500,8 +504,8 @@ pub(crate) fn parse(
                 args.ct_pairing = Some(value);
             }
             "--ct-tyre" => {
-                if !["brush-default", "brush-ngp"].contains(&value.as_str()) {
-                    return Err(format!("--ct-tyre {value}: brush-default or brush-ngp"));
+                if !["catalogue", "brush-default", "brush-ngp"].contains(&value.as_str()) {
+                    return Err(format!("--ct-tyre {value}: catalogue, brush-default or brush-ngp"));
                 }
                 args.ct_tyre = Some(value);
             }
@@ -524,6 +528,7 @@ pub(crate) fn parse(
             "--saves" => args.saves = Some(PathBuf::from(value)),
             "--profile" => args.profile = Some(value.to_owned()),
             "--events-out" => args.events_out = Some(PathBuf::from(value)),
+            "--boot-digest" => args.boot_digest = Some(PathBuf::from(value)),
             "--trace-out" => args.trace_out = Some(PathBuf::from(value)),
             "--trace-ext-out" => args.trace_ext_out = Some(PathBuf::from(value)),
             "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
@@ -606,11 +611,18 @@ pub(crate) fn parse(
     }
     match (args.live, args.recording.is_some()) {
         (true, true) => return Err("--live takes no --recording".into()),
-        (false, false) if args.autopilot.is_none() && !args.car_tests => return Err("--recording is required".into()),
+        (false, false) if args.autopilot.is_none() && !args.car_tests && args.boot_digest.is_none() => {
+            return Err("--recording is required".into())
+        }
         _ => {}
     }
     if args.car_tests && (args.live || args.autopilot.is_some() || args.recording.is_some()) {
         return Err("--car-tests takes no --live, --autopilot or --recording".into());
+    }
+    if args.boot_digest.is_some()
+        && (args.live || args.autopilot.is_some() || args.recording.is_some() || args.car_tests)
+    {
+        return Err("--boot-digest takes no --live, --autopilot, --recording or --car-tests".into());
     }
     if !args.car_tests
         && (args.car_tests_out.is_some() || args.ct_cars.is_some() || args.ct_tests.is_some() || args.ct_step.is_some())
@@ -1125,6 +1137,10 @@ mod tests {
             ),
             (format!("{BOOT} --surface snow"), |a| assert_eq!(a.surface, Some("snow"))),
             (format!("{BOOT} --btb 41"), |a| assert_eq!(a.btb, Some(41))),
+            (
+                format!("{} --boot-digest DIGEST", "--boot --stage track-54_E --data D --ngp-physics N"),
+                |a| assert_eq!(a.boot_digest, Some(PathBuf::from("DIGEST"))),
+            ),
             (format!("{BOOT} --damage realistic"), |a| assert_eq!(a.damage, Some(DamageLevel::Realistic))),
             (format!("{BOOT} --championship champion"), |a| {
                 assert!(matches!(

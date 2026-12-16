@@ -25,9 +25,6 @@ pub enum Cell {
 }
 
 pub trait CarStore: SolidWords {
-    /// The physics definition keeper's word at `off` from the held def blocks, where the store
-    /// captured the keeper block; `None` reads the image's.
-    fn keeper_word(&self, off: u32) -> Option<u32>;
     /// The physics definition keeper's address (the world's +0x24 word).
     fn physics_keeper(&self) -> u32;
     /// The time keeper's address (the physics object's held +0x40 word).
@@ -54,6 +51,8 @@ pub trait CarStore: SolidWords {
     fn set_respawn_countdown(&mut self, car: u32, v: f32);
     /// Clears the four words the outside assistance clears (named by use).
     fn clear_assistance_block(&mut self, car: u32);
+    /// Zeroes the two vectors the respawn clears (+0xaa0 and +0xac0, named by use).
+    fn clear_respawn_vectors(&mut self, car: u32);
     /// The car entity's sort key, which the car's signals send to identify it.
     fn sort_key(&self, car: u32) -> u32;
     /// The car's speed along its own forward direction, m/s: the speed the slip query reads, and the signal payload's
@@ -189,6 +188,8 @@ pub trait CarStore: SolidWords {
     fn set_overload_flag(&mut self, car: u32);
     /// The car's damage handler: the damage object the car is wired to.
     fn damage_handler(&self, car: u32) -> u32;
+    /// The vtable word at `at` (an entity object's `+0x0`): the held entity's where the table holds it.
+    fn vtable_word(&self, at: u32) -> u32;
     /// Stores the speed before the update.
     fn set_speed_pre(&mut self, car: u32, v: f32);
     fn set_speed(&mut self, car: u32, v: f32);

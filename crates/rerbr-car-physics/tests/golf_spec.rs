@@ -148,7 +148,12 @@ fn the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar() {
         car.step(dt, &rerbr_car_contract::CarControl::default(), &mut world);
     }
     let (pose, wheels) = (car.pose(), car.wheels());
-    let tyres = rerbr_car_physics::default_tyres();
+    let mut tyres = rerbr_car_physics::default_tyres();
+    for (i, tyre) in tyres.iter_mut().enumerate() {
+        if let Some(k) = spec.tyres[i / 2].vertical_stiffness {
+            tyre.set_vertical_spring(k);
+        }
+    }
     let radius = spec.tyres[0].radius.unwrap() as f32;
     let load_front = (wheels[0].load, wheels[1].load);
     assert!((load_front.0 - load_front.1).abs() > 500.0, "the push transfers load: {load_front:?}");

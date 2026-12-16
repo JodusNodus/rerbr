@@ -126,6 +126,9 @@ pub trait Tyre {
     fn vertical_force(&self, deflection: f32, _radius: f32) -> f32 {
         200_000.0 * deflection.max(0.0)
     }
+    /// Makes the tyre's vertical behaviour a plain linear spring of `stiffness` N/m (the spec's stated rate,
+    /// the whole tyre's at working pressure). The default keeps the tyre's own curve.
+    fn set_vertical_spring(&mut self, _stiffness: f64) {}
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -250,6 +253,9 @@ pub struct BrushCompound {
     pub carcass_y: f64,
     /// Contact half-length at the calibration load, m, at the 0.20 m reference tread width.
     pub half_length: f64,
+    /// The tread width (m) `half_length` is for, which the tyre's input width scales it from (the wrong way round:
+    /// a wider patch is shorter at a load); 0 where `half_length` already is the fitted tyre's (the catalogue's).
+    pub half_length_width: f64,
     /// Rolling resistance coefficient per material class (the brush has none at zero slip): the resisting
     /// moment is `coefficient × load × radius`, opposing the spin, so a free-rolling wheel costs the car about
     /// this share of its load as a drag force ([`BrushCompound::rolling_coefficient`]).
@@ -332,6 +338,7 @@ pub fn default_compound() -> BrushCompound {
         calibration,
         carcass_y: 180_000.0,
         half_length: 0.07,
+        half_length_width: 0.20,
         rolling_resistance: ROLLING_RESISTANCE,
         vertical: Vertical::spring(500_000.0),
         class_friction: [1.0; 6],
@@ -393,6 +400,10 @@ impl Tyre for Brush {
         vertical_force(f64::from(deflection), f64::from(radius), &self.compound.vertical) as f32
     }
 
+    fn set_vertical_spring(&mut self, stiffness: f64) {
+        self.compound.vertical = Vertical::spring(stiffness);
+    }
+
     fn contact(&mut self, x: &Input) -> Force {
         let cal = &self.compound.calibration;
         let loaded = loaded_radius(f64::from(x.radius), f64::from(x.load), &self.compound.vertical) as f32;
@@ -402,7 +413,8 @@ impl Tyre for Brush {
         }
         let fz = f64::from(x.load);
         let factor = self.compound.blended_factor(&x.surface);
-        let width_scale = if x.width > 0.0 { f64::from(x.width) / 0.20 } else { 1.0 };
+        let reference = self.compound.half_length_width;
+        let width_scale = if x.width > 0.0 && reference > 0.0 { f64::from(x.width) / reference } else { 1.0 };
         let vr = f64::from(x.spin * x.radius);
         let camber_slip = brush::camber_slip_velocity(f64::from(x.camber_sin), vr);
         let e = EvalInput {

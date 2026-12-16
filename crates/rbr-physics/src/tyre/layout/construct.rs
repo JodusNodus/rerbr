@@ -2,6 +2,7 @@
 
 use crate::mem::Mem;
 use crate::physics_core::layout::construct::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
+use crate::store::records::Words;
 
 use super::DEF;
 use crate::ntweak;
@@ -379,7 +380,7 @@ pub fn def_axes() -> ([f32; 8], [f32; 4]) {
 
 /// `CTyre::CDef::CDef` (0x530c50, thiscall, no stack words) on the def at `this`: writes the defaults, without the
 /// three NGP removes. The original returns `this` in eax.
-pub fn construct_def(mem: &mut Mem, this: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, this: u32) {
     for (at, bits) in DEF_DEFAULTS {
         mem.set_u32(this + at, bits);
     }
@@ -477,7 +478,7 @@ const SETUP_TYPE: u32 = 0x2C;
 
 /// `CTyre::CSetup::CSetup` (0x47bd60) on the setup at `this`: an unnamed tweak, its vtable, the unsigned at +0xc and
 /// the real at +0x1c (`Pressure`). The tyre type word (+0x2c) is not the constructor's.
-pub fn construct_setup(mem: &mut Mem, this: u32) {
+pub fn construct_setup<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, SETUP_VTABLE);
     ntweak::construct_unsigned(mem, this + 0xC);
@@ -489,7 +490,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_E8B4;
 
 /// `CTyre::CSetupOptions::CSetupOptions` (0x47da30) on the options at `this`: an unnamed tweak, its vtable, and the
 /// `Pressure` range (`E13RealTriple`: `Min`, `Max`, `Step`) from +0xc.
-pub fn construct_options(mem: &mut Mem, this: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, OPTIONS_VTABLE);
     for at in (0xC..0x3C).step_by(0x10) {
@@ -504,7 +505,7 @@ pub fn set_setup_type(mem: &mut Mem, this: u32, tyre_type: u32) {
 
 /// `CTyre::CTyreTypes::CTyreTypes` (0x47c040) on the tyre type at `this`: an unnamed tweak, its vtable, the unsigned at
 /// +0xc (`Type`), then reals from +0x1c to +0x69c, 0x10 apart (single ones and arrays, all zero).
-pub fn construct_tyre_type(mem: &mut Mem, this: u32) {
+pub fn construct_tyre_type<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, TYRE_TYPE_VTABLE);
     ntweak::construct_unsigned(mem, this + 0xC);

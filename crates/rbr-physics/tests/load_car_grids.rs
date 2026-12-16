@@ -156,6 +156,8 @@ impl Heap for GameHeap {
     }
 }
 
+impl load::CarMeshHeap for GameHeap {}
+
 /// The car's collision bodies and the meshes the loader emits from them.
 fn meshes(data: &Data, run: &Run) -> Vec<car_grids::CarMesh> {
     let path = format!("Cars/{}/{}.sgc", run.dir, run.sgc);

@@ -20,7 +20,7 @@ use super::worker::{
     SOLUTION_AT,
 };
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw, Real, Tabled};
 use crate::vcu::layout::{GearRatios, Gearbox, Locks, Outputs, Reals};
 use crate::vcu::store::DriveBlocks;
@@ -609,6 +609,11 @@ impl DriveImage {
         DriveImage { drive, state: objects.state, def: objects.def, damage: objects.damage }
     }
 
+    /// The damage block's pointer as the image laid it (`+0x170`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.drive + super::drive_objects::DRIVE_DAMAGE_PTR, self.damage)
+    }
+
     /// The drive's objects: the pointers read at boot.
     pub fn objects(&self) -> DriveObjects {
         DriveObjects { def: self.def, state: self.state, damage: self.damage }
@@ -702,8 +707,9 @@ pub struct DriveInputs {
 }
 
 impl DriveInputs {
-    /// Reads the drive of the car at `car` from the image.
-    pub fn read(mem: &Mem, car: u32) -> Self {
+    /// Reads the drive of the car at `car` from the image, the engine starting off in the game mode where
+    /// `engine_starts_off` (`construct::starts_off`).
+    pub fn read(mem: &Mem, car: u32, engine_starts_off: bool) -> Self {
         let drive = crate::car_body::layout::drive_at(car);
         let image = DriveImage::of(mem, drive);
         let def = mem.u32(drive + DRIVE_DEF_PTR);
@@ -711,7 +717,7 @@ impl DriveInputs {
             image,
             has_definition: def != 0,
             lane_scaled: mem.f32(def + 0x630),
-            engine_starts_off: super::construct::engine_starts_off(mem),
+            engine_starts_off,
             transfer: mem.f32(image.state - 0x98),
         }
     }
@@ -775,21 +781,10 @@ impl CarDrive {
         CarDrive { image, typed: RefCell::new(DriveTyped { own, state, wheels, transfer }) }
     }
 
-    /// The drive of the car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        Self::of(mem, crate::car_body::layout::drive_at(car))
-    }
-
     /// The drive at `drive`, lifted from the image.
     pub fn of(mem: &Mem, drive: u32) -> Self {
         let image = DriveImage::of(mem, drive);
         CarDrive { image, typed: RefCell::new(image.lift(mem)) }
-    }
-
-    /// Writes the drive's state back to the image: the boot image and the per-call path only (a step never
-    /// lowers it; the frame record lays its words over from [`CarDrive::image_words`]).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.typed.borrow(), mem);
     }
 
     /// The car its state's `+0x580` names (the owner `construct_drive` set there).
@@ -921,7 +916,7 @@ impl<'a> DriveRef<'a> {
     pub fn gear_count(&self, mem: &Mem) -> u32 {
         let def = self.def();
         match self.held_def(def) {
-            Some(d) => defs::checked(d.accessors.gear_count, || gear_count_at(mem, def)),
+            Some(d) => d.accessors.gear_count,
             None => gear_count_at(mem, def),
         }
     }
@@ -929,7 +924,7 @@ impl<'a> DriveRef<'a> {
     pub fn gear_ratios(&self, mem: &Mem) -> GearRatios {
         let def = self.def();
         match self.held_def(def) {
-            Some(d) => defs::checked(d.ratios, || gear_ratios_at(mem, def)),
+            Some(d) => d.ratios,
             None => gear_ratios_at(mem, def),
         }
     }
@@ -937,9 +932,7 @@ impl<'a> DriveRef<'a> {
     pub fn outputs(&self, mem: &Mem) -> Outputs {
         let objects = self.objects();
         let (max_torque, brake_scale) = match self.held_def(objects.def) {
-            Some(d) => defs::checked((d.lock_max_torque, d.accessors.max_footbrake_pressure), || {
-                (lock_max_torque_at(mem, objects.def), brake_scale_at(mem, objects.def))
-            }),
+            Some(d) => (d.lock_max_torque, d.accessors.max_footbrake_pressure),
             None => (lock_max_torque_at(mem, objects.def), brake_scale_at(mem, objects.def)),
         };
         self.read(mem, |d| {
@@ -1032,13 +1025,6 @@ impl<'a> DriveView<'a> {
     }
 }
 
-impl DriveView<'_> {
-    /// The gear's scale (the damage block's `+0x48` at `shift`) as an offset from the drive.
-    fn gear_scale_offset(&self, damage: u32, shift: u32) -> u32 {
-        damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift).wrapping_sub(self.at.image.drive)
-    }
-}
-
 impl Raw for DriveView<'_> {
     fn mem(&self) -> &Mem {
         self.mem
@@ -1125,7 +1111,7 @@ impl DriveView<'_> {
     pub fn def(&self) -> DriveDef {
         let at = self.objects().def;
         match self.at.held_def(at) {
-            Some(d) => defs::checked(d.accessors, || DriveDef::load(self.mem, at)),
+            Some(d) => d.accessors,
             None => DriveDef::load(self.mem, at),
         }
     }
@@ -1150,7 +1136,7 @@ impl DriveView<'_> {
         let objects = self.objects();
         let mem = &*self.mem;
         let def = match self.at.held_def(objects.def) {
-            Some(held) => defs::checked(held.worker, || WorkerDef::load(mem, objects.def)),
+            Some(held) => held.worker,
             None => WorkerDef::load(mem, objects.def),
         };
         let damage = DriveDamage::load(self, objects.damage);
@@ -1176,10 +1162,10 @@ impl DriveView<'_> {
         GearWork {
             gear,
             band: match self.at.held_def(objects.def).and_then(|d| d.band(gear)) {
-                Some(band) => defs::checked(band, || GearBand::load(self.mem, objects.def, gear)),
+                Some(band) => band,
                 None => GearBand::load(self.mem, objects.def, gear),
             },
-            scale: f32::from_bits(self.word(Part::Drive, self.gear_scale_offset(objects.damage, shift))),
+            scale: self.f32(objects.damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift)),
             dt: f32::from_bits(self.word(Part::Drive, GEAR_DT_AT.wrapping_add(shift))),
         }
     }
@@ -1187,8 +1173,8 @@ impl DriveView<'_> {
     /// Writes the gear's scale and time step (at the gear `gear_work` read), the scale first.
     pub fn store_gear_work(&mut self, value: &GearWork) {
         let shift = value.gear.wrapping_mul(4);
-        let scale_at = self.gear_scale_offset(self.objects().damage, shift);
-        self.set_word(Part::Drive, scale_at, value.scale.to_bits());
+        let scale_at = self.objects().damage.wrapping_add(DAMAGE_GEAR_SCALE_AT).wrapping_add(shift);
+        self.set_u32(scale_at, value.scale.to_bits());
         self.set_word(Part::Drive, GEAR_DT_AT.wrapping_add(shift), value.dt.to_bits());
     }
 
@@ -1349,7 +1335,7 @@ mod tests {
             assert_eq!(view.word(part, offset), image(0).u32(at), "{part:?} {offset:#x}");
             view.set_word(part, offset, offset ^ 0xdead_beef);
         }
-        drive.lower(&mut mem);
+        drive.image.lower(&drive.typed.borrow(), &mut mem);
         for &(part, offset) in &words {
             let at = if part == Part::Drive { DRIVE } else { STATE } + offset;
             assert_eq!(mem.u32(at), offset ^ 0xdead_beef, "{part:?} {offset:#x}");

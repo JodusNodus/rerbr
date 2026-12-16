@@ -3,14 +3,14 @@
 
 use crate::car_body::damage::{self, DamageTuning};
 use crate::car_body::damage_functors::{self as functors, Event};
-use crate::car_body::layout::{DAMAGE_HANDLER, DAMAGE_OPS_SIZE};
+use crate::car_body::layout::DAMAGE_OPS_SIZE;
 use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
 /// The car's damage handler object (`E36DamageOps`, [`DAMAGE_OPS_SIZE`] bytes: the functor tables, the
-/// 64 zones and their floats, the seed and the hit block) in typed storage, lifted from the boot image
-/// once: the damage ports read and write its words here only, by address. The words another typed home
+/// 64 zones and their floats, the seed and the hit block) in typed storage, built from values at
+/// the boot ([`DamageHandlerOwn::built`]): the damage ports read and write its words here only, by address. The words another typed home
 /// holds (the engine and drive blocks and the seed in `DamageOptions`, the tyres' wear, the struts' fade, ...)
 /// are not its: one home per word.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,10 +22,9 @@ pub struct DamageHandlerOwn {
 }
 
 impl DamageHandlerOwn {
-    /// The handler at the car's +0x9f4 pointer, lifted where the image holds the whole object, without the
-    /// words in `elsewhere` (other homes' ranges; those outside the object are dropped).
-    pub fn lift(mem: &Mem, car: u32, elsewhere: Vec<std::ops::Range<u32>>) -> Option<Self> {
-        let base = mem.u32(car + DAMAGE_HANDLER);
+    /// The handler at `base` (the car's damage source) as the boot image holds it, where it holds the whole
+    /// object, without the words in `elsewhere` (other homes' ranges; those outside the object are dropped).
+    pub fn at(mem: &Mem, base: u32, elsewhere: Vec<std::ops::Range<u32>>) -> Option<Self> {
         if base == 0 || mem.try_read(base, DAMAGE_OPS_SIZE as usize).is_none() {
             return None;
         }
@@ -35,12 +34,37 @@ impl DamageHandlerOwn {
         Some(Self { base, words: std::cell::RefCell::new(words), elsewhere: std::cell::RefCell::new(elsewhere) })
     }
 
+    /// The handler at `base` built from values, as the boot's flow leaves the car's slot: the constructor
+    /// (`E36DamageOps::Ctor`), `ResetDamage` once (three times for a fresh car: the host's reset, then
+    /// `InitQuickRaceDamageHandler`'s two) or the carried words in place of the last two, then `Set3FB0` with the
+    /// flow mode's `level`. Words in `elsewhere` are other homes' (as in [`Self::at`]).
+    pub fn built(base: u32, elsewhere: Vec<std::ops::Range<u32>>, carried: Option<&[(u32, u32)]>, level: u32) -> Self {
+        let mut scratch = Mem::new();
+        scratch.map(base, &vec![0; DAMAGE_OPS_SIZE as usize]);
+        super::construct_damage_ops(&mut scratch, base);
+        let resets = if carried.is_some() { 1 } else { 3 };
+        for _ in 0..resets {
+            damage::reset_damage(&mut super::ResetPorts, &mut scratch, base);
+        }
+        for &(at, word) in carried.unwrap_or_default() {
+            scratch.set_u32(base + at, word);
+        }
+        damage::set_level(&mut scratch, base, level);
+        Self::at(&scratch, base, elsewhere).expect("the scratch holds the whole handler")
+    }
+
     /// The word index of `at`, where the object holds it.
     #[inline]
     fn index(&self, at: u32) -> Option<usize> {
         let off = at.wrapping_sub(self.base);
         (off < DAMAGE_OPS_SIZE && off.is_multiple_of(4) && !self.elsewhere.borrow().iter().any(|r| r.contains(&at)))
             .then_some((off / 4) as usize)
+    }
+
+    /// Whether `at` lies in the object's span (its words, or another home's inside it).
+    #[inline]
+    pub fn spans(&self, at: u32) -> bool {
+        at.wrapping_sub(self.base) < DAMAGE_OPS_SIZE
     }
 
     /// The handler's word at `at`, where `at` is one of its words.
@@ -65,6 +89,18 @@ impl DamageHandlerOwn {
         let word = self.word(at)?;
         self.elsewhere.borrow_mut().push(at..at + 4);
         Some(word)
+    }
+
+    /// Hands the words of `range` to another home (an `UpdateMrr` attach's: the damage options' blocks, a strut's
+    /// fade pair, a tyre's wear, a wheel's damage record): their values, held here no more.
+    pub fn release_range(&self, range: std::ops::Range<u32>) -> Vec<u32> {
+        let words = range
+            .clone()
+            .step_by(4)
+            .map(|at| self.word(at).unwrap_or_else(|| panic!("the damage handler holds {at:#x}")));
+        let words = words.collect();
+        self.elsewhere.borrow_mut().push(range);
+        words
     }
 
     /// The object's whole span, named.
@@ -96,7 +132,7 @@ pub trait ImpactCalls {
 /// `CCarDamageHandler::ImpactScale(a1..a8)` (0x4ec140, slot 2, `ret 0x20`): calls the handler's slot 1 with the same
 /// words, except that the length (`a4`) is scaled by 0.08. Returns the callee's eax.
 pub fn impact_scale<S: CarStore>(calls: &mut impl ImpactCalls, mem: &S, this: u32, impact: Impact) -> u32 {
-    let target = mem.u32(mem.u32(this) + 4);
+    let target = crate::exe_view::slot(mem.u32(this), 4);
     let scaled = Impact { length: damage::impact_scale(f32::from_bits(impact.length)).to_bits(), ..impact };
     calls.call(target, this, scaled)
 }

@@ -42,16 +42,19 @@ pub(crate) use window::{
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
     let t = host.typed();
     run(&mut SolidView::new(mem, &t.entities)
-        .with_defs(Some(&t.defs.blocks))
+        .with_defs(Some(&t.defs))
         .with_car(Some(&t.car.own))
         .with_link_targets(Some(&t.link_targets))
+        .with_drag_flags(Some(t.core.drag_flags()))
+        .with_debug_flags(Some(t.defs.physics().debug_flags))
+        .with_hinges(Some(&t.defs.hinges))
         .with_damage_handler(t.damage_handler.as_ref()))
 }
 
-/// The word at `at` as a step leaves it: a held entity's if one names it, else the image's. For readers of a solid's
-/// words outside the rigid body's bindings.
+/// The word at `at` as a step leaves it: a held entity's if one names it, else the image's. For readers of a solid's words outside the rigid body's bindings.
 pub(crate) fn solid_word(host: &dyn Host, mem: &Mem, at: u32) -> u32 {
-    host.typed().entities.read(at).unwrap_or_else(|| mem.u32(at))
+    let t = host.typed();
+    t.entities.read(at).unwrap_or_else(|| mem.u32(at))
 }
 
 /// The f32 at `at` as a step leaves it ([`solid_word`]).
@@ -95,10 +98,6 @@ pub const VF54_HELPER: u32 = 0x52b6b0;
 
 /// The original callees the bindings call.
 pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
-const CELL_GRID: u32 = 0x8eb794; // the grid global `LookupTwin` reads
-pub(crate) const DRIVE: u32 = 0x1659184; // the drive global `SampleBig` reads
-const COLLECT_OBJECT: u32 = 0x7c7040; // the E36 object `BigB` collects on (its content is ecx)
-const SCRATCH_RESET: u32 = 0x529af0; // E47SolidScratch::Vf04 (thiscall: the scratch block), its slot 1
 const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)
 const SLOT_SAMPLE_HOOK: u32 = 0x8; // slot 2 of the hook at the body's +0x3cc (BigA's sample sink)
 const SLOT_HOOK: u32 = 0x4; // slot 1 of the hook at the body's +0x3cc (E43Vf128's)

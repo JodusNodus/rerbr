@@ -28,10 +28,9 @@ impl RaycastCalls for WallRaycast<'_> {
 /// `CBrakeWallManager::RaycastEntry` (0x4e4960) on `manager` with `(point, out)`.
 pub(crate) fn raycast_entry_at(host: &dyn Host, mem: &mut Mem, manager: u32, point: u32, out: &mut [u32; 7]) -> u32 {
     host.ran_direct();
-    let esp = host.call_esp(0);
     let xy = [point, point + 4].map(|at| solid_word(host, mem, at));
     let mut calls = WallRaycast { host };
-    super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, &mut *out, esp - 8))
+    super::on_collision(host, mem, |s| layout::wall_probe(&mut calls, s, manager, xy, &mut *out))
 }
 
 /// The calls of `E34WallVf::VfCC`, holding its frame: each at the original's stack pointer, the corner it fetches in
@@ -44,7 +43,9 @@ struct WallCorners<'a> {
 
 impl WallQueryHost for WallCorners<'_> {
     fn frame(&mut self, wall: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(wall) + 0x30);
+        // The wall's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.host.typed().entities.read(wall).unwrap_or_else(|| self.mem.u32(wall));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.frame.frame_sp, target, wall, &[])
     }
 
@@ -60,29 +61,28 @@ impl WallQueryHost for WallCorners<'_> {
     }
 }
 
-/// `CBrakeWall::VfF0`'s call of the wall's slot 0xe8 (by kind), holding `VfF0`'s entry esp.
+/// `CBrakeWall::VfF0`'s call of the wall's slot 0xe8 (by kind).
 struct WallSlotE8<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    esp: u32,
 }
 
 impl WallSegmentHost<ContactEnd> for WallSlotE8<'_> {
-    fn segment_hit(&mut self, wall: u32, a: ContactEnd, b: ContactEnd) -> Option<[Vec4; 4]> {
-        let frame = ((self.esp - 4) & !0xF) - 0x4c;
-        let out = frame + 0xc;
-        crate::car_body::light::sub_block_init(&mut self.mem, frame + 0x2c);
+    fn segment_hit(&mut self, wall: u32, a: ContactEnd, b: ContactEnd) -> Option<[Vec4; 2]> {
         // Slot 0xe8 of the wall (`CBrakeWall::VfE8`), counted as the dispatch counts it.
         self.host.ran_direct();
-        self.host.call_esp(frame - 0x1c);
-        let hit = wall_ends_test_at(self.host, &mut self.mem, wall, [a, b], out, 1);
-        (hit != 0).then(|| [0, 0x10, 0x20, 0x30].map(|k| Vec4::load(&self.mem, out + k)))
+        let mut calls = ValueEnds { host: self.host, mem: self.mem.clone(), esp: self.host.call_esp(0) };
+        let hit =
+            super::on_collision(self.host, &mut self.mem, |s| layout::wall_crossing(&mut calls, s, wall, [a, b]))?;
+        let [x, y, z] = hit.point;
+        let residue = f32::from_bits(crate::step::RESIDUE);
+        Some([Vec4 { x, y, z, w: residue }, Vec4 { x: hit.normal[0], y: hit.normal[1], z: 0.0, w: hit.offset }])
     }
 }
 
 /// `CBrakeWall::VfF0` on the wall with its two descriptors: the hit and the normal.
 pub(crate) fn wall_contact_at(host: &dyn Host, mem: &mut Mem, wall: u32, descs: [ContactEnd; 2]) -> Option<[Vec4; 2]> {
-    let mut calls = WallSlotE8 { mem: mem.clone(), host, esp: host.call_esp(0) };
+    let mut calls = WallSlotE8 { mem: mem.clone(), host };
     layout::brake_wall_contact(&mut calls, wall, descs[0], descs[1])
 }
 
@@ -101,13 +101,13 @@ impl WallEndsHost<ContactEnd> for ValueEnds<'_> {
     }
 }
 
-/// `CBrakeWall::VfE8` on the wall with the contact query's two ends as values and the record at `out`.
+/// `CBrakeWall::VfE8` on the wall with the contact query's two ends as values and the record.
 pub(crate) fn wall_ends_test_at(
     host: &dyn Host,
     mem: &mut Mem,
     wall: u32,
     ends: [ContactEnd; 2],
-    out: u32,
+    out: &mut crate::collision::layout::ContactRecord,
     flag: u32,
 ) -> u32 {
     let mut calls = ValueEnds { host, mem: mem.clone(), esp: host.call_esp(0) };

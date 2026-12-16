@@ -6,15 +6,15 @@ use super::rest::{ACTIVE, VERY_SOFT};
 use super::{HeldSolid, Solid};
 use super::{
     ACCEL_ANGULAR_EST, ACCEL_ANGULAR_FILT, ACCEL_LINEAR_EST, ACCEL_LINEAR_FILT, ANGULAR_ACCEL, ANGULAR_VELOCITY,
-    DEF_ANGULAR_SLEEP_VELOCITY, DEF_INVERSE_MASS, DEF_LINEAR_SLEEP_VELOCITY, DEF_LOCAL_INVERSE_INERTIA, DEF_SLEEPABLE,
-    DEF_SLEEP_DELAY, ENTITY_FLAGS, FORCE_ACCUM, LINEAR_ACCEL, LINEAR_VELOCITY, ORIENTATION, PARENT, POSITION,
-    PREV_ANGULAR_VELOCITY, PREV_LINEAR_VELOCITY, SCRATCH_ACCUM, SCRATCH_SCALE, SLEEP_TIMER, START_ANGULAR_VELOCITY,
-    START_LINEAR_VELOCITY, START_ORIENTATION, START_POSITION, STEP_FLAGS, WINDOW_PROGRESS,
+    DEF_ANGULAR_SLEEP_VELOCITY, DEF_INERTIA_GATE, DEF_INVERSE_MASS, DEF_LINEAR_SLEEP_VELOCITY,
+    DEF_LOCAL_INVERSE_INERTIA, DEF_SLEEPABLE, DEF_SLEEP_DELAY, DEF_VERY_SOFT, ENTITY_FLAGS, FORCE_ACCUM, LINEAR_ACCEL,
+    LINEAR_VELOCITY, ORIENTATION, PARENT, POSITION, PREV_ANGULAR_VELOCITY, PREV_LINEAR_VELOCITY, SCRATCH_ACCUM,
+    SCRATCH_SCALE, SLEEP_TIMER, START_ANGULAR_VELOCITY, START_LINEAR_VELOCITY, START_ORIENTATION, START_POSITION,
+    STEP_FLAGS, WINDOW_PROGRESS,
 };
 use crate::math::quat::Quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::store::defs::DefBlocks;
 
 /// The parent frame a body is attached to (`CSolid+0x44` non-null). Only the flag the pose step reads is here: bit
 /// 0x4 of the parent's flags byte at +0x60 makes the parent transform the child's position. The asm tests `0x60(%ecx)`
@@ -46,6 +46,9 @@ pub fn state_owner(mem: &Mem, this: u32) -> u32 {
 /// `AngularSleepVelocity`), and the mass terms the force pass reads (`InverseMass`, the inverse inertia diagonal).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Def {
+    /// The local-inverse-inertia vector tweak's header word (`def+0x120`): the scatters gate on it being
+    /// non-zero before they apply [`Def::local_inverse_inertia`].
+    pub inertia_gate: u32,
     /// Whether the body may sleep (`Sleepable`, a flag word). 0 = never.
     pub sleepable: u32,
     /// Seconds below both thresholds before the body sleeps (`SleepDelay`).
@@ -58,35 +61,25 @@ pub struct Def {
     pub inverse_mass: f32,
     /// Local inverse inertia diagonal (`vecLocalInverseInertiaDiagonal`, `def+0x130`): the torque is scaled by it.
     pub local_inverse_inertia: Vec4,
+    /// The `VerySoft` tweak's value (`def+0x1ec`): the body's rows are very soft where it is non-zero.
+    pub very_soft: u32,
 }
 
 impl Def {
-    /// The word of a solid's definition at `at`, from the held definitions (`defs` holds the car's, the wheels'
-    /// and every body's in the table at `Typed`'s lift): a word they do not hold is an error, and no definition
-    /// word is read from the image in a step.
-    #[inline]
-    pub fn word(defs: &DefBlocks, at: u32) -> u32 {
-        defs.word(at)
-    }
-
-    /// [`Def::word`] as a float.
-    #[inline]
-    pub fn float(defs: &DefBlocks, at: u32) -> f32 {
-        f32::from_bits(Self::word(defs, at))
-    }
-
-    /// Reads the sleep settings of the definition at `at`.
-    pub fn load(defs: &DefBlocks, at: u32) -> Self {
-        let word = |off: u32| Self::word(defs, at + off);
+    /// The definition at `at`, from the image (the boot's capture: the constants a step reads).
+    pub fn lift(mem: &Mem, at: u32) -> Self {
+        let word = |off: u32| mem.u32(at + off);
         let f = |off: u32| f32::from_bits(word(off));
         let [x, y, z, w] = [0, 4, 8, 12].map(|k| f(DEF_LOCAL_INVERSE_INERTIA + k));
         Def {
+            inertia_gate: word(DEF_INERTIA_GATE),
             sleepable: word(DEF_SLEEPABLE),
             sleep_delay: f(DEF_SLEEP_DELAY),
             linear_sleep_velocity: f(DEF_LINEAR_SLEEP_VELOCITY),
             angular_sleep_velocity: f(DEF_ANGULAR_SLEEP_VELOCITY),
             inverse_mass: f(DEF_INVERSE_MASS),
             local_inverse_inertia: Vec4 { x, y, z, w },
+            very_soft: word(DEF_VERY_SOFT),
         }
     }
 }
@@ -218,7 +211,7 @@ impl Body {
             parent,
             step_flags: s.get(Solid::step_flags),
             sampled: s.get(Solid::sampled),
-            sampled_dirty: w.mem().u32(this + 0x178),
+            sampled_dirty: s.get(Solid::sampled_dirty),
             scratch: Vec4::from(s.get(Solid::scratch)),
             scratch_scale: f32::from_bits(w.word(this + SCRATCH_SCALE)),
             angular_accel: Vec4::from(s.get(Solid::angular_accel)),
@@ -229,19 +222,13 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: w.sort_key_word(this).unwrap_or_else(|| {
-                if std::ptr::eq(s.own_fields(), <crate::entities::layout::Hinged as crate::store::Object>::FIELDS) {
-                    w.word(this + 0x30)
-                } else {
-                    w.mem().u32(this + 0x30)
-                }
-            }),
+            state_owner: w.sort_key_word(this).unwrap_or_else(|| w.word(this + 0x30)),
             force: Vec4::from(s.get(Solid::force)),
             tweak_a_dirty: s.get(Solid::dirty),
-            tweak_b_dirty: w.mem().u32(this + 0x1E8),
+            tweak_b_dirty: s.get(Solid::tweak_b_dirty),
             very_soft: s.get(Solid::very_soft),
             hook: w.word(this + HOOK),
-            ring_tail: w.mem().u32(this + RING_TAIL),
+            ring_tail: s.get(Solid::ring_tail),
         }
     }
 
@@ -289,11 +276,15 @@ impl Body {
         if let Some(mem) = w.image() {
             return self.write_words(mem, this);
         }
-        match w.held(this).map(|solid| self.store_held(solid)) {
-            Some(()) => {
+        match w.held(this) {
+            Some(solid) => {
+                self.store_held(solid);
                 let flags = (w.word(this + ENTITY_FLAGS) & !0xff) | u32::from(self.body_flags);
                 w.set_word(this + ENTITY_FLAGS, flags);
-                self.store_unheld(w.mem_mut(), this);
+                // The state owner (the car's sort key, the entity table's key for every other body) and the hook (the
+                // entities'), as `read` reads them.
+                w.set_word(this + 0x30, self.state_owner);
+                w.set_word(this + HOOK, self.hook);
             }
             None => self.write_words(w, this),
         }
@@ -327,17 +318,11 @@ impl Body {
         s.set(Solid::accel_linear_filt, vec(self.accel_linear_filt));
         s.set(Solid::accel_angular_filt, vec(self.accel_angular_filt));
         s.set(Solid::force, vec(self.force));
+        s.set(Solid::dirty, self.tweak_a_dirty);
         s.set(Solid::very_soft, self.very_soft);
-    }
-
-    /// [`Body::write_words`]' other words, on the image.
-    fn store_unheld(&self, mem: &mut Mem, this: u32) {
-        mem.set_u32(this + 0x178, self.sampled_dirty);
-        mem.set_u32(this + 0x30, self.state_owner);
-        mem.set_u32(this + 0x1D8, self.tweak_a_dirty);
-        mem.set_u32(this + 0x1E8, self.tweak_b_dirty);
-        mem.set_u32(this + HOOK, self.hook);
-        mem.set_u32(this + RING_TAIL, self.ring_tail);
+        s.set(Solid::sampled_dirty, self.sampled_dirty);
+        s.set(Solid::tweak_b_dirty, self.tweak_b_dirty);
+        s.set(Solid::ring_tail, self.ring_tail);
     }
 
     fn write_words<W: SolidWords + ?Sized>(&self, w: &mut W, this: u32) {

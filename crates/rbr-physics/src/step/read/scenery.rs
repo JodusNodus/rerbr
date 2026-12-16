@@ -1,6 +1,7 @@
-use crate::collision::layout::load_col_grid;
+use crate::collision::layout::{load_col_grid, ColGrid};
 use crate::entities::layout::{Body, Kind};
-use crate::rigid_body::layout::{state_owner, Solid, SolidView};
+use crate::mem::Mem;
+use crate::rigid_body::layout::{Solid, SolidView};
 use crate::rigid_body::store::RigidStore;
 use crate::step::runner::Runner;
 
@@ -30,14 +31,15 @@ pub struct SceneryObject {
 
 /// The stage's solids with a collision grid, other than the car's own: the static scenery (trees, rocks, walls,
 /// posts) and the props, at their boot poses. Read once from the held typed state (the boot's, where the runner is
-/// never stepped) and the image's grids; nothing is written.
+/// never stepped) and its held stage blocks' grids; nothing is written.
 pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
     let mem = runner.unheld_image();
     runner.with_held(|held| {
         let Some(t) = held else { return Vec::new() };
         let e = &t.entities;
         let mut image = mem.clone();
-        let view = SolidView::new(&mut image, e).with_defs(Some(&t.defs.blocks));
+        let view =
+            SolidView::new(&mut image, e).with_defs(Some(&t.defs)).with_debug_flags(Some(t.defs.physics().debug_flags));
         e.ids()
             .filter(|&id| e.kind(id) == Kind::Body(Body::Solid))
             .filter_map(|id| {
@@ -46,7 +48,9 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
                 if grid == 0 {
                     return None;
                 }
-                let data = load_col_grid(mem, grid);
+                let mut bytes = Mem::new();
+                bytes.map(grid, t.stage_blocks.slice(grid, ColGrid::SIZE)?);
+                let data = load_col_grid(&bytes, grid);
                 let n = usize::from(data.vertex_count).min(data.vertices.len());
                 if n == 0 {
                     return None;
@@ -65,7 +69,8 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
                         def.linear_sleep_velocity,
                         def.angular_sleep_velocity,
                     ]),
-                    handle: state_owner(mem, address),
+                    // The key the entity table holds at `CSolid+0x30`.
+                    handle: e.read(address + 0x30)?,
                     grid,
                     vertices: data.vertices[..n].iter().map(|v| [v.x, v.y, v.z]).collect(),
                     flags: data.flags,

@@ -9,6 +9,7 @@ mod callees;
 mod car;
 mod car_calls;
 mod car_parts;
+mod const_words;
 mod construct;
 mod damage_ctor;
 mod damage_handler;
@@ -28,9 +29,9 @@ pub use callees::{
 };
 pub use car::{
     attach_lights, cell_at, roll_bar_cell_at, solid_scratch_at, state_address, steer_slew_at, steer_target_at,
-    steer_target_rate_at, steer_torque_sum_at, Real, ANGULAR_VELOCITY, DAMAGE_HANDLER, DIR_BACK, FFB_MUTED_AT,
-    GRID_PUSHED, OVERLOAD_FLAG, OVERRIDE_TIMER, PARTIAL_CONTACT, SNAPSHOT_ON, SPEED, SPEED_PRE, STATE, STEER_INPUT,
-    STEER_TARGET_RATE, STEP_COUNT, VELOCITY, WALL_CONTACT, WALL_PENETRATION, WORLD,
+    steer_target_rate_at, steer_torque_sum_at, Real, ANGULAR_VELOCITY, DAMAGE_HANDLER, DAMAGE_SELECT, FFB_MUTED_AT,
+    GRID_PUSHED, OVERLOAD_FLAG, OVERRIDE_TIMER, PARTIAL_CONTACT, SEASON_DAEMON, SNAPSHOT_ON, SPEED, SPEED_PRE, STATE,
+    STEER_INPUT, STEER_TARGET_RATE, STEP_COUNT, VELOCITY, WALL_CONTACT, WALL_PENETRATION, WORLD,
 };
 pub use car_calls::{
     add_steer_torque_sum, car_impulse, car_soften, drive_line_sample, edge_probe, lane_test, outside_assistance,
@@ -43,6 +44,9 @@ pub use car_parts::{
     drive_at, engine_at, hinged_slot, mounted_slot, passenger_at, scratch_at, wheel_list_at, Setup, TimeKeeperDiff,
     FLOW_OBJECT, SETUP_COPY,
 };
+pub use const_words::const_words;
+mod car_def;
+pub use car_def::CarDef;
 pub use construct::{
     body_def_after_parse, construct_body, construct_body_def, construct_car, construct_def, construct_light_def,
     construct_light_state, construct_lights, construct_options, construct_setup, construct_state, copy_setup, new_body,
@@ -51,8 +55,8 @@ pub use construct::{
     DEF_VCU,
 };
 pub use damage_ctor::{
-    construct_damage_host, construct_damage_ops, damage_level_fractions, init_damage_handler_tables,
-    init_damage_ops_tables, DamageOpsCalls, ResetPorts, DAMAGE_HOST_SIZE, DAMAGE_OPS_SIZE,
+    construct_damage_host, construct_damage_ops, damage_level_fractions, damage_virtual_target,
+    init_damage_handler_tables, init_damage_ops_tables, DamageOpsCalls, ResetPorts, DAMAGE_HOST_SIZE, DAMAGE_OPS_SIZE,
 };
 pub use damage_handler::{
     always_zero, apply_functors, apply_impact, bend_top_mount, break_hinged_body, break_hinged_lock,
@@ -71,4 +75,4 @@ pub use offsets::{
     RETIRE_EMITTER_AT, STAND_STILL_EMITTER_AT, THROTTLE_AT, TWEAK_BLOCK_WORDS,
 };
 pub use sensor::sensor_brakes_and_battery;
-pub use typed::{cell_value_slot, slot, CarFields, CarOwn, CarState, CarView, Slot, STEP_MARK_STEERING};
+pub use typed::{cell_value_slot, slot, CarFields, CarOwn, CarState, CarView, LightPointers, Slot, STEP_MARK_STEERING};

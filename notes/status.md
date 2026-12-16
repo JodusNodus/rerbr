@@ -118,6 +118,28 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
    every car and surface class, with damage and collisions.
 3. Community stages and cars: the FMOD leftovers, encrypted stages.
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
+5. Image retirement, then the simplification pass (decision 2026-12-15; it also takes the `Mem` type out of the
+   ports' signatures, the step's last view being the read-only `ConstBlocks`, and `Regs`, the frame placement and
+   the binding-run counting out of the runner).
+   - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) and S7c (the step
+     touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
+   - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
+     the gate): done (S1–S6, S5b, S8, C0–C8, T1, T2, R1, R2; batch 29 at 994e24e15: poison suite, full gate,
+     `rust-check --batch`, `same-build 99e5955e4` PASS). Image retirement is done; the simplification pass is next.
+     - C1: the step's definitions decoded. C2: NGP's `car_init` mutates a definitions-only image (`Defs::build_image`),
+       takes the tyre copies as values and writes no `.data` word. C3: setups and options decoded. C4: the definition
+       walk in its own records (no `Mem`). C5: the car spec is the walk's input for every car, retail slots imported
+       from `physics.rbz` (`car_spec::retail`; proven byte-equal on 8 slots and 102 RSF packs × 3 surfaces).
+     - C6: the car's placements, damage host, grids, mesh names and seed in build blocks, decoded from the store's
+       view; `frame_boot` from that view. C8: the damage handler built from its constructor, resets or carried words
+       and level. T1/T2/R1: the stage, its objects and the physics object, keeper and app objects as build blocks.
+     - R2: no pages behind the boot. The boot store is its route's only memory (the stack, scratch, the exe's
+       `.data`, NGP's image as fixed-address blocks; `.rdata` from `exe_view`; NGP's ring and idle table build
+       blocks; `Defs::capture`/`lift_mounted` over the store's view). Adoption stays on the store-backed `Mem`;
+       `DamageHandlerOwn::built`'s scratch `Mem` stays. Left for the simplification pass: the port and host
+       traits' `Mem`. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
+     allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
+     raw stage and grid blocks keep the original's layout until then.
 
 ## Decisions
 
@@ -155,6 +177,15 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
   bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),
   step 3). The spec -> pack writer stays for the launcher and other tools.
+
+- 2026-12-15 (user): after the imageless boot (slices S1–S8: car inputs, globals, definitions captured at their
+  writers, stage blocks, the construct pass on typed state, setups and registry as parsed values, exe and NGP data as
+  a read-only view, the frame record from typed homes), a simplification pass: the typed state stops being keyed by
+  address. The routing views (`CarView`, `SolidView`, `DriveView` and the `Raw` word interface) go where nothing
+  needs an address; address-keyed homes (`word(at)` with exclusion lists, such as the damage handler's) become named
+  fields per subsystem, and the ports take those structs. Addresses stay only as ids where the original compares
+  them (entities, cells, events). Not started mid-migration: the image and the poison gate are the safety net until
+  then. The gate proves each step bit-exact; the diff should be mostly deletions.
 
 - 2026-12-10 (user): when the car's startup is built without the memory image (the image-retirement order, car
   first), it takes the car spec as its input, replacing step 3's loader-tree seam (`rbr_ngp_car::init_nodes`)

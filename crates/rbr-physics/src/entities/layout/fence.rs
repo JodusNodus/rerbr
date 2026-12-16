@@ -1,8 +1,8 @@
 //! The fence cloth (`E90Group`'s build, 0x601270-0x606070): the fence posts and spans of a group, the segment, particle,
 //! spring, pin and bend pools.
 //!
-//! What a step keeps of the cloth is only what anything reads back: the group's block base (its built
-//! marker is also the `+0x3c` word on the group), the segment addresses the build carves (the keys the
+//! What a step keeps of the cloth is only what anything reads back: the group's block base (the built marker, the
+//! image's `+0x3c` word on the group, retired once the group is built), the segment addresses the build carves (the keys the
 //! dummy span/post words hold), and each segment's `+0x5c` flags — [`Fences`], held clone-by-value. The
 //! rest of the build (the block zero-fill, the pool inits, the particle/spring/pin/bend fills, the
 //! segment plane and links) wrote words nothing in the step, the collision queries, the frame record or
@@ -58,13 +58,59 @@ fn group_block_size(n: u32, cols: u32, rows: u32, layers: u32) -> u32 {
 /// back with the allocator heap's bookkeeping.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fences {
+    /// A group's header words the build reads, as the stage's fence load built them.
+    pub headers: HashMap<u32, GroupHeader>,
     /// A group's block base, from its build's allocation.
     pub groups: HashMap<u32, u32>,
     /// A segment's flags word (`+0x5c`), by segment address.
     pub flags: HashMap<u32, u32>,
 }
 
+/// The words of a group (`E90Group`) its build reads: its post count (`+0`, its dummy pool's), its dummies (`+0xc`)
+/// and its fence type (`+0x2c`). The stage's fence load writes them and nothing changes them after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GroupHeader {
+    pub posts: u32,
+    pub dummies: u32,
+    pub fence_type: u32,
+}
+
+const GROUP_POSTS: u32 = 0x0;
+const GROUP_DUMMIES: u32 = 0xc;
+const GROUP_TYPE: u32 = 0x2c;
+
+impl GroupHeader {
+    /// The header of the group at `group` in `mem`.
+    pub fn lift(mem: &Mem, group: u32) -> Self {
+        Self {
+            posts: mem.u32(group + GROUP_POSTS),
+            dummies: mem.u32(group + GROUP_DUMMIES),
+            fence_type: mem.u32(group + GROUP_TYPE),
+        }
+    }
+}
+
 impl Fences {
+    /// A captured group's header.
+    pub fn header(&self, group: u32) -> GroupHeader {
+        *self.headers.get(&group).unwrap_or_else(|| panic!("fence group {group:#x} has no captured header"))
+    }
+
+    /// Whether the group's block is allocated (it is built).
+    pub fn built(&self, group: u32) -> bool {
+        self.groups.contains_key(&group)
+    }
+
+    /// The built groups' allocation words (`+0x3c`), retired from the image.
+    pub fn retired(&self) -> impl Iterator<Item = (std::ops::Range<u32>, String)> + '_ {
+        let built = self.groups.keys().map(|&group| (group + 0x3c..group + 0x40, "fence group allocation".to_string()));
+        let headers = self.headers.keys().flat_map(|&group| {
+            [GROUP_POSTS, GROUP_DUMMIES, GROUP_TYPE]
+                .map(|at| (group + at..group + at + 4, "fence group header".to_string()))
+        });
+        built.chain(headers)
+    }
+
     /// Records a group's build allocation.
     pub fn note_group(&mut self, group: u32, base: u32) {
         self.groups.insert(group, base);
@@ -106,6 +152,12 @@ pub trait FenceGroupCalls {
     fn set_dummy_word(&mut self, mem: &mut Mem, at: u32, value: u32) {
         mem.set_u32(at, value);
     }
+    /// The group's header words.
+    fn header(&self, mem: &Mem, group: u32) -> GroupHeader {
+        GroupHeader::lift(mem, group)
+    }
+    /// Whether the group is built (its block allocated).
+    fn built(&self, group: u32) -> bool;
     /// Records the group's block base in the held cloth.
     fn note_group(&mut self, _group: u32, _base: u32) {}
     /// Records a carved segment in the held cloth.
@@ -116,22 +168,23 @@ pub trait FenceGroupCalls {
 /// in the original's call order and at its carved segment addresses, keeping only the words a later
 /// reader reads (the dummy span/post words; the segments' flags start cleared in [`Fences`]).
 pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupCalls) {
-    if mem.u32(group + 0x3c) != 0 {
+    if calls.built(group) {
         return;
     }
-    let n = mem.u32(group);
-    let type_at = FENCE_TYPES.wrapping_add(mem.u32(group + 0x2c).wrapping_mul(FENCE_TYPE_STRIDE));
-    let cols = mem.u32(type_at + 8);
-    let rows = mem.u32(type_at + 0xc);
-    let layers = mem.u32(type_at + 0x24);
+    let header = calls.header(mem, group);
+    let n = header.posts;
+    let type_at = FENCE_TYPES.wrapping_add(header.fence_type.wrapping_mul(FENCE_TYPE_STRIDE));
+    let fence_type = |at: u32| crate::exe_view::static_word(at).expect("a fence type word is in the exe's table");
+    let cols = fence_type(type_at + 8);
+    let rows = fence_type(type_at + 0xc);
+    let layers = fence_type(type_at + 0x24);
     let bytes = group_block_size(n, cols, rows, layers);
     let allocation = calls.allocate(bytes);
-    mem.set_u32(group + 0x3c, allocation);
     calls.note_group(group, allocation);
 
     let pool = group + 0x40;
     let mem_end = calls.init(pool, n.wrapping_add(n.wrapping_sub(1)), allocation);
-    let dummies = mem.u32(group + 0xc);
+    let dummies = header.dummies;
     let mut prev = allocation;
     calls.register_segment(prev);
     let mut cursor = calls.build_first_post(FENCE_HANDLER, prev, dummies, mem_end);
@@ -190,6 +243,10 @@ mod tests {
             self.dummy_words.push((at, value));
         }
 
+        fn built(&self, group: u32) -> bool {
+            self.groups.iter().any(|&(g, _)| g == group)
+        }
+
         fn note_group(&mut self, group: u32, base: u32) {
             self.groups.push((group, base));
         }
@@ -217,7 +274,6 @@ mod tests {
         let mut calls = Recording::default();
         build_fence_group(&mut mem, group, &mut calls);
         assert_eq!(calls.allocations, vec![group_block_size(3, 9, 2, 1)]);
-        assert_eq!(mem.u32(group + 0x3c), 0x7f00_0000);
         assert_eq!(calls.groups, vec![(group, 0x7f00_0000)]);
         let base = 0x7f00_0000u32;
         assert_eq!(calls.segments, vec![base, base + 0x78, base + 0xf0, base + 0x168, base + 0x1e0]);

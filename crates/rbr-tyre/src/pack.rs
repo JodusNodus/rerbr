@@ -157,6 +157,7 @@ pub fn brush_compound(w: &Wheel, tuning: &Tuning) -> Result<BrushCompound, Strin
             rerbr_tyre_model::wheel::default_compound().carcass_y
         },
         half_length: 0.07,
+        half_length_width: 0.20,
         rolling_resistance: rerbr_tyre_model::wheel::default_compound().rolling_resistance,
         vertical: vertical_of(w),
         class_friction,

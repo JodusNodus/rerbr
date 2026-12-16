@@ -3,11 +3,11 @@
 use crate::mem::Mem;
 use crate::rigid_body::host::{CellHost, HostUnavailable};
 use crate::rigid_body::integrate::{integrate, IntegrateHost, StateSignal};
-use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
+use crate::rigid_body::layout::{Body, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
-use super::{with_solids, CELL_GRID, DRIVE, SCRATCH_BELOW_ESP};
+use super::{with_solids, SCRATCH_BELOW_ESP};
 use crate::step::entities::dispatch;
 use crate::step::Host;
 
@@ -32,7 +32,7 @@ struct Pose<'a> {
 /// `CCellGrid::LookupTwin` at `(x, y)`, then `CCar::AppendA980` with the link node at `link_at`: the cell registration
 /// of the binding entered at `esp`, on the held cells while a step holds them (`collision::register_cell_direct`).
 pub(super) fn register_cell_at(mem: &mut Mem, host: &dyn Host, esp: u32, link_at: u32, x: f32, y: f32) {
-    let grid = mem.u32(CELL_GRID);
+    let grid = crate::exe_view::cell_grid(mem);
     if crate::step::collision::register_cell_direct(host, mem, (esp - 0x1000) & !0xf, grid, link_at, x, y) {
         return;
     }
@@ -64,7 +64,7 @@ impl PoseHost for Pose<'_> {
 
     fn drive_line_sample(&mut self, at: Vec4, value: f32) -> f32 {
         self.host.ran_direct();
-        let drive = self.mem.u32(DRIVE);
+        let drive = self.host.typed().drive_line;
         crate::stage::layout::on_stage(&self.host.typed(), &self.mem, |line| {
             crate::engine_driveline::layout::line_search::position_of(line, drive, [at.x, at.y, at.z], value)
         })
@@ -111,7 +111,10 @@ pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt:
 fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
     let def = {
         let typed = host.typed();
-        Def::load(&typed.defs.blocks, typed.car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)))
+        *typed
+            .defs
+            .solid(typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)))
+            .expect("the body's solid definition is held")
     };
     let (mut body, parent) = with_solids(host, mem, |s| {
         let body = s.body(this);

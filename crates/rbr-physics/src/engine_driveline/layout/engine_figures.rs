@@ -1,9 +1,6 @@
 //! The car's engine as NGP's car init left it in the definitions, for readers outside the step (an engine model's
 //! fit, the autopilot's start curve). Keys in `data/ngp-lsp-keys.md` (a key's word is at its offset + 0xc).
 
-use crate::car_body::layout::{drive_at, engine_at, scratch_at};
-use crate::mem::Mem;
-
 /// NGP's engine-mode word: bit 1 says the init converted the torque knots' speeds from rpm to rad/s.
 pub const NGP_ENGINE_MODES: u32 = 0x1017_67d4;
 /// The engine definition's torque curve: 16 knots of 0x20 bytes, the speed at +0 and the torque fraction at +0x10.
@@ -12,15 +9,6 @@ const DEF_CYLINDER_VOLUME: u32 = 0x2650;
 const DEF_INLET_PIPE_AREA: u32 = 0x26d8;
 const DEF_ENGINE_TYPE: u32 = 0x26f8;
 const DEF_TORQUE_CUT: u32 = 0x283c;
-const DRIVE_ENGINE_INERTIA: u32 = 0x664;
-const DRIVE_GEARBOX_INERTIA_IN: u32 = 0x674;
-/// The `CCompleteCarSetupOptions` pointer and its engine words.
-const SETUP_OPTIONS: u32 = 0x7e_cd04;
-const OPTIONS_IDLE_RPM: u32 = 0x13c0;
-const OPTIONS_MAX_TORQUE: u32 = 0x13d0;
-const OPTIONS_BRAKE_COEFFICIENT: u32 = 0x13e0;
-/// The VCU definition's `RPMLimit`.
-const VCU_RPM_LIMIT: u32 = 0x188;
 
 /// The engine's figures in the definitions' own units.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,16 +33,21 @@ pub struct EngineFigures {
     pub inertia: f32,
 }
 
-/// The figures of the engine of `car`.
-/// `modes` is NGP's engine modes word (held by the typed NGP engine once the boot is done, retired from the image).
-pub fn engine_figures(mem: &Mem, car: u32, modes: u32) -> EngineFigures {
-    let def = mem.u32(engine_at(car) + 4);
-    let drive_def = mem.u32(drive_at(car) + 4);
-    let options = mem.u32(SETUP_OPTIONS);
+/// The figures of the boot's car's engine, from its held definitions and setup options (`typed`, as the boot's end
+/// froze them). `modes` is NGP's engine modes word (held by the typed NGP engine).
+pub fn engine_figures(typed: &crate::store::typed::Typed, modes: u32) -> EngineFigures {
+    let car = &typed.car;
+    let (def, drive_def, vcu_def) = (car.engine.image.def, car.drive.image.def, car.vcu.image.def);
+    let held = typed.defs.engine(def).expect("the engine's definition is held");
+    let word = |off: u32| held.word(off).unwrap_or_else(|| panic!("the engine definition holds no word +{off:#x}"));
+    let float = |off: u32| f32::from_bits(word(off));
+    let drive = typed.defs.drive(drive_def).expect("the drive's definition is held");
+    let vcu = typed.defs.vcu(vcu_def).expect("the VCU's definition is held");
+    let engine_options = &typed.setup_options.engine;
     let mut torque_knots: Vec<(f32, f32)> = Vec::new();
     for k in 0..16 {
-        let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
-        let (x, y) = (mem.f32(at), mem.f32(at + 0x10));
+        let at = DEF_TORQUE_KNOTS + 0x20 * k;
+        let (x, y) = (float(at), float(at + 0x10));
         let apart = |&(last, _): &(f32, f32)| (f64::from(x) - f64::from(last)).abs() >= 1e-9;
         if (k == 0 || y > 0.0) && torque_knots.last().is_none_or(apart) {
             torque_knots.push((x, y));
@@ -63,14 +56,14 @@ pub fn engine_figures(mem: &Mem, car: u32, modes: u32) -> EngineFigures {
     EngineFigures {
         torque_knots,
         knots_in_rad_s: modes & 2 != 0,
-        max_torque: mem.u32(options + OPTIONS_MAX_TORQUE),
-        idle_rpm: mem.u32(options + OPTIONS_IDLE_RPM),
-        brake_percent: mem.u32(options + OPTIONS_BRAKE_COEFFICIENT),
-        rpm_limit: mem.f32(mem.u32(scratch_at(car)) + VCU_RPM_LIMIT),
-        turbo: mem.u32(def + DEF_ENGINE_TYPE) & 1 != 0,
-        cylinder_volume: mem.f32(def + DEF_CYLINDER_VOLUME),
-        inlet_area: mem.f32(def + DEF_INLET_PIPE_AREA),
-        torque_cut: mem.f32(def + DEF_TORQUE_CUT),
-        inertia: mem.f32(drive_def + DRIVE_ENGINE_INERTIA) + mem.f32(drive_def + DRIVE_GEARBOX_INERTIA_IN),
+        max_torque: engine_options.max_torque,
+        idle_rpm: engine_options.idle_rpm,
+        brake_percent: engine_options.brake_coefficient,
+        rpm_limit: vcu.rpm_limit,
+        turbo: word(DEF_ENGINE_TYPE) & 1 != 0,
+        cylinder_volume: float(DEF_CYLINDER_VOLUME),
+        inlet_area: float(DEF_INLET_PIPE_AREA),
+        torque_cut: float(DEF_TORQUE_CUT),
+        inertia: drive.tables.engine_inertia + drive.tables.gearbox_inertia_in,
     }
 }

@@ -48,7 +48,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
     use rbr_physics::entities::layout::Entities;
     use rbr_physics::mem::Mem;
 
-    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision, words: bool) {
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision) {
         let lifted_cells = CellTable::lift(mem);
         lifted_cells.finish_boot(mem);
         assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
@@ -59,7 +59,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
         let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
         assert!(owned == lifted_owned, "every filed link is held");
         // The held words are the only copy once the boot is done (retired): the image is read before only.
-        for (range, name) in collision.links.owned().into_iter().filter(|_| words) {
+        for (range, name) in collision.links.owned() {
             for k in 0..3 {
                 assert_eq!(
                     collision.links.word(mem, range.start, k),
@@ -86,11 +86,16 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
             let stage = stage_data(data, &name, race.car).unwrap();
             let state = rbr_gameplay::stage::Stage::quick_race(stage.number, stage.car).load_ready().state();
             let image = boot::build(data, &name, state.value(), &race).unwrap();
-            check(&image.mem, image.car, &image.entities, &image.collision, true);
-            let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
+            check(&image.mem, image.car, &image.entities, &image.collision);
+            // After setup the held tables are the only copy (`UpdateMrr` runs on them; the stage world's build blocks
+            // retire with the boot store): the same entities, owned words, cells and filed links as the boot's.
+            let (playback, _) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
             playback.runner.with_held(|held| {
                 let typed = held.expect("boot installs the typed world");
-                check(&image.mem, image.car, &typed.entities, &typed.car.collision, false);
+                assert!(typed.entities.owned() == image.entities.owned(), "setup changed the boot's entities");
+                let collision = &typed.car.collision;
+                assert!(collision.cells == image.collision.cells, "setup changed the boot's cell table");
+                assert!(collision.links.owned() == image.collision.links.owned(), "setup changed the filed links");
             });
         }
     });
@@ -99,6 +104,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
 #[test]
 fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
     quick_race(|data, stage, race| {
+        let race = boot::Race { keep_tyre_image: true, ..race };
         let (playback, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
         let dir = std::env::temp_dir().join(format!("rbr-tyre-probe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -116,24 +122,6 @@ fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
 
         let image_path = dir.join("held.image");
         crate::tyre_probe::write_image(&playback.runner, 9, &image_path).unwrap();
-        // Under poison the retired words are not in the image: a probe of the raw image has nothing to compare.
-        if !rbr_physics::mem::POISON {
-            let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
-            let raw_probe_path = dir.join("image.probe");
-            let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
-            probe.dump(&image, 7).unwrap();
-            probe.dump(&image, 8).unwrap();
-            probe.dump(&image, 9).unwrap();
-            drop(probe);
-            let raw_image_path = dir.join("image.image");
-            crate::tyre_probe::write_image(&image, 9, &raw_image_path).unwrap();
-            assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
-            assert_eq!(std::fs::read(&image_path).unwrap(), std::fs::read(&raw_image_path).unwrap());
-            assert_eq!(
-                std::fs::read(image_path.with_extension("txt")).unwrap(),
-                std::fs::read(raw_image_path.with_extension("txt")).unwrap()
-            );
-        }
         std::fs::remove_dir_all(dir).unwrap();
     });
 }
@@ -728,12 +716,7 @@ fn an_rsf_car_boots_and_drives_under_ngp() {
         let season = Season::load();
         let weather = weather::quick_race(&season, 54, Preset::Good, Draws::default()).unwrap();
         let race = boot::Race {
-            car_pack: Some(boot::CarPack {
-                name: crate::race::pack_name(&selected.pack),
-                pack: Some(selected.pack),
-                tyre_brand: selected.tyre_brand,
-                init_nodes: None,
-            }),
+            car_source: Some(crate::race::pack_source(selected.pack, selected.tyre_brand).unwrap()),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
         let mut live = Live::boot(&data, "track-54_E", &race, &stage, MarkerSettings::default(), false).unwrap();
@@ -1450,16 +1433,15 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let answer = live.answer(&control).unwrap();
             assert!(!live.stopped(), "the drive stopped");
             let runner = live.runner();
-            let mem = runner.image();
-            let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
+            let car = runner.car();
             let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
-                // The wheel slots are the entities' words (retired): the held table where held.
+                // The wheel slots are the entities' words (retired): the held table's.
                 let wheel = runner
                     .with_held(|held| {
                         held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
                     })
-                    .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+                    .expect("the car's wheel slots are held");
                 // The centre block is a typed wheel word (a step no longer lowers it).
                 let block = runner.with_held(|held| {
                     use rbr_physics::wheel::layout::slot;
@@ -1552,9 +1534,8 @@ fn ground_drive(
         if step < 200 || step % 10 != 0 {
             continue;
         }
-        let mem = playback.runner.image();
-        let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
-        // The car's position and wheel slots are the entities' words (retired): the held table where held.
+        let car = playback.runner.car();
+        // The car's position and wheel slots are the entities' words (retired): the held table's.
         let pos = rbr_physics::step::read::car_pose(&playback.runner).position;
         for k in 0..4u32 {
             let wheel = playback
@@ -1562,7 +1543,7 @@ fn ground_drive(
                 .with_held(|held| {
                     held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
                 })
-                .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+                .expect("the car's wheel slots are held");
             // The centre ray block is a typed wheel word (a step no longer lowers it): its hit word gates the ray.
             let centre_hit = playback.runner.with_held(|held| {
                 use rbr_physics::wheel::layout::slot;
@@ -1762,13 +1743,6 @@ fn ground_query_cost() {
             timed(map, "world context", 1, 100_000, || {
                 std::hint::black_box(rbr_physics::step::read::StageWorld::new(&playback.runner));
             });
-            // The scratch `ground_hit` maps zeroed on every call (`GROUND_SCRATCH` in `collision::layout::typed`).
-            let mut scratch = playback.runner.unheld_image().clone();
-            let zeros = vec![0u8; 0x1_0000];
-            timed(map, "scratch zero", 1, 20_000, || {
-                scratch.map(0x7f80_0000, &zeros);
-                std::hint::black_box(&scratch);
-            });
             eprintln!("track-{map}: {} rays, sink {sink}", rays.len());
         }
     })
@@ -1876,8 +1850,7 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         (race.options.aids.clutch_help, race.options.aids.auto_gears) = (true, false);
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built =
-            crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
         live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
         let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
@@ -1964,7 +1937,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
-            crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+            crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
         live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).

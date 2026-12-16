@@ -3,14 +3,12 @@
 use super::read_car;
 use crate::car_body::atmosphere::atmosphere;
 use crate::car_body::downforce::{downforce, DownforceIn, Path};
-use crate::car_body::layout::slot as car_slot;
-use crate::car_body::layout::DAMAGE_HANDLER;
+use crate::car_body::layout::{slot as car_slot, CarFields};
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
 use crate::step::rigid_body::{set_solid_word, solid_f32};
 use crate::step::Host;
 use crate::store::Raw;
-use crate::wheel::layout::ARM;
 
 /// `0x1004b5a0`'s work for `car`: the air at its height, stored in the held typed state (`Typed::air`), never
 /// lowered to the image in a step. The height is the car solid's position as `host` holds it
@@ -30,24 +28,23 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         let typed = host.typed();
         crate::engine_driveline::layout::car::drive_car(&typed, p)
     };
-    // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the
-    // image's (the wheel's layout names the offset). The damage handler's pointer and its aero words are the car
-    // view's (the handler object is typed state).
-    let (def, wheels, damage) = super::on_car_in(host, m, |s| {
-        let dmg = s.u32(car + DAMAGE_HANDLER);
-        (s.def_address(car), s.wheel_pointers(car), (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
+    // The wheel pointers and arms as the step leaves them (the held slots and fields while held, else the
+    // image's). The damage handler's pointer and its aero words are the car view's (the handler object is
+    // typed state).
+    let (def, wheels, wheel_arms, damage) = super::on_car_in(host, m, |s| {
+        let dmg = s.damage_handler(car);
+        let pointers = s.wheel_pointers(car);
+        let arms = pointers.map(|wheel| s.wheel_arm(wheel));
+        (s.def_address(car), pointers, arms, (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
     });
-    let [front, rear] = {
-        let typed = host.typed();
-        [0x1fc, 0x20c].map(|off| typed.defs.blocks.float(def + off))
-    };
+    let [front, rear] = { host.typed().defs.car(def).downforce };
     let mut i = DownforceIn {
         damage,
         front,
         rear,
         density: host.typed().air.atmosphere().density,
         speed: read_car(host, m, car, car_slot::forward_speed),
-        wheel_arms: wheels.map(|wheel| m.f32(wheel + ARM)),
+        wheel_arms,
         force_sum: solid_f32(host, m, car + 0x378),
         moment_sum: solid_f32(host, m, car + 0x310),
     };
@@ -63,9 +60,11 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     if let Some((.., drag)) = model {
         o.drag_factor *= drag;
     }
-    m.set_f32(car + 0x4a4, o.speed_ratio_sq);
-    m.set_f32(car + 0x4a8, o.front_force);
-    m.set_f32(car + 0x4ac, o.rear_force);
+    host.typed()
+        .car
+        .own
+        .write(car, car_slot::aero, [o.speed_ratio_sq, o.front_force, o.rear_force])
+        .expect("the held car's downforce words");
     set_solid_word(host, m, car + 0x378, o.force_sum.to_bits());
     set_solid_word(host, m, car + 0x310, o.moment_sum.to_bits());
     host.typed().air.set_drag_factor(o.drag_factor);

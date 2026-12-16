@@ -30,12 +30,6 @@ pub trait GridSelectHost {
     fn select_table(&mut self, object: u32) -> u32;
 }
 
-/// Calls outside CBody::ClearGrid (0x4e11a0): E38's grid-bound synchronization.
-/// Calls outside CBody::ClearGrid (0x4e11a0): the grid's wall sync.
-pub trait ClearGridHost {
-    fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32;
-}
-
 /// CBody::Vf10C (0x4e11b0): reports whether a grid has been attached (`grid` is the CBody's grid pointer).
 pub fn has_grid(grid: u32) -> bool {
     grid != 0

@@ -390,14 +390,7 @@ impl event::AllocEventHost for AllocAt<'_> {
     }
 }
 
-/// `CCollisionEvent::InitFull` on `event` with `(kind, body, point_a, point_b, payload, tag)`. Eax is the event.
-pub(crate) fn init_full_at(host: &dyn Host, mem: &mut Mem, esp: u32, event: u32, args: [u32; 6]) -> u32 {
-    let [kind, body, point_a, point_b, payload, tag] = args;
-    let words = std::array::from_fn(|k| mem.u32(payload + 4 * k as u32));
-    init_full_values(host, mem, esp, event, [kind, body, tag], &words, [point_a, point_b].map(|at| Vec4::load(mem, at)))
-}
-
-/// [`init_full_at`] with the 16 payload words and the two points as values.
+/// `CCollisionEvent::InitFull` on `event` with `(kind, body, tag)`, the 16 payload words and the two points as values.
 pub(crate) fn init_full_values(
     host: &dyn Host,
     mem: &mut Mem,

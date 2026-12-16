@@ -61,7 +61,7 @@ pub fn place(mem: &mut Mem, host: &mut impl StageHost, placement: &Placement) ->
     let at = host.scratch(mem, PLACEMENT_SIZE);
     store_placement(mem, at, placement);
     physics::notify_placement(mem, &mut Calls(host), at)?;
-    host.built_entity(crate::entities::layout::BootEntity::body(mem, mem.u32(at + 0x3c), 0));
+    host.built_entity(crate::entities::layout::BootEntity::body(mem.u32(at + 0x3c), 0));
     Ok(())
 }
 
@@ -109,6 +109,15 @@ impl<H: StageHost> AllocHost for Calls<'_, H> {
 }
 
 impl<H: StageHost> NotifyHost for Calls<'_, H> {
+    fn entry_def(&mut self, mem: &Mem, kind: u32) -> u32 {
+        self.0.entry_def(mem, kind)
+    }
+
+    /// A dynamic placement's grid is a stage block, held as built.
+    fn store_grid(&mut self, mem: &mut Mem, at: u32, grid: &crate::collision::mesh_grid::MeshGrid) {
+        self.0.hold(mem, at, &crate::collision::layout::col_grid_bytes(grid), "collision grid");
+    }
+
     /// A stage object has no parent; its definition must be a `CSolid::CDef`.
     fn def_new(&mut self, mem: &mut Mem, def: u32, a: u32, b: u32) -> Result<u32, HostUnavailable> {
         check(b == 0 && holds(mem, def, SOLID_DEF_NEW))?;

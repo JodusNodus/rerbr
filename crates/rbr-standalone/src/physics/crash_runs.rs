@@ -65,7 +65,7 @@ pub fn on_stage(
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let car = super::physical::build(&data, &race, &chosen, "curve").unwrap();
+        let car = super::physical::build(&race, &chosen, "curve").unwrap();
         let start = super::physical::start_pose(&car, runner);
         let line = super::physical::drive_line(runner, &stage.track);
         let mut world = StageWorld::new(runner);

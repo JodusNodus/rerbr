@@ -13,6 +13,7 @@ mod tag_blend;
 mod telemetry;
 mod typed;
 mod wheel_calls;
+mod wheel_def;
 
 pub use copy_and_emit::{
     apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, surface_classes_typed, table_lerp_pair,
@@ -20,7 +21,7 @@ pub use copy_and_emit::{
 };
 pub use ctors::{
     clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,
-    select_top_mount, setup_ctor, state_ctor, tyre_tail_setup, wheel_ctor, FinishCalls, WHEEL_SIZE,
+    setup_ctor, state_ctor, store_top_mount, wheel_ctor, FinishCalls, WHEEL_SIZE,
 };
 pub use fields::{
     ARM, AXLE, BLEND_OPS, BLOCK_BLEND, BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_INPUT, BLOCK_PHASE, BLOCK_TAG_1,
@@ -42,7 +43,7 @@ pub use fields::{
     SETUP_TOP_MOUNT, SETUP_TOP_MOUNT_POSITION, SPEED_SCALE, SPIN_RATE, SPRING_FORCE, STATE, STRUT, STRUT_DIR,
     STRUT_FORCE, STRUT_INNER_BUMP_POS, STRUT_LENGTH, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL, STRUT_VEL_TWEAK,
     SWEEP_RESIDUE, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH, TYRE_DEF_HUB_OFFSET, TYRE_SCRATCH, WALK_OUT, WHEEL_ANGLE,
-    WHEEL_ANGLE_TWEAK, WHEEL_INDEX, WOBBLED_AXLE, WORLD_AXLE, WORLD_DEF, WORLD_HUB, XFORM_CAR, XFORM_PAIRS,
+    WHEEL_ANGLE_TWEAK, WHEEL_INDEX, WOBBLED_AXLE, WORLD_AXLE, WORLD_HUB, XFORM_CAR, XFORM_PAIRS,
 };
 pub use host::{
     blend_ops, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform, ConstructCalls,
@@ -50,12 +51,11 @@ pub use host::{
 };
 pub use probe::{ground_probe, GroundCalls, ProbeTuning, RayBlockId, WheelTuning, PROBE_HIT_DIST, PROBE_PROLOGUE};
 pub use refresh_pose::{
-    hub_path, refresh, RefreshCalls, CAR_GLOBAL, DEBUG_GLOBAL, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT,
-    DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT, DEF_STEERING_AXIS,
-    DEF_STEERING_MOUNT, DEF_STEERING_ROD_LENGTH, DEF_STEERING_SIGN, DEF_STRUT_DIM_X, DEF_STRUT_DIM_Z,
-    DEF_STRUT_HUB_POINT, DEF_STRUT_ROD_MOUNT, DEF_WISHBONE_HEADER, DEF_WISHBONE_LENGTH, DEF_WISHBONE_SIGN,
-    DRIVE_AXLE_DIR, NEG_KNUCKLE_Z, ROD_MOUNT, STEERING_ROD, STEERING_ROD_LENGTH, STEERING_ROD_TWEAK, TIP,
-    WISHBONE_COPY,
+    hub_path, refresh, RefreshCalls, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED,
+    DEF_JOINT_AXIS, DEF_JOINT_MOUNT, DEF_STEERING_AXIS, DEF_STEERING_MOUNT, DEF_STEERING_ROD_LENGTH, DEF_STEERING_SIGN,
+    DEF_STRUT_DIM_X, DEF_STRUT_DIM_Z, DEF_STRUT_HUB_POINT, DEF_STRUT_ROD_MOUNT, DEF_WISHBONE_HEADER,
+    DEF_WISHBONE_LENGTH, DEF_WISHBONE_SIGN, DRIVE_AXLE_DIR, NEG_KNUCKLE_Z, ROD_MOUNT, STEERING_ROD,
+    STEERING_ROD_LENGTH, STEERING_ROD_TWEAK, TIP, WISHBONE_COPY,
 };
 pub use step::{wheel_step, ForcePath, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
@@ -67,3 +67,4 @@ pub use wheel_calls::{
     edge_forces, edge_forces_typed, forward_to_car_and_clear, pick_contact, spin_cross, spin_cross_typed,
     steering_walk, update_ray_block, update_strut, wobble_axle,
 };
+pub use wheel_def::WheelDef;

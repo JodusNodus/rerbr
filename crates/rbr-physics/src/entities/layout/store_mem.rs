@@ -4,7 +4,6 @@
 use super::entity_slots::EXCL_SET;
 use super::frames::identity_root;
 use crate::entities::frame::EntityFrame;
-use crate::entities::ground::Contact;
 use crate::entities::store::EntityStore;
 use crate::entities::transform::Transform;
 use crate::entities::walk::Node;
@@ -12,11 +11,8 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::layout::SolidWords;
 use crate::stage;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 
-const WALKER_COUNT: u32 = 8;
-/// The two walker marks of a CEntity (the walker, then its serial).
-const WALKER_MARKS: [u32; 2] = [0x4, 0x20];
 /// The solid's force and torque accumulators.
 const BODY_FORCE: u32 = 0x370;
 const BODY_TORQUE: u32 = 0x310;
@@ -44,10 +40,6 @@ const DUMMY_POST: u32 = 0x80;
 const SEGMENT_FLAGS: u32 = 0x5c;
 const SEGMENT_HIT: u32 = 0x8;
 
-/// The flags object (the global's +0x24 word, `g_1659b70`), whose byte at +0x160cc holds the flags `CEntity::E43VfD4` tests.
-const FLAGS_OBJECT: u32 = 0x24;
-const FLAGS_BYTE: u32 = 0x160CC;
-
 /// Clears the solid's force and then its torque accumulator (`CSolid::E43ClearAcc`), held or on the image. Returns the
 /// torque accumulator's address.
 pub fn clear_solid_accumulators<W: SolidWords + ?Sized>(solids: &mut W, this: u32) -> u32 {
@@ -62,37 +54,12 @@ impl EntityStore for Mem {
         identity_root()
     }
 
-    fn walker_count(&self, walker: u32) -> u32 {
-        self.u32(walker + WALKER_COUNT)
-    }
-
-    fn store_walker(&mut self, this: u32, mark: u32, walker: u32) {
-        self.set_u32(this + WALKER_MARKS[mark as usize], walker);
-    }
-
-    fn store_serial(&mut self, this: u32, mark: u32, serial: u32) {
-        self.set_u32(this + WALKER_MARKS[mark as usize] + 4, serial);
-    }
-
     fn clear_accumulators(&mut self, this: u32) -> u32 {
         clear_solid_accumulators(self, this)
     }
 
     fn probe_host(&self) -> u32 {
         stage::layout::CollisionQuery::GroundProbe.system(self)
-    }
-
-    fn store_probe_contact(&mut self, d: u32, contact: &Contact) {
-        for (i, v) in contact.second.into_iter().enumerate() {
-            self.set_f32(d + 0x10 + 4 * i as u32, v);
-        }
-        for (i, v) in contact.point.into_iter().enumerate() {
-            self.set_f32(d + 0x20 + 4 * i as u32, v);
-        }
-        self.set_u32(d + 0x2C, 0);
-        self.set_u32(d + 0x30, 0);
-        self.set_f32(d + 0x34, contact.depth);
-        self.set_u32(d + 0x38, contact.owner);
     }
 
     fn grid_count(&self, grid: u32) -> u32 {
@@ -121,9 +88,9 @@ impl EntityStore for Mem {
         Transform { matrix: self.u32(at), node: self.u32(at + 4) }
     }
 
-    fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {
-        let object = self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + FLAGS_OBJECT);
-        (object, defs.word(object + FLAGS_BYTE) as u8)
+    fn entity_flags(&self, defs: &Defs) -> (u32, u8) {
+        let object = crate::exe_view::keeper(self);
+        (object, defs.physics().flags as u8)
     }
 
     fn dummy_extents(&self, this: u32) -> (Vec3, Vec3) {

@@ -6,7 +6,7 @@ use crate::car_body::store::CarStore;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
-use crate::step::events::{payload, Event};
+use crate::step::events::Event;
 use crate::step::Host;
 
 /// `CCarDamageHandler::ImpactScale` (0x4ec140, slot 2): calls slot 1 with the length scaled by 0.08.
@@ -197,13 +197,13 @@ pub(crate) fn damage_slot1_at(host: &dyn Host, mem: &mut Mem, handler: u32, impa
 struct DamageOps<'a>(&'a dyn Host);
 
 impl layout::DamageOpsCalls for DamageOps<'_> {
-    fn call(&mut self, mem: &mut Mem, callee: u32, this: u32, args: &[u32]) {
+    fn call<S: CarStore>(&mut self, mem: &mut S, callee: u32, this: u32, args: &[u32]) {
         // The boot-only init emit has no host consumer; the damage emit goes as a typed event.
         match callee {
             0x4ef350 => self.0.ran_direct(),
             0x4ef1d0 => {
                 self.0.ran_direct();
-                self.0.event(Event::CarDamage(payload(mem, args[0])));
+                self.0.event(Event::CarDamage(std::array::from_fn(|k| mem.u8(args[0] + k as u32))));
             }
             0x4ef720 => {
                 self.0.ran_direct();
@@ -215,14 +215,20 @@ impl layout::DamageOpsCalls for DamageOps<'_> {
             }
             0x465d80 => {
                 self.0.ran_direct();
-                crate::math::vec::clear_vec4().store(mem, this);
+                let v = crate::math::vec::clear_vec4();
+                for (k, lane) in [v.x, v.y, v.z, v.w].into_iter().enumerate() {
+                    mem.set_f32(this + 4 * k as u32, lane);
+                }
             }
             0x43c5b0 => {
-                crate::step::collision::copy_vec4(self.0, mem, this, args[0]);
+                // `E01Vec4::CopyFrom`, word by word through the store (the handler's vectors are its typed object's).
+                self.0.ran_direct();
+                for k in 0..4 {
+                    let word = mem.u32(args[0] + 4 * k);
+                    mem.set_u32(this + 4 * k, word);
+                }
             }
-            _ => {
-                self.0.call(callee, this, args);
-            }
+            _ => unreachable!("Slot4 calls no other helper ({callee:#x})"),
         }
     }
 }
@@ -232,7 +238,7 @@ pub(super) fn damage_level_fractions_at(host: &dyn Host, mem: &mut Mem, damage: 
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = DamageOps(host);
-    layout::damage_level_fractions(&mut calls, mem, damage, esp - 0x40);
+    super::on_car_in(host, mem, |m| layout::damage_level_fractions(&mut calls, m, damage, esp - 0x40));
 }
 
 /// Per-car damage thresholds. The boot's runtime holds the gate (NGP patches it into the immediate at 0x4f13a7). The

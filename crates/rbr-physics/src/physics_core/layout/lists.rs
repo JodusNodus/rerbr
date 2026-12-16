@@ -134,8 +134,8 @@ pub fn table_word(mem: &Mem, table: u32, index: u32) -> u32 {
 }
 
 /// The state word of a mounted body's enable flag: the pointer at +0x580 points at it.
-pub fn mounted_state<S: crate::store::Raw>(mem: &S, body: u32) -> u32 {
-    mem.u32(mem.u32(body + 0x580))
+pub fn mounted_state<S: crate::rigid_body::layout::SolidWords>(mem: &S, body: u32) -> u32 {
+    mem.u32(mem.word(body + 0x580))
 }
 
 /// Points a mounted body's enable flag (+0x580) at the state word `state`.
@@ -145,7 +145,7 @@ pub fn set_mounted_state(mem: &mut Mem, body: u32, state: u32) {
 
 /// The function at `object`'s vtable byte offset `slot_offset`.
 pub fn vtable_target(mem: &Mem, object: u32, slot_offset: u32) -> u32 {
-    mem.u32(mem.u32(object) + slot_offset)
+    crate::exe_view::slot(mem.u32(object), slot_offset)
 }
 
 /// The word at `at`.
@@ -172,6 +172,6 @@ pub fn copy_vec4(mem: &mut Mem, from: u32, to: u32) {
 }
 
 /// Writes the word at `at`.
-pub fn set_word(mem: &mut Mem, at: u32, value: u32) {
+pub fn set_word<W: crate::store::records::Words + ?Sized>(mem: &mut W, at: u32, value: u32) {
     mem.set_u32(at, value);
 }

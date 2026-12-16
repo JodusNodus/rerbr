@@ -40,6 +40,7 @@ same paths.
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
 | ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
+| Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
@@ -126,9 +127,18 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
   crates does not need it. While a run holds the lock it should use the machine: tests through `scripts/test.sh`
   (the binaries side by side; `cargo test` runs them one by one), independent drives or commands side by side
   (`xargs -P`, or `&` and `wait`), and a bisect's or a survey's steps in one run, not one run each.
+- Know a heavy run's usual time (the release poison suite about 2 min, `gate.sh --quick` about 4, `test.sh` on a
+  crate or two a few). A run far past it is a slowdown your change made: stop it, time one slow test alone outside
+  the queue against the integration branch, fix it, then run the checks again. `heavy.sh` stops any run after
+  `RBR_HEAVY_TIMEOUT` minutes (default 40). Never raise `RBR_HEAVY_MEMORY` or run outside the queue to get ahead of
+  it; start a long queued run detached (`setsid nohup`) so a tool call's timeout cannot kill it while it waits.
 - Each worktree has its own `target/`, so a new one compiles everything (twice for the gate: normal and poison).
   Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
   remove worktrees when their line of work ends.
+- The disk is shared and fills: keep run outputs under `/tmp/<worktree>-<what>/` and remove them when the task ends;
+  when a branch merges, clear its worktree's `target/*/incremental` (the largest part of a target, rebuilt on demand).
+  `heavy.sh` refuses to start a run below `RBR_HEAVY_MIN_FREE` GB free (default 20, exit 75): free your own space,
+  never another session's files.
 
 ## Checks: when and who
 
