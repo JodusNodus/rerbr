@@ -307,15 +307,6 @@ pub trait CarFields: CoreFields {
     fn car_definition(&self, car: u32) -> super::CarDef {
         self.defs().car(self.def_pointer(car))
     }
-    /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's, `CarView`).
-    #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        self.u32(def + off)
-    }
-    #[inline]
-    fn def_f32(&self, def: u32, off: u32) -> f32 {
-        f32::from_bits(self.def_u32(def, off))
-    }
 }
 
 impl CarFields for Mem {
@@ -959,14 +950,6 @@ impl CarFields for CarView<'_> {
     #[inline]
     fn def_pointer(&self, car: u32) -> u32 {
         self.held(car).expect("the car is held").def
-    }
-
-    #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        match self.defs {
-            Some(defs) => defs.blocks.word(def + off),
-            None => self.mem.u32(def + off),
-        }
     }
 }
 

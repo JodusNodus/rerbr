@@ -10,8 +10,7 @@ use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::AccumHost;
 use rbr_physics::physics_core::layout::PhysicsDef;
 use rbr_physics::physics_core::layout::{accumulate_forces, mat_scale_rows, prof_enter, vec_add, CoreView};
-use rbr_physics::store::defs::{DefBlocks, Defs, Held};
-use std::sync::Arc;
+use rbr_physics::store::defs::{Defs, Held};
 
 const BASE: u32 = 0x10000;
 
@@ -246,7 +245,7 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     };
 
     let mut mem = setup(0.5, 0);
-    let blocks = held_defs(&mem, accum_blocks(&mem, body, def), def, mem.u32(body + 0x34));
+    let blocks = held_defs(&mem, def, mem.u32(body + 0x34));
     let mut calls = Accum::default();
     assert_eq!(
         accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp),
@@ -259,22 +258,22 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
 
     // The log flag on the physics object calls the hook first.
     let mut mem = setup(0.5, 0x4000);
-    let blocks = held_defs(&mem, accum_blocks(&mem, body, def), def, mem.u32(body + 0x34));
+    let blocks = held_defs(&mem, def, mem.u32(body + 0x34));
     let mut calls = Accum::default();
     accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0[..2], ["hook", "base"]);
 
     // A zero inverse mass stops after the base.
     let mut mem = setup(0.0, 0);
-    let blocks = held_defs(&mem, accum_blocks(&mem, body, def), def, mem.u32(body + 0x34));
+    let blocks = held_defs(&mem, def, mem.u32(body + 0x34));
     let mut calls = Accum::default();
     accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0, ["base"]);
 }
 
-/// The step's held definitions of a synthetic image: the blocks, and the physics definition's tail words (the gravity and
+/// The step's held definitions of a synthetic image: the solid definition, and the physics definition's tail words (the gravity and
 /// the flags) read from `mem` at `keeper`.
-fn held_defs(mem: &Mem, blocks: DefBlocks, keeper: u32, solid: u32) -> Defs {
+fn held_defs(mem: &Mem, keeper: u32, solid: u32) -> Defs {
     let word = |off: u32| mem.u32(keeper + off);
     let def = PhysicsDef {
         gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(|off| f32::from_bits(word(off))),
@@ -285,19 +284,5 @@ fn held_defs(mem: &Mem, blocks: DefBlocks, keeper: u32, solid: u32) -> Defs {
         ..PhysicsDef::default()
     };
     let solids = vec![Held { at: solid, def: rbr_physics::rigid_body::layout::Def::lift(mem, solid) }];
-    Defs { blocks: Arc::new(blocks), physics: Some(Held { at: keeper, def }), solids, ..Defs::default() }
-}
-
-/// The body's definition block and the physics definition's tail (the gravity and the log flags) at `def`.
-fn accum_blocks(mem: &Mem, body: u32, def: u32) -> DefBlocks {
-    let mut blocks = solid_blocks(mem, body);
-    blocks.add(mem, def + 0x16080, 0x80, "physics def");
-    blocks
-}
-
-/// The definition block of the body at `body` (its `CSolid::CDef`, at `+0x34`).
-fn solid_blocks(mem: &Mem, body: u32) -> DefBlocks {
-    let mut blocks = DefBlocks::default();
-    blocks.add_solid_def(mem, mem.u32(body + 0x34), rbr_physics::rigid_body::layout::DEF_SIZE);
-    blocks
+    Defs { physics: Some(Held { at: keeper, def }), solids, ..Defs::default() }
 }

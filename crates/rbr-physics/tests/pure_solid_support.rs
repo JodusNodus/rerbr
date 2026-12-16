@@ -1,8 +1,7 @@
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::CoreView;
 use rbr_physics::rigid_body::layout;
-use rbr_physics::store::defs::{DefBlocks, Defs};
-use std::sync::Arc;
+use rbr_physics::store::defs::{Defs, Held};
 
 #[test]
 fn point_velocity_is_the_cross_with_w_plus_the_velocity_in_three_lanes() {
@@ -43,18 +42,15 @@ fn def_flag_reads_the_definitions_word_at_plus_1ec() {
     mem.set_u32(car, 0x0073_8b44);
     mem.set_u32(body + 0x34, def);
     let flag = |mem: &mut Mem| {
-        let blocks = Defs { blocks: Arc::new(solid_blocks(mem, body)), ..Defs::default() };
+        let at = mem.u32(body + 0x34);
+        let blocks = Defs {
+            solids: vec![Held { at, def: rbr_physics::rigid_body::layout::Def::lift(mem, at) }],
+            ..Defs::default()
+        };
         layout::def_flag(&CoreView::new(mem, None).with_defs(Some(&blocks)), body)
     };
 
     assert!(!flag(&mut mem));
     mem.set_u32(def + 0x1EC, 4);
     assert!(flag(&mut mem));
-}
-
-/// The definition block of the body at `body` (its `CSolid::CDef`, at `+0x34`).
-fn solid_blocks(mem: &Mem, body: u32) -> DefBlocks {
-    let mut blocks = DefBlocks::default();
-    blocks.add_solid_def(mem, mem.u32(body + 0x34), rbr_physics::rigid_body::layout::DEF_SIZE);
-    blocks
 }

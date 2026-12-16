@@ -20,6 +20,8 @@ const DEF_TYPE_WORD: u32 = 0x640;
 const DEF_ENGINE_INERTIA: u32 = 0x664;
 const DEF_GEARBOX_INERTIA_IN: u32 = 0x674;
 const DEF_RATIO: u32 = 0x694;
+const DEF_GEAR_WORD: u32 = 0x6a4;
+const DEF_WORD_9D4: u32 = 0x9d4;
 /// The gears whose band the typed definition holds (a gear past them reads the image, as the original's index does).
 const BANDS: usize = GEARS;
 /// The bytes of the definition the readers read, from the first axle's direction to the gear trim's reach.
@@ -73,6 +75,10 @@ pub struct DriveTables {
     pub engine_inertia: f32,
     pub gearbox_inertia_in: f32,
     pub brakes: [BrakeBlock; 4],
+    /// The word `0x10` past each gear's ratio (`+0x6a4 + 0x50 g`) and the `+0x9d4` word: the sound record's drivetrain
+    /// words 1 and 3, read by the presentation.
+    pub gear_words: [u32; GEARS],
+    pub word_9d4: u32,
     pub rows: [CurveRow; ROWS],
     pub curve: CurveTables,
 }
@@ -89,6 +95,8 @@ impl DriveTables {
             engine_inertia: mem.f32(def + DEF_ENGINE_INERTIA),
             gearbox_inertia_in: mem.f32(def + DEF_GEARBOX_INERTIA_IN),
             brakes: std::array::from_fn(|k| BrakeBlock::lift(mem, brake_block_at(def, k as u32))),
+            gear_words: std::array::from_fn(|g| mem.u32(def + DEF_GEAR_WORD + 0x50 * g as u32)),
+            word_9d4: mem.u32(def + DEF_WORD_9D4),
             rows: std::array::from_fn(|i| CurveRow::lift(mem, curve_row_at(def, i as u32))),
             curve: CurveTables::lift(mem, def),
         }

@@ -589,11 +589,6 @@ impl SolidWords for SolidView<'_> {
         if let Some(word) = self.car.and_then(|own| own.address_word(at)) {
             return word;
         }
-        // A held definition's word (the solids' and hinged bodies' definitions, the physics settings):
-        // the definitions' only copy after the boot.
-        if let Some(word) = self.defs.and_then(|d| d.blocks.get(at)) {
-            return word;
-        }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {
@@ -645,9 +640,9 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        // A block inside the damage handler, or a held definition block, goes word by word through its typed
-        // words (`word` serves the definitions); the rest through the held entities.
-        match self.word_held(at) || self.defs.is_some_and(|d| d.blocks.owns(at, 4 * N)) {
+        // A block inside the damage handler goes word by word through its typed words; the rest through the held
+        // entities.
+        match self.word_held(at) {
             true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
             false => self.entities.words(self.mem, at),
         }

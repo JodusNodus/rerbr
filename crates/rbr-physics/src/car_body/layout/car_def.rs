@@ -25,6 +25,8 @@ pub struct CarDef {
     pub max_ff_torque: f32,
     /// `CDef::m_dangerousAcceleration` (`+0x44b0`).
     pub dangerous_acceleration: f32,
+    /// The car's surface word (`+0x44c0`), by which the per-car init takes the force-feedback sensitivity.
+    pub surface: u32,
 }
 
 impl CarDef {
@@ -41,6 +43,7 @@ impl CarDef {
             drag_coefficient: f(super::DEF_DRAG_COEFFICIENT),
             max_ff_torque: f(0x44a0),
             dangerous_acceleration: f(super::DEF_DANGEROUS_ACCELERATION),
+            surface: mem.u32(at + 0x44c0),
         }
     }
 }

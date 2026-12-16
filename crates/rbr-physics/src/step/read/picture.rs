@@ -287,12 +287,13 @@ pub fn sound_record(
         // The drive's damage block is the held damage options' (retired from the image), else the image's.
         let damage =
             |at: u32| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| word(&s.consts, at));
-        // The drive definition's words (the gear's ratio word and the `+0x9d4` word) from the held
-        // definitions' blocks, where held; the image's otherwise.
-        let def_word = |at: u32| match s.held {
-            Some(t) => t.defs.blocks.word(at),
-            None => word(&s.consts, at),
-        };
+        // The drive definition's words (the gear's word past its ratio and the `+0x9d4` word) from the held
+        // definitions' tables, where held; the image's otherwise.
+        let def_word =
+            |gear: u32, at: u32, held: fn(&crate::engine_driveline::layout::DriveTables, u32) -> u32| match s.held {
+                Some(t) => held(&t.defs.drive.as_ref().expect("the drive definition is held").def.tables, gear),
+                None => word(&s.consts, at),
+            };
         let mut read_drive = |d: &DriveTyped| {
             let gear = d.state.gear;
             // Every word but the wheels' speeds is the typed drive's or its definition's: the image words
@@ -304,9 +305,12 @@ pub fn sound_record(
             drivetrain[6] = d.own.clutch_magnitude.to_bits();
             drivetrain[8] = d.own.gear_level.to_bits();
             drivetrain[9] = d.own.speed_factor.to_bits();
-            drivetrain[1] = def_word(objects.def.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4));
+            drivetrain[1] =
+                def_word(gear, objects.def.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4), |t, g| {
+                    t.gear_words[g as usize]
+                });
             drivetrain[2] = d.state.drive_speed_key.to_bits();
-            drivetrain[3] = def_word(objects.def + 0x9d4);
+            drivetrain[3] = def_word(gear, objects.def + 0x9d4, |t, _| t.word_9d4);
             drivetrain[7] = d.state.drive_gain.to_bits() & 0x7fff_ffff;
             for k in 0..4 {
                 if damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {

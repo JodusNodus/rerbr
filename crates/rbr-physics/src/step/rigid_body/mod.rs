@@ -51,11 +51,10 @@ pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&m
         .with_damage_handler(t.damage_handler.as_ref()))
 }
 
-/// The word at `at` as a step leaves it: a held entity's if one names it, else a held definition's, else the
-/// image's. For readers of a solid's words outside the rigid body's bindings.
+/// The word at `at` as a step leaves it: a held entity's if one names it, else the image's. For readers of a solid's words outside the rigid body's bindings.
 pub(crate) fn solid_word(host: &dyn Host, mem: &Mem, at: u32) -> u32 {
     let t = host.typed();
-    t.entities.read(at).or_else(|| t.defs.blocks.get(at)).unwrap_or_else(|| mem.u32(at))
+    t.entities.read(at).unwrap_or_else(|| mem.u32(at))
 }
 
 /// The f32 at `at` as a step leaves it ([`solid_word`]).

@@ -19,7 +19,7 @@ use super::drive_objects::{IntLane, Lane};
 use super::engine_definition::EngineDefinition;
 use super::engine_objects::{EngineObjects, ENGINE_DEF_PTR, ENGINE_OPTIONS_PTR, ENGINE_STATE_PTR};
 use crate::mem::Mem;
-use crate::store::defs::{DefBlocks, Defs, Held};
+use crate::store::defs::{Defs, Held};
 use crate::store::{Object, Raw, Tabled};
 
 crate::object! {
@@ -465,7 +465,7 @@ impl CarEngine {
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> EngineView<'a> {
-        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None, damage_handler: None }
+        EngineView { mem, held: (self.image, &self.typed), def: None, damage: None, damage_handler: None }
     }
 
     /// Every owned byte range, named.
@@ -487,8 +487,6 @@ pub struct EngineView<'a> {
     mem: &'a mut Mem,
     held: (EngineImage, &'a RefCell<EngineTyped>),
     def: Option<&'a Held<EngineDefinition>>,
-    /// The held definition blocks the engine definition's words not decoded in `def` are read from.
-    blocks: Option<&'a DefBlocks>,
     /// The damage options' typed home, where given (the option block's words are its writers').
     damage: Option<&'a RefCell<DamageOptions>>,
     /// The damage handler object, where given (its words outside the option blocks are its).
@@ -498,7 +496,7 @@ pub struct EngineView<'a> {
 impl<'a> EngineView<'a> {
     /// The view with the engine definition `defs` holds read from it (read only: a write goes to the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
-        EngineView { def: defs.and_then(|d| d.engine.as_ref()), blocks: defs.map(|d| &*d.blocks), ..self }
+        EngineView { def: defs.and_then(|d| d.engine.as_ref()), ..self }
     }
 
     /// The view with the damage options held too (none: the option block on the image).
@@ -531,10 +529,7 @@ impl<'a> EngineView<'a> {
             return Some(word);
         }
         let held = self.def?;
-        match held.def.word(at.wrapping_sub(held.at)) {
-            Some(word) => Some(word),
-            None => self.blocks?.get(at),
-        }
+        held.def.word(at.wrapping_sub(held.at))
     }
 
     /// Writes the held engine's word at the aligned address `at`; false where it does not hold it.

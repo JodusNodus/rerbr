@@ -15,8 +15,7 @@ use rbr_physics::physics_core::layout::detector_hosts::{
 use rbr_physics::physics_core::layout::typed::CoreView;
 use rbr_physics::physics_core::layout::PhysicsDef;
 use rbr_physics::physics_core::layout::{self, KernelArgs};
-use rbr_physics::store::defs::{DefBlocks, Defs, Held};
-use std::sync::Arc;
+use rbr_physics::store::defs::{Defs, Held};
 
 /// Logs every call as (name, entry sp, arguments); answers the slot 0x118 with `grid`, the gates and the overlap with
 /// 1, and the solver's fraction with `fraction`.
@@ -297,9 +296,9 @@ const BODY: u32 = 0x0140_0000;
 const SOLVER_VTABLE: u32 = 0x0142_0000;
 const ENTRY: u32 = 0x0200_0ffc;
 
-/// The step's held definitions of a synthetic image: the blocks, and the physics definition's tail words (the gravity and
+/// The step's held definitions of a synthetic image: the physics definition's tail words (the gravity and
 /// the flags) read from `mem` at `keeper`.
-fn held_defs(mem: &Mem, blocks: DefBlocks, keeper: u32) -> Defs {
+fn held_defs(mem: &Mem, keeper: u32) -> Defs {
     let word = |off: u32| mem.u32(keeper + off);
     let def = PhysicsDef {
         gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(|off| f32::from_bits(word(off))),
@@ -309,14 +308,7 @@ fn held_defs(mem: &Mem, blocks: DefBlocks, keeper: u32) -> Defs {
         log_flags: word(0x160f4),
         ..PhysicsDef::default()
     };
-    Defs { blocks: Arc::new(blocks), physics: Some(Held { at: keeper, def }), ..Defs::default() }
-}
-
-/// The physics definition's tail (its flag words) at `DEF`, held as a step holds it.
-fn def_tail(mem: &Mem) -> DefBlocks {
-    let mut blocks = DefBlocks::default();
-    blocks.add(mem, DEF + 0x16080, 0x80, "physics def");
-    blocks
+    Defs { physics: Some(Held { at: keeper, def }), ..Defs::default() }
 }
 
 fn world() -> Mem {
@@ -378,7 +370,7 @@ fn collide_work_steps_once_and_counts() {
     mem.set_u32(DEF + 0x160e0, 0x20000);
     mem.set_u32(PHYSICS + 0xc, 1);
     let mut host = Script::new(0);
-    let blocks = held_defs(&mem, def_tail(&mem), DEF);
+    let blocks = held_defs(&mem, DEF);
     let passes = layout::collide_window(
         &mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)),
         &mut host,
@@ -404,7 +396,7 @@ fn collide_work_ends_the_window_above_the_overshoot() {
     let mut mem = world();
     let mut host = Script::new(0);
     host.fraction = 1.5;
-    let blocks = held_defs(&mem, def_tail(&mem), DEF);
+    let blocks = held_defs(&mem, DEF);
     layout::collide_window(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut host, PHYSICS, 2.0, ENTRY);
     assert_eq!(host.names(), ["6a70", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
 }

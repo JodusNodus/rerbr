@@ -357,10 +357,7 @@ impl Raw for CoreView<'_> {
     fn u8(&self, at: u32) -> u8 {
         match self.damage_handler.and_then(|h| h.word(at & !3)) {
             Some(w) => w.to_le_bytes()[(at & 3) as usize],
-            None => self
-                .stage_slice(at, 1)
-                .or_else(|| self.defs.and_then(|d| d.blocks.slice(at, 1)))
-                .map_or_else(|| self.mem.u8(at), |b| b[0]),
+            None => self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0]),
         }
     }
 
@@ -383,7 +380,6 @@ impl Raw for CoreView<'_> {
         self.damage_handler
             .and_then(|h| h.word(at))
             .or_else(|| self.stage.and_then(|s| s.get(at)))
-            .or_else(|| self.defs.and_then(|d| d.blocks.get(at)))
             .unwrap_or_else(|| self.mem.u32(at))
     }
 
@@ -401,7 +397,7 @@ impl Raw for CoreView<'_> {
 
     #[inline]
     fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
-        match self.stage_slice(at, 4 * N).or_else(|| self.defs.and_then(|d| d.blocks.slice(at, 4 * N))) {
+        match self.stage_slice(at, 4 * N) {
             Some(b) => std::array::from_fn(|k| u32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("a word"))),
             None => std::array::from_fn(|k| self.u32(at + 4 * k as u32)),
         }
@@ -458,10 +454,7 @@ impl SolidWords for CoreView<'_> {
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities
-            .and_then(|e| e.read(at))
-            .or_else(|| self.defs.and_then(|d| d.blocks.get(at)))
-            .unwrap_or_else(|| self.mem.u32(at))
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
     }
 
     #[inline]
@@ -474,10 +467,7 @@ impl SolidWords for CoreView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        match self.defs.is_some_and(|d| d.blocks.owns(at, 4 * N)) {
-            true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
-            false => self.entities.map_or_else(|| self.u32s(at), |e| e.words(self.mem, at)),
-        }
+        self.entities.map_or_else(|| self.u32s(at), |e| e.words(self.mem, at))
     }
 
     #[inline]
