@@ -1,0 +1,249 @@
+//! The tyre catalogue (ours, `notes/tyre-catalogue.md`): a few shared tyre types (`data/tyres/*.json`, built into
+//! the binary) that grip the same on every car, sized by the car's stated tyre. A [`Type`] states its curves at its
+//! own reference load on a reference size; [`Type::build`] scales them to a [`Size`] by the size law below and gives
+//! the brush compound (and the loose tyre where the type has one). Pure: no NGP, no run-time files.
+//!
+//! The size law (grades in `data/tyres/SOURCES.md`): with V the annulus volume, the brush's `fz0` follows the rated
+//! load, `fz0 = fz0_ref (V / V_ref)^0.8` (ETRTO's load formula); the slip stiffness at `fz0` is the type's
+//! `c_alpha · fz0`; the vertical stiffness `4.3 · 2 fz0 / h` (h the sidewall with tread); the contact half length
+//! at `fz0` from the pressure balance `fz0 / (2 w f p)`; the lateral carcass stiffness `Cα(fz0) / (1.5 R)`.
+
+use crate::brush::{self, Calibration};
+use crate::loose::{Levels, Loose};
+use crate::wheel::{BrushCompound, Vertical, ROLLING_RESISTANCE};
+use serde::Deserialize;
+use std::sync::OnceLock;
+
+/// Rated-load exponent on the annulus volume (ETRTO; D).
+pub const LOAD_EXPONENT: f64 = 0.8;
+/// Vertical stiffness times sidewall height over the rated load (the sets' 4.3; D). The rated load is `2 fz0`.
+pub const VERTICAL_OVER_LOAD_PER_HEIGHT: f64 = 4.3;
+/// The share of the contact pressure balance the patch's tread area takes, `f` in `a0 = fz0 / (2 w f p)` (G: the
+/// value that gives 0.07 m at 4 kN, 0.20 m tread and 2.2 bar).
+pub const PATCH_FILL: f64 = 0.65;
+/// The lateral carcass relaxation length over the outer radius, `σ = 1.5 R` (G, MF-Swift sets 1.0 to 1.8).
+pub const SIGMA_OVER_RADIUS: f64 = 1.5;
+
+/// A tyre's stated size, m. `rim_radius` and `tread_width` fall back to the type's reference proportions; a stated
+/// `vertical_stiffness` (N/m, at the working pressure) replaces the law's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    pub width: f64,
+    pub radius: f64,
+    pub rim_radius: Option<f64>,
+    pub tread_width: Option<f64>,
+    pub vertical_stiffness: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Reference {
+    pub width: f64,
+    pub radius: f64,
+    pub rim_radius: f64,
+    /// Tread width over section width.
+    pub tread_ratio: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct BrushData {
+    /// Cornering stiffness at `fz0` over `fz0`, per rad.
+    pub c_alpha: f64,
+    pub mu_ys: f64,
+    pub mu_yk: f64,
+    pub mu_xs: f64,
+    pub mu_xk: f64,
+    pub surface_static: f64,
+    pub surface_kinetic: f64,
+    pub thin_film_loss: f64,
+    pub design_wetness: f64,
+    pub class_friction: [f64; 6],
+    pub class_wet_slope: [f64; 6],
+}
+
+/// The loose tyre's data: NGP-class peak friction over the load as a share of `fz0`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct LooseData {
+    pub c_alpha: f64,
+    pub x: Vec<f64>,
+    pub lateral: Vec<f64>,
+    pub longitudinal: Vec<f64>,
+}
+
+/// One tyre type of the catalogue.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Type {
+    pub name: String,
+    /// The game's tyre kinds this type takes.
+    pub kinds: Vec<u32>,
+    pub reference: Reference,
+    /// `fz0` at the reference size, N.
+    pub reference_load: f64,
+    /// Working pressure, kPa.
+    pub pressure_kpa: f64,
+    pub brush: BrushData,
+    #[serde(default)]
+    pub loose: Option<LooseData>,
+}
+
+/// A built tyre: the brush compound and the loose tyre (on soil) where the type has one.
+#[derive(Clone, Debug)]
+pub struct Built {
+    pub compound: BrushCompound,
+    pub loose: Option<Loose>,
+}
+
+fn volume(width: f64, radius: f64, rim: f64) -> f64 {
+    std::f64::consts::PI * width * (radius * radius - rim * rim)
+}
+
+impl Type {
+    /// The type's reference size.
+    pub fn reference_size(&self) -> Size {
+        let r = &self.reference;
+        Size {
+            width: r.width,
+            radius: r.radius,
+            rim_radius: Some(r.rim_radius),
+            tread_width: Some(r.width * r.tread_ratio),
+            vertical_stiffness: None,
+        }
+    }
+
+    /// The rim radius of `size`: stated, else the reference's sidewall-to-width proportion.
+    fn rim(&self, size: &Size) -> f64 {
+        size.rim_radius.filter(|r| *r > 0.0 && *r < size.radius).unwrap_or_else(|| {
+            let r = &self.reference;
+            size.radius - (r.radius - r.rim_radius) / r.width * size.width
+        })
+    }
+
+    /// `fz0` at `size`, N: the size law's rated-load scaling of the reference load.
+    pub fn fz0(&self, size: &Size) -> f64 {
+        let r = &self.reference;
+        let ratio = volume(size.width, size.radius, self.rim(size)) / volume(r.width, r.radius, r.rim_radius);
+        self.reference_load * libm::pow(ratio, LOAD_EXPONENT)
+    }
+
+    /// The type on `size`.
+    pub fn build(&self, size: &Size) -> Built {
+        let b = &self.brush;
+        let fz0 = self.fz0(size);
+        let rim = self.rim(size);
+        let tread = size.tread_width.filter(|w| *w > 0.0).unwrap_or(size.width * self.reference.tread_ratio);
+        let cy0 = b.c_alpha * fz0;
+        let calibration = Calibration {
+            fz0,
+            cy0,
+            cx0: brush::HARD_KX_OVER_KY * cy0,
+            mu_ys: b.mu_ys,
+            mu_yk: b.mu_yk,
+            mu_xs: b.mu_xs,
+            mu_xk: b.mu_xk,
+            t_cal: 300.0,
+            d_cal: 1.0,
+            pf_cal: 1.0,
+            w_cal: 0.0,
+            surf_s_cal: b.surface_static,
+            surf_k_cal: b.surface_kinetic,
+            temp_grip_cal: 1.0,
+            thin_film_loss: b.thin_film_loss,
+        };
+        let height = (size.radius - rim).max(0.01);
+        let stiffness = size
+            .vertical_stiffness
+            .filter(|k| *k > 0.0)
+            .unwrap_or(VERTICAL_OVER_LOAD_PER_HEIGHT * 2.0 * fz0 / height);
+        let compound = BrushCompound {
+            calibration,
+            carcass_y: cy0 / (SIGMA_OVER_RADIUS * size.radius),
+            half_length: fz0 / (2.0 * tread * PATCH_FILL * self.pressure_kpa * 1000.0),
+            half_length_width: 0.0,
+            rolling_resistance: ROLLING_RESISTANCE,
+            vertical: Vertical::spring(stiffness),
+            class_friction: b.class_friction,
+            class_wet_slope: b.class_wet_slope,
+            design_wetness: b.design_wetness,
+        };
+        let loose = self.loose.as_ref().map(|l| {
+            let cy0 = l.c_alpha * fz0;
+            Loose {
+                cal: Calibration {
+                    cy0,
+                    cx0: brush::KX_OVER_KY * cy0,
+                    surf_s_cal: 1.0,
+                    surf_k_cal: 1.0,
+                    thin_film_loss: brush::THIN_FILM_LOSS,
+                    ..calibration
+                },
+                levels: Levels {
+                    load: l.x.iter().map(|x| x * fz0).collect(),
+                    lateral: l.lateral.clone(),
+                    longitudinal: l.longitudinal.clone(),
+                },
+                shear_stiffness: 1.0,
+            }
+        });
+        Built { compound, loose }
+    }
+}
+
+const FILES: [&str; 5] = [
+    include_str!("../../../data/tyres/rally-tarmac-dry.json"),
+    include_str!("../../../data/tyres/rally-tarmac-wet.json"),
+    include_str!("../../../data/tyres/rally-gravel-hard.json"),
+    include_str!("../../../data/tyres/rally-gravel-soft.json"),
+    include_str!("../../../data/tyres/rally-snow.json"),
+];
+
+/// Every type of the catalogue.
+pub fn types() -> &'static [Type] {
+    static TYPES: OnceLock<Vec<Type>> = OnceLock::new();
+    TYPES.get_or_init(|| {
+        FILES.iter().map(|t| serde_json::from_str(t).expect("data/tyres/*.json is built into the binary")).collect()
+    })
+}
+
+/// The type named `name`.
+pub fn by_name(name: &str) -> Option<&'static Type> {
+    types().iter().find(|t| t.name == name)
+}
+
+/// The type the game's tyre kind runs (0 and 1 tarmac dry, 2 wet, 3 gravel hard, 4 and 5 gravel soft, 6 snow;
+/// a kind past 6 takes the dry tarmac tyre).
+pub fn for_kind(kind: u32) -> &'static Type {
+    types().iter().find(|t| t.kinds.contains(&kind)).unwrap_or(&types()[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_has_a_type_and_the_reference_size_keeps_the_reference_load() {
+        for kind in 0..=6 {
+            let t = for_kind(kind);
+            assert!(t.kinds.contains(&kind), "{kind}");
+            let b = t.build(&t.reference_size());
+            assert!((b.compound.calibration.fz0 - t.reference_load).abs() < 1e-9);
+            assert_eq!(b.loose.is_some(), t.name.contains("gravel") || t.name.contains("snow"));
+        }
+        assert_eq!(for_kind(3).name, "rally-gravel-hard");
+        assert_eq!(for_kind(5).name, "rally-gravel-soft");
+    }
+
+    #[test]
+    fn a_bigger_tyre_has_a_higher_rated_load_stiffness_and_a_shorter_patch_at_its_own_load() {
+        let t = for_kind(0);
+        let (small, big) = (
+            Size { width: 0.16, radius: 0.28, rim_radius: Some(0.19), tread_width: None, vertical_stiffness: None },
+            Size { width: 0.25, radius: 0.31, rim_radius: Some(0.19), tread_width: None, vertical_stiffness: None },
+        );
+        let (a, b) = (t.build(&small), t.build(&big));
+        assert!(b.compound.calibration.fz0 > 1.5 * a.compound.calibration.fz0);
+        assert!(b.compound.calibration.cy0 > a.compound.calibration.cy0);
+        assert!(b.compound.carcass_y > 0.0 && a.compound.half_length > 0.0);
+        // A stated vertical stiffness replaces the law's.
+        let stated = t.build(&Size { vertical_stiffness: Some(250_000.0), ..big });
+        assert_eq!(stated.compound.vertical.stiffness, 250_000.0);
+    }
+}

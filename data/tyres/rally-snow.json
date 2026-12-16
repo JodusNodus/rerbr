@@ -1,0 +1,71 @@
+{
+ "name": "rally-snow",
+ "kinds": [
+  6
+ ],
+ "reference": {
+  "width": 0.205,
+  "radius": 0.33,
+  "rim_radius": 0.1905,
+  "tread_ratio": 0.85
+ },
+ "reference_load": 4000.0,
+ "pressure_kpa": 120,
+ "brush": {
+  "c_alpha": 21.25,
+  "mu_ys": 1.15,
+  "mu_yk": 0.95,
+  "mu_xs": 1.15,
+  "mu_xk": 0.95,
+  "surface_static": 1.15,
+  "surface_kinetic": 0.95,
+  "thin_film_loss": 0.0037,
+  "design_wetness": 0.0,
+  "class_friction": [
+   0.95,
+   0.95,
+   0.75,
+   1.0,
+   0.95,
+   1.0
+  ],
+  "class_wet_slope": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "loose": {
+  "c_alpha": 10.9,
+  "x": [
+   0.5,
+   0.75,
+   1.0,
+   1.25,
+   1.5,
+   2.25,
+   5.0
+  ],
+  "lateral": [
+   1.048,
+   1.018,
+   0.975,
+   0.943,
+   0.909,
+   0.802,
+   0.395
+  ],
+  "longitudinal": [
+   1.047,
+   1.018,
+   1.002,
+   1.0,
+   0.997,
+   0.995,
+   0.992
+  ]
+ }
+}
