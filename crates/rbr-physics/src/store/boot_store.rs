@@ -5,15 +5,18 @@
 //! the frame record and the carried damage depend on them); they are registered whole as they are allocated
 //! ([`BootStore::add`]) and held here, not in the image's pages. Blocks at fixed addresses (the stack, the build's
 //! scratch, the exe's `.data` with the car's grids at the collision-grid bank, NGP's image above the heap) are
-//! registered up front; the boot's memory routes the range from the lowest of them to the highest's end to it ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
-//! the pages', and an access across a block's edge panics (no per-word fallback). [`BootStore::freeze`] ends it at
+//! registered up front; the boot's memory routes the range from the lowest of them to the highest's end to it
+//! ([`crate::mem::Mem::with_pages_around`]). The store is the route's only memory: an access inside a block is the
+//! store's, the exe's `.rdata` is read from the exe's data (`exe_view::read_rdata`), a read outside every block finds
+//! nothing, and a write there or an access across a block's edge panics. The stack's block is the boot's alone: the
+//! boot cuts it before the end (the step's stack is the pages', zero). [`BootStore::freeze`] ends it at
 //! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): any later
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
 //! are not copied into the pages: their ranges are retired from the image, and a step reads the captures alone.
 //!
 //! The stage world's objects are built in its blocks too (the boot's build blocks: the props, the meshes, the wall,
 //! the ground, the fence, the cell grid, its table and link blocks): their only home during the boot. The boot's end
-//! decodes them once from [`BootStore::view`], the store without the pages (`EntitySeed::decode`, the cell table and
+//! decodes them once from [`BootStore::view`], the store read only (`EntitySeed::decode`, the cell table and
 //! links), and their ranges retire with the store's.
 //!
 //! It also holds the stage's blocks, built as values by the stage load ([`BootStore::hold`], `crate::stage::blocks`):
@@ -24,17 +27,17 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
-use crate::mem::{Backend, Mem, Pages};
+use crate::mem::{Backend, Mem};
 use crate::store::defs::Blocks;
 use crate::store::records::Records;
 
-/// The boot's definition store over `pages` (the rest of the routed range).
+/// The boot's definition store: the routed range's memory.
+#[derive(Default)]
 pub struct BootStore {
     /// The blocks: the walk's records ([`BootStore::absorb`]) and the build blocks, ascending.
     blocks: RwLock<Records>,
     /// The stage's blocks, built as values and read only ([`BootStore::hold`]).
     held: RwLock<Blocks>,
-    pages: Pages,
     frozen: AtomicBool,
 }
 
@@ -45,10 +48,6 @@ impl std::fmt::Debug for BootStore {
 }
 
 impl BootStore {
-    pub fn new(pages: Pages) -> Self {
-        BootStore { blocks: RwLock::default(), held: RwLock::default(), pages, frozen: AtomicBool::new(false) }
-    }
-
     /// Holds `bytes` at `at`, built as values, read only (the stage's blocks, `crate::stage::blocks`): the boot's
     /// memory reads them here, and a write to one panics. They stay readable after [`BootStore::freeze`].
     pub fn hold(&self, at: u32, bytes: &[u8], name: &'static str) {
@@ -76,7 +75,7 @@ impl BootStore {
         self.blocks.read().unwrap().place(at, len as usize).is_some()
     }
 
-    /// The store alone, read only: its blocks and its held blocks, without the pages. The boot decodes the objects
+    /// The store alone, read only: its blocks and its held blocks. The boot decodes the objects
     /// it built in the store from here (`EntitySeed::decode`, the cell table and links): a read outside every block
     /// or across a block's edge, and any write, panics.
     pub fn view(self: &Arc<Self>) -> Mem {
@@ -211,7 +210,7 @@ impl Backend for BootStore {
                 assert!(crate::exe_view::read_rdata(at, out), "{at:#x}+{:#x} runs past the exe's .rdata", out.len());
                 true
             }
-            None => self.pages.read(at, out),
+            None => false,
         }
     }
 
@@ -229,7 +228,7 @@ impl Backend for BootStore {
                 self.check_open(at);
                 block.copy_from_slice(bytes);
             }
-            None => self.pages.write(at, bytes),
+            None => panic!("{at:#x}+{:#x} is in no block of the boot store", bytes.len()),
         }
     }
 
@@ -249,7 +248,7 @@ impl Backend for BootStore {
                 assert!(crate::exe_view::read_rdata(at, &mut out), "{at:#x}+4 runs past the exe's .rdata");
                 Some(u32::from_le_bytes(out))
             }
-            None => self.pages.word(at),
+            None => None,
         }
     }
 
@@ -291,38 +290,27 @@ mod tests {
     use std::sync::Arc;
 
     fn mem() -> (Mem, Arc<BootStore>) {
-        let pages = Pages::default();
-        let store = Arc::new(BootStore::new(pages.clone()));
-        (Mem::with_pages_around(pages, 0x1000_0000..0x2000_0000, store.clone()), store)
+        let store = Arc::new(BootStore::default());
+        (Mem::with_pages_around(crate::mem::Pages::default(), 0x1000_0000..0x2000_0000, store.clone()), store)
     }
 
     #[test]
-    fn blocks_are_the_stores_and_the_rest_the_pages() {
+    fn the_blocks_are_the_routes_only_memory() {
         let (mut mem, store) = mem();
-        mem.map(0x1000_0000, &[0; 0x10]);
         store.add(0x1000_0010, 0x10);
         mem.set_u32(0x1000_0014, 7);
-        mem.set_u32(0x1000_0004, 9);
         assert_eq!(mem.u32(0x1000_0014), 7);
-        assert_eq!(mem.u32(0x1000_0004), 9);
-        assert_eq!(mem.pages().unwrap().word(0x1000_0014), Some(0), "a block's word is not in the pages");
+        assert_eq!(mem.pages().unwrap().word(0x1000_0014), None, "a block's word is not in the pages");
         assert_eq!(&store.block(0x1000_0010)[4..8], &7u32.to_le_bytes());
+        assert_eq!(mem.try_read(0x1000_0004, 4), None, "outside every block, nothing");
     }
 
     #[test]
-    fn a_fixed_block_below_the_heap_is_the_stores_and_the_pages_between_pass_through() {
-        let pages = Pages::default();
-        let store = Arc::new(BootStore::new(pages.clone()));
-        let mut mem = Mem::with_pages_around(pages, 0x0010_0000..0x2000_0000, store.clone());
-        store.add(0x0010_0000, 0x10);
-        store.add(0x1000_0000, 0x10);
-        mem.map(0x0080_0000, &[0; 4]);
-        mem.set_u32(0x0010_0004, 1);
-        mem.set_u32(0x0080_0000, 2);
-        mem.set_u32(0x1000_0008, 3);
-        assert_eq!((mem.u32(0x0010_0004), mem.u32(0x0080_0000), mem.u32(0x1000_0008)), (1, 2, 3));
-        assert_eq!(&store.block(0x0010_0000)[4..8], &1u32.to_le_bytes());
-        assert_eq!(mem.pages().unwrap().word(0x0080_0000), Some(2), "between the blocks, the pages");
+    #[should_panic(expected = "in no block of the boot store")]
+    fn a_write_outside_every_block_panics() {
+        let (mut mem, store) = mem();
+        store.add(0x1000_0010, 0x10);
+        mem.set_u32(0x1000_0004, 9);
     }
 
     #[test]
@@ -349,8 +337,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "crosses the record")]
     fn an_access_across_a_blocks_edge_panics() {
-        let (mut mem, store) = mem();
-        mem.map(0x1000_0000, &[0; 0x10]);
+        let (mem, store) = mem();
+        store.add(0x1000_0000, 0x10);
         store.add(0x1000_0010, 0x10);
         mem.u32(0x1000_000e);
     }
@@ -358,13 +346,11 @@ mod tests {
     #[test]
     fn the_view_reads_the_blocks_alone() {
         let (mut mem, store) = mem();
-        mem.map(0x1000_0000, &[1; 0x10]);
         store.add(0x1000_0010, 0x10);
         store.hold(0x1000_0020, &[2; 0x10], "held");
         mem.set_u32(0x1000_0014, 7);
         let view = store.view();
         assert_eq!((view.u32(0x1000_0014), view.u32(0x1000_0024)), (7, 0x0202_0202));
-        assert_eq!(view.try_read(0x1000_0004, 4), None, "the pages are not the view's");
     }
 
     #[test]
