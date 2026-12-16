@@ -347,6 +347,11 @@ impl LightPointers {
         [(system + Self::STATE, self.state), (system + Self::FLAGS, self.flags)]
     }
 
+    /// The pointer word at the image address `at`, `None` for another address (the lamp reader's).
+    pub fn word(self, car: u32, at: u32) -> Option<u32> {
+        self.image_words(car).into_iter().find(|&(a, _)| a == at).map(|(_, w)| w)
+    }
+
     /// The two pointer words' ranges, retired after boot.
     pub fn owned(car: u32) -> [(Range<u32>, String); 2] {
         let system = car + Self::SYSTEM;

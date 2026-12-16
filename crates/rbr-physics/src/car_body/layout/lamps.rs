@@ -13,12 +13,13 @@ const BLOCK_LAMPS_AT: u32 = 0x1c;
 const BLOCK_STRIDE: u32 = 0x20;
 const BLOCK_MASTER_AT: u32 = 0xdc;
 
-/// The lamp words, as the image holds them (the held handler's where `held` names them: the lamp
-/// state and block words live in the damage handler object), or `None` before the car has
-/// lamps (`try_read`, as the live packet did).
+/// The lamp words, as the image holds them (the held state's where `held` names them: the light system's block
+/// pointers are the car's, the lamp state and block words live in the damage handler object), or `None` before the
+/// car has lamps (`try_read`, as the live packet did).
 pub fn lamp_words(mem: &Mem, car: u32, held: impl Fn(u32) -> Option<u32>) -> Option<[u32; 13]> {
     let system = light_system_at(car);
-    let (state, block) = (mem.u32(system + 8), mem.u32(system + 0x14));
+    let pointer = |at: u32| held(at).unwrap_or_else(|| mem.u32(at));
+    let (state, block) = (pointer(system + 8), pointer(system + 0x14));
     if state == 0 || block == 0 {
         return None;
     }

@@ -398,8 +398,14 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
             }
         }
         if let Some(words) = lamp_words(&s.mem, s.car, |at| {
-            s.held
-                .and_then(|t| t.damage_handler.as_ref().and_then(|h| h.word(at)).or_else(|| t.car.own.address_word(at)))
+            s.held.and_then(|t| {
+                let own = &t.car.own;
+                t.damage_handler
+                    .as_ref()
+                    .and_then(|h| h.word(at))
+                    .or_else(|| own.address_word(at))
+                    .or_else(|| own.lights.word(own.at, at))
+            })
         }) {
             let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
             for (k, w) in words.iter().enumerate() {
