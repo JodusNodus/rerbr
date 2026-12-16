@@ -1,6 +1,7 @@
 //! The car's boot-built words a step reads and no typed home holds yet ([`crate::store::const_blocks`]): its name,
 //! its `+0x5c` member's vtable (a dispatching read), its body, its VCU scratch's parts, its engine simulation's car,
-//! its engine's `+0x188` (presentation's exhaust word) and the flow object's words the damage gate reads.
+//! its engine's `+0x188` (presentation's exhaust word), its light state's switches (presentation's lamp event) and the
+//! flow object's words the damage gate reads.
 
 use std::ops::Range;
 
@@ -26,6 +27,7 @@ const FLOW_HOST: u32 = 0xc98;
 /// The ranges of the car at `car` and of the flow object, as `mem` holds the pointers.
 pub fn const_ranges(mem: &Mem, car: u32) -> Vec<(Range<u32>, &'static str)> {
     let mut ranges: Vec<_> = CAR_WORDS.iter().map(|&(at, len, name)| (car + at..car + at + len, name)).collect();
+    ranges.extend(super::lamps::switch_ranges(mem, car));
     let flow = mem.u32(FLOW_OBJECT);
     if flow != 0 {
         ranges.push((flow + FLOW_STATE..flow + FLOW_STATE + 4, "flow state"));

@@ -120,14 +120,20 @@ pub fn max_time_step(runner: &Runner) -> f32 {
 
 /// FNV-1a 64-bit hash of the held typed state's named words (`solids` and `lists` hashed directly over their word
 /// arrays, car subsystems and core hashed over their Debug representation), independent of image-memory layout.
-/// Returns `None` when no typed state is held. Used by `RBR_TYPED_HASH`.
+/// Returns `None` when no typed state is held. The boot digest's steps (`--boot-digest`); the constant blocks are left
+/// out (see [`typed_and_const_hash`]).
 pub fn typed_state_hash(runner: &Runner) -> Option<u64> {
-    let sections = typed_state_sections(runner)?;
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for (_, s) in sections {
-        h = (h ^ s).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    Some(h)
+    Some(fold(typed_state_sections(runner)?.into_iter().filter(|&(name, _)| name != "consts")))
+}
+
+/// [`typed_state_hash`] with the constant blocks' section: every word a step or presentation reads after the
+/// handover. Used by `RBR_TYPED_HASH`.
+pub fn typed_and_const_hash(runner: &Runner) -> Option<u64> {
+    Some(fold(typed_state_sections(runner)?.into_iter()))
+}
+
+fn fold(sections: impl Iterator<Item = (&'static str, u64)>) -> u64 {
+    sections.fold(0xcbf2_9ce4_8422_2325u64, |h, (_, s)| (h ^ s).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
 /// Per-subsystem typed-state hashes for `RBR_TYPED_HASH` and diagnosing a differing step in `RBR_TYPED_HASH_AT`.
