@@ -73,6 +73,18 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
    12.4 deg axis).
 6. Aids and drivelines not covered here: open/LSD split, clutch lock-up (the Golf's front diff is torque-biasing).
 
+- Damper curve (D1, `validation_ride.rs`; review issue 3): each direction is two-slope and continuous, the slow rate to the
+  knee speed, then the fast rate as the slope past it (`force = slow*knee + fast*(v - knee)`). Evidence: NGP's
+  `rbr-physics/src/spring_damper/mod.rs:step` (`breakpoint = (fast - slow) * knee`, `force = breakpoint - fast * v`, bump
+  and rebound each with its own `hs_*` rate and break speed; a zero break speed is no fast stage) and AC's
+  `Damper::getForce` (behaviour only). The core has `fast_rebound_*` already (the NGP import fills it from
+  `HighSpeedDampingRebound`/`HighSpeedBreakRebound`). Fallbacks: a missing or zero fast rate is the slow rate; a missing or
+  zero knee is no knee. The old curve applied the fast rate to the whole speed and had no fast rebound. The dyno sweeps the
+  Golf's corner (the spec states no fast stage, so one is given in the test) against the hand formula. Closeness (pad-tarmac,
+  flat, noise 0, catalogue, all pairings; 8 cars): 1 of 1536 metrics flips (brush, Alpine, brake-threshold band64, pass to
+  fail by 0.02 m of 12.2), pass counts per test unchanged (roll, step, lift); the Golf (no fast stage) is byte-identical.
+  The pad has no bump test. Autopilot RSF 504 and 101 (Fiesta Rally2, physical) finish.
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it

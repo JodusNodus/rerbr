@@ -18,6 +18,16 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 /// The shader fades it where the baked vertex light is already dark.
 /// The car's own faces in it lose their sun term.
 pub(super) const SHADOW_SIZE: u32 = 2048;
+
+/// Texels a side of the car's shadow map for `detail`: half on [`Detail::Low`] (a 6 m box holds 6 mm texels, still
+/// finer than the 4 cm penumbra and 8 cm contact blur; four times fewer texels for both depth passes and
+/// [`ShadowRange`]).
+pub(super) fn shadow_size(detail: super::Detail) -> u32 {
+    match detail {
+        super::Detail::Low => SHADOW_SIZE / 2,
+        super::Detail::High | super::Detail::Ultra => SHADOW_SIZE,
+    }
+}
 const SHADOW_MARGIN: f32 = 0.5;
 pub(super) const SHADOW_SCALE: f32 = 1.75;
 pub(super) const SHADOW_MOST: f32 = 0.45;
@@ -304,12 +314,15 @@ fn beside(matrix: Mat4, centre: Vec3, half: Vec3) -> bool {
     high.x < -1.0 || low.x > 1.0 || high.y < -1.0 || low.y > 1.0
 }
 
-/// The car's shadow map ([`SHADOW_SIZE`]): its view, a view of each of its two layers (the sun's and the contact
-/// shadow's), and the comparison sampler that reads it.
-pub(super) fn shadow_map(device: &wgpu::Device) -> (wgpu::TextureView, [wgpu::TextureView; 2], wgpu::Sampler) {
+/// The car's shadow map (`size` texels a side, [`shadow_size`]): its view, a view of each of its two layers (the sun's
+/// and the contact shadow's), and the comparison sampler that reads it.
+pub(super) fn shadow_map(
+    device: &wgpu::Device,
+    size: u32,
+) -> (wgpu::TextureView, [wgpu::TextureView; 2], wgpu::Sampler) {
     let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("car shadow"),
-        size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: 2 },
+        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 2 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -379,13 +392,14 @@ pub(super) struct ShadowRange {
     groups: [wgpu::BindGroup; 3],
     reach: wgpu::Buffer,
     layers: u32,
+    size: u32,
     cells: u32,
     pub(super) view: wgpu::TextureView,
 }
 
 impl ShadowRange {
-    pub(super) fn new(device: &wgpu::Device, shadow_view: &wgpu::TextureView) -> ShadowRange {
-        ShadowRange::with_layers(device, shadow_view, "car shadow range", (SHADOW_SIZE, 2))
+    pub(super) fn new(device: &wgpu::Device, shadow_view: &wgpu::TextureView, size: u32) -> ShadowRange {
+        ShadowRange::with_layers(device, shadow_view, "car shadow range", (size, 2))
     }
 
     /// The ranges of the sun's first cascade, whose soft filter reads at most `quality.soft_texels` from a pixel's
@@ -447,7 +461,7 @@ impl ShadowRange {
             group(&pipelines[1], &[texture(2, &view), texture(3, &spread), reach_entry.clone()]),
             group(&pipelines[2], &[texture(2, &spread), texture(3, &view), reach_entry]),
         ];
-        ShadowRange { pipelines, groups, reach, layers, cells, view }
+        ShadowRange { pipelines, groups, reach, layers, size, cells, view }
     }
 
     /// Redraws the car's ranges from the map as it now is, drawn with view `shadow_matrix`.
@@ -456,7 +470,7 @@ impl ShadowRange {
         // one more each side for the rounding, from anywhere in the cell.
         let [shadow, ground] = filter_steps(shadow_matrix);
         let span = |reach: f32| {
-            let texels = reach * SHADOW_SIZE as f32 + 2.0;
+            let texels = reach * self.size as f32 + 2.0;
             if texels.is_finite() {
                 (texels / RANGE_CELL as f32).ceil() as u32 + 1
             } else {

@@ -26,6 +26,17 @@ const MIN_GROUND_COS: f32 = 0.5;
 /// hub's substeps) and soft against a body's shocks (20 kN at the 20 mm margin). Guess.
 const STRAP_RATE: f32 = 1.0e6;
 
+/// A damper's force magnitude at speed `v` >= 0, N: the `slow` rate (N s/m) up to the `knee` speed, then the `fast`
+/// rate as the slope past it, continuing from the knee's force `slow * knee` (continuous and monotone). The curve
+/// NGP's `spring_damper::step` (`breakpoint + damping * v`) and AC's `Damper::getForce` both state, per direction.
+fn two_slope(slow: f32, fast: f32, knee: f32, v: f32) -> f32 {
+    if v > knee {
+        slow * knee + fast * (v - knee)
+    } else {
+        slow * v
+    }
+}
+
 /// One corner's built parameters (from the core, tarmac layered values; everything along the strut
 /// unless said).
 #[derive(Clone, Debug)]
@@ -38,8 +49,14 @@ pub struct Corner {
     pub spring_rate: f32,
     pub bump_damping: f32,
     pub rebound_damping: f32,
+    /// The slope of the bump force over the speed past the knee, N s/m (the slow rate where the core states none).
     pub fast_bump_damping: f32,
+    /// The bump knee speed, m/s; infinite for no knee.
     pub fast_bump_threshold: f32,
+    /// The rebound's slope past its knee, N s/m (the slow rate where the core states none: the fallback).
+    pub fast_rebound_damping: f32,
+    /// The rebound knee speed, m/s; infinite for no knee.
+    pub fast_rebound_threshold: f32,
     /// The main spring's free strut length relative to the rest length (where its force is zero), m: the
     /// core's length less the rest length below, computed at build so the corner works in the small
     /// difference, not in two long lengths.
@@ -121,16 +138,12 @@ impl Corner {
     }
 
     /// The damping force along the element at compression `q` and its rate `rate` (m/s, positive compressing), N:
-    /// by direction (the fast bump stage above its threshold), plus the bump rubber's while it is engaged.
+    /// each direction's two-slope curve ([`two_slope`]), plus the bump rubber's while it is engaged.
     pub fn damping_force(&self, q: f32, rate: f32) -> f32 {
-        let damping = if rate > 0.0 {
-            if rate > self.fast_bump_threshold && self.fast_bump_damping > 0.0 {
-                self.fast_bump_damping
-            } else {
-                self.bump_damping
-            }
+        let damper = if rate > 0.0 {
+            two_slope(self.bump_damping, self.fast_bump_damping, self.fast_bump_threshold, rate)
         } else {
-            self.rebound_damping
+            -two_slope(self.rebound_damping, self.fast_rebound_damping, self.fast_rebound_threshold, -rate)
         };
         let stop_damping = if self.on_bump_stop(q) {
             if rate >= 0.0 {
@@ -141,7 +154,7 @@ impl Corner {
         } else {
             0.0
         };
-        (damping + stop_damping) * rate
+        damper + stop_damping * rate
     }
 
     /// The droop stop's strap along the element at compression `q` and rate `rate`, N (zero or negative: it resists
@@ -336,7 +349,21 @@ pub fn solve_travel(
 
 #[cfg(test)]
 mod tests {
-    use super::anti_roll_bar_forces;
+    use super::{anti_roll_bar_forces, two_slope};
+
+    #[test]
+    fn the_damper_curve_is_continuous_at_the_knee_and_monotone() {
+        let (slow, fast, knee) = (3000.0, 1200.0, 0.1);
+        assert_eq!(two_slope(slow, fast, knee, 0.05), 150.0);
+        let below = two_slope(slow, fast, knee, knee);
+        let above = two_slope(slow, fast, knee, knee + 1e-6);
+        assert!((above - below).abs() < 1e-2, "{below} {above}");
+        assert!((two_slope(slow, fast, knee, 0.3) - (300.0 + 240.0)).abs() < 1e-3);
+        let samples: Vec<f32> = (0..400).map(|i| two_slope(slow, fast, knee, i as f32 * 0.005)).collect();
+        assert!(samples.windows(2).all(|w| w[1] >= w[0]));
+        // No knee: the slow rate throughout.
+        assert_eq!(two_slope(slow, fast, f32::INFINITY, 5.0), 15000.0);
+    }
 
     #[test]
     fn the_anti_roll_bar_is_silent_at_equal_travel() {
