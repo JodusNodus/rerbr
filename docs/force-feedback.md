@@ -41,7 +41,8 @@ suspension's travel and the steering angle, and differs from car to car: from 15
 24 mm for the median car. The Rally2, S2000 and kit cars, at about 40 mm, are heavier than the rest (set the
 sensitivity again). Every car goes lighter as you turn the wheel further: at half lock about 0.7-0.9 of a fixed 25 mm
 lever's force, at full lock in a hairpin about half. The front's lightening at the grip limit stays. ReRBR's own
-physical car (the development preview) has no such geometry yet and uses a fixed 25 mm.
+physical car (the development preview) has no such geometry yet and uses a fixed 25 mm; its force is scaled to be
+about NGP's on the same driving, and the sensitivity, strength, smoothing and road texture work for it as for NGP's.
 
 ## Road texture (a trial)
 

@@ -9,8 +9,12 @@ Findings are `#[ignore]` with the reason on the test (`--include-ignored` runs t
 
 Each experiment has two expectations where they differ: **A**, the theory with the model's own geometry (does the
 code do what its geometry says?), and **B**, with a real Golf's (does it behave like the real car?). The Golf spec
-has no hardpoints: the front is a `Straight` table (vertical travel, no camber gain, no bump steer, roll centre at the
-ground, parallel steer), the rear a trailing-arm twist beam; the wheels are hubs of the spec's unsprung mass on the tyre's vertical spring (`physics/wheel-mass`; before it they were massless).
+now has sourced strut points and angled beam bush axes (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`, "Suspension
+geometry"; grade G, held to the published caster, lock angles and class ranges): the front is a `Strut` table (roll
+centre 112 mm, camber gain -0.030 deg/mm, bump steer ~0, 38 % Ackermann at 16 deg), the rear a trailing-arm twist beam
+(roll centre 99 mm). Before them the front was a `Straight` table (vertical travel, no camber gain, roll centre at the
+ground, parallel steer) and the rear's roll centre was 0; the wheels were massless.
+The wheels are hubs of the spec's unsprung mass on the tyre's vertical spring (`physics/wheel-mass`).
 
 ## References
 
@@ -27,9 +31,9 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | --- | --- | --- | --- | --- |
 | S1 | Static axle loads `W b/L`, `W a/L` | 6975 / 4209 N | 6972 / 4212 N | matches (0.05 %) |
 | S2 | Braking 0.5 g: load transfer `m a h/L` | 1103 N | 1103 N | matches |
-| S2 | Pitch gradient (ride rates in series with the tyre, rear trailing arm's anti-lift through `j_x`) | 0.97 deg/g | 0.99 deg/g | matches (+2 %); without the anti-lift term the theory is 15 % off |
-| S3 | Roll gradient `m h/(K_f+K_r-W h)`, ground roll axis | 2.04 deg/g | 1.99 deg/g | matches (-2.4 %) |
-| S3 | Lateral transfer per wheel, split by roll stiffness (front/rear) | 726 / 466 N | 713 / 450 N | matches (-2 %, -3.5 %) |
+| S2 | Pitch gradient (ride rates in series with the tyre, the contact point's `j_x`) | 0.94 deg/g | 1.04 deg/g | matches within 12 % (+10 %: the theory has no lateral tyre force; was +2 % before the angled rear axes) |
+| S3 | Roll gradient `m (h-h_rc)/(K_f+K_r-W (h-h_rc))`, roll axis through the two roll centres (112 / 99 mm) | 1.54 deg/g | 1.54 deg/g | matches (0.0 %; the ground axis gave 2.04 before) |
+| S3 | Lateral transfer per wheel: roll share plus the geometric share `m a b/L rc / t` (front/rear) | 733 / 441 N | 727 / 439 N | matches (-1 %, -0.5 %) |
 | R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, dampers at 0.1) | 2.367 / 2.964 Hz | 2.361 / 2.953 Hz | matches (0.3 %, 0.4 %). Before the hubs: massless theory 2.219 / 2.642, car 2.221 / 2.615 |
 | R2 | Their damping ratios (dampers at 0.1, a 1.75 ms step; the car is placed at its rest height) | 0.078 / 0.096 | 0.083 / 0.093 | matches (+7 %, -4 %). At the game's 7 ms the step adds numerical damping, ζ 0.021 heave / 0.004 pitch with the dampers at a thousandth (0.010 at 3.5 ms, 0.006 at 1.75 ms). Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
 | W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.04 Hz, ζ 0.097 | 19.16 Hz, ζ 0.097 (2 ms); 19.33 Hz, 0.089 (7 ms) | matches (0.6 %, 0 %; 1.5 %, 8 %) |
@@ -39,11 +43,11 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | T2 | Load exponents: `C ~ Fz^m` (0.47-0.69 published), peak force (0.87) | | 0.61, 0.86 | matches |
 | T3 | Pneumatic trail at small slip `a/3`, `a = sqrt(2 R delta)`; zero when sliding | 0.0163/0.0230/0.0282 m | 0.0187/0.0239/0.0276 m | matches within 15 % (2 kN is +15 %) |
 | T4 | Longitudinal cubic; combined slip: force along the slip vector, friction ellipse | 1.0 | 0.96-0.98 | matches |
-| H1 | Steady circle (ISO 4138 style), understeer gradient `K` from the bicycle at the tyre's loaded curves | 0.51 deg/g | 1.02 deg/g | **+0.5 deg/g** (inside the 0.75 tolerance; see below) |
+| H1 | Steady circle (ISO 4138 style), understeer gradient `K` from the bicycle at the tyre's loaded curves | 0.51 deg/g | 1.02-1.03 deg/g (unchanged by the geometry) | **+0.5 deg/g** (inside the 0.75 tolerance; see below) |
 | H2 | Step steer (ISO 7401 style) yaw-rate shape against the linear bicycle | | within 12 % of steady | matches |
-| H3 | Its steady yaw gain at 25 m/s | 0.0591 rad/s | 0.0470 | **-20 %** (`#[ignore]`) |
-| K1a | Front steering is parallel steer as built | 0 % Ackermann | -1 % | matches A |
-| K1b | A road car's front has 50-100 % Ackermann | >30 % | -1 % | **wrong for B** (`#[ignore]`) |
+| H3 | Its steady yaw gain at 25 m/s | 0.0591 rad/s | 0.0465 | **-20 %** (`#[ignore]`; unchanged by the geometry) |
+| K1a | A front without hardpoints (the `Straight` fallback) is parallel steer | 0 % Ackermann | -1 % | matches A |
+| K1b | A road car's front has 50-100 % Ackermann (the Golf's sourced front, 16 deg inner) | >30 % | 38 % (56 % at full lock: 39.1 / 33.0 deg against the manual's 39 / 33.3) | matches B |
 | L1 | Coast-down, `C_rr` 0.0095, `rho` 1.225, `C_d A` 0.663 m^2, 35 m/s | 26.84 / 19.74 m/s at 15 / 40 s | 26.99 / 19.99 | matches (0.4-0.7 %) |
 | L2 | Locked-wheel braking `z = sum(mu_i Fz_i)/W` with the tyre's own locked mu at the sliding speed, transfer from `m z h/L` | 1.131 / 1.169 / 1.246 g at 20 / 15 / 6 m/s | 1.130 / 1.169 / 1.246 | matches (the first half second after lock-up reads 7 % high: carcass lag) |
 | L3 | Spec bias 0.70 front under the ideal `(b+mu h)/L` = 0.84 at mu 1.1: the rear locks first | rear | rear (pedal 0.69) | matches |
@@ -52,17 +56,19 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 
 1. **Numerical damping of the 7 ms step in heave (R2).** With the dampers at a thousandth the car's heave decays at ζ 0.021 at 7 ms, 0.010 at 3.5, 0.006 at 1.75: first order in the step, so numerical, not physical. Not the tyre's vertical damping (zeroing it changes it by under 0.001), not the tyre's patch forces (a car whose tyre returns no horizontal force: 0.019 vs 0.020), not the twist beam's coupling, not the hubs' substeps (2, 4, 16 substeps: 0.014, 0.020, 0.025 at 7 ms: it grows as the hub is resolved better), not the one-step lag of the body's acceleration the hubs ride (a version with the acceleration of the same substep gave the same). It is the step-level staggering of body and hubs: the body's restoring force is the spring force of a hub that follows the body (ζ about omega dt / 4 = 0.026). At the stock dampers (ζ 0.8) it is 2.5 %, at the game's step; a fix is an implicit body-hub update, not done. A car dropped from the init pose also rings at centimetres for seconds, and the decay then reads ζ 0.03 (the tyre's nonlinearity at that amplitude): R1/R2 place the car at its rest height. The earlier +23 % (massless wheels) was this, not the damper acting through the full travel.
 2. **More understeer than the bicycle (H1, H3): K 1.02 against 0.51 deg/g**, constant over 14-25 m/s at 0.25 g. Static
-   camber and toe explain 0.16 deg/g (a run without them: K 0.87). The remainder is suspected in the twist beam's roll
-   steer (`kinematics.rs Kinematics::twist_beam`, `roll_steer` from the shear centre, a guessed value in the spec) and
-   camber thrust with roll. A real Golf II has K near 2-3 deg/g, so B is not contradicted; only A (the code does not do
+   camber and toe explain 0.16 deg/g (a run without them: K 0.87). The sourced geometry (roll centres 112 / 99 mm,
+   camber gain, Ackermann, the beam arms' 15 deg axes) did not move K (1.03 / 1.02 deg/g at 20 / 26 m/s before and
+   after), so roll steer and camber with roll are not the cause; the tyre curves and the bicycle's own assumptions
+   (load transfer, aligning moment) are what is left. A real Golf II has K near 2-3 deg/g, so B is not contradicted; only A (the code does not do
    what its tyre curves and loads give) is. To close it: add roll steer and camber thrust to the theory, or test it
    with the beam's shear centre set to zero roll steer.
-3. **No Ackermann (K1b)**: both front wheels turn alike. Needs steering-arm geometry in the spec; the straight table
-   has none (`Kinematics::straight`).
+3. **Ackermann (K1b)** closed by the Golf's sourced tie rod and steering arm (the straight fallback stays parallel).
 4. **Wheel hop is there (W1)**, the hub's mode at 19 Hz front with the Golf's 500 kN/m tyre (a real car's 10-15 Hz
    with softer tyres), as the quarter car's, in frequency and damping.
-5. Not testable on this spec: MacPherson camber, toe and caster change against Dixon's construction (no hardpoints);
-   roll-centre height (zero by the table). Use a spec with strut hardpoints for those.
+5. The Golf's points are grade G, so camber, toe and caster change cannot be checked against its real values, only
+   against the class: `tests/golf_geometry.rs` keeps roll centre, camber gain, bump steer, lock angles and roll steer
+   in their ranges. Camber gain -0.030 deg/mm is the upper end of MacPherson fronts (it follows the roll centre and the
+   12.4 deg axis).
 6. Aids and drivelines not covered here: open/LSD split, clutch lock-up (the Golf's front diff is torque-biasing).
 
 ## Method notes

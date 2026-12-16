@@ -124,6 +124,7 @@ mod tests {
             surface: Some(1),
             on_ground,
             lateral_force: left,
+            longitudinal_force: 0.0,
             aligning_moment: moment,
             contact_forward_speed: forward,
         }

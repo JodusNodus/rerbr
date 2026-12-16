@@ -98,6 +98,7 @@ impl CarPhysics for NgpRef<'_> {
                 surface: tags[k],
                 on_ground: load > 0.0,
                 lateral_force: 0.0,
+                longitudinal_force: 0.0,
                 aligning_moment: 0.0,
                 contact_forward_speed: 0.0,
             }

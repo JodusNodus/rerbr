@@ -70,6 +70,8 @@ pub struct Params {
     pub damp_rebound: [f64; 4],
     /// The tyre's vertical rate at the static load, N/m.
     pub tyre_rate: [f64; 4],
+    /// The front and rear roll centres' heights above the ground at the static ride, m.
+    pub roll_centre: [f64; 2],
     /// The hubs' masses, kg, and the body they leave: its mass, its CG's distances to the axles (`a` front, `b` rear,
     /// the hubs taken out of the whole car's centre of gravity) and its pitch inertia.
     pub unsprung: [f64; 4],
@@ -77,6 +79,24 @@ pub struct Params {
     pub sprung_a: f64,
     pub sprung_b: f64,
     pub sprung_iy: f64,
+}
+
+/// A corner's contact-point velocity per metre of element travel at its travel `q` (the knuckle's turn carries the
+/// patch under the wheel centre, `suspension.rs` `probe`), for the virtual work of a tyre force: `J + w x (0, 0, -R)`.
+pub fn contact_jacobian(car: &Car, i: usize, q: f32, other: f32, radius: f32) -> Vec3 {
+    let pose = car.kinematics(i).at(q, other);
+    pose.j + pose.spin_axis.cross(pose.spin_rate).cross(Vec3::new(0.0, 0.0, -radius))
+}
+
+/// An axle's roll centre height above the ground at the car's rest travel, m: `y J_cy / J_z` of the left wheel (the
+/// swing centre of the contact point in the front view, Milliken, RCVD ch. 17).
+pub fn roll_centre(car: &Car, axle: usize, radius: f32) -> f64 {
+    let (l, r) = (2 * axle, 2 * axle + 1);
+    let (ql, qr) = (car.wheels()[l].pose.strut_travel, car.wheels()[r].pose.strut_travel);
+    let other = if axle == 0 { 0.0 } else { qr };
+    let pose = car.kinematics(l).at(ql, other);
+    let jc = contact_jacobian(car, l, ql, other, radius);
+    f64::from(pose.centre.y) * f64::from(jc.y) / f64::from(pose.j.z)
 }
 
 /// The theory's inputs; the motion ratios are read at the ride height the car settles to (the rear arm's changes with
@@ -143,6 +163,7 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
         damp_bump,
         damp_rebound,
         tyre_rate,
+        roll_centre: [roll_centre(car, 0, radius), roll_centre(car, 1, radius)],
     }
 }
 
