@@ -557,6 +557,8 @@ pub const DEF_BYTES: Range<u32> = DEF_DEBUG_ID..0x314;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TyreDef {
     setup: Setup,
+    /// The tyre type (`+0xc`): which classes of surface NGP's heat scale applies to.
+    pub tyre_type: u32,
     pub hub_offset: f32,
     pub base_friction: [f32; CLASSES],
     pub design_wetness: f32,
@@ -575,6 +577,7 @@ impl TyreDef {
     pub fn lift(mem: &Mem, def: u32) -> Self {
         TyreDef {
             setup: setup_at(mem, def),
+            tyre_type: mem.u32(def + 0xc),
             hub_offset: mem.f32(def + crate::wheel::layout::TYRE_DEF_HUB_OFFSET),
             base_friction: mem.f32s(def + BASE_FRICTION),
             design_wetness: mem.f32(def + DESIGN_WETNESS),

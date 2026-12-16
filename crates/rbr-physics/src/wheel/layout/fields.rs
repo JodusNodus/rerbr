@@ -126,6 +126,8 @@ pub const AXLE: u32 = 0x9E0;
 pub const END_SPIN_RATE: u32 = 0xEA0;
 
 /// The CDef's eight frames `M3A8A0` writes (the car's transforms of its points): words of the step, on the image.
+/// The wheel definition's bump-stop rebound ratio (`+0x1fc`).
+pub const DEF_REBOUND_RATIO: u32 = 0x1FC;
 pub const DEF_FRAMES: std::ops::Range<u32> = 0x880..0x900;
 /// CDef `+0x8e0`, `+0x8a0`, `+0x8f0`: the lerp inputs of `M3AB90` (`RBR_E51_WheelA.cpp:126-137`).
 pub const DEF_TOP_MOUNT_UP_AXIS: u32 = 0x8E0;

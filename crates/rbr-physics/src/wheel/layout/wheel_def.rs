@@ -6,7 +6,8 @@
 use super::fields::{
     DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT, DEF_AXIS_INCLINATION, DEF_HUB_DAMAGE_MAX_TORQUE,
     DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE, DEF_MAX_DEFORM_SIDE, DEF_MAX_DEFORM_UP,
-    DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE, DEF_TOP_MOUNT_DAMAGE_THRESHOLD, XFORM_PAIRS,
+    DEF_PLATFORM_HEIGHT, DEF_REBOUND_RATIO, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE, DEF_TOP_MOUNT_DAMAGE_THRESHOLD,
+    XFORM_PAIRS,
 };
 use super::refresh_pose::{
     DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_STEERING_ROD_LENGTH, DEF_STEERING_SIGN, DEF_STRUT_DIM_X,
@@ -19,6 +20,8 @@ use crate::store::Raw;
 /// The words of a wheel's definition a step reads (the frames excluded).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelDef {
+    /// The bump stop's rebound ratio (`+0x1fc`).
+    pub rebound_ratio: f32,
     /// `IsSteered` (`+0x21c`).
     pub is_steered: bool,
     /// `SteeringRodLength` (`+0x23c`).
@@ -63,6 +66,7 @@ impl WheelDef {
         let w = |off: u32| store.u32(at + off);
         let vec3 = |off: u32| Vec3 { x: f(off), y: f(off + 4), z: f(off + 8) };
         WheelDef {
+            rebound_ratio: f(DEF_REBOUND_RATIO),
             is_steered: w(DEF_IS_STEERED) != 0,
             steering_rod_length: f(DEF_STEERING_ROD_LENGTH),
             wishbone_header: [w(DEF_WISHBONE_HEADER), w(DEF_WISHBONE_HEADER + 4)],

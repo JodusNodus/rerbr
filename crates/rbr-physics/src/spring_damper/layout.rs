@@ -240,12 +240,8 @@ pub fn construct_controller(mem: &mut Mem, at: u32, definition: u32, state: u32)
 /// definition's gap (`+0x41c`) and rebound ratio (`+0x1fc`).
 pub fn ngp_environment(typed: &Typed, controller: u32, progressive: bool) -> super::suspension::Environment {
     let owner = typed.car.struts.borrow().image_at(controller).expect("a strut of the car").owner;
-    let car_def = typed.car.wheels.pointers_of(owner).expect("a wheel of the car").def;
-    super::suspension::Environment {
-        progressive,
-        gap_offset: typed.defs.blocks.float(car_def + 0x41c),
-        rebound_ratio: typed.defs.blocks.float(car_def + 0x1fc),
-    }
+    let def = typed.defs.wheel(typed.car.wheels.pointers_of(owner).expect("a wheel of the car").def);
+    super::suspension::Environment { progressive, gap_offset: def.platform_height, rebound_ratio: def.rebound_ratio }
 }
 
 /// Runs DamperAccumA (heat accumulation) on its capacity pair and running temperature. 0x52e3a0.
