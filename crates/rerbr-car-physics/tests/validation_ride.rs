@@ -12,7 +12,7 @@ mod validation_support;
 use validation_support::*;
 
 use rerbr_car_contract::{CarControl, CarPhysics};
-use rerbr_car_physics::support::FlatPlane;
+use rerbr_car_physics::support::{placed_pose, FlatPlane};
 
 struct Model {
     m: f64,
@@ -102,8 +102,17 @@ fn theory(p: &Params) -> [(f64, f64, f64); 2] {
 }
 
 /// Kick the body (a heave velocity and a pitch rate) and record `(z of the CG, theta nose up)` per step.
-fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32) -> Vec<(f64, f64)> {
-    rest(&mut car, 3.0);
+fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec<(f64, f64)> {
+    // Placed at the stock car's rest height (a car dropped from the init pose rings at centimetres for seconds, and
+    // the tyre's nonlinearity would be in the decay), settled a second.
+    let mut stock = golf();
+    rest(&mut stock, 3.0);
+    let mut pose = placed_pose(&car);
+    pose.position[2] = stock.pose().position[2];
+    car.place(pose);
+    for _ in 0..(1.0 / dt) as usize {
+        car.step(dt, &CarControl::default(), &mut FlatPlane);
+    }
     let m = car.body().mass;
     let at = car.pose().to_world(car.body().cg);
     car.apply_impulse(at, [0.0, 0.0, m * 0.05]);
@@ -111,21 +120,21 @@ fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32) -> Vec<(f64, f6
     let ahead = [at[0], at[1] - 1.0, at[2]];
     car.apply_impulse(ahead, [0.0, 0.0, m * 0.03]);
     let mut out = Vec::new();
-    for _ in 0..(seconds / DT) as usize {
-        car.step(DT, &CarControl::default(), &mut FlatPlane);
+    for _ in 0..(seconds / dt) as usize {
+        car.step(dt, &CarControl::default(), &mut FlatPlane);
         out.push((f64::from(cg_world(&car).z), -attitude(&car).0));
     }
     out
 }
 
 /// The positive peaks of `x(t)` with their times (parabolic refinement of the height).
-fn peaks(x: &[f64]) -> Vec<(f64, f64)> {
+fn peaks(x: &[f64], dt: f32) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     for i in 1..x.len() - 1 {
         if x[i] > x[i - 1] && x[i] >= x[i + 1] && x[i] > 0.0 {
             let (a, b, c) = (x[i - 1], x[i], x[i + 1]);
             let d = 0.5 * (a - c) / (a - 2.0 * b + c);
-            out.push(((i as f64 + d) * f64::from(DT), b - 0.25 * (a - c) * d));
+            out.push(((i as f64 + d) * f64::from(dt), b - 0.25 * (a - c) * d));
         }
     }
     out
@@ -135,11 +144,11 @@ fn peaks(x: &[f64]) -> Vec<(f64, f64)> {
 /// `q = m z + I phi theta` of each mode (orthogonality under M) isolating it from the other.
 type Modes = (Vec<(f64, f64)>, [(f64, f64, f64); 2]);
 
-fn measure(scale: f64) -> Modes {
+fn measure(scale: f64, dt: f32) -> Modes {
     let (spec, mut car) = golf_damped(scale);
     let p = params_of(&mut car, spec);
     let modes = theory(&p);
-    let trace = free_vibration(golf_damped(scale).1, 8.0);
+    let trace = free_vibration(golf_damped(scale).1, 8.0, dt);
     let (zr, tr) = trace[trace.len() - 1];
     let got = modes
         .iter()
@@ -147,7 +156,7 @@ fn measure(scale: f64) -> Modes {
             let q: Vec<f64> =
                 trace.iter().map(|(z, t)| p.sprung_mass * (z - zr) + p.sprung_iy * shape * (t - tr)).collect();
             // Only the swings well above the rest's drift and the step's noise (a twentieth of the first).
-            let mut pk = peaks(&q);
+            let mut pk = peaks(&q, dt);
             let first = pk.iter().map(|p| p.1).fold(0.0, f64::max);
             pk.retain(|p| p.1 > 0.05 * first);
             assert!(pk.len() >= 4, "only {} peaks", pk.len());
@@ -165,7 +174,7 @@ fn measure(scale: f64) -> Modes {
 /// so the same car on a tenth of the damping.
 #[test]
 fn r1_heave_and_pitch_frequencies() {
-    let (got, theory) = measure(0.1);
+    let (got, theory) = measure(0.1, DT);
     for (n, ((f, _), (f_th, _, shape))) in got.iter().zip(theory).enumerate() {
         eprintln!("R1 mode {n}: {f:.3} Hz, theory {f_th:.3} Hz (shape {shape:.3} rad/m)");
         assert!(((f - f_th) / f_th).abs() < 0.03, "mode {n}: {f} Hz against {f_th} Hz");
@@ -173,21 +182,21 @@ fn r1_heave_and_pitch_frequencies() {
 }
 
 /// R2: the damping ratio of the same free vibration against the theory with the hub (the damper at the wheel in
-/// parallel with the spring, the tyre and the hub's mass in series with both). The car dissipates a little with no
-/// damper at all (the tyres' patches drag as the wheels' paths move them, ζ 0.03 in heave on a thousandth of the
-/// damping): the damper's own ratio is the measured one less that floor, within 20 % of the theory's. Before the
-/// hubs were real (the tyre's deflection following the spring force, the damper acting through the full wheel travel)
-/// the heave ratio read 15-25 % over the theory.
+/// parallel with the spring, the tyre and the hub's mass in series with both), within 15 % at a 1.75 ms step. The
+/// 7 ms step adds numerical damping that grows with the step (ζ about 0.02 in heave on a thousandth of the damping,
+/// 0.010 at 3.5 ms, 0.006 at 1.75 ms): the body's restoring force is the spring force of a hub that follows the
+/// body by a step's staggering. At the game's step it is a quarter of the theory's ζ 0.08 on a tenth of the
+/// dampers and 2.5 % of the stock dampers' 0.8; asserted bounded below.
 #[test]
 fn r2_heave_and_pitch_damping_ratios() {
-    let (floor, _) = measure(0.001);
-    let (got, theory) = measure(0.1);
-    for (n, (((_, z), (_, z0)), (_, z_th, _))) in got.iter().zip(&floor).zip(theory).enumerate() {
-        eprintln!(
-            "R2 mode {n}: zeta {z:.4}, floor {z0:.4}, theory {z_th:.4} ({:+.1} %, net {:+.1} %)",
-            100.0 * (z / z_th - 1.0),
-            100.0 * ((z - z0) / z_th - 1.0)
-        );
-        assert!(((z - z0 - z_th) / z_th).abs() < 0.20, "mode {n}: zeta {z} less floor {z0} against {z_th}");
+    let (got, theory) = measure(0.1, 0.00175);
+    for (n, ((_, z), (_, z_th, _))) in got.iter().zip(&theory).enumerate() {
+        eprintln!("R2 mode {n} at 1.75 ms: zeta {z:.4}, theory {z_th:.4} ({:+.1} %)", 100.0 * (z / z_th - 1.0));
+        assert!(((z - z_th) / z_th).abs() < 0.15, "mode {n}: zeta {z} against {z_th}");
+    }
+    let (floor, _) = measure(0.001, DT);
+    for (n, (_, z)) in floor.iter().enumerate() {
+        eprintln!("R2 numerical damping at 7 ms, mode {n}: zeta {z:.4}");
+        assert!(*z < 0.03, "mode {n}: floor {z}");
     }
 }

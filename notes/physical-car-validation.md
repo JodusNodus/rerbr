@@ -31,7 +31,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | S3 | Roll gradient `m h/(K_f+K_r-W h)`, ground roll axis | 2.04 deg/g | 1.99 deg/g | matches (-2.4 %) |
 | S3 | Lateral transfer per wheel, split by roll stiffness (front/rear) | 726 / 466 N | 713 / 450 N | matches (-2 %, -3.5 %) |
 | R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, dampers at 0.1) | 2.367 / 2.964 Hz | 2.361 / 2.953 Hz | matches (0.3 %, 0.4 %). Before the hubs: massless theory 2.219 / 2.642, car 2.221 / 2.615 |
-| R2 | Their damping ratios | 0.078 / 0.096 | 0.099 / 0.110, floor 0.031 / 0.006 | raw +27 % / +14 %; less the floor (the ratio on a thousandth of the damping) -13 % / +8 %: passes at 20 %. Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
+| R2 | Their damping ratios (dampers at 0.1, a 1.75 ms step; the car is placed at its rest height) | 0.078 / 0.096 | 0.083 / 0.093 | matches (+7 %, -4 %). At the game's 7 ms the step adds numerical damping, ζ 0.021 heave / 0.004 pitch with the dampers at a thousandth (0.010 at 3.5 ms, 0.006 at 1.75 ms). Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
 | W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.04 Hz, ζ 0.097 | 19.16 Hz, ζ 0.097 (2 ms); 19.33 Hz, 0.089 (7 ms) | matches (0.6 %, 0 %; 1.5 %, 8 %) |
 | W2 | Dropped from 0.15 m: hub droops in the air, lands, rests at the placed car's ride height and loads | | strut -0.033 m in the air against 0.022 m at rest; peak 10.4 kN; rides within 3 mm, loads 1 % | matches |
 | W3 | Plane stepped up 30 mm under the resting car | | rises 0.0300 m, loads back to 1 %, peak 17 kN (4.9 x static) | matches |
@@ -50,12 +50,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 
 ## Findings
 
-1. **Damping over the theory (R2): the car dissipates with no damper.** With hubs the damper acts through the hub's
-   own travel (the tyre in series), as the theory's `(kw + c s)(mu s^2 + kt)/(...)`; the raw ratios are still +27 %
-   heave, +10 % pitch because the car holds ζ 0.031 (heave) with a thousandth of the damping: something else
-   dissipates in the heave mode, most likely the tyres' patches (the wheels' paths move them along the ground, the
-   brush's relaxation drags) or the rolling resistance's load term. Less that floor the ratios are -13 % / +8 %. The
-   floor's source is not isolated (the earlier +23 % was, in part, this).
+1. **Numerical damping of the 7 ms step in heave (R2).** With the dampers at a thousandth the car's heave decays at ζ 0.021 at 7 ms, 0.010 at 3.5, 0.006 at 1.75: first order in the step, so numerical, not physical. Not the tyre's vertical damping (zeroing it changes it by under 0.001), not the tyre's patch forces (a car whose tyre returns no horizontal force: 0.019 vs 0.020), not the twist beam's coupling, not the hubs' substeps (2, 4, 16 substeps: 0.014, 0.020, 0.025 at 7 ms: it grows as the hub is resolved better), not the one-step lag of the body's acceleration the hubs ride (a version with the acceleration of the same substep gave the same). It is the step-level staggering of body and hubs: the body's restoring force is the spring force of a hub that follows the body (ζ about omega dt / 4 = 0.026). At the stock dampers (ζ 0.8) it is 2.5 %, at the game's step; a fix is an implicit body-hub update, not done. A car dropped from the init pose also rings at centimetres for seconds, and the decay then reads ζ 0.03 (the tyre's nonlinearity at that amplitude): R1/R2 place the car at its rest height. The earlier +23 % (massless wheels) was this, not the damper acting through the full travel.
 2. **More understeer than the bicycle (H1, H3): K 1.02 against 0.51 deg/g**, constant over 14-25 m/s at 0.25 g. Static
    camber and toe explain 0.16 deg/g (a run without them: K 0.87). The remainder is suspected in the twist beam's roll
    steer (`kinematics.rs Kinematics::twist_beam`, `roll_steer` from the shear centre, a guessed value in the spec) and

@@ -851,8 +851,9 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   plane for the step) with the hub's velocity.
 - Integration: four substeps of semi-implicit Euler (`HUB_SUBSTEPS`, 1.75 ms at 7 ms; the Golf's hop is 19 Hz: 0.13 rad
   a substep, damper `c h / m_u` 0.2) on the four hubs together (the bars and the twist beam read the partner's `q`),
-  the body moving on its start velocity; the external step stays 7 ms. Measured: 4 vs 16 substeps change R2 by 2-6
-  points; W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency.
+  the body moving on its start velocity; the external step stays 7 ms. W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency. The step's numerical damping of the heave
+  mode, ζ 0.02 at 7 ms (first order in the step, 0.006 at 1.75 ms), is the body-hub staggering, not the substeps
+  (`notes/physical-car-validation.md` finding 1).
 - The body: the sprung mass (the spec's less the hubs) with its CG and inertia less the hubs' (hubs at the init wheel
   centres; the spec's are the whole car's), gravity on it alone. The body gets the element force through the
   contact path as before (`N_s = F_el / (n + t) . J_c`, at the contact point `loaded_radius` under the centre;
