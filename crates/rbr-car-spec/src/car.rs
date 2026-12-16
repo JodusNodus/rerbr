@@ -389,7 +389,8 @@ pub struct TyreAxle {
     pub hub_offset: Option<f64>,
     /// The tyre's vertical (radial) stiffness, N/m at its working pressure: the spring between the rim and the
     /// ground (190-260 kN/m for a road tyre at 1.8-2.5 bar, `notes/vehicle-dynamics-evidence.md`, tyre vertical
-    /// stiffness row). For a wheel-hop degree of freedom; no physics reads it yet.
+    /// stiffness row). The physical car's hubs ride on it as a linear spring (`rerbr-car-physics` `build_core`) where it
+    /// is stated; where not, the tyre model's own vertical curve applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertical_stiffness: Option<f64>,
 }

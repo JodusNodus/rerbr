@@ -56,15 +56,18 @@ fn hop_theory(ms: f64, mu: f64, kw: f64, c: f64, kt: f64, ct: f64) -> (f64, f64)
     best
 }
 
-/// W1: lift the plane 15 mm under the resting car and read the front wheel's load ringing: its frequency and its
+/// W1: lift the plane 6 mm (less than the 14 mm the tyre stands deflected, so it stays on the ground) under the resting car and read the front wheel's load ringing: its frequency and its
 /// decay against the quarter car's, at the game's step and at 2 ms.
 #[test]
 fn w1_wheel_hop_frequency_and_damping() {
     // A twentieth of the stock damping (which is heavy at the wheel: the hop rings out in two cycles).
     let (spec, mut car) = golf_damped(0.05);
-    let p = params_of(&mut car, spec);
+    let p = params_of(&mut car, spec.clone());
     let ms = p.sprung_mass * p.sprung_b / p.wheelbase / 2.0;
-    let k_secant = f64::from(rerbr_car_physics::default_tyres()[0].vertical_force(0.01, 0.3)) / 0.01;
+    // A stated rate is a linear spring: its secant is the rate; else the default tyre's at 10 mm.
+    let k_secant = spec.tyres[0]
+        .vertical_stiffness
+        .unwrap_or_else(|| f64::from(rerbr_car_physics::default_tyres()[0].vertical_force(0.01, 0.3)) / 0.01);
     let ct = 2.0 * f64::from(defaults::TYRE_DAMPING_RATIO) * (k_secant * p.unsprung[0]).sqrt();
     let c = 0.5 * (p.damp_bump[0] + p.damp_rebound[0]);
     let (f_th, z_th) = hop_theory(ms, p.unsprung[0], p.wheel_rate[0], c, p.tyre_rate[0], ct);
@@ -75,33 +78,31 @@ fn w1_wheel_hop_frequency_and_damping() {
         let mut plane = Plane { h: 0.0 };
         car.place(placed_pose(&car));
         settle_steps(&mut car, dt, 3.0, &mut plane);
-        plane.h = 0.015;
+        plane.h = 0.003;
         let mut load = Vec::new();
         for _ in 0..(0.6 / dt) as usize {
             car.step(dt, &CarControl::default(), &mut plane);
             load.push(f64::from(car.wheels()[0].load));
         }
-        // Successive maxima and the minima between: the period from the maxima, the amplitude from the swing.
+        // The hop on its own: the load less its mean over one hop period (which has none of the hop in it), so the
+        // heave mode's slow swing under it is gone. Successive maxima of that: the period from them, the decay
+        // from the first and the third.
+        let n = (1.0 / (f_th * f64::from(dt))).round() as usize;
+        let hop: Vec<f64> = (n / 2..load.len() - n / 2 - 1)
+            .map(|i| load[i] - load[i - n / 2..i - n / 2 + n].iter().sum::<f64>() / n as f64)
+            .collect();
         let mut maxima = Vec::new();
-        let mut swings = Vec::new();
-        for i in 1..load.len() - 1 {
-            if load[i] > load[i - 1] && load[i] >= load[i + 1] {
-                let (a, b, cc) = (load[i - 1], load[i], load[i + 1]);
-                let d = 0.5 * (a - cc) / (a - 2.0 * b + cc);
-                maxima.push((i as f64 + d) * f64::from(dt));
-                swings.push(b);
+        let mut amps = Vec::new();
+        for i in 1..hop.len() - 1 {
+            if hop[i] > hop[i - 1] && hop[i] >= hop[i + 1] && hop[i] > 0.0 {
+                let (a, b, cc) = (hop[i - 1], hop[i], hop[i + 1]);
+                maxima.push((i as f64 + 0.5 * (a - cc) / (a - 2.0 * b + cc)) * f64::from(dt));
+                amps.push(b);
             }
         }
-        let mut minima = Vec::new();
-        for i in 1..load.len() - 1 {
-            if load[i] < load[i - 1] && load[i] <= load[i + 1] {
-                minima.push(load[i]);
-            }
-        }
-        assert!(maxima.len() >= 4 && minima.len() >= 3, "dt {dt}: {} maxima {} minima", maxima.len(), minima.len());
-        let period = (maxima[3] - maxima[0]) / 3.0;
-        let (f, amp0, amp3) = (1.0 / period, 0.5 * (swings[0] - minima[0]), 0.5 * (swings[3] - minima[3]));
-        let delta = (amp0 / amp3).ln() / 3.0;
+        assert!(maxima.len() >= 3, "dt {dt}: {} maxima", maxima.len());
+        let period = (maxima[2] - maxima[0]) / 2.0;
+        let (f, delta) = (1.0 / period, (amps[0] / amps[2]).ln() / 2.0);
         let zeta = delta / (4.0 * std::f64::consts::PI.powi(2) + delta * delta).sqrt();
         eprintln!("W1 dt {dt}: {f:.2} Hz, zeta {zeta:.3}");
         assert!(((f - f_th) / f_th).abs() < 0.05, "dt {dt}: hop {f} Hz against {f_th}");

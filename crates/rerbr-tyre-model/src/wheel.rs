@@ -126,6 +126,9 @@ pub trait Tyre {
     fn vertical_force(&self, deflection: f32, _radius: f32) -> f32 {
         200_000.0 * deflection.max(0.0)
     }
+    /// Makes the tyre's vertical behaviour a plain linear spring of `stiffness` N/m (the spec's stated rate,
+    /// the whole tyre's at working pressure). The default keeps the tyre's own curve.
+    fn set_vertical_spring(&mut self, _stiffness: f64) {}
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -391,6 +394,10 @@ impl Tyre for Brush {
 
     fn vertical_force(&self, deflection: f32, radius: f32) -> f32 {
         vertical_force(f64::from(deflection), f64::from(radius), &self.compound.vertical) as f32
+    }
+
+    fn set_vertical_spring(&mut self, stiffness: f64) {
+        self.compound.vertical = Vertical::spring(stiffness);
     }
 
     fn contact(&mut self, x: &Input) -> Force {

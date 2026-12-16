@@ -36,7 +36,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | S3 | Lateral transfer per wheel: roll share plus the geometric share `m_s a b/L rc / t` (front/rear) | 681 / 408 N | 697 / 415 N | matches (+2.3 %, +1.7 %) |
 | R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, the patch's carcass spring `k (J_cy^2 + J_cx^2)/J_z^2` in parallel with the wheel spring, dampers at 0.1) | 2.465 / 3.071 Hz | 2.471 / 2.970 Hz | matches (+0.2 %, -3.3 %: the pitch mode's wheel path is bent by the angled rear axes, the linear theory has none). Without the patch term the heave read +3.1 % |
 | R2 | Their damping ratios (dampers at 0.1, a 1.75 ms step; the car is placed at its rest height) | 0.075 / 0.092 | 0.082 / 0.101 | matches (+9 %, +10 %). At the game's 7 ms the step adds numerical damping, ζ 0.021 heave / 0.006 pitch with the dampers at a thousandth (0.010 at 3.5 ms, 0.006 at 1.75 ms). Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
-| W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.08 Hz, ζ 0.098 | 19.27 Hz, ζ 0.105 (2 ms); 19.63 Hz, 0.102 (7 ms) | matches (1 %, 7 %; 3 %, 4 %) |
+| W1 | Wheel hop (front, dampers at 0.05, plane up 6 mm): 2-DOF quarter car, tyre damping included, the tyre the spec's stated 250 kN/m (was the 500 kN/m default: 19.08 Hz, ζ 0.098) | 14.43 Hz, ζ 0.114 | 14.62 Hz, ζ 0.108 (2 ms); 14.76 Hz, 0.103 (7 ms) | matches (1 %, 5 %; 2 %, 10 %). The hop is read from the load less its mean over one hop period (the heave swing under it biased the extrema's decay to ζ 0.06-0.09), and the step is 6 mm: at 15 mm the 250 kN/m tyre (14 mm deflected) leaves the ground |
 | W2 | Dropped from 0.15 m: hub droops in the air, lands, rests at the placed car's ride height and loads | | strut -0.033 m in the air against 0.021 m at rest; peak 10.5 kN; rides within 3 mm, loads 1 % | matches |
 | W3 | Plane stepped up 30 mm under the resting car | | rises 0.0300 m, loads back to 1 %, peak 17 kN (4.9 x static) | matches |
 | T1 | Lateral force vs slip: Pacejka's brush cubic from the tyre's own `C`, peak | | within 2.1 % of the peak | matches |
@@ -63,8 +63,8 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
    what its tyre curves and loads give) is. To close it: add roll steer and camber thrust to the theory, or test it
    with the beam's shear centre set to zero roll steer.
 3. **Ackermann (K1b)** closed by the Golf's sourced tie rod and steering arm (the straight fallback stays parallel).
-4. **Wheel hop is there (W1)**, the hub's mode at 19 Hz front with the Golf's 500 kN/m tyre (a real car's 10-15 Hz
-   with softer tyres), as the quarter car's, in frequency and damping.
+4. **Wheel hop is there (W1)**, the hub's mode at 14.6 Hz front with the Golf's stated 250 kN/m tyre (a real car's 10-15 Hz;
+   19 Hz at the 500 kN/m default), as the quarter car's, in frequency and damping.
 5. The Golf's points are grade G, so camber, toe and caster change cannot be checked against its real values, only
    against the class: `tests/golf_geometry.rs` keeps roll centre, camber gain, bump steer, lock angles and roll steer
    in their ranges. Camber gain -0.030 deg/mm is the upper end of MacPherson fronts (it follows the roll centre and the

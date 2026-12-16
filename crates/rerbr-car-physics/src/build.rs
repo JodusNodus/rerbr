@@ -19,7 +19,13 @@ fn plain(v: Option<f64>, default: f32) -> f32 {
 /// `loose`: the variant is built for a loose surface (gravel, snow), which picks the surface's fallbacks at the
 /// wheel where the core states no spring or anti-roll bar ([`defaults::SPRING_RATE`]).
 pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<Car, String> {
-    let BuildOptions { tyres, engine, .. } = options;
+    let BuildOptions { mut tyres, engine, .. } = options;
+    // The spec's stated vertical rate (its variant and setup resolved) is the axle's tyres' linear spring.
+    for (i, tyre) in tyres.iter_mut().enumerate() {
+        if let Some(k) = spec.tyres[i / 2].vertical_stiffness.filter(|k| *k > 0.0) {
+            tyre.set_vertical_spring(k);
+        }
+    }
     let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
     let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
     let cg = spec.cg.ok_or("cg: the core gives none")?;
