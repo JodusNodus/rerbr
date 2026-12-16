@@ -139,9 +139,8 @@ pub struct Runner {
     ticks: Cell<u64>,
     /// Whether the tyre-particle payloads are kept (the live viewer's particles; off in every check).
     pub keep_tyre_particles: bool,
-    /// Whether the boot's handover keeps the tyre lab's footprint spans (`rbr-standalone --tyre-image`,
-    /// `step::read::tyre_probe_image`; off in every check), and the spans it kept.
-    pub keep_tyre_image: bool,
+    /// The tyre lab's footprint spans the boot kept ([`Runner::keep_tyre_image`]; `rbr-standalone --tyre-image`,
+    /// `step::read::tyre_probe_image`; none in every check).
     tyre_image: Option<Vec<(u32, Vec<u8>)>>,
     /// Whether the steered wheels' adds to the steering torque sum are kept (`rbr-standalone --steer-breakdown`; off
     /// in every check), and those kept since the last [`Runner::take_steer_torques`].
@@ -217,7 +216,6 @@ impl Runner {
             first_met: RefCell::default(),
             ticks: Cell::new(1 << 40),
             keep_tyre_particles: false,
-            keep_tyre_image: false,
             tyre_image: None,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
@@ -425,10 +423,7 @@ impl Runner {
 
     /// Ends the boot's route (its definition store, frozen by now): the image is the pages again, with the
     /// allocator's region alone held by the backend, so a step's accesses take today's one region check.
-    pub fn end_boot(&mut self, typed: &Typed) {
-        if self.keep_tyre_image {
-            self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
-        }
+    pub fn end_boot(&mut self) {
         if self.boot_route.take().is_none() {
             return;
         }
@@ -519,7 +514,13 @@ impl Runner {
         self.consts.as_deref()
     }
 
-    /// The tyre lab's footprint spans the handover kept ([`Runner::keep_tyre_image`]).
+    /// Keeps the tyre lab's footprint spans as the boot's image holds them after NGP's init, `typed` the boot's
+    /// state and `defs` the definitions the init left, before [`Typed::finish_boot`] freezes the boot's store.
+    pub fn keep_tyre_image(&mut self, typed: &Typed, defs: &crate::store::defs::Defs) {
+        self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed, defs));
+    }
+
+    /// The tyre lab's footprint spans the boot kept ([`Runner::keep_tyre_image`]).
     pub(crate) fn tyre_image_spans(&self) -> Option<&[(u32, Vec<u8>)]> {
         self.tyre_image.as_deref()
     }
