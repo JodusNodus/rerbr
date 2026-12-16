@@ -27,7 +27,7 @@ pub(crate) use hinge::{sim_e4f0_at, sim_efe0, sim_f350_at, sim_fd00_at, step_big
 use hinge::{sim_ead0_at, sim_f950_at};
 pub(crate) use matrices::{
     compose_a, compose_b, copy_blocks, fetch_grid, fetch_x, fetch_x_direct, load_row, load_rows, mb560, store_row,
-    store_rows, transform_direct, ROWS_BUF,
+    store_rows, ROWS_BUF,
 };
 use walks::route_pair_grids_at;
 pub(crate) use walks::{walk_at, EntityWalk, Functor};

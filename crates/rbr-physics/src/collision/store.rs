@@ -11,7 +11,7 @@ use super::layout::event_pool::{
 };
 use super::layout::list;
 use super::layout::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
-use super::obb::{ObbContact, ObbFrame, SphereContact};
+use super::obb::{ObbContact, SphereContact};
 use super::overlap::SatBox;
 use crate::collision::layout::{
     edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
@@ -633,8 +633,9 @@ pub trait CollisionStore: Raw {
     }
 
     // The collision entry (`object`): a box frame and four contact records, filled from the bodies in the cells.
-    fn obb_frame(&self, object: u32) -> ObbFrame {
-        CollisionStore::obb_frame(self.mem(), object)
+    /// The entry box's half extents (its frame's centre and basis are the transforms' outputs, values).
+    fn entry_extents(&self, object: u32) -> [f32; 3] {
+        CollisionStore::entry_extents(self.mem(), object)
     }
     /// The w lane of the slot's previous normal, which the contact's normalisation scales.
     fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
@@ -651,13 +652,9 @@ pub trait CollisionStore: Raw {
     fn store_contact_tag(&mut self, object: u32, index: u32, tag: u8) {
         CollisionStore::store_contact_tag(self.mem_mut(), object, index, tag)
     }
-    /// Where the entry's frame goes in and out of the bodies' transforms.
+    /// Where the entry's frame goes into the bodies' transforms.
     fn entry_frame(&self, object: u32) -> EntryFrame {
         CollisionStore::entry_frame(self.mem(), object)
-    }
-    /// The centre the transform last wrote.
-    fn entry_centre(&self, object: u32) -> [f32; 3] {
-        CollisionStore::entry_centre(self.mem(), object)
     }
     /// The address the entry's contact records are listed at.
     fn contact_list(&self, object: u32) -> u32 {
@@ -696,12 +693,10 @@ pub trait CollisionStore: Raw {
     }
 }
 
-/// The addresses of a collision entry's frame: the point and axes the bodies' transforms read (`*_in`) and the places
-/// they write (`*_out`).
+/// The addresses of a collision entry's frame: the point and axes the bodies' transforms read (the original's
+/// outputs, at +0x10 and +0x30..+0x50, are values).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EntryFrame {
     pub centre_in: u32,
-    pub centre_out: u32,
     pub axes_in: [u32; 3],
-    pub axes_out: [u32; 3],
 }

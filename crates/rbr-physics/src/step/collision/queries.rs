@@ -1,7 +1,7 @@
 //! The broad queries: `E36Collect` and the sphere/box tests, the rays and segment sweeps, the grid ops and samples.
 
 use crate::collision::grid_copy::GridCopy;
-use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost};
+use crate::collision::layout::entry::{collect_frame, CollectFrame, CollectHost, COMPOSE, PAIR_WALK};
 use crate::collision::layout::grid_hosts::AllocHost;
 use crate::collision::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
 use crate::collision::layout::{self, CollisionView, GridSyncHost};
@@ -24,16 +24,6 @@ struct CollectCalls<'a> {
     frame: CollectFrame,
 }
 
-impl CollectCalls<'_> {
-    /// `target` (`COMPOSE` or `PAIR_WALK`) on `receiver` with `(from, matrix, to)`, run directly.
-    fn transform(&mut self, target: u32, receiver: u32, args: [u32; 3]) {
-        assert!(
-            crate::step::entities::transform_direct(self.host, &mut self.mem, target, receiver, args),
-            "unknown collect transform {target:#x}"
-        );
-    }
-}
-
 impl CollectHost for CollectCalls<'_> {
     fn collision_grid(&mut self, owner: u32) -> u32 {
         crate::step::entities::dispatch::entity_grid(self.host, &self.mem, owner)
@@ -44,9 +34,15 @@ impl CollectHost for CollectCalls<'_> {
         crate::step::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
 
-    fn transform_entry(&mut self, target: u32, body: u32, from: u32, matrix: u32, to: u32) {
+    fn transform_entry(&mut self, target: u32, body: u32, from: Vec4, matrix: u32) -> Vec4 {
         let receiver = self.transform_receiver(body);
-        self.transform(target, receiver, [from, matrix, to]);
+        // Placed at the cells' slot (the output's range id only).
+        let out = self.frame.cells;
+        match target {
+            COMPOSE => crate::step::entities::compose_a(self.host, &mut self.mem, receiver, from, matrix, out),
+            PAIR_WALK => crate::step::entities::mb560(self.host, &mut self.mem, receiver, from, matrix, out),
+            _ => panic!("unknown collect transform {target:#x}"),
+        }
     }
 
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4 {

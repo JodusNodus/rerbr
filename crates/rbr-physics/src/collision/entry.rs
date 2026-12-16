@@ -7,27 +7,32 @@ use crate::math::vec::{Vec3, Vec4};
 
 /// A separated sphere writes nothing. Otherwise the contact at `index` takes the sphere as its input, then its
 /// depth, position, cleared kind, and normal.
-pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere: Vec4, radius: f32, index: u32) -> u32 {
-    let frame: ObbFrame = store.obb_frame(object);
-    if !obb::sphere_overlaps(&frame, sphere, radius) {
+pub fn sphere_box<S: CollisionStore>(
+    store: &mut S,
+    object: u32,
+    frame: &ObbFrame,
+    sphere: Vec4,
+    radius: f32,
+    index: u32,
+) -> u32 {
+    if !obb::sphere_overlaps(frame, sphere, radius) {
         return 0;
     }
 
-    let fields = obb::sphere_contact(&frame, sphere, radius, store.contact_normal_w(object, index));
+    let fields = obb::sphere_contact(frame, sphere, radius, store.contact_normal_w(object, index));
     store.store_sphere_contact(object, index, sphere, &fields);
     1
 }
 
 /// A separated pair writes nothing. Otherwise the contact at `index` takes its depth, the input vector, the
 /// position (the position's w lane is kept), the metric, and the normal.
-pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, input: [Vec4; 5], index: u32) -> u32 {
-    let frame = store.obb_frame(object);
+pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, frame: &ObbFrame, input: [Vec4; 5], index: u32) -> u32 {
     let [a, b, c, d, e] = input;
-    if !obb::obb_overlaps(&frame, a, b, c, d, e) {
+    if !obb::obb_overlaps(frame, a, b, c, d, e) {
         return 0;
     }
 
-    let fields = obb::obb_contact(&frame, a, b, store.contact_normal_w(object, index));
+    let fields = obb::obb_contact(frame, a, b, store.contact_normal_w(object, index));
     store.store_obb_contact(object, index, a, &fields);
     1
 }
@@ -39,9 +44,9 @@ pub trait CollectHost {
     fn collision_grid(&mut self, owner: u32) -> u32;
     /// The receiver of the body's transforms (its slot `TRANSFORM_SLOT`).
     fn transform_receiver(&mut self, owner: u32) -> u32;
-    /// A transform of the entry's own frame through `body`'s receiver, heap to heap: `target` (`COMPOSE` or
-    /// `PAIR_WALK`) of `from` to `to`.
-    fn transform_entry(&mut self, target: u32, body: u32, from: u32, matrix: u32, to: u32);
+    /// A transform of the entry's own frame through `body`'s receiver: `target` (`COMPOSE` or `PAIR_WALK`) of the
+    /// row `from` (the original's writes the entry's output words, which the collect alone reads).
+    fn transform_entry(&mut self, target: u32, body: u32, from: Vec4, matrix: u32) -> Vec4;
     /// The shape's position at `hit`, transformed (`COMPOSE`).
     fn transform_shape(&mut self, receiver: u32, hit: u32, matrix: u32) -> Vec4;
     /// The box's scaled axis `axis` (0 to 2), transformed (`PAIR_WALK`).
@@ -69,12 +74,11 @@ pub fn collect<S: CollisionStore>(
         return None;
     }
 
-    host.transform_entry(COMPOSE, body, entry.centre_in, matrix, entry.centre_out);
-    for axis in 0..3 {
-        host.transform_entry(PAIR_WALK, body, entry.axes_in[axis], matrix, entry.axes_out[axis]);
-    }
+    let centre = host.transform_entry(COMPOSE, body, store.vec4(entry.centre_in), matrix);
+    let axes = entry.axes_in.map(|at| host.transform_entry(PAIR_WALK, body, store.vec4(at), matrix));
+    let frame = ObbFrame { center: centre, extents: store.entry_extents(object), basis: axes.map(|a| [a.x, a.y, a.z]) };
 
-    let [x, y, z] = store.entry_centre(object);
+    let Vec4 { x, y, z, .. } = centre;
     let lo = Vec3 { x: x - 0.1, y: y - 0.1, z: z - 0.1 };
     let hi = Vec3 { x: x + 0.1, y: y + 0.1, z: z + 0.1 };
     for cell in host.query_cells(lo, hi) {
@@ -99,10 +103,10 @@ pub fn collect<S: CollisionStore>(
                         // The box test's input: the centre, the half extents (the w lane is not read), the unit axes.
                         let half = Vec4 { x: lengths[0], y: lengths[1], z: lengths[2], w: 0.0 };
                         let [x, y, z] = [0, 1, 2].map(|k| axes[k].scale(1.0 / lengths[k]));
-                        obb_test(store, object, [position, half, x, y, z], count) != 0
+                        obb_test(store, object, &frame, [position, half, x, y, z], count) != 0
                     } else {
                         let radius = store.shape_extent(hit, 0);
-                        sphere_box(store, object, position, radius, count) != 0
+                        sphere_box(store, object, &frame, position, radius, count) != 0
                     };
                     if contact {
                         let tag = store.collision_tag(collision);

@@ -10,7 +10,7 @@ use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WAL
 use super::{take_grid_flags, Body};
 use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::ContactRow;
-use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
+use crate::collision::obb::{ObbContact, SphereContact};
 use crate::collision::store::{CollisionStore, EntryFrame, SurfaceRecord};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -152,8 +152,8 @@ impl CollisionStore for Mem {
         self.set_u32(row + 4, 1);
     }
 
-    fn obb_frame(&self, object: u32) -> ObbFrame {
-        EntryBox::new(object).frame(self)
+    fn entry_extents(&self, object: u32) -> [f32; 3] {
+        EntryBox::new(object).extents(self)
     }
 
     fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
@@ -184,16 +184,7 @@ impl CollisionStore for Mem {
     }
 
     fn entry_frame(&self, object: u32) -> EntryFrame {
-        EntryFrame {
-            centre_in: object,
-            centre_out: object + 0x10,
-            axes_in: [object + 0x60, object + 0x70, object + 0x80],
-            axes_out: [object + 0x30, object + 0x40, object + 0x50],
-        }
-    }
-
-    fn entry_centre(&self, object: u32) -> [f32; 3] {
-        [0, 4, 8].map(|lane| self.f32(object + 0x10 + lane))
+        EntryFrame { centre_in: object, axes_in: [object + 0x60, object + 0x70, object + 0x80] }
     }
 
     fn contact_list(&self, object: u32) -> u32 {

@@ -3,7 +3,6 @@
 use crate::mem::Mem;
 use crate::store::Raw;
 
-use crate::collision::obb::ObbFrame;
 use crate::math::vec::Vec4;
 
 /// The collision entry's box (E36's collision object): an OBB frame, half-extents, and four 0x40-byte contact records.
@@ -17,30 +16,13 @@ impl EntryBox {
         Self { base }
     }
 
-    pub fn center(self, mem: &Mem) -> Vec4 {
-        Vec4::load(mem, self.base + 0x10)
-    }
-
-    pub fn extent(self, mem: &Mem, axis: usize) -> f32 {
-        mem.f32(self.base + 0x20 + axis as u32 * 4)
-    }
-
-    pub fn basis(self, mem: &Mem, axis: usize) -> [f32; 3] {
-        let at = self.base + 0x30 + axis as u32 * 0x10;
-        [mem.f32(at), mem.f32(at + 4), mem.f32(at + 8)]
+    /// The half extents (+0x20); the frame's centre (+0x10) and basis (+0x30) are the collect's transform outputs.
+    pub fn extents(self, mem: &Mem) -> [f32; 3] {
+        [0, 1, 2].map(|axis| mem.f32(self.base + 0x20 + axis * 4))
     }
 
     pub fn contact(self, index: u32) -> EntryContact {
         EntryContact::new(self.base + index * 0x40)
-    }
-
-    /// The OBB frame: the centre, the half extents, and the basis rows.
-    pub fn frame(self, mem: &Mem) -> ObbFrame {
-        ObbFrame {
-            center: self.center(mem),
-            extents: [self.extent(mem, 0), self.extent(mem, 1), self.extent(mem, 2)],
-            basis: [self.basis(mem, 0), self.basis(mem, 1), self.basis(mem, 2)],
-        }
     }
 }
 
