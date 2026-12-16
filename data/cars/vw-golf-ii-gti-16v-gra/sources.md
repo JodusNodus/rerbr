@@ -1,6 +1,6 @@
 # VW Golf II GTI 16V Group A: sources and grades
 
-Built only from public sources held in the reference library (`~/rerbr-dev/references/vehicle/sources/`, not in git); source folders are named by slug. No other game's, NGP's or simulator's values were used. Grades: **M** official document or measurement; **D** derived by a stated rule or taken from a secondary digest of official data (evidence column says which); **G** guess with the reasoning. Evidence class: official (homologation form, FIA regulation), secondary (a digest or data site of a road car), weak (a forum post, a dealer page, another car's measurement), none.
+Built only from public sources held in the reference library (`~/rerbr-dev/references/sources/`, not in git); source folders are named by slug. No other game's, NGP's or simulator's values were used. Grades: **M** official document or measurement; **D** derived by a stated rule or taken from a secondary digest of official data (evidence column says which); **G** guess with the reasoning. Evidence class: official (homologation form, FIA regulation), secondary (a digest or data site of a road car), weak (a forum post, a dealer page, another car's measurement), none.
 
 Counts of table rows (a row can cover several values): M 11, D 27, G 35 (the suspension geometry section below adds its own rows, all G or D).
 
@@ -120,7 +120,7 @@ Empty car: 960 kg, CG (1.5345, 0, 0.521) m, inertia [335.3, 1423.0, 1519.5] kg m
 - Gravel variant CG z 0.5904 m (0.531 + the 0.0595 m the gravel ride adds, as before).
 - Re-derived from the mass (same rule, nothing tuned): damper rates, spring free lengths (rows above). Not mass-derived and unchanged: spring rates (a forum guideline), anti-roll bar (a stiffness guess in N m/rad), stop gaps and stop lengths (set by gaps, not loads), unsprung masses, brakes (a pressure and mu sizing), init hub heights (stop-gap rule, not the load).
 
-## Sources used (library folders under `~/rerbr-dev/references/vehicle/sources/`)
+## Sources used (library folders under `~/rerbr-dev/references/sources/`)
 
 - `heydinger-1999-nhtsa-inertial-parameters`, `allen-2003-passenger-vehicle-inertia-estimation` (measured NHTSA cars and the regression fitted on them): the inertia and CG-height rows; no Golf is among the measured cars.
 - `fia-1986-homologation-a5295-golf-gti-16v` (official; base form and 19 extensions in one 67-page scan, OCR partly garbled): wheelbase, displacement, gear sets, final drive 66:18, steering ratio 20.8:1, rim 355.6 mm, base brakes, brake options, strut and rear beam kinds. The form lists no weight, power or track.
