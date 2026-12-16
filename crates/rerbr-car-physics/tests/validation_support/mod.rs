@@ -36,7 +36,7 @@ pub fn golf() -> Car {
 pub fn golf_damped(scale: f64) -> (SpecCar, Car) {
     let mut spec = golf_resolved();
     for c in &mut spec.corners {
-        for d in [&mut c.bump_damping, &mut c.rebound_damping, &mut c.fast_bump_damping] {
+        for d in [&mut c.bump_damping, &mut c.rebound_damping, &mut c.fast_bump_damping, &mut c.fast_rebound_damping] {
             *d = d.map(|v| v * scale);
         }
     }

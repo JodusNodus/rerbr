@@ -16,6 +16,16 @@ fn plain(v: Option<f64>, default: f32) -> f32 {
     v.map(|x| x as f32).unwrap_or(default)
 }
 
+/// A damper's fast slope: the core's where it states one above zero, else the slow rate (NGP and AC both fall back so).
+fn fast_rate(fast: Option<f64>, slow: f32) -> f32 {
+    fast.map(|x| x as f32).filter(|x| *x > 0.0).unwrap_or(slow)
+}
+
+/// A damper's knee speed: the core's where above zero (NGP's zero break speed is no fast stage), else none.
+fn knee(threshold: Option<f64>) -> f32 {
+    threshold.map(|x| x as f32).filter(|x| *x > 0.0).unwrap_or(f32::INFINITY)
+}
+
 /// `loose`: the variant is built for a loose surface (gravel, snow), which picks the surface's fallbacks at the
 /// wheel where the core states no spring or anti-roll bar ([`defaults::SPRING_RATE`]).
 pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<Car, String> {
@@ -178,15 +188,19 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         let at_wheel = |v: Option<f64>, wheel: f32| v.map(|x| x as f32).unwrap_or(wheel * mr * mr);
         let spring_rate =
             at_wheel(corner.spring_rate, if loose { defaults::SPRING_RATE } else { defaults::SPRING_RATE_TARMAC });
+        let bump_damping = at_wheel(corner.bump_damping, defaults::BUMP_DAMPING);
+        let rebound_damping = at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING);
         corners.push(Corner {
             kin,
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
             front,
             spring_rate,
-            bump_damping: at_wheel(corner.bump_damping, defaults::BUMP_DAMPING),
-            rebound_damping: at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING),
-            fast_bump_damping: plain(corner.fast_bump_damping, 0.0),
-            fast_bump_threshold: plain(corner.fast_bump_threshold, f32::INFINITY),
+            bump_damping,
+            rebound_damping,
+            fast_bump_damping: fast_rate(corner.fast_bump_damping, bump_damping),
+            fast_bump_threshold: knee(corner.fast_bump_threshold),
+            fast_rebound_damping: fast_rate(corner.fast_rebound_damping, rebound_damping),
+            fast_rebound_threshold: knee(corner.fast_rebound_threshold),
             spring_zero_rel_rest,
             helper_span,
             helper_rate,
