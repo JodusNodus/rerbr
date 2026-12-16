@@ -116,18 +116,18 @@ fn words() -> &'static [u32] {
 /// through the image.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Singletons {
-    signal_manager: u32,
-    telemetry: u32,
-    cell_grid: u32,
-    physics: u32,
-    physics_state: u32,
-    keeper: u32,
-    step_scratch: u32,
-    physics_def: u32,
-    car: u32,
-    flow: u32,
-    damage_select: u32,
-    manager_wall: u32,
+    pub(crate) signal_manager: u32,
+    pub(crate) telemetry: u32,
+    pub(crate) cell_grid: u32,
+    pub(crate) physics: u32,
+    pub(crate) physics_state: u32,
+    pub(crate) keeper: u32,
+    pub(crate) step_scratch: u32,
+    pub(crate) physics_def: u32,
+    pub(crate) car: u32,
+    pub(crate) flow: u32,
+    pub(crate) damage_select: u32,
+    pub(crate) manager_wall: u32,
 }
 
 use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT};
