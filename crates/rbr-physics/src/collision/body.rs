@@ -53,6 +53,23 @@ pub fn grid_edge_bounds<S: CollisionStore>(
     Some(vectors[1..].iter().fold([vectors[0]; 2], |[lower, upper], &v| [lower.min_lanes(v), upper.max_lanes(v)]))
 }
 
+/// `CBody::ClearGrid` (0x4e11a0) on values: the body's grid's edge bounds carried by `source` (`SyncGrid`'s, staged at
+/// the scratch `scratch` gives for the grid's edge count), `None` without a grid or edges.
+pub fn clear_grid<S: CollisionStore>(
+    host: &mut impl GridSyncHost<S>,
+    store: &mut S,
+    body: u32,
+    source: u32,
+    scratch: impl FnOnce(u32) -> u32,
+) -> Option<[Vec4; 2]> {
+    let grid = store.body_grid(body);
+    if grid == 0 {
+        return None;
+    }
+    let scratch = scratch(u32::from(store.grid_edge_count(grid)));
+    grid_edge_bounds(host, store, grid, source, scratch)
+}
+
 /// Whether the body has a grid.
 pub fn body_has_grid<S: CollisionStore>(store: &S, body: u32) -> bool {
     body_host::has_grid(store.body_grid(body))
