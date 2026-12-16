@@ -1468,4 +1468,8 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
   unchanged. The losses are marginal metrics NGP's speed-free rolling torque sets: top's t90_98 (Alpine ratio 1.02, C2 1.06 of
   tolerance, +0.01-0.03 s), coast crr +0.0002 (median ours 0.00910 -> 0.00929 against NGP 0.00818). vtop ratio to NGP 0.9985 -> 0.9984.
 - Autopilot (Fiesta Rally2, physical): RSF 504 finishes in 43535 steps (42897 before; body touches 899 against 420 of the steps),
-  RSF 101 in 73315 steps, off the line at most 0.5 m. Gate `--quick` PASS 84084/84084.
+  RSF 101 in 73315 steps, off the line at most 0.5 m. The touch count is the hairpin's, not the drag's: every run touches only there (steps
+  20900-22300, x -1509..-1497, y 2560..2564, 6 m/s at the first touch, then standing 4-5 m off the line against props at under 1 m/s, where
+  both forces are below 0.1 N/kg) and the count is how long it sits stuck. With main merged and neither change it is 800; side drag alone 404,
+  rolling speed term alone 442, both 1510 (a run off the road); scaled (side, f2): 0.01/0 519, 0.5/0 402, 2/0 439, 0/0.01 919, 0/0.5 428, 0/2 1539,
+  0.5/0.5 1669, 0.01/0.01 858. No monotone trend in either: a chaotic hairpin outcome (the same unexplained wide line as the 411 above), not a fault of the forces. Gate `--quick` PASS 84084/84084.
