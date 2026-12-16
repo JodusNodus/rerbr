@@ -665,6 +665,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The standalone never maps executable instructions.
     let (exe_data, exe_size) = rbr_formats::exe_data::SECTIONS[1];
     let grids = rbr_physics::collision::layout::col_grid_at(10);
+    // The original's temporaries (below the exe's sections).
+    store.add(SCRATCH, SCRATCH_SIZE);
     store.add(exe_data, bank - exe_data);
     store.add(bank, grids - bank);
     store.add(grids, exe_data + exe_size - grids);
