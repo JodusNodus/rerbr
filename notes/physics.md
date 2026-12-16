@@ -499,7 +499,8 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   words only as named fields of the decoded definitions (`Defs`, found by address; checked against the image,
   `defs::checked`; no raw definition bytes are held). They are
   watched, not poisoned: a write panics (`Mem::watch_writes`).
-- The definition walk's records (C4, `store::records`): the physics files' walk (prime, `physics.lsp`, common,
+- The definition walk's records (C4, `store::records`; `boot::walk`, its car files from the car's spec since C5,
+  `notes/car-model.md`): the physics files' walk (prime, `physics.lsp`, common,
   surface), the setup's and the options' run with no `Mem`: the walk (`ntweak`), the definitions' and setups'
   constructors and their hosts are generic over `Words` (`Heap<W>`, `ApplyHost<W>`, `MountedHost<W>`,
   `PhysicsDefHost<W>`, `PassengerHost<W>`; `Mem` keeps them for the instance constructors and tests) and write a

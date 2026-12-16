@@ -124,7 +124,7 @@ pub struct Race {
     pub ngp_physics: std::path::PathBuf,
     /// An NGP car pack read in place of the slot's physics folder: what RSF copies to `Physics/<dir>/` before the
     /// game loads the slot, which is `car` (`car_pack::SLOT`). Its model comes through `Data::with_car`.
-    pub car_pack: Option<CarPack>,
+    pub car_source: Option<CarSource>,
     /// The player's setup file's root group (`%sSetups/<name>.lsp`, `rbr_gameplay::setup`), walked on the setup after
     /// the default file as the game's loader layers it; none for the default setup.
     pub setup: Option<Vec<Node>>,
@@ -141,20 +141,20 @@ pub struct Race {
     pub keep_tyre_image: bool,
 }
 
-/// An NGP car pack with the tyres it runs on. A car that comes from a spec (`--car-spec --car-model`) has no
-/// pack: `pack` is `None`, `name` is the spec's car name and the init trees are its whole input; nothing may
-/// read a pack file of such a car (the boot asks only for the init trees, see `pack_file`).
+/// An added car: its spec, the walk's input for the car's files (`notes/car-model.md`, C5), with the tyres it runs on
+/// and the pack it came from. A car that comes from a spec (`--car-spec --car-model`) has no pack: `pack` is `None`
+/// and `name` is the spec's car name. The walk reads no pack file: the pack stays for what lies outside the physics
+/// files (the physical car's import, the car's name). A retail slot car has no source: the boot imports its
+/// physics folder as a spec (`car_spec::retail`).
 #[derive(Clone, Debug)]
-pub struct CarPack {
+pub struct CarSource {
     pub pack: Option<car_pack::Pack>,
     /// The car's folder name (a pack's, without `.zip`; a spec car's, its `Car::name`).
     pub name: String,
     /// The folder of its `Physics/<brand>/tyres.lsp` (`car_pack::Resolved::tyre_brand`).
     pub tyre_brand: &'static str,
-    /// The parsed init files for the race's surface built from the car's spec (`car_spec::from_pack`/`from_spec`,
-    /// `notes/car-model.md` step 3), keyed by their name inside the pack, lowercased: the boot's loader takes
-    /// these trees instead of reading and parsing the pack's files. `None` reads the pack itself.
-    pub init_nodes: Option<std::collections::BTreeMap<String, Vec<rbr_formats::lsp::Node>>>,
+    /// The car's spec, with its `ngp` namespace.
+    pub car: rbr_car_spec::car::Car,
 }
 
 impl Race {
@@ -175,7 +175,7 @@ impl Race {
             frequency: 10_000_000,
             setup: None,
             ngp_physics,
-            car_pack: None,
+            car_source: None,
             damage: None,
             false_starts: 0,
             ffb_sensitivity: [100; 3],
@@ -218,7 +218,7 @@ impl Race {
     /// The lesson's setup `LoadSchool` (0x48df80) parses over the car's default, in the lesson's own car (retail
     /// car 5). Ours: another car keeps its own default, which the school's setups are not made for.
     pub fn school_setup(&self) -> Option<&'static str> {
-        let lesson_car = self.car == rbr_school::lesson::CAR && self.car_pack.is_none();
+        let lesson_car = self.car == rbr_school::lesson::CAR && self.car_source.is_none();
         self.lesson.filter(|_| lesson_car).map(Lesson::setup_file)
     }
 
@@ -315,7 +315,7 @@ fn start_pose(start: &lbs::StartLocation) -> ([f32; 3], [f32; 4]) {
 
 /// The car's files: its physics folder (the exe's table), the map's surface, the tyre brand (`LoadTyreBrand`, 0x48df00:
 /// Pirelli for cars 5 and 7, a car pack's own) and the model (`Cars/Cars.ini`).
-struct CarFiles {
+pub(crate) struct CarFiles {
     /// The car's physics folder (`Physics/t_coroll/`).
     dir: String,
     physics: [(&'static str, String); 4],
@@ -330,20 +330,20 @@ struct CarFiles {
 
 /// The folder of the tyres the car runs on (`Physics/<brand>/tyres.lsp`): a car pack's own, else the game's by slot.
 fn tyre_brand(race: &Race) -> &'static str {
-    match &race.car_pack {
+    match &race.car_source {
         Some(car) => car.tyre_brand,
         None if matches!(race.car, 5 | 7) => "pirelli",
         None => "michelin",
     }
 }
 
-fn car_files(data: &Data, mem: &Mem, race: &Race) -> Result<CarFiles, String> {
+pub(crate) fn car_files(data: &Data, race: &Race) -> Result<CarFiles, String> {
     if race.car > 7 {
         return Err(format!("car {}: not a retail car", race.car));
     }
-    let name = mem.u32(CAR_PHYSICS_DIRS + 4 * race.car);
-    let dir: Vec<u8> = (name..).map(|a| mem.u8(a)).take_while(|&b| b != 0).collect();
-    let dir = String::from_utf8(dir).map_err(|_| "the exe's car folder is not text")?;
+    let dir = rbr_formats::exe_data::u32(CAR_PHYSICS_DIRS + 4 * race.car)
+        .and_then(rbr_formats::exe_data::c_str)
+        .ok_or("the exe's car folder is not text")?;
     let surface = race.surface;
     let brand = tyre_brand(race);
     let ini = String::from_utf8_lossy(&read(data, "Cars/Cars.ini")?).into_owned();
@@ -473,46 +473,64 @@ fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
     data.read(path).ok_or(format!("{path}: not found"))
 }
 
-fn lsp_root(data: &Data, race: &Race, files: &CarFiles, archive: &str, name: &str) -> Result<Vec<Node>, String> {
-    if let Some(tree) = spec_nodes(race, &files.dir, name) {
-        return Ok(load::root(&tree).ok_or(format!("{name}: no root group"))?.to_vec());
-    }
-    let text = match pack_file(race, &files.dir, name) {
-        Some(bytes) => String::from_utf8_lossy(&bytes?).into_owned(),
-        // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
-        None if name == "Misc/prime.lsp" => {
-            return Ok(load::root(&rbr_formats::prime_lsp::nodes()).ok_or(format!("{name}: no root group"))?.to_vec());
-        }
+/// A car file's root items by its name in the car's folder (`common.lsp`, `setups/d_gravel.lsp`).
+pub(crate) type CarFile<'a> = &'a dyn Fn(&str) -> Result<Vec<Node>, String>;
+
+/// The car's files for the race's surface from its spec (`rbr_ngp_car::init_nodes`): the race's car source's, else
+/// the retail slot's physics folder imported as a spec (`car_spec::retail`). Keyed by their name in the folder,
+/// lowercased.
+fn car_items(
+    data: &Data,
+    race: &Race,
+    files: &CarFiles,
+) -> Result<std::collections::BTreeMap<String, Vec<Node>>, String> {
+    let retail;
+    let car = match &race.car_source {
+        Some(source) => &source.car,
         None => {
-            let path = race.archive(data, archive)?;
-            let mut zip = rbz::open(&path).map_err(|e| format!("{archive}: {e}"))?;
-            let mut text = String::new();
-            rbz::by_name_in(&path, &mut zip, name)
-                .map_err(|e| format!("{archive}/{name}: {e}"))?
-                .read_to_string(&mut text)
-                .map_err(|e| format!("{archive}/{name}: {e}"))?;
-            text
+            retail = crate::car_spec::retail(&race.archive(data, "Root/physics.rbz")?, &files.dir)?;
+            &retail
         }
     };
-    let file = lsp::parse(&text).map_err(|e| format!("{name}: {e:?}"))?;
-    Ok(load::root(&file).ok_or(format!("{name}: no root group"))?.to_vec())
+    rbr_ngp_car::init_nodes(car, race.surface).map_err(|e| format!("{}: {e}", car.name))
 }
 
-/// The physics file `name` (`Physics/s_i2003/common.lsp`) when it lies in the car's folder `dir` and the race reads
-/// that folder from a car pack.
-fn pack_file(race: &Race, dir: &str, name: &str) -> Option<Result<Vec<u8>, String>> {
-    let rest = name.strip_prefix(dir)?;
-    let car = race.car_pack.as_ref()?;
-    match &car.pack {
-        Some(pack) => Some(pack.read(rest)),
-        None => Some(Err(format!("{name}: the car comes from a spec and carries no pack file {rest}"))),
+/// The car's files from `items` ([`car_items`]).
+fn from_items(
+    items: &std::collections::BTreeMap<String, Vec<Node>>,
+) -> impl Fn(&str) -> Result<Vec<Node>, String> + '_ {
+    |rest: &str| {
+        let tree = items.get(&rest.to_ascii_lowercase()).ok_or(format!("the car's spec builds no {rest}"))?;
+        Ok(load::root(tree).ok_or(format!("{rest}: no root group"))?.to_vec())
     }
 }
 
-/// The spec-built parsed tree for `name` (a file under `dir`) when the race's car carries one.
-fn spec_nodes(race: &Race, dir: &str, name: &str) -> Option<Vec<rbr_formats::lsp::Node>> {
-    let rest = name.strip_prefix(dir)?;
-    race.car_pack.as_ref()?.init_nodes.as_ref()?.get(&rest.to_ascii_lowercase()).cloned()
+/// The root items of the physics file `name`: a car file (under the car's folder) from `car`, `prime.lsp` from its
+/// embedded table, the rest from `archive`.
+fn lsp_root(
+    data: &Data,
+    race: &Race,
+    files: &CarFiles,
+    car: CarFile,
+    archive: &str,
+    name: &str,
+) -> Result<Vec<Node>, String> {
+    if let Some(rest) = name.strip_prefix(&files.dir) {
+        return car(rest);
+    }
+    // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
+    if name == "Misc/prime.lsp" {
+        return Ok(load::root(&rbr_formats::prime_lsp::nodes()).ok_or(format!("{name}: no root group"))?.to_vec());
+    }
+    let path = race.archive(data, archive)?;
+    let mut zip = rbz::open(&path).map_err(|e| format!("{archive}: {e}"))?;
+    let mut text = String::new();
+    rbz::by_name_in(&path, &mut zip, name)
+        .map_err(|e| format!("{archive}/{name}: {e}"))?
+        .read_to_string(&mut text)
+        .map_err(|e| format!("{archive}/{name}: {e}"))?;
+    let file = lsp::parse(&text).map_err(|e| format!("{name}: {e:?}"))?;
+    Ok(load::root(&file).ok_or(format!("{name}: no root group"))?.to_vec())
 }
 
 /// The car placement `part` at `at` (its handle, the registry index `index`, the damage handler `hook`), as the car
@@ -570,6 +588,57 @@ fn regions(pages: &Pages, built: &[std::ops::Range<u32>]) -> Vec<(u32, u32)> {
         }
     }
     out.into_iter().map(|r| (r.start, r.end - r.start)).collect()
+}
+
+/// What the files' walk makes: its records, the registry, the physics definition, the complete setup and the
+/// options.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Walked {
+    pub records: rbr_physics::store::records::Records,
+    pub registry: Registry,
+    pub def: u32,
+    pub complete: u32,
+    pub options: u32,
+}
+
+/// The physics files' walk (prime, `physics.lsp`, the car's common and surface files), then the setup's (the car's
+/// default, the school's, the player's) and the options' (the tyre brand's `tyres.lsp`, the car's options), as the
+/// game's loader runs them, into the walk's own records at the boot heap's next addresses (`next`). The car's files
+/// come from `car` (the boot's: its spec's, [`car_items`]).
+pub(crate) fn walk(
+    data: &Data,
+    race: &Race,
+    car_files: &CarFiles,
+    car: CarFile,
+    next: &Rc<Cell<u32>>,
+) -> Result<Walked, String> {
+    let mut records = rbr_physics::store::records::Records::default();
+    let mut files = Files(next.clone());
+    let mut registry = Registry::default();
+    let def = load::new_physics_def(&mut records, &mut files);
+    for (archive, file) in &car_files.physics {
+        let root = lsp_root(data, race, car_files, car, archive, file)?;
+        load::physics_file(&mut records, &mut files, &mut registry, def, &root)
+            .map_err(|e| format!("{file}: {e:?}"))?;
+    }
+    let complete = files.alloc(&mut records, load_layout::COMPLETE_SETUP_SIZE);
+    let options = files.alloc(&mut records, load_layout::SETUP_OPTIONS_SIZE);
+    load::construct_complete_setup(&mut records, complete);
+    load::construct_setup_options(&mut records, options);
+    let root = lsp_root(data, race, car_files, car, "Root/physics.rbz", &car_files.setup)?;
+    load::setup_file(&mut records, &mut files, complete, &root).map_err(|e| format!("{}: {e:?}", car_files.setup))?;
+    if let Some(file) = car_files.school_setup {
+        let root = lsp_root(data, race, car_files, car, "Root/physics.rbz", file)?;
+        load::setup_file(&mut records, &mut files, complete, &root).map_err(|e| format!("{file}: {e:?}"))?;
+    }
+    if let Some(root) = &race.setup {
+        load::setup_file(&mut records, &mut files, complete, root).map_err(|e| format!("the player's setup: {e:?}"))?;
+    }
+    for file in &car_files.options {
+        let root = lsp_root(data, race, car_files, car, "Root/physics.rbz", file)?;
+        load::options_file(&mut records, &mut files, options, &root).map_err(|e| format!("{file}: {e:?}"))?;
+    }
+    Ok(Walked { records, registry, def, complete, options })
 }
 
 /// The image for `race` on `stage_name`, the application in state `app_state`.
@@ -637,34 +706,11 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The physics definition and the registry's definitions, from the physics files, then the car's setups (the
     // owners, their files): the walk's records (`store::records`), taken into the boot store after it.
-    let car_files = car_files(data, &mem, race)?;
-    let mut records = rbr_physics::store::records::Records::default();
-    let mut files = Files(heap.clone());
-    let mut registry = Registry::default();
-    let def = load::new_physics_def(&mut records, &mut files);
-    for (archive, file) in &car_files.physics {
-        let root = lsp_root(data, race, &car_files, archive, file)?;
-        load::physics_file(&mut records, &mut files, &mut registry, def, &root)
-            .map_err(|e| format!("{file}: {e:?}"))?;
-    }
+    let car_files = car_files(data, race)?;
+    let items = car_items(data, race, &car_files)?;
+    let car_file = from_items(&items);
+    let Walked { records, registry, def, complete, options } = walk(data, race, &car_files, &car_file, &heap.next)?;
     built.push(("registry entries", registry.entries().len() as u64));
-    let complete = files.alloc(&mut records, load_layout::COMPLETE_SETUP_SIZE);
-    let options = files.alloc(&mut records, load_layout::SETUP_OPTIONS_SIZE);
-    load::construct_complete_setup(&mut records, complete);
-    load::construct_setup_options(&mut records, options);
-    let root = lsp_root(data, race, &car_files, "Root/physics.rbz", &car_files.setup)?;
-    load::setup_file(&mut records, &mut files, complete, &root).map_err(|e| format!("{}: {e:?}", car_files.setup))?;
-    if let Some(file) = car_files.school_setup {
-        let root = lsp_root(data, race, &car_files, "Root/physics.rbz", file)?;
-        load::setup_file(&mut records, &mut files, complete, &root).map_err(|e| format!("{file}: {e:?}"))?;
-    }
-    if let Some(root) = &race.setup {
-        load::setup_file(&mut records, &mut files, complete, root).map_err(|e| format!("the player's setup: {e:?}"))?;
-    }
-    for file in &car_files.options {
-        let root = lsp_root(data, race, &car_files, "Root/physics.rbz", file)?;
-        load::options_file(&mut records, &mut files, options, &root).map_err(|e| format!("{file}: {e:?}"))?;
-    }
     store.absorb(records);
     mem.set_u32(COMPLETE_SETUP, complete);
     mem.set_u32(SETUP_OPTIONS, options);
@@ -1117,10 +1163,121 @@ mod tests {
         }
     }
 
-    fn race(car: u32, car_pack: Option<CarPack>) -> Race {
+    fn race(car: u32, car_source: Option<CarSource>) -> Race {
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
-        Race { car_pack, ..Race::quick_race(54, car, 4, weather, "ngp".into()) }
+        Race { car_source, ..Race::quick_race(54, car, 4, weather, "ngp".into()) }
+    }
+
+    /// Where two walks' records first differ: the record and the offset, or the registry.
+    fn first_difference(a: &Walked, b: &Walked) -> Option<String> {
+        if (a.def, a.complete, a.options) != (b.def, b.complete, b.options) {
+            return Some(format!(
+                "owners {:#x?} against {:#x?}",
+                (a.def, a.complete, a.options),
+                (b.def, b.complete, b.options)
+            ));
+        }
+        if a.registry != b.registry {
+            return Some("the registry".into());
+        }
+        let (ra, rb): (Vec<_>, Vec<_>) = (a.records.ranges().collect(), b.records.ranges().collect());
+        if ra != rb {
+            return Some(format!("{} records against {}", ra.len(), rb.len()));
+        }
+        ra.iter().find_map(|r| {
+            let (x, y) = (a.records.block(r.start), b.records.block(r.start));
+            let k = x.iter().zip(y).position(|(p, q)| p != q)?;
+            Some(format!("record {:#x}+{:#x}: {:#x} against {:#x}", r.start, k, x[k], y[k]))
+        })
+    }
+
+    /// C5's proof: the walk from a car's spec (`car_spec::retail`, or a pack's import) makes the records the walk from
+    /// its files makes, byte for byte, with the same registry: every retail slot and every pack in `RBR_RSF`'s
+    /// `rsfdata/cars`, on the three surfaces.
+    #[test]
+    fn the_walk_from_the_spec_is_the_walk_from_the_files() {
+        let (Some(data), Some(archive)) = (Data::from_env(), std::env::var_os("RBR_NGP_PHYSICS")) else {
+            eprintln!("skipping: RBR_DATA or RBR_NGP_PHYSICS not set");
+            return;
+        };
+        let archive = std::path::PathBuf::from(archive);
+        let packs: Vec<car_pack::Pack> = std::env::var_os("RBR_RSF")
+            .map(|rsf| std::path::PathBuf::from(rsf).join("rsfdata/cars"))
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+            .map(|list| {
+                let mut paths: Vec<_> = list.filter_map(|e| Some(e.ok()?.path())).collect();
+                paths.sort();
+                paths.iter().filter_map(|p| car_pack::Pack::open(p).ok()).collect()
+            })
+            .unwrap_or_default();
+        let walked = |race: &Race, car: CarFile| {
+            let files = car_files(&data, race)?;
+            walk(&data, race, &files, car, &Rc::new(Cell::new(HEAP_BASE)))
+        };
+        // The boot's walk: the car's files from its spec.
+        let from_spec = |race: &Race| {
+            let items = car_items(&data, race, &car_files(&data, race)?)?;
+            let walk = walked(race, &from_items(&items));
+            walk
+        };
+        // The walk from the car's files themselves: a pack's, else the retail folder's in the archive.
+        let from_files = |race: &Race| {
+            let dir = car_files(&data, race)?.dir;
+            let read = |rest: &str| -> Result<Vec<Node>, String> {
+                let bytes = match race.car_source.as_ref().and_then(|c| c.pack.as_ref()) {
+                    Some(pack) => pack.read(rest)?,
+                    None => {
+                        let mut zip = rbz::open(&archive).map_err(|e| e.to_string())?;
+                        let mut bytes = Vec::new();
+                        rbz::by_name(&mut zip, &format!("{dir}{rest}"))
+                            .map_err(|e| format!("{dir}{rest}: {e}"))?
+                            .read_to_end(&mut bytes)
+                            .map_err(|e| e.to_string())?;
+                        bytes
+                    }
+                };
+                let file = lsp::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{rest}: {e:?}"))?;
+                Ok(load::root(&file).ok_or(format!("{rest}: no root group"))?.to_vec())
+            };
+            walked(race, &read)
+        };
+        // The compare tells two cars apart.
+        let slot = |car| {
+            let weather =
+                Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
+            from_spec(&Race::quick_race(54, car, 4, weather, archive.clone())).unwrap()
+        };
+        assert!(first_difference(&slot(0), &slot(1)).is_some(), "slots 0 and 1 walk alike");
+        let (mut failed, mut proven, mut skipped) = (Vec::new(), 0, Vec::new());
+        for (map, surface) in [(0x29, "tarmac"), (54, "gravel"), (10, "snow")] {
+            let weather =
+                Weather { map, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
+            let base = Race::quick_race(map, 0, default_tyre(surface), weather, archive.clone());
+            let mut check = |what: String, race: Race| match (from_files(&race), from_spec(&race)) {
+                (Ok(a), Ok(b)) => match first_difference(&a, &b) {
+                    None => proven += 1,
+                    Some(d) => failed.push(format!("{what} {surface}: {d}")),
+                },
+                (Err(e), _) => skipped.push(format!("{what} {surface}: the files' walk: {e}")),
+                (_, Err(e)) => failed.push(format!("{what} {surface}: the spec's walk: {e}")),
+            };
+            for car in 0..8 {
+                check(format!("slot {car}"), Race { car, ..base.clone() });
+            }
+            for pack in &packs {
+                let name = crate::race::pack_name(pack);
+                let car = crate::race::pack_source(pack.clone(), "pirelli")
+                    .unwrap_or_else(|e| panic!("{name}: the import: {e}"));
+                check(name, Race { car: car_pack::SLOT, car_source: Some(car), ..base.clone() });
+            }
+        }
+        eprintln!("{proven} walks equal; {} skipped (the files themselves do not walk):", skipped.len());
+        for s in &skipped {
+            eprintln!("  {s}");
+        }
+        assert!(failed.is_empty(), "{} differ:\n{}", failed.len(), failed.join("\n"));
+        assert!(proven >= 24, "only {proven} walks compared");
     }
 
     #[test]
@@ -1130,11 +1287,11 @@ mod tests {
             ["michelin", "michelin", "pirelli", "michelin", "pirelli"]
         );
         let pack = |tyre_brand| {
-            Some(CarPack {
+            Some(CarSource {
                 pack: Some(car_pack::Pack::Dir("p".into())),
                 name: "p".into(),
                 tyre_brand,
-                init_nodes: None,
+                car: Default::default(),
             })
         };
         assert_eq!(tyre_brand(&race(car_pack::SLOT, pack("michelin"))), "michelin");

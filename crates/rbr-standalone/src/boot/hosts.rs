@@ -71,13 +71,18 @@ impl BootHeap {
         at
     }
 
-    pub fn next_block(&self, size: u32) -> (u32, u32) {
-        let at = self.next.get();
-        let span = size.max(1).next_multiple_of(0x10);
-        assert!(at + span <= HEAP_END, "the boot heap is full");
-        self.next.set(at + span);
-        (at, span)
+    fn next_block(&self, size: u32) -> (u32, u32) {
+        next_block(&self.next, size)
     }
+}
+
+/// The boot heap's next block of `size` bytes from the cursor `next`: its address and its span (16-byte aligned).
+fn next_block(next: &Cell<u32>, size: u32) -> (u32, u32) {
+    let at = next.get();
+    let span = size.max(1).next_multiple_of(0x10);
+    assert!(at + span <= HEAP_END, "the boot heap is full");
+    next.set(at + span);
+    (at, span)
 }
 
 impl Heap for BootHeap {
@@ -147,8 +152,8 @@ impl rbr_physics::load::CarMeshHeap for CarMeshes {
 }
 
 /// The files' walk: names, definitions, setups and options as the walk's records (`store::records`), at the boot
-/// heap's next addresses.
-pub struct Files(pub BootHeap);
+/// heap's next addresses (the cursor it shares with [`BootHeap`]).
+pub struct Files(pub Rc<Cell<u32>>);
 
 impl ApplyHost<Records> for Files {
     fn alloc_name(&mut self, records: &mut Records, len: u32) -> u32 {
@@ -170,7 +175,7 @@ impl ApplyHost<Records> for Files {
 
 impl Heap<Records> for Files {
     fn alloc(&mut self, records: &mut Records, size: u32) -> u32 {
-        let (at, span) = self.0.next_block(size);
+        let (at, span) = next_block(&self.0, size);
         records.add(at, span);
         at
     }
