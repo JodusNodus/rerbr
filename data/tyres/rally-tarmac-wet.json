@@ -43,6 +43,7 @@
    20,
    60
   ],
+  "reference_c": 30,
   "cold_slope": 0.005,
   "hot_slope": 0.003,
   "floor": 0.6,

@@ -145,15 +145,17 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 The physical car's tyre has a temperature: `rerbr-tyre-model/src/tread.rs` per wheel a skin (0.5 mm), the tread under it and
 the carcass, on `thermal`'s conduction, convection and heat-share functions, with its own capacities (rubber density and
 specific heat, the size's tread band and sidewalls), the road coupling of West & Limebeer and no NGP number. The grip is
-the catalogue type's curve of the mean of the skin and the tread: 1 inside the compound's working window (Pirelli's
-tables: tarmac dry RA7 50-90 °C, wet RW 20-60, gravel hard AT6 50-100, soft AT8 20-60 °C; snow none), −0.5 %/K below it
-and −0.3 %/K above, floor 0.6. Values, sources, grades and the NGP cross-check per value: `data/tyres/SOURCES.md` "Tyre
+the catalogue type's curve of the mean of the skin and the tread, normalised to 1 at the temperature the type's levels
+stand for (`reference_c`: tarmac dry 75 °C, wet 30, gravel hard 75, soft 60; evidence and grades per type in `SOURCES.md`): the compound's
+grip is 1 inside its working window (Pirelli's tables, `pirelli-ra-asphalt-pdf` and `pirelli-rally-2016-ivalto`: tarmac
+dry RA7 50-90 °C, wet 20-60, gravel hard K4/AT6 50-100, soft K6/AT8 20-60; snow none), −0.5 %/K below it and −0.3 %/K
+above, floor 0.6. Values, sources, grades and the NGP cross-check per value: `data/tyres/SOURCES.md` "Tyre
 temperature". `Brush::with_thermal` (the catalogue's `Built.thermal`), `Tyre::tread_report`, `Car::tread_reports`; the
 physical autopilot prints the range.
 
 Not in it: wear and pressure; the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
 brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
-times); the brake discs' heat into the wheel (the discs ran 120-580 °C on RSF 504); hysteresis heating from the flexing
+times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the brake discs' heat into the wheel (the discs ran 120-580 °C on RSF 504); hysteresis heating from the flexing
 carcass in cornering (West & Limebeer's Q2 has a fitted factor, none published for a rally tyre); NGP's air temperature
 and weather (20 °C, as the brakes). Starting temperature: air + 10 K, a guess.
 

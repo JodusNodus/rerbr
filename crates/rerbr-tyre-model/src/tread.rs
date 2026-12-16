@@ -55,8 +55,11 @@ const SKIN_WEIGHT: f64 = 0.5;
 /// A type's thermal data (`data/tyres/*.json`): the compound's working window and how grip falls outside it.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Data {
-    /// The compound's working tread temperature, °C: grip is the type's whole inside it (the maker's table).
+    /// The compound's working tread temperature, °C: the grip is flat inside it (the maker's table).
     pub window_c: [f64; 2],
+    /// The tread temperature the type's friction levels stand for, °C: the grip factor is 1 there, so a tyre at that
+    /// temperature gives the catalogue's levels whole (the levels are not counted twice).
+    pub reference_c: f64,
     /// Grip lost per kelvin below and above the window (cold: Sensors 22 (2022) 6380's passenger tyre, 0.7 to 1.05
     /// warming over 70 K; hot: West & Limebeer's race tyre, 0.15 to 0.3 %/K).
     pub cold_slope: f64,
@@ -67,11 +70,17 @@ pub struct Data {
     pub depth: f64,
 }
 
-/// The grip factor at the tread temperature `temp_c` (°C): 1 in the window, falling linearly outside it to the floor.
-pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
+/// The compound's grip at the tread temperature `temp_c` (°C): 1 in the window, falling linearly outside it to the floor.
+fn raw_grip(d: &Data, temp_c: f64) -> f64 {
     let below = (d.window_c[0] - temp_c).max(0.0);
     let above = (temp_c - d.window_c[1]).max(0.0);
     (1.0 - d.cold_slope * below - d.hot_slope * above).max(d.floor)
+}
+
+/// The grip factor on the catalogue's levels at the tread temperature `temp_c` (°C): the compound's grip over its
+/// grip at the reference temperature, so 1 where the levels were measured.
+pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
+    raw_grip(d, temp_c) / raw_grip(d, d.reference_c)
 }
 
 /// A wheel's thermal parameters: the type's data on the tyre's size.
@@ -190,7 +199,14 @@ impl Tread {
 mod tests {
     use super::*;
 
-    const MEDIUM: Data = Data { window_c: [50.0, 90.0], cold_slope: 0.005, hot_slope: 0.003, floor: 0.6, depth: 0.008 };
+    const MEDIUM: Data = Data {
+        window_c: [50.0, 90.0],
+        reference_c: 75.0,
+        cold_slope: 0.005,
+        hot_slope: 0.003,
+        floor: 0.6,
+        depth: 0.008,
+    };
 
     fn params() -> Params {
         Params::new(MEDIUM, 0.3226, 0.2286, 0.2)
@@ -213,6 +229,14 @@ mod tests {
         assert_eq!((g(50.0), g(70.0), g(90.0)), (1.0, 1.0, 1.0));
         assert!((g(20.0) - 0.85).abs() < 1e-12 && (g(110.0) - 0.94).abs() < 1e-12);
         assert_eq!((g(-40.0), g(300.0)), (0.6, 0.6));
+    }
+
+    #[test]
+    fn the_factor_is_one_at_the_reference_whatever_the_window() {
+        // Levels measured above the window's top (the reference outside it) read 1 there, and more inside the window.
+        let d = Data { reference_c: 110.0, ..MEDIUM };
+        assert!((grip_factor(&d, 110.0) - 1.0).abs() < 1e-12);
+        assert!((grip_factor(&d, 70.0) - 1.0 / 0.94).abs() < 1e-12);
     }
 
     #[test]
