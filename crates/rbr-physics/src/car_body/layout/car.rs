@@ -84,8 +84,9 @@ pub fn solid_scratch_at(car: u32) -> u32 {
 /// The global `E60Flow::M5666b0` answers with when the flow's host object is not uniform.
 pub const DAMAGE_SELECT: u32 = 0x0166_084C;
 
-/// The global whose +0x8e84 word is the flow's mode when the host object is not tagged 0x7b (`E13`'s pointer).
-const HOST_GLOBAL: u32 = 0x007D_6128;
+/// The season daemon's pointer (`g_79host28`), whose +0x8e84 word, the season's skill, is the flow's mode when the
+/// host object is not tagged 0x7b.
+pub const SEASON_DAEMON: u32 = 0x007D_6128;
 
 /// Where `roll_bar_cell(i, j)` lives.
 pub fn roll_bar_cell_at(car: u32, i: u32, j: u32) -> u32 {
@@ -298,7 +299,7 @@ impl<S: CarFields> CarStore for S {
 
     /// `E60Flow::M566640` (0x566640, thiscall, `flow` in ecx): 1 when the flow holds, else 0. The state word is the host's
     /// +0x17850 when the host's first word is 0x7b (the `short` compare), else the flow's own first word. The flow holds
-    /// unless that word is 3 and the mode word (the host's +0x17858, else the global's +0x8e84) is 2 or more.
+    /// unless that word is 3 and the mode word (the host's +0x17858, else the season's skill) is 2 or more.
     fn flow_holds(&self, flow: u32) -> u32 {
         let host = self.u32(flow + 0xC98);
         let tagged = self.u8(host) == 0x7B && self.u8(host + 1) == 0;
@@ -306,7 +307,7 @@ impl<S: CarFields> CarStore for S {
         if state != 3 {
             return 1;
         }
-        let mode = if tagged { self.u32(host + 0x17858) } else { self.u32(self.u32(HOST_GLOBAL) + 0x8E84) };
+        let mode = if tagged { self.u32(host + 0x17858) } else { crate::exe_view::season_skill(self) };
         u32::from(mode < 2)
     }
 

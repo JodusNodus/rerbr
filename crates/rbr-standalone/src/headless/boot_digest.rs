@@ -26,7 +26,8 @@ pub fn run(args: &Args, out: &Path, data: &Data, stage: &StageData, race: &boot:
         .runner
         .with_held(|held| held.map(rbr_physics::store::digest::sections))
         .ok_or("the boot holds no typed state")?;
-    for (section, hash) in sections {
+    let handover = rbr_physics::store::digest::handover(&playback.runner);
+    for (section, hash) in sections.into_iter().chain(handover) {
         writeln!(file, "{section} {hash:016x}").map_err(io)?;
     }
     for step in 0..rbr_physics::store::digest::STEPS {

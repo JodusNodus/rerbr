@@ -224,7 +224,11 @@ impl CollisionImage {
     /// The world's solver, as the physics object's scratch holds it (0 without a physics object or scratch).
     pub fn of(mem: &Mem) -> Self {
         let physics = mem.u32(PHYSICS_GLOBAL);
-        let scratch = if physics == 0 { 0 } else { mem.u32(physics + PHYSICS_SCRATCH) };
+        Self::of_scratch(if physics == 0 { 0 } else { mem.u32(physics + PHYSICS_SCRATCH) })
+    }
+
+    /// The solver in the physics object's step scratch at `scratch` (0 for none).
+    pub fn of_scratch(scratch: u32) -> Self {
         CollisionImage { solver: if scratch == 0 { 0 } else { scratch + SCRATCH_SOLVER } }
     }
 
@@ -358,6 +362,22 @@ pub struct EventLists {
     pub pool: [u32; 4],
 }
 
+/// The collision's `.data` objects as the boot builds them, built as values on their own memory: the event pool
+/// (its records and global words, the exe's file data with `prefill_pool`'s free list) and the collect object's entry
+/// slots (the exe's file data).
+fn exe_objects() -> Mem {
+    let file = |range: Range<u32>| -> Vec<u8> {
+        range.step_by(4).flat_map(|at| rbr_formats::exe_data::u32(at).unwrap_or(0).to_le_bytes()).collect()
+    };
+    let mut mem = Mem::new();
+    let pool = POOL_WORDS_AT..super::events::POOL_EVENTS + EVENT_SIZE * pool_events().count() as u32;
+    mem.map(pool.start, &file(pool));
+    let slots = super::entry_box::EntryBox::new(crate::exe_view::data(crate::exe_view::COLLECT_OBJECT)).slots_range();
+    mem.map(slots.start, &file(slots));
+    super::events::prefill_pool(&mut mem);
+    mem
+}
+
 /// The pool's global words, from the event count.
 const POOL_WORDS_AT: u32 = EVENT_COUNT;
 
@@ -431,7 +451,22 @@ impl CollisionTyped {
     }
 
     /// The counts, the rows and the grids' bytes as `mem` holds them at boot, bodies as their addresses.
+    #[cfg(test)]
     fn lift(mem: &Mem, image: CollisionImage) -> Self {
+        Self { car_grids: Self::lift_car_grids(mem), ..Self::read(mem, mem, image) }
+    }
+
+    /// The collision state the boot built, decoded once: the solver's counts, rows and event list from `view` (the
+    /// build blocks its scratch was built in, `store::boot_store`), the stage grids' hit bytes from its held blocks, and
+    /// the `.data` objects (the event pool, the collect object's entry slots) as values ([`exe_objects`]). The car's
+    /// grids are `Typed::at_boot`'s.
+    fn decode(view: &Mem, image: CollisionImage) -> Self {
+        Self::read(view, &exe_objects(), image)
+    }
+
+    /// [`CollisionTyped::lift`] without the car's grids, the solver's words and the bank from `mem`, the `.data`
+    /// objects from `exe`.
+    fn read(mem: &Mem, exe: &Mem, image: CollisionImage) -> Self {
         let (contact_count, offset_count, contact_rows, offset_rows) = if image.solver == 0 {
             (0, 0, Vec::new(), Vec::new())
         } else {
@@ -448,8 +483,8 @@ impl CollisionTyped {
         let mut lists = EventLists::default();
         if image.solver != 0 {
             lists.solver = mem.u32s(image.solver + SOLVER_EVENTS);
-            lists.pool = mem.u32s(POOL_WORDS_AT);
-            pool = pool_events().map(|event| HeldEvent::lift(mem, event, None)).collect();
+            lists.pool = exe.u32s(POOL_WORDS_AT);
+            pool = pool_events().map(|event| HeldEvent::lift(exe, event, None)).collect();
             for (head, count) in [(lists.solver[0], lists.solver[2]), (lists.pool[1], lists.pool[3])] {
                 let mut event = head;
                 for _ in 0..count {
@@ -469,8 +504,10 @@ impl CollisionTyped {
         let mut bank_hits = HashMap::new();
         for id in 10..0x2000u32 {
             let grid = col_grid_at(id);
-            if mem.u8(grid + 0x68d) != 0 || mem.u32(grid + 0x680) != 0 {
-                bank_hits.insert(grid, [mem.u8(grid + 0x688), mem.u8(grid + 0x689)]);
+            let byte = |at: u32| mem.try_read(at, 1).map_or(0, |b| b[0]);
+            let populated = byte(grid + 0x68d) != 0 || mem.try_read(grid + 0x680, 4).is_some_and(|w| w != [0; 4]);
+            if populated {
+                bank_hits.insert(grid, [byte(grid + 0x688), byte(grid + 0x689)]);
             }
         }
         CollisionTyped {
@@ -481,11 +518,11 @@ impl CollisionTyped {
             pool,
             events,
             lists,
-            car_grids: Self::lift_car_grids(mem),
+            car_grids: Vec::new(),
             bank_hits,
             leaves: None,
             entry: (image.solver != 0)
-                .then(|| EntryContacts::lift(mem, crate::exe_view::data(crate::exe_view::COLLECT_OBJECT))),
+                .then(|| EntryContacts::lift(exe, crate::exe_view::data(crate::exe_view::COLLECT_OBJECT))),
         }
     }
 }
@@ -503,11 +540,11 @@ pub struct CarCollision {
 }
 
 impl CarCollision {
-    /// The collision state built at boot for `solver`, as `mem` holds it, with the cell grid's table and links built
-    /// alongside the boot's entities.
-    pub fn new_at_boot(mem: &Mem, solver: u32, cells: CellTable, links: CellLinks) -> Self {
+    /// The collision state built at boot for `solver`, decoded from `view` (`CollisionTyped::decode`), with the cell
+    /// grid's table and links built alongside the boot's entities.
+    pub fn new_at_boot(view: &Mem, solver: u32, cells: CellTable, links: CellLinks) -> Self {
         let image = CollisionImage { solver };
-        CarCollision { image, typed: RefCell::new(CollisionTyped::lift(mem, image)), cells, links }
+        CarCollision { image, typed: RefCell::new(CollisionTyped::decode(view, image)), cells, links }
     }
 
     /// The byte ranges the typed state alone holds from the end of boot: the counts, the rows, the grids' bytes, the

@@ -532,6 +532,21 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   attaches the mounted bodies' states after the boot's end). This is C6's seam: the car's factories take a
   `BuildHeap` and its seeds the view, `EntitySeed::decode` unchanged, and its constant words come from the seeds
   once they are final at decode. The compare's relocation regions add the build blocks' pages (`boot::regions`).
+- The rest of the boot's world (R1): the physics object, its state, scratch (the solver), time keeper and card, the
+  replay stand-in, the application, the signal manager, the flow object and its host, and the stage's
+  drive line, track state, mesh list and `.mat` image are build blocks too. The boot's end decodes `Core::decode`,
+  `TimeKeeperOwn::decode` and `CollisionTyped::decode` (the solver's words and the stage grids' hit bytes from the
+  view; the event pool and the collect object's entry slots built as values, `exe_objects`: the exe's file data with
+  `prefill_pool`'s free list); the fences' headers are the fence load's values. They reach `Typed::at_boot` whole
+  (`BootWorld`). The handover takes `Typed::handover`: the pointer globals (`Singletons`) from the boot's values and
+  the decoded physics object, the application's state, and the flow object's constant words as values; the collect
+  object's extents are values (`collision::layout::const_words`). The boot builds no season daemon: the flow's mode
+  word (`flow_holds`, the daemon's +0x8e84) is `Singletons::season_skill`, the race's. The boot digest proves these
+  (`handover_*` and `replay` sections, `store::digest::handover`). `check_static_data` runs at the build's end. What
+  the boot's `Mem` still answers from `Typed::at_boot` to the handover (a read probe, 2026-12-16): the car (its
+  objects, frame record, grids and tree's constant words; C6), the definitions' store (C1, C2; `WorkerDef::load`
+  also reads the physics global and the physics object's word there), NGP's data (C2). Still in the pages: the damage host (C8), the car's meshes, the `UpdateA720` seed
+  and NGP's speed ring and idle table (C2, C6).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
   step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
   (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors through a Rust

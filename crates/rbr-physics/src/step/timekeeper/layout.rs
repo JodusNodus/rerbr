@@ -209,6 +209,18 @@ pub struct TimeKeeperOwn {
 }
 
 impl TimeKeeperOwn {
+    /// The keeper at `keeper_at` and its card at `card_at` as the boot built them, decoded once from `view` (their
+    /// build blocks, `store::boot_store`).
+    pub fn decode(view: &Mem, keeper_at: u32, card_at: u32) -> Self {
+        use crate::store::Object;
+        Self {
+            keeper_at,
+            card_at,
+            keeper: std::cell::RefCell::new(TimeKeeperObj::lift(view, keeper_at)),
+            card: std::cell::RefCell::new(TimeCardObj::lift(view, card_at)),
+        }
+    }
+
     /// The keeper at the application root's +0x40 and its card, lifted where the image has them.
     pub fn lift(mem: &Mem) -> Option<Self> {
         use crate::store::Object;

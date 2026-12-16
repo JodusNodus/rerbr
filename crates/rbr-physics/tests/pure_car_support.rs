@@ -178,3 +178,19 @@ fn damage_select_reads_the_host_word_or_the_global() {
     mem.set_u8(host + 1, 1);
     assert_eq!(mem.damage_select(flow), 0x1234);
 }
+
+#[test]
+fn flow_holds_in_mode_3_below_the_season_skill_2() {
+    use rbr_physics::exe_view::{Scope, Singletons};
+    let mut mem = Mem::new();
+    let (flow, host) = (0x1000, 0x2000);
+    mem.map(flow, &[0; 0xd00]);
+    mem.map(host, &[0; 0x17860]);
+    mem.set_u32(flow + 0xC98, host);
+    assert_eq!(mem.flow_holds(flow), 1, "a state other than 3 holds");
+    mem.set_u32(flow, 3);
+    for (skill, holds) in [(0, 1), (1, 1), (2, 0)] {
+        let _run = Scope::new(Some(Singletons { season_skill: skill, ..Singletons::default() }));
+        assert_eq!(mem.flow_holds(flow), holds, "skill {skill}");
+    }
+}
