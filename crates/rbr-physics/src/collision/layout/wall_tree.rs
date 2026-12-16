@@ -2,7 +2,6 @@
 
 use crate::collision::grid_copy::ContactEnd;
 use crate::math::vec::Vec4;
-use crate::mem::Mem;
 
 /// CBrakeWall::Vf88 (0x4e38e0) (name ours): the wall reports itself as available.
 pub const fn is_available() -> u32 {
@@ -16,26 +15,28 @@ pub const fn is_active() -> u32 {
 
 pub use crate::collision::wall::{query_box, query_point};
 
-/// CBrakeWall::AddCount (0x4e3810): relocate the relative pointers in a
-/// serialized wall quadtree using the data block's base address as the delta.
-pub fn add_count(mem: &mut Mem, wall: u32, node: u32, delta: u32) {
-    let _ = wall;
+/// CBrakeWall::AddCount (0x4e3810): relocate the relative pointers in a serialized wall quadtree using the data
+/// block's base address as the delta, on the block's bytes (`image`, at address `base`) from the node at `node`.
+pub fn add_count(image: &mut [u8], base: u32, node: u32, delta: u32) {
+    let at = |a: u32| (a - base) as usize;
+    let word = |image: &[u8], a: u32| u32::from_le_bytes(image[at(a)..at(a) + 4].try_into().expect("a word"));
     let mut current = node;
-    let mut items = mem.u32(current + 0x10);
+    let mut items = word(image, current + 0x10);
     loop {
         if items != 0 {
-            let relative = mem.u32(current + 0x14);
-            mem.set_u32(current + 0x14, relative.wrapping_add(delta));
+            let relative = word(image, current + 0x14);
+            image[at(current + 0x14)..at(current + 0x14) + 4]
+                .copy_from_slice(&relative.wrapping_add(delta).to_le_bytes());
             return;
         }
-        let relative_child = mem.u32(current + 0x14);
+        let relative_child = word(image, current + 0x14);
         if relative_child == 0 {
             break;
         }
         let child = relative_child.wrapping_add(delta);
-        mem.set_u32(current + 0x14, child);
-        add_count(mem, wall, child, delta);
-        items = mem.u32(child + 0x28);
+        image[at(current + 0x14)..at(current + 0x14) + 4].copy_from_slice(&child.to_le_bytes());
+        add_count(image, base, child, delta);
+        items = word(image, child + 0x28);
         current = child + 0x18;
     }
 }

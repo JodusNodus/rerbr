@@ -568,10 +568,12 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
-    // The boot heap is routed to the definition store (`store::boot_store`): its blocks the store's, the rest the
-    // pages'.
+    // The boot heap is routed to the definition store (`store::boot_store`): its blocks and held stage blocks the
+    // store's, the rest the pages'.
     let store = std::sync::Arc::new(rbr_physics::store::boot_store::BootStore::new(pages.clone()));
-    let mut mem = Mem::with_pages_around(pages.clone(), HEAP_BASE..HEAP_END, store.clone());
+    // The route starts at the collision-grid bank, whose stage grids the store holds too (`BootStore::hold`).
+    let bank = rbr_physics::collision::layout::col_grid_at(0);
+    let mut mem = Mem::with_pages_around(pages.clone(), bank..HEAP_END, store.clone());
     let mut built = Vec::new();
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
@@ -744,7 +746,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         cells: None,
     };
     stage::build_cell_grid(&mut mem, &mut calls);
-    let col_image = heap.take(col.len() as u32);
+    let col_image = heap.reserve(col.len() as u32);
     stage::load_col(&mut mem, &mut calls, col_image, &col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
     let typed_line = stage::load_trk(&mut mem, &mut calls, &track);
     if let Some(k) = calls.failed {
@@ -861,13 +863,16 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         season_stand_in(&mut mem, &heap, race.championship.unwrap_or_default());
     }
 
-    let copies = [(); 3].map(|_| heap.take(stage::SYSTEM_SIZE));
-    collision_copies(&mut mem, copies);
+    let copies = [(); 3].map(|_| heap.reserve(stage::SYSTEM_SIZE));
+    for (at, bytes) in copies.into_iter().zip(collision_copies(&mem, copies)) {
+        store.hold(at, &bytes, "NGP collision system copy");
+    }
     mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
-    let stage_blocks = rbr_physics::stage::blocks::capture_geometry(&mem, typed_stage.col);
+    let mut stage_blocks = store.held();
+    rbr_physics::stage::blocks::capture_car_arrays(&mut stage_blocks, &mem);
     let typed_entities = Entities::new_at_boot(&mem, car, state, &entity_members);
     cells.finish_boot(&mem);
     let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
@@ -971,13 +976,16 @@ pub fn ngp_init(
     // track-12_O), so the init runs with no manager.
     let replay = mem.u32(physics::TELEMETRY_GLOBAL);
     mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
-    stage_init(mem, physics::def_global(mem), tables);
+    let (manager, entries) = stage_init(mem, physics::def_global(mem), tables);
     mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
+    // The material manager's entries leave the physics definition's store block for the stage blocks.
+    image.store.cut(manager, entries.len() as u32);
+    image.store.hold(manager, &entries, "material manager");
+    let mut stage_blocks = image.stage_blocks.clone();
+    stage_blocks.insert(manager, &entries, "material manager");
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let defs = rbr_physics::store::defs::Defs::capture(mem, &typed.car, image.solid_defs.clone());
-    let mut stage_blocks = image.stage_blocks.clone();
-    rbr_physics::stage::blocks::capture_materials(&mut stage_blocks, mem);
     rbr_physics::store::typed::Initialized {
         defs,
         air,

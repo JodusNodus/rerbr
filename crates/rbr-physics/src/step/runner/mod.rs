@@ -281,15 +281,8 @@ impl Runner {
         }
         let mut ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
         ranges.extend(crate::entities::layout::const_ranges(&self.raw, &typed.entities));
+        ranges.extend(crate::collision::layout::const_ranges());
         let runtime = self.raw.ngp_runtime().cloned();
-        let systems = runtime.as_ref().map_or(&[][..], |r| &r.collision_systems[..]);
-        ranges.extend(crate::collision::layout::const_ranges(
-            &self.raw,
-            systems,
-            crate::stage::layout::SYSTEM_SIZE,
-            singletons.manager_wall(),
-            &typed.stage_blocks,
-        ));
         if self.keep_tyre_image {
             self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
         }

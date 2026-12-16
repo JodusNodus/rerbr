@@ -465,8 +465,7 @@ impl CollisionTyped {
                 }
             }
         }
-        // The bank grids' hit bytes, for the grids the stage capture holds read-only (ids 10+ populated:
-        // the same scan `stage::blocks::capture_geometry` captures by).
+        // The bank grids' hit bytes, for the grids the stage blocks hold read-only (ids 10+ populated).
         let mut bank_hits = HashMap::new();
         for id in 10..0x2000u32 {
             let grid = col_grid_at(id);

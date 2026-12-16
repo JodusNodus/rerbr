@@ -78,6 +78,32 @@ impl Blocks {
     /// one block (the bytes read again whole), so no two blocks overlap; the merged block keeps the first's name
     /// unless the new range spans it whole.
     pub fn add(&mut self, mem: &Mem, at: u32, len: u32, name: &'static str) {
+        self.merge(at, len, name, false, |lo, hi, _| mem.read(lo, (hi - lo) as usize));
+    }
+
+    /// Holds `bytes` at `at`, built as values: [`Blocks::add`] without the read (the bytes of blocks it merges with
+    /// kept where `bytes` does not cover them).
+    pub fn insert(&mut self, at: u32, bytes: &[u8], name: &'static str) {
+        self.merge(at, bytes.len() as u32, name, true, |lo, hi, merged| {
+            let mut out = vec![0; (hi - lo) as usize];
+            for b in merged {
+                out[(b.at - lo) as usize..(b.end() - lo) as usize].copy_from_slice(&b.bytes);
+            }
+            out[(at - lo) as usize..(at - lo) as usize + bytes.len()].copy_from_slice(bytes);
+            out
+        });
+    }
+
+    /// Holds `at..at + len` with the bytes `bytes(lo, hi, merged)` gives for the range it spans once merged with the
+    /// blocks it overlaps (`merged`); a range held already as one block is read again only when `overwrite`.
+    fn merge(
+        &mut self,
+        at: u32,
+        len: u32,
+        name: &'static str,
+        overwrite: bool,
+        bytes: impl FnOnce(u32, u32, &[Block]) -> Vec<u8>,
+    ) {
         if at == 0 || len == 0 {
             return;
         }
@@ -91,11 +117,11 @@ impl Blocks {
         }
         let spans = (lo, hi) == (at, at + len);
         let name = self.0.get(first).filter(|_| last > first && !spans).map_or(name, |b| b.name);
-        if last == first + 1 && (lo, hi) == (self.0[first].at, self.0[first].end()) {
+        if !overwrite && last == first + 1 && (lo, hi) == (self.0[first].at, self.0[first].end()) {
             return;
         }
-        let block = Block { at: lo, name, bytes: mem.read(lo, (hi - lo) as usize).into() };
-        self.0.splice(first..last, [block]);
+        let bytes = bytes(lo, hi, &self.0[first..last]).into();
+        self.0.splice(first..last, [Block { at: lo, name, bytes }]);
     }
 
     /// The `len` bytes at `at` where one block holds them whole; `None` where no block starts at or before

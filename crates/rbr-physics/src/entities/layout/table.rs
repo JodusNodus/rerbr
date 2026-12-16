@@ -1198,7 +1198,10 @@ impl Entities {
             out.push((e.at + 0x10..e.at + 0x10 + 12, format!("entity {:#x} links", e.at)));
             out.push((e.at + 0x48..e.at + 0x48 + 12, format!("entity {:#x} children", e.at)));
             out.push((e.at + FLAGS_AT..e.at + FLAGS_AT + 4, format!("entity {:#x} flags", e.at)));
-            out.push((e.at + GRID_AT..e.at + GRID_AT + 4, format!("entity {:#x} grid", e.at)));
+            // The wall's grid word is its root node's first word, a stage block (`stage::blocks`).
+            if e.kind != Kind::World(super::World::Wall) {
+                out.push((e.at + GRID_AT..e.at + GRID_AT + 4, format!("entity {:#x} grid", e.at)));
+            }
             if e.solid.is_some() {
                 out.push((e.at + DEF_AT..e.at + DEF_AT + 4, format!("entity {:#x} definition", e.at)));
                 out.push((e.at + SCALE_AT..e.at + SCALE_AT + 4, format!("entity {:#x} scale", e.at)));

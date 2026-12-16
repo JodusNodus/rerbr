@@ -113,6 +113,11 @@ impl<H: StageHost> NotifyHost for Calls<'_, H> {
         self.0.entry_def(mem, kind)
     }
 
+    /// A dynamic placement's grid is a stage block, held as built.
+    fn store_grid(&mut self, mem: &mut Mem, at: u32, grid: &crate::collision::mesh_grid::MeshGrid) {
+        self.0.hold(mem, at, &crate::collision::layout::col_grid_bytes(grid), "collision grid");
+    }
+
     /// A stage object has no parent; its definition must be a `CSolid::CDef`.
     fn def_new(&mut self, mem: &mut Mem, def: u32, a: u32, b: u32) -> Result<u32, HostUnavailable> {
         check(b == 0 && holds(mem, def, SOLID_DEF_NEW))?;

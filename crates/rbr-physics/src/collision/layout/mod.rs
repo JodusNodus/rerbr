@@ -48,9 +48,9 @@ pub use cell_grid::{cell_grid_ctor, cell_link_at, move_to_cell, unlink, CellGrid
 pub use cell_table::{CellLink, CellTable};
 pub(in crate::collision) use col_grids::GRID_TAG;
 pub use col_grids::{
-    alloc_collision_id, build_col_grid, col_grid_at, collision_mesh_factory, edge_sample, grid_edge_bounds,
-    load_col_grid, load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid,
-    GridSyncHost,
+    alloc_collision_id, build_col_grid, col_grid_at, col_grid_bytes, collision_mesh_factory, desc_grid, edge_sample,
+    grid_edge_bounds, load_col_grid, load_mesh_desc, mesh_grid, select_table, store_col_grid, store_samples, sync_grid,
+    vertex_sample, ColGrid, GridSyncHost,
 };
 pub use const_words::const_ranges;
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContacts, EntrySlot};

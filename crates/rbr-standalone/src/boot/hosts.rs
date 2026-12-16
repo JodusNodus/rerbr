@@ -42,6 +42,12 @@ impl BootHeap {
         at
     }
 
+    /// The boot heap's next address for a block built as a value and held by the store ([`BootStore::hold`]): nothing
+    /// is mapped in the pages.
+    pub fn reserve(&self, size: u32) -> u32 {
+        self.next_block(size).0
+    }
+
     /// A block of the definition store (`store::boot_store`): the boot heap's next address, its bytes the store's.
     pub fn take_stored(&self, size: u32) -> u32 {
         let (at, span) = self.next_block(size);
@@ -222,6 +228,9 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
 }
 
 impl StageHost for StageCalls {
+    fn hold(&mut self, _: &mut Mem, at: u32, bytes: &[u8], name: &'static str) {
+        self.heap.store.hold(at, bytes, name);
+    }
     fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {
         self.registry.entry_def(kind)
     }
