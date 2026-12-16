@@ -234,7 +234,13 @@ impl Defs {
     /// drive's and its engine's, found by the typed captures of their pointers), the physics definition's and NGP's
     /// per-car words, from `mem` as their last writer leaves them (the boot's `ngp_init`), with the blocks captured
     /// before them (`blocks`: the bodies' solid definitions, which a car's or wheel's own block takes in).
-    pub fn capture(mem: &Mem, img: &Mem, car: &crate::store::typed::CarTyped, mut blocks: DefBlocks) -> Self {
+    pub fn capture(
+        mem: &Mem,
+        img: &Mem,
+        written: &crate::ngp::layout::car_init::Written,
+        car: &crate::store::typed::CarTyped,
+        mut blocks: DefBlocks,
+    ) -> Self {
         let mut defs = Defs::default();
         // The bodies' solid definitions the boot captured (before the car's and the wheels' spans merge into them),
         // decoded at their last writer.
@@ -302,7 +308,7 @@ impl Defs {
             blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
         }
         defs.guarded = blocks.watched().collect();
-        defs.ngp = CarTuning::read(mem);
+        defs.ngp = CarTuning::read(mem, written);
         defs
     }
 

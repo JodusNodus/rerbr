@@ -28,11 +28,34 @@ impl Data {
     pub fn at(self, file: u32) -> u32 {
         file - FILE_BASE + self.base
     }
-    fn f32(self, mem: &Mem, file: u32) -> f32 {
-        mem.f32(self.at(file))
+}
+
+/// The words of NGP's `.data` the init writes (and reads back), by file address, as the values the boot's capture
+/// reads ([`CarTuning::read`]); the image's `.data` is never written.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Written(std::collections::BTreeMap<u32, u32>);
+
+impl Written {
+    pub fn set_u32(&mut self, file: u32, word: u32) {
+        self.0.insert(file, word);
     }
-    fn set(self, mem: &mut Mem, file: u32, value: f32) {
-        mem.set_f32(self.at(file), value);
+
+    pub fn set(&mut self, file: u32, value: f32) {
+        self.set_u32(file, value.to_bits());
+    }
+
+    /// The word at `file`: the init's where it wrote it, else the image's (`data` places it).
+    pub fn u32(&self, mem: &Mem, data: Data, file: u32) -> u32 {
+        self.0.get(&file).copied().unwrap_or_else(|| mem.u32(data.at(file)))
+    }
+
+    pub fn f32(&self, mem: &Mem, data: Data, file: u32) -> f32 {
+        f32::from_bits(self.u32(mem, data, file))
+    }
+
+    /// The words written, as a lookup by file address.
+    pub fn get(&self, file: u32) -> Option<u32> {
+        self.0.get(&file).copied()
     }
 }
 
@@ -254,6 +277,7 @@ pub fn init(
     mem: &mut Mem,
     defs: &mut Mem,
     data: Data,
+    words: &mut Written,
     c: Car,
     tables: &Tables,
     typed: &mut crate::store::typed::Typed,
@@ -272,14 +296,15 @@ pub fn init(
     let height = f32::from_bits(entities.word(mem, car + 0x148));
     // The setup getters' (`0x10011cb0`, `0x10013cd0`) cached addresses of the game's setup pointers, and the signal
     // hub getter's (`0x1002cc00`) of the game's signals.
-    mem.set_u32(data.at(0x1017_4ba0), 0x7e_cd00);
-    mem.set_u32(data.at(0x1017_4bb0), 0x7e_cd04);
-    mem.set_u32(data.at(0x1017_60d4), 0x89_3600);
+    words.set_u32(0x1017_4ba0, 0x7e_cd00);
+    words.set_u32(0x1017_4bb0, 0x7e_cd04);
+    words.set_u32(0x1017_60d4, 0x89_3600);
     let def = objects.car_def;
     let air = engine(
         mem,
         defs,
         data,
+        words,
         &c,
         &objects,
         height,
@@ -288,15 +313,15 @@ pub fn init(
         boot.drive.typed.get_mut(),
         ngp,
     );
-    vcu(mem, defs, data, &c);
-    drive(mem, defs, data, &c, &objects, boot.drive.typed.get_mut());
+    vcu(mem, defs, words, &c);
+    drive(mem, defs, data, words, &c, &objects, boot.drive.typed.get_mut());
     clamp_to(defs, def + 0x22c, c.options.car.steering_lock);
     clamp_to(defs, def + 0x4460, c.options.car.front_roll_bar);
     clamp_to(defs, def + 0x4470, c.options.car.rear_roll_bar);
 
-    data.set(mem, 0x1017_1300, tables.probe_defaults[0]);
-    data.set(mem, 0x1017_1304, tables.probe_defaults[1]);
-    data.set(mem, 0x1017_1308, tables.probe_defaults[2]);
+    words.set(0x1017_1300, tables.probe_defaults[0]);
+    words.set(0x1017_1304, tables.probe_defaults[1]);
+    words.set(0x1017_1308, tables.probe_defaults[2]);
     let mut lift = 0.0f32;
     for k in 0..4 {
         let tyres = boot.tyres.get_mut();
@@ -321,14 +346,14 @@ pub fn init(
         if hub > 0.0 && tread > 0.0 {
             let width = tread + hub;
             defs.set_f32(def + 0x24c, width);
-            data.set(mem, 0x1017_1300, width + 0.085);
+            words.set(0x1017_1300, width + 0.085);
             lift = width - 0.315;
         }
-        wheel_init(mem, defs, data, &c, &objects, wheel, k, tables, tyre);
+        wheel_init(defs, words, &c, &objects, wheel, k, tables, tyre);
     }
     if lift != 0.0 {
-        data.set(mem, 0x1017_1304, lift + data.f32(mem, 0x1017_1304));
-        data.set(mem, 0x1017_1308, lift + data.f32(mem, 0x1017_1308));
+        words.set(0x1017_1304, lift + words.f32(mem, data, 0x1017_1304));
+        words.set(0x1017_1308, lift + words.f32(mem, data, 0x1017_1308));
     }
     let r = ratio(defs, def);
     if let Some(runtime) = mem.ngp_runtime() {
@@ -337,9 +362,9 @@ pub fn init(
     if let Some(handler) = &typed.damage_handler {
         scale_damage(handler, r);
     }
-    data.set(mem, 0x1017_130c, r * 500.0);
-    data.set(mem, 0x1017_1310, r * 800.0);
-    data.set(mem, 0x1017_1314, r * 4000.0);
+    words.set(0x1017_130c, r * 500.0);
+    words.set(0x1017_1310, r * 800.0);
+    words.set(0x1017_1314, r * 4000.0);
     let s = defs.f32(def + 0x44a0);
     let sensitivity = ffb::sensitivity(s, defs.u32(def + SURFACE), c.ffb_sensitivity);
     if sensitivity.to_bits() != s.to_bits() {
@@ -411,6 +436,7 @@ fn engine(
     mem: &mut Mem,
     defs: &mut Mem,
     data: Data,
+    words: &mut Written,
     c: &Car,
     objects: &Objects,
     height: f32,
@@ -421,34 +447,33 @@ fn engine(
 ) -> crate::car_body::atmosphere::Atmosphere {
     let car = c.car;
     let def = objects.engine.def;
-    let d = |mem: &mut Mem, at, v| data.set(mem, at, v);
     for &(at, value) in &tables.engine_defaults {
-        d(mem, at, value);
+        words.set(at, value);
     }
     let kind = defs.u32(def + 0x26f8);
     ngp.modes = kind;
-    mem.set_u32(data.at(ENGINE_MODES), kind);
+    words.set_u32(ENGINE_MODES, kind);
     let max_torque = c.options.engine.max_torque as f32;
-    d(mem, 0x1017_1aa0, max_torque);
-    d(mem, 0x1017_234c, percent(c.options.engine.brake_coefficient));
+    words.set(0x1017_1aa0, max_torque);
+    words.set(0x1017_234c, percent(c.options.engine.brake_coefficient));
     defs.set_u32(def + 0x26f8, kind & 1);
     let atmosphere = atmosphere(height);
     let a = atmosphere;
     let air = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
     for (at, v) in ATMOSPHERE.into_iter().zip(air) {
-        d(mem, at, v);
+        words.set(at, v);
     }
     if (kind & 2) == 0 {
-        d(mem, 0x1017_1a98, 400.0);
-        d(mem, 0x1017_1ae4, 200.0);
-        d(mem, 0x1017_2338, 275.0);
+        words.set(0x1017_1a98, 400.0);
+        words.set(0x1017_1ae4, 200.0);
+        words.set(0x1017_2338, 275.0);
     } else {
         let rpm = c.options.engine.idle_rpm as f32;
         let limit = rpm * RPM;
-        d(mem, 0x1017_1a98, limit);
-        d(mem, 0x1017_1ae4, rpm * 0.85 * RPM);
-        d(mem, 0x1017_1a9c, limit * 0.5);
-        d(mem, 0x1017_2338, rpm * 0.95 * RPM);
+        words.set(0x1017_1a98, limit);
+        words.set(0x1017_1ae4, rpm * 0.85 * RPM);
+        words.set(0x1017_1a9c, limit * 0.5);
+        words.set(0x1017_2338, rpm * 0.95 * RPM);
         // The torque curve's points (`Tq_xx_RPM_NGP`, rpm to rad/s), and the idle table of the first and those with a
         // positive value (`Tq_xx_NGP`; `0x10003a40` skips a speed within 1e-9 of the last).
         let mut knots: Vec<(f64, f64)> = Vec::new();
@@ -511,44 +536,44 @@ fn engine(
             defs.set_f32(def + 0x2654 + 4 * k as u32, word);
         }
         let acc = max_torque * 1.3;
-        d(mem, 0x1017_1acc, acc);
-        d(mem, 0x1017_1aa4, max_torque * 3.0);
-        d(mem, 0x1017_1ad0, acc * 10.0);
+        words.set(0x1017_1acc, acc);
+        words.set(0x1017_1aa4, max_torque * 3.0);
+        words.set(0x1017_1ad0, acc * 10.0);
         let vcu_def = mem.u32(car + 0x850);
         let fac = defs.f32(vcu_def + 0x188) / 8000.0;
-        d(mem, 0x1017_1aa8, fac * data.f32(mem, 0x1017_1aa8));
-        d(mem, 0x1017_1aac, fac * data.f32(mem, 0x1017_1aac));
-        d(mem, 0x1017_1ab0, data.f32(mem, 0x1017_1ab0) / fac);
+        words.set(0x1017_1aa8, fac * words.f32(mem, data, 0x1017_1aa8));
+        words.set(0x1017_1aac, fac * words.f32(mem, data, 0x1017_1aac));
+        words.set(0x1017_1ab0, words.f32(mem, data, 0x1017_1ab0) / fac);
         let rev = limit * 1.2;
         // The car embeds the drive state: `car+0xfec` is its engine speed (`state+0x45c`).
         drive.state.engine_speed = rev;
         mem.set_f32(car + 0xfe8, rev);
         let misfire = limit * 0.75;
-        d(mem, 0x1017_1ab8, misfire);
-        d(mem, 0x1017_1ab4, 25.0);
-        d(mem, 0x1017_1ad4, misfire / RPM);
-        d(mem, 0x1017_1abc, misfire * 0.5);
+        words.set(0x1017_1ab8, misfire);
+        words.set(0x1017_1ab4, 25.0);
+        words.set(0x1017_1ad4, misfire / RPM);
+        words.set(0x1017_1abc, misfire * 0.5);
         boot.state.coolant[0] = defs.f32(def + 0x2764);
         boot.state.radiator[0] = defs.f32(def + 0x279c);
         boot.state.threshold_value = 353.15;
         if defs.f32(def + 0x287c) > 0.0 {
             defs.set_u32(def + 0x271c, defs.u32(def + 0x287c));
         }
-        d(mem, 0x1017_1ac0, defs.f32(def + 0x26a8) * 26_433_122.0);
+        words.set(0x1017_1ac0, defs.f32(def + 0x26a8) * 26_433_122.0);
         if defs.f32(def + 0x78) > 0.0 {
-            d(mem, 0x1017_1ac4, defs.f32(def + 0x78));
+            words.set(0x1017_1ac4, defs.f32(def + 0x78));
         }
         if defs.f32(def + 0x88) > 0.0 {
-            d(mem, 0x1017_1ac8, defs.f32(def + 0x88));
+            words.set(0x1017_1ac8, defs.f32(def + 0x88));
         }
-        let pressure = data.f32(mem, 0x1017_1ad8) * 1.088_845;
+        let pressure = words.f32(mem, data, 0x1017_1ad8) * 1.088_845;
         for terms in [&mut boot.state.boost, &mut boot.state.band] {
             terms[2] = pressure;
             terms[0] = gas_density(terms);
         }
     }
-    let slope = -1.0 / (data.f32(mem, 0x1017_2338) - data.f32(mem, 0x1017_1ae4));
-    d(mem, 0x1017_67c4, slope);
+    let slope = -1.0 / (words.f32(mem, data, 0x1017_2338) - words.f32(mem, data, 0x1017_1ae4));
+    words.set(0x1017_67c4, slope);
     atmosphere
 }
 
@@ -563,16 +588,16 @@ fn gas_density(terms: &[f32; 4]) -> f32 {
 }
 
 /// `0x1005d050` on the VCU (`car+0x850`: its definition; `+0x58` the drive).
-fn vcu(mem: &mut Mem, defs: &mut Mem, data: Data, c: &Car) {
+fn vcu(mem: &mut Mem, defs: &mut Mem, words: &mut Written, c: &Car) {
     let car = c.car;
     let def = mem.u32(car + 0x850);
     let drive_def = mem.u32(mem.u32(car + 0x8a8) + 4);
     let launch = defs.f32(def + 0x188) / 7800.0;
     defs.set_u32(def + 0x198, c.setup.vcu.center_diff_handbrake_release.to_bits());
     defs.set_u32(def + 0x1a8, c.setup.vcu.left_foot_brake_threshold.to_bits());
-    data.set(mem, 0x1017_2db4, launch * 5000.0);
+    words.set(0x1017_2db4, launch * 5000.0);
     let cooldown = defs.f32(drive_def + 0xa64);
-    data.set(mem, 0x1017_2db0, if cooldown <= 0.0 { 0.05 } else { cooldown });
+    words.set(0x1017_2db0, if cooldown <= 0.0 { 0.05 } else { cooldown });
     let flags = defs.u32(drive_def + 0x640);
     let kind = drive_type(flags);
     let types = if flags as i32 > 3 { diff_types(flags) } else { [1; 3] };
@@ -644,6 +669,7 @@ fn drive(
     mem: &mut Mem,
     defs: &mut Mem,
     data: Data,
+    words: &mut Written,
     c: &Car,
     objects: &Objects,
     boot: &mut crate::engine_driveline::layout::DriveTyped,
@@ -662,7 +688,7 @@ fn drive(
             split = 1.0;
         }
     }
-    data.set(mem, 0x1017_1a90, split);
+    words.set(0x1017_1a90, split);
     clamp_to(defs, def + 0x58, c.options.drive.diff_torque[0]);
     clamp_to(defs, def + 0xb8, c.options.drive.diff_torque[1]);
     clamp_to(defs, def + 0x118, c.options.drive.diff_torque[2]);
@@ -688,17 +714,17 @@ fn drive(
         defs.set_f32(def + 0x4e8, r);
     }
     let handbrake = clamped(c.setup.drive.handbrake, 0.0, 1.0).unwrap_or(c.setup.drive.handbrake);
-    data.set(mem, 0x1017_1a94, if handbrake <= 0.0 { 1.0 } else { handbrake });
+    words.set(0x1017_1a94, if handbrake <= 0.0 { 1.0 } else { handbrake });
     let x = (defs.f32(def + 0x674) + defs.f32(def + 0x664)) / 0.2;
     let (a, b) = if x > 0.0 { (0.0005 / x, 0.033_333_335 / x) } else { (0.0005, 0.033_333_335) };
-    data.set(mem, 0x1017_1468, a);
-    data.set(mem, 0x1017_146c, b);
+    words.set(0x1017_1468, a);
+    words.set(0x1017_146c, b);
     for (at, v, default) in [
         (0x1017_1470, c.options.drive.front_tyre_cooling, 6.0),
         (0x1017_1474, c.options.drive.rear_tyre_cooling, 6.0),
         (0x1017_1478, c.options.drive.tyre_heat_flow, 800.0),
     ] {
-        data.set(mem, at, if v != 0 { v as f32 } else { default });
+        words.set(at, if v != 0 { v as f32 } else { default });
     }
     let wear = defs.u32(def + 0x4f8).wrapping_add(defs.u32(def + 0x518).wrapping_mul(2)) / 3;
     for wheel in &mut boot.wheels {
@@ -711,9 +737,8 @@ fn drive(
 /// (`0x1005ab10`).
 #[allow(clippy::too_many_arguments)]
 fn wheel_init(
-    mem: &mut Mem,
     defs: &mut Mem,
-    data: Data,
+    words: &mut Written,
     c: &Car,
     objects: &Objects,
     wheel: Wheel,
@@ -734,20 +759,20 @@ fn wheel_init(
     clamp_to(defs, def + 0x23c, opt.steering_rod);
     let r = ratio(defs, objects.car_def);
     let high = r * 60000.0;
-    data.set(mem, 0x1017_2f5c, high);
+    words.set(0x1017_2f5c, high);
     for at in [0x930, 0x940, 0x960, 0x970] {
         defs.set_f32(def + at, r * defs.f32(def + at));
     }
     let low = r * 28000.0;
-    data.set(mem, 0x1017_2f58, low);
-    data.set(mem, 0x1017_2f64, r * 800000.0);
-    data.set(mem, 0x1017_2f60, 1.0 / (high - low));
-    spring(mem, defs, data, c, objects, wheel, k);
+    words.set(0x1017_2f58, low);
+    words.set(0x1017_2f64, r * 800000.0);
+    words.set(0x1017_2f60, 1.0 / (high - low));
+    spring(defs, words, c, objects, wheel, k);
     tyre(defs, c, objects, wheel, k, tables, state);
 }
 
 /// `0x10059960` on wheel `k`'s spring (`wheel+0xec4`, its definition at `+4`).
-fn spring(mem: &mut Mem, defs: &mut Mem, data: Data, c: &Car, objects: &Objects, wheel: Wheel, k: u32) {
+fn spring(defs: &mut Mem, words: &mut Written, c: &Car, objects: &Objects, wheel: Wheel, k: u32) {
     let s = wheel.strut_def;
     let opt = &c.options.springs[k as usize];
     clamp_to(defs, s + 0x48, opt.spring_length);
@@ -794,8 +819,8 @@ fn spring(mem: &mut Mem, defs: &mut Mem, data: Data, c: &Car, objects: &Objects,
         }
     }
     let r = ratio(defs, objects.car_def);
-    data.set(mem, 0x1017_2ca8, r * 27000.0);
-    data.set(mem, 0x1017_2cac, 5.555_555_6e-5 / r);
+    words.set(0x1017_2ca8, r * 27000.0);
+    words.set(0x1017_2cac, 5.555_555_6e-5 / r);
 }
 
 /// `0x1005ab10` on wheel `k`'s tyre (`wheel+0xf00`: `+0x10` its definition, `+0x14` the wheel's `+0x6b0`), with the

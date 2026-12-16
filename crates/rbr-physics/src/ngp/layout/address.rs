@@ -339,14 +339,14 @@ pub struct CarTuning {
 impl CarTuning {
     /// The words in `mem`, `None` without NGP. The base is the run's ([`Scope`]) when set (the boot's construction
     /// frames run before NGP patches its key dict), else the image's.
-    pub fn read(mem: &Mem) -> Option<Self> {
+    pub fn read(mem: &Mem, written: &crate::ngp::layout::car_init::Written) -> Option<Self> {
         let base = match BASE.get() {
             0 => base_in(mem),
             base => base,
         };
         (base != 0).then(|| {
             let run = |addr| addr - FILE_BASE + base;
-            let object = |word| match mem.u32(run(word)) {
+            let object = |word| match written.get(word).unwrap_or_else(|| mem.u32(run(word))) {
                 0 => 0,
                 pointer => mem.u32(pointer),
             };
@@ -374,7 +374,7 @@ impl CarTuning {
             });
             let mut d = |addr| {
                 watched.push(run(addr));
-                mem.f32(run(addr))
+                f32::from_bits(written.get(addr).unwrap_or_else(|| mem.u32(run(addr))))
             };
             CarTuning {
                 settings,
