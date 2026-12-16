@@ -163,7 +163,7 @@ The catalogue's turn-in values come from published data, not from NGP (`crates/r
 
 | Quantity | Value | Evidence | Grade |
 |---|---|---|---|
-| Cα/Fz at fz0 (nominal `c_alpha`) | 22.9 per rad (was 21.25); at 4 kN the secant at 1° reads 20.3 (was 19.0) | `tyre-model.md` "Racing slick on a car: lateral" (front 30-32 /rad) and the radial rows (34, slicks 31-39); a treaded rally tyre sits between, so the brush's earlier 22.9 stands | D (position between published rows) |
+| Cα/Fz at fz0 (nominal `c_alpha`) | 22.9 per rad (was 21.25); at 4 kN the secant at 1° reads 20.3 (was 19.0) | `tyre-model.md` "Racing slick on a car: lateral" (front 30-32 /rad) and the radial rows (34, slicks 31-39); a treaded rally tyre sits between, so the brush's earlier 22.9 stands | G (bracketed by published rows, no measured rally tyre) |
 | Cα load exponent | 0.6 kept (`M_CY`) | Goodyear sets 0.47 and 0.69; the slick's front axle 0.9 is confounded with speed; sources leave it open | G |
 | Cx/Cy at fz0 | 1.4 (was 1.54), `catalogue::CX_OVER_CY` | mean of the MF and TMeasy sets' 1.62 and 1.15; gives Kx/Fz 32 at Cα/Fz 22.9, inside the slick's 29-36 | D |
 | σ/R | 1.5 kept (σ = 0.48 m nominal; carcass stiffness follows Cα, so σ does not move with it); measured settling 0.38 m at 4 kN, 15 m/s | MF sets 1.01 / 1.84 (mean 1.43); car tyre bench 0.3-0.9 m | G, inside the band |
