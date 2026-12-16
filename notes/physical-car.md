@@ -1381,7 +1381,8 @@ proportion to its speed difference (coefficient `lock_power x peak torque x` a d
 `defaults.rs`, the core has no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times
 the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
 output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps and the
-handbrake release stay in `ngp.*` (the VCU round). The straight-line test driver holds the start heading
+handbrake release (`CenterDiffHandbrakeRelease`: an AWD car's rears do not lock on the handbrake while the centre diff is coupled; Lancer Evo II) stay in `ngp.*` (the VCU round).
+Handbrake torque: a pack's import derives it (pad friction x `MaxHandbrakePressure` x the tarmac setup's `HandbrakePercentage_NGP` x rear piston area x radius, as NGP adds it to the rear pedal pressure; a gravel or snow setup's smaller percentage is not in it); a core without one gets 3x the rear service torque (G: the 8 installed packs set 2.2-3.8x, `defaults::HANDBRAKE_OVER_REAR_SERVICE`). At 1x the rears sit at the tyre's grip peak and never lock (`tests/handbrake.rs`). The straight-line test driver holds the start heading
 (`support::hold_straight`): without it the 911 SC RS, in 50 % rear wheelspin with its rear diff locking,
 yawed into a spin no driver would leave uncorrected.
 
