@@ -250,10 +250,8 @@ booted stage: `rbr-standalone --autopilot OUT --boot --rsf-stage 504 --rsf-car F
 laps, championship, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`), and the headless
 loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/gave-up/off-road/fall ends).
 `OUT` is then the trace text (the `--trace-speed` columns), not a playback. The stage boots as today; the
-car is built pack -> spec -> core (`--rsf-car`/`--car-pack`, or `--car-spec` on `brush-default` tyres: a
-spec car has no pack wheels to calibrate from; a retail slot car is refused) with the surface's variant
-and default setup (`variant_for(surface)`), the `brush-ngp` tyres calibrated from the surface file's
-wheels, the `realistic` engine (`Profile::PHYSICAL`; the closeness tests keep `curve` unless `--ct-engine`); placed at the boot's start pose (x/y/orientation, its init height over the
+car is built pack -> spec -> core (`--rsf-car`/`--car-pack` or `--car-spec`; a retail slot car is refused) with the surface's variant
+and default setup (`variant_for(surface)`), the tyre catalogue's type for the race's tyre kind sized per axle by the spec (`notes/tyre-catalogue.md`), the `realistic` engine (`Profile::PHYSICAL`; the closeness tests keep `curve` unless `--ct-engine`); placed at the boot's start pose (x/y/orientation, its init height over the
 sampled ground). `live` is never stepped, so NGP's car sits parked and frozen at the start: it cannot
 interfere (no car-car contact exists yet, item 5; the ground queries run over the stage's static meshes,
 as on the pads). The autopilot's `Driver` runs at the car's 7 ms step (`per == 1`, so none of its
@@ -1205,6 +1203,37 @@ yaw balance). Units are 0.8 g, front / rear.
   the table's 0.3711 m. CG height at rest 0.4530 m; front hubs 0.1232 + 1.1329 · 0.0466 − 0.3094 + 0.32 = 0.4534 m.
 - 8 cars, experimental, flat, noise 0, before → after: roll 57 → 60/96; circle 47/56, step-low 27/32, step-high 24/32,
   lift 15/16, rest 75/80 unchanged.
+
+## Tyre catalogue (`physics/tyre-catalogue`, 2026-12-16)
+
+The physical car's tyres are now the catalogue's (`notes/tyre-catalogue.md`, `data/tyres/`): the race's kind picks the type
+(0, 1 dry tarmac; 2 wet; 3 gravel hard; 4, 5 gravel soft; 6 snow), the spec's per-axle width, radius, rim and tread
+width size it (a pack's tread width gives the section by the type's tread ratio; a stated `vertical_stiffness` still sets the
+spring; what is not stated: the type's reference size), no per-car
+fit to NGP's tables. A `--car-spec` car drives gravel now. `--ct-tyre catalogue` runs the closeness with it
+(plain, experimental and the stage test); the default there stays `brush-ngp` (the `brush` attribution pairing too), so
+before and after compare. Snow is refused still.
+
+- Size bench (`rerbr-tyre-model` `size_response`, rim 0.19 m): peak μ, Cα and k_z now follow size (4 kN, R 0.28: μ_y 1.041 /
+  1.067 / 1.094, Cα 63 957 / 68 359 / 73 046 N/rad, k_z 239 / 286 / 341 kN/m at widths 0.16 / 0.20 / 0.25; R 0.31
+  1.082 / 1.109 / 1.137 and 70 979 / 75 834 / 81 000), trail falls with width (24.1 / 21.6 / 19.3 mm).
+- Closeness, 8 cars (`/tmp/gb/packs8`, pad-tarmac, flat, noise 0, pairings all), `brush-ngp` → catalogue, pass of 512:
+  experimental 368 → 305, plain 285 → 295 (brush pairing unchanged). Experimental by test: brake100 23 → 0/32, brake150
+  15 → 0/40, circle 45 → 30/56, lift 13 → 7/16, brake-turn 9 → 8/24, step-low 27 → 25, step-high 24 → 22; rest, roll,
+  accel, top, brake-threshold, coast unchanged or ±1. Mean ours/NGP (experimental): stopping distance 0.98 → 0.81 (decel
+  1.02 → 1.23), circle peak g 1.009 → 1.065, steer09 1.013 → 1.127, step-low yaw gain 1.046 → 0.984, step-high 1.007 → 0.933,
+  step-high overshoot 0.88 → 1.33, lift dr1 0.79 → 0.48. The braking jump is the default compound's kinetic level (1.04
+  on the pad, `brush-ngp` 0.84: `notes/tyre-catalogue.md` "Open"), carried unchanged.
+- Golf (`data/cars/vw-golf-ii-gti-16v-gra`, `--ct-spec`, 64 metrics): experimental 35 → 29, plain 25 → 20; stop 41.9 → 34.0 m
+  (NGP 43.3), peak g 1.181 → 1.204 (1.19), step-low yaw gain 213 → 202 (168), overshoot 2.0 → 4.0 % (2.4).
+- `pad-gravel` (plain, flat, 4 cars Alpine, Audi, C2, Golf pack; accel, brake, circle, step): 36 → 39/128 (brake100 ours/NGP
+  decel 0.85 → 1.03, circle peak g 0.945 → 0.987).
+- Autopilot, Fiesta Rally2 (`--physics physical`, 400000 steps): RSF 101 gravel finishes, 73352 steps (73342 before),
+  no body touches; RSF 504 tarmac finishes, 42940 steps (42136 before) with 411 body touches (364 on props, deepest
+  0.057 m; 11 before): the car runs the mid-stage hairpin wide (4.3 m off the line, nearly stopped at step 21875); not
+  diagnosed (likely the lower slip stiffness, 85 kN/rad at 4 kN against `brush-ngp`'s 117 for the same car).
+- Golf `--ct-spec` on gravel (stage test RSF 345, first 5 km, catalogue `rally-gravel-soft`, the spec's 155/90-15 gravel tyre): finishes the 5 km in 408.0 s against the Golf pack's NGP 395.4 s, off-line max 1.45 m (NGP 1.41); was refused before. RSF 504 (tarmac) 246.7 s against 260.0.
+- Validation suite unchanged (it runs `default_tyres`); `scripts/test.sh` on the five crates and `scripts/gate.sh --quick` PASS.
 
 ## Spec fields per subsystem
 

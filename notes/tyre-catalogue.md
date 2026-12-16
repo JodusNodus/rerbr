@@ -3,8 +3,14 @@
 One tyre catalogue for the physical car: a few types (rally tarmac dry and wet, gravel, snow; road and rallycross later) that
 grip the same on every car, sized by the car's stated tyre (width, radius, rim) and nothing else. Replaces the per-car
 tyre fitted to NGP's tables (`car_tests::prepare_tyres` `brush-ngp`, `rbr_tyre::pack::wheel_from_tables`), which stays only
-as a closeness-test option. Design only; no physics changed. Grades: **D** published or derived from published, **G** guess.
+as a closeness-test option. NGP's own physics and the `experimental`/`ngp-brush` profiles are unchanged. Grades: **D** published or derived from published, **G** guess.
 Sources are in `~/rerbr-dev/references/vehicle/sources/` (not in git) and `.../tyre-night/sources/` (`tn:`).
+
+**Built (v1, 2026-12-16, `physics/tyre-catalogue`):** the data is `data/tyres/*.json` with `data/tyres/SOURCES.md`
+(per value, grade, what was carried from NGP-fitted brush values), the code `rerbr-tyre-model/src/catalogue.rs`
+(`Type::build(Size)` → `BrushCompound` + loose tyre; the data is built into the binary), the physical car's default
+(`physics/physical.rs` `build`, `car_tests::catalogue_tyres`), `--ct-tyre catalogue` for the closeness runs
+(`brush-ngp` stays the closeness default). "Built" below the decisions list; the sections after are the design.
 
 ## Today: the brush ignores size (2026-12-16)
 
@@ -107,16 +113,42 @@ not in `rbr-tyre`.
   (`rbr-tyre-lab`), reported as a new row group "tyre", not as chassis rows.
 - Report catalogue rows with their own floors; do not move existing bands until (3) is run.
 
-## (e) Open questions
+## (e) Decisions (user, 2026-12-16) and what was built
 
-1. Competition capacity c_comp: no rated load exists for rally tyres. Take c_comp from an explicit source for the
-   Rally2 tyre (none found), or state per type a load-sensitivity anchor (μ falls X % from static to the cornering peak)?
-2. Gravel kinds 3 and 5 (dry, wet): one `rally-gravel` as proposed, or three types as NGP?
-3. Tyre pressure: the spec has none. A type's reference pressure only (G), or `tyres[a].pressure` in the spec?
-4. `Performance_NGP` below 1 (12 packs): drop it, as "same grip on every car" implies?
-5. Add the loose-surface width term (Fz/W) now, or keep loose-v1 size-neutral until measured?
-6. `CORNERING_OVER_NGP` 1.3 and the other NGP-fitted brush constants: re-source them in the catalogue now (changes the
-   brush's feel) or carry them into the first types unchanged and flag them G?
+1. No competition factor: each type states its curves at its own reference load (4000 N) on a reference size
+   (tarmac 235/40R18: 0.235 × R 0.3226, rim 0.2286; gravel and snow 0.205 × R 0.33, rim 0.1905); another size scales by
+   `fz0 = fz0_ref (V/V_ref)^0.8`, then `Cα(fz0) = c_α · fz0`, `k_z = 4.3 · 2 fz0 / h`, `a0 = fz0 / (2 w f p)`, `c_y = Cα(fz0) / (1.5 R)`.
+2. Gravel is two types, `rally-gravel-hard` (kind 3) and `rally-gravel-soft` (4, 5), the same tread; the compound differs
+   by design wetness (0 / 0.6) and a −0.04 wet slope: hard is 2.4 % ahead on dry gravel, soft 1.6-2.4 % on damp and wet,
+   crossing at wetness 0.3. Temperature window and wear are not in the physical car's tyre, so nothing makes soft lose on
+   hot or abrasive stages: soft does not always win, but it wins on every damp stage and gravel's default kind is 4.
+3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6) is data only (the physical car still refuses snow).
+4. Pressure is a type value (220 / 200 / 160 / 150 / 120 kPa, G), used for the half length only; no spec field.
+5. `Performance_NGP` is not used: every car grips the same.
+6. No loose-surface width term.
+7. The brush's NGP-fitted constants (`N_MU_*`, `M_CY`, the default compound's levels, loose-v1's levels from today's
+   calibration) are carried unchanged and graded G (NGP-fit) in `SOURCES.md`; `CORNERING_OVER_NGP` does not enter (the
+   types take the default compound's `c_α` 21.25). The only intended behaviour change is the size law, plus what the
+   types state (dry and wet tarmac thin-film loss and class factors; a tarmac type has no loose tyre, so soil on a tarmac
+   stage runs the flat brush).
+8. `BrushCompound.half_length_width` (0 for catalogue tyres): the input width no longer rescales the half length (the
+   old scaling went the wrong way, a wider patch longer at a fixed load).
+9. A `--car-spec` car now drives gravel (`physical::drivable`): the catalogue covers it.
+
+Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-car.md` "Tyre catalogue". Size bench
+(`size_response`, rim 0.19 m, 15 m/s) on `rally-tarmac-dry`: peak μ_y at 4 kN 1.041 / 1.067 / 1.094 for widths 0.16 / 0.20 /
+0.25 at R 0.28 (1.082 / 1.109 / 1.137 at R 0.31); Cα 63 957 / 68 359 / 73 046 N/rad at R 0.28; trail at 4 kN 24.1 / 21.6 /
+19.3 mm (the wider patch is shorter, as the pressure balance says); k_z 239 / 286 / 341 kN/m (R 0.28).
+
+## Open
+
+- The loose levels and several brush constants are NGP-derived (G, NGP-fit) until published rally-tyre load
+  sensitivities replace them; the size law's peak-μ and Cα exponents are not validated by an open width test.
+- A braking stop on the catalogue is shorter than NGP's (Fiesta Rally2, 100 km/h, experimental pairing: 11.6 against
+  9.3 m/s², 33.3 against 41.4 m). The default compound's kinetic level is 0.95 over a 0.95 calibration surface, so
+  a locked or slipping tread keeps the surface's whole kinetic level (1.04 on the pad); `brush-ngp`'s solved kinetic
+  level is 0.81 of it (0.84). Carried unchanged (decision 7), not fitted to NGP.
+- Snow on the physical car (ice under snow stages), the studded flag, and road and rallycross types are later.
 
 ## Sources
 

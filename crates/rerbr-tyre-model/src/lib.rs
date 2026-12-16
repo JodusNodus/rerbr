@@ -5,6 +5,7 @@
 pub mod bore;
 pub mod brush;
 pub mod calibrate;
+pub mod catalogue;
 pub mod loose;
 pub mod thermal;
 pub mod tuning;
