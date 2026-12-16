@@ -203,11 +203,17 @@ fn vec_at(host: &dyn Host, mem: &Mem, at: u32) -> Vec3 {
 
 /// `CCar::ToWorld` (0x4e68e0) on `car` of the vector at `a`: its three lanes as a value.
 pub(crate) fn to_world_value(host: &dyn Host, mem: &mut Mem, car: u32, a: u32) -> Vec3 {
+    let v = vec_at(host, mem, a);
+    to_world_of(host, mem, car, v)
+}
+
+/// [`to_world_value`] of the vector `a` itself.
+pub(crate) fn to_world_of(host: &dyn Host, mem: &mut Mem, car: u32, a: Vec3) -> Vec3 {
     assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
-    car::transform::to_world(&mut calls, car, vec_at(host, mem, a))
+    car::transform::to_world(&mut calls, car, a)
 }
 
 /// `CCar::WorldCompose` (0x4e6950) on `car`: `FrameCompose(S30(car), a, frame, b)` on the row `a`; the original's output

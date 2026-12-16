@@ -67,6 +67,11 @@ pub trait SolidWords: Raw {
     fn solid_definition(&self, def: u32) -> Def {
         *self.defs().solid(def).unwrap_or_else(|| panic!("{def:#x} is no held solid definition"))
     }
+    /// The hinged definition (`CHingedRigidBody::CDef`) at `def`: the held definitions', decoded.
+    #[inline]
+    fn hinge_definition(&self, def: u32) -> &crate::entities::layout::HingeDef {
+        self.defs().hinge(def).unwrap_or_else(|| panic!("{def:#x} is no held hinged definition"))
+    }
     /// The word at `at` where the collision's held records hold it (an event record, a frame node of a walk).
     #[inline]
     fn record_word(&self, _at: u32) -> Option<u32> {
