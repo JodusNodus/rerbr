@@ -3,6 +3,7 @@
 pub use crate::entities::layout::ENTITY_DEF_VTABLE;
 use crate::mem::Mem;
 pub use crate::ntweak::layout::{BASE_VTABLE, REAL_NAME, REAL_VTABLE};
+use crate::store::records::Words;
 
 pub const BODY_DEF_VTABLE: u32 = 0x737bc4;
 pub const BODY_STATE_VTABLE: u32 = 0x737c34;
@@ -12,7 +13,7 @@ pub const STATE_OWNER: u32 = 0x30;
 pub const STATE_REAL: u32 = 0x34;
 
 /// CBody::CDef::CDef (0x4e0fd0).
-pub fn body_def_ctor(mem: &mut Mem, this: u32, name: u32) -> u32 {
+pub fn body_def_ctor<W: Words + ?Sized>(mem: &mut W, this: u32, name: u32) -> u32 {
     mem.set_u32(this + 4, name);
     mem.set_u32(this + 8, 0);
     for offset in (0x0c..=0x18).step_by(4) {

@@ -38,6 +38,7 @@ use rbr_physics::load::{self, car_grids, layout as load_layout, Registry};
 use rbr_physics::math::trig;
 use rbr_physics::mem::{Mem, Pages};
 use rbr_physics::physics_core::layout as physics;
+use rbr_physics::physics_core::layout::construct::Heap as _;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
 use rbr_physics::step::runner::Runner;
@@ -629,48 +630,51 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         }
     }
 
-    // The physics definition and the registry's definitions, from the physics files.
+    // The physics definition and the registry's definitions, from the physics files, then the car's setups (the
+    // owners, their files): the walk's records (`store::records`), taken into the boot store after it.
     let car_files = car_files(data, &mem, race)?;
+    let mut records = rbr_physics::store::records::Records::default();
     let mut files = Files(heap.clone());
     let mut registry = Registry::default();
-    let def = load::new_physics_def(&mut mem, &mut files);
+    let def = load::new_physics_def(&mut records, &mut files);
     for (archive, file) in &car_files.physics {
         let root = lsp_root(data, race, &car_files, archive, file)?;
-        load::physics_file(&mut mem, &mut files, &mut registry, def, &root).map_err(|e| format!("{file}: {e:?}"))?;
+        load::physics_file(&mut records, &mut files, &mut registry, def, &root)
+            .map_err(|e| format!("{file}: {e:?}"))?;
     }
     built.push(("registry entries", registry.entries().len() as u64));
-    // The bodies' solid definitions, as the files' walk (their last writer) leaves them; the car's and the wheels'
-    // are captured whole after NGP's init.
-    let mut solid_defs = rbr_physics::store::defs::Blocks::default();
-    for entry in registry.entries() {
-        if matches!(entry.factory.as_str(), "Solid" | "HingedBody" | "MountedBody" | "CarBody") {
-            solid_defs.add_solid_def(&mem, entry.def, store.len_at(entry.def));
-        }
-    }
-
-    // The car's setups: the owners, their files, the race's choices.
-    let complete = heap.take_stored(load_layout::COMPLETE_SETUP_SIZE);
-    let options = heap.take_stored(load_layout::SETUP_OPTIONS_SIZE);
-    load::construct_complete_setup(&mut mem, complete);
-    load::construct_setup_options(&mut mem, options);
-    mem.set_u32(COMPLETE_SETUP, complete);
-    mem.set_u32(SETUP_OPTIONS, options);
+    let complete = files.alloc(&mut records, load_layout::COMPLETE_SETUP_SIZE);
+    let options = files.alloc(&mut records, load_layout::SETUP_OPTIONS_SIZE);
+    load::construct_complete_setup(&mut records, complete);
+    load::construct_setup_options(&mut records, options);
     let root = lsp_root(data, race, &car_files, "Root/physics.rbz", &car_files.setup)?;
-    load::setup_file(&mut mem, &mut files, complete, &root).map_err(|e| format!("{}: {e:?}", car_files.setup))?;
+    load::setup_file(&mut records, &mut files, complete, &root).map_err(|e| format!("{}: {e:?}", car_files.setup))?;
     if let Some(file) = car_files.school_setup {
         let root = lsp_root(data, race, &car_files, "Root/physics.rbz", file)?;
-        load::setup_file(&mut mem, &mut files, complete, &root).map_err(|e| format!("{file}: {e:?}"))?;
+        load::setup_file(&mut records, &mut files, complete, &root).map_err(|e| format!("{file}: {e:?}"))?;
     }
     if let Some(root) = &race.setup {
-        load::setup_file(&mut mem, &mut files, complete, root).map_err(|e| format!("the player's setup: {e:?}"))?;
+        load::setup_file(&mut records, &mut files, complete, root).map_err(|e| format!("the player's setup: {e:?}"))?;
     }
     for file in &car_files.options {
         let root = lsp_root(data, race, &car_files, "Root/physics.rbz", file)?;
-        load::options_file(&mut mem, &mut files, options, &root).map_err(|e| format!("{file}: {e:?}"))?;
+        load::options_file(&mut records, &mut files, options, &root).map_err(|e| format!("{file}: {e:?}"))?;
+    }
+    store.absorb(records);
+    mem.set_u32(COMPLETE_SETUP, complete);
+    mem.set_u32(SETUP_OPTIONS, options);
+    // The records decoded: the bodies' solid definitions (the car's and the wheels' are captured whole after NGP's
+    // init), the setup and the options.
+    let records = store.view();
+    let mut solid_defs = rbr_physics::store::defs::Blocks::default();
+    for entry in registry.entries() {
+        if matches!(entry.factory.as_str(), "Solid" | "HingedBody" | "MountedBody" | "CarBody") {
+            solid_defs.add_solid_def(&records, entry.def, store.len_at(entry.def));
+        }
     }
     let setups = load::setups(complete);
-    let mut complete_setup = load::CompleteSetup::lift(&mem, complete);
-    let setup_options = load::SetupOptions::lift(&mem, options);
+    let mut complete_setup = load::CompleteSetup::lift(&records, complete);
+    let setup_options = load::SetupOptions::lift(&records, options);
     let gear_selection = load::select_gear_rows(&complete_setup, &setup_options);
     load::store_gear_selection(&mut mem, complete, options, &gear_selection);
     complete_setup.drive.gear_rows = gear_selection.rows;
@@ -1026,7 +1030,8 @@ pub fn ngp_init(
 ) -> rbr_physics::store::typed::Initialized {
     typed.drop_mrr_defs();
     // The car's definitions alone, which NGP's init mutates and the capture lifts.
-    let mut img = rbr_physics::store::defs::Defs::build_image(mem, &typed.car);
+    let records = image.store.view();
+    let mut img = rbr_physics::store::defs::Defs::build_image(&records, &typed.car);
     let car = car_init::Car {
         car: image.car,
         setup: image.complete_setup.clone(),
@@ -1053,7 +1058,8 @@ pub fn ngp_init(
     stage_blocks.insert(manager, &entries, "material manager");
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-    let defs = rbr_physics::store::defs::Defs::capture(mem, &img, &words, &typed.car, image.solid_defs.clone());
+    let defs =
+        rbr_physics::store::defs::Defs::capture(mem, &records, &img, &words, &typed.car, image.solid_defs.clone());
     rbr_physics::store::typed::Initialized {
         defs,
         air,

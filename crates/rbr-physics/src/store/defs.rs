@@ -232,10 +232,13 @@ fn add<T>(list: &mut PerWheel<T>, k: usize, at: u32, lift: impl FnOnce(u32) -> T
 impl Defs {
     /// The definitions of the boot's car `car` (its wheels', their struts' and tyres', its own, its VCU's, its
     /// drive's and its engine's, found by the typed captures of their pointers), the physics definition's and NGP's
-    /// per-car words, from `mem` as their last writer leaves them (the boot's `ngp_init`), with the blocks captured
-    /// before them (`blocks`: the bodies' solid definitions, which a car's or wheel's own block takes in).
+    /// per-car words, as their last writers leave them, with the blocks captured before them (`blocks`: the bodies'
+    /// solid definitions, which a car's or wheel's own block takes in): the car's from `img` (NGP's init,
+    /// [`Defs::build_image`]), the bodies' and the physics definition's from the walk's records (`records`, the
+    /// boot store's view), the physics object's pointer from `mem` and NGP's words from `mem` and `written`.
     pub fn capture(
         mem: &Mem,
+        records: &Mem,
         img: &Mem,
         written: &crate::ngp::layout::car_init::Written,
         car: &crate::store::typed::CarTyped,
@@ -246,7 +249,7 @@ impl Defs {
         // decoded at their last writer.
         for (at, name, _) in blocks.chunks() {
             if name == "solid def" {
-                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(mem, at) });
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(records, at) });
             }
         }
         let solid = |defs: &mut Defs, at: u32| {
@@ -272,8 +275,8 @@ impl Defs {
             if def != 0 && defs.wheels.iter().all(|held| held.at != def) {
                 defs.wheels.push(Held { at: def, def: wheel::WheelDef::lift(img, def) });
             }
-            blocks.add(mem, def, wheel::DEF_FRAMES.start, "wheel def");
-            blocks.add(mem, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
+            blocks.add(records, def, wheel::DEF_FRAMES.start, "wheel def");
+            blocks.add(records, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
             add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(img, def));
             add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(img, def));
             defs.tyre_setup_bytes.push((
@@ -284,28 +287,29 @@ impl Defs {
                     .collect(),
             ));
         }
-        blocks.add(mem, car.own.def, CAR_DEF_BYTES, "car def");
+        blocks.add(records, car.own.def, CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
         // The physics object and its keeper are the handover's capture (`exe_view::Singletons`); the lift only
         // follows them to the keeper's block.
         let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
         let keeper = image_word(world + 0x24).unwrap_or(0);
-        defs.physics = crate::physics_core::layout::PhysicsDef::lift(mem, keeper).map(|def| Held { at: keeper, def });
+        defs.physics =
+            crate::physics_core::layout::PhysicsDef::lift(records, keeper).map(|def| Held { at: keeper, def });
         let unit = car.vcu.image.def;
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(img, unit) });
         let drive = car.drive.image.def;
+        // The step flags as the physics definition's record holds them.
+        let flags =
+            defs.physics.as_ref().map_or_else(|| crate::physics_core::layout::def_flags(mem), |held| held.def.flags);
         if drive != 0 {
-            defs.drive = Some(Held {
-                at: drive,
-                def: DriveDefinition::lift(img, drive, crate::physics_core::layout::def_flags(mem)),
-            });
+            defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(img, drive, flags) });
         }
         let engine = car.engine.image.def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(img, engine) });
         if engine != 0 {
             let span = crate::engine_driveline::layout::ENGINE_DEF_BYTES;
-            blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
+            blocks.add(records, engine + span.start, span.end - span.start, "engine def");
         }
         defs.guarded = blocks.watched().collect();
         defs.ngp = CarTuning::read(mem, written);
@@ -315,7 +319,9 @@ impl Defs {
     /// The memory holding only the car's definitions (its car definition, each wheel's, and the engine's blend tables)
     /// as the boot's store has them: what setup adoption's last writer and NGP's init mutate, and the capture lifts
     /// from; nothing else of the image is in it.
-    pub fn build_image(mem: &Mem, car: &crate::store::typed::CarTyped) -> Mem {
+    /// `records` is the boot store's view (`BootStore::view`): the walk's records.
+    pub fn build_image(records: &Mem, car: &crate::store::typed::CarTyped) -> Mem {
+        let mem = records;
         let mut img = Mem::new();
         let mut map = |at: u32, len: u32| {
             if at != 0 && img.try_read(at, 1).is_none() {

@@ -25,11 +25,12 @@ use std::sync::{Arc, RwLock};
 
 use crate::mem::{Backend, Mem, Pages};
 use crate::store::defs::Blocks;
+use crate::store::records::Records;
 
 /// The boot's definition store over `pages` (the rest of the routed range).
 pub struct BootStore {
-    /// The blocks, by start address, ascending (the boot heap allocates upward).
-    blocks: RwLock<Vec<(u32, Box<[u8]>)>>,
+    /// The blocks: the walk's records ([`BootStore::absorb`]) and the build blocks, ascending.
+    blocks: RwLock<Records>,
     /// The stage's blocks, built as values and read only ([`BootStore::hold`]).
     held: RwLock<Blocks>,
     pages: Pages,
@@ -38,19 +39,7 @@ pub struct BootStore {
 
 impl std::fmt::Debug for BootStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("BootStore").field("blocks", &self.blocks.read().unwrap().len()).finish()
-    }
-}
-
-/// Where an access lies: in block `k` at `offset`, or outside every block.
-enum Place {
-    Block(usize, usize),
-    Outside,
-}
-
-impl Place {
-    fn is_outside(&self) -> bool {
-        matches!(self, Place::Outside)
+        f.debug_struct("BootStore").field("blocks", &self.blocks.read().unwrap().ranges().count()).finish()
     }
 }
 
@@ -62,28 +51,19 @@ impl BootStore {
     /// Holds `bytes` at `at`, built as values, read only (the stage's blocks, `crate::stage::blocks`): the boot's
     /// memory reads them here, and a write to one panics. They stay readable after [`BootStore::freeze`].
     pub fn hold(&self, at: u32, bytes: &[u8], name: &'static str) {
-        assert!(Self::place(&self.blocks.read().unwrap(), at, bytes.len()).is_outside(), "{at:#x}: a store block");
+        assert!(self.blocks.read().unwrap().place(at, bytes.len()).is_none(), "{at:#x}: a store block");
         self.held.write().unwrap().insert(at, bytes, name);
     }
 
     /// Cuts `at..at + len` out of the block that holds it (the block splits around it): the range's words have
     /// another home from here (a held stage block, [`BootStore::hold`]).
     pub fn cut(&self, at: u32, len: u32) {
-        let mut blocks = self.blocks.write().unwrap();
-        let Place::Block(k, offset) = Self::place(&blocks, at, len as usize) else {
-            panic!("{at:#x}+{len:#x} is in no boot store block");
-        };
-        let (start, bytes) = blocks.remove(k);
-        let end = offset + len as usize;
-        let parts = [(start, &bytes[..offset]), (at + len, &bytes[end..])];
-        for (j, (part_at, part)) in parts.into_iter().filter(|(_, p)| !p.is_empty()).enumerate() {
-            blocks.insert(k + j, (part_at, part.into()));
-        }
+        self.blocks.write().unwrap().cut(at, len);
     }
 
     /// Whether `at..at + len` lies in a block (a range across a block's edge panics).
     pub fn stores(&self, at: u32, len: u32) -> bool {
-        !Self::place(&self.blocks.read().unwrap(), at, len as usize).is_outside()
+        self.blocks.read().unwrap().place(at, len as usize).is_some()
     }
 
     /// The store alone, read only: its blocks and its held blocks, without the pages. The boot decodes the objects
@@ -100,25 +80,23 @@ impl BootStore {
 
     /// Registers the zeroed block `at..at + len`, above every block so far.
     pub fn add(&self, at: u32, len: u32) {
-        let mut blocks = self.blocks.write().unwrap();
-        if let Some((last, bytes)) = blocks.last() {
-            assert!(at >= last + bytes.len() as u32, "the boot store's blocks are added upward");
-        }
-        blocks.push((at, vec![0; len as usize].into_boxed_slice()));
+        self.blocks.write().unwrap().add(at, len);
+    }
+
+    /// Takes the walk's records in as blocks (`store::records`), above every block so far: the boot's memory
+    /// reaches them here from now on (setup adoption, the constructors, NGP's init).
+    pub fn absorb(&self, records: Records) {
+        self.blocks.write().unwrap().append(records);
     }
 
     /// The bytes of the block at `at` (its start).
     pub fn block(&self, at: u32) -> Box<[u8]> {
-        let blocks = self.blocks.read().unwrap();
-        let k = blocks.binary_search_by_key(&at, |&(start, _)| start).expect("a boot store block starts there");
-        blocks[k].1.clone()
+        self.blocks.read().unwrap().block(at).into()
     }
 
     /// The length of the block that starts at `at`.
     pub fn len_at(&self, at: u32) -> u32 {
-        let blocks = self.blocks.read().unwrap();
-        let k = blocks.binary_search_by_key(&at, |&(start, _)| start).expect("a boot store block starts there");
-        blocks[k].1.len() as u32
+        self.blocks.read().unwrap().block(at).len() as u32
     }
 
     /// Ends the store: from here on an access to a block through the store panics. Nothing is copied into the
@@ -130,21 +108,7 @@ impl BootStore {
 
     /// The blocks' ranges, named, to retire from the image.
     pub fn ranges(&self) -> Vec<(Range<u32>, String)> {
-        let blocks = self.blocks.read().unwrap();
-        blocks.iter().map(|(at, b)| (*at..at + b.len() as u32, "boot store".to_string())).collect()
-    }
-
-    fn place(blocks: &[(u32, Box<[u8]>)], at: u32, len: usize) -> Place {
-        let end = u64::from(at) + len as u64;
-        let k = blocks.partition_point(|(start, b)| u64::from(*start) + b.len() as u64 <= u64::from(at));
-        match blocks.get(k) {
-            Some((start, b)) if u64::from(*start) < end => {
-                let inside = *start <= at && end <= u64::from(*start) + b.len() as u64;
-                assert!(inside, "{at:#x}+{len:#x} crosses the boot store block at {start:#x}+{:#x}", b.len());
-                Place::Block(k, (at - start) as usize)
-            }
-            _ => Place::Outside,
-        }
+        self.blocks.read().unwrap().ranges().map(|r| (r, "boot store".to_string())).collect()
     }
 
     fn check_open(&self, at: u32) {
@@ -209,13 +173,13 @@ impl Backend for BootStore {
             return true;
         }
         let blocks = self.blocks.read().unwrap();
-        match Self::place(&blocks, at, out.len()) {
-            Place::Block(k, offset) => {
+        match blocks.slice(at, out.len()) {
+            Some(bytes) => {
                 self.check_open(at);
-                out.copy_from_slice(&blocks[k].1[offset..offset + out.len()]);
+                out.copy_from_slice(bytes);
                 true
             }
-            Place::Outside => self.pages.read(at, out),
+            None => self.pages.read(at, out),
         }
     }
 
@@ -223,12 +187,12 @@ impl Backend for BootStore {
         let held = self.held.read().unwrap();
         assert!(held_slice(&held, at, bytes.len()).is_none(), "a write into a held stage block at {at:#x}");
         let mut blocks = self.blocks.write().unwrap();
-        match Self::place(&blocks, at, bytes.len()) {
-            Place::Block(k, offset) => {
+        match blocks.slice_mut(at, bytes.len()) {
+            Some(block) => {
                 self.check_open(at);
-                blocks[k].1[offset..offset + bytes.len()].copy_from_slice(bytes);
+                block.copy_from_slice(bytes);
             }
-            Place::Outside => self.pages.write(at, bytes),
+            None => self.pages.write(at, bytes),
         }
     }
 
@@ -237,12 +201,12 @@ impl Backend for BootStore {
             return Some(u32::from_le_bytes(bytes.try_into().expect("a word")));
         }
         let blocks = self.blocks.read().unwrap();
-        match Self::place(&blocks, at, 4) {
-            Place::Block(k, offset) => {
+        match blocks.slice(at, 4) {
+            Some(bytes) => {
                 self.check_open(at);
-                Some(u32::from_le_bytes(blocks[k].1[offset..offset + 4].try_into().expect("a word")))
+                Some(u32::from_le_bytes(bytes.try_into().expect("a word")))
             }
-            Place::Outside => self.pages.word(at),
+            None => self.pages.word(at),
         }
     }
 
@@ -262,13 +226,13 @@ impl Backend for View {
             return true;
         }
         let blocks = store.blocks.read().unwrap();
-        match BootStore::place(&blocks, at, out.len()) {
-            Place::Block(k, offset) => {
+        match blocks.slice(at, out.len()) {
+            Some(bytes) => {
                 store.check_open(at);
-                out.copy_from_slice(&blocks[k].1[offset..offset + out.len()]);
+                out.copy_from_slice(bytes);
                 true
             }
-            Place::Outside => false,
+            None => false,
         }
     }
 
@@ -324,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "crosses the boot store block")]
+    #[should_panic(expected = "crosses the record")]
     fn an_access_across_a_blocks_edge_panics() {
         let (mut mem, store) = mem();
         mem.map(0x1000_0000, &[0; 0x10]);
@@ -345,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "crosses the boot store block")]
+    #[should_panic(expected = "crosses the record")]
     fn a_view_read_across_a_blocks_edge_panics() {
         let (_, store) = mem();
         store.add(0x1000_0010, 0x10);
