@@ -251,7 +251,8 @@ impl PairContactHost for VfD0Calls<'_> {
 
     fn edge_pair(&mut self, grid: &mut GridCopy, ends: [Vec4; 4]) -> (f32, Option<[Vec4; 2]>) {
         self.host.ran_direct();
-        crate::collision::grid_edge::edge_pair_copy(&self.mem, grid, ends)
+        // The copy's sample reads through the collision view (a car grid's sample data is a held stage block).
+        super::on_collision(self.host, &mut self.mem, |s| crate::collision::grid_edge::edge_pair_copy(s, grid, ends))
     }
 
     fn pair_event(&mut self, sp: u32, hit: Vec4, t: u32, body: u32, other: u32, at: Vec4, normal: Vec4) -> u32 {
