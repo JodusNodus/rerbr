@@ -234,7 +234,7 @@ impl Defs {
     /// drive's and its engine's, found by the typed captures of their pointers), the physics definition's and NGP's
     /// per-car words, from `mem` as their last writer leaves them (the boot's `ngp_init`), with the blocks captured
     /// before them (`blocks`: the bodies' solid definitions, which a car's or wheel's own block takes in).
-    pub fn capture(mem: &Mem, car: &crate::store::typed::CarTyped, mut blocks: DefBlocks) -> Self {
+    pub fn capture(mem: &Mem, img: &Mem, car: &crate::store::typed::CarTyped, mut blocks: DefBlocks) -> Self {
         let mut defs = Defs::default();
         // The bodies' solid definitions the boot captured (before the car's and the wheels' spans merge into them),
         // decoded at their last writer.
@@ -245,11 +245,11 @@ impl Defs {
         }
         let solid = |defs: &mut Defs, at: u32| {
             if at != 0 && defs.solid(at).is_none() {
-                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(mem, at) });
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(img, at) });
             }
         };
         solid(&mut defs, car.own.def);
-        defs.car = Some(Held { at: car.own.def, def: crate::car_body::layout::CarDef::lift(mem, car.own.def) });
+        defs.car = Some(Held { at: car.own.def, def: crate::car_body::layout::CarDef::lift(img, car.own.def) });
         let struts = car.struts.borrow();
         for k in 0..4 {
             let Some(pointers) = car.wheels.pointers[k] else { continue };
@@ -264,17 +264,17 @@ impl Defs {
             // writes.
             solid(&mut defs, def);
             if def != 0 && defs.wheels.iter().all(|held| held.at != def) {
-                defs.wheels.push(Held { at: def, def: wheel::WheelDef::lift(mem, def) });
+                defs.wheels.push(Held { at: def, def: wheel::WheelDef::lift(img, def) });
             }
             blocks.add(mem, def, wheel::DEF_FRAMES.start, "wheel def");
             blocks.add(mem, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
-            add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
-            add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
+            add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(img, def));
+            add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(img, def));
             defs.tyre_setup_bytes.push((
                 tyre_def,
                 (tyre_def..tyre_def + TYRE_SETUP_BYTES)
                     .step_by(4)
-                    .flat_map(|at| mem.try_read(at, 4).map_or([0; 4], |b| b.try_into().expect("a word")))
+                    .flat_map(|at| img.try_read(at, 4).map_or([0; 4], |b| b.try_into().expect("a word")))
                     .collect(),
             ));
         }
@@ -287,13 +287,13 @@ impl Defs {
         let keeper = image_word(world + 0x24).unwrap_or(0);
         defs.physics = crate::physics_core::layout::PhysicsDef::lift(mem, keeper).map(|def| Held { at: keeper, def });
         let unit = car.vcu.image.def;
-        defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });
+        defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(img, unit) });
         let drive = car.drive.image.def;
         if drive != 0 {
-            defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(mem, drive) });
+            defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(img, drive, crate::physics_core::layout::def_flags(mem)) });
         }
         let engine = car.engine.image.def;
-        defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
+        defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(img, engine) });
         if engine != 0 {
             let span = crate::engine_driveline::layout::ENGINE_DEF_BYTES;
             blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
@@ -301,6 +301,40 @@ impl Defs {
         defs.guarded = blocks.watched().collect();
         defs.ngp = CarTuning::read(mem);
         defs
+    }
+
+    /// The memory holding only the car's definitions (its car definition, each wheel's, and the engine's blend tables)
+    /// as the boot's store has them: what setup adoption's last writer and NGP's init mutate, and the capture lifts
+    /// from; nothing else of the image is in it.
+    pub fn build_image(mem: &Mem, car: &crate::store::typed::CarTyped) -> Mem {
+        let mut img = Mem::new();
+        let mut map = |at: u32, len: u32| {
+            if at != 0 && img.try_read(at, 1).is_none() {
+                img.map(at, &mem.read(at, len as usize));
+            }
+        };
+        map(car.own.def, CAR_DEF_BYTES);
+        for pointers in car.wheels.pointers.iter().flatten() {
+            map(pointers.def, WHEEL_DEF_BYTES);
+        }
+        // The engine's blend tables' record arrays and sub-tables, walked by their pointers.
+        let engine = car.engine.image.def;
+        for off in [crate::engine_driveline::layout::BOOST_TABLE, crate::engine_driveline::layout::BAND_TABLE] {
+            let word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
+            let (Some(count), Some(records)) = (word(engine + off), word(engine + off + 4)) else { continue };
+            if count == 0 || count > 4096 || records == 0 || mem.try_read(records, count as usize * 0xC).is_none() {
+                continue;
+            }
+            map(records, count * 0xC);
+            for k in 0..count {
+                let row = records + 0xC * k;
+                let (Some(n), Some(base)) = (word(row + 4), word(row + 8)) else { continue };
+                if n != 0 && n <= 4096 && base != 0 && mem.try_read(base, n as usize * 0xC).is_some() {
+                    map(base, n * 0xC);
+                }
+            }
+        }
+        img
     }
 
     /// The physics definition's `MaxTimeStep` (the keeper's `+0x1608c`), the step `CTimeKeeper::Check` divides by and

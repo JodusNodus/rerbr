@@ -451,6 +451,8 @@ pub struct Image {
     pub ngp: car_init::Data,
     /// The block for NGP's idle table (`car_init::IDLE_TABLE_SIZE` bytes), which its init builds.
     pub idle_table: u32,
+    /// NGP's copies of the tyre definitions as the car loaded them.
+    pub tyre_copies: car_init::TyreCopies,
     /// NGP's engine words as the DLL's load leaves them (`car_init::speed_ring`), which its init completes.
     pub ngp_engine: rbr_physics::ngp::layout::address::NgpEngine,
     /// The bodies' solid definitions, captured after the physics files' walk.
@@ -870,7 +872,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), false));
     }
     built.push(("car placements", CAR_PARTS.len() as u64));
-    car_init::copy_tyre_defs(&mut mem, NGP, car);
+    let tyre_copies = car_init::copy_tyre_defs(&mem, car);
 
     // The fence (`CFenceHandler::Read` on the stage's `.fnc`): its groups and their dummy objects, filed in the cells.
     let fence =
@@ -923,6 +925,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         setup_options,
         ngp: NGP,
         idle_table,
+        tyre_copies,
         ngp_engine,
         solid_defs,
         stage_blocks,
@@ -988,16 +991,19 @@ pub fn ngp_init(
     typed: &mut rbr_physics::store::typed::Typed,
 ) -> rbr_physics::store::typed::Initialized {
     typed.drop_mrr_defs();
+    // The car's definitions alone, which NGP's init mutates and the capture lifts.
+    let mut img = rbr_physics::store::defs::Defs::build_image(mem, &typed.car);
     let car = car_init::Car {
         car: image.car,
         setup: image.complete_setup.clone(),
         options: image.setup_options.clone(),
         idle_table: image.idle_table,
+        tyre_copies: image.tyre_copies.clone(),
         ffb_sensitivity: image.ffb_sensitivity,
     };
     let tables = rbr_formats::ngp::current().expect("boot loaded NGP data");
     let mut ngp_engine = image.ngp_engine.clone();
-    let air = car_init::init(mem, image.ngp, car, tables, typed, &mut ngp_engine);
+    let air = car_init::init(mem, &mut img, image.ngp, car, tables, typed, &mut ngp_engine);
     // The replay manager is the boot's stand-in (`load::new_replay_stand_in`, its first words only): NGP's copy of
     // the timestep into the manager (+0x18b908) would land in whatever block lies there (a stage block's word on
     // track-12_O), so the init runs with no manager.
@@ -1012,7 +1018,7 @@ pub fn ngp_init(
     stage_blocks.insert(manager, &entries, "material manager");
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-    let defs = rbr_physics::store::defs::Defs::capture(mem, &typed.car, image.solid_defs.clone());
+    let defs = rbr_physics::store::defs::Defs::capture(mem, &img, &typed.car, image.solid_defs.clone());
     rbr_physics::store::typed::Initialized {
         defs,
         air,
