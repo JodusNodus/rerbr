@@ -68,6 +68,10 @@ pub struct Typed {
     /// The stage's time keeper and its card, lifted from the image once after the stage load
     /// builds them: a step reads and writes them here only.
     pub time_keeper: Option<crate::step::timekeeper::layout::TimeKeeperOwn>,
+    /// The replay stand-in's address (the telemetry global's word) and its state word (`+0x10`, idle = 3 as
+    /// the boot's stand-in leaves it; the standalone has no replay): `UpdateSeed` tests it each step.
+    pub replay_at: u32,
+    pub replay_state: u32,
     /// The hinge link targets' two words by address, registered at attach (and lifted for the
     /// boot-attached bodies): the side objects `detach` clears and `Vf6cx` tests, held here only.
     pub link_targets: LinkTargets,
@@ -140,6 +144,15 @@ impl Typed {
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::default()),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
+            replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),
+            replay_state: {
+                let at = mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL);
+                if at != 0 {
+                    mem.u32(at + 0x10)
+                } else {
+                    0
+                }
+            },
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
             frame_boot: crate::step::runner::frame_bytes(mem).into(),
@@ -147,6 +160,9 @@ impl Typed {
         if let Some(wall) = typed.entities.wall() {
             typed.car.collision.hold_wall_leaves(wall);
         }
+        // The car's grids as setup adoption leaves them (its hinged grids' vertices moved on the image):
+        // their capture is here, at the adopted state, not at the build's lift.
+        typed.car.collision.lift_car_grids(mem);
         typed.defs = Defs::capture(mem, &typed.car, solid_defs);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
@@ -257,6 +273,9 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         retired.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
+        if self.replay_at != 0 {
+            retired.push((self.replay_at + 0x10..self.replay_at + 0x14, "replay state".to_string()));
+        }
         if self.entities.identity_at() != 0 {
             let at = self.entities.identity_at();
             retired.push((at..at + 0x10, "identity node".to_string()));
@@ -294,6 +313,9 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         owned.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
+        if self.replay_at != 0 {
+            owned.push((self.replay_at + 0x10..self.replay_at + 0x14, "replay state".to_string()));
+        }
         // The typed stage's own ranges name the table once it is loaded.
         let table = self.sample_table..self.sample_table + 0x808;
         if !owned.iter().any(|(r, _)| *r == table) {

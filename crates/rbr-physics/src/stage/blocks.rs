@@ -1,11 +1,12 @@
 //! The stage's collision data a step reads, held read only off the image (see `crate::store::defs` for the
 //! block store): the `.col` image whole (its in-image pointers stay valid at their image addresses), the
-//! collision-grid bank's populated grids from id 10 (ids 1-9 are the car's, whose grids a step writes and
-//! whose hit bytes are already typed), each such grid's face rows and shape record and sample arrays, and
-//! the material manager's entries. Constant after the boot's stage load. The one mutable part of a
-//! captured grid — its two hit bytes (`+0x688`), which the event builder takes and the edge tests leave —
-//! is not held here: it is typed state beside the car grids' hit bytes (`CollisionTyped::bank_hits`), so a
-//! `Typed` snapshot clones it by value like every other held word. (A mesh object's own list at `+0x1014`
+//! collision-grid bank's populated grids from id 10, each grid's face rows and shape record and sample
+//! arrays (the car's grids below id 10 contribute their arrays here; their inline spans are the collision
+//! state's typed home, `CollisionTyped::car_grids`), and the material manager's entries. Constant after
+//! the boot's stage load. The one mutable part of a captured grid — its two hit bytes (`+0x688`), which
+//! the event builder takes and the edge tests leave — is not held here: it is typed state beside the car
+//! grids' hit bytes (`CollisionTyped::bank_hits`), so a `Typed` snapshot clones it by value like every
+//! other held word. (A mesh object's own list at `+0x1014`
 //! is scratch a query collects into; no step path writes one on a held object — the view's write guard
 //! refuses it.)
 //!
@@ -19,7 +20,8 @@ use crate::mem::Mem;
 use crate::physics_core::layout::material;
 use crate::store::defs::Blocks;
 
-/// The first bank id the capture takes (1-9 are the car's grids).
+/// The first bank id whose inline span the capture takes whole (below it, the car's grids: only their
+/// pointed-to arrays are captured here).
 const FIRST_CAPTURED_ID: u32 = 10;
 /// The collision ids the bank holds (the alloc scan's limit).
 const ID_LIMIT: u32 = 0x2000;
@@ -43,12 +45,14 @@ pub fn capture_geometry(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
     if let Some((at, len)) = col {
         blocks.add(mem, at, len, "stage .col image");
     }
-    for id in FIRST_CAPTURED_ID..ID_LIMIT {
+    for id in 0..ID_LIMIT {
         let grid = col_grid_at(id);
         if mem.u8(grid + 0x68d) == 0 && mem.u32(grid + 0x680) == 0 {
             continue;
         }
-        blocks.add(mem, grid, GRID_SIZE, "collision grid");
+        if id >= FIRST_CAPTURED_ID {
+            blocks.add(mem, grid, GRID_SIZE, "collision grid");
+        }
         let faces = mem.u32(grid + 0x410);
         if faces != 0 {
             blocks.add(mem, faces, u32::from(mem.u8(grid + 0x68b)) * 7, "grid faces");

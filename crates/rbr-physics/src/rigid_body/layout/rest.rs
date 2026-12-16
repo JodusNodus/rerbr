@@ -1,6 +1,5 @@
 //! The solid's rest and window slots: the filing, wake and sleep, and the soften (`E43Vf158`).
 
-use super::vtable_target;
 use crate::mem::Mem;
 use crate::physics_core::layout as core_layout;
 use crate::physics_core::layout::entity_lists::EntityListStore;
@@ -32,9 +31,10 @@ pub fn solid_filing(mem: &Mem, solid: u32) -> Result<Filing, HostUnavailable> {
     solid_filing_with(mem, solid, |at| mem.u32(at))
 }
 
-/// [`solid_filing`] with the two words read by `word` (a held solid's where a step holds it); the slots are `mem`'s.
-pub fn solid_filing_with(mem: &Mem, solid: u32, word: impl Fn(u32) -> u32) -> Result<Filing, HostUnavailable> {
-    if !SOLID_FILING.iter().all(|&(slot, function)| vtable_target(mem, solid, slot) == function) {
+/// [`solid_filing`] with every word (the filing slots' vtable word included) read by `word` (a held solid's
+/// where a step holds it).
+pub fn solid_filing_with(_mem: &Mem, solid: u32, word: impl Fn(u32) -> u32) -> Result<Filing, HostUnavailable> {
+    if !SOLID_FILING.iter().all(|&(slot, function)| crate::exe_view::slot(word(solid), slot) == function) {
         return Err(HostUnavailable);
     }
     Ok((word(solid + VERY_SOFT) != 0, word(solid + ACTIVE) != 0, false))

@@ -84,6 +84,9 @@ wheel_state! {
         /// The inclined axle and its side vector (`M3AB00`).
         inclined_axle @ 0x600: Vec4,
         inclined_side @ 0x610: Vec4,
+        /// The moment arm (`+0x8b4`) NGP's downforce reads per wheel each step (fields::ARM); no step writer
+        /// in our ports — the boot's setup copy leaves it.
+        arm @ 0x8B4: f32,
         /// The knuckle's third axis, negated (`+0x990`; `refresh_pose::NEG_KNUCKLE_Z`): the step's split
         /// direction, read at its address by the step's to-world call.
         neg_knuckle_z @ 0x990: Vec4,
@@ -186,6 +189,7 @@ impl Default for Wheel {
             wobbled_axle: Default::default(),
             inclined_axle: Default::default(),
             inclined_side: Default::default(),
+            arm: Default::default(),
             neg_knuckle_z: Default::default(),
             strut_dir: Default::default(),
             tip: Default::default(),
@@ -261,6 +265,8 @@ pub struct WheelPointers {
     pub damage: u32,
     pub tyre_def: u32,
     pub index: u32,
+    /// The state object's vtable word (`+0x3d0`): the refresh checks its slot 0x44.
+    pub state_vtable: u32,
 }
 
 impl WheelPointers {
@@ -273,6 +279,7 @@ impl WheelPointers {
             damage: word(DAMAGE),
             tyre_def: word(TYRE_DEF),
             index: word(WHEEL_INDEX),
+            state_vtable: word(crate::wheel::layout::STATE),
         }
     }
 }

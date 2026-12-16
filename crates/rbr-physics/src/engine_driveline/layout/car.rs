@@ -437,7 +437,9 @@ impl<E: DriveStepEnv> engine::IntakeResetHost for EngineSimCalls<'_, E> {
 
 impl<E: DriveStepEnv> engine::CarWalkHost for EngineSimCalls<'_, E> {
     fn walk_object(&mut self, car: u32) -> u32 {
-        let slot12 = crate::exe_view::slot(self.mem.u32(car), 4 * 12);
+        // The car's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.typed.entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let slot12 = crate::exe_view::slot(vtable, 4 * 12);
         assert_eq!(slot12, NODE_OF, "walk_object: slot 12 is not the identity getter");
         self.env.ran_direct();
         car

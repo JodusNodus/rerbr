@@ -54,10 +54,11 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
         });
     }
 
-    fn replay_is_state2(&mut self, replay: u32) -> u32 {
-        // `E19IsState2` (0x499900).
+    fn replay_is_state2(&mut self, _replay: u32) -> u32 {
+        // `E19IsState2` (0x499900) on the replay state word: the stand-in's word held in the typed state
+        // (the standalone has no replay, so it stays idle).
         self.host.ran_direct();
-        self.mem.replay_is_state2(replay)
+        u32::from(self.host.typed().replay_state == 2)
     }
 
     fn blocked(&mut self, car: u32) -> u32 {

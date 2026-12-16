@@ -44,7 +44,9 @@ struct WallCorners<'a> {
 
 impl WallQueryHost for WallCorners<'_> {
     fn frame(&mut self, wall: u32) -> u32 {
-        let target = crate::exe_view::slot(self.mem.u32(wall), 0x30);
+        // The wall's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.host.typed().entities.read(wall).unwrap_or_else(|| self.mem.u32(wall));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.frame.frame_sp, target, wall, &[])
     }
 

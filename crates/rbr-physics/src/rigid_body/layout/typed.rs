@@ -142,10 +142,13 @@ const fn own_table(size: u32, fields: &'static [FieldInfo]) -> OwnTable {
 
 crate::object! {
     /// A wheel's own state (the embedded `E47SolidState` at `+0x3d0`, `wheel::layout::STATE`): the orientation it
-    /// refreshes its rotation from and the rotation matrix `Vf17x` writes each step (the state's `+0x20` and `+0x30`).
-    pub struct WheelState, size 0x424 {
+    /// refreshes its rotation from and the rotation matrix `Vf17x` writes each step (the state's `+0x20` and `+0x30`),
+    /// and the diagonal scale and its gate (`+0x70`/`+0x7c`) the state constructor sets and `Vf17x` reads each refresh.
+    pub struct WheelState, size 0x450 {
         orientation @ 0x3f0: [f32; 4],
         matrix @ 0x400: [f32; 9],
+        diagonal @ 0x440: [f32; 3],
+        gate @ 0x44c: f32,
     }
 }
 

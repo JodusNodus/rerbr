@@ -141,7 +141,9 @@ impl PreOrder for Walk<'_> {
 impl NameWalk for Walk<'_> {
     fn state_pass(&mut self, node: u32) {
         let state = node + 0x38;
-        let target = layout::vtable_target(&self.mem, state, 0x44);
+        // The state object's vtable word is the entity table's; a node outside it (a frame copy) reads the image.
+        let vtable = self.host.typed().entities.read(state).unwrap_or_else(|| self.mem.u32(state));
+        let target = crate::exe_view::slot(vtable, 0x44);
         crate::step::call_or_trivial(self.host, self.at(self.depths.name), target, state, &[]);
     }
 
@@ -235,7 +237,8 @@ impl PairOps for PairWalk<'_> {
             Hook::Five => 5,
             Hook::Six => 6,
         };
-        let target = layout::vtable_target(self.mem, at, 4 * index);
+        let vtable = self.host.typed().entities.read(at).unwrap_or_else(|| self.mem.u32(at));
+        let target = crate::exe_view::slot(vtable, 4 * index);
         // The runner places the call below this walker's entry, as it places a binding's call (the walker may run
         // in place, [`PairWalk::walk`]).
         let sp = (self.esp - 0x1000) & !0xf;

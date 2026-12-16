@@ -368,13 +368,13 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn add_grid_edge(&mut self, grid: u32, vec: [f32; 4]) {
-        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run.
+        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run. The grid's
+        // vertices are the held car grid's, so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::layout::grid_add_edge(
-            &mut self.mem,
-            grid,
-            crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] },
-        );
+        let vec = crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] };
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::layout::grid_add_edge(view, grid, vec)
+        });
     }
 }
 
@@ -400,12 +400,14 @@ impl E4F0Host<'_> {
 impl CarPathCalls for E4F0Host<'_> {
     fn car_frame(&mut self, buf: u32) -> u32 {
         let car = self.car();
-        let target = crate::exe_view::slot(self.mem.u32(car), 0x30);
+        let vtable = self.host.typed().entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
     }
 
     fn body_frame(&mut self, u: u32) -> u32 {
-        let target = crate::exe_view::slot(self.mem.u32(self.this), 0x30);
+        let vtable = self.host.typed().entities.read(self.this).unwrap_or_else(|| self.mem.u32(self.this));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[0, u])
     }
 

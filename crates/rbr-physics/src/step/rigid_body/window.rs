@@ -146,7 +146,7 @@ fn check_filing(host: &dyn Host, mem: &Mem, this: u32) {
     let parent = crate::entities::layout::parent_address(&typed.entities, mem, this);
     drop(typed);
     assert!(
-        parent != 0 || layout::solid_filing_with(mem, this, |_| 0).is_ok(),
+        parent != 0 || layout::solid_filing_with(mem, this, |at| solid_word(host, mem, at)).is_ok(),
         "the body's filing slots are not CSolid's"
     );
 }
