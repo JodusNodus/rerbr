@@ -722,11 +722,17 @@ walk, the cell notify and the dispatch; the name walk's functor is a `Functor` v
 `RESIDUE`), the car votes' records, the wheel's `to_world` row and the hinge state payload are values. The collect's
 entry frame (centre, axes) is the transforms' output, the OBB tests take it. The playback hands the control payload to
 the control input as a value; `StepForward`'s and `CollideWork`'s own frame words (prologue, locals, argument slot,
-return addresses, profiler entries) are not staged: nothing read them. Staged still (a reader reads them back):
-`Vf44x`'s grid bounds (a 3-lane stage read as 4 lanes into car state `+0x2c`/`+0x3c`), the contact frame's records
-(`members.rs` `sub_block_init`), the sampler's raw block (`+0x44`/`+0x48` read), the mounted body's calls. The entry's
-contact slots (`EntryBox`, exe) carry lanes across calls (normal w, position w, the factor), so they are state for a
-typed home, not scratch. The grid bank is S7b-2's. drive2 3000 steps: stack scratch 466 to 26 accesses.
+return addresses, profiler entries) are not staged: nothing read them. `Vf44x`'s grid bounds are values
+(`grid_edge_bounds`, else plus/minus with w `RESIDUE`: the 3-lane stage left the boot stack's zero). The mounted body's
+`Vf6c` emits build no payload (no reader). `E36Collect`'s contact slots (`EntryBox` `+0x90`, 8 x 0x40, exe) are state,
+not scratch: they carry the normal's w, the box position's w and the kind's upper bytes across calls, held in
+`CollisionTyped::entry` and retired. The lamp event reads the light pointers through the held `CarOwn::lights`
+(presentation, `lamp_words`). Staged still: the contact frame's record (`sub_block_init`, filled in place by the three
+`ends_test` writers and read by the compose and `InitFull`), the sampler's raw block (its `+0x44`/`+0x48` verdict words
+are past the record, the frame's leftover; no recorded drive runs the motion probe), the mounted pull's frame (no
+recorded drive has a mounted body). The grid bank is S7b-2's. drive2: stack scratch 756 to 228 accesses (full drive),
+466 to 26 (3000 steps); the rest is the contact paths (entity slots, solver stage, rigid body contact, hinge, edge,
+timekeeper).
 
 ## Entities
 
