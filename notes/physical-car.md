@@ -860,8 +860,10 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   a hub in the air passes its element force along the body's up) and the tyre's in-plane forces whole, less the hub's
   share of the horizontal acceleration (`-m_u a_h` at the hub, the last step's `a`: the hubs ride the body, so braking
   and coast-down see the whole car's mass; a one-step lag with gain `sum m_u / m_sprung` = 0.17, convergent).
-  `BodyRead.mass` and `apply_impulse` stay the whole car's mass (an impact moves the hubs with the body); `body().cg` is the whole car's (the spec's; the
-  closeness tests read the car's CG), `inertia` the sprung body's.
+  `BodyRead.mass`, `inertia` and `apply_impulse` are the sprung body's (an impact's share for the hubs reaches them
+  through the carry term a step later); `body().cg` is the whole car's (the spec's; the closeness tests read the car's
+  CG), so the contacts' solver takes its levers about a point a few cm under the one the body turns about
+  (`Car::sprung_cg`): a small error in the impulse's split between spin and travel, not fixed.
 - The tyre model gets `N_t` (the hub's tyre force, mean of the substeps); `WheelRead.load` is `N_t`, so the loads sum
   to the whole weight. A hub with no state (after `place`) is put at the geometric travel under the ground at its first
   step (the old solve, once, at the tyre's deflection under the corner's load plus the hub's weight) so a placement

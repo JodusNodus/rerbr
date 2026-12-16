@@ -87,7 +87,7 @@ pub struct WheelSound {
 /// Our physical car, built from a spec's core.
 pub struct Car {
     spec_name: String,
-    /// The car's whole mass, kg (its weight; the contacts' impulses move the whole car).
+    /// The car's whole mass, kg (its weight; the body itself is `sprung_mass`).
     mass: f32,
     /// Moments of inertia about the centre of gravity, `[roll, pitch, yaw]` (ISO axes).
     inertia: [f32; 3],
