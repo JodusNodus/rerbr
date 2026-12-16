@@ -766,6 +766,7 @@ impl CarPhysics for Car {
             let torque = wheel_brake_torque(i, pedal, hand, brake_max[i], self.handbrake_rear * rear_mu);
             let omega = 0.5 * (spins[i].abs() + next_spins[i].abs());
             self.corners[i].disc.step(dt, torque, omega, v_forward, crate::brakes::AMBIENT_C);
+            self.tyres[i].rim_heat(f64::from(self.corners[i].disc.radiated));
         }
         for (wheel, &spin) in self.wheels.iter_mut().zip(&next_spins) {
             wheel.spin = spin;

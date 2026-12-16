@@ -144,9 +144,9 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 
 **Grip effect OFF (user decision 2026-12-16):** the temperatures are tracked and reported (`Tyre::tread_report`, the autopilot's
 print) but the grip factor the brush uses is 1 (`tread::GRIP_FROM_TEMPERATURE`, false), until the heating is validated against
-published tread temperatures: the tread runs 30-50 °C on RSF 504 against RA7's 50-90 °C, and the hysteresis, brake and gas
-heat sources are missing (finding below). The grip curve, its reference temperatures and its tests stay; the grip figures below
-are the curve's value, not applied, so closeness and stage times are as before the temperature.
+published tread temperatures. The heating was reviewed on `physics/tyre-heat` ("Heat budget" below): with the corrections
+there the tread reaches 50-72 °C on 9-12 minute tarmac stages, inside RA7's window. The grip curve, its reference temperatures and
+its tests stay; the grip figures are the curve's value, not applied, so closeness and stage times are as without the temperature.
 
 The physical car's tyre has a temperature: `rerbr-tyre-model/src/tread.rs` per wheel a skin (0.5 mm), the tread under it and
 the carcass, on `thermal`'s conduction, convection and heat-share functions, with its own capacities (rubber density and
@@ -161,11 +161,53 @@ physical autopilot prints the range.
 
 Not in it: wear and pressure; the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
 brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
-times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the brake discs' heat into the wheel (the discs ran 120-580 °C on RSF 504); hysteresis heating from the flexing
-carcass in cornering (West & Limebeer's Q2 has a fitted factor, none published for a rally tyre); NGP's air temperature
+times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
 and weather (20 °C, as the brakes). Starting temperature: air + 10 K, a guess.
 
-Results (Fiesta Rally2, `--physics physical --autopilot`, 7 ms; the tyre's tread °C, grip factor):
+### Heat budget (`physics/tyre-heat`, 2026-12-16)
+
+Why the tread ran 30-50 °C on RSF 504 (302 s) against RA7's 50-90 °C, path by path (per tyre, mean over the run; the
+autopilot prints the budget; before = `physics/tyre-temp`):
+
+| Path | Before, RSF 504 | Literature | Verdict |
+|---|---|---|---|
+| Friction in (0.5 of slip power) | 528 W (of 1055: 802 longitudinal, 253 lateral) | share 0.5 (Kobayashi), West & Limebeer's fits 0.51-0.73, Persson's effusivity split of an interface at one temperature 0.38 (rubber 794, asphalt about 1300 W s^½/(m² K), asphalt textbook, G) | kept; the autopilot rounds corners with little slip (lateral 253 W of 1055) |
+| Rolling resistance in | 746 W | the wheel's own coefficient × Fz × v | kept; West thesis fits the carcass deflection term p2 at 0.006 / 0 / 0.0125 / 0 (Table B.5), so no hysteresis beyond it is added |
+| Brake disc into rim, carcass, gas | none | Pirelli's cold 1.6 to hot 2.0-2.3 bar on a tarmac stage is a gas at 66-97 °C (`pirelli-ra-asphalt-pdf`); 160-1000 W of radiation per disc | **added**: the disc's radiation onto the rim, `Tyre::rim_heat` |
+| Road conduction out | 381 W, the biggest sink of the skin | 12 kW/(m²·K) over 0.55 of the patch is 185 W/K; first principles, contact of two half-spaces over the 7 ms dwell, e_eff 490: 47 J/(m²·K) a pass, 190 W/K over a revolution | kept (two routes agree); it holds the skin near the road's temperature, and the skin's coupling to the tread was the error below |
+| Skin to tread | 203 W/K (k A / 0.5 mm) | the nodes' centres are half the tread's depth apart, 4 mm | **fixed** to k A / (depth / 2), 25 W/K: the tread no longer rides the skin |
+| Tread to carcass | 13 W/K (k A / depth) | West & Limebeer's fitted `p3` 252.5 / 263.5 / 174.9 / 181.4 W/(m²·K) over the tread's area | **taken**: 218.1 W/(m²·K), 88 W/K here |
+| Air convection out (tread, sidewalls) | 329 + 304 W | West & Limebeer eq. 10 and Farroni eq. 13 (open wheel; the same correlation); Harsh & Shyrokau's FSAE tread loss 2 V + 10 = 50 W/K at 20 m/s against 26 W/K here | kept; a wheel arch's shielding has no published factor, left at 1 |
+| Grip temperature | 0.5 skin + 0.5 tread | Farroni ties the grip to the tread core, West & Limebeer to their one tread node | kept (G); the skin's peaks (47-222 °C over the runs, the high ones in lockups) pull the curve's factor down by at most 15 % at those moments (min 0.843 on RSF 159) |
+
+Energy: 1274 W in per tyre over 302 s is 385 kJ, 24 K at best on the tyre's 16 kJ/K from a 30 °C start, so no sink coefficient
+alone makes a five-minute stage warm it into the window; the window is a 10-20 minute stage's (Pirelli's hot pressures are
+read at a stage's end). The missing source was the brakes. One unpublished coefficient remains, the share of the disc's
+radiation that reaches the rim (`tread::RIM_SHARE`, standing for the whole disc-to-wheel path), **set to match Pirelli's
+measured pressure rise** (gas 81 °C ± 15 after a stage from a cold start) and the window's middle: share 0: carcass 38 °C,
+tread 40; 0.5: 60 and 55; 1: 82-84 and 71-72 on RSF 159 and 179 (563 and 695 s). Also set to match a published
+measurement: the wet factor `WET_COOLING` 0.8 (Ejsmont's 6-7 K cooler on a wet road; the tyre rolling at 80 km/h is 6.7 K
+cooler; it was 2.0 and 3 K before the skin-tread conduction changed).
+
+Fiesta Rally2, `--physics physical --autopilot`, 7 ms; tread / carcass / skin °C at most, and the grip curve's factor over the
+run (min / mean; **not applied**) with the corrected heating; before in brackets:
+
+| Run (steps) | Tread | Carcass | Skin | Grip curve min / mean | Heat in, W (friction + rolling + rim) |
+|---|---|---|---|---|---|
+| RSF 504 tarmac, kind 0 (302 s) | 45 (38) | 50 (36) | 108 (90) | 0.899 / 0.918 (0.913) | 528 + 746 + 443 |
+| RSF 159 Swiss Tarmac (563 s) | 71 (49) | 84 (36) | 222 (156) | 0.843 / 0.936 (0.923) | 1006 + 383 + 1001 |
+| RSF 179 Northumbria Tarmac (695 s) | 72 (40) | 82 (36) | 106 (83) | 0.900 / 0.938 (0.914) | 625 + 477 + 918 |
+| RSF 225 Falstone Tarmac (430 s) | 57 | 64 | 47 | 0.900 / 0.925 | 465 + 587 + 746 |
+| RSF 345 gravel, kind 4 soft (696 s) | 72 (35) | 81 (38) | 58 (53) | 1.000 / 1.000 | 737 + 806 + 977 |
+| RSF 345 gravel, kind 3 hard (696 s) | 72 | 81 | 59 | 0.900 / 0.944 | 708 + 806 + 982 |
+| RSF 504, kind 2 wet tyre on dry (295 s) | 44 | 49 | 52 | 1.000 / 1.000 | 410 + 757 + 442 |
+
+With the grip on, the cold start costs 10 % (30 °C against RA7's 50) for the first minutes of a stage and the factor reaches 1.0
+once the tread passes 50 °C (about 4 minutes of a tarmac stage): the mean is 0.92-0.94, 0.944 on hard gravel; a tyre that
+has run a liaison (start nearer 50 °C) would not pay it. Stage times and closeness are unchanged (grip off): RSF 504 43 282 steps
+both ways.
+
+Earlier results (`physics/tyre-temp`, before the heat budget):
 
 | Run | Tread | Skin max | Carcass max | Grip factor min / max / mean |
 |---|---|---|---|---|
@@ -175,7 +217,7 @@ Results (Fiesta Rally2, `--physics physical --autopilot`, 7 ms; the tyre's tread
 | RSF 345 gravel, kind 3 (hard, 50-100), 36000 steps | 30-36 | 54 | 35 | 0.900 / 0.960 / 0.917 |
 | RSF 504, kind 2 (wet tyre on a dry road, 20-60) | 30-41 | 92 | 35 | 0.984 / 1.000 / 1.000 |
 
-Finding, open: the tyre runs cold against the makers' windows. The tarmac tyre never reaches the RA7 window (50 °C at
+Finding then (answered above): the tyre ran cold against the makers' windows. The tarmac tyre never reaches the RA7 window (50 °C at
 most, whatever the start: the tread settles at 35-50 °C), so it loses 7 % of its grip on average; real tarmac stages read
 50-90 °C in the window and up to 140 °C (Rally de España 2021). The cause is the heat input, not the cooling's
 coefficients (the cited lumped model of Gent & Walter gives the same 15 K rise at 80 km/h): friction power and rolling

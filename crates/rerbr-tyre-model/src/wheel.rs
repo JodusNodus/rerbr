@@ -142,6 +142,8 @@ pub trait Tyre {
     fn tread_report(&self) -> Option<tread::Report> {
         None
     }
+    /// The heat (W) the wheel's brake disc radiates onto the rim in this step, for the tyre's carcass (none: ignored).
+    fn rim_heat(&mut self, _watts: f64) {}
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -388,11 +390,13 @@ pub struct Brush {
     trans: TransState,
     /// The tread's temperature, where the tyre has it (`with_thermal`): the grip reads it.
     thermal: Option<(tread::Params, tread::Tread)>,
+    /// The brake disc's radiation onto the rim, W, as last given.
+    rim_heat: f64,
 }
 
 impl Brush {
     pub fn new(compound: BrushCompound) -> Brush {
-        Brush { compound, loose: None, trans: TransState::default(), thermal: None }
+        Brush { compound, loose: None, trans: TransState::default(), thermal: None, rim_heat: 0.0 }
     }
 
     /// The brush on `compound` on hard ground and the loose tyre `loose` on soil.
@@ -428,6 +432,10 @@ impl Tyre for Brush {
         self.compound.vertical = Vertical::spring(stiffness);
     }
 
+    fn rim_heat(&mut self, watts: f64) {
+        self.rim_heat = watts.max(0.0);
+    }
+
     fn tread_report(&self) -> Option<tread::Report> {
         self.thermal.as_ref().map(|(p, t)| t.report(p))
     }
@@ -443,8 +451,10 @@ impl Tyre for Brush {
                     p,
                     &tread::Input {
                         dt: f64::from(x.dt.max(0.0)),
-                        friction_power: 0.0,
+                        slip_long: 0.0,
+                        slip_lat: 0.0,
                         rolling_power: 0.0,
+                        rim_power: self.rim_heat,
                         contact_area: 0.0,
                         wetness: 0.0,
                         speed,
@@ -517,8 +527,10 @@ impl Tyre for Brush {
             // resistance's heat the tyre; the next step's grip reads the result.
             let input = tread::Input {
                 dt: f64::from(x.dt),
-                friction_power: (fx * (e.vx + vr)).abs() + (fy * e.vy).abs(),
+                slip_long: (fx * (e.vx + vr)).abs(),
+                slip_lat: (fy * e.vy).abs(),
                 rolling_power: f64::from(rolling * x.load * spin_speed.abs()),
+                rim_power: self.rim_heat,
                 contact_area: p.patch_area(e.half_length),
                 wetness: e.wetness,
                 speed: f64::from(spin_speed.abs()).max(f64::from(x.v_forward.abs())),
