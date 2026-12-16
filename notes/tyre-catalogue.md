@@ -166,6 +166,9 @@ and weather (20 °C, as the brakes). Starting temperature: air + 10 K, a guess.
 
 ### Heat budget (`physics/tyre-heat`, 2026-12-16)
 
+Superseded in part by "Tread deformation" below: the tread blocks' deformation heat was the missing source, so the
+brakes' share is 0.4 now (was 1.0), and driving harder does heat the tread.
+
 Why the tread ran 30-50 °C on RSF 504 (302 s) against RA7's 50-90 °C, path by path (per tyre, mean over the run; the
 autopilot prints the budget; before = `physics/tyre-temp`):
 
@@ -207,15 +210,55 @@ once the tread passes 50 °C (about 4 minutes of a tarmac stage): the mean is 0.
 has run a liaison (start nearer 50 °C) would not pay it. Stage times and closeness are unchanged (grip off): RSF 504 43 282 steps
 both ways.
 
-Driver intensity does not heat the tread (2026-12-16, test-only knobs, removed): the autopilot plans 0.5 g lateral and 0.4 g braking
+Driver intensity did not heat the tread before the deformation heat (2026-12-16, test-only knobs, removed): the autopilot plans 0.5 g lateral and 0.4 g braking
 (RSF 504 total |a| p95 0.69 g); at 1.0 and 1.2 g (p95 1.04, 1.16 g) its slip power is 1606 and 1946 W per tyre (1055) and the tread 41-42 °C,
 and at 3.4 times the slip power (the level below) 40 °C against 38 (RSF 179 46 against 40, RSF 159 52 against 49): the skin's heat leaves through the
 road (road out 1316 W against 381 W) because rubber carries the surface heat 0.1 mm a revolution; with the brake heat and 3.4 times, RSF 179 reaches 78 °C.
 NGP's tyre on a recorded person's drive (drive1/2, Fiesta Rally3, stage 176, |a| p95 1.03 g) reads 3606 W of slip power per tyre (force times slip velocity),
 3.4 times the autopilot's and 1.9 times the hard autopilot's at the same g: a cross-check, and a reason to look later at the brush's slip stiffness.
 Which temperature: Pirelli's table is "temperatures measured on the tread" (inner, centre, outer: a probe, `pirelli-ra-asphalt-pdf`), so the grip reads the tread node alone.
-`RIM_SHARE` stays 1.0, set to match Pirelli's published pressure rise (RA7 1.6 bar cold to 2.0-2.3 hot: the gas at 66-97 °C); the same sheet's text,
-"hot working pressures are usually 2.2-2.5 bar", is the alternative reading (86-119 °C) that would put it higher.
+`RIM_SHARE` was 1.0 here; 0.4 since the deformation heat (below). The same sheet's text, "hot working pressures are usually
+2.2-2.5 bar", is the alternative reading (86-119 °C) that would put it higher.
+
+### Tread deformation (`physics/tyre-heat2`, 2026-12-16)
+
+The heat budget sent the whole slip power to the patch's surface (half of it into the 0.5 mm skin, which the road cools
+at 185 W/K against the tread's 25 W/K), so the tread under it barely felt the driving: a rally tread is 8 mm against a
+slick's 1-2 mm, and rubber carries surface heat about 0.1 mm a revolution. But rubber friction is the rubber's own
+deformation loss (Persson, `persson-2006-arxiv`, `persson-2010-arxiv`), and a tread block is sheared through every pass
+of the patch: the brush's adhering bristles store F²/C a unit length rolled and give it up at the patch's end, which in
+the linear range is the whole slip power (Pacejka ch. 3). A released block keeps as heat what its rebound does not give
+back, 1 − exp(−π tan δ), 0.54 at a tread's tan δ 0.25 (patents: 0.23-0.29 at 60 °C for a "moderate" compound, 0.06-0.15
+for low rolling resistance); the rest stays surface friction (`tread::deformation_heat`, `tread::elastic_power`: the
+cycle `vr (Fx²/Cx + Fy²/Cy)` at the steady patch's stiffnesses, never more than the slip power). It warms the tread from
+inside, so harder driving warms it, as rally crews report (`rallye-magazin-hankook-rennreifen`: extra sipes cut so cold
+tyres warm faster, and a tyre "too warm" after a 12 km stage; more sipes, a softer block, more F²/C). Kelly & Sharp's
+carcass deflection terms (`harsh-shyrokau-2019`, West & Limebeer's Q2) are the carcass's, not this, and stay out.
+
+With the new heat the brakes' share (`RIM_SHARE`) was set again to Pirelli's pressure rise, now under a driver at a
+person's intensity (the autopilot's plan 10, 8 m/s², |a| p95 1.04 g; a recorded person 1.03 g): on RSF 179 the carcass
+reaches 68 / 79 / 87 °C at 0.25 / 0.4 / 0.5 against the middle gas temperature 81, so 0.4, a view factor's size (the rim
+barrel sees part of the disc).
+
+Fiesta Rally2, `--physics physical --autopilot`, tread / carcass °C at most, the grip curve's mean (not applied), and the
+heat in per tyre (deformation + surface friction of the slip power, rim):
+
+| Run | Autopilot (0.5 g) | Driven at a person's 1 g (plan 10,8; test-only, removed) |
+|---|---|---|
+| RSF 179 tarmac (691 s) | 62 / 64, 0.956; 286 + 506 of 1298, rim 427 | 75 / 79, 0.967; 501 + 971 of 2443, rim 684 (572 s, stuck at the end) |
+| RSF 159 tarmac (552 s) | 58 / 61, 0.948 | stuck at 354 s |
+| RSF 225 tarmac (448 s) | 47 / 47, 0.941 | 61 / 61, 0.962 (334 s, stuck) |
+| RSF 504 tarmac (301 s) | 45 / 45, 0.937 | 47 / 44, 0.944 (257 s) |
+| RSF 345 gravel, hard tyre (835 s of the stage) | 68 / 69, 0.977 | 87 / 84, 0.988 |
+| RSF 345 gravel, soft tyre | 67 / 68, 0.998 | |
+| RSF 504, wet tyre on dry | 45 / 45, 1.000 | |
+
+Inside RA7's 50-90 °C on the long tarmac stages, near the bottom at the autopilot's pace and in the middle at a person's;
+a 4-7 minute stage does not reach the window from a 30 °C start (the tread's and carcass's 20 kJ/K take some 600 W more
+for 4 minutes to gain 7 K). Gravel's hard tyre sits in K4/AT6's 50-100; the soft one runs above AT8's 20-60 on a long
+stage, as the hard one does on a short tarmac one (the compound choice's direction). Before (`physics/tyre-heat`, share
+1.0, no deformation heat): 179 72 °C at the autopilot's pace, 504 45. Open: the start (30 °C, a guess; preheated tyres are
+an option in Pirelli's and Michelin's sheets, up to 80 °C in a warmer), and the grip effect (off).
 
 Earlier results (`physics/tyre-temp`, before the heat budget):
 

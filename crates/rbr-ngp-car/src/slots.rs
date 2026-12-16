@@ -175,6 +175,7 @@ pub enum Bind {
     Inclination(usize),
     LockPower(usize),
     LockCoast(usize),
+    CentreHandbrakeRelease,
     EngageTime,
     DisengageTime,
     ShiftLatency,
@@ -225,6 +226,7 @@ impl Bind {
                 | Inclination(_)
                 | LockPower(_)
                 | LockCoast(_)
+                | CentreHandbrakeRelease
         )
     }
 
@@ -284,6 +286,7 @@ impl Bind {
             Inclination(w) => format!("suspension.{}.axle_inclination", wheel(w)),
             LockPower(g) => format!("driveline.diffs.{}.lock_power", diff(g)),
             LockCoast(g) => format!("driveline.diffs.{}.lock_coast", diff(g)),
+            CentreHandbrakeRelease => "driveline.diffs.centre.handbrake_release".into(),
             EngageTime => "driveline.gear_engage_time".into(),
             DisengageTime => "driveline.gear_disengage_time".into(),
             ShiftLatency => "driveline.shift_latency".into(),
@@ -342,6 +345,7 @@ impl Bind {
             Inclination(w) => car.suspension[w].axle_inclination.map(Val::N),
             LockPower(g) => car.driveline.diffs.get(g).lock_power.map(Val::N),
             LockCoast(g) => car.driveline.diffs.get(g).lock_coast.map(Val::N),
+            CentreHandbrakeRelease => car.driveline.diffs.centre.handbrake_release.map(Val::N),
             EngageTime => car.driveline.gear_engage_time.map(Val::N),
             DisengageTime => car.driveline.gear_disengage_time.map(Val::N),
             ShiftLatency => car.driveline.shift_latency.map(Val::N),
@@ -428,6 +432,7 @@ impl Bind {
                 d.lock_coast = Some(n(&v));
                 lock_knot(&mut d.lock_brake, LockMap::Brake, 0)[1] = n(&v);
             }
+            CentreHandbrakeRelease => car.driveline.diffs.centre.handbrake_release = Some(n(&v)),
             EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
             DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
             ShiftLatency => car.driveline.shift_latency = Some(n(&v)),
@@ -707,6 +712,13 @@ pub fn slots() -> Vec<Slot> {
             vec![site(Setup, &vcu, &format!("{name}DiffBrake_00"))],
         );
     }
+    // The centre diff opens from this handbrake pull (a setup value, 1 or 0.5 in the installed packs).
+    add(
+        "diff.handbrake_release".into(),
+        CentreHandbrakeRelease,
+        Conv::Id,
+        vec![site(Setup, &["CarSetup", "VehicleControlUnit"], "CenterDiffHandbrakeRelease")],
+    );
     for (id, bind, key) in [
         ("gear.engage", EngageTime, "GearActuatorEngageTime_NGP"),
         ("gear.disengage", DisengageTime, "GearActuatorDisengageTime_NGP"),

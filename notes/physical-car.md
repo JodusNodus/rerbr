@@ -1252,7 +1252,7 @@ reports: `Car::tread_reports`, printed by the physical autopilot with the discs.
 
 - Heating (`physics/tyre-heat`): the tarmac tread ran 30-50 °C because a five-minute stage puts 385 kJ into 16 kJ/K, the skin was tied to the
   tread (203 W/K, now 25), the tread to carcass was 13 W/K (now West & Limebeer's fitted 88 W/K) and the brake discs' radiation did not reach the tyre
-  (now `Tyre::rim_heat` from `Disc::radiated`, `tread::RIM_SHARE` 1.0 set to match Pirelli's pressure rise). Autopilot, Fiesta Rally2, tread °C at most:
+  (now `Tyre::rim_heat` from `Disc::radiated`, `tread::RIM_SHARE`, 0.4 since the tread deformation heat, set to match Pirelli's pressure rise; `notes/tyre-catalogue.md` "Tread deformation"). Autopilot, Fiesta Rally2, tread °C at most:
   RSF 504 45 (was 38), RSF 159 71 (49), RSF 179 72 (40), gravel 345 72 (35). Driver intensity does not heat the tread (the road takes the skin's heat); the grip reads the tread node alone (Pirelli measures in the tread). Details and the budget: `notes/tyre-catalogue.md` "Heat budget". Grip stays off.
 - With the grip effect on (measured before it was switched off), autopilot, Fiesta Rally2: RSF 504 tarmac tread 30-50 °C, grip factor 0.900-1.000 (mean 0.926: below the RA7 window of
   50-90 °C, so about 7 % of grip is lost); RSF 345 gravel soft 30-35 °C, 1.000; hard 30-36 °C, 0.900-0.960. The level is
@@ -1391,8 +1391,9 @@ is a slipping clutch between its outputs of `max(preload, x/2 x |carrier torque|
 proportion to its speed difference (coefficient `lock_power x peak torque x` a documented default in
 `defaults.rs`, the core has no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times
 the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
-output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps and the
-handbrake release stay in `ngp.*` (the VCU round). The straight-line test driver holds the start heading
+output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps stay in
+`ngp.*` (the VCU round). The centre diff's handbrake release is in the core (`driveline.diffs.centre.handbrake_release`, a setup value from `CenterDiffHandbrakeRelease`, 1 or 0.5 in the installed packs; absent: never): the centre coupling is off from that pull, as NGP's VCU zeroes the centre lock (`vcu/locks.rs`), so an AWD car's rears lock on the handbrake (Lancer Evo II; with it coupled they dragged the fronts).
+Handbrake torque: a pack's import derives it (pad friction x `MaxHandbrakePressure` x the tarmac setup's `HandbrakePercentage_NGP` x rear piston area x radius, as NGP adds it to the rear pedal pressure; a gravel or snow setup's smaller percentage is not in it); a core without one gets 3x the rear service torque (G: the 8 installed packs set 2.2-3.8x, `defaults::HANDBRAKE_OVER_REAR_SERVICE`). At 1x the rears sit at the tyre's grip peak and never lock (`tests/handbrake.rs`). The straight-line test driver holds the start heading
 (`support::hold_straight`): without it the 911 SC RS, in 50 % rear wheelspin with its rear diff locking,
 yawed into a spin no driver would leave uncorrected.
 
