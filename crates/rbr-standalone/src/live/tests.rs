@@ -1878,13 +1878,7 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
             crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(
-            built,
-            &chosen.spec,
-            rbr_ffb::tyre_ffb::SUGGESTED_TRAIL,
-            None,
-            crate::physics::physical::aids(&race),
-        );
+        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
         let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
         let first_gear = QuantizedControl { flags: 0x01, ..go };
@@ -1971,7 +1965,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
             crate::physics::physical::build(&data, &race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL, None, crate::physics::physical::aids(&race));
+        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();

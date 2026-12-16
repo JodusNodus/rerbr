@@ -28,6 +28,8 @@ pub struct Pose {
     pub j: Vec3,
     /// The steering (kingpin) axis, unit, upward: the line the knuckle turns about as the rack moves.
     pub steer_axis: Vec3,
+    /// A point on the steering line (ISO car frame, with the wheel's travel and steer).
+    pub steer_point: Vec3,
     /// `d(spin_axis)/dq`, per m: the knuckle's turn with travel (camber and bump steer), `spin_axis x spin_rate`
     /// being its rotation per metre about any axis but the spin axis.
     pub spin_rate: Vec3,
@@ -39,6 +41,8 @@ struct Node {
     j: DVec3,
     spin: DVec3,
     steer: DVec3,
+    /// A point on the steering line.
+    steer_point: DVec3,
 }
 
 /// Where a table came from.
@@ -163,6 +167,7 @@ struct Solved {
     centre: DVec3,
     spin: DVec3,
     steer: DVec3,
+    joint: DVec3,
     arm: f64,
     turn: f64,
 }
@@ -232,6 +237,7 @@ impl Strut {
             centre: joint + knuckle(p.centre - p.ball_joint),
             spin: knuckle(p.spin_axis).normalize(),
             steer: line,
+            joint,
             arm,
             turn,
         })
@@ -285,7 +291,10 @@ impl Kinematics {
                 } else {
                     (centre + rise, up * f64::from(motion_ratio))
                 };
-                nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), steer: dir });
+                // The stated line is fixed in the car (the wheel turns about it whatever its travel); the plain one is the
+                // vertical through the wheel centre.
+                let steer_point = if axis.is_some() && steered { foot } else { centre };
+                nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), steer: dir, steer_point });
             }
         }
         Kinematics { source: Source::Straight, q0, dq, nq, s0, ds, ns, nodes, extrapolated: 0, roll_steer: None }
@@ -346,6 +355,7 @@ impl Kinematics {
                         j: (up - down) / (2.0 * J_STEP),
                         spin: rotate(points.spin_axis, axis, theta),
                         steer: DVec3::Z,
+                        steer_point: centre,
                     })
                 })();
                 let node = match node {
@@ -353,7 +363,11 @@ impl Kinematics {
                     None => {
                         let l = last.ok_or_else(|| format!("the arm does not reach a rise of {w:.3} m"))?;
                         extrapolated += 1;
-                        Node { centre: l.centre + l.j * (dq * dir as f64), ..l }
+                        Node {
+                            centre: l.centre + l.j * (dq * dir as f64),
+                            steer_point: l.steer_point + l.j * (dq * dir as f64),
+                            ..l
+                        }
                     }
                 };
                 nodes[iq as usize] = Some(node);
@@ -464,7 +478,13 @@ impl Kinematics {
                     let node = match solve(near) {
                         Some((solved, j)) => {
                             near = (solved.arm, solved.turn);
-                            Node { centre: solved.centre, j, spin: solved.spin, steer: solved.steer }
+                            Node {
+                                centre: solved.centre,
+                                j,
+                                spin: solved.spin,
+                                steer: solved.steer,
+                                steer_point: solved.joint,
+                            }
                         }
                         None => {
                             // Past the linkage's reach (the arm cannot span the strut): the travel the clamp still
@@ -472,7 +492,11 @@ impl Kinematics {
                             let l =
                                 last.ok_or_else(|| format!("the linkage does not close at element travel {q:.3} m"))?;
                             extrapolated += 1;
-                            Node { centre: l.centre + l.j * (dq * dir as f64), ..l }
+                            Node {
+                                centre: l.centre + l.j * (dq * dir as f64),
+                                steer_point: l.steer_point + l.j * (dq * dir as f64),
+                                ..l
+                            }
                         }
                     };
                     nodes[is * nq + iq as usize] = Some(node);
@@ -503,7 +527,7 @@ impl Kinematics {
         let row = |is: usize| {
             let a = &self.nodes[is * self.nq + iq];
             if self.nq < 2 {
-                return (a.centre, a.j, a.spin, a.steer, DVec3::ZERO);
+                return (a.centre, a.j, a.spin, (a.steer, a.steer_point), DVec3::ZERO);
             }
             let b = &self.nodes[is * self.nq + iq + 1];
             let h = self.dq;
@@ -515,12 +539,24 @@ impl Kinematics {
             let j = (a.centre * (6.0 * t2 - 6.0 * t) + b.centre * (-6.0 * t2 + 6.0 * t)) / h
                 + a.j * (3.0 * t2 - 4.0 * t + 1.0)
                 + b.j * (3.0 * t2 - 2.0 * t);
-            (centre, j, a.spin.lerp(b.spin, t), a.steer.lerp(b.steer, t), (b.spin - a.spin) / h)
+            (
+                centre,
+                j,
+                a.spin.lerp(b.spin, t),
+                (a.steer.lerp(b.steer, t), a.steer_point.lerp(b.steer_point, t)),
+                (b.spin - a.spin) / h,
+            )
         };
         let (c0, j0, sp0, st0, sr0) = row(is);
-        let (centre, j, spin, steer, spin_rate) = if self.ns > 1 && ts > 0.0 {
+        let (centre, j, spin, (steer, steer_point), spin_rate) = if self.ns > 1 && ts > 0.0 {
             let (c1, j1, sp1, st1, sr1) = row(is + 1);
-            (c0.lerp(c1, ts), j0.lerp(j1, ts), sp0.lerp(sp1, ts), st0.lerp(st1, ts), sr0.lerp(sr1, ts))
+            (
+                c0.lerp(c1, ts),
+                j0.lerp(j1, ts),
+                sp0.lerp(sp1, ts),
+                (st0.0.lerp(st1.0, ts), st0.1.lerp(st1.1, ts)),
+                sr0.lerp(sr1, ts),
+            )
         } else {
             (c0, j0, sp0, st0, sr0)
         };
@@ -535,6 +571,7 @@ impl Kinematics {
             spin_axis: spin_unit.as_vec3(),
             j: j.as_vec3(),
             steer_axis: steer.normalize().as_vec3(),
+            steer_point: steer_point.as_vec3(),
             // The unit axis' derivative: the interpolant's, less its part along the axis, over its length.
             spin_rate: ((spin_rate - spin_unit * spin_rate.dot(spin_unit)) / len).as_vec3(),
         }
@@ -558,6 +595,12 @@ impl Kinematics {
 
     /// The road wheel's turn per metre of rightward rack at init, rad/m (positive), for the steering's reads.
     pub fn steer_gain(&self) -> f32 {
+        self.steer_gain_at(0.0)
+    }
+
+    /// The road wheel's turn per metre of rightward rack at rack travel `rack` (element travel 0), rad/m (positive): the
+    /// linkage's ratio, by which a moment about the steering line becomes a rack force.
+    pub fn steer_gain_at(&self, rack: f32) -> f32 {
         if self.ns < 2 {
             return 0.0;
         }
@@ -567,7 +610,7 @@ impl Kinematics {
         };
         let h = (self.ds as f32).min(1e-3);
         // A rightward turn takes the spin axis clockwise: its heading falls.
-        ((yaw(-h) - yaw(h)) / (2.0 * h)).abs()
+        ((yaw(rack - h) - yaw(rack + h)) / (2.0 * h)).abs()
     }
 }
 

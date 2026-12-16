@@ -319,11 +319,21 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   The body's hits are PEV1 `CSigCarDamage` events (`Physical::take_impacts`, picture): the step's strongest contact
   impulse over dt (N) times 0.08 (NGP's `impact_scale`), kind 2, above 500. Still empty: damage, particles, fires and
   the splash (no PTC1).
-- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`), adjustable as NGP's with `--ffb-tyres`
-  (2026-12-15). It is the sum over the grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s
-  of `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE`,
+- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`, `FFB_SCALE` times the car's `SteerRead`).
+  Since 2026-12-16 the car gives the torque about each front wheel's own steering line (`Car::steering`; table's
+  `steer_axis` and `steer_point`, strut: ball joint, plain table: the stated line's foot): the ground's force at the
+  patch (lateral at the trail, longitudinal at the scrub radius, load at the caster/KPI lever) plus the tyre's
+  aligning moment, the tyre's parts faded under 1 m/s of `contact_forward_speed`, the load's whole (weight centres
+  at a standstill), times the table's d(steer angle)/d(rack) at the current rack and rack travel per turn; no fixed
+  trail (`--ffb-tyres` is only the switch). Tests `validation_steer_torque.rs` (K2): weight centring against the
+  virtual work `N dz/drack` at table nodes (Golf 77 deg of wheel: -2.52 against -2.62 N m, 4 %; the table's rack is
+  linear between nodes, so the few-mm lever is 10-20 % off between them), split-grip braking pull = Fx times the
+  table's offset (scrub 100 mm variant, 0.3-5 %), the torque 16 against 50 N m at 2.5 times the peak slip. Level on
+  the Golf (18 m/s ramp): 0.37 of the old fixed 25 mm trail at the peak (the Golf's caster 1.5 deg is a trail of 7 mm),
+  0.12 at 10 deg of slip: cars with little caster are lighter; a scale is open (parent's call). The road's texture is
+  unchanged (it also adds the Fx and load levers' changes, so their 5-30 Hz part is counted twice).
   plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
-  launcher's per-car value); the trail is `--ffb-tyres` (default `SUGGESTED_TRAIL`). The wheel-side settings act on
+  launcher's per-car value). The wheel-side settings act on
   the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
   (`rbr_gameplay::ffb::magnitude`), smoothing, the model's linearity (the tyres switch: 100 %), per-surface and
   per-car sensitivity (`rbr_input::ffb::reshape` from the sensitivity the boot started with, on the surface the

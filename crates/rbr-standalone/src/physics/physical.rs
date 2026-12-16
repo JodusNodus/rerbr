@@ -45,8 +45,8 @@ pub const WATER: f32 = 90.0;
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
 const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
-/// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `gain` over the
-/// steering factor): puts our car's torque in the units NGP's curve and the car's sensitivity take, so the same
+/// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `scale` over the car's
+/// `SteerRead`): puts our car's torque in the units NGP's curve and the car's sensitivity take, so the same
 /// settings give about the force NGP's car gives with `--ffb-tyres` on the same driving. Matched on tarmac (Fiesta
 /// Rally2, S 105, headless autopilot over 10 m/s, 2026-12-15, `notes/physical-car.md` "Force feedback"): RSF 107 and 117
 /// mean |force| 0.639 and 0.521 against NGP's 0.637 and 0.518. Gravel is lighter (RSF 101: 247 against 369 per g of
@@ -336,12 +336,11 @@ impl Gearing {
     }
 }
 
-/// The force feedback from our car's tyres (decision 9: the only one it has): the mechanical trail (m), the gain on
-/// the column torque (the steering factor times [`FFB_SCALE`]) and NGP's curve's sensitivity for the car (the boot's
+/// The force feedback from our car's tyres (decision 9: the only one it has): the texture's gain on the column
+/// torque (the steering factor times [`FFB_SCALE`]) and NGP's curve's sensitivity for the car (the boot's
 /// setup word after `--ffb-sensitivity`, read once).
 #[derive(Clone, Copy, Debug)]
 pub struct Ffb {
-    pub trail: f32,
     pub gain: f32,
     pub sensitivity: f32,
     /// The front axle's steering axis for the road's texture ([`Axis`]).
@@ -405,16 +404,14 @@ impl Axis {
 }
 
 impl Ffb {
-    /// The force feedback for the car built from `spec` on the booted `runner`'s car: the mechanical `trail` (m,
-    /// `--ffb-tyres`), the steering factor (`rack_travel_per_turn` over the steering arm, the car's `SteerRead`
-    /// factor) times [`FFB_SCALE`], and the parked NGP car's sensitivity (its setup word, the curve's `S`).
-    pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner, trail: f32) -> Ffb {
+    /// The force feedback for the car built from `spec` on the booted `runner`'s car: the texture's steering factor (`rack_travel_per_turn` over the steering arm)
+    /// times [`FFB_SCALE`], and the parked NGP car's sensitivity (its setup word, the curve's `S`).
+    pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner) -> Ffb {
         let per_turn = spec.steering.rack_travel_per_turn.unwrap_or(0.0).abs() as f32;
         if per_turn == 0.0 {
             eprintln!("rbr-standalone: {}: no rack travel per turn in the spec, so no wheel force", spec.name);
         }
         Ffb {
-            trail,
             gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM * FFB_SCALE,
             sensitivity: rbr_physics::step::read::ffb_inputs(runner).max_torque,
             axis: Axis::of(spec),
@@ -736,8 +733,9 @@ impl Physical {
     /// [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
         let texture = self.texture_torque();
-        self.ffb
-            .map_or(0.0, |ffb| rbr_ffb::tyre_ffb::physical_torque(&self.car.wheels(), ffb.trail, ffb.gain) + texture)
+        self.ffb.map_or(0.0, |_| {
+            rbr_ffb::tyre_ffb::physical_torque(self.car.steering().steering_torque, FFB_SCALE) + texture
+        })
     }
 
     /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
