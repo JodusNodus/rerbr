@@ -97,3 +97,67 @@ impl Mask {
         texture
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shader_check::wgsl_const;
+
+    fn rgba8_dds_bytes(width: u32, height: u32, mip_count: u32, alpha: impl Fn(u32, u32, u32) -> u8) -> Vec<u8> {
+        let mut bytes = vec![0u8; 128];
+        bytes[0..4].copy_from_slice(b"DDS ");
+        bytes[4..8].copy_from_slice(&124u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&0x0002_1007u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&height.to_le_bytes());
+        bytes[16..20].copy_from_slice(&width.to_le_bytes());
+        bytes[28..32].copy_from_slice(&mip_count.to_le_bytes());
+        bytes[76..80].copy_from_slice(&32u32.to_le_bytes());
+        bytes[80..84].copy_from_slice(&0x41u32.to_le_bytes()); // DDPF_RGB | DDPF_ALPHAPIXELS
+        bytes[88..92].copy_from_slice(&32u32.to_le_bytes());
+        bytes[92..96].copy_from_slice(&0x0000_00ffu32.to_le_bytes());
+        bytes[96..100].copy_from_slice(&0x0000_ff00u32.to_le_bytes());
+        bytes[100..104].copy_from_slice(&0x00ff_0000u32.to_le_bytes());
+        bytes[104..108].copy_from_slice(&0xff00_0000u32.to_le_bytes());
+        let (mut w, mut h) = (width, height);
+        for level in 0..mip_count {
+            for y in 0..h {
+                for x in 0..w {
+                    bytes.extend_from_slice(&[0, 0, 0, alpha(level, x, y)]);
+                }
+            }
+            w = (w / 2).max(1);
+            h = (h / 2).max(1);
+        }
+        bytes
+    }
+
+    #[test]
+    fn finer_matches_the_sun_shader() {
+        assert_eq!(wgsl_const(crate::sun::SHADER, "SUN_ALPHA_FINER"), FINER as f64);
+    }
+
+    #[test]
+    fn textures_at_or_below_widest_get_no_mask() {
+        let bytes = rgba8_dds_bytes(WIDEST, WIDEST, 3, |_, _, _| 200);
+        let small = dds::parse(&bytes).expect("synthetic rgba8 dds");
+        assert!(of(&small).is_none());
+    }
+
+    #[test]
+    fn mask_starts_at_first_level_within_widest_and_samples_finer_level() {
+        // 2048x2048 -> level 0 is 2048, level 1 is 1024 (first <= WIDEST), level 2 is 512, level 3 is 256, level 4 is 128.
+        // Level 4 reads from index - FINER = 4 - 3 = level 1; levels 1..=3 read from level 0.
+        let pattern = |lvl: u32, x: u32, y: u32| ((lvl * 40 + (x & 3) * 7 + (y & 3)) & 0xff) as u8;
+        let bytes = rgba8_dds_bytes(2048, 2048, 5, pattern);
+        let tex = dds::parse(&bytes).expect("synthetic rgba8 dds");
+        let mask = of(&tex).expect("mask for 2048 texture");
+        assert_eq!((mask.width, mask.height), (1024, 1024));
+        assert_eq!(mask.levels.len(), 4);
+        assert_eq!(mask.levels[0].len(), 1024 * 1024);
+        assert_eq!(mask.levels[3].len(), 128 * 128);
+        // Level 1 of the texture (mask.levels[0]) samples level 0 at step=2, offset +1.
+        assert_eq!(mask.levels[0][0], pattern(0, 1, 1));
+        // Level 4 of the texture (mask.levels[3], 128x128) samples level 1 (1024x1024) at step=8, offset +4.
+        assert_eq!(mask.levels[3][0], pattern(1, 4, 4));
+    }
+}
