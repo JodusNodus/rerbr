@@ -386,7 +386,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   (`step::car_body::attach`: the handler `car+0x9f4`, the drive's damage block `+0x170` (the car's sensor block
   `car+0x620`), the engine's options `+0x48`, the wheel's record, fade and wear); the frame record lays them over
   (`CarTyped::pointer_words`), and readers take them from the captures. The handler is built from its
-  writers (`DamageHandlerOwn::at`, its words other homes hold released at their attach); the options from the
+  writers (`DamageHandlerOwn::built` from the constructor, the reset or the carried words and the level, no read of the image's span; its words other homes hold released at their attach); the options from the
   attaches (`DamageOptions::attach_engine`/`attach_drive`). Then `ngp_init` on the held car: it drops the staging
   snapshot first (`Typed::drop_mrr_defs`) and captures the final ones; `finish_boot` takes them and recaptures the stage blocks (`ngp_init`
   writes the material manager's entries). Equal to the old lift/lower path on every typed field over maps 11/54/41,

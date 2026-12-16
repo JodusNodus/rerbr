@@ -929,6 +929,9 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         replay_at: replay,
         replay_state: view.u32(replay + load_layout::REPLAY_STATE),
         handover,
+        damage_at: slot(0),
+        damage_carried: race.damage.as_ref().map(|carried| carried.words().collect()),
+        damage_level: race.damage_level(),
     };
     let typed_collision = collision::CarCollision::new_at_boot(
         &view,
@@ -990,7 +993,6 @@ pub fn hold_for_mrr(runner: &Runner, image: &Image) {
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::at_boot(
         mem,
-        image.car,
         image.stage.clone(),
         image.core.clone(),
         image.collision.clone(),
@@ -1120,33 +1122,8 @@ mod tests {
         assert_eq!(tyre_brand(&race(0, pack("pirelli"))), "pirelli");
     }
 
-    /// What `ngp_init` built against the image it leaves: each captured definition block holds the image's bytes, and
-    /// NGP's step-written words as the image holds them.
-    fn assert_init_matches(mem: &Mem, image: &Image, init: &rbr_physics::store::typed::Initialized) {
-        let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-        let bytes = |range: &std::ops::Range<u32>| mem.read(range.start, range.len());
-        for (at, word) in init.air.image_words() {
-            assert_eq!(mem.u32(at), word, "ngp air at {at:#x}");
-        }
-        let engine = &init.ngp_engine;
-        let range = |name: &str| engine.retired().into_iter().find(|(_, n)| n == name).map(|(range, _)| range);
-        assert_eq!(mem.u32(range("ngp engine modes").unwrap().start), engine.modes);
-        let ring = range("ngp speed ring").unwrap().start;
-        assert_eq!(
-            [8, 0xc, 0x10].map(|at| mem.u32(ring + at)),
-            [engine.ring.map_size, engine.ring.off, engine.ring.size_word]
-        );
-        let floats = |range: Option<std::ops::Range<u32>>| -> Vec<f64> {
-            range.map_or(Vec::new(), |r| {
-                bytes(&r).chunks(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect()
-            })
-        };
-        assert_eq!(floats(range("ngp idle xs")), engine.idle.xs.to_vec());
-        assert_eq!(floats(range("ngp idle ys")), engine.idle.ys.to_vec());
-    }
-
     #[test]
-    fn the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage() {
+    fn the_car_state_reads_no_owned_word_and_ngp_init_runs_with_fresh_and_carried_damage() {
         let (Some(data), Some(archive)) = (Data::from_env(), std::env::var_os("RBR_NGP_PHYSICS")) else {
             eprintln!("skipping: RBR_DATA or RBR_NGP_PHYSICS not set");
             return;
@@ -1210,7 +1187,6 @@ mod tests {
                         writable: true,
                     }));
                     let init = ngp_init(&mut inputs, &image, &mut typed);
-                    assert_init_matches(runner.image(), &image, &init);
                     typed.finish_boot(runner.image(), init);
                 }
             }

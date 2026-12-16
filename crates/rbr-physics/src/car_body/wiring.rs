@@ -31,7 +31,7 @@ pub trait WiringCalls {
 pub fn wire_damage(calls: &mut impl WiringCalls, car: u32, block: u32) {
     let damage = calls.with_store(|m| m.word(layout::damage_source_at(car)));
     calls.set_handler(car, damage);
-    let first = calls.with_store(|m| layout::virtual_target(m, damage, callee::DAMAGE_FIRST_SLOT));
+    let first = layout::damage_virtual_target(callee::DAMAGE_FIRST_SLOT);
     calls.call(first, damage, &[]);
     calls.call(callee::DRIVE_ATTACH, layout::drive_at(car), &[damage + handler::DRIVE]);
     calls.call(callee::ENGINE_ATTACH, layout::engine_at(car), &[damage + handler::ENGINE]);
