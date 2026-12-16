@@ -56,7 +56,6 @@ const CAR_BLOCK_AT: u32 = 0x200;
 const CAR_POSE_AT: u32 = 0x220;
 const MOUNT_VELOCITY_AT: u32 = 0x230;
 const MOUNT_POINT_AT: u32 = 0x220;
-const MOUNTED_KEY_AT: u32 = 0x30;
 const MOUNTED_ENABLE_AT: u32 = 0x580;
 const MOUNTED_DIRTY_AT: u32 = 0x1dc;
 // The body's `+0x34` is its `CSolid::CDef` ("car" in the reconstruction's `E45_M1980`): the mount point `+0x220` and
@@ -406,11 +405,6 @@ impl<S: CoreFields> CoreStore for S {
         self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT).wrapping_add(GRAVITY_KEY_AT)
     }
 
-    fn mounted_key(&self, body: EntityId) -> u32 {
-        let this = self.mounted_address(body);
-        self.word(this + MOUNTED_KEY_AT)
-    }
-
     /// The body's own word, held with its solid (`HeldSolid::own`).
     fn mounted_event_sent(&self, body: EntityId) -> u32 {
         mounted(self, body).1.own(Mounted::event_sent)
@@ -418,18 +412,6 @@ impl<S: CoreFields> CoreStore for S {
 
     fn set_mounted_event_sent(&mut self, body: EntityId, value: u32) {
         mounted(self, body).1.set_own(Mounted::event_sent, value);
-    }
-
-    fn copy_mounted_rotation(&mut self, body: EntityId, to: u32) {
-        let this = self.mounted_address(body);
-        let words = self.words::<4>(this + POSE_SOURCE_AT);
-        (0..4).for_each(|k| self.set_u32(to + 4 * k, words[k as usize]));
-    }
-
-    fn copy_mounted_position(&mut self, body: EntityId, to: u32) {
-        let this = self.mounted_address(body);
-        let words = self.words::<4>(this + MOUNTED_POSITION_AT);
-        (0..4).for_each(|k| self.set_u32(to + 4 * k, words[k as usize]));
     }
 
     fn body_motion(&self, body: u32) -> BodyMotion {

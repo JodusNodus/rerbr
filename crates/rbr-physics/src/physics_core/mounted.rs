@@ -47,8 +47,9 @@ pub fn mounted_pull<S: CoreStore>(
 }
 
 /// The mounted body's position step on the body `body`, through the layout's step frame. A body without an owner
-/// runs the solid body's step. Else the velocity and the position step (`math::mounted_step`), and the payloads are
-/// built in the frame: on the first step only, the body event, then the state.
+/// runs the solid body's step. Else the velocity and the position step (`math::mounted_step`), then the emits: on the
+/// first step only, the body event, then the state. Their payloads (the key, the position and the rotation) are not
+/// built: the emits have no reader.
 pub fn mounted_position_step<S: CoreStore>(
     store: &mut S,
     host: &mut impl MountedStepHost,
@@ -66,19 +67,8 @@ pub fn mounted_position_step<S: CoreStore>(
     store.set_mounted_linear(body, step.linear);
     store.set_mounted_position(body, step.position);
     if store.mounted_event_sent(body) == 0 {
-        let sig = frame.event();
-        store.set_u32(sig.second_word(), store.mounted_key(body));
-        store.set_u32(sig.first_word(), 1);
-        store.copy_mounted_rotation(body, sig.rotation());
-        store.copy_mounted_position(body, sig.position());
-        store.copy_vec4(sig.rotation(), sig.rotation_copy());
-        store.copy_vec4(sig.position(), sig.position_copy());
-        host.emit_event(frame.emit_sp(), store.body_event_signal(), sig.first_word());
+        host.emit_event(frame.emit_sp(), store.body_event_signal());
         store.set_mounted_event_sent(body, 1);
     }
-    let sig = frame.state();
-    store.set_u32(sig.first_word(), store.mounted_key(body));
-    store.copy_mounted_rotation(body, sig.rotation());
-    store.copy_mounted_position(body, sig.position());
-    host.emit_state(frame.emit_sp(), store.body_state_signal(), sig.first_word())
+    host.emit_state(frame.emit_sp(), store.body_state_signal())
 }

@@ -128,12 +128,8 @@ pub trait CoreStore: Raw {
     fn gravity_key(&self) -> u32;
     /// Copies the gravity vector of the `vecGravity` key at `key` to `to`, as four words.
     fn copy_key_gravity(&mut self, key: u32, to: u32);
-    fn mounted_key(&self, body: EntityId) -> u32;
     fn mounted_event_sent(&self, body: EntityId) -> u32;
     fn set_mounted_event_sent(&mut self, body: EntityId, value: u32);
-    /// Copies the body's rotation or position vector, four words, to `to`.
-    fn copy_mounted_rotation(&mut self, body: EntityId, to: u32);
-    fn copy_mounted_position(&mut self, body: EntityId, to: u32);
     /// The motion terms of the body the point velocity reads.
     fn body_motion(&self, body: u32) -> BodyMotion;
 
