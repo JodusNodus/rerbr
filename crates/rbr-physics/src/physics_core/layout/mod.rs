@@ -40,8 +40,8 @@ pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder,
 pub use detector_calls::{
     body_pair_detect, detector_frame, giant_penetration_detect, kernel_collect, kernel_entity, l1_collision_detect,
     l1_penetration_detect, l2_collision_detect, l2_penetration_detect, penetration_check, run_collision_detectors,
-    set_cells, xy, KernelArgs, KernelEntity, KernelHit, GIANT_LOCALS, KERNEL_LOCALS, L1COLL_LOCALS, L1PEN_LOCALS,
-    L2COLL_LOCALS, L2PEN_LOCALS,
+    KernelArgs, KernelEntity, KernelHit, GIANT_LOCALS, KERNEL_LOCALS, L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS,
+    L2PEN_LOCALS,
 };
 pub use entity_lists::EntityListStore;
 pub(crate) use globals::SIGNAL_MANAGER;

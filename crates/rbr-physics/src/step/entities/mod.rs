@@ -30,7 +30,7 @@ pub(crate) use matrices::{
     store_rows, transform_direct, ROWS_BUF,
 };
 use walks::route_pair_grids_at;
-pub(crate) use walks::{walk_at, EntityWalk};
+pub(crate) use walks::{walk_at, EntityWalk, Functor};
 
 pub const VF48: u32 = 0x51a440;
 pub const VF58: u32 = 0x51a250;
@@ -48,8 +48,6 @@ pub const PAIR_MAB30: u32 = 0x51ab30;
 pub const PAIR_MAB40: u32 = 0x51ab40;
 pub const NODE_OF: u32 = 0x519c00;
 pub const OLD_FRAME_OF: u32 = 0x519c10;
-/// `CPlainUnaryFunction::Vf04x`, the functor call the pre-order walk runs itself.
-const FUNCTOR_VF04X: u32 = 0x51a120;
 pub const MUL4: u32 = 0x51c8c0;
 pub const FRAME_VF04: u32 = 0x519530;
 pub const FRAME_VF08: u32 = 0x519560;

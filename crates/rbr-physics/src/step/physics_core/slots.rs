@@ -87,11 +87,6 @@ fn temps_at(esp: u32) -> u32 {
     (esp - TEMPS) & !0xf
 }
 
-/// The virtual slot at vtable offset `offset` of the object at `obj`.
-pub(super) fn vslot(mem: &Mem, obj: u32, offset: u32) -> u32 {
-    crate::exe_view::slot(mem.u32(obj), offset)
-}
-
 /// The cell lookups of the box corners: `CCellGrid::LookupTwin(x, y)` on the grid.
 struct Cells<'a> {
     mem: Mem,
@@ -109,14 +104,7 @@ impl GridHost for Cells<'_> {
 pub(crate) fn box_cells_of_at(host: &dyn Host, mem: &mut Mem, a: Xy, b: Xy) -> [u32; 4] {
     host.ran_direct();
     let mut cells = Cells { mem: mem.clone(), host };
-    detect::box_cells_of(mem, &host.typed().defs.blocks, &mut cells, a, b)
-}
-
-/// `E45_M40C0` (0x5240c0): the cells of the box between `a` and `b`, written to `out`.
-pub(crate) fn box_cells_at(host: &dyn Host, mem: &mut Mem, a: u32, b: u32, out: u32) {
-    host.ran_direct();
-    let mut cells = Cells { mem: mem.clone(), host };
-    detect::box_cells(mem, &host.typed().defs.blocks, &mut cells, a, b, out);
+    detect::box_cells(mem, &host.typed().defs.blocks, &mut cells, a, b)
 }
 
 /// The body's calls of `E46_Accum250`: the hook and the point's `S30` through its vtable, the base and the walk (on the
