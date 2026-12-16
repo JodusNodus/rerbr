@@ -252,6 +252,7 @@ impl Objects {
 /// leaves are returned. Standalone tuning is supplied separately.
 pub fn init(
     mem: &mut Mem,
+    defs: &mut Mem,
     data: Data,
     c: Car,
     tables: &Tables,
@@ -276,12 +277,12 @@ pub fn init(
     mem.set_u32(data.at(0x1017_60d4), 0x89_3600);
     let def = objects.car_def;
     let air =
-        engine(mem, data, &c, &objects, height, tables, boot.engine.typed.get_mut(), boot.drive.typed.get_mut(), ngp);
-    vcu(mem, data, &c);
-    drive(mem, data, &c, &objects, boot.drive.typed.get_mut());
-    clamp_to(mem, def + 0x22c, c.options.car.steering_lock);
-    clamp_to(mem, def + 0x4460, c.options.car.front_roll_bar);
-    clamp_to(mem, def + 0x4470, c.options.car.rear_roll_bar);
+        engine(mem, defs, data, &c, &objects, height, tables, boot.engine.typed.get_mut(), boot.drive.typed.get_mut(), ngp);
+    vcu(mem, defs, data, &c);
+    drive(mem, defs, data, &c, &objects, boot.drive.typed.get_mut());
+    clamp_to(defs, def + 0x22c, c.options.car.steering_lock);
+    clamp_to(defs, def + 0x4460, c.options.car.front_roll_bar);
+    clamp_to(defs, def + 0x4470, c.options.car.rear_roll_bar);
 
     data.set(mem, 0x1017_1300, tables.probe_defaults[0]);
     data.set(mem, 0x1017_1304, tables.probe_defaults[1]);
@@ -292,10 +293,10 @@ pub fn init(
         let tyre = &mut tyres.tyres.0[k as usize].as_mut().expect("a boot tyre").state;
         let wheel = objects.wheels[k as usize];
         let wheel_def = wheel.def;
-        let kind = mem.u32(wheel_def + TYRE_DEF + 0xc);
+        let kind = defs.u32(wheel_def + TYRE_DEF + 0xc);
         let kind = if kind < 7 { kind as usize } else { 0 };
         for &(at, word) in &tables.tyres[kind].definition {
-            mem.set_u32(wheel_def + at, word);
+            defs.set_u32(wheel_def + at, word);
         }
         for &(at, word) in &tables.tyres[kind].wheel {
             let field = match at {
@@ -309,17 +310,17 @@ pub fn init(
         let (hub, tread) = (c.tyre_copies.f32(k, 0x7c), c.tyre_copies.f32(k, 0x8c));
         if hub > 0.0 && tread > 0.0 {
             let width = tread + hub;
-            mem.set_f32(def + 0x24c, width);
+            defs.set_f32(def + 0x24c, width);
             data.set(mem, 0x1017_1300, width + 0.085);
             lift = width - 0.315;
         }
-        wheel_init(mem, data, &c, &objects, wheel, k, tables, tyre);
+        wheel_init(mem, defs, data, &c, &objects, wheel, k, tables, tyre);
     }
     if lift != 0.0 {
         data.set(mem, 0x1017_1304, lift + data.f32(mem, 0x1017_1304));
         data.set(mem, 0x1017_1308, lift + data.f32(mem, 0x1017_1308));
     }
-    let r = ratio(mem, def);
+    let r = ratio(defs, def);
     if let Some(runtime) = mem.ngp_runtime() {
         runtime.init_damage_gate(r);
     }
@@ -329,10 +330,10 @@ pub fn init(
     data.set(mem, 0x1017_130c, r * 500.0);
     data.set(mem, 0x1017_1310, r * 800.0);
     data.set(mem, 0x1017_1314, r * 4000.0);
-    let s = mem.f32(def + 0x44a0);
-    let sensitivity = ffb::sensitivity(s, mem.u32(def + SURFACE), c.ffb_sensitivity);
+    let s = defs.f32(def + 0x44a0);
+    let sensitivity = ffb::sensitivity(s, defs.u32(def + SURFACE), c.ffb_sensitivity);
     if sensitivity.to_bits() != s.to_bits() {
-        mem.set_f32(def + 0x44a0, sensitivity);
+        defs.set_f32(def + 0x44a0, sensitivity);
     }
     // The drag factor's one boot writer is the engine defaults; the `.data` is mapped zeroed.
     let drag_factor = tables.engine_defaults.iter().rev().find(|&&(at, _)| at == DRAG_FACTOR).map_or(0.0, |&(_, v)| v);
@@ -398,6 +399,7 @@ const RPM: f32 = 0.104_719_76;
 #[allow(clippy::too_many_arguments)]
 fn engine(
     mem: &mut Mem,
+    defs: &mut Mem,
     data: Data,
     c: &Car,
     objects: &Objects,
@@ -413,13 +415,13 @@ fn engine(
     for &(at, value) in &tables.engine_defaults {
         d(mem, at, value);
     }
-    let kind = mem.u32(def + 0x26f8);
+    let kind = defs.u32(def + 0x26f8);
     ngp.modes = kind;
     mem.set_u32(data.at(ENGINE_MODES), kind);
     let max_torque = c.options.engine.max_torque as f32;
     d(mem, 0x1017_1aa0, max_torque);
     d(mem, 0x1017_234c, percent(c.options.engine.brake_coefficient));
-    mem.set_u32(def + 0x26f8, kind & 1);
+    defs.set_u32(def + 0x26f8, kind & 1);
     let atmosphere = atmosphere(height);
     let a = atmosphere;
     let air = [a.temperature, a.pressure, a.density, a.inv_pressure, a.pressure_115, a.pressure_0987];
@@ -442,35 +444,35 @@ fn engine(
         let mut knots: Vec<(f64, f64)> = Vec::new();
         for k in 0..16 {
             let at = def + 0x2250 + 0x20 * k;
-            let x = mem.f32(at) * RPM;
-            mem.set_f32(at, x);
-            let (x, y) = (f64::from(x), f64::from(mem.f32(at + 0x10)));
+            let x = defs.f32(at) * RPM;
+            defs.set_f32(at, x);
+            let (x, y) = (f64::from(x), f64::from(defs.f32(at + 0x10)));
             if (k == 0 || y > 0.0) && knots.last().is_none_or(|&(last, _)| (x - last).abs() >= 1e-9) {
                 knots.push((x, y));
             }
         }
         idle_table(mem, data, c.idle_table, &knots, ngp);
-        let fac = mem.f32(def + 0x26d8) * mem.f32(def + 0x2650) / 9.100_000_4e-7;
+        let fac = defs.f32(def + 0x26d8) * defs.f32(def + 0x2650) / 9.100_000_4e-7;
         let fixed = [0x21fc, 0x2200, 0x2204, 0x2214, 0x2218, 0x221c, 0x222c, 0x2230, 0x2234];
         for i in 0..256 {
             for j in 0..6 {
                 let at = def + 0x1fc + 0x20 * i + 4 * j;
-                mem.set_f32(at, mem.f32(at) * fac);
+                defs.set_f32(at, defs.f32(at) * fac);
             }
             for at in fixed {
-                mem.set_f32(def + at, fac * mem.f32(def + at));
+                defs.set_f32(def + at, fac * defs.f32(def + at));
             }
         }
         for (factor, count, list) in [(0x28, 0x9c, 0xa0), (0x38, 0xa4, 0xa8)] {
-            let factor = mem.f32(def + factor);
+            let factor = defs.f32(def + factor);
             if factor <= 0.0 {
                 continue;
             }
-            for i in 0..mem.u32(def + count) {
-                let row = mem.u32(def + list) + 0xc * i;
-                for j in 0..mem.u32(row + 4) {
-                    let at = mem.u32(row + 8) + 0xc * j + 4;
-                    mem.set_f32(at, factor * mem.f32(at));
+            for i in 0..defs.u32(def + count) {
+                let row = defs.u32(def + list) + 0xc * i;
+                for j in 0..defs.u32(row + 4) {
+                    let at = defs.u32(row + 8) + 0xc * j + 4;
+                    defs.set_f32(at, factor * defs.f32(at));
                 }
             }
         }
@@ -496,14 +498,14 @@ fn engine(
         .into_iter()
         .enumerate()
         {
-            mem.set_f32(def + 0x2654 + 4 * k as u32, word);
+            defs.set_f32(def + 0x2654 + 4 * k as u32, word);
         }
         let acc = max_torque * 1.3;
         d(mem, 0x1017_1acc, acc);
         d(mem, 0x1017_1aa4, max_torque * 3.0);
         d(mem, 0x1017_1ad0, acc * 10.0);
         let vcu_def = mem.u32(car + 0x850);
-        let fac = mem.f32(vcu_def + 0x188) / 8000.0;
+        let fac = defs.f32(vcu_def + 0x188) / 8000.0;
         d(mem, 0x1017_1aa8, fac * data.f32(mem, 0x1017_1aa8));
         d(mem, 0x1017_1aac, fac * data.f32(mem, 0x1017_1aac));
         d(mem, 0x1017_1ab0, data.f32(mem, 0x1017_1ab0) / fac);
@@ -516,18 +518,18 @@ fn engine(
         d(mem, 0x1017_1ab4, 25.0);
         d(mem, 0x1017_1ad4, misfire / RPM);
         d(mem, 0x1017_1abc, misfire * 0.5);
-        boot.state.coolant[0] = mem.f32(def + 0x2764);
-        boot.state.radiator[0] = mem.f32(def + 0x279c);
+        boot.state.coolant[0] = defs.f32(def + 0x2764);
+        boot.state.radiator[0] = defs.f32(def + 0x279c);
         boot.state.threshold_value = 353.15;
-        if mem.f32(def + 0x287c) > 0.0 {
-            mem.set_u32(def + 0x271c, mem.u32(def + 0x287c));
+        if defs.f32(def + 0x287c) > 0.0 {
+            defs.set_u32(def + 0x271c, defs.u32(def + 0x287c));
         }
-        d(mem, 0x1017_1ac0, mem.f32(def + 0x26a8) * 26_433_122.0);
-        if mem.f32(def + 0x78) > 0.0 {
-            d(mem, 0x1017_1ac4, mem.f32(def + 0x78));
+        d(mem, 0x1017_1ac0, defs.f32(def + 0x26a8) * 26_433_122.0);
+        if defs.f32(def + 0x78) > 0.0 {
+            d(mem, 0x1017_1ac4, defs.f32(def + 0x78));
         }
-        if mem.f32(def + 0x88) > 0.0 {
-            d(mem, 0x1017_1ac8, mem.f32(def + 0x88));
+        if defs.f32(def + 0x88) > 0.0 {
+            d(mem, 0x1017_1ac8, defs.f32(def + 0x88));
         }
         let pressure = data.f32(mem, 0x1017_1ad8) * 1.088_845;
         for terms in [&mut boot.state.boost, &mut boot.state.band] {
@@ -551,17 +553,17 @@ fn gas_density(terms: &[f32; 4]) -> f32 {
 }
 
 /// `0x1005d050` on the VCU (`car+0x850`: its definition; `+0x58` the drive).
-fn vcu(mem: &mut Mem, data: Data, c: &Car) {
+fn vcu(mem: &mut Mem, defs: &mut Mem, data: Data, c: &Car) {
     let car = c.car;
     let def = mem.u32(car + 0x850);
     let drive_def = mem.u32(mem.u32(car + 0x8a8) + 4);
-    let launch = mem.f32(def + 0x188) / 7800.0;
-    mem.set_u32(def + 0x198, c.setup.vcu.center_diff_handbrake_release.to_bits());
-    mem.set_u32(def + 0x1a8, c.setup.vcu.left_foot_brake_threshold.to_bits());
+    let launch = defs.f32(def + 0x188) / 7800.0;
+    defs.set_u32(def + 0x198, c.setup.vcu.center_diff_handbrake_release.to_bits());
+    defs.set_u32(def + 0x1a8, c.setup.vcu.left_foot_brake_threshold.to_bits());
     data.set(mem, 0x1017_2db4, launch * 5000.0);
-    let cooldown = mem.f32(drive_def + 0xa64);
+    let cooldown = defs.f32(drive_def + 0xa64);
     data.set(mem, 0x1017_2db0, if cooldown <= 0.0 { 0.05 } else { cooldown });
-    let flags = mem.u32(drive_def + 0x640);
+    let flags = defs.u32(drive_def + 0x640);
     let kind = drive_type(flags);
     let types = if flags as i32 > 3 { diff_types(flags) } else { [1; 3] };
     let (min, max) = (c.options.vcu.diff_map_lock.min, c.options.vcu.diff_map_lock.max);
@@ -572,20 +574,20 @@ fn vcu(mem: &mut Mem, data: Data, c: &Car) {
     };
     if kind == 1 {
         for i in 0..11 {
-            rows(mem, &[0x1b8, 0x478, 0x268, 0x528], 0x10, min, max, i);
-            rows(mem, &[0x328, 0x5e8], 0x20, min, max, i);
+            rows(defs, &[0x1b8, 0x478, 0x268, 0x528], 0x10, min, max, i);
+            rows(defs, &[0x328, 0x5e8], 0x20, min, max, i);
         }
     }
     if kind == 1 || kind == 3 {
         for i in 0..11 {
-            rows(mem, &[0x738, 0x7e8], 0x10, min, max, i);
-            rows(mem, &[0x8a8], 0x20, min, max, i);
+            rows(defs, &[0x738, 0x7e8], 0x10, min, max, i);
+            rows(defs, &[0x8a8], 0x20, min, max, i);
         }
     }
     if kind == 1 {
         for i in 0..11 {
-            rows(mem, &[0x9f8, 0xaa8], 0x10, min, max, i);
-            rows(mem, &[0xb68], 0x20, min, max, i);
+            rows(defs, &[0x9f8, 0xaa8], 0x10, min, max, i);
+            rows(defs, &[0xb68], 0x20, min, max, i);
         }
     }
     // NGP's drivetrains: the bounds from the options' percentages, closed (0) past the first row for a diff that
@@ -604,32 +606,33 @@ fn vcu(mem: &mut Mem, data: Data, c: &Car) {
     if kind == 6 || kind == 7 {
         for i in 0..11 {
             let ((min, max), (lmin, lmax)) = diff(i, types[0], c.options.drive.diff_lock_pct[0]);
-            rows(mem, &[0x1b8, 0x268], 0x10, min, max, i);
-            rows(mem, &[0x478, 0x528], 0x10, lmin, lmax, i);
-            rows(mem, &[0x328, 0x5e8], 0x20, lmin, lmax, i);
+            rows(defs, &[0x1b8, 0x268], 0x10, min, max, i);
+            rows(defs, &[0x478, 0x528], 0x10, lmin, lmax, i);
+            rows(defs, &[0x328, 0x5e8], 0x20, lmin, lmax, i);
         }
     }
     if kind == 4 || kind == 6 || kind == 7 {
         for i in 0..11 {
             let ((min, max), (lmin, lmax)) = diff(i, types[1], c.options.drive.diff_lock_pct[1]);
-            rows(mem, &[0x738, 0x7e8], 0x10, min, max, i);
-            rows(mem, &[0x8a8], 0x20, lmin, lmax, i);
+            rows(defs, &[0x738, 0x7e8], 0x10, min, max, i);
+            rows(defs, &[0x8a8], 0x20, lmin, lmax, i);
         }
     }
     if kind == 5 || kind == 6 || kind == 7 {
         for i in 0..11 {
             let ((min, max), (lmin, lmax)) = diff(i, types[2], c.options.drive.diff_lock_pct[2]);
-            rows(mem, &[0x9f8, 0xaa8], 0x10, min, max, i);
-            rows(mem, &[0xb68], 0x20, lmin, lmax, i);
+            rows(defs, &[0x9f8, 0xaa8], 0x10, min, max, i);
+            rows(defs, &[0xb68], 0x20, lmin, lmax, i);
         }
     }
-    clamp_to(mem, def + 0x198, c.options.vcu.center_diff_handbrake_release);
-    clamp_to(mem, def + 0x1a8, c.options.vcu.left_foot_brake_threshold);
+    clamp_to(defs, def + 0x198, c.options.vcu.center_diff_handbrake_release);
+    clamp_to(defs, def + 0x1a8, c.options.vcu.left_foot_brake_threshold);
 }
 
 /// `0x10045230` on the drive (`car+0x4b0`: `+4` its definition, `+8` its state).
 fn drive(
     mem: &mut Mem,
+    defs: &mut Mem,
     data: Data,
     c: &Car,
     objects: &Objects,
@@ -638,8 +641,8 @@ fn drive(
     let car = c.car;
     let def = objects.drive.def;
     mem.set_u32(car + 0x4b0 + 0x1dc, data.at(0x1017_6628));
-    let flags = mem.u32(def + 0x640) | c.options.drive.features;
-    mem.set_u32(def + 0x640, flags);
+    let flags = defs.u32(def + 0x640) | c.options.drive.features;
+    defs.set_u32(def + 0x640, flags);
     let mut split = 0.5;
     if drive_type(flags) == 7 {
         split = percent(c.options.drive.torque_split_pct);
@@ -650,9 +653,9 @@ fn drive(
         }
     }
     data.set(mem, 0x1017_1a90, split);
-    clamp_to(mem, def + 0x58, c.options.drive.diff_torque[0]);
-    clamp_to(mem, def + 0xb8, c.options.drive.diff_torque[1]);
-    clamp_to(mem, def + 0x118, c.options.drive.diff_torque[2]);
+    clamp_to(defs, def + 0x58, c.options.drive.diff_torque[0]);
+    clamp_to(defs, def + 0xb8, c.options.drive.diff_torque[1]);
+    clamp_to(defs, def + 0x118, c.options.drive.diff_torque[2]);
     let front = c.setup.drive.front_brake_pressure;
     let front_range = c.options.drive.front_brake_pressure;
     let (front, front_kept) = match clamped(front, front_range.min, front_range.max) {
@@ -668,15 +671,15 @@ fn drive(
     if !front_kept || !rear_kept {
         let sum = rear + front;
         let (f, r) = if sum <= 0.0 { (0.0, 0.0) } else { (front / sum, rear / sum) };
-        mem.set_f32(def + 0x620, sum);
-        mem.set_f32(def + 0x218, f);
-        mem.set_f32(def + 0x308, f);
-        mem.set_f32(def + 0x3f8, r);
-        mem.set_f32(def + 0x4e8, r);
+        defs.set_f32(def + 0x620, sum);
+        defs.set_f32(def + 0x218, f);
+        defs.set_f32(def + 0x308, f);
+        defs.set_f32(def + 0x3f8, r);
+        defs.set_f32(def + 0x4e8, r);
     }
     let handbrake = clamped(c.setup.drive.handbrake, 0.0, 1.0).unwrap_or(c.setup.drive.handbrake);
     data.set(mem, 0x1017_1a94, if handbrake <= 0.0 { 1.0 } else { handbrake });
-    let x = (mem.f32(def + 0x674) + mem.f32(def + 0x664)) / 0.2;
+    let x = (defs.f32(def + 0x674) + defs.f32(def + 0x664)) / 0.2;
     let (a, b) = if x > 0.0 { (0.0005 / x, 0.033_333_335 / x) } else { (0.0005, 0.033_333_335) };
     data.set(mem, 0x1017_1468, a);
     data.set(mem, 0x1017_146c, b);
@@ -687,7 +690,7 @@ fn drive(
     ] {
         data.set(mem, at, if v != 0 { v as f32 } else { default });
     }
-    let wear = mem.u32(def + 0x4f8).wrapping_add(mem.u32(def + 0x518).wrapping_mul(2)) / 3;
+    let wear = defs.u32(def + 0x4f8).wrapping_add(defs.u32(def + 0x518).wrapping_mul(2)) / 3;
     for wheel in &mut boot.wheels {
         wheel.pos.value = wear as i32;
         wheel.lane.value = wear as i32;
@@ -699,6 +702,7 @@ fn drive(
 #[allow(clippy::too_many_arguments)]
 fn wheel_init(
     mem: &mut Mem,
+    defs: &mut Mem,
     data: Data,
     c: &Car,
     objects: &Objects,
@@ -709,54 +713,54 @@ fn wheel_init(
 ) {
     let def = wheel.def;
     let opt = &c.options.wheels[k as usize];
-    if !clamp_to(mem, def + 0x41c, opt.platform_height) {
-        mem.set_f32(def + 0x3fc, mem.f32(def + 0x40c) + mem.f32(def + 0x41c));
+    if !clamp_to(defs, def + 0x41c, opt.platform_height) {
+        defs.set_f32(def + 0x3fc, defs.f32(def + 0x40c) + defs.f32(def + 0x41c));
     }
-    if !clamp_to(mem, def + 0x900, opt.wheel_axis_inclination) {
-        let angle = f64::from(mem.f32(def + 0x900));
-        mem.set_f32(def + 0x3d0, angle.cos() as f32);
-        mem.set_f32(def + 0x3d8, angle.sin() as f32);
+    if !clamp_to(defs, def + 0x900, opt.wheel_axis_inclination) {
+        let angle = f64::from(defs.f32(def + 0x900));
+        defs.set_f32(def + 0x3d0, angle.cos() as f32);
+        defs.set_f32(def + 0x3d8, angle.sin() as f32);
     }
-    clamp_to(mem, def + 0x23c, opt.steering_rod);
-    let r = ratio(mem, objects.car_def);
+    clamp_to(defs, def + 0x23c, opt.steering_rod);
+    let r = ratio(defs, objects.car_def);
     let high = r * 60000.0;
     data.set(mem, 0x1017_2f5c, high);
     for at in [0x930, 0x940, 0x960, 0x970] {
-        mem.set_f32(def + at, r * mem.f32(def + at));
+        defs.set_f32(def + at, r * defs.f32(def + at));
     }
     let low = r * 28000.0;
     data.set(mem, 0x1017_2f58, low);
     data.set(mem, 0x1017_2f64, r * 800000.0);
     data.set(mem, 0x1017_2f60, 1.0 / (high - low));
-    spring(mem, data, c, objects, wheel, k);
-    tyre(mem, c, objects, wheel, k, tables, state);
+    spring(mem, defs, data, c, objects, wheel, k);
+    tyre(defs, c, objects, wheel, k, tables, state);
 }
 
 /// `0x10059960` on wheel `k`'s spring (`wheel+0xec4`, its definition at `+4`).
-fn spring(mem: &mut Mem, data: Data, c: &Car, objects: &Objects, wheel: Wheel, k: u32) {
+fn spring(mem: &mut Mem, defs: &mut Mem, data: Data, c: &Car, objects: &Objects, wheel: Wheel, k: u32) {
     let s = wheel.strut_def;
     let opt = &c.options.springs[k as usize];
-    clamp_to(mem, s + 0x48, opt.spring_length);
-    clamp_to(mem, s + 0x58, opt.spring_stiffness);
-    clamp_to(mem, s + 0x78, opt.helper_spring_length);
-    mem.set_f32(s + 0x68, mem.f32(s + 0x78) * 0.4);
-    clamp_to(mem, s + 0x88, opt.helper_spring_stiffness);
-    clamp_to(mem, s + 0xb8, opt.damp_bump);
-    clamp_to(mem, s + 0xc8, opt.damp_rebound);
-    clamp_to(mem, s + 0x108, opt.damp_bump_hi_speed);
-    clamp_to(mem, s + 0xe8, opt.damp_speed_brake);
+    clamp_to(defs, s + 0x48, opt.spring_length);
+    clamp_to(defs, s + 0x58, opt.spring_stiffness);
+    clamp_to(defs, s + 0x78, opt.helper_spring_length);
+    defs.set_f32(s + 0x68, defs.f32(s + 0x78) * 0.4);
+    clamp_to(defs, s + 0x88, opt.helper_spring_stiffness);
+    clamp_to(defs, s + 0xb8, opt.damp_bump);
+    clamp_to(defs, s + 0xc8, opt.damp_rebound);
+    clamp_to(defs, s + 0x108, opt.damp_bump_hi_speed);
+    clamp_to(defs, s + 0xe8, opt.damp_speed_brake);
     let wheel_def = wheel.def;
     let drive_def = objects.drive.def;
     let axle = &c.setup.drive.axles[usize::from(k >= 2)];
     let (bump, rebound, stop, stop_bump, stop_rebound) =
         (axle.bump, axle.rebound, axle.stop, axle.stop_bump, axle.stop_rebound);
-    mem.set_f32(s + 0xf8, 0.0);
-    mem.set_f32(s + 0x118, 0.0);
-    if mem.u32(drive_def + 0x640) & 0x10000 != 0 && bump > 0.0 && rebound > 0.0 {
-        mem.set_f32(s + 0xf8, bump);
-        mem.set_f32(s + 0x118, rebound);
-        clamp_to(mem, s + 0xf8, opt.damp_speed_brake);
-        clamp_to(mem, s + 0x118, opt.damp_bump_hi_speed);
+    defs.set_f32(s + 0xf8, 0.0);
+    defs.set_f32(s + 0x118, 0.0);
+    if defs.u32(drive_def + 0x640) & 0x10000 != 0 && bump > 0.0 && rebound > 0.0 {
+        defs.set_f32(s + 0xf8, bump);
+        defs.set_f32(s + 0x118, rebound);
+        clamp_to(defs, s + 0xf8, opt.damp_speed_brake);
+        clamp_to(defs, s + 0x118, opt.damp_bump_hi_speed);
     }
     let drive_options = &c.options.drive;
     let bounds_present = drive_options.bump_stop_stiffness.min > 0.0
@@ -773,13 +777,13 @@ fn spring(mem: &mut Mem, data: Data, c: &Car, objects: &Objects, wheel: Wheel, k
         let stop_rebound =
             clamped(stop_rebound, drive_options.bump_stop_damping.min, drive_options.bump_stop_damping.max)
                 .unwrap_or(stop_rebound);
-        mem.set_f32(s + 0x98, stop);
-        mem.set_f32(s + 0xd8, stop_bump);
+        defs.set_f32(s + 0x98, stop);
+        defs.set_f32(s + 0xd8, stop_bump);
         if stop_bump > 0.0 {
-            mem.set_f32(wheel_def + 0x1fc, stop_rebound / stop_bump);
+            defs.set_f32(wheel_def + 0x1fc, stop_rebound / stop_bump);
         }
     }
-    let r = ratio(mem, objects.car_def);
+    let r = ratio(defs, objects.car_def);
     data.set(mem, 0x1017_2ca8, r * 27000.0);
     data.set(mem, 0x1017_2cac, 5.555_555_6e-5 / r);
 }
@@ -788,7 +792,7 @@ fn spring(mem: &mut Mem, data: Data, c: &Car, objects: &Objects, wheel: Wheel, k
 /// tyre's loaded copy (`TYRE_COPIES`).
 #[allow(clippy::assign_op_pattern, clippy::too_many_arguments)] // Keep the SSE operand order.
 fn tyre(
-    mem: &mut Mem,
+    defs: &mut Mem,
     c: &Car,
     objects: &Objects,
     wheel: Wheel,
@@ -801,42 +805,42 @@ fn tyre(
     if let Some(pressure) = clamped(state.air_pressure, pressure_range.min, pressure_range.max) {
         state.air_pressure = pressure;
     }
-    let r = ratio(mem, objects.car_def);
+    let r = ratio(defs, objects.car_def);
     let copy = |at: u32| c.tyre_copies.f32(k, at);
     let scale = |mem: &mut Mem, at: u32, by: f32| mem.set_f32(at, by * mem.f32(at));
     let (hub, tread) = (copy(0x7c), copy(0x8c));
     if hub > 0.0 && tread > 0.0 {
         state.effective_radius = tread + hub;
-        mem.set_f32(t + 0x7c, hub);
-        mem.set_f32(t + 0x8c, tread);
+        defs.set_f32(t + 0x7c, hub);
+        defs.set_f32(t + 0x8c, tread);
     }
     for at in (0x1e4..=0x240).step_by(4) {
-        scale(mem, t + at, r);
+        scale(defs, t + at, r);
     }
     for at in [t + 0x4c, t + 0x5c] {
-        scale(mem, at, r);
+        scale(defs, at, r);
     }
     state.vertical_stiffness = r * state.vertical_stiffness;
     state.tread_elasticity = r * state.tread_elasticity;
     // `+0xfc` scales the air pressure axis (`+0x134`, 4 entries); named by use.
-    let pressure_axis_scale = mem.f32(t + 0xfc);
+    let pressure_axis_scale = defs.f32(t + 0xfc);
     if pressure_axis_scale > 0.0 {
         for at in [0x134, 0x138, 0x13c, 0x140] {
-            scale(mem, t + at, pressure_axis_scale);
+            scale(defs, t + at, pressure_axis_scale);
         }
     }
     // `ReferenceFriction` (`+0x3c`): its square scales `CrnStf_L` and `TrctStf_L` (`+0x204`, `+0x224`).
-    let reference_friction = mem.f32(t + 0x3c);
+    let reference_friction = defs.f32(t + 0x3c);
     if reference_friction <= 0.0 {
-        mem.set_f32(t + 0x3c, 1.0);
+        defs.set_f32(t + 0x3c, 1.0);
     } else {
         for at in (0x204..=0x240).step_by(4) {
-            scale(mem, t + at, reference_friction * reference_friction);
+            scale(defs, t + at, reference_friction * reference_friction);
         }
     }
     for (from, to) in [(0x2c, 0x2c), (0x4c, 0x4c), (0x5c, 0x5c)] {
         if copy(from) > 0.0 {
-            mem.set_f32(t + to, copy(from));
+            defs.set_f32(t + to, copy(from));
         }
     }
     let radius = copy(0xdc);
@@ -849,25 +853,25 @@ fn tyre(
         }
     }
     if copy(0x6c) != 0.0 {
-        mem.set_f32(t + 0x6c, copy(0x6c));
+        defs.set_f32(t + 0x6c, copy(0x6c));
     }
     if (copy(0x9c) - 0.005).abs() > EPSILON {
-        mem.set_f32(t + 0x9c, copy(0x9c));
+        defs.set_f32(t + 0x9c, copy(0x9c));
     }
     for (from, to) in [(0xac, 0xac), (0xbc, 0xbc), (0xcc, 0xcc)] {
         if copy(from) > 0.0 {
-            mem.set_f32(t + to, copy(from));
+            defs.set_f32(t + to, copy(from));
             if from == 0xbc {
                 state.tread_coverage = copy(from);
             }
         }
     }
     if copy(0xec) > 0.02 {
-        mem.set_f32(t + 0xec, copy(0xec));
+        defs.set_f32(t + 0xec, copy(0xec));
     }
 
     let pi = std::f32::consts::PI;
-    let f = |at| mem.f32(t + at);
+    let f = |at| defs.f32(t + at);
     let inner = f(0x7c);
     let outer = inner + f(0x8c);
     let wall = f(0x9c) + f(0x9c);
@@ -880,20 +884,20 @@ fn tyre(
     // NGP's SSE order (0x1005b06a): `width * f(0xbc)` is formed first, then the ring area times it, then 950. The
     // left-to-right product differs by 1 ulp on car slot 4 (ngp-gravel-206-23, wheel2+0x760 at step 800).
     let mass = (outer * outer - inner * inner) * (width * f(0xbc)) * 950.0;
-    mem.set_f32(t + 0x11c, mass * 0.95);
-    mem.set_f32(t + 0x110, mass * 0.05 * 0.125);
+    defs.set_f32(t + 0x11c, mass * 0.95);
+    defs.set_f32(t + 0x110, mass * 0.05 * 0.125);
     let heat = (0.066_149_995 / (mean * outer)) * r;
     let carcass = ((inner * inner - core) * width + wall * area) * 1645.0;
-    mem.set_f32(t + 0x128, carcass);
+    defs.set_f32(t + 0x128, carcass);
     for at in [0x154, 0x158, 0x15c, 0x160, 0x168, 0x164] {
-        scale(mem, t + at, heat);
+        scale(defs, t + at, heat);
     }
-    let kind = mem.u32(t + 0xc);
+    let kind = defs.u32(t + 0xc);
     let temps = tables.temperatures[usize::from(kind > 2)];
     let (offset, ambient) =
         (tables.temperature_offsets[kind.min(6) as usize], tables.tyre_ambient[kind.min(6) as usize]);
     for (i, at) in [0x184, 0x188, 0x18c, 0x190, 0x194, 0x198, 0x19c, 0x1a0].into_iter().enumerate() {
-        mem.set_f32(t + at, temps[i] + offset);
+        defs.set_f32(t + at, temps[i] + offset);
     }
     state.inner_air_temperature = ambient;
     state.inner_air_volume = area * mean;

@@ -116,13 +116,13 @@ impl DriveTables {
 }
 
 impl DriveDefinition {
-    /// The definition at `def`, from the image.
-    pub fn lift(mem: &Mem, def: u32) -> Self {
+    /// The definition at `def` in `mem`, with the physics definition's flags `flags`.
+    pub fn lift(mem: &Mem, def: u32, flags: u32) -> Self {
         DriveDefinition {
             accessors: DriveDef::load(mem, def),
             ratios: gear_ratios_at(mem, def),
             lock_max_torque: lock_max_torque_at(mem, def),
-            worker: WorkerDef::load(mem, def),
+            worker: WorkerDef::load_with(mem, def, flags),
             bands: std::array::from_fn(|g| GearBand::load(mem, def, g as u32)),
             tables: DriveTables::lift(mem, def),
         }
@@ -135,7 +135,7 @@ impl DriveDefinition {
 
     /// Every answer against the image's at `def`: the bytes compared, or the first that differs.
     pub fn differential(&self, mem: &Mem, def: u32) -> Result<usize, String> {
-        if *self != Self::lift(mem, def) {
+        if *self != Self::lift(mem, def, crate::physics_core::layout::def_flags(mem)) {
             return Err(format!("drive def at {def:#010x}: the typed definition differs from the image's"));
         }
         Ok(std::mem::size_of::<Self>())
