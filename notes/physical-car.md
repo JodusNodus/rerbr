@@ -311,14 +311,58 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]`, the diff's
   teeth, stays the parked car's. Water is `physical::WATER` 90 °C on the dash and in SND1, a placeholder (no cooling
   model). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
-  Damage, particles, damper, fires and events are empty.
-- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`). It is the sum over the
-  grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s of
-  `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE` (1.0,
-  provisional). It runs through NGP's `ffb_curve` with the boot's `max_torque`, and the trail is
-  `--ffb-tyres` (default `SUGGESTED_TRAIL`). On RSF 504 autopilot drives (over 10 m/s), it has the same
-  sign as NGP's force. Its slope is 333 against NGP's 359 per g of lateral acceleration. Medians: −0.6 g
-  −175/−187, +0.2 g 66/67. It has not been felt on a wheel.
+  The tyre blocks, dampers and strut velocities are ours too (`physical::tyre_block`, `damper_words`; `Car::wheel_sounds`):
+  grip word `0.75 psi + 0.5` (the brush's combined slip, 1 sliding whole), normal force, spin slip, ground speed, wheel
+  position, the two surface tags and blend, contact; the dampers' bump is the compression speed on the bump rubber.
+  Word 2 (soil flow x 1000, the gravel hits' rate) is ours: `2.92 |R w - v_fwd| + 4.87 |v_left|`, a fit to NGP's word on
+  gravel (RSF 101, autopilot, corr 0.988; the tyre's force magnitude only 0.35). Word 1 (tyre compression term) stays 0.
+  The body's hits are PEV1 `CSigCarDamage` events (`Physical::take_impacts`, picture): the step's strongest contact
+  impulse over dt (N) times 0.08 (NGP's `impact_scale`), kind 2, above 500. Still empty: damage, particles, fires and
+  the splash (no PTC1).
+- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`, `FFB_SCALE` times the car's `SteerRead`).
+  Since 2026-12-16 the car gives the torque about each front wheel's own steering line (`Car::steering`; table's
+  `steer_axis` and `steer_point`, strut: ball joint, plain table: the stated line's foot): the ground's force at the
+  patch (lateral at the trail, longitudinal at the scrub radius, load at the caster/KPI lever) plus the tyre's
+  aligning moment, the tyre's parts faded under 1 m/s of `contact_forward_speed`, the load's whole (weight centres
+  at a standstill), times the table's d(steer angle)/d(rack) at the current rack and rack travel per turn; no fixed
+  trail (`--ffb-tyres` is only the switch). Tests `validation_steer_torque.rs` (K2): weight centring against the
+  virtual work `N dz/drack` at table nodes (Golf 77 deg of wheel: -2.52 against -2.62 N m, 4 %; the table's rack is
+  linear between nodes, so the few-mm lever is 10-20 % off between them), split-grip braking pull = Fx times the
+  table's offset (scrub 100 mm variant, 0.3-5 %), the torque 16 against 50 N m at 2.5 times the peak slip. Level on
+  the Golf (18 m/s ramp): 0.37 of the old fixed 25 mm trail at the peak (the Golf's caster 1.5 deg is a trail of 7 mm),
+  0.12 at 10 deg of slip: cars with little caster are lighter by their own geometry (`FFB_SCALE` below).
+  plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
+  launcher's per-car value). The wheel-side settings act on
+  the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
+  (`rbr_gameplay::ffb::magnitude`), smoothing, the model's linearity (the tyres switch: 100 %), per-surface and
+  per-car sensitivity (`rbr_input::ffb::reshape` from the sensitivity the boot started with, on the surface the
+  parked NGP car reports, as for NGP), a change from the pause menu, the racing gate and the pause. The menu's FORCE
+  reaches `Live::set_ffb_model`: its surface bit turns the texture on and off, its tyres bit changes only the
+  linearity (our force is always the tyres'). Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture`
+  (RSF 101); the sensitivity and linearity are `rbr_input::ffb`'s own tests (the curve is NGP's).
+  Gaps left: the steering-load histogram (`[ffb_load]`, the controls page's "maxed out" help) is keyed by car, not
+  by physics, so a car's physical drives add to its NGP ones; with the scale below they are alike, and the help
+  reads about right. `muted` and the override timer are NGP's car's, not read.
+- Road texture (`--ffb-surface`, the pause menu's FORCE surface bit): `rbr_ffb::surface_ffb::Texture::step` takes a
+  `Step` (the front wheels' longitudinal and vertical forces about their steering axes, the synthetic profile's
+  vertical force change at a distance) and a `CarInputs`; NGP's `fold` and our `Physical::fold_texture` fill them.
+  Ours: `WheelRead::longitudinal_force` (new) and `load` through the levers of `Axis::of(spec)` (the strut's lower
+  ball joint to its top mount against the patch under the hub, else the stated caster, kingpin, scrub), the
+  synthetic grain at the world's surface class of the wheel's tag (`WorldQuery::surface(tag).class`) through the
+  spec's tyre vertical stiffness (200 kN/m if absent), forward speed from the pose. The mesh's roughness reaches it
+  through the load (no separate ground query). Gravel RSF 101 at weight 1, over 10 m/s: mean |texture| 4.3, p90 9.3,
+  max 31.5 (the soft limit) against NGP's 4.7, 10.1, 31.2.
+- `FFB_SCALE` 1.0, re-checked 2026-12-16 with the steering-line torque (headless autopilot, Fiesta Rally2 S 105, `--trace-speed`
+  ffb column against NGP's `--steer-breakdown` `levers`, speed over 10 m/s, torque per g of lateral acceleration):
+  at 0.2-0.5 g RSF 107 322 ours against 324 NGP's (0.99; all over 0.05 g 321 against 314), RSF 117 299 against 354
+  (0.84; 319 against 331), gravel RSF 101 227 against 306 (0.74; 217 against 334: our loose tyre's own aligning
+  moment and trail shrink, left as it is; the per-surface sensitivity is the knob). So the unit scale is unchanged:
+  the torque now carries the car's own geometry, and the Fiesta's matches NGP's levers without a scale. The Golf
+  (caster 1.5 deg guess, 7 mm) is about 0.4 of the old fixed 25 mm trail's force, by its own geometry; no NGP pack of
+  it exists to compare per g. Road texture: for our car only the synthetic sub-mesh profile through the vertical
+  lever is added; the mesh term (Fx and load through the levers, NGP's texture adds it because its torque filter
+  drops them) is left out as the steering read carries it unfiltered. Its gain stays `rack per turn / steering arm`
+  (NGP's units), not `FFB_SCALE`.
 - `WheelRead` gained `lateral_force` (N, leftward), `aligning_moment` (N·m, counter-clockwise about
   the ground normal) and `contact_forward_speed` (m/s), all 0 when airborne. `NgpCar` gives zeros
   because the signs of NGP's scratch values are not proved.
@@ -328,10 +372,10 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
 - Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
   school, laps, championships, the measurement modes, `--setup`, `--tyre-tuning`, `--aero`,
-  `--telemetry-udp`, `--ffb-levers`, `--ffb-surface` and `--auto-gears on`. The gearbox is manual
+  `--telemetry-udp` and `--auto-gears on`. The gearbox is manual
   only, with no auto gears or clutch help. Call for help and the fall rescue work as NGP's ("Crashes and the outside
   assistance"). In the countdown, with no throttle, the car
-  `--telemetry-udp`, `--ffb-levers` and `--ffb-surface`. The player's clutch help and automatic gears work in
+  `--telemetry-udp` (`--ffb-surface` works since 2026-12-15). The player's clutch help and automatic gears work in
   front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside assistance"). In the countdown, with no throttle, the car
   stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
   jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
@@ -673,6 +717,7 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
 - `axles[a].static_toe_deg` (new, `rbr-car-spec`): toe-in per wheel, positive. The straight and twist-beam builds turn
   the spin axis by the part it has over `at_init.toe`; a strut with hardpoints ignores it (its linkage closes on the pose).
   On a beam the arc's own toe at init (0.08 deg) comes on top.
+- `axles[a].static_camber_deg` (`physical-camber`): the spin axis is tilted about the wheel's forward axis by its difference from `at_init.camber` (`-asin(spin.z)`, positive top out), on every table, before the toe; a strut's rod-trim solve then measures toe after the tilt. NGP packs state none (no change); AC imports differ from their reference pose by several degrees and now take their own. Golf front -2.0 -> -1.75; closeness (Golf, flat, noise 0) plain 13 -> 12 rows, experimental 11 -> 13, every metric within about 1 %.
 - NGP side (`rbr-ngp-car` fill): a kept axle's steering-rod length is solved for the core's static toe beside the
   inclination for the camber (toe has no other key in a kept linkage; caster has no key, NGP's steering axis is its
   linkage's). Surfaces share the tarmac solve (gravel's own camber/toe patch values are not carried, as before for camber).
@@ -824,10 +869,63 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
     map them into the core's suspension. The hook is `kinematics::StrutPoints` from AC's strut
     top/bottom, the lower arm's pivots and ball joint, and the steer points. It needs the knuckle at
     init (AC states the points at the init pose) and `kind`. DWB/multilink need their own solve.
-  - Wheel mass as a DOF: q gets a state with the unsprung mass `m |J|^2` along the path. The tyre gets
-    a vertical stiffness (`tyres[a].vertical_stiffness`, added: AC's tyres.ini `RATE`, NGP's
-    `CarcassStiffnessVertical_NGP` where a pack states it, none of the RSF packs). The step must resolve the wheel hop, about 12-15 Hz, at 1/720 s or implicitly in q.
-    The table and J serve as they are.
+  - Wheel mass as a DOF: done, `## Real wheels (physics/wheel-mass)` below.
+
+## Real wheels (`physics/wheel-mass`)
+
+The corner's hub is a state: `q` (the table's element travel) and `qd`, with the spec's `corners[i].unsprung_mass`
+(45 kg where none; a twist beam's corners as the spec states them, no split), generalised mass `m_u |J|^2`. Before,
+`q` was solved each step so the centre stood at the tyre's loaded radius, the wheel was massless and the damper acted
+through the full travel (`notes/physical-car-validation.md`, R2).
+
+- Forces on the hub, along `q` (`car.rs advance_hubs`): the element (spring, helper, bump rubber, damper by
+  direction, the droop strap, the anti-roll bars from the two hubs' `q`), its weight and the body's acceleration at it
+  (`-m_u (g + a_body) . J`, the body's of the last step, so a falling body leaves the hub weightless), and the
+  tyre's vertical force `N_t (n + t) . J_c` (the same path ratio as the body's load, `t` the tyre's in-plane force per
+  newton of the last step). `N_t = max(0, F_z(deflection) - c_t d(gap)/dt)`: `F_z` is the tyre's own vertical curve
+  (`Tyre::vertical_force`, the inverse of `loaded_radius`: NGP's carcass with tread, `wheel::vertical_force`), `c_t`
+  `2 zeta sqrt(k_t m_u)` with `zeta` 0.05 at the secant stiffness at 10 mm (`defaults::TYRE_DAMPING_RATIO`, a guess:
+  literature range low hundredths, a textbook example 0.35) against the step's ground plane (the ray's hit, a flat
+  plane for the step) with the hub's velocity.
+- Integration: four substeps of semi-implicit Euler (`HUB_SUBSTEPS`, 1.75 ms at 7 ms; the Golf's hop is 19 Hz: 0.13 rad
+  a substep, damper `c h / m_u` 0.2) on the four hubs together (the bars and the twist beam read the partner's `q`),
+  the body moving on its start velocity; the external step stays 7 ms. W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency. The step's numerical damping of the heave
+  mode, ζ 0.02 at 7 ms (first order in the step, 0.006 at 1.75 ms), is the body-hub staggering, not the substeps
+  (`notes/physical-car-validation.md` finding 1).
+- The body: the sprung mass (the spec's less the hubs) with its CG and inertia less the hubs' (hubs at the init wheel
+  centres; the spec's are the whole car's), gravity on it alone. The body gets the element force through the
+  contact path as before (`N_s = F_el / (n + t) . J_c`, at the contact point `loaded_radius` under the centre;
+  a hub in the air passes its element force along the body's up) and the tyre's in-plane forces whole, less the hub's
+  share of the horizontal acceleration (`-m_u a_h` at the hub, the last step's `a`: the hubs ride the body, so braking
+  and coast-down see the whole car's mass; a one-step lag with gain `sum m_u / m_sprung` = 0.17, convergent).
+  `BodyRead.mass`, `inertia` and `apply_impulse` are the sprung body's (an impact's share for the hubs reaches them
+  through the carry term a step later); `body().cg` is the whole car's (the spec's; the closeness tests read the car's
+  CG), so the contacts' solver takes its levers about a point a few cm under the one the body turns about
+  (`Car::sprung_cg`): a small error in the impulse's split between spin and travel, not fixed.
+- The tyre model gets `N_t` (the hub's tyre force, mean of the substeps); `WheelRead.load` is `N_t`, so the loads sum
+  to the whole weight. A hub with no state (after `place`) is put at the geometric travel under the ground at its first
+  step (the old solve, once, at the tyre's deflection under the corner's load plus the hub's weight) so a placement
+  starts as before. The droop end is a strap of 1 MN/m half critical against the hub from the droop stop's length
+  (`suspension.rs STRAP_RATE`, a guess), the clamp 0.02 m past it; the damper's rate is the hub's `qd`, not a
+  difference clamped at 8 m/s.
+- Cost: 7-8 us a step of the Golf in-process on the plane (release; `validation_wheel step_cost`, `--ignored`).
+- Closeness (8 cars, experimental, pad-tarmac, flat, noise 0; `/tmp/gb/packs8`): pass 369 -> 368/512, the Golf (sourced geometry, `--ct-spec`) 33 -> 34/64 (roll +2, coast crr -1; rest cg_height +5.5 mm as above).
+  Roll 59 -> 70/96 (the hubs' weight and the sprung CG), brake-threshold +1, brake150 Porsche +3; down: rest 75 -> 68/80
+  (cg_height: the spring now carries the sprung weight only, so the body rides 5-10 mm higher than NGP's, whose spring
+  carries the whole wheel load: a physical difference, not a fit), brake100 -2 and C2's brake150 -3 (our car already
+  stopped shorter than NGP: 40.6 -> 40.3 m against 42.7), lift -2 and circle -2 marginal. Autopilot, RSF 101 Autiovaara II,
+  Fiesta Rally2, `--physics physical`: finishes, 73342 steps against 73363 before, no body touches.
+- The tyre's vertical rate from the spec (`physics/physical-tyre-rate`): where `tyres[a].vertical_stiffness` is stated (variant and
+  setup resolved), `build_core` sets that axle's tyres to a linear spring of it (`Tyre::set_vertical_spring`, on the
+  brush: `Vertical::spring(k)`, no tread or pressure terms), on every tyre path; the tyre damping (secant at 10 mm),
+  `place_hubs` and `loaded_radius` follow as they read the tyre's own curve. None stated (all 102 RSF packs): unchanged,
+  the 8 cars' `car-tests.csv` byte-identical. Before, our Golf (250 kN/m tarmac, 190 gravel stated) ran at the pack
+  path's NGP-preset carcass solve (secant at the static load, front/rear: tarmac 333/354 kN/m, gravel 270/287; local
+  tangent 292/325 and 235/262) or, with no pack files (`brush-default`, validation, `--ct-spec` without wheels), 500 kN/m.
+  Golf `--ct-spec` (plain 25/64, experimental 35/64, both unchanged in pass count): rest cg_height 490.5 -> 487.4 mm
+  (NGP 446.7), hub heights 3.5 mm lower front, 2.5 rear.
+- Verified: statics, braking transfer, roll (S1-S3), R1, wheel hop at the quarter car's frequency and damping (W1),
+  a drop and a 30 mm step (W2, W3): `notes/physical-car-validation.md`.
 
 ## Fidelity round: evidence fallbacks (`physics/car-evidence-fallbacks`)
 
@@ -1028,7 +1126,7 @@ Units are ΔN in N at 0.8 g, front / rear.
   22851 / 24006). The MR/c conversion is applied once, at import; the build uses the core figure. The bar's wheel roll
   stiffness `a t² / J²` equals NGP's `a_ngp t² / (c MR)` at init. Bump stops and helper springs are not engaged at
   0.8 g (the rates are linear through the window). The jacking from longitudinal force is under 9 N. Unsprung mass is
-  no term in either car: the wheels are massless, and the spec's mass and CG are the whole car's.
+  no term in either car (since `physics/wheel-mass` the physical car's hubs have mass; the unsprung share of the transfer is the hubs' weight at their height).
 - Roll at 0.8 g, ours / NGP: C2 1.08 / 1.96°/g, Alpine 1.57 / 2.09, Fiesta 1.00 / 1.96. The elastic moment is
   0.59-0.86 of the total in ours and 1.12-1.17 in NGP.
 - Verdict: no error found in our car and no change. The remaining gap is NGP's below-ground load path, which is not a
@@ -1324,4 +1422,5 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
 8. `physical` stays a dev profile until it passes the bar (a hidden launcher switch to feel it early is fine).
 9. Force feedback (user, 2026-12-11): the physical car drives only our own force model, the one from the tyres
    (`--ffb-tyres`, Settings > Experimental; `rbr_input::ffb`), fed from our car's tyre forces; NGP's force feedback
-   is not carried to it.
+   is not carried to it. Its settings (strength, inverse, smoothing, linearity, per-surface and per-car sensitivity,
+   the pause menu's page) and the road's texture work for it as for NGP's car (2026-12-15, "Live drive").

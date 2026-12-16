@@ -30,3 +30,7 @@ rerbr-car-contract = { path = "../rerbr-car-contract" }
 rerbr-car-physics = { path = "../rerbr-car-physics" }
 rerbr-car-tests = { path = "../rerbr-car-tests" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
+
+[dev-dependencies]
+# The sound model hears the records the physical car builds (`physics::physical` tests).
+rbr-sound = { path = "../rbr-sound" }

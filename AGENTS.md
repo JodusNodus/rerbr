@@ -31,6 +31,8 @@ same paths.
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
 | Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
 | AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
+| Powertrain, brakes, aero and tyre of the physical car against rustyAC's AC 1.16 (research): per subsystem verdicts, ranked issues | `notes/ac-physics-powertrain-review.md` |
+| Our chassis against rustyAC's (research): body, suspension, hub, steering, contacts, ranked issues | `notes/ac-physics-chassis-review.md` |
 | Renderer and visual systems | `notes/renderer.md` |
 | Sound | `notes/sound.md` |
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
@@ -38,8 +40,10 @@ same paths.
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
 | ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
+| Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
+| Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
 | Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/vehicle` | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
 | Evidence for the physical car's guessed constants (research): per constant, code value, evidence, recommendation | `notes/vehicle-dynamics-evidence.md` |
 | Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |

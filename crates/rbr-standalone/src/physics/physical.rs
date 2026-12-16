@@ -22,6 +22,7 @@ use rbr_physics::step::read::StageWorld;
 use rbr_physics::step::runner::{Playback, CAR_BYTES};
 use rbr_recording::gearbox::{self, Gearbox};
 use rbr_recording::hud::{Hud, RaceHud};
+use rbr_recording::particles::CarDamage;
 use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
@@ -44,10 +45,13 @@ pub const WATER: f32 = 90.0;
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
 const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
-/// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `gain` over the
-/// steering factor): puts our car's torque in the units NGP's curve and the car's sensitivity take, so a corner
-/// gives about NGP's force there. Provisional (`notes/physical-car.md` "Live"): from the autopilot's trace on RSF
-/// 504, not from a driver's hands.
+/// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `scale` over the car's
+/// `SteerRead`, N m): puts our car's torque in the units NGP's curve and the car's sensitivity take. Matched on tarmac
+/// against NGP's own geometry levers (Fiesta Rally2, S 105, headless autopilot over 10 m/s, 2026-12-16, torque per g of
+/// lateral acceleration at 0.2-0.5 g, `notes/physical-car.md` "Force feedback"): RSF 107 322 against 324, RSF 117 299
+/// against 354. The torque is now the car's geometry's (its caster, scrub and KPI), so a car with little caster, the
+/// Golf's 1.5 degrees, is lighter by its own geometry, not by this scale. Gravel is lighter (RSF 101: 227 against 306):
+/// our loose tyre's own physics, left as it is; the per-surface sensitivity is the knob for a heavier gravel wheel.
 pub const FFB_SCALE: f32 = 1.0;
 
 /// The chosen car's spec and pack files, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
@@ -334,29 +338,79 @@ impl Gearing {
     }
 }
 
-/// The force feedback from our car's tyres (decision 9: the only one it has): the mechanical trail (m), the gain on
-/// the column torque (the steering factor times [`FFB_SCALE`]) and NGP's curve's sensitivity for the car (the boot's
+/// The force feedback from our car's tyres (decision 9: the only one it has): the texture's gain on the column
+/// torque (the steering factor) and NGP's curve's sensitivity for the car (the boot's
 /// setup word after `--ffb-sensitivity`, read once).
 #[derive(Clone, Copy, Debug)]
 pub struct Ffb {
-    pub trail: f32,
     pub gain: f32,
     pub sensitivity: f32,
+    /// The front axle's steering axis for the road's texture ([`Axis`]).
+    pub axis: Axis,
+}
+
+/// The front axle's steering axis as the road's texture needs it: the lever (m) of a front tyre's vertical force about
+/// it, for the left wheel (the right's is the mirror), and the tyre's vertical stiffness (N/m). The car's own forces
+/// through the levers are the steering read's ([`rerbr_car_contract::SteerRead`]); the texture only adds the sub-mesh
+/// road profile's load change through the vertical one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Axis {
+    /// The moment about the axis (up) per newton of the vertical force at the patch: the lean's jacking arm, `-(caster * scrub + kingpin * caster trail)`
+    /// for small angles.
+    pub vertical: f32,
+    pub stiffness: f32,
+}
+
+/// The tyre's vertical stiffness the road's texture takes where the spec states none, N/m (a road tyre's 190-260 kN/m,
+/// `notes/vehicle-dynamics-evidence.md`).
+const VERTICAL_STIFFNESS: f32 = 200_000.0;
+/// The tyre's loaded radius the axis's caster trail takes where the spec states none, m.
+const LOADED_RADIUS: f64 = 0.30;
+
+impl Axis {
+    /// The axis of `spec`'s left front wheel: the line from the strut's lower ball joint to its top mount against the
+    /// patch under the hub at the init pose (the levers are the unit forces' moments about it), else the stated
+    /// caster, kingpin inclination and scrub radius (small angles; the figures it leaves out are zero).
+    pub fn of(spec: &rbr_car_spec::car::Car) -> Axis {
+        let stiffness = spec.tyres[0].vertical_stiffness.map_or(VERTICAL_STIFFNESS, |k| k as f32);
+        let strut = &spec.suspension[0];
+        let choice = strut.top_mount_choice.map_or(0, |c| c.max(0.0) as usize);
+        let points = strut.at_init.as_ref().zip(strut.top_mounts.get(choice));
+        if let Some((init, top)) = points.filter(|(init, _)| init.lower_ball_joint.is_some()) {
+            let ball = init.lower_ball_joint.unwrap_or_default();
+            let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            let cross = |a: [f64; 3], b: [f64; 3]| {
+                [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+            };
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let up = sub(*top, ball);
+            let length = dot(up, up).sqrt();
+            if up[2] > 0.0 && length > 0.0 {
+                let k = up.map(|x| x / length);
+                let r = sub([init.hub[0], init.hub[1], init.contact[2]], ball);
+                let lever = |force: [f64; 3]| dot(k, cross(r, force)) as f32;
+                return Axis { vertical: lever([0.0, 0.0, 1.0]), stiffness };
+            }
+        }
+        let g = &spec.axle_geometry[0];
+        let (caster, kingpin, scrub) =
+            (g.caster.unwrap_or(0.0), g.kingpin_inclination.unwrap_or(0.0), g.scrub_radius.unwrap_or(0.0));
+        let radius = spec.tyres[0].radius.unwrap_or(LOADED_RADIUS);
+        Axis { vertical: -(caster.tan() * scrub + kingpin.tan() * radius * caster.tan()) as f32, stiffness }
+    }
 }
 
 impl Ffb {
-    /// The force feedback for the car built from `spec` on the booted `runner`'s car: the mechanical `trail` (m,
-    /// `--ffb-tyres`), the steering factor (`rack_travel_per_turn` over the steering arm, the car's `SteerRead`
-    /// factor) times [`FFB_SCALE`], and the parked NGP car's sensitivity (its setup word, the curve's `S`).
-    pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner, trail: f32) -> Ffb {
+    /// The force feedback for the car built from `spec` on the booted `runner`'s car: the texture's steering factor (`rack_travel_per_turn` over the steering arm), and the parked NGP car's sensitivity (its setup word, the curve's `S`).
+    pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner) -> Ffb {
         let per_turn = spec.steering.rack_travel_per_turn.unwrap_or(0.0).abs() as f32;
         if per_turn == 0.0 {
             eprintln!("rbr-standalone: {}: no rack travel per turn in the spec, so no wheel force", spec.name);
         }
         Ffb {
-            trail,
-            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM * FFB_SCALE,
+            gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM,
             sensitivity: rbr_physics::step::read::ffb_inputs(runner).max_torque,
+            axis: Axis::of(spec),
         }
     }
 }
@@ -372,10 +426,14 @@ pub struct Physical {
     start_hint: f32,
     pub gearing: Gearing,
     ffb: Option<Ffb>,
+    /// The road's texture (`--ffb-surface`), folded a step at a time ([`Physical::set_texture`]).
+    texture: Option<rbr_ffb::surface_ffb::Texture>,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
     control: CarControl,
     /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
     contacts: Option<Contacts>,
+    /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
+    impacts: Vec<CarDamage>,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`PhysicalStep`]).
     rescue: Rescue,
     /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
@@ -403,8 +461,10 @@ impl Physical {
             start_hint,
             gearing: Gearing::of(spec),
             ffb: None,
+            texture: None,
             control: CarControl::default(),
             contacts: None,
+            impacts: Vec::new(),
             rescue: Rescue::default(),
             aids: Aids::new(Settings::default()),
         };
@@ -471,6 +531,9 @@ impl Physical {
             contacts.reset();
         }
         self.rescue = Rescue::default();
+        if let Some(texture) = &self.texture {
+            texture.reset();
+        }
         self.place_at(self.start, self.start_hint, settle);
     }
 
@@ -505,8 +568,13 @@ impl Physical {
     pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
         self.control = self.aids.control(dt, car_control(control), &self.car);
         self.car.step(dt, &self.control, world);
+        self.fold_texture(dt, world);
         if let Some(contacts) = self.contacts.as_mut() {
-            contacts.step(dt, &mut self.car, world);
+            let hit = contacts.step(dt, &mut self.car, world);
+            // A picture takes them; a headless run never does, so the list stops at a record's worth.
+            if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
+                self.impacts.extend(car_damage(&hit, dt));
+            }
         }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }
@@ -530,6 +598,11 @@ impl Physical {
         if self.rescue.after_step(dt, on_ground) {
             self.rescue(world, dt);
         }
+    }
+
+    /// The body's hits since the last picture, as the damage handler would have emitted them (PEV1's kind 1).
+    pub fn take_impacts(&mut self) -> Vec<CarDamage> {
+        std::mem::take(&mut self.impacts)
     }
 
     /// The outside assistance's code the last steps emitted, for the step's sample.
@@ -596,17 +669,65 @@ impl Physical {
         self.ffb = Some(ffb);
     }
 
+    /// The road's texture at `weight` (`--ffb-surface`; the pause menu's FORCE) from here on, or none.
+    pub fn set_texture(&mut self, weight: Option<f32>) {
+        self.texture = weight.map(rbr_ffb::surface_ffb::Texture::new);
+    }
+
+    /// Folds the step just taken into the road's texture: the synthetic sub-mesh profile's vertical force change at the
+    /// surface's class about the steering axes, through [`rbr_ffb::surface_ffb`]'s filters, in NGP's torque units. The
+    /// mesh term (the tyres' own forces through the levers, which NGP's texture adds because its torque filter drops
+    /// them) is not added: the car's steering read already carries them unfiltered.
+    fn fold_texture(&self, dt: f32, world: &dyn WorldQuery) {
+        use rbr_ffb::surface_ffb::{self, CarInputs, Step};
+        let (Some(texture), Some(ffb)) = (&self.texture, self.ffb) else { return };
+        let pose = self.car.pose();
+        let wheels = self.car.wheels();
+        // Each grounded front wheel with its side (+1 left): the moment about body up of a unit force along its
+        // vertical force, and its surface class.
+        let fronts: Vec<(usize, f32, u32, &WheelRead)> = wheels[..2]
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.on_ground)
+            .map(|(k, w)| (k, if k == 0 { 1.0 } else { -1.0 }, w.surface.map_or(0, |tag| world.surface(tag).class), w))
+            .collect();
+        let synthetic = |s: f64| -> f32 {
+            fronts
+                .iter()
+                .map(|(k, side, class, w)| {
+                    let g0 = surface_ffb::roughness([*class; 2], 0.0, 0.0);
+                    let change =
+                        surface_ffb::force_change(ffb.axis.stiffness, surface_ffb::elevation(g0, s, *k), w.load);
+                    side * ffb.axis.vertical * change
+                })
+                .sum()
+        };
+        let forward: f32 = pose.velocity.iter().zip(pose.forward()).map(|(v, f)| v * f).sum();
+        let car = CarInputs { max_torque: ffb.sensitivity, forward_speed: forward };
+        // The column torque's sign, with NGP's units' scale (the road profile's calibration: `FFB_SCALE` is the tyres').
+        texture.step(Step { mesh: 0.0, synthetic: &|s| -ffb.gain * synthetic(s) }, car, dt);
+    }
+
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
-    /// ([`rbr_ffb::tyre_ffb::physical_torque`]) through NGP's curve at the car's sensitivity; 0 without
+    /// ([`rbr_ffb::tyre_ffb::physical_torque`]) and the road's texture through NGP's curve at the car's sensitivity; 0 without
     /// [`Physical::set_ffb`].
     pub fn wheel_force(&self) -> f32 {
         let Some(ffb) = self.ffb else { return 0.0 };
         rbr_physics::car_body::ffb_curve::curve(self.wheel_torque(), false, ffb.sensitivity)
     }
 
-    /// The front tyres' torque before the curve, in its units (0 without [`Physical::set_ffb`]).
+    /// The road's texture torque before the curve (0 without it).
+    pub fn texture_torque(&self) -> f32 {
+        self.texture.as_ref().map_or(0.0, rbr_ffb::surface_ffb::Texture::torque)
+    }
+
+    /// The front tyres' torque and the road's texture before the curve, in its units (0 without
+    /// [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
-        self.ffb.map_or(0.0, |ffb| rbr_ffb::tyre_ffb::physical_torque(&self.car.wheels(), ffb.trail, ffb.gain))
+        let texture = self.texture_torque();
+        self.ffb.map_or(0.0, |_| {
+            rbr_ffb::tyre_ffb::physical_torque(self.car.steering().steering_torque, FFB_SCALE) + texture
+        })
     }
 
     /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
@@ -674,7 +795,8 @@ impl Physical {
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
     /// `p[3]` stays the parked car's (its pack's final drive row; the spec has none, and a ring count derived from the
-    /// final drive's ratio alone is arbitrary).
+    /// final drive's ratio alone is arbitrary). The tyre blocks, the dampers and the strut velocities are ours too
+    /// ([`tyre_block`], [`damper_words`]); the parked car's slot and owner ids stay.
     pub fn sound(&self, idle: Sound) -> Sound {
         let drive = self.car.drive();
         let mut sound = Sound { speed: self.pose().speed(), water: WATER, fires: 0, speech: 0, ..idle };
@@ -686,6 +808,13 @@ impl Physical {
         sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
         sound.drivetrain[6] = clutch.abs().to_bits();
         sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
+        let (wheels, heard, pose) = (self.car.wheels(), self.car.wheel_sounds(), self.pose());
+        for k in 0..4 {
+            let at = pose.to_world(wheels[k].pose.anchor);
+            sound.tyres[k] = tyre_block(idle.tyres[k][0], &wheels[k], &heard[k], at);
+            sound.dampers[k] = damper_words(idle.dampers[k][0], &heard[k]);
+            sound.strut_velocity[k] = heard[k].strut_velocity;
+        }
         sound
     }
 
@@ -715,6 +844,70 @@ impl Physical {
             gear_in_use: (self.car.drive().gear + 1).max(0) as u32,
         }
     }
+}
+
+/// The damage handler's emit threshold (1.02's 500; NGP scales it per car), on the scaled force: a lighter touch
+/// emits nothing, as NGP's.
+const EMIT_IMPACT: f32 = 500.0;
+/// The scale NGP's `impact_scale` (`rbr_physics::car_body::damage`) gives a contact's force: the emit's `force` is
+/// the length of the force the contact step sampled (N, the penalty force of one step) times 0.08.
+const IMPACT_SCALE: f32 = 0.08;
+/// `CSigCarDamage`'s state word at an emit (`apply_impact` stores 2), which the sound plays as a ranged impact.
+const IMPACT_STATE: u32 = 2;
+
+/// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): NGP samples the
+/// force of each contact in N; ours resolves each contact as an impulse over the step, so its force is the impulse
+/// over `dt` (N), times [`IMPACT_SCALE`]. `None` below [`EMIT_IMPACT`]. The window code and index stay 0 (no zone is
+/// raised: the sound reads neither).
+fn car_damage(hit: &StepContacts, dt: f32) -> Option<CarDamage> {
+    let force = hit.strongest / dt * IMPACT_SCALE;
+    (force > EMIT_IMPACT).then_some(CarDamage { code: 0, kind: IMPACT_STATE, index: 0, force, at: hit.strongest_at })
+}
+
+/// Ours: NGP's soil flow sum times 1000 (m³/s x 1000, `tyre::noise_signal`) from our patch's drag speeds, m/s, which
+/// it follows closely: NGP's Fiesta Rally2 pack on gravel (RSF stage 101 Autiovaara II, the autopilot, 12000 steps at 0
+/// to 30 m/s, front left wheel under load) gave a least-squares fit `2.92 |R w + v_long| + 4.87 |v_lat|` (corr 0.988,
+/// the long slip velocity alone 0.95, the tyre's force magnitude 0.35: it sits at the friction limit whenever
+/// sliding). Median 2.5 and 90th percentile 12.3 there, so the gravel hits' period `50 / (sum + 0.01)` frames runs from
+/// 4 to 20 frames; a freely rolling wheel (sum 0.3) one every 3 s or so, as NGP's.
+const SOIL_SLIP: f32 = 2.92;
+const SOIL_LATERAL: f32 = 4.87;
+
+/// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is the parked car's word
+/// 0, `at` the wheel's centre in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
+/// `[4]` the scaled grip maximum `0.75 * phase + 0.5`, NGP's slip phase 1 at the friction peak and 2 sliding; ours the
+/// brush's combined slip psi (1 where the patch slides whole, the force's peak for a pure slip), so the skid fades in
+/// from psi 0.5 and is full at 1; `[5]` the tyre factor, the normal force (N); `[8]` the spin slip, rad/s;
+/// `[9]` the contact point's speed over the ground; `[0xc..0xf]` the position; `[0x14..0x16]` the two surface ids
+/// and the blend (NGP's `last_tags`); `[0x17]` the contact flag. Left 0 (the no-contact path's clear, and ours):
+/// `[2]` the soil flow sum times 1000 that sets the gravel hits' rate: ours, a proxy ([`SOIL_SLIP`]). Left 0: `[1]` the
+/// frame's tyre-compression term (the rumble adds 1 to it: it only matters below -1 m/s), `[0x10..]` the contact
+/// velocity (unread).
+fn tyre_block(slot: u32, wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound, at: [f32; 3]) -> [u32; 24] {
+    let mut block = [0u32; 24];
+    block[0] = slot;
+    for (word, v) in block[0xc..].iter_mut().zip(at) {
+        *word = v.to_bits();
+    }
+    if wheel.on_ground {
+        block[4] = (0.75 * heard.slide + 0.5).to_bits();
+        block[2] = (SOIL_SLIP * heard.slip_speed + SOIL_LATERAL * heard.lateral_speed).to_bits();
+        block[5] = wheel.load.to_bits();
+        block[8] = heard.spin_slip.to_bits();
+        block[9] = heard.ground_speed.to_bits();
+        block[0x14] = heard.tags[0];
+        block[0x15] = heard.tags[1];
+        block[0x16] = heard.blend.to_bits();
+        block[0x17] = 1;
+    }
+    block
+}
+
+/// One strut's damper signal words: `owner` the parked car's id, the peak (the strut's velocity, which `rbr-sound`
+/// takes its frame maximum of from `strut_velocity`), the bump (the compression speed while the strut rides its
+/// bump rubber, as NGP's `bump_velocity`), no droop velocity (unread), valid.
+fn damper_words(owner: u32, heard: &rerbr_car_physics::WheelSound) -> [u32; 5] {
+    [owner, heard.strut_velocity.to_bits(), heard.bump.to_bits(), 0, 1]
 }
 
 /// The gameplay loop's physics over our car: one car step per game substep at the game's step, the sample after
@@ -779,6 +972,145 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
 #[cfg(test)]
 mod tests {
     use glam::Vec3;
+    use rbr_sound::voice::Material;
+    use rerbr_car_contract::{WheelPose, WheelRead};
+    use rerbr_car_physics::WheelSound;
+
+    fn read(load: f32, on_ground: bool) -> WheelRead {
+        WheelRead {
+            pose: WheelPose {
+                anchor: [0.0; 3],
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                axle: [1.0, 0.0, 0.0],
+                hub_offset: 0.0,
+                roll: 0.0,
+                strut_travel: 0.0,
+            },
+            spin: 0.0,
+            rim_speed: 0.0,
+            load,
+            longitudinal_slip: 0.0,
+            lateral_slip: 0.0,
+            surface: None,
+            on_ground,
+            lateral_force: 0.0,
+            longitudinal_force: 0.0,
+            aligning_moment: 0.0,
+            contact_forward_speed: 0.0,
+        }
+    }
+
+    /// The first surface id whose first material is `material`, a road surface of one material.
+    fn surface(material: Material) -> u32 {
+        let probe = |id: u32| {
+            let block = super::tyre_block(
+                0,
+                &read(4000.0, true),
+                &WheelSound { tags: [id; 2], ..Default::default() },
+                [0.0; 3],
+            );
+            rbr_sound::tyre::wheel(&block, &[id]).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
+        };
+        (1..256).find(|&id| probe(id).is_some()).unwrap()
+    }
+
+    fn heard(tag: u32, slide: f32, spin_slip: f32) -> WheelSound {
+        WheelSound { tags: [tag; 2], slide, spin_slip, ground_speed: 25.0, ..Default::default() }
+    }
+
+    #[test]
+    fn a_rolling_wheel_rolls_and_a_sliding_one_screeches_by_its_surface() {
+        let play = |tag: u32, slide: f32, spin_slip: f32| {
+            let block = super::tyre_block(7, &read(4000.0, true), &heard(tag, slide, spin_slip), [1.0, 2.0, 3.0]);
+            assert_eq!((block[0], block[0x17], f32::from_bits(block[0xd])), (7, 1, 2.0));
+            rbr_sound::tyre::wheel(&block, &[tag]).unwrap()
+        };
+        for material in [Material::Tarmac, Material::Gravel] {
+            let tag = surface(material);
+            let rolling = play(tag, 0.0, 0.0);
+            assert_eq!(rolling.materials[0].0, material);
+            assert!(rolling.materials[0].1 > 0.0, "{material:?} rolls");
+            assert_eq!(rolling.skid, 0.0, "{material:?} rolling: no skid");
+            let sliding = play(tag, 1.2, 40.0);
+            assert_eq!(sliding.skid, 1.0, "{material:?} sliding: the skid loops are on");
+            if material == Material::Tarmac {
+                assert!(sliding.squeal[0] > 0.1, "{material:?} squeals {:?}", sliding.squeal);
+            } else {
+                assert!(sliding.skid_level[0] > 0.5, "{material:?} skids {:?}", sliding.skid_level);
+            }
+        }
+        // Each wheel plays the surface it stands on: tarmac and gravel differ in material.
+        assert_ne!(
+            play(surface(Material::Tarmac), 0.0, 0.0).materials[0].0,
+            play(surface(Material::Gravel), 0.0, 0.0).materials[0].0
+        );
+    }
+
+    fn contacts(strongest: f32) -> super::StepContacts {
+        super::StepContacts { strongest, strongest_at: [1.0, 2.0, 3.0], ..Default::default() }
+    }
+
+    #[test]
+    fn a_body_hit_is_a_ranged_impact_and_a_harder_one_is_stronger() {
+        use rbr_recording::particles::{read_events, Event};
+        use rbr_sound::impact::Impacts;
+        use rbr_sound::voice::{Command, Shot};
+        let dt = 0.007;
+        // A 1200 kg body stopped at 3 m/s in a few steps: about 1000 N s in one step; at 8 m/s about 3000.
+        let soft = super::car_damage(&contacts(1000.0), dt).unwrap();
+        let hard = super::car_damage(&contacts(3000.0), dt).unwrap();
+        assert!(soft.force > 100.0 && hard.force > soft.force, "{soft:?} {hard:?}");
+        assert_eq!((soft.kind, soft.at), (2, [1.0, 2.0, 3.0]));
+        // A graze under the emit threshold makes none; no contact none.
+        assert!(
+            super::car_damage(&contacts(10.0), dt).is_none() && super::car_damage(&Default::default(), dt).is_none()
+        );
+        // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
+        let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
+        let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };
+        assert_eq!(read, soft);
+        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[read], 3.0, true, None, || 0);
+        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Ranged(_), .. })), "{out:?}");
+    }
+
+    #[test]
+    fn gravel_hits_come_faster_with_the_slip_and_tarmac_has_none() {
+        let period = |tag: u32, slip: f32| {
+            let h = WheelSound { tags: [tag; 2], slip_speed: slip, ground_speed: 20.0, ..Default::default() };
+            let block = super::tyre_block(0, &read(4000.0, true), &h, [0.0; 3]);
+            rbr_sound::tyre::wheel(&block, &[tag]).unwrap().grus_frames
+        };
+        let gravel = surface(Material::Gravel);
+        let (rolling, spinning, sliding) = (period(gravel, 0.1), period(gravel, 3.0), period(gravel, 10.0));
+        assert!(rolling > spinning && spinning > sliding && sliding >= 1, "{rolling} {spinning} {sliding}");
+        assert_eq!(period(surface(Material::Tarmac), 10.0), 0);
+    }
+
+    #[test]
+    fn a_wheel_in_the_air_has_no_contact_and_keeps_its_place() {
+        let block = super::tyre_block(3, &read(0.0, false), &heard(1, 2.0, 50.0), [1.0, 2.0, 3.0]);
+        assert!(rbr_sound::tyre::wheel(&block, &[1]).is_none());
+        assert_eq!((block[0], f32::from_bits(block[0xc])), (3, 1.0));
+    }
+
+    #[test]
+    fn a_strut_riding_its_bump_rubber_knocks() {
+        use rbr_recording::sound::Sound;
+        let frame = 1.0 / 60.0;
+        let mut s = rbr_sound::suspension::Suspension::new([1.0; 3], [18, 8, 20]);
+        let sound = |bump: f32| {
+            let mut sound = Sound::default();
+            for k in 0..4 {
+                let h = WheelSound { strut_velocity: -bump, bump, ..Default::default() };
+                sound.dampers[k] = super::damper_words(k as u32, &h);
+                sound.strut_velocity[k] = h.strut_velocity;
+            }
+            sound
+        };
+        assert!(s.step(&sound(0.0), true, [0.0; 4], frame, || 0).0.is_empty());
+        let (out, calls) = s.step(&sound(0.3), true, [0.0; 4], frame, || 0);
+        assert!(!out.is_empty() && calls.is_empty(), "{out:?} {calls:?}");
+    }
 
     #[test]
     fn the_rescue_tilts_to_the_plane_under_the_wheels() {

@@ -24,7 +24,7 @@ fn both_variants_resolve_and_build() {
         let rest = settle(&mut car, &mut FlatPlane, 3.0);
         eprintln!("{surface}: cg height {:.3} m, loads {:.0} N", rest.cg_height, rest.load_sum);
         assert!(rest.finite);
-        let weight = car.body().mass * 9.80665;
+        let weight = car.total_mass() * 9.80665;
         assert!((rest.load_sum / weight - 1.0).abs() < 0.01);
         let stated = resolved.cg.unwrap()[2] as f32;
         assert!(
@@ -69,11 +69,12 @@ fn the_front_steering_axis_follows_the_published_figures() {
     let g = &spec.axle_geometry[0];
     for w in [0, 1] {
         let k = car.kinematics(w);
-        assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Straight, "no hardpoints: the straight table");
+        assert_eq!(k.source, rerbr_car_physics::kinematics::Source::Strut, "the sourced strut points");
+        // The axis the points make (ball joint to top mount) is the published caster and the spec's kingpin figure.
         let d = k.at(0.0, 0.0).steer_axis;
         let side = if w == 0 { 1.0 } else { -1.0 };
-        assert!((f64::from(-d.x).atan2(f64::from(d.z)) - g.caster.unwrap()).abs() < 1e-6, "wheel {w} caster");
-        assert!((f64::from(-d.y * side).atan2(f64::from(d.z)) - g.kingpin_inclination.unwrap()).abs() < 1e-6);
+        assert!((f64::from(-d.x).atan2(f64::from(d.z)) - g.caster.unwrap()).abs() < 2e-3, "wheel {w} caster");
+        assert!((f64::from(-d.y * side).atan2(f64::from(d.z)) - g.kingpin_inclination.unwrap()).abs() < 2e-3);
     }
     // Rear: no axis on a beam.
     assert_eq!(car.kinematics(2).at(0.0, 0.0).steer_axis, glam::Vec3::Z);
@@ -95,6 +96,27 @@ fn the_axles_static_toe_turns_the_spin_axis() {
     spec.axles[0].static_toe_deg = None;
     let car = rerbr_car_physics::build(&spec).expect("builds");
     assert!(toe_in_deg(&car, 0).abs() < 1e-4 && toe_in_deg(&car, 1).abs() < 1e-4);
+}
+
+fn camber_deg(car: &rerbr_car_physics::Car, w: usize) -> f64 {
+    -f64::from(car.kinematics(w).at(0.0, 0.0).spin_axis.z).asin().to_degrees()
+}
+
+#[test]
+fn the_axles_static_camber_tilts_the_spin_axis_on_a_strut_and_a_beam_both_sides() {
+    let mut spec = spec();
+    // Front strut and rear beam, away from the Golf's own -2.0 and -1.5 (negative: the top leans in).
+    spec.axles[0].static_camber_deg = Some(-0.5);
+    spec.axles[1].static_camber_deg = Some(-3.0);
+    spec.axles[0].static_toe_deg = Some(0.2);
+    let car = rerbr_car_physics::build(&spec).expect("builds");
+    for w in 0..4 {
+        let want = if w < 2 { -0.5 } else { -3.0 };
+        let got = camber_deg(&car, w);
+        assert!((got - want).abs() < 0.05, "wheel {w}: camber {got}, set {want}");
+    }
+    // The toe still holds with the tilt under it.
+    assert!((toe_in_deg(&car, 0) - 0.2).abs() < 1e-3 && (toe_in_deg(&car, 1) - 0.2).abs() < 1e-3);
 }
 
 #[test]
@@ -126,7 +148,12 @@ fn the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar() {
         car.step(dt, &rerbr_car_contract::CarControl::default(), &mut world);
     }
     let (pose, wheels) = (car.pose(), car.wheels());
-    let tyres = rerbr_car_physics::default_tyres();
+    let mut tyres = rerbr_car_physics::default_tyres();
+    for (i, tyre) in tyres.iter_mut().enumerate() {
+        if let Some(k) = spec.tyres[i / 2].vertical_stiffness {
+            tyre.set_vertical_spring(k);
+        }
+    }
     let radius = spec.tyres[0].radius.unwrap() as f32;
     let load_front = (wheels[0].load, wheels[1].load);
     assert!((load_front.0 - load_front.1).abs() > 500.0, "the push transfers load: {load_front:?}");
@@ -134,6 +161,6 @@ fn the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar() {
         let hub = pose.to_world(w.pose.centre())[2];
         let stands = tyres[i].loaded_radius(w.load, radius);
         eprintln!("wheel {i}: load {:.0} N, hub {:.5} m, tyre says {:.5} m", w.load, hub, stands);
-        assert!((hub - stands).abs() < 2e-4, "wheel {i}: hub {hub} m, the tyre at {} N stands {stands} m", w.load);
+        assert!((hub - stands).abs() < 1e-3, "wheel {i}: hub {hub} m, the tyre at {} N stands {stands} m", w.load);
     }
 }

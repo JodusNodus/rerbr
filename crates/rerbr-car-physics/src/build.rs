@@ -19,7 +19,13 @@ fn plain(v: Option<f64>, default: f32) -> f32 {
 /// `loose`: the variant is built for a loose surface (gravel, snow), which picks the surface's fallbacks at the
 /// wheel where the core states no spring or anti-roll bar ([`defaults::SPRING_RATE`]).
 pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<Car, String> {
-    let BuildOptions { tyres, engine, .. } = options;
+    let BuildOptions { mut tyres, engine, .. } = options;
+    // The spec's stated vertical rate (its variant and setup resolved) is the axle's tyres' linear spring.
+    for (i, tyre) in tyres.iter_mut().enumerate() {
+        if let Some(k) = spec.tyres[i / 2].vertical_stiffness.filter(|k| *k > 0.0) {
+            tyre.set_vertical_spring(k);
+        }
+    }
     let mass = spec.mass.filter(|m| *m > 0.0).ok_or("mass: the core gives none")? as f32;
     let inertia = spec.inertia.ok_or("inertia: the core gives none")?;
     let cg = spec.cg.ok_or("cg: the core gives none")?;
@@ -90,7 +96,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             .filter(|r| *r > 0.2 && *r < 3.0)
             .map(|r| r as f32)
             .unwrap_or(defaults::FALLBACK_MOTION_RATIO);
-        let unsprung = corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS);
+        let unsprung =
+            corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS).max(defaults::MIN_UNSPRUNG_MASS);
         let brake_max_torque = spec.brakes.max_torque(i).map(|t| t as f32).or_else(|| {
             // A source that states only the total: split it by the front share.
             let total = spec.brakes.total_torque?;
@@ -111,6 +118,11 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // The axle's static toe (per wheel, toe-in positive) on the spin axis, over the toe the pose already has: for
         // the tables with no strut hardpoints (twist-beam and straight); a strut's linkage closes on its own pose.
         let toe_in = spec.axles[i / 2].static_toe_deg.map_or(0.0, |t| t.to_radians() - pose.toe);
+        // The axle's static camber, over the camber the pose has: the spin axis tilted in the knuckle about the
+        // wheel's forward axis (an eccentric camber bolt; NGP's `WheelAxisInclination`), on every table. The pose's
+        // camber is `-asin(spin.z)`, positive with the top out, as the setup's.
+        let tilt = spec.axles[i / 2].static_camber_deg.map_or(0.0, |c| pose.camber - c.to_radians());
+        let spin = if tilt == 0.0 { spin } else { DQuat::from_rotation_x(tilt * spin.y.signum()) * spin };
         let spin_toed =
             if toe_in == 0.0 { spin } else { DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin };
         let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
@@ -122,8 +134,26 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         });
         let kin = beam
             .or_else(|| {
-                strut_points(spec, i, centre, spin).and_then(|p| {
-                    let kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                strut_points(spec, i, centre, spin).and_then(|mut p| {
+                    let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                    // A steered strut's static toe is the tie rod's length: trimmed until the wheel's heading at
+                    // the centred rack is the toe (found from the heading's change per metre of trim).
+                    let want = spec.axles[i / 2].static_toe_deg.map_or(pose.toe, f64::to_radians);
+                    if front && (want - pose.toe).abs() > 1e-9 {
+                        let toe = |k: &Kinematics| {
+                            let s = k.at(0.0, 0.0).spin_axis;
+                            f64::from(s.x).atan2(f64::from(s.y.abs()))
+                        };
+                        let probe =
+                            Kinematics::strut(StrutPoints { rod_trim: 1e-3, ..p }, q_range, rack_full, front).ok()?;
+                        let per_metre = (toe(&probe) - toe(&kin)) / 1e-3;
+                        if per_metre.abs() > 1e-6 {
+                            for _ in 0..3 {
+                                p.rod_trim += (want - toe(&kin)) / per_metre;
+                                kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                            }
+                        }
+                    }
                     let Some(ratio) = stated else { return Some(kin) };
                     let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                     let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
@@ -281,6 +311,7 @@ fn strut_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<
         rod_outer: v(pose.tie_rod_outer?),
         centre,
         spin_axis: spin,
+        rod_trim: 0.0,
     })
 }
 

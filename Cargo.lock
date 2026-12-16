@@ -2496,7 +2496,6 @@ name = "rbr-ffb"
 version = "0.1.0"
 dependencies = [
  "rbr-physics",
- "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2718,6 +2717,7 @@ dependencies = [
  "rbr-school",
  "rbr-season",
  "rbr-session",
+ "rbr-sound",
  "rbr-tyre",
  "rerbr-car-contract",
  "rerbr-car-physics",
