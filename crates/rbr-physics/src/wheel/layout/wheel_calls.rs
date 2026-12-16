@@ -3,8 +3,8 @@
 
 use super::fields::{
     BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CAR_FLAG_XFORM,
-    DEF_FLAGS, DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT,
-    STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, XFORM_PAIRS,
+    EDGE_ACROSS, FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS,
+    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
@@ -28,9 +28,8 @@ pub fn update_ray_block<S: WheelStore>(
     floor: f32,
 ) {
     let mut block = mem.get(this, blk);
-    let def = mem.world_def();
-    if mem.def_u32(def, DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
-        let tag = mem.u32(def + DEF_PAIR_TAG);
+    if mem.world_flags() & FLAG_PAIR_TAG != 0 {
+        let tag = mem.pair_tag();
         block[(BLOCK_TAG_1 / 4) as usize] = tag;
         block[(BLOCK_TAG_2 / 4) as usize] = tag;
         block[(BLOCK_WEIGHT / 4) as usize] = 0.0f32.to_bits();
@@ -104,9 +103,9 @@ pub fn pick_contact<S: WheelStore>(
 pub fn car_frames<S: WheelStore>(host: &mut impl CarXform, mem: &mut S, this: u32) {
     let obj = mem.load_xform_car(this);
     let car = if obj != 0 && mem.car_flags(obj) & CAR_FLAG_XFORM != 0 { obj } else { 0 };
-    for (i, &(guard, src, out)) in XFORM_PAIRS.iter().enumerate() {
+    for (i, &(guard, _, out)) in XFORM_PAIRS.iter().enumerate() {
         let def = mem.load_def(this);
-        let a = (def.wrapping_add(guard) != 0).then(|| mem.def_vec4(def, src));
+        let a = (def.wrapping_add(guard) != 0).then(|| mem.wheel_def(def).xform_sources[i]);
         let v = transform_call(host, i, car, a);
         mem.store_def_vec4(def, out, v);
     }

@@ -4,7 +4,7 @@
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
 use crate::rigid_body::impulse::{self, ImpulseArgs, ImpulseHost};
-use crate::rigid_body::layout::{self, Def, SolidView, Vec4};
+use crate::rigid_body::layout::{self, SolidView, Vec4};
 use crate::rigid_body::scratch::FlushHost;
 use crate::rigid_body::store::RigidStore;
 use crate::rigid_body::vote::{probe_ground, Vote, VoteHost};
@@ -121,7 +121,11 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
     let esp = host.call_esp(sp);
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
-    let def = Def::load(&host.typed().defs.blocks, super::solid_word(host, mem, this + 0x34));
+    let def = *host
+        .typed()
+        .defs
+        .solid(super::solid_word(host, mem, this + 0x34))
+        .expect("the body's solid definition is held");
     let (mut body, point) = with_solids(host, mem, |s| (s.body(this), args.point));
     let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, args.vector, &mut calls);
@@ -168,8 +172,8 @@ impl FlushHost for Flush<'_> {
 }
 
 /// The flush gate of `E43Vf70` and `E43Vf74`: the app's flags (the flush runs with bit 0x4000).
-pub(super) fn flush_gate(host: &dyn Host, mem: &Mem) -> u32 {
-    host.typed().core.drag_flags() | host.typed().defs.blocks.word(crate::exe_view::keeper(mem) + 0x160f4)
+pub(super) fn flush_gate(host: &dyn Host, _mem: &Mem) -> u32 {
+    host.typed().core.drag_flags() | host.typed().defs.physics().log_flags
 }
 
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.

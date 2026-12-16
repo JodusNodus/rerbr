@@ -37,10 +37,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         let arms = pointers.map(|wheel| s.wheel_arm(wheel));
         (s.def_address(car), pointers, arms, (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
     });
-    let [front, rear] = {
-        let typed = host.typed();
-        [0x1fc, 0x20c].map(|off| typed.defs.blocks.float(def + off))
-    };
+    let [front, rear] = { host.typed().defs.car(def).downforce };
     let mut i = DownforceIn {
         damage,
         front,

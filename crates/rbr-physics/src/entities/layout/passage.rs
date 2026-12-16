@@ -112,13 +112,11 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
         return Some(Passage::Unchanged);
     }
     if matches!(target, BODY_SUBTRACT_POINTS | BODY_ADD_POINTS) {
-        let keeper = crate::exe_view::keeper(mem);
-        let gate = (store.defs().word(keeper + 0x160f4) | store.drag_flags()) & 0x1000 != 0;
+        let gate = (store.def_log_flags() | store.drag_flags()) & 0x1000 != 0;
         let def = mem.u32(owner + 0x34);
-        let base = (!gate && store.defs().word(def + 0x120) != 0).then(|| {
-            let f = |off| f32::from_bits(store.defs().word(def + off));
-            Vec3 { x: f(0x130), y: f(0x134), z: f(0x138) }
-        })?;
+        let solid = store.solid_definition(def);
+        let lanes = solid.local_inverse_inertia;
+        let base = (!gate && solid.inertia_gate != 0).then_some(Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })?;
         return Some(Passage::Points { base, sub: target == BODY_SUBTRACT_POINTS });
     }
     let kind = solid_rows(target)?;

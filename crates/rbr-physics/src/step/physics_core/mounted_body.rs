@@ -25,9 +25,8 @@ impl MountedPullHost for MountedCalls<'_> {
         0
     }
 
-    fn world_compose(&mut self, owner: u32, point: u32, out: u32) -> Vec4 {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
-        crate::step::car_body::world_compose(self.host, &mut self.mem, owner, row, out)
+    fn world_compose(&mut self, owner: u32, point: Vec4, out: u32) -> Vec4 {
+        crate::step::car_body::world_compose(self.host, &mut self.mem, owner, point, out)
     }
 
     fn walk(&mut self, row: Vec4, owner: u32, out: u32) -> Vec4 {
@@ -93,8 +92,9 @@ impl<'v> mounted_pose::PoseHost<CoreView<'v>> for PoseCalls<'_> {
         crate::rigid_body::layout::SolidWords::set_word(store, base + crate::ntweak::DIRTY, 1);
     }
 
-    fn body_compose(&mut self, _: &mut CoreView<'v>, owner: u32, a: u32, b: u32) {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, owner, a, b);
+    fn body_compose(&mut self, _: &mut CoreView<'v>, owner: u32, a: Vec4, b: u32) {
+        let done = crate::step::car_body::body_compose(self.host, &mut self.mem, owner, a, b);
+        crate::step::entities::store_row(self.host, &mut self.mem, b, done);
     }
 
     fn copy_from(&mut self, _: &mut CoreView<'v>, to: u32, src: u32) {

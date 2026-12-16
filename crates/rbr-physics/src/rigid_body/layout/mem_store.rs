@@ -7,8 +7,8 @@ use super::contacts::{self, HALF, HOOK, RING_TAIL};
 use super::solid_ctor::SOLID_STATE;
 use super::HeldSolid;
 use super::{
-    Body, Def, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, DEF_INVERSE_MASS, DEF_VERY_SOFT, ENTITY_FLAGS,
-    LINEAR_VELOCITY, POSITION, SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
+    Body, Def, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, ENTITY_FLAGS, LINEAR_VELOCITY, POSITION,
+    SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
 };
 use crate::math::quat::Quat;
 use crate::math::vec::Vec3;
@@ -17,7 +17,7 @@ use crate::physics_core::math::Mat;
 use crate::rigid_body::contact::{Contact, Input};
 use crate::rigid_body::rows::RowFrame;
 use crate::rigid_body::store::{HookPair, Motion, RigidStore, RingHeader, StateRotation};
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 use crate::store::Raw;
 
 /// The settings' `MaxTimeStep`, and the two limits the velocity clamp reads.
@@ -40,8 +40,37 @@ pub trait SolidWords: Raw {
     /// The step's held definitions. A store without them (the per-call image path) reads no definition: the
     /// default panics, as a definition read outside a held run would read stale image words.
     #[inline]
-    fn defs(&self) -> &DefBlocks {
-        panic!("a definition read holds its blocks")
+    fn defs(&self) -> &Defs {
+        panic!("a definition read holds the step's definitions")
+    }
+    /// The physics definition's `MaxTimeStep` (`keeper+0x1608c`): the held tail's where a store holds it
+    /// (`SolidView`), else the image chain's.
+    #[inline]
+    fn def_max_time_step(&self) -> f32 {
+        f32::from_bits(self.word(settings(self.mem()) + MAX_TIME_STEP))
+    }
+    /// The velocity clamp's limit and scale (`keeper+0x1610c`/`+0x1611c`): the held tail's where held,
+    /// else the image chain's.
+    #[inline]
+    fn impulse_clamps(&self) -> (f32, f32) {
+        let at = settings(self.mem());
+        (f32::from_bits(self.word(at + CLAMP_LIMIT)), f32::from_bits(self.word(at + CLAMP_SCALE)))
+    }
+    /// The physics definition's log and drag-gate flags (`keeper+0x160f4`): the held tail's where held,
+    /// else the image chain's.
+    #[inline]
+    fn def_log_flags(&self) -> u32 {
+        self.word(settings(self.mem()) + 0x160f4)
+    }
+    /// The solid definition (`CSolid::CDef`) at `def`: the held definitions', decoded.
+    #[inline]
+    fn solid_definition(&self, def: u32) -> Def {
+        *self.defs().solid(def).unwrap_or_else(|| panic!("{def:#x} is no held solid definition"))
+    }
+    /// The hinged definition (`CHingedRigidBody::CDef`) at `def`: the held definitions', decoded.
+    #[inline]
+    fn hinge_definition(&self, def: u32) -> &crate::entities::layout::HingeDef {
+        self.defs().hinge(def).unwrap_or_else(|| panic!("{def:#x} is no held hinged definition"))
     }
     /// The word at `at` where the collision's held records hold it (an event record, a frame node of a walk).
     #[inline]
@@ -179,16 +208,15 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn definition(&self, this: u32) -> Def {
-        Def::load(self.defs(), self.u32(this + DEFINITION))
+        self.solid_definition(self.u32(this + DEFINITION))
     }
 
     fn def_very_soft(&self, this: u32) -> bool {
-        Def::word(self.defs(), self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
+        self.definition(this).very_soft != 0
     }
 
     fn inverse_mass(&self, this: u32) -> f32 {
-        let definition = self.u32(this + DEFINITION);
-        Def::float(self.defs(), definition + DEF_INVERSE_MASS)
+        self.definition(this).inverse_mass
     }
 
     fn row(&self, at: u32) -> Vec4 {
@@ -257,8 +285,7 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn impulse_limits(&self) -> (f32, f32) {
-        let settings = settings(self.mem());
-        (self.f32(settings + CLAMP_LIMIT), self.f32(settings + CLAMP_SCALE))
+        self.impulse_clamps()
     }
 
     fn debug_flags(&self) -> u32 {
@@ -269,7 +296,7 @@ impl<W: SolidWords> RigidStore for W {
         Input {
             contact,
             inverse_mass: RigidStore::inverse_mass(self, this),
-            max_step: self.f32(settings(self.mem()) + MAX_TIME_STEP),
+            max_step: self.def_max_time_step(),
             range,
             sample: self.u32(this + HOOK) != 0 && (self.word(this + ENTITY_FLAGS) as u8) & CONTACT_LIST_FLAG != 0,
         }

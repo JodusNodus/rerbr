@@ -13,6 +13,7 @@ mod tag_blend;
 mod telemetry;
 mod typed;
 mod wheel_calls;
+mod wheel_def;
 
 pub use copy_and_emit::{
     apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, surface_classes_typed, table_lerp_pair,
@@ -66,3 +67,4 @@ pub use wheel_calls::{
     edge_forces, edge_forces_typed, forward_to_car_and_clear, pick_contact, spin_cross, spin_cross_typed,
     steering_walk, update_ray_block, update_strut, wobble_axle,
 };
+pub use wheel_def::WheelDef;

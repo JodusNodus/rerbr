@@ -177,7 +177,7 @@ pub fn surface(mem: &Mem, car: u32) -> u32 {
 
 /// [`surface`] on the held state: the definition pointer from the entity table, the word from the car's definition block.
 pub fn surface_held(mem: &Mem, typed: &crate::store::typed::Typed, car: u32) -> u32 {
-    typed.defs.blocks.word(typed.entities.word(mem, car + DEF) + SURFACE)
+    typed.defs.car(typed.entities.word(mem, car + DEF)).surface
 }
 
 /// `0x100b7ea0`: the car's factor, 0.000714 over its definition's (`def`) `+0x16c` (`InverseMass`), 1 without one.

@@ -22,7 +22,7 @@ use crate::rigid_body::layout::SolidWords;
 /// (`E43_ExclA060`, a leaf run as the port) takes no stack pointer.
 pub trait ImpulseCalls {
     /// `CCar::ToWorld` (0x4e68e0) of the hinge pose through the car: the hinge axis, four floats.
-    fn xform(&mut self, car: u32, pose: u32) -> Vec4;
+    fn xform(&mut self, car: u32, pose: Vec4) -> Vec4;
     /// The constructor (0x52f090) of the frame's `-0x10` scratch: no values, kept for the call's placement.
     fn construct(&mut self);
     /// `CFloat3::Scale` (0x473cd0) of the axis by the axial impulse: the scaled axis.
@@ -44,7 +44,10 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
     // The owner car (+0x3d0) through the held word (the owner id's address while held).
     let car = mem.word(this + HINGE_OWNER);
     let def = mem.u32(this + 0x34);
-    let t = calls.xform(car, def + 0x2c0);
+    let hinge = mem.hinge_definition(def);
+    let [ax, ay, az, aw] = hinge.hinge_axis_rf;
+    let (inertia, detach_hold) = (hinge.inertia, hinge.detach_hold);
+    let t = calls.xform(car, Vec4 { x: ax, y: ay, z: az, w: aw });
 
     let p = args.point;
     let b = args.vector;
@@ -53,7 +56,7 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
     let cross = arm.cross3(b.xyz());
     let c = cross.extend(0.0);
     let projection = hinge_impulse::torque_about_axis(t, c);
-    let denominator = mem.f32(def + 0x4bc);
+    let denominator = inertia;
     calls.construct();
     let rate = mem.f32(this + 0x40c) + projection / denominator;
     mem.set_f32(this + 0x40c, rate);
@@ -64,11 +67,11 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
         hinge_impulse::clamp_axial_impulse(dot, crate::exe_view::f32(0x731d00), crate::exe_view::f32(0x73d3bc));
     let scaled = calls.scale(t, dot);
 
-    if mem.u32(def + 0x50c) == 0 {
+    if detach_hold == 0 {
         let passed_dot = hinge_impulse::car_magnitude(dot);
         calls.car_impulse(mem.word(this + HINGE_OWNER), hinge_impulse::car_impulse_args(args, scaled, passed_dot));
     }
-    if clamped && mem.u32(def + 0x50c) == 0 {
+    if clamped && detach_hold == 0 {
         let link = mem.word(this + 0x650);
         if !mem.set_link_target_word(link, 0) {
             mem.set_u32(link, 0);

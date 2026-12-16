@@ -110,6 +110,8 @@ const DEF_INERTIA: u32 = 0x4BC;
 const DEF_SPRING_RATE: u32 = 0x4CC;
 const DEF_DAMPING: u32 = 0x4DC;
 const DEF_UNLOCKED: u32 = 0x4EC;
+/// The word the owned impulse's detach tests.
+const DEF_DETACH_HOLD: u32 = 0x50C;
 
 // The owner car (`CCar`, at `car`).
 /// The car's angular velocity (+0x190; its tweak object at +0x180 is the gate the pivot tests the address of), its
@@ -300,6 +302,8 @@ pub struct HingeDef {
     pub spring_rate: f32,
     pub damping: f32,
     pub unlocked: u32,
+    /// The word the owned impulse tests (`+0x50c`): the hinge breaks, and the car takes the axial part, only while it is 0.
+    pub detach_hold: u32,
 }
 
 impl HingeDef {
@@ -346,6 +350,7 @@ impl HingeDef {
             spring_rate: f(DEF_SPRING_RATE),
             damping: f(DEF_DAMPING),
             unlocked: w(DEF_UNLOCKED),
+            detach_hold: w(DEF_DETACH_HOLD),
         }
     }
 }

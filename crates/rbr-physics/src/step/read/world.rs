@@ -115,7 +115,7 @@ pub fn load_substeps(runner: &Runner) -> u32 {
 
 /// The physics step's maximum time step, for the new game's clock.
 pub fn max_time_step(runner: &Runner) -> f32 {
-    runner.with_held(|held| held.expect("the physics definition is held").defs.max_time_step(runner.globals().keeper()))
+    runner.with_held(|held| held.expect("the physics definition is held").defs.max_time_step())
 }
 
 /// FNV-1a 64-bit hash of the held typed state's named words (`solids` and `lists` hashed directly over their word

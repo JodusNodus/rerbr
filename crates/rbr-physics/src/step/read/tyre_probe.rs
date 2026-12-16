@@ -15,7 +15,7 @@ const MAT_FLAGS: u32 = 0x158;
 /// The footprints the tyre lab maps back, including the contact record's angle at +0x5ac.
 const SCRATCH_LEN: u32 = 0x600;
 const STATE_LEN: u32 = 0x200;
-const DEF_LEN: u32 = 0x400;
+const DEF_LEN: u32 = crate::store::defs::TYRE_SETUP_BYTES;
 const WEAR_LEN: u32 = 32;
 const RECORD_LEN: u32 = 0x600;
 const NGP_FILE_BASE: u32 = 0x1000_0000;
@@ -101,10 +101,7 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
                 block_weight: f32::from_bits(centre[(BLOCK_WEIGHT / 4) as usize]),
                 materials,
                 blended_material,
-                type_word: s
-                    .held
-                    .and_then(|t| t.defs.blocks.get(definition + 0xC))
-                    .unwrap_or_else(|| mem.u32(definition + 0xC)),
+                type_word: def.tyre_type,
                 classes: std::array::from_fn(|k| [def.base_friction[k], def.wet_slope[k], def.wear_factor[k]]),
                 design_wetness: def.design_wetness,
             }
@@ -168,11 +165,8 @@ pub(crate) fn tyre_image_spans(mem: &Mem, typed: &crate::store::typed::Typed) ->
         }
         // The tyre setup's words are a definition block's (the boot store's, which the image does not keep), the
         // footprint's words past the block the image's, 0 where neither maps one.
-        let def = (image.def..image.def + DEF_LEN).step_by(4).flat_map(|at| {
-            let word = typed.defs.blocks.get(at).or_else(|| try_u32(mem, at));
-            word.unwrap_or(0).to_le_bytes()
-        });
-        spans.push((image.def, Some(def.collect())));
+        let def = typed.defs.tyre_setup_bytes.iter().find(|(at, _)| *at == image.def);
+        spans.push((image.def, def.map(|(_, bytes)| bytes.to_vec())));
         spans.push((image.wear, mem.try_read(image.wear, WEAR_LEN as usize)));
     }
     spans.push((NGP_DATA.0, mem.try_read(NGP_DATA.0, NGP_DATA.1)));

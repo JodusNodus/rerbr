@@ -252,13 +252,17 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         let d = &typed.defs;
         let mut h = Fnv::new();
         h.debug(&d.struts);
+        h.debug(&d.solids);
+        h.debug(&d.car);
+        h.debug(&d.wheels);
         h.debug(&d.tyres);
         h.debug(&d.vcu);
         h.debug(&d.drive);
         h.debug(&d.engine);
         h.debug(&d.hinges);
+        h.debug(&d.mounted);
         h.debug(&d.ngp);
-        h.word(d.debug_flags);
+        h.debug(&d.physics);
         h.done()
     };
     let fences = {
@@ -307,7 +311,7 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         ("core", hash_debug(&typed.core)),
         ("stage", hash_debug(&*typed.stage)),
         ("defs", defs),
-        ("defs_blocks", hash_blocks(&typed.defs.blocks)),
+        ("defs_guarded", hash_ranges(&typed.defs.guarded)),
         ("setup_options", hash_setup(typed)),
         ("boot_store", hash_ranges(&typed.boot_store)),
         ("entities", entities),

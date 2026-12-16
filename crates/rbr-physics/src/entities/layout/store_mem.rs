@@ -11,7 +11,7 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::rigid_body::layout::SolidWords;
 use crate::stage;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 
 /// The solid's force and torque accumulators.
 const BODY_FORCE: u32 = 0x370;
@@ -39,9 +39,6 @@ const DUMMY_SPAN: u32 = 0x7c;
 const DUMMY_POST: u32 = 0x80;
 const SEGMENT_FLAGS: u32 = 0x5c;
 const SEGMENT_HIT: u32 = 0x8;
-
-/// The flags object (the global's +0x24 word, `g_1659b70`), whose byte at +0x160cc holds the flags `CEntity::E43VfD4` tests.
-const FLAGS_BYTE: u32 = 0x160CC;
 
 /// Clears the solid's force and then its torque accumulator (`CSolid::E43ClearAcc`), held or on the image. Returns the
 /// torque accumulator's address.
@@ -91,9 +88,9 @@ impl EntityStore for Mem {
         Transform { matrix: self.u32(at), node: self.u32(at + 4) }
     }
 
-    fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {
+    fn entity_flags(&self, defs: &Defs) -> (u32, u8) {
         let object = crate::exe_view::keeper(self);
-        (object, defs.word(object + FLAGS_BYTE) as u8)
+        (object, defs.physics().flags as u8)
     }
 
     fn dummy_extents(&self, this: u32) -> (Vec3, Vec3) {

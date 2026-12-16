@@ -9,10 +9,6 @@ const DEF_CYLINDER_VOLUME: u32 = 0x2650;
 const DEF_INLET_PIPE_AREA: u32 = 0x26d8;
 const DEF_ENGINE_TYPE: u32 = 0x26f8;
 const DEF_TORQUE_CUT: u32 = 0x283c;
-const DRIVE_ENGINE_INERTIA: u32 = 0x664;
-const DRIVE_GEARBOX_INERTIA_IN: u32 = 0x674;
-/// The VCU definition's `RPMLimit`.
-const VCU_RPM_LIMIT: u32 = 0x188;
 
 /// The engine's figures in the definitions' own units.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,12 +38,16 @@ pub struct EngineFigures {
 pub fn engine_figures(typed: &crate::store::typed::Typed, modes: u32) -> EngineFigures {
     let car = &typed.car;
     let (def, drive_def, vcu_def) = (car.engine.image.def, car.drive.image.def, car.vcu.image.def);
-    let defs = &typed.defs.blocks;
+    let held = typed.defs.engine(def).expect("the engine's definition is held");
+    let word = |off: u32| held.word(off).unwrap_or_else(|| panic!("the engine definition holds no word +{off:#x}"));
+    let float = |off: u32| f32::from_bits(word(off));
+    let drive = typed.defs.drive(drive_def).expect("the drive's definition is held");
+    let vcu = typed.defs.vcu(vcu_def).expect("the VCU's definition is held");
     let engine_options = &typed.setup_options.engine;
     let mut torque_knots: Vec<(f32, f32)> = Vec::new();
     for k in 0..16 {
-        let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
-        let (x, y) = (defs.float(at), defs.float(at + 0x10));
+        let at = DEF_TORQUE_KNOTS + 0x20 * k;
+        let (x, y) = (float(at), float(at + 0x10));
         let apart = |&(last, _): &(f32, f32)| (f64::from(x) - f64::from(last)).abs() >= 1e-9;
         if (k == 0 || y > 0.0) && torque_knots.last().is_none_or(apart) {
             torque_knots.push((x, y));
@@ -59,11 +59,11 @@ pub fn engine_figures(typed: &crate::store::typed::Typed, modes: u32) -> EngineF
         max_torque: engine_options.max_torque,
         idle_rpm: engine_options.idle_rpm,
         brake_percent: engine_options.brake_coefficient,
-        rpm_limit: defs.float(vcu_def + VCU_RPM_LIMIT),
-        turbo: defs.word(def + DEF_ENGINE_TYPE) & 1 != 0,
-        cylinder_volume: defs.float(def + DEF_CYLINDER_VOLUME),
-        inlet_area: defs.float(def + DEF_INLET_PIPE_AREA),
-        torque_cut: defs.float(def + DEF_TORQUE_CUT),
-        inertia: defs.float(drive_def + DRIVE_ENGINE_INERTIA) + defs.float(drive_def + DRIVE_GEARBOX_INERTIA_IN),
+        rpm_limit: vcu.rpm_limit,
+        turbo: word(DEF_ENGINE_TYPE) & 1 != 0,
+        cylinder_volume: float(DEF_CYLINDER_VOLUME),
+        inlet_area: float(DEF_INLET_PIPE_AREA),
+        torque_cut: float(DEF_TORQUE_CUT),
+        inertia: drive.tables.engine_inertia + drive.tables.gearbox_inertia_in,
     }
 }

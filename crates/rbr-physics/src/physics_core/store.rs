@@ -89,7 +89,7 @@ pub trait CoreStore: Raw {
     fn mounted_pose_at(&self, body: EntityId) -> u32;
     fn mounted_pose_copy_at(&self, body: EntityId) -> u32;
     /// The car's block the pose composes on (0 stays 0), and the car's pose.
-    fn car_block(&self, car: u32) -> u32;
+    fn car_block(&self, car: u32) -> Vec4;
     fn car_pose(&self, car: u32) -> u32;
     fn mounted_owner(&self, body: EntityId) -> u32;
     fn set_mounted_dirty(&mut self, body: EntityId, value: u32);
@@ -123,7 +123,6 @@ pub trait CoreStore: Raw {
     fn mount_velocity_at(&self, body: EntityId) -> u32;
     /// The pose of the mount on the car.
     fn mount_point(&self, car: u32) -> Vec4;
-    fn mount_point_at(&self, car: u32) -> u32;
     /// The address of the definition's `vecGravity` key (null only for the sentinel definition).
     fn gravity_key(&self) -> u32;
     /// Copies the gravity vector of the `vecGravity` key at `key` to `to`, as four words.

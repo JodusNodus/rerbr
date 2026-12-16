@@ -11,7 +11,7 @@ use crate::physics_core::detect::{self, EdgeHit, Xy};
 use crate::physics_core::layout;
 use crate::physics_core::layout::detector_hosts::L2Pen;
 use crate::physics_core::layout::KernelHit;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 
 /// The CDef flag that widens the cell lookup (`0x2000` of the CDef's flags, +0x160cc).
 const CELL_WIDEN_FLAG: u32 = 0x2000;
@@ -25,9 +25,9 @@ pub trait GridHost {
 /// `E45_M40C0` (0x5240c0, cdecl): the four cells of the box between the corners `a` and `b` (the original takes them
 /// by address and writes the cells to its `out`). The grid is the cell grid global, and the box is widened when the
 /// CDef's flags have `0x2000` (the drive's flags do).
-pub fn box_cells(mem: &Mem, defs: &DefBlocks, host: &mut impl GridHost, a: Xy, b: Xy) -> [u32; 4] {
+pub fn box_cells(mem: &Mem, defs: &Defs, host: &mut impl GridHost, a: Xy, b: Xy) -> [u32; 4] {
     let grid = layout::cell_grid(mem);
-    let widened = layout::held_def_flags(mem, defs) & CELL_WIDEN_FLAG != 0;
+    let widened = defs.physics().flags & CELL_WIDEN_FLAG != 0;
     detect::box_cells(|x, y| host.cell_link_at(grid, x, y), a, b, widened)
 }
 

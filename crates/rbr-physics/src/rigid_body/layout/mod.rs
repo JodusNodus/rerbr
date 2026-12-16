@@ -80,6 +80,9 @@ pub const ACCEL_ANGULAR_FILT: u32 = 0x260;
 pub const STEP_FLAGS: u32 = 0x3b4;
 
 /// `CSolid::CDef` members the ports read (rbr-recomp `notes/physics/rigid-body.md` 2a).
+/// The local-inverse-inertia vector tweak's header word (`vecLocalInverseInertiaDiagonal` at `+0x120`, its gate;
+/// the diagonal's lanes are at `+0x130`).
+pub const DEF_INERTIA_GATE: u32 = 0x120;
 pub const DEF_LOCAL_INVERSE_INERTIA: u32 = 0x130;
 pub const DEF_INVERSE_MASS: u32 = 0x16c;
 pub const DEF_SLEEPABLE: u32 = 0x1ac;

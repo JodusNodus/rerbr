@@ -263,7 +263,7 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
         let keeper = mem.timer_keeper();
         self.host.ran_direct();
-        let max_time_step = self.host.typed().defs.max_time_step(crate::exe_view::keeper(mem));
+        let max_time_step = self.host.typed().defs.max_time_step();
         let args = (f8, timer, max_time_step);
         crate::step::timekeeper::record_in(self.host, keeper, args);
     }
@@ -511,7 +511,8 @@ impl RetireCheckCalls for Car<'_> {
         };
         let car = crate::engine_driveline::layout::car::drive_car(&typed, obj);
         let objects = typed.car.drive.image.objects();
-        crate::engine_driveline::layout::drive_gate(&typed.damage_options, &typed.defs.blocks, objects, car, engine_on)
+        let drive = typed.defs.drive(objects.def).expect("the drive's definition is held");
+        crate::engine_driveline::layout::drive_gate(&typed.damage_options, drive, objects, car, engine_on)
     }
 
     fn engine_test(&mut self, obj: u32) -> u32 {

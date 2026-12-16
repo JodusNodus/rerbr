@@ -8,7 +8,6 @@ use crate::math::le_or_unordered;
 use crate::mem::Mem;
 use crate::ntweak::DIRTY;
 use crate::stage::store::StageStore;
-use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 use crate::vcu::locks::lock_output;
 
@@ -90,7 +89,7 @@ pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
 /// `SimE980` on the engine at its address (the caller's store of the engine).
 pub fn drive_gate(
     damage: &std::cell::RefCell<super::DamageOptions>,
-    defs: &DefBlocks,
+    drive: &super::DriveDefinition,
     objects: DriveObjects,
     car: u32,
     engine_on: impl FnOnce(u32) -> bool,
@@ -100,7 +99,7 @@ pub fn drive_gate(
         damage.borrow().word(worker + off).unwrap_or_else(|| panic!("the drive damage block holds no word +{off:#x}"))
     };
     let float = |off: u32| f32::from_bits(word(off));
-    let count = defs.word(objects.def + 0x654);
+    let count = drive.accessors.gear_count;
     let above = (2..count).filter(|&i| float(0x48 + 4 * i) > 0.2).count();
     if above == 0 || word(0x78) == 0 {
         return 0;

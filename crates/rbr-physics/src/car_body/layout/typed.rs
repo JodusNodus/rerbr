@@ -15,7 +15,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{DefBlocks, Defs};
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
 
@@ -214,10 +214,26 @@ pub fn cell_value_slot(offset: u32) -> Option<Slot<f32>> {
 /// [`CarView`] on the step's held state. `CarStore` is implemented over it (`car.rs`); the physics core's fields it reads
 /// (the clock and the substep counter) are the core's (`CoreFields`).
 pub trait CarFields: CoreFields {
-    /// The physics definition keeper's word at `off` from the held def blocks, where a store
-    /// captured the keeper block; `None` reads the image's.
-    fn keeper_word(&self, _off: u32) -> Option<u32> {
+    /// The physics definition's tail words where a store holds them (the held definitions'
+    /// `PhysicsDef`); `None` reads the image's keeper chain.
+    fn keeper_gravity(&self) -> Option<crate::math::vec::Vec3> {
         None
+    }
+    /// The keeper's debug flags word (`+0x160e0`) where held; `None` reads the image's.
+    fn keeper_debug_flags(&self) -> Option<u32> {
+        None
+    }
+    /// The keeper's log and drag-gate flags word (`+0x160f4`) where held; `None` reads the image's.
+    fn keeper_log_flags(&self) -> Option<u32> {
+        None
+    }
+    /// The keeper's `MaxTimeStep` (`+0x1608c`) where held; `None` reads the image's.
+    fn keeper_max_time_step(&self) -> Option<f32> {
+        None
+    }
+    /// The physics definition's step flags (`+0x160cc`) where held; the image chain's by default.
+    fn def_step_flags(&self) -> u32 {
+        self.u32(self.u32(crate::car_body::layout::WORLD) + 0x24 + 0x160cc)
     }
 
     /// The hinge link target's word at `at` where a store holds the targets; `None` reads the image's.
@@ -286,14 +302,10 @@ pub trait CarFields: CoreFields {
     fn def_pointer(&self, car: u32) -> u32 {
         self.u32(car + CAR_DEF)
     }
-    /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's, `CarView`).
+    /// The decoded car definition of `car` (the held definitions').
     #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        self.u32(def + off)
-    }
-    #[inline]
-    fn def_f32(&self, def: u32, off: u32) -> f32 {
-        f32::from_bits(self.def_u32(def, off))
+    fn car_definition(&self, car: u32) -> super::CarDef {
+        self.defs().car(self.def_pointer(car))
     }
 }
 
@@ -756,8 +768,32 @@ impl Raw for CarView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CarView<'_> {
     #[inline]
-    fn defs(&self) -> &DefBlocks {
-        &self.defs.expect("the view holds the step's definitions").blocks
+    fn defs(&self) -> &Defs {
+        self.defs.expect("the view holds the step's definitions")
+    }
+
+    #[inline]
+    fn def_max_time_step(&self) -> f32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.max_time_step,
+            None => SolidWords::def_max_time_step(self),
+        }
+    }
+
+    #[inline]
+    fn impulse_clamps(&self) -> (f32, f32) {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
+            None => SolidWords::impulse_clamps(self),
+        }
+    }
+
+    #[inline]
+    fn def_log_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.log_flags,
+            None => SolidWords::def_log_flags(self),
+        }
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
@@ -814,9 +850,35 @@ impl CoreFields for CarView<'_> {
 
 impl CarFields for CarView<'_> {
     #[inline]
-    fn keeper_word(&self, off: u32) -> Option<u32> {
-        let keeper = crate::exe_view::keeper(self);
-        self.defs.filter(|_| keeper != 0).and_then(|d| d.blocks.get(keeper + off))
+    fn keeper_gravity(&self) -> Option<crate::math::vec::Vec3> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| crate::math::vec::Vec3 {
+            x: p.gravity[0],
+            y: p.gravity[1],
+            z: p.gravity[2],
+        })
+    }
+
+    #[inline]
+    fn keeper_debug_flags(&self) -> Option<u32> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| p.debug_flags)
+    }
+
+    #[inline]
+    fn keeper_log_flags(&self) -> Option<u32> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| p.log_flags)
+    }
+
+    #[inline]
+    fn keeper_max_time_step(&self) -> Option<f32> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| p.max_time_step)
+    }
+
+    #[inline]
+    fn def_step_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.flags,
+            None => CarFields::def_step_flags(self),
+        }
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
@@ -888,14 +950,6 @@ impl CarFields for CarView<'_> {
     #[inline]
     fn def_pointer(&self, car: u32) -> u32 {
         self.held(car).expect("the car is held").def
-    }
-
-    #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        match self.defs {
-            Some(defs) => defs.blocks.word(def + off),
-            None => self.mem.u32(def + off),
-        }
     }
 }
 

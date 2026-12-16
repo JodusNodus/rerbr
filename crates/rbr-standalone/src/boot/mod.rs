@@ -1057,9 +1057,6 @@ mod tests {
     fn assert_init_matches(mem: &Mem, image: &Image, init: &rbr_physics::store::typed::Initialized) {
         let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
         let bytes = |range: &std::ops::Range<u32>| mem.read(range.start, range.len());
-        for (range, name) in init.defs.blocks.watched() {
-            assert_eq!(init.defs.blocks.slice(range.start, range.len()), Some(&bytes(&range)[..]), "{name}");
-        }
         for (at, word) in init.air.image_words() {
             assert_eq!(mem.u32(at), word, "ngp air at {at:#x}");
         }

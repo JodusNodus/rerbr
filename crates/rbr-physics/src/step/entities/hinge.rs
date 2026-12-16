@@ -419,9 +419,9 @@ struct F350Host<'a> {
 }
 
 impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
-    fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
+    fn xform(&mut self, car: u32, pose: Vec4) -> Vec4 {
         // The transformed axis (the original's at `-0x50`, its fourth lane not written: `RESIDUE`).
-        let axis = crate::step::car_body::to_world_value(self.host, &mut self.mem, car, pose);
+        let axis = crate::step::car_body::to_world_of(self.host, &mut self.mem, car, pose.xyz());
         axis.extend(f32::from_bits(crate::step::RESIDUE))
     }
 

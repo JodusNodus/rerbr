@@ -45,6 +45,8 @@ pub use car_parts::{
     FLOW_OBJECT, SETUP_COPY,
 };
 pub use const_words::const_ranges;
+mod car_def;
+pub use car_def::CarDef;
 pub use construct::{
     body_def_after_parse, construct_body, construct_body_def, construct_car, construct_def, construct_light_def,
     construct_light_state, construct_lights, construct_options, construct_setup, construct_state, copy_setup, new_body,

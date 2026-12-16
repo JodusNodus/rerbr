@@ -3,7 +3,7 @@
 use crate::mem::Mem;
 use crate::rigid_body::host::{CellHost, HostUnavailable};
 use crate::rigid_body::integrate::{integrate, IntegrateHost, StateSignal};
-use crate::rigid_body::layout::{Body, Def, ParentFrame, Vec4};
+use crate::rigid_body::layout::{Body, ParentFrame, Vec4};
 use crate::rigid_body::pose::PoseHost;
 use crate::rigid_body::store::RigidStore;
 
@@ -111,10 +111,10 @@ pub(crate) fn e43vf6c_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt:
 fn e43vf6c_body(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, dt: f32) {
     let def = {
         let typed = host.typed();
-        Def::load(
-            &typed.defs.blocks,
-            typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)),
-        )
+        *typed
+            .defs
+            .solid(typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)))
+            .expect("the body's solid definition is held")
     };
     let (mut body, parent) = with_solids(host, mem, |s| {
         let body = s.body(this);
