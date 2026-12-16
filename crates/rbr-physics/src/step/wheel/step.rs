@@ -411,17 +411,13 @@ impl layout::StepCalls for Step<'_> {
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
         self.host.ran_direct();
         let f = self.scratch;
-        let b = f + 0x1C0;
         // The knuckle's three lanes: the held wheel's typed value, as the binding reads them.
         let v = super::read_wheel(self.host, &self.mem, this, wheel_slot::neg_knuckle_z).xyz();
         let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
         let w = car_transform::to_world(&mut walk, car, v);
-        // Three lanes written, the fourth untouched, as the binding leaves it; its word at `f + 0x1CC` is never
-        // written, and holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19
-        // 0x0), so the w lane is `RESIDUE` (0.0).
-        self.mem.set_f32(b, w.x);
-        self.mem.set_f32(b + 4, w.y);
-        self.mem.set_f32(b + 8, w.z);
+        // The original writes three lanes at `f + 0x1C0` (read by nothing else); its fourth word at `f + 0x1CC` is
+        // never written, and holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's
+        // word 19 0x0), so the w lane is `RESIDUE` (0.0).
         Vec4 { x: w.x, y: w.y, z: w.z, w: f32::from_bits(crate::step::RESIDUE) }
     }
 

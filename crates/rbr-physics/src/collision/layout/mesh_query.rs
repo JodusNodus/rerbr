@@ -13,8 +13,8 @@ use crate::collision::triangle::{PointTriangle, RayTriangleResult};
 
 pub use crate::collision::mesh::{
     box_sat_overlap, face_hit, mesh_ray_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle,
-    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
-    world_axes_overlap,
+    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_hit, segment_query, segment_sweep,
+    segment_test, world_axes_overlap,
 };
 
 /// The collision system's vtable, at +0.

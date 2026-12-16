@@ -63,7 +63,7 @@ impl hinge_advance::Calls for F950Host<'_> {
         sim_d160(self.host, &mut self.mem, self.scratch - 0x44, this);
     }
 
-    fn emit_state(&mut self, _signal: u32, _sig: u32) -> u32 {
+    fn emit_state(&mut self, _signal: u32, _payload: &crate::entities::store::StatePayload) -> u32 {
         // The body-state signal has no host consumer: an empty emit leaves nothing a later read sees
         // (the guard goes 1 then 0, eax 0): counted only.
         self.host.ran_direct();
@@ -80,12 +80,12 @@ fn with_hinged<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&m
 }
 
 /// `CHingedRigidBody::SimF950` (0x51f950) on `this` entered at `sp` with `dt`: the hinge's per-step update (see
-/// `crate::entities::hinge_advance`). The payload is written in the scratch slot the original uses (`scratch - 0x30`).
+/// `crate::entities::hinge_advance`). The state payload (the original's at `scratch - 0x30`) is a value its emit takes.
 pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) -> u32 {
     host.ran_direct();
     let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = F950Host { mem: mem.clone(), host, scratch };
-    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, scratch - 0x30, &mut calls))
+    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, &mut calls))
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's

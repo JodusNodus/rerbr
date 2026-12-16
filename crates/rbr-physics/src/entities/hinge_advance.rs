@@ -21,8 +21,8 @@ pub trait Calls {
     fn apply_stops(&mut self, body: u32);
     /// Poses the body ([`super::hinge_pose::update_pose`]).
     fn update_pose(&mut self, body: u32);
-    /// Emits the state signal `signal` with the payload at `payload`. Returns the emit's result.
-    fn emit_state(&mut self, signal: u32, payload: u32) -> u32;
+    /// Emits the state signal `signal` with the payload (the original's, in its frame). Returns the emit's result.
+    fn emit_state(&mut self, signal: u32, payload: &crate::entities::store::StatePayload) -> u32;
 }
 
 /// The sign the clamp and the zero rule use: 1, -1, or 0 (also for NaN, which compares as neither).

@@ -141,6 +141,20 @@ pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin
     super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out))
 }
 
+/// [`system_vf00_at`] with the segment's ends as values: the surface record on a hit.
+pub(crate) fn system_vf00_value(
+    host: &dyn Host,
+    mem: &mut Mem,
+    system: u32,
+    origin: Vec3,
+    end: Vec3,
+) -> Option<SurfaceRecord> {
+    layout::expect_collision_system(mem, system);
+    host.ran_direct();
+    let mut calls = SystemCallsAt { host, mem: mem.clone() };
+    super::on_collision(host, mem, |s| layout::segment_hit(&mut calls, s, system, origin, end))
+}
+
 /// The lookups of `CCollisionSystem::Vf00` through the host.
 struct SystemCallsAt<'a> {
     host: &'a dyn Host,

@@ -333,32 +333,41 @@ pub(crate) fn run_countdown_at(host: &dyn Host, mem: &mut Mem, car: u32) {
 /// the first 16 bytes of its output block, which the probe reads. `raw` is the binding's scratch for that block.
 pub(super) fn sample_surface_at(host: &dyn Host, mem: &mut Mem, car: u32, raw: u32) -> Sample {
     host.ran_direct();
-    let esp = host.call_esp(0);
-    let mut calls = SamplerHost { mem: mem.clone(), host, scratch: ((esp - 4) & !0xf) - 0x2c, raw };
+    let mut calls = SamplerHost { mem: mem.clone(), host, raw };
     let found = on_car_in(host, mem, |m| layout::vote_probe_at(m, &mut calls, car + 0x140)).is_some();
     Sample { found: u32::from(found), first: calls.mem.u32(raw + 0x44), second: calls.mem.u32(raw + 0x48) }
 }
 
-/// `Sampler54A0`'s frame below its entry: the probes at +0x1c and +0xc; the vote enters 20 bytes below it and writes
+/// `Sampler54A0`'s vote: the probes as values (the original's at +0x1c and +0xc of its frame), the record written to
 /// the caller's block at `raw`.
 struct SamplerHost<'a> {
     mem: Mem,
     host: &'a dyn Host,
-    scratch: u32,
     raw: u32,
 }
 
 impl<S: CarStore> layout::VoteCalls<S> for SamplerHost<'_> {
     fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
-        let (up_at, down_at) = (self.scratch + 0x1c, self.scratch + 0xc);
-        up.store(&mut self.mem, up_at);
-        down.store(&mut self.mem, down_at);
-        let obj = crate::stage::layout::CollisionQuery::CarProbe.system(mem.mem());
-        let target = crate::exe_view::slot(mem.u32(obj), 0);
-        assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
-        let hit = crate::step::collision::system_vf00_at(self.host, &mut self.mem, obj, up_at, down_at, self.raw) != 0;
-        hit.then(|| Vec4::load(&self.mem, self.raw))
+        let record = vote_record(self.host, &mut self.mem, mem.mem(), up, down)?;
+        // The record goes to the caller's block (its point's w lane is the block's, and the sampler reads past it).
+        crate::collision::store::CollisionStore::store_surface_record(&mut self.mem, self.raw, &record);
+        Some(Vec4::load(&self.mem, self.raw))
     }
+}
+
+/// The vote's segment query on the car probe's collision system (`CCollisionSystem::Vf00`, a direct call with a
+/// vtable check) from `up` to `down`: the surface record on a hit.
+fn vote_record(
+    host: &dyn Host,
+    mem: &mut Mem,
+    view: &Mem,
+    up: Vec4,
+    down: Vec4,
+) -> Option<crate::collision::store::SurfaceRecord> {
+    let obj = crate::stage::layout::CollisionQuery::CarProbe.system(view);
+    let target = crate::exe_view::slot(view.u32(obj), 0);
+    assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
+    crate::step::collision::system_vf00_value(host, mem, obj, up.xyz(), down.xyz())
 }
 
 /// `Slot97`'s frame below its entry: slot 96 enters 12 bytes below it, and the worker's frame sits below that
@@ -429,12 +438,11 @@ struct CountdownHost<'a> {
 
 impl<S: CarStore> layout::VoteCalls<S> for CountdownHost<'_> {
     fn vote(&mut self, mem: &mut S, up: Vec4, down: Vec4) -> Option<Vec4> {
-        let raw = self.scratch + 0x3c;
-        // The vote writes three lanes of its output and the hit's copy reads four: the fourth is the residue
-        // (notes/physics.md "Stack residue is behaviour"; it reaches car +0x14c through slot 97).
-        self.mem.set_u32(raw + 0xc, crate::step::RESIDUE);
-        let sampler = ((self.scratch - 20 - 4) & !0xf) - 0x2c;
-        SamplerHost { mem: self.mem.clone(), host: self.host, scratch: sampler, raw }.vote(mem, up, down)
+        // The vote writes three lanes of its output (the original's at `scratch + 0x3c`) and the hit's copy reads
+        // four: the fourth is the residue (notes/physics.md "Stack residue is behaviour"; it reaches car +0x14c
+        // through slot 97).
+        let record = vote_record(self.host, &mut self.mem, mem.mem(), up, down)?;
+        Some(record.point.extend(f32::from_bits(crate::step::RESIDUE)))
     }
 }
 

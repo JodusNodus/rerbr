@@ -667,14 +667,6 @@ impl HingeStore for SolidView<'_> {
         }
     }
 
-    /// The key, the orientation at +0x20, then the position (`E01Vec4::CopyFrom`) at +0x14, which overwrites the
-    /// orientation's first lane (+0x20). The padding words are not written, as the original does not write them.
-    fn store_state_payload(&mut self, sig: u32, payload: &StatePayload) {
-        self.set_word(sig, payload.key);
-        self.set_words4(sig + 0x20, payload.orientation.map(f32::to_bits));
-        self.set_words4(sig + 0x14, payload.position.map(f32::to_bits));
-    }
-
     fn state_signal(&self) -> u32 {
         physics_core::layout::signal_manager(self.mem()) + STATE_SIGNAL
     }

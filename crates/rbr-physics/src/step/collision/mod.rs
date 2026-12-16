@@ -26,7 +26,7 @@ pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, 
 pub(crate) use edge::{edge_edge_at, store_edge_hit};
 pub(crate) use queries::{
     carry_grid_copy, collect_at, copy_grid_value_at, face_hit_at, mesh_ray_hit_in, segment_sweep_in, segment_test_at,
-    sync_grid_at, system_vf00_at,
+    sync_grid_at, system_vf00_at, system_vf00_value,
 };
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,
