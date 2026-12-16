@@ -224,6 +224,12 @@ impl Typed {
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
+        // The constant words the handover keeps, final here: the car's tree's (`UpdateMrr` attached the mounted
+        // bodies' states) and the bodies' members, from the store's blocks.
+        let view = store.view();
+        let car = self.handover.singletons.car;
+        self.handover.const_words.extend(crate::car_body::layout::const_words(&view, car));
+        self.handover.const_words.extend(self.entities.const_words(&view));
         store.freeze();
         let taken = [self.owned(), self.retired(), self.defs.watched()].concat();
         self.boot_store = crate::store::boot_store::outside(store.ranges(), &taken);

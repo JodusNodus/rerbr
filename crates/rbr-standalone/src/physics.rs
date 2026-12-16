@@ -205,8 +205,8 @@ pub fn boot_playback(
     let mut typed = playback.runner.take_boot_typed();
     let init = boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut typed);
     let typed = typed.finish_boot(playback.runner.image(), init);
-    playback.runner.end_boot();
     playback.runner.keep_tyre_image = race.keep_tyre_image;
+    playback.runner.end_boot(&typed);
     playback.runner.set_typed(typed);
     Ok((playback, image))
 }

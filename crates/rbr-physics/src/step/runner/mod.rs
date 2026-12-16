@@ -279,13 +279,8 @@ impl Runner {
         if self.app_state.get().is_none() {
             self.app_state.set(Some(typed.handover.app_state));
         }
-        let ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
         let runtime = self.raw.ngp_runtime().cloned();
-        if self.keep_tyre_image {
-            self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
-        }
-        let mut consts = crate::store::const_blocks::ConstBlocks::capture(&self.raw, ranges);
-        consts.insert_words(&typed.entities.const_words(&self.raw));
+        let mut consts = crate::store::const_blocks::ConstBlocks::default();
         consts.insert_words(&typed.handover.const_words);
         consts.insert_words(&crate::collision::layout::const_words());
         let consts = Arc::new(consts);
@@ -429,7 +424,10 @@ impl Runner {
 
     /// Ends the boot's route (its definition store, frozen by now): the image is the pages again, with the
     /// allocator's region alone held by the backend, so a step's accesses take today's one region check.
-    pub fn end_boot(&mut self) {
+    pub fn end_boot(&mut self, typed: &Typed) {
+        if self.keep_tyre_image {
+            self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
+        }
         if self.boot_route.take().is_none() {
             return;
         }

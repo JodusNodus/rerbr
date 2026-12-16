@@ -1132,14 +1132,12 @@ impl Entities {
     }
 
     /// The bodies' constant member words a step reads (address, value, owner; `const_words`), for the handover's
-    /// constant blocks (`store::const_blocks`): the seeds' as they decoded them, the car's tree's as `image` holds them
-    /// (the car is lifted from the image until its placements are built in build blocks too; `UpdateMrr` attaches the
-    /// mounted bodies' states after the boot's end).
-    pub fn const_words(&self, image: &Mem) -> Vec<(u32, u32, &'static str)> {
+    /// constant blocks (`store::const_blocks`): the seeds' as they decoded them, the car's tree's as `view` holds them at
+    /// the boot's end (`Typed::finish_boot`: `UpdateMrr` attaches the mounted bodies' states after the seeds decode).
+    pub fn const_words(&self, view: &Mem) -> Vec<(u32, u32, &'static str)> {
         let car_id = self.id(self.car_at);
         let in_car = |e: &&Entity| self.car_at != 0 && (e.at == self.car_at || e.parent.get() == car_id);
-        let car =
-            self.entries.iter().filter(in_car).flat_map(|e| super::const_words::member_words(image, e.at, e.kind));
+        let car = self.entries.iter().filter(in_car).flat_map(|e| super::const_words::member_words(view, e.at, e.kind));
         self.consts.iter().copied().chain(car).collect()
     }
 

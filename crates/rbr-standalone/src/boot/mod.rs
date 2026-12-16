@@ -783,7 +783,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
     // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
-    let damage_host = heap.take(car_body::layout::DAMAGE_HOST_SIZE);
+    let damage_host = heap.take_built(car_body::layout::DAMAGE_HOST_SIZE);
     car_body::layout::construct_damage_host(&mut mem, damage_host);
     let slot = |k: u32| damage_host + DAMAGE_SLOTS + car_body::layout::DAMAGE_OPS_SIZE * k;
     for k in 0..4 {
@@ -832,7 +832,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
     // The cell grid's link blocks the car's filing makes are the grid's, in build blocks.
-    let (mut factory_heap, mut cell_heap) = (heap.clone(), BuildHeap(heap.clone()));
+    let (mut factory_heap, mut cell_heap) = (BuildHeap(heap.clone()), BuildHeap(heap.clone()));
     let mut parts = load_layout::CarParts {
         registry: &registry,
         factory: load_layout::Factories(&mut factory_heap),
@@ -860,7 +860,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         if k == 0 {
             car = mem.u32(at + PLACEMENT_OBJECT);
         }
-        entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), false));
+        entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), true));
     }
     built.push(("car placements", CAR_PARTS.len() as u64));
     let tyre_copies = car_init::copy_tyre_defs(&mem, car);

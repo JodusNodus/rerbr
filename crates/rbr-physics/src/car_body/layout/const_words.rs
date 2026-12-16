@@ -23,9 +23,10 @@ const CAR_WORDS: [(u32, u32, &str); 7] = [
     (0x115c, 4, "car engine simulation's car"),
 ];
 
-/// The ranges of the car at `car`, as `mem` holds the pointers.
-pub fn const_ranges(mem: &Mem, car: u32) -> Vec<(Range<u32>, &'static str)> {
-    let mut ranges: Vec<_> = CAR_WORDS.iter().map(|&(at, len, name)| (car + at..car + at + len, name)).collect();
-    ranges.extend(super::lamps::switch_ranges(mem, car));
-    ranges
+/// The words of the car at `car` (address, value, owner) as `view` holds them at the boot's end.
+pub fn const_words(view: &Mem, car: u32) -> Vec<(u32, u32, &'static str)> {
+    let mut ranges: Vec<(Range<u32>, &str)> =
+        CAR_WORDS.iter().map(|&(at, len, name)| (car + at..car + at + len, name)).collect();
+    ranges.extend(super::lamps::switch_ranges(view, car));
+    ranges.into_iter().flat_map(|(range, name)| range.step_by(4).map(move |at| (at, view.u32(at), name))).collect()
 }
