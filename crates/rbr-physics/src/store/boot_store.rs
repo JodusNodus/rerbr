@@ -191,6 +191,9 @@ fn seen(_at: u32, _len: usize, _write: bool) {
 
 impl Backend for BootStore {
     fn read(&self, at: u32, out: &mut [u8]) -> bool {
+        if out.is_empty() {
+            return true;
+        }
         seen(at, out.len(), false);
         let held = self.held.read().unwrap();
         if let Some(bytes) = held_slice(&held, at, out.len()) {
@@ -213,6 +216,9 @@ impl Backend for BootStore {
     }
 
     fn write(&self, at: u32, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
         seen(at, bytes.len(), true);
         assert!(!crate::exe_view::touches_rdata(at, bytes.len()), "a write into the exe's .rdata at {at:#x}");
         let held = self.held.read().unwrap();
