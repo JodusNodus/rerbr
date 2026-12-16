@@ -129,7 +129,9 @@ pub fn simulation() -> Simulation {
     steam.friction = 0.8;
     steam.wind = 0.35;
     sim.add_pool(steam);
-    // Impact debris: dark chunks that fall and rest where they land, and the dust they kick up.
+    // Impact debris: dark chunks that fall and rest where they land. 1.02's dust puffs (`g_debris_smoke_emitter`) are
+    // left out (user decision, 2026-12-16): about the eye they filled the screen many layers deep for 7-25 ms a frame
+    // at 3440x1440 and showed little.
     for (k, name) in ["g_debris_a_emitter", "g_debris_b_emitter", "g_debris_c_emitter"].into_iter().enumerate() {
         let shade = [0.5 - 0.05 * k as f32, 0.44 - 0.05 * k as f32, 0.38 - 0.05 * k as f32];
         let mut chunk = def(
@@ -161,14 +163,6 @@ pub fn simulation() -> Simulation {
         chunk.lands = true;
         sim.add_pool(chunk);
     }
-    let mut dust = def("g_debris_smoke_emitter", 200, smoke(sprites::PUFF, [0.62, 0.6, 0.57], 0.4, 0.3, 1.7, 1.6));
-    dust.shape = Shape::Cone { speed: 1.5, diversion: 0.6 };
-    dust.force_variance = 0.3;
-    dust.acceleration = Vec3::new(0.0, 0.0, 0.4);
-    dust.friction = 0.8;
-    dust.wind = 0.3;
-    dust.lands = true;
-    sim.add_pool(dust);
     // Bush strikes (`damping.rs`): green leaves that flutter down and brown twigs that drop fast, both resting where
     // they land.
     for (name, rgb, size, weight, life) in [
@@ -219,7 +213,6 @@ mod tests {
             "g_debris_a_emitter",
             "g_debris_b_emitter",
             "g_debris_c_emitter",
-            "g_debris_smoke_emitter",
             "g_car_sparks_emitter",
         ] {
             assert!(sim.find(name).is_some(), "{name}");
