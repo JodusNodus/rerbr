@@ -495,9 +495,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   stage's props held: drive2 attempt 5, `scripts/perf-step.sh`).
 - Definitions are constant after the boot's `ngp_init` (a restart restores them with the snapshot): the boot captures
   them at their last writers and hands them to `Typed::finish_boot` (`typed::Initialized`); `UpdateMrr` reads the capture
-  after setup adoption (a staging snapshot, dropped before `ngp_init`). A step reads the definition objects'
-  raw words from the held `DefBlocks` (`DefBlocks::word`, through the view or `typed` in reach; a word outside them is an
-  error) and the decoded ones from the typed definitions (checked against the image, `defs::checked`). They are
+  after setup adoption (a staging snapshot, dropped before `ngp_init`). A step reads a definition's
+  words only as named fields of the decoded definitions (`Defs`, found by address; checked against the image,
+  `defs::checked`; no raw definition bytes are held). They are
   watched, not poisoned: a write panics (`Mem::watch_writes`).
 - The boot's definition store (`store::boot_store::BootStore`, boot only): the physics files' allocations, the
   complete setup and the setup options are registered whole as the boot heap hands them out (`BootHeap::take_stored`),
