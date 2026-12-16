@@ -473,8 +473,8 @@ pub struct Image {
     /// The entities and collision cells constructed while loading this world.
     pub entities: rbr_physics::entities::layout::Entities,
     pub collision: rbr_physics::collision::layout::CarCollision,
-    /// The fence groups' headers as the fence load built them.
-    pub fences: rbr_physics::entities::layout::Fences,
+    /// The rest of the world (the fences, the time keeper, the replay stand-in, the handover's values).
+    pub world: rbr_physics::store::typed::BootWorld,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -624,7 +624,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The game flow's words the step reads.
     let flow = heap.take(FLOW_SIZE);
     mem.set_u32(flow, race.flow_mode);
-    mem.set_u32(flow + FLOW_HOST, heap.take(0x10));
+    let flow_host = heap.take(0x10);
+    mem.set_u32(flow + FLOW_HOST, flow_host);
     if let Some(lesson) = race.lesson {
         mem.set_u32(flow + FLOW_LESSON, lesson.index());
     }
@@ -700,9 +701,11 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The physics object (`E46_InitPhysics`'s `CDef::Vf4c`), its event pool, and the `.data` words the step reads.
     let dls =
         markers::parse(&stage_files::read(data, stage_name, "dls")?).map_err(|e| format!("{stage_name}.dls: {e:?}"))?;
-    let mut calls = PhysicsCalls { heap: heap.clone(), keeper: TimeKeeper::load(&dls), prefilled: false };
+    let mut calls =
+        PhysicsCalls { heap: BuildHeap(heap.clone()), keeper: TimeKeeper::load(&dls), prefilled: false, timer: None };
     let physics_at = def_new_physics(&mut mem, &mut calls, def);
     assert!(calls.prefilled, "CPhysics::CPhysics prefills the event pool");
+    let timer = calls.timer;
     collision::prefill_pool(&mut mem);
     physics::set_def_global(&mut mem, def);
     physics::set_physics_global(&mut mem, physics_at);
@@ -711,13 +714,12 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     load::store_statics(&mut mem);
     let system = mem.u32(stage::COLLISION_SYSTEM);
     stage::collision_system_ctor(&mut mem, system);
-    load::new_replay_stand_in(&mut mem, &mut heap.clone());
+    let replay = load::new_replay_stand_in(&mut mem, &mut BuildHeap(heap.clone()));
 
     // The ground, filed in the physics state's wall list (`CState::RegWall`).
     let ground_def = registry.def("Ground", "GROUND").ok_or("the files make no ground definition")?;
     let ground = entities::layout::ground_make(&mut mem, ground_def, 0, 0, &mut BuildHeap(heap.clone()), &mut NoCalls);
     let state = physics::state_of(&mem, physics_at);
-    let typed_core = physics::Core::new_at_boot(physics_at, state);
     physics::push_item(&mut mem, physics::entity_list(state, false, false, true), ground);
     use entities::layout::{BootEntity, Entities, EntitySeed, HeldWorld, World};
     // The entities in constructor order: the stage world's (in build blocks) and the car's (in the pages).
@@ -904,6 +906,47 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let typed_entities = Entities::new_at_boot(&mem, car, state, &seeds);
     cells.finish_boot(&view);
     let links = collision::cell_links::CellLinks::new_at_boot(&view, &cells, &typed_entities, &seeds);
+    use rbr_physics::step::timekeeper::layout::TimeKeeperOwn;
+    use rbr_physics::store::defs::checked;
+    let typed_core = physics::Core::decode(&view, physics_at, state);
+    let damage_select = race.options.globals().into_iter().find(|&(at, _)| at == car_body::layout::DAMAGE_SELECT);
+    let singletons = rbr_physics::exe_view::Singletons {
+        signal_manager: signals,
+        telemetry: replay,
+        cell_grid: cells.grid(),
+        physics: physics_at,
+        physics_state: view.u32(physics_at + rbr_physics::exe_view::PHYSICS_STATE_AT),
+        keeper: view.u32(physics_at + rbr_physics::exe_view::KEEPER_AT),
+        step_scratch: view.u32(physics_at + rbr_physics::exe_view::STEP_SCRATCH_AT),
+        physics_def: def,
+        car,
+        flow,
+        damage_select: damage_select.expect("the menu globals set the damage selection").1,
+        manager_wall: typed_entities.wall().unwrap_or(0),
+    };
+    let flow_words = vec![
+        (flow, race.flow_mode, "flow state"),
+        (flow + FLOW_HOST, flow_host, "flow host"),
+        (flow_host, 0, "flow host tag"),
+    ];
+    let handover = rbr_physics::store::typed::Handover {
+        singletons: checked(singletons, || rbr_physics::exe_view::Singletons::capture(&mem)),
+        app_state,
+        const_words: checked(flow_words, || {
+            [flow, flow + FLOW_HOST, flow_host]
+                .into_iter()
+                .zip(["flow state", "flow host", "flow host tag"])
+                .map(|(at, name)| (at, mem.u32(at), name))
+                .collect()
+        }),
+    };
+    let world = rbr_physics::store::typed::BootWorld {
+        fences,
+        time_keeper: timer.map(|(keeper, card)| TimeKeeperOwn::decode(&view, keeper, card)),
+        replay_at: replay,
+        replay_state: view.u32(replay + load_layout::REPLAY_STATE),
+        handover,
+    };
     let typed_collision =
         collision::CarCollision::new_at_boot(&mem, collision::CollisionImage::of(&mem).solver, cells, links);
 
@@ -936,7 +979,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         core: typed_core,
         entities: typed_entities,
         collision: typed_collision,
-        fences,
+        world,
     })
 }
 
@@ -966,7 +1009,7 @@ pub fn hold_for_mrr(runner: &Runner, image: &Image) {
         image.solid_defs.clone(),
         std::sync::Arc::new(image.stage_blocks.clone()),
         image.drive_line,
-        image.fences.clone(),
+        image.world.clone(),
     );
     runner.hold_for_boot(typed);
 }

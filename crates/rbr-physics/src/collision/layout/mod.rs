@@ -52,7 +52,7 @@ pub use col_grids::{
     grid_edge_bounds, load_col_grid, load_mesh_desc, mesh_grid, select_table, store_col_grid, store_samples, sync_grid,
     vertex_sample, ColGrid, GridSyncHost,
 };
-pub use const_words::const_ranges;
+pub use const_words::const_words;
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContacts, EntrySlot};
 pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, prefill_pool, query_event_bodies,

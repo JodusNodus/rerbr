@@ -172,40 +172,19 @@ pub struct Core {
 }
 
 impl Core {
-    /// Initialises a fresh [`Core`] directly at boot for the physics object at `physics` and its state at `state_at`
-    /// (matching `CPhysics::CPhysics` + `CPhysics::CState::StateImage`: counters zero, `elapsed = 43185.0`).
-    pub fn new_at_boot(physics: u32, state_at: u32) -> Self {
+    /// The core the boot built, decoded once from `view` (the build blocks the physics object at `physics` and its
+    /// state at `state_at` were built in, `store::boot_store`); the step globals (`.data`) as the exe holds them,
+    /// zero.
+    pub fn decode(view: &Mem, physics: u32, state_at: u32) -> Self {
         let state = CoreState {
-            physics: PhysicsObj {
-                hits: 0,
-                hits_last: 0,
-                hits_maximum: 0,
-                pass_maximum: 0,
-                pass_count: 0,
-                contact_hit: 0,
-                drag_flags: 0,
-                timer_keeper: 0,
-                single_step_delay: 0,
-                single_step_pending: 0,
-            },
-            state: StateObj { step_counter: 0, step_dirty: 0, elapsed: 43185.0 },
+            physics: PhysicsObj::lift(view, physics),
+            state: StateObj::lift(view, state_at),
             globals: StepGlobals { call_count: 0, step_index: 0 },
         };
         Core { physics, state_at, state: Cell::new(state) }
     }
 
     /// The physics object the physics global points at, and its state, lifted from the image.
-    /// Takes the boot constructors' image writes into the typed fields they fill on the image
-    /// only (the drag word and the time keeper's address, set on the physics object at boot
-    /// before the typed core exists).
-    pub fn sync_boot_words(&self, mem: &Mem) {
-        let mut state = self.state.get();
-        state.physics.drag_flags = mem.u32(self.physics + slot::drag_flags.at);
-        state.physics.timer_keeper = mem.u32(self.physics + slot::timer_keeper.at);
-        state.state.step_dirty = mem.u32(self.state_at + slot::step_dirty.at);
-        self.state.set(state);
-    }
-
     pub fn lift(mem: &Mem) -> Self {
         let physics = mem.u32(PHYSICS_GLOBAL);
         let state_at = mem.u32(physics + super::step_forward::STEP_STATE_AT);

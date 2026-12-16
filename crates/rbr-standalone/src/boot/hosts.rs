@@ -150,16 +150,19 @@ impl Heap for Files {
 }
 
 /// `CPhysics::CPhysics`'s calls: the blocks, the solver's constructor and `Vf08`, the time keeper (`CTimeKeeper::Init`
-/// with the stage's timing, `TimeKeeper::load`), the connections' links.
+/// with the stage's timing, `TimeKeeper::load`), the connections' links. Its objects (the physics object, its state and
+/// scratch, the keeper and its card) are build blocks ([`BuildHeap`]), decoded once at the boot's end.
 pub struct PhysicsCalls {
-    pub heap: BootHeap,
+    pub heap: BuildHeap,
     pub keeper: TimeKeeper,
     pub prefilled: bool,
+    /// The time keeper and its card, once built.
+    pub timer: Option<(u32, u32)>,
 }
 
 impl Heap for PhysicsCalls {
     fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
-        self.heap.take(size)
+        self.heap.0.take_built(size)
     }
 }
 
@@ -181,8 +184,9 @@ impl PhysicsHost for PhysicsCalls {
     fn name_or_null(&mut self, _: u32) {}
 
     fn hook(&mut self, mem: &mut Mem, object: u32) -> u32 {
-        let card = self.heap.take(CARD_SIZE);
+        let card = self.heap.0.take_built(CARD_SIZE);
         keeper_layout::store_new(mem, object, card, &self.keeper);
+        self.timer = Some((object, card));
         object
     }
 

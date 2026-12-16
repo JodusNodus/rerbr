@@ -19,7 +19,8 @@ pub use files::{new_physics_def, physics_file};
 pub(crate) use instance::body_event_listened;
 pub use instance::{new_body, new_car, new_wheel, BodyKind};
 pub use parts::{CarParts, Factories, PartFactory};
+pub(crate) use statics::COLLECT_CONSTANTS;
 pub use statics::{
     construct_signal_manager, emit_animation_object_mesh, emit_car_meshes, enter_frame_sample, new_replay_stand_in,
-    store_statics, CAR_MESH_NAMES, REPLAY_STAND_IN_SIZE, SIGNAL_COUNT, SIGNAL_SIZE,
+    store_statics, CAR_MESH_NAMES, REPLAY_STAND_IN_SIZE, REPLAY_STATE, SIGNAL_COUNT, SIGNAL_SIZE,
 };

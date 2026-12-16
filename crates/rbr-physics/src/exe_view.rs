@@ -111,23 +111,23 @@ fn words() -> &'static [u32] {
 /// receiver, the cell grid, the physics object (`g_1659b70`) and the words of it a step follows (its state `+0x20`,
 /// its definition, the keeper, `+0x24`, and its step scratch `+0x28`), the physics definition (`g_1659b6c`), the
 /// player's car (`g_8ef660`), the flow object (`g_165fa90`) and the damage selection (`g_166084c`).
-/// [`Singletons::capture`] takes them at the end of boot, and their image words are retired with it
-/// ([`Singletons::retired`]); a run reads them through [`Scope`], the boot's construction, which has no scope yet,
-/// through the image.
+/// The boot builds them from its values (`boot::build`; [`Singletons::capture`] reads them from an image), and their
+/// image words are retired with them ([`Singletons::retired`]); a run reads them through [`Scope`], the boot's
+/// construction, which has no scope yet, through the image.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Singletons {
-    pub(crate) signal_manager: u32,
-    pub(crate) telemetry: u32,
-    pub(crate) cell_grid: u32,
-    pub(crate) physics: u32,
-    pub(crate) physics_state: u32,
-    pub(crate) keeper: u32,
-    pub(crate) step_scratch: u32,
-    pub(crate) physics_def: u32,
-    pub(crate) car: u32,
-    pub(crate) flow: u32,
-    pub(crate) damage_select: u32,
-    pub(crate) manager_wall: u32,
+    pub signal_manager: u32,
+    pub telemetry: u32,
+    pub cell_grid: u32,
+    pub physics: u32,
+    pub physics_state: u32,
+    pub keeper: u32,
+    pub step_scratch: u32,
+    pub physics_def: u32,
+    pub car: u32,
+    pub flow: u32,
+    pub damage_select: u32,
+    pub manager_wall: u32,
 }
 
 use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT};

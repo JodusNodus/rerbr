@@ -270,23 +270,25 @@ impl Runner {
         self.hold(typed, true);
     }
 
-    /// The boot's handover: the pointer globals ([`crate::exe_view::Singletons`]) and the application state are
-    /// captured, the exe's static data checked, and the image becomes the constant blocks alone
+    /// The boot's handover: the pointer globals ([`crate::exe_view::Singletons`]) and the application state as the
+    /// boot built them (`Typed::handover`), the exe's static data checked, and the image becomes the constant blocks
+    /// alone
     /// ([`crate::store::const_blocks`]): from here a read outside them, and any write, panics in every build.
     fn hand_over(&mut self, typed: &Typed) {
-        let singletons = crate::exe_view::Singletons::capture(&self.raw);
+        let singletons = typed.handover.singletons;
         crate::exe_view::check_static_data(&self.raw);
         if self.app_state.get().is_none() {
-            self.app_state.set(Some(self.raw.u32(image::app_state_at(&self.raw))));
+            self.app_state.set(Some(typed.handover.app_state));
         }
-        let mut ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
-        ranges.extend(crate::collision::layout::const_ranges());
+        let ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
         let runtime = self.raw.ngp_runtime().cloned();
         if self.keep_tyre_image {
             self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
         }
         let mut consts = crate::store::const_blocks::ConstBlocks::capture(&self.raw, ranges);
         consts.insert_words(&typed.entities.const_words(&self.raw));
+        consts.insert_words(&typed.handover.const_words);
+        consts.insert_words(&crate::collision::layout::const_words());
         let consts = Arc::new(consts);
         let image = consts.clone().into_mem(runtime);
         self.consts = Some(consts);

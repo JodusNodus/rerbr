@@ -83,9 +83,35 @@ pub struct Typed {
     /// The car's damage handler object, lifted from the boot image: the damage ports' words by
     /// address live here only.
     pub damage_handler: Option<crate::car_body::layout::DamageHandlerOwn>,
+    /// What the handover takes beside the typed homes, as the boot built it.
+    pub handover: Handover,
     /// The car and wheel spans' bytes as the boot left them (the frame record's base, immutable): the frame
     /// record is these with every typed home's words laid over, never the live image.
     pub frame_boot: Arc<[u8]>,
+}
+
+/// The boot's world outside the stage, the car and the definitions, built as values or decoded once from its build
+/// blocks (`store::boot_store`): [`Typed::at_boot`] takes it whole, with no read of the image.
+#[derive(Clone, Debug)]
+pub struct BootWorld {
+    /// The fence groups' headers, as the fence load built them.
+    pub fences: Fences,
+    /// The stage's time keeper and its card, decoded from their build blocks.
+    pub time_keeper: Option<crate::step::timekeeper::layout::TimeKeeperOwn>,
+    /// The replay stand-in's address and state word, decoded from its build block.
+    pub replay_at: u32,
+    pub replay_state: u32,
+    pub handover: Handover,
+}
+
+/// What the runner's handover takes from the boot beside the typed homes (`Runner::set_typed`), as the boot built
+/// it: the pointer globals, the application's state and the boot-built words outside the car a step reads as
+/// constants (the flow object's), as values.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Handover {
+    pub singletons: crate::exe_view::Singletons,
+    pub app_state: u32,
+    pub const_words: Vec<(u32, u32, &'static str)>,
 }
 
 /// What the boot's `ngp_init` finishes, for [`Typed::finish_boot`]: the definitions captured at their last writers
@@ -129,12 +155,11 @@ impl Typed {
         solid_defs: crate::store::defs::Blocks,
         stage_blocks: Arc<Blocks>,
         drive_line: u32,
-        fences: Fences,
+        world: BootWorld,
     ) -> Self {
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
         boot.engine.sync_record_words(mem);
-        core.sync_boot_words(mem);
         let mut typed = Typed {
             car: CarTyped::from_boot(collision, boot),
             core,
@@ -149,18 +174,12 @@ impl Typed {
             drive_line,
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
-            fences: RefCell::new(fences),
+            fences: RefCell::new(world.fences),
             damage_options: RefCell::new(DamageOptions::default()),
-            time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
-            replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),
-            replay_state: {
-                let at = mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL);
-                if at != 0 {
-                    mem.u32(at + 0x10)
-                } else {
-                    0
-                }
-            },
+            time_keeper: world.time_keeper,
+            replay_at: world.replay_at,
+            replay_state: world.replay_state,
+            handover: world.handover,
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
             frame_boot: crate::step::runner::frame_bytes(mem).into(),
