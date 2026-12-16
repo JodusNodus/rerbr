@@ -168,16 +168,22 @@ pub(crate) fn tyre_image_spans(
         }
         let Some(image) = image else { continue };
         for (at, len) in [(image.scratch, SCRATCH_LEN), (image.state, STATE_LEN), (image.record, RECORD_LEN)] {
-            spans.push((at, mem.try_read(at, len as usize)));
+            spans.push((at, words(mem, at, len as usize)));
         }
         // The tyre setup's words are a definition block's (the boot store's, which the image does not keep), the
         // footprint's words past the block the image's, 0 where neither maps one.
         let def = defs.tyre_setup_bytes.iter().find(|(at, _)| *at == image.def);
         spans.push((image.def, def.map(|(_, bytes)| bytes.to_vec())));
-        spans.push((image.wear, mem.try_read(image.wear, WEAR_LEN as usize)));
+        spans.push((image.wear, words(mem, image.wear, WEAR_LEN as usize)));
     }
     spans.push((NGP_DATA.0, mem.try_read(NGP_DATA.0, NGP_DATA.1)));
     spans.into_iter().filter_map(|(at, bytes)| Some((at, bytes?))).collect()
+}
+
+/// `len` bytes at `at` word by word: a span may run past its object's boot store block into the next (the store
+/// reads no span across a block's edge); `None` where a word is unmapped.
+fn words(mem: &Mem, at: u32, len: usize) -> Option<Vec<u8>> {
+    (at..at + len as u32).step_by(4).map(|w| mem.try_read(w, 4)).collect::<Option<Vec<_>>>().map(|w| w.concat())
 }
 
 /// Captures the tyre lab's raw footprints. Unlike the text probe, this needs every byte, including headers and
