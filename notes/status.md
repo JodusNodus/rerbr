@@ -118,21 +118,20 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
    every car and surface class, with damage and collisions.
 3. Community stages and cars: the FMOD leftovers, encrypted stages.
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
-5. Image retirement: the imageless boot (S1–S6, S5b, S7a, S8 done). The boot itself still constructs on the image;
-   its plan (2026-12-16), each slice proven by `same-boot` (every `Typed` section over a boot matrix) and the gate:
-   C0 `same-boot`; C1 the step's remaining raw definition readers decoded (car, wheel, solid, physics tail, engine,
-   hinge, mounted); C2 adoption and NGP's `car_init` on the decoded definitions (outputs `CarTuning`, `NgpAir`,
-   `NgpEngine`); C3 setups and options as decoded structs; C4 the definition walk into its own records (no `Mem`),
-   decoded once; C5 the car spec as the input (retail slots imported to specs, proven on 8 slots × 3 surfaces); C6
-   the car's constructors, `frame_boot` and car grids as values (`CarInputs::read` goes); C7 `UpdateMrr`'s last
-   image words; C8 the damage handler from the carried damage; T1 the stage's blocks built directly; T2 props,
-   fence, ground and cells as seeds; R1 globals, Core, pools; R2 the boot's `Mem` deleted. Boot addresses stay
-   identical as ids (an allocator replays the bump order) until the simplification pass; raw stage and grid blocks
-   keep the original's layout until then. Then the rest of S7 from the
-   image survey of 2026-12-15 (drive2 and ap-awd-wet): S7b-1 the state words still on the image (done; after boot the
-   poison covers the owned and the retired ranges); S7b-2 the boot-constant reads (the car's collision mesh data, entity headers, frame
-   and walk lists) captured as blocks; S7b-3 the scratch (stack, exe static scratch, heap staging) as values; then
-   `Mem` leaves the runner, and the simplification pass (decision 2026-12-15).
+5. Image retirement, then the simplification pass (decision 2026-12-15).
+   - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) done; S7c, the
+     step's last image accesses and `Mem` out of the runner, in progress.
+   - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
+     the gate): S1–S6, S5b, S8, C0 (`same-boot`) and C3 (setups and options decoded) done; C1 (the step's raw
+     definition readers decoded: car, wheel, solid, physics tail, engine, hinge, mounted) in progress; then C2
+     adoption and NGP's `car_init` on the decoded definitions (outputs `CarTuning`, `NgpAir`, `NgpEngine`); C4 the
+     definition walk into its own records (no `Mem`), decoded once; C5 the car spec as the input (retail slots
+     imported to specs, proven on 8 slots × 3 surfaces); C6 the car's constructors, `frame_boot` and car grids as
+     values (`CarInputs::read` goes); C7 `UpdateMrr`'s last image words; C8 the damage handler from the carried
+     damage; T1 the stage's blocks built directly; T2 props, fence, ground and cells as seeds; R1 globals, Core,
+     pools; R2 the boot's `Mem` deleted. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
+     allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
+     raw stage and grid blocks keep the original's layout until then.
 
 ## Decisions
 
