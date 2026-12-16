@@ -635,6 +635,13 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   penalty as under NGP. Ours, not NGP's: the props the car moved within 5 m of the placement go back to their places
   (`Props::clear`, `CLEAR_REACH`, a guess: a 2000 kg post it threw onto the line held the placed car); the others stay.
   A restart resets the assistance.
+- Cause 5, a road built twice (BTB `TM_spa26_chevron`): the ground mesh holds every road face twice, the up-facing copy
+  1.6 cm *under* a down-facing one. A box point above both was behind the upper copy (a ceiling) within `SHALLOW` and
+  was pushed down into the road every step (4188 of 5676 steps touching, the car stopped dead at 241 m, 5.8 to 0.4 m/s
+  in 0.07 s: a point that rose through the ceiling was "crossed" 17 cm deep). Fix: `shielded` counts a floor within
+  `SHEET_GAP` 5 cm below a ceiling as shielding it (also for a crossing), and `query_bounds` reaches that far under
+  the box. The Porsche pack car then drives the whole stage (107408 steps); what stops the autopilot left (NGP too) is
+  two solid blocks 1.2 m wide and 1.3 m tall on the line at 4030 m and 12878 m, track data.
 - Cause 4, the rescue tilted to the one face under the centre: on a crest (RSF 345, progress 2177) a wheel hung and
   the box's end rested on the ground. Fix: tilted to the least-squares plane through the ground under the four
   wheels (`on_ground`, `plane`).

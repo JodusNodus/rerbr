@@ -75,6 +75,9 @@ const SHALLOW: f32 = 0.25;
 /// last normal is taken before a less deep one that is not (the solver's setting: a point inside a thin wall past its
 /// middle would otherwise be pushed on through it, and the car pinned between the wall's two sides).
 const HELD_COS: f32 = 0.7;
+/// How far below a ground ceiling a floor looking back up still makes the pair one road sheet (a gap no wider than a
+/// coin), m. A guess; the pair seen is 1.6 cm.
+const SHEET_GAP: f32 = 0.05;
 /// Solver iterations per step (the solver's setting).
 const ITERATIONS: usize = 10;
 /// The box's query margin, m.
@@ -430,14 +433,15 @@ pub fn ground_frictions(contacts: &mut [Contact], world: &dyn WorldQuery) {
     }
 }
 
-/// The bounds to query the ground and scenery over: the box now and at the last step, with the margin.
+/// The bounds to query the ground and scenery over: the box now and at the last step, with the margin, and
+/// [`SHEET_GAP`] more below (the floor under a ceiling is part of the road's sheet, [`shielded`]).
 pub fn query_bounds(now: &BoxShape, prev: Option<&BoxShape>) -> (Vec3, Vec3) {
     let (mut low, mut high) = now.bounds();
     if let Some(prev) = prev {
         let (l, h) = prev.bounds();
         (low, high) = (low.min(l), high.max(h));
     }
-    (low, high)
+    (low - Vec3::Z * SHEET_GAP, high)
 }
 
 /// The box's contacts with the `ground` faces (each `[v0, v1, v2]` with `(v2 - v0) x (v1 - v0)` outward) and the
@@ -559,7 +563,12 @@ fn ground_contact(p: Vec3, was: Option<Vec3>, tris: &[Face], shallow: f32, held:
             let dw = n.dot(w - a);
             dw >= 0.0 && in_triangle(w + (p - w) * (dw / (dw - d)), a, b, c, n)
         });
-        if crossed || (-d < shallow && in_triangle(p, a, b, c, n) && !shielded(p, n, -d, tris)) {
+        // A crossing counts even through a thin wall; not up through a ceiling over its own floor (the road's sheet).
+        let hit = match crossed {
+            true => n.z >= 0.0 || !shielded(p, n, -d, tris),
+            false => -d < shallow && in_triangle(p, a, b, c, n) && !shielded(p, n, -d, tris),
+        };
+        if hit {
             best = Some(Contact::new(p, n, -d, source));
         }
     }
@@ -570,7 +579,12 @@ fn ground_contact(p: Vec3, was: Option<Vec3>, tris: &[Face], shallow: f32, held:
 /// another face from its front side first: `p` is then in front of the ground there, outside it, not inside the solid
 /// behind the face. A thin wall or slab of the ground mesh (two faces back to back closer than the shallow reach) has
 /// a point in front of its near side behind its far side; without this the far side pulls the point through the wall.
+/// The same for a ceiling (a face looking down) with a floor within [`SHEET_GAP`] below it, looking back up at `p`: a
+/// road built twice with opposite windings, the down-facing copy 1.6 cm above the up-facing one (TM_spa26_chevron).
+/// A point above both is on the road, not behind the upper copy (which pushed the box down into the road); a point
+/// under both is still behind the floor.
 fn shielded(p: Vec3, n: Vec3, depth: f32, tris: &[Face]) -> bool {
+    let reach = if n.z < 0.0 { SHEET_GAP } else { 0.0 };
     tris.iter().any(|&(a, b, c, m, _)| {
         let rate = m.dot(n);
         let ahead = m.dot(p - a);
@@ -578,7 +592,7 @@ fn shielded(p: Vec3, n: Vec3, depth: f32, tris: &[Face]) -> bool {
             return false;
         }
         let t = ahead / -rate;
-        t < depth && in_triangle(p + n * t, a, b, c, m)
+        t < depth + reach && in_triangle(p + n * t, a, b, c, m)
     })
 }
 
@@ -889,6 +903,39 @@ mod tests {
         let kept = find_held(&now, None, &held, &g, &Scenery::default(), &[]);
         let points: Vec<&Contact> = kept.iter().filter(|c| c.lattice.is_some()).collect();
         assert!(!points.is_empty() && points.iter().all(|c| c.normal.x < -0.99), "{kept:?}");
+    }
+
+    /// A road built twice with opposite windings, the down-facing copy 1.6 cm above the up-facing one (TM_spa26_chevron):
+    /// a box on it is on the road, not pushed down through it by the upper copy; one sunk under it is pushed up by the
+    /// lower copy, and one that rose through the upper copy since the last step is not caught by it.
+    #[test]
+    fn a_road_sheet_with_its_copy_above_does_not_press_the_box_down() {
+        let quad = |z: f32, up: bool| {
+            let (lo, hi) = (-10.0f32, 10.0f32);
+            let v = |x: f32, y: f32| [x, y, z];
+            let (a, b, c, d) = (v(lo, lo), v(hi, lo), v(hi, hi), v(lo, hi));
+            [[a, b, c], [a, c, d]].map(|t| {
+                let [p, q, r] = t.map(Vec3::from_array);
+                if ((r - p).cross(q - p).z > 0.0) == up {
+                    t
+                } else {
+                    [t[0], t[2], t[1]]
+                }
+            })
+        };
+        let mut g: Vec<[[f32; 3]; 3]> = quad(0.0, true).to_vec();
+        g.extend(quad(0.016, false));
+        let box_at =
+            |z: f32| BoxShape { centre: Vec3::new(0.0, 0.0, z), axes: Mat3::IDENTITY, half: Vec3::new(2.0, 1.0, 0.5) };
+        // Bottom 5 cm over the road: nothing.
+        let above = find(&box_at(0.55), None, &g, &Scenery::default(), &[]);
+        assert!(above.is_empty(), "{above:?}");
+        // Bottom 3 cm under it: pushed up.
+        let sunk = find(&box_at(0.47), None, &g, &Scenery::default(), &[]);
+        assert!(!sunk.is_empty() && sunk.iter().filter(|c| c.lattice.is_some()).all(|c| c.normal.z > 0.99), "{sunk:?}");
+        // Came up through the sheet in one step: nothing.
+        let rose = find(&box_at(0.55), Some(&box_at(0.30)), &g, &Scenery::default(), &[]);
+        assert!(rose.iter().all(|c| c.normal.z > 0.0), "{rose:?}");
     }
 
     #[test]
