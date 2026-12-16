@@ -48,6 +48,8 @@ pub struct Car {
     pub idle_table: u32,
     /// The ini's `ForceFeedbackSensitivity<Surface>` percentages for gravel, tarmac and snow ([`ffb::sensitivity`]).
     pub ffb_sensitivity: [i32; 3],
+    /// NGP's copies of the tyre definitions as the car loaded them ([`copy_tyre_defs`]).
+    pub tyre_copies: TyreCopies,
 }
 
 /// `0x101767e8`: the idle table the engine init builds, which the engine wrapper reads: its vtable, the knot count,
@@ -116,16 +118,31 @@ pub fn speed_ring(mem: &mut Mem, data: Data, at: u32) -> NgpEngine {
 const WHEELS: u32 = 0x470;
 const DEF: u32 = 0x34;
 const TYRE_DEF: u32 = 0x56c;
-/// `0x101768c8`: the four wheels' tyre definitions as the car loaded them, 0xc5 words each.
-const TYRE_COPIES: u32 = 0x1017_68c8;
-const TYRE_COPY_SIZE: u32 = 0x314;
+const TYRE_COPY_WORDS: usize = 0xc5;
 
-/// `0x100f1690`: the wheels' tyre definitions (`+0x56c`, 0xc5 words) into NGP's copies (`0x101768c8`).
-pub fn copy_tyre_defs(mem: &mut Mem, data: Data, car: u32) {
-    for k in 0..4 {
-        let def = mem.u32(mem.u32(car + WHEELS + 4 * k) + DEF);
-        mem.copy(data.at(TYRE_COPIES + TYRE_COPY_SIZE * k), def + TYRE_DEF, TYRE_COPY_SIZE as usize);
+/// NGP's copies of the wheels' tyre definitions as the car loaded them, as values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TyreCopies(pub [[u32; TYRE_COPY_WORDS]; 4]);
+
+impl Default for TyreCopies {
+    fn default() -> Self {
+        TyreCopies([[0; TYRE_COPY_WORDS]; 4])
     }
+}
+
+impl TyreCopies {
+    /// The float at byte `at` of wheel `k`'s copy.
+    fn f32(&self, k: u32, at: u32) -> f32 {
+        f32::from_bits(self.0[k as usize][(at / 4) as usize])
+    }
+}
+
+/// `0x100f1690`: the wheels' tyre definitions (`+0x56c`, 0xc5 words) copied (NGP's `0x101768c8`).
+pub fn copy_tyre_defs(mem: &Mem, car: u32) -> TyreCopies {
+    TyreCopies(std::array::from_fn(|k| {
+        let def = mem.u32(mem.u32(car + WHEELS + 4 * k as u32) + DEF);
+        std::array::from_fn(|w| mem.u32(def + TYRE_DEF + 4 * w as u32))
+    }))
 }
 
 /// `0x100065f0`: keeps `*at` in `[min, max]` (within 2^-23 of a bound counts as in), else resets it to the bound it
@@ -289,8 +306,7 @@ pub fn init(
             };
             *field = f32::from_bits(word);
         }
-        let copy = TYRE_COPIES + TYRE_COPY_SIZE * k;
-        let (hub, tread) = (data.f32(mem, copy + 0x7c), data.f32(mem, copy + 0x8c));
+        let (hub, tread) = (c.tyre_copies.f32(k, 0x7c), c.tyre_copies.f32(k, 0x8c));
         if hub > 0.0 && tread > 0.0 {
             let width = tread + hub;
             mem.set_f32(def + 0x24c, width);
@@ -713,7 +729,7 @@ fn wheel_init(
     data.set(mem, 0x1017_2f64, r * 800000.0);
     data.set(mem, 0x1017_2f60, 1.0 / (high - low));
     spring(mem, data, c, objects, wheel, k);
-    tyre(mem, data, c, objects, wheel, k, tables, state);
+    tyre(mem, c, objects, wheel, k, tables, state);
 }
 
 /// `0x10059960` on wheel `k`'s spring (`wheel+0xec4`, its definition at `+4`).
@@ -773,7 +789,6 @@ fn spring(mem: &mut Mem, data: Data, c: &Car, objects: &Objects, wheel: Wheel, k
 #[allow(clippy::assign_op_pattern, clippy::too_many_arguments)] // Keep the SSE operand order.
 fn tyre(
     mem: &mut Mem,
-    data: Data,
     c: &Car,
     objects: &Objects,
     wheel: Wheel,
@@ -787,9 +802,9 @@ fn tyre(
         state.air_pressure = pressure;
     }
     let r = ratio(mem, objects.car_def);
-    let copy = |mem: &Mem, at: u32| data.f32(mem, TYRE_COPIES + TYRE_COPY_SIZE * k + at);
+    let copy = |at: u32| c.tyre_copies.f32(k, at);
     let scale = |mem: &mut Mem, at: u32, by: f32| mem.set_f32(at, by * mem.f32(at));
-    let (hub, tread) = (copy(mem, 0x7c), copy(mem, 0x8c));
+    let (hub, tread) = (copy(0x7c), copy(0x8c));
     if hub > 0.0 && tread > 0.0 {
         state.effective_radius = tread + hub;
         mem.set_f32(t + 0x7c, hub);
@@ -820,11 +835,11 @@ fn tyre(
         }
     }
     for (from, to) in [(0x2c, 0x2c), (0x4c, 0x4c), (0x5c, 0x5c)] {
-        if copy(mem, from) > 0.0 {
-            mem.set_f32(t + to, copy(mem, from));
+        if copy(from) > 0.0 {
+            mem.set_f32(t + to, copy(from));
         }
     }
-    let radius = copy(mem, 0xdc);
+    let radius = copy(0xdc);
     if radius > 0.0 {
         let old = state.vertical_stiffness;
         let f = if old != 0.0 { radius / old } else { 0.0 };
@@ -833,22 +848,22 @@ fn tyre(
             state.tread_elasticity = f * state.tread_elasticity;
         }
     }
-    if copy(mem, 0x6c) != 0.0 {
-        mem.set_f32(t + 0x6c, copy(mem, 0x6c));
+    if copy(0x6c) != 0.0 {
+        mem.set_f32(t + 0x6c, copy(0x6c));
     }
-    if (copy(mem, 0x9c) - 0.005).abs() > EPSILON {
-        mem.set_f32(t + 0x9c, copy(mem, 0x9c));
+    if (copy(0x9c) - 0.005).abs() > EPSILON {
+        mem.set_f32(t + 0x9c, copy(0x9c));
     }
     for (from, to) in [(0xac, 0xac), (0xbc, 0xbc), (0xcc, 0xcc)] {
-        if copy(mem, from) > 0.0 {
-            mem.set_f32(t + to, copy(mem, from));
+        if copy(from) > 0.0 {
+            mem.set_f32(t + to, copy(from));
             if from == 0xbc {
-                state.tread_coverage = copy(mem, from);
+                state.tread_coverage = copy(from);
             }
         }
     }
-    if copy(mem, 0xec) > 0.02 {
-        mem.set_f32(t + 0xec, copy(mem, 0xec));
+    if copy(0xec) > 0.02 {
+        mem.set_f32(t + 0xec, copy(0xec));
     }
 
     let pi = std::f32::consts::PI;
