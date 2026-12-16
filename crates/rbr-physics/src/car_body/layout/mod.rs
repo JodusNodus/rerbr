@@ -55,8 +55,8 @@ pub use construct::{
     DEF_VCU,
 };
 pub use damage_ctor::{
-    construct_damage_host, construct_damage_ops, damage_level_fractions, init_damage_handler_tables,
-    init_damage_ops_tables, DamageOpsCalls, ResetPorts, DAMAGE_HOST_SIZE, DAMAGE_OPS_SIZE,
+    construct_damage_host, construct_damage_ops, damage_level_fractions, damage_virtual_target,
+    init_damage_handler_tables, init_damage_ops_tables, DamageOpsCalls, ResetPorts, DAMAGE_HOST_SIZE, DAMAGE_OPS_SIZE,
 };
 pub use damage_handler::{
     always_zero, apply_functors, apply_impact, bend_top_mount, break_hinged_body, break_hinged_lock,

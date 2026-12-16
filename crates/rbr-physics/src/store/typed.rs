@@ -102,6 +102,11 @@ pub struct BootWorld {
     pub replay_at: u32,
     pub replay_state: u32,
     pub handover: Handover,
+    /// The car's damage handler as the boot's flow leaves it: its address, the words a championship carries into
+    /// the stage (none for a fresh car) and the flow mode's damage level.
+    pub damage_at: u32,
+    pub damage_carried: Option<Vec<(u32, u32)>>,
+    pub damage_level: u32,
 }
 
 /// What the runner's handover takes from the boot beside the typed homes (`Runner::set_typed`), as the boot built
@@ -140,13 +145,12 @@ impl Typed {
     /// (`core`, `collision`, `entities`), the car's state after setup adoption (`car`) and the definitions as
     /// adoption leaves them (captured over `solid_defs`, the bodies' solid definitions: [`Defs::capture`], for
     /// `UpdateMrr` alone until [`Typed::drop_mrr_defs`]), the stage's geometry blocks and drive line as the stage load captured them
-    /// (`stage_blocks`, `drive_line`: the material manager's entries are [`Typed::finish_boot`]'s). The damage handler is the car's damage source as the build left it; the
+    /// (`stage_blocks`, `drive_line`: the material manager's entries are [`Typed::finish_boot`]'s). The damage handler is built from values ([`BootWorld::damage_at`]: constructor, reset or carried words, level; the image's span is not read); the
     /// homes inside it (the damage options, the struts' fade pairs, the tyres' wear, the hinge link targets) take
     /// their words from it at `UpdateMrr`'s attaches. NGP's words are [`Typed::finish_boot`]'s.
     #[allow(clippy::too_many_arguments)]
     pub fn at_boot(
         mem: &Mem,
-        car: u32,
         stage: Arc<Stage>,
         core: Core,
         collision: CarCollision,
@@ -194,9 +198,10 @@ impl Typed {
         let img = Defs::build_image(mem, &typed.car);
         typed.defs = Defs::capture(mem, mem, &img, &Default::default(), &typed.car, solid_defs);
         typed.defs.lift_mounted(mem, &typed.entities);
-        let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
-        typed.damage_handler = crate::car_body::layout::DamageHandlerOwn::at(mem, base, elsewhere);
+        let (base, carried) = (world.damage_at, world.damage_carried.as_deref());
+        typed.damage_handler = (base != 0)
+            .then(|| crate::car_body::layout::DamageHandlerOwn::built(base, elsewhere, carried, world.damage_level));
         typed
     }
 

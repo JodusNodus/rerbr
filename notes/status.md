@@ -133,7 +133,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
      goes to R2; C4 (in progress) the
      definition walk into its own records (no `Mem`), decoded once; C5 the car spec as the input (retail slots
      imported to specs, proven on 8 slots × 3 surfaces); C6 (in progress) the car's constructors, `frame_boot` and car grids as
-     values (`CarInputs::read` goes); C7 (control payload and mounted state done; the wheel, hinge and car object writes land in C6's build blocks, the damage vtable in C8, the frame words in R2) `UpdateMrr`'s last image words; C8 (in progress) the damage handler from the carried
+     values (`CarInputs::read` goes); C7 (control payload and mounted state done; the wheel, hinge and car object writes land in C6's build blocks, the frame words in R2) `UpdateMrr`'s last image words; C8 (done: the handler built from the constructor, reset or carried words and the level; the wiring's first slot a constant; same address and allocation order) the damage handler from the carried
      damage; T1 the stage's blocks built directly (done: built as values and held by the boot store, the car grids'
      arrays still captured until C6); T2 (done) props, fence, ground and cells as seeds,
      each placed object built in its own boot-store block and decoded once (the seam C6 reuses); R1 (done: the physics object, time keeper, stand-ins and app objects in build blocks, decoded once) globals, Core,

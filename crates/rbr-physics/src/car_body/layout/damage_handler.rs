@@ -9,8 +9,8 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
 /// The car's damage handler object (`E36DamageOps`, [`DAMAGE_OPS_SIZE`] bytes: the functor tables, the
-/// 64 zones and their floats, the seed and the hit block) in typed storage, lifted from the boot image
-/// once: the damage ports read and write its words here only, by address. The words another typed home
+/// 64 zones and their floats, the seed and the hit block) in typed storage, built from values at
+/// the boot ([`DamageHandlerOwn::built`]): the damage ports read and write its words here only, by address. The words another typed home
 /// holds (the engine and drive blocks and the seed in `DamageOptions`, the tyres' wear, the struts' fade, ...)
 /// are not its: one home per word.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +32,25 @@ impl DamageHandlerOwn {
         let span = base..base + DAMAGE_OPS_SIZE;
         let elsewhere: Vec<_> = elsewhere.into_iter().filter(|r| r.start < span.end && span.start < r.end).collect();
         Some(Self { base, words: std::cell::RefCell::new(words), elsewhere: std::cell::RefCell::new(elsewhere) })
+    }
+
+    /// The handler at `base` built from values, as the boot's flow leaves the car's slot: the constructor
+    /// (`E36DamageOps::Ctor`), `ResetDamage` once (three times for a fresh car: the host's reset, then
+    /// `InitQuickRaceDamageHandler`'s two) or the carried words in place of the last two, then `Set3FB0` with the
+    /// flow mode's `level`. Words in `elsewhere` are other homes' (as in [`Self::at`]).
+    pub fn built(base: u32, elsewhere: Vec<std::ops::Range<u32>>, carried: Option<&[(u32, u32)]>, level: u32) -> Self {
+        let mut scratch = Mem::new();
+        scratch.map(base, &vec![0; DAMAGE_OPS_SIZE as usize]);
+        super::construct_damage_ops(&mut scratch, base);
+        let resets = if carried.is_some() { 1 } else { 3 };
+        for _ in 0..resets {
+            damage::reset_damage(&mut super::ResetPorts, &mut scratch, base);
+        }
+        for &(at, word) in carried.unwrap_or_default() {
+            scratch.set_u32(base + at, word);
+        }
+        damage::set_level(&mut scratch, base, level);
+        Self::at(&scratch, base, elsewhere).expect("the scratch holds the whole handler")
     }
 
     /// The word index of `at`, where the object holds it.

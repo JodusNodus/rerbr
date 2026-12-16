@@ -933,6 +933,9 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         replay_at: replay,
         replay_state: view.u32(replay + load_layout::REPLAY_STATE),
         handover,
+        damage_at: slot(0),
+        damage_carried: race.damage.as_ref().map(|carried| carried.words().collect()),
+        damage_level: race.damage_level(),
     };
     let typed_collision = collision::CarCollision::new_at_boot(
         &view,
@@ -994,7 +997,6 @@ pub fn hold_for_mrr(runner: &Runner, image: &Image) {
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::at_boot(
         mem,
-        image.car,
         image.stage.clone(),
         image.core.clone(),
         image.collision.clone(),
