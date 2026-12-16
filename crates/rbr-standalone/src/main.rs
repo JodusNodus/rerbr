@@ -22,8 +22,8 @@
 //! `--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic]` (with `--boot`)
 //! runs the stage as a championship's (flow mode 3, `rbr_gameplay::race_options::ChampionshipOptions`): the season's
 //! skill sets the outside-assistance penalty (10, 20, 35 s) and shuts the assistance gate at champion, and the
-//! championship's damage level (default realistic, the game's) goes to the car instead of `--damage`'s. The season
-//! daemon the gate reads is a stand-in holding the skill only (`boot::season_stand_in`, ours).
+//! championship's damage level (default realistic, the game's) goes to the car instead of `--damage`'s. The boot
+//! builds no season daemon: the gate reads the skill from the race (`exe_view::season_skill`, ours).
 //! `--championship-false-starts N` gives the player's false starts so far in the rally: a jump start costs 10, 15, 30
 //! or 600 s by it (`E80Daemon::IdxFloat`), and the result says whether the stage had one (`false_start`).
 //! `--start-time H:MM` gives the start board's clock: a championship stage's is the season queue's head (the launcher's

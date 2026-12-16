@@ -62,7 +62,7 @@ pub fn data(at: u32) -> u32 {
 }
 
 /// The `.data` ranges a step reads as constants, each as the exe's file holds it (the boot never writes them;
-/// [`check_static_data`] asserts it at the handover): the collect object's entry frame (its centre `+0x10` and axes
+/// [`check_static_data`] asserts it at the build's end): the collect object's entry frame (its centre `+0x10` and axes
 /// `+0x70`; its extents `+0x30` are the boot's) and the fence types (`g_fenceTypes`, 15 rows of 0x2c bytes).
 const STATIC_DATA: [(Range<u32>, &str); 3] = [
     (COLLECT_OBJECT + 0x10..COLLECT_OBJECT + 0x20, "exe static: collect object entry centre"),
@@ -110,10 +110,11 @@ fn words() -> &'static [u32] {
 /// The pointer globals the boot sets and no step writes, as the boot leaves them: the signal manager, the telemetry
 /// receiver, the cell grid, the physics object (`g_1659b70`) and the words of it a step follows (its state `+0x20`,
 /// its definition, the keeper, `+0x24`, and its step scratch `+0x28`), the physics definition (`g_1659b6c`), the
-/// player's car (`g_8ef660`), the flow object (`g_165fa90`) and the damage selection (`g_166084c`).
-/// The boot builds them from its values (`boot::build`; [`Singletons::capture`] reads them from an image), and their
-/// image words are retired with them ([`Singletons::retired`]); a run reads them through [`Scope`], the boot's
-/// construction, which has no scope yet, through the image.
+/// player's car (`g_8ef660`), the flow object (`g_165fa90`), the damage selection (`g_166084c`) and the season's
+/// skill (the season daemon's +0x8e84, 0 outside a championship; the boot builds no daemon).
+/// The boot builds them from its values (`boot::build`), and their image words are retired with them
+/// ([`Singletons::retired`]); a run reads them through [`Scope`], the boot's construction, which has no scope yet,
+/// through the image.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Singletons {
     pub signal_manager: u32,
@@ -128,9 +129,10 @@ pub struct Singletons {
     pub flow: u32,
     pub damage_select: u32,
     pub manager_wall: u32,
+    pub season_skill: u32,
 }
 
-use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT};
+use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT, SEASON_DAEMON};
 use crate::physics_core::layout::{CELL_GRID_GLOBAL, PHYSICS_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
 
 /// The wall manager's wall (`manager + 4`): the run's capture, else `mem`'s word.
@@ -167,30 +169,13 @@ const PHYSICS_DEF: u32 = crate::physics_core::layout::material::PHYSICS_DEF;
 pub const PHYSICS_STATE_AT: u32 = 0x20;
 pub const KEEPER_AT: u32 = 0x24;
 pub const STEP_SCRATCH_AT: u32 = 0x28;
+/// The season daemon's skill word.
+const SEASON_SKILL_AT: u32 = 0x8E84;
 /// The wall manager's wall (`+4` of the object `WALL_MANAGER_GLOBAL`, one of [`STATICS`], points at).
 const MANAGER_WALL_AT: u32 = 4;
 
 impl Singletons {
-    /// The words as `mem` holds them.
-    pub fn capture(mem: &crate::mem::Mem) -> Self {
-        let physics = mem.u32(PHYSICS_GLOBAL);
-        Self {
-            signal_manager: mem.u32(SIGNAL_MANAGER),
-            telemetry: mem.u32(TELEMETRY_GLOBAL),
-            cell_grid: mem.u32(CELL_GRID_GLOBAL),
-            physics,
-            physics_state: mem.u32(physics + PHYSICS_STATE_AT),
-            keeper: mem.u32(physics + KEEPER_AT),
-            step_scratch: mem.u32(physics + STEP_SCRATCH_AT),
-            physics_def: mem.u32(PHYSICS_DEF),
-            car: mem.u32(CURRENT_CAR),
-            flow: mem.u32(FLOW_OBJECT),
-            damage_select: mem.u32(DAMAGE_SELECT),
-            manager_wall: mem.u32(crate::physics_core::layout::wall_manager() + MANAGER_WALL_AT),
-        }
-    }
-
-    /// The image words the capture replaces, named.
+    /// The image words these replace, named.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let physics = self.physics;
         [
@@ -312,4 +297,9 @@ pub fn flow<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
 /// The damage selection (`g_166084c`).
 pub fn damage_select<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     global(mem, |s| s.damage_select, |_| DAMAGE_SELECT)
+}
+
+/// The season's skill (the season daemon's +0x8e84).
+pub fn season_skill<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.season_skill, |m| m.u32(SEASON_DAEMON) + SEASON_SKILL_AT)
 }

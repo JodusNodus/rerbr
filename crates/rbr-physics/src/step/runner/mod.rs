@@ -276,7 +276,6 @@ impl Runner {
     /// ([`crate::store::const_blocks`]): from here a read outside them, and any write, panics in every build.
     fn hand_over(&mut self, typed: &Typed) {
         let singletons = typed.handover.singletons;
-        crate::exe_view::check_static_data(&self.raw);
         if self.app_state.get().is_none() {
             self.app_state.set(Some(typed.handover.app_state));
         }

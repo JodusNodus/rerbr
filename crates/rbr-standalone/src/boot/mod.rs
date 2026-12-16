@@ -414,19 +414,6 @@ const STACK_HI: u32 = 0x0020_0000;
 pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
 
-/// The season daemon's pointer (`g_79host28`, `[0x7d6128]`) and the word of it a stage reads: the skill (+0x8e84),
-/// which `E60Flow::M566640` (`car_body::layout::flow_holds`) reads in mode 3.
-const SEASON_DAEMON: u32 = 0x007D_6128;
-const SEASON_SKILL: u32 = 0x8E84;
-
-/// A championship stage's season daemon (ours): the boot does not build `E80Daemon` (0xa0c8 bytes, the season's
-/// drivers, rallies and weather); a zeroed block up to the skill word stands in, as `DaemonInit` leaves +0x8e84.
-fn season_stand_in(mem: &mut Mem, heap: &BootHeap, options: ChampionshipOptions) {
-    let daemon = heap.take_built(SEASON_SKILL + 4);
-    mem.set_u32(daemon + SEASON_SKILL, options.skill.word());
-    mem.set_u32(SEASON_DAEMON, daemon);
-}
-
 /// The built image and where the step starts.
 pub struct Image {
     pub mem: Mem,
@@ -884,10 +871,6 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
-    if race.flow_mode == FlowMode::CHAMPIONSHIP.value() {
-        // Last, so a quick race's heap stays as it was.
-        season_stand_in(&mut mem, &heap, race.championship.unwrap_or_default());
-    }
 
     let copies = [(); 3].map(|_| heap.reserve(stage::SYSTEM_SIZE));
     for (at, bytes) in copies.into_iter().zip(collision_copies(&mem, copies)) {
@@ -907,7 +890,6 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     cells.finish_boot(&view);
     let links = collision::cell_links::CellLinks::new_at_boot(&view, &cells, &typed_entities, &seeds);
     use rbr_physics::step::timekeeper::layout::TimeKeeperOwn;
-    use rbr_physics::store::defs::checked;
     let typed_core = physics::Core::decode(&view, physics_at, state);
     let damage_select = race.options.globals().into_iter().find(|&(at, _)| at == car_body::layout::DAMAGE_SELECT);
     let singletons = rbr_physics::exe_view::Singletons {
@@ -923,22 +905,16 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         flow,
         damage_select: damage_select.expect("the menu globals set the damage selection").1,
         manager_wall: typed_entities.wall().unwrap_or(0),
+        season_skill: race.championship.map_or(0, |c| c.skill.word()),
     };
-    let flow_words = vec![
-        (flow, race.flow_mode, "flow state"),
-        (flow + FLOW_HOST, flow_host, "flow host"),
-        (flow_host, 0, "flow host tag"),
-    ];
     let handover = rbr_physics::store::typed::Handover {
-        singletons: checked(singletons, || rbr_physics::exe_view::Singletons::capture(&mem)),
+        singletons,
         app_state,
-        const_words: checked(flow_words, || {
-            [flow, flow + FLOW_HOST, flow_host]
-                .into_iter()
-                .zip(["flow state", "flow host", "flow host tag"])
-                .map(|(at, name)| (at, mem.u32(at), name))
-                .collect()
-        }),
+        const_words: vec![
+            (flow, race.flow_mode, "flow state"),
+            (flow + FLOW_HOST, flow_host, "flow host"),
+            (flow_host, 0, "flow host tag"),
+        ],
     };
     let world = rbr_physics::store::typed::BootWorld {
         fences,
@@ -953,6 +929,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         cells,
         links,
     );
+    // The exe's static data the step reads from its file (`exe_view::static_word`): the build left it as the file holds it.
+    rbr_physics::exe_view::check_static_data(&mem);
 
     // The stack.
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
