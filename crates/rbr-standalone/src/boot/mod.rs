@@ -53,7 +53,7 @@ use crate::handles;
 
 mod hosts;
 
-use hosts::{BootHeap, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
+use hosts::{BootHeap, BuildHeap, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
 
 /// NGP.dll's base in the reference runs; its `.data` (`0x10171000..0x10178000` at the file base) starts zeroed.
 const NGP: car_init::Data = car_init::Data { base: runtime::BASE };
@@ -432,6 +432,7 @@ pub struct Image {
     pub mem: Mem,
     /// The definition store the boot heap's definitions, setups and options are in, until the boot's end freezes it.
     pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
+    /// The boot's mapped pages (base, size), the build blocks' pages with them ([`regions`]).
     pub regions: Vec<(u32, u32)>,
     /// `StepForward`'s entry registers (the physics object in ecx) and its return slot.
     pub regs: Regs,
@@ -560,6 +561,23 @@ fn store_car_placement(
     mem.set_u32(at + PLACEMENT_TAIL, part.tail);
 }
 
+/// The pages `pages` maps and those the build blocks `built` lie in (the boot's allocations, where a pointer the
+/// recording holds elsewhere is relocated), as `Pages::regions` gives them: runs of 4 KiB pages.
+fn regions(pages: &Pages, built: &[std::ops::Range<u32>]) -> Vec<(u32, u32)> {
+    const PAGE: u32 = 0x1000;
+    let mut runs: Vec<_> = pages.regions().into_iter().map(|(base, size)| base..base + size).collect();
+    runs.extend(built.iter().map(|r| r.start & !(PAGE - 1)..r.end.next_multiple_of(PAGE)));
+    runs.sort_unstable_by_key(|r| r.start);
+    let mut out: Vec<std::ops::Range<u32>> = Vec::new();
+    for r in runs {
+        match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out.into_iter().map(|r| (r.start, r.end - r.start)).collect()
+}
+
 /// The image for `race` on `stage_name`, the application in state `app_state`.
 pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Result<Image, String> {
     if !stage_files::name(stage_name).eq_ignore_ascii_case(&race.weather.stage()) {
@@ -590,7 +608,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
     mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
-    let heap = BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone() };
+    let heap =
+        BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone(), built: Rc::default() };
 
     // The application's state word and the signal manager on it (`CPC_Application`'s constructor).
     let app = heap.take(APPLICATION_SIZE);
@@ -694,12 +713,13 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The ground, filed in the physics state's wall list (`CState::RegWall`).
     let ground_def = registry.def("Ground", "GROUND").ok_or("the files make no ground definition")?;
-    let ground = entities::layout::ground_make(&mut mem, ground_def, 0, 0, &mut heap.clone(), &mut NoCalls);
+    let ground = entities::layout::ground_make(&mut mem, ground_def, 0, 0, &mut BuildHeap(heap.clone()), &mut NoCalls);
     let state = physics::state_of(&mem, physics_at);
     let typed_core = physics::Core::new_at_boot(physics_at, state);
     physics::push_item(&mut mem, physics::entity_list(state, false, false, true), ground);
-    use entities::layout::{BootEntity, Entities, HeldWorld, World};
-    let mut entity_members = vec![BootEntity::world(ground, World::Ground, 0x81, 0, HeldWorld::Ground)];
+    use entities::layout::{BootEntity, Entities, EntitySeed, HeldWorld, World};
+    // The entities in constructor order: the stage world's (in build blocks) and the car's (in the pages).
+    let mut entity_members = vec![(BootEntity::world(ground, World::Ground, 0x81, 0, HeldWorld::Ground), true)];
 
     // The stage world: the cell grid an earlier `E45_MD60` built (no wall yet), the `.col`, the `.trk` (the drive line,
     // the meshes and their placements) and the `.mat`.
@@ -731,7 +751,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         })
         .ok_or(format!("{stage_name}.lbs: no start location"))?;
     let mut calls = StageCalls {
-        heap: heap.clone(),
+        heap: BuildHeap(heap.clone()),
         registry: registry.clone(),
         handles: interactive_handles(&lbs),
         keyed: 0,
@@ -755,7 +775,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("stage placements", calls.placements as u64));
     built.push(("interactive handles", calls.keyed as u64));
     built.push(("stage meshes", u64::from(calls.meshes)));
-    entity_members.append(&mut calls.entities);
+    entity_members.extend(calls.entities.drain(..).map(|e| (e, true)));
     let cells = calls.cells.take().expect("the stage constructed the cell grid");
     let mat_image = heap.take(mat.len() as u32);
     let (wear, wetness) = race.weather.mat_words();
@@ -818,7 +838,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("car collision meshes", meshes.len() as u64 + 1));
 
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
-    let (mut factory_heap, mut cell_heap) = (heap.clone(), heap.clone());
+    // The cell grid's link blocks the car's filing makes are the grid's, in build blocks.
+    let (mut factory_heap, mut cell_heap) = (heap.clone(), BuildHeap(heap.clone()));
     let mut parts = load_layout::CarParts {
         registry: &registry,
         factory: load_layout::Factories(&mut factory_heap),
@@ -846,7 +867,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         if k == 0 {
             car = mem.u32(at + PLACEMENT_OBJECT);
         }
-        entity_members.push(BootEntity::body(&mem, mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }));
+        entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), false));
     }
     built.push(("car placements", CAR_PARTS.len() as u64));
     car_init::copy_tyre_defs(&mut mem, NGP, car);
@@ -854,7 +875,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The fence (`CFenceHandler::Read` on the stage's `.fnc`): its groups and their dummy objects, filed in the cells.
     let fence =
         fnc::parse(&stage_files::read(data, stage_name, "fnc")?).map_err(|e| format!("{stage_name}.fnc: {e}"))?;
-    entity_members.extend(stage::load_fence(&mut mem, &mut heap.clone(), &fence));
+    entity_members
+        .extend(stage::load_fence(&mut mem, &mut BuildHeap(heap.clone()), &fence).into_iter().map(|e| (e, true)));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
@@ -873,9 +895,13 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
     let mut stage_blocks = store.held();
     rbr_physics::stage::blocks::capture_car_arrays(&mut stage_blocks, &mem);
-    let typed_entities = Entities::new_at_boot(&mem, car, state, &entity_members);
-    cells.finish_boot(&mem);
-    let links = collision::cell_links::CellLinks::new_at_boot(&mem, &cells, &typed_entities);
+    // The boot's end decodes the stage world from its build blocks alone (the store's view); the car from the image.
+    let view = store.view();
+    let seeds: Vec<_> =
+        entity_members.iter().map(|(e, built)| EntitySeed::decode(if *built { &view } else { &mem }, e)).collect();
+    let typed_entities = Entities::new_at_boot(&mem, car, state, &seeds);
+    cells.finish_boot(&view);
+    let links = collision::cell_links::CellLinks::new_at_boot(&view, &cells, &typed_entities, &seeds);
     let typed_collision =
         collision::CarCollision::new_at_boot(&mem, collision::CollisionImage::of(&mem).solver, cells, links);
 
@@ -883,8 +909,9 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
     rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
+    let regions = regions(&pages, &heap.built.borrow());
     Ok(Image {
-        regions: pages.regions(),
+        regions,
         mem,
         store,
         regs: Regs { ecx: physics_at, esp: STEP_SLOT, ..Regs::default() },

@@ -10,15 +10,20 @@
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
 //! are not copied into the pages: their ranges are retired from the image, and a step reads the captures alone.
 //!
+//! The stage world's objects are built in its blocks too (the boot's build blocks: the props, the meshes, the wall,
+//! the ground, the fence, the cell grid, its table and link blocks): their only home during the boot. The boot's end
+//! decodes them once from [`BootStore::view`], the store without the pages (`EntitySeed::decode`, the cell table and
+//! links), and their ranges retire with the store's.
+//!
 //! It also holds the stage's blocks, built as values by the stage load ([`BootStore::hold`], `crate::stage::blocks`):
 //! read only (a write panics), at their boot heap addresses and in the collision-grid bank, which the route covers
 //! too (it starts at the bank). They are the stage blocks the step reads ([`BootStore::held`]), not copies.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
-use crate::mem::{Backend, Pages};
+use crate::mem::{Backend, Mem, Pages};
 use crate::store::defs::Blocks;
 
 /// The boot's definition store over `pages` (the rest of the routed range).
@@ -74,6 +79,18 @@ impl BootStore {
         for (j, (part_at, part)) in parts.into_iter().filter(|(_, p)| !p.is_empty()).enumerate() {
             blocks.insert(k + j, (part_at, part.into()));
         }
+    }
+
+    /// Whether `at..at + len` lies in a block (a range across a block's edge panics).
+    pub fn stores(&self, at: u32, len: u32) -> bool {
+        !Self::place(&self.blocks.read().unwrap(), at, len as usize).is_outside()
+    }
+
+    /// The store alone, read only: its blocks and its held blocks, without the pages. The boot decodes the objects
+    /// it built in the store from here (`EntitySeed::decode`, the cell table and links): a read outside every block
+    /// or across a block's edge, and any write, panics.
+    pub fn view(self: &Arc<Self>) -> Mem {
+        Mem::with_backend(Arc::new(View(self.clone())))
     }
 
     /// The held blocks ([`BootStore::hold`]).
@@ -139,12 +156,21 @@ impl BootStore {
 /// overlap. The store's blocks hold words the owned homes also hold (the material manager's entries, for one);
 /// those parts retire through their owners, not through the store.
 pub fn outside(ranges: Vec<(Range<u32>, String)>, taken: &[(Range<u32>, String)]) -> Vec<(Range<u32>, String)> {
-    let mut taken: Vec<_> = taken.iter().map(|(r, _)| r.clone()).collect();
-    taken.sort_unstable_by_key(|r| r.start);
+    let mut sorted: Vec<_> = taken.iter().map(|(r, _)| r.clone()).collect();
+    sorted.sort_unstable_by_key(|r| r.start);
+    // Merged into disjoint ranges, so each range finds the taken ones it meets by a search.
+    let mut taken: Vec<Range<u32>> = Vec::new();
+    for r in sorted {
+        match taken.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => taken.push(r),
+        }
+    }
     let mut out = Vec::new();
     for (range, name) in ranges {
         let mut start = range.start;
-        for t in taken.iter().filter(|t| t.start < range.end && t.end > range.start) {
+        let first = taken.partition_point(|t| t.end <= range.start);
+        for t in taken[first..].iter().take_while(|t| t.start < range.end) {
             if t.start > start {
                 out.push((start..t.start, name.clone()));
             }
@@ -225,6 +251,32 @@ impl Backend for BootStore {
     }
 }
 
+/// [`BootStore::view`]'s backend.
+struct View(Arc<BootStore>);
+
+impl Backend for View {
+    fn read(&self, at: u32, out: &mut [u8]) -> bool {
+        let store = &self.0;
+        if let Some(bytes) = held_slice(&store.held.read().unwrap(), at, out.len()) {
+            out.copy_from_slice(bytes);
+            return true;
+        }
+        let blocks = store.blocks.read().unwrap();
+        match BootStore::place(&blocks, at, out.len()) {
+            Place::Block(k, offset) => {
+                store.check_open(at);
+                out.copy_from_slice(&blocks[k].1[offset..offset + out.len()]);
+                true
+            }
+            Place::Outside => false,
+        }
+    }
+
+    fn write(&self, at: u32, _: &[u8]) {
+        panic!("the boot store's view is read only: a write at {at:#x}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,11 +333,42 @@ mod tests {
     }
 
     #[test]
+    fn the_view_reads_the_blocks_alone() {
+        let (mut mem, store) = mem();
+        mem.map(0x1000_0000, &[1; 0x10]);
+        store.add(0x1000_0010, 0x10);
+        store.hold(0x1000_0020, &[2; 0x10], "held");
+        mem.set_u32(0x1000_0014, 7);
+        let view = store.view();
+        assert_eq!((view.u32(0x1000_0014), view.u32(0x1000_0024)), (7, 0x0202_0202));
+        assert_eq!(view.try_read(0x1000_0004, 4), None, "the pages are not the view's");
+    }
+
+    #[test]
+    #[should_panic(expected = "crosses the boot store block")]
+    fn a_view_read_across_a_blocks_edge_panics() {
+        let (_, store) = mem();
+        store.add(0x1000_0010, 0x10);
+        store.view().u32(0x1000_001e);
+    }
+
+    #[test]
+    #[should_panic(expected = "the boot store's view is read only")]
+    fn a_write_through_the_view_panics() {
+        let (_, store) = mem();
+        store.add(0x1000_0010, 0x10);
+        store.view().set_u32(0x1000_0010, 1);
+    }
+
+    #[test]
     fn outside_cuts_the_taken_ranges_out() {
         let n = |r: Range<u32>| (r, String::new());
         let got = outside(vec![n(0..100), n(200..300)], &[n(10..20), n(90..210), n(250..260)]);
         let got: Vec<_> = got.into_iter().map(|(r, _)| r).collect();
         assert_eq!(got, [0..10, 20..90, 210..250, 260..300]);
+        let got = outside(vec![n(0..100)], &[n(30..40), n(10..35), n(50..60), n(55..58)]);
+        let got: Vec<_> = got.into_iter().map(|(r, _)| r).collect();
+        assert_eq!(got, [0..10, 40..50, 60..100], "overlapping taken ranges");
     }
 
     #[test]

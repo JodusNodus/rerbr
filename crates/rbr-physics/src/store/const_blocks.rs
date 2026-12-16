@@ -36,6 +36,13 @@ impl ConstBlocks {
         }
     }
 
+    /// Holds `words` (address, value, owner), decoded at the boot rather than read from its image.
+    pub fn insert_words(&mut self, words: &[(u32, u32, &'static str)]) {
+        for &(at, value, name) in words {
+            self.blocks.insert(at, &value.to_le_bytes(), name);
+        }
+    }
+
     /// Each block's address, name and bytes, in address order.
     pub fn chunks(&self) -> impl Iterator<Item = (u32, &'static str, &[u8])> + '_ {
         self.blocks.chunks()

@@ -137,7 +137,8 @@ pub struct TyreProbeImage {
     pub factors: [f32; 2],
 }
 
-/// A word that yields `None` when any byte is unmapped, for incomplete developer captures.
+/// A word that yields `None` when any byte is unmapped: the lab's image is rebuilt from the captured spans, and a
+/// developer capture may lack one (a real "not there", reported as an error or NaN).
 fn try_u32(mem: &Mem, at: u32) -> Option<u32> {
     mem.try_read(at, 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
 }
@@ -152,6 +153,8 @@ fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
 /// (`Runner::keep_tyre_image`); a span the image does not map is left out.
 pub(crate) fn tyre_image_spans(mem: &Mem, typed: &crate::store::typed::Typed) -> Vec<(u32, Vec<u8>)> {
     let car = mem.u32(CAR_PTR);
+    // `try_read` throughout: a wheel without a built tyre, or a run without NGP, maps no span there, and the
+    // capture leaves it out (the lab reports what it lacks).
     let mut spans = vec![(CAR_PTR, mem.try_read(CAR_PTR, 4))];
     for (k, image) in typed.car.tyres.borrow().images.iter().enumerate() {
         let slot = wheel_list_at(car, k as u32);

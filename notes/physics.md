@@ -519,6 +519,19 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   tyres' definitions, the solids' settings and debug words through `SolidView`'s blocks, the hinged bodies'
   `HingeDef`; S5b, 2026-12-15). A car body's solid definition is 0x150 bytes, not 0x1f0 (`Blocks::add_solid_def`
   takes the block's length).
+- The stage world's build blocks (T2): the props, the meshes, the wall, the ground, the fence, the cell grid, its
+  table and every link block (the car's filing's too) are allocated as store blocks (`BuildHeap`, `BootHeap::take_built`),
+  never mapped in the pages; a range the stage load holds as a value (faces, shapes, the wall's root) is cut out of its
+  block first (`BootStore::cut`). The boot's end decodes them once from `BootStore::view` (the store without the
+  pages: a read outside every block or across an edge, and any write, panics): `EntitySeed::decode` per constructor
+  record (`BootEntity`: address and parent, or a world record's values) gives every entity word, its cell link record
+  and its constant member words (`+0x5c`, the hook's vtable; `Entities::const_words`, inserted into the constant
+  blocks at the handover); `CellTable::finish_boot` and `CellLinks::new_at_boot` read the table and the link blocks
+  there. Their ranges retire with the store's. The car's placements still decode from the boot's pages
+  (`EntitySeed::decode` on the boot `Mem`), and the car tree's constant words are read at the handover (`UpdateMrr`
+  attaches the mounted bodies' states after the boot's end). This is C6's seam: the car's factories take a
+  `BuildHeap` and its seeds the view, `EntitySeed::decode` unchanged, and its constant words come from the seeds
+  once they are final at decode. The compare's relocation regions add the build blocks' pages (`boot::regions`).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
   step (`engine_driveline::step_drive`, with NGP's engine wrapper as the car forwarder), the passenger's step
   (`physics_core::passenger_step`) and the drive line's value; an impact runs the handler's functors through a Rust
