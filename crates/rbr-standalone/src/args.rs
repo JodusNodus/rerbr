@@ -107,6 +107,10 @@ pub struct Args {
     pub tyre_image: Option<PathBuf>,
     pub tyre_image_step: Option<u32>,
     pub boot: bool,
+    /// `--boot-digest FILE`: write the finished boot's typed-state sections (one `section hash` line each,
+    /// `rbr_physics::store::digest`) and the typed hash of each of the first 120 steps (`step N hash`),
+    /// then stop (for `scripts/same-boot.sh`).
+    pub boot_digest: Option<PathBuf>,
     /// The stage's name or path (`stage_files`); for a community stage chosen by folder or id, filled in `main` once
     /// the weather picks its variant.
     pub stage: String,
@@ -284,7 +288,7 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 }
 
 /// `--help`'s text.
-pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
+pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--boot-digest FILE (the finished boot's typed sections and the first 120 steps' typed hashes, for scripts/same-boot.sh)] [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
@@ -524,6 +528,7 @@ pub(crate) fn parse(
             "--saves" => args.saves = Some(PathBuf::from(value)),
             "--profile" => args.profile = Some(value.to_owned()),
             "--events-out" => args.events_out = Some(PathBuf::from(value)),
+            "--boot-digest" => args.boot_digest = Some(PathBuf::from(value)),
             "--trace-out" => args.trace_out = Some(PathBuf::from(value)),
             "--trace-ext-out" => args.trace_ext_out = Some(PathBuf::from(value)),
             "--telemetry-out" => args.telemetry_out = Some(PathBuf::from(value)),
@@ -606,11 +611,18 @@ pub(crate) fn parse(
     }
     match (args.live, args.recording.is_some()) {
         (true, true) => return Err("--live takes no --recording".into()),
-        (false, false) if args.autopilot.is_none() && !args.car_tests => return Err("--recording is required".into()),
+        (false, false) if args.autopilot.is_none() && !args.car_tests && args.boot_digest.is_none() => {
+            return Err("--recording is required".into())
+        }
         _ => {}
     }
     if args.car_tests && (args.live || args.autopilot.is_some() || args.recording.is_some()) {
         return Err("--car-tests takes no --live, --autopilot or --recording".into());
+    }
+    if args.boot_digest.is_some()
+        && (args.live || args.autopilot.is_some() || args.recording.is_some() || args.car_tests)
+    {
+        return Err("--boot-digest takes no --live, --autopilot, --recording or --car-tests".into());
     }
     if !args.car_tests
         && (args.car_tests_out.is_some() || args.ct_cars.is_some() || args.ct_tests.is_some() || args.ct_step.is_some())
@@ -1126,6 +1138,10 @@ mod tests {
             ),
             (format!("{BOOT} --surface snow"), |a| assert_eq!(a.surface, Some("snow"))),
             (format!("{BOOT} --btb 41"), |a| assert_eq!(a.btb, Some(41))),
+            (
+                format!("{} --boot-digest DIGEST", "--boot --stage track-54_E --data D --ngp-physics N"),
+                |a| assert_eq!(a.boot_digest, Some(PathBuf::from("DIGEST"))),
+            ),
             (format!("{BOOT} --damage realistic"), |a| assert_eq!(a.damage, Some(DamageLevel::Realistic))),
             (format!("{BOOT} --championship champion"), |a| {
                 assert!(matches!(

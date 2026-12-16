@@ -219,6 +219,9 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(out) = &args.boot_digest {
+        return boot_digest(&args, out, &data, &race, &stage);
+    }
     if args.live {
         return live(&args, &data, &race, &stage);
     }
@@ -235,6 +238,19 @@ fn run() -> ExitCode {
         unreachable!("args() requires a recording unless --live or --autopilot --boot");
     };
     headless::run_all(&args, &data, &stage, &race, recording)
+}
+
+/// `--boot-digest OUT`: boots and writes the finished boot's typed sections and its first steps' typed
+/// hashes (`headless/boot_digest.rs`, for `scripts/same-boot.sh`), then stops.
+fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
+    let r = run_guarded("the boot digest", || headless::boot_digest::run(args, out, data, stage, race));
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("rbr-standalone: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
