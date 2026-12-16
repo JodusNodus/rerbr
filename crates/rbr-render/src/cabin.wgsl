@@ -18,7 +18,7 @@ const CABIN_SUN_SLOPE: f32 = 2.0;
 
 // A baked cabin vertex's bounce (`car::cabin_bounce::packed`): rgb the sky's per unit of the sky's light through the
 // glass, a the sun's per unit of the sun's through the glass, toward the sun now (its direction term in the car's model
-// space for the parts drawn with the body, instance 1, turned with it as `placed` turns the rest; already turned for the
+// space for the parts kept there, instance bit 0, turned with them as `placed` turns the rest; already turned for the
 // others, `cabin::turned`).
 fn cabin_bounce(v: VertexIn) -> vec4<f32> {
     let q = vec3<u32>(v.bounce.y, v.bounce.y >> 10u, v.bounce.y >> 20u) & vec3<u32>(1023u);
@@ -26,8 +26,9 @@ fn cabin_bounce(v: VertexIn) -> vec4<f32> {
     let c0 = pow(f32(v.sky_dir & 0xffffu) / 65535.0, 2.0);
     let s = vec3<f32>(vec3<u32>(v.bounce.x, v.bounce.x >> 10u, v.bounce.x >> 20u) & vec3<u32>(1023u)) / 1023.0;
     var slope = (2.0 * s - 1.0) * CABIN_SUN_SLOPE;
-    if (v.instance != 0u) {
-        slope = mat3x3<f32>(frame.car_body[0].xyz, frame.car_body[1].xyz, frame.car_body[2].xyz) * slope;
+    if ((v.instance & 1u) != 0u) {
+        let m = placement(v.instance);
+        slope = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz) * slope;
     }
     return vec4<f32>(root * root, max(c0 * (1.0 + dot(slope, -frame.sun.xyz)), 0.0));
 }

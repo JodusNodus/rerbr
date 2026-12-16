@@ -451,6 +451,7 @@ impl Renderer {
                             current_pose: None,
                         }),
                         in_car: None,
+                        part: 0,
                         car: false,
                         sky_dome: false,
                         backdrop_bounds: None,
@@ -520,6 +521,7 @@ impl Renderer {
                 draws,
                 interactive: None,
                 in_car: None,
+                part: 0,
                 car: false,
                 sky_dome,
                 backdrop_bounds: mesh_bounds(&mesh.vertices)
@@ -684,6 +686,7 @@ impl Renderer {
             car_dirt: Default::default(),
             cabin_sun: None,
             car_body: None,
+            parts: Default::default(),
             mesh_grid: Default::default(),
             cabin_mask: None,
             // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).

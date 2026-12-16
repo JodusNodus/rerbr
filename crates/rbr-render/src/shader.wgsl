@@ -121,6 +121,8 @@ struct Frame {
     // Our grass's profile in this view (`grass::Level::in_view`, `grass_density`): its share near the eye, the metres it
     // stays full within, the metres from which it fades out and by which it has faded to none.
     grass: vec4<f32>,
+    // The car's parts that move on their own, model space to stage space by slot (`renderer::parts`, `placement`).
+    parts: array<mat4x4<f32>, 32>,
 }
 
 struct Mode {
@@ -552,15 +554,27 @@ fn vs_clouded_placed(v: VertexIn, i: InstanceIn, @builtin(vertex_index) index: u
     );
 }
 
-// `v` in stage space. The car's parts that move only with its body are kept in its model space and drawn as instance
-// 1 (`Renderer::set_car_vertices`): `frame.car_body` places them as `Playback::apply` places the others.
+// What places a vertex kept in the car's model space drawn as `instance` (`GpuMesh::instance`): above bit 1 the slot
+// plus 1 of a part that moves on its own (`renderer::parts`), else the body.
+fn placement(instance: u32) -> mat4x4<f32> {
+    let part = instance >> 2u;
+    if (part != 0u) {
+        return frame.parts[part - 1u];
+    }
+    return frame.car_body;
+}
+
+// `v` in stage space. The car's parts are kept in its model space and drawn with instance bit 0 set
+// (`Renderer::set_car_vertices`): the body places those that move only with it, as `Playback::apply` places the
+// others, and its own matrix each of those that move on their own (`placement`).
 fn placed(v: VertexIn) -> VertexIn {
-    if (v.instance == 0u) {
+    if ((v.instance & 1u) == 0u) {
         return v;
     }
     var out = v;
-    let turn = mat3x3<f32>(frame.car_body[0].xyz, frame.car_body[1].xyz, frame.car_body[2].xyz);
-    out.position = (frame.car_body * vec4<f32>(v.position, 1.0)).xyz;
+    let m = placement(v.instance);
+    let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
+    out.position = (m * vec4<f32>(v.position, 1.0)).xyz;
     out.normal = turn * v.normal;
     // Where a cabin vertex sees the sky turns with it (`car::cabin::turned`).
     if (v.specular.y >= CABIN_INTERIOR) {

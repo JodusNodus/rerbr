@@ -36,6 +36,7 @@ mod motion;
 mod occlusion;
 mod occlusion_cull;
 mod offscreen;
+mod parts;
 mod pipelines;
 mod placed;
 mod probes;
@@ -118,6 +119,8 @@ pub struct Renderer {
     /// ([`Renderer::set_car_body`]).
     cabin_sun: Option<crate::car::cabin::SunIn>,
     car_body: Option<Mat4>,
+    /// The matrices of the car's parts that move on their own ([`Renderer::set_part_matrix`]).
+    parts: parts::Parts,
     /// The car's shape the in-car view draws no particles in ([`Renderer::set_cabin_mask`]).
     cabin_mask: Option<crate::particles::cabin::CabinMask>,
     /// The camera is outside the car ([`Renderer::set_outside_view`]).
@@ -487,7 +490,7 @@ impl Renderer {
     pub fn set_car_body(&mut self, model_to_stage: Mat4) {
         self.car_body = Some(model_to_stage);
         for (index, mesh) in self.meshes.iter_mut().enumerate() {
-            if let Some(model) = mesh.in_car {
+            if let Some(model) = mesh.in_car.filter(|_| mesh.part == 0) {
                 mesh.bounds = Some(meshes::placed_box(model_to_stage, model));
                 self.mesh_grid.moved(index);
             }

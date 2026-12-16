@@ -203,6 +203,8 @@ pub(super) struct FrameUniform {
     street: [[f32; 4]; 2 * MAX_STREET],
     /// The grass's profile ([`Level::uniform`](crate::grass::Level::uniform), `grass_density` in `shader.wgsl`).
     grass: [f32; 4],
+    /// The car's parts that move on their own, model space to stage space by slot ([`Renderer::set_part_matrix`]).
+    parts: [[[f32; 4]; 4]; super::parts::PARTS],
 }
 
 /// The most stage lamps that light a frame, the nearest the eye ([`Renderer::street_lamps`]).
@@ -390,6 +392,7 @@ impl Renderer {
         // Once: a pass over every mesh's draws (0.035 ms on 580), which the frames took six times.
         let car_bounds = self.car_bounds();
         let (street_light, street) = self.street_lamps(eye, MAX_STREET);
+        let parts = self.parts.matrices();
         let mut uniforms = [FrameUniform::zeroed(); 3];
         for (index, (slot, (matrix, haze, (shadow, ground), depth))) in uniforms
             .iter_mut()
@@ -473,6 +476,7 @@ impl Renderer {
                 grass: self.grass_made.as_ref().map_or(crate::grass::Level::uniform(self.enhance.grass), |made| {
                     made.profile(view_projection, height)
                 }),
+                parts,
             };
             *slot = uniform;
         }
@@ -500,7 +504,7 @@ crate::shader_check::wgsl_layout!(
         enhance, sun_matrices, sun_shadow, sun_texels, sun_splits, world_matrix, world_shadow, wind, night,
         lamp_matrix, lamps, relight, relight_light, dusk, clouds, skylight, height_fog, car_body, moon,
         occlusion, ground_grid, day_sun, day_sky, moon_disc, cloud_shadow, car_dirt, cabin, cabin_seen,
-        street_light, street, grass
+        street_light, street, grass, parts
     }
 );
 

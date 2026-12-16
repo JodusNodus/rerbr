@@ -408,6 +408,7 @@ impl Models {
             draws,
             interactive: None,
             in_car: None,
+            part: 0,
             car: false,
             sky_dome: false,
             backdrop_bounds: None,

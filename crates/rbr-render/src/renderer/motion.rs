@@ -3,13 +3,14 @@
 //! pixel writing its motion since the previous frame and whether it is the car's. The rest moves with the eye, which
 //! the resolve finds from the depth.
 //!
-//! The car's parts kept in its model space ([`Renderer::set_car_vertices`]) were where its previous body placed them.
-//! The meshes given in stage space ([`Renderer::set_vertices`]: the wheels, the steering wheel and the wipers, the
+//! The car's parts kept in its model space ([`Renderer::set_car_vertices`]) were where its previous body placed them,
+//! or their own previous matrices those that move on their own ([`Renderer::set_part_matrix`]). The meshes given in stage space ([`Renderer::set_vertices`]: the wheels, the steering wheel and the wipers, the
 //! ghost, the characters, the fences; the props' poses) keep their positions as last drawn in a second vertex buffer,
 //! per buffer of [`MeshBuffers`] at their vertices' index, made with the first of its meshes that moves.
 
 use super::frame::View;
 use super::meshes::{GpuMesh, MeshBuffers};
+use super::parts::{Parts, PARTS};
 use super::{Renderer, DEPTH_FORMAT};
 use crate::camera::Frustum;
 use crate::coords::FRONT_FACE;
@@ -30,6 +31,7 @@ struct Uniform {
     view_projection: [f32; 16],
     previous_view_projection: [f32; 16],
     previous_body: [f32; 16],
+    previous_parts: [[[f32; 4]; 4]; PARTS],
 }
 
 /// A mesh given in stage space: its positions as last drawn and as given since (`None`: as drawn), and whether its
@@ -54,6 +56,10 @@ pub(super) struct Motion {
     moving: Vec<usize>,
     /// The view-projection (unjittered) and the car's body the last frame was drawn with.
     last: Option<(Mat4, Mat4)>,
+    /// The parts' matrices the last frame was drawn with, and the frame's previous ones from them: the same for each
+    /// of its views.
+    drawn: Parts,
+    previous_parts: [[[f32; 4]; 4]; PARTS],
 }
 
 impl Motion {
@@ -132,6 +138,8 @@ impl Motion {
             tracks: HashMap::new(),
             moving: Vec::new(),
             last: None,
+            drawn: Parts::default(),
+            previous_parts: Parts::default().matrices(),
         }
     }
 
@@ -185,16 +193,20 @@ impl Motion {
     }
 
     /// Writes the previous positions of the meshes given since the last frame, and of those given before it, which
-    /// now stay where they were (for the frame's first view, `meshes_moved`); and the uniform for the view of
-    /// `view_projection` (unjittered) with the car's `body`.
+    /// now stay where they were, and the parts' previous matrices (for the frame's first view, `meshes_moved`); and the
+    /// uniform for the view of `view_projection` (unjittered) with the car's `body`.
     fn prepare(
         &mut self,
         device: &wgpu::Device,
         uploads: &mut Uploads,
         (meshes, buffers): (&[GpuMesh], &[MeshBuffers]),
-        (view_projection, body): (Mat4, Mat4),
+        (view_projection, body, parts): (Mat4, Mat4, &Parts),
         meshes_moved: bool,
     ) {
+        if meshes_moved {
+            self.previous_parts = parts.previous(&self.drawn);
+            self.drawn = *parts;
+        }
         for k in 0..if meshes_moved { self.moving.len() } else { 0 } {
             let index = self.moving[k];
             let Some(mesh) = meshes.get(index) else { continue };
@@ -232,6 +244,7 @@ impl Motion {
             view_projection: view_projection.to_cols_array(),
             previous_view_projection: previous_view_projection.to_cols_array(),
             previous_body: previous_body.to_cols_array(),
+            previous_parts: self.previous_parts,
         };
         uploads.write(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         self.last = Some((view_projection, body));
@@ -245,7 +258,7 @@ impl Renderer {
         let body = self.car_body.unwrap_or_default();
         if let Some(motion) = &mut self.motion {
             let meshes = (&self.meshes[..], &self.buffers[..]);
-            motion.prepare(&self.device, &mut self.uploads, meshes, (view_projection, body), first);
+            motion.prepare(&self.device, &mut self.uploads, meshes, (view_projection, body, &self.parts), first);
         }
     }
 
@@ -300,7 +313,7 @@ impl Renderer {
                     pass.set_index_buffer(buffers.indices.slice(..), wgpu::IndexFormat::Uint32);
                     bound = Some(pack);
                 }
-                let instance = u32::from(mesh.in_car.is_some()) | u32::from(mesh.car) << 1;
+                let instance = mesh.instance() | u32::from(mesh.car) << 1;
                 pass.draw_indexed(draw.indices.clone(), mesh.slot.base_vertex(), instance..instance + 1);
             }
         }
@@ -317,5 +330,5 @@ crate::shader_check::wgsl_layout!(
     the_motion_keeps_the_shaders_layout,
     crate::renderer::SHADER,
     "Motion",
-    Uniform { view_projection, previous_view_projection, previous_body }
+    Uniform { view_projection, previous_view_projection, previous_body, previous_parts }
 );
