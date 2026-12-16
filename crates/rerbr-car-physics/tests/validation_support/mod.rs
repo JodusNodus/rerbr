@@ -79,6 +79,9 @@ pub struct Params {
     pub sprung_a: f64,
     pub sprung_b: f64,
     pub sprung_iy: f64,
+    /// The body's CG height at rest, m, and the patch's stiffness at the wheel, N/m.
+    pub sprung_h: f64,
+    pub patch_rate: [f64; 4],
 }
 
 /// A corner's contact-point velocity per metre of element travel at its travel `q` (the knuckle's turn carries the
@@ -113,7 +116,18 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
     let jz: [f64; 4] =
         std::array::from_fn(|i| f64::from(car.kinematics(i).at(q[i], if i < 2 { 0.0 } else { q[i ^ 1] }).j.z));
     let k = |i: usize| spec.corners[i].spring_rate.unwrap();
+    // The patch holds the wheel to the ground sideways and fore and aft at rest, and the path of the contact point
+    // moves it that way as the wheel rises (camber gain, the arm's swing): the brush's carcass spring (`carcass_y`,
+    // 180 kN/m, taken for both directions) acts in parallel with the spring, `k (J_cy^2 + J_cx^2) / J_z^2` at the wheel,
+    // for the small swings at rest (`patch_rate`; under a sustained force the patch slides and holds nothing).
+    let radius_f = spec.tyres[0].radius.unwrap() as f32;
+    let patch = |i: usize| {
+        let other = if i < 2 { 0.0 } else { q[i ^ 1] };
+        let jc = contact_jacobian(car, i, q[i], other, radius_f);
+        180_000.0 * f64::from(jc.x * jc.x + jc.y * jc.y) / (jz[i] * jz[i])
+    };
     let wheel_rate = std::array::from_fn(|i| k(i) / (jz[i] * jz[i]));
+    let patch_rate: [f64; 4] = std::array::from_fn(patch);
     let damp_bump = std::array::from_fn(|i| spec.corners[i].bump_damping.unwrap() / (jz[i] * jz[i]));
     let damp_rebound = std::array::from_fn(|i| spec.corners[i].rebound_damping.unwrap() / (jz[i] * jz[i]));
     let track = |a: usize| {
@@ -138,24 +152,41 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
         f64::from(hi - lo) / f64::from(tyres[i].loaded_radius(lo, radius) - tyres[i].loaded_radius(hi, radius))
     });
     let unsprung: [f64; 4] = std::array::from_fn(|i| spec.corners[i].unsprung_mass.unwrap_or(45.0));
-    let hub_x: [f64; 4] = std::array::from_fn(|i| f64::from(car.kinematics(i).at(0.0, 0.0).centre.x));
+    let at_init = |i: usize| car.kinematics(i).at(0.0, 0.0).centre;
+    let at_rest = |i: usize| car.kinematics(i).at(q[i], if i < 2 { 0.0 } else { q[i ^ 1] }).centre;
+    let hub_x: [f64; 4] = std::array::from_fn(|i| f64::from(at_init(i).x));
     let total = spec.mass.unwrap();
     let sprung_mass = total - unsprung.iter().sum::<f64>();
+    // The spec's centre of gravity is the whole car's at the init pose; the body's is that less the hubs there.
     let dx = -(0..4).map(|i| unsprung[i] * (hub_x[i] - cg[0])).sum::<f64>() / sprung_mass;
-    let hub_z: [f64; 4] = std::array::from_fn(|i| f64::from(car.kinematics(i).at(0.0, 0.0).centre.z));
+    let hub_z: [f64; 4] = std::array::from_fn(|i| f64::from(at_init(i).z));
     let sprung_iy = spec.inertia.unwrap()[1]
         - (0..4).map(|i| unsprung[i] * ((hub_x[i] - cg[0]).powi(2) + (hub_z[i] - cg[2]).powi(2))).sum::<f64>();
+    // At rest the hubs sit where the springs put them (the struts and arms carry the wheel fore and aft and up as it
+    // compresses), so the whole car's centre of gravity, the axles and the wheelbase are the body's with the hubs
+    // there: the statics and the load transfer are theirs.
+    let rest_x: [f64; 4] = std::array::from_fn(|i| f64::from(at_rest(i).x));
+    let rest_z: [f64; 4] = std::array::from_fn(|i| f64::from(at_rest(i).z));
+    let x_body = cg[0] + dx;
+    let z_body = cg[2] - (0..4).map(|i| unsprung[i] * (hub_z[i] - cg[2])).sum::<f64>() / sprung_mass;
+    let x_cg = (sprung_mass * x_body + (0..4).map(|i| unsprung[i] * rest_x[i]).sum::<f64>()) / total;
+    let z_cg = (sprung_mass * z_body + (0..4).map(|i| unsprung[i] * rest_z[i]).sum::<f64>()) / total;
+    let (x_front, x_rear) = (0.5 * (rest_x[0] + rest_x[1]), 0.5 * (rest_x[2] + rest_x[3]));
+    let l_rest = x_front - x_rear;
+    let _ = l;
     Params {
         unsprung,
         sprung_mass,
-        sprung_a: l - (cg[0] + dx),
-        sprung_b: cg[0] + dx,
+        sprung_a: x_front - x_body,
+        sprung_b: x_body - x_rear,
         sprung_iy,
+        sprung_h: z_body,
+        patch_rate,
         mass: spec.mass.unwrap(),
-        a: l - cg[0],
-        b: cg[0],
-        wheelbase: l,
-        cg_height: cg[2],
+        a: x_front - x_cg,
+        b: x_cg - x_rear,
+        wheelbase: l_rest,
+        cg_height: z_cg,
         track,
         inertia: spec.inertia.unwrap(),
         wheel_rate,
@@ -170,8 +201,19 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
 /// Place the car on the plane at rest and settle `seconds`.
 pub fn rest(car: &mut Car, seconds: f32) {
     car.place(placed_pose(car));
-    for _ in 0..(seconds / DT) as usize {
-        car.step(DT, &CarControl::default(), &mut FlatPlane);
+    settle_steps(car, DT, seconds, &mut FlatPlane);
+}
+
+/// Steps `seconds` at rest, the tyres' patches let go twice on the way (`Car::settle`'s way): a car lowered onto its
+/// wheels keeps the scrub of its wheels' paths as side force in the patches (some 900 N on a Golf front wheel, 0.5 % of
+/// the axle loads and 9 % of the roll gradient), which a car rolled to its spot does not.
+pub fn settle_steps(car: &mut Car, dt: f32, seconds: f32, world: &mut dyn rerbr_car_contract::WorldQuery) {
+    let steps = (seconds / dt) as usize;
+    for k in 0..steps {
+        if k == steps / 2 || k == 3 * steps / 4 {
+            car.relax_tyres();
+        }
+        car.step(dt, &CarControl::default(), world);
     }
 }
 

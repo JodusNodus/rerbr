@@ -29,15 +29,15 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 
 | # | Experiment | Theory | Ours | Verdict |
 | --- | --- | --- | --- | --- |
-| S1 | Static axle loads `W b/L`, `W a/L` | 6975 / 4209 N | 6972 / 4212 N | matches (0.05 %) |
-| S2 | Braking 0.5 g: load transfer `m a h/L` | 1103 N | 1103 N | matches |
-| S2 | Pitch gradient (ride rates in series with the tyre, the contact point's `j_x`) | 0.94 deg/g | 1.04 deg/g | matches within 12 % (+10 %: the theory has no lateral tyre force; was +2 % before the angled rear axes) |
-| S3 | Roll gradient `m (h-h_rc)/(K_f+K_r-W (h-h_rc))`, roll axis through the two roll centres (112 / 99 mm) | 1.54 deg/g | 1.54 deg/g | matches (0.0 %; the ground axis gave 2.04 before) |
-| S3 | Lateral transfer per wheel: roll share plus the geometric share `m a b/L rc / t` (front/rear) | 733 / 441 N | 727 / 439 N | matches (-1 %, -0.5 %) |
-| R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, dampers at 0.1) | 2.367 / 2.964 Hz | 2.361 / 2.953 Hz | matches (0.3 %, 0.4 %). Before the hubs: massless theory 2.219 / 2.642, car 2.221 / 2.615 |
-| R2 | Their damping ratios (dampers at 0.1, a 1.75 ms step; the car is placed at its rest height) | 0.078 / 0.096 | 0.083 / 0.093 | matches (+7 %, -4 %). At the game's 7 ms the step adds numerical damping, ζ 0.021 heave / 0.004 pitch with the dampers at a thousandth (0.010 at 3.5 ms, 0.006 at 1.75 ms). Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
-| W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.04 Hz, ζ 0.097 | 19.16 Hz, ζ 0.097 (2 ms); 19.33 Hz, 0.089 (7 ms) | matches (0.6 %, 0 %; 1.5 %, 8 %) |
-| W2 | Dropped from 0.15 m: hub droops in the air, lands, rests at the placed car's ride height and loads | | strut -0.033 m in the air against 0.022 m at rest; peak 10.4 kN; rides within 3 mm, loads 1 % | matches |
+| S1 | Static axle loads `W b/L`, `W a/L` (the tyres' patches let go as `Car::settle` does: a car dropped keeps ~900 N of scrub in a front patch, 0.5 % of the axle load) | 6975 / 4209 N | 6974 / 4211 N | matches (0.03 %) |
+| S2 | Braking 0.5 g: load transfer `m_s a h_s/L` (the sprung body pushed, the hubs not) | 1025 N | 1033 N (front 8016 against 8000) | matches (0.2 % of the axle load) |
+| S2 | Pitch gradient (ride rates in series with the tyre, the contact point's `j_x`) | 0.88 deg/g | 0.89 deg/g | matches (+1 %) |
+| S3 | Roll gradient `m_s (h_s-h_rc)/(K_f+K_r-W_s (h_s-h_rc))`, roll axis through the two roll centres, the body's mass and CG | 1.44 deg/g | 1.55 deg/g | **+7 %** (tolerance 8 %): 3.7 % of it stays with the hubs' weight taken off the hub, the rest is the hub weight's share of the tyre force through the contact path; unresolved |
+| S3 | Lateral transfer per wheel: roll share plus the geometric share `m_s a b/L rc / t` (front/rear) | 681 / 408 N | 697 / 415 N | matches (+2.3 %, +1.7 %) |
+| R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, the patch's carcass spring `k (J_cy^2 + J_cx^2)/J_z^2` in parallel with the wheel spring, dampers at 0.1) | 2.465 / 3.071 Hz | 2.471 / 2.970 Hz | matches (+0.2 %, -3.3 %: the pitch mode's wheel path is bent by the angled rear axes, the linear theory has none). Without the patch term the heave read +3.1 % |
+| R2 | Their damping ratios (dampers at 0.1, a 1.75 ms step; the car is placed at its rest height) | 0.075 / 0.092 | 0.082 / 0.101 | matches (+9 %, +10 %). At the game's 7 ms the step adds numerical damping, ζ 0.021 heave / 0.006 pitch with the dampers at a thousandth (0.010 at 3.5 ms, 0.006 at 1.75 ms). Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
+| W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.08 Hz, ζ 0.098 | 19.27 Hz, ζ 0.105 (2 ms); 19.63 Hz, 0.102 (7 ms) | matches (1 %, 7 %; 3 %, 4 %) |
+| W2 | Dropped from 0.15 m: hub droops in the air, lands, rests at the placed car's ride height and loads | | strut -0.033 m in the air against 0.021 m at rest; peak 10.5 kN; rides within 3 mm, loads 1 % | matches |
 | W3 | Plane stepped up 30 mm under the resting car | | rises 0.0300 m, loads back to 1 %, peak 17 kN (4.9 x static) | matches |
 | T1 | Lateral force vs slip: Pacejka's brush cubic from the tyre's own `C`, peak | | within 2.1 % of the peak | matches |
 | T2 | Load exponents: `C ~ Fz^m` (0.47-0.69 published), peak force (0.87) | | 0.61, 0.86 | matches |

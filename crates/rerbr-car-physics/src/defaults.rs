@@ -59,6 +59,9 @@ pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
 /// `hoosier-2023-gravel-rally-tyre-sizing`, `apracing-2019-brake-calipers`); road MacPherson fronts measure about
 /// 40 kg (`beissbarth-1999-in-situ-shock-absorber-test-patent`). No weighed rally upright found: medium.
 pub const UNSPRUNG_MASS: f32 = 45.0;
+/// The least a hub weighs, kg: a corner's tyre, wheel and brake alone are over 20 kg, and a hub under about 10 kg is too
+/// light for the substeps against its damper and tyre (NaN at 5 kg on the Golf's rates). A guard on a spec's figure.
+pub const MIN_UNSPRUNG_MASS: f32 = 15.0;
 /// The tyre's vertical damping as a fraction of critical against the hub's mass at the tyre's secant stiffness
 /// (`c = 2 ζ sqrt(k_t m_u)`): 0.05, so about 190 N s/m on a Golf corner. A textbook quarter car carries 1447 N s/m on
 /// 120 kN/m and 36 kg (ζ 0.35, `salem-2018-quarter-car`, an example, not a measurement); passenger tyres measure

@@ -36,7 +36,7 @@ impl Model {
             a: p.sprung_a,
             b: p.sprung_b,
             mu: [0.5 * (p.unsprung[0] + p.unsprung[1]), 0.5 * (p.unsprung[2] + p.unsprung[3])],
-            kw: [pick(p.wheel_rate, 0), pick(p.wheel_rate, 1)],
+            kw: std::array::from_fn(|ax| pick(p.wheel_rate, ax) + pick(p.patch_rate, ax)),
             kt: [pick(p.tyre_rate, 0), pick(p.tyre_rate, 1)],
             c: std::array::from_fn(|ax| 0.5 * (pick(p.damp_bump, ax) + pick(p.damp_rebound, ax))),
         }
@@ -110,9 +110,7 @@ fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec
     let mut pose = placed_pose(&car);
     pose.position[2] = stock.pose().position[2];
     car.place(pose);
-    for _ in 0..(1.0 / dt) as usize {
-        car.step(dt, &CarControl::default(), &mut FlatPlane);
-    }
+    settle_steps(&mut car, dt, 1.0, &mut FlatPlane);
     let m = car.body().mass;
     let at = car.pose().to_world(car.body().cg);
     car.apply_impulse(at, [0.0, 0.0, m * 0.05]);

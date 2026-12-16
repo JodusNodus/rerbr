@@ -90,7 +90,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             .filter(|r| *r > 0.2 && *r < 3.0)
             .map(|r| r as f32)
             .unwrap_or(defaults::FALLBACK_MOTION_RATIO);
-        let unsprung = corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS);
+        let unsprung =
+            corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS).max(defaults::MIN_UNSPRUNG_MASS);
         let brake_max_torque = spec.brakes.max_torque(i).map(|t| t as f32).or_else(|| {
             // A source that states only the total: split it by the front share.
             let total = spec.brakes.total_torque?;

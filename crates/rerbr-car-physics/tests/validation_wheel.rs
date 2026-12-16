@@ -74,9 +74,7 @@ fn w1_wheel_hop_frequency_and_damping() {
         let mut car = golf_damped(0.05).1;
         let mut plane = Plane { h: 0.0 };
         car.place(placed_pose(&car));
-        for _ in 0..(3.0 / dt) as usize {
-            car.step(dt, &CarControl::default(), &mut plane);
-        }
+        settle_steps(&mut car, dt, 3.0, &mut plane);
         plane.h = 0.015;
         let mut load = Vec::new();
         for _ in 0..(0.6 / dt) as usize {
@@ -137,6 +135,8 @@ fn w2_drop_lands_and_settles_at_the_static_ride() {
             peak = peak.max(f64::from(w.load));
         }
     }
+    car.relax_tyres();
+    settle_steps(&mut car, DT, 1.0, &mut FlatPlane);
     eprintln!("W2 airborne strut travel {q_air:.3} m against rest {q_rest:.3} m; peak wheel load {peak:.0} N");
     assert!(q_air < q_rest - 0.03, "the hub drooped to {q_air}, rest {q_rest}");
     assert!(peak > 1.0 * loads_rest[0] && peak < 6.0 * loads_rest[0], "peak load {peak}");
@@ -159,9 +159,7 @@ fn w3_step_up_settles_30mm_higher_at_the_same_loads() {
     let mut car = golf();
     let mut plane = Plane { h: 0.0 };
     car.place(placed_pose(&car));
-    for _ in 0..(3.0 / DT) as usize {
-        car.step(DT, &CarControl::default(), &mut plane);
-    }
+    settle_steps(&mut car, DT, 3.0, &mut plane);
     let (z0, l0) = (car.pose().position[2], car.wheels().map(|w| f64::from(w.load)));
     plane.h = 0.03;
     let mut peak = 0.0f64;
@@ -169,6 +167,8 @@ fn w3_step_up_settles_30mm_higher_at_the_same_loads() {
         car.step(DT, &CarControl::default(), &mut plane);
         peak = peak.max(car.wheels().iter().map(|w| f64::from(w.load)).fold(0.0, f64::max));
     }
+    car.relax_tyres();
+    settle_steps(&mut car, DT, 1.0, &mut plane);
     eprintln!("W3 peak {peak:.0} N (static front {:.0}); rose {:.4} m", l0[0], car.pose().position[2] - z0);
     assert!(peak < 6.0 * l0[0], "peak {peak}");
     assert!((car.pose().position[2] - z0 - 0.03).abs() < 0.002, "rose {}", car.pose().position[2] - z0);
