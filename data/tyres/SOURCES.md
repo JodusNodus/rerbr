@@ -18,7 +18,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 | half length at fz0 | `fz0 / (2 w_tread f p)`, f = 0.65 | m | pressure balance, contact pressure ∝ p; f from 0.07 m at 4 kN, 0.20 m tread, 2.2 bar (the old default); half length ∝ sqrt(Fz/fz0) (`tn:pacejka-book` 4.E1) | D form, G f |
 | lateral carcass stiffness | `Cα(fz0) / (1.5 R)` | N/m | relaxation length σ = R at nominal (Pacejka), MF-Swift 1.0-1.8 (mean 1.43), car tyre bench 0.3-0.9 m (`tyre-model.md` relaxation row); 1.5 kept, its settling length 0.38 m at 4 kN is inside the bench band; follows Cα | G |
 | rolling resistance per class | `wheel::ROLLING_RESISTANCE` | | published figures of the old default compound | D (see `wheel.rs`) |
-| temperature, wear, pressure in the force | none: the physical car's wheel tyre runs the calibration point's temperature and a new tread (factor 1) | | unchanged from the brush on the physical car | |
+| temperature, wear, pressure in the force | temperature: the grip factor of the tread's temperature ("Tyre temperature" below), stiffness at the calibration point; wear and pressure: none, a new tread (factor 1) | | | |
 
 ## Values common to the five types (brush on hard ground)
 
@@ -60,4 +60,37 @@ These tables are the only place NGP-derived curves enter the catalogue. They are
 
 Same tread (same sizes, class factors, loose levels); the compound differs by one thing the brush models and the physical car's tyre runs: the **design wetness**, with the wet slope of −0.04 per unit wetness, so a type's friction factor on a surface of wetness w is `base − 0.04 |design − w|`: hard (design 0) 1.000 / 0.980 / 0.960 at w 0 / 0.5 / 1, soft (design 0.6) 0.976 / 0.996 / 0.984. They cross at w 0.3: hard is ahead on dry gravel by 2.4 %, soft on damp and wet by 1.6-2.4 %. The pressures differ by 10 kPa (160 / 150, G).
 
-Sources for the direction: a team's tyre choice at Rally Mexico 2017 (`toyota-2017-rally-mexico-day-three`: soft chosen for forecast rain and damp, "too soft" when it stayed dry: wear) and general rally-tyre guidance (Grassroots Motorsports "Rally Rubber", a buying guide fc-tyre.com: soft for cold, wet, muddy, loamy, loose stages at roughly 20-45 °C tread temperature; hard for hot, dry, abrasive, rocky ones, roughly 30-65 °C). No source gives a magnitude: ±4 % per unit wetness and the 0.6 design are **G**. The temperature-grip window and wear, where the real difference lies (soft overheats and wears on hot abrasive gravel), are not in the physical car's tyre (temperature at the calibration point, a new tread), so in our model **the soft type wins whenever the road is damp or wet and loses by 2.4 % on dry gravel**: it does not always win, but nothing makes it lose on hot or abrasive stages.
+Sources for the direction: a team's tyre choice at Rally Mexico 2017 (`toyota-2017-rally-mexico-day-three`: soft chosen for forecast rain and damp, "too soft" when it stayed dry: wear) and general rally-tyre guidance (Grassroots Motorsports "Rally Rubber", a buying guide fc-tyre.com: soft for cold, wet, muddy, loamy, loose stages at roughly 20-45 °C tread temperature; hard for hot, dry, abrasive, rocky ones, roughly 30-65 °C). No source gives a magnitude: ±4 % per unit wetness and the 0.6 design are **G**. The temperature window is now in the physical car's tyre ("Tyre temperature" below: soft 20-60 °C, hard 50-100 °C), wear is not: the soft type wins on a damp or wet road, loses 2.4 % on dry gravel by design wetness, and runs cooler tread; nothing yet makes it wear on abrasive stages.
+
+## Tyre temperature (physical car; `rerbr-tyre-model/src/tread.rs`, `Type.thermal`)
+
+Per wheel a skin of the tread, the tread under it and the carcass, driven by the patch's friction power and the rolling resistance, cooled by the air and the road; the grip is a curve of the tread's temperature (the mean of the skin and the tread). Temperature only: no wear, no pressure change, and the stiffness's temperature factor (`brush::temp_stiffness_factor`, −0.45 %/K from a passenger tyre) is not fed (`bulk_temp` stays at the calibration point): normalised to a 100 °C window it would stiffen a cold hard compound 1.9 times. The type's values are `thermal` in each JSON; the rest are constants in `tread.rs`. NGP's own values are listed only as a cross-check (user decision 2026-12-16: a reference, never the source, never graded D).
+
+| Value | Used | Source / derivation | Grade | NGP cross-check |
+|---|---|---|---|---|
+| working window, `rally-tarmac-dry` | 50-90 °C tread | Pirelli P Zero RA, the medium RA7 (maker's page: RA9 20-60, RA7+ 30-70, RA7 50-90, RA5 70-130); the catalogue has one dry tarmac tyre, the medium is the pick | D table, G pick | `RubMyFct` flat 1.0 near 65-85 °C: inside |
+| window, `rally-tarmac-wet` | 20-60 °C | Pirelli P Zero RW (rain), same page family | D | |
+| window, `rally-gravel-hard` (kind 3) | 50-100 °C | Pirelli Scorpion AT6 (packed gravel; AT8 20-60, AT6 50-100, AT4 90-130 hard/rocky) | D table, G pick | |
+| window, `rally-gravel-soft` (kinds 4, 5) | 20-60 °C | Pirelli Scorpion AT8 (soft and sandy, wet-rated) | D table, G pick | |
+| window, `rally-snow` | none (grip whole) | no window found for studded winter rally tyres (Pirelli's Sottozero pages carry a surface rating, no °C); the physical car refuses snow | | |
+| grip below the window | −0.5 %/K, floor 0.6 | one passenger tyre measured warming 0.7 → 1.05 over about 70 K (Sensors 22 (2022) 6380, Fig. 16: 0.5 %/K); bracketed by a GT tyre's 1.1 %/K (Farroni et al., read off a figure ±0.1) and a super-soft race tyre's 0.18 %/K (West & Limebeer, VSD 2022, Fig. 2a) | G (bracketed by D) | `RubMyFct` 0.838 at 20 °C (−0.4 %/K to 65 °C), the same order |
+| grip above the window | −0.3 %/K, floor 0.6 | West & Limebeer 0.15 %/K (Fig. 2a, to 160 °C); Farroni's GT tyre falls to 0.85 past its optimum | G | `RubMyFct` 0.85 at 130 °C (−0.25 %/K from 85 °C): the same order |
+| tread depth | 8 mm tarmac, 10 mm gravel | FIA rule: grooves 5.5 mm deep at least (2006 copy); no maker depth found | G | NGP 10 mm |
+| rubber density | 1052 kg/m³ | measured, carbon-black NR/SBR tread compound (Polymers 15 (2023) 4503, recipe 1) | D | |
+| specific heat | tread 2400, carcass 1600 J/(kg·K) | West & Limebeer Table 2 (a race tyre's fit); Gent & Walter give 1300 for a whole passenger tyre | D | |
+| groove share | 17 % | FIA tread rule (at least 17 % grooves, 2006 copy) | D | |
+| carcass mass | band 20.2 kg/m² and sidewall 5.9 kg/m² of area, less the tread rubber | Gent & Walter ch. 10 (a car tyre's bands) | D, G (one tyre) | |
+| tread conductivity | 0.25 W/(m·K) | `thermal::RUBBER_CONDUCTIVITY` (Gent & Walter 0.2-0.3; a filled compound measured 0.56, Polymers 15 (2023) 4503) | D | |
+| skin thickness | 0.5 mm | the depth heat reaches in a corner (√(α t) with α 1e-7 m²/s, t 2.5 s) | G | NGP 0.5 mm |
+| tread to carcass | k A / depth (13 W/K on the reference size) | conduction across the tread's depth; no published coefficient | G | NGP 613 W/K: 50 times ours (no physical path of that size: k A / 0.2 mm) |
+| air convection | `thermal::convection` (West & Limebeer eq. 10): 44 / 75 / 104 W/(m²·K) at 10 / 20 / 30 m/s | D | NGP 45 above 10 m/s |
+| road conduction | 12 kW/(m²·K) over 0.55 of the patch | Kelly & Sharp as West & Limebeer Table 2; the share is the mean of their non-sliding shares 0.3 and 0.8 | D, G share | NGP 1500-6000 W/(m²·K) × a factor 1.1 over the whole patch: 0.25-1.0 of ours |
+| road over the air | +10 K | West & Limebeer (25 °C air, 35 °C track) | D | NGP +9.9 K |
+| heat share into the tyre | 0.5 of the friction power | `thermal::TYRE_SHARE` (Kobayashi et al. 0.5, West & Limebeer 0.49-0.68) | D | |
+| rolling resistance heat | `coefficient × Fz × v`, split by heat capacity between tread and carcass | the wheel's own rolling coefficient; the split G | G | |
+| wet cooling | road conduction and convection × (1 + 2 wetness) | direction from Ejsmont et al. (6-7 K cooler on a wet road); this model gives about 3 K | G | NGP (1 + 3 wetness) on the road only |
+| air temperature | 20 °C | the contract carries none (as the brakes) | G | |
+| start | 10 K over the air | cold pressures are set at the stage start (Pirelli's tables give cold and hot pressure per stage); the liaison warms the tyre a little | G | |
+| grip temperature | 0.5 skin + 0.5 tread | a probe or pyrometer reads between skin and core | G | NGP 0.6 / 0.4 |
+
+Checks against published tyre temperatures: Pirelli's hot pressures at the end of a stage (2.0-2.3 bar from 1.6-1.8 cold) give a mean gas temperature near 60 °C; WRC readings reach 140 °C on tarmac (Rally de España 2021, hard compound) and above 150 °C on gravel (Rally Latvia), single peaks.

@@ -8,5 +8,6 @@ pub mod calibrate;
 pub mod catalogue;
 pub mod loose;
 pub mod thermal;
+pub mod tread;
 pub mod tuning;
 pub mod wheel;

@@ -383,9 +383,13 @@ impl Prepared {
             Prepared::Default => rerbr_car_physics::default_tyres(),
             Prepared::Catalogue(tyres) => std::array::from_fn(|i| {
                 let t = &tyres[i];
-                Box::new(match &t.loose {
+                let brush = match &t.loose {
                     Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
                     None => rerbr_tyre_model::wheel::Brush::new(t.compound),
+                };
+                Box::new(match t.thermal {
+                    Some(params) => brush.with_thermal(params),
+                    None => brush,
                 }) as Box<dyn rerbr_tyre_model::wheel::Tyre>
             }),
             Prepared::BrushNgp(tyres) => std::array::from_fn(|i| {

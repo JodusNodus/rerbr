@@ -68,5 +68,15 @@
    0.995,
    0.991
   ]
+ },
+ "thermal": {
+  "window_c": [
+   20,
+   60
+  ],
+  "cold_slope": 0.005,
+  "hot_slope": 0.003,
+  "floor": 0.6,
+  "depth": 0.01
  }
 }

@@ -10,6 +10,7 @@
 
 use crate::brush::{self, Calibration};
 use crate::loose::{Levels, Loose};
+use crate::tread;
 use crate::wheel::{BrushCompound, Vertical, ROLLING_RESISTANCE};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -88,6 +89,10 @@ pub struct Type {
     pub brush: BrushData,
     #[serde(default)]
     pub loose: Option<LooseData>,
+    /// The compound's working window and grip against tread temperature; none: the grip stays the type's whole
+    /// (snow, data only).
+    #[serde(default)]
+    pub thermal: Option<tread::Data>,
 }
 
 /// A built tyre: the brush compound and the loose tyre (on soil) where the type has one.
@@ -95,6 +100,8 @@ pub struct Type {
 pub struct Built {
     pub compound: BrushCompound,
     pub loose: Option<Loose>,
+    /// The tyre's temperature parameters on this size (`None`: no temperature, the type's grip whole).
+    pub thermal: Option<tread::Params>,
 }
 
 fn volume(width: f64, radius: f64, rim: f64) -> f64 {
@@ -186,7 +193,8 @@ impl Type {
                 shear_stiffness: 1.0,
             }
         });
-        Built { compound, loose }
+        let thermal = self.thermal.map(|d| tread::Params::new(d, size.radius, rim, tread));
+        Built { compound, loose, thermal }
     }
 }
 
@@ -248,5 +256,17 @@ mod tests {
         // A stated vertical stiffness replaces the law's.
         let stated = t.build(&Size { vertical_stiffness: Some(250_000.0), ..big });
         assert_eq!(stated.compound.vertical.stiffness, 250_000.0);
+    }
+
+    #[test]
+    fn every_type_but_snow_states_the_makers_window_and_builds_its_thermal_parameters() {
+        for t in types() {
+            let b = t.build(&t.reference_size());
+            assert_eq!(b.thermal.is_some(), t.name != "rally-snow", "{}", t.name);
+        }
+        let window = |n: &str| by_name(n).unwrap().thermal.unwrap().window_c;
+        assert_eq!(window("rally-tarmac-dry"), [50.0, 90.0]);
+        assert_eq!(window("rally-gravel-soft"), [20.0, 60.0]);
+        assert_eq!(window("rally-gravel-hard"), [50.0, 100.0]);
     }
 }

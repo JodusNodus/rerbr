@@ -244,6 +244,12 @@ impl Car {
         std::array::from_fn(|i| self.corners[i].disc.temp)
     }
 
+    /// The tyres' tread temperatures and grip factors, `[left front, right front, left rear, right rear]` (telemetry;
+    /// `None` for a tyre without temperature).
+    pub fn tread_reports(&self) -> [Option<rerbr_tyre_model::tread::Report>; 4] {
+        std::array::from_fn(|i| self.tyres[i].tread_report())
+    }
+
     /// The top forward gear (for test drivers).
     pub fn top_gear(&self) -> i32 {
         self.driveline.top_gear()
