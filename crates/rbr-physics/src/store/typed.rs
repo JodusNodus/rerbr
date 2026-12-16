@@ -175,6 +175,29 @@ impl Typed {
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
         self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
+        // The hinged and mounted definitions' blocks beside their decoded homes: the generic def-word reads
+        // (the detach's `def+0x2c0` vector and `def+0x4bc` word, the mounted pull's def row) serve from
+        // `DefBlocks` like every other definition's words.
+        for h in &self.defs.hinges {
+            Arc::make_mut(&mut self.defs.blocks).add(mem, h.at, crate::entities::layout::HINGED_DEF_SIZE, "hinge def");
+        }
+        let mut mounted_defs: Vec<u32> = Vec::new();
+        for id in self.entities.ids() {
+            if self.entities.kind(id) != crate::entities::layout::Kind::Body(crate::entities::layout::Body::Mounted) {
+                continue;
+            }
+            // The mounted body's `+0x34` word is its `CDef`.
+            let def = self.entities.word(mem, self.entities.address(id) + 0x34);
+            if def != 0 && !mounted_defs.contains(&def) {
+                mounted_defs.push(def);
+                Arc::make_mut(&mut self.defs.blocks).add(
+                    mem,
+                    def,
+                    crate::physics_core::layout::mounted_ctor::DEF_SIZE,
+                    "mounted def",
+                );
+            }
+        }
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);

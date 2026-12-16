@@ -32,20 +32,20 @@ pub(crate) const ROWS_BUF: usize = 256;
 /// The row at `at` through the held entities' view (a held solid's words read typed, the rest the image's).
 /// Counted as a run when the row is a held solid's ([`Host::ran_direct`]: the call memo sees only the image).
 pub(crate) fn load_row(host: &dyn Host, mem: &mut Mem, at: u32) -> Vec4 {
-    let entities = held_entities(host);
-    if entities.read(at).is_some() {
+    let t = host.typed();
+    if t.entities.read(at).is_some() {
         host.ran_direct();
     }
-    SolidView::new(mem, &entities).row(at)
+    SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.blocks)).row(at)
 }
 
 /// The rows at `at` (see [`load_row`]).
 pub(crate) fn load_rows(host: &dyn Host, mem: &mut Mem, at: u32, rows: &mut [Vec4]) {
-    let entities = held_entities(host);
-    if (0..rows.len() as u32).any(|k| entities.read(at + 16 * k).is_some()) {
+    let t = host.typed();
+    if (0..rows.len() as u32).any(|k| t.entities.read(at + 16 * k).is_some()) {
         host.ran_direct();
     }
-    let view = SolidView::new(mem, &entities);
+    let view = SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.blocks));
     for (k, row) in rows.iter_mut().enumerate() {
         *row = view.row(at + 16 * k as u32);
     }

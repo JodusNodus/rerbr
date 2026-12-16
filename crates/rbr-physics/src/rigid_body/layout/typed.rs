@@ -613,8 +613,9 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        // A block inside the damage handler goes word by word through its typed words.
-        match self.word_held(at) {
+        // A block inside the damage handler, or a held definition block, goes word by word through its typed
+        // words (`word` serves the definitions); the rest through the held entities.
+        match self.word_held(at) || self.defs.is_some_and(|d| d.owns(at, 4 * N)) {
             true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
             false => self.entities.words(self.mem, at),
         }
