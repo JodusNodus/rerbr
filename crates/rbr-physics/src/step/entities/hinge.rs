@@ -46,13 +46,12 @@ impl hinge_advance::Calls for F950Host<'_> {
     }
 
     fn scale_vector(&mut self, vec: [f32; 4], s: f32, out: u32) {
-        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run. The vector (the
-        // definition's hinge axis) is staged at `-0x50`, as the mounted path stages its axis.
-        let at = self.scratch - 0x50;
-        Vec4::from(vec).store(&mut self.mem, at);
+        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run. The vector (the definition's
+        // hinge axis) is a value; the scaled one goes to `out`.
         self.host.ran_direct();
+        let v = Vec4::from(vec).scale(s);
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
-            crate::collision::layout::scaled(solids, at, out, s)
+            crate::rigid_body::layout::SolidWords::set_words4(solids, out, [v.x, v.y, v.z, v.w].map(f32::to_bits))
         });
     }
 
@@ -421,27 +420,20 @@ struct F350Host<'a> {
 
 impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
     fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
-        // The transformed axis at `-0x50`.
-        let out = self.scratch - 0x50;
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, pose, out);
-        Vec4::load(&self.mem, out)
+        // The transformed axis (the original's at `-0x50`, its fourth lane not written: `RESIDUE`).
+        let axis = crate::step::car_body::to_world_value(self.host, &mut self.mem, car, pose);
+        axis.extend(f32::from_bits(crate::step::RESIDUE))
     }
 
     fn construct(&mut self) {
-        // The scratch at `-0x10`, never read: write directly to the image.
+        // The scratch at `-0x10`, never read: counted only.
         self.host.ran_direct();
-        crate::ntweak::construct_base(&mut self.mem, self.scratch - 0x10, 0);
     }
 
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
-        // The axis at `-0x50`, the scaled axis at `-0x20`: `CFloat3::Scale`'s port, a leaf binding.
-        let (at, out) = (self.scratch - 0x50, self.scratch - 0x20);
-        vector.store(&mut self.mem, at);
+        // `CFloat3::Scale`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
-        crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
-            crate::collision::layout::scaled(solids, at, out, scalar)
-        });
-        Vec4::load(&self.mem, out)
+        vector.scale(scalar)
     }
 
     fn car_impulse(&mut self, car: u32, args: ImpulseArgs) {
