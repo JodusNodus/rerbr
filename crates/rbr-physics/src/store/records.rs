@@ -55,25 +55,36 @@ pub fn clear_row<W: Words + ?Sized>(words: &mut W, at: u32) {
     }
 }
 
-/// The records, by start address, ascending (the boot heap allocates upward).
+/// The records, by start address, ascending (the boot heap allocates upward; the boot's fixed-address blocks above
+/// the heap, NGP's image, are registered before it).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Records(Vec<(u32, Box<[u8]>)>);
 
 impl Records {
-    /// Adds the zeroed record `at..at + len`, above every record so far.
+    /// Adds the zeroed record `at..at + len`, overlapping none.
     pub fn add(&mut self, at: u32, len: u32) {
-        if let Some((last, bytes)) = self.0.last() {
-            assert!(at >= last + bytes.len() as u32, "records are added upward");
-        }
-        self.0.push((at, vec![0; len as usize].into_boxed_slice()));
+        self.insert(at, vec![0; len as usize].into_boxed_slice());
     }
 
-    /// Moves `other`'s records in, above every record so far.
+    /// Moves `other`'s records in, overlapping none.
     pub fn append(&mut self, other: Records) {
-        if let (Some((last, bytes)), Some((first, _))) = (self.0.last(), other.0.first()) {
-            assert!(*first >= last + bytes.len() as u32, "records are added upward");
+        for (at, bytes) in other.0 {
+            self.insert(at, bytes);
         }
-        self.0.extend(other.0);
+    }
+
+    fn insert(&mut self, at: u32, bytes: Box<[u8]>) {
+        let k = self.0.partition_point(|(start, _)| *start < at);
+        if let Some((before, b)) = k.checked_sub(1).map(|j| &self.0[j]) {
+            assert!(at >= before + b.len() as u32, "{at:#x}: overlaps the record at {before:#x}");
+        }
+        if let Some((after, _)) = self.0.get(k) {
+            assert!(
+                u64::from(at) + bytes.len() as u64 <= u64::from(*after),
+                "{at:#x}: overlaps the record at {after:#x}"
+            );
+        }
+        self.0.insert(k, (at, bytes));
     }
 
     /// The record that holds `at..at + len` and the offset there; `None` outside every record, an error across a

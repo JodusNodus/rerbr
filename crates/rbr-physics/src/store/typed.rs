@@ -197,9 +197,9 @@ impl Typed {
         // their capture is here, at the adopted state, not at the build's lift.
         typed.car.collision.decode_car_grids(view);
         // The staging capture is lifted from the car's definitions alone, as the boot's final one is.
-        let img = Defs::build_image(mem, &typed.car);
-        typed.defs = Defs::capture(mem, mem, &img, &Default::default(), &typed.car, solid_defs);
-        typed.defs.lift_mounted(mem, &typed.entities);
+        let img = Defs::build_image(view, &typed.car);
+        typed.defs = Defs::capture(mem, view, &img, &Default::default(), &typed.car, solid_defs);
+        typed.defs.lift_mounted(view, &typed.entities);
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
         let (base, carried) = (world.damage_at, world.damage_carried.as_deref());
         typed.damage_handler = (base != 0)
@@ -229,7 +229,7 @@ impl Typed {
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
         self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
-        self.defs.lift_mounted(mem, &self.entities);
+        self.defs.lift_mounted(&view, &self.entities);
         self.setup = setup;
         self.setup_options = setup_options;
         self.air = air;

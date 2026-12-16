@@ -63,10 +63,6 @@ const CRT_NEW_ARRAY: u32 = 0x70bf84;
 /// The matching scalar and array delete entries in the executable's CRT block.
 pub(crate) const CRT_DELETE: u32 = 0x70c260;
 const CRT_DELETE_ARRAY: u32 = 0x70c27e;
-/// `QueryPerformanceCounter`'s import slot (`0x729190`) holds this address in a standalone boot: one nothing maps,
-/// which the runner answers as the counter ([`StandIn::Counter`]).
-pub const QUERY_PERFORMANCE_COUNTER: u32 = 0xFEED_3000;
-
 /// The term `CScratch::FillOutputs` (0x532f10, `crate::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
 /// state +0x48) / dt`, which nothing in `Step` changes after it. `None` when the step took the no-contact path, which
@@ -715,7 +711,6 @@ impl Runner {
             StandIn::Ret(pop) => Return::void(regs.eax, pop),
             StandIn::Sin => Return::float_with_eax(regs.eax, trig::x87_sin(angle), 0),
             StandIn::Cos => Return::float_with_eax(regs.eax, trig::x87_cos(angle), 0),
-            StandIn::Counter => self.counter(regs.stack[0]),
             StandIn::Allocate => {
                 let ptr = self.heap.lock().unwrap_or_else(|p| p.into_inner()).allocate(regs.stack[0]);
                 Return::void(ptr, 0)

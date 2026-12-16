@@ -207,6 +207,7 @@ pub fn boot_playback(
     if race.keep_tyre_image {
         playback.runner.keep_tyre_image(&typed, &init.defs);
     }
+    boot::cut_stack(&image);
     let typed = typed.finish_boot(playback.runner.image(), init);
     playback.runner.end_boot();
     playback.runner.set_typed(typed);

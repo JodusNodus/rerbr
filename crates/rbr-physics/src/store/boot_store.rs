@@ -3,16 +3,20 @@
 //!
 //! It exists only during the boot. Its blocks keep the boot heap's addresses (the definition and handler pointers in
 //! the frame record and the carried damage depend on them); they are registered whole as they are allocated
-//! ([`BootStore::add`]) and held here, not in the image's pages. The boot's memory routes the boot heap's range to it
-//! ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
-//! the pages', and an access across a block's edge panics (no per-word fallback). [`BootStore::freeze`] ends it at
+//! ([`BootStore::add`]) and held here, not in the image's pages. Blocks at fixed addresses (the stack, the build's
+//! scratch, the exe's `.data` with the car's grids at the collision-grid bank, NGP's image above the heap) are
+//! registered up front; the boot's memory routes the range from the lowest of them to the highest's end to it
+//! ([`crate::mem::Mem::with_pages_around`]). The store is the route's only memory: an access inside a block is the
+//! store's, the exe's `.rdata` is read from the exe's data (`exe_view::read_rdata`), a read outside every block finds
+//! nothing, and a write there or an access across a block's edge panics. The stack's block is the boot's alone: the
+//! boot cuts it before the end (the step's stack is the pages', zero). [`BootStore::freeze`] ends it at
 //! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): any later
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
 //! are not copied into the pages: their ranges are retired from the image, and a step reads the captures alone.
 //!
 //! The stage world's objects are built in its blocks too (the boot's build blocks: the props, the meshes, the wall,
 //! the ground, the fence, the cell grid, its table and link blocks): their only home during the boot. The boot's end
-//! decodes them once from [`BootStore::view`], the store without the pages (`EntitySeed::decode`, the cell table and
+//! decodes them once from [`BootStore::view`], the store read only (`EntitySeed::decode`, the cell table and
 //! links), and their ranges retire with the store's.
 //!
 //! It also holds the stage's blocks, built as values by the stage load ([`BootStore::hold`], `crate::stage::blocks`):
@@ -23,17 +27,17 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
-use crate::mem::{Backend, Mem, Pages};
+use crate::mem::{Backend, Mem};
 use crate::store::defs::Blocks;
 use crate::store::records::Records;
 
-/// The boot's definition store over `pages` (the rest of the routed range).
+/// The boot's definition store: the routed range's memory.
+#[derive(Default)]
 pub struct BootStore {
     /// The blocks: the walk's records ([`BootStore::absorb`]) and the build blocks, ascending.
     blocks: RwLock<Records>,
     /// The stage's blocks, built as values and read only ([`BootStore::hold`]).
     held: RwLock<Blocks>,
-    pages: Pages,
     frozen: AtomicBool,
 }
 
@@ -44,15 +48,20 @@ impl std::fmt::Debug for BootStore {
 }
 
 impl BootStore {
-    pub fn new(pages: Pages) -> Self {
-        BootStore { blocks: RwLock::default(), held: RwLock::default(), pages, frozen: AtomicBool::new(false) }
-    }
-
     /// Holds `bytes` at `at`, built as values, read only (the stage's blocks, `crate::stage::blocks`): the boot's
     /// memory reads them here, and a write to one panics. They stay readable after [`BootStore::freeze`].
     pub fn hold(&self, at: u32, bytes: &[u8], name: &'static str) {
         assert!(self.blocks.read().unwrap().place(at, bytes.len()).is_none(), "{at:#x}: a store block");
         self.held.write().unwrap().insert(at, bytes, name);
+    }
+
+    /// Holds `bytes` at `at` over a block's range ([`BootStore::cut`] first where a block holds it, as the exe's
+    /// `.data` block holds the collision-grid bank and the statics): the range's one home is the held block.
+    pub fn hold_over(&self, at: u32, bytes: &[u8], name: &'static str) {
+        if self.stores(at, bytes.len() as u32) {
+            self.cut(at, bytes.len() as u32);
+        }
+        self.hold(at, bytes, name);
     }
 
     /// Cuts `at..at + len` out of the block that holds it (the block splits around it): the range's words have
@@ -66,7 +75,7 @@ impl BootStore {
         self.blocks.read().unwrap().place(at, len as usize).is_some()
     }
 
-    /// The store alone, read only: its blocks and its held blocks, without the pages. The boot decodes the objects
+    /// The store alone, read only: its blocks and its held blocks. The boot decodes the objects
     /// it built in the store from here (`EntitySeed::decode`, the cell table and links): a read outside every block
     /// or across a block's edge, and any write, panics.
     pub fn view(self: &Arc<Self>) -> Mem {
@@ -78,12 +87,13 @@ impl BootStore {
         self.held.read().unwrap().clone()
     }
 
-    /// Registers the zeroed block `at..at + len`, above every block so far.
+    /// Registers the zeroed block `at..at + len`, overlapping none: the fixed-address blocks up front (the stack,
+    /// the build's scratch, the exe's `.data`, NGP's image), the heap's as they are allocated.
     pub fn add(&self, at: u32, len: u32) {
         self.blocks.write().unwrap().add(at, len);
     }
 
-    /// Takes the walk's records in as blocks (`store::records`), above every block so far: the boot's memory
+    /// Takes the walk's records in as blocks (`store::records`), overlapping none: the boot's memory
     /// reaches them here from now on (setup adoption, the constructors, NGP's init).
     pub fn absorb(&self, records: Records) {
         self.blocks.write().unwrap().append(records);
@@ -165,8 +175,25 @@ fn held_slice(held: &Blocks, at: u32, len: usize) -> Option<&[u8]> {
     bytes
 }
 
+/// The exe-reads tracker's hooks (`mem::exe_reads`, with the `exe-reads` feature): each word of `at..at + len`.
+#[inline(always)]
+fn seen(_at: u32, _len: usize, _write: bool) {
+    #[cfg(feature = "exe-reads")]
+    for word in (_at & !3.._at.saturating_add(_len as u32)).step_by(4) {
+        if _write {
+            crate::mem::exe_reads::write(word)
+        } else {
+            crate::mem::exe_reads::read(word)
+        }
+    }
+}
+
 impl Backend for BootStore {
     fn read(&self, at: u32, out: &mut [u8]) -> bool {
+        if out.is_empty() {
+            return true;
+        }
+        seen(at, out.len(), false);
         let held = self.held.read().unwrap();
         if let Some(bytes) = held_slice(&held, at, out.len()) {
             out.copy_from_slice(bytes);
@@ -179,11 +206,20 @@ impl Backend for BootStore {
                 out.copy_from_slice(bytes);
                 true
             }
-            None => self.pages.read(at, out),
+            None if crate::exe_view::touches_rdata(at, out.len()) => {
+                assert!(crate::exe_view::read_rdata(at, out), "{at:#x}+{:#x} runs past the exe's .rdata", out.len());
+                true
+            }
+            None => false,
         }
     }
 
     fn write(&self, at: u32, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        seen(at, bytes.len(), true);
+        assert!(!crate::exe_view::touches_rdata(at, bytes.len()), "a write into the exe's .rdata at {at:#x}");
         let held = self.held.read().unwrap();
         assert!(held_slice(&held, at, bytes.len()).is_none(), "a write into a held stage block at {at:#x}");
         let mut blocks = self.blocks.write().unwrap();
@@ -192,11 +228,12 @@ impl Backend for BootStore {
                 self.check_open(at);
                 block.copy_from_slice(bytes);
             }
-            None => self.pages.write(at, bytes),
+            None => panic!("{at:#x}+{:#x} is in no block of the boot store", bytes.len()),
         }
     }
 
     fn read_u32(&self, at: u32) -> Option<u32> {
+        seen(at, 4, false);
         if let Some(bytes) = held_slice(&self.held.read().unwrap(), at, 4) {
             return Some(u32::from_le_bytes(bytes.try_into().expect("a word")));
         }
@@ -206,7 +243,12 @@ impl Backend for BootStore {
                 self.check_open(at);
                 Some(u32::from_le_bytes(bytes.try_into().expect("a word")))
             }
-            None => self.pages.word(at),
+            None if crate::exe_view::touches_rdata(at, 4) => {
+                let mut out = [0; 4];
+                assert!(crate::exe_view::read_rdata(at, &mut out), "{at:#x}+4 runs past the exe's .rdata");
+                Some(u32::from_le_bytes(out))
+            }
+            None => None,
         }
     }
 
@@ -248,22 +290,27 @@ mod tests {
     use std::sync::Arc;
 
     fn mem() -> (Mem, Arc<BootStore>) {
-        let pages = Pages::default();
-        let store = Arc::new(BootStore::new(pages.clone()));
-        (Mem::with_pages_around(pages, 0x1000_0000..0x2000_0000, store.clone()), store)
+        let store = Arc::new(BootStore::default());
+        (Mem::with_pages_around(crate::mem::Pages::default(), 0x1000_0000..0x2000_0000, store.clone()), store)
     }
 
     #[test]
-    fn blocks_are_the_stores_and_the_rest_the_pages() {
+    fn the_blocks_are_the_routes_only_memory() {
         let (mut mem, store) = mem();
-        mem.map(0x1000_0000, &[0; 0x10]);
         store.add(0x1000_0010, 0x10);
         mem.set_u32(0x1000_0014, 7);
-        mem.set_u32(0x1000_0004, 9);
         assert_eq!(mem.u32(0x1000_0014), 7);
-        assert_eq!(mem.u32(0x1000_0004), 9);
-        assert_eq!(mem.pages().unwrap().word(0x1000_0014), Some(0), "a block's word is not in the pages");
+        assert_eq!(mem.pages().unwrap().word(0x1000_0014), None, "a block's word is not in the pages");
         assert_eq!(&store.block(0x1000_0010)[4..8], &7u32.to_le_bytes());
+        assert_eq!(mem.try_read(0x1000_0004, 4), None, "outside every block, nothing");
+    }
+
+    #[test]
+    #[should_panic(expected = "in no block of the boot store")]
+    fn a_write_outside_every_block_panics() {
+        let (mut mem, store) = mem();
+        store.add(0x1000_0010, 0x10);
+        mem.set_u32(0x1000_0004, 9);
     }
 
     #[test]
@@ -290,8 +337,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "crosses the record")]
     fn an_access_across_a_blocks_edge_panics() {
-        let (mut mem, store) = mem();
-        mem.map(0x1000_0000, &[0; 0x10]);
+        let (mem, store) = mem();
+        store.add(0x1000_0000, 0x10);
         store.add(0x1000_0010, 0x10);
         mem.u32(0x1000_000e);
     }
@@ -299,13 +346,11 @@ mod tests {
     #[test]
     fn the_view_reads_the_blocks_alone() {
         let (mut mem, store) = mem();
-        mem.map(0x1000_0000, &[1; 0x10]);
         store.add(0x1000_0010, 0x10);
         store.hold(0x1000_0020, &[2; 0x10], "held");
         mem.set_u32(0x1000_0014, 7);
         let view = store.view();
         assert_eq!((view.u32(0x1000_0014), view.u32(0x1000_0024)), (7, 0x0202_0202));
-        assert_eq!(view.try_read(0x1000_0004, 4), None, "the pages are not the view's");
     }
 
     #[test]
