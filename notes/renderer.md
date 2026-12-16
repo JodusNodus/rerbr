@@ -2780,9 +2780,15 @@ each on a busy machine; a second run of five scenes came within 0.1 ms. CPU time
 - By switching off: grass 1.0 to 1.4 ms, relief 0.6 to 0.7, screen reflections 0.3 to 0.6 net, mirrors 0.4 (450
   cockpit), the resolve and what hangs on it 1.3; `RBR_OCCLUSION=off` 580 chase +0.14, Ouninpohja -0.05 (nothing
   either way in these two views).
-- Open: the lit draws' 1.2 to 2.1 ms for the share of the frame the car covers (its shader, or the draws the prepass
-  leaves out painted over); Ultra's cascades on the DiRT stages; AC Joux Verte chase 19.4 ms with 5.6 outside every
-  span (the CPU held 17 ms a frame that run; not checked).
+- The lit draws at half the render scale: in the cockpit fill alone (1.62 to 0.46 ms), outside the car about half stays
+  (580 chase 1.71 to 0.98, 532 fly-by 2.14 to 1.25; the prepass there 1.65 to 1.07, the opaque draws 2.38 to 1.00).
+  Not the roadside's people nor the co-driver (`--no-roadside`, `--no-codriver`: lit unchanged to 0.01 ms), so the car
+  itself; its triangles are few (a whole 450 fly-by frame holds 149k). Not explained: a dense mesh under a costly
+  fragment shader (triangles of a few pixels shade whole 2x2 quads) would behave so.
+- Ouninpohja's cascades by layer (`--profile`, so the clocked-down times; Ultra / High): the first 7.94 / 3.27 ms, the
+  second 6.38 / 1.74 on its turns. Two to four times for four times the texels: fill.
+- Open: what in the car's draws costs outside the car; Ultra's cascades on the DiRT stages; AC Joux Verte chase 19.4 ms
+  with 5.6 outside every span (the CPU held 17 ms a frame that run; not checked).
 
 ### Benchmark (2026-11-02)
 
