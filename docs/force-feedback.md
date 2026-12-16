@@ -41,8 +41,11 @@ suspension's travel and the steering angle, and differs from car to car: from 15
 24 mm for the median car. The Rally2, S2000 and kit cars, at about 40 mm, are heavier than the rest (set the
 sensitivity again). Every car goes lighter as you turn the wheel further: at half lock about 0.7-0.9 of a fixed 25 mm
 lever's force, at full lock in a hairpin about half. The front's lightening at the grip limit stays. ReRBR's own
-physical car (the development preview) has no such geometry yet and uses a fixed 25 mm; its force is scaled to be
-about NGP's on the same driving, and the sensitivity, strength, smoothing and road texture work for it as for NGP's.
+physical car (the development preview) takes the force about each front wheel's real steering line: the tyres' sideways
+force at the car's own caster trail, the braking and drive force at its scrub radius, and the weight's centring from
+caster and kingpin inclination, so it pulls under braking on uneven grip and centres at a standstill. A car with little
+caster (the Golf, 1.5°) is lighter than with the old fixed 25 mm; the sensitivity, strength, smoothing and road texture work
+for it as for NGP's.
 
 ## Road texture (a trial)
 
@@ -52,7 +55,8 @@ steering axis, which the force from the tyres leaves out. A finer grain is added
 coarse to carry: it follows measured road roughness, so tarmac and snow hum finely while gravel and grass rattle, and
 its pitch rises with speed. The physics' bumps are added at 5-30 Hz, the finer grain up to 150 Hz, so there is no
 steady pull, and it is capped, so hitting a rock kicks the wheel without slamming it to full force. How much of the
-finest grain you feel depends on the wheel: direct-drive wheels pass it, belt and gear wheels soften it.
+finest grain you feel depends on the wheel: direct-drive wheels pass it, belt and gear wheels soften it. ReRBR's own
+physical car already carries the bumps in its steering force, so it adds only the finer grain.
 
 Gravel and grass are about three times as rough as tarmac and snow, so the texture also tells you when a front wheel
 leaves the tarmac or drops onto the verge, where it has about half the grip. It does nothing unless "From the tyres" is

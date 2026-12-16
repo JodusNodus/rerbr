@@ -51,6 +51,10 @@ struct WheelState {
     on_ground: bool,
     /// Aligning moment about body up, front wheels (the steering read sums them).
     moment_up: f32,
+    /// The ground's force on the tyre (and its aligning moment) about the wheel's steering line, N m, positive
+    /// counter-clockwise from above: front wheels, the steering read's source (the tyre's parts faded below walking
+    /// pace, the weight's lever whole).
+    steer_moment: f32,
     /// The tyre's lateral force (positive leftward) and the contact's forward speed, for the reads.
     left: f32,
     /// The tyre's longitudinal force (positive forward, driving) on the car.
@@ -107,8 +111,6 @@ pub struct Car {
     aero: Aero,
     /// Rack travel at full lock, m (the corners' kinematics turn the wheels by it).
     rack_full: f32,
-    /// The front wheels' mean turn per metre of rack at init, rad/m (the steering's reads).
-    steer_gain: f32,
     rack_per_turn: f32,
     /// Total handbrake torque on the rear axle, N·m.
     handbrake_rear: f32,
@@ -254,7 +256,6 @@ impl Car {
         handbrake_rear: f32,
         engine_model: Box<dyn rbr_engine::Model>,
     ) -> Car {
-        let steer_gain = (corners[0].kin.steer_gain() + corners[1].kin.steer_gain()) / 2.0;
         let mut car = Car {
             spec_name,
             mass,
@@ -267,7 +268,6 @@ impl Car {
             drive_state: DriveState::new(engine_model),
             aero,
             rack_full,
-            steer_gain,
             rack_per_turn,
             handbrake_rear,
             pos_cg: Vec3::ZERO,
@@ -565,6 +565,7 @@ impl CarPhysics for Car {
                 self.wheels[i].long_slip = 0.0;
                 self.wheels[i].lat_slip = 0.0;
                 self.wheels[i].moment_up = 0.0;
+                self.wheels[i].steer_moment = 0.0;
                 self.wheels[i].left = 0.0;
                 self.wheels[i].forward = 0.0;
                 self.wheels[i].v_forward = 0.0;
@@ -616,6 +617,18 @@ impl CarPhysics for Car {
             self.wheels[i].long_slip = contact_force.long_slip;
             self.wheels[i].lat_slip = contact_force.lat_slip;
             self.wheels[i].moment_up = contact_force.moment_up;
+            if i < 2 {
+                // The ground's force at the patch and its aligning moment, about the steering line: the lateral and
+                // longitudinal forces at their trail and scrub levers, the load at the caster/KPI lever.
+                const ROLLING_SPEED: f32 = 1.0;
+                let line = r * probe.pose.steer_axis;
+                let point = self.pos_cg + r * (probe.pose.steer_point - self.cg_iso);
+                let lever = |force: Vec3| line.dot((contact - point).cross(force));
+                let tyre = lever(fwd_w * contact_force.forward + left_w * contact_force.left)
+                    + line.dot(n) * contact_force.moment_up;
+                let fade = (v_fwd / ROLLING_SPEED).abs().min(1.0);
+                self.wheels[i].steer_moment = fade * tyre + lever(n * tyre_load);
+            }
             self.wheels[i].left = contact_force.left;
             self.wheels[i].forward = contact_force.forward;
             self.wheels[i].v_forward = v_fwd;
@@ -801,14 +814,17 @@ impl CarPhysics for Car {
     }
 
     fn steering(&self) -> SteerRead {
-        // Aligning moments at the front wheels, referred to the column through the rack and ratio.
-        let moment: f32 = self.wheels[0].moment_up + self.wheels[1].moment_up;
-        let behind_ratio =
-            if self.rack_full > 0.0 && self.rack_per_turn > 0.0 { self.steer_gain * self.rack_per_turn } else { 0.0 };
-        // Column angle grows with the rack; a positive (rightward) rack needs a positive torque to hold
-        // against a moment that steers left. The moment about body up is positive leftward (counter-
-        // clockwise from above), so the column torque that balances it is negative of it, scaled.
-        SteerRead { rack: self.rack, steering_torque: -moment * behind_ratio }
+        // Each front tyre's force about its own steering line (`step`), referred to the column: through the linkage's
+        // ratio at the current rack (a moment times the wheel's turn per metre of rack is the rack's force) and the rack
+        // per turn.
+        // Each wheel's moment through its own turn per metre of rack (they differ with Ackermann).
+        let rack_force: f32 =
+            (0..2).map(|i| self.wheels[i].steer_moment * self.corners[i].kin.steer_gain_at(self.rack)).sum();
+        let per_turn = if self.rack_full > 0.0 && self.rack_per_turn > 0.0 { self.rack_per_turn } else { 0.0 };
+        // Column angle grows with the rack; a positive (rightward) rack needs a positive torque to hold against a
+        // moment that steers left. The moment is positive counter-clockwise (leftward), so the column torque that
+        // balances it is the negative of it, scaled.
+        SteerRead { rack: self.rack, steering_torque: -rack_force * per_turn }
     }
 
     fn body(&self) -> BodyRead {

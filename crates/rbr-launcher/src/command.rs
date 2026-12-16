@@ -28,8 +28,8 @@ use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain};
 use crate::times::Road;
 use crate::{pages::Choice, Form};
 
-/// The physical car's mechanical trail of the force from the tyres, mm (`rbr-standalone --ffb-tyres`; its
-/// `tyre_ffb::SUGGESTED_TRAIL`, the one that gives AC EVO's torque by front slip angle). NGP's cars take their own.
+/// The `--ffb-tyres` value the launcher passes, mm (the switch for the force from the tyres; the physical car ignores
+/// the number, its force is about its own steering lines, and NGP's cars take their own trail).
 const TYRES_TRAIL_MM: &str = "25";
 
 /// The weight of the ground's texture added to the force from the tyres (`rbr-standalone --ffb-surface`).

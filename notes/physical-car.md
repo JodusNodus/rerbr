@@ -319,11 +319,20 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   The body's hits are PEV1 `CSigCarDamage` events (`Physical::take_impacts`, picture): the step's strongest contact
   impulse over dt (N) times 0.08 (NGP's `impact_scale`), kind 2, above 500. Still empty: damage, particles, fires and
   the splash (no PTC1).
-- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`), adjustable as NGP's with `--ffb-tyres`
-  (2026-12-15). It is the sum over the grounded fronts of `aligning_moment - trail·lateral_force`, faded under 1 m/s
-  of `contact_forward_speed`, times −rack travel per turn / steering arm × `FFB_SCALE`,
+- Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`, `FFB_SCALE` times the car's `SteerRead`).
+  Since 2026-12-16 the car gives the torque about each front wheel's own steering line (`Car::steering`; table's
+  `steer_axis` and `steer_point`, strut: ball joint, plain table: the stated line's foot): the ground's force at the
+  patch (lateral at the trail, longitudinal at the scrub radius, load at the caster/KPI lever) plus the tyre's
+  aligning moment, the tyre's parts faded under 1 m/s of `contact_forward_speed`, the load's whole (weight centres
+  at a standstill), times the table's d(steer angle)/d(rack) at the current rack and rack travel per turn; no fixed
+  trail (`--ffb-tyres` is only the switch). Tests `validation_steer_torque.rs` (K2): weight centring against the
+  virtual work `N dz/drack` at table nodes (Golf 77 deg of wheel: -2.52 against -2.62 N m, 4 %; the table's rack is
+  linear between nodes, so the few-mm lever is 10-20 % off between them), split-grip braking pull = Fx times the
+  table's offset (scrub 100 mm variant, 0.3-5 %), the torque 16 against 50 N m at 2.5 times the peak slip. Level on
+  the Golf (18 m/s ramp): 0.37 of the old fixed 25 mm trail at the peak (the Golf's caster 1.5 deg is a trail of 7 mm),
+  0.12 at 10 deg of slip: cars with little caster are lighter by their own geometry (`FFB_SCALE` below).
   plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
-  launcher's per-car value); the trail is `--ffb-tyres` (default `SUGGESTED_TRAIL`). The wheel-side settings act on
+  launcher's per-car value). The wheel-side settings act on
   the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
   (`rbr_gameplay::ffb::magnitude`), smoothing, the model's linearity (the tyres switch: 100 %), per-surface and
   per-car sensitivity (`rbr_input::ffb::reshape` from the sensitivity the boot started with, on the surface the
@@ -343,15 +352,17 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   spec's tyre vertical stiffness (200 kN/m if absent), forward speed from the pose. The mesh's roughness reaches it
   through the load (no separate ground query). Gravel RSF 101 at weight 1, over 10 m/s: mean |texture| 4.3, p90 9.3,
   max 31.5 (the soft limit) against NGP's 4.7, 10.1, 31.2.
-- `FFB_SCALE` 1.0, matched on tarmac (2026-12-15, headless autopilot, Fiesta Rally2 S 105, over 10 m/s, our
-  `--trace-speed` ffb column against NGP's `--steer-breakdown` `levers`, through the curve): RSF 107 (first 2.9 km)
-  torque per g 333 ours against NGP's 316, past 0.95 of full force 13.7 % of the time against 11.0 %, past 0.99 2.9 %
-  against 1.8 %, mean |force| 0.639 against 0.637; RSF 117 mean 0.521 against 0.518, past 0.95 1.2 % against 1.6 %
-  (NGP's drive there has no usable lateral acceleration); earlier on 504 359 against 333. Known difference, gravel
-  (RSF 101, first 3 km): ours 247 per g against NGP's 369, past 0.95 0.2 % against 8.8 %, mean 0.446 against 0.591
-  (with the texture 10.8 % against 9.2 % at a scale of 1.5): our loose tyre slides more and its aligning moment and
-  trail shrink, which is real gravel feel, not scaled away; the per-surface sensitivity (`--ffb-sensitivity`, the
-  launcher's per-car values) is the knob for a heavier gravel wheel (about 1.5 times the force).
+- `FFB_SCALE` 1.0, re-checked 2026-12-16 with the steering-line torque (headless autopilot, Fiesta Rally2 S 105, `--trace-speed`
+  ffb column against NGP's `--steer-breakdown` `levers`, speed over 10 m/s, torque per g of lateral acceleration):
+  at 0.2-0.5 g RSF 107 322 ours against 324 NGP's (0.99; all over 0.05 g 321 against 314), RSF 117 299 against 354
+  (0.84; 319 against 331), gravel RSF 101 227 against 306 (0.74; 217 against 334: our loose tyre's own aligning
+  moment and trail shrink, left as it is; the per-surface sensitivity is the knob). So the unit scale is unchanged:
+  the torque now carries the car's own geometry, and the Fiesta's matches NGP's levers without a scale. The Golf
+  (caster 1.5 deg guess, 7 mm) is about 0.4 of the old fixed 25 mm trail's force, by its own geometry; no NGP pack of
+  it exists to compare per g. Road texture: for our car only the synthetic sub-mesh profile through the vertical
+  lever is added; the mesh term (Fx and load through the levers, NGP's texture adds it because its torque filter
+  drops them) is left out as the steering read carries it unfiltered. Its gain stays `rack per turn / steering arm`
+  (NGP's units), not `FFB_SCALE`.
 - `WheelRead` gained `lateral_force` (N, leftward), `aligning_moment` (N·m, counter-clockwise about
   the ground normal) and `contact_forward_speed` (m/s), all 0 when airborne. `NgpCar` gives zeros
   because the signs of NGP's scratch values are not proved.

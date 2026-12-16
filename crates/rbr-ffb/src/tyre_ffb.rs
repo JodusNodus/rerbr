@@ -75,23 +75,13 @@ impl Levers {
 }
 
 /// Our physical car's steering torque from its front tyres (`--physics physical`, the only force feedback that car
-/// has; `notes/physical-car.md` decision 9), [`torque`]'s formula over the contract's reads instead of NGP's tyre
-/// scratch: each front wheel on the ground gives its aligning moment (the brush's, its pneumatic trail included) and
-/// its lateral force about the mechanical `trail` (m) behind the steering axis, both centring, faded below 1 m/s of
-/// contact forward speed; the sum about body up (positive counter-clockwise) through the steering `gain` (rack
-/// per column radian over the steering arm, the car's `SteerRead` factor, times the scale that puts it in the curve's
-/// units) to the column, negated: positive turns the wheel right, so a left turn's torque is positive (centring).
-pub fn physical_torque(wheels: &[rerbr_car_contract::WheelRead; 4], trail: f32, gain: f32) -> f32 {
-    const ROLLING_SPEED: f32 = 1.0;
-    let moment: f32 = wheels[..2]
-        .iter()
-        .filter(|w| w.on_ground)
-        .map(|w| {
-            let fade = (w.contact_forward_speed / ROLLING_SPEED).abs().min(1.0);
-            fade * (w.aligning_moment - trail * w.lateral_force)
-        })
-        .sum();
-    -gain * moment
+/// has; `notes/physical-car.md` decision 9): the car's own read, `SteerRead`'s column torque,
+/// each front tyre's force and aligning moment about that wheel's steering line (its trail, scrub radius and the
+/// caster/KPI lever of its load come from the car's geometry; the tyre's parts fade below 1 m/s of contact speed),
+/// times the `scale` that puts it in the curve's units. Positive turns the wheel right, so a left turn's torque is
+/// positive (centring).
+pub fn physical_torque(steering_torque: f32, scale: f32) -> f32 {
+    steering_torque * scale
 }
 
 /// The force the wheel gets, in [-1, 1] before the player's settings:
@@ -104,49 +94,10 @@ pub fn force(runner: &rbr_physics::step::runner::Runner, torque: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rerbr_car_contract::{WheelPose, WheelRead};
-
-    fn wheel(left: f32, moment: f32, forward: f32, on_ground: bool) -> WheelRead {
-        WheelRead {
-            pose: WheelPose {
-                anchor: [0.0; 3],
-                orientation: [0.0, 0.0, 0.0, 1.0],
-                axle: [1.0, 0.0, 0.0],
-                hub_offset: 0.0,
-                roll: 0.0,
-                strut_travel: 0.0,
-            },
-            spin: 0.0,
-            rim_speed: 0.0,
-            load: 3000.0,
-            longitudinal_slip: 0.0,
-            lateral_slip: 0.0,
-            surface: Some(1),
-            on_ground,
-            lateral_force: left,
-            longitudinal_force: 0.0,
-            aligning_moment: moment,
-            contact_forward_speed: forward,
-        }
-    }
 
     #[test]
-    fn a_left_turn_s_physical_torque_centres_the_wheel() {
-        // A left turn: the front tyres push left, their aligning moments turn them back (clockwise, negative).
-        let front = wheel(3000.0, -30.0, 20.0, true);
-        let rear = wheel(9000.0, -90.0, 20.0, true);
-        let wheels = [front, front, rear, rear];
-        let t = physical_torque(&wheels, SUGGESTED_TRAIL, 1.0);
-        assert_eq!(t, 2.0 * (30.0 + SUGGESTED_TRAIL * 3000.0), "the fronts only, both parts centring (rightward)");
-        // Mirrored, the torque mirrors; airborne fronts give none; standstill fades it out.
-        let mirrored = wheel(-3000.0, 30.0, 20.0, true);
-        assert_eq!(physical_torque(&[mirrored, mirrored, rear, rear], SUGGESTED_TRAIL, 1.0), -t);
-        let air = wheel(3000.0, -30.0, 20.0, false);
-        assert_eq!(physical_torque(&[air, air, rear, rear], SUGGESTED_TRAIL, 1.0), 0.0);
-        let slow = wheel(3000.0, -30.0, 0.25, true);
-        assert_eq!(physical_torque(&[slow, slow, rear, rear], SUGGESTED_TRAIL, 1.0), 0.25 * t);
-        // Reversing keeps the trail behind the axis: the same forces centre the same way.
-        let back = wheel(3000.0, -30.0, -20.0, true);
-        assert_eq!(physical_torque(&[back, back, rear, rear], SUGGESTED_TRAIL, 1.0), t);
+    fn the_physical_torque_is_the_cars_column_torque_scaled() {
+        assert_eq!(physical_torque(2.5, 2.0), 5.0);
+        assert_eq!(physical_torque(-2.5, 1.0), -2.5);
     }
 }
