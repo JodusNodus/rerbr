@@ -11,6 +11,8 @@ pub mod mem_store;
 pub mod mounted;
 pub mod mounted_body;
 pub mod mounted_ctor;
+mod mounted_def;
+pub use mounted_def::MountedDef;
 pub mod mounted_pose;
 pub mod setup;
 

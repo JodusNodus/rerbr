@@ -3,6 +3,7 @@
 //! copies from the car's pose, and 16 bytes of the body's own vector copied to +0x2a0. The calls are the caller's
 //! (`PoseHost`).
 
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
 pub use crate::physics_core::pose::pose_update;
@@ -13,7 +14,7 @@ pub trait PoseHost<S = Mem> {
     /// `NTweak::CBase::SetDirty` (0x52f450) on the base at `base`.
     fn set_dirty(&mut self, mem: &mut S, base: u32);
     /// `CCar::BodyCompose(a, b)` (0x4e6a30) on the owner `owner`.
-    fn body_compose(&mut self, mem: &mut S, owner: u32, a: u32, b: u32);
+    fn body_compose(&mut self, mem: &mut S, owner: u32, a: Vec4, b: u32);
     /// `E01Vec4::CopyFrom(src)` (0x43c5b0) on the vector at `to`.
     fn copy_from(&mut self, mem: &mut S, to: u32, src: u32);
 }
@@ -31,7 +32,7 @@ mod tests {
     impl PoseHost<CoreView<'_>> for Silent {
         fn set_dirty(&mut self, _: &mut CoreView, _: u32) {}
 
-        fn body_compose(&mut self, _: &mut CoreView, _: u32, _: u32, _: u32) {}
+        fn body_compose(&mut self, _: &mut CoreView, _: u32, _: Vec4, _: u32) {}
 
         fn copy_from(&mut self, _: &mut CoreView, _: u32, _: u32) {}
     }

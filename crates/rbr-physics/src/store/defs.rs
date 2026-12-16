@@ -195,6 +195,8 @@ pub struct Defs {
     pub car: Option<Held<crate::car_body::layout::CarDef>>,
     /// Each wheel's definition words, once per definition.
     pub wheels: Vec<Held<wheel::WheelDef>>,
+    /// The mounted bodies' definitions, decoded at the boot's end (beside the hinged ones').
+    pub mounted: Vec<Held<crate::physics_core::layout::MountedDef>>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,
     pub vcu: Option<Held<vcu::Def>>,
@@ -351,6 +353,30 @@ impl Defs {
             .find(|held| held.at == at)
             .map(|held| held.def)
             .unwrap_or_else(|| panic!("{at:#x} is no held wheel definition"))
+    }
+
+    /// Decodes the definitions of the mounted bodies `entities` holds (each body's `+0x34` word), beside the hinged ones'.
+    pub fn lift_mounted(&mut self, mem: &Mem, entities: &crate::entities::layout::Entities) {
+        use crate::entities::layout::{Body, Kind};
+        for id in entities.ids() {
+            if entities.kind(id) != Kind::Body(Body::Mounted) {
+                continue;
+            }
+            let def = entities.word(mem, entities.address(id) + 0x34);
+            if def != 0 && self.mounted.iter().all(|held| held.at != def) {
+                self.mounted.push(Held { at: def, def: crate::physics_core::layout::MountedDef::lift(mem, def) });
+            }
+        }
+    }
+
+    /// The mounted definition at `at`; a step reads only the held ones.
+    #[inline]
+    pub fn mounted(&self, at: u32) -> &crate::physics_core::layout::MountedDef {
+        self.mounted
+            .iter()
+            .find(|held| held.at == at)
+            .map(|held| &held.def)
+            .unwrap_or_else(|| panic!("{at:#x} is no held mounted definition"))
     }
 
     /// The solid definition at `at`, if held.

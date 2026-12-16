@@ -27,7 +27,7 @@ pub fn mounted_pull<S: CoreStore>(
     if key == 0 {
         return None;
     }
-    let mount = store.mount_point_at(store.mounted_car(body));
+    let mount = store.mount_point(store.mounted_car(body));
     let composed = host.world_compose(owner, mount, frame.composed());
     let [x, y, z] = point_velocity(&store.body_motion(owner), composed);
     // The definition's gravity (`vecGravity`, the key's value); the term's fourth lane is a frame word the original

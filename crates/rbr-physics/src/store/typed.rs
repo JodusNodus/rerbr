@@ -171,6 +171,7 @@ impl Typed {
         // their capture is here, at the adopted state, not at the build's lift.
         typed.car.collision.lift_car_grids(mem);
         typed.defs = Defs::capture(mem, &typed.car, solid_defs);
+        typed.defs.lift_mounted(mem, &typed.entities);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
         typed.damage_handler = crate::car_body::layout::DamageHandlerOwn::at(mem, base, elsewhere);
@@ -198,29 +199,7 @@ impl Typed {
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
         self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
-        // The hinged and mounted definitions' blocks beside their decoded homes: the generic def-word reads
-        // (the detach's `def+0x2c0` vector and `def+0x4bc` word, the mounted pull's def row) serve from
-        // `DefBlocks` like every other definition's words.
-        for h in &self.defs.hinges {
-            Arc::make_mut(&mut self.defs.blocks).add(mem, h.at, crate::entities::layout::HINGED_DEF_SIZE, "hinge def");
-        }
-        let mut mounted_defs: Vec<u32> = Vec::new();
-        for id in self.entities.ids() {
-            if self.entities.kind(id) != crate::entities::layout::Kind::Body(crate::entities::layout::Body::Mounted) {
-                continue;
-            }
-            // The mounted body's `+0x34` word is its `CDef`.
-            let def = self.entities.word(mem, self.entities.address(id) + 0x34);
-            if def != 0 && !mounted_defs.contains(&def) {
-                mounted_defs.push(def);
-                Arc::make_mut(&mut self.defs.blocks).add(
-                    mem,
-                    def,
-                    crate::physics_core::layout::mounted_ctor::DEF_SIZE,
-                    "mounted def",
-                );
-            }
-        }
+        self.defs.lift_mounted(mem, &self.entities);
         self.setup = setup;
         self.setup_options = setup_options;
         self.air = air;

@@ -42,10 +42,8 @@ const BODY_STATE_SIGNAL: u32 = 0xe438;
 const MOUNTED_POSITION_AT: u32 = 0x140;
 const MOUNTED_BASE_AT: u32 = 0x1d0;
 const MOUNTED_COPY_AT: u32 = 0x330;
-const CAR_BLOCK_AT: u32 = 0x200;
 const CAR_POSE_AT: u32 = 0x220;
 const MOUNT_VELOCITY_AT: u32 = 0x230;
-const MOUNT_POINT_AT: u32 = 0x220;
 const MOUNTED_ENABLE_AT: u32 = 0x580;
 const MOUNTED_DIRTY_AT: u32 = 0x1dc;
 // The body's `+0x34` is its `CSolid::CDef` ("car" in the reconstruction's `E45_M1980`): the mount point `+0x220` and
@@ -291,11 +289,8 @@ impl<S: CoreFields> CoreStore for S {
         self.mounted_address(body) + MOUNTED_COPY_AT
     }
 
-    fn car_block(&self, car: u32) -> u32 {
-        match car.wrapping_add(CAR_BLOCK_AT) {
-            0 => 0,
-            block => block + 0x10,
-        }
+    fn car_block(&self, car: u32) -> Vec4 {
+        self.defs().mounted(car).car_block
     }
 
     fn car_pose(&self, car: u32) -> u32 {
@@ -380,11 +375,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn mount_point(&self, car: u32) -> Vec4 {
-        Vec4::load(self, car + MOUNT_POINT_AT)
-    }
-
-    fn mount_point_at(&self, car: u32) -> u32 {
-        car + MOUNT_POINT_AT
+        self.defs().mounted(car).mount_point
     }
 
     fn copy_key_gravity(&mut self, key: u32, to: u32) {

@@ -11,7 +11,7 @@ pub trait MountedPullHost {
     fn solid_pull(&mut self, body: u32) -> u32;
     /// `CCar::WorldCompose` (0x4e6950) on the owner: the point at `point` into the owner's frame (`out` names the
     /// original's destination).
-    fn world_compose(&mut self, owner: u32, point: u32, out: u32) -> Vec4;
+    fn world_compose(&mut self, owner: u32, point: Vec4, out: u32) -> Vec4;
     /// `E43PairWalk::MB560` on the walker: `row` through the owner (`out` names the original's destination).
     fn walk(&mut self, row: Vec4, owner: u32, out: u32) -> Vec4;
 }
