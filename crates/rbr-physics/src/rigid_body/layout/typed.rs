@@ -533,42 +533,8 @@ impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
 
 impl SolidWords for SolidView<'_> {
     #[inline]
-    fn defs(&self) -> &Defs {
-        self.defs.expect("the view holds the step's definitions")
-    }
-
-    #[inline]
-    fn def_max_time_step(&self) -> f32 {
-        match self.defs.and_then(|d| d.physics_def()) {
-            Some(physics) => physics.max_time_step,
-            None => SolidWords::def_max_time_step(self),
-        }
-    }
-
-    #[inline]
-    fn impulse_clamps(&self) -> (f32, f32) {
-        match self.defs.and_then(|d| d.physics_def()) {
-            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
-            None => SolidWords::impulse_clamps(self),
-        }
-    }
-
-    #[inline]
-    fn def_log_flags(&self) -> u32 {
-        match self.defs.and_then(|d| d.physics_def()) {
-            Some(physics) => physics.log_flags,
-            None => SolidWords::def_log_flags(self),
-        }
-    }
-
-    #[inline]
-    fn image(&mut self) -> Option<&mut Mem> {
-        None
-    }
-
-    #[inline]
-    fn image_ref(&self) -> Option<&Mem> {
-        None
+    fn held_defs(&self) -> Option<&Defs> {
+        self.defs
     }
 
     #[inline]
