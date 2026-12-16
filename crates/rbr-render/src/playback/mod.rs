@@ -811,6 +811,7 @@ impl Playback {
         }
         // The moving parts (wheels, the steering wheel, hung doors: some 40,000 vertices) placed on the CPU each frame,
         // in parallel: one after the other they took 0.8 ms of the frame.
+        let mut span = crate::perf_log::span("parts: place");
         use rayon::prelude::*;
         let placed: Vec<_> = moving
             .par_iter()
@@ -820,9 +821,11 @@ impl Playback {
                 (stage, vertices, bounds)
             })
             .collect();
+        span.next("parts: give");
         for (stage, vertices, bounds) in placed {
             renderer.set_vertices(stage, &vertices, bounds);
         }
+        drop(span);
         let (forward, up) =
             (body.transform_vector3(Vec3::NEG_Z).normalize(), body.transform_vector3(Vec3::Y).normalize());
         let main = self.headlights == lights::Headlights::Main;

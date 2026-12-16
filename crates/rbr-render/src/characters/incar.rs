@@ -525,7 +525,9 @@ impl Crew {
                 }
             }
         }
+        let mut span = crate::perf_log::span("crew: skin");
         self.skin(body, |i, part| part.shown(shown[i]));
+        span.next("crew: give");
         for (i, person) in self.people.iter().enumerate() {
             for part in person.parts.iter().filter(|part| part.shown(shown[i])) {
                 if let Some(slot) = part.slot {

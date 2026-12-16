@@ -78,15 +78,19 @@ pub fn draw_world(
     demo: Option<(&rbr_recording::pose::CarPose, bool)>,
     lead: bool,
 ) {
+    let mut span = rbr_render::perf_log::span("world: characters");
     scene.actors.apply(renderer, views);
     if let Some(chart) = &mut scene.chart {
         chart.place(renderer, views[centre]);
     }
+    span.next("world: particles");
     draw_particles(scene, renderer, views[centre]);
+    span.next("world: car");
     match demo {
         Some((car, ride)) => draw_demo(scene, renderer, ride, car),
         None => draw_car(scene, renderer, shown, lead),
     }
+    span.next("world: ghost and fences");
     if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
         ghost.apply(renderer, playback, ghost::hud_time(scene.live.as_ref()), views[centre]);
     }
@@ -138,14 +142,17 @@ pub fn car_lens(
 /// frame shown, as it draws the car there (its process runs ahead of what is shown, a video's to the drive's end).
 fn draw_car(scene: &mut Scene, renderer: &mut Renderer, shown: Shown, lead: bool) {
     let view = shown.car_view();
+    let mut span = rbr_render::perf_log::span("car: glass");
     if let (Some(playback), Some(glass)) = (&mut scene.playback, &mut scene.glass) {
         glass.draw(renderer, playback, view.interior(), scene.particles.as_ref().map(|p| &p.particles.spray));
     }
+    span.next("car: crew");
     if let (Some(playback), Some(crew)) = (&mut scene.playback, &mut scene.crew) {
         let steer =
             scene.live.as_ref().filter(|_| lead).and_then(|live| live.newest_step()).map(|step| step.steering());
         show_crew(crew, playback, view, steer, renderer);
     }
+    span.next("car: parts");
     let Some(playback) = &mut scene.playback else { return };
     if let Some(needles) = &scene.needles {
         needles.turn(playback, &dial_values(playback, scene.live.as_ref()));

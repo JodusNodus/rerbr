@@ -2701,6 +2701,14 @@ wait and shows 2.2-2.4 ms. Where the live CPU went (user's 4K Loch Ard 127_N wet
   preparation, and the mirrors waited for it).
 - The input and live-state spikes (p99 4.2, p99.9 6.7): the frame thread locked the sound mixer's mutex (the
   H-shifter's grind every frame, each sound step), and the audio callback holds it for a whole block's mix.
+- 2026-12-17, 580 drive replayed (`--video-span 60,80`, 1440p Ultra, dense grass), main thread mean ms: scene update
+  1.6-1.8 (the car 1.2-1.35: crew skinning 0.25-0.44 and its upload 0.1-0.17, moving parts placed 0.27-0.31 and
+  uploaded 0.16, glass 0.15-0.28; particles 0.23-0.25; characters 0.08, p99 1.0); render 3.1-3.4 (finish scene
+  commands 0.65-0.84, mirrors 0.73 in the cockpit, submit scene 0.28-0.41, frame setup 0.74-0.81 of which grass
+  streaming 0.68). Grass streaming scanned dense grass's whole square of reach (79 by 79 tiles) every frame; it now
+  looks at the field's tiles listed within reach and 16 m of where they were listed (`Made::listed`, `tiles_near`, the
+  same tiles in the same order): 0.70 to 0.17 ms (p99 0.68, the listing every 16 m). Spans `world: ...`, `car: ...`,
+  `crew: ...`, `parts: ...`, `frame: setup`, `frame: grass`, `frame: prepare`.
 
 Kept, each exact (4K and 1440p shots byte-identical). Replay-video medians of 3 interleaved runs, render mean / p99:
 - The sun's maps are recorded from the start of `render()` and submitted with the first mirror. Loch Ard cockpit:
