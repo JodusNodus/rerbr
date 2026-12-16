@@ -1832,7 +1832,8 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         return;
     };
     let car = "Ford_Fiesta_Rally2_ngp7";
-    if !root.join("rsfdata/cars").join(car).is_dir() {
+    let cars = root.join("rsfdata/cars");
+    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
         eprintln!("{car} not installed; skipped");
         return;
     }
@@ -1868,6 +1869,12 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         for _ in 0..700 {
             live.answer(&payload(&QuantizedControl::default().car_control(), 0)).unwrap();
         }
+        // The force record keeps NGP's surface: the viewer's sensitivity (its pause menu page) is per surface.
+        let answer = live.answer(&payload(&QuantizedControl::default().car_control(), 0)).unwrap();
+        let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
+        let records = records::read_records(&mut &rest[..]).unwrap();
+        let (_, force) = records.iter().find(|(tag, _)| *tag == rbr_recording::ffb::FFB1).unwrap();
+        assert!(rbr_recording::ffb::Steering::from_payload(force).unwrap().surface.is_some());
         live.answer(&payload(&first_gear.car_control(), 0)).unwrap();
         drive(&mut live, &go, 2200);
         // The menu's FORCE: the texture follows its surface bit, the tyres' force stays either way.
