@@ -3,13 +3,12 @@
 use super::read_car;
 use crate::car_body::atmosphere::atmosphere;
 use crate::car_body::downforce::{downforce, DownforceIn, Path};
-use crate::car_body::layout::slot as car_slot;
+use crate::car_body::layout::{slot as car_slot, CarFields};
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
 use crate::step::rigid_body::{set_solid_word, solid_f32};
 use crate::step::Host;
 use crate::store::Raw;
-use crate::wheel::layout::ARM;
 
 /// `0x1004b5a0`'s work for `car`: the air at its height, stored in the held typed state (`Typed::air`), never
 /// lowered to the image in a step. The height is the car solid's position as `host` holds it
@@ -35,7 +34,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     let (def, wheels, wheel_arms, damage) = super::on_car_in(host, m, |s| {
         let dmg = s.damage_handler(car);
         let pointers = s.wheel_pointers(car);
-        let arms = pointers.map(|wheel| s.f32(wheel + ARM));
+        let arms = pointers.map(|wheel| s.wheel_arm(wheel));
         (s.def_address(car), pointers, arms, (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
     });
     let [front, rear] = {

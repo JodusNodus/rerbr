@@ -272,6 +272,10 @@ pub trait CarFields: CoreFields {
     fn wheel_travel(&self, wheel: u32) -> f32 {
         self.f32(wheel + wheel_slot::strut_length.at)
     }
+    /// The moment arm of the wheel at `wheel` (the wheel's typed state's), read by NGP's downforce.
+    fn wheel_arm(&self, wheel: u32) -> f32 {
+        self.f32(wheel + wheel_slot::arm.at)
+    }
     /// The car's setup (`CCar::CDef`) address: the pointer at `car+0x34` (the held car's definition's address, `CarView`).
     #[inline]
     fn def_pointer(&self, car: u32) -> u32 {
@@ -839,6 +843,13 @@ impl CarFields for CarView<'_> {
         self.wheels
             .and_then(|w| w.read(wheel, wheel_slot::strut_length))
             .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::strut_length.at))
+    }
+
+    #[inline]
+    fn wheel_arm(&self, wheel: u32) -> f32 {
+        self.wheels
+            .and_then(|w| w.read(wheel, wheel_slot::arm))
+            .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::arm.at))
     }
 
     #[inline]
