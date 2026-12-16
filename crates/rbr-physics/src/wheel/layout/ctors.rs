@@ -11,7 +11,7 @@ use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::emit::EmitHost;
 use crate::rigid_body::host::{HostUnavailable, SolidCtorHost};
 use crate::rigid_body::layout::Body;
-use crate::{fpu, ntweak, rigid_body, spring_damper, tyre};
+use crate::{ntweak, rigid_body, spring_damper, tyre};
 
 /// `E51WheelDamage::Zero` (0x53b050, thiscall, no arguments): zeroes the damage record's thirteen words.
 pub fn damage_zero(mem: &mut Mem, this: u32) {
@@ -234,17 +234,15 @@ pub fn construct_options(mem: &mut Mem, this: u32) {
     }
 }
 
-/// `CWheel::CSetup`'s `TopMountSlot` (a real, its value at +0xc; its `vecTopMountPosition` is `SETUP_TOP_MOUNT`), and
 /// `CWheel::CSetupOptions`' `vecTopMount00`: vector tweaks of 0x20 bytes, one after another.
-const SETUP_TOP_MOUNT_SLOT: u32 = 0xC + 0xC;
 const OPTIONS_TOP_MOUNTS: u32 = 0x20;
 const VECTOR_TWEAK: u32 = 0x20;
 
 /// The geometry pages' `vf48` (`CGeometryPageFront` 0x548a50 and `CGeometryPageRear` 0x548c60, the same loop over the
-/// four wheels) for the wheel setup at `setup` and its options at `options`: the setup's `vecTopMountPosition` becomes a
-/// copy of the options' top mount its `TopMountSlot` names (truncated).
-pub fn select_top_mount(mem: &mut Mem, setup: u32, options: u32) {
-    let slot = fpu::trunc_i32(f64::from(mem.f32(setup + SETUP_TOP_MOUNT_SLOT))) as u32;
+/// four wheels) on the image: the wheel setup at `setup`'s `vecTopMountPosition` becomes a whole copy of its
+/// options' top-mount tweak `slot` (the decoded setup's slot, truncated by the caller: `crate::load`'s
+/// `top_mount_index`).
+pub fn store_top_mount(mem: &mut Mem, setup: u32, options: u32, slot: u32) {
     mem.copy(
         setup + SETUP_TOP_MOUNT,
         options + OPTIONS_TOP_MOUNTS + slot.wrapping_mul(VECTOR_TWEAK),

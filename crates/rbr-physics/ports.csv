@@ -33,7 +33,7 @@ addr,module,rust_item
 0x47f770,load/layout/complete_setup.rs,load::layout::complete_setup::construct_complete_setup
 0x483dd0,math/quat.rs,math::quat::mul
 0x48cd90,physics_core/emit.rs,physics_core::emit::emit
-0x48e620,load/layout/complete_setup.rs,load::layout::complete_setup::select_tyre_type
+0x48e620,load/layout/complete_setup.rs,load::layout::complete_setup::store_tyre_type
 0x490f50,game_log/layout.rs,game_log::layout::log
 0x4921a0,math/quat.rs,math::quat::normalize
 0x494cf0,graph/layout.rs,graph::layout::push_1d
@@ -743,11 +743,11 @@ addr,module,rust_item
 0x53f230,wheel/layout/ctors.rs,wheel::layout::ctors::finish
 0x53f3a0,math/trig.rs,math::trig::x87_cos
 0x53f3b0,math/trig.rs,math::trig::x87_sin
-0x546f70,engine_driveline/layout/setup.rs,engine_driveline::layout::setup::normalize_gear_rows
+0x546f70,load/layout/complete_setup.rs,load::layout::complete_setup::normalized_gear_ratios
 0x547080,vcu/layout.rs,vcu::layout::set_driver_aids
-0x547300,engine_driveline/layout/setup.rs,engine_driveline::layout::setup::select_gear_rows
-0x548a50,wheel/layout/ctors.rs,wheel::layout::ctors::select_top_mount
-0x548c60,wheel/layout/ctors.rs,wheel::layout::ctors::select_top_mount
+0x547300,load/layout/complete_setup.rs,load::layout::complete_setup::select_gear_rows
+0x548a50,wheel/layout/ctors.rs,wheel::layout::ctors::store_top_mount
+0x548c60,wheel/layout/ctors.rs,wheel::layout::ctors::store_top_mount
 0x5665f0,car_body/layout/car.rs,car_body::layout::car::flow_holds
 0x566640,car_body/layout/car.rs,car_body::layout::car::flow_holds
 0x5666b0,car_body/layout/car.rs,car_body::layout::car::damage_select

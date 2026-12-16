@@ -11,10 +11,6 @@ const DEF_ENGINE_TYPE: u32 = 0x26f8;
 const DEF_TORQUE_CUT: u32 = 0x283c;
 const DRIVE_ENGINE_INERTIA: u32 = 0x664;
 const DRIVE_GEARBOX_INERTIA_IN: u32 = 0x674;
-/// The `CCompleteCarSetupOptions`' engine words.
-const OPTIONS_IDLE_RPM: u32 = 0x13c0;
-const OPTIONS_MAX_TORQUE: u32 = 0x13d0;
-const OPTIONS_BRAKE_COEFFICIENT: u32 = 0x13e0;
 /// The VCU definition's `RPMLimit`.
 const VCU_RPM_LIMIT: u32 = 0x188;
 
@@ -47,8 +43,7 @@ pub fn engine_figures(typed: &crate::store::typed::Typed, modes: u32) -> EngineF
     let car = &typed.car;
     let (def, drive_def, vcu_def) = (car.engine.image.def, car.drive.image.def, car.vcu.image.def);
     let defs = &typed.defs.blocks;
-    let options = typed.setup_options.watched().next().expect("the setup options are held").0.start;
-    let option = |at: u32| typed.setup_options.word(options + at);
+    let engine_options = &typed.setup_options.engine;
     let mut torque_knots: Vec<(f32, f32)> = Vec::new();
     for k in 0..16 {
         let at = def + DEF_TORQUE_KNOTS + 0x20 * k;
@@ -61,9 +56,9 @@ pub fn engine_figures(typed: &crate::store::typed::Typed, modes: u32) -> EngineF
     EngineFigures {
         torque_knots,
         knots_in_rad_s: modes & 2 != 0,
-        max_torque: option(OPTIONS_MAX_TORQUE),
-        idle_rpm: option(OPTIONS_IDLE_RPM),
-        brake_percent: option(OPTIONS_BRAKE_COEFFICIENT),
+        max_torque: engine_options.max_torque,
+        idle_rpm: engine_options.idle_rpm,
+        brake_percent: engine_options.brake_coefficient,
         rpm_limit: defs.float(vcu_def + VCU_RPM_LIMIT),
         turbo: defs.word(def + DEF_ENGINE_TYPE) & 1 != 0,
         cylinder_volume: defs.float(def + DEF_CYLINDER_VOLUME),

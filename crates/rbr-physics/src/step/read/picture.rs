@@ -256,8 +256,7 @@ pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
         diff_load_cap: word(sound::NGP_DIFF_LOAD_CAP),
         min_rpm: word(sound::NGP_MIN_RPM),
         idle_rpm: runner.with_held(|held| {
-            let options = &held.expect("the setup options are read from the held state").setup_options;
-            options.word(mem.u32(sound::SETUP_OPTIONS) + sound::OPTIONS_IDLE_RPM) as i32 as f32
+            held.expect("the setup options are read from the held state").setup_options.engine.idle_rpm as i32 as f32
         }),
     };
     let mut out = Vec::new();
