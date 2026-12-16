@@ -3,7 +3,7 @@
 
 use crate::mem::Mem;
 
-use super::{CRT_COS, CRT_DELETE, CRT_DELETE_ARRAY, CRT_NEW, CRT_NEW_ARRAY, CRT_SIN, QUERY_PERFORMANCE_COUNTER};
+use super::{CRT_COS, CRT_DELETE, CRT_DELETE_ARRAY, CRT_NEW, CRT_NEW_ARRAY, CRT_SIN};
 
 /// The exe's empty functions (`ret n`) the step and the boot's `CCar::UpdateA720` reach, by address, for an image
 /// without the exe's `.text` (`rbr-standalone --boot`): those a whole-stage run met, the drive's hook under
@@ -35,8 +35,6 @@ pub enum StandIn {
     /// The CRT sine and cosine wrappers, `fld [esp + 4]; fsin` (`fcos`); `ret`: `math::trig`'s model of the x87.
     Sin,
     Cos,
-    /// `QueryPerformanceCounter` (through the import table).
-    Counter,
     /// The executable's CRT `operator new` and its `new[]` jump, and NGP's `operator new`, modeled by the runner-only
     /// allocator.
     Allocate,
@@ -74,7 +72,6 @@ fn by_address(addr: u32) -> Option<StandIn> {
         CRT_DELETE | CRT_DELETE_ARRAY => StandIn::Free,
         CRT_SIN => StandIn::Sin,
         CRT_COS => StandIn::Cos,
-        QUERY_PERFORMANCE_COUNTER => StandIn::Counter,
         _ if Some(addr) == crate::ngp::layout::address::at(crate::ngp::layout::address::OPERATOR_NEW) => {
             StandIn::Allocate
         }
