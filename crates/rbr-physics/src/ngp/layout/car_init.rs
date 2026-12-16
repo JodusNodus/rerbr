@@ -78,8 +78,6 @@ pub struct Car {
 /// `0x101767e8`: the idle table the engine init builds, which the engine wrapper reads: its vtable, the knot count,
 /// then the knots' speeds and values as two `std::vector<double>` (begin, end, capacity).
 const IDLE_TABLE: u32 = 0x1017_67e8;
-/// The idle table's vtable in NGP's `.rdata`; the engine wrapper checks its lookup slot (`+0x14`, `0x1004a700`).
-const IDLE_TABLE_VTABLE: u32 = 0x1014_8930;
 /// The idle table's lookup (`0x1004a700`, the vtable's `+0x14`).
 const IDLE_TABLE_LOOKUP: u32 = 0x1004_a700;
 /// The idle table's bytes: the object (0x24) and its two vectors of at most 16 knots.
@@ -379,22 +377,10 @@ pub fn init(
 const DRAG_FACTOR: u32 = 0x1017_147c;
 
 /// The idle table at `at` with `knots` (speed, value), stored at [`IDLE_TABLE`], and into `ngp` with its words'
-/// ranges. Only the vtable's lookup slot is mapped.
-fn idle_table(mem: &mut Mem, data: Data, at: u32, knots: &[(f64, f64)], ngp: &mut NgpEngine) {
+/// ranges; the image is not written (the table and its vtable are `ngp`'s).
+fn idle_table(data: Data, at: u32, knots: &[(f64, f64)], ngp: &mut NgpEngine) {
     let n = knots.len() as u32;
     let (xs, ys) = (at + 0x24, at + 0x24 + 8 * n);
-    mem.map(at, &vec![0; IDLE_TABLE_SIZE as usize]);
-    let vtable = data.at(IDLE_TABLE_VTABLE);
-    mem.map(vtable, &[0; 0x18]);
-    mem.set_u32(vtable + 0x14, data.at(IDLE_TABLE_LOOKUP));
-    for (k, word) in [vtable, n, xs, xs + 8 * n, xs + 8 * n, ys, ys + 8 * n, ys + 8 * n].into_iter().enumerate() {
-        mem.set_u32(at + 4 * k as u32, word);
-    }
-    for (k, &(x, y)) in knots.iter().enumerate() {
-        mem.map(xs + 8 * k as u32, &x.to_le_bytes());
-        mem.map(ys + 8 * k as u32, &y.to_le_bytes());
-    }
-    mem.set_u32(data.at(IDLE_TABLE), at);
     ngp.idle = IdleTable {
         present: true,
         lookup: data.at(IDLE_TABLE_LOOKUP),
@@ -486,7 +472,7 @@ fn engine(
                 knots.push((x, y));
             }
         }
-        idle_table(mem, data, c.idle_table, &knots, ngp);
+        idle_table(data, c.idle_table, &knots, ngp);
         let fac = defs.f32(def + 0x26d8) * defs.f32(def + 0x2650) / 9.100_000_4e-7;
         let fixed = [0x21fc, 0x2200, 0x2204, 0x2214, 0x2218, 0x221c, 0x222c, 0x2230, 0x2234];
         for i in 0..256 {
