@@ -26,22 +26,16 @@ const H_NATURAL: f32 = 10.0;
 const EMISSIVITY: f32 = 0.5;
 const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
 
-/// The pad's friction against disc temperature, as a share of the spec's `pad_friction` (its working value):
-/// `(°C, share)`. Read off the rally compounds' charts (`notes/vehicle-dynamics-evidence.md`, "Brake torque sanity"):
-/// Ferodo DS3000 0.39 at 150 °C, 0.51 at 500-600, 0.495 at 700; DS2500 0.40-0.425 up to 0.36 at 700; Pagid RST5 rises
-/// 11 % from 100 to 650 °C. So 0.76 at 150 °C, flat at 450-600 (Brembo's best disc range 450-550), 0.91 at 700 (the
-/// two Ferodos' mean). Between the points, below 150 °C and past 700 °C (no chart goes there; Ferodo's windows run to
-/// 650-850 °C) the shape is a guess (grade G).
-const PAD_CURVE: [(f32, f32); 8] = [
-    (20.0, 0.65),
-    (150.0, 0.76),
-    (300.0, 0.90),
-    (450.0, 1.0),
-    (600.0, 1.0),
-    (700.0, 0.91),
-    (800.0, 0.78),
-    (1000.0, 0.45),
-];
+/// The pad's friction against disc temperature, as a share of the spec's `pad_friction`, taken as the maker's
+/// figure: Ferodo states one average mu over a compound's working window (DS3000 0.48 over 200-650 °C, DS2500 and
+/// DSUNO over 200-750). `(°C, share)`. Inside the window the curve is flat (the charts' rise inside it, DS3000 0.39 at
+/// 150 °C to 0.51 at 500-600, is the average's spread). Below it the pad is cold: 0.81 at 150 °C (DS3000's 0.39 over
+/// its 0.48 average), 0.65 at 20 °C (a road pad is at half its peak at room temperature,
+/// `mdpi-2023-brake-pad-temperature-friction`; the rally pads' chart does not go there). Past the window the fade:
+/// 0.93 at 700 °C (DS3000 0.495 and DS2500 0.36 of 0.48 and 0.40: 1.03 and 0.90), then a guess (no chart goes
+/// further; Brembo calls discs past 600-700 °C critical). Grades: window C, cold at 150 C, 20 °C and past 700 °C G.
+const PAD_CURVE: [(f32, f32); 7] =
+    [(20.0, 0.65), (150.0, 0.81), (200.0, 1.0), (650.0, 1.0), (700.0, 0.93), (800.0, 0.78), (1000.0, 0.45)];
 
 /// The pad's friction share at a disc temperature (the curve, held flat past its ends).
 pub fn pad_mu_scale(temp_c: f32) -> f32 {
@@ -155,12 +149,12 @@ mod tests {
     #[test]
     fn pad_friction_follows_the_curve() {
         assert_eq!(pad_mu_scale(-40.0), 0.65);
-        assert_eq!(pad_mu_scale(150.0), 0.76);
-        assert!((pad_mu_scale(375.0) - 0.95).abs() < 1e-6);
+        assert_eq!(pad_mu_scale(150.0), 0.81);
+        assert!((pad_mu_scale(175.0) - 0.905).abs() < 1e-6);
         assert_eq!(pad_mu_scale(450.0), 1.0);
-        assert_eq!(pad_mu_scale(600.0), 1.0);
-        assert!((pad_mu_scale(700.0) - 0.91).abs() < 1e-6);
-        assert!((pad_mu_scale(750.0) - 0.845).abs() < 1e-6);
+        assert_eq!(pad_mu_scale(650.0), 1.0);
+        assert!((pad_mu_scale(700.0) - 0.93).abs() < 1e-6);
+        assert!((pad_mu_scale(750.0) - 0.855).abs() < 1e-6);
         assert_eq!(pad_mu_scale(2000.0), 0.45);
     }
 
