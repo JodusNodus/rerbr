@@ -9,14 +9,11 @@
 //! other held word. (A mesh object's own list at `+0x1014`, which the original's queries collect into, is a
 //! value in the port: the walk returns its leaves.)
 //!
-//! A boot captures them where the stage load finishes ([`capture_geometry`]) and NGP's stage init finishes the
-//! material manager ([`capture_materials`]). A boot that builds the stage from
-//! its files without an image can build the same blocks from the `.col` file with its own relocation
-//! instead, replacing the `.col` capture.
+//! A boot captures the geometry where the stage load finishes ([`capture_geometry`]); NGP's stage init builds the
+//! material manager's entries into the blocks as values (`stage::layout::stage_init`).
 
-use crate::collision::layout::{col_grid_at, material_manager};
+use crate::collision::layout::col_grid_at;
 use crate::mem::Mem;
-use crate::physics_core::layout::material;
 use crate::store::defs::Blocks;
 
 /// The first bank id whose inline span the capture takes whole (below it, the car's grids: only their
@@ -31,12 +28,6 @@ const SAMPLE_DATA_SIZE: u32 = 512;
 /// A shape record's size: a sphere's, or a box's (its three axis rows included).
 const SHAPE_SPHERE: u32 = 0x20;
 const SHAPE_BOX: u32 = 0x50;
-
-/// The material manager's entries, which the collision queries read a tag's entry from. NGP's stage init is their
-/// last writer (it sets the surfaces' values), so the boot captures them after it.
-pub fn capture_materials(blocks: &mut Blocks, mem: &Mem) {
-    blocks.add(mem, material_manager(mem), 0xc + material::TAGS * material::SIZE, "material manager");
-}
 
 /// The `.col` image and the bank's grids with their arrays, as the stage load (`.col` and `.trk` writers) leaves them.
 pub fn capture_geometry(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {

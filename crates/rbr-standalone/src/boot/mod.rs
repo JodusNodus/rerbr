@@ -971,13 +971,12 @@ pub fn ngp_init(
     // track-12_O), so the init runs with no manager.
     let replay = mem.u32(physics::TELEMETRY_GLOBAL);
     mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
-    stage_init(mem, physics::def_global(mem), tables);
+    let mut stage_blocks = image.stage_blocks.clone();
+    stage_init(mem, physics::def_global(mem), tables, &mut stage_blocks);
     mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let defs = rbr_physics::store::defs::Defs::capture(mem, &typed.car, image.solid_defs.clone());
-    let mut stage_blocks = image.stage_blocks.clone();
-    rbr_physics::stage::blocks::capture_materials(&mut stage_blocks, mem);
     rbr_physics::store::typed::Initialized {
         defs,
         air,
