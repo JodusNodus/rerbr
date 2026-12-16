@@ -46,7 +46,7 @@ impl WallQueryHost for WallCorners<'_> {
         // The wall's vtable word is its entity frame's first word, held in the entity table.
         let vtable = self.host.typed().entities.read(wall).unwrap_or_else(|| self.mem.u32(wall));
         let target = crate::exe_view::slot(vtable, 0x30);
-        crate::step::call_or_trivial(self.host, self.frame.frame_sp, target, wall, &[])
+        crate::step::call_trivial(self.host, target, wall)
     }
 
     fn fetch_x(&mut self, end: ContactEnd, frame: u32) -> Vec4 {

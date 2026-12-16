@@ -1,8 +1,7 @@
 use crate::collision::layout::{load_col_grid, ColGrid};
 use crate::entities::layout::{Body, Kind};
 use crate::mem::Mem;
-use crate::rigid_body::layout::{Solid, SolidView};
-use crate::rigid_body::store::RigidStore;
+use crate::rigid_body::layout::Solid;
 use crate::step::runner::Runner;
 
 /// One solid of the stage with a collision grid, as the boot placed it: its pose, its inverse mass (0 for a fixed
@@ -33,13 +32,9 @@ pub struct SceneryObject {
 /// posts) and the props, at their boot poses. Read once from the held typed state (the boot's, where the runner is
 /// never stepped) and its held stage blocks' grids; nothing is written.
 pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
-    let mem = runner.unheld_image();
     runner.with_held(|held| {
         let Some(t) = held else { return Vec::new() };
         let e = &t.entities;
-        let mut image = mem.clone();
-        let view =
-            SolidView::new(&mut image, e).with_defs(Some(&t.defs)).with_debug_flags(Some(t.defs.physics().debug_flags));
         e.ids()
             .filter(|&id| e.kind(id) == Kind::Body(Body::Solid))
             .filter_map(|id| {
@@ -56,8 +51,7 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
                     return None;
                 }
                 let p = solid.get(Solid::position);
-                let address = e.address(id);
-                let def = view.definition(address);
+                let def = t.defs.solid(e.definition(id)).expect("the solid's definition is held");
                 let i = def.local_inverse_inertia;
                 Some(SceneryObject {
                     position: [p[0], p[1], p[2]],
@@ -70,7 +64,7 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
                         def.angular_sleep_velocity,
                     ]),
                     // The key the entity table holds at `CSolid+0x30`.
-                    handle: e.read(address + 0x30)?,
+                    handle: e.key(id),
                     grid,
                     vertices: data.vertices[..n].iter().map(|v| [v.x, v.y, v.z]).collect(),
                     flags: data.flags,

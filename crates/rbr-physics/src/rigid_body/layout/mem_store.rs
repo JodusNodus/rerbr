@@ -37,30 +37,45 @@ const STATE_MATRIX: u32 = 0x30;
 /// The solids' words as a rigid store finds them: the image's (`Mem`, per call) or, for a solid held in typed storage,
 /// its typed state's (`SolidView`). Every other word (pointers, flags, settings, rings) is read on the image.
 pub trait SolidWords: Raw {
-    /// The step's held definitions. A store without them (the per-call image path) reads no definition: the
-    /// default panics, as a definition read outside a held run would read stale image words.
+    /// The step's held definitions, where the store holds them (a view in a step); a store without them (the per-call
+    /// image path) reads no definition, and the physics definition's words come from the image chain.
+    #[inline]
+    fn held_defs(&self) -> Option<&Defs> {
+        None
+    }
+    /// The held definitions: a definition read outside a held run would read stale image words, so it panics.
     #[inline]
     fn defs(&self) -> &Defs {
-        panic!("a definition read holds the step's definitions")
+        self.held_defs().expect("a definition read holds the step's definitions")
     }
-    /// The physics definition's `MaxTimeStep` (`keeper+0x1608c`): the held tail's where a store holds it
-    /// (`SolidView`), else the image chain's.
+    /// The physics definition's `MaxTimeStep` (`keeper+0x1608c`): the held tail's where held, else the image chain's.
     #[inline]
     fn def_max_time_step(&self) -> f32 {
-        f32::from_bits(self.word(settings(self.mem()) + MAX_TIME_STEP))
+        match self.held_defs().and_then(|d| d.physics_def()) {
+            Some(physics) => physics.max_time_step,
+            None => f32::from_bits(self.word(settings(self.mem()) + MAX_TIME_STEP)),
+        }
     }
     /// The velocity clamp's limit and scale (`keeper+0x1610c`/`+0x1611c`): the held tail's where held,
     /// else the image chain's.
     #[inline]
     fn impulse_clamps(&self) -> (f32, f32) {
-        let at = settings(self.mem());
-        (f32::from_bits(self.word(at + CLAMP_LIMIT)), f32::from_bits(self.word(at + CLAMP_SCALE)))
+        match self.held_defs().and_then(|d| d.physics_def()) {
+            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
+            None => {
+                let at = settings(self.mem());
+                (f32::from_bits(self.word(at + CLAMP_LIMIT)), f32::from_bits(self.word(at + CLAMP_SCALE)))
+            }
+        }
     }
     /// The physics definition's log and drag-gate flags (`keeper+0x160f4`): the held tail's where held,
     /// else the image chain's.
     #[inline]
     fn def_log_flags(&self) -> u32 {
-        self.word(settings(self.mem()) + 0x160f4)
+        match self.held_defs().and_then(|d| d.physics_def()) {
+            Some(physics) => physics.log_flags,
+            None => self.word(settings(self.mem()) + 0x160f4),
+        }
     }
     /// The solid definition (`CSolid::CDef`) at `def`: the held definitions', decoded.
     #[inline]

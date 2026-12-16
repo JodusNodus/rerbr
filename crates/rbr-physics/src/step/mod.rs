@@ -1,7 +1,6 @@
-//! The game's physics step on `rbr-physics` ports: the original's functions as bindings by address, run by the pure
-//! host ([`runner`]) on the memory image and the typed state it holds. A binding gets the call's registers and stack
-//! words, runs the port, makes the original callees its port leaves to its caller through the [`Host`], and says
-//! what the original's `ret` leaves: eax, the x87 result and the bytes it pops.
+//! The game's physics step on `rbr-physics` ports: the original's functions run by the pure host ([`runner`]) on the
+//! typed state it holds, over the constant blocks the boot left. A port makes the callees it leaves to its caller
+//! through Rust calls and the [`Host`] (the runs' count, the allocator, the typed state, the events).
 
 pub mod car_body;
 pub mod collision;
@@ -17,26 +16,6 @@ pub mod timekeeper;
 pub mod wheel;
 
 use crate::mem::Mem;
-
-/// The registers and the stack arguments at a function's entry (the words after the return address).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Regs {
-    pub ecx: u32,
-    pub edx: u32,
-    /// The return address's slot. The stack below it is free: the original's frame was there, and a binding
-    /// may put what the original passes by address there (`engine_driveline`'s gear-change payload).
-    pub esp: u32,
-    /// The entry values of the other registers (a binding that does not read them ignores them).
-    pub eax: u32,
-    pub ebx: u32,
-    pub esi: u32,
-    pub edi: u32,
-    pub ebp: u32,
-    pub stack: [u32; STACK_ARGS],
-}
-
-/// Stack words passed to a binding. The most an original takes is 17 (`CScratch::ComputeOutputs`).
-pub const STACK_ARGS: usize = 20;
 
 /// What the original's `ret` leaves to the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,33 +44,11 @@ impl Return {
     }
 }
 
-/// Why a binding did not run: the runner stops ([`runner::Stop`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decline {
-    /// No binding at this address.
-    NotBound,
-    /// The inputs take a path the port does not cover (or the binding doesn't map yet).
-    Unsupported(&'static str),
-}
-
-/// What an original function returned: eax and the x87 top of stack (meaningful only for a float function).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Called {
-    pub eax: u32,
-    pub st0: f64,
-}
-
-/// The bindings' host, the runner ([`runner::Runner`]): runs the function at an address (a binding, or a stand-in for
-/// an original with none; thiscall with `ecx`, or stdcall/cdecl with `ecx` ignored) on the stack arguments `args`, and
-/// returns what it left. The tests' hosts implement `call_at` alone and log the calls.
+/// The bindings' host, the runner ([`runner::Runner`]): what the ports ask of the game outside their own values: the
+/// runs' count, the allocator, the typed state, the events, the held keeper. A port's callees are Rust calls; no
+/// function runs by its original address.
 pub trait Host {
-    /// `call` with the callee's entry stack pointer `sp` (its return address slot). `sp == 0` leaves the placement to
-    /// the host, which runs the callee below the binding's frame.
-    fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called;
-    fn call(&self, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        self.call_at(0, addr, ecx, args)
-    }
-    /// The bindings and stand-ins entered so far: a caller that skips a call knows nothing ran in between while the
+    /// The runs entered so far: a caller that skips a call knows nothing ran in between while the
     /// count stays.
     fn entered(&self) -> u64 {
         0
@@ -116,7 +73,7 @@ pub trait Host {
     fn free(&self, _block: u32) {
         unimplemented!("a test host has no allocator")
     }
-    /// The esp a call at `sp` enters its callee at (0: the host places it).
+    /// The esp a call at `sp` enters its callee at (0: the host places it below the running frame).
     fn call_esp(&self, sp: u32) -> u32 {
         sp
     }
@@ -154,14 +111,6 @@ pub trait Host {
 /// no NaN, infinity or denormal.
 pub(crate) const RESIDUE: u32 = 0;
 
-/// [`RESIDUE`] stored in the `words` words from `at`, the words of a payload or block the original never writes and a
-/// listener may read.
-pub(crate) fn fill_residue(mem: &mut Mem, at: u32, words: u32) {
-    for k in 0..words {
-        mem.set_u32(at + 4 * k, RESIDUE);
-    }
-}
-
 /// A binding's code called directly in place of the host call `host.call_at(sp, ..)`: counted as a run
 /// ([`Host::ran_direct`]). Returns the callee's entry esp. The call's words (return address, arguments) are not
 /// written: no later read sees them (notes/physics.md "Stack residue is behaviour").
@@ -173,27 +122,23 @@ pub(crate) fn enter(host: &dyn Host, sp: u32) -> u32 {
 /// `NTweak::CBase::Unk44`, an empty hook (`ret`): the state slot 0x44 the name walk calls (`trivial`).
 const CBASE_UNK44: u32 = 0x52f480;
 
-/// A trivial callee's result, for a caller that then makes no call: `this` from the slot-12 identity getter
+/// The result of the call of `target` on `this`, for the targets the step reaches that do nothing or answer from `this`
+/// ([`call_trivial`]'s callers read a vtable slot, or know the function): `this` from the slot-12 identity getter
 /// (`E43PairWalk::MFc00`, 0x519c00, `mov eax, ecx; ret`), the old frame `this + 0x1c` from the slot-13 getter
 /// (`E43PairWalk::MFc10`, 0x519c10), 0 from the empty hook (`NTweak::CBase::Unk44`, 0x52f480, `ret`) and the `ret n`
-/// stand-ins ([`runner::is_ret`]), whose eax no caller reads. The words the call would write are left as they are: no
-/// later reader reads them (residue audit, notes/physics.md "Store seam"). `None` for another callee, which the caller
-/// calls.
-pub(crate) fn trivial(host: &dyn Host, target: u32, this: u32) -> Option<u32> {
+/// stand-ins ([`runner::is_ret`]), whose eax no caller reads. The call's words are not written: no later reader reads
+/// them (residue audit, notes/physics.md "Store seam"). Counted as a run ([`Host::ran_direct`]). Any other target is
+/// not one a recorded drive reaches by these calls (`data/entity-dispatch.md` 2d), and stops.
+pub(crate) fn call_trivial(host: &dyn Host, target: u32, this: u32) -> u32 {
     let eax = match target {
         entities::NODE_OF => this,
         entities::OLD_FRAME_OF => crate::entities::layout::old_frame_of(this),
         CBASE_UNK44 => 0,
         _ if runner::is_ret(target) => 0,
-        _ => return None,
+        _ => panic!("{target:#x} is no trivial callee (a getter, an empty hook or a `ret n`)"),
     };
     host.ran_direct();
-    Some(eax)
-}
-
-/// `host.call_at(sp, target, this, args)`'s eax, or [`trivial`]'s or a direct subsystem dispatch without the host call.
-pub(crate) fn call_or_trivial(host: &dyn Host, sp: u32, target: u32, this: u32, args: &[u32]) -> u32 {
-    trivial(host, target, this).unwrap_or_else(|| wheel::call_wheel(host, this, sp, target, this, args).eax)
+    eax
 }
 
 /// The frame base of a binding's original after `push ebp; mov ebp, esp; and esp, -16`, from its entry `esp` (the

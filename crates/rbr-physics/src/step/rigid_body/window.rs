@@ -194,14 +194,13 @@ struct EntityVf54<'a> {
     host: &'a dyn Host,
     mem: Mem,
     this: u32,
-    sp: u32,
 }
 
 impl EntityScratchTailHost for EntityVf54<'_> {
     fn entity_scratch_tail(&mut self) -> Result<(), HostUnavailable> {
         let object = self.this + 0x5c;
         let slot1 = layout::vtable_target(&self.mem, object, 4);
-        crate::step::call_or_trivial(self.host, self.sp, slot1, object, &[]);
+        crate::step::call_trivial(self.host, slot1, object);
         Ok(())
     }
 }
@@ -213,7 +212,7 @@ pub(crate) fn scratch_reset_after_entity_at(host: &dyn Host, mem: &mut Mem, sp: 
     let esp = host.call_esp(sp);
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
-    let mut entity = EntityVf54 { host, mem: mem.clone(), this, sp: esp - 8 };
+    let mut entity = EntityVf54 { host, mem: mem.clone(), this };
     with_solids(host, mem, |s| layout::scratch_reset_after_entity(s, this, &mut entity))
         .expect("an original callee is unavailable");
     this + 0x280 + 0x120

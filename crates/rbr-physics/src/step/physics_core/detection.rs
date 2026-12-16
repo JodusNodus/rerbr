@@ -426,8 +426,8 @@ impl CollideHost for Passes<'_> {
         run_collision_detectors_at(&mut ctx, sp, physics, word);
     }
 
-    fn telemetry_events(&mut self, receiver: u32, events: u32) {
-        crate::step::call_or_trivial(self.host, self.collide_stack().worker_sp(), 0x499e70, receiver, &[events]);
+    fn telemetry_events(&mut self, receiver: u32, _events: u32) {
+        crate::step::call_trivial(self.host, 0x499e70, receiver);
     }
 
     fn telemetry_after_solve(&mut self, _receiver: u32) {

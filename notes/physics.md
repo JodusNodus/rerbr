@@ -7,10 +7,9 @@ What a porter needs to keep `crates/rbr-physics` bit-exact against the original 
 
 The original's physics is `NPhysics::` in the exe: each component (`CCar`, `CWheel`, `CTyre`, `CEngine`, `CDrive`,
 `CSpringDamper`, ...) splits into `CDef`, `CSetup`/`CSetupOptions`, `CState` and `CScratch`, with values set through
-the `NTweak` key tables from the per-car files in `physics.rbz`. `rbr-step` binds the original's functions by address
-on the ports; a binding gets the call's registers and stack words, runs the port, calls the callees its port leaves
-to its caller through the `Host` (the `Runner`) and says what `ret` leaves (eax, x87 result, popped bytes). A call to
-an address with no binding stops the run (`Stop`).
+the `NTweak` key tables from the per-car files in `physics.rbz`. `rbr-physics`'s step runs the ports (`crates/rbr-physics/src/step`) as plain Rust calls on the typed state; no function
+runs by its original address (a host call by address, `Host::call_at`, `Regs` and the runner's stand-ins are gone,
+2026-12-16). The `Host` (the `Runner`) gives them the run count, the allocator, the typed state and the events.
 
 ## Step
 
@@ -196,11 +195,12 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 | `EngineTables` (every `Raw`; the engine's records load/store through `Raw`) | `engine_driveline/store.rs` | every `Raw` (the blanket impl there): `Mem`, `EngineView` (`layout/engine_typed.rs`) |
 | `RigidStore` | `rigid_body/store.rs` | every `SolidWords` (`rigid_body/layout/mem_store.rs`): `Mem`, `SolidView` |
 | `CoreStore` | `physics_core/store.rs` | every `CoreFields` (`physics_core/layout/mem_store.rs`, `layout/typed.rs`): `Mem`, `CoreView` |
-| `HingeStore`, `EntityStore: HingeStore` | `entities/store.rs` | `entities/layout/hinge_state.rs` (every `SolidWords`), `layout/store_mem.rs` (`Mem`) |
+| `HingeStore` (by `EntityId`, no `Raw`), `EntityStore: Raw` | `entities/store.rs` | `SolidView` alone for `HingeStore` (`entities/layout/hinge_state.rs`: the body's `Solid` and `Hinged` fields, the entity's definition, key and grid by id; only the link flag stays by address, the car's state words, the car's `CarOwn`), `layout/store_mem.rs` (`Mem`) for `EntityStore` |
 | `StageStore` (the drive line, the material table and its sheets) | `stage/store.rs` | `Mem` (`stage/layout/queries.rs`), `StageView` |
 | `Words` (the NTweak walk, the definitions' and setups' constructors, `Heap<W>`, `ApplyHost<W>`) | `store/records.rs` | `Mem`, `Records` (the walk's records) |
 | `CollisionStore` (by address; every method defaults to its body over `Raw`) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`, the image-only ones), `CollisionView` (`layout/typed.rs`, the held words and the stage blocks) |
 
+- Simplification pass, solids (`simplify/solids`): `HingeStore` is the first solids port off the address (the word-offset routing of `SolidView`). What still needs `SolidView`'s `Raw`/`SolidWords`: the row, out and `this`-relative pointers of the original's ABI (`RigidStore::row(at)`, the frame scratch the runner owns), the car's and the damage handler's address-keyed homes (`CarView`, `CoreView` implement `SolidWords` too), the boot's `Mem` constructors (the poison build), and the link flags keyed by address. Readers between steps (`awake_bodies_held`, `step::read::scenery`) take a body by its `EntityId` (`Body::of_entity`).
 - Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels, the collision's boot state, its event records (the 128 pool events, heap events, the free list and the solver's list, held typed by address; an event as a frame node is read through `SolidWords::record_word`), the stage's collision blocks, and the entity world's held words): a subsystem whose
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it; nothing
   lowers at boot either: `UpdateMrr` runs on the held state). The boot's handover (`Runner::set_typed`, S7c-4)
@@ -415,9 +415,24 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 - Callers on held state skip the call's words and sometimes the call itself where no later reader reads them (the
   residue rule above; evidence: the recordings stay equal with the words filled with a NaN, and the gate): `crate::enter`
   (call's words written, run counted), `crate::enter_leaf` (not written), `Host::call_in_place` (the binding in a frame of
-  its own, none of the call's words), `Host::with_image` (a Rust port with values on the image), `crate::trivial` (the
-  slot-12 getter 0x519c00 (eax `this`), the slot-13 getter 0x519c10 (`this + 0x1c`), the empty hook 0x52f480, the `ret n`
-  stand-ins whose eax no caller reads).
+  its own, none of the call's words), `Host::with_image` (a Rust port with values on the image), `crate::step::call_trivial`
+  (the slot-12 getter 0x519c00 (eax `this`), the slot-13 getter 0x519c10 (`this + 0x1c`), the empty hook 0x52f480, the
+  `ret n` stand-ins whose eax no caller reads; it takes no sp and no arguments, and any other target panics).
+- Host calls by address are gone (2026-12-16). The slots the step still reads and calls, each with every value the
+  exe's `.rdata` holds there for the classes that reach it (all twelve entity vtables, `kind_of`'s ten plus `CEntity`'s
+  and the `CEntityFrame` ones; dumped from `RichardBurnsRally_SSE.exe`):
+  - vtable slots 0x30 and 0x34 of every entity class: 0x519c00 and 0x519c10 (the identity and old-frame getters);
+  - slot 0x44 of the state at an entity's `+0x38`: every constructor leaves the `CBase` state there (0x73cc6c, slot
+    0x44 0x52f480, the empty hook); a class's own state is elsewhere (car `+0xa00`, wheel `+0x3d0`, solid `+0xe0`,
+    car body `+0xd0`, hinged `+0x3d4`, mounted `+0x3d4`), whose slot 0x44 is 0x4eb6a0, 0x529a50 and 0x52f480;
+  - slot 1 of the scratch at an entity's `+0x5c`: `CEntity`'s scratch (0x73cbb4, slot 1 0x519b80, a `ret`);
+  - the four telemetry calls, fixed `ret n` stand-ins; the damage functors, the 27 of the original's table
+    (`FUNCTORS`), all of them ports (`functor_at`); the contact hook's slots 1 and 2 are the damage handler's
+    (`E36DamageOps`, the one hook class the game's loaders set at `+0x3cc`: not proven from the exe, the placement
+    word is the loader's).
+  `call_trivial` answers the getters, the empty hook and the `ret`s and panics on any other target, as do the damage
+  functor and the contact hook of another class. The caller's stack addresses still matter in one place:
+  `collision/bodies.rs`'s VfCC corner cache keys on the entry sp and the run count (`Host::entered`).
 - Where the callees are direct: the VCU's calls of the drive, engine and car (`vcu::VcuCallees`), its light setters and
   slip query; the car's `Get4540` and `SetDirty`; the wheel's calls of the tyre's setters, relaxation and tail getters,
   the strut (NGP's spring step, `GetName`) and the tyre step (NGP's wrapper, `ngp::tyre_step`; its term through

@@ -42,7 +42,6 @@ use rbr_physics::physics_core::layout::construct::Heap as _;
 use rbr_physics::physics_core::layout::physics_object::def_new_physics;
 use rbr_physics::stage::layout as stage;
 use rbr_physics::step::runner::Runner;
-use rbr_physics::step::Regs;
 use rbr_physics::{
     ngp::layout::{car_init, runtime},
     stage::layout::{collision_copies, stage_init},
@@ -422,8 +421,8 @@ pub struct Image {
     pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
     /// The pages of the boot's memory (base, size): its store's blocks and the build blocks ([`regions`]).
     pub regions: Vec<(u32, u32)>,
-    /// `StepForward`'s entry registers (the physics object in ecx) and its return slot.
-    pub regs: Regs,
+    /// The physics object `StepForward` steps and its return slot.
+    pub physics: u32,
     pub slot: u32,
     /// The car and the block `UpdateA720` takes.
     pub car: u32,
@@ -1026,7 +1025,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         regions,
         mem,
         store,
-        regs: Regs { ecx: physics_at, esp: STEP_SLOT, ..Regs::default() },
+        physics: physics_at,
         slot: STEP_SLOT,
         car,
         seed,
@@ -1359,7 +1358,7 @@ mod tests {
                     }
                     let state = rbr_gameplay::stage::Stage::quick_race(54, car).load_ready().state();
                     let image = build(&data, &weather.stage(), state.value(), &race).unwrap();
-                    let mut runner = Runner::new(image.mem.clone(), false);
+                    let mut runner = Runner::new(image.mem.clone());
                     runner.ngp_base = image.ngp.base;
                     adopt_setups(&runner, &image);
                     let boot = CarBoot::new(&read_boot_inputs(runner.image(), &image));

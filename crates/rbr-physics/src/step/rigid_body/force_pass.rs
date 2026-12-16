@@ -94,12 +94,6 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     with_solids(host, mem, |s| s.store_body(this, &body));
 }
 
-/// A hook virtual call on `this` entered at `sp`.
-pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32, args: &[u32]) -> crate::step::Called {
-    let target = crate::exe_view::slot(mem.u32(this), slot);
-    crate::step::wheel::call_wheel(host, this, sp, target, this, args)
-}
-
 /// Which transform the body's `transform` call is. `BigB`'s go through the walker with the body as the matrix, into a
 /// temporary. The force pass's own (after `BigB`) go through the body with the walker as the matrix, straight into the
 /// linear (`+0x380`, the first) and the angular acceleration (`+0x320`, the second).

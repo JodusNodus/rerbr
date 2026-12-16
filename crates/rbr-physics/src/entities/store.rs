@@ -44,7 +44,7 @@ pub enum SlotLookup {
 }
 
 /// The hinged body.
-pub trait HingeStore: Raw {
+pub trait HingeStore {
     // The hinged body, as an id.
     /// The body's address, for the calls that still take one (frames, walks, vtable/compose calls).
     fn body_address(&self, body: EntityId) -> u32;

@@ -151,7 +151,7 @@ impl layout::DamageHitCalls for DamageHit<'_> {
                 self.host.ran_direct();
                 kind.run(mem, this, args)
             }
-            None => self.host.call_at(0, function, this, &args).eax,
+            None => unreachable!("{function:#x}: the damage handler's functor table holds no such function"),
         }
     }
 

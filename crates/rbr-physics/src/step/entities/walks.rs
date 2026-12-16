@@ -2,19 +2,13 @@
 //! `E43PairWalk::MB560` (`crate::entities::walk`, 0x51afe0-0x51b560) and the walk functor. A walk reads the
 //! node's child list, asks each child's gate and runs its pass through the entity-kind dispatch.
 
-use crate::entities::frame::Hook;
-use crate::entities::layout;
-use crate::entities::store::EntityStore;
 use crate::entities::tree::{
     integrate, name_walk, walk_gated, walk_pre_order, ChildCall, Children, GatedCalls, Integrate, NameWalk, PreOrder,
 };
-use crate::entities::walk::{self, Node, Walk as PairOps, Walker};
+use crate::entities::walk::Walker;
 use crate::mem::Mem;
 use crate::physics_core::layout::detector_hosts::{DetectorValue, L2Held};
 
-use super::frame::{frame_hook_at, old_frame_hook_at, FrameOwner};
-use crate::rigid_body::layout::SolidWords;
-use crate::step::rigid_body::held_entities;
 use crate::step::Host;
 
 /// Where a walk's calls enter, below the binding's entry esp (the return address's slot), as the original's pushes put
@@ -143,7 +137,7 @@ impl NameWalk for Walk<'_> {
         // The state object's vtable word is the entity table's; a node outside it (a frame copy) reads the image.
         let vtable = self.host.typed().entities.read(state).unwrap_or_else(|| self.mem.u32(state));
         let target = crate::exe_view::slot(vtable, 0x44);
-        crate::step::call_or_trivial(self.host, self.at(self.depths.name), target, state, &[]);
+        crate::step::call_trivial(self.host, target, state);
     }
 
     fn walk_children_pre(&mut self, node: u32) {
@@ -212,103 +206,6 @@ fn run_walk(host: &dyn Host, mem: Mem, esp: u32, node: u32, walk: EntityWalk<'_>
     }
 }
 
-/// The pair walk's calls on the original's objects: node reads, the frame hooks (`Vf04..Vf18`) and the walkers
-/// (`E43PairWalk`), through the host. The ops' walks in place (`matrices`) reach `walk` and `copy_vec4`.
-pub(super) struct PairWalk<'a> {
-    pub(super) mem: &'a mut Mem,
-    pub(super) host: &'a dyn Host,
-    pub(super) esp: u32,
-    /// The depth below `esp` at which a child walk enters (the original's pushes for that walker).
-    pub(super) walk_depth: u32,
-}
-
-impl PairOps for PairWalk<'_> {
-    fn node(&self, at: u32) -> Node {
-        self.host.typed().entities.node_at(at).unwrap_or_else(|| self.mem.load_node(at))
-    }
-
-    fn hook(&mut self, at: u32, hook: Hook, a: u32, b: u32) {
-        let index = match hook {
-            Hook::One => 1,
-            Hook::Two => 2,
-            Hook::Three => 3,
-            Hook::Four => 4,
-            Hook::Five => 5,
-            Hook::Six => 6,
-        };
-        let vtable = self.host.typed().entities.read(at).unwrap_or_else(|| self.mem.u32(at));
-        let target = crate::exe_view::slot(vtable, 4 * index);
-        // The runner places the call below this walker's entry, as it places a binding's call (the walker may run
-        // in place, [`PairWalk::walk`]).
-        let sp = (self.esp - 0x1000) & !0xf;
-        // A `CEntityFrame` or `CEntityOldFrame` hook, run here directly.
-        if let Some(hook) = frame_hook_at(target) {
-            if sp != 0 {
-                let frame = self.host.typed().entities.entity_frame(self.mem, at);
-                let mut owner = FrameOwner { mem: &mut *self.mem, host: self.host, esp: sp };
-                crate::entities::frame::entity_hook(&frame, hook, a, b, &mut owner);
-                return;
-            }
-        }
-        if let Some(hook) = old_frame_hook_at(target) {
-            if sp != 0 {
-                let frame = self.host.typed().entities.entity_frame(self.mem, at);
-                let mut owner = FrameOwner { mem: &mut *self.mem, host: self.host, esp: sp };
-                crate::entities::frame::old_hook(&frame, hook, a, b, &mut owner);
-                return;
-            }
-        }
-        super::dispatch_entity(self.host, self.mem, sp, target, at, &[a, b])
-            .unwrap_or_else(|| panic!("unknown pair-walk frame hook {target:#x} at {at:#x}"));
-    }
-
-    fn walk(&mut self, which: Walker, receiver: u32, o2: u32, a: u32, b: u32) -> u32 {
-        let sp = self.esp.wrapping_sub(self.walk_depth);
-        // A dispatcher on a node and itself returns its `a` at once (`walk::run`): the identity walks of every
-        // `FetchX` the probes make.
-        let route = matches!(
-            which,
-            Walker::RoutePairOneTwo | Walker::RoutePairThreeFour | Walker::RoutePairFiveSix | Walker::RoutePairGrids
-        );
-        if route && receiver == o2 {
-            return a;
-        }
-        // The child walk runs here without the call's words: their one reader was the passenger step's walk point,
-        // whose lane 3 is `crate::step::RESIDUE` there.
-        let mut child = PairWalk { mem: &mut *self.mem, host: self.host, esp: sp, walk_depth: walk_depth(which) };
-        walk::run(&mut child, which, receiver, o2, a, b)
-    }
-
-    fn grid_count(&self, grid: u32) -> u32 {
-        self.mem.grid_count(grid)
-    }
-
-    fn copy_vec4(&mut self, to: u32, from: u32) {
-        copy_vec4(self.host, self.mem, to, from);
-    }
-}
-
-/// `layout::copy_vec4` on the entities' store: `from` is a solid's vector at times (`MB560` on the car's position).
-pub(super) fn copy_vec4(host: &dyn Host, mem: &mut Mem, to: u32, from: u32) {
-    let entities = held_entities(host);
-    if !entities.reaches(from, 16) && !entities.reaches(to, 16) {
-        return layout::copy_vec4(mem, to, from);
-    }
-    if entities.read(from).is_some() || entities.read(to).is_some() {
-        host.ran_direct(); // as `not_kept_on_held`
-    }
-    let mut store = crate::rigid_body::layout::SolidView::new(mem, &entities);
-    if to.abs_diff(from) >= 16 {
-        let words = store.words::<4>(from);
-        store.set_words4(to, words);
-        return;
-    }
-    for k in 0..4 {
-        let word = store.word(from + 4 * k);
-        store.set_word(to + 4 * k, word);
-    }
-}
-
 /// Where a walker's child walks enter below its entry esp (the original's pushes for that walker).
 pub(super) fn walk_depth(which: Walker) -> u32 {
     match which {
@@ -317,12 +214,4 @@ pub(super) fn walk_depth(which: Walker) -> u32 {
         Walker::RoutePairFiveSix | Walker::RoutePairGrids => 20,
         _ => 32,
     }
-}
-
-/// `E43PairWalk::WB410` (0x51b410) entered at `sp`: the dispatcher to the grid walkers (`FetchY`'s grid walk).
-pub(super) fn route_pair_grids_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, o2: u32, a: u32, b: u32) -> u32 {
-    host.ran_direct();
-    let esp = host.call_esp(sp);
-    let mut pairs = PairWalk { mem, host, esp, walk_depth: walk_depth(Walker::RoutePairGrids) };
-    walk::run(&mut pairs, Walker::RoutePairGrids, this, o2, a, b)
 }

@@ -106,22 +106,13 @@ mod tests {
         mem.set_u32(at + 4, (value.to_bits() >> 32) as u32);
     }
 
-    /// A host call: the stack pointer, the callee, `ecx` and the arguments.
-    type Logged = (u32, u32, u32, Vec<u32>);
-
-    /// Records the host calls, holding the keeper lifted from the test world as the runner does.
+    /// Holds the keeper lifted from the test world as the runner does.
     #[derive(Default)]
     struct Calls {
-        calls: RefCell<Vec<Logged>>,
         keeper: RefCell<Option<layout::TimeKeeperOwn>>,
     }
 
     impl Host for Calls {
-        fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> crate::step::Called {
-            self.calls.borrow_mut().push((sp, addr, ecx, args.to_vec()));
-            crate::step::Called { eax: 0, st0: 0.0 }
-        }
-
         fn time_keeper(&self) -> std::cell::Ref<'_, layout::TimeKeeperOwn> {
             std::cell::Ref::map(self.keeper.borrow(), |o| o.as_ref().expect("the test lifts the keeper"))
         }
@@ -131,15 +122,13 @@ mod tests {
     fn record_that_check_starts_emits_the_start() {
         // Before the start (origin 43200, clock 43185): the distance is past the start line, so Check's second branch.
         let mut mem = world(43200.0, 43185.0, 0.0);
-        let host = Calls { keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)), ..Default::default() };
+        let host = Calls { keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)) };
         let dt = layout::max_time_step(&mem);
         let cp = record_in(&host, 0x2000, (150.0, 43185.0, dt)).expect("a checkpoint");
         host.keeper.borrow().as_ref().expect("lifted").lower_for_test(&mut mem);
         assert_eq!(mem.u32(0x1040), 1, "started");
         assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
         assert_eq!(mem.f32(0x101c), 150.0, "last");
-        let calls = host.calls.borrow();
-        assert!(calls.is_empty(), "the checkpoint emit is dropped (no host call)");
         assert_eq!(layout::payload(&cp), [0, 1, (-15.0f32).to_bits(), 0, 1]);
     }
 }

@@ -404,32 +404,8 @@ impl super::entity_lists::EntityListStore for CoreView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
     #[inline]
-    fn defs(&self) -> &Defs {
-        self.defs.expect("the view holds the step's definitions")
-    }
-
-    #[inline]
-    fn def_max_time_step(&self) -> f32 {
-        match self.defs.and_then(|d| d.physics_def()) {
-            Some(physics) => physics.max_time_step,
-            None => SolidWords::def_max_time_step(self),
-        }
-    }
-
-    #[inline]
-    fn impulse_clamps(&self) -> (f32, f32) {
-        match self.defs.and_then(|d| d.physics_def()) {
-            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
-            None => SolidWords::impulse_clamps(self),
-        }
-    }
-
-    #[inline]
-    fn def_log_flags(&self) -> u32 {
-        match self.defs.and_then(|d| d.physics_def()) {
-            Some(physics) => physics.log_flags,
-            None => SolidWords::def_log_flags(self),
-        }
+    fn held_defs(&self) -> Option<&Defs> {
+        self.defs
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
