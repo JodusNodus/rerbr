@@ -40,6 +40,7 @@ same paths.
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
 | ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
+| Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
