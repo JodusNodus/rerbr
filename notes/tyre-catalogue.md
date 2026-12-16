@@ -140,6 +140,23 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 0.25 at R 0.28 (1.082 / 1.109 / 1.137 at R 0.31); Cα 63 957 / 68 359 / 73 046 N/rad at R 0.28; trail at 4 kN 24.1 / 21.6 /
 19.3 mm (the wider patch is shorter, as the pressure balance says); k_z 239 / 286 / 341 kN/m (R 0.28).
 
+## Sliding level (2026-12-16)
+
+- Formula (`brush.rs` `mu_axis`, `friction_at`): μ(v_s) = [μ_k·kr + (μ_s·sr − μ_k·kr)·exp(−(v_s/7)^e)]·exp(−0.008 v_s)
+  · (Fz/Fz0)^(n−1), with sr = surface static / `surface_static`, kr = surface kinetic / `surface_kinetic` (times the
+  class factor, 1.0 on tarmac), e 3 (longitudinal) or 1.25 (lateral). A locked wheel slides at v_s = vehicle speed
+  (longitudinal e 3). The lateral full slide is μ_y(0) − 0.65 (μ_y(0) − μ_y(v_s)). A rolling tyre above 16.7 m/s takes
+  v_s scaled by 16.7 / v_r. The constants 7 m/s, 3, 0.8 (μ_C/μ_S) and 0.008 are fitted to TRL PPR496 in the brush, not
+  to the catalogue.
+- Measured, tyre alone (`tests/sliding_level.rs`, 4 kN, reference size, dry tarmac), locked μ_x over peak at
+  10/20/30 m/s (36/72/108 km/h): 0.78/0.72/0.66 on the type's own surface (1.15/0.95), 0.76/0.69/0.64 on the pad's
+  (1.30/1.04). TRL PPR496 dry, 32/64/100 km/h: 0.73-0.82 / 0.66-0.76 / 0.59-0.67. Lateral at 30° over peak 0.94/0.91/0.91
+  (TRR 621 dry 1.0 at 30°, SLIDE_GRIP_MODEL 0.83, MF sets 0.73-0.88); sideways locked (90°) 0.89/0.84/0.80 (TRR 621 0.94).
+- So the sliding level over the peak is already on the published targets: nothing changed. The locked μ of 1.04 on the
+  pad is the world's, not the type's: the pad's tag 37 (1.30/1.04) scales the type's levels by 1.13 (static) and 1.095
+  (kinetic), so the peak is 1.29 and the locked μ 0.97 at 10 m/s, 0.89 at 20, 0.82 at 30. The absolute level is the
+  surface's (open decision: a surface level, not a type's).
+
 ## Open
 
 - The loose levels and several brush constants are NGP-derived (G, NGP-fit) until published rally-tyre load
