@@ -1453,3 +1453,19 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
    (`--ffb-tyres`, Settings > Experimental; `rbr_input::ffb`), fed from our car's tyre forces; NGP's force feedback
    is not carried to it. Its settings (strength, inverse, smoothing, linearity, per-surface and per-car sensitivity,
    the pause menu's page) and the road's texture work for it as for NGP's car (2026-12-15, "Live drive").
+
+## Resistive forces (`physics/resistance`, 2026-12-16)
+
+- Aero drag acts on the air's velocity across the body (no wind): forward by the core's Cd·A, sideways by a side drag area, each
+  ½ρ·CdA·v|v| along its body axis at the centre of gravity (`aero::forces`). Side area = `defaults::SIDE_CD` 1.1 (a bluff body
+  broadside, Hoerner 1.05-1.3, D) × `SIDE_FILL` 0.75 (a hatchback profile in its bounding rectangle, D) × the body box's length ×
+  `BODY_HEIGHT` (~4.6 m² for a 4 m car); no core field. Zero sideslip: the forward term to the bit. The centre of pressure stays at the CG
+  (no source for its height), and no downforce pitch/yaw tables (no data). Evidence in `notes/vehicle-dynamics-evidence.md`.
+- Rolling resistance gains `f2 v²` on hard classes (`wheel::ROLLING_SPEED`, Bosch radial fit via Wong eq. 1.1, +0.0013 at 50 m/s;
+  [Rolling resistance](tyre-model.md#rolling-resistance)); the catalogue's tyres carry it; NGP's hook does not read it.
+- Closeness (8 cars `/tmp/phys-resistance-packs8`, pad-tarmac, flat, noise 0, catalogue, `all`; before -> after): experimental
+  302 -> 298/512 (top 12 -> 10/16, coast 17 -> 15/24), plain 291 -> 289, brush 320 -> 318; Golf `--ct-spec` 29/64 / 24/64 / 29/64
+  unchanged. The losses are marginal metrics NGP's speed-free rolling torque sets: top's t90_98 (Alpine ratio 1.02, C2 1.06 of
+  tolerance, +0.01-0.03 s), coast crr +0.0002 (median ours 0.00910 -> 0.00929 against NGP 0.00818). vtop ratio to NGP 0.9985 -> 0.9984.
+- Autopilot (Fiesta Rally2, physical): RSF 504 finishes in 43535 steps (42897 before; body touches 899 against 420 of the steps),
+  RSF 101 in 73315 steps, off the line at most 0.5 m. Gate `--quick` PASS 84084/84084.
