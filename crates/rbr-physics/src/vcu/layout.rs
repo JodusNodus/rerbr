@@ -763,12 +763,14 @@ fn setup_flags(mem: &Mem, setup: u32) -> SetupFlags {
     }
 }
 
-/// Where a unit's typed state lives in the image: its scratch, and the definition and state the scratch points at.
+/// Where a unit's typed state lives in the image: its scratch, and the definition and state the scratch points at;
+/// and the state's owner (`+0x68`, the car: `CScratchSim`'s constructor writes it once, the gear logic reads it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VcuImage {
     pub scratch: u32,
     pub def: u32,
     pub state: u32,
+    pub owner: u32,
 }
 
 /// The words a unit's typed state owns: the scratch's pedals to its fixed clutch and its launch and slip fields, the
@@ -787,7 +789,9 @@ const OWNED_STATE: [(std::ops::Range<u32>, &str); 4] = [
 impl VcuImage {
     /// The unit whose scratch is at `scratch`, its objects as its pointers give them.
     pub fn of(mem: &Mem, scratch: u32) -> Self {
-        VcuImage { scratch, def: ScratchObj::def.load(mem, scratch), state: ScratchObj::state.load(mem, scratch) }
+        let state = ScratchObj::state.load(mem, scratch);
+        let owner = if state == 0 { 0 } else { StateObj::owner.load(mem, state) };
+        VcuImage { scratch, def: ScratchObj::def.load(mem, scratch), state, owner }
     }
 
     /// The unit's typed state, read from the image.
@@ -962,7 +966,7 @@ impl<'a> VcuView<'a> {
     }
 
     fn car(&self) -> u32 {
-        StateObj::owner.load(self.mem, self.image.state)
+        self.image.owner
     }
 
     fn drive(&self, drive: u32) -> DriveRef<'_> {
@@ -1031,7 +1035,8 @@ mod tests {
     fn lift_reads_the_owned_words() {
         let a = image(0);
         let image_a = VcuImage::of(&a, SCRATCH);
-        assert_eq!(image_a, VcuImage { scratch: SCRATCH, def: 0x3000, state: STATE });
+        let owner = StateObj::owner.load(&a, STATE);
+        assert_eq!(image_a, VcuImage { scratch: SCRATCH, def: 0x3000, state: STATE, owner });
         assert_eq!(image_a.owned().map(|(r, _)| r.end - r.start).sum::<u32>(), 16 * 4);
         let unit = image_a.lift(&a);
         let word = |obj: u32, at: u32| a.u32(obj + at);
