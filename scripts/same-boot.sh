@@ -7,9 +7,7 @@
 # championship stage) and the digests are compared section by section (`case section SAME|DIFFERENT`, the
 # first 120 steps as one aggregated line unless one differs). Prints `same-boot: PASS|FAIL`. The base
 # binary is cached once per commit in /tmp/same-boot (a detached worktree, removed after); builds use the
-# `gate` profile when defined, else `release`, as scripts/same-build.sh. A base that predates
-# `--boot-digest` has only the digest tool's files overlaid from this tree (the tool reads the boot, it
-# does not change it) so the branch that introduces it still proves itself against its parent. Cases whose
+# `gate` profile when defined, else `release`, as scripts/same-build.sh; the base must have `--boot-digest`. Cases whose
 # input is not installed are skipped and say so. Needs dev.env's RBR_DATA and RBR_NGP_PHYSICS; RBR_RSF and
 # RBR_RECORDINGS add the RSF, pack, BTB and setup cases. SAME_BOOT_JOBS (default 4) caps the side-by-side
 # runs. Goes through scripts/heavy.sh itself, like the other checks.
@@ -25,37 +23,15 @@ mkdir -p "$work"
 
 base_rev=$(git rev-parse "${1:-main}") || exit 1
 base_short=${base_rev:0:12}
-# The digest tool's own paths, overlaid on a base that has no `--boot-digest` yet (see the header).
-tool_paths=(crates/rbr-physics/src/store crates/rbr-physics/src/collision/layout/cell_links.rs
-    crates/rbr-physics/src/entities/layout/table.rs crates/rbr-physics/src/step/read/world.rs
-    crates/rbr-standalone/src)
-has_flag() { git show "$1:crates/rbr-standalone/src/args.rs" 2>/dev/null | grep -q 'boot-digest'; }
-if has_flag "$base_rev"; then
-    cache_key=$base_short
-else
-    tool_hash=$( { git diff "$base_rev" -- "${tool_paths[@]}"; for f in $(git ls-files --others --exclude-standard -- "${tool_paths[@]}"); do cat "$f"; done; } |
-        sha256sum | cut -c1-12 )
-    cache_key=$base_short-$tool_hash
-fi
+git show "$base_rev:crates/rbr-standalone/src/args.rs" 2>/dev/null | grep -q 'boot-digest' ||
+    { echo "same-boot: the base $base_short predates --boot-digest"; exit 1; }
+cache_key=$base_short
 base_bin=$work/bin-base-$cache_key
 if [ ! -x "$base_bin" ]; then
     tree=$work/base-$cache_key
     git worktree remove --force "$tree" 2>/dev/null || true
     rm -rf "$tree"
     git worktree add -q --detach "$tree" "$base_rev" || exit 1
-    if ! has_flag "$base_rev"; then
-        # Overlay the tool: every file this tree changed under the tool paths since the base (plus new ones).
-        while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            if [ -f "$f" ]; then
-                mkdir -p "$tree/$(dirname "$f")"
-                cp "$f" "$tree/$f"
-            else
-                rm -f "$tree/$f"
-            fi
-        done < <( { git diff --name-only "$base_rev" -- "${tool_paths[@]}"; git ls-files --others --exclude-standard -- "${tool_paths[@]}"; } | sort -u )
-        echo "same-boot: base $base_short predates --boot-digest; its build carries the tool overlaid from this tree"
-    fi
     built=
     if grep -q '^\[profile\.gate\]' "$tree/Cargo.toml" 2>/dev/null; then
         (cd "$tree" && CARGO_TARGET_DIR=$work/target-base cargo build --profile gate -q -p rbr-standalone) &&
