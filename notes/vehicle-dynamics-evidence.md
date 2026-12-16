@@ -2,8 +2,8 @@
 
 Evidence for every guessed or weakly sourced constant in `crates/rerbr-car-physics` (and the tyre's one rolling
 coefficient), for the main agent to decide on. No code value is changed here. Sources are library slugs in
-`~/rerbr-dev/references/vehicle/sources/` (not in git); `tn:` marks the tyre/engine library
-`~/rerbr-dev/references/tyre-night/sources/`. Quality: M measured (primary), S spec/homologation/regulation,
+`~/rerbr-dev/references/sources/` (not in git); `tn:` marks a source gathered by the tyre/engine research, in the
+same library. Quality: M measured (primary), S spec/homologation/regulation,
 C supplier catalogue, 2 secondary (review, handbook, model), F forum/blog. Confidence is in the recommendation.
 Most rows are fallbacks: NGP packs state the value in the core and only an AC or synthetic car reaches them;
 rows marked **live** act on every car today.

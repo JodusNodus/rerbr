@@ -4,7 +4,7 @@ One tyre catalogue for the physical car: a few types (rally tarmac dry and wet, 
 grip the same on every car, sized by the car's stated tyre (width, radius, rim) and nothing else. Replaces the per-car
 tyre fitted to NGP's tables (`car_tests::prepare_tyres` `brush-ngp`, `rbr_tyre::pack::wheel_from_tables`), which stays only
 as a closeness-test option. NGP's own physics and the `experimental`/`ngp-brush` profiles are unchanged. Grades: **D** published or derived from published, **G** guess.
-Sources are in `~/rerbr-dev/references/vehicle/sources/` (not in git) and `.../tyre-night/sources/` (`tn:`).
+Sources are in `~/rerbr-dev/references/sources/` (not in git); `tn:` marks one gathered by the tyre research.
 
 **Built (v1, 2026-12-16, `physics/tyre-catalogue`):** the data is `data/tyres/*.json` with `data/tyres/SOURCES.md`
 (per value, grade, what was carried from NGP-fitted brush values), the code `rerbr-tyre-model/src/catalogue.rs`

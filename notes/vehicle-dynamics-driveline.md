@@ -1,8 +1,8 @@
-# Vehicle dynamics references: driveline, brakes, aero (research; sources in `~/rerbr-dev/references/vehicle/sources`)
+# Vehicle dynamics references: driveline, brakes, aero (research; sources in `~/rerbr-dev/references/sources`)
 
 Reference library for `rerbr-car-physics`'s driveline, brakes and aero. Each line cites its source by
-library slug. New sources are in `vehicle/sources/` (this topic's worker); `tyre-night/sources/` slugs are
-the earlier tyre/engine library, cited where it already covers a topic. Nothing from either library is in git.
+library slug in `~/rerbr-dev/references/sources/`, the one library (the vehicle and tyre/engine libraries merged
+2026-12-16; the old `vehicle/sources` and `tyre-night/sources` paths link to it). Nothing from it is in git.
 Spec state is the core-fields table in [physical-car.md](physical-car.md) "Spec fields per subsystem":
 Driveline core has layout, ratios, final drive, efficiency, gearbox inertia, rear split, diffs by kind
 (preload, scale torque, lock power/coast, throttle/brake/speed maps), shift times; missing clutch capacity

@@ -1,10 +1,10 @@
 # Vehicle dynamics: body, suspension and steering references (ours, research)
 
-References for our own car physics' body/suspension/steering (`notes/physical-car.md` slices 1-5). New sources are in
-`~/rerbr-dev/references/vehicle/sources/<author-year-slug>/` (never committed; this note cites the slug). Nothing here
+References for our own car physics' body/suspension/steering (`notes/physical-car.md` slices 1-5). Sources are in
+`~/rerbr-dev/references/sources/<author-year-slug>/` (never committed; this note cites the slug). Nothing here
 is quoted at length. "Core" below is `rbr_car_spec::car` v3 (`notes/physical-car.md` "Spec fields per subsystem").
 
-## Already in the tyre library (`~/rerbr-dev/references/tyre-night/sources`)
+## Already in the library from the tyre research
 
 - `pacejka-book`: chapter 8 "In-Plane Model of Suspension and Wheel/Tyre Assembly" is in the contents only; chapters
   6 and 8-12 were not converted, so no suspension kinematics is actually there.

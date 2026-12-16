@@ -23,7 +23,7 @@ transient handling, 8 suspension and roll, 14 anti-geometry; Milliken & Milliken
 ch. 5, 16-18; Pacejka, *Tyre and Vehicle Dynamics*, ch. 3 (brush model: cubic force, trail `a/3`, combined slip);
 Svendenius (combined brush); Wong, *Theory of Ground Vehicles*, ch. 3; Limpert, *Brake Design and Safety*, ch. 7;
 Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). The library under
-`~/rerbr-dev/references/vehicle/sources/` holds the ones already gathered; none was added.
+`~/rerbr-dev/references/sources/` holds the ones already gathered; none was added.
 
 ## Results
 

@@ -44,7 +44,7 @@ same paths.
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
-| Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/vehicle` | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
+| Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
 | Evidence for the physical car's guessed constants (research): per constant, code value, evidence, recommendation | `notes/vehicle-dynamics-evidence.md` |
 | Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |
 | Steering input (ours): sticks and keys, the steering filter's additions | `notes/steering-input.md` |
