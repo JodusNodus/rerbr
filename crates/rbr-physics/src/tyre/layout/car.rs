@@ -124,10 +124,15 @@ pub fn ngp_step_typed<T>(
 ) -> Result<T, Outside> {
     let def = def_pointer(typed, scratch);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
-    let scale = step_scale::surface_scale(mem.u32(patch + 0x148), typed.defs.blocks.word(def + 0xc), percent);
-    // The patch's three loads are words of the held wheel's blend ops block: scaled there, restored
-    // there on error, so the step's reload sees the same words the blend wrote.
+    // The patch's surface class and three loads are the held wheel's blend ops words: the loads scaled
+    // there, restored there on error, so the step's reload sees the same words the blend wrote.
     let this = patch - crate::wheel::layout::BLEND_OPS;
+    let class = typed
+        .car
+        .wheels
+        .read(this, wheel_slot::patch_class)
+        .unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"));
+    let scale = step_scale::surface_scale(class, typed.defs.blocks.word(def + 0xc), percent);
     let mut ops = typed
         .car
         .wheels
