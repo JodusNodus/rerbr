@@ -86,6 +86,25 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
   The pad has no bump test. Autopilot RSF 504 and 101 (Fiesta Rally2, physical) finish.
   Brake temperatures on the autopilot (Fiesta Rally2, physical, `rbr-standalone --autopilot`, which now prints the disc range and the pad's lowest share): RSF 504 discs 124-576 °C, pad share 0.88 at lowest (a rear disc cooling to 124 °C; Brembo's optimum 450-550 °C, critical past 600-700 on tarmac); gravel 345's first 7 km 172-693 °C, 0.92. Before the cold-end, vane and start changes: 504 318-805 °C, 345 471-855 °C. The hairpin at 4 km of 504 is overshot in every variant.
 
+## Golf inertia and CG height (2026-12-16)
+
+The Golf's yaw inertia came from a box formula (1332 kg m2 running, graded D) and its CG height from a guess (0.47 m
+empty). Both moved onto measured cars, `data/cars/vw-golf-ii-gti-16v-gra/sources.md` rows `inertia` and `cg[2]`:
+
+- Inertia: Allen 2003's regression on 407 NHTSA cars (`allen-2003-passenger-vehicle-inertia-estimation`: wheelbase,
+  track, roof height, weight) at 2.475 m, 1.427 m, 1.405 m, 960 kg gives empty [335, 1423, 1520] kg m2 (box formula
+  [291, 1177, 1276], 13-17 % lower). Checked on the 52 NHTSA cars of 0.85-1.3 t in `heydinger-1999-nhtsa-inertial-parameters`
+  (no Golf is in the database): measured/regression roll 0.998, pitch 1.011, yaw 1.000 (sd 0.08-0.10), so the box
+  formula sat about 2 sigma under the measured small cars. Running car with crew and fuel as point masses:
+  [313.9, 1216.5, 1331.6] -> [357.4, 1461.6, 1575.2].
+- CG height: NHTSA small cars h/roof 0.388 +-0.016 (52 cars; Escort XR3i 0.373, Escort 0.379); 0.385 x 1.405 = 0.541 for
+  the road car, less about 30 mm for the tarmac lowering (an Evo tarmac set-up sits 30 mm under stock, a forum report:
+  weak), plus 10 mm for the larger tyre; the cage and the stripped trim are taken as cancelling. Empty 0.47 -> 0.521,
+  running 0.488 -> 0.531 (gravel 0.590). The old value implied a car 70 mm lower than a road car; +-0.03 m remains.
+- Autopilot RSF 504, Golf filled from the Golf pack (`ngp-car fill --keep-core`), `--physics physical`: both finish; before 43027 steps, body touched the stage on 54 steps (deepest 0.023 m); after 43093 steps, 42 touches (0.018 m); discs 153-563 / 153-561 C.
+- The RSF NGP pack (reference only) has inertia about [323, 1575, 1615], inside the regression's band; its CG is about
+  40 mm above the old value, which the new one agrees with.
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it

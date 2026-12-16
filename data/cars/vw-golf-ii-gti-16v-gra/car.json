@@ -6,14 +6,14 @@
  "source": "guess",
  "mass": 1140.5,
  "inertia": [
-  313.9,
-  1216.5,
-  1331.6
+  357.4,
+  1461.6,
+  1575.2
  ],
  "cg": [
-  1.5435,
+  1.5434,
   0.0,
-  0.488
+  0.5309
  ],
  "wheelbase": 2.475,
  "reference": {
@@ -657,9 +657,9 @@
     "tyre_radius": 0.33,
     "driveline.final_drive": 4.2,
     "cg": [
-     1.5435,
+     1.5434,
      0.0,
-     0.5475
+     0.5904
     ]
    }
   }
@@ -709,7 +709,7 @@
    "derived": "homologated calipers and discs, guessed pressure and mu"
   },
   "cg": {
-   "derived": "62/38 empty distribution, crew and fuel as point masses, CG height a guess"
+   "derived": "62/38 empty distribution, crew and fuel as point masses, CG height from the NHTSA small-car ratio to roof height less the Group A lowering (lowering a guess)"
   },
   "corners.*.bump_damping": "guess",
   "corners.*.rebound_damping": "guess",
@@ -729,7 +729,7 @@
   "engine.rev_limit_rpm": "guess",
   "engine.torque": "guess",
   "inertia": {
-   "derived": "box formula"
+   "derived": "Allen 2003 regression on the NHTSA database (wheelbase, track, roof height, weight), crew and fuel as point masses"
   },
   "mass": {
    "derived": "empty car (digest, dealer page) + crew + half a tank, see sources.md"
