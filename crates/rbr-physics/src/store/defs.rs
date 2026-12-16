@@ -23,19 +23,11 @@ use std::sync::Arc;
 use crate::engine_driveline::layout::{DriveDefinition, EngineDefinition};
 use crate::mem::Mem;
 use crate::ngp::layout::address::CarTuning;
-use crate::physics_core::layout::physics_global;
 use crate::spring_damper::layout as strut;
 use crate::spring_damper::Definition;
 use crate::tyre::layout::TyreDef;
 use crate::vcu::layout as vcu;
 use crate::wheel::layout as wheel;
-
-/// The physics object's definition pointer (`+0x24`) and the definition's flags word (`+0x160cc`): the words
-/// `physics_core::layout::def_flags` reads.
-const PHYSICS_DEF: u32 = 0x24;
-/// The physics definition's `MaxTimeStep` value.
-const MAX_TIME_STEP: u32 = 0x1608C;
-const DEF_FLAGS: u32 = 0x160CC;
 
 /// The car's definition's size, and the wheel definition's with where its strut definition and tyre setup lie in it.
 const CAR_DEF_BYTES: u32 = 0x44E0;
@@ -208,9 +200,9 @@ pub struct Defs {
     pub hinges: Vec<Held<crate::entities::layout::HingeDef>>,
     /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
     pub ngp: Option<CarTuning>,
-    /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
-    /// after the boot that builds the definition; the tyre step copies its debug words when bit 0x20 is set.
-    pub debug_flags: u32,
+    /// The physics definition's tail words (`MaxTimeStep`, gravity, flags, debug and log flags, the
+    /// velocity clamps), lifted at the capture (`None` where the boot image holds no keeper).
+    pub physics: Option<Held<crate::physics_core::layout::PhysicsDef>>,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -255,28 +247,12 @@ impl Defs {
         // follows them to the keeper's block.
         let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
         let keeper = image_word(world + 0x24).unwrap_or(0);
-        defs.debug_flags = image_word(keeper + 0x160E0).unwrap_or(0);
-        if keeper != 0 {
-            // The keeper's tail past the material manager's entries (which follow its header in the
-            // same allocation and are captured with the stage blocks): the gravity, drag-gate and
-            // debug words live there; capturing the whole span would retire the manager twice over.
-            let manager = crate::collision::layout::material_manager(mem);
-            let manager_end = manager
-                + 0xc
-                + crate::physics_core::layout::material::TAGS * crate::physics_core::layout::material::SIZE;
-            // To the clamp words' end (`+0x16120`): the velocity clamp's limit and scale live past the
-            // debug word the tail was first cut at.
-            let tail = keeper.max(manager_end);
-            if tail < keeper + 0x16120 {
-                blocks.add(mem, tail, keeper + 0x16120 - tail, "physics def");
-            }
-        }
+        defs.physics = crate::physics_core::layout::PhysicsDef::lift(mem, keeper).map(|def| Held { at: keeper, def });
         let unit = car.vcu.image.def;
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });
         let drive = car.drive.image.def;
         if drive != 0 {
             defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(mem, drive) });
-            blocks.add(mem, mem.u32(physics_global(mem) + PHYSICS_DEF) + DEF_FLAGS, 4, "physics def flags");
         }
         let engine = car.engine.image.def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
@@ -310,8 +286,20 @@ impl Defs {
 
     /// The physics definition's `MaxTimeStep` (the keeper's `+0x1608c`), the step `CTimeKeeper::Check` divides by and
     /// the game's clock steps.
-    pub fn max_time_step(&self, keeper: u32) -> f32 {
-        self.blocks.float(keeper + MAX_TIME_STEP)
+    pub fn max_time_step(&self) -> f32 {
+        self.physics().max_time_step
+    }
+
+    /// The physics definition's decoded tail, where the capture lifted it (`None` on a synthetic image).
+    #[inline]
+    pub fn physics_def(&self) -> Option<crate::physics_core::layout::PhysicsDef> {
+        self.physics.as_ref().map(|held| held.def)
+    }
+
+    /// The physics definition's decoded tail words, where the capture lifted them.
+    #[inline]
+    pub fn physics(&self) -> &crate::physics_core::layout::PhysicsDef {
+        &self.physics.as_ref().expect("the physics definition's tail is held").def
     }
 
     /// NGP's per-car words: only NGP's hooks ask.
@@ -375,6 +363,10 @@ impl Defs {
     /// The byte ranges the held definitions stand for, named: what a step must not write.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut out: Vec<_> = self.blocks.watched().collect();
+        out.extend(self.physics.iter().map(|held| {
+            let tail = crate::physics_core::layout::PHYSICS_TAIL;
+            (held.at + tail.start..held.at + tail.end, "physics def tail".to_string())
+        }));
         out.extend(self.ngp.iter().flat_map(|t| &t.watched).map(|&a| (a..a + 4, format!("ngp word {a:#x}"))));
         out
     }

@@ -184,10 +184,6 @@ pub fn cell_at(car: u32, cell: Cell) -> u32 {
 
 /// The store: the bodies are the layout's reads and writes, the car's typed fields through `CarFields`.
 impl<S: CarFields> CarStore for S {
-    fn keeper_word(&self, off: u32) -> Option<u32> {
-        CarFields::keeper_word(self, off)
-    }
-
     fn physics_keeper(&self) -> u32 {
         CarFields::physics_keeper(self)
     }
@@ -430,12 +426,12 @@ impl<S: CarFields> CarStore for S {
 
     /// The world manager's flag word (the physics definition's `+0x160cc`).
     fn manager_flags(&self) -> u32 {
-        self.def_u32(crate::exe_view::keeper(self), 0x160cc)
+        self.def_step_flags()
     }
 
     /// The keeper's word at +0x160e0 (`CCar::Vf64x` tests bit 0x10 of it).
     fn settings_flags(&self) -> u32 {
-        self.keeper_word(0x160e0).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160e0))
+        self.keeper_debug_flags().unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160e0))
     }
 
     /// The mounted body in slot `i` of the car's four (+0x490 + 4 i), or 0: the held slots while held, else the
@@ -462,9 +458,8 @@ impl<S: CarFields> CarStore for S {
     /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`, from the
     /// held def blocks where the lift captured the keeper, else the image's.
     fn gravity(&self) -> Vec3 {
-        if let Some(x) = self.keeper_word(0x160b0) {
-            let word = |off| self.keeper_word(off).unwrap_or_else(|| panic!("keeper word at {off:#x} not captured"));
-            return Vec3 { x: f32::from_bits(x), y: f32::from_bits(word(0x160b4)), z: f32::from_bits(word(0x160b8)) };
+        if let Some(gravity) = self.keeper_gravity() {
+            return gravity;
         }
         let keeper = crate::exe_view::keeper(self);
         Vec3::load(self, keeper + 0x160b0)
@@ -475,7 +470,7 @@ impl<S: CarFields> CarStore for S {
     fn drag_pre_step_gate(&self) -> bool {
         let world = self.world_addr();
         let keeper_word =
-            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+            self.keeper_log_flags().unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
         (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x4000 != 0
     }
 
@@ -757,7 +752,7 @@ impl<S: CarFields> CarStore for S {
     fn body_pre_step_gate(&self) -> bool {
         let world = self.world_addr();
         let keeper_word =
-            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+            self.keeper_log_flags().unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
         (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x1000 != 0
     }
 

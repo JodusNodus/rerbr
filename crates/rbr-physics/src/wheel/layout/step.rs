@@ -1,7 +1,7 @@
 //! `E51Wheel::M3DD30` (0x53dd30), the wheel step: the ground contact, the strut's spring and the slip.
 
 use super::fields::{
-    DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT, DEF_FLAGS,
+    DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT,
     DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
     DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, MATRIX_ROW_1, MATRIX_ROW_2, STRUT, STRUT_INNER_BUMP_POS,
     STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK,
@@ -201,7 +201,7 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     mem.set(this, slot::spin_rate, spin);
 
     // The ground probe, when the world's flag is set, and the contact when it finds one.
-    let probing = mem.def_u32(crate::exe_view::keeper(mem), DEF_FLAGS) & FLAG_PROBE != 0;
+    let probing = mem.world_flags() & FLAG_PROBE != 0;
     let probe = probing.then(|| calls.ground_probe(this));
     let contact = match probe {
         Some(probe) if probe.hit != 0 => ground_contact(mem, calls, this, dt, car, (row1, path), probe),
@@ -414,7 +414,7 @@ fn spring_and_slip<S: WheelStore>(
     mem.set(this, slot::car_scratch, scratch_sum);
 
     let damage = mem.load_damage(this);
-    let damage_on = mem.def_u32(crate::exe_view::keeper(mem), DEF_FLAGS) & FLAG_DAMAGE != 0;
+    let damage_on = mem.world_flags() & FLAG_DAMAGE != 0;
     if damage_on {
         let v = mem.f32(damage + DAMAGE_FACTOR) * damper_sum;
         if v > mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_THRESHOLD) {

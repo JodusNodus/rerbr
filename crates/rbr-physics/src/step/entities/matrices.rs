@@ -19,7 +19,7 @@ use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
 use crate::rigid_body::layout::{SolidView, SolidWords, Vec4};
 use crate::rigid_body::store::RigidStore;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 use crate::store::Raw;
 
 use super::walks::walk_depth;
@@ -36,7 +36,7 @@ pub(crate) fn load_row(host: &dyn Host, mem: &mut Mem, at: u32) -> Vec4 {
     if t.entities.read(at).is_some() {
         host.ran_direct();
     }
-    SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.blocks)).row(at)
+    SolidView::new(mem, &t.entities).with_defs(Some(&t.defs)).row(at)
 }
 
 /// The rows at `at` (see [`load_row`]).
@@ -45,7 +45,7 @@ pub(crate) fn load_rows(host: &dyn Host, mem: &mut Mem, at: u32, rows: &mut [Vec
     if (0..rows.len() as u32).any(|k| t.entities.read(at + 16 * k).is_some()) {
         host.ran_direct();
     }
-    let view = SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.blocks));
+    let view = SolidView::new(mem, &t.entities).with_defs(Some(&t.defs));
     for (k, row) in rows.iter_mut().enumerate() {
         *row = view.row(at + 16 * k as u32);
     }
@@ -134,8 +134,8 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
         out: 0..0,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
-        debug_flags: host.typed().defs.debug_flags,
-        defs: &host.typed().defs.blocks,
+        debug_flags: host.typed().defs.physics().debug_flags,
+        defs: &host.typed().defs,
     };
     assert!(
         carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
@@ -168,7 +168,7 @@ struct HeldFrames<'a> {
     /// The physics definition's debug flags word.
     debug_flags: u32,
     /// The held definitions (the passage's gate reads the physics definition's word).
-    defs: &'a DefBlocks,
+    defs: &'a Defs,
 }
 
 impl HeldFrames<'_> {
@@ -268,8 +268,8 @@ fn carried(
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
         drag_flags: host.typed().core.drag_flags(),
-        debug_flags: host.typed().defs.debug_flags,
-        defs: &host.typed().defs.blocks,
+        debug_flags: host.typed().defs.physics().debug_flags,
+        defs: &host.typed().defs,
     };
     assert!(
         carry(&mut frames, route, receiver, o2, out_at, &mut out[..rows.len()]),

@@ -289,7 +289,7 @@ pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a:
 /// when given, is the w lane of the probe, the sample and the vote's output (frame words the original does not write:
 /// the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and slot 97 read four: the pose's
 /// w, car `+0x14c`); without it the lane is 0 (the runner's, notes/physics.md "Stack residue is behaviour").
-pub fn run_countdown<S: CarStore>(
+pub fn run_countdown<S: CarStore + crate::car_body::layout::CarFields>(
     mem: &mut S,
     line: &impl StageStore,
     calls: &mut impl CountdownCalls<S>,
@@ -311,7 +311,9 @@ pub fn run_countdown<S: CarStore>(
         calls.start_window(mem, car);
         return;
     }
-    let tick = f32::from_bits(mem.keeper_word(0x1608C).unwrap_or_else(|| mem.u32(mem.physics_keeper() + 0x1608C)));
+    let tick = mem
+        .keeper_max_time_step()
+        .unwrap_or_else(|| mem.f32(crate::car_body::layout::CarFields::physics_keeper(mem) + 0x1608C));
     let left = timer - tick;
     mem.set_respawn_countdown(car, left);
     if left < 0.0 {

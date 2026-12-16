@@ -15,7 +15,7 @@ use crate::entities::layout::Entities;
 use crate::entities::layout::Hinged;
 use crate::mem::Mem;
 use crate::physics_core::layout::mounted_body::Mounted;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 use crate::store::{Field, FieldInfo, Object, Raw, Value};
 
 crate::object! {
@@ -350,7 +350,7 @@ impl HeldSolid {
 pub struct SolidView<'a> {
     mem: &'a mut Mem,
     entities: &'a Entities,
-    defs: Option<&'a DefBlocks>,
+    defs: Option<&'a Defs>,
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     drag_flags: Option<u32>,
@@ -399,7 +399,7 @@ impl<'a> SolidView<'a> {
     }
 
     /// The view with the step's held definitions.
-    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         SolidView { defs, ..self }
     }
 
@@ -533,8 +533,32 @@ impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
 
 impl SolidWords for SolidView<'_> {
     #[inline]
-    fn defs(&self) -> &DefBlocks {
+    fn defs(&self) -> &Defs {
         self.defs.expect("the view holds the step's definitions")
+    }
+
+    #[inline]
+    fn def_max_time_step(&self) -> f32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.max_time_step,
+            None => SolidWords::def_max_time_step(self),
+        }
+    }
+
+    #[inline]
+    fn impulse_clamps(&self) -> (f32, f32) {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
+            None => SolidWords::impulse_clamps(self),
+        }
+    }
+
+    #[inline]
+    fn def_log_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.log_flags,
+            None => SolidWords::def_log_flags(self),
+        }
     }
 
     #[inline]
@@ -567,7 +591,7 @@ impl SolidWords for SolidView<'_> {
         }
         // A held definition's word (the solids' and hinged bodies' definitions, the physics settings):
         // the definitions' only copy after the boot.
-        if let Some(word) = self.defs.and_then(|d| d.get(at)) {
+        if let Some(word) = self.defs.and_then(|d| d.blocks.get(at)) {
             return word;
         }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
@@ -623,7 +647,7 @@ impl SolidWords for SolidView<'_> {
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
         // A block inside the damage handler, or a held definition block, goes word by word through its typed
         // words (`word` serves the definitions); the rest through the held entities.
-        match self.word_held(at) || self.defs.is_some_and(|d| d.owns(at, 4 * N)) {
+        match self.word_held(at) || self.defs.is_some_and(|d| d.blocks.owns(at, 4 * N)) {
             true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
             false => self.entities.words(self.mem, at),
         }

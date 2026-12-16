@@ -461,6 +461,10 @@ impl<E: DriveStepEnv> engine::EngineStepHost for EngineSimCalls<'_, E> {
     fn floor_log(&mut self, value: f32) {
         self.env.floor_log(value);
     }
+
+    fn debug_flags(&self) -> u32 {
+        self.typed.defs.physics().debug_flags
+    }
 }
 
 /// `0x1004b8e0` (NGP's engine wrapper) around `Sim8E20` on the held engine.

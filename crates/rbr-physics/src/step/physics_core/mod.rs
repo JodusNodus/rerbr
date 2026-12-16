@@ -30,7 +30,7 @@ const TEMPS: u32 = 0x100;
 pub(crate) fn on_core_in<T>(host: &dyn crate::step::Host, mem: &mut Mem, run: impl FnOnce(&mut CoreView) -> T) -> T {
     let t = host.typed();
     run(&mut CoreView::new(mem, Some(&t.core))
-        .with_defs(Some(&t.defs.blocks))
+        .with_defs(Some(&t.defs))
         .with_entities(Some(&t.entities))
         .with_collision(Some(&t.car.collision))
         .with_stage_blocks(Some(&t.stage_blocks))

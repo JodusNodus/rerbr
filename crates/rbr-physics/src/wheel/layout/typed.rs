@@ -633,10 +633,26 @@ impl WheelStore for WheelView<'_> {
         }
     }
 
+    #[inline]
+    fn world_flags(&self) -> u32 {
+        match self.defs {
+            Some(d) => d.physics().flags,
+            None => self.mem.u32(crate::exe_view::keeper(self.mem) + 0x160CC),
+        }
+    }
+
+    #[inline]
+    fn pair_tag(&self) -> u32 {
+        match self.defs {
+            Some(d) => d.physics().pair_tag,
+            None => self.mem.u32(crate::exe_view::keeper(self.mem) + 0x1614C),
+        }
+    }
+
     /// The debug flags from the held definitions' lifted word ([`Defs::debug_flags`]).
     #[inline]
     fn debug_flags(&self) -> bool {
-        self.defs.expect("the wheel store holds no definitions").debug_flags & 0x20 != 0
+        self.defs.expect("the wheel store holds no definitions").physics().debug_flags & 0x20 != 0
     }
 
     /// The physics definition's debug word from the held definitions' lifted copy ([`Defs::debug_flags`]):
@@ -644,7 +660,7 @@ impl WheelStore for WheelView<'_> {
     #[inline]
     fn flag_word(&self) -> u32 {
         match self.defs {
-            Some(d) => d.debug_flags,
+            Some(d) => d.physics().debug_flags,
             None => self.mem.u32(crate::exe_view::keeper(self.mem) + 0x160E0),
         }
     }

@@ -38,7 +38,7 @@ use crate::mem::Mem;
 use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::rigid_body::contact::Contact;
 use crate::store::defs::Blocks;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
@@ -725,7 +725,7 @@ pub struct CollisionView<'a> {
     mem: &'a mut Mem,
     held: Option<&'a CarCollision>,
     entities: Option<&'a Entities>,
-    defs: Option<&'a DefBlocks>,
+    defs: Option<&'a Defs>,
     stage: Option<&'a Blocks>,
     /// The typed collision cell when the view holds no car (the image views' bank-grid hits).
     bank: Option<&'a RefCell<CollisionTyped>>,
@@ -738,7 +738,7 @@ impl<'a> CollisionView<'a> {
     }
 
     /// The store with the step's held definitions (the world flags).
-    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         CollisionView { defs, ..self }
     }
 
@@ -1226,8 +1226,8 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn world_flags(&self) -> u32 {
-        match self.defs {
-            Some(defs) => defs.word(crate::exe_view::keeper(self.mem) + 0x160cc),
+        match self.defs.and_then(|defs| defs.physics_def()) {
+            Some(physics) => physics.flags,
             None => CollisionStore::world_flags(&*self.mem),
         }
     }

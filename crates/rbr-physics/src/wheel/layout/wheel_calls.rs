@@ -3,8 +3,8 @@
 
 use super::fields::{
     BLOCK_CLAMP_A, BLOCK_CLAMP_B, BLOCK_DIFF, BLOCK_TAG_1, BLOCK_TAG_2, BLOCK_TOTAL, BLOCK_WEIGHT, CAR_FLAG_XFORM,
-    DEF_FLAGS, DEF_PAIR_TAG, EDGE_ACROSS, FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT,
-    STRUT_INNER_BUMP_POS, STRUT_OUTER_BUMP_POS, STRUT_TWEAK, XFORM_PAIRS,
+    EDGE_ACROSS, FLAG_PAIR_TAG, RAY_BLOCK_WORDS, RAY_DISTANCE, RAY_NORMAL, RAY_VALID, STRUT, STRUT_INNER_BUMP_POS,
+    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, XFORM_PAIRS,
 };
 use super::host::{transform_call, CarSlotCalls, CarXform, SlotCalls, StrutCalls, WalkCalls};
 use super::store::WheelStore;
@@ -28,9 +28,8 @@ pub fn update_ray_block<S: WheelStore>(
     floor: f32,
 ) {
     let mut block = mem.get(this, blk);
-    let def = mem.world_def();
-    if mem.def_u32(def, DEF_FLAGS) & FLAG_PAIR_TAG != 0 {
-        let tag = mem.u32(def + DEF_PAIR_TAG);
+    if mem.world_flags() & FLAG_PAIR_TAG != 0 {
+        let tag = mem.pair_tag();
         block[(BLOCK_TAG_1 / 4) as usize] = tag;
         block[(BLOCK_TAG_2 / 4) as usize] = tag;
         block[(BLOCK_WEIGHT / 4) as usize] = 0.0f32.to_bits();

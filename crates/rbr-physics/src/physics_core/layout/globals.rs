@@ -2,7 +2,6 @@
 //! its state's entity lists, the cell grid and the CDef flags.
 
 use crate::mem::Mem;
-use crate::store::defs::DefBlocks;
 
 /// The subsystem globals `E46_AppInit` reads: the wall manager, the collision def and the water table.
 pub const WALL_MANAGER_GLOBAL: u32 = 0x007c_63c8;
@@ -100,9 +99,55 @@ pub fn def_flags(mem: &Mem) -> u32 {
     mem.u32(def + 0x160cc)
 }
 
-/// [`def_flags`] as a step reads it: the held definition's.
-pub fn held_def_flags(mem: &Mem, defs: &DefBlocks) -> u32 {
-    defs.word(crate::exe_view::keeper(mem) + 0x160cc)
+/// The physics definition's (`CPhysics::CDef`, at the physics object's `+0x24`) tail words a step reads:
+/// `MaxTimeStep`, the gravity vector (`vecGravity`'s value), the step flags, the debug flags, the log and
+/// drag-gate flags and the velocity clamp's limit and scale. Decoded at the boot's end (`store::defs`);
+/// the definition is constant after the boot's `ngp_init`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PhysicsDef {
+    /// `MaxTimeStep` (`+0x1608c`).
+    pub max_time_step: f32,
+    /// `vecGravity`'s value (`+0x160b0`): the gravity vector, four lanes.
+    pub gravity: [f32; 4],
+    /// The step flags (`+0x160cc`).
+    pub flags: u32,
+    /// The debug flags (`+0x160e0`).
+    pub debug_flags: u32,
+    /// The log flags (`+0x160f4`): the drag and body gates' bits live here too.
+    pub log_flags: u32,
+    /// The velocity clamp's limit (`+0x1610c`).
+    pub clamp_limit: f32,
+    /// The velocity clamp's scale (`+0x1611c`).
+    pub clamp_scale: f32,
+    /// The tag the wheels' ray blocks take when the step flags have `0x400` (`+0x1614c`).
+    pub pair_tag: u32,
+}
+
+/// The physics definition's tail span a lift reads whole (`+0x1608c..+0x16150`).
+pub const PHYSICS_TAIL: std::ops::Range<u32> = 0x1608c..0x16150;
+
+impl PhysicsDef {
+    /// The definition tail at `keeper` (its address through the physics global's `+0x24`), from the image:
+    /// `None` where the image does not hold it (a synthetic image, or the gravity sentinel in its place).
+    pub fn lift(mem: &Mem, keeper: u32) -> Option<Self> {
+        if keeper == 0
+            || mem.try_read(keeper + PHYSICS_TAIL.start, (PHYSICS_TAIL.end - PHYSICS_TAIL.start) as usize).is_none()
+        {
+            return None;
+        }
+        let word = |off: u32| mem.u32(keeper + off);
+        let float = |off: u32| f32::from_bits(word(off));
+        Some(PhysicsDef {
+            max_time_step: float(0x1608c),
+            gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(|off| float(off)),
+            flags: word(0x160cc),
+            debug_flags: word(0x160e0),
+            log_flags: word(0x160f4),
+            clamp_limit: float(0x1610c),
+            clamp_scale: float(0x1611c),
+            pair_tag: word(0x1614c),
+        })
+    }
 }
 
 /// The CDef's debug flags word (`+0x160e0`, `DbgFlags`'s value, of the CDef the physics global points to).

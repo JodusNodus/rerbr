@@ -4,7 +4,7 @@
 
 use super::globals::physics_global;
 use super::mounted_body::Mounted;
-use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG};
+use super::prof_calls::LOG_HOOK_FLAG;
 use super::typed::{slot, CoreFields};
 use super::PHYSICS_GLOBAL;
 use crate::entities::layout::EntityId;
@@ -15,13 +15,9 @@ use crate::rigid_body::layout::Def;
 use crate::rigid_body::layout::{HeldSolid, Solid};
 
 // The definition (`CPhysics::CDef`): the values of `Flags`, `DbgFlags` and `MaxTimeStep`.
-const STEP_FLAGS_AT: u32 = 0x160cc;
-const DEBUG_FLAGS_AT: u32 = 0x160e0;
-const STEP_INTERVAL_AT: u32 = 0x1608c;
 /// The definition's `vecGravity` key (an NTweak vector: its header, then the gravity at `+0x10`), and the gravity.
 const GRAVITY_KEY_AT: u32 = 0x160a0;
 const GRAVITY_KEY_VALUE_AT: u32 = 0x10;
-const GRAVITY_AT: u32 = GRAVITY_KEY_AT + GRAVITY_KEY_VALUE_AT;
 /// The sentinel -0x160a0 in the definition's place makes the original read the key at address 0.
 const NO_GRAVITY: u32 = GRAVITY_KEY_AT.wrapping_neg();
 // The state and its nodes.
@@ -61,12 +57,11 @@ const POSE_TARGET_AT: u32 = 0x2a0;
 
 impl<S: CoreFields> CoreStore for S {
     fn step_flags(&self) -> u32 {
-        let def = crate::exe_view::keeper(self.mem());
-        Def::word(self.defs(), def + STEP_FLAGS_AT)
+        self.defs().physics().flags
     }
 
     fn debug_flags(&self) -> u32 {
-        Def::word(self.defs(), self.physics_keeper() + DEBUG_FLAGS_AT)
+        self.defs().physics().debug_flags
     }
 
     fn gravity_point(&self) -> Option<[f32; 3]> {
@@ -74,14 +69,12 @@ impl<S: CoreFields> CoreStore for S {
         if def == NO_GRAVITY {
             return None;
         }
-        Some([0, 4, 8].map(|k| Def::float(self.defs(), def + GRAVITY_AT + k)))
+        let [x, y, z, _] = self.defs().physics().gravity;
+        Some([x, y, z])
     }
 
-    fn step_interval(&self, this: u32) -> f32 {
-        Def::float(
-            self.defs(),
-            crate::exe_view::physics_word(self.mem(), this, crate::exe_view::KEEPER_AT) + STEP_INTERVAL_AT,
-        )
+    fn step_interval(&self, _this: u32) -> f32 {
+        self.defs().physics().max_time_step
     }
 
     fn single_step_pending(&self, this: u32) -> u32 {
@@ -423,7 +416,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn accumulate_hook(&self) -> bool {
         let physics = physics_global(self.mem());
-        let log_flags = Def::word(self.defs(), crate::exe_view::keeper(self.mem()) + LOG_FLAGS_AT);
+        let log_flags = self.defs().physics().log_flags;
         (log_flags | self.core_field(physics, slot::drag_flags)) & LOG_HOOK_FLAG != 0
     }
 
@@ -432,13 +425,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn inverse_mass(&self, body: u32) -> f32 {
-        Def::float(self.defs(), self.body_def(body) + 0x16c)
+        Def::float(&self.defs().blocks, self.body_def(body) + 0x16c)
     }
 
     fn gravity(&self) -> Vec4 {
-        let def = crate::exe_view::keeper(self.mem());
-        let [x, y, z, w] = [0, 4, 8, 12].map(|k| f32::from_bits(Def::word(self.defs(), def + GRAVITY_AT + k)));
-        Vec4 { x, y, z, w }
+        Vec4::from(self.defs().physics().gravity)
     }
 }
 

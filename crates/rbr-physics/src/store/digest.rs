@@ -258,7 +258,7 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         h.debug(&d.engine);
         h.debug(&d.hinges);
         h.debug(&d.ngp);
-        h.word(d.debug_flags);
+        h.debug(&d.physics);
         h.done()
     };
     let fences = {

@@ -157,6 +157,14 @@ pub trait WheelStore: Raw {
     fn load_angle(&self, this: u32) -> f32 {
         self.f32(this + WHEEL_ANGLE)
     }
+    /// The physics definition's step flags (`+0x160cc`): a typed store reads its held copy.
+    fn world_flags(&self) -> u32 {
+        self.u32(crate::exe_view::keeper(self) + 0x160CC)
+    }
+    /// The physics definition's pair tag (`+0x1614c`), which a typed store reads from its held copy.
+    fn pair_tag(&self) -> u32 {
+        self.u32(crate::exe_view::keeper(self) + 0x1614C)
+    }
     /// The CDef the CPhysics global points at.
     fn world_def(&self) -> u32 {
         crate::exe_view::keeper(self)

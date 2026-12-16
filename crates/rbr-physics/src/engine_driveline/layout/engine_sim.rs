@@ -149,7 +149,7 @@ pub fn engine_step<S: EngineTables>(
     mem.set_f32(s + 0x220, average);
 
     let g = crate::exe_view::physics(mem);
-    if mem.u32(crate::exe_view::keeper(mem) + 0x160e0) & 0x200 != 0 {
+    if host.debug_flags() & 0x200 != 0 {
         if mem.u32(g + 0x58) == 0 {
             let values = [mem.f32(s + 0x220) * 0.001_36, mem.f32(s + 0x210) * 0.737_463_2, mem.f32(s + 0x210)];
             for v in values {

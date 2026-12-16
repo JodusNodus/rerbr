@@ -8,8 +8,10 @@ use rbr_physics::fpu::Precision;
 use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::layout::prof_calls::{EnterHost, ProfHost};
 use rbr_physics::physics_core::layout::AccumHost;
+use rbr_physics::physics_core::layout::PhysicsDef;
 use rbr_physics::physics_core::layout::{accumulate_forces, mat_scale_rows, prof_enter, vec_add, CoreView};
-use rbr_physics::store::defs::DefBlocks;
+use rbr_physics::store::defs::{DefBlocks, Defs, Held};
+use std::sync::Arc;
 
 const BASE: u32 = 0x10000;
 
@@ -244,7 +246,7 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     };
 
     let mut mem = setup(0.5, 0);
-    let blocks = accum_blocks(&mem, body, def);
+    let blocks = held_defs(&mem, accum_blocks(&mem, body, def), def);
     let mut calls = Accum::default();
     assert_eq!(
         accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp),
@@ -257,17 +259,30 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
 
     // The log flag on the physics object calls the hook first.
     let mut mem = setup(0.5, 0x4000);
-    let blocks = accum_blocks(&mem, body, def);
+    let blocks = held_defs(&mem, accum_blocks(&mem, body, def), def);
     let mut calls = Accum::default();
     accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0[..2], ["hook", "base"]);
 
     // A zero inverse mass stops after the base.
     let mut mem = setup(0.0, 0);
-    let blocks = accum_blocks(&mem, body, def);
+    let blocks = held_defs(&mem, accum_blocks(&mem, body, def), def);
     let mut calls = Accum::default();
     accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
     assert_eq!(calls.0, ["base"]);
+}
+
+/// The step's held definitions of a synthetic image: the blocks, and the physics definition's tail words (the gravity and
+/// the flags) read from `mem` at `keeper`.
+fn held_defs(mem: &Mem, blocks: DefBlocks, keeper: u32) -> Defs {
+    let word = |off: u32| mem.u32(keeper + off);
+    let def = PhysicsDef {
+        gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(|off| f32::from_bits(word(off))),
+        flags: word(0x160cc),
+        log_flags: word(0x160f4),
+        ..PhysicsDef::default()
+    };
+    Defs { blocks: Arc::new(blocks), physics: Some(Held { at: keeper, def }), ..Defs::default() }
 }
 
 /// The body's definition block and the physics definition's tail (the gravity and the log flags) at `def`.

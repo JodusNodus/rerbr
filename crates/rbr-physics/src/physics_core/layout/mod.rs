@@ -46,9 +46,9 @@ pub use detector_calls::{
 pub use entity_lists::EntityListStore;
 pub(crate) use globals::SIGNAL_MANAGER;
 pub use globals::{
-    cell_grid, def_debug_flags, def_flags, entity_list, held_def_flags, physics, physics_global, relay_link,
-    relay_target, release_target, set_cell_grid, signal_manager, state_of, wall_manager, Registrar, CELL_GRID_GLOBAL,
-    PHYSICS_GLOBAL, REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL, ZERO_VEC4,
+    cell_grid, def_debug_flags, def_flags, entity_list, physics, physics_global, relay_link, relay_target,
+    release_target, set_cell_grid, signal_manager, state_of, wall_manager, PhysicsDef, Registrar, CELL_GRID_GLOBAL,
+    PHYSICS_GLOBAL, PHYSICS_TAIL, REGISTRARS, TELEMETRY_GLOBAL, WALL_MANAGER_GLOBAL, ZERO_VEC4,
 };
 pub use lists::{
     copy_vec4, f32, link_next, list_head, mounted_state, push_item, register_entity, set_f32, set_mounted_state,

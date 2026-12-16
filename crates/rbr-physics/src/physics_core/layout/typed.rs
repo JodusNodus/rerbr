@@ -13,7 +13,7 @@ use crate::collision::layout::CarCollision;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{Blocks, DefBlocks};
+use crate::store::defs::{Blocks, Defs};
 use crate::store::typed::CarTyped;
 use crate::store::{Object, Raw, Tabled, Value};
 
@@ -285,7 +285,7 @@ pub struct CoreView<'a> {
     entities: Option<&'a Entities>,
     collision: Option<&'a CarCollision>,
     car: Option<&'a CarTyped>,
-    defs: Option<&'a DefBlocks>,
+    defs: Option<&'a Defs>,
     stage: Option<&'a Blocks>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
@@ -306,7 +306,7 @@ impl<'a> CoreView<'a> {
     }
 
     /// The store with the step's held definitions.
-    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         CoreView { defs, ..self }
     }
 
@@ -359,7 +359,7 @@ impl Raw for CoreView<'_> {
             Some(w) => w.to_le_bytes()[(at & 3) as usize],
             None => self
                 .stage_slice(at, 1)
-                .or_else(|| self.defs.and_then(|d| d.slice(at, 1)))
+                .or_else(|| self.defs.and_then(|d| d.blocks.slice(at, 1)))
                 .map_or_else(|| self.mem.u8(at), |b| b[0]),
         }
     }
@@ -383,7 +383,7 @@ impl Raw for CoreView<'_> {
         self.damage_handler
             .and_then(|h| h.word(at))
             .or_else(|| self.stage.and_then(|s| s.get(at)))
-            .or_else(|| self.defs.and_then(|d| d.get(at)))
+            .or_else(|| self.defs.and_then(|d| d.blocks.get(at)))
             .unwrap_or_else(|| self.mem.u32(at))
     }
 
@@ -401,7 +401,7 @@ impl Raw for CoreView<'_> {
 
     #[inline]
     fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
-        match self.stage_slice(at, 4 * N).or_else(|| self.defs.and_then(|d| d.slice(at, 4 * N))) {
+        match self.stage_slice(at, 4 * N).or_else(|| self.defs.and_then(|d| d.blocks.slice(at, 4 * N))) {
             Some(b) => std::array::from_fn(|k| u32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("a word"))),
             None => std::array::from_fn(|k| self.u32(at + 4 * k as u32)),
         }
@@ -429,14 +429,38 @@ impl super::entity_lists::EntityListStore for CoreView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
     #[inline]
-    fn defs(&self) -> &DefBlocks {
+    fn defs(&self) -> &Defs {
         self.defs.expect("the view holds the step's definitions")
+    }
+
+    #[inline]
+    fn def_max_time_step(&self) -> f32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.max_time_step,
+            None => SolidWords::def_max_time_step(self),
+        }
+    }
+
+    #[inline]
+    fn impulse_clamps(&self) -> (f32, f32) {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
+            None => SolidWords::impulse_clamps(self),
+        }
+    }
+
+    #[inline]
+    fn def_log_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.log_flags,
+            None => SolidWords::def_log_flags(self),
+        }
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
         self.entities
             .and_then(|e| e.read(at))
-            .or_else(|| self.defs.and_then(|d| d.get(at)))
+            .or_else(|| self.defs.and_then(|d| d.blocks.get(at)))
             .unwrap_or_else(|| self.mem.u32(at))
     }
 
@@ -450,7 +474,7 @@ impl SolidWords for CoreView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        match self.defs.is_some_and(|d| d.owns(at, 4 * N)) {
+        match self.defs.is_some_and(|d| d.blocks.owns(at, 4 * N)) {
             true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
             false => self.entities.map_or_else(|| self.u32s(at), |e| e.words(self.mem, at)),
         }

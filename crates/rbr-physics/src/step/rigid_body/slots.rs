@@ -168,8 +168,8 @@ impl FlushHost for Flush<'_> {
 }
 
 /// The flush gate of `E43Vf70` and `E43Vf74`: the app's flags (the flush runs with bit 0x4000).
-pub(super) fn flush_gate(host: &dyn Host, mem: &Mem) -> u32 {
-    host.typed().core.drag_flags() | host.typed().defs.blocks.word(crate::exe_view::keeper(mem) + 0x160f4)
+pub(super) fn flush_gate(host: &dyn Host, _mem: &Mem) -> u32 {
+    host.typed().core.drag_flags() | host.typed().defs.physics().log_flags
 }
 
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
