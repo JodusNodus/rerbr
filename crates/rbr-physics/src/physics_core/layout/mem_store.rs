@@ -269,7 +269,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn mounted_enable(&self, body: EntityId) -> u32 {
         let this = self.mounted_address(body);
-        self.u32(self.u32(this + MOUNTED_ENABLE_AT))
+        self.u32(self.word(this + MOUNTED_ENABLE_AT))
     }
 
     fn mounted_car(&self, body: EntityId) -> u32 {
