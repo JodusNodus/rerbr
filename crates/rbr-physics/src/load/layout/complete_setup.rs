@@ -666,4 +666,48 @@ mod tests {
             assert_eq!(tyre_type(0, n), option(&format!("TyreType{n:02}")));
         }
     }
+
+    #[test]
+    fn lift_reads_the_walked_values_at_their_offsets() {
+        let mut mem = Mem::new();
+        let (complete, options) = (0x1_0000, 0x4_0000);
+        mem.map(complete, &vec![0; COMPLETE_SETUP_SIZE as usize]);
+        mem.map(options, &vec![0; SETUP_OPTIONS_SIZE as usize]);
+        let set = |mem: &mut Mem, base: u32, at: u32, word: u32| mem.set_u32(base + at, word);
+        let set_f = |mem: &mut Mem, base: u32, at: u32, value: f32| mem.set_f32(base + at, value);
+        // Options: engine triple, a car range, a gear row's teeth, a wheel top mount.
+        set(&mut mem, options, 0x13C0, 900);
+        set(&mut mem, options, 0x13D0, 300);
+        set(&mut mem, options, 0x13E0, 25);
+        set_f(&mut mem, options, 0x28, 0.25);
+        set_f(&mut mem, options, 0x38, 0.75);
+        set(&mut mem, options, 0x220 + 0xC + 0x10 + VALUE, 12);
+        set(&mut mem, options, 0x220 + 0xC + 0x20 + VALUE, 36);
+        set_f(&mut mem, options, 0x1B10 + 0x20 + 0x10, 1.5);
+        set_f(&mut mem, options, 0x1B10 + 0x20 + 0x14, 2.5);
+        // Setup: gear ids, brake pressures and handbrake reals, an aid, a top-mount slot and a tyre type.
+        set(&mut mem, complete, DRIVE_SETUP + 0x3FC + VALUE, 4);
+        set_f(&mut mem, complete, 0x5B0, 0.4);
+        set_f(&mut mem, complete, 0x5C0, 0.3);
+        set_f(&mut mem, complete, 0x660, 0.6);
+        set(&mut mem, complete, VCU_SETUP + VALUE + VALUE, 1);
+        set_f(&mut mem, complete, WHEEL_SETUPS.0 + 0x18, 2.0);
+        set(&mut mem, complete, TYRE_SETUPS.0 + 0x2C, 0x1234);
+        let setup = CompleteSetup::lift(&mem, complete);
+        let options = SetupOptions::lift(&mem, options);
+        assert_eq!(
+            (options.engine.idle_rpm, options.engine.max_torque, options.engine.brake_coefficient),
+            (900, 300, 25)
+        );
+        assert_eq!((options.car.steering_lock.min, options.car.steering_lock.max), (0.25, 0.75));
+        assert_eq!((options.drive.gears[0].pinion, options.drive.gears[0].gear), (12, 36));
+        assert_eq!((options.wheels[0].top_mounts[0][0], options.wheels[0].top_mounts[0][1]), (1.5, 2.5));
+        assert_eq!(setup.drive.gear_ids[0], 4);
+        assert_eq!(
+            (setup.drive.front_brake_pressure, setup.drive.handbrake, setup.drive.rear_brake_pressure),
+            (0.4, 0.3, 0.6)
+        );
+        assert_eq!(setup.vcu.aids[0], 1);
+        assert_eq!((setup.wheels[0].top_mount_slot, setup.wheels[0].tyre_type), (2.0, 0x1234));
+    }
 }

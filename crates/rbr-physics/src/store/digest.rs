@@ -79,6 +79,115 @@ fn hash_blocks(blocks: &Blocks) -> u64 {
     h.done()
 }
 
+/// The decoded setup and setup options, by their fields in declaration order (words little-endian, floats by
+/// bits). This section held the options' raw block before slice C3 decoded them; its hash therefore differs
+/// from a base build's (the encoding changed on purpose), while every other section's is unchanged. The setup is
+/// folded in here: its block was never captured, so it had no section of its own.
+fn hash_setup(typed: &Typed) -> u64 {
+    let mut h = Fnv::new();
+    fn range<T: Copy + Into<u32>>(h: &mut Fnv, r: &crate::load::Range<T>) {
+        h.word(r.min.into());
+        h.word(r.max.into());
+    }
+    fn frange(h: &mut Fnv, r: &crate::load::Range<f32>) {
+        h.word(r.min.to_bits());
+        h.word(r.max.to_bits());
+    }
+    fn hash_row(h: &mut Fnv, row: &crate::load::GearRow) {
+        h.word(row.ratio.to_bits());
+        h.word(row.pinion as u32);
+        h.word(row.gear as u32);
+        h.word(row.torque_min.to_bits());
+        h.word(row.torque_max.to_bits());
+    }
+    let s = &typed.setup;
+    for gear_row in &s.drive.gear_rows {
+        hash_row(&mut h, gear_row);
+    }
+    for id in s.drive.gear_ids.iter().copied().chain([s.drive.final_drive_id, s.drive.drop_gear_id]) {
+        h.word(id);
+    }
+    for axle in &s.drive.axles {
+        for v in [axle.bump, axle.rebound, axle.stop, axle.stop_bump, axle.stop_rebound] {
+            h.word(v.to_bits());
+        }
+    }
+    h.word(s.drive.front_brake_pressure.to_bits());
+    h.word(s.drive.rear_brake_pressure.to_bits());
+    h.word(s.drive.handbrake.to_bits());
+    for aid in s.vcu.aids {
+        h.word(aid);
+    }
+    h.word(s.vcu.center_diff_handbrake_release.to_bits());
+    h.word(s.vcu.left_foot_brake_threshold.to_bits());
+    for wheel in &s.wheels {
+        h.word(wheel.top_mount_slot.to_bits());
+        for v in wheel.top_mount_position {
+            h.word(v.to_bits());
+        }
+        h.word(wheel.tyre_type);
+    }
+    let o = &typed.setup_options;
+    frange(&mut h, &o.car.steering_lock);
+    frange(&mut h, &o.car.front_roll_bar);
+    frange(&mut h, &o.car.rear_roll_bar);
+    for gear_row in &o.drive.gears {
+        hash_row(&mut h, gear_row);
+    }
+    h.word(o.drive.gear_count);
+    h.word(o.drive.features);
+    h.word(o.drive.torque_split_pct);
+    h.word(o.drive.front_tyre_cooling);
+    h.word(o.drive.rear_tyre_cooling);
+    h.word(o.drive.tyre_heat_flow);
+    for r in &o.drive.diff_lock_pct {
+        range(&mut h, r);
+    }
+    frange(&mut h, &o.drive.bump_stop_stiffness);
+    h.word(o.drive.bump_stop_stiffness_step.to_bits());
+    frange(&mut h, &o.drive.bump_stop_damping);
+    h.word(o.drive.bump_stop_damping_step.to_bits());
+    for r in &o.drive.diff_torque {
+        frange(&mut h, r);
+    }
+    frange(&mut h, &o.drive.front_brake_pressure);
+    frange(&mut h, &o.drive.rear_brake_pressure);
+    frange(&mut h, &o.vcu.diff_map_lock);
+    frange(&mut h, &o.vcu.center_diff_handbrake_release);
+    frange(&mut h, &o.vcu.left_foot_brake_threshold);
+    h.word(o.engine.idle_rpm);
+    h.word(o.engine.max_torque);
+    h.word(o.engine.brake_coefficient);
+    for spring in &o.springs {
+        for r in [
+            &spring.spring_length,
+            &spring.spring_stiffness,
+            &spring.helper_spring_length,
+            &spring.helper_spring_stiffness,
+            &spring.damp_bump,
+            &spring.damp_rebound,
+            &spring.damp_bump_hi_speed,
+            &spring.damp_speed_brake,
+        ] {
+            frange(&mut h, r);
+        }
+    }
+    for tyre in &o.tyres {
+        frange(&mut h, &tyre.pressure);
+    }
+    for wheel in &o.wheels {
+        frange(&mut h, &wheel.steering_rod);
+        frange(&mut h, &wheel.wheel_axis_inclination);
+        frange(&mut h, &wheel.platform_height);
+        for mount in &wheel.top_mounts {
+            for v in mount {
+                h.word(v.to_bits());
+            }
+        }
+    }
+    h.done()
+}
+
 /// Named byte ranges sorted by range and name: a range list's order carries no meaning (several of their
 /// builders walk hash maps), its set does.
 fn hash_ranges(ranges: &[(Range<u32>, String)]) -> u64 {
@@ -201,7 +310,7 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         ("stage", hash_debug(&*typed.stage)),
         ("defs", defs),
         ("defs_blocks", hash_blocks(&typed.defs.blocks)),
-        ("setup_options", hash_blocks(&typed.setup_options)),
+        ("setup_options", hash_setup(typed)),
         ("boot_store", hash_ranges(&typed.boot_store)),
         ("entities", entities),
         ("air", hash_debug(&typed.air)),

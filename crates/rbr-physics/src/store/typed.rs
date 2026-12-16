@@ -13,6 +13,7 @@ use crate::car_body::layout::CarOwn;
 use crate::collision::layout::CarCollision;
 use crate::engine_driveline::layout::{CarDrive, CarEngine, DamageOptions};
 use crate::entities::layout::{Entities, Fences};
+use crate::load::{CompleteSetup, SetupOptions};
 use crate::mem::Mem;
 use crate::ngp::layout::address::{NgpAir, NgpEngine};
 use crate::physics_core::layout::Core;
@@ -32,9 +33,13 @@ pub struct Typed {
     pub core: Core,
     pub stage: Arc<Stage>,
     pub defs: Defs,
-    /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
-    /// the readers after the boot take its words from.
-    pub setup_options: Blocks,
+    /// The car's complete setup (`CCompleteCarSetup`) decoded by the boot, with the race's selections applied:
+    /// no step reader yet (setup adoption still copies the image; slice C2), held beside the options.
+    pub setup: CompleteSetup,
+    /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) decoded by the boot: the readers after
+    /// the boot (presentation, the engine figures) take their values from it. Its boot-store range stays retired
+    /// through `boot_store` below, as the setup's does.
+    pub setup_options: SetupOptions,
     /// The boot definition store's ranges (`store::boot_store`) outside every owned, retired and watched one:
     /// constants a step reads and never writes, retired from the image at the boot's end ([`Typed::retired`])
     /// and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the owned homes are their
@@ -90,8 +95,9 @@ pub struct Initialized {
     /// material manager's entries where NGP's stage init finishes them.
     pub stage_blocks: Arc<Blocks>,
     pub drive_line: u32,
-    /// The setup options' block, captured from the store.
-    pub setup_options: Blocks,
+    /// The decoded setup and setup options, built from the walks at the boot.
+    pub setup: CompleteSetup,
+    pub setup_options: SetupOptions,
     /// The boot's definition store, which [`Typed::finish_boot`] freezes.
     pub store: Arc<crate::store::boot_store::BootStore>,
 }
@@ -129,7 +135,8 @@ impl Typed {
             core,
             stage,
             defs: Defs::default(),
-            setup_options: Blocks::default(),
+            setup: CompleteSetup::default(),
+            setup_options: SetupOptions::default(),
             boot_store: Vec::new(),
             entities,
             air: NgpAir::default(),
@@ -166,7 +173,7 @@ impl Typed {
     /// the definition store at their last writers, and NGP's step-written words). The store is frozen here
     /// without copying its blocks into the pages; their ranges retire from the image ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
-        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup_options, store } = init;
+        let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup, setup_options, store } = init;
         self.stage_blocks = stage_blocks;
         self.drive_line = drive_line;
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
@@ -198,6 +205,7 @@ impl Typed {
                 );
             }
         }
+        self.setup = setup;
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);

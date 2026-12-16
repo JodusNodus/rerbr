@@ -436,9 +436,9 @@ pub struct Image {
     /// The car and the block `UpdateA720` takes.
     pub car: u32,
     pub seed: u32,
-    /// The car's setup and setup options.
+    /// The car's setup block (adoption and the boot inputs still address it; the options block is addressed
+    /// only by the game's pointer word, its values decoded below).
     pub setup: u32,
-    pub options: u32,
     /// The setup and options decoded from their blocks after the files' walks, with the race's selections
     /// applied (setup adoption still copies the image blocks).
     pub complete_setup: rbr_physics::load::CompleteSetup,
@@ -885,7 +885,6 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         car,
         seed,
         setup: complete,
-        options,
         complete_setup,
         setup_options,
         ngp: NGP,
@@ -957,8 +956,8 @@ pub fn ngp_init(
     typed.drop_mrr_defs();
     let car = car_init::Car {
         car: image.car,
-        setup: image.setup,
-        options: image.options,
+        setup: image.complete_setup.clone(),
+        options: image.setup_options.clone(),
         idle_table: image.idle_table,
         ffb_sensitivity: image.ffb_sensitivity,
     };
@@ -975,8 +974,6 @@ pub fn ngp_init(
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let defs = rbr_physics::store::defs::Defs::capture(mem, &typed.car, image.solid_defs.clone());
-    let mut setup_options = rbr_physics::store::defs::Blocks::default();
-    setup_options.add(mem, image.options, load_layout::SETUP_OPTIONS_SIZE, "setup options");
     let mut stage_blocks = image.stage_blocks.clone();
     rbr_physics::stage::blocks::capture_materials(&mut stage_blocks, mem);
     rbr_physics::store::typed::Initialized {
@@ -985,7 +982,8 @@ pub fn ngp_init(
         ngp_engine,
         stage_blocks: std::sync::Arc::new(stage_blocks),
         drive_line: image.drive_line,
-        setup_options,
+        setup: image.complete_setup.clone(),
+        setup_options: image.setup_options.clone(),
         store: image.store.clone(),
     }
 }
