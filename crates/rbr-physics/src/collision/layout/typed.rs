@@ -1209,6 +1209,12 @@ impl Raw for CollisionView<'_> {
 }
 
 impl CollisionStore for CollisionView<'_> {
+    /// The function at `object`'s virtual slot `slot`: the object's vtable word through the held view (a body's
+    /// frame word at `+0x0` where the entity table holds it), not the image's.
+    fn vtable_slot(&self, object: u32, slot: u32) -> u32 {
+        crate::exe_view::slot(self.held_word(object), slot)
+    }
+
     fn clear_collector(&mut self, collector: u32) {
         match self.leaf_list(collector) {
             Some(cell) => cell.borrow_mut().leaves.as_mut().expect("held").nodes.clear(),
