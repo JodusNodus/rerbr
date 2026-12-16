@@ -1,7 +1,8 @@
 //! The boot's hosts: its allocator, and the calls the load ports make while [`super::build`] builds the image.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -30,6 +31,8 @@ pub struct BootHeap {
     pub mem: Mem,
     pub next: Rc<Cell<u32>>,
     pub store: Arc<BootStore>,
+    /// The build blocks taken so far ([`BootHeap::take_built`]), adjacent ones merged.
+    pub built: Rc<RefCell<Vec<Range<u32>>>>,
 }
 
 pub const HEAP_BASE: u32 = 0x1000_0000;
@@ -52,6 +55,18 @@ impl BootHeap {
     pub fn take_stored(&self, size: u32) -> u32 {
         let (at, span) = self.next_block(size);
         self.store.add(at, span);
+        at
+    }
+
+    /// A build block ([`BuildHeap`]): a block of the store, recorded as the stage world's.
+    pub fn take_built(&self, size: u32) -> u32 {
+        let at = self.take_stored(size);
+        let end = self.next.get();
+        let mut built = self.built.borrow_mut();
+        match built.last_mut() {
+            Some(last) if last.end == at => last.end = end,
+            _ => built.push(at..end),
+        }
         at
     }
 
@@ -79,6 +94,31 @@ impl entities::exclusion::Heap for BootHeap {
 impl rbr_physics::collision::layout::grid_hosts::AllocHost for BootHeap {
     fn allocate(&mut self, bytes: u32) -> u32 {
         self.take(bytes)
+    }
+}
+
+/// The allocator of the stage world's objects (the props, the meshes, the wall, the ground, the fence, the cell grid,
+/// its table and link blocks): [`BootHeap::take_built`]'s build blocks, the objects' only home during the boot.
+/// The boot's end decodes them from the store's view (`EntitySeed::decode`, the cell table and links), and their
+/// ranges retire from the image with the store's. The car's placements keep the pages until they take it too.
+#[derive(Clone)]
+pub struct BuildHeap(pub BootHeap);
+
+impl Heap for BuildHeap {
+    fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
+        self.0.take_built(size)
+    }
+}
+
+impl entities::exclusion::Heap for BuildHeap {
+    fn allocate(&mut self, bytes: u32) -> u32 {
+        self.0.take_built(bytes)
+    }
+}
+
+impl rbr_physics::collision::layout::grid_hosts::AllocHost for BuildHeap {
+    fn allocate(&mut self, bytes: u32) -> u32 {
+        self.0.take_built(bytes)
     }
 }
 
@@ -193,7 +233,7 @@ impl entities::ground::Replace for NoCalls {
 
 /// The stage load's calls: the boot heap, the placements through `stage::place`, the scratch ring, the mesh list.
 pub struct StageCalls {
-    pub heap: BootHeap,
+    pub heap: BuildHeap,
     /// The registry the files made: `E39_EntfCreate`'s entries.
     pub registry: rbr_physics::load::Registry,
     pub handles: HashMap<u32, u32>,
@@ -213,13 +253,13 @@ pub struct StageCalls {
 
 impl Heap for StageCalls {
     fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
-        self.heap.take(size)
+        self.heap.0.take_built(size)
     }
 }
 
 impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
     fn allocate(&mut self, bytes: u32) -> u32 {
-        self.heap.take(bytes)
+        self.heap.0.take_built(bytes)
     }
 
     fn cell_grid_built(&mut self, grid: u32, header: collision::CellGrid) {
@@ -228,8 +268,13 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
 }
 
 impl StageHost for StageCalls {
+    /// A range of a build block (the faces, a shape, the wall's root) leaves it for the held block.
     fn hold(&mut self, _: &mut Mem, at: u32, bytes: &[u8], name: &'static str) {
-        self.heap.store.hold(at, bytes, name);
+        let store = &self.heap.0.store;
+        if store.stores(at, bytes.len() as u32) {
+            store.cut(at, bytes.len() as u32);
+        }
+        store.hold(at, bytes, name);
     }
     fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {
         self.registry.entry_def(kind)

@@ -395,70 +395,151 @@ pub enum HeldWorld {
     CarBody(HeldCarBody),
 }
 
-/// An entity the boot constructed. World records come from the file constructors; bodies keep the fields their
-/// placement and refresh computed. Membership is explicit, rather than discovered by following image lists.
+/// What a constructor knows of an entity it built: its address and a body's parent (0 for a root), or a world
+/// record's kind, flags, grid and held words. [`EntitySeed::decode`] reads the rest from the entity's block.
 #[derive(Clone, Debug)]
 pub struct BootEntity {
     pub at: u32,
-    pub kind: Kind,
-    pub flags: u32,
-    pub grid: u32,
-    pub world: Option<HeldWorld>,
-    bounds: [u32; 8],
     parent: u32,
-    filing: Option<usize>,
-    exclusion_set: u32,
+    world: Option<(super::World, u32, u32, HeldWorld)>,
 }
 
 impl BootEntity {
     pub fn world(at: u32, kind: super::World, flags: u32, grid: u32, world: HeldWorld) -> Self {
-        let filing = match kind {
-            super::World::Ground | super::World::Wall => Some(2),
-            super::World::Mesh => Some(1),
-            super::World::Dummy => None,
+        Self { at, parent: 0, world: Some((kind, flags, grid, world)) }
+    }
+
+    /// A body its placement built, a child of `parent` (0 for a root).
+    pub fn body(at: u32, parent: u32) -> Self {
+        Self { at, parent, world: None }
+    }
+}
+
+/// An entity as the boot's end leaves it, decoded once from the block it was built in ([`EntitySeed::decode`]): the
+/// words the entity table holds of it but its relations (the lists and the exclusion members, which the table builds
+/// from the seeds), its cell link's record ([`EntitySeed::cell_link`]) and the constant member words a step reads
+/// ([`Entities::const_words`]).
+#[derive(Clone, Debug)]
+pub struct EntitySeed {
+    pub at: u32,
+    kind: Kind,
+    flags: u32,
+    grid: u32,
+    bounds: [u32; 8],
+    parent: u32,
+    filing: Option<usize>,
+    exclusion_set: u32,
+    solid: Option<HeldSolid>,
+    definition: u32,
+    scale: u32,
+    hook: u32,
+    key: u32,
+    marks: [u32; 4],
+    frames: [u32; 8],
+    state_vtable: u32,
+    state_owner: u32,
+    world: Option<HeldWorld>,
+    cell_link: Option<(u32, [u32; 3])>,
+    consts: Vec<(u32, u32, &'static str)>,
+}
+
+impl EntitySeed {
+    /// The entity `built` names, decoded from `view`: the block it was built in (the boot store's view for the stage's
+    /// objects, `store::boot_store`), read once at the boot's end. A body's kind, flags, grid, bounds, filing and
+    /// exclusion array are its block's; a world record's kind, flags, grid and held words its constructor's.
+    pub fn decode(view: &Mem, built: &BootEntity) -> Self {
+        let at = built.at;
+        let mut seed = match built.world {
+            Some((kind, flags, grid, world)) => {
+                let mut seed = Self::read(view, at, Kind::World(kind), flags, grid, Some(world));
+                seed.exclusion_set = 0;
+                seed.filing = match kind {
+                    super::World::Ground | super::World::Wall => Some(2),
+                    super::World::Mesh => Some(1),
+                    super::World::Dummy => None,
+                };
+                seed
+            }
+            None => {
+                let kind = kind_of(view, at);
+                assert!(matches!(kind, Kind::Body(_)), "a boot placement must be a body");
+                let mut seed = Self::read(view, at, kind, view.u32(at + FLAGS_AT), view.u32(at + GRID_AT), None);
+                seed.filing = (built.parent == 0).then(|| {
+                    if view.u32(at + 0x1ec) != 0 {
+                        3
+                    } else if view.u32(at + 0x1dc) != 0 {
+                        0
+                    } else {
+                        1
+                    }
+                });
+                seed
+            }
         };
-        Self {
+        seed.parent = built.parent;
+        seed
+    }
+
+    /// The entity at `at` as `mem` holds it ([`Entities::lift`]'s); its relations are lifted beside it.
+    fn lift(mem: &Mem, at: u32) -> Self {
+        Self::read(mem, at, kind_of(mem, at), mem.u32(at + FLAGS_AT), mem.u32(at + GRID_AT), None)
+    }
+
+    fn read(view: &Mem, at: u32, kind: Kind, flags: u32, grid: u32, world: Option<HeldWorld>) -> Self {
+        let solid = is_solid(kind).then(|| HeldSolid::lift(view, at, "prop solid", own_of(kind)));
+        let word = |off: u32| view.u32(at + off);
+        let (definition, scale, hook, key) = match solid {
+            Some(_) => (word(DEF_AT), word(SCALE_AT), word(HOOK_AT), if has_key(kind) { word(KEY_AT) } else { 0 }),
+            None => (0, 0, 0, 0),
+        };
+        let world = match kind {
+            Kind::World(w) => Some(world.unwrap_or_else(|| HeldWorld::lift(view, w, at))),
+            Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(view, at))),
+            Kind::Body(_) => None,
+        };
+        let cell_link = cell_link_offset(kind).map(|off| (at + off, [0, 4, 8].map(|k| word(off + k))));
+        EntitySeed {
             at,
-            kind: Kind::World(kind),
+            kind,
             flags,
             grid,
-            world: Some(world),
-            bounds: [0; 8],
+            bounds: if has_bounds(kind) { std::array::from_fn(|k| word(BOUNDS_AT + 4 * k as u32)) } else { [0; 8] },
             parent: 0,
-            filing,
-            exclusion_set: 0,
+            filing: None,
+            exclusion_set: word(EXCL_SET_AT),
+            solid,
+            definition,
+            scale,
+            hook,
+            key,
+            marks: if has_owner(kind) { MARKS_AT.map(word) } else { [0; 4] },
+            frames: FRAME_OFFSETS.map(word),
+            state_vtable: word(STATE_AT),
+            state_owner: if has_bounds(kind) { word(STATE_OWNER_AT) } else { 0 },
+            world,
+            cell_link,
+            consts: super::const_words::member_words(view, at, kind),
         }
     }
 
-    /// A body's placement has computed its flags, grid and bounds on the image.
-    pub fn body(mem: &Mem, at: u32, parent: u32) -> Self {
-        let kind = kind_of(mem, at);
-        assert!(matches!(kind, Kind::Body(_)), "a boot placement must be a body");
-        let filing = (parent == 0).then(|| {
-            if mem.u32(at + 0x1ec) != 0 {
-                3
-            } else if mem.u32(at + 0x1dc) != 0 {
-                0
-            } else {
-                1
-            }
-        });
-        Self {
-            at,
-            kind,
-            flags: mem.u32(at + FLAGS_AT),
-            grid: mem.u32(at + GRID_AT),
-            world: None,
-            bounds: std::array::from_fn(|k| mem.u32(at + BOUNDS_AT + 4 * k as u32)),
-            parent,
-            filing,
-            exclusion_set: mem.u32(at + EXCL_SET_AT),
-        }
+    /// The entity's cell link and its record (next, previous, cell) as the boot left it, for kinds filed in the cells.
+    pub fn cell_link(&self) -> Option<(u32, [u32; 3])> {
+        self.cell_link
+    }
+}
+
+/// The offset of a kind's cell link in its object, for the kinds filed in the cells.
+fn cell_link_offset(kind: Kind) -> Option<u32> {
+    match kind {
+        Kind::Body(_) if is_solid(kind) => Some(0x160),
+        Kind::World(super::World::Dummy) => Some(0x84),
+        Kind::World(super::World::Mesh) => Some(0x90),
+        _ => None,
     }
 }
 
 /// The boot appends roots to state lists and children to their parent in constructor order.
-fn boot_lists(boot: &[BootEntity], starts: &[u32], state: u32) -> ([ListHead; 4], HashMap<u32, EntityLinks>) {
+fn boot_lists(boot: &[EntitySeed], starts: &[u32], state: u32) -> ([ListHead; 4], HashMap<u32, EntityLinks>) {
     let mut lists: HashMap<u32, Vec<u32>> = HashMap::new();
     for e in boot {
         let list = if e.parent != 0 {
@@ -507,7 +588,7 @@ fn boot_lists(boot: &[BootEntity], starts: &[u32], state: u32) -> ([ListHead; 4]
 }
 
 /// Attaching a hinged or mounted body adds the car to that body's set and the body to the car's set.
-fn boot_exclusion(seed: &BootEntity, boot: &[BootEntity], starts: &[u32]) -> (u32, u32, Box<[Cell<Option<EntityId>>]>) {
+fn boot_exclusion(seed: &EntitySeed, boot: &[EntitySeed], starts: &[u32]) -> (u32, u32, Box<[Cell<Option<EntityId>>]>) {
     let members: Box<[_]> = if seed.kind == Kind::Body(Body::Car) {
         boot.iter()
             .filter(|e| e.parent == seed.at && has_owner(e.kind))
@@ -834,6 +915,9 @@ pub struct Entities {
     /// and depth when a chain reaches it.
     identity_at: u32,
     identity_words: [u32; 4],
+    /// The constant member words of the bodies outside the car's tree (address, value, owner), decoded with them:
+    /// the handover's constant blocks ([`Entities::const_words`]).
+    consts: Vec<(u32, u32, &'static str)>,
 }
 
 impl PartialEq for Entities {
@@ -845,6 +929,7 @@ impl PartialEq for Entities {
             && self.entries == other.entries
             && self.identity_at == other.identity_at
             && self.identity_words == other.identity_words
+            && self.consts == other.consts
     }
 }
 
@@ -863,134 +948,124 @@ impl Entities {
                 walk(mem, mem.u32(parent + 0x48), &mut seen, &mut parents);
             }
         }
-        Self::from_members(mem, car, state, seen.into_iter().chain(grid.iter().copied()).collect(), &[])
+        Self::from_members(mem, car, state, seen.into_iter().chain(grid.iter().copied()).collect(), None)
     }
 
-    /// Builds the entity table from the boot's explicit constructor results. Solids are seeded once from their
-    /// constructed spans; world records and common fields are the constructors' values. No state or cell list is
-    /// walked to find entities.
-    pub fn new_at_boot(mem: &Mem, car: u32, state: u32, members: &[BootEntity]) -> Self {
-        Self::from_members(mem, car, state, members.iter().map(|e| e.at).collect(), members)
+    /// Builds the entity table from the boot's seeds ([`EntitySeed::decode`]): every entity the constructors built,
+    /// its words decoded from its block; the lists and the exclusion members built from the seeds, in their order
+    /// (the constructors'). No state or cell list is walked, and no entity word is read from `mem` (the car's body
+    /// slots and the identity node are).
+    pub fn new_at_boot(mem: &Mem, car: u32, state: u32, seeds: &[EntitySeed]) -> Self {
+        Self::from_members(mem, car, state, Vec::new(), Some(seeds.to_vec()))
     }
 
-    fn from_members(mem: &Mem, car: u32, state: u32, members: Vec<u32>, boot: &[BootEntity]) -> Self {
+    /// The table over `seeds` (the boot's), or over `members` and the car's solids lifted from `mem`.
+    fn from_members(mem: &Mem, car: u32, state: u32, members: Vec<u32>, seeds: Option<Vec<EntitySeed>>) -> Self {
         // The car's solids with the names their owned ranges carry, each address once (its first name).
-        let mut car_names: HashMap<u32, (&'static str, Option<&'static OwnTable>)> = HashMap::new();
-        let mut name = |at: u32, name: &'static str, own: Option<&'static OwnTable>| {
+        let mut car_names: HashMap<u32, &'static str> = HashMap::new();
+        let mut name = |at: u32, name: &'static str| {
             if at != 0 {
-                car_names.entry(at).or_insert((name, own));
+                car_names.entry(at).or_insert(name);
             }
         };
         if car != 0 {
-            name(car, "car solid", None);
+            name(car, "car solid");
             for k in 0..4 {
                 let wheels = ["wheel0 solid", "wheel1 solid", "wheel2 solid", "wheel3 solid"];
                 let hinged = ["hinged0 solid", "hinged1 solid", "hinged2 solid", "hinged3 solid"];
-                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize], Some(&WHEEL_OWN));
-                name(mem.u32(hinged_slot(car, k)), hinged[k as usize], Some(&HINGED_OWN));
+                name(mem.u32(wheel_list_at(car, k)), wheels[k as usize]);
+                name(mem.u32(hinged_slot(car, k)), hinged[k as usize]);
             }
             for k in 0..4 {
                 let mounted = ["mounted0 solid", "mounted1 solid", "mounted2 solid", "mounted3 solid"];
-                name(mem.u32(mounted_slot(car, k)), mounted[k as usize], Some(&MOUNTED_OWN));
+                name(mem.u32(mounted_slot(car, k)), mounted[k as usize]);
             }
         }
-        let mut found = members;
-        if boot.is_empty() {
+        let boot = seeds.is_some();
+        let mut seeds = seeds.unwrap_or_else(|| {
+            let mut found = members;
             found.extend(car_names.keys().copied());
-        }
-        found.sort_unstable();
-        found.dedup();
+            found.sort_unstable();
+            found.dedup();
+            found.into_iter().map(|at| EntitySeed::lift(mem, at)).collect()
+        });
         // The sorted addresses, for the relations' ids (the table holds every entity a relation can name).
-        let starts: Vec<u32> = found.clone();
-        let (boot_heads, boot_links) = boot_lists(boot, &starts, state);
-        let heads = if !boot.is_empty() {
-            boot_heads
+        let mut starts: Vec<u32> = seeds.iter().map(|e| e.at).collect();
+        starts.sort_unstable();
+        assert!(starts.windows(2).all(|w| w[0] < w[1]), "an entity seeded twice");
+        // The lists in the seeds' (constructor) order, then the entries in address order.
+        let (heads, mut boot_links) = if boot {
+            let (heads, links) = boot_lists(&seeds, &starts, state);
+            let exclusions: HashMap<_, _> =
+                seeds.iter().map(|seed| (seed.at, boot_exclusion(seed, &seeds, &starts))).collect();
+            (heads, Some((links, exclusions)))
         } else if state == 0 {
-            [ListHead::default(); 4]
+            ([ListHead::default(); 4], None)
         } else {
-            LIST_OFFSETS.map(|off| ListHead::lift(mem, &starts, state + off))
+            (LIST_OFFSETS.map(|off| ListHead::lift(mem, &starts, state + off)), None)
         };
-        let seeds: HashMap<_, _> = boot.iter().map(|e| (e.at, e)).collect();
-        let entries: Vec<Entity> = found
-            .into_iter()
-            .map(|at| {
-                let seed = seeds.get(&at);
-                let kind = seed.map_or_else(|| kind_of(mem, at), |e| e.kind);
-                let lists = boot_links.get(&at).copied().unwrap_or_else(|| EntityLinks::lift(mem, &starts, at));
-                let flags = seed.map_or_else(|| mem.u32(at + FLAGS_AT), |e| e.flags);
-                let grid = seed.map_or_else(|| mem.u32(at + GRID_AT), |e| e.grid);
-                let bounds = if has_bounds(kind) {
-                    seed.map_or_else(|| std::array::from_fn(|k| mem.u32(at + BOUNDS_AT + 4 * k as u32)), |e| e.bounds)
-                } else {
-                    [0; 8]
+        seeds.sort_unstable_by_key(|e| e.at);
+        let entries: Vec<Entity> = seeds
+            .iter()
+            .map(|seed| {
+                let at = seed.at;
+                let (lists, (excl_set, excl_count, excl_members)) = match &mut boot_links {
+                    Some((links, exclusions)) => (links[&at], exclusions.remove(&at).expect("a seed's exclusion")),
+                    None => (EntityLinks::lift(mem, &starts, at), lift_exclusion(mem, &starts, at)),
                 };
-                let solid = is_solid(kind).then(|| {
-                    let (name, own) = car_names.get(&at).copied().unwrap_or(("prop solid", own_of(kind)));
-                    HeldSolid::lift(mem, at, name, own)
+                let solid = seed.solid.clone().map(|mut s| {
+                    s.name = car_names.get(&at).copied().unwrap_or(s.name);
+                    s
                 });
-                let (definition, scale, hook, key) = if solid.is_some() {
-                    (
-                        mem.u32(at + DEF_AT),
-                        mem.u32(at + SCALE_AT),
-                        mem.u32(at + HOOK_AT),
-                        if has_key(kind) { mem.u32(at + KEY_AT) } else { 0 },
-                    )
-                } else {
-                    (0, 0, 0, 0)
-                };
-                let marks = if has_owner(kind) { MARKS_AT.map(|off| mem.u32(at + off)) } else { [0; 4] };
-                let frames = FRAME_OFFSETS.map(|off| mem.u32(at + off));
-                let state_vtable = mem.u32(at + STATE_AT);
-                let state_owner = if has_bounds(kind) { mem.u32(at + STATE_OWNER_AT) } else { 0 };
-                let world = match kind {
-                    Kind::World(w) => Some(seed.and_then(|e| e.world).unwrap_or_else(|| HeldWorld::lift(mem, w, at))),
-                    Kind::Body(Body::CarBody) => Some(HeldWorld::CarBody(HeldCarBody::lift(mem, at))),
-                    Kind::Body(_) => None,
-                };
-                let (excl_set, excl_count, excl_members) = match seed {
-                    Some(seed) => boot_exclusion(seed, boot, &starts),
-                    None => lift_exclusion(mem, &starts, at),
-                };
                 Entity {
                     at,
-                    kind,
+                    kind: seed.kind,
                     lists: Cell::new(lists),
-                    flags: Cell::new(flags),
-                    grid: Cell::new(grid),
-                    bounds: Cell::new(bounds),
+                    flags: Cell::new(seed.flags),
+                    grid: Cell::new(seed.grid),
+                    bounds: Cell::new(seed.bounds),
                     parent: Cell::new(None),
                     owner: Cell::new(None),
                     excl_set,
-                    definition: Cell::new(definition),
-                    scale: Cell::new(scale),
-                    hook: Cell::new(hook),
-                    key: Cell::new(key),
-                    marks: Cell::new(marks),
-                    frames: Cell::new(frames),
-                    state_vtable: Cell::new(state_vtable),
-                    state_owner: Cell::new(state_owner),
+                    definition: Cell::new(seed.definition),
+                    scale: Cell::new(seed.scale),
+                    hook: Cell::new(seed.hook),
+                    key: Cell::new(seed.key),
+                    marks: Cell::new(seed.marks),
+                    frames: Cell::new(seed.frames),
+                    state_vtable: Cell::new(seed.state_vtable),
+                    state_owner: Cell::new(seed.state_owner),
                     excl_count: Cell::new(excl_count),
                     excl_members,
                     solid,
-                    world: world.map(Cell::new),
+                    world: seed.world.map(Cell::new),
                 }
             })
             .collect();
-        // Two solids never overlap; the entries stay sorted.
-        debug_assert!(entries.windows(2).all(|w| w[0].at < w[1].at));
         // The relations as ids: the parent (every entry), the owner (hinged and mounted bodies) and the car's body
         // slots.
-        for e in &entries {
-            let seed = seeds.get(&e.at);
-            let parent = id_in(&starts, seed.map_or_else(|| mem.u32(e.at + PARENT_AT), |e| e.parent));
-            e.parent.set(parent);
-            let owner = if has_owner(e.kind) {
-                id_in(&starts, seed.map_or_else(|| mem.u32(e.at + OWNER_AT), |e| e.parent))
-            } else {
-                None
+        for (e, seed) in entries.iter().zip(&seeds) {
+            let parent = if boot { seed.parent } else { mem.u32(e.at + PARENT_AT) };
+            e.parent.set(id_in(&starts, parent));
+            let owner = match (has_owner(e.kind), boot) {
+                (false, _) => 0,
+                (true, true) => seed.parent,
+                (true, false) => mem.u32(e.at + OWNER_AT),
             };
-            e.owner.set(owner);
+            e.owner.set(id_in(&starts, owner));
         }
+        // The constant member words of the entities outside the car's tree (the car's are read at the handover).
+        let car_id = id_in(&starts, car);
+        let in_car = |e: &Entity| car_id.is_some() && (e.at == car || e.parent.get() == car_id);
+        let mut consts: Vec<_> = entries
+            .iter()
+            .zip(&seeds)
+            .filter(|(e, _)| !in_car(e))
+            .flat_map(|(_, seed)| seed.consts.iter().copied())
+            .collect();
+        consts.sort_unstable();
+        consts.dedup();
+        assert!(consts.windows(2).all(|w| w[0].0 != w[1].0), "a constant word decoded with two values");
         let slot_ids: [Option<EntityId>; 12] = if car != 0 {
             std::array::from_fn(|k| id_in(&starts, mem.u32(car + SLOTS_AT + 4 * k as u32)))
         } else {
@@ -1040,6 +1115,7 @@ impl Entities {
         Entities {
             identity_at,
             identity_words,
+            consts,
             state,
             heads: Cell::new(heads),
             entries,
@@ -1053,6 +1129,18 @@ impl Entities {
             last: Cell::new(0),
             gap: Cell::new((0, 0)),
         }
+    }
+
+    /// The bodies' constant member words a step reads (address, value, owner; `const_words`), for the handover's
+    /// constant blocks (`store::const_blocks`): the seeds' as they decoded them, the car's tree's as `image` holds them
+    /// (the car is lifted from the image until its placements are built in build blocks too; `UpdateMrr` attaches the
+    /// mounted bodies' states after the boot's end).
+    pub fn const_words(&self, image: &Mem) -> Vec<(u32, u32, &'static str)> {
+        let car_id = self.id(self.car_at);
+        let in_car = |e: &&Entity| self.car_at != 0 && (e.at == self.car_at || e.parent.get() == car_id);
+        let car =
+            self.entries.iter().filter(in_car).flat_map(|e| super::const_words::member_words(image, e.at, e.kind));
+        self.consts.iter().copied().chain(car).collect()
     }
 
     /// The root identity node at `at`, where `at` is it: its child and depth as a walk node.
@@ -1122,15 +1210,7 @@ impl Entities {
 
     /// Every possible boot cell link and its entity, from the explicit constructor membership.
     pub fn boot_cell_links(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.entries.iter().filter_map(|e| {
-            let offset = match e.kind {
-                Kind::Body(_) if e.solid.is_some() => 0x160,
-                Kind::World(super::World::Dummy) => 0x84,
-                Kind::World(super::World::Mesh) => 0x90,
-                _ => return None,
-            };
-            Some((e.at + offset, e.at))
-        })
+        self.entries.iter().filter_map(|e| cell_link_offset(e.kind).map(|offset| (e.at + offset, e.at)))
     }
 
     /// Each owned word of `e` at its image address, as (address, typed value): [`Entities::image_words_at`]'s

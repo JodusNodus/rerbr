@@ -280,13 +280,14 @@ impl Runner {
             self.app_state.set(Some(self.raw.u32(image::app_state_at(&self.raw))));
         }
         let mut ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
-        ranges.extend(crate::entities::layout::const_ranges(&self.raw, &typed.entities));
         ranges.extend(crate::collision::layout::const_ranges());
         let runtime = self.raw.ngp_runtime().cloned();
         if self.keep_tyre_image {
             self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
         }
-        let consts = Arc::new(crate::store::const_blocks::ConstBlocks::capture(&self.raw, ranges));
+        let mut consts = crate::store::const_blocks::ConstBlocks::capture(&self.raw, ranges);
+        consts.insert_words(&typed.entities.const_words(&self.raw));
+        let consts = Arc::new(consts);
         let image = consts.clone().into_mem(runtime);
         self.consts = Some(consts);
         self.singletons.set(Some(singletons));

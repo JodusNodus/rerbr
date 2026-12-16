@@ -10,15 +10,20 @@
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
 //! are not copied into the pages: their ranges are retired from the image, and a step reads the captures alone.
 //!
+//! The stage world's objects are built in its blocks too (the boot's build blocks: the props, the meshes, the wall,
+//! the ground, the fence, the cell grid, its table and link blocks): their only home during the boot. The boot's end
+//! decodes them once from [`BootStore::view`], the store without the pages (`EntitySeed::decode`, the cell table and
+//! links), and their ranges retire with the store's.
+//!
 //! It also holds the stage's blocks, built as values by the stage load ([`BootStore::hold`], `crate::stage::blocks`):
 //! read only (a write panics), at their boot heap addresses and in the collision-grid bank, which the route covers
 //! too (it starts at the bank). They are the stage blocks the step reads ([`BootStore::held`]), not copies.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
-use crate::mem::{Backend, Pages};
+use crate::mem::{Backend, Mem, Pages};
 use crate::store::defs::Blocks;
 
 /// The boot's definition store over `pages` (the rest of the routed range).
@@ -74,6 +79,18 @@ impl BootStore {
         for (j, (part_at, part)) in parts.into_iter().filter(|(_, p)| !p.is_empty()).enumerate() {
             blocks.insert(k + j, (part_at, part.into()));
         }
+    }
+
+    /// Whether `at..at + len` lies in a block (a range across a block's edge panics).
+    pub fn stores(&self, at: u32, len: u32) -> bool {
+        !Self::place(&self.blocks.read().unwrap(), at, len as usize).is_outside()
+    }
+
+    /// The store alone, read only: its blocks and its held blocks, without the pages. The boot decodes the objects
+    /// it built in the store from here (`EntitySeed::decode`, the cell table and links): a read outside every block
+    /// or across a block's edge, and any write, panics.
+    pub fn view(self: &Arc<Self>) -> Mem {
+        Mem::with_backend(Arc::new(View(self.clone())))
     }
 
     /// The held blocks ([`BootStore::hold`]).
@@ -225,6 +242,32 @@ impl Backend for BootStore {
     }
 }
 
+/// [`BootStore::view`]'s backend.
+struct View(Arc<BootStore>);
+
+impl Backend for View {
+    fn read(&self, at: u32, out: &mut [u8]) -> bool {
+        let store = &self.0;
+        if let Some(bytes) = held_slice(&store.held.read().unwrap(), at, out.len()) {
+            out.copy_from_slice(bytes);
+            return true;
+        }
+        let blocks = store.blocks.read().unwrap();
+        match BootStore::place(&blocks, at, out.len()) {
+            Place::Block(k, offset) => {
+                store.check_open(at);
+                out.copy_from_slice(&blocks[k].1[offset..offset + out.len()]);
+                true
+            }
+            Place::Outside => false,
+        }
+    }
+
+    fn write(&self, at: u32, _: &[u8]) {
+        panic!("the boot store's view is read only: a write at {at:#x}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +321,34 @@ mod tests {
         mem.map(0x1000_0000, &[0; 0x10]);
         store.add(0x1000_0010, 0x10);
         mem.u32(0x1000_000e);
+    }
+
+    #[test]
+    fn the_view_reads_the_blocks_alone() {
+        let (mut mem, store) = mem();
+        mem.map(0x1000_0000, &[1; 0x10]);
+        store.add(0x1000_0010, 0x10);
+        store.hold(0x1000_0020, &[2; 0x10], "held");
+        mem.set_u32(0x1000_0014, 7);
+        let view = store.view();
+        assert_eq!((view.u32(0x1000_0014), view.u32(0x1000_0024)), (7, 0x0202_0202));
+        assert_eq!(view.try_read(0x1000_0004, 4), None, "the pages are not the view's");
+    }
+
+    #[test]
+    #[should_panic(expected = "crosses the boot store block")]
+    fn a_view_read_across_a_blocks_edge_panics() {
+        let (_, store) = mem();
+        store.add(0x1000_0010, 0x10);
+        store.view().u32(0x1000_001e);
+    }
+
+    #[test]
+    #[should_panic(expected = "the boot store's view is read only")]
+    fn a_write_through_the_view_panics() {
+        let (_, store) = mem();
+        store.add(0x1000_0010, 0x10);
+        store.view().set_u32(0x1000_0010, 1);
     }
 
     #[test]

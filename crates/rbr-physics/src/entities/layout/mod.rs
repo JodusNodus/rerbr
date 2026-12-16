@@ -33,7 +33,6 @@ pub use classes::{
     GROUND_TWEAK_MEMBERS, GROUND_VTABLE,
 };
 pub use collide_init::{collide_init, CollideHost};
-pub use const_words::const_ranges;
 pub use construct::{
     append_child, construct_base, construct_entity, construct_entity_def, construct_ground_def, construct_hinged,
     construct_hinged_def, ground_make, hinged_def_new, new_hinged, sibling, EntityArgs, HINGED_DEF_SIZE, HINGED_SIZE,
@@ -54,7 +53,7 @@ pub use materials::{build_material_table, fill_ones, sample_indexed, store_mater
 pub(crate) use materials::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 pub use passage::{frame_slot, passage};
 pub use store_mem::clear_solid_accumulators;
-pub use table::{BootEntity, Entities, EntityId, Exclusion, HeldDummy, HeldMesh, HeldWall, HeldWorld};
+pub use table::{BootEntity, Entities, EntityId, EntitySeed, Exclusion, HeldDummy, HeldMesh, HeldWall, HeldWorld};
 pub use walk_nodes::{
     copy_grid, copy_vec4, node_of, old_frame_of, vtable_target, GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE,
 };
