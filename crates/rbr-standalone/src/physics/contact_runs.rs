@@ -205,7 +205,7 @@ fn the_physical_car_s_body_meets_the_stage() {
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&data, &race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
         let t0 = std::time::Instant::now();
         let objects = rbr_physics::step::read::scenery(runner);
         let scenery = super::contacts::scenery(runner);
@@ -343,7 +343,7 @@ fn the_physical_car_throws_props() {
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&data, &race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
         let objects = rbr_physics::step::read::scenery(runner);
         let stage_objects = super::contacts::scenery(runner);
         let start = super::physical::start_pose(&car, runner);

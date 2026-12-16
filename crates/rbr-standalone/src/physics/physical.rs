@@ -84,14 +84,9 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 }
 
 /// Builds the physical car for `race` (its surface's variant and default setup) on the catalogue's type for the
-/// race's tyre kind, sized per axle by the spec (a car with no stated size runs the type's reference size), the
-/// profile's `engine` model. `_data` is unused now: the tyres no longer read NGP's tables.
-pub fn build(
-    _data: &rbr_formats::data::Data,
-    race: &crate::boot::Race,
-    chosen: &RaceCar,
-    engine: &str,
-) -> Result<rerbr_car_physics::Car, String> {
+/// race's tyre kind, sized per axle by the spec (a pack's tread width gives the section; what is not stated is the
+/// reference size's), the profile's `engine` model.
+pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
     let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface)?;
     crate::car_tests::build_physical_car(&chosen.spec, &prepared, engine, race.surface)
 }

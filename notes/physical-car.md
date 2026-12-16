@@ -1208,7 +1208,8 @@ yaw balance). Units are 0.8 g, front / rear.
 
 The physical car's tyres are now the catalogue's (`notes/tyre-catalogue.md`, `data/tyres/`): the race's kind picks the type
 (0, 1 dry tarmac; 2 wet; 3 gravel hard; 4, 5 gravel soft; 6 snow), the spec's per-axle width, radius, rim and tread
-width size it (a stated `vertical_stiffness` still sets the spring; no size: the type's reference), no per-car
+width size it (a pack's tread width gives the section by the type's tread ratio; a stated `vertical_stiffness` still sets the
+spring; what is not stated: the type's reference size), no per-car
 fit to NGP's tables. A `--car-spec` car drives gravel now. `--ct-tyre catalogue` runs the closeness with it
 (plain, experimental and the stage test); the default there stays `brush-ngp` (the `brush` attribution pairing too), so
 before and after compare. Snow is refused still.

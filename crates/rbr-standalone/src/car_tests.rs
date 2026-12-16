@@ -447,7 +447,8 @@ fn pack_wheels(
 }
 
 /// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind`, the spec resolved for `surface` (its
-/// variant and default setup, as the build resolves it); an axle with no stated size runs the type's reference size.
+/// variant and default setup, as the build resolves it); what an axle does not state comes from the type's
+/// reference size.
 pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
     let variant = spec.variant_for(surface).map(str::to_owned);
     let setup =
@@ -457,16 +458,20 @@ pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface:
     let reference = ty.reference_size();
     let built = std::array::from_fn(|i| {
         let axle = &spec.tyres[i / 2];
+        // A pack states the tread, not the section: the section from the type's tread ratio. What the axle leaves
+        // out comes from the reference size.
+        let tread = axle.tread_width.filter(|w| *w > 0.0);
+        let width = axle.width.filter(|w| *w > 0.0).or(tread.map(|t| t / ty.reference.tread_ratio));
         let radius = axle.radius.or(spec.tyre_radius).filter(|r| *r > 0.0);
-        let size = match (axle.width.filter(|w| *w > 0.0), radius) {
-            (Some(width), Some(radius)) => rerbr_tyre_model::catalogue::Size {
-                width,
-                radius,
+        let size = match (width, radius) {
+            (None, None) => reference,
+            _ => rerbr_tyre_model::catalogue::Size {
+                width: width.unwrap_or(reference.width),
+                radius: radius.unwrap_or(reference.radius),
                 rim_radius: axle.rim_radius,
-                tread_width: axle.tread_width,
+                tread_width: tread,
                 vertical_stiffness: axle.vertical_stiffness,
             },
-            _ => reference,
         };
         ty.build(&size)
     });

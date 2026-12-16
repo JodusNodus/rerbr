@@ -262,7 +262,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
             physical::drivable(race, &chosen)
                 .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
-            let car = physical::build(data, race, &chosen, args.physics.engine)?;
+            let car = physical::build(race, &chosen, args.physics.engine)?;
             live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race));
             eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
         } else {
@@ -391,7 +391,7 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
     let r = run_guarded("the physical autopilot", || {
         let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
-        let car = physical::build(data, race, &chosen, args.physics.engine)?;
+        let car = physical::build(race, &chosen, args.physics.engine)?;
         let start = physical::start_pose(&car, live.runner());
         let line = physical::drive_line(live.runner(), &stage.track);
         let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
