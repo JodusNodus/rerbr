@@ -1037,7 +1037,8 @@ pub fn ngp_init(
     };
     let tables = rbr_formats::ngp::current().expect("boot loaded NGP data");
     let mut ngp_engine = image.ngp_engine.clone();
-    let air = car_init::init(mem, &mut img, image.ngp, car, tables, typed, &mut ngp_engine);
+    let mut words = car_init::Written::default();
+    let air = car_init::init(mem, &mut img, image.ngp, &mut words, car, tables, typed, &mut ngp_engine);
     // The replay manager is the boot's stand-in (`load::new_replay_stand_in`, its first words only): NGP's copy of
     // the timestep into the manager (+0x18b908) would land in whatever block lies there (a stage block's word on
     // track-12_O), so the init runs with no manager.
@@ -1052,7 +1053,7 @@ pub fn ngp_init(
     stage_blocks.insert(manager, &entries, "material manager");
     // NGP's per-car words are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-    let defs = rbr_physics::store::defs::Defs::capture(mem, &img, &typed.car, image.solid_defs.clone());
+    let defs = rbr_physics::store::defs::Defs::capture(mem, &img, &words, &typed.car, image.solid_defs.clone());
     rbr_physics::store::typed::Initialized {
         defs,
         air,
