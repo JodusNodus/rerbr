@@ -691,7 +691,7 @@ fn run_stage_one(
         tables,
         &entry.files,
         &entry.name,
-        "brush-ngp",
+        args.ct_tyre.as_deref().unwrap_or("brush-ngp"),
         &format!("{surface}.lsp"),
         race.tyre,
     )?;
@@ -1200,7 +1200,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         noise_note.push_str("; stage test: no perturbed runs yet, floor 0 (tolerance = band)");
     }
     let pairings_note = format!(
-        "{} [stage: plain pairing, our tyre brush-ngp, our engine {}]",
+        "{} [stage: plain pairing, our tyre {}, our engine {}]",
         pairings
             .iter()
             .map(|p| format!(
@@ -1209,6 +1209,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             ))
             .collect::<Vec<_>>()
             .join("; "),
+        args.ct_tyre.as_deref().unwrap_or("brush-ngp"),
         engine
     );
     let mut report = Report {
