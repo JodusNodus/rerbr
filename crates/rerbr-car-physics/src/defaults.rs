@@ -213,6 +213,14 @@ pub const BODY_OVERHANG: f32 = 0.40;
 pub const BODY_CLEARANCE: f32 = 0.25;
 /// The box's roof over the tyres' contact level at init, m (a rally hatchback's height). Guess.
 pub const BODY_HEIGHT: f32 = 1.40;
+/// The side drag coefficient over the side (profile) area: a bluff body broadside to the flow. Square-edged
+/// rectangular prisms and plates in cross flow sit at 1.05-1.3 (Hoerner, Fluid-Dynamic Drag, ch. 3, from memory:
+/// grade D, not in the library); a car's side is rounder, so 1.1 near the low end.
+pub const SIDE_CD: f32 = 1.1;
+/// The share of the body box's side (length x height) a car's profile fills: a hatchback's silhouette (roof and
+/// glass tapering, the wheels and sills under the box's floor taken in) against its bounding rectangle, 0.7-0.8.
+/// Grade D, derived from a profile's shape.
+pub const SIDE_FILL: f32 = 0.75;
 
 #[cfg(test)]
 mod tests {

@@ -8,6 +8,9 @@ use glam::{Mat3, Vec3};
 #[derive(Clone, Copy, Debug)]
 pub struct Aero {
     pub cd_a: f32,
+    /// The side drag area (side Cd x side area), m², for the air's speed across the car; 0 until the body's box is
+    /// known ([`Aero::with_body`]).
+    pub side_cd_a: f32,
     /// Front-axle downforce at the reference speed, N.
     pub df_front: f32,
     /// Rear-axle downforce at the reference speed, N.
@@ -16,6 +19,12 @@ pub struct Aero {
 }
 
 impl Aero {
+    /// The side drag area from the body's box: `SIDE_CD x SIDE_FILL x length x height`, m x m.
+    pub fn with_body(mut self, length: f32, height: f32) -> Aero {
+        self.side_cd_a = defaults::SIDE_CD * defaults::SIDE_FILL * length * height;
+        self
+    }
+
     pub fn build(spec: &rbr_car_spec::car::Car) -> Aero {
         let mut cd_a = spec.aero.cd_a().map(|v| v as f32).unwrap_or(0.65);
         let (mut front, mut rear, reference) = match &spec.aero.downforce {
@@ -30,19 +39,29 @@ impl Aero {
             front *= defaults::NGP_DOWNFORCE_LEVEL;
             rear *= defaults::NGP_DOWNFORCE_LEVEL;
         }
-        Aero { cd_a, df_front: front, df_rear: rear, reference_speed: reference.max(1.0) }
+        Aero { cd_a, side_cd_a: 0.0, df_front: front, df_rear: rear, reference_speed: reference.max(1.0) }
     }
 }
 
-/// The aero force this step: drag at the centre of gravity (no moment) and the downforce at each axle's
+/// The aero force this step: drag on the air's velocity across the body (forward by the drag area, sideways by the
+/// side drag area, each along its axis: ½ρ·CdA·v|v|; at zero sideslip the forward term alone, as it was) at the
+/// centre of gravity (no moment: the centre of pressure's height has no source) and the downforce at each axle's
 /// centre point (ISO-frame points relative the centre of gravity, supplied by the caller). `v_forward` is
-/// the car's speed along its forward axis, m/s; `r` rotates ISO to world. Returns (force, torque) at the
+/// the car's speed along its forward axis and `v_left` along its left axis, m/s; `r` rotates ISO to world. Returns (force, torque) at the
 /// centre of gravity, world.
-pub fn forces(aero: &Aero, v_forward: f32, r: &Mat3, _pos_cg: Vec3, axle_points_iso: [Vec3; 2]) -> (Vec3, Vec3) {
+pub fn forces(
+    aero: &Aero,
+    v_forward: f32,
+    v_left: f32,
+    r: &Mat3,
+    _pos_cg: Vec3,
+    axle_points_iso: [Vec3; 2],
+) -> (Vec3, Vec3) {
     let fwd_world = *r * Vec3::X;
     let down_world = *r * (-Vec3::Z);
     let drag = -0.5 * defaults::AIR_DENSITY * aero.cd_a * v_forward * v_forward.abs();
-    let mut force = fwd_world * drag;
+    let side = -0.5 * defaults::AIR_DENSITY * aero.side_cd_a * v_left * v_left.abs();
+    let mut force = fwd_world * drag + (*r * Vec3::Y) * side;
     let mut torque = Vec3::ZERO;
     let share = (v_forward / aero.reference_speed).max(0.0);
     let share = share * share;
@@ -66,6 +85,20 @@ mod tests {
         car.aero.frontal_area = Some(2.0);
         car.aero.downforce = Some(Downforce { reference_speed: 41.666668, front: 1700.0, rear: 2000.0 });
         car
+    }
+
+    #[test]
+    fn drag_at_zero_sideslip_is_the_forward_term_alone_and_a_slide_drags_sideways() {
+        let a = Aero::build(&car(Source::Ac)).with_body(4.0, 1.4);
+        let r = Mat3::IDENTITY;
+        let pts = [Vec3::ZERO; 2];
+        let (f, _) = forces(&a, 30.0, 0.0, &r, Vec3::ZERO, pts);
+        assert_eq!(f.x, -0.5 * defaults::AIR_DENSITY * a.cd_a * 900.0);
+        assert_eq!(f.y, 0.0);
+        // Sliding sideways at 20 m/s to the left: a drag to the right of 1.1 x 0.75 x 4 x 1.4 = 4.62 m² at q.
+        let (f, _) = forces(&a, 0.0, 20.0, &r, Vec3::ZERO, pts);
+        assert!((a.side_cd_a - 4.62).abs() < 1e-4);
+        assert!((f.y + 0.5 * 1.225 * 4.62 * 400.0).abs() < 0.5 && f.x == 0.0, "{f:?}");
     }
 
     #[test]

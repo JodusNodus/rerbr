@@ -310,6 +310,7 @@ impl Car {
         }
         car.drive_state.place(car.driveline.idle_rad_s);
         car.shape_iso = collision_box(&car.corners);
+        car.aero = car.aero.with_body(2.0 * car.shape_iso.1.x, defaults::BODY_HEIGHT);
         for i in 0..4 {
             car.wheels[i].loaded_radius = car.corners[i].radius;
         }
@@ -671,7 +672,8 @@ impl CarPhysics for Car {
         let v_forward = self.vel_cg.dot(fwd_world);
         let init = |i: usize| self.corners[i].kin.at(0.0, 0.0).centre;
         let axle_points = [(init(0) + init(1)) * 0.5 - self.cg_iso, (init(2) + init(3)) * 0.5 - self.cg_iso];
-        let (aero_force, aero_torque) = crate::aero::forces(&self.aero, v_forward, &r, self.pos_cg, axle_points);
+        let (aero_force, aero_torque) =
+            crate::aero::forces(&self.aero, v_forward, self.vel_cg.dot(r * Vec3::Y), &r, self.pos_cg, axle_points);
         force += aero_force;
         torque += aero_torque;
 
