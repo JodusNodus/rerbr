@@ -173,27 +173,23 @@ pub(crate) fn enter(host: &dyn Host, sp: u32) -> u32 {
 /// `NTweak::CBase::Unk44`, an empty hook (`ret`): the state slot 0x44 the name walk calls (`trivial`).
 const CBASE_UNK44: u32 = 0x52f480;
 
-/// A trivial callee's result, for a caller that then makes no call: `this` from the slot-12 identity getter
+/// The result of the call of `target` on `this`, for the targets the step reaches that do nothing or answer from `this`
+/// ([`call_trivial`]'s callers read a vtable slot, or know the function): `this` from the slot-12 identity getter
 /// (`E43PairWalk::MFc00`, 0x519c00, `mov eax, ecx; ret`), the old frame `this + 0x1c` from the slot-13 getter
 /// (`E43PairWalk::MFc10`, 0x519c10), 0 from the empty hook (`NTweak::CBase::Unk44`, 0x52f480, `ret`) and the `ret n`
-/// stand-ins ([`runner::is_ret`]), whose eax no caller reads. The words the call would write are left as they are: no
-/// later reader reads them (residue audit, notes/physics.md "Store seam"). `None` for another callee, which the caller
-/// calls.
-pub(crate) fn trivial(host: &dyn Host, target: u32, this: u32) -> Option<u32> {
+/// stand-ins ([`runner::is_ret`]), whose eax no caller reads. The call's words are not written: no later reader reads
+/// them (residue audit, notes/physics.md "Store seam"). Counted as a run ([`Host::ran_direct`]). Any other target is
+/// not one a recorded drive reaches by these calls (`data/entity-dispatch.md` 2d), and stops.
+pub(crate) fn call_trivial(host: &dyn Host, target: u32, this: u32) -> u32 {
     let eax = match target {
         entities::NODE_OF => this,
         entities::OLD_FRAME_OF => crate::entities::layout::old_frame_of(this),
         CBASE_UNK44 => 0,
         _ if runner::is_ret(target) => 0,
-        _ => return None,
+        _ => panic!("{target:#x} is no trivial callee (a getter, an empty hook or a `ret n`)"),
     };
     host.ran_direct();
-    Some(eax)
-}
-
-/// `host.call_at(sp, target, this, args)`'s eax, or [`trivial`]'s or a direct subsystem dispatch without the host call.
-pub(crate) fn call_or_trivial(host: &dyn Host, sp: u32, target: u32, this: u32, args: &[u32]) -> u32 {
-    trivial(host, target, this).unwrap_or_else(|| wheel::call_wheel(host, this, sp, target, this, args).eax)
+    eax
 }
 
 /// The frame base of a binding's original after `push ebp; mov ebp, esp; and esp, -16`, from its entry `esp` (the

@@ -78,8 +78,8 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         dispatch::finish_step(self.host, &mut self.mem, node);
     }
 
-    fn telemetry_substep(&mut self, receiver: u32, count: u32) {
-        crate::step::call_or_trivial(self.host, self.stack.loop_arg(), 0x499e60, receiver, &[count]);
+    fn telemetry_substep(&mut self, receiver: u32, _count: u32) {
+        crate::step::call_trivial(self.host, 0x499e60, receiver);
     }
 
     fn collide_window(&mut self, physics: u32, window: f32) {
@@ -94,8 +94,7 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         scope(&mut nested, |ctx| {
             ctx.host.ran_direct();
             super::detection::penetration_check_at(ctx, stack.loop_void(), physics);
-            let events = crate::step::physics_core::on_core(ctx, |s| layout::step_scratch_events(&*s, physics));
-            crate::step::call_or_trivial(ctx.host, stack.loop_arg(), 0x499e70, telemetry, &[events]);
+            crate::step::call_trivial(ctx.host, 0x499e70, telemetry);
         });
     }
 
@@ -136,7 +135,7 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn telemetry_after_solve(&mut self, receiver: u32) {
-        crate::step::call_or_trivial(self.host, self.stack.loop_void(), 0x499e90, receiver, &[]);
+        crate::step::call_trivial(self.host, 0x499e90, receiver);
     }
 
     fn reset_drive_part(&mut self, drive: u32) {

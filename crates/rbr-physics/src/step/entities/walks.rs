@@ -143,7 +143,7 @@ impl NameWalk for Walk<'_> {
         // The state object's vtable word is the entity table's; a node outside it (a frame copy) reads the image.
         let vtable = self.host.typed().entities.read(state).unwrap_or_else(|| self.mem.u32(state));
         let target = crate::exe_view::slot(vtable, 0x44);
-        crate::step::call_or_trivial(self.host, self.at(self.depths.name), target, state, &[]);
+        crate::step::call_trivial(self.host, target, state);
     }
 
     fn walk_children_pre(&mut self, node: u32) {
