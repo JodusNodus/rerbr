@@ -44,14 +44,12 @@ pub fn limit_update_at<S: HingeStore>(store: &mut S, body: EntityId, calls: &mut
     update.result
 }
 
-/// The hinge advance on `body` with the step `dt`. `sig` is the state payload's slot in the frame; the payload's
-/// padding words are not written. Returns the link's flag pointer for a settled body, the integrate's for a body
+/// The hinge advance on `body` with the step `dt`. Returns the link's flag pointer for a settled body, the integrate's for a body
 /// with no owner car, else the emit's.
 pub fn hinge_advance_at<S: HingeStore>(
     store: &mut S,
     body: EntityId,
     dt: f32,
-    sig: u32,
     calls: &mut impl hinge_advance::Calls,
 ) -> u32 {
     let this = store.body_address(body);
@@ -72,8 +70,7 @@ pub fn hinge_advance_at<S: HingeStore>(
     calls.apply_stops(this);
     calls.update_pose(this);
     let payload = store.state_payload(body);
-    store.store_state_payload(sig, &payload);
-    calls.emit_state(store.state_signal(), sig)
+    calls.emit_state(store.state_signal(), &payload)
 }
 
 /// The slip term at `body`, through `calls` (its walks and copy).

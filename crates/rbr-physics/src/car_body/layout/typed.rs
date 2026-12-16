@@ -324,19 +324,62 @@ pub struct CarOwn {
     pub at: u32,
     /// The car's setup (`CCar::CDef`) address (`car+0x34`): a constant word, read once at boot.
     pub def: u32,
+    /// The light system's block pointers (`car+0x838`'s `+8` and `+0x14`), held here alone after boot.
+    pub lights: LightPointers,
     pub state: RefCell<CarState>,
+}
+
+/// The car's light system (`CCarLightSystem`, `car+0x838`): its state block pointer (`+8`, the constructor's) and
+/// flag block pointer (`+0x14`, `UpdateMrr`'s `Attach`). Constant after boot; the light setters take them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LightPointers {
+    pub state: u32,
+    pub flags: u32,
+}
+
+impl LightPointers {
+    /// The light system's offset in the car.
+    pub const SYSTEM: u32 = 0x838;
+    /// The state block pointer's and the flag block pointer's offsets in the light system.
+    const STATE: u32 = 8;
+    const FLAGS: u32 = 0x14;
+
+    /// The constructor's state block pointer of the car at `car`'s light system (the flag block is attached later).
+    pub fn constructed(mem: &Mem, car: u32) -> Self {
+        LightPointers { state: mem.u32(car + Self::SYSTEM + Self::STATE), flags: 0 }
+    }
+
+    /// The two pointer words at their image addresses (the frame record's lay-over).
+    pub fn image_words(self, car: u32) -> [(u32, u32); 2] {
+        let system = car + Self::SYSTEM;
+        [(system + Self::STATE, self.state), (system + Self::FLAGS, self.flags)]
+    }
+
+    /// The pointer word at the image address `at`, `None` for another address (the lamp reader's).
+    pub fn word(self, car: u32, at: u32) -> Option<u32> {
+        self.image_words(car).into_iter().find(|&(a, _)| a == at).map(|(_, w)| w)
+    }
+
+    /// The two pointer words' ranges, retired after boot.
+    pub fn owned(car: u32) -> [(Range<u32>, String); 2] {
+        let system = car + Self::SYSTEM;
+        [
+            (system + Self::STATE..system + Self::STATE + 4, "car lights state".to_string()),
+            (system + Self::FLAGS..system + Self::FLAGS + 4, "car lights flags".to_string()),
+        ]
+    }
 }
 
 impl CarOwn {
     /// The constructor's state (`construct_car`): zero-filled, no control step counted and no mark yet.
     /// `UpdateMrr`'s first neutral control packet counts the first step on it.
-    pub fn new_at_boot(car: u32, def: u32) -> Self {
+    pub fn new_at_boot(car: u32, def: u32, lights: LightPointers) -> Self {
         let state = CarState {
             step_mark_timers: [u32::MAX; 4],
             override_timer: super::construct::OVERRIDE_TIMER_INITIAL,
             ..Default::default()
         };
-        CarOwn { at: car, def, state: RefCell::new(state) }
+        CarOwn { at: car, def, lights, state: RefCell::new(state) }
     }
 
     /// The damage handler the car is wired to (`+0x9f4`, `UpdateMrr`'s first store).
@@ -931,7 +974,12 @@ mod tests {
 
     /// The car at [`CAR_AT`] as `mem` holds it.
     fn lifted(mem: &Mem) -> CarOwn {
-        CarOwn { at: CAR_AT, def: u32::load(mem, CAR_AT + CAR_DEF), state: RefCell::new(CarState::lift(mem, CAR_AT)) }
+        CarOwn {
+            at: CAR_AT,
+            def: u32::load(mem, CAR_AT + CAR_DEF),
+            lights: LightPointers::default(),
+            state: RefCell::new(CarState::lift(mem, CAR_AT)),
+        }
     }
 
     #[test]

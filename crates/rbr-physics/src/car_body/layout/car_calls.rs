@@ -5,6 +5,7 @@
 
 use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
 use super::car_parts::FLOW_OBJECT;
+use super::typed::LightPointers;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};
 use crate::car_body::edge::EdgeCalls;
 use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
@@ -168,29 +169,30 @@ pub fn speed_sum_at(car: u32) -> u32 {
 }
 
 /// The light state's setters (`CCarLightSystem::Set1e40` 0x4f1e40 and `Set1ed0` 0x4f1ed0, `ret 4`): when the word
-/// `state_word` into the light block (`this + 8`) differs from `x`, the tweak `state_word - 0xc` (the `CBase` header of
-/// that light value) is made dirty and takes `x`, and the change word `change` of the block at `this + 0x14` is set.
-fn set_light<S: CarStore>(mem: &mut S, this: u32, x: u32, state_word: u32, change: u32) -> u32 {
-    let block = mem.u32(this + 8);
+/// `state_word` into the light block (the system's `+8`, `lights.state`) differs from `x`, the tweak `state_word - 0xc`
+/// (the `CBase` header of that light value) is made dirty and takes `x`, and the change word `change` of the flag block
+/// (the system's `+0x14`, `lights.flags`) is set.
+fn set_light<S: CarStore>(mem: &mut S, lights: LightPointers, x: u32, state_word: u32, change: u32) -> u32 {
+    let block = lights.state;
     if mem.u32(block + state_word) == x {
         return block;
     }
     let value = block + state_word - 0xc;
     mem.set_u32(value + 8, 1);
     mem.set_u32(value + 0xc, x);
-    let changes = mem.u32(this + 0x14);
+    let changes = lights.flags;
     mem.set_u32(changes + change, 1);
     changes
 }
 
 /// `CCarLightSystem::Set1e40(x)` (0x4f1e40): the brake light. Returns the word `eax` keeps.
-pub fn set_brake_light<S: CarStore>(mem: &mut S, this: u32, x: u32) -> u32 {
-    set_light(mem, this, x, 0x5c, 0xc)
+pub fn set_brake_light<S: CarStore>(mem: &mut S, lights: LightPointers, x: u32) -> u32 {
+    set_light(mem, lights, x, 0x5c, 0xc)
 }
 
 /// `CCarLightSystem::Set1ed0(x)` (0x4f1ed0): the neutral light. Returns the word `eax` keeps.
-pub fn set_neutral_light<S: CarStore>(mem: &mut S, this: u32, x: u32) -> u32 {
-    set_light(mem, this, x, 0x6c, 0x10)
+pub fn set_neutral_light<S: CarStore>(mem: &mut S, lights: LightPointers, x: u32) -> u32 {
+    set_light(mem, lights, x, 0x6c, 0x10)
 }
 
 /// `CCar::AddADC(v)` (0x4e6660): the demand cell is dirtied, then `value += v`.

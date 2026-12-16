@@ -9,8 +9,8 @@ use rbr_physics::mem::Mem;
 use rbr_physics::physics_core::detect::Xy;
 use rbr_physics::physics_core::detectors::{fraction_overshoots, probe_box, step_fraction};
 use rbr_physics::physics_core::layout::detector_hosts::{
-    CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, L1CollHost, L1PenHost, L2CollHost,
-    L2Held, L2PenHost, PenCheckHost,
+    CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, L1Coll, L1CollHost, L1Pen, L1PenHost,
+    L2Coll, L2CollHost, L2Held, L2Pen, L2PenHost, PenCheckHost,
 };
 use rbr_physics::physics_core::layout::typed::CoreView;
 use rbr_physics::physics_core::layout::{self, KernelArgs};
@@ -64,9 +64,10 @@ impl Script {
         BOX
     }
 
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
+    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L2Pen {
         let args = [vec![owner], bits(&[lo, hi]), vec![scale, word]].concat();
         self.call("ctor", None, &args);
+        L2Pen { owner, lo: lo.xyz(), hi: hi.xyz(), word }
     }
 }
 
@@ -120,14 +121,14 @@ impl L1PenHost for Script {
     fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
         Script::entity_box(self, entity)
     }
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
-        Script::build_l2(self, owner, lo, hi, scale, word);
+    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) -> L2Pen {
+        Script::build_l2(self, owner, lo, hi, scale, word)
     }
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
         Script::cells(self, lo, hi)
     }
-    fn notify_cell(&mut self, cell: u32) {
-        self.call("notify", None, &[cell]);
+    fn notify_cell(&mut self, cell: u32, l2: L2Pen) {
+        self.call("notify", None, &[cell, l2.owner, l2.word]);
     }
     fn visit_giant(&mut self, giant: Giant, node: u32) {
         let args = [vec![giant.owner], bits(&[giant.lo, giant.hi]), vec![giant.scale, giant.word, node]].concat();
@@ -146,19 +147,16 @@ impl L1CollHost for Script {
     fn entity_box(&mut self, entity: u32) -> (Vec4, Vec4) {
         Script::entity_box(self, entity)
     }
-    fn build_l2(&mut self, owner: u32, scale: u32, word: u32) {
-        self.call("ctor", None, &[owner, scale, word]);
-    }
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
         Script::cells(self, lo, hi)
     }
-    fn notify_cell(&mut self, cell: u32, held: &L2Held) {
+    fn notify_cell(&mut self, cell: u32, l2: L2Coll, held: &L2Held) {
         assert_eq!([held.grids[0].tag, held.grids[1].tag], [1, 2]);
-        self.call("notify", None, &[cell]);
+        self.call("notify", None, &[cell, l2.owner, l2.scale, l2.word]);
     }
-    fn visit_l2(&mut self, node: u32, held: &L2Held) {
+    fn visit_l2(&mut self, node: u32, l2: L2Coll, held: &L2Held) {
         assert_eq!([held.grids[0].tag, held.grids[1].tag], [1, 2]);
-        self.call("l2", None, &[node]);
+        self.call("l2", None, &[node, l2.owner, l2.scale, l2.word]);
     }
     fn clear_grids(&mut self) {
         self.call("clear", None, &[]);
@@ -417,10 +415,8 @@ fn kernel_collects_the_entities_that_pass() {
 #[test]
 fn giant_detector_combines_the_box_and_responds() {
     let mut mem = world();
-    let (det, other) = (0x0300_0000, 0x0310_0000);
-    block(&mut mem, det, 0x40);
-    mem.set_u32(det + 4, BODY);
-    mem.set_u32(det + 0x3c, 7);
+    let other = 0x0310_0000;
+    let det = Giant { owner: BODY, lo: Vec4::default(), hi: Vec4::default(), scale: 0, word: 7 };
     let mut host = Script::new(0);
     layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
     // No grid on the owner: the second gate ends it.
@@ -437,12 +433,9 @@ fn giant_detector_combines_the_box_and_responds() {
 #[test]
 fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     let mut mem = world();
-    let (det, other, listed) = (0x0300_0000, 0x0310_0000, 0x0320_0000);
-    block(&mut mem, det, 0x10);
+    let (other, listed) = (0x0310_0000, 0x0320_0000);
+    let det = L1Pen { scale: 1.0f32.to_bits(), solver: 9, state: STATE };
     block(&mut mem, listed, 0x20);
-    mem.set_u32(det + 4, 1.0f32.to_bits());
-    mem.set_u32(det + 8, 9);
-    mem.set_u32(det + 0xc, STATE);
     mem.set_u32(STATE + 0x470, listed);
     let mut host = Script::new(0);
     host.cells_out = [0x0330_0000, 0, 0, 0];
@@ -450,16 +443,15 @@ fn l1_penetration_detector_builds_a_giant_detector_per_entity() {
     assert_eq!(host.names(), ["118", "10c", "120", "ctor", "cells", "notify", "giant", "clear"]);
     let on_box = [vec![other], bits(&[BOX.0, BOX.1]), vec![1.0f32.to_bits(), 9]].concat();
     assert_eq!(host.log[3], ("ctor", None, on_box.clone()));
+    assert_eq!(host.log[5], ("notify", None, vec![0x0330_0000, other, 9]));
     assert_eq!(host.log[6], ("giant", None, [on_box, vec![listed]].concat()));
 }
 
 #[test]
 fn l1_collision_detector_fills_an_l2_detector() {
     let mut mem = world();
-    let (det, other) = (0x0300_0000, 0x0310_0000);
-    block(&mut mem, det, 0x10);
-    mem.set_u32(det + 4, 2.0f32.to_bits());
-    mem.set_u32(det + 8, 5);
+    let other = 0x0310_0000;
+    let det = L1Coll { word: 2.0f32.to_bits(), solver: 5 };
     let second = BODY + 0x80;
     mem.set_u32(STATE + 0x470, BODY);
     mem.set_u32(BODY + 0x10, second);
@@ -467,10 +459,9 @@ fn l1_collision_detector_fills_an_l2_detector() {
     let mut host = Script::new(0);
     layout::l1_collision_detect(&mut mem, &mut host, det, other);
     // The first wall has the skip flag: the L2 detector runs on the second only.
-    assert_eq!(host.names(), ["118", "10c", "grids", "120", "ctor", "cells", "l2", "clear"]);
-    assert_eq!(host.log[6], ("l2", None, vec![second]));
-    let ctor = vec![other, 2.0f32.to_bits(), 5];
-    assert_eq!(host.log[4], ("ctor", None, ctor));
+    assert_eq!(host.names(), ["118", "10c", "grids", "120", "cells", "l2", "clear"]);
+    // The L2 detector: on `other`, with the L1 detector's word and solver.
+    assert_eq!(host.log[5], ("l2", None, vec![second, other, 2.0f32.to_bits(), 5]));
 }
 
 #[test]
@@ -499,17 +490,16 @@ fn kernel_stops_at_eight() {
 #[test]
 fn detectors_stop_at_a_disabled_grid() {
     let mut mem = world();
-    let (det, other, grid) = (0x0300_0000, 0x0310_0000, 0x0330_0000);
-    block(&mut mem, det, 0x40);
+    let (other, grid) = (0x0310_0000, 0x0330_0000);
     block(&mut mem, grid, 0x700);
     mem.set_u32(grid + 0x67c, 1);
-    mem.set_u32(det + 4, BODY);
     let mut host = Script::new(grid);
     host.disabled = true;
-    layout::l1_penetration_detect(&mut mem, &mut host, det, other);
-    layout::l1_collision_detect(&mut mem, &mut host, det, other);
+    layout::l1_penetration_detect(&mut mem, &mut host, L1Pen { scale: 0, solver: 0, state: 0 }, other);
+    layout::l1_collision_detect(&mut mem, &mut host, L1Coll { word: 0, solver: 0 }, other);
     assert_eq!(host.names(), ["118", "118"]);
     let mut host = Script::new(grid);
+    let det = Giant { owner: BODY, lo: Vec4::default(), hi: Vec4::default(), scale: 0, word: 0 };
     layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, BODY);
     assert!(host.log.is_empty());
     layout::giant_penetration_detect(&mut CollisionView::image(&mut mem), &mut host, det, other);
@@ -530,15 +520,10 @@ fn work_6a70_runs_the_l1_collision_detector_on_each_body() {
 #[test]
 fn l2_penetration_responds_on_the_owner_then_on_the_other() {
     let mut mem = world();
-    let (det, other) = (0x0300_0000, 0x0310_0000);
-    block(&mut mem, det, 0x800);
+    let other = 0x0310_0000;
     block(&mut mem, other, 0x100);
-    mem.set_u32(det + 4, BODY);
-    mem.set_u32(det + 0x6e4, 9);
-    for i in 0..3 {
-        mem.set_f32(det + 0x10 + 4 * i, -5.0);
-        mem.set_f32(det + 0x20 + 4 * i, 5.0);
-    }
+    let det =
+        L2Pen { owner: BODY, lo: Vec3 { x: -5.0, y: -5.0, z: -5.0 }, hi: Vec3 { x: 5.0, y: 5.0, z: 5.0 }, word: 9 };
     let mut host = Script::new(0);
     layout::l2_penetration_detect(&mut mem, &mut host, det, other);
     assert_eq!(host.names(), ["118", "excl", "110", "120", "owner", "other", "clear other", "clear owner"]);
@@ -559,13 +544,10 @@ fn l2_penetration_responds_on_the_owner_then_on_the_other() {
 #[test]
 fn e46_l2_runs_both_sides_in_the_original_order() {
     let mut mem = world();
-    let (det, other, grid) = (0x0300_0000, 0x0310_0000, 0x0330_0000);
-    block(&mut mem, det, 0x100);
+    let (other, grid) = (0x0310_0000, 0x0330_0000);
     block(&mut mem, other, 0x100);
     block(&mut mem, grid, 0x700);
-    mem.set_u32(det + 4, BODY);
-    mem.set_u32(det + 0x20, 0x77);
-    mem.set_u32(det + 0x24, 0x78);
+    let det = L2Coll { owner: BODY, scale: 0x77, word: 0x78 };
     let mut host = Script::new(grid);
     layout::l2_collision_detect(&mut mem, &mut host, det, other);
     assert_eq!(

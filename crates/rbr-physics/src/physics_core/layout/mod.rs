@@ -40,8 +40,8 @@ pub use collide_work::{advance_contact_bodies, advance_contact_bodies_remainder,
 pub use detector_calls::{
     body_pair_detect, detector_frame, giant_penetration_detect, kernel_collect, kernel_entity, l1_collision_detect,
     l1_penetration_detect, l2_collision_detect, l2_penetration_detect, penetration_check, run_collision_detectors,
-    set_cells, xy, KernelArgs, KernelEntity, KernelHit, GIANT_LOCALS, KERNEL_LOCALS, L1COLL_LOCALS, L1PEN_LOCALS,
-    L2COLL_LOCALS, L2PEN_LOCALS,
+    KernelArgs, KernelEntity, KernelHit, GIANT_LOCALS, KERNEL_LOCALS, L1COLL_LOCALS, L1PEN_LOCALS, L2COLL_LOCALS,
+    L2PEN_LOCALS,
 };
 pub use entity_lists::EntityListStore;
 pub(crate) use globals::SIGNAL_MANAGER;
@@ -69,9 +69,8 @@ pub use physics_ctor::{
 pub use prof_calls::{prof_enter, store_frequency};
 pub use signal_emit::{emit, SignalHost};
 pub use step_forward::{
-    seed_body_pass_edi, seed_penetration_entry, seed_penetration_exit, seed_step_forward_entry, step_forward,
-    step_scratch_events, StepStack, END_STEP_SLOT, INIT_PASS_SLOT, POST_BODIES_SLOT, POST_CONTACT_SLOT, PRE_STEP_SLOT,
-    SOLVER_POST_SLOT,
+    step_forward, step_scratch_events, StepStack, END_STEP_SLOT, INIT_PASS_SLOT, POST_BODIES_SLOT, POST_CONTACT_SLOT,
+    PRE_STEP_SLOT, SOLVER_POST_SLOT,
 };
 pub use typed::{Core, CoreFields, CoreState, CoreView};
 pub use vectors::{

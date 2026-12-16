@@ -286,17 +286,3 @@ fn carried(
 pub(crate) fn fetch_x_direct(end: ContactEnd, arg: u32) -> Option<Vec4> {
     (end.node == arg).then_some(end.point)
 }
-
-/// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`
-/// (`(a, b, c)`) run here on values; false (nothing done) for another target.
-pub(crate) fn transform_direct(host: &dyn Host, mem: &mut Mem, target: u32, this: u32, args: [u32; 3]) -> bool {
-    if !matches!(target, super::COPY16_WALK | super::MB560) {
-        return false;
-    }
-    let [a, b, c] = args;
-    let row = load_row(host, mem, a);
-    let done =
-        if target == super::MB560 { mb560(host, mem, this, row, b, c) } else { compose_a(host, mem, this, row, b, c) };
-    store_row(host, mem, c, done);
-    true
-}

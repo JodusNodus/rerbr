@@ -3,6 +3,7 @@
 
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::physics_core::detect::Xy;
 use crate::physics_core::layout;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 use crate::physics_core::layout::entity_lists::EntityListStore;
@@ -86,11 +87,6 @@ fn temps_at(esp: u32) -> u32 {
     (esp - TEMPS) & !0xf
 }
 
-/// The virtual slot at vtable offset `offset` of the object at `obj`.
-pub(super) fn vslot(mem: &Mem, obj: u32, offset: u32) -> u32 {
-    crate::exe_view::slot(mem.u32(obj), offset)
-}
-
 /// The cell lookups of the box corners: `CCellGrid::LookupTwin(x, y)` on the grid.
 struct Cells<'a> {
     mem: Mem,
@@ -103,11 +99,12 @@ impl GridHost for Cells<'_> {
     }
 }
 
-/// `E45_M40C0` (0x5240c0): the cells of the box between `a` and `b`, written to `out`.
-pub(crate) fn box_cells_at(host: &dyn Host, mem: &mut Mem, a: u32, b: u32, out: u32) {
+/// `E45_M40C0` (0x5240c0) on the corners as values: the four cells of the box between `a` and `b`, through the
+/// lookups (no call words; the corners and cells the original stages are read by nothing else).
+pub(crate) fn box_cells_of_at(host: &dyn Host, mem: &mut Mem, a: Xy, b: Xy) -> [u32; 4] {
     host.ran_direct();
     let mut cells = Cells { mem: mem.clone(), host };
-    detect::box_cells(mem, &host.typed().defs.blocks, &mut cells, a, b, out);
+    detect::box_cells(mem, &host.typed().defs.blocks, &mut cells, a, b)
 }
 
 /// The body's calls of `E46_Accum250`: the hook and the point's `S30` through its vtable, the base and the walk (on the
@@ -132,11 +129,9 @@ impl AccumHost for Accum<'_> {
         dispatch::frame_of(self.host, &self.mem, body)
     }
 
-    fn walk(&mut self, copy: u32, point: u32, out: u32) {
+    fn walk(&mut self, copy: Vec4, point: u32, out: u32) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, copy);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, point, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, copy, point, out)
     }
 
     fn accumulate(&mut self, body: u32, force: Vec4) {

@@ -95,9 +95,6 @@ pub trait HingeStore: Raw {
     /// Clears the body's linear velocity.
     fn clear_linear_velocity(&mut self, body: EntityId);
     fn state_payload(&self, body: EntityId) -> StatePayload;
-    /// Writes the payload at `sig`: the key, then the orientation, then the position (which overwrites
-    /// the orientation's first lane).
-    fn store_state_payload(&mut self, sig: u32, payload: &StatePayload);
     /// The state signal the body emits on.
     fn state_signal(&self) -> u32;
 }

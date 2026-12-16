@@ -59,12 +59,6 @@ pub trait PhysicsHost: Heap + ScratchHost {
     fn link(&mut self, mem: &mut Mem, list: u32, conn: u32);
 }
 
-/// The profiler samples and their names passed by `CPhysics::StepForward`.
-pub const STEP_FORWARD_SAMPLE: u32 = 0x0165_9f38;
-pub const STEP_FORWARD_NAME: u32 = 0x0073_f8ec;
-pub const PENETRATION_SAMPLE: u32 = 0x0165_a088;
-pub const PENETRATION_NAME: u32 = 0x0073_f8d0;
-
 /// Calls the reached functions outside this port while `CPhysics::StepForward` runs. Calls whose exact Rust ports are
 /// available (`SetDirty`, `Work5500`, and the profiler operations) stay in Rust; entity slots and the remaining
 /// listeners, collision work, and solver functions are dispatched by the host at their original stack depths.

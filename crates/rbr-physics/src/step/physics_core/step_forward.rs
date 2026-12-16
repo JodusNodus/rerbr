@@ -24,19 +24,10 @@ const PROF_EXIT_EAX: u32 = 0x100;
 /// `r.esp` the return slot, `substeps` the count).
 pub(crate) fn step_forward_at(host: &dyn Host, mem: &mut Mem, r: &Regs, substeps: u32) -> Return {
     let stack = layout::StepStack::new(r.esp);
-    layout::seed_step_forward_entry(
-        mem,
-        stack,
-        r.ebx,
-        r.esi,
-        r.edi,
-        core_physics::STEP_FORWARD_SAMPLE,
-        core_physics::STEP_FORWARD_NAME,
-    );
     let mut ctx = Ctx { mem: mem.clone(), host };
     let eax = scope(&mut ctx, |ctx| {
         let mut calls = PhysicsStepCalls { mem: ctx.mem.clone(), host: ctx.host, stack };
-        super::on_core(ctx, |core| layout::step_forward(core, &mut calls, r.ecx, substeps, r.ebp, stack));
+        super::on_core(ctx, |core| layout::step_forward(core, &mut calls, r.ecx, substeps, stack));
     });
     Return::void(eax, 4)
 }
@@ -58,7 +49,6 @@ impl<S: Raw> NodeHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn integrate(&mut self, mem: &mut S, node: u32, p: f32) {
-        layout::seed_body_pass_edi(mem.mem_mut(), self.stack);
         dispatch::integrate(self.host, mem.mem_mut(), self.stack.work_slot_arg(), node, p);
     }
 
@@ -100,19 +90,12 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn penetration_scope(&mut self, stack: layout::StepStack, physics: u32, telemetry: u32) {
-        layout::seed_penetration_entry(
-            &mut self.mem,
-            stack,
-            core_physics::PENETRATION_SAMPLE,
-            core_physics::PENETRATION_NAME,
-        );
         let mut nested = Ctx { mem: self.mem.clone(), host: self.host };
         scope(&mut nested, |ctx| {
             ctx.host.ran_direct();
             super::detection::penetration_check_at(ctx, stack.loop_void(), physics);
             let events = crate::step::physics_core::on_core(ctx, |s| layout::step_scratch_events(&*s, physics));
             crate::step::call_or_trivial(ctx.host, stack.loop_arg(), 0x499e70, telemetry, &[events]);
-            layout::seed_penetration_exit(&mut ctx.mem, stack);
         });
     }
 

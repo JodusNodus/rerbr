@@ -1,7 +1,7 @@
 //! The small ports of the C++-exact batch: the light setters, the brake-wall raycast entry, the segment test and the
 //! profiler exit.
 
-use rbr_physics::car_body::layout::{set_brake_light, set_neutral_light};
+use rbr_physics::car_body::layout::{set_brake_light, set_neutral_light, LightPointers};
 use rbr_physics::collision::layout::wall_tree::RaycastCalls;
 use rbr_physics::collision::layout::{seg_test, wall_probe, wall_raycast};
 use rbr_physics::fpu::Precision;
@@ -23,15 +23,14 @@ fn memory() -> Mem {
 fn light_setters_dirty_the_value_and_flag_the_change() {
     let _pc24 = Precision::Pc24.scope();
     let mut mem = memory();
-    let (this, block, changes) = (BASE, BASE + 0x100, BASE + 0x400);
-    mem.set_u32(this + 8, block);
-    mem.set_u32(this + 0x14, changes);
-    assert_eq!(set_brake_light(&mut mem, this, 0), block);
+    let (block, changes) = (BASE + 0x100, BASE + 0x400);
+    let lights = LightPointers { state: block, flags: changes };
+    assert_eq!(set_brake_light(&mut mem, lights, 0), block);
     assert_eq!(mem.u32(changes + 0xc), 0);
-    assert_eq!(set_brake_light(&mut mem, this, 1), changes);
+    assert_eq!(set_brake_light(&mut mem, lights, 1), changes);
     assert_eq!((mem.u32(block + 0x58), mem.u32(block + 0x5c)), (1, 1));
     assert_eq!(mem.u32(changes + 0xc), 1);
-    set_neutral_light(&mut mem, this, 7);
+    set_neutral_light(&mut mem, lights, 7);
     assert_eq!((mem.u32(block + 0x68), mem.u32(block + 0x6c)), (1, 7));
     assert_eq!(mem.u32(changes + 0x10), 1);
 }
@@ -65,25 +64,24 @@ fn wall_with_leaf(mem: &mut Mem, wall: u32, word: u16) {
 }
 
 #[test]
-fn raycast_entry_copies_the_point_and_runs_the_wall() {
+fn raycast_entry_runs_the_wall_on_the_point() {
     let _pc24 = Precision::Pc24.scope();
     let mut mem = Mem::new();
     mem.map(BASE, &vec![0; 0x8000]);
     mem.map(0x893600, &[0; 0x10]);
-    let (manager, point, tmp) = (BASE, BASE + 0x100, BASE + 0x200);
+    let (manager, point) = (BASE, BASE + 0x100);
     mem.set_u32(point, 0);
     mem.set_u32(point + 4, 0x4000_0000);
     let mut out = [0, 0, 0, 0x7777, 0, 0, 0];
     let mut emits = Emits::default();
     let xy = mem.u32s(point);
-    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out, tmp), 0);
-    assert_eq!((mem.u32(tmp), mem.u32(tmp + 4)), (0, 0x4000_0000));
+    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out), 0);
     assert!(emits.0.is_empty());
 
     let wall = BASE + 0x1000;
     mem.set_u32(manager + 4, wall);
     mem.set_u32(wall + 0x214, 1);
-    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out, tmp), 0);
+    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out), 0);
     assert_eq!(mem.u32(wall + 0x214), 0);
     assert!(emits.0.is_empty());
 }
@@ -94,23 +92,20 @@ fn wall_raycast_answers_the_first_segment_the_point_is_inside_of() {
     let mut mem = Mem::new();
     mem.map(BASE, &vec![0; 0x8000]);
     mem.map(0x893600, &[0; 0x10]);
-    let (wall, point, hits) = (BASE + 0x1000, BASE + 0x100, BASE + 0x400);
-    mem.set_u32(hits + 0x190, 0);
-    mem.set_f32(point, 0.0);
-    mem.set_f32(point + 4, 0.0);
+    let (wall, point) = (BASE + 0x1000, [0.0, 0.0]);
     let mut out = [0, 0, 0, 0x7777, 0, 0, 0];
     wall_with_leaf(&mut mem, wall, 0);
 
     let mut emits = Emits::default();
     mem.set_u32(wall + 0x214, 1);
-    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out, hits), 1);
+    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out), 1);
     assert_eq!(mem.u32(wall + 0x214), 0);
     assert_eq!(out, [1.0f32.to_bits(), 0, 0, 0x7777, 0, 1.0f32.to_bits(), 2]);
     assert!(emits.0.is_empty());
 
     mem.set_u32(0x893600, 0x1234_0000);
     wall_with_leaf(&mut mem, wall, 0x4000);
-    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out, hits), 0);
+    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out), 0);
     assert_eq!(out[6], 4);
     assert_eq!(emits.0, [(0x1234_0000 + 0xa780, 4)]);
 }
@@ -199,10 +194,10 @@ fn vec_add_and_scale_rows_work_on_each_row() {
     assert_eq!(scaled, [1.0, 4.0, 9.0, 27.0]);
 }
 
-/// The calls of `accumulate_forces`, in order, and the force it accumulates (the walk and point of the test's mock do
-/// nothing: the walk's output is preset).
+/// The calls of `accumulate_forces`, in order, the force it accumulates and the row it walks (the walk of the test's
+/// mock answers a preset row).
 #[derive(Default)]
-struct Accum(Vec<&'static str>, Option<rbr_physics::math::vec::Vec4>);
+struct Accum(Vec<&'static str>, Option<rbr_physics::math::vec::Vec4>, Option<rbr_physics::math::vec::Vec4>);
 
 impl AccumHost for Accum {
     fn hook(&mut self, _body: u32) {
@@ -218,8 +213,10 @@ impl AccumHost for Accum {
         0
     }
 
-    fn walk(&mut self, _copy: u32, _point: u32, _out: u32) {
+    fn walk(&mut self, copy: rbr_physics::math::vec::Vec4, _point: u32, _out: u32) -> rbr_physics::math::vec::Vec4 {
         self.0.push("walk");
+        self.2 = Some(copy);
+        rbr_physics::math::vec::Vec4 { x: 1.0, y: 2.0, z: 3.0, w: 4.0 }
     }
 
     fn accumulate(&mut self, _body: u32, force: rbr_physics::math::vec::Vec4) {
@@ -251,9 +248,6 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
         mem.set_f32(def + 0x160b0 + 8, -4.0);
         mem.set_u32(body + 0x34, object);
         mem.set_f32(object + 0x16c, inverse_mass);
-        for (k, v) in [1.0f32, 2.0, 3.0, 4.0].into_iter().enumerate() {
-            mem.set_f32(temp + 0x10 + 4 * k as u32, v);
-        }
         mem
     };
 
@@ -265,7 +259,7 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
         Some(())
     );
     assert_eq!(calls.0, ["base", "point", "walk", "accumulate"]);
-    assert_eq!(mem.f32(temp + 8), -4.0);
+    assert_eq!(calls.2.expect("the gravity is walked").z, -4.0);
     let force = calls.1.expect("the force is accumulated");
     assert_eq!([force.x, force.y, force.z, force.w], [2.0, 4.0, 6.0, 8.0]);
 

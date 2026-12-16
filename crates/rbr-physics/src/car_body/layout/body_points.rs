@@ -5,23 +5,23 @@ use crate::car_body::body::BodyCalls;
 use crate::car_body::body_grid::GridCalls;
 use crate::car_body::store::CarStore;
 
-/// `CCarBody::CState::Vf44x` (0x4eb6a0; name ours: the body grid's reset, `body_grid`): the flag at +0x1c is set, the owner's grid is cleared over the bounds (their
-/// vectors at `scratch` (plus) and `scratch + 0x10` (minus)), then plus is copied to +0x20 and minus to +0x30. Returns
+/// `CCarBody::CState::Vf44x` (0x4eb6a0; name ours: the body grid's reset, `body_grid`): the flag at +0x1c is set, the
+/// owner's grid is cleared over the bounds (plus and minus, or the grid's edge bounds), then the lower is copied to
+/// +0x20 and the upper to +0x30. Returns
 /// the eax the original leaves (the last copy's destination). None when the state has no owner: the original faults
 /// there, before anything is written, so the caller declines.
-pub fn reset_body_grid<S: CarStore>(calls: &mut impl GridCalls, mem: &mut S, state: u32, scratch: u32) -> Option<u32> {
+pub fn reset_body_grid<S: CarStore>(calls: &mut impl GridCalls, mem: &mut S, state: u32) -> Option<u32> {
     let owner = mem.u32(state + 0x40);
     if owner == 0 {
         return None;
     }
     mem.set_word(state + 0x1c, 1);
     let (plus, minus) = car_body::body_grid::grid_bounds();
-    plus.store(mem, scratch);
-    minus.store(mem, scratch + 0x10);
     let grid = calls.grid(owner);
-    calls.clear_grid(owner, grid, scratch, scratch + 0x10);
-    calls.copy_from(state + 0x20, scratch);
-    Some(calls.copy_from(state + 0x30, scratch + 0x10))
+    let [lower, upper] =
+        calls.clear_grid(owner, grid).unwrap_or([plus, minus].map(|v| v.extend(f32::from_bits(crate::step::RESIDUE))));
+    calls.copy_from(state + 0x20, lower);
+    Some(calls.copy_from(state + 0x30, upper))
 }
 
 /// `CCarBody::Vf9Cx` and `VfA0x` (0x4eb820, 0x4eb8c0) on the `n` points at `out`: the gate and the base are read before

@@ -66,7 +66,7 @@ impl hinge_advance::Calls for F950Host<'_> {
         sim_d160(self.host, &mut self.mem, self.scratch - 0x44, this);
     }
 
-    fn emit_state(&mut self, _signal: u32, _sig: u32) -> u32 {
+    fn emit_state(&mut self, _signal: u32, _payload: &crate::entities::store::StatePayload) -> u32 {
         // The body-state signal has no host consumer: an empty emit leaves nothing a later read sees
         // (the guard goes 1 then 0, eax 0): counted only.
         self.host.ran_direct();
@@ -83,12 +83,12 @@ fn with_hinged<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&m
 }
 
 /// `CHingedRigidBody::SimF950` (0x51f950) on `this` entered at `sp` with `dt`: the hinge's per-step update (see
-/// `crate::entities::hinge_advance`). The payload is written in the scratch slot the original uses (`scratch - 0x30`).
+/// `crate::entities::hinge_advance`). The state payload (the original's at `scratch - 0x30`) is a value its emit takes.
 pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) -> u32 {
     host.ran_direct();
     let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = F950Host { mem: mem.clone(), host, scratch };
-    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, scratch - 0x30, &mut calls))
+    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, &mut calls))
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's
@@ -110,20 +110,16 @@ struct SlipHost<'a> {
 }
 
 impl SlipCalls for SlipHost<'_> {
-    fn copy_vector(&mut self, to: u32, from: u32) {
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, from);
+    fn copy_vector(&mut self, from: u32) -> Vec4 {
+        crate::step::collision::copy_vec4_of(self.host, &mut self.mem, from)
     }
 
-    fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+    fn row(&mut self, at: u32) -> Vec4 {
+        crate::step::entities::load_row(self.host, &mut self.mem, at)
+    }
+
+    fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> [f32; 3] {
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        layout::vec3(&self.mem, out)
-    }
-
-    fn carry_value(&mut self, receiver: u32, vector: [f32; 4], car: u32, out: u32) -> [f32; 3] {
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, Vec4::from(vector), car, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
         [done.x, done.y, done.z]
     }
 
@@ -148,34 +144,18 @@ struct PivotHost<'a> {
 }
 
 impl PivotCalls for PivotHost<'_> {
-    fn store_vector(&mut self, at: u32, words: [u32; 3]) {
-        layout::store_walk_vector(&mut self.mem, at, words);
+    fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> Vec4 {
+        crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out)
     }
 
-    fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        [done.x, done.y, done.z]
+    fn row(&mut self, at: u32) -> Vec4 {
+        crate::step::entities::load_row(self.host, &mut self.mem, at)
     }
 
     fn compose_with_car(&mut self, car: u32, input: Option<[f32; 4]>, out: u32) -> [f32; 3] {
-        // `CCar::BodyCompose` on values (`FrameCompose` of the car's body against the car): the definition's
-        // hinge point value, composed with no image read of it.
-        use crate::car_body::store::CarStore;
-        let body = self.mem.body(car);
-        assert_ne!(body, 0, "body_compose: the body is unset (the original halts)");
-        self.host.ran_direct();
-        self.host.ran_direct();
-        let done = crate::step::entities::compose_a(
-            self.host,
-            &mut self.mem,
-            body,
-            input.map_or(Vec4::default(), Vec4::from),
-            car,
-            out,
-        );
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        // The definition's hinge point value (zero when its gate is unset), composed with no image read of it.
+        let row = input.map_or(Vec4::default(), Vec4::from);
+        let done = crate::step::car_body::body_compose(self.host, &mut self.mem, car, row, out);
         [done.x, done.y, done.z]
     }
 }

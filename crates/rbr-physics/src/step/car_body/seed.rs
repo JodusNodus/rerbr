@@ -90,7 +90,7 @@ pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, car: u32, payload: 
 }
 
 /// The control payload's eight words at `at` in the image, as a value.
-pub(crate) fn payload_words(mem: &Mem, at: u32) -> [u32; 8] {
+fn payload_words(mem: &Mem, at: u32) -> [u32; 8] {
     std::array::from_fn(|k| mem.u32(at + 4 * k as u32))
 }
 
@@ -189,10 +189,7 @@ impl WiringCalls for Mrr<'_> {
             0x4f1000 => super::damage_ops::damage_level_fractions_at(self.host, &mut self.mem, this),
             target::DRIVE_ATTACH => super::attach::drive(self.host, &mut self.mem, this, args[0]),
             target::ENGINE_ATTACH => super::attach::engine(self.host, this, args[0]),
-            target::LIGHTS_ATTACH => {
-                super::on_car_in(self.host, &mut self.mem, |m| layout::attach_lights(m, this, args[0]));
-                self.host.ran_direct();
-            }
+            target::LIGHTS_ATTACH => super::attach::lights(self.host, &mut self.mem, this, args[0]),
             target::WHEEL_ATTACH => super::attach::wheel(self.host, this, args[0], args[1], args[2]),
             target::WHEEL_REFRESH => crate::step::wheel::update_strut(self.host, &mut self.mem, this),
             target::HINGED_ATTACH => {

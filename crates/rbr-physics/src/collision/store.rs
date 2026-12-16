@@ -11,13 +11,12 @@ use super::layout::event_pool::{
 };
 use super::layout::list;
 use super::layout::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
-use super::obb::{ObbContact, ObbFrame, SphereContact};
 use super::overlap::SatBox;
 use crate::collision::layout::{
     edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
     edge_edge_vertices, load_material_pair, load_sat_box, material_manager, shape_axis, shape_extent, ColGrid,
-    SEG_COUNT, SEG_INDEX,
+    EntrySlot, SEG_COUNT, SEG_INDEX,
 };
 use crate::math::vec::{Vec3, Vec4};
 use crate::physics_core::layout::material;
@@ -408,10 +407,6 @@ pub trait CollisionStore: Raw {
     fn manager_wall(&self, manager: u32) -> u32 {
         self.u32(manager + 4)
     }
-    /// The probe's point buffer at `at`: the point's x and y words.
-    fn store_probe_point(&mut self, at: u32, xy: [u32; 2]) {
-        CollisionStore::store_probe_point(self.mem_mut(), at, xy)
-    }
     /// The four vertices of segment record `index`.
     fn wall_segment(&self, mesh: u32, index: u32) -> [[f32; 2]; 4] {
         let base = mesh + 8 * index;
@@ -512,22 +507,6 @@ pub trait CollisionStore: Raw {
     /// The surface record a mesh query returns.
     fn store_surface_record(&mut self, out: u32, record: &SurfaceRecord) {
         CollisionStore::store_surface_record(self.mem_mut(), out, record)
-    }
-    /// The nearest-face record the node worklist keeps.
-    fn ray_hit(&self, hit: u32) -> RayHit {
-        CollisionStore::ray_hit(self.mem(), hit)
-    }
-    fn store_ray_hit(&mut self, hit: u32, value: &RayHit) {
-        CollisionStore::store_ray_hit(self.mem_mut(), hit, value)
-    }
-    fn ray_hit_t(&self, hit: u32) -> f32 {
-        CollisionStore::ray_hit_t(self.mem(), hit)
-    }
-    fn set_ray_hit_t(&mut self, hit: u32, t: f32) {
-        CollisionStore::set_ray_hit_t(self.mem_mut(), hit, t)
-    }
-    fn store_ray_hit_normal(&mut self, hit: u32, normal: Vec3) {
-        CollisionStore::store_ray_hit_normal(self.mem_mut(), hit, normal)
     }
 
     // The collision grid's face and edge-pair tables.
@@ -653,35 +632,20 @@ pub trait CollisionStore: Raw {
     }
 
     // The collision entry (`object`): a box frame and four contact records, filled from the bodies in the cells.
-    fn obb_frame(&self, object: u32) -> ObbFrame {
-        CollisionStore::obb_frame(self.mem(), object)
+    /// The entry box's half extents (its frame's centre and basis are the transforms' outputs, values).
+    fn entry_extents(&self, object: u32) -> [f32; 3] {
+        CollisionStore::entry_extents(self.mem(), object)
     }
-    /// The w lane of the slot's previous normal, which the contact's normalisation scales.
-    fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
-        CollisionStore::contact_normal_w(self.mem(), object, index)
+    /// The entry's contact slot `index`, as the last collect to fill it left it.
+    fn entry_slot(&self, object: u32, index: u32) -> EntrySlot {
+        CollisionStore::entry_slot(self.mem(), object, index)
     }
-    /// Writes contact `index` of the entry; the OBB contact keeps the position's w lane.
-    fn store_sphere_contact(&mut self, object: u32, index: u32, input: Vec4, contact: &SphereContact) {
-        CollisionStore::store_sphere_contact(self.mem_mut(), object, index, input, contact)
+    fn set_entry_slot(&mut self, object: u32, index: u32, slot: &EntrySlot) {
+        CollisionStore::set_entry_slot(self.mem_mut(), object, index, slot)
     }
-    fn store_obb_contact(&mut self, object: u32, index: u32, input: Vec4, contact: &ObbContact) {
-        CollisionStore::store_obb_contact(self.mem_mut(), object, index, input, contact)
-    }
-    /// The surface tag byte of contact `index`.
-    fn store_contact_tag(&mut self, object: u32, index: u32, tag: u8) {
-        CollisionStore::store_contact_tag(self.mem_mut(), object, index, tag)
-    }
-    /// Where the entry's frame goes in and out of the bodies' transforms.
+    /// Where the entry's frame goes into the bodies' transforms.
     fn entry_frame(&self, object: u32) -> EntryFrame {
         CollisionStore::entry_frame(self.mem(), object)
-    }
-    /// The centre the transform last wrote.
-    fn entry_centre(&self, object: u32) -> [f32; 3] {
-        CollisionStore::entry_centre(self.mem(), object)
-    }
-    /// The address the entry's contact records are listed at.
-    fn contact_list(&self, object: u32) -> u32 {
-        CollisionStore::contact_list(self.mem(), object)
     }
     /// The matrix address the entry composes with.
     fn collide_matrix(&self) -> u32 {
@@ -716,12 +680,10 @@ pub trait CollisionStore: Raw {
     }
 }
 
-/// The addresses of a collision entry's frame: the point and axes the bodies' transforms read (`*_in`) and the places
-/// they write (`*_out`).
+/// The addresses of a collision entry's frame: the point and axes the bodies' transforms read (the original's
+/// outputs, at +0x10 and +0x30..+0x50, are values).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EntryFrame {
     pub centre_in: u32,
-    pub centre_out: u32,
     pub axes_in: [u32; 3],
-    pub axes_out: [u32; 3],
 }

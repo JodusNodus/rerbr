@@ -45,26 +45,22 @@ struct ImpulseCalls<'a> {
 }
 
 impl ImpulseHost for ImpulseCalls<'_> {
-    /// `S30 (out*)`, then `MB560 (src*, pose, out*)` with the walker as ecx.
+    /// `S30 (out*)`, then `MB560 (src*, pose, out*)` with the walker as ecx: the source and output slots
+    /// (`scratch + 0x40`, `+ 0x30`) are values, the output's naming it.
     fn transform_by_body(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.scratch + 0x40, self.scratch + 0x30);
-        v.store(&mut self.mem, src);
+        let out = self.scratch + 0x30;
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out)
     }
 
-    /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx.
+    /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx: the slots (`scratch + 0x50`,
+    /// `+ 0x60`) are values, the output's naming it.
     fn transform_by_walker(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.scratch + 0x50, self.scratch + 0x60);
-        v.store(&mut self.mem, src);
+        let out = self.scratch + 0x60;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out)
     }
 }
 

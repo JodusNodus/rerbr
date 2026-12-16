@@ -219,24 +219,16 @@ pub fn limit_object(this: u32) -> u32 {
     this + RATE_TWEAK
 }
 
-/// Stores the walk vector `SimE1D0` builds in the frame (`PivotCalls::store_vector`): three words.
-pub fn store_walk_vector(mem: &mut Mem, at: u32, words: [u32; 3]) {
-    for (i, word) in words.into_iter().enumerate() {
-        mem.set_u32(at + 4 * i as u32, word);
-    }
-}
-
-/// `SimCFF0`'s scratch in its frame (`base`, the frame's 16-aligned base): the copy of the car's vector and the two
-/// walks' outputs.
+/// `SimCFF0`'s scratch in its frame (`base`, the frame's 16-aligned base): the two walks' outputs (the copy of the car's
+/// vector at `base - 0x20` is a value).
 pub fn slip_frame(base: u32) -> SlipHandles {
-    SlipHandles { vector_copy: base - 0x20, face_normal: base - 0x50, velocity: base - 0x60 }
+    SlipHandles { face_normal: base - 0x50, velocity: base - 0x60 }
 }
 
-/// `SimE1D0`'s scratch in its frame: the walk vector, the first walk's output, the compose's scratch (the third walk's
-/// output, with the compose's output 0x10 on).
+/// `SimE1D0`'s scratch in its frame: the first walk's output, the compose's scratch (the third walk's output, with the
+/// compose's output 0x10 on); the second walk's output is the body's own. Its walk vector (`base - 0x50`) is a value.
 pub fn pivot_frame(base: u32, this: u32) -> PivotHandles {
     PivotHandles {
-        vector: base - 0x50,
         acceleration: base - 0x40,
         angular_acceleration: this + HINGE_ANGULAR_ACCELERATION,
         angular_velocity: base - 0x30,
@@ -512,6 +504,8 @@ impl HingeStore for SolidView<'_> {
     /// Stores `SimE1D0`'s pivot and settle value (the held own words).
     fn store_pivot(&mut self, body: EntityId, pivot: &Pivot) {
         let held = hinged(self, body);
+        let a = pivot.angular_acceleration;
+        held.set_own(Hinged::angular_acceleration, [a.x, a.y, a.z, a.w]);
         held.set_own(Hinged::point_acceleration, pivot.hinge_point_acceleration);
         held.set_own(Hinged::frame_angular_acceleration, pivot.frame_angular_acceleration);
     }
@@ -756,14 +750,6 @@ impl HingeStore for SolidView<'_> {
             orientation: floats(self, orientation_at),
             position: floats(self, this + HINGE_POSITION),
         }
-    }
-
-    /// The key, the orientation at +0x20, then the position (`E01Vec4::CopyFrom`) at +0x14, which overwrites the
-    /// orientation's first lane (+0x20). The padding words are not written, as the original does not write them.
-    fn store_state_payload(&mut self, sig: u32, payload: &StatePayload) {
-        self.set_word(sig, payload.key);
-        self.set_words4(sig + 0x20, payload.orientation.map(f32::to_bits));
-        self.set_words4(sig + 0x14, payload.position.map(f32::to_bits));
     }
 
     fn state_signal(&self) -> u32 {

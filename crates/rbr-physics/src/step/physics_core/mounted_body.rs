@@ -62,13 +62,13 @@ impl MountedStepHost for MountedCalls<'_> {
         0
     }
 
-    fn emit_event(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
+    fn emit_event(&mut self, _sp: u32, _signal: u32) -> u32 {
         // The body event has no host consumer: an empty emit leaves eax 0: counted only.
         self.host.ran_direct();
         0
     }
 
-    fn emit_state(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
+    fn emit_state(&mut self, _sp: u32, _signal: u32) -> u32 {
         // The body-state signal has no host consumer: an empty emit leaves eax 0: counted only.
         self.host.ran_direct();
         0

@@ -418,6 +418,7 @@ pub struct CarInputs {
     pub tyres: crate::tyre::layout::TyresInputs,
     pub wheels: crate::wheel::layout::WheelsInputs,
     pub own_def: u32,
+    pub own_lights: crate::car_body::layout::LightPointers,
 }
 
 impl CarInputs {
@@ -434,6 +435,7 @@ impl CarInputs {
             tyres: crate::tyre::layout::TyresInputs::read(mem, car, tyre_setups),
             wheels: crate::wheel::layout::WheelsInputs::read(mem, car),
             own_def: CarOwn::definition_of(mem, car),
+            own_lights: crate::car_body::layout::LightPointers::constructed(mem, car),
         }
     }
 }
@@ -448,7 +450,7 @@ impl CarBoot {
             engine: CarEngine::new_at_boot(inputs.engine, inputs.engine_roll),
             tyres: CarTyres::new_at_boot(&inputs.tyres),
             wheels: CarWheels::new_at_boot(&inputs.wheels),
-            own: CarOwn::new_at_boot(inputs.car, inputs.own_def),
+            own: CarOwn::new_at_boot(inputs.car, inputs.own_def, inputs.own_lights),
         }
     }
 
@@ -508,6 +510,7 @@ impl CarTyped {
         retired.extend(self.tyres.borrow().owned());
         retired.extend(self.own.owned());
         retired.extend(self.own.synced_owned());
+        retired.extend(crate::car_body::layout::LightPointers::owned(self.own.at));
         retired.extend(self.wheels.owned());
         retired.extend(self.wheels.blend_owned());
         retired.extend(self.collision.retired());
@@ -558,6 +561,7 @@ impl CarTyped {
         }
         words.push(self.drive.image.pointer_word());
         words.push(self.engine.image.pointer_word());
+        words.extend(self.own.lights.image_words(self.own.at));
         words
     }
 

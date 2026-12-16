@@ -2,7 +2,7 @@
 //! tree, the segment and ray casts, and the face query, generic over the store.
 
 use super::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
-use super::layout::{store_point_triangle, store_ray_triangle_result, SystemFrame};
+use super::layout::{store_point_triangle, store_ray_triangle_result};
 use super::mesh_hit::{
     self, channel_sum, face_samples, face_vertex, face_word, nibble_sum, CHANNEL_SCALE, FACE_BYTES, NIBBLE_SCALE,
 };
@@ -298,20 +298,21 @@ pub fn mesh_ray_hit<S: CollisionStore>(
 /// The ray parameter the segment query pre-seeds its hit record with.
 const SEGMENT_START: f32 = 1.1;
 
-/// Casts the mesh ray from the point at `origin_at` along the direction at `direction_at` over the tree at `root`.
-/// The nearest face hit so far goes to the record at `out` (starting from the caller's pre-seeded ray parameter).
-/// The worklist is LIFO with the root first: a branch node pushes the children the ray's box (the origin, half the
-/// direction) overlaps; a node with faces tests them against the system's mesh table. A hit replaces the record only
-/// when `t > 0` and `t` is nearer (strictly).
+/// Casts the mesh ray from `origin` along `direction` over the tree at `root`: the nearest face hit nearer than
+/// `start`, or `None`. The worklist is LIFO with the root first: a branch node pushes the children the ray's box (the
+/// origin, half the direction) overlaps; a node with faces tests them against the system's mesh table. A hit replaces
+/// the nearest only when `t > 0` and `t` is nearer (strictly). (The original keeps the nearest in a record in its
+/// caller's frame; nothing else reads it.)
 pub fn mesh_ray_worklist<S: CollisionStore>(
-    store: &mut S,
+    store: &S,
     system: u32,
-    origin_at: u32,
-    direction_at: u32,
+    origin: Vec3,
+    direction: Vec3,
     root: u32,
-    out: u32,
-) {
-    let half = store.vec3(direction_at).scale(0.5);
+    start: f32,
+) -> Option<RayHit> {
+    let half = direction.scale(0.5);
+    let (mut best, mut nearest) = (start, None);
     let mut pending = Pending::new();
     pending.push(root);
     while let Some(node) = pending.pop() {
@@ -321,9 +322,8 @@ pub fn mesh_ray_worklist<S: CollisionStore>(
             if tree.link == 0 {
                 continue;
             }
-            let center = store.vec3(origin_at);
             for (child, word) in store.child_pair(tree.link) {
-                if word & 0x20_0000 == 0 && overlap::box_sat_overlap(store.sat_box(child), center, half) {
+                if word & 0x20_0000 == 0 && overlap::box_sat_overlap(store.sat_box(child), origin, half) {
                     pending.push(child);
                 }
             }
@@ -337,27 +337,22 @@ pub fn mesh_ray_worklist<S: CollisionStore>(
             let at = store.tree_face(tree.link, face);
             let bytes = store.face_bytes(at);
             let vertex = |slot: usize| store.mesh_vertex(table, face_vertex(&bytes, slot));
-            let hit = triangle::ray_triangle(
-                store.vec3(origin_at),
-                store.vec3(direction_at),
-                vertex(0),
-                vertex(1),
-                vertex(2),
-            );
+            let hit = triangle::ray_triangle(origin, direction, vertex(0), vertex(1), vertex(2));
             if let RayTriangleResult { hit: true, distance: Some(t), u: Some(u), v: Some(v), normal: Some(normal) } =
                 hit
             {
-                if t > ZERO && store.ray_hit_t(out) > t {
-                    store.store_ray_hit(out, &RayHit { normal, face: at, table, t, u, v });
+                if t > ZERO && best > t {
+                    best = t;
+                    nearest = Some(RayHit { normal, face: at, table, t, u, v });
                 }
             }
         }
     }
+    nearest
 }
 
-/// The collision system's segment query from the point at `origin_at` to the point at `end_at`: casts the mesh ray
-/// on the root ([`mesh_ray_worklist`]), then on a hit (`t` at most 1) writes the surface record to `out` (see
-/// [`mesh_hit::segment_record`]). Returns 1 on a hit, else 0; a miss writes nothing but the frame.
+/// The collision system's segment query from the point at `origin_at` to the point at `end_at` ([`segment_hit`]):
+/// on a hit writes the surface record to `out`. Returns 1 on a hit, else 0; a miss writes nothing.
 pub fn segment_query<S: CollisionStore>(
     host: &mut impl SampleHost,
     store: &mut S,
@@ -365,25 +360,35 @@ pub fn segment_query<S: CollisionStore>(
     origin_at: u32,
     end_at: u32,
     out: u32,
-    frame: SystemFrame,
 ) -> u32 {
+    let (origin, end) = (store.vec3(origin_at), store.vec3(end_at));
+    let Some(record) = segment_hit(host, store, system, origin, end) else {
+        return 0;
+    };
+    store.store_surface_record(out, &record);
+    1
+}
+
+/// The collision system's segment query from `origin` to `end`: casts the mesh ray on the root
+/// ([`mesh_ray_worklist`]), then on a hit (`t` at most 1) the surface record (see [`mesh_hit::segment_record`]).
+pub fn segment_hit<S: CollisionStore>(
+    host: &mut impl SampleHost,
+    store: &S,
+    system: u32,
+    origin: Vec3,
+    end: Vec3,
+) -> Option<SurfaceRecord> {
     let root = store.tree_root(system);
     if root == 0 {
-        return 0;
+        return None;
     }
-    let origin = store.vec3(origin_at);
-    let direction = store.vec3(end_at) - origin;
-    store.store_vec3(frame.origin, origin);
-    store.store_vec3(frame.direction, direction);
-    store.set_ray_hit_t(frame.hit, SEGMENT_START);
-    mesh_ray_worklist(store, system, frame.origin, frame.direction, root, frame.hit);
-    let t = store.ray_hit_t(frame.hit);
+    let direction = end - origin;
+    let nearest = mesh_ray_worklist(store, system, origin, direction, root, SEGMENT_START)?;
+    let t = nearest.t;
     if !(t <= ONE) {
-        return 0;
+        return None;
     }
-    let nearest = store.ray_hit(frame.hit);
     let normal = nearest.normal.normalize_sse();
-    store.store_ray_hit_normal(frame.hit, normal);
     let face: [u8; FACE_BYTES] = store.face_bytes(nearest.face);
     let len = store.mesh_vertex(nearest.table, face_vertex(&face, 0)).dot(normal);
     let hit = mesh_hit::SurfaceHit { t, normal, u: nearest.u, v: nearest.v, vertex_dot_normal: len, face };
@@ -392,19 +397,15 @@ pub fn segment_query<S: CollisionStore>(
     for (surface, lookup) in surfaces.iter_mut().zip(record.lookups) {
         *surface = host.sample(lookup.byte, lookup.low, lookup.high) & 0xff;
     }
-    store.store_surface_record(
-        out,
-        &SurfaceRecord {
-            point: record.point,
-            normal: record.normal,
-            plane_offset: record.plane_offset,
-            channels: record.channels,
-            surfaces,
-            t: record.t,
-            flags: record.flags,
-        },
-    );
-    1
+    Some(SurfaceRecord {
+        point: record.point,
+        normal: record.normal,
+        plane_offset: record.plane_offset,
+        channels: record.channels,
+        surfaces,
+        t: record.t,
+        flags: record.flags,
+    })
 }
 
 /// Walks the tree over the query box (the centre `centre`, then the half extents `half`) and returns whether the

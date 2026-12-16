@@ -126,6 +126,9 @@ wheel_state! {
         /// The blend ops' material block (`+0xAA4`, 64 words): the copied surface-material words the blend
         /// writes each step and the tyre step reads back (`BLEND_OPS`).
         blend_ops @ 0xAA4: [u32; 64],
+        /// The blend ops' surface class (`+0xBEC`, the material block's `+0x148`): the boot's material copy
+        /// writes it, no step does (`Blend` writes the reals only); NGP's tyre step wrapper scales by it.
+        patch_class @ 0xBEC: u32,
         /// The last tag blend's two tags and weight (`+0xc04..+0xc10`; `fields::LAST_TAG_1`): the step's
         /// debug words, the emitted particle payload and the surface classes read them at their addresses.
         last_tags @ 0xC04: [u32; 3],
@@ -210,6 +213,7 @@ impl Default for Wheel {
             frame_axis: Default::default(),
             speed_scale: Default::default(),
             blend_ops: [0; 64],
+            patch_class: 0,
             last_tags: Default::default(),
             walk_out: Default::default(),
             ray_centre: Default::default(),
@@ -372,12 +376,14 @@ impl CarWheels {
             .collect()
     }
 
-    /// The blend ops blocks the boot's material copy left in the image, lifted into the held wheels
-    /// (the boot constructors write the image there and may not read owned words back, so the sync
-    /// runs after the construction, on the finished image).
+    /// The blend ops blocks and their surface class words the boot's material copy left in the image,
+    /// lifted into the held wheels (the boot constructors write the image there and may not read owned
+    /// words back, so the sync runs after the construction, on the finished image).
     pub fn sync_blend_ops(&self, mem: &Mem) {
         for (at, wheel) in self.wheels.iter().flatten() {
-            wheel.borrow_mut().blend_ops = mem.u32s(at + BLEND_OPS);
+            let mut wheel = wheel.borrow_mut();
+            wheel.blend_ops = mem.u32s(at + BLEND_OPS);
+            wheel.patch_class = mem.u32(at + slot::patch_class.at);
         }
     }
 
@@ -452,20 +458,25 @@ impl CarWheels {
                 // is the step's copy. The frame record still captures it through `image_words`.
                 Wheel::FIELDS
                     .iter()
-                    .filter(|f| f.name != "blend_ops")
+                    .filter(|f| !matches!(f.name, "blend_ops" | "patch_class"))
                     .map(move |f| (at + f.at..at + f.at + f.len, format!("wheel{k} {}", f.name)))
             })
             .collect()
     }
 
-    /// The blend ops blocks' ranges (retired from the image at the boot's end, though not owned:
-    /// see [`CarWheels::owned`]).
+    /// The blend ops blocks' and their surface class words' ranges (retired from the image at the boot's
+    /// end, though not owned: see [`CarWheels::owned`]).
     pub fn blend_owned(&self) -> Vec<(Range<u32>, String)> {
+        let class = slot::patch_class.at;
         self.wheels
             .iter()
             .enumerate()
-            .filter_map(|(k, w)| {
-                w.as_ref().map(|(at, _)| (at + BLEND_OPS..at + BLEND_OPS + 0x100, format!("wheel{k} blend_ops")))
+            .filter_map(|(k, w)| w.as_ref().map(|(at, _)| (k, *at)))
+            .flat_map(|(k, at)| {
+                [
+                    (at + BLEND_OPS..at + BLEND_OPS + 0x100, format!("wheel{k} blend_ops")),
+                    (at + class..at + class + 4, format!("wheel{k} patch_class")),
+                ]
             })
             .collect()
     }

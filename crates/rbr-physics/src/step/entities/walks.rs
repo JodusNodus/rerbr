@@ -10,7 +10,7 @@ use crate::entities::tree::{
 };
 use crate::entities::walk::{self, Node, Walk as PairOps, Walker};
 use crate::mem::Mem;
-use crate::physics_core::layout::detector_hosts::L2Held;
+use crate::physics_core::layout::detector_hosts::{DetectorValue, L2Held};
 
 use super::frame::{frame_hook_at, old_frame_hook_at, FrameOwner};
 use crate::rigid_body::layout::SolidWords;
@@ -41,11 +41,14 @@ const INTEGRATE_DEPTHS: Depths = depths(16, 8);
 const PRE_ORDER_DEPTHS: Depths = depths(16, 0);
 /// The name walk: the state's slot 17 at entry-28, then the pre-order walk of the children at entry-32.
 const NAME_DEPTHS: Depths = depths(32, 28);
-/// The name walk's functor object: the original's frame holds it at entry-20 (vtable, then the callback).
-const NAME_FUNCTOR_AT: u32 = 20;
 
-/// The name walk's functor vtable; slot 1 is `CPlainUnaryFunction::Vf04x`.
-const NAME_FUNCTOR_VTABLE: u32 = 0x73cbe8;
+/// A pre-order walk's functor, the original's stack object by its class: the name walk's (`CPlainUnaryFunction`,
+/// vtable 0x73cbe8, its callback forwarding to the child's refresh slot, at the walk's entry-20) or a detector.
+#[derive(Clone, Copy)]
+pub(crate) enum Functor {
+    Refresh,
+    Detector(DetectorValue),
+}
 
 /// The walk's calls on its children, entering at the original's depths below `esp`.
 struct Walk<'a> {
@@ -107,33 +110,29 @@ impl Integrate for Walk<'_> {
     }
 }
 
-impl PreOrder for Walk<'_> {
-    fn apply_functor(&mut self, functor: u32, child: u32) {
-        let (sp, target) = (self.at(self.depths.call), layout::vtable_target(&self.mem, functor, 0x4));
-        // The name walk's plain functor forwards to the child's refresh slot. Its callback is a tail jump,
-        // so only the functor and the refresh count as runs.
-        if target == super::FUNCTOR_VF04X {
-            assert_eq!(self.mem.u32(functor + 4), layout::SLOT16_FORWARD, "unknown entity walk callback");
-            self.host.ran_direct();
-            let esp = self.host.call_esp(sp);
-            super::dispatch::refresh_state(self.host, &mut self.mem, esp.wrapping_sub(8), child);
-            return;
-        }
-        assert!(
-            crate::step::physics_core::dispatch_detector_vf04(
+impl PreOrder<Functor> for Walk<'_> {
+    fn apply_functor(&mut self, functor: Functor, child: u32) {
+        let sp = self.at(self.depths.call);
+        match functor {
+            // The name walk's plain functor (`CPlainUnaryFunction::Vf04x`) forwards to the child's refresh slot. Its
+            // callback is a tail jump, so only the functor and the refresh count as runs.
+            Functor::Refresh => {
+                self.host.ran_direct();
+                let esp = self.host.call_esp(sp);
+                super::dispatch::refresh_state(self.host, &mut self.mem, esp.wrapping_sub(8), child);
+            }
+            Functor::Detector(detector) => crate::step::physics_core::dispatch_detector_vf04(
                 self.host,
                 &mut self.mem,
                 sp,
-                target,
-                functor,
+                detector,
                 self.held,
-                child
+                child,
             ),
-            "unknown entity walk functor {target:#x}"
-        );
+        }
     }
 
-    fn descend(&mut self, child: u32, functor: u32) {
+    fn descend(&mut self, child: u32, functor: Functor) {
         walk_at(self.host, &self.mem, self.at(self.depths.call), child, EntityWalk::PreOrder(functor, self.held));
     }
 }
@@ -147,8 +146,14 @@ impl NameWalk for Walk<'_> {
         crate::step::call_or_trivial(self.host, self.at(self.depths.name), target, state, &[]);
     }
 
-    fn walk_children_pre(&mut self, node: u32, functor: u32) {
-        walk_at(self.host, &self.mem, self.at(self.depths.call), node, EntityWalk::PreOrder(functor, self.held));
+    fn walk_children_pre(&mut self, node: u32) {
+        walk_at(
+            self.host,
+            &self.mem,
+            self.at(self.depths.call),
+            node,
+            EntityWalk::PreOrder(Functor::Refresh, self.held),
+        );
     }
 }
 
@@ -161,7 +166,7 @@ pub(crate) enum EntityWalk<'a> {
     /// `CEntity::E43Vf6C` with `dt`.
     Integrate(u32),
     /// `CEntity::E43_Walk1F0` with the functor, and the two grids its detector holds.
-    PreOrder(u32, Option<&'a L2Held>),
+    PreOrder(Functor, Option<&'a L2Held>),
     /// `CEntity::Vf40`.
     Name,
 }
@@ -195,7 +200,7 @@ pub(crate) fn walk_at(host: &dyn Host, mem: &Mem, sp: u32, node: u32, walk: Enti
 }
 
 /// `walk` of `node` entered at `esp`: the binding's body.
-fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk<'_>) {
+fn run_walk(host: &dyn Host, mem: Mem, esp: u32, node: u32, walk: EntityWalk<'_>) {
     let depths = walk.depths();
     match walk {
         EntityWalk::Gated(call) => walk_gated(&mut Walk { mem, host, esp, depths, held: None }, node, call),
@@ -203,13 +208,7 @@ fn run_walk(host: &dyn Host, mut mem: Mem, esp: u32, node: u32, walk: EntityWalk
         EntityWalk::PreOrder(functor, grids) => {
             walk_pre_order(&mut Walk { mem, host, esp, depths, held: grids }, node, functor)
         }
-        EntityWalk::Name => {
-            // Its functor object is in the original's frame, at entry-20: the vtable and the callback.
-            let functor = esp - NAME_FUNCTOR_AT;
-            mem.set_u32(functor, NAME_FUNCTOR_VTABLE);
-            mem.set_u32(functor + 4, layout::SLOT16_FORWARD);
-            name_walk(&mut Walk { mem, host, esp, depths, held: None }, node, functor);
-        }
+        EntityWalk::Name => name_walk(&mut Walk { mem, host, esp, depths, held: None }, node),
     }
 }
 

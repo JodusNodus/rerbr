@@ -13,25 +13,9 @@ use crate::collision::triangle::{PointTriangle, RayTriangleResult};
 
 pub use crate::collision::mesh::{
     box_sat_overlap, face_hit, mesh_ray_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle,
-    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
-    world_axes_overlap,
+    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_hit, segment_query, segment_sweep,
+    segment_test, world_axes_overlap,
 };
-
-/// The scratch frame the segment query (`CCollisionSystem::Vf00`) threads through its calls: the origin and direction
-/// it casts, the hit record, and the stack pointer the lookups are entered at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SystemFrame {
-    pub origin: u32,
-    pub direction: u32,
-    pub hit: u32,
-    pub sample_sp: u32,
-}
-
-/// The segment query's frame below its entry stack pointer `sp`.
-pub fn system_frame(sp: u32) -> SystemFrame {
-    let base = sp - 0x4c;
-    SystemFrame { origin: base + 0x14, direction: base + 0x8, hit: base + 0x20, sample_sp: base - 0x18 }
-}
 
 /// The collision system's vtable, at +0.
 const COLLISION_SYSTEM_VTABLE: u32 = 0x0073_99f8;

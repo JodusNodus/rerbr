@@ -188,17 +188,20 @@ pub(crate) fn ground_box_test_at(
     ends: [ContactEnd; 2],
     record: u32,
 ) -> u32 {
-    let mut calls = ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(host.call_esp(entry)) };
+    let mut calls =
+        ProbeCallsAt { mem: mem.clone(), host, scratch: aligned_frame(host.call_esp(entry)), hit: [0.0; 13] };
     let [a, b] = ends;
     layout::box_probe(mem, ground, a, b, record, &mut calls)
 }
 
-/// The calls of `CGround::VfE8`, holding its frame: the two points fetched into `-0x50` and `-0x60` at `-0x7c`, the
-/// query at `-0x80` with its 13 floats at `-0x40`, the copy at `-0x78`.
+/// The calls of `CGround::VfE8`, holding its frame: the two points fetched (their output slots `-0x50` and `-0x60`
+/// name them), the query's record (the original's 13 floats at `-0x40`, the point's `w` a stack leftover nothing
+/// reads: `RESIDUE`) held for the copy.
 struct ProbeCallsAt<'a> {
     mem: Mem,
     host: &'a dyn Host,
     scratch: u32,
+    hit: [f32; 13],
 }
 
 impl ground::ProbeCalls<ContactEnd> for ProbeCallsAt<'_> {
@@ -210,17 +213,32 @@ impl ground::ProbeCalls<ContactEnd> for ProbeCallsAt<'_> {
     }
 
     fn query(&mut self, host: u32, [first, second]: [Vec3; 2]) -> Option<[f32; 13]> {
-        let (first_at, second_at, out) = (self.scratch - 0x50, self.scratch - 0x60, self.scratch - 0x40);
-        first.store(&mut self.mem, first_at);
-        second.store(&mut self.mem, second_at);
         // The collision system's slot 0: a direct call with a vtable check.
-        let hit = crate::step::collision::system_vf00_at(self.host, &mut self.mem, host, first_at, second_at, out);
-        (hit != 0).then(|| self.mem.f32s::<13>(out))
+        let r = crate::step::collision::system_vf00_value(self.host, &mut self.mem, host, first, second)?;
+        let residue = f32::from_bits(crate::step::RESIDUE);
+        let bits = |w: u32| f32::from_bits(w);
+        self.hit = [
+            r.point.x,
+            r.point.y,
+            r.point.z,
+            residue,
+            r.normal.x,
+            r.normal.y,
+            r.normal.z,
+            r.plane_offset,
+            r.channels[0],
+            r.channels[1],
+            bits(r.surfaces[0]),
+            bits(r.surfaces[1]),
+            r.t,
+        ];
+        Some(self.hit)
     }
 
     fn copy_hit(&mut self, to: u32) {
         // `E01Vec4::CopyFrom`, a leaf binding: the copy here, counted as its run.
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, self.scratch - 0x40);
+        let [x, y, z, w] = [self.hit[0], self.hit[1], self.hit[2], self.hit[3]];
+        crate::step::collision::copy_vec4_value(self.host, &mut self.mem, to, crate::math::vec::Vec4 { x, y, z, w });
     }
 }
 

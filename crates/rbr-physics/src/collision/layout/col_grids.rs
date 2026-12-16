@@ -10,7 +10,7 @@ use crate::collision::mesh_grid::{self as col_grid, MeshDesc, MeshGrid as ColGri
 use crate::math::vec::Vec4;
 pub(super) use crate::physics_core::layout::PHYSICS_GLOBAL;
 
-pub use crate::collision::body::{sync_grid, GridSyncHost};
+pub use crate::collision::body::{grid_edge_bounds, sync_grid, GridSyncHost};
 
 /// E36SelectTable (0x4f5ca0): select a grid using the object's type bits and table index.
 pub fn select_table(mem: &Mem, object: u32) -> u32 {
