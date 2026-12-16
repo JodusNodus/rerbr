@@ -996,6 +996,7 @@ pub fn hold_for_mrr(runner: &Runner, image: &Image) {
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::at_boot(
         mem,
+        &image.store.view(),
         image.car,
         image.stage.clone(),
         image.core.clone(),

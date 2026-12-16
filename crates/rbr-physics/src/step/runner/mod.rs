@@ -34,8 +34,8 @@ mod watch;
 
 use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
 pub use compare::{
-    frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words, word_name, Compare,
-    Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
+    frame_bytes, frame_bytes_of, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words,
+    word_name, Compare, Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
 };
 use heap::{Base, RunGuard, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};

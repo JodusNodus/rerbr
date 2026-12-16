@@ -146,6 +146,7 @@ impl Typed {
     #[allow(clippy::too_many_arguments)]
     pub fn at_boot(
         mem: &Mem,
+        view: &Mem,
         car: u32,
         stage: Arc<Stage>,
         core: Core,
@@ -182,7 +183,7 @@ impl Typed {
             handover: world.handover,
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
-            frame_boot: crate::step::runner::frame_bytes(mem).into(),
+            frame_boot: crate::step::runner::frame_bytes_of(view, car).into(),
         };
         if let Some(wall) = typed.entities.wall() {
             typed.car.collision.hold_wall_leaves(wall);
@@ -211,10 +212,11 @@ impl Typed {
     /// without copying its blocks into the pages; their ranges retire from the image ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
         let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup, setup_options, store } = init;
+        let view = store.view();
         self.stage_blocks = stage_blocks;
         self.drive_line = drive_line;
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
-        self.frame_boot = crate::step::runner::frame_bytes(mem).into();
+        self.frame_boot = crate::step::runner::frame_bytes_of(&view, self.handover.singletons.car).into();
         self.defs = defs;
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
@@ -226,7 +228,6 @@ impl Typed {
         self.ngp_engine = RefCell::new(ngp_engine);
         // The constant words the handover keeps, final here: the car's tree's (`UpdateMrr` attached the mounted
         // bodies' states) and the bodies' members, from the store's blocks.
-        let view = store.view();
         let car = self.handover.singletons.car;
         self.handover.const_words.extend(crate::car_body::layout::const_words(&view, car));
         self.handover.const_words.extend(self.entities.const_words(&view));
