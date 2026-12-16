@@ -225,13 +225,12 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
     }
     let corners: [Corner; 4] = corners.try_into().expect("four corners built");
 
-    // The handbrake's rear-axle torque: the core's where it states one, else (guess) the rear service
-    // brakes' total at full pedal.
-    let handbrake_rear = spec
-        .brakes
-        .handbrake_torque
-        .map(|t| t as f32)
-        .unwrap_or(corners[2].brake_max_torque + corners[3].brake_max_torque);
+    // The handbrake's rear-axle torque: the core's where it states one, else (G) a multiple of the rear service
+    // brakes' total at full pedal ([`defaults::HANDBRAKE_OVER_REAR_SERVICE`]).
+    let handbrake_rear =
+        spec.brakes.handbrake_torque.map(|t| t as f32).unwrap_or(
+            defaults::HANDBRAKE_OVER_REAR_SERVICE * (corners[2].brake_max_torque + corners[3].brake_max_torque),
+        );
 
     // The anti-roll bars: the core's rate per axle (N per metre of element-travel difference along the strut).
     // Where the core states none, the surface's roll stiffness as a rate at the wheel pair, `K_φ / t²` over the

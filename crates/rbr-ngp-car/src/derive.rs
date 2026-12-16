@@ -64,6 +64,24 @@ pub fn fill(view: &View, car: &mut Car) {
         car.wheelbase = Some((f - r).abs());
         derived(car, "wheelbase", "axle joint y of the left front and left rear wheel");
     }
+    // The handbrake's torque on the rear axle: NGP's rear brakes take `MaxHandbrakePressure` times the default tarmac
+    // setup's `HandbrakePercentage_NGP` (1 without one) at a full pull, on top of the pedal's pressure, over the same
+    // pad, pistons and radii as the service brake (`engine_driveline::brake::brake_step`, the handbrake term; the front
+    // wheels' gain is 0). A gravel or snow setup's smaller percentage is not in this one value.
+    if let (Some(mu), Some(pressure)) =
+        (car.brakes.pad_friction, view.number(Role::Common, &["CAR_ROOT", "Drive"], "MaxHandbrakePressure"))
+    {
+        let share = view.number(Role::Setup, &["CarSetup", "Drive"], "HandbrakePercentage_NGP").unwrap_or(1.0);
+        let rear: Option<f64> = car.brakes.wheels[2..].iter().map(|w| Some(w.piston_area? * w.effective_radius?)).sum();
+        if let Some(rear) = rear.filter(|r| *r > 0.0 && pressure > 0.0) {
+            car.brakes.handbrake_torque = Some(mu * pressure * share * rear);
+            derived(
+                car,
+                "brakes.handbrake_torque",
+                "pad friction x MaxHandbrakePressure x HandbrakePercentage_NGP x the rear wheels' piston area x effective radius",
+            );
+        }
+    }
     // The turbo flag is bit 0 of the engine-type word (10 NA, 11 turbo in every pack; the word itself stays
     // in the namespace, packed with bits that are not the engine's turbo meaning).
     if let Some(kind) = view.number(Role::Common, &["Engine"], "EngineType_NGP") {
