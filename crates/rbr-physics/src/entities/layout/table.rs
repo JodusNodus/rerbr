@@ -1058,6 +1058,11 @@ impl Entities {
         self.identity_at
     }
 
+    /// The root identity node's first four words (vtable, child, depth, owner).
+    pub fn identity_words(&self) -> [u32; 4] {
+        self.identity_words
+    }
+
     /// Every possible boot cell link and its entity, from the explicit constructor membership.
     pub fn boot_cell_links(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.entries.iter().filter_map(|e| {
