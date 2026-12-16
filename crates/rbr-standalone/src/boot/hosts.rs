@@ -97,10 +97,12 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for BootHeap {
     }
 }
 
-/// The allocator of the stage world's objects (the props, the meshes, the wall, the ground, the fence, the cell grid,
-/// its table and link blocks): [`BootHeap::take_built`]'s build blocks, the objects' only home during the boot.
-/// The boot's end decodes them from the store's view (`EntitySeed::decode`, the cell table and links), and their
-/// ranges retire from the image with the store's. The car's placements keep the pages until they take it too.
+/// The allocator of the boot's world outside the car and the definitions (the stage's objects: the props, the meshes,
+/// the wall, the ground, the fence, the cell grid, its table and link blocks; the physics object, its state, scratch,
+/// time keeper and card; the replay stand-in): [`BootHeap::take_built`]'s build blocks, the objects' only home during
+/// the boot. The boot's end decodes them from the store's view (`EntitySeed::decode`, the cell table and links,
+/// `Core::decode`, `TimeKeeperOwn::decode`, the collision's solver), and their ranges retire from the image with the
+/// store's. The car's placements keep the pages until they take it too.
 #[derive(Clone)]
 pub struct BuildHeap(pub BootHeap);
 

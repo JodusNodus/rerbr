@@ -422,7 +422,7 @@ const SEASON_SKILL: u32 = 0x8E84;
 /// A championship stage's season daemon (ours): the boot does not build `E80Daemon` (0xa0c8 bytes, the season's
 /// drivers, rallies and weather); a zeroed block up to the skill word stands in, as `DaemonInit` leaves +0x8e84.
 fn season_stand_in(mem: &mut Mem, heap: &BootHeap, options: ChampionshipOptions) {
-    let daemon = heap.take(SEASON_SKILL + 4);
+    let daemon = heap.take_built(SEASON_SKILL + 4);
     mem.set_u32(daemon + SEASON_SKILL, options.skill.word());
     mem.set_u32(SEASON_DAEMON, daemon);
 }
@@ -614,17 +614,17 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone(), built: Rc::default() };
 
     // The application's state word and the signal manager on it (`CPC_Application`'s constructor).
-    let app = heap.take(APPLICATION_SIZE);
+    let app = heap.take_built(APPLICATION_SIZE);
     mem.set_u32(APPLICATION, app);
     mem.set_u32(app + APP_STATE, app_state);
-    let signals = heap.take(load_layout::SIGNAL_COUNT * load_layout::SIGNAL_SIZE);
+    let signals = heap.take_built(load_layout::SIGNAL_COUNT * load_layout::SIGNAL_SIZE);
     load_layout::construct_signal_manager(&mut mem, signals, app + APP_STATE);
     mem.set_u32(SIGNALS, signals);
 
     // The game flow's words the step reads.
-    let flow = heap.take(FLOW_SIZE);
+    let flow = heap.take_built(FLOW_SIZE);
     mem.set_u32(flow, race.flow_mode);
-    let flow_host = heap.take(0x10);
+    let flow_host = heap.take_built(0x10);
     mem.set_u32(flow + FLOW_HOST, flow_host);
     if let Some(lesson) = race.lesson {
         mem.set_u32(flow + FLOW_LESSON, lesson.index());
@@ -729,7 +729,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // the meshes and their placements) and the `.mat`.
     let track =
         trk::parse(&stage_files::read(data, stage_name, "trk")?).map_err(|e| format!("{stage_name}.trk: {e:?}"))?;
-    let drive_line = heap.take(drive_line_size(&track));
+    let drive_line = heap.take_built(drive_line_size(&track));
     mem.set_u32(stage::DRIVE_LINE, drive_line);
     let mesh_capacity: usize = track
         .chunks
@@ -740,8 +740,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         })
         .sum();
     let mesh_capacity = mesh_capacity as u32;
-    let track_state = heap.take(TRACK_STATE_SIZE);
-    let mesh_list = heap.take(4 * mesh_capacity);
+    let track_state = heap.take_built(TRACK_STATE_SIZE);
+    let mesh_list = heap.take_built(4 * mesh_capacity);
     let col = stage_files::read(data, stage_name, "col")?;
     let mat = stage_files::read(data, stage_name, "mat")?;
     let lbs_bytes = stage_files::read(data, stage_name, "lbs")?;
@@ -781,7 +781,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("stage meshes", u64::from(calls.meshes)));
     entity_members.extend(calls.entities.drain(..).map(|e| (e, true)));
     let cells = calls.cells.take().expect("the stage constructed the cell grid");
-    let mat_image = heap.take(mat.len() as u32);
+    let mat_image = heap.take_built(mat.len() as u32);
     let (wear, wetness) = race.weather.mat_words();
     let typed_materials =
         stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
