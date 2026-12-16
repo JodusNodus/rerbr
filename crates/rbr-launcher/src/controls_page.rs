@@ -11,6 +11,8 @@
 //! way from the game's (a pedal resting at the other end) sets its channel's invert (`input.ini`'s,
 //! `Bindings::invert`).
 
+mod gamepad;
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -456,6 +458,7 @@ pub fn unbound(bindings: &Bindings) -> bool {
 }
 
 pub struct ControlsPage {
+    pub(crate) gamepad: gamepad::Gamepad,
     capture: Option<Capture>,
     /// The page was shown at the first start, for a wheel nothing drives from yet.
     offered: bool,
@@ -478,6 +481,7 @@ pub struct ControlsPage {
 impl ControlsPage {
     pub fn new() -> ControlsPage {
         ControlsPage {
+            gamepad: gamepad::Gamepad::default(),
             capture: None,
             offered: false,
             joysticks: None,
@@ -619,6 +623,18 @@ impl ControlsPage {
         self.connected().into_iter().map(|(_, name)| name).collect()
     }
 
+    /// Follow the same axis pair as the drive. A wheel or an unplugged device leaves the preview manual.
+    fn stick_travel(&self, bindings: &Bindings) -> Option<f32> {
+        let joysticks = self.joysticks.as_ref()?;
+        let pad = bindings.steering_axis()?;
+        let Object::Axis(axis) = pad.object else { return None };
+        let k = (0..joysticks.len()).find(|&k| joysticks.device(k) == pad.device && !joysticks.lost[k])?;
+        let partner = joysticks.stick_partner(k, axis)?;
+        let x = live_value(bindings, Action::SteerLeft, self.read(pad)?);
+        let y = self.read(PadInput { object: Object::Axis(partner), ..pad })?;
+        Some(steering::stick_travel(x, y))
+    }
+
     /// The page: the connected devices, the wheel, the shifter, the aids and the force feedback in two columns, the
     /// keyboard and "Reset all" under them.
     #[allow(clippy::too_many_arguments)]
@@ -639,6 +655,11 @@ impl ControlsPage {
         settings: &Path,
         read_only: bool,
     ) {
+        if self.gamepad.open {
+            let travel = self.stick_travel(bindings);
+            self.gamepad.ui(ui, &mut bindings.steering, travel);
+            return;
+        }
         let pads = self.pads();
         if pads.is_empty() {
             ui.label(
@@ -662,13 +683,13 @@ impl ControlsPage {
                     rows.switch_row("Rev lights", Some(REV_LIGHTS_HELP), &mut ffb.rev_lights);
                 });
                 ui.add_space(14.0);
+                if gamepad::entry(ui, &mut bindings.steering) {
+                    self.capture = None;
+                    self.gamepad.open = true;
+                }
+                ui.add_space(14.0);
                 kit::group_label(ui, "Wheel buttons", None);
                 kit::panel(ui, |rows| self.pad_rows(rows, bindings, BUTTONS));
-                ui.add_space(14.0);
-                if kit::group_label(ui, "Gamepad stick and keys", Some("Defaults")) {
-                    bindings.steering = steering::Settings::default();
-                }
-                kit::panel(ui, |rows| steering_ui(rows, &mut bindings.steering));
             }
             _ => {
                 kit::group_label(ui, "Shifter", None);
@@ -1108,52 +1129,6 @@ fn aids_ui(rows: &mut Rows, aids: &mut DriverAids) {
     }
 }
 
-/// The head gasket fix (NGP's `headGasketDurability`, 1 off).
-/// The steering of a gamepad stick and of the keys (`[steering]`, `rbr_gameplay::steering`): the stick's dead zone,
-/// saturation, turn and return times, speed curve, speed fade and full-deflection slip angle, and the keys' turn and
-/// return times. A wheel is not filtered.
-fn steering_ui(rows: &mut Rows, steering: &mut steering::Settings) {
-    let percent = |rows: &mut Rows, label: &str, value: &mut f32, range, help: &str| {
-        rows.row(label, |ui| {
-            ui.add(DragValue::new(value).range(range).speed(0.5).fixed_decimals(0).suffix(" %")).on_hover_text(help)
-        });
-    };
-    percent(rows, "Stick dead zone", &mut steering.stick_dead_zone, 0.0..=50.0, STICK_DEAD_ZONE_HELP);
-    percent(rows, "Stick saturation", &mut steering.stick_saturation, 50.0..=100.0, STICK_SATURATION_HELP);
-    seconds_row(rows, "Stick turn time", &mut steering.stick.rates.rise, TURN_HELP);
-    seconds_row(rows, "Stick return time", &mut steering.stick.rates.fall, RETURN_HELP);
-    let mut curve = steering.stick.curve * 100.0;
-    percent(rows, "Stick speed curve", &mut curve, steering::CURVE_RANGE, CURVE_HELP);
-    steering.stick.curve = curve / 100.0;
-    let mut fade = steering.stick.fade * 100.0;
-    percent(rows, "Stick speed fade", &mut fade, steering::FADE_RANGE, FADE_HELP);
-    steering.stick.fade = fade / 100.0;
-    let mut fade_speed = steering::fade_speed_kmh(steering.stick.fade_speed);
-    rows.row("Fade saturation speed", |ui| {
-        let drag = DragValue::new(&mut fade_speed)
-            .range(steering::FADE_SPEED_KMH_RANGE)
-            .speed(1.0)
-            .fixed_decimals(0)
-            .suffix(" km/h");
-        if ui.add(drag).on_hover_text(FADE_SPEED_HELP).changed() {
-            steering.stick.fade_speed = steering::fade_speed_mps(fade_speed);
-        }
-    });
-    rows.row("Full deflection slip angle", |ui| {
-        ui.add(
-            DragValue::new(&mut steering.stick.slip_angle)
-                .range(steering::SLIP_ANGLE_RANGE)
-                .speed(0.5)
-                .fixed_decimals(0)
-                .suffix("°"),
-        )
-        .on_hover_text(SLIP_ANGLE_HELP)
-    });
-    seconds_row(rows, "Key turn time", &mut steering.keys.rise, TURN_HELP);
-    seconds_row(rows, "Key return time", &mut steering.keys.fall, RETURN_HELP);
-    rows.hint("A gamepad stick and the keys steer through these. A wheel steers as it is turned.");
-}
-
 /// A rate (per second, `steering::RATE_RANGE`) shown and set as the seconds it takes across the whole lock.
 fn seconds_row(rows: &mut Rows, label: &str, rate: &mut f32, help: &str) {
     let (low, high) = (*steering::RATE_RANGE.start(), *steering::RATE_RANGE.end());
@@ -1167,20 +1142,10 @@ fn seconds_row(rows: &mut Rows, label: &str, rate: &mut f32, help: &str) {
     });
 }
 
-const STICK_DEAD_ZONE_HELP: &str = "How far the stick moves from the centre before the wheels turn.";
-const STICK_SATURATION_HELP: &str =
-    "How far the stick moves to request the maximum steering available at the current speed.";
 const TURN_HELP: &str = "How long the wheels take from straight ahead to full lock.";
 const RETURN_HELP: &str = "How long the wheels take from full lock back to straight ahead.";
-const CURVE_HELP: &str = "How much of the stick's travel goes to small angles at speed: 0 % follows the stick \
-                          straight, 100 % is fitted to the lock drivers use at each speed. A slide counts as slower. \
-                          With speed fade off, the end of the stick's travel always gives full lock.";
-const FADE_HELP: &str = "How much steering lock is reduced at the saturation speed when driving straight: 0 % keeps \
-                         full lock at every speed, 50 % halves it.";
-const FADE_SPEED_HELP: &str = "The speed where the stick speed fade reaches its full reduction.";
-const SLIP_ANGLE_HELP: &str = "The car's slip angle where speed fade releases completely, restoring 100 % steering \
-                               deflection in a slide (60° matches original RBR).";
 
+/// The head gasket fix (NGP's `headGasketDurability`, 1 off).
 fn head_gasket_ui(rows: &mut Rows, head_gasket: &mut i32) {
     let mut fix = *head_gasket > 1;
     if rows.switch_row("Head gasket durability fix", None, &mut fix).on_hover_text(HEAD_GASKET_HELP).changed() {
@@ -1219,26 +1184,29 @@ impl crate::Form {
         let (read_only, car) = (self.read_only, self.car);
         let car_lock = self.setup.steering_lock().map(wheel_rotation::car_degrees);
         let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
-        egui::ScrollArea::vertical().id_salt("controls").auto_shrink([false, false]).show(ui, |ui| {
-            kit::body(ui, |ui| {
-                self.controls.ui(
-                    ui,
-                    &mut self.bindings,
-                    &mut self.ffb,
-                    &mut self.options.aids,
-                    &mut self.head_gasket,
-                    &mut self.ffb_cars,
-                    &self.ffb_load,
-                    &self.catalog.cars,
-                    car,
-                    car_lock,
-                    physical,
-                    &root,
-                    &settings,
-                    read_only,
-                )
-            })
-        });
+        egui::ScrollArea::vertical()
+            .id_salt(("controls", self.controls.gamepad.open))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                kit::body(ui, |ui| {
+                    self.controls.ui(
+                        ui,
+                        &mut self.bindings,
+                        &mut self.ffb,
+                        &mut self.options.aids,
+                        &mut self.head_gasket,
+                        &mut self.ffb_cars,
+                        &self.ffb_load,
+                        &self.catalog.cars,
+                        car,
+                        car_lock,
+                        physical,
+                        &root,
+                        &settings,
+                        read_only,
+                    )
+                })
+            });
     }
 }
 
