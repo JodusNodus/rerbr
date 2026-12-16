@@ -53,7 +53,7 @@ use crate::handles;
 
 mod hosts;
 
-use hosts::{BootHeap, BuildHeap, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
+use hosts::{BootHeap, BuildHeap, CarMeshes, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
 
 /// NGP.dll's base in the reference runs; its `.data` (`0x10171000..0x10178000` at the file base) starts zeroed.
 const NGP: car_init::Data = car_init::Data { base: runtime::BASE };
@@ -597,6 +597,9 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     for &(at, words) in rbr_formats::exe_data::RUNS {
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
+    // The car's grids (ids 0 to 9, below the stage's): a store block the car's meshes are built in, which setup
+    // adoption moves (the hinged grids' vertices) and `Typed::at_boot` decodes.
+    store.add(bank, rbr_physics::collision::layout::col_grid_at(10) - bank);
     rbr_physics::mem::exe_reads::start();
     mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
@@ -828,8 +831,10 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     for (name, at) in names {
         mem.map(hh_base + at, &[name.as_bytes(), &[0]].concat());
     }
-    load::emit_car_meshes(&mut mem, &mut heap.clone(), hh_base, &meshes);
+    load::emit_car_meshes(&mut mem, &mut CarMeshes { heap: heap.clone(), store: store.clone() }, hh_base, &meshes);
     load::emit_animation_object_mesh(&mut mem, SCRATCH);
+    let (shape, shape_bytes) = load::mesh_params();
+    store.hold(shape, &shape_bytes, "grid shape");
     built.push(("car collision meshes", meshes.len() as u64 + 1));
 
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
@@ -889,8 +894,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
-    let mut stage_blocks = store.held();
-    rbr_physics::stage::blocks::capture_car_arrays(&mut stage_blocks, &mem);
+    let stage_blocks = store.held();
     // The boot's end decodes the stage world from its build blocks alone (the store's view); the car from the image.
     let view = store.view();
     let seeds: Vec<_> =

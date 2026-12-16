@@ -35,12 +35,13 @@ pub mod layout;
 
 pub use layout::{
     construct_complete_setup, construct_setup_options, copy_car_setups, copy_setups, drive_options,
-    emit_animation_object_mesh, emit_car_meshes, enter_frame_sample, new_body, new_car, new_physics_def,
+    emit_animation_object_mesh, emit_car_meshes, enter_frame_sample, mesh_params, new_body, new_car, new_physics_def,
     new_replay_stand_in, new_wheel, normalized_gear_ratios, options_file, physics_file, select_gear_rows,
     select_top_mount, set_driver_aids, setup_file, setups, store_gear_selection, store_statics, store_top_mounts,
-    store_tyre_type, top_mount_index, tyre_type, tyre_type_offset, AxleSetup, BodyKind, CarSetupOptions, CompleteSetup,
-    DriveSetup, DriveSetupOptions, EngineSetupOptions, GearRow, GearSelection, Range, SetupOptions, Setups,
-    SpringSetupOptions, TyreSetupOptions, VcuSetup, VcuSetupOptions, WheelSetup, WheelSetupOptions, WheelSetupValues,
+    store_tyre_type, top_mount_index, tyre_type, tyre_type_offset, AxleSetup, BodyKind, CarMeshHeap, CarSetupOptions,
+    CompleteSetup, DriveSetup, DriveSetupOptions, EngineSetupOptions, GearRow, GearSelection, Range, SetupOptions,
+    Setups, SpringSetupOptions, TyreSetupOptions, VcuSetup, VcuSetupOptions, WheelSetup, WheelSetupOptions,
+    WheelSetupValues,
 };
 
 /// The player's driver aids, from the game's options (`AutoGears`, `GearGuard`, `NeutralLock`, `ClutchHelp`;

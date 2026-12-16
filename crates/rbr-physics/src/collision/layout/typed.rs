@@ -427,9 +427,9 @@ impl LeafList {
 }
 
 impl CollisionTyped {
-    /// The car's grids (ids 0 to 9) as `mem` holds them: whole spans where mapped, else word by word (a
-    /// synthetic image may map only the words a fixture sets).
-    fn lift_car_grids(mem: &Mem) -> Vec<[u8; GRID_BYTES]> {
+    /// The car's grids (ids 0 to 9) as `mem` holds them (the boot store's view): whole spans where mapped, else
+    /// word by word (a synthetic image may map only the words a fixture sets).
+    fn car_grids_of(mem: &Mem) -> Vec<[u8; GRID_BYTES]> {
         (0..HELD_GRIDS as u32)
             .map(|id| {
                 let mut at = col_grid_at(id);
@@ -453,7 +453,7 @@ impl CollisionTyped {
     /// The counts, the rows and the grids' bytes as `mem` holds them at boot, bodies as their addresses.
     #[cfg(test)]
     fn lift(mem: &Mem, image: CollisionImage) -> Self {
-        Self { car_grids: Self::lift_car_grids(mem), ..Self::read(mem, mem, image) }
+        Self { car_grids: Self::car_grids_of(mem), ..Self::read(mem, mem, image) }
     }
 
     /// The collision state the boot built, decoded once: the solver's counts, rows and event list from `view` (the
@@ -566,10 +566,10 @@ impl CarCollision {
         owned
     }
 
-    /// Re-lifts the car's grids from `mem`: the capture at the boot's typed state, after setup adoption has
-    /// moved the hinged grids' vertices on the image (the edge adds at `UpdateA720`).
-    pub fn lift_car_grids(&self, mem: &Mem) {
-        self.typed.borrow_mut().car_grids = CollisionTyped::lift_car_grids(mem);
+    /// Decodes the car's grids from `view` (the store's block the car's meshes were built in) at the boot's typed
+    /// state, after setup adoption has moved the hinged grids' vertices (the edge adds at `UpdateA720`).
+    pub fn decode_car_grids(&self, view: &Mem) {
+        self.typed.borrow_mut().car_grids = CollisionTyped::car_grids_of(view);
     }
 
     /// Holds the stage's brake wall's leaf collector, empty (the boot's image has none gathered).

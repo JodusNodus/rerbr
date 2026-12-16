@@ -124,6 +124,27 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for BuildHeap {
     }
 }
 
+/// The car meshes' heap (`load::emit_car_meshes`): the descriptors and vertices in build blocks, the arrays the
+/// grids keep held by the store (the step's held blocks).
+pub struct CarMeshes {
+    pub heap: BootHeap,
+    pub store: std::sync::Arc<BootStore>,
+}
+
+impl Heap for CarMeshes {
+    fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
+        self.heap.take_built(size)
+    }
+}
+
+impl rbr_physics::load::CarMeshHeap for CarMeshes {
+    fn hold(&mut self, _: &mut Mem, bytes: &[u8], name: &'static str) -> u32 {
+        let at = self.heap.reserve(bytes.len() as u32);
+        self.store.hold(at, bytes, name);
+        at
+    }
+}
+
 /// The files' walk: names and definitions in the definition store.
 pub struct Files(pub BootHeap);
 
