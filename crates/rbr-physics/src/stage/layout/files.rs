@@ -53,8 +53,9 @@ pub trait StageHost: Heap + AllocHost {
     /// Free memory of `size` bytes for the original's temporaries: a placement's `CSigStuff` (a heap block the emitter
     /// deletes after the emit) and `CColGrid::SyncGrid`'s vertices (its stack).
     fn scratch(&mut self, mem: &mut Mem, size: u32) -> u32;
-    /// Holds `bytes` at `at`, built as values, as a read-only stage block (`stage::blocks`) the boot's memory reads.
-    fn hold(&mut self, at: u32, bytes: &[u8], name: &'static str);
+    /// Holds `bytes` at `at`, built as values, as a read-only stage block (`stage::blocks`): the boot's store holds
+    /// them (its memory reads them there); a host without one maps them in `mem`.
+    fn hold(&mut self, mem: &mut Mem, at: u32, bytes: &[u8], name: &'static str);
     /// The track state's mesh list (`+0x360`, a `std::vector` of descriptors): `push_back(mesh)` (`E10Vec4::InsertB`,
     /// 0x46be30, when full).
     fn push_mesh(&mut self, mem: &mut Mem, mesh: u32);
@@ -107,7 +108,7 @@ pub fn load_col(mem: &mut Mem, host: &mut impl StageHost, image: u32, file: &[u8
         let node = (image + def).wrapping_add(word(&bytes, def + DEF_TREE));
         wall::add_count(&mut bytes, image, node, node);
     }
-    host.hold(image, &bytes, "stage .col image");
+    host.hold(mem, image, &bytes, "stage .col image");
     if let Some(def) = root.wall_def {
         set_wall(mem, host, physics::wall_manager(), image + def);
     }
@@ -137,7 +138,7 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
     let at = host.alloc(mem, WALL_SIZE);
     if at != 0 {
         let (entity, root) = construct_wall(mem, at, def);
-        host.hold(at + WALL_ROOT, &root, "wall tree root");
+        host.hold(mem, at + WALL_ROOT, &root, "wall tree root");
         host.built_entity(entity);
     }
     mem.set_u32(manager + WALL, at);

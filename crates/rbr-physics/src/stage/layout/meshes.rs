@@ -186,8 +186,8 @@ pub fn load_collision_meshes(mem: &mut Mem, host: &mut impl StageHost, data: &tr
         mem.map(desc + DESC_FACE_COUNT, &face_count.to_le_bytes());
         let faces = host.alloc(mem, u32::from(face_count) * 7);
         mem.set_u32(desc + DESC_FACES, faces);
-        let face_rows = face_rows(face_count, &mesh.faces);
-        host.hold(faces, face_rows.as_flattened(), "grid faces");
+        let face_rows = face_rows(&mem.read(faces, usize::from(face_count) * 7), &mesh.faces);
+        host.hold(mem, faces, face_rows.as_flattened(), "grid faces");
         if mesh.is_static() {
             let rows = |d: &MeshDesc| {
                 let xyz = |v: &trk::Vec3| Vec4 { x: v.x, y: v.y, z: v.z, w: 0.0 };
@@ -196,7 +196,7 @@ pub fn load_collision_meshes(mem: &mut Mem, host: &mut impl StageHost, data: &tr
                 (vertices, face_rows.clone())
             };
             if let Some((at, grid)) = mesh_grid(mem, desc, |_, d| rows(d)) {
-                host.hold(at, &col_grid_bytes(&grid), "collision grid");
+                host.hold(mem, at, &col_grid_bytes(&grid), "collision grid");
             }
         }
         let collision = if mesh.is_static() { id } else { desc };
@@ -254,7 +254,7 @@ fn store_shape(mem: &mut Mem, host: &mut impl StageHost, desc: u32, shape: &trk:
         trk::CollisionShape::None | trk::CollisionShape::Unknown { .. } => return,
     };
     let record = host.alloc(mem, size);
-    let mut bytes = vec![0; size as usize];
+    let mut bytes = mem.read(record, size as usize);
     let mut put = |word: usize, value: u32| bytes[4 * word..4 * word + 4].copy_from_slice(&value.to_le_bytes());
     let xyz = |put: &mut dyn FnMut(usize, u32), word: usize, v: &trk::Vec3| {
         for (k, c) in [v.x, v.y, v.z].into_iter().enumerate() {
@@ -276,15 +276,15 @@ fn store_shape(mem: &mut Mem, host: &mut impl StageHost, desc: u32, shape: &trk:
         }
         _ => unreachable!(),
     }
-    host.hold(record, &bytes, "grid shape");
+    host.hold(mem, record, &bytes, "grid shape");
     mem.set_u32(desc + DESC_SHAPE, record);
     mem.set_u32(desc + DESC_FLAGS, mem.u32(desc + DESC_FLAGS) | flag);
 }
 
-/// The faces' rows as the loader stores them: the tag in byte 3, each index word's low byte in bytes 0-2, bytes 4-6
-/// unset; `count` rows (zero past the file's faces).
-fn face_rows(count: u16, faces: &[trk::CollisionFace]) -> Vec<[u8; 7]> {
-    let mut rows = vec![[0; 7]; usize::from(count)];
+/// The faces' rows as the loader stores them over the block's bytes (`block`): the tag in byte 3, each index word's
+/// low byte in bytes 0-2, bytes 4-6 unset (the block's).
+fn face_rows(block: &[u8], faces: &[trk::CollisionFace]) -> Vec<[u8; 7]> {
+    let mut rows: Vec<[u8; 7]> = block.chunks_exact(7).map(|row| row.try_into().expect("a row")).collect();
     for (row, f) in rows.iter_mut().zip(faces) {
         row[3] = f.tag;
         for (k, &index) in f.indices.iter().enumerate() {

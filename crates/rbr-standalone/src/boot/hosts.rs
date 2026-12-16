@@ -228,7 +228,7 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
 }
 
 impl StageHost for StageCalls {
-    fn hold(&mut self, at: u32, bytes: &[u8], name: &'static str) {
+    fn hold(&mut self, _: &mut Mem, at: u32, bytes: &[u8], name: &'static str) {
         self.heap.store.hold(at, bytes, name);
     }
     fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {

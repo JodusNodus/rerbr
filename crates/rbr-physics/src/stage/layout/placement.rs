@@ -114,8 +114,8 @@ impl<H: StageHost> NotifyHost for Calls<'_, H> {
     }
 
     /// A dynamic placement's grid is a stage block, held as built.
-    fn store_grid(&mut self, _: &mut Mem, at: u32, grid: &crate::collision::mesh_grid::MeshGrid) {
-        self.0.hold(at, &crate::collision::layout::col_grid_bytes(grid), "collision grid");
+    fn store_grid(&mut self, mem: &mut Mem, at: u32, grid: &crate::collision::mesh_grid::MeshGrid) {
+        self.0.hold(mem, at, &crate::collision::layout::col_grid_bytes(grid), "collision grid");
     }
 
     /// A stage object has no parent; its definition must be a `CSolid::CDef`.

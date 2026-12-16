@@ -223,6 +223,9 @@ impl AllocHost for Host {
 }
 
 impl StageHost for Host {
+    fn hold(&mut self, mem: &mut Mem, at: u32, bytes: &[u8], _: &'static str) {
+        mem.map(at, bytes);
+    }
     /// The registry (`CEntityFactory` at 0x7c8040) as snap-0 has it: entry `kind`'s definition at `+0x1c + 0x14 * kind`.
     fn entry_def(&mut self, mem: &Mem, kind: u32) -> u32 {
         mem.u32(0x007c_8040 + 0x1c + 0x14 * kind)
