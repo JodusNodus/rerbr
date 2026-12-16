@@ -3,10 +3,9 @@
 //!
 //! It exists only during the boot. Its blocks keep the boot heap's addresses (the definition and handler pointers in
 //! the frame record and the carried damage depend on them); they are registered whole as they are allocated
-//! ([`BootStore::add`]) and held here, not in the image's pages. Blocks at fixed addresses below the heap (the car's
-//! grids at the collision-grid bank; the stack, the build's scratch and the exe's fixed objects) are registered up
-//! front, in address order, before the heap's; the boot's memory routes the range from the lowest of them to the
-//! heap's end to it ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
+//! ([`BootStore::add`]) and held here, not in the image's pages. Blocks at fixed addresses (the stack, the build's
+//! scratch, the exe's `.data` with the car's grids at the collision-grid bank, NGP's image above the heap) are
+//! registered up front; the boot's memory routes the range from the lowest of them to the highest's end to it ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
 //! the pages', and an access across a block's edge panics (no per-word fallback). [`BootStore::freeze`] ends it at
 //! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): any later
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
@@ -89,13 +88,13 @@ impl BootStore {
         self.held.read().unwrap().clone()
     }
 
-    /// Registers the zeroed block `at..at + len`, above every block so far: the fixed-address blocks first, in
-    /// address order, then the heap's as they are allocated.
+    /// Registers the zeroed block `at..at + len`, overlapping none: the fixed-address blocks up front (the stack,
+    /// the build's scratch, the exe's `.data`, NGP's image), the heap's as they are allocated.
     pub fn add(&self, at: u32, len: u32) {
         self.blocks.write().unwrap().add(at, len);
     }
 
-    /// Takes the walk's records in as blocks (`store::records`), above every block so far: the boot's memory
+    /// Takes the walk's records in as blocks (`store::records`), overlapping none: the boot's memory
     /// reaches them here from now on (setup adoption, the constructors, NGP's init).
     pub fn absorb(&self, records: Records) {
         self.blocks.write().unwrap().append(records);

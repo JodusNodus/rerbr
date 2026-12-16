@@ -54,7 +54,7 @@ use crate::handles;
 
 mod hosts;
 
-use hosts::{BootHeap, BuildHeap, CarMeshes, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
+use hosts::{BootHeap, BuildHeap, CarMeshes, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE};
 
 /// NGP.dll's base in the reference runs; its `.data` (`0x10171000..0x10178000` at the file base) starts zeroed.
 const NGP: car_init::Data = car_init::Data { base: runtime::BASE };
@@ -647,13 +647,14 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
-    // The boot's memory is routed to its store (`store::boot_store`) from the lowest fixed-address block up to the
-    // heap's end: its blocks and held stage blocks the store's, the rest the pages'. The fixed-address blocks below
-    // the heap (the car's grids at the bank; R2: the stack, the build's scratch, the exe's fixed objects) are
-    // registered up front, in address order, before the heap's.
+    // The boot's memory is routed to its store (`store::boot_store`) from the lowest fixed-address block (the
+    // stack) to the highest's end (NGP's `.data`): its blocks and held stage blocks the store's, the rest the
+    // pages'. The fixed-address blocks (the build's scratch, the exe's `.data` with the car's grids, NGP's image)
+    // are registered up front, the heap's as they are allocated.
     let store = std::sync::Arc::new(rbr_physics::store::boot_store::BootStore::new(pages.clone()));
     let bank = rbr_physics::collision::layout::col_grid_at(0);
-    let mut mem = Mem::with_pages_around(pages.clone(), STACK_LO..HEAP_END, store.clone());
+    let mut mem =
+        Mem::with_pages_around(pages.clone(), STACK_LO..NGP.at(NGP_DATA.0) + NGP_DATA.1 as u32, store.clone());
     let mut built = Vec::new();
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
@@ -674,8 +675,11 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
     rbr_physics::mem::exe_reads::start();
-    mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
-    mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
+    // NGP's image: its `.rdata` and its `.data`, fixed-address blocks above the heap.
+    let ngp_rdata = NGP.at(ngp_tables.rdata.address);
+    store.add(ngp_rdata, ngp_tables.rdata.bytes.len() as u32);
+    mem.map(ngp_rdata, &ngp_tables.rdata.bytes);
+    store.add(NGP.at(NGP_DATA.0), NGP_DATA.1 as u32);
     let heap =
         BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone(), built: Rc::default() };
 
@@ -944,8 +948,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     }
     mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
-    let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
-    let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
+    let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take_built(car_init::SPEED_RING_SIZE));
+    let idle_table = heap.take_built(car_init::IDLE_TABLE_SIZE);
     let stage_blocks = store.held();
     // The boot's end decodes the stage world from its build blocks alone (the store's view); the car from the image.
     let view = store.view();
