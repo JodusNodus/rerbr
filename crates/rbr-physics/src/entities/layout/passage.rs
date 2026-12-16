@@ -116,7 +116,7 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
         let def = mem.u32(owner + 0x34);
         let solid = store.solid_definition(def);
         let lanes = solid.local_inverse_inertia;
-        let base = (!gate && solid.inertia_gate != 0).then(|| Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })?;
+        let base = (!gate && solid.inertia_gate != 0).then_some(Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })?;
         return Some(Passage::Points { base, sub: target == BODY_SUBTRACT_POINTS });
     }
     let kind = solid_rows(target)?;

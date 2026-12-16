@@ -139,7 +139,7 @@ impl PhysicsDef {
         let float = |off: u32| f32::from_bits(word(off));
         Some(PhysicsDef {
             max_time_step: float(0x1608c),
-            gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(|off| float(off)),
+            gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(&float),
             flags: word(0x160cc),
             debug_flags: word(0x160e0),
             log_flags: word(0x160f4),

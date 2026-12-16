@@ -759,7 +759,7 @@ impl<S: CarFields> CarStore for S {
     fn body_base(&self, body: u32) -> Option<Vec3> {
         let solid = self.solid_definition(self.u32(body + 0x34));
         let lanes = solid.local_inverse_inertia;
-        (solid.inertia_gate != 0).then(|| Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })
+        (solid.inertia_gate != 0).then_some(Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })
     }
 
     /// The `n` points at `out` (sixteen bytes each, lanes 0 to 3).
