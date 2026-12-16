@@ -51,22 +51,13 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 
 The whole set of 49: [docs/shots](docs/shots/README.md).
 
-## Status
+## Goals
 
-Works today:
+Physics beyond NGP: Experimental physics already improve by redesigning the tyre and engine model based on real world WRC data and academic sources. But the eventual goal is a complete rebuild of every piece towards a model that more closely matches reality. This also brings possibilities like bringing over AC car mods etc.
 
-- Every retail stage, and the community's stages. BTB stages are experimental, as are the Assetto Corsa tracks and
-  DiRT Rally stages that ReRBR imports ([docs/assetto-tracks.md](docs/assetto-tracks.md)).
-- The quick race, the championship and the rally school.
-- NGP physics with the community cars.
-- The HUD and pace notes, a built-in co-driver and the community's co-driver packs, and sound.
-- Wheels with force feedback, gamepads and the keyboard.
-- Replays (`.rrp`) of every drive, with playback and video export from the Replays tab.
+Fully open source gameplay: Removing any need of a original RBR disc/install for base gameplay, only using it as a source of stages/cars. This means building models such as the helicopter, the bystanders, marshals, birds etc from scratch. Replacing sound effects, codrivers etc with our own. Getting at least small set of packaged cars with higher fidelity models and good physics. If any of you are good at modelling and want to help, please reach out to me!
 
-The physics is NGP 7.4.778's. The gameplay (weather draws, race flow, damage, service, season, records) is the
-game's. Settings > Physics also offers ReRBR experimental physics, opt-in and built on NGP 7: a realistic engine
-model in place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to
-World Rally Car telemetry, and a brush tyre model; its times and records are kept apart from NGP's ([docs/experimental-physics.md](docs/experimental-physics.md)).
+Graphical fidelity: The goal isn't to make everything look the best it can, but to make a realistic environment for any kind of driving, be that a foggy mountain road in the dusk or a windy thunderstorm on a gravel road.
 
 ### Known limitations
 
@@ -122,11 +113,6 @@ stops with an error, the launcher offers to open one filled in with the end of i
 
 Start with [docs/development.md](docs/development.md): set up, running it, the code map, the rules and the checks.
 The open work is in [notes/status.md](notes/status.md).
-
-The physics and the gameplay must match the original game bit for bit. We record drives in the original running NGP,
-and the tests replay them against the Rust code. The recordings are published (`scripts/fetch-test-data.sh`), and CI
-runs every pull request against them. The renderer, sound, HUD and launcher are new; they read the physics and never
-change it.
 
 ## Credits
 

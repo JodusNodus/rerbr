@@ -356,7 +356,20 @@ impl Renderer {
         }
         let t = mark(&mut profiler, encoder);
         let viewport = frame_view.at.map(|(x, y)| [x, y, output.0, output.1]);
-        self.post.draw(&self.queue, encoder, (target, viewport), self.time, cabin_depths, conditions, sunlit);
+        let mut part = 0;
+        self.post.draw(
+            &self.queue,
+            encoder,
+            (target, viewport),
+            self.time,
+            cabin_depths,
+            conditions,
+            sunlit,
+            |e, label, start| match start {
+                true => part = mark(&mut profiler, e),
+                false => span(&mut profiler, e, label, part),
+            },
+        );
         span(&mut profiler, encoder, "post (bloom, tone)", t);
         self.profiler = profiler;
         stats
@@ -405,10 +418,15 @@ impl Renderer {
                 }
             }
         }
+        span(profiler, encoder, "car shadow: depth", t);
+        let part = mark(profiler, encoder);
         if let Some([shadow_matrix, _]) = shadow_matrices {
             self.shadow_range.update(&self.queue, encoder, shadow_matrix);
         }
+        span(profiler, encoder, "car shadow: range", part);
+        let part = mark(profiler, encoder);
         self.car_ground.draw(encoder);
+        span(profiler, encoder, "car shadow: ground", part);
 
         span(profiler, encoder, "car shadow", t);
         // The main view's grass made on the GPU (`crate::grass::made`; the mirrors' in their passes).
