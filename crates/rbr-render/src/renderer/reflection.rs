@@ -264,7 +264,7 @@ impl Renderer {
         face: u32,
         view_projection: Mat4,
     ) {
-        self.draw_scene(encoder, [&r.faces[face as usize], &r.depth], view_projection, view, false, r.size);
+        self.draw_scene(encoder, [&r.faces[face as usize], &r.depth], view_projection, view, false, r.size, &mut None);
         let layer = wgpu::TexelCopyTextureInfo {
             texture: &r.staging,
             mip_level: 0,

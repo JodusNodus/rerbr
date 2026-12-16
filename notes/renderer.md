@@ -2757,6 +2757,66 @@ slow state, within noise); the mask's range shortcut also before `overcast_filte
 scene 3.59 against 3.61, noise; the bench has no overcast path to hit). Not tried: trades on the mask or GTAO (half-size mask,
 fewer slices), stage shading registers.
 
+### GPU survey (2026-12-16)
+
+Where the GPU's frame goes, 16 scenes at 4K Ultra with the grass (RX 9060 XT, radv), each a reference shot drawn
+offscreen back to back with the log on (`render-shots.py --size 3840x2160 --jobs 1 --args "--frames 600 --perf-log
+DIR"`), the steady seconds' means (the log's first second and its summary tables mix in the frames read back). One run
+each on a busy machine; a second run of five scenes came within 0.1 ms. CPU times not usable.
+- `--frames --profile` reads every frame back, so the GPU clocks down: its times are about 1.9 times the steady ones
+  (450 fly-by scene 11.4 against 6.0 ms). Good for a before and after pair, not as a frame's cost.
+- The scene span's parts are spans of their own, `scene: ...` within `scene` (prepass, ambient occlusion, sun mask,
+  occlusion cull, and inside the colour pass lit, opaque, sky, backdrop, blended: `Profiler::mark_in`, where the device
+  stamps inside passes). GPU frame 10.3 to 20.5 ms; scene 3.9 to 8.7 everywhere, and at half the render scale 4.3 to
+  1.3 (450 rain cockpit, 99 draws), 7.1 to 2.6 (DiRT Ouninpohja): fill. Its parts, 450 rain cockpit / 532 fog fly-by /
+  Ouninpohja fly-by / 580 chase / 126 night chase: prepass 0.50 / 1.93 / 1.90 / 1.65 / 0.43, ambient occlusion 0.38 /
+  0.62 / 0.60 / 0.42 / 0.61, sun mask 0.44 / 0.69 / 0.80 / 0.18 / 0.27, cull 0.06 to 0.09, lit (the car, the crew)
+  1.62 / 2.14 / 0.54 / 1.71 / 1.17, opaque 1.17 / 2.90 / 2.95 / 2.38 / 3.40, sky and backdrop under 0.5, blended 0.01
+  to 0.25 (0.80 at night).
+- Sun cascades: 0.5 to 2.5 ms, but Ouninpohja fly-by 8.3 and Hafren cockpit 5.2; `--detail high` 8.3 to 3.3 and 580
+  2.5 to 0.95. Not by the frame's size.
+- Post 1.4 to 2.1 and the resolve 0.8 to 1.1 ms are the output's size: unchanged at half the render scale (post 1.51
+  to 1.41). The particles after the resolve too (532 fog fly-by 2.61 to 2.40).
+- By switching off: grass 1.0 to 1.4 ms, relief 0.6 to 0.7, screen reflections 0.3 to 0.6 net, mirrors 0.4 (450
+  cockpit), the resolve and what hangs on it 1.3; `RBR_OCCLUSION=off` 580 chase +0.14, Ouninpohja -0.05 (nothing
+  either way in these two views).
+- The lit draws at half the render scale: in the cockpit fill alone (1.62 to 0.46 ms), outside the car about half stays
+  (580 chase 1.71 to 0.98, 532 fly-by 2.14 to 1.25; the prepass there 1.65 to 1.07, the opaque draws 2.38 to 1.00).
+  Not the roadside's people nor the co-driver (`--no-roadside`, `--no-codriver`: lit unchanged to 0.01 ms), so the car
+  itself; its triangles are few (a whole 450 fly-by frame holds 149k). Not explained: a dense mesh under a costly
+  fragment shader (triangles of a few pixels shade whole 2x2 quads) would behave so.
+- Ouninpohja's cascades by layer (`--profile`, so the clocked-down times; Ultra / High): the first 7.94 / 3.27 ms, the
+  second 6.38 / 1.74 on its turns. Two to four times for four times the texels: fill.
+- The car's lit draws outside the car are its fragment shader: texture only (`PERF_SHADE` 1) 580 chase 1.71 to 0.45
+  ms. By term switched off: `lit()` 1.20, the coat 1.58, the surroundings 1.55, the car's shadow 1.63, the ground
+  bounce 0.83, of which its two lookups under the car (`car_shadow`, `car_contact`) all but 0.01.
+- `car_ground`: those two lookups drawn once a frame into a 256 square of 16 m about the car, read by the bounce.
+  Lit 580 chase 1.71 to 0.89 ms, 532 fly-by 2.14 to 0.97, 126 night 1.17 to 0.60, the cockpit unchanged; GPU frame
+  14.99 to 14.15, 17.58 to 16.38, 12.66 to 12.07; the map itself 0.03. Eight reference shots at 1080p byte-identical.
+- Ouninpohja's cascades (8.35 ms) are the cut-out read's memory, not fill: the cut-out casters without their fragment
+  stage 1.24 ms; the alpha read 3 levels coarser than the map texel's footprint 3.11; `SUN_ALPHA_FINER` 3 (as
+  shipped) / 2 / 1: 8.35 / 4.85 / 3.66. At 2 and 1 the crowns' gaps fill (Panzerplatte's road dapple, Hafren's
+  forest floor visibly darker; RMSE to 0.017 and 0.033), so not taken.
+- `sun_cut`: each cut-out texture wider than 1024 gets its alpha again in one channel, every level holding one texel
+  in 8 of the level 3 finer, so `fs_sun` reads the same finer texels side by side (nearer casters, under the mask's
+  first level, read the texture as before). Cascades Ouninpohja 8.33 to 3.66 ms, Hafren 2 cockpit 5.24 to 1.95,
+  Vargåsen 1.59 to 1.12, 580 chase and BTB Chevron unchanged; the texture phase of the load within 0.1 s, the load's
+  peak memory +0.5 to 1.3 GB while the levels decode. The stipple's texels differ from before (Panzerplatte RMSE
+  0.033, a road crop's mean 0.4189 to 0.4175), the dapple's look kept by eye: to be judged in motion.
+- Tried for the same, not kept: a threshold per level keeping level 0's cut share (one for the texture: sparse crowns
+  opened, the road lighter); the level's alpha as a kept share, dithered (the dapple washed to an even shade).
+- Tried, no gain, not kept: the car's unused `shine` skipped (0.05 ms); the fog volume integrated along the view once
+  and read with one tap (post -0.44 ms, the integrate pass +0.40 to 0.55); the cut-out casters in passes by depth
+  from the sun (`Load` between; 1 / 4 / 12 slabs 8.35 / 8.98 / 9.05 ms).
+- The CPU is not the limit: at 640x360 (the GPU's fill gone) the frame less the CPU's idle wait is 3.5 ms at 580
+  chase (1986 draws), 4.4 Ouninpohja (2201), 3.8 Hafren 2 cockpit (3775), under 1 in the cockpit bench; the log's
+  `encoding` includes the wait on the GPU. What stays at that size is the cascades (Hafren 2 5.3 of 8.0 ms GPU, 580
+  2.5 of 6.0): they do not shrink with the resolution.
+- The prepass's alpha read is not the cascades' problem (it reads at the screen's own level): without the read, the
+  cards solid, 580 chase 1.65 to 1.41 ms, Ouninpohja 1.90 to 1.07, part of it the solid cards' occlusion.
+- Open: AC Joux Verte chase 19.4 ms with 5.6 outside every span at 4K; at 640x360 its frame is 3.3 ms, so GPU work
+  that scales with the resolution and has no span.
+
 ### Benchmark (2026-11-02)
 
 `scripts/bench.py`: the autopilot drives the worst case live, fullscreen, every option at its most, frame rate

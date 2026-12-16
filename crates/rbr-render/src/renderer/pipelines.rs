@@ -703,6 +703,14 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
                     multisampled: false,
                 },
             ),
+            // The car's shadow and contact on the ground about it (`renderer::car_ground`); the vertex stage's light
+            // takes the bounce too.
+            wgpu::BindGroupLayoutEntry {
+                binding: 24,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: TEXTURE,
+                count: None,
+            },
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -727,6 +735,8 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
             texture_entry(10, TEXTURE),
             texture_entry(11, TEXTURE),
             texture_entry(12, TEXTURE),
+            // The first texture's alpha for the sun's cascades (`sun_cut.rs`).
+            texture_entry(13, TEXTURE),
         ],
     });
     [frame_layout, shadow_layout, texture_layout]

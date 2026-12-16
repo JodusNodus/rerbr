@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Timestamps a frame can hold.
-const STAMPS: u32 = 64;
+const STAMPS: u32 = 96;
 /// Frames in flight in the ring.
 const SLOTS: usize = 8;
 /// The shadow thread's span, which no mark takes: the label of its two timestamps ([`Profiler::shadow_stamps`]).
@@ -128,6 +128,34 @@ impl Profiler {
         }
         self.marks.push(Instant::now());
         self.marks.len() - 1
+    }
+
+    /// A mark within `pass`, where the device stamps inside passes and the marks are timestamps; else none, and the
+    /// spans from it are left out.
+    pub(crate) fn mark_in(&mut self, pass: &mut wgpu::RenderPass<'_>) -> Option<usize> {
+        let slot = self.slots.get(self.current)?;
+        // A query is written once in a pass: past the last one, no mark.
+        let inside = self.device.features().contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES);
+        if !inside || self.marks.len() as u32 >= STAMPS - 1 {
+            return None;
+        }
+        pass.write_timestamp(&slot.set, self.marks.len() as u32);
+        self.marks.push(Instant::now());
+        Some(self.marks.len() - 1)
+    }
+
+    /// Ends the span `label` within `pass` that started at `start`, and gives its end as the next span's start. The
+    /// GPU's time alone: recording a pass's draws is no stage of the CPU's.
+    pub(crate) fn span_in(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        label: &'static str,
+        start: Option<usize>,
+    ) -> Option<usize> {
+        let end = self.mark_in(pass)?;
+        let stamp = |mark: usize| mark.min(STAMPS as usize - 1);
+        self.spans.push((label, stamp(start?), stamp(end)));
+        Some(end)
     }
 
     /// Ends the span `label` that started at mark `start`.
