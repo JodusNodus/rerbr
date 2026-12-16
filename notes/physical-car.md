@@ -897,7 +897,7 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   (`suspension.rs STRAP_RATE`, a guess), the clamp 0.02 m past it; the damper's rate is the hub's `qd`, not a
   difference clamped at 8 m/s.
 - Cost: 7-8 us a step of the Golf in-process on the plane (release; `validation_wheel step_cost`, `--ignored`).
-- Closeness (8 cars, experimental, pad-tarmac, flat, noise 0; `/tmp/gb/packs8`): pass 369 -> 368/512, the Golf 33 -> 33/64.
+- Closeness (8 cars, experimental, pad-tarmac, flat, noise 0; `/tmp/gb/packs8`): pass 369 -> 368/512, the Golf (sourced geometry, `--ct-spec`) 33 -> 34/64 (roll +2, coast crr -1; rest cg_height +5.5 mm as above).
   Roll 59 -> 70/96 (the hubs' weight and the sprung CG), brake-threshold +1, brake150 Porsche +3; down: rest 75 -> 68/80
   (cg_height: the spring now carries the sprung weight only, so the body rides 5-10 mm higher than NGP's, whose spring
   carries the whole wheel load: a physical difference, not a fit), brake100 -2 and C2's brake150 -3 (our car already
