@@ -1,12 +1,10 @@
 //! `E51Wheel::M3DD30` (0x53dd30), the wheel step: the ground contact, the strut's spring and the slip.
 
 use super::fields::{
-    DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_ANTI_ROLL_BAR_ID, DEF_ANTI_ROLL_BAR_SLOT,
-    DEF_INVERSE_MASS, DEF_MAX_DEFORM_UP, DEF_PLATFORM_HEIGHT, DEF_TOP_MOUNT, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE,
-    DEF_TOP_MOUNT_DAMAGE_THRESHOLD, HUB_POSITION, MATRIX_ROW_1, MATRIX_ROW_2, STRUT, STRUT_INNER_BUMP_POS,
-    STRUT_OUTER_BUMP_POS, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK,
+    DAMAGE_FACTOR, DAMAGE_STEERING, DAMAGE_TOP_MOUNT_UP, DEF_TOP_MOUNT, HUB_POSITION, MATRIX_ROW_1, MATRIX_ROW_2,
+    STRUT, STRUT_TWEAK, STRUT_VEL_TWEAK, TYRE_SCRATCH, WHEEL_ANGLE_TWEAK,
 };
-use super::refresh_pose::{hub_path, DEF_IS_STEERED};
+use super::refresh_pose::hub_path;
 use super::store::WheelStore;
 use super::typed::slot;
 use crate::fpu::round_x87;
@@ -162,10 +160,10 @@ pub fn wheel_step<S: WheelStore>(mem: &mut S, calls: &mut impl StepCalls, this: 
     // The travel: the strut's two stops bound it between their limits (the travel at +0x5bc).
     let strut = this + STRUT;
     let name = calls.strut_name(strut);
-    let low = mem.def_f32(name, STRUT_INNER_BUMP_POS) - TRAVEL_LOW_MARGIN;
+    let low = mem.strut_stops(name).0 - TRAVEL_LOW_MARGIN;
     let name = calls.strut_name(strut);
     let travel_old = mem.get(this, slot::strut_length);
-    let high = mem.def_f32(name, STRUT_OUTER_BUMP_POS) + TRAVEL_HIGH_MARGIN;
+    let high = mem.strut_stops(name).1 + TRAVEL_HIGH_MARGIN;
     let travel = if low <= travel_old {
         if travel_old > high {
             high
@@ -322,7 +320,7 @@ fn spring_and_slip<S: WheelStore>(
     let Contact {
         reaction, sticking, torque_dot, knuckle_dot, force: mut hub_force, torque: mut hub_torque, path, ..
     } = contact;
-    let y = mem.def_f32(def, DEF_PLATFORM_HEIGHT) + mem.get(this, slot::strut_length);
+    let y = mem.wheel_def(def).platform_height + mem.get(this, slot::strut_length);
     let input = StepInput {
         travel: mem.get(this, slot::strut_length),
         coordinate: y,
@@ -331,9 +329,8 @@ fn spring_and_slip<S: WheelStore>(
     let StepOutput { spring_stop_force: spring_stop, breakpoint_offset, damping_coefficient } =
         calls.spring_step(this + STRUT, input);
 
-    let roll_bar =
-        calls.roll_bar_force(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT));
-    let m = mem.def_f32(def, DEF_INVERSE_MASS);
+    let roll_bar = calls.roll_bar_force(car, mem.wheel_def(def).anti_roll_bar[0], mem.wheel_def(def).anti_roll_bar[1]);
+    let m = mem.def_inverse_mass(def);
     // Ours: the rate-preserving path scales the strut's forces, damping and inverse mass (`PathUse::strut`).
     let strut = (roll_bar + spring_stop + breakpoint_offset, damping_coefficient, m);
     let (strut_force, strut_damping, m) = path.map_or(strut, |p| p.strut(strut.0, strut.1, strut.2));
@@ -372,7 +369,7 @@ fn spring_and_slip<S: WheelStore>(
         y: hub_pos.y - mem.def_f32(def, DEF_TOP_MOUNT + 4),
         z: hub_pos.z - mem.def_f32(def, DEF_TOP_MOUNT + 8),
     };
-    if mem.def_u32(def, DEF_IS_STEERED) != 0 {
+    if mem.wheel_def(def).is_steered {
         // The moment about the top mount, along the steering axis. The sum is its own: the hub's torque stays.
         let moment = arm.cross3(hub_force) + hub_torque;
         let dir = mem.get(this, slot::strut_dir);
@@ -417,9 +414,9 @@ fn spring_and_slip<S: WheelStore>(
     let damage_on = mem.world_flags() & FLAG_DAMAGE != 0;
     if damage_on {
         let v = mem.f32(damage + DAMAGE_FACTOR) * damper_sum;
-        if v > mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_THRESHOLD) {
-            let w = (v - mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_THRESHOLD))
-                / (mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_MAX_FORCE) - mem.def_f32(def, DEF_TOP_MOUNT_DAMAGE_THRESHOLD));
+        if v > mem.wheel_def(def).top_mount_damage_threshold {
+            let w = (v - mem.wheel_def(def).top_mount_damage_threshold)
+                / (mem.wheel_def(def).top_mount_damage_max_force - mem.wheel_def(def).top_mount_damage_threshold);
             let sq = w * w + mem.f32(damage + DAMAGE_TOP_MOUNT_UP);
             mem.set_f32(damage + DAMAGE_TOP_MOUNT_UP, sq);
             if mem.f32(damage + DAMAGE_TOP_MOUNT_UP) > 1.0 {
@@ -449,8 +446,8 @@ fn spring_and_slip<S: WheelStore>(
     calls.set_drive_pair(car, wheel_index, reaction, sticking);
 
     let v =
-        mem.get(this, slot::strut_length) - mem.f32(damage + DAMAGE_TOP_MOUNT_UP) * mem.def_f32(def, DEF_MAX_DEFORM_UP);
-    calls.set_roll_bar_cell(car, mem.def_u32(def, DEF_ANTI_ROLL_BAR_ID), mem.def_u32(def, DEF_ANTI_ROLL_BAR_SLOT), v);
+        mem.get(this, slot::strut_length) - mem.f32(damage + DAMAGE_TOP_MOUNT_UP) * mem.wheel_def(def).max_deform_up;
+    calls.set_roll_bar_cell(car, mem.wheel_def(def).anti_roll_bar[0], mem.wheel_def(def).anti_roll_bar[1], v);
     let spin = calls.spin_rate(car, wheel_index);
     mem.set(this, slot::wheel_angle, round24(spin as f64 * dt as f64) as f32 + mem.get(this, slot::wheel_angle));
     calls.set_dirty(this + WHEEL_ANGLE_TWEAK);

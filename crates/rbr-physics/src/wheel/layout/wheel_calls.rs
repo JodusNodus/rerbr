@@ -103,9 +103,9 @@ pub fn pick_contact<S: WheelStore>(
 pub fn car_frames<S: WheelStore>(host: &mut impl CarXform, mem: &mut S, this: u32) {
     let obj = mem.load_xform_car(this);
     let car = if obj != 0 && mem.car_flags(obj) & CAR_FLAG_XFORM != 0 { obj } else { 0 };
-    for (i, &(guard, src, out)) in XFORM_PAIRS.iter().enumerate() {
+    for (i, &(guard, _, out)) in XFORM_PAIRS.iter().enumerate() {
         let def = mem.load_def(this);
-        let a = (def.wrapping_add(guard) != 0).then(|| mem.def_vec4(def, src));
+        let a = (def.wrapping_add(guard) != 0).then(|| mem.wheel_def(def).xform_sources[i]);
         let v = transform_call(host, i, car, a);
         mem.store_def_vec4(def, out, v);
     }

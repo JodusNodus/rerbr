@@ -254,6 +254,7 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         h.debug(&d.struts);
         h.debug(&d.solids);
         h.debug(&d.car);
+        h.debug(&d.wheels);
         h.debug(&d.tyres);
         h.debug(&d.vcu);
         h.debug(&d.drive);

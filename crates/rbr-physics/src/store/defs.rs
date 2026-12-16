@@ -193,6 +193,8 @@ pub struct Defs {
     pub solids: Vec<Held<crate::rigid_body::layout::Def>>,
     /// The car's definition words a step reads.
     pub car: Option<Held<crate::car_body::layout::CarDef>>,
+    /// Each wheel's definition words, once per definition.
+    pub wheels: Vec<Held<wheel::WheelDef>>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,
     pub vcu: Option<Held<vcu::Def>>,
@@ -255,6 +257,9 @@ impl Defs {
             // Without its frames (`DEF_FRAMES`): their home is the wheels' (`CarWheels::frames`), which `UpdateMrr`
             // writes.
             solid(&mut defs, def);
+            if def != 0 && defs.wheels.iter().all(|held| held.at != def) {
+                defs.wheels.push(Held { at: def, def: wheel::WheelDef::lift(mem, def) });
+            }
             blocks.add(mem, def, wheel::DEF_FRAMES.start, "wheel def");
             blocks.add(mem, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
             add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
@@ -336,6 +341,16 @@ impl Defs {
             .filter(|held| held.at == at)
             .map(|held| held.def)
             .unwrap_or_else(|| panic!("{at:#x} is no held car definition"))
+    }
+
+    /// The wheel definition at `at`: an error where it is not a held wheel's.
+    #[inline]
+    pub fn wheel(&self, at: u32) -> wheel::WheelDef {
+        self.wheels
+            .iter()
+            .find(|held| held.at == at)
+            .map(|held| held.def)
+            .unwrap_or_else(|| panic!("{at:#x} is no held wheel definition"))
     }
 
     /// The solid definition at `at`, if held.

@@ -745,16 +745,44 @@ impl WheelStore for WheelView<'_> {
         }
     }
 
-    /// The held definition's word; the frames a step writes (`DEF_FRAMES`) are the held wheel's typed frames
-    /// where the view holds that definition, else the image's (the per-call path).
+    #[inline]
+    fn wheel_def(&self, def: u32) -> super::WheelDef {
+        match self.defs {
+            Some(d) => d.wheel(def),
+            None => super::WheelDef::lift(self, def),
+        }
+    }
+
+    #[inline]
+    fn strut_stops(&self, strut_def: u32) -> (f32, f32) {
+        match self.defs {
+            Some(d) => {
+                let strut = d.strut(strut_def).expect("the wheel's strut definition is held");
+                (strut.bump_stop_pos.value, strut.droop_stop_pos.value)
+            }
+            None => (
+                self.mem.f32(strut_def + super::STRUT_INNER_BUMP_POS),
+                self.mem.f32(strut_def + super::STRUT_OUTER_BUMP_POS),
+            ),
+        }
+    }
+
+    #[inline]
+    fn def_inverse_mass(&self, def: u32) -> f32 {
+        match self.defs {
+            Some(d) => d.solid(def).expect("the wheel's solid definition is held").inverse_mass,
+            None => self.mem.f32(def + crate::rigid_body::layout::DEF_INVERSE_MASS),
+        }
+    }
+
+    /// The word of a wheel definition's frames (`DEF_FRAMES`): the held wheel's typed frames where the view holds
+    /// that definition, else the image's (the per-call path). The definition's other words are
+    /// [`WheelStore::wheel_def`]'s.
     #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
-        if DEF_FRAMES.contains(&off) {
-            if let Some(word) = self.wheels.and_then(|w| w.def_frame(def, off)) {
-                return word;
-            }
-        } else if let Some(d) = self.defs {
-            return d.blocks.word(def + off);
+        debug_assert!(DEF_FRAMES.contains(&off), "{off:#x} is no frame word");
+        if let Some(word) = self.wheels.and_then(|w| w.def_frame(def, off)) {
+            return word;
         }
         self.mem.u32(def + off)
     }
