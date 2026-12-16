@@ -31,11 +31,12 @@ const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
 /// DSUNO over 200-750). `(°C, share)`. Inside the window the curve is flat (the charts' rise inside it, DS3000 0.39 at
 /// 150 °C to 0.51 at 500-600, is the average's spread). Below it the pad is cold: 0.81 at 150 °C (DS3000's 0.39 over
 /// its 0.48 average), 0.65 at 20 °C (a road pad is at half its peak at room temperature,
-/// `mdpi-2023-brake-pad-temperature-friction`; the rally pads' chart does not go there). Past the window the fade:
-/// 0.93 at 700 °C (DS3000 0.495 and DS2500 0.36 of 0.48 and 0.40: 1.03 and 0.90), then a guess (no chart goes
-/// further; Brembo calls discs past 600-700 °C critical). Grades: window C, cold at 150 C, 20 °C and past 700 °C G.
+/// `mdpi-2023-brake-pad-temperature-friction`; the rally pads' chart does not go there). The window ends at 700 °C, the
+/// middle of the rally compounds' published ends (DS3000 650, DS2500, DS1.11 and DSUNO 750; DS3000 reads 1.03 and DS2500
+/// 0.90 of their averages at 700); past it the fade is a guess (no chart goes further; Brembo calls discs past
+/// 600-700 °C critical). Grades: window C, cold at 150 °C C, 20 °C and past 700 °C G.
 const PAD_CURVE: [(f32, f32); 7] =
-    [(20.0, 0.65), (150.0, 0.81), (200.0, 1.0), (650.0, 1.0), (700.0, 0.93), (800.0, 0.78), (1000.0, 0.45)];
+    [(20.0, 0.65), (150.0, 0.81), (200.0, 1.0), (700.0, 1.0), (800.0, 0.85), (900.0, 0.65), (1000.0, 0.45)];
 
 /// The pad's friction share at a disc temperature (the curve, held flat past its ends).
 pub fn pad_mu_scale(temp_c: f32) -> f32 {
@@ -152,9 +153,9 @@ mod tests {
         assert_eq!(pad_mu_scale(150.0), 0.81);
         assert!((pad_mu_scale(175.0) - 0.905).abs() < 1e-6);
         assert_eq!(pad_mu_scale(450.0), 1.0);
-        assert_eq!(pad_mu_scale(650.0), 1.0);
-        assert!((pad_mu_scale(700.0) - 0.93).abs() < 1e-6);
-        assert!((pad_mu_scale(750.0) - 0.855).abs() < 1e-6);
+        assert_eq!(pad_mu_scale(700.0), 1.0);
+        assert!((pad_mu_scale(750.0) - 0.925).abs() < 1e-6);
+        assert!((pad_mu_scale(900.0) - 0.65).abs() < 1e-6);
         assert_eq!(pad_mu_scale(2000.0), 0.45);
     }
 

@@ -51,8 +51,8 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | L1 | Coast-down, `C_rr` 0.0095, `rho` 1.225, `C_d A` 0.663 m^2, 35 m/s | 26.84 / 19.74 m/s at 15 / 40 s | 26.99 / 19.99 | matches (0.4-0.7 %) |
 | L2 | Locked-wheel braking `z = sum(mu_i Fz_i)/W` with the tyre's own locked mu at the sliding speed, transfer from `m z h/L` | 1.131 / 1.169 / 1.246 g at 20 / 15 / 6 m/s | 1.130 / 1.169 / 1.246 | matches (the first half second after lock-up reads 7 % high: carcass lag) |
 | L3 | Spec bias 0.70 front under the ideal `(b+mu h)/L` = 0.84 at mu 1.1: the rear locks first | rear | rear (pedal 0.69) | matches |
-| B1 | Ten stops 100 → 0 km/h, 30 s apart standing, pedal 0.5 (no lock): discs heat by the energy balance; the rally pads' charts give 0-10 % under their average µ at 700 °C | 0 to +15 % | front discs 720 °C, last stop +5.2 % (44.8 → 47.2 m) | matches |
-| B2 | Thirty-one stops 6 s apart (a descent): the stop lengthens by the curve's loss at the discs' temperature | between the rear's and front's 1/µ share | +68 % at 970 °C front (past every chart: the curve there is a guess) | no source past 700 °C; cooling counts only the faces and edge (vanes not), so the descent runs hot |
+| B1 | Ten stops 100 → 0 km/h, 30 s apart standing, pedal 0.5 (no lock): discs heat by the energy balance; the rally pads' charts hold their average µ to 650-750 °C | 0 to +15 % | front discs 722 °C, last stop +0.7 % (44.8 → 45.1 m) | matches |
+| B2 | Thirty-one stops 6 s apart (a descent): the stop lengthens by the curve's loss at the discs' temperature | between the rear's and front's 1/µ share | +63 % at 970 °C front (past every chart: the curve there is a guess) | no source past 700 °C; cooling counts only the faces and edge (vanes not), so the descent runs hot |
 
 ## Findings
 
