@@ -275,6 +275,11 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::assistance_block, [0; 4]);
     }
 
+    fn clear_respawn_vectors(&mut self, car: u32) {
+        self.set_field(car, slot::respawn_cleared_0, Vec4::default());
+        self.set_field(car, slot::respawn_cleared_1, Vec4::default());
+    }
+
     /// `CCar::Get30` (0x4e67f0): the word at `this + 0x30`, the entity's sort key.
     fn sort_key(&self, car: u32) -> u32 {
         self.field(car, slot::sort_key)

@@ -4,7 +4,7 @@ use crate::mem::Mem;
 use rbr_recording::CONTROL_BYTES;
 
 use super::heap::RunGuard;
-use super::image::{app_state, CAR_PTR, LOAD_STATE};
+use super::image::{CAR_PTR, LOAD_STATE};
 use super::{Runner, EMIT, EMIT_OFFSET, STEP_FORWARD};
 use crate::fpu::Precision;
 use crate::step::{Regs, Return};
@@ -20,7 +20,7 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<&[u8; CONTRO
     // The runner steps NGP physics only (production entries need NGP): the load's settle steps
     // run on the game's thread, at D3D's control word `0x7f`; the race's steps run on NGP's thread, at `0x27f`
     // (`notes/ngp.md`, "x87 precision").
-    let pc53 = app_state(&runner.raw) != LOAD_STATE;
+    let pc53 = runner.app_state() != LOAD_STATE;
     crate::fpu::set_precision(if pc53 { Precision::Pc53 } else { Precision::Pc24 });
     if let Some(control) = control {
         emit(runner, regs, slot, control);

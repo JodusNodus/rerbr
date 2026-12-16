@@ -105,6 +105,9 @@ car_state! {
         roll_bar_1_2 @ 0xa88: f32,
         roll_bar_1_3_dirty @ 0xa94: u32,
         roll_bar_1_3 @ 0xa98: f32,
+        /// The two vectors the respawn zeroes (`CCar::Vf180`); nothing the port runs reads them.
+        respawn_cleared_0 @ 0xaa0: Vec4,
+        respawn_cleared_1 @ 0xac0: Vec4,
         /// The steered wheels' torque sum, the filtered steering torque, the steering slew, target and target rate
         /// cells (dirty word then value each).
         steer_torque_sum_dirty @ 0xad8: u32,

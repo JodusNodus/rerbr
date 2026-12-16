@@ -39,7 +39,7 @@ pub use compare::{
 };
 use heap::{Base, RunGuard, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
-pub use image::{app_state, set_app_state, CAR_BYTES, CAR_PTR};
+pub use image::{CAR_BYTES, CAR_PTR};
 pub use playback::{step, Playback};
 pub(crate) use stand_in::is_ret;
 pub use stand_in::{stand_in, StandIn};
@@ -104,6 +104,7 @@ pub struct RunSnapshot {
     pages: Option<PagesSnapshot>,
     heap: RunHeap,
     typed: Option<Typed>,
+    app_state: Option<u32>,
 }
 
 /// Runs bindings on `mem`, which must share its bytes with its clones (a backend's).
@@ -146,6 +147,9 @@ pub struct Runner {
     captures: Watch,
     /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`crate::ngp::layout::address::Scope`].
     pub ngp_base: u32,
+    /// The application's state word (`[APPLICATION] + APP_STATE`), taken from the image where the boot hands over
+    /// ([`Runner::set_typed`]) and set by [`Runner::set_app_state`] after: its image word is retired.
+    app_state: Cell<Option<u32>>,
     /// The singleton pointers captured at the end of boot ([`Runner::set_typed`] outside construction): the runs read
     /// them through [`crate::exe_view::Scope`], and their image words are retired.
     pub singletons: Cell<Option<crate::exe_view::Singletons>>,
@@ -213,6 +217,7 @@ impl Runner {
             captures: Watch::default(),
             ngp_base: 0,
             singletons: Cell::new(None),
+            app_state: Cell::new(None),
             held: RefCell::default(),
             stale: Cell::new(false),
             #[cfg(feature = "poison")]
@@ -220,9 +225,15 @@ impl Runner {
         }
     }
 
-    /// Sets the application's state word (`[APPLICATION] + APP_STATE`) without dropping the held typed state.
+    /// Sets the application's state (`SetAppState`'s store; its `CSigAppState` emit reaches only the car sound, which
+    /// is not run).
     pub fn set_app_state(&self, state: u32) {
-        set_app_state(&mut self.raw.clone(), state);
+        self.app_state.set(Some(state));
+    }
+
+    /// The application's state: the boot's until [`Runner::set_app_state`].
+    pub fn app_state(&self) -> u32 {
+        self.app_state.get().expect("the application state is taken when the boot hands over")
     }
 
     /// Whether the runner currently holds typed state.
@@ -238,9 +249,14 @@ impl Runner {
             let mut retired = typed.retired();
             retired.extend(crate::exe_view::retired());
             retired.extend(crate::exe_view::Singletons::retired());
+            let at = image::app_state_at(&self.raw);
+            retired.push((at..at + 4, "application state".to_string()));
             self.gate.retire(&retired);
         }
         self.singletons.set(Some(crate::exe_view::Singletons::capture(&self.raw)));
+        if self.app_state.get().is_none() {
+            self.app_state.set(Some(self.raw.u32(image::app_state_at(&self.raw))));
+        }
         #[cfg(feature = "image-survey")]
         {
             self.raw.survey_begin();
@@ -518,6 +534,7 @@ impl Runner {
             pages: self.raw.pages().map(|pages| pages.snapshot()),
             heap: self.heap.lock().unwrap_or_else(|p| p.into_inner()).clone(),
             typed: self.held.borrow().clone(),
+            app_state: self.app_state.get(),
         }
     }
 
@@ -533,6 +550,7 @@ impl Runner {
         *heap = snapshot.heap.clone();
         heap.pages = current;
         drop(heap);
+        self.app_state.set(snapshot.app_state);
         if let Some(typed) = snapshot.typed.as_ref() {
             self.set_typed(typed.clone());
         }

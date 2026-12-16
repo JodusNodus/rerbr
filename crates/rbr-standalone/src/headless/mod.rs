@@ -370,7 +370,7 @@ pub fn run(
         }
         if i == first {
             out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (None, d));
-            let states = (game.stage().state().value(), runner::app_state(playback.runner.image()));
+            let states = (game.stage().state().value(), playback.runner.app_state());
             out.state_diff = (states.0 != states.1).then_some(states);
         }
         if out.steps == steps {

@@ -54,6 +54,8 @@ pub trait CarStore: SolidWords {
     fn set_respawn_countdown(&mut self, car: u32, v: f32);
     /// Clears the four words the outside assistance clears (named by use).
     fn clear_assistance_block(&mut self, car: u32);
+    /// Zeroes the two vectors the respawn clears (+0xaa0 and +0xac0, named by use).
+    fn clear_respawn_vectors(&mut self, car: u32);
     /// The car entity's sort key, which the car's signals send to identify it.
     fn sort_key(&self, car: u32) -> u32;
     /// The car's speed along its own forward direction, m/s: the speed the slip query reads, and the signal payload's
