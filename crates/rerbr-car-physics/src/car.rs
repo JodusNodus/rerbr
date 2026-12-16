@@ -9,7 +9,7 @@
 
 use crate::aero::Aero;
 use crate::defaults;
-use crate::driveline::{DriveState, Driveline};
+use crate::driveline::{wheel_brake_torque, DriveState, Driveline};
 use crate::suspension::{self, Corner, Probe};
 use glam::{Mat3, Quat, Vec3};
 use rbr_car_spec::Layout;
@@ -232,6 +232,11 @@ impl Car {
     /// sound).
     pub fn engine_telemetry(&self) -> (rbr_engine::Telemetry, bool) {
         (self.drive_state.telemetry(), self.driveline.engine_params.turbo)
+    }
+
+    /// The brake discs' temperatures, °C, `[left front, right front, left rear, right rear]` (telemetry).
+    pub fn disc_temperatures(&self) -> [f32; 4] {
+        std::array::from_fn(|i| self.corners[i].disc.temp)
     }
 
     /// The top forward gear (for test drivers).
@@ -715,7 +720,7 @@ impl CarPhysics for Car {
         for i in 0..4 {
             inertias[i] = self.corners[i].wheel_inertia;
             radii[i] = self.corners[i].radius;
-            brake_max[i] = self.corners[i].brake_max_torque;
+            brake_max[i] = self.corners[i].brake_max_torque * self.corners[i].disc.mu_scale();
             forward_forces[i] = contacts[i].forward;
             rolling_moments[i] = contacts[i].rolling_moment;
             let driven = match self.driveline.layout {
@@ -728,6 +733,7 @@ impl CarPhysics for Car {
             }
         }
         let spins: [f32; 4] = std::array::from_fn(|i| self.wheels[i].spin);
+        let rear_mu = 0.5 * (self.corners[2].disc.mu_scale() + self.corners[3].disc.mu_scale());
         let next_spins = self.drive_state.step(
             &self.driveline,
             dt,
@@ -738,9 +744,16 @@ impl CarPhysics for Car {
             &rolling_moments,
             &radii,
             &brake_max,
-            self.handbrake_rear,
+            self.handbrake_rear * rear_mu,
             v_forward,
         );
+        // The discs take the work of the torque each wheel's brake made over the step.
+        let (pedal, hand) = (control.brake.clamp(0.0, 1.0), control.handbrake.clamp(0.0, 1.0));
+        for i in 0..4 {
+            let torque = wheel_brake_torque(i, pedal, hand, brake_max[i], self.handbrake_rear * rear_mu);
+            let omega = 0.5 * (spins[i].abs() + next_spins[i].abs());
+            self.corners[i].disc.step(dt, torque, omega, v_forward, crate::brakes::AMBIENT_C);
+        }
         for (wheel, &spin) in self.wheels.iter_mut().zip(&next_spins) {
             wheel.spin = spin;
             wheel.roll = (wheel.roll + spin * dt).rem_euclid(20.0 * std::f32::consts::PI);

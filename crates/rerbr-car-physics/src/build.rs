@@ -200,6 +200,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             radius,
             width,
             brake_max_torque,
+            disc: brake_disc(spec, i, radius),
             wheel_inertia: spec.tyres[i / 2]
                 .spin_inertia
                 .filter(|v| v.is_finite() && *v > 0.0)
@@ -330,4 +331,15 @@ fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<B
         centre,
         spin_axis: spin,
     })
+}
+
+/// Corner `i`'s brake disc: the core's outer radius and mass for its axle; where it has no radius, the pad's
+/// effective radius over 0.83 (a rally disc's pad centre sits near 0.83 of its outer radius), else 0.45 of the
+/// tyre's loaded radius (a 300 mm disc in an 18 inch wheel); a missing mass comes from the ring (`brakes::Disc`).
+fn brake_disc(spec: &SpecCar, i: usize, tyre_radius: f32) -> crate::brakes::Disc {
+    let b = &spec.brakes;
+    let radius = b.disc_radius[i / 2]
+        .or_else(|| b.wheels[i].effective_radius.map(|r| r / 0.83))
+        .map_or(0.45 * tyre_radius, |r| r as f32);
+    crate::brakes::Disc::new(radius, b.disc_mass[i / 2].map(|m| m as f32), crate::brakes::START_C)
 }

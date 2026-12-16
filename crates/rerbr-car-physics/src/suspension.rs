@@ -69,6 +69,8 @@ pub struct Corner {
     pub radius: f32,
     /// The brake's most torque at this wheel, N·m.
     pub brake_max_torque: f32,
+    /// The brake disc's heat (`crate::brakes`).
+    pub disc: crate::brakes::Disc,
     /// Wheel spin inertia (tyre, rim, disc), kg m².
     pub wheel_inertia: f32,
 }
