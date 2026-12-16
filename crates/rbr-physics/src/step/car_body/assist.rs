@@ -79,17 +79,19 @@ pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, car: u32, words: [u32; 3
 pub(crate) fn vf158x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
     host.ran_direct();
     struct Calls<'a>(&'a dyn Host);
-    impl car::layout::CarSoftenCalls for Calls<'_> {
-        fn entity_name(&mut self, mem: &Mem, _target: u32, car: u32) {
-            crate::step::entities::dispatch::name(self.0, mem, car);
+    impl car::layout::CarSoftenCalls<car::layout::CarView<'_>> for Calls<'_> {
+        fn entity_name(&mut self, mem: &car::layout::CarView<'_>, _target: u32, car: u32) {
+            use crate::store::Raw;
+            crate::step::entities::dispatch::name(self.0, mem.mem(), car);
         }
 
-        fn solid_soften(&mut self, mem: &mut Mem, car: u32) -> u32 {
-            crate::step::rigid_body::e43vf158_at(self.0, mem, 0, car)
+        fn solid_soften(&mut self, mem: &mut car::layout::CarView<'_>, car: u32) -> u32 {
+            use crate::store::Raw;
+            crate::step::rigid_body::e43vf158_at(self.0, mem.mem_mut(), 0, car)
         }
     }
     let mut calls = Calls(host);
-    car::layout::car_soften(&mut calls, mem, car)
+    super::on_car_in(host, mem, |m| car::layout::car_soften(&mut calls, m, car))
 }
 
 /// `E34_RetireA` (0x4e8fa0) on `car`: the retire announcer (`layout::retire_announce`).

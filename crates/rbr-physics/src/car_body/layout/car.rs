@@ -627,6 +627,11 @@ impl<S: CarFields> CarStore for S {
         self.field(car, slot::damage_handler)
     }
 
+    /// The vtable word at `at` (an entity object's `+0x0`): the held entity's where the table holds it.
+    fn vtable_word(&self, at: u32) -> u32 {
+        CarFields::vtable_word(self, at)
+    }
+
     /// Sets the 50g flag (+0x1668, `m_flag50g`) to 1.
     fn set_overload_flag(&mut self, car: u32) {
         self.set_field(car, slot::overload_flag, 1);

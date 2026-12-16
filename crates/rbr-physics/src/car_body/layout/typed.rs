@@ -276,6 +276,10 @@ pub trait CarFields: CoreFields {
     fn wheel_arm(&self, wheel: u32) -> f32 {
         self.f32(wheel + wheel_slot::arm.at)
     }
+    /// The vtable word at `at` (an entity object's `+0x0`): the held entity's where the table holds it.
+    fn vtable_word(&self, at: u32) -> u32 {
+        self.u32(at)
+    }
     /// The car's setup (`CCar::CDef`) address: the pointer at `car+0x34` (the held car's definition's address, `CarView`).
     #[inline]
     fn def_pointer(&self, car: u32) -> u32 {
@@ -850,6 +854,11 @@ impl CarFields for CarView<'_> {
         self.wheels
             .and_then(|w| w.read(wheel, wheel_slot::arm))
             .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::arm.at))
+    }
+
+    #[inline]
+    fn vtable_word(&self, at: u32) -> u32 {
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.u32(at))
     }
 
     #[inline]
