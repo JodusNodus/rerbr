@@ -287,6 +287,12 @@ SAME. The image is advisory (2026-12-09, [status.md](status.md) decisions) and n
 (2026-12-14: retired words keep their boot values by design); `same-image.py` compares it on demand and lists the
 words.
 
+`scripts/same-boot.sh [BASE_REV]` compares two builds' boots, for the imageless-boot slices: both run
+`rbr-standalone --boot-digest FILE` over a boot matrix (maps, car slots and packs, fresh and carried damage,
+tyres, a setup, a school lesson, a championship stage; a missing input is skipped and said) and the digests
+compare section by section (`case section SAME|DIFFERENT`), the per-step typed hash of the first 120 steps
+aggregated unless one differs. `same-boot: PASS` needs every section SAME.
+
 ## Measuring cost
 
 Compare instructions and allocations (`rbr-counters`), not wall time. `rbr-standalone --boot` prints them per step,
