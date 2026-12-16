@@ -260,9 +260,8 @@ pub fn sound_record(
     use crate::car_body::layout::{drive_at, sensor_brakes_and_battery};
     use crate::engine_driveline::layout::{coolant_temperature, DriveTyped};
     use rbr_recording::sound::{BATTERY_SCALE, DRIVETRAIN_WORDS, ENGINE_WORDS, STATE_NOISE, TYRE_WORDS};
-    let word = |mem: &crate::mem::Mem, at: u32| {
-        mem.try_read(at, 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    };
+    // Every word here exists after the handover (a held block or a constant block): a miss panics.
+    let word = |mem: &crate::mem::Mem, at: u32| mem.u32(at);
     state(runner, |s| {
         let water = s.engine(coolant_temperature, coolant_temperature) as f32;
         let speed = s.car(|view, car| view.speed(car));
@@ -363,33 +362,28 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
                     for (i, chunk) in bytes.chunks_exact_mut(4).enumerate() {
                         chunk.copy_from_slice(&e.u32(state + STATE_NOISE_AT + 4 * i as u32).to_le_bytes());
                     }
-                    Some(bytes)
+                    bytes
                 },
                 |m, _| engine_noise(m, state),
             );
-            if let Some(noise) = noise {
-                let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
-                payload[..48].copy_from_slice(&noise);
-                events.push((rbr_recording::particles::ENGINE_NOISE, payload));
-            }
-            // The flow word is a held engine lane (`solved`'s value): the held engine's word where held
-            // (its state object is mapped wherever the engine was lifted or built), else the image's where
-            // mapped. Reading it back through the image would read the stale word (and panic under `poison`).
-            let flow: Option<[u8; 4]> = s.engine(
-                |e, _| Some(e.u32(state + STATE_FLOW_AT).to_le_bytes()),
-                |m, _| m.try_read(state + STATE_FLOW_AT, 4).map(|b| b.try_into().unwrap()),
+            let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
+            payload[..48].copy_from_slice(&noise);
+            events.push((rbr_recording::particles::ENGINE_NOISE, payload));
+            // The flow word is a held engine lane (`solved`'s value): the held engine's word where held, else
+            // the image's (a run with no held state). Both exist wherever the engine has a state object.
+            let flow = s.engine(
+                |e, _| e.u32(state + STATE_FLOW_AT).to_le_bytes(),
+                |m, _| m.u32(state + STATE_FLOW_AT).to_le_bytes(),
             );
-            // The engine's speed word: the held engine's where held, else the image's where mapped.
-            let broken: Option<[u8; 4]> = s.engine(
-                |e, engine| Some(e.u32(engine + ENGINE_SPEED_AT).to_le_bytes()),
-                |m, engine| m.try_read(engine + ENGINE_SPEED_AT, 4).map(|b| b.try_into().unwrap()),
+            // The engine's speed word: the held engine's where held, else the image's.
+            let broken = s.engine(
+                |e, engine| e.u32(engine + ENGINE_SPEED_AT).to_le_bytes(),
+                |m, engine| m.u32(engine + ENGINE_SPEED_AT).to_le_bytes(),
             );
-            if let (Some(flow), Some(broken)) = (flow, broken) {
-                let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
-                payload[..4].copy_from_slice(&flow);
-                payload[4..8].copy_from_slice(&broken);
-                events.push((rbr_recording::particles::EXHAUST, payload));
-            }
+            let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
+            payload[..4].copy_from_slice(&flow);
+            payload[4..8].copy_from_slice(&broken);
+            events.push((rbr_recording::particles::EXHAUST, payload));
         }
         if let Some(words) = lamp_words(&s.consts, s.car, |at| {
             s.held.and_then(|t| {
