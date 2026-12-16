@@ -343,6 +343,17 @@ loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 packs ×
 reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
 spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). A spec built by hand (no `ngp` namespace) is filled by step 4's `fill_ngp`.
 
+## State (C5: the walk takes the spec; every car loads through it)
+
+The boot's car input is `boot::CarSource` (the spec, its tyre brand, the pack it came from, its name); a retail slot
+car has none and the boot imports its physics folder in NGP's `physics.rbz` as a spec (`car_spec::retail`,
+`rbr_ngp_car::import`), so every car goes one way. The walk (`boot::walk`) builds the car's files for the surface
+from the spec at walk time (`car_items`: `rbr_ngp_car::init_nodes`, used once, not stored) and reads no pack file;
+prime, `physics.lsp`, the brand's `tyres.lsp` and the school's setup stay files, the player's setup an overlay. Gone:
+`CarPack::init_nodes`, the pack-file and stored-tree lookups. Proof: `boot::tests::the_walk_from_the_spec_is_the_walk_from_the_files`
+(the walk's records byte-equal and the registry equal, files against spec): 8 retail slots and 102 RSF packs × 3
+surfaces, 330 walks, no slot refused (2026-12-16).
+
 ## State (step 4: the fill, and the core's physical fields)
 
 Built on this branch (`tools/ac-car-poc`): `rbr_ngp_car::fill_ngp(&mut Car, &[Peer])` fills a car with no `ngp`
