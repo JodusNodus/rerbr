@@ -954,7 +954,11 @@ fn couple_centre(
 /// demands, not their sum: AC's `max(service, handbrake)`).
 pub fn wheel_brake_torque(wheel: usize, pedal: f32, pedal_hand: f32, max: f32, handbrake_rear: f32) -> f32 {
     let service = pedal * max;
-    if wheel >= 2 { service.max(pedal_hand * handbrake_rear * 0.5) } else { service }
+    if wheel >= 2 {
+        service.max(pedal_hand * handbrake_rear * 0.5)
+    } else {
+        service
+    }
 }
 
 #[cfg(test)]

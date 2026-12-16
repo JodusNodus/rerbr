@@ -92,9 +92,9 @@ The NGP meaning of the floor is **unverified** (units of NGP's `term` and lock b
 | Item | AC (`car/brakes.rs`) | Ours (`driveline.rs:step`, `build.rs`) | Verdict | Suggestion |
 | --- | --- | --- | --- | --- |
 | Torque | MAX_TORQUE · pedal, split by FRONT_SHARE (bias), rear less a correction torque | per-wheel max torque (core, else total × front share) · pedal | equivalent | none |
-| Disc temperature | per disc T: cooling (1 + 0.001·v_kmh·k_cool)·k_transfer·(T_amb − T); heating ω·torque·TORQUE_K·0.001; torque scaled by a PERF_CURVE(T) (`brakes.rs:step_temps`) | **none**: constant torque; disc radius, disc mass, max pressure are in the spec (`brakes.disc_mass`) and unread by `rerbr-car-physics` | **AC better** | rank 1 below |
+| Disc temperature | per disc T: cooling (1 + 0.001·v_kmh·k_cool)·k_transfer·(T_amb − T); heating ω·torque·TORQUE_K·0.001; torque scaled by a PERF_CURVE(T) (`brakes.rs:step_temps`) | per disc lumped T (`brakes.rs`): heat torque·|ω|, Limpert convection and radiation, cast iron c(T); pad µ a rally-chart curve of T | equivalent in structure; ours cites its constants | **done** (rank 1) |
 | Bias adjustment, EBB | cockpit bias clicks; EBB internal (load-based) or controller | none | AC better (gameplay features) | bias as a control input, later |
-| Handbrake | torque = max(service, handbrake) per wheel (`vanilla_tyre.rs:add_tyre_forces_v10`) | rear service + handbrake·total/2 (summed) | different; the sum can exceed what a real calliper gives | check against rally handbrake (low) |
+| Handbrake | torque = max(service, handbrake) per wheel (`vanilla_tyre.rs:add_tyre_forces_v10`) | max(service, handbrake·total/2) per rear wheel (`driveline.rs:wheel_brake_torque`) | equivalent | **done** (rank 7) |
 | Lock behaviour | `is_locked` flag when the speed changes sign, held while brake torque ≥ tyre torque (`vanilla_tyre.rs:update_locked_state`); driven wheels unlocked when the engine beats the brakes (`step_2wd`) | a wheel the brake holds stays at rest while it can hold the other torques and drive (`held`) | ours cleaner (no sign-change latch) | none |
 | ABS | optional aid scaling `abs_override` per wheel (`aids.rs:Abs`), TC, EDL, stability | none; not in the car by design (`aids.rs` is clutch and gears only) | different by design; rally cars mostly have none | keep out until a car needs it |
 
@@ -134,7 +134,7 @@ pressure and wear, and a loose-surface model.
 
 ## 9. Ranked issues (driving impact first)
 
-1. **Brake fade and heat (missing).** Constant torque at any temperature; AC heats each disc (`brakes.rs:step_temps`) and scales torque by a
+1. **Brake fade and heat (DONE, `rerbr-car-physics/src/brakes.rs`; fade is small until 700 °C, see `notes/physical-car-validation.md` B1).** Constant torque at any temperature; AC heats each disc (`brakes.rs:step_temps`) and scales torque by a
    performance curve. The spec already carries disc radius and mass and max pressure; the car never reads them. A long
    downhill rally stage or a run of heavy stops loses brake in the real world. Fix: a per-disc lumped temperature,
    heat = brake torque·|ω|, cooling by convection scaling with speed (the structure of AC's), pad μ as a published
@@ -170,7 +170,7 @@ pressure and wear, and a loose-surface model.
    source, then in `BuiltDiff::impulse` make the transfer (preload + x·|T_in|)/2 for AC-sourced diffs and keep the max
    for NGP; add a `source` check as the efficiency code does. Verify: a unit test of the Golf numbers above; a split-μ
    launch where the axle difference at zero throttle equals the preload; no change for NGP-source cars (gate).
-7. **Handbrake and service brake sum.** Ours adds the handbrake to the service torque on the rear; AC takes the larger.
+7. **Handbrake and service brake sum (DONE, `wheel_brake_torque`).** Ours adds the handbrake to the service torque on the rear; AC takes the larger.
    A rally handbrake turn at speed over-brakes the rears in ours. Fix: max(service, handbrake) per rear wheel. Verify: a
    handbrake turn test, rear wheels locked either way, with the deceleration within 5 % of the handbrake torque alone.
 8. **Viscous diffs and AWD2 couplings from a guess.** `VISCOUS_TIME_S` = 3 s tuned globally, where AC's data gives a ramp and
