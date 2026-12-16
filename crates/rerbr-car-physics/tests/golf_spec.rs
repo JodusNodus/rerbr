@@ -98,6 +98,27 @@ fn the_axles_static_toe_turns_the_spin_axis() {
     assert!(toe_in_deg(&car, 0).abs() < 1e-4 && toe_in_deg(&car, 1).abs() < 1e-4);
 }
 
+fn camber_deg(car: &rerbr_car_physics::Car, w: usize) -> f64 {
+    -f64::from(car.kinematics(w).at(0.0, 0.0).spin_axis.z).asin().to_degrees()
+}
+
+#[test]
+fn the_axles_static_camber_tilts_the_spin_axis_on_a_strut_and_a_beam_both_sides() {
+    let mut spec = spec();
+    // Front strut and rear beam, away from the Golf's own -2.0 and -1.5 (negative: the top leans in).
+    spec.axles[0].static_camber_deg = Some(-0.5);
+    spec.axles[1].static_camber_deg = Some(-3.0);
+    spec.axles[0].static_toe_deg = Some(0.2);
+    let car = rerbr_car_physics::build(&spec).expect("builds");
+    for w in 0..4 {
+        let want = if w < 2 { -0.5 } else { -3.0 };
+        let got = camber_deg(&car, w);
+        assert!((got - want).abs() < 0.05, "wheel {w}: camber {got}, set {want}");
+    }
+    // The toe still holds with the tilt under it.
+    assert!((toe_in_deg(&car, 0) - 0.2).abs() < 1e-3 && (toe_in_deg(&car, 1) - 0.2).abs() < 1e-3);
+}
+
 #[test]
 fn the_outside_front_wheel_gains_negative_camber_with_steer() {
     let car = rerbr_car_physics::build(&spec()).expect("builds");

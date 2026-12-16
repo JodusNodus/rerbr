@@ -706,6 +706,7 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
 - `axles[a].static_toe_deg` (new, `rbr-car-spec`): toe-in per wheel, positive. The straight and twist-beam builds turn
   the spin axis by the part it has over `at_init.toe`; a strut with hardpoints ignores it (its linkage closes on the pose).
   On a beam the arc's own toe at init (0.08 deg) comes on top.
+- `axles[a].static_camber_deg` (`physical-camber`): the spin axis is tilted about the wheel's forward axis by its difference from `at_init.camber` (`-asin(spin.z)`, positive top out), on every table, before the toe; a strut's rod-trim solve then measures toe after the tilt. NGP packs state none (no change); AC imports differ from their reference pose by several degrees and now take their own. Golf front -2.0 -> -1.75; closeness (Golf, flat, noise 0) plain 13 -> 12 rows, experimental 11 -> 13, every metric within about 1 %.
 - NGP side (`rbr-ngp-car` fill): a kept axle's steering-rod length is solved for the core's static toe beside the
   inclination for the camber (toe has no other key in a kept linkage; caster has no key, NGP's steering axis is its
   linkage's). Surfaces share the tarmac solve (gravel's own camber/toe patch values are not carried, as before for camber).
