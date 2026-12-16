@@ -188,6 +188,9 @@ pub type PerWheel<T> = [Option<Held<T>>; 4];
 pub struct Defs {
     /// The raw definition words.
     pub blocks: Arc<DefBlocks>,
+    /// Every body's solid definition (`CSolid::CDef`: the registry's, the car's and each wheel's, which head their
+    /// own definitions), decoded, by address (many bodies share one).
+    pub solids: Vec<Held<crate::rigid_body::layout::Def>>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,
     pub vcu: Option<Held<vcu::Def>>,
@@ -223,6 +226,19 @@ impl Defs {
     /// before them (`blocks`: the bodies' solid definitions, which a car's or wheel's own block takes in).
     pub fn capture(mem: &Mem, car: &crate::store::typed::CarTyped, mut blocks: DefBlocks) -> Self {
         let mut defs = Defs::default();
+        // The bodies' solid definitions the boot captured (before the car's and the wheels' spans merge into them),
+        // decoded at their last writer.
+        for (at, name, _) in blocks.chunks() {
+            if name == "solid def" {
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(mem, at) });
+            }
+        }
+        let solid = |defs: &mut Defs, at: u32| {
+            if at != 0 && defs.solid(at).is_none() {
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(mem, at) });
+            }
+        };
+        solid(&mut defs, car.own.def);
         let struts = car.struts.borrow();
         for k in 0..4 {
             let Some(pointers) = car.wheels.pointers[k] else { continue };
@@ -235,6 +251,7 @@ impl Defs {
             );
             // Without its frames (`DEF_FRAMES`): their home is the wheels' (`CarWheels::frames`), which `UpdateMrr`
             // writes.
+            solid(&mut defs, def);
             blocks.add(mem, def, wheel::DEF_FRAMES.start, "wheel def");
             blocks.add(mem, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
             add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
@@ -306,6 +323,12 @@ impl Defs {
     #[inline]
     pub fn ngp(&self) -> &CarTuning {
         self.ngp.as_ref().expect("hooked only with NGP")
+    }
+
+    /// The solid definition at `at`, if held.
+    #[inline]
+    pub fn solid(&self, at: u32) -> Option<&crate::rigid_body::layout::Def> {
+        self.solids.iter().find(|held| held.at == at).map(|held| &held.def)
     }
 
     /// The strut definition at `at`, if held.

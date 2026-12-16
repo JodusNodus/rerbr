@@ -403,9 +403,8 @@ impl<S: CarFields> CarStore for S {
 
     /// The three inertia-like words of the def (`def + 0x130 + 4 i`, `CCar::Vf64x`'s divisors; their meaning is open).
     fn local_inverse_inertia(&self, car: u32) -> Vec3 {
-        let def = self.def_address(car);
-        let [x, y, z] = [0, 4, 8].map(|k| self.def_f32(def, 0x130 + k));
-        Vec3 { x, y, z }
+        let lanes = self.solid_definition(self.def_address(car)).local_inverse_inertia;
+        Vec3 { x: lanes.x, y: lanes.y, z: lanes.z }
     }
 
     /// The vector at +0x15d0 (`CCar::Vf64x` blends it; its meaning is open). All four lanes are modelled: the blend runs
@@ -452,7 +451,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The inverse mass (`def + 0x16c`, `notes/physics.md` "Car body"): `Sim7AD0` divides by it.
     fn inverse_mass(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x16c)
+        self.solid_definition(self.def_address(car)).inverse_mass
     }
 
     /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`, from the
@@ -759,9 +758,9 @@ impl<S: CarFields> CarStore for S {
     /// The base the scatters add or subtract: the lanes at +0x130 of the object at `body + 0x34`. None when that object's
     /// word at +0x120 is null: the original faults then.
     fn body_base(&self, body: u32) -> Option<Vec3> {
-        let def = self.u32(body + 0x34);
-        let f = |off| self.def_f32(def, off);
-        (self.def_u32(def, 0x120) != 0).then(|| Vec3 { x: f(0x130), y: f(0x134), z: f(0x138) })
+        let solid = self.solid_definition(self.u32(body + 0x34));
+        let lanes = solid.local_inverse_inertia;
+        (solid.inertia_gate != 0).then(|| Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })
     }
 
     /// The `n` points at `out` (sixteen bytes each, lanes 0 to 3).

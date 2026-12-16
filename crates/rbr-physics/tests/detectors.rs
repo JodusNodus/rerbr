@@ -304,6 +304,8 @@ fn held_defs(mem: &Mem, blocks: DefBlocks, keeper: u32) -> Defs {
     let def = PhysicsDef {
         gravity: [0x160b0, 0x160b4, 0x160b8, 0x160bc].map(|off| f32::from_bits(word(off))),
         flags: word(0x160cc),
+        debug_flags: word(0x160e0),
+        max_time_step: f32::from_bits(word(0x1608c)),
         log_flags: word(0x160f4),
         ..PhysicsDef::default()
     };

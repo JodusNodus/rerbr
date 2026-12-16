@@ -11,7 +11,6 @@ use crate::entities::layout::EntityId;
 use crate::physics_core::contact::advanced_by_contact_step;
 use crate::physics_core::math::{BodyMotion, Vec4};
 use crate::physics_core::store::CoreStore;
-use crate::rigid_body::layout::Def;
 use crate::rigid_body::layout::{HeldSolid, Solid};
 
 // The definition (`CPhysics::CDef`): the values of `Flags`, `DbgFlags` and `MaxTimeStep`.
@@ -425,7 +424,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn inverse_mass(&self, body: u32) -> f32 {
-        Def::float(&self.defs().blocks, self.body_def(body) + 0x16c)
+        self.solid_definition(self.body_def(body)).inverse_mass
     }
 
     fn gravity(&self) -> Vec4 {

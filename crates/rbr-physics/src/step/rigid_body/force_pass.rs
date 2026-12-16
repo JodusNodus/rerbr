@@ -5,7 +5,7 @@ use crate::mem::Mem;
 use crate::rigid_body::contact_list::{Event, ListHost, Record};
 use crate::rigid_body::force::{force_pass, ForceHost};
 use crate::rigid_body::host::{BodyCalls, HostUnavailable};
-use crate::rigid_body::layout::{self, Body, Def, Vec4};
+use crate::rigid_body::layout::{self, Body, Vec4};
 use crate::rigid_body::response::ResponseHost;
 use crate::rigid_body::store::RigidStore;
 
@@ -81,10 +81,10 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     );
     let def = {
         let typed = host.typed();
-        Def::load(
-            &typed.defs.blocks,
-            typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)),
-        )
+        *typed
+            .defs
+            .solid(typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)))
+            .expect("the body's solid definition is held")
     };
     let mut body = with_solids(host, mem, |s| s.body(this));
     let transforms =

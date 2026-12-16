@@ -7,8 +7,8 @@ use super::contacts::{self, HALF, HOOK, RING_TAIL};
 use super::solid_ctor::SOLID_STATE;
 use super::HeldSolid;
 use super::{
-    Body, Def, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, DEF_INVERSE_MASS, DEF_VERY_SOFT, ENTITY_FLAGS,
-    LINEAR_VELOCITY, POSITION, SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
+    Body, Def, Vec4, ANGULAR_VELOCITY, CONTACT_LIST_FLAG, DEFINITION, ENTITY_FLAGS, LINEAR_VELOCITY, POSITION,
+    SCRATCH_ACCUM, SCRATCH_SCALE, START_ORIENTATION, START_POSITION,
 };
 use crate::math::quat::Quat;
 use crate::math::vec::Vec3;
@@ -61,6 +61,11 @@ pub trait SolidWords: Raw {
     #[inline]
     fn def_log_flags(&self) -> u32 {
         self.word(settings(self.mem()) + 0x160f4)
+    }
+    /// The solid definition (`CSolid::CDef`) at `def`: the held definitions', decoded.
+    #[inline]
+    fn solid_definition(&self, def: u32) -> Def {
+        *self.defs().solid(def).unwrap_or_else(|| panic!("{def:#x} is no held solid definition"))
     }
     /// The word at `at` where the collision's held records hold it (an event record, a frame node of a walk).
     #[inline]
@@ -198,16 +203,15 @@ impl<W: SolidWords> RigidStore for W {
     }
 
     fn definition(&self, this: u32) -> Def {
-        Def::load(&self.defs().blocks, self.u32(this + DEFINITION))
+        self.solid_definition(self.u32(this + DEFINITION))
     }
 
     fn def_very_soft(&self, this: u32) -> bool {
-        Def::word(&self.defs().blocks, self.u32(this + DEFINITION) + DEF_VERY_SOFT) != 0
+        self.definition(this).very_soft != 0
     }
 
     fn inverse_mass(&self, this: u32) -> f32 {
-        let definition = self.u32(this + DEFINITION);
-        Def::float(&self.defs().blocks, definition + DEF_INVERSE_MASS)
+        self.definition(this).inverse_mass
     }
 
     fn row(&self, at: u32) -> Vec4 {
