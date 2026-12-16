@@ -58,7 +58,7 @@ fn group_block_size(n: u32, cols: u32, rows: u32, layers: u32) -> u32 {
 /// back with the allocator heap's bookkeeping.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fences {
-    /// A group's header words the build reads, captured at the handover.
+    /// A group's header words the build reads, as the stage's fence load built them.
     pub headers: HashMap<u32, GroupHeader>,
     /// A group's block base, from its build's allocation.
     pub groups: HashMap<u32, u32>,
@@ -78,9 +78,6 @@ pub struct GroupHeader {
 const GROUP_POSTS: u32 = 0x0;
 const GROUP_DUMMIES: u32 = 0xc;
 const GROUP_TYPE: u32 = 0x2c;
-/// The fence handler's group pool (`+0x720`): its count (`+0`) and data (`+0xc`); a group is 0x50 bytes.
-const HANDLER_GROUPS: u32 = 0x720;
-const GROUP_SIZE: u32 = 0x50;
 
 impl GroupHeader {
     /// The header of the group at `group` in `mem`.
@@ -94,15 +91,6 @@ impl GroupHeader {
 }
 
 impl Fences {
-    /// The headers of the fence handler's groups as `mem` holds them (none where the handler is not mapped).
-    pub fn lift(mem: &Mem) -> Self {
-        let pool = FENCE_HANDLER + HANDLER_GROUPS;
-        let word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        let (count, data) = (word(pool).unwrap_or(0), word(pool + 0xc).unwrap_or(0));
-        let headers = (0..count).map(|k| data + k * GROUP_SIZE).map(|g| (g, GroupHeader::lift(mem, g))).collect();
-        Self { headers, ..Self::default() }
-    }
-
     /// A captured group's header.
     pub fn header(&self, group: u32) -> GroupHeader {
         *self.headers.get(&group).unwrap_or_else(|| panic!("fence group {group:#x} has no captured header"))

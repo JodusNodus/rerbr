@@ -129,6 +129,7 @@ impl Typed {
         solid_defs: crate::store::defs::Blocks,
         stage_blocks: Arc<Blocks>,
         drive_line: u32,
+        fences: Fences,
     ) -> Self {
         boot.wheels.sync_blend_ops(mem);
         boot.own.sync_boot_words(mem);
@@ -148,7 +149,7 @@ impl Typed {
             drive_line,
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
-            fences: RefCell::new(Fences::lift(mem)),
+            fences: RefCell::new(fences),
             damage_options: RefCell::new(DamageOptions::default()),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),

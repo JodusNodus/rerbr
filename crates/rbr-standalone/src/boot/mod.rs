@@ -473,6 +473,8 @@ pub struct Image {
     /// The entities and collision cells constructed while loading this world.
     pub entities: rbr_physics::entities::layout::Entities,
     pub collision: rbr_physics::collision::layout::CarCollision,
+    /// The fence groups' headers as the fence load built them.
+    pub fences: rbr_physics::entities::layout::Fences,
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
@@ -875,8 +877,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The fence (`CFenceHandler::Read` on the stage's `.fnc`): its groups and their dummy objects, filed in the cells.
     let fence =
         fnc::parse(&stage_files::read(data, stage_name, "fnc")?).map_err(|e| format!("{stage_name}.fnc: {e}"))?;
-    entity_members
-        .extend(stage::load_fence(&mut mem, &mut BuildHeap(heap.clone()), &fence).into_iter().map(|e| (e, true)));
+    let (fence_members, fences) = stage::load_fence(&mut mem, &mut BuildHeap(heap.clone()), &fence);
+    entity_members.extend(fence_members.into_iter().map(|e| (e, true)));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
@@ -934,6 +936,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         core: typed_core,
         entities: typed_entities,
         collision: typed_collision,
+        fences,
     })
 }
 
@@ -963,6 +966,7 @@ pub fn hold_for_mrr(runner: &Runner, image: &Image) {
         image.solid_defs.clone(),
         std::sync::Arc::new(image.stage_blocks.clone()),
         image.drive_line,
+        image.fences.clone(),
     );
     runner.hold_for_boot(typed);
 }
