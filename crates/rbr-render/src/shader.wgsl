@@ -321,6 +321,8 @@ struct Probes {
 @group(0) @binding(20) var cloud_shadow_sampler: sampler;
 // The road surfaces' relief tiles (`crate::relief`, `relief_tile` in `terrain_detail.wgsl`).
 @group(0) @binding(23) var relief_tiles: texture_2d_array<f32>;
+// The car's shadow (x) and contact (y) on the ground about it (`renderer::car_ground`, `car_ground_at`).
+@group(0) @binding(24) var car_ground: texture_2d<f32>;
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
@@ -2255,14 +2257,49 @@ fn ground_bounce(world: vec3<f32>, n: vec3<f32>) -> GroundLight {
         let xz = world.xz + n.xz * select(1.5, 4.0, k == 1u);
         var g = ground_at(xz);
         if (frame.occlusion.w != 0.0) {
-            let q = vec3<f32>(xz.x, frame.occlusion.z, xz.y);
-            g.sun *= 1.0 - car_shadow(q);
-            g.sky *= 1.0 - car_contact(q);
+            let under = car_ground_at(xz);
+            g.sun *= 1.0 - under.x;
+            g.sky *= 1.0 - under.y;
         }
         light.sun += g.sun * seen;
         light.sky += g.sky * seen;
     }
     return light;
+}
+
+// The side of the square about the car that `car_ground` holds, metres (`renderer::car_ground::SPAN`).
+const CAR_GROUND_SPAN: f32 = 16.0;
+
+// The car's shadow and contact at `xz` on the ground under it: `car_shadow` and `car_contact` there, from the map
+// drawn once a frame (`fs_car_ground`) within its square, worked out past it (where both mostly leave at once). The
+// bounce takes them twice a pixel of the car, and both filters ran there in full: the ground beside the car is
+// their penumbra.
+fn car_ground_at(xz: vec2<f32>) -> vec2<f32> {
+    let uv = (xz - frame.car_body[3].xz) / CAR_GROUND_SPAN + 0.5;
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        let q = vec3<f32>(xz.x, frame.occlusion.z, xz.y);
+        return vec2<f32>(car_shadow(q), car_contact(q));
+    }
+    return textureSampleLevel(car_ground, reflection_sampler, uv, 0.0).xy;
+}
+
+struct CarGroundOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_car_ground(@builtin(vertex_index) i: u32) -> CarGroundOut {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return CarGroundOut(vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0), uv);
+}
+
+// `car_ground`'s texels (`renderer::car_ground`).
+@fragment
+fn fs_car_ground(v: CarGroundOut) -> @location(0) vec4<f32> {
+    let xz = frame.car_body[3].xz + (v.uv - 0.5) * CAR_GROUND_SPAN;
+    let q = vec3<f32>(xz.x, frame.occlusion.z, xz.y);
+    return vec4<f32>(car_shadow(q), car_contact(q), 0.0, 1.0);
 }
 
 // The tiles' side, metres (`sky_occlusion::TILE`), and the range of the ground maps' shares (`RANGE` in `bounce.wgsl`).

@@ -93,6 +93,7 @@ impl Renderer {
             .filter(|&p| crate::coords::on_stage(p))
             .fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(low, high)| (low.min(p), high.max(p)))));
         let shadow_range = shadows::ShadowRange::new(&device, &shadow_view);
+        let car_ground_view = super::car_ground::target(&device);
         // The volumetric clouds' shadow map ([`cloud_volume::shadow_target`]), read by every draw.
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
         // The instanced models' records and crowns are bound with the frame.
@@ -149,6 +150,10 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 21, resource: placed_storage.records.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 22, resource: placed_storage.crowns.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&relief) },
+                    wgpu::BindGroupEntry {
+                        binding: 24,
+                        resource: wgpu::BindingResource::TextureView(&car_ground_view),
+                    },
                 ],
             });
             FrameBinding { buffer, bind_group }
@@ -256,6 +261,13 @@ impl Renderer {
         let mut meshes = Vec::new();
         let mut packing = Packing::default();
         let shader = gpu_util::shader(&device, "stage", SHADER);
+        let car_ground = super::car_ground::CarGround::new(
+            &device,
+            &shader,
+            car_ground_view,
+            &frames[0].buffer,
+            (&shadow_view, &shadow_sampler, &shadow_range.view),
+        );
         let mask_layout = SunMask::layout(&device);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stage"),
@@ -687,6 +699,7 @@ impl Renderer {
             scene_args_used: Default::default(),
             occlusion,
             shadow_range,
+            car_ground,
             sun_range,
             reflection,
             surroundings,

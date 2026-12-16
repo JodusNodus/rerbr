@@ -408,6 +408,7 @@ impl Renderer {
         if let Some([shadow_matrix, _]) = shadow_matrices {
             self.shadow_range.update(&self.queue, encoder, shadow_matrix);
         }
+        self.car_ground.draw(encoder);
 
         span(profiler, encoder, "car shadow", t);
         // The main view's grass made on the GPU (`crate::grass::made`; the mirrors' in their passes).
