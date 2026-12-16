@@ -817,14 +817,14 @@ impl CarPhysics for Car {
         // Each front tyre's force about its own steering line (`step`), referred to the column: through the linkage's
         // ratio at the current rack (a moment times the wheel's turn per metre of rack is the rack's force) and the rack
         // per turn.
-        let moment: f32 = self.wheels[0].steer_moment + self.wheels[1].steer_moment;
-        let gain = (self.corners[0].kin.steer_gain_at(self.rack) + self.corners[1].kin.steer_gain_at(self.rack)) / 2.0;
-        let behind_ratio =
-            if self.rack_full > 0.0 && self.rack_per_turn > 0.0 { gain * self.rack_per_turn } else { 0.0 };
+        // Each wheel's moment through its own turn per metre of rack (they differ with Ackermann).
+        let rack_force: f32 =
+            (0..2).map(|i| self.wheels[i].steer_moment * self.corners[i].kin.steer_gain_at(self.rack)).sum();
+        let per_turn = if self.rack_full > 0.0 && self.rack_per_turn > 0.0 { self.rack_per_turn } else { 0.0 };
         // Column angle grows with the rack; a positive (rightward) rack needs a positive torque to hold against a
         // moment that steers left. The moment is positive counter-clockwise (leftward), so the column torque that
         // balances it is the negative of it, scaled.
-        SteerRead { rack: self.rack, steering_torque: -moment * behind_ratio }
+        SteerRead { rack: self.rack, steering_torque: -rack_force * per_turn }
     }
 
     fn body(&self) -> BodyRead {
