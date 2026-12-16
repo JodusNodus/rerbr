@@ -78,8 +78,6 @@ pub fn collide_window<S: CoreStore>(
             host.telemetry_events(store.telemetry(), events);
             host.solver_sweep_events(store.solver(this));
             let fraction = host.solver_fraction(store.solver(this));
-            // The original stores the fraction in its argument slot, which it reuses for the clamped fraction.
-            stack.record_fraction(store, fraction as f32);
             if fraction_overshoots(fraction) {
                 left = 0.0;
             } else {
@@ -95,7 +93,6 @@ pub fn collide_window<S: CoreStore>(
                     }
                 }
                 let step = step_fraction(fraction as f32, offset, left);
-                stack.record_fraction(store, step);
                 host.advance_contact_bodies(this, step);
                 host.solver_pass(store.solver(this));
                 let mut node = store.bodies_head(store.physics_state(this));
