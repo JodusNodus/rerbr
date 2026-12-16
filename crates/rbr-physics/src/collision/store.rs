@@ -1,7 +1,6 @@
 //! The collision subsystem's store (`crate::store`): the layout's load and store groups. `Mem` implements it in
 //! `layout/mem_store.rs`.
 
-use super::brake_wall::EdgeCross;
 use super::contact_solver::pick_material_tag;
 use super::contact_solver::{ContactMaterial, ContactRow, RowEvent};
 use super::face_sweep::{Bounds, Face};
@@ -405,7 +404,7 @@ pub trait CollisionStore: Raw {
     }
     /// The wall manager's wall (0 without one).
     fn manager_wall(&self, manager: u32) -> u32 {
-        self.u32(manager + 4)
+        crate::exe_view::manager_wall(self, manager)
     }
     /// The four vertices of segment record `index`.
     fn wall_segment(&self, mesh: u32, index: u32) -> [[f32; 2]; 4] {
@@ -426,10 +425,6 @@ pub trait CollisionStore: Raw {
     fn penetration_emitter(&self) -> u32 {
         CollisionStore::penetration_emitter(self.mem())
     }
-    /// The crossing record at `out`: the point, the normal, the offset, the parameter and the wall.
-    fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {
-        CollisionStore::store_wall_crossing(self.mem_mut(), out, wall, hit)
-    }
 
     // The collision mesh: the node tree, the face lists and the hit records.
     fn sat_box(&self, at: u32) -> SatBox {
@@ -449,19 +444,6 @@ pub trait CollisionStore: Raw {
     /// The tree root of a collider or system.
     fn tree_root(&self, owner: u32) -> u32 {
         self.u32(owner + 8)
-    }
-    /// The collider's own list of records, used when the caller gives none.
-    fn own_list(&self, owner: u32) -> u32 {
-        CollisionStore::own_list(self.mem(), owner)
-    }
-    fn list_len(&self, list: u32) -> u32 {
-        self.u32(list)
-    }
-    fn list_record(&self, list: u32, index: u32) -> u32 {
-        self.u32(list + 4 * index)
-    }
-    fn store_list_record(&mut self, list: u32, index: u32, record: u32) {
-        self.set_u32(list + 4 * index, record)
     }
     /// The address of a query box's half extents (its centre is at the box's address).
     fn query_box_half(&self, query: u32) -> u32 {

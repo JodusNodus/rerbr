@@ -594,7 +594,7 @@ impl SolidWords for SolidView<'_> {
     }
 
     fn drag_flags(&self) -> u32 {
-        self.drag_flags.unwrap_or_else(|| self.mem.u32(self.mem.u32(crate::car_body::layout::WORLD) + 0x38))
+        self.drag_flags.unwrap_or_else(|| self.mem.u32(crate::exe_view::physics(self.mem) + 0x38))
     }
 
     fn debug_flags_word(&self) -> u32 {

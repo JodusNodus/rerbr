@@ -1,6 +1,7 @@
 //! `CMountedRigidBody`: its pull (`Vf64`), step (`Vf6c`), state and pose.
 
 use crate::entities::layout::EntityId;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::CoreView;
 use crate::physics_core::layout::{self, mounted_pose};
@@ -24,19 +25,14 @@ impl MountedPullHost for MountedCalls<'_> {
         0
     }
 
-    fn gap_lane(&mut self) -> Option<u32> {
-        Some(crate::step::RESIDUE)
+    fn world_compose(&mut self, owner: u32, point: u32, out: u32) -> Vec4 {
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        crate::step::car_body::world_compose(self.host, &mut self.mem, owner, row, out)
     }
 
-    fn world_compose(&mut self, _sp: u32, owner: u32, point: u32, out: u32) {
-        crate::step::car_body::world_compose_at(self.host, &mut self.mem, owner, point, out);
-    }
-
-    fn walk(&mut self, _sp: u32, src: u32, owner: u32, out: u32) {
+    fn walk(&mut self, row: Vec4, owner: u32, out: u32) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, owner, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, row, owner, out)
     }
 }
 

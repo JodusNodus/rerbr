@@ -61,7 +61,7 @@ pub const DEF_MATERIALS_AT: u32 = 0x18;
 
 /// The material manager of the physics definition in `mem` (0 without one).
 pub fn manager(mem: &impl crate::store::Raw) -> u32 {
-    mem.u32(PHYSICS_DEF) + DEF_MATERIALS_AT
+    crate::exe_view::physics_def(mem) + DEF_MATERIALS_AT
 }
 
 /// `CMaterialManager::Tag520940` (0x520940): the entry of material `tag`, which is the first entry for tag 0, for a tag

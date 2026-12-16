@@ -22,10 +22,10 @@ pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::retire_a_at;
 pub(crate) use assist::{assist_at, vf158x_at};
 pub(crate) use car_calls::refresh_edge_at;
-pub(crate) use car_calls::{body_compose, body_compose_at, compose_body_into_world, to_world_at, world_compose_at};
+pub(crate) use car_calls::{body_compose, body_compose_at, compose_body_into_world, to_world_value, world_compose};
 pub(crate) use damage_ops::{damage_impact_scale_at, damage_slot1_at};
 pub(crate) use members::{
-    body_to_world_pair_at, body_vf40x_at, car_impulse_at, car_vf40x_at, clear480_at, collide6000_at, init_sub_block,
+    body_to_world_pair_at, body_vf40x_at, car_impulse_at, car_vf40x_at, clear480_at, collide6000_at,
     reset_scratch_and_dispatch_at, to_quat_at, vf24x_at,
 };
 use members::{state_vf44x_at, subtract_points_at};

@@ -203,19 +203,23 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 
 - Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels, the collision's boot state, its event records (the 128 pool events, heap events, the free list and the solver's list, held typed by address; an event as a frame node is read through `SolidWords::record_word`), the stage's collision blocks, and the entity world's held words): a subsystem whose
   `Typed::retired()` ranges are its owned words is never lowered (`Typed::lower`/`CarTyped::lower` skip it; nothing
-  lowers at boot either: `UpdateMrr` runs on the held state). Under
-  `poison`, `set_typed` (the end of boot) retires the ranges in the gate permanently: any image read or write of
-  them panics, between steps too, and the runs' poisoned clone carries them always. The frame record
-  (`step::read::frame_bytes`, also the recording compare's words) is the boot's car and wheel spans
-  (`Typed::frame_boot`, taken once at `Typed::finish_boot`) with every typed home's words laid over
-  (`image_words`/`state_image_words`, the same encoding as their lowers); it never reads the live image. Under
-  `poison` each frame asserts that no step wrote a span word no home holds (`Typed::assert_frame_unwritten`; the
-  gate's poison drive runs it). The car's downforce, passenger, host, direction-back and light words
-  (`CarState::{aero, passenger_velocity, host_*, dir_back, brake_light, neutral_light}`, read by address through
-  `CarOwn::address_word`) and the engine state's `radiator_flow` and `cylinder_fired` are such words. The tyre
-  lab's footprint capture (`tyre_probe_image`) is the other behind-the-gate exception: it lowers the tyres
-  explicitly and records their whole footprints, typed values untouched. The drive's and engine's per-call
-  image path (held `None`) remains for tests and unheld readers only; no step runs it.
+  lowers at boot either: `UpdateMrr` runs on the held state). The boot's handover (`Runner::set_typed`, S7c-4)
+  captures the pointer globals (`exe_view::Singletons`), checks the exe's static data, and replaces the image with
+  the constant blocks alone (`store::const_blocks::ConstBlocks`, read-only, named per owner: the car's member words
+  and its engine's exhaust word `+0x818`, the flow object's, the bodies' `+0x5c` vtables, a mounted body's state, a
+  car body's definition and state owner, the contact hooks' vtables, the NGP collision system copies, a wall tree
+  outside the `.col` image and the collect extents; `const_words.rs` in `car_body`, `entities` and `collision`
+  layouts). After it a read outside them, and any write, panics in every build; the boot stack is gone too (the
+  mounted pull and the detaches stage nothing: their frame lanes nobody writes are `RESIDUE`). Readers between steps
+  (`step::read`) take the typed state or the constant blocks (`State::consts`), in the handover's scopes
+  (`Runner::with_held`). `poison` still guards the boot (its construction and `UpdateMrr`); its image comparisons
+  (`defs::checked`, the stage view's) skip after the handover. The frame record (`step::read::frame_bytes`, also
+  the recording compare's words) is the boot's car and wheel spans (`Typed::frame_boot`, taken once at
+  `Typed::finish_boot`) with every typed home's words laid over (`image_words`/`state_image_words`, the same encoding
+  as their lowers). The tyre lab's footprint capture (`tyre_probe_image`, `--tyre-image`) is likewise the spans the
+  handover keeps when asked (`Runner::keep_tyre_image`; the tyre setups from the definition blocks) with the held
+  tyres, wheels, car words, atmosphere and setups laid over. NSD1's three NGP words are `CarTuning::sound`. The
+  drive's and engine's per-call image path (held `None`) remains for tests and unheld readers only; no step runs it.
   Held since S7b-1 (each with its range retired): every solid's sampled/tweak-b dirty, ring tail and key (`+0x30`); the
   hinged rate dirty (`+0x408`); the wheel's own state (orientation, matrix); the core's counter dirty; the brake wall's
   leaf collector; the CarBody state flag and bounds; the contact rows' composed points; the fence groups' `+0x3c` (the
@@ -226,8 +230,6 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   vtable and (bodies) state-owner words in `Entities` (a hinged or mounted body's four walker-mark words
   stay in its marks cell; `node_at` delegates to `frame_at`); the wheels' state diagonal and gate and aero
   arm in the held wheel state; the replay stand-in's state word on `Typed`.
-  The image keeps the retired words' boot values; image identity against the base build then differs in
-  exactly those words (advisory only: gate, poison and the presentation reads are the hard gates).
 - A calls trait takes the store as a parameter defaulting to `Mem` (`ForcesCalls<S = Mem>`); clashing names use UFCS;
   what a trait does not name yet goes through `Raw`. Generic sequences sit outside the layouts
   (`rigid_body::{solid_rows, solid_contacts, solid_window}`, `physics_core::{step, contact_loop, passenger_step, pose,
@@ -539,13 +541,14 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   model 384, layout 2473, sp 238, host 316, bind 454, 168 reads outside); `--against FILE` fails when a count grows.
   The image-retirement baseline is `data/physics-burndown.json` (saved on `refactor/image-retire`, 2026-12-10:
   spring_damper layout 56); every retirement slice must pass `--against` it (no count grows).
-- `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]`: for a change that must not change
-  behaviour, whether two builds leave the same image after every step of a drive (every word outside the stack, held
-  state lowered; `RBR_IMAGE_HASH`), and the words of the first step that differs. 3000 steps of both take 35 s; a
-  build against itself is the same.
+- `scripts/same-image.py BASE_BIN NEW_BIN [--steps N] [--physics NAME]` (advisory): whether two builds leave the same
+  typed state and constant blocks after every step of a drive (`RBR_TYPED_HASH`, a section per subsystem plus
+  `consts`), and the sections of the first step that differs. The image hash (`RBR_IMAGE_HASH`) is gone with the
+  image (S7c-4).
 - `scripts/same-build.sh [BASE_REV]`: presentation's reads on two full drives (each picture's field hashes, `RBR_PICTURE_HASH`; telemetry; steer breakdown; events) against BASE_REV's build (default
   main). The check for a refactor: the gate alone missed dropped HUD and race-flow events (2026-12-09). The image is
-  no longer compared there (2026-12-14: retired words keep their boot values by design); same-image does it on demand.
+  no longer compared there (the image after the handover is the constant blocks alone); same-image hashes the typed
+  state on demand.
 - `scripts/frame-reads.py` on a `frame-reads` build's dump (`--features rbr-physics/frame-reads`,
   `RBR_FRAME_READS=FILE`, `RBR_FRAME_READS_OWNERS=ADDR,...`): who writes and reads each word of a binding's stack
   frame, by native call path, and for a read where its value came from (`stale`: no write of this run). The map for

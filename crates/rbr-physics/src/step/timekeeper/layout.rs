@@ -110,7 +110,7 @@ pub fn max_time_step(mem: &Mem) -> f32 {
 /// The state (`CState`), the application root's +0x20: its step counter (+0x18, the physics core's
 /// `slot::step_counter`) is the value `Update` takes mod 100.
 pub fn state(mem: &Mem) -> u32 {
-    mem.u32(mem.u32(APP) + 0x20)
+    crate::exe_view::physics_state(mem)
 }
 
 /// Writes the double `value` at `at`.

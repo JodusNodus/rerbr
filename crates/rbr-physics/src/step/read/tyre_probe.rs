@@ -3,7 +3,7 @@
 use super::state;
 use crate::car_body::layout::wheel_list_at;
 use crate::mem::Mem;
-use crate::physics_core::layout::{def_global, material};
+use crate::physics_core::layout::material;
 use crate::step::runner::{Runner, CAR_PTR};
 use crate::tyre::layout::{material_word, Frame, TyreDef, DEF, DEF_DEBUG_ID, SPEED, STATE};
 use crate::wheel::layout::{
@@ -63,7 +63,7 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
         car: s.car,
         wheels: std::array::from_fn(|k| {
             let wheel = s.wheels()[k];
-            let mem = &s.mem;
+            let mem = &s.consts;
             let scratch = wheel + TYRE_SCRATCH;
             // The held tyre's setup pointer where held (the scratch's image word is retired), else the image's.
             let definition =
@@ -79,7 +79,7 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
                     std::array::from_fn(|i| mem.u32(block + 4 * i as u32))
                 });
             let block_tags = [centre[(BLOCK_TAG_1 / 4) as usize], centre[(BLOCK_TAG_2 / 4) as usize]];
-            let manager = def_global(mem) + DEF_MATERIALS;
+            let manager = crate::exe_view::physics_def(mem) + DEF_MATERIALS;
             // The material manager's words are the stage blocks' (retired from the image), else the image's.
             let manager_word = |at: u32| s.held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
             let materials = [block_tags[0], block_tags[1], 0].map(|tag| {
@@ -149,14 +149,46 @@ fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
     try_u32(mem, at).map(f32::from_bits)
 }
 
+/// The spans [`tyre_probe_image`] records, as the boot's image holds them where the boot hands over (`mem`, with
+/// `typed` about to be held): the car's pointer, each wheel's slot, its tyre scratch, state, setup, wear table and
+/// contact record, the words the sidecar reads, and NGP's `.data`. Taken only for a run that asks for the capture
+/// (`Runner::keep_tyre_image`); a span the image does not map is left out.
+pub(crate) fn tyre_image_spans(mem: &Mem, typed: &crate::store::typed::Typed) -> Vec<(u32, Vec<u8>)> {
+    let car = mem.u32(CAR_PTR);
+    let mut spans = vec![(CAR_PTR, mem.try_read(CAR_PTR, 4))];
+    for (k, image) in typed.car.tyres.borrow().images.iter().enumerate() {
+        let slot = wheel_list_at(car, k as u32);
+        let wheel = mem.u32(slot);
+        for at in [slot, wheel + END_SPIN_RATE, wheel + CAR, car + 0x15F8] {
+            spans.push((at, mem.try_read(at, 4)));
+        }
+        let Some(image) = image else { continue };
+        for (at, len) in [(image.scratch, SCRATCH_LEN), (image.state, STATE_LEN), (image.record, RECORD_LEN)] {
+            spans.push((at, mem.try_read(at, len as usize)));
+        }
+        // The tyre setup's words are a definition block's (the boot store's, which the image does not keep), the
+        // footprint's words past the block the image's, 0 where neither maps one.
+        let def = (image.def..image.def + DEF_LEN).step_by(4).flat_map(|at| {
+            let word = typed.defs.blocks.get(at).or_else(|| try_u32(mem, at));
+            word.unwrap_or(0).to_le_bytes()
+        });
+        spans.push((image.def, Some(def.collect())));
+        spans.push((image.wear, mem.try_read(image.wear, WEAR_LEN as usize)));
+    }
+    spans.push((NGP_DATA.0, mem.try_read(NGP_DATA.0, NGP_DATA.1)));
+    spans.into_iter().filter_map(|(at, bytes)| Some((at, bytes?))).collect()
+}
+
 /// Captures the tyre lab's raw footprints. Unlike the text probe, this needs every byte, including headers and
-/// unused words, so it lowers the held state before copying the ranges (the tyres and the wheels explicitly: a
-/// step no longer lowers them with the rest). It never changes simulation values. The one documented exception to
-/// their retirement: the lowering and the reads run behind the gate (`Runner::frame_record_image`), since the gate
-/// would panic at the retired words this developer capture exists to record whole.
+/// unused words: the spans the boot handed over ([`tyre_image_spans`], kept only for a run that asks for them) with
+/// the held state laid over (the tyres, the wheels, the car's own words, the atmosphere and the tyre setups), as the
+/// frame record lays its spans over ([`frame_bytes`](super::frame_bytes)). It never changes simulation values.
 pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
-    let _ = runner.image();
-    let mut mem = runner.frame_record_image().clone();
+    let spans = runner.tyre_image_spans().ok_or("the run keeps no tyre image (`Runner::keep_tyre_image`)")?;
+    let mut mem = Mem::default();
+    for (at, bytes) in spans {
+        mem.map(*at, bytes);
+    }
     // The wear tables' addresses: the held tyres' (the image keeps no copy of the scratch's `+0x414`).
     let mut wears = [None; 4];
     runner.with_held(|held| {
@@ -164,6 +196,9 @@ pub fn tyre_probe_image(runner: &Runner) -> Result<TyreProbeImage, String> {
             wears = t.car.tyres.borrow().images.map(|image| image.map(|image| image.wear));
             t.car.tyres.borrow().lower(&mut mem);
             t.car.wheels.lower(&mut mem);
+            for (at, word) in t.car.image_words(t.car.own.at) {
+                mem.set_u32(at, word);
+            }
             // The atmosphere and drag factor are retired from the image: lay the typed words over the captured
             // `.data` block below, as the frame record lays its spans over. The wheels' lower above likewise
             // lays the definition frames over; the tyre setups' by-load tables follow here.

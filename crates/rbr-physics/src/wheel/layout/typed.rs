@@ -645,10 +645,7 @@ impl WheelStore for WheelView<'_> {
     fn flag_word(&self) -> u32 {
         match self.defs {
             Some(d) => d.debug_flags,
-            None => {
-                let global = self.mem.u32(super::refresh_pose::DEBUG_GLOBAL);
-                self.mem.u32(self.mem.u32(global + 0x24) + 0x160E0)
-            }
+            None => self.mem.u32(crate::exe_view::keeper(self.mem) + 0x160E0),
         }
     }
 

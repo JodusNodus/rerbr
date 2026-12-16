@@ -112,7 +112,7 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
         return Some(Passage::Unchanged);
     }
     if matches!(target, BODY_SUBTRACT_POINTS | BODY_ADD_POINTS) {
-        let keeper = mem.u32(mem.u32(crate::car_body::layout::WORLD) + 0x24);
+        let keeper = crate::exe_view::keeper(mem);
         let gate = (store.defs().word(keeper + 0x160f4) | store.drag_flags()) & 0x1000 != 0;
         let def = mem.u32(owner + 0x34);
         let base = (!gate && store.defs().word(def + 0x120) != 0).then(|| {

@@ -55,24 +55,6 @@ const GRID_HITS: usize = 0x688;
 /// The physics' scratch pointer (`+0x28`) and the solver in it (`+0x10`).
 const PHYSICS_SCRATCH: u32 = 0x28;
 const SCRATCH_SOLVER: u32 = 0x10;
-/// The scratch a ground query (`CollisionView::ground_hit`) stages into the caller's memory: past the stand-in
-/// allocator heap's end (`step::runner::heap::ALLOCATOR_HEAP_END`), which no step maps.
-pub const GROUND_SCRATCH: u32 = 0x7f80_0000;
-const GROUND_SCRATCH_SIZE: usize = 0x1_0000;
-
-/// Maps the ground query's scratch at [`GROUND_SCRATCH`] into `mem`, zeroed. A query's every scratch read is of a
-/// byte written earlier in the same call (the ray and box vectors, the leaf list's count and records, the hit
-/// record on a hit), so a mapped scratch is reused as it stands across calls and this runs once (measured on
-/// booted stages: the zeroing was about 8.7 us of a 10.4 us ground call; without it the call is about 0.8-1.0 us).
-pub fn prepare_ground_scratch(mem: &mut Mem) {
-    // The ground query's callees take this buffer by address throughout (ray/box vectors, leaf
-    // lists, the hit record), so it stays image scratch by construction — registered as such for
-    // the survey summary rather than converted to a Rust buffer.
-    #[cfg(feature = "image-survey")]
-    mem.survey_scratch(std::slice::from_ref(&(GROUND_SCRATCH..GROUND_SCRATCH + GROUND_SCRATCH_SIZE as u32)));
-    mem.map(GROUND_SCRATCH, &vec![0; GROUND_SCRATCH_SIZE]);
-}
-
 /// A body's contact rows hold 8 rows of 0x60 bytes after their 16-byte header.
 const CONTACT_ROWS: usize = 8;
 const CONTACT_ROW_SIZE: u32 = 0x60;
@@ -848,7 +830,10 @@ impl<'a> CollisionView<'a> {
     /// A body's word: a held entity's, else the image's.
     #[inline]
     fn body_word(&self, at: u32) -> u32 {
-        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
+        self.entities
+            .and_then(|e| e.read(at))
+            .or_else(|| crate::exe_view::static_word(at))
+            .unwrap_or_else(|| self.mem.u32(at))
     }
 
     #[inline]
@@ -981,11 +966,7 @@ impl<'a> CollisionView<'a> {
     /// `rerbr_car_contract::GroundHit`): the wheel probe's own mesh query (`collision::mesh::mesh_ray_query` over
     /// the stage's meshes, the probe's collision system) plus the material lookup as the probe derives it (the
     /// two surface tags with the 254 remap, the blend weight, and the blended wetness and soil thickness). Callable
-    /// outside a step: the ray's vectors, query box, list and result record are staged in a scratch region at
-    /// [`GROUND_SCRATCH`] (past the allocator heap, which no step maps), so the caller passes a memory it owns (a
-    /// clone between steps, as the read API does). The region is mapped zeroed once (see
-    /// [`prepare_ground_scratch`], called when it is not mapped yet) and reused: every byte a call reads it wrote
-    /// earlier in the call. The probe's path is untouched.
+    /// outside a step: it writes nothing. The probe's path is untouched.
     pub fn ground_hit(
         &mut self,
         typed: Option<&crate::store::typed::Typed>,
@@ -994,7 +975,7 @@ impl<'a> CollisionView<'a> {
         len: f32,
     ) -> Option<rerbr_car_contract::GroundHit> {
         use super::solver_hosts::SampleHost;
-        use crate::collision::mesh::{mesh_ray_query, query_box_faces};
+        use crate::collision::mesh::{mesh_ray_query, seg_test};
         use crate::entities::layout::sample_indexed;
         use crate::entities::material_table::Indexed;
         use crate::physics_core::layout::material;
@@ -1022,12 +1003,7 @@ impl<'a> CollisionView<'a> {
         if !(len > 0.0) {
             return None;
         }
-        const OUT: u32 = GROUND_SCRATCH + 0x20;
-        const LIST: u32 = GROUND_SCRATCH + 0x100;
         let end: [f32; 3] = std::array::from_fn(|k| dir[k] * len + from[k]);
-        if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
-            prepare_ground_scratch(self.mem);
-        }
         // The broadphase box is the segment's: every face the ray can hit lies in it.
         let centre = crate::math::vec::Vec3 {
             x: from[0] + dir[0] * len * 0.5,
@@ -1040,31 +1016,21 @@ impl<'a> CollisionView<'a> {
             z: (dir[2] * len * 0.5).abs(),
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
-        query_box_faces(self, grid, centre, half, LIST);
+        let leaves = seg_test(self, grid, centre, half);
         let mut samples = GroundSamples(self.mem.clone(), typed);
-        if mesh_ray_query(
-            &mut samples,
-            self,
-            grid,
-            crate::math::vec::Vec3 { x: from[0], y: from[1], z: from[2] },
-            crate::math::vec::Vec3 { x: end[0], y: end[1], z: end[2] },
-            OUT,
-            LIST,
-        ) == 0
-        {
-            return None;
-        }
+        let start = crate::math::vec::Vec3 { x: from[0], y: from[1], z: from[2] };
+        let end = crate::math::vec::Vec3 { x: end[0], y: end[1], z: end[2] };
+        let record = mesh_ray_query(&mut samples, self, grid, start, end, &leaves)?;
         let mem = &*self.mem;
-        let point = [0, 4, 8].map(|k| mem.f32(OUT + k));
-        let normal = [0x10, 0x14, 0x18].map(|k| mem.f32(OUT + k));
-        let weight = mem.f32(OUT + 0x24);
-        let mut tags = [mem.u32(OUT + 0x28), mem.u32(OUT + 0x2c)];
+        let (point, normal) = (record.point, record.normal);
+        let weight = record.channels[1];
+        let mut tags = record.surfaces;
         if tags[1] == 254 {
             tags[1] = tags[0];
         }
         // The probe's blend of the two entries (`wheel::layout::tag_blend`'s remap, `blend_ops`' plain words):
         // `(1 - w) * first + w * second` for the wetness and the soil thickness.
-        let (wetness, soil_depth) = if mem.u32(material::PHYSICS_DEF) == 0 {
+        let (wetness, soil_depth) = if crate::exe_view::physics_def(mem) == 0 {
             (0.0, 0.0)
         } else {
             let manager = material::manager(self);
@@ -1076,8 +1042,8 @@ impl<'a> CollisionView<'a> {
             (blended(material::WATER_FACTOR_AT), blended(material::SOIL_AT))
         };
         Some(rerbr_car_contract::GroundHit {
-            point,
-            normal,
+            point: [point.x, point.y, point.z],
+            normal: [normal.x, normal.y, normal.z],
             surface_tags: tags,
             surface_blend: weight,
             wetness,
@@ -1086,19 +1052,15 @@ impl<'a> CollisionView<'a> {
     }
 
     /// The ground mesh's triangles in the box `low..high` (world, m) into `out` (cleared first): the leaves
-    /// `query_box_faces` lists over the probe's collision system (the tree [`CollisionView::ground_hit`] walks), the
+    /// `seg_test` walks over the probe's collision system (the tree [`CollisionView::ground_hit`] walks), the
     /// faces whose own bounds meet the box, as `[v0, v1, v2]` wound so that `(v2 - v0) x (v1 - v0)` is the face's outward
-    /// normal (the side `ray_triangle` hits from). Staged in the same scratch, the probe's path untouched.
+    /// normal (the side `ray_triangle` hits from). Writes nothing; the probe's path untouched.
     pub fn ground_triangles(&mut self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
-        use crate::collision::mesh::query_box_faces;
+        use crate::collision::mesh::seg_test;
         use crate::collision::mesh_hit::face_vertex;
         use crate::stage::layout::CollisionQuery;
 
         out.clear();
-        const LIST: u32 = GROUND_SCRATCH + 0x100;
-        if self.mem.try_read(GROUND_SCRATCH, 4).is_none() {
-            prepare_ground_scratch(self.mem);
-        }
         let centre = crate::math::vec::Vec3 {
             x: (low[0] + high[0]) * 0.5,
             y: (low[1] + high[1]) * 0.5,
@@ -1110,11 +1072,7 @@ impl<'a> CollisionView<'a> {
             z: (high[2] - low[2]).abs() * 0.5,
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
-        if query_box_faces(self, grid, centre, half, LIST) == 0 {
-            return;
-        }
-        for index in 1..=self.list_len(LIST) {
-            let record = self.list_record(LIST, index);
+        for record in seg_test(self, grid, centre, half) {
             let node = self.tree_node(record);
             let base = self.mesh_table(grid, node.table());
             if base == 0 {
@@ -1270,7 +1228,7 @@ impl CollisionStore for CollisionView<'_> {
 
     fn world_flags(&self) -> u32 {
         match self.defs {
-            Some(defs) => defs.word(self.mem.u32(self.mem.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc),
+            Some(defs) => defs.word(crate::exe_view::keeper(self.mem) + 0x160cc),
             None => CollisionStore::world_flags(&*self.mem),
         }
     }

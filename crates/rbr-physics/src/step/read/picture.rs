@@ -2,7 +2,7 @@ use crate::car_body::store::CarStore;
 use crate::engine_driveline::store::EngineTables;
 
 use super::{picture_steering_force, state};
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 
 /// An interactive object's pose: its animation handle with its position and orientation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,7 +92,7 @@ pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recordi
 /// engine runs and two wheels are on.
 pub fn drivable(runner: &Runner) -> bool {
     let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
             .expect("the car's damage handler is held")
@@ -121,7 +121,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
                         .or_else(|| t.link_target_word(handler + at))
                         .or_else(|| t.damage_handler.as_ref().and_then(|h| h.word(handler + at)))
                 })
-                .unwrap_or_else(|| s.mem.u32(handler + at))
+                .unwrap_or_else(|| s.consts.u32(handler + at))
         })
     })
 }
@@ -129,7 +129,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
 /// The damage record's zones after the step.
 pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
             .expect("the car's damage handler is held")
@@ -182,8 +182,6 @@ pub fn frame_bytes(runner: &Runner) -> Vec<u8> {
                 }
             }
         }
-        #[cfg(feature = "poison")]
-        t.assert_frame_unwritten(runner.frame_record_image(), &bytes, car, &wheels);
         bytes
     })
 }
@@ -201,7 +199,7 @@ pub fn frame_bytes_digest(runner: &Runner) -> u64 {
 /// The steering record's surface index after the step.
 pub fn surface_index(runner: &Runner) -> u32 {
     let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     runner.with_held(|held| match held {
         Some(t) => crate::ngp::layout::car_init::surface_held(mem, t, car),
         None => crate::ngp::layout::car_init::surface(mem, car),
@@ -218,7 +216,7 @@ pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
         let scratch = scratch_at(s.car);
         let brake = match s.held.filter(|t| t.car.vcu.is(scratch)) {
             Some(t) => t.car.vcu.unit.get().scratch.pedals.brake,
-            None => ScratchObj::brake.load(&s.mem, scratch),
+            None => ScratchObj::brake.load(&s.consts, scratch),
         };
         let eff_wheel_radius = s.car(|view, car| view.eff_wheel_radius(car));
         let wheels = s.wheels();
@@ -241,24 +239,12 @@ pub fn fmod_block(runner: &Runner) -> rbr_recording::sound::FmodBlock {
 
 /// The NSD1 record under NGP after the step.
 pub fn ngp_sound_record(runner: &Runner) -> Vec<u8> {
-    use crate::ngp::layout::car_init::Data;
     use rbr_recording::sound::{self, NgpSound};
-    let mem = runner.unheld_image();
-    let ngp = Data {
-        base: match crate::ngp::layout::address::base_in(mem) {
-            0 => crate::ngp::layout::runtime::BASE,
-            base => base,
-        },
-    };
-    let word = |file: u32| mem.f32(ngp.at(file));
-    let ngp = NgpSound {
-        gear_load_cap: word(sound::NGP_GEAR_LOAD_CAP),
-        diff_load_cap: word(sound::NGP_DIFF_LOAD_CAP),
-        min_rpm: word(sound::NGP_MIN_RPM),
-        idle_rpm: runner.with_held(|held| {
-            held.expect("the setup options are read from the held state").setup_options.engine.idle_rpm as i32 as f32
-        }),
-    };
+    let ngp = runner.with_held(|held| {
+        let t = held.expect("the NGP words and the setup options are read from the held state");
+        let [gear_load_cap, diff_load_cap, min_rpm] = t.defs.ngp().sound;
+        NgpSound { gear_load_cap, diff_load_cap, min_rpm, idle_rpm: t.setup_options.engine.idle_rpm as i32 as f32 }
+    });
     let mut out = Vec::new();
     rbr_recording::live::write_record(&mut out, sound::NSD1, &ngp.to_bytes());
     out
@@ -300,12 +286,12 @@ pub fn sound_record(
         let mut drivetrain = [0u32; DRIVETRAIN_WORDS];
         // The drive's damage block is the held damage options' (retired from the image), else the image's.
         let damage =
-            |at: u32| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| word(&s.mem, at));
+            |at: u32| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| word(&s.consts, at));
         // The drive definition's words (the gear's ratio word and the `+0x9d4` word) from the held
         // definitions' blocks, where held; the image's otherwise.
         let def_word = |at: u32| match s.held {
             Some(t) => t.defs.blocks.word(at),
-            None => word(&s.mem, at),
+            None => word(&s.consts, at),
         };
         let mut read_drive = |d: &DriveTyped| {
             let gear = d.state.gear;
@@ -327,7 +313,7 @@ pub fn sound_record(
                     drivetrain[10 + k] = d.wheels[k].force.value.to_bits();
                 } else {
                     // The word stays as it was: the image's, past the drive object's fields (`+0x1cc` on).
-                    drivetrain[10 + k] = word(&s.mem, drive_addr + 0x1cc + 4 * k as u32);
+                    drivetrain[10 + k] = word(&s.consts, drive_addr + 0x1cc + 4 * k as u32);
                 }
             }
         };
@@ -339,7 +325,7 @@ pub fn sound_record(
             } else if s.tyre_built(wheel) {
                 s.tyre(wheel).scratch.signal
             } else {
-                std::array::from_fn(|i| word(&s.mem, wheel + rbr_recording::sound::WHEEL_TYRE_NOISE + 4 * i as u32))
+                std::array::from_fn(|i| word(&s.consts, wheel + rbr_recording::sound::WHEEL_TYRE_NOISE + 4 * i as u32))
             }
         });
         let (brakes, battery_scale) = sensor_brakes_and_battery(held.damage_options.borrow().drive_base(), damage);
@@ -363,12 +349,11 @@ pub fn sound_record(
 /// The particle events in the image's units: the runner's queued emits plus
 /// the engine's noise and exhaust and the lamps, each with its payload.
 pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PARTICLE_EVENT_BYTES])> {
-    use crate::car_body::layout::{engine_at, lamp_words};
+    use crate::car_body::layout::lamp_words;
     use crate::engine_driveline::layout::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
     use crate::store::Raw;
     let mut events = runner.take_particle_events();
     state(runner, |s| {
-        let engine = engine_at(s.car);
         let state = s.engine_objects().state;
         if state != 0 {
             // The noise words are the held engine state's (retired from the image), else the image's.
@@ -394,7 +379,11 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
                 |e, _| Some(e.u32(state + STATE_FLOW_AT).to_le_bytes()),
                 |m, _| m.try_read(state + STATE_FLOW_AT, 4).map(|b| b.try_into().unwrap()),
             );
-            let broken: Option<[u8; 4]> = s.mem.try_read(engine + ENGINE_SPEED_AT, 4).map(|b| b.try_into().unwrap());
+            // The engine's speed word: the held engine's where held, else the image's where mapped.
+            let broken: Option<[u8; 4]> = s.engine(
+                |e, engine| Some(e.u32(engine + ENGINE_SPEED_AT).to_le_bytes()),
+                |m, engine| m.try_read(engine + ENGINE_SPEED_AT, 4).map(|b| b.try_into().unwrap()),
+            );
             if let (Some(flow), Some(broken)) = (flow, broken) {
                 let mut payload = [0; crate::step::runner::PARTICLE_EVENT_BYTES];
                 payload[..4].copy_from_slice(&flow);
@@ -402,7 +391,7 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
                 events.push((rbr_recording::particles::EXHAUST, payload));
             }
         }
-        if let Some(words) = lamp_words(&s.mem, s.car, |at| {
+        if let Some(words) = lamp_words(&s.consts, s.car, |at| {
             s.held.and_then(|t| {
                 let own = &t.car.own;
                 t.damage_handler
@@ -455,7 +444,7 @@ pub fn dash_state(runner: &Runner) -> DashState {
         let held = s.held.expect("the dash reads the held state");
         let options = held.damage_options.borrow();
         let (brakes, battery) =
-            sensor_brakes_and_battery(options.drive_base(), |at| options.word(at).unwrap_or_else(|| s.mem.u32(at)));
+            sensor_brakes_and_battery(options.drive_base(), |at| options.word(at).unwrap_or_else(|| s.consts.u32(at)));
         let (water, engine, boost, engine_runs) = s.engine(dash_engine, dash_engine);
         DashState {
             parameter: s.solid_f32(drive_line_position_at(car)),

@@ -3,9 +3,9 @@
 #
 # Whether this checkout's rbr-standalone behaves as BASE_REV's (default main) for a change that must not change
 # behaviour: what presentation reads on two full recorded drives: each live picture's fields ($RBR_PICTURE_HASH,
-# live/picture_hash.rs), the telemetry packets, the steer breakdown and the event records. The image is not compared:
-# retired words keep their boot values by design (notes/status.md, 2026-12-09); scripts/same-image.py still compares
-# it on demand. The tyre-particle payloads (PTC1) are compared with their residue lanes masked: the gaps between
+# live/picture_hash.rs), the telemetry packets, the steer breakdown and the event records. The image is not compared
+# (after the boot's handover it is the constant blocks alone); scripts/same-image.py compares the typed state on
+# demand. The tyre-particle payloads (PTC1) are compared with their residue lanes masked: the gaps between
 # the fields and the normal's and motion's w, which the original fills with stack leftovers no reader reads and the
 # value-built payload leaves 0 (crates/rbr-physics/src/step/wheel/step.rs, emit_tyre_particles); the picture's
 # `tyres` field, the same payloads unmasked, is left out of its compare. Every line must end SAME;

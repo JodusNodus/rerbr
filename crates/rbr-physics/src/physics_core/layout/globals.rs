@@ -1,7 +1,6 @@
 //! The subsystem globals `E46_AppInit` reads and publishes, the registrars, the wall relays, the physics object and
 //! its state's entity lists, the cell grid and the CDef flags.
 
-use super::physics_ctor::PHYSICS_GLOBAL_AT;
 use crate::mem::Mem;
 use crate::store::defs::DefBlocks;
 
@@ -60,14 +59,14 @@ pub fn release_target(mem: &mut Mem, target: u32) {
 
 /// The state of a `CPhysics` (+0x20).
 pub fn state_of(mem: &Mem, physics: u32) -> u32 {
-    mem.u32(physics + 0x20)
+    crate::exe_view::physics_word(mem, physics, crate::exe_view::PHYSICS_STATE_AT)
 }
 
 /// The physics object (`g_1659b70`).
 pub const PHYSICS_GLOBAL: u32 = 0x0165_9b70;
 
-pub fn physics(mem: &Mem) -> u32 {
-    mem.u32(PHYSICS_GLOBAL)
+pub fn physics<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    crate::exe_view::physics(mem)
 }
 
 /// The entity lists of a `CPhysics::CState` (head, tail, count), as `CState::RegWall` (0x5263d0) picks them from the
@@ -97,22 +96,22 @@ pub fn set_cell_grid(mem: &mut Mem, grid: u32) {
 
 /// The CDef's flags word (`+0x160cc` of the CDef the physics global points to, at its `+0x24`).
 pub fn def_flags(mem: &Mem) -> u32 {
-    let def = mem.u32(mem.u32(PHYSICS_GLOBAL_AT) + 0x24);
+    let def = crate::exe_view::keeper(mem);
     mem.u32(def + 0x160cc)
 }
 
 /// [`def_flags`] as a step reads it: the held definition's.
 pub fn held_def_flags(mem: &Mem, defs: &DefBlocks) -> u32 {
-    defs.word(mem.u32(mem.u32(PHYSICS_GLOBAL_AT) + 0x24) + 0x160cc)
+    defs.word(crate::exe_view::keeper(mem) + 0x160cc)
 }
 
 /// The CDef's debug flags word (`+0x160e0`, `DbgFlags`'s value, of the CDef the physics global points to).
 pub fn def_debug_flags(mem: &Mem) -> u32 {
-    let def = mem.u32(mem.u32(PHYSICS_GLOBAL_AT) + 0x24);
+    let def = crate::exe_view::keeper(mem);
     mem.u32(def + 0x160e0)
 }
 
 /// The physics object global (`g_1659b70`).
-pub fn physics_global(mem: &Mem) -> u32 {
-    mem.u32(PHYSICS_GLOBAL_AT)
+pub fn physics_global<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    crate::exe_view::physics(mem)
 }

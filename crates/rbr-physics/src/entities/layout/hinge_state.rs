@@ -10,7 +10,7 @@ use crate::entities::hinge_pivot::{Pivot, PivotHandles, PivotInput};
 use crate::entities::hinge_pose::{PoseBody, PoseDefinition, PoseHandles, PoseState};
 use crate::entities::hinge_refresh::{RefreshHandles, RefreshState};
 use crate::entities::hinge_slip::{SlipHandles, SlipInput};
-use crate::entities::hinge_solve::{ContactHandles, EntryTerms, SolveTerms};
+use crate::entities::hinge_solve::{EntryTerms, SolveTerms};
 use crate::entities::hinge_stops::Limits;
 use crate::entities::store::{AdvanceInput, HingeStore, StatePayload};
 use crate::math::Mat3;
@@ -234,11 +234,6 @@ pub fn pivot_frame(base: u32, this: u32) -> PivotHandles {
         angular_velocity: base - 0x30,
         lever: base - 0x20,
     }
-}
-
-/// `SimEAD0`'s vote vectors in its frame (the two words the vote writes, 16 bytes each).
-pub fn solve_frame(base: u32) -> ContactHandles {
-    ContactHandles { force: base - 0x20, torque: base - 0x80 }
 }
 
 /// The tweak objects of the hinge rate and the angle (`NTweak::CBase`), which `SimF950` marks dirty.

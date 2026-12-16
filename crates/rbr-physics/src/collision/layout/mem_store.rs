@@ -1,6 +1,6 @@
 //! The Mem store of the collision subsystem: the layout's reads and writes behind `CollisionStore`.
 
-use super::col_grids::{ColGrid, PHYSICS_GLOBAL};
+use super::col_grids::ColGrid;
 use super::entry_box::{EntryBox, EntrySlot};
 use super::solver::{
     BODY_CONTACT_ROW, BODY_CONTACT_ROW_SIZE, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_COUNT,
@@ -8,7 +8,6 @@ use super::solver::{
 };
 use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WALL_MESH};
 use super::{take_grid_flags, Body};
-use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::{CollisionStore, EntryFrame, SurfaceRecord};
 use crate::math::vec::Vec4;
@@ -189,7 +188,7 @@ impl CollisionStore for Mem {
     }
 
     fn world_flags(&self) -> u32 {
-        self.u32(self.u32(self.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc)
+        self.u32(crate::exe_view::keeper(self) + 0x160cc)
     }
 
     fn body_grid(&self, body: u32) -> u32 {
@@ -202,10 +201,6 @@ impl CollisionStore for Mem {
 
     fn take_body_grid_flags(&mut self, body: u32) -> (u32, u32) {
         take_grid_flags(self, body)
-    }
-
-    fn own_list(&self, owner: u32) -> u32 {
-        owner + 0x1014
     }
 
     fn query_box_half(&self, query: u32) -> u32 {
@@ -300,18 +295,6 @@ impl CollisionStore for Mem {
 
     fn penetration_emitter(&self) -> u32 {
         crate::exe_view::signal_manager(self) + PENETRATION_EMITTER
-    }
-
-    fn store_wall_crossing(&mut self, out: u32, wall: u32, hit: &EdgeCross) {
-        for (k, v) in hit.point.into_iter().enumerate() {
-            self.set_f32(out + 4 * k as u32, v);
-        }
-        self.set_f32(out + 0x10, hit.normal[0]);
-        self.set_f32(out + 0x14, hit.normal[1]);
-        self.set_f32(out + 0x18, 0.0);
-        self.set_f32(out + 0x1c, hit.offset);
-        self.set_f32(out + 0x34, hit.t);
-        self.set_u32(out + 0x38, wall);
     }
 
     fn body_bounds(&self, body: u32) -> (Vec4, Vec4) {

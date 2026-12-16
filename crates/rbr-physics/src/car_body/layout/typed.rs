@@ -105,6 +105,9 @@ car_state! {
         roll_bar_1_2 @ 0xa88: f32,
         roll_bar_1_3_dirty @ 0xa94: u32,
         roll_bar_1_3 @ 0xa98: f32,
+        /// The two vectors the respawn zeroes (`CCar::Vf180`); nothing the port runs reads them.
+        respawn_cleared_0 @ 0xaa0: Vec4,
+        respawn_cleared_1 @ 0xac0: Vec4,
         /// The steered wheels' torque sum, the filtered steering torque, the steering slew, target and target rate
         /// cells (dirty word then value each).
         steer_torque_sum_dirty @ 0xad8: u32,
@@ -233,15 +236,14 @@ pub trait CarFields: CoreFields {
     /// The physics object's address (the world), where a store lifted it; 0 reads it on the image.
     /// The default chases the physics global.
     fn world_addr(&self) -> u32 {
-        self.u32(crate::physics_core::layout::PHYSICS_GLOBAL)
+        crate::exe_view::physics(self)
     }
 
     /// The physics definition keeper's address (the world's +0x24 word): the lifted one where a
     /// store has it, else the chase. (Not the time keeper's, at +0x40: a different object.)
     fn physics_keeper(&self) -> u32 {
-        let world = self.world_addr();
-        if world != 0 {
-            self.u32(world + 0x24)
+        if self.world_addr() != 0 {
+            crate::exe_view::keeper(self)
         } else {
             0
         }
@@ -250,9 +252,8 @@ pub trait CarFields: CoreFields {
     /// The physics state's address (the timer card): the held core's where a store holds it, else
     /// the world's +0x20 word.
     fn timer_state(&self) -> u32 {
-        let world = self.world_addr();
-        if world != 0 {
-            self.u32(world + 0x20)
+        if self.world_addr() != 0 {
+            crate::exe_view::physics_state(self)
         } else {
             0
         }
@@ -798,13 +799,6 @@ impl SolidWords for CarView<'_> {
 }
 
 impl CoreFields for CarView<'_> {
-    fn physics_keeper(&self) -> u32 {
-        match self.defs.filter(|d| d.keeper != 0) {
-            Some(d) => d.keeper,
-            None => self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + 0x24),
-        }
-    }
-
     #[inline]
     fn core_field<T: Value>(&self, base: u32, slot: CoreSlot<T>) -> T {
         self.core.and_then(|c| c.read(base, slot)).unwrap_or_else(|| T::load(self.mem, base + slot.at))
@@ -821,7 +815,8 @@ impl CoreFields for CarView<'_> {
 impl CarFields for CarView<'_> {
     #[inline]
     fn keeper_word(&self, off: u32) -> Option<u32> {
-        self.defs.filter(|d| d.keeper != 0).and_then(|d| d.blocks.get(d.keeper + off))
+        let keeper = crate::exe_view::keeper(self);
+        self.defs.filter(|_| keeper != 0).and_then(|d| d.blocks.get(keeper + off))
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
@@ -832,20 +827,6 @@ impl CarFields for CarView<'_> {
         match self.time_keeper.filter(|o| o.keeper_at == keeper) {
             Some(o) => o.card_words(),
             None => CarFields::time_card_words(self, keeper),
-        }
-    }
-
-    fn world_addr(&self) -> u32 {
-        match self.defs.filter(|d| d.world != 0) {
-            Some(d) => d.world,
-            None => self.u32(crate::physics_core::layout::PHYSICS_GLOBAL),
-        }
-    }
-
-    fn physics_keeper(&self) -> u32 {
-        match self.defs.filter(|d| d.keeper != 0) {
-            Some(d) => d.keeper,
-            None => CarFields::physics_keeper(self),
         }
     }
 

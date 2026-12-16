@@ -5,6 +5,7 @@
 
 mod classes;
 mod collide_init;
+mod const_words;
 mod construct;
 mod detach;
 mod entity_slots;
@@ -32,6 +33,7 @@ pub use classes::{
     GROUND_TWEAK_MEMBERS, GROUND_VTABLE,
 };
 pub use collide_init::{collide_init, CollideHost};
+pub use const_words::const_ranges;
 pub use construct::{
     append_child, construct_base, construct_entity, construct_entity_def, construct_ground_def, construct_hinged,
     construct_hinged_def, ground_make, hinged_def_new, new_hinged, sibling, EntityArgs, HINGED_DEF_SIZE, HINGED_SIZE,
@@ -41,12 +43,12 @@ pub use detach::{
     MountedDetachCalls, PoseToWorldCalls,
 };
 pub use entity_slots::{overlaps_box, parent_address, penetration_response, zero_hook};
-pub use fence::{build_fence_group, FenceGroupCalls, Fences};
+pub use fence::{build_fence_group, FenceGroupCalls, Fences, GroupHeader};
 pub use frames::{construct_entity_frame, identity_root, ROOT_IDENTITY};
 pub use functor::{call_stored, Calls as FunctorCalls, SLOT16_FORWARD};
 pub use hinge_state::{
     angle_tweak, build_hinge_axes, capture_defs, car_speed, limit_object, pivot_frame, position_at, rate_tweak,
-    scaled_vector, set_hinge_link, slip_frame, solve_frame, vec3, HingeDef, Hinged,
+    scaled_vector, set_hinge_link, slip_frame, vec3, HingeDef, Hinged,
 };
 pub use materials::{build_material_table, fill_ones, sample_indexed, store_material_table};
 pub(crate) use materials::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};

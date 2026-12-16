@@ -20,8 +20,6 @@ use crate::rigid_body::store::{HookPair, Motion, RigidStore, RingHeader, StateRo
 use crate::store::defs::DefBlocks;
 use crate::store::Raw;
 
-/// The physics global (`g_1659b70`), whose `+0x24` is the settings object.
-const PHYSICS_GLOBAL: u32 = 0x1659b70;
 /// The settings' `MaxTimeStep`, and the two limits the velocity clamp reads.
 const MAX_TIME_STEP: u32 = 0x1608C;
 const CLAMP_LIMIT: u32 = 0x1610c;
@@ -98,7 +96,7 @@ pub trait SolidWords: Raw {
     #[inline]
     fn drag_flags(&self) -> u32 {
         let mem = self.mem();
-        mem.u32(mem.u32(crate::car_body::layout::WORLD) + 0x38)
+        mem.u32(crate::exe_view::physics(mem) + 0x38)
     }
     /// The car's sort key at `this` where the store holds the car (the +0x30 word's one home);
     /// `None` elsewhere (the image's word stands).
@@ -168,7 +166,7 @@ pub(super) fn quat<W: SolidWords + ?Sized>(w: &W, at: u32) -> Quat {
 }
 
 fn settings(mem: &Mem) -> u32 {
-    mem.u32(mem.u32(PHYSICS_GLOBAL) + 0x24)
+    crate::exe_view::keeper(mem)
 }
 
 impl<W: SolidWords> RigidStore for W {

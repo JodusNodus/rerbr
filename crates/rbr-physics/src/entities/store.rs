@@ -1,7 +1,6 @@
 //! The entities' store (`crate::store`): the layout's load and store groups. `Mem` implements it in `layout/`.
 
 use super::frame::EntityFrame;
-use super::ground::Contact;
 use super::hinge_limits::{HingeState, LimitSpring, RotationBlock};
 use super::hinge_offset::OffsetInput;
 use super::hinge_pivot::{Pivot, PivotInput};
@@ -109,9 +108,6 @@ pub trait EntityStore: Raw {
 
     /// The collision systems of the ground probe and of the entity collisions.
     fn probe_host(&self) -> u32;
-    /// The record the ground probe fills on a hit, after the vector copy: the second vector, the point, two cleared words,
-    /// the depth and the owner.
-    fn store_probe_contact(&mut self, record: u32, contact: &Contact);
     /// The first pass's edge count of the contact grid.
     fn grid_count(&self, grid: u32) -> u32;
 

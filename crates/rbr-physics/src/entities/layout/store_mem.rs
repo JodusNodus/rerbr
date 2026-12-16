@@ -4,7 +4,6 @@
 use super::entity_slots::EXCL_SET;
 use super::frames::identity_root;
 use crate::entities::frame::EntityFrame;
-use crate::entities::ground::Contact;
 use crate::entities::store::EntityStore;
 use crate::entities::transform::Transform;
 use crate::entities::walk::Node;
@@ -42,7 +41,6 @@ const SEGMENT_FLAGS: u32 = 0x5c;
 const SEGMENT_HIT: u32 = 0x8;
 
 /// The flags object (the global's +0x24 word, `g_1659b70`), whose byte at +0x160cc holds the flags `CEntity::E43VfD4` tests.
-const FLAGS_OBJECT: u32 = 0x24;
 const FLAGS_BYTE: u32 = 0x160CC;
 
 /// Clears the solid's force and then its torque accumulator (`CSolid::E43ClearAcc`), held or on the image. Returns the
@@ -65,19 +63,6 @@ impl EntityStore for Mem {
 
     fn probe_host(&self) -> u32 {
         stage::layout::CollisionQuery::GroundProbe.system(self)
-    }
-
-    fn store_probe_contact(&mut self, d: u32, contact: &Contact) {
-        for (i, v) in contact.second.into_iter().enumerate() {
-            self.set_f32(d + 0x10 + 4 * i as u32, v);
-        }
-        for (i, v) in contact.point.into_iter().enumerate() {
-            self.set_f32(d + 0x20 + 4 * i as u32, v);
-        }
-        self.set_u32(d + 0x2C, 0);
-        self.set_u32(d + 0x30, 0);
-        self.set_f32(d + 0x34, contact.depth);
-        self.set_u32(d + 0x38, contact.owner);
     }
 
     fn grid_count(&self, grid: u32) -> u32 {
@@ -107,7 +92,7 @@ impl EntityStore for Mem {
     }
 
     fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {
-        let object = self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + FLAGS_OBJECT);
+        let object = crate::exe_view::keeper(self);
         (object, defs.word(object + FLAGS_BYTE) as u8)
     }
 

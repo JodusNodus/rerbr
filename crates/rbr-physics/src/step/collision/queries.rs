@@ -111,19 +111,19 @@ pub(crate) fn body_grid_bounds_at(host: &dyn Host, mem: &mut Mem, body: u32, a: 
     })
 }
 
-/// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples, the hit record
-/// as a value.
+/// `M_D760X` on `mem` without the call (a direct caller): the ray over `leaves` with the stage's material samples,
+/// the hit record as a value.
 pub(crate) fn mesh_ray_hit_in(
     host: &dyn Host,
     mem: &mut Mem,
     grid: u32,
     start: Vec3,
     end: Vec3,
-    list: u32,
+    leaves: &[u32],
 ) -> Option<SurfaceRecord> {
     host.ran_direct();
     let mut samples = Samples { mem: mem.clone(), host };
-    super::on_collision(host, mem, |s| layout::mesh_ray_hit(&mut samples, s, grid, start, end, list))
+    super::on_collision(host, mem, |s| layout::mesh_ray_query(&mut samples, s, grid, start, end, leaves))
 }
 
 /// A material table sample (0x520240) on the held stage's table, counted as a run: texel on hit, else 0.
@@ -150,7 +150,6 @@ impl SampleHost for Samples<'_> {
 
 /// `CCollisionSystem::Vf00` (0x4fe810), the segment query on `system` (`layout::segment_query`); returns 1 on a hit.
 pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin: u32, end: u32, out: u32) -> u32 {
-    layout::expect_collision_system(mem, system);
     host.ran_direct();
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
     super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out))
@@ -164,7 +163,6 @@ pub(crate) fn system_vf00_value(
     origin: Vec3,
     end: Vec3,
 ) -> Option<SurfaceRecord> {
-    layout::expect_collision_system(mem, system);
     host.ran_direct();
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
     super::on_collision(host, mem, |s| layout::segment_hit(&mut calls, s, system, origin, end))
@@ -243,9 +241,9 @@ impl AllocHost for Callees<'_> {
     }
 }
 
-/// `E39_SegTest70` with `(a, b, out)` on the collider, as the binding runs it: the query box as values.
-pub(crate) fn segment_test_at(host: &dyn Host, mem: &mut Mem, this: u32, a: Vec3, b: Vec3, out: u32) -> u32 {
-    super::on_collision(host, mem, |s| layout::segment_test(s, this, a, b, out))
+/// `E39_SegTest70` on the collider with the segment from `a` to `b`: the leaves its tree walk finds.
+pub(crate) fn segment_test_at(host: &dyn Host, mem: &mut Mem, this: u32, a: Vec3, b: Vec3) -> Vec<u32> {
+    super::on_collision(host, mem, |s| layout::segment_test(s, this, a, b))
 }
 
 /// `E38Ops::M_EBC0`'s material table samples (0x520240).
@@ -260,10 +258,16 @@ impl SampleHost for FaceQueryCalls<'_> {
     }
 }
 
-/// [`face_query_at`] with the point as a value and the hit record as one.
-pub(crate) fn face_hit_at(host: &dyn Host, mem: &mut Mem, host_arg: u32, point: Vec3) -> Option<SurfaceRecord> {
+/// `E38Ops::M_EBC0` over `leaves` with the point as a value and the hit record as one.
+pub(crate) fn face_hit_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    host_arg: u32,
+    point: Vec3,
+    leaves: &[u32],
+) -> Option<SurfaceRecord> {
     let mut calls = FaceQueryCalls { host, mem: mem.clone() };
-    super::on_collision(host, mem, |s| layout::face_hit(&mut calls, s, host_arg, point, 0))
+    super::on_collision(host, mem, |s| layout::face_hit(&mut calls, s, host_arg, point, leaves))
 }
 
 /// `E37GridOps::M6610` as a value: the copy of the grid at `src` carried from `a`'s frame to `b`'s. The source's

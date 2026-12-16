@@ -74,6 +74,8 @@ struct Ground<'a> {
     tuning: WheelTuning,
     /// The entities the probe collected and their grids (`E46_Kernel5bd0`'s output), once it has.
     hits: Option<Vec<KernelHit>>,
+    /// The leaves the box query's walk found (the original's collider list), which the mesh rays read.
+    leaves: Vec<u32>,
 }
 
 /// The edge tests of the probe's ray sweep: `E37GridOps::EdgeEdge` on a collected grid (thiscall, six stack
@@ -135,9 +137,9 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn query_box_faces(&mut self, object: u32, centre: Vec3, half: Vec3) {
         self.host.ran_direct();
-        // On the collision store (the stage blocks route the mesh faces), as `query_box_faces`'s other callers run it.
-        crate::step::collision::on_grids(self.host, &mut self.mem, &[object], |s| {
-            crate::collision::mesh::seg_test(s, object, centre, half, 0)
+        // On the collision store (the stage blocks route the mesh faces), as the mesh queries' other callers run it.
+        self.leaves = crate::step::collision::on_grids(self.host, &mut self.mem, &[object], |s| {
+            crate::collision::mesh::seg_test(s, object, centre, half)
         });
     }
 
@@ -165,7 +167,9 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]) {
         // The record's words as the block copy reads them (the word at +0xc is never copied).
-        let Some(r) = crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, object, start, test, 0) else {
+        let Some(r) =
+            crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, object, start, test, &self.leaves)
+        else {
             return (0, [0; 15]);
         };
         let f = f32::to_bits;
@@ -380,8 +384,15 @@ impl layout::StepCalls for Step<'_> {
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(self.host, &self.mem);
-        let mut calls =
-            Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel, hits: None };
+        let mut calls = Ground {
+            mem: self.mem.clone(),
+            host: self.host,
+            frame,
+            wheel: this,
+            tuning: tuning.wheel,
+            hits: None,
+            leaves: Vec::new(),
+        };
         let (mem, host) = (&mut self.mem, self.host);
         let (hit, point, normal) = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, tuning));
         layout::GroundProbeOut { hit, point, normal }

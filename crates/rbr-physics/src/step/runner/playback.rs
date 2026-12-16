@@ -4,7 +4,7 @@ use crate::mem::Mem;
 use rbr_recording::CONTROL_BYTES;
 
 use super::heap::RunGuard;
-use super::image::{app_state, CAR_PTR, LOAD_STATE};
+use super::image::LOAD_STATE;
 use super::{Runner, EMIT, EMIT_OFFSET, STEP_FORWARD};
 use crate::fpu::Precision;
 use crate::step::{Regs, Return};
@@ -20,7 +20,7 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<&[u8; CONTRO
     // The runner steps NGP physics only (production entries need NGP): the load's settle steps
     // run on the game's thread, at D3D's control word `0x7f`; the race's steps run on NGP's thread, at `0x27f`
     // (`notes/ngp.md`, "x87 precision").
-    let pc53 = app_state(&runner.raw) != LOAD_STATE;
+    let pc53 = runner.app_state() != LOAD_STATE;
     crate::fpu::set_precision(if pc53 { Precision::Pc53 } else { Precision::Pc24 });
     if let Some(control) = control {
         emit(runner, regs, slot, control);
@@ -38,7 +38,7 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<&[u8; CONTRO
 pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: &[u8; CONTROL_BYTES]) {
     let at = crate::exe_view::signal_manager(&runner.raw) + EMIT_OFFSET;
     let entry = Regs { ecx: at, esp: slot, ..regs };
-    let car = runner.raw.u32(CAR_PTR);
+    let car = runner.car();
     let mut mem = runner.step_mem();
     let payload: [u32; 8] = std::array::from_fn(|k| u32::from_le_bytes(control[4 * k..4 * k + 4].try_into().unwrap()));
     runner.with_frame(EMIT, &entry, || {
@@ -80,10 +80,6 @@ impl Playback {
     /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` entered from
     /// `slot` with `regs`.
     pub fn from_image(mem: Mem, regs: Regs, slot: u32, keep_going: bool) -> Self {
-        // The summary mode's scratch: the call stack below the entry slot (0x1000 a nesting level,
-        // 1 MiB registered).
-        #[cfg(feature = "image-survey")]
-        mem.survey_scratch(&[slot.wrapping_sub(0x10_0000)..slot.wrapping_add(0x1000)]);
         let ngp_base = crate::ngp::layout::address::base_in(&mem);
         Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot }
     }
@@ -102,10 +98,11 @@ impl Playback {
     /// typed state when it is held across steps.
     pub fn notify_a_vector(&self) -> [f32; 4] {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let mem = self.runner.step_mem();
+        let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
+        let _globals = crate::exe_view::Scope::new(self.runner.singletons.get());
         let entry = Regs { esp: self.slot, ..self.regs };
         let scratch = (self.slot - 0x100) & !0xf;
-        let (car, frame) = (mem.u32(CAR_PTR), crate::entities::layout::identity_root());
+        let (car, frame) = (self.runner.car(), crate::entities::layout::identity_root());
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
         // The walk's output slot (`scratch`) names it only: the row is a value.
@@ -132,7 +129,7 @@ impl Playback {
         crate::fpu::set_precision(Precision::Pc53);
         let _typed = HeldTyped::hold(&self.runner);
         let mut mem = self.runner.step_mem();
-        let car = mem.u32(CAR_PTR);
+        let car = self.runner.car();
         let entry = Regs { ecx: crate::exe_view::signal_manager(&mem) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
             crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);

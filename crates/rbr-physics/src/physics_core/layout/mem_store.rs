@@ -7,7 +7,6 @@ use super::mounted_body::Mounted;
 use super::prof_calls::{LOG_FLAGS_AT, LOG_HOOK_FLAG};
 use super::typed::{slot, CoreFields};
 use super::PHYSICS_GLOBAL;
-use crate::car_body::layout::CURRENT_CAR;
 use crate::entities::layout::EntityId;
 use crate::physics_core::contact::advanced_by_contact_step;
 use crate::physics_core::math::{BodyMotion, Vec4};
@@ -15,10 +14,6 @@ use crate::physics_core::store::CoreStore;
 use crate::rigid_body::layout::Def;
 use crate::rigid_body::layout::{HeldSolid, Solid};
 
-// The physics object.
-const PHYSICS_DEF_AT: u32 = 0x24;
-const PHYSICS_STATE_AT: u32 = 0x20;
-const PHYSICS_SCRATCH_AT: u32 = 0x28;
 // The definition (`CPhysics::CDef`): the values of `Flags`, `DbgFlags` and `MaxTimeStep`.
 const STEP_FLAGS_AT: u32 = 0x160cc;
 const DEBUG_FLAGS_AT: u32 = 0x160e0;
@@ -66,7 +61,7 @@ const POSE_TARGET_AT: u32 = 0x2a0;
 
 impl<S: CoreFields> CoreStore for S {
     fn step_flags(&self) -> u32 {
-        let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
+        let def = crate::exe_view::keeper(self.mem());
         Def::word(self.defs(), def + STEP_FLAGS_AT)
     }
 
@@ -83,7 +78,10 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn step_interval(&self, this: u32) -> f32 {
-        Def::float(self.defs(), self.u32(this + PHYSICS_DEF_AT) + STEP_INTERVAL_AT)
+        Def::float(
+            self.defs(),
+            crate::exe_view::physics_word(self.mem(), this, crate::exe_view::KEEPER_AT) + STEP_INTERVAL_AT,
+        )
     }
 
     fn single_step_pending(&self, this: u32) -> u32 {
@@ -99,7 +97,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn physics_state(&self, this: u32) -> u32 {
-        self.u32(this + PHYSICS_STATE_AT)
+        crate::exe_view::physics_word(self.mem(), this, crate::exe_view::PHYSICS_STATE_AT)
     }
 
     fn set_contact_hit(&mut self, this: u32, hits: u32) {
@@ -107,11 +105,11 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn solver(&self, this: u32) -> u32 {
-        self.u32(this + PHYSICS_SCRATCH_AT) + 0x10
+        crate::exe_view::physics_word(self.mem(), this, crate::exe_view::STEP_SCRATCH_AT) + 0x10
     }
 
     fn scratch_events(&self, this: u32) -> u32 {
-        self.held_event_word(self.u32(this + PHYSICS_SCRATCH_AT) + 0x14)
+        self.held_event_word(crate::exe_view::physics_word(self.mem(), this, crate::exe_view::STEP_SCRATCH_AT) + 0x14)
     }
 
     fn pass_count(&self, this: u32) -> u32 {
@@ -185,8 +183,8 @@ impl<S: CoreFields> CoreStore for S {
         self.u32(node + NODE_NEXT_AT)
     }
 
-    fn node_slot(&self, node: u32, offset: u32) -> u32 {
-        crate::exe_view::slot(self.u32(node), offset)
+    fn solver_slot(&self, offset: u32) -> u32 {
+        crate::exe_view::slot(crate::collision::layout::SOLVER_VTABLE, offset)
     }
 
     fn elapsed(&self, state: u32) -> f64 {
@@ -231,7 +229,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn player_car(&self) -> u32 {
-        self.u32(CURRENT_CAR)
+        crate::exe_view::car(self.mem())
     }
 
     fn player_drive(&self, car: u32) -> u32 {
@@ -402,7 +400,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn gravity_key(&self) -> u32 {
-        self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT).wrapping_add(GRAVITY_KEY_AT)
+        crate::exe_view::keeper(self.mem()).wrapping_add(GRAVITY_KEY_AT)
     }
 
     /// The body's own word, held with its solid (`HeldSolid::own`).
@@ -425,7 +423,7 @@ impl<S: CoreFields> CoreStore for S {
 
     fn accumulate_hook(&self) -> bool {
         let physics = physics_global(self.mem());
-        let log_flags = Def::word(self.defs(), self.u32(physics + PHYSICS_DEF_AT) + LOG_FLAGS_AT);
+        let log_flags = Def::word(self.defs(), crate::exe_view::keeper(self.mem()) + LOG_FLAGS_AT);
         (log_flags | self.core_field(physics, slot::drag_flags)) & LOG_HOOK_FLAG != 0
     }
 
@@ -438,7 +436,7 @@ impl<S: CoreFields> CoreStore for S {
     }
 
     fn gravity(&self) -> Vec4 {
-        let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
+        let def = crate::exe_view::keeper(self.mem());
         let [x, y, z, w] = [0, 4, 8, 12].map(|k| f32::from_bits(Def::word(self.defs(), def + GRAVITY_AT + k)));
         Vec4 { x, y, z, w }
     }

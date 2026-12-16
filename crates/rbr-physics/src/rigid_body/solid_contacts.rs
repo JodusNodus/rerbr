@@ -1,6 +1,6 @@
 //! The body's contact calls over the store: the contact worker, the vote, the impulse tail and the ring append.
 
-use super::contact::{self, Contact, ContactHost};
+use super::contact::{self, Contact, ContactHost, Impulse};
 use super::host::HostUnavailable;
 use super::impulse::{self, ImpulseArgs};
 use super::layout;
@@ -9,58 +9,27 @@ use super::vote::{self, ContactVoteHost};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
-/// The contact worker's outputs: the impulse pair's addresses (the force vector and the torque), and the force and
-/// depth floats' addresses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ContactOut {
-    pub force_out: u32,
-    pub torque_out: u32,
-    pub force: u32,
-    pub depth: u32,
-}
-
 /// The contact `contact` (its record's words) with the range `range`. The body's inverse mass, the world's maximum
-/// time step and the sample test (the hook and the contact-list flag) are read first; the writes are the depth, the force when it is
-/// computed, and the pair on a hit. Returns 1 on a hit.
+/// time step and the sample test (the hook and the contact-list flag) are read first. The pair on a hit (the
+/// original's depth and force outputs, and the torque's fourth lane, are read by no caller).
 pub fn contact_worker<S: RigidStore>(
-    store: &mut S,
+    store: &S,
     this: u32,
-    out: ContactOut,
     contact: Contact,
     range: f32,
     host: &mut impl ContactHost,
-) -> Result<u32, HostUnavailable> {
+) -> Result<Option<Impulse>, HostUnavailable> {
     let input = store.contact_input(this, contact, range);
-    let r = contact::contact_step(&input, host)?;
-    store.set_f32(out.depth, r.depth);
-    if let Some(force) = r.force {
-        store.set_f32(out.force, force);
-    }
-    let Some(i) = r.impulse else {
-        return Ok(0);
-    };
-    store.store_row(out.force_out, i.force);
-    for (k, v) in [i.torque.x, i.torque.y, i.torque.z].into_iter().enumerate() {
-        store.set_f32(out.torque_out + 4 * k as u32, v);
-    }
-    Ok(1)
+    Ok(contact::contact_step(&input, host)?.impulse)
 }
 
-/// The vote over the body's `count` contacts into the force and torque outputs (written only when the body has a
-/// list, `count` not `None`). Returns whether it hit.
-pub fn contact_vote<S: RigidStore>(
-    store: &mut S,
+/// The vote over the body's `count` contacts (`None`: the body has no list): the summed force and torque when a
+/// record hit (the original writes its outputs whenever there is a list; its callers read them only on a hit).
+pub fn contact_vote(
     count: Option<u32>,
-    a: u32,
-    b: u32,
     host: &mut impl ContactVoteHost,
-) -> Result<u32, HostUnavailable> {
-    let Some(v) = vote::vote(count, host)? else {
-        return Ok(0);
-    };
-    store.store_row(a, v.force);
-    store.store_row(b, v.torque);
-    Ok(u32::from(v.hit))
+) -> Result<Option<(Vec4, Vec4)>, HostUnavailable> {
+    Ok(vote::vote(count, host)?.filter(|v| v.hit).map(|v| (v.force, v.torque)))
 }
 
 /// The bit of the physics definition's debug word that lets the impulse tail append to a ring tail.

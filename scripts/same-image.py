@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""same-image.py BASE_BIN NEW_BIN [--session NAME] [--attempt N] [--steps N] [--physics NAME] [--typed] [rsf_compare options]:
-whether two builds of rbr-standalone leave the same image (or with --typed, the same held typed state) after every
-step of a recorded drive.
+"""same-image.py BASE_BIN NEW_BIN [--session NAME] [--attempt N] [--steps N] [--physics NAME] [rsf_compare options]:
+whether two builds of rbr-standalone leave the same held typed state and constant blocks after every step of a
+recorded drive.
 
 For a change that must not change behaviour: BASE_BIN is the build before it. Each build runs the drive through
-harness/rsf_compare.py --fast with RBR_IMAGE_HASH set (rbr-standalone's headless/image_hash.rs: a hash a step of every
-word outside the stack, the held typed state lowered), or with --typed using RBR_TYPED_HASH (each step's held typed
-state hash, independent of image-memory layout). BASE_BIN and NEW_BIN run in parallel; with --base-hash FILE the
-base's hashes are read from FILE when present (or written there once and reused across runs of the same base commit).
-On the first step that differs both run again to that step with RBR_IMAGE_HASH_AT / RBR_TYPED_HASH_AT, and the words
-or subsystems that differ are listed. --physics runs both with that physics profile; the rest goes to rsf_compare
+harness/rsf_compare.py --fast with RBR_TYPED_HASH set (rbr-standalone's headless/typed_hash.rs: each step's hash of the
+held typed state and the constant blocks, the only image words after the boot's handover). BASE_BIN and NEW_BIN run
+in parallel; with --base-hash FILE the base's hashes are read from FILE when present (or written there once and reused
+across runs of the same base commit). On the first step that differs both run again to that step with
+RBR_TYPED_HASH_AT, and the subsystems that differ are listed. --physics runs both with that physics profile; the rest goes to rsf_compare
 (--damage, --setup, ...). Needs the dev.env folders (scripts/dev-env.sh). Exit 0 when the same.
 """
 import argparse, concurrent.futures, os, pathlib, shutil, struct, subprocess, sys, tempfile
@@ -25,13 +24,10 @@ def main():
     ap.add_argument("--attempt", default="5")
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--physics")
-    ap.add_argument("--typed", action="store_true", help="compare RBR_TYPED_HASH instead of RBR_IMAGE_HASH")
     ap.add_argument("--base-hash", help="cache file for base hashes (reused if non-empty, else written)")
     ap.add_argument("--settings", help="the rsf-settings binary (default: this checkout's, else the main checkout's)")
     args, rest = ap.parse_known_args()
-    env_key = "RBR_TYPED_HASH" if args.typed else "RBR_IMAGE_HASH"
-    env_at = "RBR_TYPED_HASH_AT" if args.typed else "RBR_IMAGE_HASH_AT"
-    kind = "typed" if args.typed else "image"
+    env_key, env_at = "RBR_TYPED_HASH", "RBR_TYPED_HASH_AT"
     if not args.settings:
         common = subprocess.run(
             ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True
@@ -89,60 +85,30 @@ def main():
     first = next((k for k, (a, b) in enumerate(zip(base, new)) if a != b), None)
     if first is None and len(base) == len(new):
         shutil.rmtree(work, ignore_errors=True)
-        print(f"same {kind}: {len(base)} steps of {args.session}/{args.attempt}" + (f", {args.physics}" if args.physics else ""))
+        print(f"same typed state: {len(base)} steps of {args.session}/{args.attempt}" + (f", {args.physics}" if args.physics else ""))
         return 0
     if first is None:
         shutil.rmtree(work, ignore_errors=True)
         print(f"the runs differ in length: {len(base)} and {len(new)} steps, the same up to the shorter")
         return 1
 
-    if args.typed:
-        def sections(tag, binary):
-            _, hashes = run(tag, binary, first + 1, dump_at=first)
-            out = {}
-            for line in pathlib.Path(str(hashes) + ".sections").read_text().splitlines():
-                name, val = line.split()
-                out[name] = val
-            return out
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            fa = pool.submit(sections, "base-at", args.base)
-            fb = pool.submit(sections, "new-at", args.new)
-            a, b = fa.result(), fb.result()
-        shutil.rmtree(work, ignore_errors=True)
-        diff = [k for k in a if a.get(k) != b.get(k)]
-        print(f"first differing step: {first} of {args.session}/{args.attempt}, subsystems: {', '.join(diff) or 'none'}")
-        for k in diff:
-            print(f"  {k}: base {a.get(k)} new {b.get(k)}")
-        return 1
-
-    def image(tag, binary):
+    def sections(tag, binary):
         _, hashes = run(tag, binary, first + 1, dump_at=first)
-        data = pathlib.Path(str(hashes) + ".image").read_bytes()
-        pages = {}
-        for at in range(0, len(data), 4 + 4096):
-            pages[struct.unpack_from("<I", data, at)[0]] = data[at + 4 : at + 4 + 4096]
-        return pages
+        out = {}
+        for line in pathlib.Path(str(hashes) + ".sections").read_text().splitlines():
+            name, val = line.split()
+            out[name] = val
+        return out
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        fa = pool.submit(image, "base-at", args.base)
-        fb = pool.submit(image, "new-at", args.new)
+        fa = pool.submit(sections, "base-at", args.base)
+        fb = pool.submit(sections, "new-at", args.new)
         a, b = fa.result(), fb.result()
     shutil.rmtree(work, ignore_errors=True)
-    words = []
-    for page in sorted(a.keys() | b.keys()):
-        pa, pb = a.get(page), b.get(page)
-        if pa is None or pb is None:
-            words.append((page, None, None))
-            continue
-        for k in range(0, 4096, 4):
-            if pa[k : k + 4] != pb[k : k + 4]:
-                words.append((page + k, struct.unpack_from("<I", pa, k)[0], struct.unpack_from("<I", pb, k)[0]))
-    print(f"first differing step: {first} of {args.session}/{args.attempt}, {len(words)} words")
-    for at, x, y in words[:40]:
-        print(f"  {at:08x}: page in one image only" if x is None else f"  {at:08x}: base {x:08x} new {y:08x}")
-    if len(words) > 40:
-        print(f"  ... {len(words) - 40} more")
+    diff = [k for k in a if a.get(k) != b.get(k)]
+    print(f"first differing step: {first} of {args.session}/{args.attempt}, subsystems: {', '.join(diff) or 'none'}")
+    for k in diff:
+        print(f"  {k}: base {a.get(k)} new {b.get(k)}")
     return 1
 
 

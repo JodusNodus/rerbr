@@ -61,10 +61,36 @@ pub fn data(at: u32) -> u32 {
     rbr_formats::exe_data::u32(at).expect("a static word is in the exe's data")
 }
 
+/// The `.data` ranges a step reads as constants, each as the exe's file holds it (the boot never writes them;
+/// [`check_static_data`] asserts it at the handover): the collect object's entry frame (its centre `+0x10` and axes
+/// `+0x70`; its extents `+0x30` are the boot's) and the fence types (`g_fenceTypes`, 15 rows of 0x2c bytes).
+const STATIC_DATA: [(Range<u32>, &str); 3] = [
+    (COLLECT_OBJECT + 0x10..COLLECT_OBJECT + 0x20, "exe static: collect object entry centre"),
+    (COLLECT_OBJECT + 0x70..COLLECT_OBJECT + 0xa0, "exe static: collect object entry axes"),
+    (0x007d_81a0..0x007d_81a0 + 15 * 0x2c, "exe static: fence types"),
+];
+
+/// The word at `at` of a [`STATIC_DATA`] range as the exe's file holds it (a word the file leaves out is zero, as
+/// the loader maps it); None outside them.
+pub fn static_word(at: u32) -> Option<u32> {
+    STATIC_DATA.iter().any(|(range, _)| range.contains(&at)).then(|| rbr_formats::exe_data::u32(at).unwrap_or(0))
+}
+
+/// Panics unless `mem` holds the exe's file data in every [`STATIC_DATA`] word, as the boot leaves them.
+pub fn check_static_data(mem: &crate::mem::Mem) {
+    for (range, name) in &STATIC_DATA {
+        for at in range.clone().step_by(4) {
+            let file = rbr_formats::exe_data::u32(at).unwrap_or(0);
+            assert_eq!(mem.u32(at), file, "exe view: the boot wrote {name} at {at:#x}");
+        }
+    }
+}
+
 /// The image's copies of the view's words, named: retired from the image, so no step read reaches them.
 pub fn retired() -> Vec<(Range<u32>, String)> {
     let statics = STATICS.iter().map(|&(at, name)| (at..at + 4, name.to_string()));
-    std::iter::once((RDATA, "exe .rdata (the exe view)".to_string())).chain(statics).collect()
+    let data = STATIC_DATA.iter().map(|(range, name)| (range.clone(), name.to_string()));
+    std::iter::once((RDATA, "exe .rdata (the exe view)".to_string())).chain(statics).chain(data).collect()
 }
 
 fn words() -> &'static [u32] {
@@ -81,35 +107,124 @@ fn words() -> &'static [u32] {
     })
 }
 
-/// The singleton pointers the boot builds and no step writes (the signal manager, the telemetry receiver and the
-/// cell grid), as the boot leaves them. [`Singletons::capture`] takes them at the end of boot, and their image words
-/// are retired with it ([`Singletons::retired`]); a run reads them through [`Scope`] ([`signal_manager`],
-/// [`telemetry`], [`cell_grid`]), the boot's construction, which has no scope yet, through the image.
+/// The pointer globals the boot sets and no step writes, as the boot leaves them: the signal manager, the telemetry
+/// receiver, the cell grid, the physics object (`g_1659b70`) and the words of it a step follows (its state `+0x20`,
+/// its definition, the keeper, `+0x24`, and its step scratch `+0x28`), the physics definition (`g_1659b6c`), the
+/// player's car (`g_8ef660`), the flow object (`g_165fa90`) and the damage selection (`g_166084c`).
+/// [`Singletons::capture`] takes them at the end of boot, and their image words are retired with it
+/// ([`Singletons::retired`]); a run reads them through [`Scope`], the boot's construction, which has no scope yet,
+/// through the image.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Singletons {
     signal_manager: u32,
     telemetry: u32,
     cell_grid: u32,
+    physics: u32,
+    physics_state: u32,
+    keeper: u32,
+    step_scratch: u32,
+    physics_def: u32,
+    car: u32,
+    flow: u32,
+    damage_select: u32,
+    manager_wall: u32,
 }
 
-use crate::physics_core::layout::{CELL_GRID_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
+use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT};
+use crate::physics_core::layout::{CELL_GRID_GLOBAL, PHYSICS_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
+
+/// The wall manager's wall (`manager + 4`): the run's capture, else `mem`'s word.
+pub fn manager_wall<R: crate::store::Raw + ?Sized>(mem: &R, manager: u32) -> u32 {
+    match RUN.get() {
+        Some(run) => {
+            debug_assert_eq!(manager, crate::physics_core::layout::wall_manager(), "the wall manager");
+            run.manager_wall
+        }
+        None => mem.u32(manager + MANAGER_WALL_AT),
+    }
+}
+
+/// The word at `this + at` of the physics object `this` (its state, keeper or step scratch): the run's capture, else
+/// `mem`'s word (the boot's construction, a test's image).
+pub fn physics_word<R: crate::store::Raw + ?Sized>(mem: &R, this: u32, at: u32) -> u32 {
+    match RUN.get() {
+        Some(run) => {
+            debug_assert_eq!(this, run.physics, "a word of the physics object");
+            match at {
+                PHYSICS_STATE_AT => run.physics_state,
+                KEEPER_AT => run.keeper,
+                STEP_SCRATCH_AT => run.step_scratch,
+                _ => panic!("the physics object's +{at:#x} is not captured"),
+            }
+        }
+        None => mem.u32(this + at),
+    }
+}
+
+/// The physics definition global (`g_1659b6c`).
+const PHYSICS_DEF: u32 = crate::physics_core::layout::material::PHYSICS_DEF;
+/// The physics object's words a step follows: its state, its definition (the keeper) and its step scratch.
+pub const PHYSICS_STATE_AT: u32 = 0x20;
+pub const KEEPER_AT: u32 = 0x24;
+pub const STEP_SCRATCH_AT: u32 = 0x28;
+/// The wall manager's wall (`+4` of the object `WALL_MANAGER_GLOBAL`, one of [`STATICS`], points at).
+const MANAGER_WALL_AT: u32 = 4;
 
 impl Singletons {
     /// The words as `mem` holds them.
     pub fn capture(mem: &crate::mem::Mem) -> Self {
+        let physics = mem.u32(PHYSICS_GLOBAL);
         Self {
             signal_manager: mem.u32(SIGNAL_MANAGER),
             telemetry: mem.u32(TELEMETRY_GLOBAL),
             cell_grid: mem.u32(CELL_GRID_GLOBAL),
+            physics,
+            physics_state: mem.u32(physics + PHYSICS_STATE_AT),
+            keeper: mem.u32(physics + KEEPER_AT),
+            step_scratch: mem.u32(physics + STEP_SCRATCH_AT),
+            physics_def: mem.u32(PHYSICS_DEF),
+            car: mem.u32(CURRENT_CAR),
+            flow: mem.u32(FLOW_OBJECT),
+            damage_select: mem.u32(DAMAGE_SELECT),
+            manager_wall: mem.u32(crate::physics_core::layout::wall_manager() + MANAGER_WALL_AT),
         }
     }
 
     /// The image words the capture replaces, named.
-    pub fn retired() -> Vec<(Range<u32>, String)> {
-        [(SIGNAL_MANAGER, "signal manager"), (TELEMETRY_GLOBAL, "telemetry global"), (CELL_GRID_GLOBAL, "cell grid")]
-            .into_iter()
-            .map(|(at, name)| (at..at + 4, format!("exe singleton: {name}")))
-            .collect()
+    pub fn retired(&self) -> Vec<(Range<u32>, String)> {
+        let physics = self.physics;
+        [
+            (SIGNAL_MANAGER, "signal manager"),
+            (TELEMETRY_GLOBAL, "telemetry global"),
+            (CELL_GRID_GLOBAL, "cell grid"),
+            (PHYSICS_GLOBAL, "physics object"),
+            (physics + PHYSICS_STATE_AT, "physics state"),
+            (physics + KEEPER_AT, "physics definition (keeper)"),
+            (physics + STEP_SCRATCH_AT, "physics step scratch"),
+            (PHYSICS_DEF, "physics definition global"),
+            (CURRENT_CAR, "player car"),
+            (FLOW_OBJECT, "flow object"),
+            (DAMAGE_SELECT, "damage selection"),
+            (crate::physics_core::layout::wall_manager() + MANAGER_WALL_AT, "wall manager's wall"),
+        ]
+        .into_iter()
+        .map(|(at, name)| (at..at + 4, format!("exe singleton: {name}")))
+        .collect()
+    }
+
+    /// The player's car (`g_8ef660`).
+    pub fn car(&self) -> u32 {
+        self.car
+    }
+
+    /// The physics object's definition, the keeper.
+    pub fn keeper(&self) -> u32 {
+        self.keeper
+    }
+
+    /// The wall manager's wall.
+    pub fn manager_wall(&self) -> u32 {
+        self.manager_wall
     }
 }
 
@@ -134,17 +249,67 @@ impl Drop for Scope {
     }
 }
 
-/// The signal manager (`g_signalManager`): the run's capture, else `mem`'s word at boot.
+/// Whether a run after the boot's handover is on this thread (its image is the constant blocks alone).
+pub fn handed_over() -> bool {
+    RUN.get().is_some()
+}
+
+/// The run's capture's field, else `mem`'s word at `at` (the boot's construction).
+fn global<R: crate::store::Raw + ?Sized>(mem: &R, field: fn(&Singletons) -> u32, at: impl FnOnce(&R) -> u32) -> u32 {
+    RUN.get().map_or_else(|| mem.u32(at(mem)), |run| field(&run))
+}
+
+/// The signal manager (`g_signalManager`).
 pub fn signal_manager<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
-    RUN.get().map_or_else(|| mem.u32(SIGNAL_MANAGER), |run| run.signal_manager)
+    global(mem, |s| s.signal_manager, |_| SIGNAL_MANAGER)
 }
 
-/// The telemetry receiver (`g_e19Ptr893634`): the run's capture, else `mem`'s word at boot.
+/// The telemetry receiver (`g_e19Ptr893634`).
 pub fn telemetry<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
-    RUN.get().map_or_else(|| mem.u32(TELEMETRY_GLOBAL), |run| run.telemetry)
+    global(mem, |s| s.telemetry, |_| TELEMETRY_GLOBAL)
 }
 
-/// The cell grid (`g_8eb794`): the run's capture, else `mem`'s word at boot.
+/// The cell grid (`g_8eb794`).
 pub fn cell_grid<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
-    RUN.get().map_or_else(|| mem.u32(CELL_GRID_GLOBAL), |run| run.cell_grid)
+    global(mem, |s| s.cell_grid, |_| CELL_GRID_GLOBAL)
+}
+
+/// The physics object (`g_1659b70`).
+pub fn physics<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.physics, |_| PHYSICS_GLOBAL)
+}
+
+/// The physics object's state (`CPhysics::CState`, its `+0x20`).
+pub fn physics_state<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.physics_state, |m| m.u32(PHYSICS_GLOBAL) + PHYSICS_STATE_AT)
+}
+
+/// The physics object's definition, the keeper (its `+0x24`).
+pub fn keeper<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.keeper, |m| m.u32(PHYSICS_GLOBAL) + KEEPER_AT)
+}
+
+/// The physics object's step scratch (its `+0x28`).
+pub fn step_scratch<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.step_scratch, |m| m.u32(PHYSICS_GLOBAL) + STEP_SCRATCH_AT)
+}
+
+/// The physics definition (`g_1659b6c`).
+pub fn physics_def<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.physics_def, |_| PHYSICS_DEF)
+}
+
+/// The player's car (`g_8ef660`).
+pub fn car<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.car, |_| CURRENT_CAR)
+}
+
+/// The flow object (`g_165fa90`).
+pub fn flow<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.flow, |_| FLOW_OBJECT)
+}
+
+/// The damage selection (`g_166084c`).
+pub fn damage_select<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
+    global(mem, |s| s.damage_select, |_| DAMAGE_SELECT)
 }

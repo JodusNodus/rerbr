@@ -41,7 +41,6 @@ impl StepStack {
 }
 
 pub(super) const STEP_STATE_AT: u32 = 0x20;
-pub(super) const STEP_SCRATCH_AT: u32 = 0x28;
 pub(super) const STEP_NODE_NEXT_AT: u32 = 0x10;
 
 /// The vtable slots `StepForward` calls on the nodes of the state's lists (names ours, by when the step calls them):

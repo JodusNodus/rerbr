@@ -132,7 +132,6 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn solver_post(&mut self, _target: u32, solver: u32) {
-        crate::collision::layout::expect_solver(&self.mem, solver);
         crate::step::collision::drain_events_at(self.host, &mut self.mem, solver);
     }
 

@@ -54,6 +54,10 @@ impl crate::entities::layout::FenceGroupCalls for E90BuildHost<'_> {
         self.host.typed().entities.set_word(mem, at, value);
     }
 
+    fn header(&self, _mem: &Mem, group: u32) -> crate::entities::layout::GroupHeader {
+        self.host.typed().fences.borrow().header(group)
+    }
+
     fn built(&self, group: u32) -> bool {
         self.host.typed().fences.borrow().built(group)
     }

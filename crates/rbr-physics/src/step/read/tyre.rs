@@ -31,16 +31,15 @@ pub struct TyreWheelSpec {
 /// The car's wheels' tyres, for a tyre model: each one's scratch with its type's tables, as NGP's car init left
 /// them.
 pub fn tyre_wheels(runner: &Runner) -> Vec<TyreWheelSpec> {
-    use crate::tyre::layout::DEF;
     state(runner, |s| {
-        let mem = &s.mem;
+        let t = s.held.expect("the tyres are read from the held state");
         s.wheels()
             .into_iter()
             .filter(|&wheel| wheel != 0)
             .map(|wheel| {
                 let scratch = wheel + TYRE_SCRATCH;
-                let def = mem.u32(scratch + DEF);
-                let def = s.held.and_then(|t| t.defs.tyre(def)).expect("the tyre's definition is held");
+                let def = crate::tyre::layout::car::def_pointer(t, scratch);
+                let def = t.defs.tyre(def).expect("the tyre's definition is held");
                 let setup = def.setup();
                 TyreWheelSpec {
                     scratch,
@@ -104,13 +103,17 @@ pub fn hub_offsets(runner: &Runner) -> [f32; 4] {
     use crate::wheel::layout::{TYRE_DEF, TYRE_DEF_HUB_OFFSET};
     state(runner, |s| {
         s.wheels().map(|wheel| {
-            let def = if wheel == 0 { 0 } else { s.mem.u32(wheel + TYRE_DEF) };
+            let def = match (wheel, s.held) {
+                (0, _) => 0,
+                (_, Some(t)) => t.car.wheels.pointers_of(wheel).expect("the car's wheel").tyre_def,
+                (_, None) => s.consts.u32(wheel + TYRE_DEF),
+            };
             if def == 0 {
                 return 0.0;
             }
             match s.held.and_then(|t| t.defs.tyre(def)) {
                 Some(held) => held.hub_offset,
-                None => s.mem.f32(def + TYRE_DEF_HUB_OFFSET),
+                None => s.consts.f32(def + TYRE_DEF_HUB_OFFSET),
             }
         })
     })

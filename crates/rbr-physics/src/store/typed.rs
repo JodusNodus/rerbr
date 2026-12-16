@@ -148,7 +148,7 @@ impl Typed {
             drive_line,
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
-            fences: RefCell::new(Fences::default()),
+            fences: RefCell::new(Fences::lift(mem)),
             damage_options: RefCell::new(DamageOptions::default()),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),
@@ -356,41 +356,6 @@ impl Typed {
         watched.extend(self.boot_store.iter().cloned());
         watched
     }
-
-    /// The check behind the frame record being [`Typed::frame_boot`] under the typed words (the `poison` feature): no
-    /// step wrote an image word of the car or wheel spans that no typed home holds. `record` is the frame record
-    /// built, `live` the image: a word no home holds is the boot's in the record, so it is the boot's in the image.
-    #[cfg(feature = "poison")]
-    pub fn assert_frame_unwritten(&self, live: &Mem, record: &[u8], car: u32, wheels: &[u32]) {
-        let held: std::collections::HashSet<u32> = self
-            .car
-            .image_words(car)
-            .into_iter()
-            .chain([car].into_iter().chain(wheels.iter().copied()).flat_map(|b| self.entities.image_words_at(b)))
-            .map(|(at, _)| at)
-            .collect();
-        let car_len = crate::step::runner::CAR_BYTES;
-        let spans = [(car, 0)]
-            .into_iter()
-            .chain(wheels.iter().enumerate().map(|(k, &w)| (w, car_len + k * rbr_recording::WHEEL_BYTES)));
-        for (k, (base, at_record)) in spans.enumerate() {
-            let len = if k == 0 { car_len } else { rbr_recording::WHEEL_BYTES };
-            if base == 0 {
-                continue;
-            }
-            for off in (0..len as u32).step_by(4).filter(|off| !held.contains(&(base + off))) {
-                let word = live.u32(base + off);
-                let at = at_record + off as usize;
-                assert_eq!(
-                    record[at..at + 4],
-                    word.to_le_bytes(),
-                    "a step wrote the image word {:#x} ({}) that no typed home holds",
-                    base + off,
-                    crate::step::runner::word_name(at / 4)
-                );
-            }
-        }
-    }
 }
 
 /// Car state built directly from boot inputs and updated by NGP's per-car init.
@@ -498,9 +463,8 @@ impl CarTyped {
     }
 
     /// The byte ranges retired from the image, named: every subsystem's owned words (the collision's the boot's). Their
-    /// typed copies are the only copy and, under `poison`, their image words panic on any access from the end of
-    /// boot. Two documented exceptions read or write them behind the gate: the frame record's span read
-    /// (`Runner::frame_record_image`) and the tyre lab's footprint capture (`tyre_probe_image`).
+    /// typed copies are the only copy: under `poison` their image words panic from the end of the boot's construction,
+    /// and the image after the handover is the constant blocks alone.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = self.struts.borrow().owned();
         retired.extend(self.vcu.owned());

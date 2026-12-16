@@ -125,7 +125,7 @@ pub trait CoreFields: SolidWords {
     /// The physics definition keeper's address (the physics object's +0x24 word): the lifted one
     /// where a store holds the definitions, else the chase.
     fn physics_keeper(&self) -> u32 {
-        self.u32(super::globals::physics_global(self.mem()) + 0x24)
+        crate::exe_view::keeper(self.mem())
     }
     fn set_core_field<T: Value>(&mut self, base: u32, slot: Slot<T>, value: T);
     /// The entity table a step holds, for the walks over the state lists. None on the image (the per-call path).

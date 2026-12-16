@@ -83,7 +83,7 @@ pub fn solid_scratch_at(car: u32) -> u32 {
 }
 
 /// The global `E60Flow::M5666b0` answers with when the flow's host object is not uniform.
-const DAMAGE_SELECT: u32 = 0x0166_084C;
+pub const DAMAGE_SELECT: u32 = 0x0166_084C;
 
 /// The global whose +0x8e84 word is the flow's mode when the host object is not tagged 0x7b (`E13`'s pointer).
 const HOST_GLOBAL: u32 = 0x007D_6128;
@@ -275,6 +275,11 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::assistance_block, [0; 4]);
     }
 
+    fn clear_respawn_vectors(&mut self, car: u32) {
+        self.set_field(car, slot::respawn_cleared_0, Vec4::default());
+        self.set_field(car, slot::respawn_cleared_1, Vec4::default());
+    }
+
     /// `CCar::Get30` (0x4e67f0): the word at `this + 0x30`, the entity's sort key.
     fn sort_key(&self, car: u32) -> u32 {
         self.field(car, slot::sort_key)
@@ -292,7 +297,7 @@ impl<S: CarFields> CarStore for S {
         if self.u8(host) == 0x7B && self.u8(host + 1) == 0 {
             self.u32(host + 0x17854)
         } else {
-            self.u32(DAMAGE_SELECT)
+            crate::exe_view::damage_select(self)
         }
     }
 
@@ -425,7 +430,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The world manager's flag word (the physics definition's `+0x160cc`).
     fn manager_flags(&self) -> u32 {
-        self.def_u32(self.u32(self.u32(WORLD) + 0x24), 0x160cc)
+        self.def_u32(crate::exe_view::keeper(self), 0x160cc)
     }
 
     /// The keeper's word at +0x160e0 (`CCar::Vf64x` tests bit 0x10 of it).
@@ -461,8 +466,7 @@ impl<S: CarFields> CarStore for S {
             let word = |off| self.keeper_word(off).unwrap_or_else(|| panic!("keeper word at {off:#x} not captured"));
             return Vec3 { x: f32::from_bits(x), y: f32::from_bits(word(0x160b4)), z: f32::from_bits(word(0x160b8)) };
         }
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
+        let keeper = crate::exe_view::keeper(self);
         Vec3::load(self, keeper + 0x160b0)
     }
 

@@ -9,6 +9,7 @@ pub mod cell_links;
 mod cell_table;
 mod col_grids;
 pub mod collide_hosts;
+mod const_words;
 pub mod dictionary;
 pub mod entry;
 mod entry_box;
@@ -21,6 +22,7 @@ pub mod links;
 pub mod list;
 mod mem_store;
 mod mesh_query;
+mod record;
 pub mod slots;
 mod solver;
 pub mod solver_hosts;
@@ -39,8 +41,7 @@ pub use crate::collision::solver_pass::{
 pub(in crate::collision) use body::BODY_GRID;
 pub use body::{
     aabb_pretest, body_grid_active, body_has_grid, box_edge_hit_frame, box_edge_hit_sp, ctor, grid_edge_count,
-    grid_hit_rest, record_edge_hits_frame, reset_body, reset_bounds, state_ctor, store_box_edge_hit, store_grid_hit,
-    take_grid_flags, vtable_slot, Body, CtorHost,
+    record_edge_hits_frame, reset_body, reset_bounds, state_ctor, take_grid_flags, vtable_slot, Body, CtorHost,
 };
 pub use body_contacts::{grid_contacts, grid_walk_frame, pair_contacts, pair_walk_frame, GridWalkFrame, PairWalkFrame};
 pub use cell_grid::{cell_grid_ctor, cell_link_at, move_to_cell, unlink, CellGrid, Link};
@@ -51,6 +52,7 @@ pub use col_grids::{
     load_col_grid, load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid,
     GridSyncHost,
 };
+pub use const_words::const_ranges;
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContacts, EntrySlot};
 pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, prefill_pool, query_event_bodies,
@@ -64,16 +66,17 @@ pub use grid_edges::{
     edge_edge_vertices, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
 };
 pub use mesh_query::{
-    box_sat_overlap, expect_collision_system, face_hit, load_material_pair, load_sat_box, material_manager,
-    mesh_copy_bounds, mesh_ray_hit, mesh_ray_query, mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk,
-    point_triangle, query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_hit, segment_query,
-    segment_sweep, segment_test, store_point_triangle, store_ray_triangle_result, world_axes_overlap,
+    box_sat_overlap, face_hit, load_material_pair, load_sat_box, material_manager, mesh_copy_bounds, mesh_ray_query,
+    mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle, ray_clear, ray_seeds,
+    ray_triangle, seg_test, segment_hit, segment_query, segment_sweep, segment_test, store_point_triangle,
+    store_ray_triangle_result, world_axes_overlap,
 };
-pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
+pub use record::ContactRecord;
+pub use solver::{contact_row_frame, ctor_solver, solve_event_frame, SolveEventFrame, SOLVER_VTABLE};
 pub(crate) use solver::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
 pub use typed::{
-    prepare_ground_scratch, CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj,
-    ContactRowObj, ContactRows, GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, GROUND_SCRATCH,
+    CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
+    GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj,
 };
 pub use vec_ops::{scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
 pub use walls::{

@@ -14,13 +14,7 @@ const APP_STATE: u32 = 0x728;
 /// The application state of the load (`M004801d0` case 0xd), whose frames step the physics 40 substeps at a time.
 pub(super) const LOAD_STATE: u32 = 0xd;
 
-/// The application state in `mem`.
-pub fn app_state(mem: &Mem) -> u32 {
-    mem.u32(mem.u32(APPLICATION) + APP_STATE)
-}
-
-/// `SetAppState`'s store of `state` in `mem` (its `CSigAppState` emit reaches only the car sound, which is not run).
-pub fn set_app_state(mem: &mut Mem, state: u32) {
-    let at = mem.u32(APPLICATION) + APP_STATE;
-    mem.set_u32(at, state);
+/// The address of the application state word in `mem`.
+pub(super) fn app_state_at(mem: &Mem) -> u32 {
+    mem.u32(APPLICATION) + APP_STATE
 }

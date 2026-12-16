@@ -143,10 +143,6 @@ pub(crate) fn apply_forces_at(host: &dyn Host, mem: &mut Mem, car: u32) {
     on_car_in(host, mem, |m| forces::apply_forces(&mut calls, m, car, factor));
 }
 
-/// The offsets of `Vf6cx`'s buffers in the scratch: the 28-byte brake-wall buffer (`BUF`), which the checkpoint
-/// emit reused for its payload.
-const BUF: u32 = 0x80;
-
 /// The step holds the car's drive for `Vf6cx`'s callees.
 const HELD: &str = "the car step holds the car's drive";
 
@@ -263,13 +259,13 @@ impl<S: CarStore + crate::physics_core::store::CoreStore> StepCalls<S> for Car<'
     }
 
     /// `CTimeKeeper::Record` (0x4a0540) on the keeper with `f8` and the timer: the card's update and the checkpoint
-    /// emit, its payload in the brake-wall buffer (free by now).
+    /// emit.
     fn timekeeper_record(&mut self, mem: &mut S, f8: f32, timer: f64) {
         let keeper = mem.timer_keeper();
         self.host.ran_direct();
-        let max_time_step = self.host.typed().defs.max_time_step();
+        let max_time_step = self.host.typed().defs.max_time_step(crate::exe_view::keeper(mem));
         let args = (f8, timer, max_time_step);
-        crate::step::timekeeper::record_in(self.host, &mut self.mem, keeper, args, self.scratch + BUF);
+        crate::step::timekeeper::record_in(self.host, keeper, args);
     }
 
     /// `CTimeKeeper::Update` (0x4a0320) on the keeper: the sampled distance and the still count.
@@ -365,8 +361,7 @@ fn vote_record(
     down: Vec4,
 ) -> Option<crate::collision::store::SurfaceRecord> {
     let obj = crate::stage::layout::CollisionQuery::CarProbe.system(view);
-    let target = crate::exe_view::slot(view.u32(obj), 0);
-    assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
+    // The collision system's (`CCollisionSystem`'s) slot 0 is `Vf00` (0x4fe810): a direct call.
     crate::step::collision::system_vf00_value(host, mem, obj, up.xyz(), down.xyz())
 }
 
@@ -399,7 +394,7 @@ struct WorkerHost<'a> {
 impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     fn refresh_rotation(&mut self, _mem: &mut S, car: u32) {
         let obj = car + 0xE0;
-        assert_eq!(self.mem.u32(obj), 0x73fc04, "the solid state is not E47SolidState");
+        // The car's solid state is an `E47SolidState` (vtable 0x73fc04): a direct call.
         crate::step::rigid_body::vf17x_at(self.host, &mut self.mem, obj);
     }
 

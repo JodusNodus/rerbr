@@ -263,9 +263,6 @@ pub const STRUT_FORCE: u32 = 0xE7C;
 /// The CDef's inverse mass (`+0x16c`, `CSolid::CDef`'s InverseMass, `m_inverseMass`): the strut step's `m`.
 pub const DEF_INVERSE_MASS: u32 = 0x16C;
 
-/// The CPhysics global (`g_1659b70`, `car_body::layout::WORLD`) points at the CPhysics; its `+0x24` is the CDef
-/// (`RBR_E51_WheelB.cpp:151`, `:203`).
-pub const WORLD_DEF: u32 = 0x24;
 /// The CDef's material manager (`+0x18`, `RBR_E51_WheelB.cpp:152`).
 pub const DEF_MATERIALS: u32 = 0x18;
 /// The CDef's flags word (`+0x160cc`) and the tag it gives the block's pair (`+0x1614c`, `RBR_E51_WheelB.cpp:203`).

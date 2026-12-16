@@ -7,7 +7,7 @@ use crate::car_body::layout::{engine_at, wheel_list_at, CarView};
 use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineObjects, EngineView};
 use crate::mem::Mem;
 use crate::spring_damper::strut::Strut;
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 use crate::store::typed::Typed;
 use crate::tyre::layout::{frame_of, Frame};
 use crate::wheel::layout::{WheelView, STRUT, TYRE_SCRATCH};
@@ -34,28 +34,28 @@ pub use tyre::*;
 pub use tyre_probe::*;
 pub use world::*;
 
-/// What a reader between steps reads: the car, the typed state the runner holds across steps (`None` before the first
-/// step and after a writer between steps) and the image for everything the typed state does not hold (pointers,
-/// headers, definitions; every word while nothing is held). Its methods answer from the typed state where it holds
-/// the value, else from the image.
+/// What a reader between steps reads: the car, the typed state the runner holds across steps (`None` only on a runner
+/// with no boot handover, the raw-image tests) and the constant blocks for what the typed state does not hold (the
+/// definitions and headers the handover captured, `store::const_blocks`; a read outside them panics). Its methods
+/// answer from the typed state where it holds the value, else from the constant blocks.
 pub(crate) struct State<'a> {
-    pub mem: Mem,
+    pub consts: Mem,
     pub held: Option<&'a Typed>,
     pub car: u32,
 }
 
 /// Runs `read` on the runner's state between steps, without lowering the typed state into the image.
 pub(crate) fn state<T>(runner: &Runner, read: impl FnOnce(&mut State) -> T) -> T {
-    let mem = runner.unheld_image().clone();
-    let car = mem.u32(CAR_PTR);
-    runner.with_held(|held| read(&mut State { mem, held, car }))
+    let consts = runner.unheld_image().clone();
+    let car = runner.car();
+    runner.with_held(|held| read(&mut State { consts, held, car }))
 }
 
 impl State<'_> {
     /// The car's wheel at index `k`, 0 for a wheel not built: the held slots while held, else the image's.
     pub fn wheel(&self, k: u32) -> u32 {
         let at = wheel_list_at(self.car, k);
-        self.held.and_then(|t| t.entities.read(at)).unwrap_or_else(|| self.mem.u32(at))
+        self.held.and_then(|t| t.entities.read(at)).unwrap_or_else(|| self.consts.u32(at))
     }
 
     /// The car's wheels by index.
@@ -67,7 +67,7 @@ impl State<'_> {
     /// car's address.
     pub fn car<'s, T>(&'s mut self, read: impl FnOnce(&CarView<'s>, u32) -> T) -> T {
         let held = self.held;
-        let view = CarView::new(&mut self.mem, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
+        let view = CarView::new(&mut self.consts, held.map(|t| &t.car.own), held.map(|t| &t.car.wheels))
             .with_defs(held.map(|t| &t.defs))
             .with_core(held.map(|t| &t.core))
             .with_entities(held.map(|t| &t.entities))
@@ -81,13 +81,13 @@ impl State<'_> {
     /// The wheels' store.
     pub fn wheel_view(&mut self) -> WheelView<'_> {
         let held = self.held;
-        WheelView::new(&mut self.mem, held.map(|t| &t.car.wheels))
+        WheelView::new(&mut self.consts, held.map(|t| &t.car.wheels))
             .with_damage_handler(held.and_then(|t| t.damage_handler.as_ref()))
     }
 
     /// The float of a solid at the address `at`.
     pub fn solid_f32(&self, at: u32) -> f32 {
-        self.held.and_then(|t| t.entities.read(at)).map_or_else(|| self.mem.f32(at), f32::from_bits)
+        self.held.and_then(|t| t.entities.read(at)).map_or_else(|| self.consts.f32(at), f32::from_bits)
     }
 
     /// The tyre of `wheel`: its state, scratch and setup.
@@ -98,10 +98,15 @@ impl State<'_> {
                 let tyres = t.car.tyres.borrow();
                 tyres.id_of(scratch).map(|id| {
                     let setup = tyres.images[id.0].and_then(|image| t.defs.tyre(image.def)).map(|def| def.setup());
-                    tyres.frame(&self.mem, id, t.car.wheels.read(wheel, crate::wheel::layout::slot::wheel_angle), setup)
+                    tyres.frame(
+                        &self.consts,
+                        id,
+                        t.car.wheels.read(wheel, crate::wheel::layout::slot::wheel_angle),
+                        setup,
+                    )
                 })
             })
-            .unwrap_or_else(|| frame_of(&self.mem, scratch))
+            .unwrap_or_else(|| frame_of(&self.consts, scratch))
     }
 
     /// The strut of `wheel`, from the held state.
@@ -114,7 +119,7 @@ impl State<'_> {
     /// The car's drive state.
     pub fn drive(&mut self) -> DriveState {
         let held = self.held.expect("the car's drive is read from the held state");
-        held.car.drive.view(&mut self.mem, &held.damage_options).state()
+        held.car.drive.view(&mut self.consts, &held.damage_options).state()
     }
 
     /// The held state the car's constant pointers come from.
@@ -151,13 +156,13 @@ impl State<'_> {
             Some(t) => held(
                 &t.car
                     .engine
-                    .view(&mut self.mem)
+                    .view(&mut self.consts)
                     .with_defs(Some(&t.defs))
                     .with_damage(Some(&t.damage_options))
                     .with_damage_handler(t.damage_handler.as_ref()),
                 engine,
             ),
-            None => image(&self.mem, engine),
+            None => image(&self.consts, engine),
         }
     }
 }
