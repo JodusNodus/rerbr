@@ -38,17 +38,18 @@ pub use crate::collision::solver_pass::{
 };
 pub(in crate::collision) use body::BODY_GRID;
 pub use body::{
-    aabb_pretest, body_grid_active, body_has_grid, box_edge_hit_frame, box_edge_hit_sp, clear_grid, ctor,
-    grid_edge_count, grid_hit_rest, record_edge_hits_frame, reset_body, reset_bounds, state_ctor, store_box_edge_hit,
-    store_grid_hit, take_grid_flags, vtable_slot, Body, CtorHost,
+    aabb_pretest, body_grid_active, body_has_grid, box_edge_hit_frame, box_edge_hit_sp, ctor, grid_edge_count,
+    grid_hit_rest, record_edge_hits_frame, reset_body, reset_bounds, state_ctor, store_box_edge_hit, store_grid_hit,
+    take_grid_flags, vtable_slot, Body, CtorHost,
 };
 pub use body_contacts::{grid_contacts, grid_walk_frame, pair_contacts, pair_walk_frame, GridWalkFrame, PairWalkFrame};
 pub use cell_grid::{cell_grid_ctor, cell_link_at, move_to_cell, unlink, CellGrid, Link};
 pub use cell_table::{CellLink, CellTable};
 pub(in crate::collision) use col_grids::GRID_TAG;
 pub use col_grids::{
-    alloc_collision_id, build_col_grid, col_grid_at, collision_mesh_factory, edge_sample, load_col_grid,
-    load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid, GridSyncHost,
+    alloc_collision_id, build_col_grid, col_grid_at, collision_mesh_factory, edge_sample, grid_edge_bounds,
+    load_col_grid, load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid,
+    GridSyncHost,
 };
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContacts, EntrySlot};
 pub use events::{

@@ -19,14 +19,14 @@ mod vectors;
 
 pub(crate) use bodies::{
     body_box_direct, body_vf40_at, body_vf_cc_direct, box_cells, cell_word, lookup_twin_at, move_to_cell_at,
-    notify_filtered_at, on_cell_links, register_cell_direct, reset_state_at, BodyCallees, VfCcCorners,
+    notify_filtered_at, on_cell_links, register_cell_direct, reset_state_at, VfCcCorners,
 };
 pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
 pub(crate) use edge::{edge_edge_at, store_edge_hit};
 pub(crate) use queries::{
-    carry_grid_copy, collect_at, copy_grid_value_at, face_hit_at, mesh_ray_hit_in, segment_sweep_in, segment_test_at,
-    sync_grid_at, system_vf00_at, system_vf00_value,
+    body_grid_bounds_at, carry_grid_copy, collect_at, copy_grid_value_at, face_hit_at, mesh_ray_hit_in,
+    segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at, system_vf00_value,
 };
 pub(crate) use solver::{
     alloc_event_at, apply_impulse_at, clear_contact_rows_at, contact_rows_at, correct_penetrations_at, drain_events_at,

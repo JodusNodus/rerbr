@@ -1,7 +1,7 @@
 //! `CBody`'s own slots and links: the grid, the corners (`VfCC`), `Vf40`, the bounds and the filtered notify.
 
 use crate::collision::grid_copy::ContactEnd;
-use crate::collision::layout::body_hosts::{BodyResetHost, ClearGridHost, CornerHost};
+use crate::collision::layout::body_hosts::{BodyResetHost, CornerHost};
 use crate::collision::layout::cell_links::{self, HeldLinks};
 use crate::collision::layout::links::{self, NotifyFilteredHost};
 use crate::collision::layout::state::StateHost;
@@ -173,23 +173,6 @@ pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
     layout::reset_body(&mut Vf40Callees { host, mem, sp: esp }, body)
-}
-
-/// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and
-/// `E33Mat34::FetchX` on a corner matrix.
-pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
-
-impl ClearGridHost for BodyCallees<'_> {
-    fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        self.0.ran_direct();
-        let mut out = 0;
-        self.0.with_image(&mut |mem| {
-            out = super::sync_grid_at(self.0, mem, grid, source, lower, upper)
-                .expect("edge count above the scratch window");
-            None
-        });
-        out
-    }
 }
 
 /// `CBody::VfCC` (thiscall on `body`, `(first, second)`) entered at `sp`, run here (the probes call it on each body

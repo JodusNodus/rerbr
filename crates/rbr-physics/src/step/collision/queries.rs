@@ -98,6 +98,23 @@ pub(crate) fn sync_grid_at(host: &dyn Host, mem: &mut Mem, grid: u32, a: u32, b:
     })
 }
 
+/// `CBody::ClearGrid` on `body` with the transform `a`, on values: `SyncGrid`'s bounds of the body's grid (counted as
+/// its run), `None` without a grid or edges.
+pub(crate) fn body_grid_bounds_at(host: &dyn Host, mem: &mut Mem, body: u32, a: u32) -> Option<[Vec4; 2]> {
+    super::on_collision(host, mem, |s| {
+        let grid = crate::collision::store::CollisionStore::body_grid(&*s, body);
+        if grid == 0 {
+            return None;
+        }
+        host.ran_direct();
+        let count = u32::from(s.u8(grid + 0x68d));
+        assert!(count <= 127, "edge count above the scratch window");
+        // The scratch below the caller's frame, at the placement a call here takes (as `sync_grid_at`).
+        let scratch = host.call_esp(0) - 0x800 - 16 * count;
+        layout::grid_edge_bounds(&mut Callees(host), s, grid, a, scratch)
+    })
+}
+
 /// `M_D760X` on `mem` without the call (a direct caller): the ray with the stage's material samples, the hit record
 /// as a value.
 pub(crate) fn mesh_ray_hit_in(

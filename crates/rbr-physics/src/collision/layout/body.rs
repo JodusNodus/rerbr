@@ -126,7 +126,7 @@ pub fn ctor(
     body
 }
 
-pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid, clear_grid};
+pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid};
 
 /// The frame of CBody::VfD8 (`body_slots::record_edge_hits`) below its entry stack pointer `esp`, 16-byte aligned: the
 /// payload and aux matrix, above the callees (the host places them 0x1000 below `esp`).

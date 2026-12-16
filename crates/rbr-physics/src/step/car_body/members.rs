@@ -10,10 +10,9 @@ use crate::mem::Mem;
 use crate::rigid_body::impulse::ImpulseArgs;
 use crate::step::entities::kind_at;
 
-use super::car_calls::{probe_scratch, scratch_at, Car, CarVf54};
+use super::car_calls::{probe_scratch, Car, CarVf54};
 use super::on_car_in;
 use crate::car_body::store::CarStore;
-use crate::step::collision::BodyCallees;
 use crate::step::rigid_body::set_solid_word;
 use crate::step::Host;
 
@@ -198,9 +197,8 @@ pub(super) fn motion_probe_at(host: &dyn Host, mem: &mut Mem, car: u32) -> (u32,
 /// to the state.
 pub(super) fn state_vf44x_at(host: &dyn Host, mem: &mut Mem, state: u32) -> u32 {
     host.ran_direct();
-    let esp = host.call_esp(0);
     let mut calls = StateCallees { mem: mem.clone(), host };
-    on_car_in(host, mem, |m| layout::reset_body_grid(&mut calls, m, state, scratch_at(esp)))
+    on_car_in(host, mem, |m| layout::reset_body_grid(&mut calls, m, state))
         .expect("the state has no owner (the original faults)")
 }
 
@@ -215,14 +213,13 @@ impl GridCalls for StateCallees<'_> {
         crate::step::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
 
-    fn clear_grid(&mut self, owner: u32, grid: u32, plus: u32, minus: u32) {
-        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
-            crate::collision::layout::clear_grid(&mut BodyCallees(self.host), s, owner, grid, plus, minus)
-        });
+    fn clear_grid(&mut self, owner: u32, grid: u32) -> Option<[Vec4; 2]> {
+        crate::step::collision::body_grid_bounds_at(self.host, &mut self.mem, owner, grid)
     }
 
-    fn copy_from(&mut self, dst: u32, src: u32) -> u32 {
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, dst, src)
+    fn copy_from(&mut self, dst: u32, value: Vec4) -> u32 {
+        crate::step::collision::copy_vec4_value(self.host, &mut self.mem, dst, value);
+        dst
     }
 }
 
