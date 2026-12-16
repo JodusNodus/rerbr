@@ -3,8 +3,10 @@
 //!
 //! It exists only during the boot. Its blocks keep the boot heap's addresses (the definition and handler pointers in
 //! the frame record and the carried damage depend on them); they are registered whole as they are allocated
-//! ([`BootStore::add`]) and held here, not in the image's pages. The boot's memory routes the boot heap's range to it
-//! ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
+//! ([`BootStore::add`]) and held here, not in the image's pages. Blocks at fixed addresses below the heap (the car's
+//! grids at the collision-grid bank; the stack, the build's scratch and the exe's fixed objects) are registered up
+//! front, in address order, before the heap's; the boot's memory routes the range from the lowest of them to the
+//! heap's end to it ([`crate::mem::Mem::with_pages_around`]): an access inside a block is the store's, an access outside every block
 //! the pages', and an access across a block's edge panics (no per-word fallback). [`BootStore::freeze`] ends it at
 //! the boot's end, after the definitions and the options are captured from it (`Typed::finish_boot`): any later
 //! access to a block through the store panics, and the runner drops the route (`Runner::end_boot`). The blocks
@@ -78,7 +80,8 @@ impl BootStore {
         self.held.read().unwrap().clone()
     }
 
-    /// Registers the zeroed block `at..at + len`, above every block so far.
+    /// Registers the zeroed block `at..at + len`, above every block so far: the fixed-address blocks first, in
+    /// address order, then the heap's as they are allocated.
     pub fn add(&self, at: u32, len: u32) {
         self.blocks.write().unwrap().add(at, len);
     }
@@ -264,6 +267,22 @@ mod tests {
         assert_eq!(mem.u32(0x1000_0004), 9);
         assert_eq!(mem.pages().unwrap().word(0x1000_0014), Some(0), "a block's word is not in the pages");
         assert_eq!(&store.block(0x1000_0010)[4..8], &7u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_fixed_block_below_the_heap_is_the_stores_and_the_pages_between_pass_through() {
+        let pages = Pages::default();
+        let store = Arc::new(BootStore::new(pages.clone()));
+        let mut mem = Mem::with_pages_around(pages, 0x0010_0000..0x2000_0000, store.clone());
+        store.add(0x0010_0000, 0x10);
+        store.add(0x1000_0000, 0x10);
+        mem.map(0x0080_0000, &[0; 4]);
+        mem.set_u32(0x0010_0004, 1);
+        mem.set_u32(0x0080_0000, 2);
+        mem.set_u32(0x1000_0008, 3);
+        assert_eq!((mem.u32(0x0010_0004), mem.u32(0x0080_0000), mem.u32(0x1000_0008)), (1, 2, 3));
+        assert_eq!(&store.block(0x0010_0000)[4..8], &1u32.to_le_bytes());
+        assert_eq!(mem.pages().unwrap().word(0x0080_0000), Some(2), "between the blocks, the pages");
     }
 
     #[test]
