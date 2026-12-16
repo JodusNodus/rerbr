@@ -172,6 +172,6 @@ pub fn copy_vec4(mem: &mut Mem, from: u32, to: u32) {
 }
 
 /// Writes the word at `at`.
-pub fn set_word(mem: &mut Mem, at: u32, value: u32) {
+pub fn set_word<W: crate::store::records::Words + ?Sized>(mem: &mut W, at: u32, value: u32) {
     mem.set_u32(at, value);
 }

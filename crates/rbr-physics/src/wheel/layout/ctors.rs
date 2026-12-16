@@ -163,9 +163,8 @@ pub fn def_ctor<W: Words + ?Sized>(mem: &mut W, this: u32, outer: u32) -> u32 {
     for at in [0x904, 0x914, 0x924, 0x934, 0x944, 0x954, 0x964] {
         ntweak::construct_real(mem, this + at);
     }
-    // `E09Vec4::Clear` on each frame row.
-    for at in (0x880..0x900).step_by(4) {
-        mem.set_u32(this + at, 0);
+    for at in (0x880..0x900).step_by(0x10) {
+        crate::store::records::clear_row(mem, this + at);
     }
     mem.set_f32(this + 0x900, 0.0);
     // The values are the float words at 0x742814, 0x742810, 0x74280c, 0x731e08 and 0x73e8a8.

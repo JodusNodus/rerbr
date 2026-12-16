@@ -39,7 +39,7 @@ pub trait PassengerHost<W: ?Sized = Mem> {
 /// `CPassenger::CDef::CtorA` (0x522450) on the def at `at`: its base, its vptr, then its unsigned tweak at +0xc.
 pub fn construct_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl PassengerHost<W>, at: u32) {
     host.base(mem, at, BASE_NAME);
-    mem.set_u32(at, DEF_VTABLE);
+    layout::set_word(mem, at, DEF_VTABLE);
     host.unsigned(mem, at + 0xc);
 }
 

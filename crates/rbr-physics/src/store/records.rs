@@ -48,6 +48,13 @@ impl Words for crate::mem::Mem {
     }
 }
 
+/// `E09Vec4::Clear` (0x465d80) on the row at `at`: four zero words.
+pub fn clear_row<W: Words + ?Sized>(words: &mut W, at: u32) {
+    for k in 0..4 {
+        words.set_u32(at + 4 * k, 0);
+    }
+}
+
 /// The records, by start address, ascending (the boot heap allocates upward).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Records(Vec<(u32, Box<[u8]>)>);

@@ -90,11 +90,8 @@ impl<W: Words + ?Sized> PassengerHost<W> for PassengerTweaks {
         ntweak::construct_real(mem, at);
     }
 
-    /// `E09Vec4::Clear` (0x465d80): four zero words.
     fn clear(&mut self, mem: &mut W, at: u32) {
-        for k in 0..4 {
-            mem.set_u32(at + 4 * k, 0);
-        }
+        crate::store::records::clear_row(mem, at);
     }
 
     /// `CPassenger::CScratch::Vf04` (0x5224e0) returns.

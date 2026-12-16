@@ -27,7 +27,7 @@ pub trait MountedHost<W: ?Sized = Mem> {
 /// +0x1f0 (unsigned), +0x200 (vector) and +0x230 (unsigned).
 pub fn construct_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl MountedHost<W>, at: u32, name: u32) {
     host.solid_def(mem, at, name);
-    mem.set_u32(at, DEF_VTABLE);
+    layout::set_word(mem, at, DEF_VTABLE);
     host.unsigned(mem, at + 0x1f0);
     crate::ntweak::construct_vector(mem, at + 0x200);
     host.unsigned(mem, at + 0x230);
