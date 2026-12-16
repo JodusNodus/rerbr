@@ -264,8 +264,12 @@ impl Runner {
                 // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
                 // home only, and a step's image access to them panics.
                 // (a word named by two retired entries, or inside an owned range, is poisoned once)
+                // (owned is sorted and disjoint, so the first range ending after `range.start` is the only candidate)
+                owned.sort_by_key(|(held, _)| held.start);
+                let held: Vec<_> = owned.iter().map(|(r, _)| r.clone()).collect();
                 for (range, name) in typed.retired() {
-                    if !owned.iter().any(|(held, _)| held.start < range.end && range.start < held.end) {
+                    let k = held.partition_point(|h| h.end <= range.start);
+                    if !held.get(k).is_some_and(|h| h.start < range.end) {
                         owned.push((range, name));
                     }
                 }
