@@ -201,27 +201,6 @@ impl GridCalls for StateCallees<'_> {
     }
 }
 
-/// `CCarBody::Vf9Cx` (0x4eb820): subtracts the body's base from the `n` points at `out`; returns `out`.
-pub(super) fn subtract_points_at(host: &dyn Host, mem: &mut Mem, body: u32, out: u32, n: u32) -> u32 {
-    assert!(n == 0 || mem.body_base(body).is_some(), "the body's base is null (the original faults)");
-    host.ran_direct();
-    let mut calls = BodyCalls { mem: mem.clone(), host };
-    layout::scatter_points(&mut calls, mem, body, out, n, true);
-    out
-}
-
-/// The body's slot 0 (`this`'s vtable, offset 0), a getter with no effect on the car.
-struct BodyCalls<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-}
-
-impl car::body::BodyCalls for BodyCalls<'_> {
-    fn entity_name(&mut self, body: u32) {
-        crate::step::entities::dispatch::name(self.host, &self.mem, body);
-    }
-}
-
 /// `CCar::BodyToWorldPair` (0x4e69c0) on `car` with `(a, b)`: `MB560(a, car's slot 12, b)` on the body's slot 12.
 pub(crate) fn body_to_world_pair_at(host: &dyn Host, mem: &Mem, car: u32, a: u32, b: u32) {
     let body = mem.body(car);

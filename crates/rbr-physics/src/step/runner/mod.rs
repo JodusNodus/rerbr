@@ -1,27 +1,19 @@
-//! The [`Host`]: a host call runs the binding at its
-//! address on the same [`Mem`], so the bound functions call each other directly. A call to an address with no binding,
-//! or a binding that declines, has no original to fall back to: it stops the run ([`Stop`]), or with `keep_going` is
-//! logged and answers zero, so one run lists every address the step still lacks (after the first stop the
-//! zeros change its path: rbr-recomp's `rerbr/harness/pure_check.py` lists them exactly, from the hybrid).
+//! The [`Host`]: what the ports ask of the game outside their own values, held by the [`Runner`]: the typed state across
+//! steps, the runner-only allocator, the events a step emits (typed, [`crate::step::events`]: no signal's connection list
+//! is walked and no listener entered), the runs' count and `QueryPerformanceCounter`.
 //!
-//! Code outside the bindings whose effect is known runs as a stand-in ([`StandIn`]): functions that only return,
-//! the runner-only CRT allocator, the CRT sine and cosine and vector iterators and `QueryPerformanceCounter`. No
-//! signal's connection list is walked: the emits are typed events ([`crate::step::events`]), so no connection's `Invoke`
-//! and no listener is ever entered.
-//!
-//! The stack is the image's, in `Mem`: a call with `sp == 0` runs its callee from `(esp - 0x1000) & !0xf` below the
-//! running binding's entry, as the bridge does, with the return address `CALL_RET` and the arguments written there.
+//! No function runs by its original address: a port's callees are Rust calls. The runner keeps the frames of the
+//! driver's entries (`StepForward`, `Emit`, `UpdateA720`) so that a call placed by the host (`sp == 0`) is below the
+//! running frame as the original's was ([`Host::call_esp`]).
 
 use std::cell::{Cell, Ref, RefCell};
-use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::math::trig;
 use crate::mem::{Backend, Mem, PagesSnapshot};
 use crate::store::typed::Typed;
 
-use crate::step::{Called, Host, Regs, Return, STACK_ARGS};
+use crate::step::Host;
 
 mod compare;
 #[cfg(feature = "poison")]
@@ -29,40 +21,26 @@ mod gate;
 mod heap;
 mod image;
 mod playback;
-mod stand_in;
+mod ret_stand_ins;
 mod watch;
 
-use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
 pub use compare::{
     frame_bytes, frame_bytes_of, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words,
     word_name, Compare, Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
 };
-use heap::{Base, RunGuard, RunHeap, RunMemory};
+use heap::{Base, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
 pub use image::{CAR_BYTES, CAR_PTR};
 pub use playback::{step, Playback};
-pub(crate) use stand_in::is_ret;
-pub use stand_in::{stand_in, StandIn};
+pub(crate) use ret_stand_ins::is_ret;
 pub(crate) use watch::Watch;
 pub use watch::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
-
-/// The return address a host call leaves in its callee's slot; never mapped (`CALL_RET` in the retired `rust_step.py`).
-pub const CALL_RET: u32 = 0xfeed_2000;
 
 /// `CPhysics::StepForward`.
 pub const STEP_FORWARD: u32 = 0x5273a0;
 /// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[0x893600] + EMIT_OFFSET`: the
 /// plugin's playback emits each step's recorded control with it before `StepForward(1)` (the retired `rust_step.py`'s `advance`).
 pub const EMIT: u32 = 0x48cd90;
-const EMIT_OFFSET: u32 = 0xc90;
-
-const CRT_COS: u32 = 0x53f3a0;
-const CRT_SIN: u32 = 0x53f3b0;
-/// The executable's static `operator new` (`msvcprt:newop_s`); `operator new[]` tail-jumps here.
-const CRT_NEW_ARRAY: u32 = 0x70bf84;
-/// The matching scalar and array delete entries in the executable's CRT block.
-pub(crate) const CRT_DELETE: u32 = 0x70c260;
-const CRT_DELETE_ARRAY: u32 = 0x70c27e;
 /// The term `CScratch::FillOutputs` (0x532f10, `crate::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
 /// state +0x48) / dt`, which nothing in `Step` changes after it. `None` when the step took the no-contact path, which
@@ -82,16 +60,6 @@ fn tyre_term(host: &dyn Host, scratch: u32, dt: f32) -> Option<f32> {
     let setup = typed.defs.tyre(def).expect("the stepped tyre's definition is held").setup();
     Some((setup.tread_depth + setup.carcass_radius - hub - depth) / dt)
 }
-
-/// Why the pure run could not go on: the callee at `addr`, called from the binding at `caller` (0: the driver).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Stop {
-    Unbound { addr: u32, caller: u32 },
-}
-
-/// The panic payload of a strict stop, so the driver tells it from a port's own failure.
-#[derive(Debug)]
-pub struct Stopped(pub Stop);
 
 /// The memory of a run at the stage start, for an in-process restart ([`Runner::snapshot`]).
 #[derive(Clone)]
@@ -115,21 +83,13 @@ pub struct Runner {
     heap: Arc<Mutex<RunHeap>>,
     /// The bindings running, which the allocator's unwritten-read log watches.
     run_depth: Arc<AtomicUsize>,
-    /// Clones of `mem` for the runs' contexts and the host calls' argument writes, so a run takes one instead of
-    /// cloning `mem` (and dropping the clone) each time ([`Runner::lend`]).
+    /// Clones of `mem` for the runs' contexts, so a run takes one instead of cloning `mem` (and dropping the clone)
+    /// each time ([`Runner::lend`]).
     spare: RefCell<Vec<Mem>>,
-    /// Log a stop and answer zero instead of stopping.
-    pub keep_going: bool,
-    /// [`stand_in`] of the addresses entered with no binding.
-    stand_ins: RefCell<HashMap<u32, Option<StandIn>>>,
     /// The runs entered ([`Host::entered`]).
     entered: Cell<u64>,
-    /// The running frames (address and entry registers but the stack's), innermost last.
-    frames: RefCell<Vec<(u32, Registers)>>,
-    /// Every stop met (with `keep_going`), with its count.
-    pub stops: RefCell<BTreeMap<Stop, u64>>,
-    /// When each stop was first met: the stops met before it, and the runs by then.
-    pub first_met: RefCell<BTreeMap<Stop, (usize, u64)>>,
+    /// The running frames (address and entry esp), innermost last.
+    frames: RefCell<Vec<(u32, u32)>>,
     /// `QueryPerformanceCounter`'s count.
     ticks: Cell<u64>,
     /// Whether the tyre-particle payloads are kept (the live viewer's particles; off in every check).
@@ -170,7 +130,7 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(mem: Mem, keep_going: bool) -> Self {
+    pub fn new(mem: Mem) -> Self {
         let runtime = mem.ngp_runtime().cloned();
         let run_depth = Arc::new(AtomicUsize::new(0));
         let heap = Arc::new(Mutex::new(RunHeap::new(run_depth.clone())));
@@ -203,12 +163,8 @@ impl Runner {
             heap,
             run_depth,
             spare: RefCell::default(),
-            keep_going,
-            stand_ins: RefCell::default(),
             entered: Cell::new(0),
             frames: RefCell::default(),
-            stops: RefCell::default(),
-            first_met: RefCell::default(),
             ticks: Cell::new(1 << 40),
             keep_tyre_particles: false,
             tyre_image: None,
@@ -322,23 +278,22 @@ impl Runner {
     /// with nothing held.
     pub fn adopt_setups(&self, sp: u32, car: u32, seed: u32) {
         assert!(!self.has_typed(), "setup adoption runs before the boot holds its typed state");
-        self.update_a720_frame(sp, car, |host, mem| crate::step::car_body::adopt_setups_at(host, mem, car, seed));
+        self.update_a720_frame(sp, |host, mem| crate::step::car_body::adopt_setups_at(host, mem, car, seed));
     }
 
     /// `UpdateA720`'s last call, `CCar::UpdateMrr`, in its frame at `sp`, on the typed state the boot holds
     /// ([`Runner::hold_for_boot`]).
     pub fn update_mrr(&self, sp: u32, car: u32) {
         assert!(self.has_typed(), "UpdateMrr runs on the typed state the boot holds");
-        self.update_a720_frame(sp, car, |host, mem| crate::step::car_body::update_mrr_at(host, mem, car));
+        self.update_a720_frame(sp, |host, mem| crate::step::car_body::update_mrr_at(host, mem, car));
     }
 
-    fn update_a720_frame(&self, sp: u32, car: u32, run: impl FnOnce(&dyn Host, &mut Mem)) {
+    fn update_a720_frame(&self, sp: u32, run: impl FnOnce(&dyn Host, &mut Mem)) {
         let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
             .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
         self.run_depth.fetch_add(1, Ordering::Relaxed);
         let mut mem = self.lend();
-        let regs = Regs { ecx: car, esp: sp, ..Default::default() };
-        self.with_frame(0x4ea720, &regs, || run(self.host(), &mut mem));
+        self.with_frame(0x4ea720, sp, || run(self.host(), &mut mem));
         self.give_back(mem);
         self.run_depth.fetch_sub(1, Ordering::Relaxed);
     }
@@ -603,61 +558,10 @@ impl Runner {
         self.captures.take_wall_emits()
     }
 
-    /// Runs the binding at `addr` from the entry registers `regs` (`regs.esp` its return address slot; `regs.stack`
-    /// is read from there). A stop panics with [`Stopped`] unless `keep_going`.
-    /// Enters the stand-in at `addr` with `regs` (stack words read from `regs.esp + 4`). Stops if `addr` is unbound.
-    pub fn enter(&self, addr: u32, mut regs: Regs) -> Return {
-        let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
-            .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
-        let _exe =
-            (self.run_depth.load(Ordering::Relaxed) == 0).then(|| crate::exe_view::Scope::new(self.singletons.get()));
-        let _run = RunGuard::new(&self.run_depth);
-        self.entered.set(self.entered.get() + 1);
-        self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
-        self.enter_unbound(addr, regs)
-    }
-
-    /// The running frame's address (0: the driver), the caller a stop names.
-    fn caller(&self) -> u32 {
-        self.frames.borrow().last().map_or(0, |f| f.0)
-    }
-
-    /// The registers of a call at `sp` (0: below the running frame) on `ecx`: the other registers are the
-    /// caller's entry values.
-    #[inline(always)]
-    fn call_regs(&self, sp: u32, ecx: u32) -> Regs {
-        let outer = self.frames.borrow().last().map(|f| f.1).unwrap_or_default().regs();
-        let esp = if sp == 0 { (outer.esp - 0x1000) & !0xf } else { sp };
-        Regs { ecx, esp, ..outer }
-    }
-
     /// The host the ports get.
     #[inline(always)]
     fn host(&self) -> &dyn Host {
         self
-    }
-
-    /// [`Host::call_at`] through the host, out of line: the call's words written, and its callee entered as [`Runner::enter`] does.
-    #[inline(never)]
-    fn call_host(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        let regs = self.call_regs(sp, ecx);
-        let mut mem = self.lend();
-        write_call(&mut mem, regs.esp, args);
-        self.give_back(mem);
-        let r = self.enter(addr, regs);
-        Called { eax: r.eax, st0: r.st0.unwrap_or(f64::NAN) }
-    }
-
-    /// [`Runner::enter`] of an address: its original's stand-in, or a stop.
-    #[inline(never)]
-    fn enter_unbound(&self, addr: u32, regs: Regs) -> Return {
-        if let Some(exe) = crate::ngp::layout::address::original_for(addr) {
-            return self.enter(exe, regs);
-        }
-        match self.stand_in(addr, &regs) {
-            Some(r) => r,
-            None => self.stop(Stop::Unbound { addr, caller: self.caller() }),
-        }
     }
 
     /// The memory a step, an emit or a call between steps runs on: the image, and under the `poison` feature the image
@@ -701,35 +605,14 @@ impl Runner {
         self.spare.borrow_mut().push(mem);
     }
 
-    /// Runs the stand-in at `addr` (see [`stand_in`]), or `None` without one.
-    fn stand_in(&self, addr: u32, regs: &Regs) -> Option<Return> {
-        let angle = f32::from_bits(regs.stack[0]);
-        // The code and the import slot a stand-in is known by do not change while the image runs.
-        let known = *self.stand_ins.borrow_mut().entry(addr).or_insert_with(|| stand_in(&self.raw, addr));
-        let r = match known? {
-            StandIn::Ret(pop) => Return::void(regs.eax, pop),
-            StandIn::Sin => Return::float_with_eax(regs.eax, trig::x87_sin(angle), 0),
-            StandIn::Cos => Return::float_with_eax(regs.eax, trig::x87_cos(angle), 0),
-            StandIn::Allocate => {
-                let ptr = self.heap.lock().unwrap_or_else(|p| p.into_inner()).allocate(regs.stack[0]);
-                Return::void(ptr, 0)
-            }
-            StandIn::Free => {
-                self.heap.lock().unwrap_or_else(|p| p.into_inner()).free(regs.stack[0]);
-                Return::void(regs.eax, 0)
-            }
-        };
-        Some(r)
-    }
-
     /// `QueryPerformanceCounter(out)`, stdcall: a counter that starts at 2^40 and goes up by
-    /// 1000 a call (only the profiler reads it).
-    fn counter(&self, out: u32) -> Return {
+    /// 1000 a call (only the profiler reads it). Its eax.
+    fn counter(&self, out: u32) -> u32 {
         let ticks = self.ticks.get() + 1000;
         self.ticks.set(ticks);
         let mut mem = self.raw.clone();
         mem.map(out, &ticks.to_le_bytes());
-        Return::void(1, 4)
+        1
     }
 
     /// The runs entered so far.
@@ -742,36 +625,23 @@ impl Runner {
         self.heap.lock().unwrap_or_else(|p| p.into_inner()).unwritten_reads.iter().copied().collect()
     }
 
-    fn stop(&self, stop: Stop) -> Return {
-        let runs = self.runs();
-        let mut first_met = self.first_met.borrow_mut();
-        let order = first_met.len();
-        first_met.entry(stop.clone()).or_insert((order, runs));
-        drop(first_met);
-        if !self.keep_going {
-            std::panic::panic_any(Stopped(stop));
-        }
-        *self.stops.borrow_mut().entry(stop).or_default() += 1;
-        Return::void(0, 0)
-    }
-
-    /// The running bindings and stand-ins, outermost first (after a port's panic, where it failed).
+    /// The running frames, outermost first (after a port's panic, where it failed).
     pub fn chain(&self) -> Vec<u32> {
         self.frames.borrow().iter().map(|f| f.0).collect()
     }
 
-    /// [`Runner::chain`] after a stop, its frames cleared: the stop's unwind skipped their pops, and a run after it
+    /// [`Runner::chain`] after a panic, its frames cleared: the unwind skipped their pops, and a run after it
     /// (the live drive's restart) would report them again under its own.
     pub fn take_chain(&self) -> Vec<u32> {
         self.frames.take().into_iter().map(|f| f.0).collect()
     }
 
-    /// Runs `f` as the code at `addr` entered with `regs` would: host calls in it are placed below `regs.esp` and
-    /// name `addr` as their caller (the driver's own emits).
+    /// Runs `f` as the code at `addr` entered with `esp` (its return address's slot) would: calls in it that the host
+    /// places are below `esp`, and the frame is named in [`Runner::chain`] (the driver's own emits).
     #[inline(always)]
-    pub fn with_frame<T>(&self, addr: u32, regs: &Regs, f: impl FnOnce() -> T) -> T {
-        let _tracked = crate::mem::frame_reads::enter(addr, regs.esp);
-        self.frames.borrow_mut().push((addr, Registers::of(regs)));
+    pub fn with_frame<T>(&self, addr: u32, esp: u32, f: impl FnOnce() -> T) -> T {
+        let _tracked = crate::mem::frame_reads::enter(addr, esp);
+        self.frames.borrow_mut().push((addr, esp));
         let out = f();
         self.frames.borrow_mut().pop();
         out
@@ -788,51 +658,7 @@ fn gated(gate: &Arc<gate::Gate>, mem: &Mem) -> Mem {
     gated
 }
 
-/// A frame's entry registers but the stack's: what a call from it keeps ([`Host::call_at`]).
-#[derive(Clone, Copy, Default)]
-struct Registers {
-    ecx: u32,
-    edx: u32,
-    esp: u32,
-    eax: u32,
-    ebx: u32,
-    esi: u32,
-    edi: u32,
-    ebp: u32,
-}
-
-impl Registers {
-    fn of(r: &Regs) -> Self {
-        let Regs { ecx, edx, esp, eax, ebx, esi, edi, ebp, .. } = *r;
-        Registers { ecx, edx, esp, eax, ebx, esi, edi, ebp }
-    }
-
-    fn regs(self) -> Regs {
-        let Registers { ecx, edx, esp, eax, ebx, esi, edi, ebp } = self;
-        Regs { ecx, edx, esp, eax, ebx, esi, edi, ebp, stack: [0; STACK_ARGS] }
-    }
-}
-
-/// The words a call at `esp` writes before its callee runs: the return address and `args`.
-#[inline(always)]
-fn write_call(mem: &mut Mem, esp: u32, args: &[u32]) {
-    for (k, w) in std::iter::once(CALL_RET).chain(args.iter().copied()).enumerate() {
-        mem.set_u32(esp + 4 * k as u32, w);
-    }
-}
-
-impl std::fmt::Display for Stop {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self {
-            Stop::Unbound { addr, caller } => {
-                write!(f, "unbound {addr:#x} (called from {caller:#x})")
-            }
-        }
-    }
-}
-
-/// [`Runner`] as its bindings' host: a call runs as a plain call when it can ([`Runner::call_plain`]), and a skipped call
-/// writes nothing.
+/// [`Runner`] as its bindings' host.
 impl Host for Runner {
     fn entered(&self) -> u64 {
         self.entered.get()
@@ -901,7 +727,7 @@ impl Host for Runner {
 
     fn query_counter(&self, out: u32) -> u32 {
         self.ran_direct();
-        self.counter(out).eax
+        self.counter(out)
     }
 
     fn alloc(&self, size: u32) -> u32 {
@@ -914,17 +740,16 @@ impl Host for Runner {
         self.heap.lock().unwrap_or_else(|p| p.into_inner()).free(block);
     }
 
-    fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        assert!(args.len() <= STACK_ARGS, "host call {addr:#x}: too many arguments");
-        self.call_host(sp, addr, ecx, args)
-    }
-
     fn with_image(&self, run: &mut dyn FnMut(&mut Mem) -> Option<u32>) -> Option<u32> {
         self.on_image(run)
     }
 
     fn call_esp(&self, sp: u32) -> u32 {
-        self.call_regs(sp, 0).esp
+        if sp != 0 {
+            return sp;
+        }
+        let outer = self.frames.borrow().last().map_or(0, |f| f.1);
+        (outer - 0x1000) & !0xf
     }
 }
 

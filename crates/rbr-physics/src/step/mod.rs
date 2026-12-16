@@ -1,7 +1,6 @@
-//! The game's physics step on `rbr-physics` ports: the original's functions as bindings by address, run by the pure
-//! host ([`runner`]) on the memory image and the typed state it holds. A binding gets the call's registers and stack
-//! words, runs the port, makes the original callees its port leaves to its caller through the [`Host`], and says
-//! what the original's `ret` leaves: eax, the x87 result and the bytes it pops.
+//! The game's physics step on `rbr-physics` ports: the original's functions run by the pure host ([`runner`]) on the
+//! typed state it holds, over the constant blocks the boot left. A port makes the callees it leaves to its caller
+//! through Rust calls and the [`Host`] (the runs' count, the allocator, the typed state, the events).
 
 pub mod car_body;
 pub mod collision;
@@ -17,26 +16,6 @@ pub mod timekeeper;
 pub mod wheel;
 
 use crate::mem::Mem;
-
-/// The registers and the stack arguments at a function's entry (the words after the return address).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Regs {
-    pub ecx: u32,
-    pub edx: u32,
-    /// The return address's slot. The stack below it is free: the original's frame was there, and a binding
-    /// may put what the original passes by address there (`engine_driveline`'s gear-change payload).
-    pub esp: u32,
-    /// The entry values of the other registers (a binding that does not read them ignores them).
-    pub eax: u32,
-    pub ebx: u32,
-    pub esi: u32,
-    pub edi: u32,
-    pub ebp: u32,
-    pub stack: [u32; STACK_ARGS],
-}
-
-/// Stack words passed to a binding. The most an original takes is 17 (`CScratch::ComputeOutputs`).
-pub const STACK_ARGS: usize = 20;
 
 /// What the original's `ret` leaves to the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,24 +44,11 @@ impl Return {
     }
 }
 
-/// What an original function returned: eax and the x87 top of stack (meaningful only for a float function).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Called {
-    pub eax: u32,
-    pub st0: f64,
-}
-
-/// The bindings' host, the runner ([`runner::Runner`]): runs the function at an address (a binding, or a stand-in for
-/// an original with none; thiscall with `ecx`, or stdcall/cdecl with `ecx` ignored) on the stack arguments `args`, and
-/// returns what it left. The tests' hosts implement `call_at` alone and log the calls.
+/// The bindings' host, the runner ([`runner::Runner`]): what the ports ask of the game outside their own values: the
+/// runs' count, the allocator, the typed state, the events, the held keeper. A port's callees are Rust calls; no
+/// function runs by its original address.
 pub trait Host {
-    /// `call` with the callee's entry stack pointer `sp` (its return address slot). `sp == 0` leaves the placement to
-    /// the host, which runs the callee below the binding's frame.
-    fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called;
-    fn call(&self, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        self.call_at(0, addr, ecx, args)
-    }
-    /// The bindings and stand-ins entered so far: a caller that skips a call knows nothing ran in between while the
+    /// The runs entered so far: a caller that skips a call knows nothing ran in between while the
     /// count stays.
     fn entered(&self) -> u64 {
         0
@@ -107,7 +73,7 @@ pub trait Host {
     fn free(&self, _block: u32) {
         unimplemented!("a test host has no allocator")
     }
-    /// The esp a call at `sp` enters its callee at (0: the host places it).
+    /// The esp a call at `sp` enters its callee at (0: the host places it below the running frame).
     fn call_esp(&self, sp: u32) -> u32 {
         sp
     }
@@ -144,14 +110,6 @@ pub trait Host {
 /// notes/physics.md "Stack residue is behaviour"): 0, which as a float lane is 0.0, so lanewise arithmetic on it makes
 /// no NaN, infinity or denormal.
 pub(crate) const RESIDUE: u32 = 0;
-
-/// [`RESIDUE`] stored in the `words` words from `at`, the words of a payload or block the original never writes and a
-/// listener may read.
-pub(crate) fn fill_residue(mem: &mut Mem, at: u32, words: u32) {
-    for k in 0..words {
-        mem.set_u32(at + 4 * k, RESIDUE);
-    }
-}
 
 /// A binding's code called directly in place of the host call `host.call_at(sp, ..)`: counted as a run
 /// ([`Host::ran_direct`]). Returns the callee's entry esp. The call's words (return address, arguments) are not

@@ -7,7 +7,7 @@ use crate::physics_core::layout::{self, physics_object as core_physics};
 use crate::store::Raw;
 
 use crate::step::entities::dispatch;
-use crate::step::{Ctx, Host, Regs, Return};
+use crate::step::{Ctx, Host, Return};
 
 /// The profiler scope of a bound function: the original's `E46ProfChan::Enter`, body and `ProfExit` kept the profiler's
 /// own queue and samples, which nothing reads, so only the body runs here. Returns the eax `ProfExit` leaves, which the
@@ -20,14 +20,14 @@ pub(crate) fn scope(ctx: &mut Ctx, body: impl FnOnce(&mut Ctx)) -> u32 {
 /// The eax [`scope`] leaves.
 const PROF_EXIT_EAX: u32 = 0x100;
 
-/// `CPhysics::StepForward` (0x5273a0), entered directly from `Runner::step` with `r` (`r.ecx` the physics object,
-/// `r.esp` the return slot, `substeps` the count).
-pub(crate) fn step_forward_at(host: &dyn Host, mem: &mut Mem, r: &Regs, substeps: u32) -> Return {
-    let stack = layout::StepStack::new(r.esp);
+/// `CPhysics::StepForward` (0x5273a0), entered directly from `Runner::step` on the physics object `physics`, `esp` the
+/// return slot and `substeps` the count.
+pub(crate) fn step_forward_at(host: &dyn Host, mem: &mut Mem, physics: u32, esp: u32, substeps: u32) -> Return {
+    let stack = layout::StepStack::new(esp);
     let mut ctx = Ctx { mem: mem.clone(), host };
     let eax = scope(&mut ctx, |ctx| {
         let mut calls = PhysicsStepCalls { mem: ctx.mem.clone(), host: ctx.host, stack };
-        super::on_core(ctx, |core| layout::step_forward(core, &mut calls, r.ecx, substeps, stack));
+        super::on_core(ctx, |core| layout::step_forward(core, &mut calls, physics, substeps, stack));
     });
     Return::void(eax, 4)
 }

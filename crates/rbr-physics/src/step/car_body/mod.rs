@@ -4,7 +4,7 @@
 
 use crate::car_body::layout::{CarView, Slot};
 use crate::mem::Mem;
-use crate::step::{physics_core, Host};
+use crate::step::Host;
 use crate::store::Value;
 
 mod aero;
@@ -30,7 +30,6 @@ pub(crate) use members::{
     body_to_world_pair_at, body_vf40x_at, car_impulse_at, car_vf40x_at, clear480_at, collide6000_at,
     reset_scratch_and_dispatch_at, to_quat_at, vf24x_at,
 };
-use members::{state_vf44x_at, subtract_points_at};
 pub(crate) use seed::{adopt_setups_at, update_mrr_at};
 pub(crate) use seed::{append_a980_at, update_seed_at};
 pub(crate) use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
@@ -86,10 +85,6 @@ impl<'a> Frame<'a> {
 }
 
 impl Host for Frame<'_> {
-    fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> crate::step::Called {
-        self.host.call_at(self.at(sp), addr, ecx, args)
-    }
-
     fn entered(&self) -> u64 {
         self.host.entered()
     }
@@ -140,34 +135,5 @@ impl Host for Frame<'_> {
 
     fn boot_typed_mut(&self) -> std::cell::RefMut<'_, crate::store::typed::Typed> {
         self.host.boot_typed_mut()
-    }
-}
-
-/// Dispatch a car or car-body vtable call directly when `target` is one of `CCar`'s or `CCarBody`'s methods, returning
-/// `Some(eax)`. Returns `None` for any other target.
-pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
-    match target {
-        0x4e6dd0 => {
-            run_countdown_at(host, mem, this);
-            Some(0)
-        }
-        0x4e5c60 => Some(physics_core::dispatch_vf5c_at(host, mem, sp, this)),
-        0x4e7fb0 => Some(car_vf40x_at(host, mem, this)),
-        0x4eb960 => Some(body_vf40x_at(host, mem, this)),
-        0x4e58e0 => Some(vf24x_at(host, this)),
-        0x4eb820 => Some(subtract_points_at(host, mem, this, args[0], args[1])),
-        0x4eb6a0 => Some(state_vf44x_at(host, mem, this)),
-        0x4e72d0 => Some(refresh_edge_at(host, mem, this, args[0])),
-        0x4e7f90 => Some(reset_scratch_and_dispatch_at(host, mem, this)),
-        0x4e9020 => {
-            apply_forces_at(host, mem, this);
-            Some(0)
-        }
-        0x4ea300 => {
-            step_car_at(host, mem, this, f32::from_bits(args[0]));
-            Some(0)
-        }
-        0x4e9930 => Some(step_controls_at(host, mem, this, f32::from_bits(args[0]))),
-        _ => None,
     }
 }

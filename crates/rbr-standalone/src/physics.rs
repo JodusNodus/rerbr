@@ -11,7 +11,7 @@ use rbr_gameplay::driveline;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::markers::TickInput;
 use rbr_gameplay::stage::{Stage, State};
-use rbr_physics::step::runner::{self, Playback, Stopped};
+use rbr_physics::step::runner::{self, Playback};
 use rbr_recording::sound::TyreMax;
 
 use crate::boot;
@@ -165,18 +165,15 @@ pub fn ratio_ring_newest(playback: &Playback) -> f32 {
     layout::ratio_ring_newest(playback)
 }
 
-/// Why a step's panic stopped the run: the runner's stop, or a port's own failure.
+/// Why a step's panic stopped the run: a port's failure.
 pub fn why(e: &(dyn Any + Send)) -> String {
-    match e.downcast_ref::<Stopped>() {
-        Some(Stopped(s)) => s.to_string(),
-        None => format!(
-            "a port failed: {}",
-            e.downcast_ref::<String>()
-                .cloned()
-                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_default()
-        ),
-    }
+    format!(
+        "a port failed: {}",
+        e.downcast_ref::<String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default()
+    )
 }
 
 /// The boot's image at step 0 in the application state `Game` starts in, after `CCar::UpdateA720`, and its
@@ -191,7 +188,7 @@ pub fn boot_playback(
 ) -> Result<(Playback, boot::Image), String> {
     let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
     let image = boot::build(data, name, state.value(), race)?;
-    let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, false);
+    let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
     playback.runner.ngp_base = image.ngp.base;
     if !track_allocator {
         playback.runner.untrack_allocator();
@@ -214,7 +211,7 @@ pub fn boot_playback(
     Ok((playback, image))
 }
 
-/// The running bindings and stand-ins at a stop (`runner::Runner::take_chain`, outermost first) as it prints them:
+/// The running frames at a panic (`runner::Runner::take_chain`, outermost first) as it prints them:
 /// `0x4ea720 > 0x4e9800`.
 pub fn chain(runner: &runner::Runner) -> String {
     runner.take_chain().iter().map(|a| format!("{a:#x}")).collect::<Vec<_>>().join(" > ")

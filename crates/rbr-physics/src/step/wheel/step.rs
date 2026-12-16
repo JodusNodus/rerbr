@@ -19,7 +19,7 @@ use crate::wheel::layout::{slot as wheel_slot, BLEND_OPS, HUB_POSITION, TYRE_SCR
 use super::{on_wheel_store, refresh_solid_at, set_dirty_held, Libm, Walk, SCRATCH_BELOW_ESP};
 use crate::spring_damper::car as struts;
 use crate::step::car_body::on_held_car;
-use crate::step::events::{self, Event};
+use crate::step::events::Event;
 use crate::step::Host;
 use crate::tyre::layout::car as tyres;
 
@@ -570,53 +570,6 @@ impl layout::StepCalls for Step<'_> {
         put(0xa0, &[tags[0], tags[1], tags[2]]);
         self.host.ran_direct();
         self.host.event(Event::TyreParticles(payload));
-    }
-}
-
-/// `CWheel::Vf28` (0x53f230, thiscall, plain `ret`): `layout::finish`, with the frame of the body (`push ebp; mov ebp,
-/// esp; and esp, -0x10; sub esp, 0x94; push ebx, esi, edi`: 0xa0 bytes below the aligned `ebp`).
-pub(super) fn finish_at(host: &dyn Host, mem: &mut Mem, wheel: u32) -> u32 {
-    host.ran_direct();
-    let esp = host.call_esp(0);
-    let frame = ((esp - 4) & !0xF) - 0xA0;
-    let mut calls = Finish { host, mem: mem.clone() };
-    layout::finish(mem, &mut calls, wheel, frame)
-}
-
-/// The original callees `Vf28` makes, run directly (the emit's payload still by address, see `finish`).
-struct Finish<'a> {
-    host: &'a dyn Host,
-    mem: Mem,
-}
-
-impl layout::FinishCalls for Finish<'_> {
-    fn reset_outputs(&mut self, strut: u32) {
-        // `CSpringDamper::ResetOutputs` (0x52e010) on the held strut, its signal as a typed event.
-        self.host.ran_direct();
-        let signal = struts::reset_outputs(&self.host.typed(), &mut self.mem, strut);
-        self.host.event(Event::Damper { strut, signal });
-    }
-
-    fn tyre_def(&mut self, scratch: u32) {
-        // `TyreTail_Get10` (0x5326b0) returns the setup pointer, which the finish does not use.
-        assert!(tyres::holds(&self.host.typed(), scratch), "the finish holds the car's tyres");
-        self.host.ran_direct();
-    }
-
-    fn probe_ground(&mut self, this: u32, drop: f32) {
-        // The vote's index and new drop feed only the transform the port does not run.
-        crate::step::rigid_body::probe_ground_at(self.host, &mut self.mem, this, drop);
-    }
-
-    fn emit(&mut self, _signal: u32, payload: u32) {
-        // The tyre-particle payload as a typed event (the finish never runs on the recorded drives).
-        self.host.ran_direct();
-        self.host.event(Event::TyreParticles(events::payload(&self.mem, payload)));
-    }
-
-    fn emit_noise(&mut self, _scratch: u32) {
-        // `CScratch::EmitNoise` has no host consumer and never runs on the recorded drives: counted only.
-        self.host.ran_direct();
     }
 }
 
