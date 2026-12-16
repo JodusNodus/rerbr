@@ -221,7 +221,8 @@ fn d1_damper_dyno_follows_the_two_slope_curve() {
     )
     .expect("builds");
     let corner = car.corner(0);
-    let hand = |slow: f64, fast: f64, knee: f64, v: f64| if v > knee { slow * knee + fast * (v - knee) } else { slow * v };
+    let hand =
+        |slow: f64, fast: f64, knee: f64, v: f64| if v > knee { slow * knee + fast * (v - knee) } else { slow * v };
     let mut last = f64::NEG_INFINITY;
     for i in -100..=100 {
         let v = i as f64 * 0.01;
