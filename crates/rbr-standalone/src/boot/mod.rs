@@ -871,6 +871,11 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
+    if race.flow_mode == FlowMode::CHAMPIONSHIP.value() {
+        // The season daemon's block (up to its skill word, +0x8e84), unbuilt and unread (the skill is
+        // `Singletons::season_skill`): reserved so a championship's later boot addresses stay the original's.
+        heap.reserve(0x8E84 + 4);
+    }
 
     let copies = [(); 3].map(|_| heap.reserve(stage::SYSTEM_SIZE));
     for (at, bytes) in copies.into_iter().zip(collision_copies(&mem, copies)) {
