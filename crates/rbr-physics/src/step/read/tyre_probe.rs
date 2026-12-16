@@ -66,8 +66,10 @@ pub fn tyre_probe(runner: &Runner) -> TyreProbeFrame {
             let mem = &s.mem;
             let scratch = wheel + TYRE_SCRATCH;
             // The held tyre's setup pointer where held (the scratch's image word is retired), else the image's.
-            let definition =
-                s.held.map_or_else(|| mem.u32(scratch + DEF), |t| crate::tyre::layout::car::def_pointer(t, scratch));
+            let definition = s.held.map_or_else(
+                || mem.u32(scratch + DEF),
+                |t| crate::tyre::layout::car::def_pointer(t, scratch),
+            );
             let def =
                 s.held.and_then(|t| t.defs.tyre(definition)).copied().unwrap_or_else(|| TyreDef::lift(mem, definition));
             // The centre block's words from the held wheel (its image words are retired), else the image's.
