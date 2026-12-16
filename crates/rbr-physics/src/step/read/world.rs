@@ -173,7 +173,7 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
                     &typed.pool,
                     &typed.events,
                     &typed.lists,
-                    &typed.grids,
+                    &typed.car_grids,
                     &typed.leaves,
                 ));
                 let mut hits: Vec<_> = typed.bank_hits.iter().map(|(&at, &b)| (at, b)).collect();

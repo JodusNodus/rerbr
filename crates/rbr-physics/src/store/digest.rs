@@ -109,7 +109,7 @@ fn hash_collision(typed: &Typed) -> u64 {
         h.debug(&t.pool);
         h.debug(&t.events);
         h.debug(&t.lists);
-        h.debug(&t.grids);
+        h.debug(&t.car_grids);
         let mut hits: Vec<_> = t.bank_hits.iter().collect();
         hits.sort_by_key(|(&at, _)| at);
         h.count(hits.len());
