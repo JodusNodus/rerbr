@@ -218,6 +218,11 @@ impl Car {
         }
     }
 
+    /// A corner's built parameters (for tests and reports).
+    pub fn corner(&self, corner: usize) -> &crate::suspension::Corner {
+        &self.corners[corner]
+    }
+
     /// A corner's kinematics (for tests and reports).
     pub fn kinematics(&self, corner: usize) -> &crate::kinematics::Kinematics {
         &self.corners[corner].kin
