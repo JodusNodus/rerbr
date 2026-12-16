@@ -37,7 +37,7 @@ pub use drive_calls::{
     clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, set_diff_lock,
     set_wheel_offset_and_bias, table_entry_field_at, wheel_prev_force, wheel_slip, DRIVE_SCRATCH,
 };
-pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
+pub use drive_def::{DriveDefinition, DriveTables, DRIVE_DEF_BYTES};
 pub use drive_line::{
     block_size, entries_held, entry_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES, STRIDE,
 };
