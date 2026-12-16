@@ -4,7 +4,7 @@
 use crate::collision::layout::material_manager;
 use crate::mem::Mem;
 use crate::physics_core::layout::material;
-use crate::stage::layout::{collision_system_ctor, COLLISION_SYSTEM, SYSTEM_SIZE};
+use crate::stage::layout::{system_ctor_words, COLLISION_SYSTEM, SYSTEM_SIZE};
 use crate::store::defs::Blocks;
 use rbr_formats::ngp::Tables;
 
@@ -45,14 +45,17 @@ const REPLAY: u32 = 0x0089_3634;
 const REPLAY_STEP: u32 = 0x18_b908;
 const MAX_TIME_STEP: u32 = 0x1_608c;
 
-/// NGP's three copies of the stage's collision system at `copies` (each [`SYSTEM_SIZE`] bytes): each constructed
-/// with unlinked connections owned by the copy, then the system's words up to its connections (`+4..+0x1814`).
-pub fn collision_copies(mem: &mut Mem, copies: [u32; 3]) {
-    let system = mem.u32(COLLISION_SYSTEM);
-    let words = mem.read(system + 4, 0x1810);
-    for copy in copies {
-        mem.map(copy, &vec![0; SYSTEM_SIZE as usize]);
-        collision_system_ctor(mem, copy);
-        mem.map(copy + 4, &words);
-    }
+/// NGP's three copies of the stage's collision system at `copies` (each [`SYSTEM_SIZE`] bytes), built as values:
+/// each constructed with unlinked connections owned by the copy, then the system's words up to its connections
+/// (`+4..+0x1814`).
+pub fn collision_copies(mem: &Mem, copies: [u32; 3]) -> [Vec<u8>; 3] {
+    let words = mem.read(mem.u32(COLLISION_SYSTEM) + 4, 0x1810);
+    copies.map(|copy| {
+        let mut bytes = vec![0; SYSTEM_SIZE as usize];
+        for (at, word) in system_ctor_words(copy) {
+            bytes[at as usize..at as usize + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        bytes[4..4 + words.len()].copy_from_slice(&words);
+        bytes
+    })
 }

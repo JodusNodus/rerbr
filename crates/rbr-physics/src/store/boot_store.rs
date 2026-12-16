@@ -15,11 +15,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 
 use crate::mem::{Backend, Pages};
+use crate::store::defs::Blocks;
 
 /// The boot's definition store over `pages` (the rest of the routed range).
 pub struct BootStore {
     /// The blocks, by start address, ascending (the boot heap allocates upward).
     blocks: RwLock<Vec<(u32, Box<[u8]>)>>,
+    /// The stage's blocks, built as values and read only ([`BootStore::hold`]).
+    held: RwLock<Blocks>,
     pages: Pages,
     frozen: AtomicBool,
 }
@@ -36,9 +39,27 @@ enum Place {
     Outside,
 }
 
+impl Place {
+    fn is_outside(&self) -> bool {
+        matches!(self, Place::Outside)
+    }
+}
+
 impl BootStore {
     pub fn new(pages: Pages) -> Self {
-        BootStore { blocks: RwLock::default(), pages, frozen: AtomicBool::new(false) }
+        BootStore { blocks: RwLock::default(), held: RwLock::default(), pages, frozen: AtomicBool::new(false) }
+    }
+
+    /// Holds `bytes` at `at`, built as values, read only (the stage's blocks, `crate::stage::blocks`): the boot's
+    /// memory reads them here, and a write to one panics. They stay readable after [`BootStore::freeze`].
+    pub fn hold(&self, at: u32, bytes: &[u8], name: &'static str) {
+        assert!(Self::place(&self.blocks.read().unwrap(), at, bytes.len()).is_outside(), "{at:#x}: a store block");
+        self.held.write().unwrap().insert(at, bytes, name);
+    }
+
+    /// The held blocks ([`BootStore::hold`]).
+    pub fn held(&self) -> Blocks {
+        self.held.read().unwrap().clone()
     }
 
     /// Registers the zeroed block `at..at + len`, above every block so far.
@@ -125,8 +146,23 @@ pub fn outside(ranges: Vec<(Range<u32>, String)>, taken: &[(Range<u32>, String)]
     out
 }
 
+/// The held bytes `at..at + len`: `None` outside every held block, an error across a held block's edge.
+fn held_slice(held: &Blocks, at: u32, len: usize) -> Option<&[u8]> {
+    let bytes = held.slice(at, len);
+    if bytes.is_none() && len > 0 {
+        let end = at.saturating_add(len as u32);
+        assert!(held.name_at(end - 1).is_none(), "{at:#x}+{len:#x} runs into a held stage block");
+    }
+    bytes
+}
+
 impl Backend for BootStore {
     fn read(&self, at: u32, out: &mut [u8]) -> bool {
+        let held = self.held.read().unwrap();
+        if let Some(bytes) = held_slice(&held, at, out.len()) {
+            out.copy_from_slice(bytes);
+            return true;
+        }
         let blocks = self.blocks.read().unwrap();
         match Self::place(&blocks, at, out.len()) {
             Place::Block(k, offset) => {
@@ -139,6 +175,8 @@ impl Backend for BootStore {
     }
 
     fn write(&self, at: u32, bytes: &[u8]) {
+        let held = self.held.read().unwrap();
+        assert!(held_slice(&held, at, bytes.len()).is_none(), "a write into a held stage block at {at:#x}");
         let mut blocks = self.blocks.write().unwrap();
         match Self::place(&blocks, at, bytes.len()) {
             Place::Block(k, offset) => {
@@ -150,6 +188,9 @@ impl Backend for BootStore {
     }
 
     fn read_u32(&self, at: u32) -> Option<u32> {
+        if let Some(bytes) = held_slice(&self.held.read().unwrap(), at, 4) {
+            return Some(u32::from_le_bytes(bytes.try_into().expect("a word")));
+        }
         let blocks = self.blocks.read().unwrap();
         match Self::place(&blocks, at, 4) {
             Place::Block(k, offset) => {

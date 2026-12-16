@@ -35,6 +35,11 @@ pub trait NotifyHost: GridBuildHost + FilingHost {
     /// Slot 0x90 of `object` (the placement's flag bit 0), else slot 0x94.
     fn wake(&mut self, mem: &mut Mem, object: u32) -> Result<(), HostUnavailable>;
     fn sleep(&mut self, mem: &mut Mem, object: u32) -> Result<(), HostUnavailable>;
+    /// The grid a placement's descriptor builds (`E37SigFactory720`, `collision::layout::mesh_grid`), at `at`: stored
+    /// in the bank, or held by a host that builds the stage's blocks as values.
+    fn store_grid(&mut self, mem: &mut Mem, at: u32, grid: &crate::collision::mesh_grid::MeshGrid) {
+        crate::collision::layout::store_col_grid(mem, at, grid);
+    }
 }
 
 /// `CEntity::Vf00` (0x519950), slot 0 of every object made so far: it only reads (the name).
@@ -168,7 +173,9 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
                 mem.set_u32(desc, id);
                 mem.set_u32(desc + 4, mem.u32(desc + 4) | 4);
             }
-            crate::collision::layout::collision_mesh_factory(mem, desc);
+            if let Some((at, grid)) = crate::collision::layout::desc_grid(mem, desc) {
+                host.store_grid(mem, at, &grid);
+            }
         }
     }
     let collision = mem.u32(placement + PLACEMENT_COLLISION);

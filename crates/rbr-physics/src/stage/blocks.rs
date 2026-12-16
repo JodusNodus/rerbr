@@ -1,47 +1,39 @@
 //! The stage's collision data a step reads, held read only off the image (see `crate::store::defs` for the
 //! block store): the `.col` image whole (its in-image pointers stay valid at their image addresses), the
-//! collision-grid bank's populated grids from id 10, each grid's face rows and shape record and sample
-//! arrays (the car's grids below id 10 contribute their arrays here; their inline spans are the collision
-//! state's typed home, `CollisionTyped::car_grids`), and the material manager's entries. Constant after
-//! the boot's stage load. The one mutable part of a captured grid — its two hit bytes (`+0x688`), which
-//! the event builder takes and the edge tests leave — is not held here: it is typed state beside the car
-//! grids' hit bytes (`CollisionTyped::bank_hits`), so a `Typed` snapshot clones it by value like every
-//! other held word. (A mesh object's own list at `+0x1014`, which the original's queries collect into, is a
-//! value in the port: the walk returns its leaves.)
+//! collision-grid bank's populated grids from id 10, the collision meshes' face rows and shape records, NGP's
+//! three copies of the collision system, the brake wall's root node, and the material manager's entries; and the
+//! car's grids' arrays (below id 10: their face rows, shape records and sample arrays; their inline spans are the
+//! collision state's typed home, `CollisionTyped::car_grids`). Constant after the boot's stage load. The one
+//! mutable part of a held grid — its two hit bytes (`+0x688`), which the event builder takes and the edge tests
+//! leave — is not held here: it is typed state beside the car grids' hit bytes (`CollisionTyped::bank_hits`), so a
+//! `Typed` snapshot clones it by value like every other held word. (A mesh object's own list at `+0x1014`, which
+//! the original's queries collect into, is a value in the port: the walk returns its leaves.)
 //!
-//! A boot captures the geometry where the stage load finishes ([`capture_geometry`]); NGP's stage init builds the
-//! material manager's entries into the blocks as values (`stage::layout::stage_init`).
+//! The boot builds the stage's blocks as values where the stage load makes them and holds them in its store
+//! (`store::boot_store::BootStore::hold`, which its memory reads them from): the `.col` image relocated
+//! (`stage::layout::load_col`), the meshes' rows, shapes and grids (`load_collision_meshes`, a dynamic placement's
+//! grid through `NotifyHost::store_grid`), the wall's root node (`set_wall`), the system copies
+//! (`collision_copies`); NGP's stage init builds the material manager's entries (`stage_init`). The car's grids'
+//! arrays are captured from the image after the car load ([`capture_car_arrays`]) until the car's grids are built
+//! as values too.
 
 use crate::collision::layout::col_grid_at;
 use crate::mem::Mem;
 use crate::store::defs::Blocks;
 
-/// The first bank id whose inline span the capture takes whole (below it, the car's grids: only their
-/// pointed-to arrays are captured here).
-const FIRST_CAPTURED_ID: u32 = 10;
-/// The collision ids the bank holds (the alloc scan's limit).
-const ID_LIMIT: u32 = 0x2000;
-/// A grid's size in the bank.
-const GRID_SIZE: u32 = 0x6b0;
+/// The car's grid ids (1 to 9; the stage's start at 10).
+const CAR_IDS: std::ops::Range<u32> = 1..10;
 /// A grid's sample-data array: two bytes per sample index (a byte).
 const SAMPLE_DATA_SIZE: u32 = 512;
 /// A shape record's size: a sphere's, or a box's (its three axis rows included).
 const SHAPE_SPHERE: u32 = 0x20;
 const SHAPE_BOX: u32 = 0x50;
 
-/// The `.col` image and the bank's grids with their arrays, as the stage load (`.col` and `.trk` writers) leaves them.
-pub fn capture_geometry(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
-    let mut blocks = Blocks::default();
-    if let Some((at, len)) = col {
-        blocks.add(mem, at, len, "stage .col image");
-    }
-    for id in 0..ID_LIMIT {
-        let grid = col_grid_at(id);
+/// The car's grids' arrays, as the car load leaves them, added to `blocks`.
+pub fn capture_car_arrays(blocks: &mut Blocks, mem: &Mem) {
+    for grid in CAR_IDS.map(col_grid_at) {
         if mem.u8(grid + 0x68d) == 0 && mem.u32(grid + 0x680) == 0 {
             continue;
-        }
-        if id >= FIRST_CAPTURED_ID {
-            blocks.add(mem, grid, GRID_SIZE, "collision grid");
         }
         let faces = mem.u32(grid + 0x410);
         if faces != 0 {
@@ -65,5 +57,4 @@ pub fn capture_geometry(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
             }
         }
     }
-    blocks
 }

@@ -53,6 +53,8 @@ pub trait StageHost: Heap + AllocHost {
     /// Free memory of `size` bytes for the original's temporaries: a placement's `CSigStuff` (a heap block the emitter
     /// deletes after the emit) and `CColGrid::SyncGrid`'s vertices (its stack).
     fn scratch(&mut self, mem: &mut Mem, size: u32) -> u32;
+    /// Holds `bytes` at `at`, built as values, as a read-only stage block (`stage::blocks`) the boot's memory reads.
+    fn hold(&mut self, at: u32, bytes: &[u8], name: &'static str);
     /// The track state's mesh list (`+0x360`, a `std::vector` of descriptors): `push_back(mesh)` (`E10Vec4::InsertB`,
     /// 0x46be30, when full).
     fn push_mesh(&mut self, mem: &mut Mem, mesh: u32);
@@ -93,12 +95,19 @@ pub fn load_col(mem: &mut Mem, host: &mut impl StageHost, image: u32, file: &[u8
     mem.set_u32(system + IMAGE, image);
     let mut bytes = file.to_vec();
     col::relocate(&mut bytes, image)?;
-    mem.map(image, &bytes);
     for (slot, vertices) in images::vertex_slots(&bytes) {
         mem.set_u32(system + SLOTS + 4 * slot, image + vertices);
         mem.set_u32(system + CURSOR, (slot + 1) & (SLOT_COUNT - 1));
     }
     let root = images::col_root(&bytes);
+    // `CBrakeWall::AddCount` (0x4e3810) makes the wall definition's tree pointers absolute as the wall is built
+    // ([`construct_wall`]): applied to the image's bytes before they are held.
+    let word = |bytes: &[u8], at: u32| u32::from_le_bytes(bytes[at as usize..at as usize + 4].try_into().unwrap());
+    if let Some(def) = root.wall_def.filter(|&def| word(&bytes, def + DEF_POINTS) != 0) {
+        let node = (image + def).wrapping_add(word(&bytes, def + DEF_TREE));
+        wall::add_count(&mut bytes, image, node, node);
+    }
+    host.hold(image, &bytes, "stage .col image");
     if let Some(def) = root.wall_def {
         set_wall(mem, host, physics::wall_manager(), image + def);
     }
@@ -127,7 +136,8 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
     }
     let at = host.alloc(mem, WALL_SIZE);
     if at != 0 {
-        let entity = construct_wall(mem, at, def);
+        let (entity, root) = construct_wall(mem, at, def);
+        host.hold(at + WALL_ROOT, &root, "wall tree root");
         host.built_entity(entity);
     }
     mem.set_u32(manager + WALL, at);
@@ -135,27 +145,24 @@ pub fn set_wall(mem: &mut Mem, host: &mut impl StageHost, manager: u32, def: u32
 }
 
 /// `E34WallVf::E34WallVf(def)` (0x4e4220) at `at`: the entity (options 0x40), the point count and block, and the root
-/// node of the definition's tree, after `CBrakeWall::AddCount` (0x4e3810) has made the tree's pointers absolute.
-pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) -> crate::entities::layout::BootEntity {
+/// node of the definition's tree (`CBrakeWall::AddCount`, 0x4e3810, has made the tree's pointers absolute:
+/// [`load_col`]). The root node's copy (`+0x64`, six words) is returned as bytes, for the caller to hold.
+pub fn construct_wall(mem: &mut Mem, at: u32, def: u32) -> (crate::entities::layout::BootEntity, [u8; 0x18]) {
     let args = EntityArgs { definition: 0, sort_key: 0, parent: 0, options: 0x40 };
     construct_entity(mem, at, &args, &mut NoParent);
     mem.set_u32(at, WALL_VTABLE);
-    mem.set_u32(at + WALL_ROOT + 0x10, 0);
-    mem.set_u32(at + WALL_ROOT + 0x14, 0);
     mem.set_u32(at + WALL_MESH_COUNT, 0);
     mem.set_u32(at + WALL_POINTS, mem.u32(def + DEF_POINTS));
     let points = def.wrapping_add(mem.u32(def + DEF_POINT_BLOCK));
     mem.set_u32(at + WALL_POINT_BLOCK, points);
     let node = def.wrapping_add(mem.u32(def + DEF_TREE));
-    wall::add_count(mem, at, node, node);
     let root: [u32; 6] = std::array::from_fn(|i| mem.u32(node + 4 * i as u32));
-    for (i, word) in root.into_iter().enumerate() {
-        mem.set_u32(at + WALL_ROOT + 4 * i as u32, word);
-    }
     mem.set_u32(at + WALL_MESH_COUNT, 0);
     mem.set_u32(at + WALL_MESH, 0);
     use crate::entities::layout::{BootEntity, HeldWall, HeldWorld, World};
-    BootEntity::world(at, World::Wall, 0x41, root[0], HeldWorld::Wall(HeldWall { latch: 0, mesh: points }))
+    let entity =
+        BootEntity::world(at, World::Wall, 0x41, root[0], HeldWorld::Wall(HeldWall { latch: 0, mesh: points }));
+    (entity, std::array::from_fn(|k| root[k / 4].to_le_bytes()[k % 4]))
 }
 
 /// `E45_MD60` (0x523d60, `physics_core::layout::detect_calls::build_cell_grid`): with no cell grid yet, a new one over
