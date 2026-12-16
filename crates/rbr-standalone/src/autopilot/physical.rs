@@ -129,6 +129,9 @@ pub fn drive_physical(
     let mut done = 0u32;
     let mut off_road = 0u32;
     let (mut peak_disc, mut coolest_disc) = (0.0f32, f32::MAX);
+    // The tyres' temperatures (°C: skin and carcass highest, tread lowest and highest) and the grip factor's range.
+    let (mut skin_max, mut carcass_max, mut tread_min, mut tread_max) = (f64::MIN, f64::MIN, f64::MAX, f64::MIN);
+    let (mut grip_min, mut grip_max, mut grip_sum, mut grip_n) = (f64::MAX, f64::MIN, 0.0, 0u64);
     let mut airborne = 0u32;
     let (mut contact_steps, mut deepest, mut deepest_step) = (0u32, 0.0f32, 0u32);
     let (mut props_awake, mut prop_steps) = (0usize, 0u32);
@@ -198,6 +201,13 @@ pub fn drive_physical(
         let discs = car.car.disc_temperatures();
         peak_disc = discs.into_iter().fold(peak_disc, f32::max);
         coolest_disc = discs.into_iter().fold(coolest_disc, f32::min);
+        for r in car.car.tread_reports().into_iter().flatten() {
+            skin_max = skin_max.max(r.surface);
+            carcass_max = carcass_max.max(r.carcass);
+            (tread_min, tread_max) = (tread_min.min(r.tread), tread_max.max(r.tread));
+            (grip_min, grip_max) = (grip_min.min(r.grip), grip_max.max(r.grip));
+            (grip_sum, grip_n) = (grip_sum + r.grip, grip_n + 1);
+        }
         if k % 500 == 0 {
             eprintln!(
                 "physical: step {k}: at {at_dist:.1} of {total:.1} m, {off:.1} m off the driveline, {:.1} m/s, gear {}, engine {:.0} rad/s, at {:.0},{:.0},{:.1}, discs now {:.0} to {:.0} C, {peak_disc:.0} at most",
@@ -240,6 +250,12 @@ pub fn drive_physical(
         "physical: the brake discs ranged {coolest_disc:.0} to {peak_disc:.0} C, the pad's lowest friction share {:.2}",
         rerbr_car_physics::brakes::pad_mu_scale(coolest_disc).min(rerbr_car_physics::brakes::pad_mu_scale(peak_disc))
     );
+    if grip_min <= grip_max {
+        eprintln!(
+            "physical: the tyres' tread ranged {tread_min:.0} to {tread_max:.0} C (skin {skin_max:.0} at most, carcass {carcass_max:.0} at most), the grip curve (not applied) {grip_min:.3} to {grip_max:.3}, mean {:.3}",
+            grip_sum / grip_n as f64
+        );
+    }
     eprintln!(
         "physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m at step \
          {deepest_step}); it touched props on {prop_steps} steps, {} moved, at most {props_awake} awake at once",

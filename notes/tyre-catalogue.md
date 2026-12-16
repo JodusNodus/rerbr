@@ -120,8 +120,8 @@ not in `rbr-tyre`.
    `fz0 = fz0_ref (V/V_ref)^0.8`, then `Cα(fz0) = c_α · fz0`, `k_z = 4.3 · 2 fz0 / h`, `a0 = fz0 / (2 w f p)`, `c_y = Cα(fz0) / (1.5 R)`.
 2. Gravel is two types, `rally-gravel-hard` (kind 3) and `rally-gravel-soft` (4, 5), the same tread; the compound differs
    by design wetness (0 / 0.6) and a −0.04 wet slope: hard is 2.4 % ahead on dry gravel, soft 1.6-2.4 % on damp and wet,
-   crossing at wetness 0.3. Temperature window and wear are not in the physical car's tyre, so nothing makes soft lose on
-   hot or abrasive stages: soft does not always win, but it wins on every damp stage and gravel's default kind is 4.
+   crossing at wetness 0.3. Wear is not in the physical car's tyre, so nothing makes soft lose on abrasive
+   stages; the temperature window is ("Tyre temperature" below), where soft's window is 20-60 °C and hard's 50-100 °C.
 3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6) is data only (the physical car still refuses snow).
 4. Pressure is a type value (220 / 200 / 160 / 150 / 120 kPa, G), used for the half length only; no spec field.
 5. `Performance_NGP` is not used: every car grips the same.
@@ -139,6 +139,51 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 (`size_response`, rim 0.19 m, 15 m/s) on `rally-tarmac-dry`: peak μ_y at 4 kN 1.041 / 1.067 / 1.094 for widths 0.16 / 0.20 /
 0.25 at R 0.28 (1.082 / 1.109 / 1.137 at R 0.31); Cα 63 957 / 68 359 / 73 046 N/rad at R 0.28; trail at 4 kN 24.1 / 21.6 /
 19.3 mm (the wider patch is shorter, as the pressure balance says); k_z 239 / 286 / 341 kN/m (R 0.28).
+
+## Tyre temperature (2026-12-16, `physics/tyre-temp`)
+
+**Grip effect OFF (user decision 2026-12-16):** the temperatures are tracked and reported (`Tyre::tread_report`, the autopilot's
+print) but the grip factor the brush uses is 1 (`tread::GRIP_FROM_TEMPERATURE`, false), until the heating is validated against
+published tread temperatures: the tread runs 30-50 °C on RSF 504 against RA7's 50-90 °C, and the hysteresis, brake and gas
+heat sources are missing (finding below). The grip curve, its reference temperatures and its tests stay; the grip figures below
+are the curve's value, not applied, so closeness and stage times are as before the temperature.
+
+The physical car's tyre has a temperature: `rerbr-tyre-model/src/tread.rs` per wheel a skin (0.5 mm), the tread under it and
+the carcass, on `thermal`'s conduction, convection and heat-share functions, with its own capacities (rubber density and
+specific heat, the size's tread band and sidewalls), the road coupling of West & Limebeer and no NGP number. The grip is
+the catalogue type's curve of the mean of the skin and the tread, normalised to 1 at the temperature the type's levels
+stand for (`reference_c`: tarmac dry 75 °C, wet 30, gravel hard 75, soft 60; evidence and grades per type in `SOURCES.md`): the compound's
+grip is 1 inside its working window (Pirelli's tables, `pirelli-ra-asphalt-pdf` and `pirelli-rally-2016-ivalto`: tarmac
+dry RA7 50-90 °C, wet 20-60, gravel hard K4/AT6 50-100, soft K6/AT8 20-60; snow none), −0.5 %/K below it and −0.3 %/K
+above, floor 0.6. Values, sources, grades and the NGP cross-check per value: `data/tyres/SOURCES.md` "Tyre
+temperature". `Brush::with_thermal` (the catalogue's `Built.thermal`), `Tyre::tread_report`, `Car::tread_reports`; the
+physical autopilot prints the range.
+
+Not in it: wear and pressure; the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
+brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
+times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the brake discs' heat into the wheel (the discs ran 120-580 °C on RSF 504); hysteresis heating from the flexing
+carcass in cornering (West & Limebeer's Q2 has a fitted factor, none published for a rally tyre); NGP's air temperature
+and weather (20 °C, as the brakes). Starting temperature: air + 10 K, a guess.
+
+Results (Fiesta Rally2, `--physics physical --autopilot`, 7 ms; the tyre's tread °C, grip factor):
+
+| Run | Tread | Skin max | Carcass max | Grip factor min / max / mean |
+|---|---|---|---|---|
+| RSF 504 tarmac, kind 0, start +10 K | 30-50 | 86 | 36 | 0.900 / 1.000 / 0.926 |
+| same, start +30 K (50 °C) | 34-50 | 133 | 50 | 0.914 / 1.000 / 0.934 |
+| RSF 345 gravel, kind 4 (soft, 20-60), 36000 steps | 30-35 | 53 | 35 | 1.000 / 1.000 / 1.000 |
+| RSF 345 gravel, kind 3 (hard, 50-100), 36000 steps | 30-36 | 54 | 35 | 0.900 / 0.960 / 0.917 |
+| RSF 504, kind 2 (wet tyre on a dry road, 20-60) | 30-41 | 92 | 35 | 0.984 / 1.000 / 1.000 |
+
+Finding, open: the tyre runs cold against the makers' windows. The tarmac tyre never reaches the RA7 window (50 °C at
+most, whatever the start: the tread settles at 35-50 °C), so it loses 7 % of its grip on average; real tarmac stages read
+50-90 °C in the window and up to 140 °C (Rally de España 2021). The cause is the heat input, not the cooling's
+coefficients (the cited lumped model of Gent & Walter gives the same 15 K rise at 80 km/h): friction power and rolling
+resistance only. A real tyre's tread and carcass also take the flexing carcass's hysteresis in cornering and braking, the
+brake discs' radiation and the gas's warming, none of which has a published coefficient to take. The level of grip on
+tarmac with this tyre is therefore a lower bound set by what is modelled; a stage's finish time is within the 4003 m
+stuck spot's variance (43 482 steps without the temperature, 46 944 with start +10 K, 43 331 with +30 K).
+Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C (`tyre-model.md` "Tyre temperatures").
 
 ## Sliding level (2026-12-16)
 

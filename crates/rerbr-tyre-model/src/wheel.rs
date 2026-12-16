@@ -24,6 +24,7 @@
 
 use crate::brush::{self, Calibration, EvalInput, TransState};
 use crate::loose::{self, Loose};
+use crate::tread;
 
 /// Rolling resistance coefficient per material class (NGP's class indices: 0 the fallback material, 1 gravel, 2
 /// tarmac, 3 snow, 4 rock, 5 ice on a hard surface), and at [`GRASS_ROLLING`] grass (class 5 on soil, told from ice by
@@ -137,6 +138,10 @@ pub trait Tyre {
     /// Makes the tyre's vertical behaviour a plain linear spring of `stiffness` N/m (the spec's stated rate,
     /// the whole tyre's at working pressure). The default keeps the tyre's own curve.
     fn set_vertical_spring(&mut self, _stiffness: f64) {}
+    /// The tread's temperatures and the grip factor they give, for presentation (none: the tyre has no temperature).
+    fn tread_report(&self) -> Option<tread::Report> {
+        None
+    }
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -381,16 +386,23 @@ pub struct Brush {
     compound: BrushCompound,
     loose: Option<Loose>,
     trans: TransState,
+    /// The tread's temperature, where the tyre has it (`with_thermal`): the grip reads it.
+    thermal: Option<(tread::Params, tread::Tread)>,
 }
 
 impl Brush {
     pub fn new(compound: BrushCompound) -> Brush {
-        Brush { compound, loose: None, trans: TransState::default() }
+        Brush { compound, loose: None, trans: TransState::default(), thermal: None }
     }
 
     /// The brush on `compound` on hard ground and the loose tyre `loose` on soil.
     pub fn with_loose(compound: BrushCompound, loose: Loose) -> Brush {
         Brush { loose: Some(loose), ..Brush::new(compound) }
+    }
+
+    /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it.
+    pub fn with_thermal(self, params: tread::Params) -> Brush {
+        Brush { thermal: Some((params, tread::Tread::start())), ..self }
     }
 
     /// The compound this tyre runs on.
@@ -416,10 +428,29 @@ impl Tyre for Brush {
         self.compound.vertical = Vertical::spring(stiffness);
     }
 
+    fn tread_report(&self) -> Option<tread::Report> {
+        self.thermal.as_ref().map(|(p, t)| t.report(p))
+    }
+
     fn contact(&mut self, x: &Input) -> Force {
         let cal = &self.compound.calibration;
         let loaded = loaded_radius(f64::from(x.radius), f64::from(x.load), &self.compound.vertical) as f32;
         if x.load <= 1.0 || x.radius <= 0.0 || x.dt <= 0.0 {
+            if let Some((p, t)) = &mut self.thermal {
+                // Off the ground it cools in the air at the wheel's own speed.
+                let speed = f64::from((x.spin * x.radius).abs());
+                *t = t.step(
+                    p,
+                    &tread::Input {
+                        dt: f64::from(x.dt.max(0.0)),
+                        friction_power: 0.0,
+                        rolling_power: 0.0,
+                        contact_area: 0.0,
+                        wetness: 0.0,
+                        speed,
+                    },
+                );
+            }
             self.reset();
             return Force { loaded_radius: x.radius.max(loaded), ..Force::default() };
         }
@@ -442,7 +473,10 @@ impl Tyre for Brush {
             pressure_factor: 1.0,
             wetness: f64::from(x.surface.wetness),
             hydroplaning: true,
-            temp_grip: 1.0,
+            temp_grip: match &self.thermal {
+                Some((p, t)) if tread::GRIP_FROM_TEMPERATURE => tread::grip_factor(&p.data, t.grip_temperature()),
+                _ => 1.0,
+            },
             surf_static: f64::from(x.surface.friction_static) * factor,
             surf_kinetic: f64::from(x.surface.friction_kinetic) * factor,
         };
@@ -476,9 +510,24 @@ impl Tyre for Brush {
         // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
         // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
         let spin_speed = x.spin * x.radius;
-        let rolling_moment =
-            -self.compound.rolling_coefficient(&x.surface, spin_speed) * x.load * x.radius * spin_speed
-                / (spin_speed * spin_speed + 0.25).sqrt();
+        let rolling = self.compound.rolling_coefficient(&x.surface, spin_speed);
+        let rolling_moment = -rolling * x.load * x.radius * spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
+        if let Some((p, t)) = &mut self.thermal {
+            // The patch's friction power (the force held times the slip velocity, each axis) and the rolling
+            // resistance's heat the tyre; the next step's grip reads the result.
+            let input = tread::Input {
+                dt: f64::from(x.dt),
+                friction_power: (fx * (e.vx + vr)).abs() + (fy * e.vy).abs(),
+                rolling_power: f64::from(rolling * x.load * spin_speed.abs()),
+                contact_area: p.patch_area(e.half_length),
+                wetness: e.wetness,
+                speed: f64::from(spin_speed.abs()).max(f64::from(x.v_forward.abs())),
+            };
+            let next = t.step(p, &input);
+            if next.temps.surface.is_finite() && next.temps.bulk.is_finite() && next.carcass.is_finite() {
+                *t = next;
+            }
+        }
         Force {
             forward,
             left,
@@ -520,6 +569,25 @@ mod tests {
 
     fn settle(tyre: &mut Brush, x: &Input, steps: usize) -> Force {
         (0..steps).map(|_| tyre.contact(x)).last().unwrap()
+    }
+
+    #[test]
+    fn the_tread_temperature_is_tracked_and_does_not_move_the_grip_while_the_switch_is_off() {
+        let ty = crate::catalogue::for_kind(0);
+        let built = ty.build(&ty.reference_size());
+        let mut warm = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        let mut plain = Brush::new(built.compound);
+        // 8° of slip at 15 m/s for a second: the skin heats, the force is the plain brush's.
+        let x = rolling(15.0, 0.14);
+        let (mut f_warm, mut f_plain) = (Force::default(), Force::default());
+        for _ in 0..140 {
+            f_warm = warm.contact(&x);
+            f_plain = plain.contact(&x);
+        }
+        let report = warm.tread_report().unwrap();
+        assert!(plain.tread_report().is_none());
+        assert!(report.surface > report.tread + 3.0, "{report:?}");
+        assert_eq!(f_warm.left, f_plain.left);
     }
 
     #[test]

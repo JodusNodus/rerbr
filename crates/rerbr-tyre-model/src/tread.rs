@@ -1,0 +1,296 @@
+//! The physical car's tyre temperature (ours, `notes/tyre-catalogue.md` "Tyre temperature"): per wheel a thin skin of
+//! the tread, the tread under it and the carcass, heated by the patch's friction power and the rolling resistance,
+//! cooled by the air and the road, with the grip a published curve of the tread's temperature. The structure and the
+//! convection, conduction and heat-share functions are [`crate::thermal`]'s (the experimental physics' tyre); none of
+//! NGP's numbers is used here: the capacities from the rubber's published properties and the size, the road
+//! coupling from West & Limebeer's, the working window from the maker's table. Grades are in `data/tyres/SOURCES.md`.
+//!
+//! Flows, W: into the skin the tyre's share of the friction power; from it conduction into the tread, convection to
+//! the air and conduction to the road over the patch's non-sliding share; into the tread and the carcass the rolling
+//! resistance's power by their capacities; from the tread conduction into the carcass; from the carcass convection to
+//! the air over the sidewalls. Explicit steps; the skin's time constant, the shortest, is under a second.
+
+use crate::thermal::{convection, Temperatures, RUBBER_CONDUCTIVITY, TYRE_SHARE};
+use serde::Deserialize;
+
+/// Whether the brush's grip follows the tread's temperature. Off until the heating is validated against published
+/// tread temperatures (`notes/tyre-catalogue.md`, "Tyre temperature": the tread runs 30-50 °C on RSF 504 against the
+/// maker's 50-90 °C, the hysteresis, brake and gas heat sources are missing): the temperatures are tracked and
+/// reported, the grip factor the brush uses is 1.
+pub const GRIP_FROM_TEMPERATURE: bool = false;
+
+/// The air's temperature, K: the contract carries none (a guess, as the brakes' 20 °C: a mild stage day).
+pub const AMBIENT: f64 = 293.15;
+/// The road's temperature over the air's, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
+pub const ROAD_OVER_AIR: f64 = 10.0;
+/// The tyre at a stage start over the air, K: the cold pressure is set at the start line (Pirelli's rally tables give
+/// a cold and a hot pressure per stage), the liaison's rolling warms it a little (a guess; with a start at the air's
+/// temperature the tread sits at the soft compounds' window edge).
+pub const START_OVER_AIR: f64 = 10.0;
+
+/// The tread rubber's density, kg/m³: a carbon-black filled NR/SBR tread compound 1052 (Polymers 15 (2023) 4503,
+/// recipe 1).
+const RUBBER_DENSITY: f64 = 1052.0;
+/// The tread's specific heat, J/(kg·K), and the carcass's: West & Limebeer's race tyre (VSD 2022, Table 2: 2.4 and
+/// 1.6 kJ/kg·K; Gent & Walter give 1300 for a whole passenger tyre, rolling resistance chapter).
+const TREAD_SPECIFIC_HEAT: f64 = 2400.0;
+const CARCASS_SPECIFIC_HEAT: f64 = 1600.0;
+/// The share of the tread band's area the grooves take, from the FIA's tread rule (17 % at least, 2006 copy): the
+/// rubber is the rest.
+const GROOVE_SHARE: f64 = 0.17;
+/// The skin's thickness, m: the depth heat reaches in a corner's time, sqrt(α t) with α = k/(ρ c) = 1e-7 m²/s and
+/// t about 2.5 s (a guess: 0.5 mm is also the experimental tyre's layer).
+const SKIN: f64 = 0.0005;
+/// The areal densities of a tyre's tread band and sidewall, kg/m²: 20.2 and 5.9 (Gent & Walter, ch. 10, a car tyre's bands), for the carcass's mass: band and sidewalls less the tread rubber.
+const BAND_DENSITY: f64 = 20.2;
+const SIDEWALL_DENSITY: f64 = 5.9;
+/// The road's conduction coefficient over the patch, W/(m²·K): Kelly & Sharp's as West & Limebeer take it (Table 2).
+const ROAD_CONDUCTION: f64 = 12_000.0;
+/// The share of the patch that conducts to the road: the mean of West & Limebeer's non-sliding shares of the patch
+/// (0.3 and 0.8, Table 2, eq. 14).
+const ROAD_SHARE: f64 = 0.55;
+/// A wet road's extra cooling of the tread over a dry one, per unit wetness, on both the road's conduction and the
+/// air's convection (spray and the water film): a guess in the direction Ejsmont et al. measured (tyres 6-7 K cooler
+/// on a wet road, J. Civ. Eng. Archit. 9 (2015) 1302); this tyre runs about 3 K cooler at 80 km/h (the test), the
+/// rest of the measured margin is not reproduced (the dry tread's rise over the air here is only about 15 K).
+const WET_COOLING: f64 = 2.0;
+/// The grip's temperature is the skin's and the tread's mean (a guess: a probe or a pyrometer reads the tread
+/// between its skin and its core).
+const SKIN_WEIGHT: f64 = 0.5;
+
+/// A type's thermal data (`data/tyres/*.json`): the compound's working window and how grip falls outside it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Data {
+    /// The compound's working tread temperature, °C: the grip is flat inside it (the maker's table).
+    pub window_c: [f64; 2],
+    /// The tread temperature the type's friction levels stand for, °C: the grip factor is 1 there, so a tyre at that
+    /// temperature gives the catalogue's levels whole (the levels are not counted twice).
+    pub reference_c: f64,
+    /// Grip lost per kelvin below and above the window (cold: Sensors 22 (2022) 6380's passenger tyre, 0.7 to 1.05
+    /// warming over 70 K; hot: West & Limebeer's race tyre, 0.15 to 0.3 %/K).
+    pub cold_slope: f64,
+    pub hot_slope: f64,
+    /// The grip factor's floor.
+    pub floor: f64,
+    /// The tread's depth, m.
+    pub depth: f64,
+}
+
+/// The compound's grip at the tread temperature `temp_c` (°C): 1 in the window, falling linearly outside it to the floor.
+fn raw_grip(d: &Data, temp_c: f64) -> f64 {
+    let below = (d.window_c[0] - temp_c).max(0.0);
+    let above = (temp_c - d.window_c[1]).max(0.0);
+    (1.0 - d.cold_slope * below - d.hot_slope * above).max(d.floor)
+}
+
+/// The grip factor on the catalogue's levels at the tread temperature `temp_c` (°C): the compound's grip over its
+/// grip at the reference temperature, so 1 where the levels were measured.
+pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
+    raw_grip(d, temp_c) / raw_grip(d, d.reference_c)
+}
+
+/// A wheel's thermal parameters: the type's data on the tyre's size.
+#[derive(Clone, Copy, Debug)]
+pub struct Params {
+    pub data: Data,
+    /// Heat capacities, J/K.
+    skin_capacity: f64,
+    tread_capacity: f64,
+    carcass_capacity: f64,
+    /// The tread band's area (m²), its width and the outer diameter (m), the sidewalls' area (m²).
+    tread_area: f64,
+    tread_width: f64,
+    diameter: f64,
+    sidewall_area: f64,
+}
+
+impl Params {
+    /// The thermal parameters of `data` on a tyre of outer `radius`, `rim_radius` (m) and `tread_width` (m).
+    pub fn new(data: Data, radius: f64, rim_radius: f64, tread_width: f64) -> Params {
+        let tread_area = std::f64::consts::TAU * radius * tread_width;
+        let sidewall_area = 2.0 * std::f64::consts::PI * (radius * radius - rim_radius * rim_radius);
+        let rubber = tread_area * data.depth * (1.0 - GROOVE_SHARE) * RUBBER_DENSITY;
+        let carcass = (BAND_DENSITY * tread_area + SIDEWALL_DENSITY * sidewall_area - rubber).max(0.0);
+        Params {
+            data,
+            skin_capacity: rubber * TREAD_SPECIFIC_HEAT * SKIN / data.depth,
+            tread_capacity: rubber * TREAD_SPECIFIC_HEAT * (1.0 - SKIN / data.depth),
+            carcass_capacity: carcass * CARCASS_SPECIFIC_HEAT,
+            tread_area,
+            tread_width,
+            diameter: 2.0 * radius,
+            sidewall_area,
+        }
+    }
+}
+
+impl Params {
+    /// The patch's area, m², for a contact half length `half_length` (m).
+    pub fn patch_area(&self, half_length: f64) -> f64 {
+        2.0 * half_length * self.tread_width
+    }
+}
+
+/// One wheel's temperatures, K.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tread {
+    pub temps: Temperatures,
+    pub carcass: f64,
+}
+
+/// What a step reads (SI units).
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    pub dt: f64,
+    /// The patch's friction power and the rolling resistance's, W.
+    pub friction_power: f64,
+    pub rolling_power: f64,
+    /// The patch (m², 0 off the ground) and the road's wetness (0-1).
+    pub contact_area: f64,
+    pub wetness: f64,
+    /// The speed over the road, m/s.
+    pub speed: f64,
+}
+
+/// What a presentation reads of a wheel's tread: temperatures (°C) and the grip factor they give.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Report {
+    pub surface: f64,
+    pub tread: f64,
+    pub carcass: f64,
+    pub grip: f64,
+}
+
+impl Tread {
+    /// A tyre at a stage start.
+    pub fn start() -> Tread {
+        let t = AMBIENT + START_OVER_AIR;
+        Tread { temps: Temperatures { surface: t, bulk: t }, carcass: t }
+    }
+
+    /// The temperature the grip reads, °C.
+    pub fn grip_temperature(&self) -> f64 {
+        SKIN_WEIGHT * self.temps.surface + (1.0 - SKIN_WEIGHT) * self.temps.bulk - 273.15
+    }
+
+    pub fn report(&self, p: &Params) -> Report {
+        Report {
+            surface: self.temps.surface - 273.15,
+            tread: self.temps.bulk - 273.15,
+            carcass: self.carcass - 273.15,
+            grip: grip_factor(&p.data, self.grip_temperature()),
+        }
+    }
+
+    /// The temperatures after one step.
+    pub fn step(&self, p: &Params, x: &Input) -> Tread {
+        let (s, b, c) = (self.temps.surface, self.temps.bulk, self.carcass);
+        let wet = 1.0 + WET_COOLING * x.wetness;
+        let conduction = RUBBER_CONDUCTIVITY * p.tread_area;
+        let into_tread = conduction / SKIN * (s - b);
+        let to_carcass = conduction / p.data.depth * (b - c);
+        let h = convection(x.speed, p.diameter, p.tread_width) * wet;
+        let to_air = h * (p.tread_area - x.contact_area) * (s - AMBIENT);
+        let to_road = ROAD_CONDUCTION * wet * ROAD_SHARE * x.contact_area * (s - (AMBIENT + ROAD_OVER_AIR));
+        let sidewalls = h * p.sidewall_area * (c - AMBIENT);
+        let tread_share = p.tread_capacity / (p.tread_capacity + p.carcass_capacity);
+        let surface = s + (TYRE_SHARE * x.friction_power - into_tread - to_air - to_road) * x.dt / p.skin_capacity;
+        let bulk = b + (x.rolling_power * tread_share + into_tread - to_carcass) * x.dt / p.tread_capacity;
+        let carcass = c + (x.rolling_power * (1.0 - tread_share) + to_carcass - sidewalls) * x.dt / p.carcass_capacity;
+        Tread { temps: Temperatures { surface, bulk }, carcass }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MEDIUM: Data = Data {
+        window_c: [50.0, 90.0],
+        reference_c: 75.0,
+        cold_slope: 0.005,
+        hot_slope: 0.003,
+        floor: 0.6,
+        depth: 0.008,
+    };
+
+    fn params() -> Params {
+        Params::new(MEDIUM, 0.3226, 0.2286, 0.2)
+    }
+
+    fn input(power: f64, speed: f64) -> Input {
+        Input { dt: 1.0 / 144.0, friction_power: power, rolling_power: 0.0, contact_area: 0.028, wetness: 0.0, speed }
+    }
+
+    fn run(mut t: Tread, p: &Params, x: &Input, secs: f64) -> Tread {
+        for _ in 0..(secs / x.dt) as usize {
+            t = t.step(p, x);
+        }
+        t
+    }
+
+    #[test]
+    fn the_grip_is_the_whole_inside_the_window_and_falls_outside_to_the_floor() {
+        let g = |c| grip_factor(&MEDIUM, c);
+        assert_eq!((g(50.0), g(70.0), g(90.0)), (1.0, 1.0, 1.0));
+        assert!((g(20.0) - 0.85).abs() < 1e-12 && (g(110.0) - 0.94).abs() < 1e-12);
+        assert_eq!((g(-40.0), g(300.0)), (0.6, 0.6));
+    }
+
+    #[test]
+    fn the_factor_is_one_at_the_reference_whatever_the_window() {
+        // Levels measured above the window's top (the reference outside it) read 1 there, and more inside the window.
+        let d = Data { reference_c: 110.0, ..MEDIUM };
+        assert!((grip_factor(&d, 110.0) - 1.0).abs() < 1e-12);
+        assert!((grip_factor(&d, 70.0) - 1.0 / 0.94).abs() < 1e-12);
+    }
+
+    #[test]
+    fn without_heat_everything_goes_to_the_air() {
+        let p = params();
+        let hot = Tread { temps: Temperatures { surface: 360.0, bulk: 350.0 }, carcass: 345.0 };
+        let x = Input { contact_area: 0.0, ..input(0.0, 20.0) };
+        let t = run(hot, &p, &x, 7200.0);
+        assert!((t.temps.surface - AMBIENT).abs() < 1.0 && (t.carcass - AMBIENT).abs() < 1.0, "{t:?}");
+    }
+
+    #[test]
+    fn the_energy_balances() {
+        // Over a step the stored heat equals what came in less what left to the air and the road.
+        let p = params();
+        let x = Input { rolling_power: 900.0, ..input(9000.0, 20.0) };
+        let t = Tread { temps: Temperatures { surface: 340.0, bulk: 330.0 }, carcass: 320.0 };
+        let n = t.step(&p, &x);
+        let stored = (n.temps.surface - t.temps.surface) * p.skin_capacity
+            + (n.temps.bulk - t.temps.bulk) * p.tread_capacity
+            + (n.carcass - t.carcass) * p.carcass_capacity;
+        let h = convection(x.speed, p.diameter, p.tread_width);
+        let out = h * (p.tread_area - x.contact_area) * (t.temps.surface - AMBIENT)
+            + ROAD_CONDUCTION * ROAD_SHARE * x.contact_area * (t.temps.surface - AMBIENT - ROAD_OVER_AIR)
+            + h * p.sidewall_area * (t.carcass - AMBIENT);
+        let net = (TYRE_SHARE * x.friction_power + x.rolling_power - out) * x.dt;
+        assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
+    }
+
+    #[test]
+    fn a_slide_heats_the_skin_in_seconds_and_the_tread_in_tens_of_seconds() {
+        let p = params();
+        let start = Tread::start();
+        let slide = run(start, &p, &input(40_000.0, 20.0), 1.0);
+        assert!(slide.temps.surface - start.temps.surface > 25.0, "{slide:?}");
+        assert!(slide.temps.bulk - start.temps.bulk < 3.0, "{slide:?}");
+        let long = run(start, &p, &input(6_000.0, 20.0), 60.0);
+        assert!(long.temps.bulk - start.temps.bulk > 5.0, "{long:?}");
+    }
+
+    #[test]
+    fn a_wet_road_runs_the_rolling_tread_cooler() {
+        // 80 km/h on a dry and a wet road, the rolling resistance's 0.012 of a 4 kN load heating it (Ejsmont: 6-7 K, about half of which this model gives).
+        let p = params();
+        let dry = Input { rolling_power: 0.012 * 4000.0 * 22.2, ..input(0.0, 22.2) };
+        let wet = Input { wetness: 1.0, ..dry };
+        let (d, w) = (run(Tread::start(), &p, &dry, 1800.0), run(Tread::start(), &p, &wet, 1800.0));
+        let cooler = d.temps.bulk - w.temps.bulk;
+        assert!((2.0..4.0).contains(&cooler), "{cooler} {d:?} {w:?}");
+    }
+}
