@@ -72,21 +72,14 @@ impl CollectHost for CollectCalls<'_> {
     }
 }
 
-/// `E36Collect` entered at `esp` with `(body, list**, count*)` on the world, as the binding runs it: the 0 or 1
-/// result. The original's frame holds the collect's temporaries, and its callees run below it (the original's
-/// body esp: after `push ebp; and esp, -0x10; sub esp, 0xe4` and its three pushes).
-pub(crate) fn collect_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    esp: u32,
-    world: u32,
-    body: u32,
-    list_out: u32,
-    count_out: u32,
-) -> u32 {
+/// `E36Collect` entered at `esp` with `body` on the world, as the binding runs it: the contact list and count its
+/// `list**` and `count*` outputs take, `None` for its 0 result. The original's frame holds the collect's temporaries
+/// (the compose outputs' range ids here; the original's body esp: after `push ebp; and esp, -0x10; sub esp, 0xe4` and
+/// its three pushes).
+pub(crate) fn collect_at(host: &dyn Host, mem: &mut Mem, esp: u32, world: u32, body: u32) -> Option<(u32, u32)> {
     let frame = ((esp - 4) & !0xF) - 0xF0;
     let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
-    super::on_collision(host, mem, |s| layout::entry::collect(s, world, body, list_out, count_out, &mut calls))
+    super::on_collision(host, mem, |s| layout::entry::collect(s, world, body, &mut calls))
 }
 
 /// `CColGrid::SyncGrid` entered at `esp` with `(a, b, c)`, as the binding runs it: 1 when the grid has edges.
@@ -144,10 +137,8 @@ impl SampleHost for Samples<'_> {
 pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin: u32, end: u32, out: u32) -> u32 {
     layout::expect_collision_system(mem, system);
     host.ran_direct();
-    let esp = host.call_esp(0);
-    let frame = layout::system_frame(esp);
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
-    super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out, frame))
+    super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out))
 }
 
 /// The lookups of `CCollisionSystem::Vf00` through the host.

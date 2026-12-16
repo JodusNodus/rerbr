@@ -7,13 +7,12 @@ use crate::math::vec::{Vec3, Vec4};
 
 /// A separated sphere writes nothing. Otherwise the contact at `index` takes the sphere as its input, then its
 /// depth, position, cleared kind, and normal.
-pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere: Vec4, radius: f32, index_at: u32) -> u32 {
+pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere: Vec4, radius: f32, index: u32) -> u32 {
     let frame: ObbFrame = store.obb_frame(object);
     if !obb::sphere_overlaps(&frame, sphere, radius) {
         return 0;
     }
 
-    let index = store.u32(index_at);
     let fields = obb::sphere_contact(&frame, sphere, radius, store.contact_normal_w(object, index));
     store.store_sphere_contact(object, index, sphere, &fields);
     1
@@ -21,14 +20,13 @@ pub fn sphere_box<S: CollisionStore>(store: &mut S, object: u32, sphere: Vec4, r
 
 /// A separated pair writes nothing. Otherwise the contact at `index` takes its depth, the input vector, the
 /// position (the position's w lane is kept), the metric, and the normal.
-pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, input: [Vec4; 5], index_at: u32) -> u32 {
+pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, input: [Vec4; 5], index: u32) -> u32 {
     let frame = store.obb_frame(object);
     let [a, b, c, d, e] = input;
     if !obb::obb_overlaps(&frame, a, b, c, d, e) {
         return 0;
     }
 
-    let index = store.u32(index_at);
     let fields = obb::obb_contact(&frame, a, b, store.contact_normal_w(object, index));
     store.store_obb_contact(object, index, a, &fields);
     1
@@ -54,22 +52,21 @@ pub trait CollectHost {
     fn length(&mut self, vector: Vec4) -> f32;
 }
 
-/// Transforms the query box, traverses its four grid buckets, and collects box/sphere contacts. The body transforms,
-/// the body virtuals, and the grid selector stay explicit host calls.
+/// Transforms the query box, traverses its four grid buckets, and collects box/sphere contacts: the object's contact
+/// list and the count, `None` for none (the original's `list**` and `count*` outputs, in its caller's frame). The body
+/// transforms, the body virtuals, and the grid selector stay explicit host calls.
 pub fn collect<S: CollisionStore>(
     store: &mut S,
     object: u32,
     body: u32,
-    list_out: u32,
-    count_out: u32,
     host: &mut impl CollectHost,
-) -> u32 {
+) -> Option<(u32, u32)> {
     let matrix = store.collide_matrix();
     let entry = store.entry_frame(object);
 
-    store.set_u32(count_out, 0);
+    let mut count = 0u32;
     if host.collision_grid(body) == 0 {
-        return 0;
+        return None;
     }
 
     host.transform_entry(COMPOSE, body, entry.centre_in, matrix, entry.centre_out);
@@ -81,11 +78,11 @@ pub fn collect<S: CollisionStore>(
     let lo = Vec3 { x: x - 0.1, y: y - 0.1, z: z - 0.1 };
     let hi = Vec3 { x: x + 0.1, y: y + 0.1, z: z + 0.1 };
     for cell in host.query_cells(lo, hi) {
-        if store.u32(count_out) > 7 {
+        if count > 7 {
             break;
         }
         let mut node = if cell == 0 { 0 } else { store.cell_first(cell) };
-        while node != 0 && store.u32(count_out) < 8 {
+        while node != 0 && count < 8 {
             let owner = store.node_owner(node);
             let collision = host.collision_grid(owner);
             if collision != 0 {
@@ -102,16 +99,15 @@ pub fn collect<S: CollisionStore>(
                         // The box test's input: the centre, the half extents (the w lane is not read), the unit axes.
                         let half = Vec4 { x: lengths[0], y: lengths[1], z: lengths[2], w: 0.0 };
                         let [x, y, z] = [0, 1, 2].map(|k| axes[k].scale(1.0 / lengths[k]));
-                        obb_test(store, object, [position, half, x, y, z], count_out) != 0
+                        obb_test(store, object, [position, half, x, y, z], count) != 0
                     } else {
                         let radius = store.shape_extent(hit, 0);
-                        sphere_box(store, object, position, radius, count_out) != 0
+                        sphere_box(store, object, position, radius, count) != 0
                     };
                     if contact {
-                        let output = store.u32(count_out);
                         let tag = store.collision_tag(collision);
-                        store.store_contact_tag(object, output, tag);
-                        store.set_u32(count_out, output.wrapping_add(1));
+                        store.store_contact_tag(object, count, tag);
+                        count += 1;
                     }
                 }
             }
@@ -119,7 +115,5 @@ pub fn collect<S: CollisionStore>(
         }
     }
 
-    let list = store.contact_list(object);
-    store.set_u32(list_out, list);
-    u32::from(store.u32(count_out) != 0)
+    (count != 0).then(|| (store.contact_list(object), count))
 }

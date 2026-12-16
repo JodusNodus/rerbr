@@ -17,22 +17,6 @@ pub use crate::collision::mesh::{
     world_axes_overlap,
 };
 
-/// The scratch frame the segment query (`CCollisionSystem::Vf00`) threads through its calls: the origin and direction
-/// it casts, the hit record, and the stack pointer the lookups are entered at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SystemFrame {
-    pub origin: u32,
-    pub direction: u32,
-    pub hit: u32,
-    pub sample_sp: u32,
-}
-
-/// The segment query's frame below its entry stack pointer `sp`.
-pub fn system_frame(sp: u32) -> SystemFrame {
-    let base = sp - 0x4c;
-    SystemFrame { origin: base + 0x14, direction: base + 0x8, hit: base + 0x20, sample_sp: base - 0x18 }
-}
-
 /// The collision system's vtable, at +0.
 const COLLISION_SYSTEM_VTABLE: u32 = 0x0073_99f8;
 

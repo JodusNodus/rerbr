@@ -509,22 +509,6 @@ pub trait CollisionStore: Raw {
     fn store_surface_record(&mut self, out: u32, record: &SurfaceRecord) {
         CollisionStore::store_surface_record(self.mem_mut(), out, record)
     }
-    /// The nearest-face record the node worklist keeps.
-    fn ray_hit(&self, hit: u32) -> RayHit {
-        CollisionStore::ray_hit(self.mem(), hit)
-    }
-    fn store_ray_hit(&mut self, hit: u32, value: &RayHit) {
-        CollisionStore::store_ray_hit(self.mem_mut(), hit, value)
-    }
-    fn ray_hit_t(&self, hit: u32) -> f32 {
-        CollisionStore::ray_hit_t(self.mem(), hit)
-    }
-    fn set_ray_hit_t(&mut self, hit: u32, t: f32) {
-        CollisionStore::set_ray_hit_t(self.mem_mut(), hit, t)
-    }
-    fn store_ray_hit_normal(&mut self, hit: u32, normal: Vec3) {
-        CollisionStore::store_ray_hit_normal(self.mem_mut(), hit, normal)
-    }
 
     // The collision grid's face and edge-pair tables.
     fn grid_bounds(&self, grid: u32) -> Bounds {

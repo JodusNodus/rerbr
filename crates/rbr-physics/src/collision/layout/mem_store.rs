@@ -11,8 +11,8 @@ use super::{take_grid_flags, Body};
 use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::obb::{ObbContact, ObbFrame, SphereContact};
-use crate::collision::store::{CollisionStore, EntryFrame, RayHit, SurfaceRecord};
-use crate::math::vec::{Vec3, Vec4};
+use crate::collision::store::{CollisionStore, EntryFrame, SurfaceRecord};
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::vtable_target;
 
@@ -287,38 +287,6 @@ impl CollisionStore for Mem {
         self.set_f32(out + 0x30, record.t);
         self.set_u32(out + 0x34, record.flags[0]);
         self.set_u32(out + 0x38, record.flags[1]);
-    }
-
-    fn ray_hit(&self, hit: u32) -> RayHit {
-        RayHit {
-            normal: Vec3::load(self, hit + 0xc),
-            face: self.u32(hit + 0x18),
-            table: self.u32(hit + 0x1c),
-            t: self.f32(hit + 0x20),
-            u: self.f32(hit + 0x24),
-            v: self.f32(hit + 0x28),
-        }
-    }
-
-    fn store_ray_hit(&mut self, hit: u32, value: &RayHit) {
-        value.normal.store(self, hit + 0xc);
-        self.set_f32(hit + 0x20, value.t);
-        self.set_f32(hit + 0x24, value.u);
-        self.set_f32(hit + 0x28, value.v);
-        self.set_u32(hit + 0x1c, value.table);
-        self.set_u32(hit + 0x18, value.face);
-    }
-
-    fn ray_hit_t(&self, hit: u32) -> f32 {
-        self.f32(hit + 0x20)
-    }
-
-    fn set_ray_hit_t(&mut self, hit: u32, t: f32) {
-        self.set_f32(hit + 0x20, t);
-    }
-
-    fn store_ray_hit_normal(&mut self, hit: u32, normal: Vec3) {
-        normal.store(self, hit + 0xc);
     }
 
     fn wall_root(&self, wall: u32) -> u32 {

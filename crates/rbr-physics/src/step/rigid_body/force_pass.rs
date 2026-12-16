@@ -19,8 +19,6 @@ use crate::step::{aligned_frame, Host};
 
 /// The temporaries' offsets from [`Calls::temp`] (the transform's output names its slot only).
 const DST: u32 = 0x10;
-const LIST_CELL: u32 = 0x30;
-const COUNT_CELL: u32 = 0x34;
 /// Bytes below the entry the temporaries take (the host calls' frames start 0x1000 below).
 const TEMPS: u32 = 0x100;
 
@@ -165,20 +163,12 @@ impl BodyCalls for Calls<'_> {
 impl ListHost for Calls<'_> {
     /// `E36Collect (body, list**, count*)` on the collision world; the list's 0x40-byte records.
     fn collect(&mut self) -> Result<Option<Vec<Record>>, HostUnavailable> {
-        let (list_cell, count_cell) = (self.temp + LIST_CELL, self.temp + COUNT_CELL);
-        self.mem.set_u32(list_cell, 0);
-        self.mem.set_u32(count_cell, 0);
         let world = crate::exe_view::data(crate::exe_view::COLLECT_OBJECT);
         // `E36Collect`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(0);
-        let found =
-            crate::step::collision::collect_at(self.host, &mut self.mem, esp, world, self.body, list_cell, count_cell);
-        if found == 0 {
-            return Ok(None);
-        }
-        let list = self.mem.u32(list_cell);
-        Ok(Some(layout::contact_records(&self.mem, list, self.mem.u32(count_cell))))
+        let found = crate::step::collision::collect_at(self.host, &mut self.mem, esp, world, self.body);
+        Ok(found.map(|(list, count)| layout::contact_records(&self.mem, list, count)))
     }
 
     fn retire(&mut self) -> Result<(), HostUnavailable> {
