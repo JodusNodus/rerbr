@@ -1027,7 +1027,7 @@ impl<'a> CollisionView<'a> {
         }
         // The probe's blend of the two entries (`wheel::layout::tag_blend`'s remap, `blend_ops`' plain words):
         // `(1 - w) * first + w * second` for the wetness and the soil thickness.
-        let (wetness, soil_depth) = if mem.u32(material::PHYSICS_DEF) == 0 {
+        let (wetness, soil_depth) = if crate::exe_view::physics_def(mem) == 0 {
             (0.0, 0.0)
         } else {
             let manager = material::manager(self);
@@ -1225,7 +1225,7 @@ impl CollisionStore for CollisionView<'_> {
 
     fn world_flags(&self) -> u32 {
         match self.defs {
-            Some(defs) => defs.word(self.mem.u32(self.mem.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc),
+            Some(defs) => defs.word(crate::exe_view::keeper(self.mem) + 0x160cc),
             None => CollisionStore::world_flags(&*self.mem),
         }
     }

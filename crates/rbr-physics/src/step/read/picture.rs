@@ -2,7 +2,7 @@ use crate::car_body::store::CarStore;
 use crate::engine_driveline::store::EngineTables;
 
 use super::{picture_steering_force, state};
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 
 /// An interactive object's pose: its animation handle with its position and orientation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,7 +92,7 @@ pub fn detached_poses(runner: &Runner, detach: &[(u32, u32)]) -> Vec<rbr_recordi
 /// engine runs and two wheels are on.
 pub fn drivable(runner: &Runner) -> bool {
     let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
             .expect("the car's damage handler is held")
@@ -129,7 +129,7 @@ pub fn carried_damage(runner: &Runner) -> rbr_gameplay::car_damage::CarriedDamag
 /// The damage record's zones after the step.
 pub fn damage_zones(runner: &Runner) -> [f32; rbr_recording::damage::ZONES] {
     let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     let handler = runner.with_held(|held| {
         held.and_then(|t| t.car.own.read(car, crate::car_body::layout::slot::damage_handler))
             .expect("the car's damage handler is held")
@@ -201,7 +201,7 @@ pub fn frame_bytes_digest(runner: &Runner) -> u64 {
 /// The steering record's surface index after the step.
 pub fn surface_index(runner: &Runner) -> u32 {
     let mem = runner.unheld_image();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     runner.with_held(|held| match held {
         Some(t) => crate::ngp::layout::car_init::surface_held(mem, t, car),
         None => crate::ngp::layout::car_init::surface(mem, car),

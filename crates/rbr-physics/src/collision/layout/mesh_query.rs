@@ -78,8 +78,7 @@ pub fn load_material_pair<R: Raw + ?Sized>(mem: &R, object: u32) -> MaterialPair
 
 /// The material manager that `Tag520940` is called on: the application's +0x24 pointer, plus 0x18.
 pub fn material_manager<R: Raw + ?Sized>(mem: &R) -> u32 {
-    let application = mem.u32(0x0165_9b70);
-    mem.u32(application + 0x24) + 0x18
+    crate::exe_view::keeper(mem) + 0x18
 }
 
 /// The vertex base of a collision mesh (+0xa0). Vertex `i` is four floats at `base + 16 * i`.

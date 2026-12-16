@@ -4,7 +4,7 @@ use crate::mem::Mem;
 use rbr_recording::CONTROL_BYTES;
 
 use super::heap::RunGuard;
-use super::image::{CAR_PTR, LOAD_STATE};
+use super::image::LOAD_STATE;
 use super::{Runner, EMIT, EMIT_OFFSET, STEP_FORWARD};
 use crate::fpu::Precision;
 use crate::step::{Regs, Return};
@@ -38,7 +38,7 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<&[u8; CONTRO
 pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: &[u8; CONTROL_BYTES]) {
     let at = crate::exe_view::signal_manager(&runner.raw) + EMIT_OFFSET;
     let entry = Regs { ecx: at, esp: slot, ..regs };
-    let car = runner.raw.u32(CAR_PTR);
+    let car = runner.car();
     let mut mem = runner.step_mem();
     let payload: [u32; 8] = std::array::from_fn(|k| u32::from_le_bytes(control[4 * k..4 * k + 4].try_into().unwrap()));
     runner.with_frame(EMIT, &entry, || {
@@ -102,10 +102,11 @@ impl Playback {
     /// typed state when it is held across steps.
     pub fn notify_a_vector(&self) -> [f32; 4] {
         let _run = RunGuard::new(&self.runner.run_depth);
-        let mem = self.runner.step_mem();
+        let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
+        let _globals = crate::exe_view::Scope::new(self.runner.singletons.get());
         let entry = Regs { esp: self.slot, ..self.regs };
         let scratch = (self.slot - 0x100) & !0xf;
-        let (car, frame) = (mem.u32(CAR_PTR), crate::entities::layout::identity_root());
+        let (car, frame) = (self.runner.car(), crate::entities::layout::identity_root());
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
         // The walk's output slot (`scratch`) names it only: the row is a value.
@@ -132,7 +133,7 @@ impl Playback {
         crate::fpu::set_precision(Precision::Pc53);
         let _typed = HeldTyped::hold(&self.runner);
         let mut mem = self.runner.step_mem();
-        let car = mem.u32(CAR_PTR);
+        let car = self.runner.car();
         let entry = Regs { ecx: crate::exe_view::signal_manager(&mem) + EMIT_OFFSET, esp: self.slot, ..self.regs };
         self.runner.with_frame(EMIT, &entry, || {
             crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);

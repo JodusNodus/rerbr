@@ -7,7 +7,7 @@ use super::detector_hosts::{
 };
 use super::entity_lists::EntityListStore;
 use super::globals::physics;
-use super::step_forward::{STEP_NODE_NEXT_AT, STEP_SCRATCH_AT, STEP_STATE_AT};
+use super::step_forward::STEP_NODE_NEXT_AT;
 use super::typed::CoreFields;
 use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
 use crate::collision::layout::CollisionView;
@@ -266,7 +266,8 @@ const VISIT_SKIP_FLAG: u8 = 0x40;
 /// (its one caller): the detector runs on each entity of the state's +0x470 list without the skip flag, and on its
 /// children.
 pub fn visit_walls(store: &mut impl EntityListStore, host: &mut impl L1CollHost, this: u32, l2: L2Coll, held: &L2Held) {
-    let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_WALLS_AT);
+    let mut node =
+        store.list_word(crate::exe_view::physics_word(store, this, crate::exe_view::PHYSICS_STATE_AT) + STATE_WALLS_AT);
     while node != 0 {
         if (store.list_word(node + ENTITY_FLAGS_AT) as u8) & VISIT_SKIP_FLAG == 0 {
             host.visit_l2(node, l2, held);
@@ -354,8 +355,8 @@ pub fn body_pair_detect(host: &mut impl L2CollHost, this: L2Coll, a: u32, b: u32
 /// `CPhysics::PenCheck` (0x526cc0) on the physics at `this`: an `E46L1PenDetector` (scale 1, the solver at the
 /// scratch's +0x10, the state) runs on each body of the state and on its children.
 pub fn penetration_check(store: &mut impl EntityListStore, host: &mut impl PenCheckHost, this: u32) {
-    let state = store.u32(this + STEP_STATE_AT);
-    let solver = store.u32(this + STEP_SCRATCH_AT) + 0x10;
+    let state = crate::exe_view::physics_word(store, this, crate::exe_view::PHYSICS_STATE_AT);
+    let solver = crate::exe_view::physics_word(store, this, crate::exe_view::STEP_SCRATCH_AT) + 0x10;
     let mut node = store.list_word(state + STATE_BODIES_AT);
     while node != 0 {
         host.visit(solver, state, node);
@@ -371,8 +372,9 @@ pub fn run_collision_detectors(
     this: u32,
     word: u32,
 ) {
-    let solver = store.u32(this + STEP_SCRATCH_AT) + 0x10;
-    let mut node = store.list_word(store.u32(this + STEP_STATE_AT) + STATE_BODIES_AT);
+    let solver = crate::exe_view::physics_word(store, this, crate::exe_view::STEP_SCRATCH_AT) + 0x10;
+    let mut node = store
+        .list_word(crate::exe_view::physics_word(store, this, crate::exe_view::PHYSICS_STATE_AT) + STATE_BODIES_AT);
     while node != 0 {
         host.visit(word, solver, node);
         node = store.list_word(node + STEP_NODE_NEXT_AT);

@@ -11,7 +11,6 @@ use crate::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
 use super::{with_solids, SLOT_SAMPLE_HOOK};
-use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
 /// The vote's `BigA` calls, at the original's stack: `frame` is the vote's aligned locals after its callee-saves (the
@@ -173,7 +172,7 @@ pub(crate) fn big_a_at(
 /// `CSolid::E43Vf70` (0x529340, slot 28) on `this` with `pp`, then the flush under `E43Vf74`'s gate.
 pub(crate) fn e43vf70_at(host: &dyn Host, mem: &mut Mem, this: u32, force: Vec4) -> u32 {
     host.ran_direct();
-    let (app, flags) = (mem.u32(APP), flush_gate(host, mem));
+    let (app, flags) = (crate::exe_view::physics(mem), flush_gate(host, mem));
     let mut body = with_solids(host, mem, |s| s.body(this));
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
     accumulate_force(&mut body, force, flags, &mut flush).expect("an original callee is unavailable");

@@ -12,7 +12,6 @@ use crate::car_body::{self as car, layout};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 
-use super::members::FLOW_OBJECT;
 use crate::car_body::store::CarStore;
 use crate::step::{aligned_frame, Host};
 
@@ -180,7 +179,7 @@ impl ProbeCalls for Car<'_> {
     }
 
     fn flow_gate(&mut self) -> u32 {
-        let flow = self.mem.u32(FLOW_OBJECT);
+        let flow = crate::exe_view::flow(&self.mem);
         self.host.ran_direct();
         self.mem.damage_select(flow)
     }

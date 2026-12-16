@@ -6,10 +6,10 @@ use super::fields::{
     CAR, CAR_FLAGS, DAMAGE, DAMAGE_HUB, DAMAGE_TOP_MOUNT_SIDE, DAMAGE_TOP_MOUNT_UP, DEF, DEF_AXIS_INCLINATION,
     DEF_HUB_DAMAGE_MAX_TORQUE, DEF_HUB_DAMAGE_THRESHOLD, DEF_INCLINATION_DAMAGE_ANGLE, DEF_MAX_DEFORM_SIDE,
     DEF_MAX_DEFORM_UP, DEF_TOP_MOUNT, DEF_TOP_MOUNT_SIDE_AXIS, DEF_TOP_MOUNT_UP_AXIS, TYRE_DEF, TYRE_DEF_CARCASS_WIDTH,
-    TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, WORLD_DEF, XFORM_CAR,
+    TYRE_DEF_HUB_OFFSET, WHEEL_ANGLE, WHEEL_INDEX, XFORM_CAR,
 };
 use super::refresh_pose::{
-    DEBUG_GLOBAL, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT,
+    DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED, DEF_JOINT_AXIS, DEF_JOINT_MOUNT,
     DEF_STEERING_AXIS, DEF_STEERING_MOUNT, DEF_STEERING_ROD_LENGTH, DEF_STEERING_SIGN, DEF_STRUT_DIM_X,
     DEF_STRUT_DIM_Z, DEF_STRUT_HUB_POINT, DEF_STRUT_ROD_MOUNT, DEF_WISHBONE_HEADER, DEF_WISHBONE_LENGTH,
     DEF_WISHBONE_SIGN,
@@ -52,8 +52,7 @@ pub trait WheelStore: Raw {
     /// The game's debug flags for the tyre step: bit 0x20 of the physics definition's flags word
     /// (`g_1659b70 -> +0x24 -> +0x160e0`), through the image; a typed store reads its held copy.
     fn debug_flags(&self) -> bool {
-        let physics = self.u32(crate::physics_core::layout::PHYSICS_GLOBAL);
-        self.u32(self.u32(physics + 0x24) + 0x160E0) & 0x20 != 0
+        self.u32(crate::exe_view::keeper(self) + 0x160E0) & 0x20 != 0
     }
     /// Stores the field `slot` of the state of the wheel at `this`.
     fn set<T: Value>(&mut self, this: u32, slot: Slot<T>, value: T);
@@ -160,13 +159,12 @@ pub trait WheelStore: Raw {
     }
     /// The CDef the CPhysics global points at.
     fn world_def(&self) -> u32 {
-        self.u32(self.u32(crate::car_body::layout::WORLD) + WORLD_DEF)
+        crate::exe_view::keeper(self)
     }
     /// The debug flag word, `[[0x1659b70] + 0x24] + 0x160e0`: bit 2 is the debug flag `M3B900` tests, bit 0x400 gates the
     /// travel in `M3B880`.
     fn flag_word(&self) -> u32 {
-        let global = self.u32(DEBUG_GLOBAL);
-        self.u32(self.u32(global + 0x24) + 0x160E0)
+        self.u32(crate::exe_view::keeper(self) + 0x160E0)
     }
     fn debug_flag(&self) -> bool {
         self.flag_word() & 4 != 0

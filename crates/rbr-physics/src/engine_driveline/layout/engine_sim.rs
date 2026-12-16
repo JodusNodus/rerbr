@@ -14,7 +14,6 @@ use crate::engine_driveline::{engine, sim};
 use crate::fpu;
 use crate::math::le_or_unordered;
 use crate::ntweak::DIRTY;
-use crate::physics_core::layout::PHYSICS_GLOBAL;
 use crate::spring_damper::store::DamperBlocks;
 use crate::spring_damper::{self, BlendTerms, UpdateTerms, WeightedValue};
 use crate::store::Raw;
@@ -149,8 +148,8 @@ pub fn engine_step<S: EngineTables>(
     set_dirty(mem, s + 0x214);
     mem.set_f32(s + 0x220, average);
 
-    let g = mem.u32(PHYSICS_GLOBAL);
-    if mem.u32(mem.u32(g + 0x24) + 0x160e0) & 0x200 != 0 {
+    let g = crate::exe_view::physics(mem);
+    if mem.u32(crate::exe_view::keeper(mem) + 0x160e0) & 0x200 != 0 {
         if mem.u32(g + 0x58) == 0 {
             let values = [mem.f32(s + 0x220) * 0.001_36, mem.f32(s + 0x210) * 0.737_463_2, mem.f32(s + 0x210)];
             for v in values {

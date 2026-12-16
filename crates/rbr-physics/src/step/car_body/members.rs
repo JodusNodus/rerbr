@@ -95,8 +95,6 @@ pub(crate) fn car_impulse_at(host: &dyn Host, mem: &mut Mem, entry: u32, car: u3
     layout::car_impulse(car, args, &mut calls);
 }
 
-pub(super) const FLOW_OBJECT: u32 = 0x0165fa90;
-
 /// `CCar::Vf40x` (0x4e7fb0): `CSolid::Vf40` and then slot 17 of `+0xa00`.
 pub(crate) fn car_vf40x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
     assert_eq!(kind_at(host, mem, car), Kind::Body(Body::Car));

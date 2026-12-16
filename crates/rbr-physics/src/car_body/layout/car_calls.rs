@@ -4,7 +4,6 @@
 //! respawn.
 
 use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
-use super::car_parts::FLOW_OBJECT;
 use super::typed::LightPointers;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};
 use crate::car_body::edge::EdgeCalls;
@@ -154,7 +153,7 @@ pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, 
 /// `Assist8DF0` with `(1, 0.5, 4.0)` when the flow holds, else `(0, 30.0, 4.0)`.
 pub fn retire_announce<S: CarStore>(calls: &mut impl RetireCalls, mem: &mut S, car: u32) {
     calls.emit_retire(3);
-    if mem.flow_holds(mem.u32(FLOW_OBJECT)) != 0 {
+    if mem.flow_holds(crate::exe_view::flow(mem)) != 0 {
         calls.assist(car, 1, 0x3F00_0000, 0x4080_0000);
     } else {
         calls.assist(car, 0, 0x41F0_0000, 0x4080_0000);

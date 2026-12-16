@@ -41,7 +41,6 @@ const SEGMENT_FLAGS: u32 = 0x5c;
 const SEGMENT_HIT: u32 = 0x8;
 
 /// The flags object (the global's +0x24 word, `g_1659b70`), whose byte at +0x160cc holds the flags `CEntity::E43VfD4` tests.
-const FLAGS_OBJECT: u32 = 0x24;
 const FLAGS_BYTE: u32 = 0x160CC;
 
 /// Clears the solid's force and then its torque accumulator (`CSolid::E43ClearAcc`), held or on the image. Returns the
@@ -93,7 +92,7 @@ impl EntityStore for Mem {
     }
 
     fn entity_flags(&self, defs: &DefBlocks) -> (u32, u8) {
-        let object = self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + FLAGS_OBJECT);
+        let object = crate::exe_view::keeper(self);
         (object, defs.word(object + FLAGS_BYTE) as u8)
     }
 

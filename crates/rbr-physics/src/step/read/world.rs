@@ -71,7 +71,7 @@ impl WorldQuery for StageWorld<'_> {
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
         let mem = &*self.image();
-        if mem.u32(material::PHYSICS_DEF) == 0 {
+        if crate::exe_view::physics_def(mem) == 0 {
             return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
         }
         // The material manager's words are the held stage blocks' (retired from the image), else the image's.

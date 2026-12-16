@@ -236,6 +236,11 @@ impl Runner {
         self.app_state.get().expect("the application state is taken when the boot hands over")
     }
 
+    /// The player's car (`g_8ef660`), as the boot hands it over.
+    pub fn car(&self) -> u32 {
+        self.singletons.get().expect("the globals are taken when the boot hands over").car()
+    }
+
     /// Whether the runner currently holds typed state.
     pub(crate) fn has_typed(&self) -> bool {
         self.held.borrow().is_some()
@@ -244,16 +249,17 @@ impl Runner {
     /// Installs the typed state the boot built into the runner (poisoning its owned ranges and retiring its retired
     /// ones under the `poison` feature): stepping and restarts run on it and never lift from the image.
     pub fn set_typed(&self, typed: Typed) {
+        let singletons = crate::exe_view::Singletons::capture(&self.raw);
         #[cfg(feature = "poison")]
         {
             let mut retired = typed.retired();
             retired.extend(crate::exe_view::retired());
-            retired.extend(crate::exe_view::Singletons::retired());
+            retired.extend(singletons.retired());
             let at = image::app_state_at(&self.raw);
             retired.push((at..at + 4, "application state".to_string()));
             self.gate.retire(&retired);
         }
-        self.singletons.set(Some(crate::exe_view::Singletons::capture(&self.raw)));
+        self.singletons.set(Some(singletons));
         if self.app_state.get().is_none() {
             self.app_state.set(Some(self.raw.u32(image::app_state_at(&self.raw))));
         }
@@ -301,7 +307,7 @@ impl Runner {
                     }
                 }
                 owned.extend(crate::exe_view::retired());
-                owned.extend(crate::exe_view::Singletons::retired());
+                owned.extend(self.singletons.get().expect("captured before the hold").retired());
             }
             self.gate.hold(&owned);
             let mut poisoned = self.raw.clone();

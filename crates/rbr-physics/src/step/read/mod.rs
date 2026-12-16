@@ -7,7 +7,7 @@ use crate::car_body::layout::{engine_at, wheel_list_at, CarView};
 use crate::engine_driveline::layout::{DriveObjects, DriveState, EngineObjects, EngineView};
 use crate::mem::Mem;
 use crate::spring_damper::strut::Strut;
-use crate::step::runner::{Runner, CAR_PTR};
+use crate::step::runner::Runner;
 use crate::store::typed::Typed;
 use crate::tyre::layout::{frame_of, Frame};
 use crate::wheel::layout::{WheelView, STRUT, TYRE_SCRATCH};
@@ -47,7 +47,7 @@ pub(crate) struct State<'a> {
 /// Runs `read` on the runner's state between steps, without lowering the typed state into the image.
 pub(crate) fn state<T>(runner: &Runner, read: impl FnOnce(&mut State) -> T) -> T {
     let mem = runner.unheld_image().clone();
-    let car = mem.u32(CAR_PTR);
+    let car = runner.car();
     runner.with_held(|held| read(&mut State { mem, held, car }))
 }
 

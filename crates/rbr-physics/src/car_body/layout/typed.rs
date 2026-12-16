@@ -236,15 +236,14 @@ pub trait CarFields: CoreFields {
     /// The physics object's address (the world), where a store lifted it; 0 reads it on the image.
     /// The default chases the physics global.
     fn world_addr(&self) -> u32 {
-        self.u32(crate::physics_core::layout::PHYSICS_GLOBAL)
+        crate::exe_view::physics(self)
     }
 
     /// The physics definition keeper's address (the world's +0x24 word): the lifted one where a
     /// store has it, else the chase. (Not the time keeper's, at +0x40: a different object.)
     fn physics_keeper(&self) -> u32 {
-        let world = self.world_addr();
-        if world != 0 {
-            self.u32(world + 0x24)
+        if self.world_addr() != 0 {
+            crate::exe_view::keeper(self)
         } else {
             0
         }
@@ -253,9 +252,8 @@ pub trait CarFields: CoreFields {
     /// The physics state's address (the timer card): the held core's where a store holds it, else
     /// the world's +0x20 word.
     fn timer_state(&self) -> u32 {
-        let world = self.world_addr();
-        if world != 0 {
-            self.u32(world + 0x20)
+        if self.world_addr() != 0 {
+            crate::exe_view::physics_state(self)
         } else {
             0
         }
@@ -804,7 +802,7 @@ impl CoreFields for CarView<'_> {
     fn physics_keeper(&self) -> u32 {
         match self.defs.filter(|d| d.keeper != 0) {
             Some(d) => d.keeper,
-            None => self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + 0x24),
+            None => crate::exe_view::keeper(self),
         }
     }
 
@@ -841,7 +839,7 @@ impl CarFields for CarView<'_> {
     fn world_addr(&self) -> u32 {
         match self.defs.filter(|d| d.world != 0) {
             Some(d) => d.world,
-            None => self.u32(crate::physics_core::layout::PHYSICS_GLOBAL),
+            None => crate::exe_view::physics(self),
         }
     }
 

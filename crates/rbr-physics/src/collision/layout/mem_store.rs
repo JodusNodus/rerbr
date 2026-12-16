@@ -1,6 +1,6 @@
 //! The Mem store of the collision subsystem: the layout's reads and writes behind `CollisionStore`.
 
-use super::col_grids::{ColGrid, PHYSICS_GLOBAL};
+use super::col_grids::ColGrid;
 use super::entry_box::{EntryBox, EntrySlot};
 use super::solver::{
     BODY_CONTACT_ROW, BODY_CONTACT_ROW_SIZE, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_COUNT,
@@ -188,7 +188,7 @@ impl CollisionStore for Mem {
     }
 
     fn world_flags(&self) -> u32 {
-        self.u32(self.u32(self.u32(PHYSICS_GLOBAL) + 0x24) + 0x160cc)
+        self.u32(crate::exe_view::keeper(self) + 0x160cc)
     }
 
     fn body_grid(&self, body: u32) -> u32 {

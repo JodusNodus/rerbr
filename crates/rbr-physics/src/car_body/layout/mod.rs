@@ -28,8 +28,8 @@ pub use callees::{
 };
 pub use car::{
     attach_lights, cell_at, roll_bar_cell_at, solid_scratch_at, state_address, steer_slew_at, steer_target_at,
-    steer_target_rate_at, steer_torque_sum_at, Real, ANGULAR_VELOCITY, DAMAGE_HANDLER, FFB_MUTED_AT, GRID_PUSHED,
-    OVERLOAD_FLAG, OVERRIDE_TIMER, PARTIAL_CONTACT, SNAPSHOT_ON, SPEED, SPEED_PRE, STATE, STEER_INPUT,
+    steer_target_rate_at, steer_torque_sum_at, Real, ANGULAR_VELOCITY, DAMAGE_HANDLER, DAMAGE_SELECT, FFB_MUTED_AT,
+    GRID_PUSHED, OVERLOAD_FLAG, OVERRIDE_TIMER, PARTIAL_CONTACT, SNAPSHOT_ON, SPEED, SPEED_PRE, STATE, STEER_INPUT,
     STEER_TARGET_RATE, STEP_COUNT, VELOCITY, WALL_CONTACT, WALL_PENETRATION, WORLD,
 };
 pub use car_calls::{

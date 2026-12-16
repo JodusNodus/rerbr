@@ -44,6 +44,6 @@ pub fn relink_wall<S: EntityListStore>(store: &mut S, host: &mut impl WallHost<S
     }
     store.set_list_word(target + 8, store.list_word(target + 8).wrapping_sub(1));
     host.unlink(store, relay + 0x10);
-    let state = store.u32(physics + 0x20);
+    let state = crate::exe_view::physics_word(store, physics, crate::exe_view::PHYSICS_STATE_AT);
     host.register(store, state, relay);
 }
