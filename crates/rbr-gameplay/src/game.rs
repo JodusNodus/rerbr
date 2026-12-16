@@ -75,6 +75,9 @@ pub struct StepSample {
     /// when the host cannot walk it (a recorded car block): the speed fade input is then `|notify_a_speed|`, a
     /// placeholder.
     pub notify_a_vector: Option<[f32; 4]>,
+    /// Body +X speed (m/s) for stick slip release on hosts without a NotifyA vector. Keeping
+    /// it separate leaves the grid's speed input for keyboard and wheel steering unchanged.
+    pub stick_lateral_speed: Option<f32>,
     /// Host inputs read by `E12_AnimSet::Load3b0` (0x4783b0). `x` is replaced
     /// with the typed driveline sample; the remaining words are supplied by
     /// the stage/animation host.
@@ -716,7 +719,10 @@ impl Game {
             Some(vector) => filter::notify_a(forward, vector),
             None => sample.notify_a_speed.abs(),
         };
-        self.filter_motion = sample.notify_a_vector.map(|vector| (forward, vector));
+        let motion = sample
+            .notify_a_vector
+            .or_else(|| sample.stick_lateral_speed.map(|side| [side, -sample.notify_a_speed, 0.0, 0.0]));
+        self.filter_motion = motion.map(|vector| (forward, vector));
         let distance = driveline::sample_x(&self.driveline_values, sample.driveline_parameter);
         let mut checkpoint = None;
         let elapsed = self.elapsed;

@@ -1187,6 +1187,9 @@ Fixes, each with its tests:
   own (idle, peak-torque speed, shift points, ratios) or a labelled guess. A stalled engine stays dead under the aid
   until the ignition (the starter, "Crashes and the outside assistance"). During a shift the driveline's own phases open the clutch whatever
   the pedal is, so the aid adds nothing there. `tests/aids.rs`.
+- `PhysicalStep` projects the centre-of-gravity velocity onto body −Y (forward) and +X (lateral).
+  The stick uses both components for the shared slip release (`notes/steering-input.md`). The keyboard
+  and wheel grid keep the physical car's previous speed input.
 - `Physical` takes `aids::Settings` from the race's options (`Live::set_physical_car`), reports `vcu_enabled` for the
   automatic gears as NGP's poll does, and the launcher passes the player's settings (no longer `auto_gears &=
   keeps_records`; `rbr-standalone` takes `--auto-gears on` with it). Not done: gear guard and neutral lock.
