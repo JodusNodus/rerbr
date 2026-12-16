@@ -233,12 +233,13 @@ impl GridContactHost for VfD0Calls<'_> {
 
     fn vertex_sample(&mut self, grid: &GridCopy, index: u32) -> (u32, u32) {
         self.host.ran_direct();
-        grid.vertex_sample(&self.mem, index)
+        // The sample bytes through the collision view (a car grid's sample data is a held stage block).
+        super::on_collision(self.host, &mut self.mem, |s| grid.vertex_sample(s, index))
     }
 
     fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32) -> (u32, u32) {
         self.host.ran_direct();
-        grid.edge_sample(&self.mem, index, t)
+        super::on_collision(self.host, &mut self.mem, |s| grid.edge_sample(s, index, t))
     }
 }
 

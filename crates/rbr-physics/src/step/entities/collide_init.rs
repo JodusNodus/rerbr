@@ -97,19 +97,20 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn vertex_sample(&mut self, grid: &GridCopy, index: u32, event: u32) {
-        // `CColGrid::SampleB`'s port, counted as its run.
+        // `CColGrid::SampleB`'s port, counted as its run. The sample bytes through the collision view (a car
+        // grid's sample data is a held stage block).
         self.host.ran_direct();
-        let (first, second) = grid.vertex_sample(&self.mem, index);
         crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            let (first, second) = grid.vertex_sample(s, index);
             crate::collision::store::CollisionStore::store_event_samples(s, event, first, second)
         });
     }
 
     fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, event: u32) {
-        // `CColGrid::SampleA`'s port, counted as its run.
+        // `CColGrid::SampleA`'s port, counted as its run (the sample bytes through the collision view).
         self.host.ran_direct();
-        let (first, second) = grid.edge_sample(&self.mem, index, t);
         crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            let (first, second) = grid.edge_sample(s, index, t);
             crate::collision::store::CollisionStore::store_event_samples(s, event, first, second)
         });
     }
