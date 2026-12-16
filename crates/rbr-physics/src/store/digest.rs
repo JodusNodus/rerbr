@@ -253,6 +253,7 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         let mut h = Fnv::new();
         h.debug(&d.struts);
         h.debug(&d.solids);
+        h.debug(&d.car);
         h.debug(&d.tyres);
         h.debug(&d.vcu);
         h.debug(&d.drive);

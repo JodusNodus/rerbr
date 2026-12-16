@@ -3,7 +3,6 @@
 //! through it, the solid's words (pose, velocities, accumulators) through `SolidWords`, every other word on the image.
 
 use super::car_parts::{wheel_list_at, TimeKeeperDiff};
-use super::construct::{DEF_DANGEROUS_ACCELERATION, DEF_DRAG_COEFFICIENT, DEF_FRONTAL_AREA};
 use super::typed::{cell_dirty_slot, cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
 use crate::car_body::helpers::{self, SurfaceBlend};
 use crate::car_body::links::{Link, LinkRef, Links, List, ListRef};
@@ -338,7 +337,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The setup word at `def + 0x22c`, `MaxSteeringLock` (the value of the key's CReal at `+0x220`).
     fn max_steering_lock(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x22c)
+        self.car_definition(car).max_steering_lock
     }
 
     /// The snapshot flag (+0x9e4, `m_snapshotOn`): `StepEngine` calls `Snap9360` while it is set.
@@ -368,17 +367,17 @@ impl<S: CarFields> CarStore for S {
 
     /// The setup word at `def + 0x23c`, `SteeringRackRatio` (the value of the key's CReal at `+0x230`).
     fn steering_rack_ratio(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x23c)
+        self.car_definition(car).steering_rack_ratio
     }
 
     /// The drag coefficient `Cd` (`def + 0x4490`, `notes/physics.md` "Car body": `DragCoefficient`).
     fn drag_coefficient(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), DEF_DRAG_COEFFICIENT)
+        self.car_definition(car).drag_coefficient
     }
 
     /// The frontal area `A` (`def + 0x4480`, `notes/physics.md` "Car body": `FrontArea`).
     fn frontal_area(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), DEF_FRONTAL_AREA)
+        self.car_definition(car).frontal_area
     }
 
     /// The car's velocity (`CCar::m_velocity`, three lanes at +0x1c0).
@@ -398,7 +397,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The setup gain of damper `i` (`def + 0x4460 + 0x10 i`).
     fn roll_bar_stiffness(&self, car: u32, i: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x4460 + 0x10 * i)
+        self.car_definition(car).roll_bar_stiffness[i as usize]
     }
 
     /// The three inertia-like words of the def (`def + 0x130 + 4 i`, `CCar::Vf64x`'s divisors; their meaning is open).
@@ -669,7 +668,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The dangerous acceleration (`CDef::m_dangerousAcceleration`, def +0x44b0).
     fn dangerous_acceleration(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), DEF_DANGEROUS_ACCELERATION)
+        self.car_definition(car).dangerous_acceleration
     }
 
     /// Whether the force-feedback output is muted: the car's word at +0x1ec (the gate `CSolid::E43Vf8C`, 0x5293e0, returns on).
@@ -680,12 +679,12 @@ impl<S: CarFields> CarStore for S {
     /// The setup word at `def + 0x44a0`, `MaxFFTorque` (the value of the key's CReal at `+0x4494`), which `FfbNorm`
     /// divides by.
     fn max_ff_torque(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x44A0)
+        self.car_definition(car).max_ff_torque
     }
 
     /// The setup word at `def + 0x24c` (a working name): the gain of the drive's torque term in `Vf6cx`'s position.
     fn eff_wheel_radius(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x24C)
+        self.car_definition(car).eff_wheel_radius
     }
 
     /// The word at +0x15f4 (the position's running value, `Vf6cx` and the payload's `* 0.001`).

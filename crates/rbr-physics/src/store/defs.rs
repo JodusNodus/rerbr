@@ -191,6 +191,8 @@ pub struct Defs {
     /// Every body's solid definition (`CSolid::CDef`: the registry's, the car's and each wheel's, which head their
     /// own definitions), decoded, by address (many bodies share one).
     pub solids: Vec<Held<crate::rigid_body::layout::Def>>,
+    /// The car's definition words a step reads.
+    pub car: Option<Held<crate::car_body::layout::CarDef>>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,
     pub vcu: Option<Held<vcu::Def>>,
@@ -239,6 +241,7 @@ impl Defs {
             }
         };
         solid(&mut defs, car.own.def);
+        defs.car = Some(Held { at: car.own.def, def: crate::car_body::layout::CarDef::lift(mem, car.own.def) });
         let struts = car.struts.borrow();
         for k in 0..4 {
             let Some(pointers) = car.wheels.pointers[k] else { continue };
@@ -323,6 +326,16 @@ impl Defs {
     #[inline]
     pub fn ngp(&self) -> &CarTuning {
         self.ngp.as_ref().expect("hooked only with NGP")
+    }
+
+    /// The car's definition at `at`: an error where it is not the held car's.
+    #[inline]
+    pub fn car(&self, at: u32) -> crate::car_body::layout::CarDef {
+        self.car
+            .as_ref()
+            .filter(|held| held.at == at)
+            .map(|held| held.def)
+            .unwrap_or_else(|| panic!("{at:#x} is no held car definition"))
     }
 
     /// The solid definition at `at`, if held.

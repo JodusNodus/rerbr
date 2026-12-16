@@ -302,6 +302,11 @@ pub trait CarFields: CoreFields {
     fn def_pointer(&self, car: u32) -> u32 {
         self.u32(car + CAR_DEF)
     }
+    /// The decoded car definition of `car` (the held definitions').
+    #[inline]
+    fn car_definition(&self, car: u32) -> super::CarDef {
+        self.defs().car(self.def_pointer(car))
+    }
     /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's, `CarView`).
     #[inline]
     fn def_u32(&self, def: u32, off: u32) -> u32 {
