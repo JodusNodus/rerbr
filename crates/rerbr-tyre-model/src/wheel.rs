@@ -453,6 +453,7 @@ impl Tyre for Brush {
                         dt: f64::from(x.dt.max(0.0)),
                         slip_long: 0.0,
                         slip_lat: 0.0,
+                        deformation: 0.0,
                         rolling_power: 0.0,
                         rim_power: self.rim_heat,
                         contact_area: 0.0,
@@ -523,12 +524,27 @@ impl Tyre for Brush {
         let rolling = self.compound.rolling_coefficient(&x.surface, spin_speed);
         let rolling_moment = -rolling * x.load * x.radius * spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
         if let Some((p, t)) = &mut self.thermal {
-            // The patch's friction power (the force held times the slip velocity, each axis) and the rolling
-            // resistance's heat the tyre; the next step's grip reads the result.
+            // The patch's slip power (the force held times the slip velocity, each axis), the tread blocks' elastic
+            // cycle at the slip stiffnesses the steady patch took, and the rolling resistance's power heat the tyre;
+            // the next step's grip reads the result.
+            let used = match &self.loose {
+                Some(l) if x.surface.soil_depth > 0.0 => &l.cal,
+                _ => cal,
+            };
+            let stiffness = |c0: f64, m: f64| {
+                brush::stiffness_at(fz, used.t_cal, e.tread_remaining, e.pressure_factor, c0, m, used)
+            };
             let input = tread::Input {
                 dt: f64::from(x.dt),
                 slip_long: (fx * (e.vx + vr)).abs(),
                 slip_lat: (fy * e.vy).abs(),
+                deformation: tread::elastic_power(
+                    fx,
+                    fy,
+                    stiffness(used.cx0, brush::M_CX),
+                    stiffness(used.cy0, brush::M_CY),
+                    vr,
+                ),
                 rolling_power: f64::from(rolling * x.load * spin_speed.abs()),
                 rim_power: self.rim_heat,
                 contact_area: p.patch_area(e.half_length),

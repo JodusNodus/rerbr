@@ -252,16 +252,18 @@ pub fn drive_physical(
     );
     let reports: Vec<_> = car.car.tread_reports().into_iter().flatten().collect();
     if let Some(first) = reports.first() {
-        // The heat budget: the average over the four tyres and the run, W per path (in: the tyre's share of the
-        // friction power and the rolling resistance; out: the tread's air, the road, the sidewalls).
+        // The heat budget: the average over the four tyres and the run, W per path (in: the tread blocks' kept
+        // deformation heat, the tyre's share of the surface's friction and the rolling resistance; out: the tread's
+        // air, the road, the sidewalls).
         let per = |f: fn(&rerbr_tyre_model::tread::Budget) -> f64| {
             reports.iter().map(|r| f(&r.budget)).sum::<f64>() / reports.len() as f64 / first.budget.seconds.max(1e-9)
         };
         eprintln!(
-            "physical: tyre heat budget per tyre, W over {:.0} s: in friction {:.0} (of {:.0} slip power: {:.0} longitudinal, {:.0} lateral) + rolling {:.0} + brake-disc radiation onto the rim {:.0}; out air {:.0}, road {:.0}, sidewalls {:.0}",
+            "physical: tyre heat budget per tyre, W over {:.0} s: in tread deformation {:.0} + surface friction {:.0} (of {:.0} slip power: {:.0} longitudinal, {:.0} lateral) + rolling {:.0} + brake-disc radiation onto the rim {:.0}; out air {:.0}, road {:.0}, sidewalls {:.0}",
             first.budget.seconds,
+            per(|b| b.deformation),
             per(|b| b.friction),
-            2.0 * per(|b| b.friction),
+            per(|b| b.slip_long) + per(|b| b.slip_lat),
             per(|b| b.slip_long),
             per(|b| b.slip_lat),
             per(|b| b.rolling),
