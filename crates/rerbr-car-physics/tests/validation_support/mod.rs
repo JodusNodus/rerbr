@@ -142,12 +142,16 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
         let beam = spec.axle_geometry[a].beam_torsional_stiffness.map_or(0.0, |kt| kt / (track[a] * track[a]));
         bar + beam
     });
-    // The tyre's rate at the static wheel load, from its own loaded-radius curve (central difference).
+    // The tyre's rate: the spec's stated vertical stiffness (the build's linear spring), else at the static wheel
+    // load from the default tyre's own loaded-radius curve (central difference).
     let tyres = rerbr_car_physics::default_tyres();
     let radius = spec.tyres[0].radius.unwrap() as f32;
     let weight = spec.mass.unwrap() * G;
     let static_load = [0.3118, 0.3118, 0.1882, 0.1882].map(|s| (s * weight) as f32);
     let tyre_rate = std::array::from_fn(|i| {
+        if let Some(k) = spec.tyres[i / 2].vertical_stiffness {
+            return k;
+        }
         let (lo, hi) = (static_load[i] * 0.9, static_load[i] * 1.1);
         f64::from(hi - lo) / f64::from(tyres[i].loaded_radius(lo, radius) - tyres[i].loaded_radius(hi, radius))
     });

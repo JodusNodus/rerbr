@@ -137,7 +137,15 @@ fn s3_lateral_load_transfer_roll_gradient_and_split() {
     // The body's lateral inertia force acts through the springs about the roll axis (the hubs are not pushed).
     let arm = p.sprung_h - axis;
     let w_s = p.sprung_mass * G;
-    let phi = p.sprung_mass * accel * arm / (kf + kr - w_s * arm);
+    // Each axle's geometric transfer (through its roll centre, past the springs) still deflects its tyres, and the body
+    // rolls with them: per axle the tyres (`K_t = k_t t^2 / 2`) carry the elastic and the geometric moment, the
+    // suspension the elastic one alone, so the elastic moment is `K_a (phi - M_geo / K_t)` with `K_a` the two in series.
+    let (share_f, share_r) = (p.b / p.wheelbase, p.a / p.wheelbase);
+    let geo = [share_f, share_r].map(|s| s * p.sprung_mass * accel);
+    let geo = [geo[0] * p.roll_centre[0], geo[1] * p.roll_centre[1]];
+    let tyre_k = |a: usize| 0.5 * p.tyre_rate[2 * a] * p.track[a] * p.track[a];
+    let lag = [kf * geo[0] / tyre_k(0), kr * geo[1] / tyre_k(1)];
+    let phi = (p.sprung_mass * accel * arm + lag[0] + lag[1]) / (kf + kr - w_s * arm);
     let roll = attitude(&car).1 - roll0;
     eprintln!(
         "S3 roll {:.3} deg, theory {:.3} deg ({:.2} deg/g), K {kf:.0} / {kr:.0} N m/rad",
@@ -149,18 +157,16 @@ fn s3_lateral_load_transfer_roll_gradient_and_split() {
     let front = 0.5 * (l[0] - l[1]);
     let rear = 0.5 * (l[2] - l[3]);
     // Each axle carries its share of the lateral force through its roll centre (geometric transfer), the rest by roll.
-    let (share_f, share_r) = (p.b / p.wheelbase, p.a / p.wheelbase);
-    let want_f = (kf * phi + p.sprung_mass * accel * share_f * p.roll_centre[0]) / p.track[0];
-    let want_r = (kr * phi + p.sprung_mass * accel * share_r * p.roll_centre[1]) / p.track[1];
+    let want_f = (kf * phi - lag[0] + geo[0]) / p.track[0];
+    let want_r = (kr * phi - lag[1] + geo[1]) / p.track[1];
     eprintln!(
         "S3 transfer per wheel front {front:.0} N (theory {want_f:.0}), rear {rear:.0} N ({want_r:.0}); loads {l:?}"
     );
     assert!(rel(front, want_f).abs() < 0.07, "front transfer {front} against {want_f}");
     assert!(rel(rear, want_r).abs() < 0.07, "rear transfer {rear} against {want_r}");
-    // 8 %: the hubs carry weight through the contact path (their share of the tyre force and so of its jacking): with
-    // the hub weight taken off the hub the roll is 3.7 % over the theory, with it 7 %, and the load transfers match
-    // the theory to 2.3 % (an unresolved remainder, `notes/physical-car-validation.md`).
-    assert!(rel(roll.abs(), phi).abs() < 0.08, "roll {} deg against {} deg", roll.abs().to_degrees(), phi.to_degrees());
+    // 7 %: with the tyres' share of the geometric transfer in the theory the roll is 2.4 % over it on the Golf's stated
+    // 250 kN/m (the 7-10 % "remainder" before was that term, growing with the tyre's compliance).
+    assert!(rel(roll.abs(), phi).abs() < 0.07, "roll {} deg against {} deg", roll.abs().to_degrees(), phi.to_degrees());
     // The total, independent of the split: sum over the axles of the wheel's gain times the track is the moment.
     let moment = p.track[0] * front + p.track[1] * rear;
     let want_m = p.sprung_mass * accel * p.sprung_h + w_s * arm * phi;

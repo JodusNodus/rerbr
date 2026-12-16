@@ -915,6 +915,15 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   carries the whole wheel load: a physical difference, not a fit), brake100 -2 and C2's brake150 -3 (our car already
   stopped shorter than NGP: 40.6 -> 40.3 m against 42.7), lift -2 and circle -2 marginal. Autopilot, RSF 101 Autiovaara II,
   Fiesta Rally2, `--physics physical`: finishes, 73342 steps against 73363 before, no body touches.
+- The tyre's vertical rate from the spec (`physics/physical-tyre-rate`): where `tyres[a].vertical_stiffness` is stated (variant and
+  setup resolved), `build_core` sets that axle's tyres to a linear spring of it (`Tyre::set_vertical_spring`, on the
+  brush: `Vertical::spring(k)`, no tread or pressure terms), on every tyre path; the tyre damping (secant at 10 mm),
+  `place_hubs` and `loaded_radius` follow as they read the tyre's own curve. None stated (all 102 RSF packs): unchanged,
+  the 8 cars' `car-tests.csv` byte-identical. Before, our Golf (250 kN/m tarmac, 190 gravel stated) ran at the pack
+  path's NGP-preset carcass solve (secant at the static load, front/rear: tarmac 333/354 kN/m, gravel 270/287; local
+  tangent 292/325 and 235/262) or, with no pack files (`brush-default`, validation, `--ct-spec` without wheels), 500 kN/m.
+  Golf `--ct-spec` (plain 25/64, experimental 35/64, both unchanged in pass count): rest cg_height 490.5 -> 487.4 mm
+  (NGP 446.7), hub heights 3.5 mm lower front, 2.5 rear.
 - Verified: statics, braking transfer, roll (S1-S3), R1, wheel hop at the quarter car's frequency and damping (W1),
   a drop and a 30 mm step (W2, W3): `notes/physical-car-validation.md`.
 
