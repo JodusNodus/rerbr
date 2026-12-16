@@ -48,7 +48,8 @@ Two layers, both ours, both on the input side:
    `BTN_SOUTH`; SDL: `SDL_IsGamepad` and its mapping's `leftx`/`lefty`, `rightx`/`righty`) with a partner axis. Its
    value is read as a square gate with the partner, then the dead zone and saturation (`[steering]`
    `stick_dead_zone`, `stick_saturation`, percent); the poll's cell becomes 1 (`CELL_STICK`). The payload carries the
-   shaped value, so replays keep it.
+   shaped value, so replays keep it. Wheel soft lock skips paired stick axes even with a wheel rotation set
+   (`devices::Lock::for_axis`), keeping the drive and launcher preview on the same stick travel.
 2. The filter (stepping process) applies the stick response and rate limits to cell 1. Keys and buttons
    (cell 3) keep the grid's fade with their own rates from `--key-steering`. Wheels keep the axis path.
    Without the steering flags the filter uses the 1.02 grid.
