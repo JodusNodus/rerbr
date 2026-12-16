@@ -345,6 +345,21 @@ impl CellLinks {
         h
     }
 
+    /// [`Self::words_hash`] with the captured body words (each link's `+12` as its registration took it) sorted
+    /// by link: the boot digest's links section (`store::digest`). The bound `items` are derived from them.
+    pub fn digest_hash(&self) -> u64 {
+        let mut h = self.words_hash();
+        let mut bodies: Vec<(u32, u32)> = self.bodies.borrow().iter().map(|(&k, &v)| (k, v)).collect();
+        bodies.sort_unstable_by_key(|&(k, _)| k);
+        h = (h ^ bodies.len() as u64).wrapping_mul(0x0000_0100_0000_01b3);
+        for (at, body) in bodies {
+            for w in [at, body] {
+                h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        h
+    }
+
     /// `lower(lift(image))` of every owned record into an empty image, compared with `mem`: the bytes compared, or the
     /// first that differs.
     pub fn round_trip(mem: &Mem) -> Result<usize, String> {

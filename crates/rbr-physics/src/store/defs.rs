@@ -123,6 +123,11 @@ impl Blocks {
         self.add(mem, def, crate::rigid_body::layout::DEF_SIZE.min(len), "solid def");
     }
 
+    /// Each block's address, name and bytes, in address order (the boot digest hashes them: `store::digest`).
+    pub(crate) fn chunks(&self) -> impl Iterator<Item = (u32, &'static str, &[u8])> + '_ {
+        self.0.iter().map(|b| (b.at, b.name, &b.bytes[..]))
+    }
+
     /// The ranges the blocks stand for, named.
     pub fn watched(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         self.0.iter().map(|b| (b.at..b.end(), format!("{} {:#x}", b.name, b.at)))
