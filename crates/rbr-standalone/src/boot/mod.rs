@@ -649,12 +649,13 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
-    // The boot heap is routed to the definition store (`store::boot_store`): its blocks and held stage blocks the
-    // store's, the rest the pages'.
+    // The boot's memory is routed to its store (`store::boot_store`) from the lowest fixed-address block up to the
+    // heap's end: its blocks and held stage blocks the store's, the rest the pages'. The fixed-address blocks below
+    // the heap (the car's grids at the bank; R2: the stack, the build's scratch, the exe's fixed objects) are
+    // registered up front, in address order, before the heap's.
     let store = std::sync::Arc::new(rbr_physics::store::boot_store::BootStore::new(pages.clone()));
-    // The route starts at the collision-grid bank, whose stage grids the store holds too (`BootStore::hold`).
     let bank = rbr_physics::collision::layout::col_grid_at(0);
-    let mut mem = Mem::with_pages_around(pages.clone(), bank..HEAP_END, store.clone());
+    let mut mem = Mem::with_pages_around(pages.clone(), STACK_LO..HEAP_END, store.clone());
     let mut built = Vec::new();
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
