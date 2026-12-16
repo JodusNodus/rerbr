@@ -2819,6 +2819,16 @@ each on a busy machine; a second run of five scenes came within 0.1 ms. CPU time
   2.5 of 6.0): they do not shrink with the resolution.
 - The prepass's alpha read is not the cascades' problem (it reads at the screen's own level): without the read, the
   cards solid, 580 chase 1.65 to 1.41 ms, Ouninpohja 1.90 to 1.07, part of it the solid cards' occlusion.
+- M3 Pro, 1080p, `--profile` (2026-12-16): post's parts are spans (`post: ...`): fog march 0.84 ms, the fogged
+  frame's copy back 0.25 (gone: the meter, the glare chain and the composite read the fogged target, byte-identical;
+  steady frames within noise there), meter 0.22, glare chain 0.86, composite 0.77. The car shadow's: depth 1.3 to 1.5
+  (the map at 1024 or 2048 alike), range 0.36 to 0.94, ground 0.36 to 0.51. Its depth is the car's vertices: Clio
+  Rally3 708k triangles, 208 Rally4 598k, Fiesta Rally2 241k, i20 194k, AC quattro 83k, impreza95 29k, each drawn in
+  both shadow layers, the prepass, the scene and the motion pass (motion 1.15 ms with the Clio or the 208, 0.45 with
+  the quattro).
+- CPU, M3 Pro (samply, 129 golden chase Low, 3643 draws, 4.99 ms a frame with the GPU idle): of the main thread's
+  busy time in `render_view`, 65% is wgpu's `encode_render_pass` (bind groups 27%, indirect draws 14%: Metal has no
+  multi-draw, wgpu-hal loops), `draw_scene` 24%. The sort keys as integers, cached or not: 4.99 to 5.14 ms, not kept.
 - Open: AC Joux Verte chase 19.4 ms with 5.6 outside every span at 4K; at 640x360 its frame is 3.3 ms, so GPU work
   that scales with the resolution and has no span.
 
