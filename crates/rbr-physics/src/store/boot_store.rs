@@ -57,6 +57,15 @@ impl BootStore {
         self.held.write().unwrap().insert(at, bytes, name);
     }
 
+    /// Holds `bytes` at `at` over a block's range ([`BootStore::cut`] first where a block holds it, as the exe's
+    /// `.data` block holds the collision-grid bank and the statics): the range's one home is the held block.
+    pub fn hold_over(&self, at: u32, bytes: &[u8], name: &'static str) {
+        if self.stores(at, bytes.len() as u32) {
+            self.cut(at, bytes.len() as u32);
+        }
+        self.hold(at, bytes, name);
+    }
+
     /// Cuts `at..at + len` out of the block that holds it (the block splits around it): the range's words have
     /// another home from here (a held stage block, [`BootStore::hold`]).
     pub fn cut(&self, at: u32, len: u32) {
@@ -168,8 +177,22 @@ fn held_slice(held: &Blocks, at: u32, len: usize) -> Option<&[u8]> {
     bytes
 }
 
+/// The exe-reads tracker's hooks (`mem::exe_reads`, with the `exe-reads` feature): each word of `at..at + len`.
+#[inline(always)]
+fn seen(_at: u32, _len: usize, _write: bool) {
+    #[cfg(feature = "exe-reads")]
+    for word in (_at & !3.._at.saturating_add(_len as u32)).step_by(4) {
+        if _write {
+            crate::mem::exe_reads::write(word)
+        } else {
+            crate::mem::exe_reads::read(word)
+        }
+    }
+}
+
 impl Backend for BootStore {
     fn read(&self, at: u32, out: &mut [u8]) -> bool {
+        seen(at, out.len(), false);
         let held = self.held.read().unwrap();
         if let Some(bytes) = held_slice(&held, at, out.len()) {
             out.copy_from_slice(bytes);
@@ -191,6 +214,7 @@ impl Backend for BootStore {
     }
 
     fn write(&self, at: u32, bytes: &[u8]) {
+        seen(at, bytes.len(), true);
         assert!(!crate::exe_view::touches_rdata(at, bytes.len()), "a write into the exe's .rdata at {at:#x}");
         let held = self.held.read().unwrap();
         assert!(held_slice(&held, at, bytes.len()).is_none(), "a write into a held stage block at {at:#x}");
@@ -205,6 +229,7 @@ impl Backend for BootStore {
     }
 
     fn read_u32(&self, at: u32) -> Option<u32> {
+        seen(at, 4, false);
         if let Some(bytes) = held_slice(&self.held.read().unwrap(), at, 4) {
             return Some(u32::from_le_bytes(bytes.try_into().expect("a word")));
         }

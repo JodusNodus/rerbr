@@ -658,16 +658,19 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
 
-    // The exe's initial globals the run reads (`exe_data`); its `.rdata` is not mapped: the store reads it from the
-    // exe's data, read only (`exe_view::read_rdata`). The standalone never maps executable instructions.
+    // The exe's `.data` (its initial globals and fixed objects, `exe_data`'s runs over zeros) as fixed-address store
+    // blocks, the car's grids' (ids 0 to 9, below the stage's, which the car's meshes are built in, setup adoption
+    // moves and `Typed::at_boot` decodes) its own; the stage's grids and statics are held over it
+    // (`BootStore::hold_over`). Its `.rdata` is the store's read only from the exe's data (`exe_view::read_rdata`).
+    // The standalone never maps executable instructions.
     let (exe_data, exe_size) = rbr_formats::exe_data::SECTIONS[1];
-    mem.map(exe_data, &vec![0; exe_size as usize]);
+    let grids = rbr_physics::collision::layout::col_grid_at(10);
+    store.add(exe_data, bank - exe_data);
+    store.add(bank, grids - bank);
+    store.add(grids, exe_data + exe_size - grids);
     for &(at, words) in rbr_formats::exe_data::RUNS.iter().filter(|(at, _)| *at >= exe_data) {
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
-    // The car's grids (ids 0 to 9, below the stage's): a store block the car's meshes are built in, which setup
-    // adoption moves (the hinged grids' vertices) and `Typed::at_boot` decodes.
-    store.add(bank, rbr_physics::collision::layout::col_grid_at(10) - bank);
     rbr_physics::mem::exe_reads::start();
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
     mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
@@ -881,7 +884,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     load::emit_car_meshes(&mut mem, &mut CarMeshes { heap: heap.clone(), store: store.clone() }, hh_base, &meshes);
     load::emit_animation_object_mesh(&mut mem, SCRATCH);
     let (shape, shape_bytes) = load::mesh_params();
-    store.hold(shape, &shape_bytes, "grid shape");
+    store.hold_over(shape, &shape_bytes, "grid shape");
     built.push(("car collision meshes", meshes.len() as u64 + 1));
 
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).

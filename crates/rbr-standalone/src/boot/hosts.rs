@@ -306,11 +306,7 @@ impl rbr_physics::collision::layout::grid_hosts::AllocHost for StageCalls {
 impl StageHost for StageCalls {
     /// A range of a build block (the faces, a shape, the wall's root) leaves it for the held block.
     fn hold(&mut self, _: &mut Mem, at: u32, bytes: &[u8], name: &'static str) {
-        let store = &self.heap.0.store;
-        if store.stores(at, bytes.len() as u32) {
-            store.cut(at, bytes.len() as u32);
-        }
-        store.hold(at, bytes, name);
+        self.heap.0.store.hold_over(at, bytes, name);
     }
     fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {
         self.registry.entry_def(kind)
