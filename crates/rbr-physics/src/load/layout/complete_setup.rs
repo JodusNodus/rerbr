@@ -8,6 +8,7 @@ use crate::engine_driveline::layout as drive;
 use crate::load::DriverAids;
 use crate::mem::Mem;
 use crate::ntweak::{self, ApplyHost, Unsupported};
+use crate::store::records::Words;
 use crate::{car_body, spring_damper, tyre, vcu, wheel};
 
 /// `CCompleteCarSetup`'s vtable (0x72ed24) and its members: the car, drive, engine and control unit setups, then the
@@ -42,7 +43,7 @@ fn nth(owner: u32, (first, stride): (u32, u32), n: u32) -> u32 {
 
 /// `CCompleteCarSetup::CCompleteCarSetup` (0x47f770) on the owner at `at`: an unnamed tweak, its vtable, then its
 /// setups.
-pub fn construct_complete_setup(mem: &mut Mem, at: u32) {
+pub fn construct_complete_setup<W: Words + ?Sized>(mem: &mut W, at: u32) {
     ntweak::construct_base(mem, at, 0);
     mem.set_u32(at, COMPLETE_SETUP_VTABLE);
     car_body::layout::construct_setup(mem, at + CAR_SETUP);
@@ -62,7 +63,7 @@ pub fn construct_complete_setup(mem: &mut Mem, at: u32) {
 
 /// `CCompleteCarSetupOptions::CCompleteCarSetupOptions` (0x47f0f0) on the owner at `at`: an unnamed tweak, its vtable,
 /// then its options and tyre types.
-pub fn construct_setup_options(mem: &mut Mem, at: u32) {
+pub fn construct_setup_options<W: Words + ?Sized>(mem: &mut W, at: u32) {
     ntweak::construct_base(mem, at, 0);
     mem.set_u32(at, SETUP_OPTIONS_VTABLE);
     car_body::layout::construct_options(mem, at + CAR_OPTIONS);
@@ -85,13 +86,23 @@ pub fn construct_setup_options(mem: &mut Mem, at: u32) {
 
 /// A setup file's root group (`setups/d_gravel.lsp`, ...) walked on `CCompleteCarSetup` at `complete`, as
 /// `E16SaveHost::ParseSetup` (0x48d940) hands it to the owner's `Parse`.
-pub fn setup_file(mem: &mut Mem, host: &mut impl ApplyHost, complete: u32, root: &[Node]) -> Result<(), Unsupported> {
+pub fn setup_file<W: Words + ?Sized>(
+    mem: &mut W,
+    host: &mut impl ApplyHost<W>,
+    complete: u32,
+    root: &[Node],
+) -> Result<(), Unsupported> {
     ntweak::apply(mem, host, complete, Class::CompleteCarSetup, root)
 }
 
 /// An options file's root group (`r_gravel.lsp`, ..., and `tyres.lsp`, `E16_LoadTyres` 0x48d9f0) walked on
 /// `CCompleteCarSetupOptions` at `options`, as the loader hands it to the owner's `Parse`.
-pub fn options_file(mem: &mut Mem, host: &mut impl ApplyHost, options: u32, root: &[Node]) -> Result<(), Unsupported> {
+pub fn options_file<W: Words + ?Sized>(
+    mem: &mut W,
+    host: &mut impl ApplyHost<W>,
+    options: u32,
+    root: &[Node],
+) -> Result<(), Unsupported> {
     ntweak::apply(mem, host, options, Class::CompleteCarSetupOptions, root)
 }
 

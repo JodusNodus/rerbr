@@ -9,6 +9,7 @@ use crate::ntweak::layout::NGP_TABLE_VTABLE;
 use crate::ntweak::{construct_base, set_dirty};
 use crate::physics_core::layout::construct::Heap;
 use crate::rigid_body::host::HostUnavailable;
+use crate::store::records::Words;
 use crate::{ntweak, physics_core, rigid_body, spring_damper};
 
 /// A tweak a definition's member constructor builds.
@@ -19,7 +20,7 @@ enum Tweak {
     Integer,
 }
 
-fn construct_tweak(mem: &mut Mem, at: u32, tweak: Tweak) {
+fn construct_tweak<W: Words + ?Sized>(mem: &mut W, at: u32, tweak: Tweak) {
     match tweak {
         Tweak::Real => ntweak::construct_real(mem, at),
         Tweak::Unsigned => ntweak::construct_unsigned(mem, at),
@@ -28,7 +29,7 @@ fn construct_tweak(mem: &mut Mem, at: u32, tweak: Tweak) {
 }
 
 /// Builds the tweaks of `members` (offset, kind) from `at`, in order.
-fn construct_members(mem: &mut Mem, at: u32, members: &[(u32, Tweak)]) {
+fn construct_members<W: Words + ?Sized>(mem: &mut W, at: u32, members: &[(u32, Tweak)]) {
     for &(offset, tweak) in members {
         construct_tweak(mem, at + offset, tweak);
     }
@@ -222,7 +223,7 @@ const DRIVE_LAST: u32 = 0x51C;
 const DRIVE_LAST_FROM: [u32; 2] = [0x4FC, 0x50C];
 const DRIVE_LAST_SCALE: f32 = 2.5;
 
-fn set_default(mem: &mut Mem, at: u32, value: u32) {
+fn set_default<W: Words + ?Sized>(mem: &mut W, at: u32, value: u32) {
     set_dirty(mem, at);
     mem.set_u32(at + 0xC, value);
 }
@@ -231,7 +232,7 @@ fn set_default(mem: &mut Mem, at: u32, value: u32) {
 /// the defaults in the asm's order. The last unsigned is the first minus the scaled difference of the first two, the
 /// difference taken unsigned (`fild`, plus 2^32 when negative) and truncated by `_ftol2`. The unsigned at +0x58c is
 /// NGP's, which reads the table after it.
-pub fn construct_drive_def(mem: &mut Mem, this: u32) {
+pub fn construct_drive_def<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, DRIVE_DEF_NAME);
     mem.set_u32(this, DRIVE_DEF_VTABLE);
     for (at, stride, count, members) in DRIVE_ARRAYS {
@@ -266,7 +267,7 @@ pub fn construct_drive_def(mem: &mut Mem, this: u32) {
 /// `CEngine::CDef::CDef` (0x50f080) on the definition at `this`: the blocks it allocates from `host`, in its order,
 /// then the words it writes (`engine_def`, generated from the exe: its 36 KB are constant stores), and NGP's patched
 /// constructor's words over them.
-pub fn construct_engine_def(mem: &mut Mem, host: &mut impl Heap, this: u32) {
+pub fn construct_engine_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl Heap<W>, this: u32) {
     use super::engine_def::{ALLOCATIONS, IMAGES, NGP_WORDS};
     let blocks: Vec<u32> = ALLOCATIONS.iter().map(|&n| host.alloc(mem, n)).collect();
     for (image, at) in IMAGES.iter().zip(std::iter::once(this).chain(blocks.iter().copied())) {
@@ -310,7 +311,7 @@ const DRIVE_SETUP_VTABLE: u32 = 0x0072_EC5C;
 const DRIVE_OPTIONS_VTABLE: u32 = 0x0072_E774;
 
 /// A setup object's constructor: the base with no name, its vtable, then its members.
-fn construct_setup_object(mem: &mut Mem, this: u32, vtable: u32, arrays: &[(u32, u32, u32, Members)]) {
+fn construct_setup_object<W: Words + ?Sized>(mem: &mut W, this: u32, vtable: u32, arrays: &[(u32, u32, u32, Members)]) {
     construct_base(mem, this, 0);
     mem.set_u32(this, vtable);
     for &(at, stride, count, members) in arrays {
@@ -321,12 +322,12 @@ fn construct_setup_object(mem: &mut Mem, this: u32, vtable: u32, arrays: &[(u32,
 }
 
 /// `CDrive::CSetup::CSetup` (0x47ed20) on the setup at `this`.
-pub fn construct_drive_setup(mem: &mut Mem, this: u32) {
+pub fn construct_drive_setup<W: Words + ?Sized>(mem: &mut W, this: u32) {
     construct_setup_object(mem, this, DRIVE_SETUP_VTABLE, &DRIVE_SETUP_ARRAYS);
 }
 
 /// `CDrive::CSetupOptions::CSetupOptions` (0x47d3c0) on the options at `this`.
-pub fn construct_drive_options(mem: &mut Mem, this: u32) {
+pub fn construct_drive_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     construct_setup_object(mem, this, DRIVE_OPTIONS_VTABLE, &DRIVE_OPTIONS_ARRAYS);
 }
 
@@ -336,7 +337,7 @@ const ENGINE_OPTIONS_VTABLE: u32 = 0x0072_E814;
 
 /// The engine setup of `CCompleteCarSetup::CCompleteCarSetup` (0x47f770, inline there) at `this`: an unnamed tweak, its
 /// vtable and the unsigned at +0xc (`Dummy`).
-pub fn construct_engine_setup(mem: &mut Mem, this: u32) {
+pub fn construct_engine_setup<W: Words + ?Sized>(mem: &mut W, this: u32) {
     construct_base(mem, this, 0);
     mem.set_u32(this, ENGINE_SETUP_VTABLE);
     ntweak::construct_unsigned(mem, this + 0xC);
@@ -344,7 +345,7 @@ pub fn construct_engine_setup(mem: &mut Mem, this: u32) {
 
 /// The engine options of `CCompleteCarSetupOptions::CCompleteCarSetupOptions` (0x47f0f0, inline there) at `this`: an
 /// unnamed tweak, its vtable and an `E13UnsignedTriple` (`DummyMin`, `DummyMax`, `DummyStep`) from +0xc.
-pub fn construct_engine_options(mem: &mut Mem, this: u32) {
+pub fn construct_engine_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     construct_base(mem, this, 0);
     mem.set_u32(this, ENGINE_OPTIONS_VTABLE);
     for at in (0xC..0x3C).step_by(0x10) {

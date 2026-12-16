@@ -5,8 +5,8 @@
 use super::construct::{
     Storage, TweakHeader, TweakReal, TweakUnsigned, FLAGS_NAME, REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE,
 };
-use crate::mem::Mem;
 use crate::physics_core::layout;
+use crate::store::records::Words;
 
 /// `CMaterial`'s size (0x160).
 pub const SIZE: u32 = 0x160;
@@ -95,13 +95,14 @@ pub fn manager_image() -> TweakHeader {
 }
 
 /// `CMaterial::CMaterial` (0x520980) on the object at `at`.
-pub fn construct(mem: &mut Mem, at: u32) {
+pub fn construct<W: Words + ?Sized>(mem: &mut W, at: u32) {
     layout::store_material(mem, at, &image());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mem::Mem;
 
     const MANAGER: u32 = 0x2000;
 

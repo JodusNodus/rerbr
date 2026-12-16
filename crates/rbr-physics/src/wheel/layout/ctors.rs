@@ -11,6 +11,7 @@ use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::emit::EmitHost;
 use crate::rigid_body::host::{HostUnavailable, SolidCtorHost};
 use crate::rigid_body::layout::Body;
+use crate::store::records::Words;
 use crate::{ntweak, rigid_body, spring_damper, tyre};
 
 /// `E51WheelDamage::Zero` (0x53b050, thiscall, no arguments): zeroes the damage record's thirteen words.
@@ -145,7 +146,7 @@ const DEF_VTABLE: u32 = 0x0074_281C;
 /// the tweaks in the asm's order (reals, unsigned, vectors), the spring damper and tyre definitions (+0x450, +0x56c), the
 /// reals at +0x904 to +0x964 and the vectors at +0x880 to +0x8f0. The five reals from +0x924 are marked dirty and take a
 /// value at +0xc; the float at +0x900 is zero. Returns `this`.
-pub fn def_ctor(mem: &mut Mem, this: u32, outer: u32) -> u32 {
+pub fn def_ctor<W: Words + ?Sized>(mem: &mut W, this: u32, outer: u32) -> u32 {
     rigid_body::layout::construct_def(mem, this, outer);
     mem.set_u32(this, DEF_VTABLE);
     for at in [0x1F0, 0x230, 0x240, 0x350, 0x360, 0x3E0, 0x3F0, 0x400, 0x410, 0x420] {
@@ -163,7 +164,7 @@ pub fn def_ctor(mem: &mut Mem, this: u32, outer: u32) -> u32 {
         ntweak::construct_real(mem, this + at);
     }
     for at in (0x880..0x900).step_by(0x10) {
-        rigid_body::layout::clear_vec(mem, this + at);
+        crate::store::records::clear_row(mem, this + at);
     }
     mem.set_f32(this + 0x900, 0.0);
     // The values are the float words at 0x742814, 0x742810, 0x74280c, 0x731e08 and 0x73e8a8.
@@ -179,7 +180,7 @@ const BODY_DEF_SIZE: u32 = 0x980;
 
 /// `CWheel::M3B610(outer)` (0x53b610, thiscall, ret 4): a definition block from `host`, built by `def_ctor` on `outer`.
 /// Returns the block, or 0 when the allocation fails.
-pub fn new_def(mem: &mut Mem, outer: u32, host: &mut impl Heap) -> u32 {
+pub fn new_def<W: Words + ?Sized>(mem: &mut W, outer: u32, host: &mut impl Heap<W>) -> u32 {
     let block = host.alloc(mem, BODY_DEF_SIZE);
     if block != 0 {
         def_ctor(mem, block, outer);
@@ -192,7 +193,7 @@ const SETUP_VTABLE: u32 = 0x0072_E584;
 
 /// `CWheel::CSetup::CSetup` (0x47bba0) on the setup at `this`: an unnamed tweak, its vtable, the real at +0xc, the vector
 /// at +0x20 and the reals at +0x40, +0x50 and +0x60 (the words `CopyCF30` reads). Returns `this`.
-pub fn setup_ctor(mem: &mut Mem, this: u32) -> u32 {
+pub fn setup_ctor<W: Words + ?Sized>(mem: &mut W, this: u32) -> u32 {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, SETUP_VTABLE);
     ntweak::construct_real(mem, this + 0xC);
@@ -210,7 +211,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_E904;
 /// +0xc (`nTopMountPositions`), eight vectors from +0x20 (`vecTopMount00`..), three ranges (`E13RealTriple`s)
 /// from +0x120, seven vectors from +0x1b0, five reals from +0x290, unsigneds at +0x2e0 and +0x2f0 and reals at +0x300 and
 /// +0x310.
-pub fn construct_options(mem: &mut Mem, this: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, OPTIONS_VTABLE);
     ntweak::construct_real(mem, this + 0xC);

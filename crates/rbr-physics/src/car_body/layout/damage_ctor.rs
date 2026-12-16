@@ -15,6 +15,11 @@ use crate::{engine_driveline, entities, ntweak, tyre};
 pub const DAMAGE_OPS_SIZE: u32 = 0x3eb0;
 const DAMAGE_OPS_VTABLE: u32 = 0x0073_9214;
 
+/// The function the damage object's vtable slot `slot` holds: the vtable is the constructor's constant.
+pub fn damage_virtual_target(slot: u32) -> u32 {
+    crate::exe_view::slot(DAMAGE_OPS_VTABLE, 4 * slot)
+}
+
 /// `CCarDamageHandler::Ctor` / `E36DamageOps::Ctor` (0x4ef410), on the newly allocated handler.
 pub fn construct_damage_ops(mem: &mut Mem, this: u32) -> u32 {
     mem.set_u32(this, DAMAGE_OPS_VTABLE);

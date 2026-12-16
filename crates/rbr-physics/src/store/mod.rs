@@ -21,6 +21,7 @@ pub mod const_blocks;
 pub mod defs;
 pub mod digest;
 mod layout;
+pub mod records;
 pub mod typed;
 pub use layout::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};
 

@@ -198,7 +198,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 | `CoreStore` | `physics_core/store.rs` | every `CoreFields` (`physics_core/layout/mem_store.rs`, `layout/typed.rs`): `Mem`, `CoreView` |
 | `HingeStore`, `EntityStore: HingeStore` | `entities/store.rs` | `entities/layout/hinge_state.rs` (every `SolidWords`), `layout/store_mem.rs` (`Mem`) |
 | `StageStore` (the drive line, the material table and its sheets) | `stage/store.rs` | `Mem` (`stage/layout/queries.rs`), `StageView` |
-| `TweakStore` | `ntweak/store.rs` | `Mem` (`ntweak/layout/mod.rs`) |
+| `Words` (the NTweak walk, the definitions' and setups' constructors, `Heap<W>`, `ApplyHost<W>`) | `store/records.rs` | `Mem`, `Records` (the walk's records) |
 | `CollisionStore` (by address; every method defaults to its body over `Raw`) | `collision/store.rs` | `Mem` (`collision/layout/mem_store.rs`, the image-only ones), `CollisionView` (`layout/typed.rs`, the held words and the stage blocks) |
 
 - Retired from the image (the struts, the VCU, the tyres, the drive, the engine, the car's own words, the wheels, the collision's boot state, its event records (the 128 pool events, heap events, the free list and the solver's list, held typed by address; an event as a frame node is read through `SolidWords::record_word`), the stage's collision blocks, and the entity world's held words): a subsystem whose
@@ -386,7 +386,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   (`step::car_body::attach`: the handler `car+0x9f4`, the drive's damage block `+0x170` (the car's sensor block
   `car+0x620`), the engine's options `+0x48`, the wheel's record, fade and wear); the frame record lays them over
   (`CarTyped::pointer_words`), and readers take them from the captures. The handler is built from its
-  writers (`DamageHandlerOwn::at`, its words other homes hold released at their attach); the options from the
+  writers (`DamageHandlerOwn::built` from the constructor, the reset or the carried words and the level, no read of the image's span; its words other homes hold released at their attach); the options from the
   attaches (`DamageOptions::attach_engine`/`attach_drive`). Then `ngp_init` on the held car: it drops the staging
   snapshot first (`Typed::drop_mrr_defs`) and captures the final ones; `finish_boot` takes them and recaptures the stage blocks (`ngp_init`
   writes the material manager's entries). Equal to the old lift/lower path on every typed field over maps 11/54/41,
@@ -397,7 +397,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   the entity table); `car+0xfe8` stays an image word (not a mirror); `car+0xfec` is the drive state's engine speed. No
   `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::capture`): guarded
   equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
-  including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`).
+  including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_with_fresh_and_carried_damage`).
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
@@ -499,12 +499,27 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   words only as named fields of the decoded definitions (`Defs`, found by address; checked against the image,
   `defs::checked`; no raw definition bytes are held). They are
   watched, not poisoned: a write panics (`Mem::watch_writes`).
-- The boot's definition store (`store::boot_store::BootStore`, boot only): the physics files' allocations, the
-  complete setup and the setup options are registered whole as the boot heap hands them out (`BootHeap::take_stored`),
-  at their boot-heap addresses (the frame record and carried damage compare them). The boot's `Mem` routes the boot
+- The definition walk's records (C4, `store::records`): the physics files' walk (prime, `physics.lsp`, common,
+  surface), the setup's and the options' run with no `Mem`: the walk (`ntweak`), the definitions' and setups'
+  constructors and their hosts are generic over `Words` (`Heap<W>`, `ApplyHost<W>`, `MountedHost<W>`,
+  `PhysicsDefHost<W>`, `PassengerHost<W>`; `Mem` keeps them for the instance constructors and tests) and write a
+  `Records`: one word record per allocation in the original's layout, keyed by its address (the boot's `Files` takes
+  the boot heap's next address, so the addresses are the original's), an access outside every record or across an
+  edge panics. The computed words are values from the allocator (names, item blocks, the engine's sub-blocks), the
+  registry (a value built by the walk, never read back), `material::entry`, the record's own words (the drive's last
+  default) and constants (CarBody `+0x140`); the after-parse slot is looked up in `exe_data` by the record's vtable
+  word. After the walk `BootStore::absorb` takes the records as its blocks (no copy). Their decoders read them
+  through the store's view (`BootStore::view`, the records without the pages): the bodies' solid definitions
+  (`Blocks::add_solid_def`), the setup and the options (C3's lifts), `Defs::build_image` (the car's, the wheels' and
+  the engine's records) and `Defs::capture` (solids, physics definition, the step flags; the physics object's pointer
+  and NGP's words from the boot `Mem`). Adoption, the car's constructors, the physics object and `stage_init` still
+  reach them through the boot `Mem`'s route until C2/C6.
+- The boot's definition store (`store::boot_store::BootStore`, boot only): the walk's records (above) and every
+  other store block (`BootHeap::take_stored`, `take_built`) at their boot-heap addresses (the frame record and
+  carried damage compare them). The boot's `Mem` routes the boot
   heap to it: a block's access is the store's, the rest the pages', an access across a block's edge panics. Setup
   adoption, `UpdateMrr` and `ngp_init` read and write it there. The complete setup and the options are decoded
-  from their blocks right after the files' walks (`load::CompleteSetup`/`SetupOptions::lift`, slice C3): the
+  from their records right after the files' walks (`load::CompleteSetup`/`SetupOptions::lift`, slice C3): the
   race's selections (gear rows, top mounts, tyre type, aids) are pure functions of the decoded structs
   (`select_gear_rows`, `select_top_mount`, `tyre_type_offset`), stored back into the image blocks for setup
   adoption, which still copies the image (R2); NGP's `car_init`, the engine figures and presentation read
@@ -881,7 +896,7 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    the lift before setup and the same entities after it on dry snow, wet gravel and wet tarmac
    (`the_boot_world_has_every_owned_word_before_and_after_setup`),
    and all seven car subsystems match with zero owned-state reads across 224 boot combinations
-   (`the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`). Stage 5 complete.
+   (`the_car_state_reads_no_owned_word_with_fresh_and_carried_damage`). Stage 5 complete.
 
 ## Scenery
 

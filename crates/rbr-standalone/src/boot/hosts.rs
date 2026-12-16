@@ -20,6 +20,7 @@ use rbr_physics::stage::layout::{self as stage, StageHost};
 use rbr_physics::stage::Placement;
 use rbr_physics::step::timekeeper::layout as keeper_layout;
 use rbr_physics::store::boot_store::BootStore;
+use rbr_physics::store::records::Records;
 
 use super::{CARD_SIZE, SCRATCH, SCRATCH_SIZE, SIGNALS};
 
@@ -70,7 +71,7 @@ impl BootHeap {
         at
     }
 
-    fn next_block(&self, size: u32) -> (u32, u32) {
+    pub fn next_block(&self, size: u32) -> (u32, u32) {
         let at = self.next.get();
         let span = size.max(1).next_multiple_of(0x10);
         assert!(at + span <= HEAP_END, "the boot heap is full");
@@ -145,30 +146,33 @@ impl rbr_physics::load::CarMeshHeap for CarMeshes {
     }
 }
 
-/// The files' walk: names and definitions in the definition store.
+/// The files' walk: names, definitions, setups and options as the walk's records (`store::records`), at the boot
+/// heap's next addresses.
 pub struct Files(pub BootHeap);
 
-impl ApplyHost for Files {
-    fn alloc_name(&mut self, _: &mut Mem, len: u32) -> u32 {
-        self.0.take_stored(len)
+impl ApplyHost<Records> for Files {
+    fn alloc_name(&mut self, records: &mut Records, len: u32) -> u32 {
+        self.alloc(records, len)
     }
 
     /// Every object the files reach has 0x52f480 (a `ret`) as its slot 17.
-    fn after_parse(&mut self, _: &mut Mem, _: u32) {}
+    fn after_parse(&mut self, _: &mut Records, _: u32) {}
 
     /// `load::physics_file` answers the registry's `Find`; the setups link nothing.
-    fn def_index(&mut self, _: &Mem, _: &str) -> Option<u32> {
+    fn def_index(&mut self, _: &Records, _: &str) -> Option<u32> {
         None
     }
 
-    fn define(&mut self, _: &mut Mem, _: &str, _: u32, _: &str, _: &[Node]) -> Result<(), Unsupported> {
+    fn define(&mut self, _: &mut Records, _: &str, _: u32, _: &str, _: &[Node]) -> Result<(), Unsupported> {
         unreachable!("the setup owners have no definition manager")
     }
 }
 
-impl Heap for Files {
-    fn alloc(&mut self, _: &mut Mem, size: u32) -> u32 {
-        self.0.take_stored(size)
+impl Heap<Records> for Files {
+    fn alloc(&mut self, records: &mut Records, size: u32) -> u32 {
+        let (at, span) = self.0.next_block(size);
+        records.add(at, span);
+        at
     }
 }
 
