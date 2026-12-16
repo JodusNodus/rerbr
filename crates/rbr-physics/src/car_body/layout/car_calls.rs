@@ -146,7 +146,7 @@ const APP_ROOT_FLAG: u32 = 0x0165_9B68;
 
 /// `CCar::Vf158x` (0x4e5ee0; name ours: the car's soften): call the car's slot 0, set the app-root flag, then tail-call `CSolid::E43Vf158`.
 pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, car: u32) -> u32 {
-    let target = crate::exe_view::slot(mem.u32(car), 0);
+    let target = crate::exe_view::slot(mem.vtable_word(car), 0);
     calls.entity_name(mem, target, car);
     mem.set_u32(APP_ROOT_FLAG, 1);
     calls.solid_soften(mem, car)

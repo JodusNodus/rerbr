@@ -1,6 +1,6 @@
 //! The collision state a step holds typed (`notes/physics.md` "Store seam"): the solver's contact and offset rows with
-//! their counts, and the step-written bytes of the car's grids (the sample bytes the edge tests leave, which the event
-//! builder and the grid hit take). Their tables ([`RowsHeadObj`] and [`ContactRowObj`] in [`ContactRows`],
+//! their counts, and the car's grids whole (ids 0-9: the load-time mesh data, the hit bytes the edge tests leave
+//! included, and the vertices the one edge add moves). Their tables ([`RowsHeadObj`] and [`ContactRowObj`] in [`ContactRows`],
 //! [`OffsetRowObj`], the counts, [`GridHitsObj`]), the storage a step holds ([`CarCollision`]), its store
 //! ([`CollisionView`]).
 //!
@@ -8,8 +8,8 @@
 //! lowered after it, the image's boot words poisoned; so are the events' body and partner words (pool and heap alike,
 //! held as `EntityId`s from their initialisation or the lift's walk of the solver's list), and the cell links' records
 //! from their registration. Per call (no step holds them) the view is the image. The rest stays
-//! in the image: the grids' load-time words (the vertices the bodies' transforms read at their addresses, the edges,
-//! counts and sample tables), the solver's event list and the events' other words, and the bodies' offset-row link
+//! in the image: the grids' pointed-to arrays (held as stage blocks, read through the view), the solver's event
+//! list and the events' other words, and the bodies' offset-row link
 //! (`+0x3b0`). Each contact row's composed point (`+0x40`) is the row's: the rigid body's contact composes it, samples
 //! it and hands it to the body's hook as a value (`CSolid::BigA`). The bodies' position, progress and
 //! contact-row link (`+0x140`, `+0x290`, `+0x274`) are the entities' words: held ones through
@@ -43,8 +43,15 @@ use crate::store::{Object, Raw};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
 const ROWS: usize = 64;
-/// The car's grids: the collision ids 1 to 9 (`alloc_collision_id` leaves them to the car).
+/// The car's grids: the collision ids 1 to 9 (`alloc_collision_id` leaves them to the car), and id 0's slot,
+/// which a table index of 0 selects.
 const CAR_GRIDS: usize = 9;
+/// The held grid slots: ids 0 to 9.
+const HELD_GRIDS: usize = CAR_GRIDS + 1;
+/// A grid's size in the bank (`ColGrid::SIZE`).
+const GRID_BYTES: usize = ColGrid::SIZE;
+/// The grid words' hit bytes (`+0x688`), the sample bytes a step writes.
+const GRID_HITS: usize = 0x688;
 /// The physics' scratch pointer (`+0x28`) and the solver in it (`+0x10`).
 const PHYSICS_SCRATCH: u32 = 0x28;
 const SCRATCH_SOLVER: u32 = 0x10;
@@ -263,28 +270,31 @@ impl CollisionImage {
             .then_some((k / SOLVER_OFFSET_ROW) as usize)
     }
 
-    /// The index of the grid at `grid` among the car's.
+    /// The held slot and byte offset of the byte at `at`, where a held car grid (ids 0 to 9) holds it.
     #[inline]
-    fn grid_index(grid: u32) -> Option<usize> {
+    fn car_grid_at(at: u32) -> Option<(usize, usize)> {
         let size = ColGrid::SIZE as u32;
-        let k = grid.wrapping_sub(col_grid_at(1));
-        (k.is_multiple_of(size) && k / size < CAR_GRIDS as u32).then_some((k / size) as usize)
+        let k = at.wrapping_sub(col_grid_at(0));
+        (k < HELD_GRIDS as u32 * size).then(|| ((k / size) as usize, (k % size) as usize))
     }
 
-    /// Whether `grid` is one of the car's grids, whose sample bytes a step holds.
+    /// Whether `grid` is one of the car's grids (ids 0 to 9), whose bytes a step holds.
     pub fn is_car_grid(grid: u32) -> bool {
-        Self::grid_index(grid).is_some()
+        Self::car_grid_at(grid).is_some()
     }
 
     fn holds(&self, solver: u32) -> bool {
         self.solver != 0 && solver == self.solver
     }
 
-    /// The owned byte ranges with their names: the counts, the rows (lifted or not) and the car's grids' bytes.
+    /// The owned byte ranges with their names: the counts, the rows (lifted or not) and the car's whole grids
+    /// (ids 0 to 9: their load-time words a step reads, the hit bytes included, and the vertices its edge add
+    /// moves once).
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
-        let mut out: Vec<_> = (0..CAR_GRIDS)
-            .flat_map(|k| {
-                GridHitsObj::owned(col_grid_at(k as u32 + 1)).map(move |r| (r, format!("grid {} hits", k + 1)))
+        let mut out: Vec<_> = (0..HELD_GRIDS)
+            .map(|id| {
+                let at = col_grid_at(id as u32);
+                (at..at + ColGrid::SIZE as u32, format!("car grid {id}"))
             })
             .collect();
         if self.solver != 0 {
@@ -388,7 +398,9 @@ pub struct CollisionTyped {
     /// The events past the pool the lists reach or a step initialised, by address.
     pub events: BTreeMap<u32, HeldEvent>,
     pub lists: EventLists,
-    pub grids: [[u8; 2]; CAR_GRIDS],
+    /// The car's grids whole (ids 0 to 9, by slot): the load-time mesh data a step reads, the hit bytes
+    /// (`+0x688`) included, and the vertices its one edge add moves. Empty until lifted.
+    pub car_grids: Vec<[u8; GRID_BYTES]>,
     /// The captured bank grids' hit bytes (ids 10+, by grid address), beside the car grids': the one
     /// mutable part of a read-only bank grid, held here so a snapshot clones it by value.
     pub bank_hits: HashMap<u32, [u8; 2]>,
@@ -413,6 +425,29 @@ impl LeafList {
 }
 
 impl CollisionTyped {
+    /// The car's grids (ids 0 to 9) as `mem` holds them: whole spans where mapped, else word by word (a
+    /// synthetic image may map only the words a fixture sets).
+    fn lift_car_grids(mem: &Mem) -> Vec<[u8; GRID_BYTES]> {
+        (0..HELD_GRIDS as u32)
+            .map(|id| {
+                let mut at = col_grid_at(id);
+                let mut bytes = [0u8; GRID_BYTES];
+                match mem.try_read(at, GRID_BYTES) {
+                    Some(span) => bytes.copy_from_slice(&span),
+                    None => {
+                        for word in bytes.chunks_exact_mut(4) {
+                            if let Some(w) = mem.try_read(at, 4) {
+                                word.copy_from_slice(&w);
+                            }
+                            at += 4;
+                        }
+                    }
+                }
+                bytes
+            })
+            .collect()
+    }
+
     /// The counts, the rows and the grids' bytes as `mem` holds them at boot, bodies as their addresses.
     fn lift(mem: &Mem, image: CollisionImage) -> Self {
         let (contact_count, offset_count, contact_rows, offset_rows) = if image.solver == 0 {
@@ -465,7 +500,7 @@ impl CollisionTyped {
             pool,
             events,
             lists,
-            grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
+            car_grids: Self::lift_car_grids(mem),
             bank_hits,
             leaves: None,
             entry: (image.solver != 0)
@@ -511,6 +546,12 @@ impl CarCollision {
         owned.extend(self.links.owned());
         owned.extend(self.event_ranges());
         owned
+    }
+
+    /// Re-lifts the car's grids from `mem`: the capture at the boot's typed state, after setup adoption has
+    /// moved the hinged grids' vertices on the image (the edge adds at `UpdateA720`).
+    pub fn lift_car_grids(&self, mem: &Mem) {
+        self.typed.borrow_mut().car_grids = CollisionTyped::lift_car_grids(mem);
     }
 
     /// Holds the stage's brake wall's leaf collector, empty (the boot's image has none gathered).
@@ -789,12 +830,12 @@ impl<'a> CollisionView<'a> {
         self.held_word(at)
     }
 
-    /// A word: a held stage block's where one holds it, else a body's word.
+    /// A word: a held stage block's where one holds it, a held car grid's where one holds it, else a body's word.
     #[inline]
     fn held_word(&self, at: u32) -> u32 {
         match self.stage_slice(at, 4) {
             Some(b) => u32::from_le_bytes(b.try_into().expect("four bytes")),
-            None => self.body_word(at),
+            None => self.car_word(at).unwrap_or_else(|| self.body_word(at)),
         }
     }
 
@@ -832,21 +873,27 @@ impl<'a> CollisionView<'a> {
         self.held.and_then(|h| Some((h, h.image.offset_index(row)?)))
     }
 
-    #[inline]
-    fn grid(&self, grid: u32) -> Option<(&'a CarCollision, usize)> {
-        self.held.and_then(|h| Some((h, CollisionImage::grid_index(grid)?)))
-    }
-
     /// The cells' lists and links held, if any.
     #[inline]
     fn links(&self) -> Option<&'a CellLinks> {
         self.held.map(|h| &h.links)
     }
 
-    /// The grid's two sample bytes.
+    /// The held car grid slot of `grid` (ids 0 to 9) and this view's hold on it.
+    fn car_grid(&self, grid: u32) -> Option<(&'a CarCollision, usize)> {
+        self.held.and_then(|h| Some((h, CollisionImage::car_grid_at(grid)?.0)))
+    }
+
+    /// The grid's two sample bytes: a held car grid's, a captured bank grid's, else the image's.
     fn hits(&self, grid: u32) -> [u8; 2] {
-        match self.grid(grid) {
-            Some((h, k)) => h.typed.borrow().grids[k],
+        match self.car_grid(grid) {
+            Some((h, id)) => {
+                let typed = h.typed.borrow();
+                match typed.car_grids.get(id) {
+                    Some(bytes) => [bytes[GRID_HITS], bytes[GRID_HITS + 1]],
+                    None => GridHitsObj::hits.load(self.mem, grid),
+                }
+            }
             None => match self.bank_hits(grid) {
                 Some(hits) => hits,
                 None => GridHitsObj::hits.load(self.mem, grid),
@@ -855,13 +902,78 @@ impl<'a> CollisionView<'a> {
     }
 
     fn set_hits(&mut self, grid: u32, hits: [u8; 2]) {
-        match self.grid(grid) {
-            Some((h, k)) => h.typed.borrow_mut().grids[k] = hits,
+        match self.car_grid(grid) {
+            Some((h, id)) => {
+                let mut typed = h.typed.borrow_mut();
+                match typed.car_grids.get_mut(id) {
+                    Some(bytes) => bytes[GRID_HITS..GRID_HITS + 2].copy_from_slice(&hits),
+                    None => GridHitsObj::hits.store(self.mem, grid, hits),
+                }
+            }
             None => {
                 if !self.set_bank_hits(grid, hits) {
                     GridHitsObj::hits.store(self.mem, grid, hits);
                 }
             }
+        }
+    }
+
+    /// The held car grid byte at `at`, where a held grid holds it.
+    fn car_byte(&self, at: u32) -> Option<u8> {
+        let (h, id, off) = self.car_grid_at(at)?;
+        h.typed.borrow().car_grids.get(id).map(|bytes| bytes[off])
+    }
+
+    /// The held car grid word at `at`, where one grid holds it whole.
+    fn car_word(&self, at: u32) -> Option<u32> {
+        let (h, id, off) = self.car_grid_at(at)?;
+        (off + 4 <= GRID_BYTES)
+            .then(|| {
+                h.typed
+                    .borrow()
+                    .car_grids
+                    .get(id)
+                    .map(|b| u32::from_le_bytes(b[off..off + 4].try_into().expect("four bytes")))
+            })
+            .flatten()
+    }
+
+    /// Whether a held car grid holds `at..at+len` whole.
+    fn car_owns(&self, at: u32, len: usize) -> bool {
+        self.car_grid_at(at).is_some_and(|(_, _, off)| off + len <= GRID_BYTES) && self.car_word(at).is_some()
+    }
+
+    /// The held car grid holding `at` (its slot and the byte's offset in it).
+    fn car_grid_at(&self, at: u32) -> Option<(&'a CarCollision, usize, usize)> {
+        let (id, off) = CollisionImage::car_grid_at(at)?;
+        self.held.filter(|h| !h.typed.borrow().car_grids.is_empty()).map(|h| (h, id, off))
+    }
+
+    /// Stores the byte at `at` into the held car grid, where held; false on the image path.
+    fn set_car_byte(&mut self, at: u32, value: u8) -> bool {
+        match self.car_grid_at(at) {
+            Some((h, id, off)) => {
+                match h.typed.borrow_mut().car_grids.get_mut(id) {
+                    Some(bytes) => bytes[off] = value,
+                    None => return false,
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Stores the word at `at` into the held car grid, where held whole; false on the image path.
+    fn set_car_word(&mut self, at: u32, value: u32) -> bool {
+        match self.car_grid_at(at) {
+            Some((h, id, off)) if off + 4 <= GRID_BYTES => {
+                match h.typed.borrow_mut().car_grids.get_mut(id) {
+                    Some(bytes) => bytes[off..off + 4].copy_from_slice(&value.to_le_bytes()),
+                    None => return false,
+                }
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1033,17 +1145,23 @@ impl Raw for CollisionView<'_> {
         self.mem
     }
 
-    /// A held stage block's byte where one holds it, else the image's.
+    /// A held car grid's or stage block's byte where one holds it, else the image's.
     #[inline]
     fn u8(&self, at: u32) -> u8 {
         debug_assert!(!self.held.is_some_and(|h| h.holds(at)), "a byte read of a held event word at {at:#x}");
-        self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0])
+        match self.car_byte(at) {
+            Some(byte) => byte,
+            None => self.stage_slice(at, 1).map_or_else(|| self.mem.u8(at), |b| b[0]),
+        }
     }
 
-    /// A held event's or list's word, a held stage block's where one holds it, else the image's.
+    /// A held event's or list's word, a held car grid's or stage block's where one holds it, else the image's.
     #[inline]
     fn u32(&self, at: u32) -> u32 {
         if let Some(word) = self.held.and_then(|h| h.word(self.entities, at)) {
+            return word;
+        }
+        if let Some(word) = self.car_word(at) {
             return word;
         }
         match self.stage_slice(at, 4) {
@@ -1059,7 +1177,7 @@ impl Raw for CollisionView<'_> {
 
     #[inline]
     fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
-        if self.held.is_some_and(|h| h.holds(at)) {
+        if self.held.is_some_and(|h| h.holds(at)) || self.car_owns(at, 4 * N) {
             return std::array::from_fn(|k| self.u32(at + 4 * k as u32));
         }
         match self.stage_slice(at, 4 * N) {
@@ -1076,6 +1194,9 @@ impl Raw for CollisionView<'_> {
     #[inline]
     fn set_u8(&mut self, at: u32, value: u8) {
         debug_assert!(!self.held.is_some_and(|h| h.holds(at)), "a byte write to a held event word at {at:#x}");
+        if self.set_car_byte(at, value) {
+            return;
+        }
         assert!(!self.stage_owns(at, 1), "a write to the held stage block at {at:#x}");
         self.mem.set_u8(at, value)
     }
@@ -1083,6 +1204,9 @@ impl Raw for CollisionView<'_> {
     #[inline]
     fn set_u32(&mut self, at: u32, value: u32) {
         if self.held.is_some_and(|h| h.set_word(self.entities, at, value)) {
+            return;
+        }
+        if self.set_car_word(at, value) {
             return;
         }
         assert!(!self.stage_owns(at, 4), "a write to the held stage block at {at:#x}");
@@ -1108,6 +1232,12 @@ impl CollisionStore for CollisionView<'_> {
             Some(cell) => cell.borrow_mut().entry.as_mut().expect("held").slots[index as usize] = *slot,
             None => CollisionStore::set_entry_slot(self.mem, object, index, slot),
         }
+    }
+
+    /// The function at `object`'s virtual slot `slot`: the object's vtable word through the held view (a body's
+    /// frame word at `+0x0` where the entity table holds it), not the image's.
+    fn vtable_slot(&self, object: u32, slot: u32) -> u32 {
+        crate::exe_view::slot(self.held_word(object), slot)
     }
 
     fn clear_collector(&mut self, collector: u32) {
@@ -1306,8 +1436,11 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn grid_hit_bytes(&self, grid: u32) -> [u8; 2] {
-        match self.grid(grid) {
-            Some((h, k)) => h.typed.borrow().grids[k],
+        match self.car_grid(grid) {
+            Some((h, id)) => match h.typed.borrow().car_grids.get(id) {
+                Some(bytes) => [bytes[GRID_HITS], bytes[GRID_HITS + 1]],
+                None => [self.u8(grid + 0x688), self.u8(grid + 0x689)],
+            },
             None => self.bank_hits(grid).unwrap_or_else(|| [self.u8(grid + 0x688), self.u8(grid + 0x689)]),
         }
     }
@@ -1391,7 +1524,7 @@ impl CollisionStore for CollisionView<'_> {
     }
 
     fn clear_ray_seeds(&mut self, object: u32) {
-        if self.grid(object).is_none() {
+        if self.car_grid(object).is_none() {
             // A held grid's seeds clear only its hit bytes (its other words are read only); the seeds run on
             // frame copies and ray objects, never on a held grid, so nothing else is cleared there.
             if self.set_bank_hits(object, [0, 0]) {
@@ -1402,10 +1535,10 @@ impl CollisionStore for CollisionView<'_> {
         // The seeds' clears in the original's order; the sample bytes are the held grid's.
         self.set_hits(object, [0, 0]);
         for field in [0x680, 0x400, 0x408, 0x40c, 0x410] {
-            self.mem.set_u32(object + field, 0);
+            self.set_u32(object + field, 0);
         }
         for field in [0x68b, 0x68c, 0x68d, 0x68e] {
-            self.mem.set_u8(object + field, 0);
+            self.set_u8(object + field, 0);
         }
     }
 

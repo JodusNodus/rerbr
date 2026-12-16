@@ -35,9 +35,10 @@ pub struct Typed {
     /// The car's setup options (`CCompleteCarSetupOptions`, `*0x7ecd04`) as the boot's end freezes them: the block
     /// the readers after the boot take its words from.
     pub setup_options: Blocks,
-    /// The frozen definition store's ranges (`store::boot_store`) outside every owned, retired and watched one: the
-    /// page copies of its blocks ([`BootStore::freeze`](crate::store::boot_store::BootStore::freeze)), constants a
-    /// step reads and never writes, so watched ([`Typed::watched`]).
+    /// The boot definition store's ranges (`store::boot_store`) outside every owned, retired and watched one:
+    /// constants a step reads and never writes, retired from the image at the boot's end ([`Typed::retired`])
+    /// and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the owned homes are their
+    /// only copies.
     pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
@@ -67,6 +68,10 @@ pub struct Typed {
     /// The stage's time keeper and its card, lifted from the image once after the stage load
     /// builds them: a step reads and writes them here only.
     pub time_keeper: Option<crate::step::timekeeper::layout::TimeKeeperOwn>,
+    /// The replay stand-in's address (the telemetry global's word) and its state word (`+0x10`, idle = 3 as
+    /// the boot's stand-in leaves it; the standalone has no replay): `UpdateSeed` tests it each step.
+    pub replay_at: u32,
+    pub replay_state: u32,
     /// The hinge link targets' two words by address, registered at attach (and lifted for the
     /// boot-attached bodies): the side objects `detach` clears and `Vf6cx` tests, held here only.
     pub link_targets: LinkTargets,
@@ -139,6 +144,15 @@ impl Typed {
             fences: RefCell::new(Fences::default()),
             damage_options: RefCell::new(DamageOptions::default()),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
+            replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),
+            replay_state: {
+                let at = mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL);
+                if at != 0 {
+                    mem.u32(at + 0x10)
+                } else {
+                    0
+                }
+            },
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
             frame_boot: crate::step::runner::frame_bytes(mem).into(),
@@ -146,6 +160,9 @@ impl Typed {
         if let Some(wall) = typed.entities.wall() {
             typed.car.collision.hold_wall_leaves(wall);
         }
+        // The car's grids as setup adoption leaves them (its hinged grids' vertices moved on the image):
+        // their capture is here, at the adopted state, not at the build's lift.
+        typed.car.collision.lift_car_grids(mem);
         typed.defs = Defs::capture(mem, &typed.car, solid_defs);
         let base = typed.entities.word(mem, crate::car_body::layout::damage_source_at(car));
         let elsewhere = typed.retired().into_iter().map(|(range, _)| range).collect();
@@ -162,8 +179,8 @@ impl Typed {
     }
 
     /// The boot's typed state finished by NGP's init (`init`: the definitions and the setup options captured from
-    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here, its blocks
-    /// copied into the pages and the copies watched ([`Typed::boot_store`]).
+    /// the definition store at their last writers, and NGP's step-written words). The store is frozen here
+    /// without copying its blocks into the pages; their ranges retire from the image ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
         let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup_options, store } = init;
         self.stage_blocks = stage_blocks;
@@ -171,6 +188,32 @@ impl Typed {
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
         self.frame_boot = crate::step::runner::frame_bytes(mem).into();
         self.defs = defs;
+        // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
+        // still live here; `freeze` below ends it).
+        self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
+        // The hinged and mounted definitions' blocks beside their decoded homes: the generic def-word reads
+        // (the detach's `def+0x2c0` vector and `def+0x4bc` word, the mounted pull's def row) serve from
+        // `DefBlocks` like every other definition's words.
+        for h in &self.defs.hinges {
+            Arc::make_mut(&mut self.defs.blocks).add(mem, h.at, crate::entities::layout::HINGED_DEF_SIZE, "hinge def");
+        }
+        let mut mounted_defs: Vec<u32> = Vec::new();
+        for id in self.entities.ids() {
+            if self.entities.kind(id) != crate::entities::layout::Kind::Body(crate::entities::layout::Body::Mounted) {
+                continue;
+            }
+            // The mounted body's `+0x34` word is its `CDef`.
+            let def = self.entities.word(mem, self.entities.address(id) + 0x34);
+            if def != 0 && !mounted_defs.contains(&def) {
+                mounted_defs.push(def);
+                Arc::make_mut(&mut self.defs.blocks).add(
+                    mem,
+                    def,
+                    crate::physics_core::layout::mounted_ctor::DEF_SIZE,
+                    "mounted def",
+                );
+            }
+        }
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
@@ -230,6 +273,9 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         retired.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
+        if self.replay_at != 0 {
+            retired.push((self.replay_at + 0x10..self.replay_at + 0x14, "replay state".to_string()));
+        }
         if self.entities.identity_at() != 0 {
             let at = self.entities.identity_at();
             retired.push((at..at + 0x10, "identity node".to_string()));
@@ -249,6 +295,7 @@ impl Typed {
         retired.extend(self.defs.tyre_scaled_owned());
         retired.extend(self.stage_blocks.watched());
         retired.extend(self.fences.borrow().retired());
+        retired.extend(self.boot_store.iter().cloned());
         retired
     }
 
@@ -266,6 +313,9 @@ impl Typed {
             "drive line pointer".to_string(),
         ));
         owned.push((0x007C_BB00..0x007C_BB04, "identity node pointer".to_string()));
+        if self.replay_at != 0 {
+            owned.push((self.replay_at + 0x10..self.replay_at + 0x14, "replay state".to_string()));
+        }
         // The typed stage's own ranges name the table once it is loaded.
         let table = self.sample_table..self.sample_table + 0x808;
         if !owned.iter().any(|(r, _)| *r == table) {
@@ -290,8 +340,8 @@ impl Typed {
             .with_drive(Some(&self.car.drive))
     }
 
-    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the rest of the
-    /// frozen definition store's page copies.
+    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the boot
+    /// definition store's ranges.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut watched = self.defs.watched();
         watched.extend(self.stage_blocks.watched());

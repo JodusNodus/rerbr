@@ -5,11 +5,9 @@ use super::engine_calls::{
     abs_rpm_term, clamp_keep_nan, compliance, exhaust_blend_at, merge_into, pedal_cosine, rev_gate, slot_roll,
     torque_curve,
 };
-use super::engine_definition::{
-    cylinder_count, cylinder_phase, oil_capacity, turbo, HeatDef, InletDef, TurboDef, BACK_PRESSURE_CURVE, BAND_TABLE,
-    BOOST_TABLE, COOLANT_HEAT, CURVE_KNOTS, ENGINE_HEAT_CAPACITY, FLOW_TABLE, FLOW_TABLE_LEN, VE_CURVE,
-};
-use super::engine_objects::{EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
+use super::engine_definition::{EngineDefinition, BACK_PRESSURE_CURVE, VE_CURVE};
+use super::engine_objects::{EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning};
+use super::tables::BlendKnot;
 
 use crate::engine_driveline::store::EngineTables;
 use crate::engine_driveline::{engine, sim};
@@ -31,20 +29,21 @@ const CYCLE_FACTOR: f32 = 20.371_832;
 pub fn intake_entry_update<S: EngineTables>(
     host: &mut impl engine::IntakeResetHost,
     mem: &mut S,
+    def: &EngineDefinition,
     this: u32,
     x: u32,
     y: u32,
 ) -> f64 {
     let objects = EngineObjects::at(mem, this);
     let at = objects.state + 0x88 + 0x38 * x;
-    let key = engine::entry_key(cylinder_phase(mem, objects.def, x), y);
+    let key = engine::entry_key(def.cylinder_phase(x), y);
     let mut extra = 0.0;
     if key < mem.u32(at) {
-        let reset = exhaust_blend_at(mem, this, 0xff, at);
+        let reset = exhaust_blend_at(mem, def, this, 0xff, at);
         extra = fpu::round_x87(reset - f64::from(mem.f32(at + 4))) as f32;
         host.intake_state_reset(this, x);
     }
-    let blend = exhaust_blend_at(mem, this, key, at);
+    let blend = exhaust_blend_at(mem, def, this, key, at);
     let old = mem.f32(at + 4);
     mem.set_u32(at, key);
     mem.set_f32(at + 4, blend as f32);
@@ -60,6 +59,7 @@ pub fn intake_entry_update<S: EngineTables>(
 pub fn engine_step<S: EngineTables>(
     host: &mut impl engine::EngineStepHost,
     mem: &mut S,
+    def: &EngineDefinition,
     this: u32,
     a: f32,
     b_in: f32,
@@ -73,31 +73,31 @@ pub fn engine_step<S: EngineTables>(
         b_in
     };
     let objects = EngineObjects::at(mem, this);
-    let (d, s) = (objects.def, objects.state);
+    let s = objects.state;
     set_dirty(mem, s + 0x228);
     mem.set_u32(s + 0x234, mem.u32(s + 0x234).wrapping_add(1));
     mem.set_f32(s + 0x184, b);
     mem.set_f32(s + 0x188, mem.f32(s + 0x184) * 0.3 + mem.f32(s + 0x188) * 0.7);
     mem.set_u32(s + 0x30, mem.u32(this + 0x20));
     mem.set_u32(s + 0x2c, mem.u32(s + 0x188));
-    if turbo(mem, d) {
-        turbo_energy_step(mem, this, a, tuning);
+    if def.turbo() {
+        turbo_energy_step(mem, def, this, a, tuning);
     }
     let (cycles, delta) = crank_tick(mem, this, a * b);
     mem.set_f32(this + 0x10, delta);
-    let count = cylinder_count(mem, d);
+    let count = def.cylinder_count();
     b = 0.0;
     if cycles < 1 {
         // The cylinders' entries in the state (stride 0x38), each the blend of the exhaust rows below and at its key.
         let mut entry_sum = 0.0;
         let mut at = 0;
         for k in 0..count {
-            let mut row_index = cylinder_phase(mem, d, k).wrapping_add(mem.u32(s + 0x17c)) & 0xff;
+            let mut row_index = def.cylinder_phase(k).wrapping_add(mem.u32(s + 0x17c)) & 0xff;
             mem.set_u32(s + 0x88 + at, row_index);
             if row_index == 0 {
                 row_index = 1;
             }
-            let (lower, upper) = (mem.exhaust_row(d, row_index - 1), mem.exhaust_row(d, row_index));
+            let (lower, upper) = (def.exhaust_row(row_index - 1), def.exhaust_row(row_index));
             let zero = mem.f32(s + at + 0x90) == 0.0;
             let upper_base = if zero {
                 upper[2] * mem.f32(s + at + 0x9c)
@@ -131,14 +131,14 @@ pub fn engine_step<S: EngineTables>(
         let mut reset_sum = 0.0;
         for k in 0..count {
             let y = mem.u32(s + 0x17c);
-            let g = intake_entry_update(host, mem, this, k, y);
+            let g = intake_entry_update(host, mem, def, this, k, y);
             reset_sum = fpu::round_x87(g + f64::from(reset_sum)) as f32;
         }
         b = reset_sum / delta;
     }
     misfire_roll(mem, this, a);
     host.emit(s + 0x2c);
-    let torque = engine_torque(mem, this, a);
+    let torque = engine_torque(mem, def, this, a);
     let sum = torque + b;
     let signed_sum = mem.f32(s + 0x184) * sum;
     let average = mem.f32(s + 0x210) * 0.95 + sum * 0.050_000_012;
@@ -165,10 +165,10 @@ pub fn engine_step<S: EngineTables>(
     }
     let cycle = mem.u32(s + 0x234);
     if cycle.is_multiple_of(10) {
-        heat_step(host, mem, this, a * 10.0, tuning);
+        heat_step(host, mem, def, this, a * 10.0, tuning);
     }
     if cycle.is_multiple_of(20) {
-        fuel_air_terms(mem, this, a * 20.0);
+        fuel_air_terms(mem, def, this, a * 20.0);
     }
     sum
 }
@@ -191,15 +191,21 @@ fn magnitude(v: f32) -> f32 {
 /// `CEngine::Sim80D0` (0x5180d0, thiscall `(i)`): the table entry `i` (`state+0x88+0x38 i`) is recomputed from the
 /// damper, the torque curve and the rev gate, then slot `i` rolls (`slot_roll`). Returns that roll's eax. The asm takes
 /// an unordered compare as true (`le_or_unordered`), which only matters for NaN.
-pub fn intake_state_reset<S: EngineTables>(mem: &mut S, this: u32, i: u32, tuning: &EngineTuning) -> u32 {
+pub fn intake_state_reset<S: EngineTables>(
+    mem: &mut S,
+    def: &EngineDefinition,
+    this: u32,
+    i: u32,
+    tuning: &EngineTuning,
+) -> u32 {
     let objects = EngineObjects::at(mem, this);
-    let (d, s, o) = (objects.def, objects.state, objects.options);
-    let inlet = InletDef::load(mem, d);
+    let (s, o) = (objects.state, objects.options);
+    let inlet = def.inlet_def();
     let air = tuning.air;
     let p = s + 0x88 + 0x38 * i;
     mem.set_u32(p, 0);
     mem.set_f32(p + 4, 0.0);
-    pedal_cosine(mem, this);
+    pedal_cosine(mem, def, this);
     if !inlet.turbo {
         Lane { dirty: 1, value: air.pressure }.store(mem, s + 0x1ac);
         Lane { dirty: 1, value: air.temperature }.store(mem, s + 0x19c);
@@ -234,7 +240,7 @@ pub fn intake_state_reset<S: EngineTables>(mem: &mut S, this: u32, i: u32, tunin
     mem.set_f32(p + 0x1c, 0.0);
 
     let rate = mem.f32(s + 0x184);
-    let eta = sim::curve_eta(&mem.curve_knots(d + VE_CURVE, CURVE_KNOTS), rate) as f32;
+    let eta = sim::curve_eta(&def.curve_knots(VE_CURVE), rate) as f32;
     let mut flow_lerp = 1.0;
     if 0.01 < magnitude(rate) && 0.001 < eta {
         let speed = magnitude(mem.f32(s + 0x188));
@@ -242,7 +248,7 @@ pub fn intake_state_reset<S: EngineTables>(mem: &mut S, this: u32, i: u32, tunin
         let root = fpu::round_x87(fpu::round_x87(f64::from(mem.f32(s + 0x1a8)) * 287.0).sqrt()) as f32;
         let x = ((inlet.inlet_flow_coefficient / speed) * inlet.inlet_area * mem.f32(this + 0x30) * root)
             / (inlet.cylinder_volume * eta);
-        flow_lerp = sim::table_lerp(&mem.f32_table(d + FLOW_TABLE, FLOW_TABLE_LEN), x, 0.0, 2.0) as f32;
+        flow_lerp = sim::table_lerp(&def.flow_table(), x, 0.0, 2.0) as f32;
     }
     let entry_flow = mem.f32(s + 0x1b8) * (flow_lerp * eta);
     mem.set_f32(p + 0x24, entry_flow);
@@ -271,7 +277,7 @@ pub fn intake_state_reset<S: EngineTables>(mem: &mut S, this: u32, i: u32, tunin
             q
         }
     };
-    torque_curve(mem, this, torque, p);
+    torque_curve(mem, def, torque, p);
     mem.set_f32(p + 0x1c, 0.0);
     mem.set_f32(s + 0x1e0, torque);
 
@@ -334,15 +340,14 @@ pub fn smooth_damper<S: EngineTables>(
     mem: &mut S,
     this: u32,
     abc: [f32; 3],
-    table: u32,
+    table: &[BlendKnot],
     dt: f32,
     block_at: u32,
 ) -> f32 {
     let objects = EngineObjects::at(mem, this);
-    let table = mem.blend_table(table);
     let mut block = DamperBlocks::load_blend_terms(mem, block_at);
     let mut state = EngineState::load(mem, objects.state);
-    let g = engine::smooth_damper(&table, abc[0], abc[1], abc[2], dt, &mut block, &mut state.smoothed);
+    let g = engine::smooth_damper(table, abc[0], abc[1], abc[2], dt, &mut block, &mut state.smoothed);
     DamperBlocks::store_blend_terms(mem, block_at, block);
     state.store(mem, objects.state);
     g
@@ -355,16 +360,15 @@ pub fn solve_damper<S: EngineTables>(
     mem: &mut S,
     this: u32,
     ab: [f32; 2],
-    table: u32,
+    table: &[BlendKnot],
     dt: f32,
     block_at: u32,
     tuning: &EngineTuning,
 ) -> f32 {
     let objects = EngineObjects::at(mem, this);
-    let table = mem.blend_table(table);
     let mut block = DamperBlocks::load_relaxation(mem, block_at);
     let mut state = EngineState::load(mem, objects.state);
-    let v = engine::solve_damper(&table, ab[0], ab[1], dt, &mut block, &mut state.solved, tuning.air.pressure);
+    let v = engine::solve_damper(table, ab[0], ab[1], dt, &mut block, &mut state.solved, tuning.air.pressure);
     DamperBlocks::store_relaxation(mem, block_at, block);
     state.store(mem, objects.state);
     v
@@ -375,12 +379,18 @@ pub fn solve_damper<S: EngineTables>(
 /// energy over the definition's inertia (x87), clamped to 0..20943.951, or 0 when the energy is not positive. Returns eax:
 /// the definition's pointer when the energy is positive, the state's otherwise. The C++ and asm agree; NaN inputs
 /// take the other branch here where the original's unordered compares do (not reproduced).
-pub fn turbo_energy_step<S: EngineTables>(mem: &mut S, this: u32, x: f32, tuning: &EngineTuning) -> u32 {
+pub fn turbo_energy_step<S: EngineTables>(
+    mem: &mut S,
+    def: &EngineDefinition,
+    this: u32,
+    x: f32,
+    tuning: &EngineTuning,
+) -> u32 {
     let air = tuning.air;
     let pressure = air.pressure;
     let objects = EngineObjects::at(mem, this);
     let (d, s, o) = (objects.def, objects.state, objects.options);
-    let turbo = TurboDef::load(mem, d);
+    let turbo = def.turbo_def();
     let mut energy = turbo.inertia * mem.f32(s + 0x5c) * mem.f32(s + 0x5c) * 0.5;
     let onset = turbo.min_blow_off_pressure;
     let excess = mem.f32(s + 0x68) - mem.f32(s + 0x1d8);
@@ -407,7 +417,7 @@ pub fn turbo_energy_step<S: EngineTables>(mem: &mut S, this: u32, x: f32, tuning
     mem.set_f32(s + 0x44, excess_flow);
     mem.set_f32(s + 0x48, excess_ratio);
 
-    let eta = sim::curve_eta(&mem.curve_knots(d + BACK_PRESSURE_CURVE, CURVE_KNOTS), mem.f32(s + 0x184));
+    let eta = sim::curve_eta(&def.curve_knots(BACK_PRESSURE_CURVE), mem.f32(s + 0x184));
     let band_bottom = eta as f32 - tuning.band[0];
     let band_top = fpu::round_x87(eta + f64::from(tuning.band[1])) as f32;
     // NGP's code patch at 0x517ec6 reads the band's level from `+0x78` (1.02: `+0x68`).
@@ -426,9 +436,9 @@ pub fn turbo_energy_step<S: EngineTables>(mem: &mut S, this: u32, x: f32, tuning
 
     let rate = mem.f32(s + 0x5c);
     let boost = [rate, mem.f32(s + 0x68) * air.inv_pressure, 293.140_01];
-    let smoothed = smooth_damper(mem, this, boost, d + BOOST_TABLE, x, s + 0x60);
+    let smoothed = smooth_damper(mem, this, boost, def.boost_table(), x, s + 0x60);
     let band = [rate, mem.f32(s + 0x78) * air.inv_pressure];
-    let solved = solve_damper(mem, this, band, d + BAND_TABLE, x, s + 0x70, tuning);
+    let solved = solve_damper(mem, this, band, def.band_table(), x, s + 0x70, tuning);
     let rate = mem.f32(s + 0x5c);
     energy += (solved + smoothed) - (turbo.square_friction * rate * rate + turbo.linear_friction * rate) * x;
     if 0.0 < energy {
@@ -455,13 +465,13 @@ pub fn turbo_energy_step<S: EngineTables>(mem: &mut S, this: u32, x: f32, tuning
 /// twice), and adds the step to `this+0x58`. Its lerp is `InitRealLerp` (0x50f010): `(b - a) * c + a`
 /// with `a = def+0x27ac`, `b = def+0x27bc` and `c` the options' `1 - level` (`level` at `+0x54`) rounded to f32 (the x87 store). Returns the
 /// `eax` the original leaves: the options block when the gate is off, else the state.
-pub fn overheat_step<S: EngineTables>(mem: &mut S, this: u32, x: f32) -> u32 {
+pub fn overheat_step<S: EngineTables>(mem: &mut S, def: &EngineDefinition, this: u32, x: f32) -> u32 {
     let objects = EngineObjects::at(mem, this);
     let (s, o) = (objects.state, objects.options);
     if mem.u32(o + 0x48) == 0 {
         return o;
     }
-    let cooling = HeatDef::load(mem, objects.def);
+    let cooling = def.heat_def();
     let slot_a = mem.f32(s + 0x1c);
     let mut t = cooling.water_pump_flow * x;
     if t > slot_a {
@@ -531,9 +541,9 @@ pub fn misfire_roll<S: EngineTables>(mem: &mut S, this: u32, a: f32) {
 }
 
 /// `CEngine::SimE660` (0x50e660, thiscall `(a)`, st0): the torque sum at `a`.
-pub fn engine_torque<S: EngineTables>(mem: &mut S, this: u32, a: f32) -> f32 {
+pub fn engine_torque<S: EngineTables>(mem: &mut S, defs: &EngineDefinition, this: u32, a: f32) -> f32 {
     let objects = EngineObjects::at(mem, this);
-    let def = LoadDef::load(mem, objects.def);
+    let def = defs.load_def();
     let options = EngineOptions::load(mem, objects.options);
     let mut state = EngineState::load(mem, objects.state);
     let st0 = engine::torque_sum(&def, &options, &mut state, a);
@@ -551,13 +561,14 @@ pub fn engine_torque<S: EngineTables>(mem: &mut S, this: u32, a: f32) -> f32 {
 pub fn heat_step<S: EngineTables>(
     host: &mut impl engine::CarWalkHost,
     mem: &mut S,
+    def: &EngineDefinition,
     this: u32,
     x: f32,
     tuning: &EngineTuning,
 ) -> u32 {
     let objects = EngineObjects::at(mem, this);
-    let (d, s) = (objects.def, objects.state);
-    let cooling = HeatDef::load(mem, d);
+    let s = objects.state;
+    let cooling = def.heat_def();
     let x87 = fpu::round_x87;
     let mut engine_heat = 0.0;
     let mut radiator_heat = 0.0;
@@ -565,10 +576,10 @@ pub fn heat_step<S: EngineTables>(
         let (transfer, area) = (cooling.heat_transfer, cooling.coolant_duct_area);
         let g = spring_damper::heat_flow(mem.f32(s + 0x23c), mem.f32(s + 0x28), transfer, area);
         engine_heat = x87(g * x as f64) as f32;
-        spring_damper::layout::accumulate_heat_scaled(mem, d + COOLANT_HEAT, engine_heat, s + 0x24);
+        spring_damper::layout::accumulate_heat_scaled(mem, cooling.coolant_heat_scale, engine_heat, s + 0x24);
     }
     let heat = mem.f32(s + 0x238) - engine_heat;
-    spring_damper::layout::accumulate_heat(mem, d + ENGINE_HEAT_CAPACITY, heat, s + 0x23c);
+    spring_damper::layout::accumulate_heat(mem, cooling.capacity, heat, s + 0x23c);
     if 0.001 < mem.f32(s + 0x1c) {
         let car = mem.u32(s + 0xc);
         let start = if car.wrapping_add(0x1b0) == 0 { 0 } else { car + 0x1c0 };
@@ -581,14 +592,14 @@ pub fn heat_step<S: EngineTables>(
         let (a, c, k) = (mem.f32(s + 0x20), cooling_rate, travel * cooling.radiator_area);
         let g = f64::from(crate::tyre::heat_transfer::heat_flow_to_air(a, 293.140_01, c, k, tuning.air.temperature));
         radiator_heat = x87(g * x as f64) as f32;
-        spring_damper::layout::accumulate_heat_scaled(mem, d + COOLANT_HEAT, -radiator_heat, s + 0x1c);
+        spring_damper::layout::accumulate_heat_scaled(mem, cooling.coolant_heat_scale, -radiator_heat, s + 0x1c);
     }
     if cooling.thermostat_opening < mem.f32(s + 0x28) {
-        overheat_step(mem, this, x);
+        overheat_step(mem, def, this, x);
     }
-    let clamped_a = spring_damper::layout::clamp_value(mem, d + COOLANT_HEAT, s + 0x1c);
+    let clamped_a = spring_damper::layout::clamp_value(mem, cooling.clamp_parameters, s + 0x1c);
     let inv = 1.0 / x;
-    let clamped_b = spring_damper::layout::clamp_value(mem, d + COOLANT_HEAT, s + 0x24);
+    let clamped_b = spring_damper::layout::clamp_value(mem, cooling.clamp_parameters, s + 0x24);
     let sum = x87(clamped_b as f64 + clamped_a as f64);
     mem.set_f32(this + 0x198, x87(sum * inv as f64) as f32);
     mem.set_f32(this + 0x68, inv * mem.f32(s + 0x238));
@@ -600,13 +611,13 @@ pub fn heat_step<S: EngineTables>(
 
 /// `E43EngineSim::Sim8B20` (0x518b20, thiscall `(x)`, ret 4): the fuel and air terms from the abs-rpm term `Sim410`, and
 /// the throttle at `this+0x78` (name ours). Returns the options block, the `eax` the original leaves.
-pub fn fuel_air_terms<S: EngineTables>(mem: &mut S, this: u32, x: f32) -> u32 {
+pub fn fuel_air_terms<S: EngineTables>(mem: &mut S, def: &EngineDefinition, this: u32, x: f32) -> u32 {
     let objects = EngineObjects::at(mem, this);
-    let (d, s, o) = (objects.def, objects.state, objects.options);
-    let abs_term = abs_rpm_term(mem, this);
+    let (s, o) = (objects.state, objects.options);
+    let abs_term = abs_rpm_term(mem, def, this);
     let one_minus = 1.0 - mem.f32(o + 0x60);
     let scaled_abs = mem.f32(o + 0x5c) * abs_term;
-    compliance(mem, this);
+    compliance(mem, def, this);
     let p = mem.f32(s + 0x26c) * scaled_abs;
     set_dirty(mem, s + 0x250);
     mem.set_f32(s + 0x25c, p);
@@ -621,13 +632,13 @@ pub fn fuel_air_terms<S: EngineTables>(mem: &mut S, this: u32, x: f32) -> u32 {
     let share4 = p / mem.f32(s + 0x160);
     mem.set_f32(s + 0x164, share4);
     let mut total = share4 * mem.f32(o + 0x3c) + sum3;
-    if turbo(mem, d) {
+    if def.turbo() {
         let extra_share = p / mem.f32(s + 0x80);
         mem.set_f32(s + 0x84, extra_share);
         total += extra_share * mem.f32(o + 0x70);
     }
     if 0.0 < total {
-        let v = mem.f32(o + 0x58) - (total * x) / oil_capacity(mem, d);
+        let v = mem.f32(o + 0x58) - (total * x) / def.oil_capacity();
         mem.set_f32(o + 0x58, clamp_keep_nan(v, 1.0));
     }
     mem.set_f32(this + 0x78, abs_term);

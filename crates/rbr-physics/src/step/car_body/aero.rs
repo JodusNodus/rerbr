@@ -3,13 +3,12 @@
 use super::read_car;
 use crate::car_body::atmosphere::atmosphere;
 use crate::car_body::downforce::{downforce, DownforceIn, Path};
-use crate::car_body::layout::slot as car_slot;
+use crate::car_body::layout::{slot as car_slot, CarFields};
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
 use crate::step::rigid_body::{set_solid_word, solid_f32};
 use crate::step::Host;
 use crate::store::Raw;
-use crate::wheel::layout::ARM;
 
 /// `0x1004b5a0`'s work for `car`: the air at its height, stored in the held typed state (`Typed::air`), never
 /// lowered to the image in a step. The height is the car solid's position as `host` holds it
@@ -29,12 +28,14 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         let typed = host.typed();
         crate::engine_driveline::layout::car::drive_car(&typed, p)
     };
-    // The wheel pointers as the step leaves them (the held slots while held, else the image's); the arms stay the
-    // image's (the wheel's layout names the offset). The damage handler's pointer and its aero words are the car
-    // view's (the handler object is typed state).
-    let (def, wheels, damage) = super::on_car_in(host, m, |s| {
+    // The wheel pointers and arms as the step leaves them (the held slots and fields while held, else the
+    // image's). The damage handler's pointer and its aero words are the car view's (the handler object is
+    // typed state).
+    let (def, wheels, wheel_arms, damage) = super::on_car_in(host, m, |s| {
         let dmg = s.damage_handler(car);
-        (s.def_address(car), s.wheel_pointers(car), (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
+        let pointers = s.wheel_pointers(car);
+        let arms = pointers.map(|wheel| s.wheel_arm(wheel));
+        (s.def_address(car), pointers, arms, (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
     });
     let [front, rear] = {
         let typed = host.typed();
@@ -46,7 +47,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         rear,
         density: host.typed().air.atmosphere().density,
         speed: read_car(host, m, car, car_slot::forward_speed),
-        wheel_arms: wheels.map(|wheel| m.f32(wheel + ARM)),
+        wheel_arms,
         force_sum: solid_f32(host, m, car + 0x378),
         moment_sum: solid_f32(host, m, car + 0x310),
     };

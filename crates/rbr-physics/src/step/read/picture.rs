@@ -302,6 +302,12 @@ pub fn sound_record(
         // The drive's damage block is the held damage options' (retired from the image), else the image's.
         let damage =
             |at: u32| s.held.and_then(|t| t.damage_options.borrow().word(at)).unwrap_or_else(|| word(&s.mem, at));
+        // The drive definition's words (the gear's ratio word and the `+0x9d4` word) from the held
+        // definitions' blocks, where held; the image's otherwise.
+        let def_word = |at: u32| match s.held {
+            Some(t) => t.defs.blocks.word(at),
+            None => word(&s.mem, at),
+        };
         let mut read_drive = |d: &DriveTyped| {
             let gear = d.state.gear;
             // Every word but the wheels' speeds is the typed drive's or its definition's: the image words
@@ -313,9 +319,9 @@ pub fn sound_record(
             drivetrain[6] = d.own.clutch_magnitude.to_bits();
             drivetrain[8] = d.own.gear_level.to_bits();
             drivetrain[9] = d.own.speed_factor.to_bits();
-            drivetrain[1] = word(&s.mem, objects.def.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4));
+            drivetrain[1] = def_word(objects.def.wrapping_add(gear.wrapping_mul(0x50)).wrapping_add(0x6a4));
             drivetrain[2] = d.state.drive_speed_key.to_bits();
-            drivetrain[3] = word(&s.mem, objects.def + 0x9d4);
+            drivetrain[3] = def_word(objects.def + 0x9d4);
             drivetrain[7] = d.state.drive_gain.to_bits() & 0x7fff_ffff;
             for k in 0..4 {
                 if damage(objects.damage.wrapping_add(0x18 + 0xc * k as u32)) == 0 {

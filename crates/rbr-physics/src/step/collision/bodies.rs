@@ -23,6 +23,15 @@ struct StateCallees<'a> {
 }
 
 impl StateHost for StateCallees<'_> {
+    fn state_owner(&mut self, mem: &Mem, state: u32) -> u32 {
+        // The back-pointer at `state + 0x30` is the entity table's held word (the body's base + 0xa0).
+        self.host
+            .typed()
+            .entities
+            .read(state + crate::collision::layout::state::STATE_OWNER)
+            .unwrap_or_else(|| mem.u32(state + crate::collision::layout::state::STATE_OWNER))
+    }
+
     fn owner_transform(&mut self, owner: u32) -> u32 {
         crate::step::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }

@@ -85,9 +85,12 @@ impl EdgeCalls for Car<'_> {
     }
 
     fn add_edge(&mut self, grid: u32, edge: Vec4) {
-        // `E37GridOps::AddEdge` (0x4f65b0) on the grid.
+        // `E37GridOps::AddEdge` (0x4f65b0) on the grid: its vertices are the held car grid's (the one
+        // write a step makes to it), so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::grid_edge::grid_add_edge(&mut self.mem, grid, edge.xyz());
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::grid_edge::grid_add_edge(view, grid, edge.xyz())
+        });
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {
@@ -259,13 +262,6 @@ pub(crate) fn compose_body_into_world(host: &dyn Host, mem: &mut Mem, car: u32, 
     let mut calls = car_calls_at(host, mem, esp);
     let m1 = calls.scratch + M1;
     car::world_placement::compose_body_into_world(&mut calls, mem, car, a, b, m1)
-}
-
-/// [`compose_body_into_world`] of the row at `a`, stored at `b`.
-pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
-    let row = crate::step::entities::load_row(host, mem, a);
-    let done = compose_body_into_world(host, mem, car, row, b);
-    crate::step::entities::store_row(host, mem, b, done);
 }
 
 /// `CCar::RefreshEdge` (0x4e72d0): `PushGridEdge`, then `Vf20` on the car with `a`; returns eax.

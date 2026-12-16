@@ -37,6 +37,11 @@ pub fn state_owner(mem: &Mem, state: u32) -> u32 {
 /// and the grid's bound sync (`CColGrid::SyncGrid`, thiscall on the grid with `(transform, lower, upper)`). `lower` and
 /// `upper` are addresses in game memory that the host reads and writes.
 pub trait StateHost {
+    /// The state object's owner back-pointer (`state + 0x30`): the image's, or the entity table's held word
+    /// where a step holds it.
+    fn state_owner(&mut self, mem: &Mem, state: u32) -> u32 {
+        mem.u32(state + STATE_OWNER)
+    }
     fn owner_transform(&mut self, owner: u32) -> u32;
     fn owner_grid(&mut self, mem: &Mem, owner: u32) -> u32 {
         mem.u32(owner + super::BODY_GRID)

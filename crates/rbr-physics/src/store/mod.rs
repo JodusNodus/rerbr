@@ -18,6 +18,7 @@ use crate::mem::Mem;
 
 pub mod boot_store;
 pub mod defs;
+pub mod digest;
 mod layout;
 pub mod typed;
 pub use layout::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};

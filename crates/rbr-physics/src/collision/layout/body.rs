@@ -74,7 +74,7 @@ pub fn reset_bounds(host: &mut impl StateHost, mem: &mut Mem, state: u32) -> u32
     let upper = state + 0x20;
     host.reset_bounds_words(mem, lower, upper, EMPTY_BOUNDS_LOWER, EMPTY_BOUNDS_UPPER);
 
-    let owner = mem.u32(state + STATE_OWNER);
+    let owner = host.state_owner(mem, state);
     let transform = host.owner_transform(owner);
     let grid = host.owner_grid(mem, owner);
     if grid == 0 {

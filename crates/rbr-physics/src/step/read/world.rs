@@ -161,7 +161,24 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
             ("wheels", hash_debug(&t.car.wheels)),
             ("car_own", hash_debug(&t.car.own)),
             ("collision", {
-                let mut h = hash_debug(&*t.car.collision.typed.borrow());
+                // The typed rows hashed field by field with the bank grids' hit bytes sorted by grid
+                // address: hash_debug over the whole `CollisionTyped` would hop on that map's iteration
+                // order, which differs between processes (the boot digest's collision section, `store::digest`).
+                let typed = t.car.collision.typed.borrow();
+                let mut h = hash_debug(&(
+                    typed.contact_count,
+                    typed.offset_count,
+                    &typed.contact_rows,
+                    &typed.offset_rows,
+                    &typed.pool,
+                    &typed.events,
+                    &typed.lists,
+                    &typed.car_grids,
+                    &typed.leaves,
+                ));
+                let mut hits: Vec<_> = typed.bank_hits.iter().map(|(&at, &b)| (at, b)).collect();
+                hits.sort_unstable_by_key(|&(at, _)| at);
+                h = (h ^ hash_debug(&hits)).wrapping_mul(0x0000_0100_0000_01b3);
                 h = (h ^ t.car.collision.cells.words_hash()).wrapping_mul(0x0000_0100_0000_01b3);
                 (h ^ t.car.collision.links.words_hash()).wrapping_mul(0x0000_0100_0000_01b3)
             }),

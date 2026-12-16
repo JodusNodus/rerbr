@@ -15,8 +15,8 @@ pub trait Calls {
     fn integrate_unowned(&mut self, body: u32, dt: f32) -> u32;
     /// Marks the tweak object at `at` dirty.
     fn mark_dirty(&mut self, at: u32);
-    /// The vector at `vector` scaled by `s`, written to `out`.
-    fn scale_vector(&mut self, vector: u32, s: f32, out: u32);
+    /// The vector `vector` (the definition's hinge axis) scaled by `s`, written to `out`.
+    fn scale_vector(&mut self, vector: [f32; 4], s: f32, out: u32);
     /// The end stops ([`super::hinge_stops::apply_stops`]) on the body.
     fn apply_stops(&mut self, body: u32);
     /// Poses the body ([`super::hinge_pose::update_pose`]).

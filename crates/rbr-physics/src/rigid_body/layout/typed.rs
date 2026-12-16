@@ -142,10 +142,13 @@ const fn own_table(size: u32, fields: &'static [FieldInfo]) -> OwnTable {
 
 crate::object! {
     /// A wheel's own state (the embedded `E47SolidState` at `+0x3d0`, `wheel::layout::STATE`): the orientation it
-    /// refreshes its rotation from and the rotation matrix `Vf17x` writes each step (the state's `+0x20` and `+0x30`).
-    pub struct WheelState, size 0x424 {
+    /// refreshes its rotation from and the rotation matrix `Vf17x` writes each step (the state's `+0x20` and `+0x30`),
+    /// and the diagonal scale and its gate (`+0x70`/`+0x7c`) the state constructor sets and `Vf17x` reads each refresh.
+    pub struct WheelState, size 0x450 {
         orientation @ 0x3f0: [f32; 4],
         matrix @ 0x400: [f32; 9],
+        diagonal @ 0x440: [f32; 3],
+        gate @ 0x44c: f32,
     }
 }
 
@@ -351,6 +354,8 @@ pub struct SolidView<'a> {
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     drag_flags: Option<u32>,
+    debug_flags: Option<u32>,
+    hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
     collision: Option<&'a crate::collision::layout::CarCollision>,
 }
@@ -386,6 +391,8 @@ impl<'a> SolidView<'a> {
             car: None,
             link_targets: None,
             drag_flags: None,
+            debug_flags: None,
+            hinges: None,
             damage_handler: None,
             collision: None,
         }
@@ -409,6 +416,24 @@ impl<'a> SolidView<'a> {
     /// The view with the physics object's drag gate word held.
     pub fn with_drag_flags(self, drag_flags: Option<u32>) -> Self {
         SolidView { drag_flags, ..self }
+    }
+
+    /// The view with the physics definition's debug flags word held (the impulse tail's ring gate).
+    pub fn with_debug_flags(self, debug_flags: Option<u32>) -> Self {
+        SolidView { debug_flags, ..self }
+    }
+
+    /// The view with the hinged bodies' decoded definitions held (`store::defs`).
+    pub fn with_hinges(
+        self,
+        hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>,
+    ) -> Self {
+        SolidView { hinges, ..self }
+    }
+
+    /// The held hinged definitions, where given.
+    pub(crate) fn hinge_defs(&self) -> Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]> {
+        self.hinges
     }
 
     /// The view with the damage handler held too (the damage words the rigid-body ports touch).
@@ -540,6 +565,11 @@ impl SolidWords for SolidView<'_> {
         if let Some(word) = self.car.and_then(|own| own.address_word(at)) {
             return word;
         }
+        // A held definition's word (the solids' and hinged bodies' definitions, the physics settings):
+        // the definitions' only copy after the boot.
+        if let Some(word) = self.defs.and_then(|d| d.get(at)) {
+            return word;
+        }
         // The car's sort key (its +0x30 word, `Body::state_owner` there) is the car state's held
         // word: the awake walk reads it here, never the retired image copy.
         match self.car.filter(|own| at == own.at + 0x30) {
@@ -567,6 +597,10 @@ impl SolidWords for SolidView<'_> {
         self.drag_flags.unwrap_or_else(|| self.mem.u32(self.mem.u32(crate::car_body::layout::WORLD) + 0x38))
     }
 
+    fn debug_flags_word(&self) -> u32 {
+        self.debug_flags.unwrap_or_else(|| crate::physics_core::layout::def_debug_flags(self.mem))
+    }
+
     fn sort_key_word(&self, this: u32) -> Option<u32> {
         self.car.filter(|own| this == own.at).and_then(|own| own.read(own.at, crate::car_body::layout::slot::sort_key))
     }
@@ -587,8 +621,9 @@ impl SolidWords for SolidView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        // A block inside the damage handler goes word by word through its typed words.
-        match self.word_held(at) {
+        // A block inside the damage handler, or a held definition block, goes word by word through its typed
+        // words (`word` serves the definitions); the rest through the held entities.
+        match self.word_held(at) || self.defs.is_some_and(|d| d.owns(at, 4 * N)) {
             true => std::array::from_fn(|k| self.word(at + 4 * k as u32)),
             false => self.entities.words(self.mem, at),
         }

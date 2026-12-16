@@ -430,13 +430,16 @@ impl<E: DriveStepEnv> engine::IntakeResetHost for EngineSimCalls<'_, E> {
     fn intake_state_reset(&mut self, this: u32, x: u32) {
         self.env.ran_direct();
         let tuning = self.tuning;
-        on_engine(self.typed, &mut self.mem, this, |e| layout::intake_state_reset(e, this, x, &tuning));
+        let def = &self.typed.defs.engine.as_ref().expect("the car's engine definition is held").def;
+        on_engine(self.typed, &mut self.mem, this, |e| layout::intake_state_reset(e, def, this, x, &tuning));
     }
 }
 
 impl<E: DriveStepEnv> engine::CarWalkHost for EngineSimCalls<'_, E> {
     fn walk_object(&mut self, car: u32) -> u32 {
-        let slot12 = crate::exe_view::slot(self.mem.u32(car), 4 * 12);
+        // The car's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.typed.entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let slot12 = crate::exe_view::slot(vtable, 4 * 12);
         assert_eq!(slot12, NODE_OF, "walk_object: slot 12 is not the identity getter");
         self.env.ran_direct();
         car
@@ -519,16 +522,17 @@ fn engine_wrapper<E: DriveStepEnv>(
     env.apply_atmosphere(mem, car);
     let tuning = typed.defs.ngp().engine(typed.air.atmosphere());
     let mut calls = EngineSimCalls { typed, mem: mem.clone(), env, scratch: esp - 0x800, tuning };
-    let r_value = on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, engine, dt, speed, &tuning));
+    let def = &typed.defs.engine.as_ref().expect("the car's engine definition is held").def;
+    let r_value =
+        on_engine(typed, mem, engine, |e| layout::engine_step(&mut calls, e, def, engine, dt, speed, &tuning));
     if !alive || !engine_running(typed, mem, engine) {
         return Ok(ngp_engine::output(r_value));
     }
     let (throttle, friction_torque, engine_temperature, torque_cut, turbo) = on_engine(typed, mem, engine, |e| {
         let objects = EngineObjects::at(e, engine);
         let state = EngineState::load(e, objects.state);
-        let def = objects.def;
         let pedal = EngineOwn::load(e, engine).pedal.value;
-        (pedal, state.torque, state.threshold_value, layout::torque_cut(e, def), layout::turbo(e, def))
+        (pedal, state.torque, state.threshold_value, def.torque_cut(), def.turbo())
     });
     let i = TorqueIn {
         speed,

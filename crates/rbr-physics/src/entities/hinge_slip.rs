@@ -17,8 +17,8 @@ use crate::math::vec::Vec4;
 pub struct SlipInput {
     /// The hinged body, as an object handle: the receiver of the first carry.
     pub body: u32,
-    /// The face normal in the body frame, as a handle: the first carry's vector.
-    pub face_normal_bf: u32,
+    /// The face normal in the body frame: the first carry's vector (four lanes, as the carry reads it whole).
+    pub face_normal_bf: [f32; 4],
     /// The body's car, as an object handle: the frame the carries go into.
     pub car: u32,
     /// The car's state object, as a handle.
@@ -60,7 +60,8 @@ pub trait SlipCalls {
 
 /// The slip term: the slip force's torque about the hinge axis.
 pub fn slip_torque<C: SlipCalls>(calls: &mut C, input: &SlipInput, handles: &SlipHandles) -> f32 {
-    let normal = calls.row(input.face_normal_bf);
+    let [x, y, z, w] = input.face_normal_bf;
+    let normal = Vec4 { x, y, z, w };
     let face_normal = calls.carry(input.body, normal, input.car, handles.face_normal);
     let vector = calls.copy_vector(input.car_vector);
     let speed = calls.car_speed(input.state);

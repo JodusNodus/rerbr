@@ -80,6 +80,8 @@ pub trait RigidStore: Raw {
 
     /// The two limits the velocity clamp reads from the physics settings.
     fn impulse_limits(&self) -> (f32, f32);
+    /// The physics definition's debug flags word.
+    fn debug_flags(&self) -> u32;
 
     /// The contact worker's inputs: the contact, the body's inverse mass, the world's time step and the sample test.
     fn contact_input(&self, this: u32, contact: Contact, range: f32) -> Input;

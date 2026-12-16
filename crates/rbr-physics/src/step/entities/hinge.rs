@@ -45,11 +45,14 @@ impl hinge_advance::Calls for F950Host<'_> {
         set_dirty(self.host, &mut self.mem, at);
     }
 
-    fn scale_vector(&mut self, vec: u32, s: f32, out: u32) {
-        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run.
+    fn scale_vector(&mut self, vec: [f32; 4], s: f32, out: u32) {
+        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run. The vector (the
+        // definition's hinge axis) is staged at `-0x50`, as the mounted path stages its axis.
+        let at = self.scratch - 0x50;
+        Vec4::from(vec).store(&mut self.mem, at);
         self.host.ran_direct();
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
-            crate::collision::layout::scaled(solids, vec, out, s)
+            crate::collision::layout::scaled(solids, at, out, s)
         });
     }
 
@@ -149,8 +152,9 @@ impl PivotCalls for PivotHost<'_> {
         crate::step::entities::load_row(self.host, &mut self.mem, at)
     }
 
-    fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+    fn compose_with_car(&mut self, car: u32, input: Option<[f32; 4]>, out: u32) -> [f32; 3] {
+        // The definition's hinge point value (zero when its gate is unset), composed with no image read of it.
+        let row = input.map_or(Vec4::default(), Vec4::from);
         let done = crate::step::car_body::body_compose(self.host, &mut self.mem, car, row, out);
         [done.x, done.y, done.z]
     }
@@ -180,13 +184,24 @@ impl PoseCalls for D160Host<'_> {
         with_hinged(self.host, &mut self.mem, self.this, |s, body| s.store_pose_state(body, state));
     }
 
-    fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
-        crate::step::car_body::compose_body_into_world_at(self.host, &mut self.mem, car, pose, out);
+    fn car_transform(&mut self, car: u32, pose: [f32; 4], out: u32) {
+        // `compose_body_into_world` on values: the definition's hinge point composed with the car's body
+        // against the car, then against the world frame, with no image read of the point.
+        use crate::car_body::store::CarStore;
+        let body = self.mem.body(car);
+        assert_ne!(body, 0, "body_compose: the body is unset (the original halts)");
+        self.host.ran_direct();
+        self.host.ran_direct();
+        let first = crate::step::entities::compose_a(self.host, &mut self.mem, body, Vec4::from(pose), car, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, first);
+        let frame = crate::entities::layout::identity_root();
+        assert_ne!(frame, 0, "compose_body_into_world: the world frame is unset (the original halts here)");
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, first, frame, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
-    fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, vector);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, row, identity, out);
+    fn carry_into_car(&mut self, car: u32, vector: [f32; 4], identity: u32, out: u32) {
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, Vec4::from(vector), identity, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
@@ -333,13 +348,13 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn add_grid_edge(&mut self, grid: u32, vec: [f32; 4]) {
-        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run.
+        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run. The grid's
+        // vertices are the held car grid's, so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::layout::grid_add_edge(
-            &mut self.mem,
-            grid,
-            crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] },
-        );
+        let vec = crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] };
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::layout::grid_add_edge(view, grid, vec)
+        });
     }
 }
 
@@ -365,12 +380,14 @@ impl E4F0Host<'_> {
 impl CarPathCalls for E4F0Host<'_> {
     fn car_frame(&mut self, buf: u32) -> u32 {
         let car = self.car();
-        let target = crate::exe_view::slot(self.mem.u32(car), 0x30);
+        let vtable = self.host.typed().entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
     }
 
     fn body_frame(&mut self, u: u32) -> u32 {
-        let target = crate::exe_view::slot(self.mem.u32(self.this), 0x30);
+        let vtable = self.host.typed().entities.read(self.this).unwrap_or_else(|| self.mem.u32(self.this));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[0, u])
     }
 
