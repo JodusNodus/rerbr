@@ -57,9 +57,9 @@ pub fn start() {
     on::start();
 }
 
-/// The word holding `at` is read.
+/// The word holding `at` is read (the pages', and the boot store's `.rdata`).
 #[inline(always)]
-pub(super) fn read(_at: u32) {
+pub(crate) fn read(_at: u32) {
     #[cfg(feature = "exe-reads")]
     on::read(_at);
 }

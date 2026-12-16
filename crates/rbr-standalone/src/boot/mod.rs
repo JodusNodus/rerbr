@@ -386,8 +386,6 @@ const COMPLETE_SETUP: u32 = 0x007E_CD00;
 const SETUP_OPTIONS: u32 = 0x007E_CD04;
 /// The time card's block (`CTimeKeeper::Init`'s).
 const CARD_SIZE: u32 = 0x1E0;
-/// `QueryPerformanceCounter`'s import slot; the boot puts the runner's stand-in address there.
-const QPC_SLOT: u32 = 0x0072_9190;
 /// The track state (its `.mat` image word at +0x148).
 const TRACK_STATE_SIZE: u32 = 0x150;
 /// Free memory for the original's temporaries (the placements, `SyncGrid`'s vertices, the fire mesh's descriptor).
@@ -660,19 +658,17 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
 
-    // The exe's immutable tables, vtables and initial globals the run reads (`exe_data`). The standalone never maps
-    // executable instructions.
-    for (at, size) in rbr_formats::exe_data::SECTIONS {
-        mem.map(at, &vec![0; size as usize]);
-    }
-    for &(at, words) in rbr_formats::exe_data::RUNS {
+    // The exe's initial globals the run reads (`exe_data`); its `.rdata` is not mapped: the store reads it from the
+    // exe's data, read only (`exe_view::read_rdata`). The standalone never maps executable instructions.
+    let (exe_data, exe_size) = rbr_formats::exe_data::SECTIONS[1];
+    mem.map(exe_data, &vec![0; exe_size as usize]);
+    for &(at, words) in rbr_formats::exe_data::RUNS.iter().filter(|(at, _)| *at >= exe_data) {
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
     // The car's grids (ids 0 to 9, below the stage's): a store block the car's meshes are built in, which setup
     // adoption moves (the hinged grids' vertices) and `Typed::at_boot` decodes.
     store.add(bank, rbr_physics::collision::layout::col_grid_at(10) - bank);
     rbr_physics::mem::exe_reads::start();
-    mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
     mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
     let heap =

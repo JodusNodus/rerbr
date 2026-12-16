@@ -36,6 +36,27 @@ pub fn u32(at: u32) -> u32 {
         .unwrap_or_else(|| panic!("exe view: {at:#x} is not an aligned .rdata word"))
 }
 
+/// The bytes `at..at + out.len()` of `.rdata` (a byte the exe's data does not hold reads as zero), when `.rdata`
+/// holds them all: the boot's memory reads `.rdata` here (`store::boot_store`), never from pages.
+pub fn read_rdata(at: u32, out: &mut [u8]) -> bool {
+    let end = u64::from(at) + out.len() as u64;
+    if !(RDATA.contains(&at) && end <= u64::from(RDATA.end)) {
+        return false;
+    }
+    let words = words();
+    for (k, byte) in out.iter_mut().enumerate() {
+        let a = at + k as u32;
+        crate::mem::exe_reads::read(a & !3);
+        *byte = words[((a - RDATA.start) / 4) as usize].to_le_bytes()[(a & 3) as usize];
+    }
+    true
+}
+
+/// Whether any of `at..at + len` is in `.rdata`.
+pub fn touches_rdata(at: u32, len: usize) -> bool {
+    at < RDATA.end && u64::from(at) + len as u64 > u64::from(RDATA.start)
+}
+
 /// The float at `at` in `.rdata`.
 pub fn f32(at: u32) -> f32 {
     f32::from_bits(u32(at))

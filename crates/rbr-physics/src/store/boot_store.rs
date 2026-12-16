@@ -182,11 +182,16 @@ impl Backend for BootStore {
                 out.copy_from_slice(bytes);
                 true
             }
+            None if crate::exe_view::touches_rdata(at, out.len()) => {
+                assert!(crate::exe_view::read_rdata(at, out), "{at:#x}+{:#x} runs past the exe's .rdata", out.len());
+                true
+            }
             None => self.pages.read(at, out),
         }
     }
 
     fn write(&self, at: u32, bytes: &[u8]) {
+        assert!(!crate::exe_view::touches_rdata(at, bytes.len()), "a write into the exe's .rdata at {at:#x}");
         let held = self.held.read().unwrap();
         assert!(held_slice(&held, at, bytes.len()).is_none(), "a write into a held stage block at {at:#x}");
         let mut blocks = self.blocks.write().unwrap();
@@ -208,6 +213,11 @@ impl Backend for BootStore {
             Some(bytes) => {
                 self.check_open(at);
                 Some(u32::from_le_bytes(bytes.try_into().expect("a word")))
+            }
+            None if crate::exe_view::touches_rdata(at, 4) => {
+                let mut out = [0; 4];
+                assert!(crate::exe_view::read_rdata(at, &mut out), "{at:#x}+4 runs past the exe's .rdata");
+                Some(u32::from_le_bytes(out))
             }
             None => self.pages.word(at),
         }
