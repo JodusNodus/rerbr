@@ -264,9 +264,17 @@ impl Runner {
                 // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
                 // home only, and a step's image access to them panics.
                 // (a word named by two retired entries, or inside an owned range, is poisoned once)
-                // (owned is sorted and disjoint, so the first range ending after `range.start` is the only candidate)
-                owned.sort_by_key(|(held, _)| held.start);
-                let held: Vec<_> = owned.iter().map(|(r, _)| r.clone()).collect();
+                // (the owned ranges merged, sorted and disjoint, so the first ending after `range.start` is the only
+                // candidate; owned ranges can nest)
+                let mut held: Vec<_> = owned.iter().map(|(r, _)| r.clone()).collect();
+                held.sort_unstable_by_key(|r| r.start);
+                held.dedup_by(|b, a| {
+                    let overlaps = b.start < a.end;
+                    if overlaps {
+                        a.end = a.end.max(b.end);
+                    }
+                    overlaps
+                });
                 for (range, name) in typed.retired() {
                     let k = held.partition_point(|h| h.end <= range.start);
                     if !held.get(k).is_some_and(|h| h.start < range.end) {
@@ -573,7 +581,7 @@ impl Runner {
     pub fn enter(&self, addr: u32, mut regs: Regs) -> Return {
         let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
             .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
-        let _run =
+        let _exe =
             (self.run_depth.load(Ordering::Relaxed) == 0).then(|| crate::exe_view::Scope::new(self.singletons.get()));
         let _run = RunGuard::new(&self.run_depth);
         self.entered.set(self.entered.get() + 1);
