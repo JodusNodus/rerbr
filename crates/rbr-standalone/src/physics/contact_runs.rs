@@ -175,6 +175,43 @@ fn run(
 }
 
 #[test]
+fn the_booted_stage_s_scenery_reads_its_grids() {
+    let (Some(_), Some(root), Some(ngp)) = (
+        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car_name = "Ford_Fiesta_Rally2_ngp7";
+    if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
+        eprintln!("{car_name} not installed; skipped");
+        return;
+    }
+    let argv = format!(
+        "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
+        ngp.display()
+    );
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+        let objects = rbr_physics::step::read::scenery(live.runner());
+        assert!(objects.len() > 100, "a stage's trees, rocks and posts: {}", objects.len());
+        assert!(objects.iter().all(|o| !o.vertices.is_empty() && o.vertices.len() <= 30));
+        assert!(objects.iter().any(|o| o.inverse_mass == 0.0), "fixed scenery");
+    })
+    .unwrap();
+}
+
+#[test]
 fn the_physical_car_s_body_meets_the_stage() {
     let (Some(_), Some(root), Some(ngp)) = (
         rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
