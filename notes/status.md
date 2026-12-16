@@ -125,14 +125,14 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
      touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
    - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
      the gate): S1–S6, S5b, S8, C0 (`same-boot`) and C3 (setups and options decoded) done; C1 done (the step's
-     definitions decoded, `Defs.blocks` gone); C2 (in progress)
-     adoption and NGP's `car_init` on the decoded definitions (outputs `CarTuning`, `NgpAir`, `NgpEngine`); C4 the
+     definitions decoded, `Defs.blocks` gone); C2 (a–d done: car_init on a definitions-only build image; adoption and NGP's data words in progress)
+     adoption and NGP's `car_init` on the decoded definitions (outputs `CarTuning`, `NgpAir`, `NgpEngine`); C4 (in progress) the
      definition walk into its own records (no `Mem`), decoded once; C5 the car spec as the input (retail slots
-     imported to specs, proven on 8 slots × 3 surfaces); C6 the car's constructors, `frame_boot` and car grids as
+     imported to specs, proven on 8 slots × 3 surfaces); C6 (in progress) the car's constructors, `frame_boot` and car grids as
      values (`CarInputs::read` goes); C7 `UpdateMrr`'s last image words; C8 the damage handler from the carried
      damage; T1 the stage's blocks built directly (done: built as values and held by the boot store, the car grids'
-     arrays still captured until C6); T2 (in progress) props, fence, ground and cells as seeds,
-     each placed object built in its own boot-store block and decoded once (the seam C6 reuses); R1 globals, Core,
+     arrays still captured until C6); T2 (done) props, fence, ground and cells as seeds,
+     each placed object built in its own boot-store block and decoded once (the seam C6 reuses); R1 (done: the physics object, time keeper, stand-ins and app objects in build blocks, decoded once) globals, Core,
      pools; R2 the boot's `Mem` deleted. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
      allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
      raw stage and grid blocks keep the original's layout until then.
