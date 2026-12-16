@@ -80,12 +80,11 @@ struct SnapshotHost<'a> {
 }
 
 impl<S: CarStore> layout::SnapshotCalls<S> for SnapshotHost<'_> {
-    fn compose_body_into_world(&mut self, _mem: &mut S, car: u32, template: Vec4) -> Vec4 {
-        let (at, out) = (self.scratch + 0x20, self.scratch + 0x10);
-        Vec4::default().store(&mut self.mem, at);
-        template.store(&mut self.mem, out);
-        super::compose_body_into_world_at(self.host, &mut self.mem, car, at, out);
-        Vec4::load(&self.mem, out)
+    /// The zero row the original stages at `scratch + 0x20` and the output at `+ 0x10` (the template it fills first,
+    /// all four lanes overwritten) are values; the output's slot names it.
+    fn compose_body_into_world(&mut self, _mem: &mut S, car: u32, _template: Vec4) -> Vec4 {
+        let out = self.scratch + 0x10;
+        super::compose_body_into_world(self.host, &mut self.mem, car, Vec4::default(), out)
     }
 
     fn emit_replay_state(&mut self, _mem: &mut S, _emitter: u32, _payload: layout::SnapshotPayload) {
@@ -111,9 +110,7 @@ impl<S: CarStore> ForcesCalls<S> for Car<'_> {
     fn walk_car_vector(&mut self, car: u32) -> Vec4 {
         let (out, frame) = (self.scratch + C, crate::entities::layout::identity_root());
         let row = crate::step::entities::load_row(self.host, &mut self.mem, car + 0x380);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, frame, row, car, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, frame, row, car, out)
     }
 
     fn push_graph(&mut self, obj: u32, first: f32, second: f32) {
@@ -397,11 +394,10 @@ impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
         crate::step::rigid_body::vf17x_at(self.host, &mut self.mem, obj);
     }
 
+    /// The zero row at `scratch + 0x20` and the output at `+ 0x10` are values; the output's slot names it.
     fn compose_body_into_world(&mut self, _mem: &mut S, car: u32) -> Vec4 {
-        let (at, out) = (self.scratch + 0x20, self.scratch + 0x10);
-        Vec4::default().store(&mut self.mem, at);
-        super::compose_body_into_world_at(self.host, &mut self.mem, car, at, out);
-        Vec4::load(&self.mem, out)
+        let out = self.scratch + 0x10;
+        super::compose_body_into_world(self.host, &mut self.mem, car, Vec4::default(), out)
     }
 
     fn clear_accumulators(&mut self, _mem: &mut S, car: u32) {
@@ -572,13 +568,12 @@ impl driveline::DriveStepEnv for DriveEnv<'_> {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let row = crate::step::entities::load_row(self.0, mem, a);
         let done = crate::step::entities::mb560(self.0, mem, walker, row, b, out);
-        crate::step::entities::store_row(self.0, mem, out, done);
-        mem.f32s(out)
+        [done.x, done.y, done.z, done.w]
     }
 
+    /// NGP's `operator new(16)`: the stand-in allocator's block, counted as the call's run (no call words).
     fn alloc_ring_block(&mut self) -> u32 {
-        let new = crate::ngp::layout::address::at(crate::ngp::layout::address::OPERATOR_NEW).unwrap();
-        self.0.call(new, 0, &[16]).eax
+        self.0.alloc(16)
     }
 
     fn engine_fire(&mut self) {

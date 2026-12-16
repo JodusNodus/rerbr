@@ -323,15 +323,15 @@ struct Compose<'a> {
 }
 
 impl FrameCompose for Compose<'_> {
-    fn compose_frames(&mut self, entity: u32, a: u32, t: u32, out: u32) -> u32 {
+    fn compose_frames(&mut self, entity: u32, a: Vec4, t: u32, out: u32) -> Vec4 {
+        let mut done = Vec4::default();
         self.host
             .with_image(&mut |mem| {
-                let row = crate::step::entities::load_row(self.host, mem, a);
-                let done = crate::step::entities::compose_a(self.host, mem, entity, row, t, out);
-                crate::step::entities::store_row(self.host, mem, out, done);
+                done = crate::step::entities::compose_a(self.host, mem, entity, a, t, out);
                 Some(out)
             })
-            .expect("compose_frames requires runner image")
+            .expect("compose_frames requires runner image");
+        done
     }
 }
 
@@ -403,9 +403,9 @@ impl layout::StepCalls for Step<'_> {
         self.host.ran_direct();
         let f = self.scratch;
         let (a, b) = (this + HUB_POSITION, f + 0x80);
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
         let mut compose = Compose { host: self.host };
-        car_transform::world_compose(&mut compose, car, a, b);
-        Vec4::load(&self.mem, b)
+        car_transform::world_compose(&mut compose, car, row, b)
     }
 
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {

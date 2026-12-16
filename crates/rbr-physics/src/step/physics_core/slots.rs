@@ -132,11 +132,9 @@ impl AccumHost for Accum<'_> {
         dispatch::frame_of(self.host, &self.mem, body)
     }
 
-    fn walk(&mut self, copy: u32, point: u32, out: u32) {
+    fn walk(&mut self, copy: Vec4, point: u32, out: u32) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, copy);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, point, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, copy, point, out)
     }
 
     fn accumulate(&mut self, body: u32, force: Vec4) {

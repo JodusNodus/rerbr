@@ -17,8 +17,7 @@ use crate::step::{aligned_frame, Host};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
 
-/// The temporaries' offsets from [`Calls::temp`].
-const SRC: u32 = 0x00;
+/// The temporaries' offsets from [`Calls::temp`] (the transform's output names its slot only).
 const DST: u32 = 0x10;
 const LIST_CELL: u32 = 0x30;
 const COUNT_CELL: u32 = 0x34;
@@ -47,22 +46,18 @@ impl ResponseHost for ResponseCalls<'_> {
         velocity.extend(0.0)
     }
 
+    /// The compose's output slot (`scratch + 0x10`) names the destination only.
     fn compose(&mut self, parent: u32, _point: Vec4) -> Vec4 {
         let output = self.scratch + 0x10;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, self.point, parent, output);
-        crate::step::entities::store_row(self.host, &mut self.mem, output, done);
-        done
+        crate::step::entities::compose_a(self.host, &mut self.mem, walker, self.point, parent, output)
     }
 
+    /// The transform's input and output slots (`scratch + 0x20`, `+ 0x30`) are values; the output's names it.
     fn parent_transform(&mut self, parent: u32, value: Vec4) -> Vec4 {
-        let input = self.scratch + 0x20;
         let output = self.scratch + 0x30;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        value.store(&mut self.mem, input);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output);
-        crate::step::entities::store_row(self.host, &mut self.mem, output, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output)
     }
 }
 
@@ -134,11 +129,6 @@ impl<'a> Calls<'a> {
     fn new(host: &'a dyn Host, mem: &mut Mem, body: u32, esp: u32, scratch: u32, transforms: Transforms) -> Self {
         Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, scratch, transforms, voted: false }
     }
-
-    fn put(&mut self, at: u32, v: Vec4) -> u32 {
-        v.store(&mut self.mem, self.temp + at);
-        self.temp + at
-    }
 }
 
 impl BodyCalls for Calls<'_> {
@@ -150,30 +140,25 @@ impl BodyCalls for Calls<'_> {
         velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))
     }
 
-    /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame.
+    /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame. The source and,
+    /// for `BigB`'s, the output are the original's temporaries: values here (their slots name the output only).
     fn transform(&mut self, v: Vec4) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let out = match self.transforms {
+        match self.transforms {
             Transforms::List => {
-                self.put(SRC, v);
                 let out = self.temp + DST;
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-                let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, body, out);
-                crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-                out
+                crate::step::entities::mb560(self.host, &mut self.mem, walker, v, body, out)
             }
             Transforms::Force(k) => {
                 let out = self.body + if k == 0 { 0x380 } else { 0x320 };
                 self.transforms = Transforms::Force(k + 1);
-                let src = self.scratch + 0x30 + 0x10 * k;
-                v.store(&mut self.mem, src);
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 let done = crate::step::entities::mb560(self.host, &mut self.mem, body, v, walker, out);
                 crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-                return done;
+                done
             }
-        };
-        Vec4::load(&self.mem, out)
+        }
     }
 }
 

@@ -10,6 +10,7 @@
 //! model keeps that.
 
 use super::hinge_solve::cross;
+use crate::math::vec::Vec4;
 
 /// Gravity added to the car's z word before it is carried, m/s^2 (f32).
 const GRAVITY: f32 = 9.81;
@@ -35,15 +36,13 @@ pub struct PivotInput {
     pub hinge_axis_rf: [f32; 3],
 }
 
-/// The scratch handles the model gives the calls: the carries' outputs and the composition's output, as the original's
-/// frame holds them.
+/// The original's frame slots the carries and the composition write (their outputs come back as values; the slots
+/// name the destinations only, for the walks' passage test).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PivotHandles {
-    /// The first carry's vector (16 bytes): the acceleration words and gravity.
-    pub vector: u32,
     /// The first carry's output.
     pub acceleration: u32,
-    /// The second carry's output: the body's carried angular acceleration.
+    /// The second carry's output: the body's carried angular acceleration (the hinged body's own words).
     pub angular_acceleration: u32,
     /// The third carry's output: the car's carried angular velocity.
     pub angular_velocity: u32,
@@ -54,31 +53,40 @@ pub struct PivotHandles {
 /// What the caller stores in the hinged body.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pivot {
+    /// The body's angular acceleration carried into the car's frame (its four lanes).
+    pub angular_acceleration: Vec4,
     /// The acceleration of the hinge point in the car's frame.
     pub hinge_point_acceleration: [f32; 3],
     /// The car's angular acceleration along the hinge axis.
     pub frame_angular_acceleration: f32,
 }
 
-/// What the pivot needs from the game: the vector's words, the carries and the pose composition.
+/// What the pivot needs from the game: the carries and the pose composition.
 pub trait PivotCalls {
-    /// Writes the three words of the first carry's vector at `at` (the caller's frame).
-    fn store_vector(&mut self, at: u32, words: [u32; 3]);
-    /// Carries the vector `vector` from the `identity` frame into `car`'s frame, output at `out`; returns the output's
-    /// three floats.
-    fn carry(&mut self, identity: u32, vector: u32, car: u32, out: u32) -> [f32; 3];
-    /// Composes `input` with `car`'s pose, output at `out`; returns the output's three floats.
+    /// Carries the row `vector` from the `identity` frame into `car`'s frame (the original's output at `out`).
+    fn carry(&mut self, identity: u32, vector: Vec4, car: u32, out: u32) -> Vec4;
+    /// The row at `at` (a handle of the inputs).
+    fn row(&mut self, at: u32) -> Vec4;
+    /// Composes `input` with `car`'s pose (the original's output at `out`); returns the output's three floats.
     fn compose_with_car(&mut self, car: u32, input: u32, out: u32) -> [f32; 3];
+}
+
+/// The first carry's vector: the car's acceleration words and gravity; its fourth lane is a stack word the original
+/// never writes (`RESIDUE`, 0.0; the carry's three lanes do not take it).
+fn acceleration_vector(input: &PivotInput) -> Vec4 {
+    let z = input.car_acceleration_z + GRAVITY;
+    Vec4 { x: f32::from_bits(input.car_acceleration_xy[0]), y: f32::from_bits(input.car_acceleration_xy[1]), z, w: 0.0 }
 }
 
 /// The hinge point's acceleration and the frame's angular acceleration along the hinge axis.
 pub fn pivot_terms<C: PivotCalls>(calls: &mut C, input: &PivotInput, handles: &PivotHandles) -> Pivot {
-    let z = input.car_acceleration_z + GRAVITY;
-    calls.store_vector(handles.vector, [input.car_acceleration_xy[0], input.car_acceleration_xy[1], z.to_bits()]);
-    let acceleration = calls.carry(input.identity, handles.vector, input.car, handles.acceleration);
-    let angular_acceleration =
-        calls.carry(input.identity, input.car_angular_acceleration, input.car, handles.angular_acceleration);
-    let angular_velocity = calls.carry(input.identity, input.car_angular_velocity, input.car, handles.angular_velocity);
+    let xyz = |v: Vec4| [v.x, v.y, v.z];
+    let acceleration = xyz(calls.carry(input.identity, acceleration_vector(input), input.car, handles.acceleration));
+    let row = calls.row(input.car_angular_acceleration);
+    let carried = calls.carry(input.identity, row, input.car, handles.angular_acceleration);
+    let angular_acceleration = xyz(carried);
+    let row = calls.row(input.car_angular_velocity);
+    let angular_velocity = xyz(calls.carry(input.identity, row, input.car, handles.angular_velocity));
     let lever = calls.compose_with_car(input.car, input.hinge_point_rf, handles.lever);
 
     let first = cross(angular_velocity, angular_velocity);
@@ -87,5 +95,5 @@ pub fn pivot_terms<C: PivotCalls>(calls: &mut C, input: &PivotInput, handles: &P
     let w = input.hinge_axis_rf;
     let frame_angular_acceleration =
         (w[2] * angular_acceleration[2] + w[1] * angular_acceleration[1]) + w[0] * angular_acceleration[0];
-    Pivot { hinge_point_acceleration, frame_angular_acceleration }
+    Pivot { angular_acceleration: carried, hinge_point_acceleration, frame_angular_acceleration }
 }

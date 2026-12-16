@@ -198,10 +198,10 @@ fn vec_add_and_scale_rows_work_on_each_row() {
     assert_eq!(scaled, [1.0, 4.0, 9.0, 27.0]);
 }
 
-/// The calls of `accumulate_forces`, in order, and the force it accumulates (the walk and point of the test's mock do
-/// nothing: the walk's output is preset).
+/// The calls of `accumulate_forces`, in order, the force it accumulates and the row it walks (the walk of the test's
+/// mock answers a preset row).
 #[derive(Default)]
-struct Accum(Vec<&'static str>, Option<rbr_physics::math::vec::Vec4>);
+struct Accum(Vec<&'static str>, Option<rbr_physics::math::vec::Vec4>, Option<rbr_physics::math::vec::Vec4>);
 
 impl AccumHost for Accum {
     fn hook(&mut self, _body: u32) {
@@ -217,8 +217,10 @@ impl AccumHost for Accum {
         0
     }
 
-    fn walk(&mut self, _copy: u32, _point: u32, _out: u32) {
+    fn walk(&mut self, copy: rbr_physics::math::vec::Vec4, _point: u32, _out: u32) -> rbr_physics::math::vec::Vec4 {
         self.0.push("walk");
+        self.2 = Some(copy);
+        rbr_physics::math::vec::Vec4 { x: 1.0, y: 2.0, z: 3.0, w: 4.0 }
     }
 
     fn accumulate(&mut self, _body: u32, force: rbr_physics::math::vec::Vec4) {
@@ -250,9 +252,6 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
         mem.set_f32(def + 0x160b0 + 8, -4.0);
         mem.set_u32(body + 0x34, object);
         mem.set_f32(object + 0x16c, inverse_mass);
-        for (k, v) in [1.0f32, 2.0, 3.0, 4.0].into_iter().enumerate() {
-            mem.set_f32(temp + 0x10 + 4 * k as u32, v);
-        }
         mem
     };
 
@@ -264,7 +263,7 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
         Some(())
     );
     assert_eq!(calls.0, ["base", "point", "walk", "accumulate"]);
-    assert_eq!(mem.f32(temp + 8), -4.0);
+    assert_eq!(calls.2.expect("the gravity is walked").z, -4.0);
     let force = calls.1.expect("the force is accumulated");
     assert_eq!([force.x, force.y, force.z, force.w], [2.0, 4.0, 6.0, 8.0]);
 

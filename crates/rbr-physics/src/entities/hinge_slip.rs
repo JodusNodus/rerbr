@@ -10,6 +10,7 @@
 //! - The source keeps a NaN where the code negates it: only a value above zero is kept.
 
 use super::hinge_solve::cross;
+use crate::math::vec::Vec4;
 
 /// The inputs read from the hinged body, its definition and its car.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,32 +37,34 @@ pub struct SlipInput {
     pub hinge_axis_rf: [f32; 3],
 }
 
-/// Scratch the model hands to the calls: the copy of the car's vector (16 bytes), and the outputs of the two carries
-/// (16 bytes each).
+/// The original's frame slots the two carries write (their outputs come back as values; the slots name the
+/// destinations only). The copy of the car's vector the original makes in its frame is a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlipHandles {
-    pub vector_copy: u32,
     pub face_normal: u32,
     pub velocity: u32,
 }
 
 /// What the slip term needs from the game: the copy, the two carries and the car's speed word.
 pub trait SlipCalls {
-    /// The 16 bytes at `from` stored at `to`.
-    fn copy_vector(&mut self, to: u32, from: u32);
-    /// Carries the vector at `vector` from `receiver`'s frame into `car`'s, output at `out`; returns the output's three
-    /// floats.
-    fn carry(&mut self, receiver: u32, vector: u32, car: u32, out: u32) -> [f32; 3];
+    /// The 16 bytes at `from` (`E01Vec4::CopyFrom` into the original's frame).
+    fn copy_vector(&mut self, from: u32) -> Vec4;
+    /// The row at `at` (a handle of the inputs).
+    fn row(&mut self, at: u32) -> Vec4;
+    /// Carries the row `vector` from `receiver`'s frame into `car`'s (the original's output at `out`); returns the
+    /// output's three floats.
+    fn carry(&mut self, receiver: u32, vector: Vec4, car: u32, out: u32) -> [f32; 3];
     /// The car state's speed word (named by use: it is squared in the force).
     fn car_speed(&self, state: u32) -> f32;
 }
 
 /// The slip term: the slip force's torque about the hinge axis.
 pub fn slip_torque<C: SlipCalls>(calls: &mut C, input: &SlipInput, handles: &SlipHandles) -> f32 {
-    let face_normal = calls.carry(input.body, input.face_normal_bf, input.car, handles.face_normal);
-    calls.copy_vector(handles.vector_copy, input.car_vector);
+    let normal = calls.row(input.face_normal_bf);
+    let face_normal = calls.carry(input.body, normal, input.car, handles.face_normal);
+    let vector = calls.copy_vector(input.car_vector);
     let speed = calls.car_speed(input.state);
-    let velocity = calls.carry(input.identity, handles.vector_copy, input.car, handles.velocity);
+    let velocity = calls.carry(input.identity, vector, input.car, handles.velocity);
 
     let lever = [
         input.position[0] - input.composed_hinge_point[0],

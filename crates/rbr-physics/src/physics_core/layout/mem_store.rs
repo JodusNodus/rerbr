@@ -455,12 +455,10 @@ impl<S: CoreFields> CoreStore for S {
         Def::float(self.defs(), self.body_def(body) + 0x16c)
     }
 
-    fn copy_gravity(&mut self, to: u32) {
+    fn gravity(&self) -> Vec4 {
         let def = self.u32(physics_global(self.mem()) + PHYSICS_DEF_AT);
-        let words = [0, 4, 8, 12].map(|k| Def::word(self.defs(), def + GRAVITY_AT + k));
-        for (k, value) in [0, 4, 8, 12].into_iter().zip(words) {
-            self.set_u32(to + k, value);
-        }
+        let [x, y, z, w] = [0, 4, 8, 12].map(|k| f32::from_bits(Def::word(self.defs(), def + GRAVITY_AT + k)));
+        Vec4 { x, y, z, w }
     }
 }
 

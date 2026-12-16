@@ -121,17 +121,18 @@ impl Playback {
         let (car, frame) = (mem.u32(CAR_PTR), crate::entities::layout::identity_root());
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
+        // The walk's output slot (`scratch`) names it only: the row is a value.
+        let mut done = crate::math::vec::Vec4::default();
         self.runner.with_frame(STEP_FORWARD, &entry, || {
             let host = self.runner.host();
             host.with_image(&mut |mem| {
                 let row = crate::step::entities::load_row(host, mem, car + 0x220);
-                let done = crate::step::entities::mb560(host, mem, frame, row, car, scratch);
-                crate::step::entities::store_row(host, mem, scratch, done);
+                done = crate::step::entities::mb560(host, mem, frame, row, car, scratch);
                 None
             });
         });
         self.runner.held_changed();
-        mem.f32s(scratch)
+        [done.x, done.y, done.z, done.w]
     }
 
     /// Ours: `CCar::Assist8DF0` (0x4e8df0) on the car with the call for help's words (1, 0.5, 4.0), as `UpdateSeed`

@@ -73,10 +73,9 @@ impl BodyCalls for ContactCalls<'_> {
         velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))
     }
 
-    /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker.
+    /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker (the source slot, `scratch + 0x60`,
+    /// is a value).
     fn transform(&mut self, src: Vec4) -> Vec4 {
-        let at = self.scratch + 0x60;
-        src.store(&mut self.mem, at);
         let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.this);
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, src, body, self.a);

@@ -144,8 +144,8 @@ pub trait CoreStore: Raw {
     fn inverse_mass(&self, body: u32) -> f32;
     /// The address of the walk's output in the accumulate's locals (`temp`: the gravity copy, then the output).
     fn accumulate_out(&self, temp: u32) -> u32;
-    /// Copies the gravity vector (the definition's) to `to`, as four words.
-    fn copy_gravity(&mut self, to: u32);
+    /// The gravity vector (the definition's four words).
+    fn gravity(&self) -> Vec4;
 
     /// Copies the 16 bytes of the vector at `from` to `to` (as four words, so the bits are kept).
     fn copy_vec4(&mut self, from: u32, to: u32) {

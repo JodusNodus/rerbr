@@ -107,15 +107,17 @@ struct SlipHost<'a> {
 }
 
 impl SlipCalls for SlipHost<'_> {
-    fn copy_vector(&mut self, to: u32, from: u32) {
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, from);
+    fn copy_vector(&mut self, from: u32) -> Vec4 {
+        crate::step::collision::copy_vec4_of(self.host, &mut self.mem, from)
     }
 
-    fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+    fn row(&mut self, at: u32) -> Vec4 {
+        crate::step::entities::load_row(self.host, &mut self.mem, at)
+    }
+
+    fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> [f32; 3] {
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        layout::vec3(&self.mem, out)
+        [done.x, done.y, done.z]
     }
 
     fn car_speed(&self, state: u32) -> f32 {
@@ -139,20 +141,18 @@ struct PivotHost<'a> {
 }
 
 impl PivotCalls for PivotHost<'_> {
-    fn store_vector(&mut self, at: u32, words: [u32; 3]) {
-        layout::store_walk_vector(&mut self.mem, at, words);
+    fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> Vec4 {
+        crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out)
     }
 
-    fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        [done.x, done.y, done.z]
+    fn row(&mut self, at: u32) -> Vec4 {
+        crate::step::entities::load_row(self.host, &mut self.mem, at)
     }
 
     fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, car, a, out);
-        layout::vec3(&self.mem, out)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+        let done = crate::step::car_body::body_compose(self.host, &mut self.mem, car, row, out);
+        [done.x, done.y, done.z]
     }
 }
 
