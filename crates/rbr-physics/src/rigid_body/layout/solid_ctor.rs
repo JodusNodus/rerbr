@@ -10,6 +10,7 @@ use crate::mem::Mem;
 use crate::physics_core::layout as core_layout;
 use crate::physics_core::layout::construct::Heap;
 use crate::rigid_body::host::HostUnavailable;
+use crate::store::records::Words;
 use crate::{collision, ntweak};
 
 /// `E47SolidState::ctor` (0x52d280, the state's `E47SolidState(owner, name, unused)`): the NTweak base and the tweak
@@ -65,7 +66,7 @@ const SOLID_DEF_VTABLE: u32 = 0x0073_FAFC;
 
 /// `CSolid::CDef::CDef(outer)` (0x529840, thiscall): the body definition's base (`body_def_ctor`), the vtable, then the
 /// tweaks at +0x120 to +0x1e0 in the asm's order.
-pub fn construct_def(mem: &mut Mem, def: u32, outer: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, def: u32, outer: u32) {
     body_def_ctor(mem, def, outer);
     mem.set_u32(def, SOLID_DEF_VTABLE);
     ntweak::construct_vector(mem, def + 0x120);
@@ -119,7 +120,7 @@ pub const SOLID_SIZE: u32 = 0x3D0;
 
 /// `CSolid::NewDef` (0x52b8b0): a definition block from the heap, built by the `CDef` constructor on `outer`. Returns
 /// the block, or 0 when the allocation fails (the constructor is not run then).
-pub fn new_def(mem: &mut Mem, outer: u32, host: &mut impl Heap) -> u32 {
+pub fn new_def<W: Words + ?Sized>(mem: &mut W, outer: u32, host: &mut impl Heap<W>) -> u32 {
     let block = host.alloc(mem, DEF_SIZE);
     if block != 0 {
         construct_def(mem, block, outer);

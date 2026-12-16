@@ -8,6 +8,7 @@
 use crate::mem::Mem;
 use crate::physics_core::layout;
 use crate::physics_core::passenger::{self, spring_step, SpringLane};
+use crate::store::records::Words;
 
 /// The `CBase` name the constructors pass (0x73e824).
 const BASE_NAME: u32 = 0x0073_e824;
@@ -22,23 +23,23 @@ const STATE_VECTORS: [u32; 10] = [0x70, 0x80, 0x90, 0xa0, 0xb0, 0x20, 0x30, 0x40
 
 /// The calls the passenger constructors make into code outside this port, in the original's order. Each gets the
 /// address of the object it builds.
-pub trait PassengerHost {
+pub trait PassengerHost<W: ?Sized = Mem> {
     /// `NTweak::CBase::CBase(name)` (0x52f090) on the base at `at`.
-    fn base(&mut self, mem: &mut Mem, at: u32, name: u32);
+    fn base(&mut self, mem: &mut W, at: u32, name: u32);
     /// `NTweak::CUnsigned::CUnsigned` (0x52fec0) on the tweak at `at`.
-    fn unsigned(&mut self, mem: &mut Mem, at: u32);
+    fn unsigned(&mut self, mem: &mut W, at: u32);
     /// `NTweak::CReal::CReal` (0x52fea0) on the tweak at `at`.
-    fn real(&mut self, mem: &mut Mem, at: u32);
+    fn real(&mut self, mem: &mut W, at: u32);
     /// `E09Vec4::Clear` (0x465d80) on the vector at `at`.
-    fn clear(&mut self, mem: &mut Mem, at: u32);
+    fn clear(&mut self, mem: &mut W, at: u32);
     /// The scratch's `Vf04` (vtable slot 1, 0x5224e0) on the scratch at `at`.
-    fn scratch_reset(&mut self, mem: &mut Mem, at: u32);
+    fn scratch_reset(&mut self, mem: &mut W, at: u32);
 }
 
 /// `CPassenger::CDef::CtorA` (0x522450) on the def at `at`: its base, its vptr, then its unsigned tweak at +0xc.
-pub fn construct_def(mem: &mut Mem, host: &mut impl PassengerHost, at: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl PassengerHost<W>, at: u32) {
     host.base(mem, at, BASE_NAME);
-    layout::set_word(mem, at, DEF_VTABLE);
+    mem.set_u32(at, DEF_VTABLE);
     host.unsigned(mem, at + 0xc);
 }
 

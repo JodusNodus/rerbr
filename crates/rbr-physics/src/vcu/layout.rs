@@ -10,6 +10,7 @@ use super::store::DriveBlocks;
 use crate::engine_driveline::layout::{CarDrive, DriveRef};
 use crate::mem::Mem;
 use crate::store::defs::Defs;
+use crate::store::records::Words;
 use crate::store::Real;
 
 /// Knots in a pedal map and in a speed map (the VCU always passes 11).
@@ -396,7 +397,7 @@ const DEF_DEFAULTS: [(u32, f32); 4] = [(0x14C, 0.7), (0x15C, 0.2), (0x16C, 4.0),
 
 /// `CVehicleControlUnit::CDef::CDef` (0x5377a0) on the definition at `this`: the base, the vtable, every real, then
 /// the four defaults.
-pub fn construct_def(mem: &mut Mem, this: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, this: u32) {
     crate::ntweak::construct_base(mem, this, DEF_NAME);
     mem.set_u32(this, DEF_VTABLE);
     for at in (0xC..DEF_SIZE).step_by(0x10) {
@@ -464,7 +465,7 @@ const SETUP_SIZE: u32 = 0xB6C;
 /// `CVehicleControlUnit::CSetup::CSetup` (0x47b720) on the setup at `this`: an unnamed tweak, its vtable, unsigneds at
 /// +0xc..+0x3c (`AutoGears`, `GearGuard`, `NeutralLock`, `ClutchHelp`), then reals from +0x4c on (the two thresholds
 /// and the maps).
-pub fn construct_setup(mem: &mut Mem, this: u32) {
+pub fn construct_setup<W: Words + ?Sized>(mem: &mut W, this: u32) {
     crate::ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, SETUP_VTABLE);
     for at in (0xC..0x4C).step_by(0x10) {
@@ -481,7 +482,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_E7C4;
 /// `CVehicleControlUnit::CSetupOptions::CSetupOptions` (0x47d710) on the options at `this`: an unnamed tweak, its
 /// vtable, and four ranges (`E13RealTriple`s: the diff map's lock and speed, the handbrake release and the left-foot
 /// threshold) from +0xc, every real 0x10 apart.
-pub fn construct_options(mem: &mut Mem, this: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     crate::ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, OPTIONS_VTABLE);
     for at in (0xC..0xCC).step_by(0x10) {

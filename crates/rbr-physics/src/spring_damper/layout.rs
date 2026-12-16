@@ -10,6 +10,7 @@ use super::{
 use crate::mem::{Block, Mem};
 use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
 use crate::store::defs::Defs;
+use crate::store::records::Words;
 use crate::store::typed::Typed;
 use crate::store::{Raw, Real};
 
@@ -129,7 +130,7 @@ fn real_value(mem: &Mem, at: u32) -> RealValue {
 }
 
 /// Initializes the complete CDef object, including NTweak headers. 0x52d750.
-pub fn construct_definition(mem: &mut Mem, at: u32) -> u32 {
+pub fn construct_definition<W: Words + ?Sized>(mem: &mut W, at: u32) -> u32 {
     let value = Definition::new();
     mem.set_u32(at, DEFINITION_VTABLE);
     mem.set_u32(at + 4, BASE_SECOND_VTABLE);
@@ -157,7 +158,7 @@ pub fn construct_definition(mem: &mut Mem, at: u32) -> u32 {
     at
 }
 
-fn write_real(mem: &mut Mem, at: u32, value: RealValue, dirty: u32) {
+fn write_real<W: Words + ?Sized>(mem: &mut W, at: u32, value: RealValue, dirty: u32) {
     mem.set_u32(at, REAL_VTABLE);
     mem.set_u32(at + 4, REAL_NAME);
     mem.set_u32(at + 8, dirty);
@@ -169,7 +170,7 @@ const SETUP_VTABLE: u32 = 0x0072_e5d4;
 
 /// `CSpringDamper::CSetup::CSetup` (0x47bc50) on the setup at `at`: an unnamed tweak, its vtable, and the nine reals
 /// `CopyStateToDef` (0x52dbd0) copies, from +0x0c, 0x10 apart.
-pub fn construct_setup(mem: &mut Mem, at: u32) -> u32 {
+pub fn construct_setup<W: Words + ?Sized>(mem: &mut W, at: u32) -> u32 {
     crate::ntweak::construct_base(mem, at, 0);
     mem.set_u32(at, SETUP_VTABLE);
     for real in (0x0c..=0x8c).step_by(0x10) {
@@ -183,7 +184,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_e864;
 
 /// `CSpringDamper::CSetupOptions::CSetupOptions` (0x47d870) on the options at `at`: an unnamed tweak, its vtable, and
 /// eight ranges (`E13RealTriple`s: `Min`, `Max`, `Step`) from +0xc, every real 0x10 apart.
-pub fn construct_options(mem: &mut Mem, at: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, at: u32) {
     crate::ntweak::construct_base(mem, at, 0);
     mem.set_u32(at, OPTIONS_VTABLE);
     for real in (0x0c..0x18c).step_by(0x10) {
