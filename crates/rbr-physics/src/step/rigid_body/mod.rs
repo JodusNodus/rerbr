@@ -24,13 +24,7 @@ use crate::step::entities::EntityWalk;
 pub(crate) use contact::{contact_vote_at, e43vf70_at};
 pub(crate) use force_pass::{e43vf64_at, response_at};
 pub(crate) use pose::e43vf6c_at;
-pub(crate) use slots::{
-    clamp_velocity_along_at, dot_products_at, e43vf74_at, probe_ground_at, solid_impulse_at, vf20_jump_at, vf85_at,
-};
-use slots::{
-    e43vfa0_at, fold_rows_at, quat_diff_rows_at, quat_plus_rows_at, quat_rows_b8_at, quat_transform_rows_at,
-    scale_add_rows_at, transform_rows3_at, transform_rows_at,
-};
+pub(crate) use slots::{clamp_velocity_along_at, dot_products_at, e43vf74_at, solid_impulse_at, vf20_jump_at, vf85_at};
 pub(crate) use window::{
     advance_rest_at, back_step_at, e43vf158_at, e43vf90_at, e43vf94_at, scratch_reset_after_entity_at, vf16_helper_at,
     vf17x_at, window_start_at,
@@ -96,59 +90,12 @@ pub const E43VF90: u32 = 0x52bf30;
 pub const E43VF94: u32 = 0x52c130;
 pub const VF54_HELPER: u32 = 0x52b6b0;
 
-/// The original callees the bindings call.
-pub(crate) const OPERATOR_NEW: u32 = 0x70bec2; // operator new (cdecl: size)
-const VF85: u32 = 0x52b870; // CSolid::Vf85 (fastcall: the definition's word at +0x1ec is nonzero)
 const SLOT_SAMPLE_HOOK: u32 = 0x8; // slot 2 of the hook at the body's +0x3cc (BigA's sample sink)
 const SLOT_HOOK: u32 = 0x4; // slot 1 of the hook at the body's +0x3cc (E43Vf128's)
 
 /// `E46Mat::Mul`'s operands live this far below the call's return address slot: the original's frame is there, and
 /// the nested calls' frames are below (as in `collision`).
 const SCRATCH_BELOW_ESP: u32 = 0x800;
-
-/// Dispatch a rigid-body (`CSolid` / `E47*`) vtable call directly when `target` is one of its methods.
-pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, sp: u32, target: u32, this: u32, args: &[u32]) -> Option<u32> {
-    match target {
-        E43VFA0 => Some(e43vfa0_at(host, mem, this, args[0], args[1])),
-        VF20_JUMP => Some(vf20_jump_at(host, mem, this, args[0])),
-        VF16_HELPER => Some(vf16_helper_at(host, mem, this)),
-        VF17X => {
-            vf17x_at(host, mem, this);
-            Some(0)
-        }
-        E43VFAC => {
-            transform_rows_at(host, mem, this, args[0], args[1]);
-            Some(0)
-        }
-        E43VFB0 => {
-            transform_rows3_at(host, mem, this, args[0], args[1]);
-            Some(0)
-        }
-        E43VFA4 => Some(quat_plus_rows_at(host, mem, this, args[0], args[1])),
-        E43VFA8 => Some(quat_diff_rows_at(host, mem, this, args[0], args[1])),
-        E43VFB4 => Some(quat_transform_rows_at(host, mem, this, args[0], args[1])),
-        E43VFB8 => Some(quat_rows_b8_at(host, mem, this, args[0], args[1])),
-        E43VFBC => Some(fold_rows_at(host, mem, this, args[0], args[1])),
-        E43VF90 => Some(e43vf90_at(host, mem, sp, this)),
-        E43VF94 => Some(e43vf94_at(host, mem, sp, this)),
-        0x52c030 => Some(e43vf158_at(host, mem, sp, this)),
-        VF54_HELPER => Some(scratch_reset_after_entity_at(host, mem, sp, this)),
-        0x529dc0 => Some(window_start_at(host, mem, sp, this)),
-        0x52ac80 => Some(scale_add_rows_at(host, mem, this, args[0], args[1])),
-        E43VF6C => {
-            e43vf6c_at(host, mem, sp, this, f32::from_bits(args[0]));
-            Some(0)
-        }
-        E43VF64 => {
-            host.ran_direct();
-            let esp = host.call_esp(sp);
-            e43vf64_at(host, mem, esp, this);
-            Some(0)
-        }
-        VF85 => Some(vf85_at(host, mem, this)),
-        _ => None,
-    }
-}
 
 /// `CSolid::E43Vf20`'s jump to the entity walk, on the image `mem`.
 struct Walks<'a>(&'a dyn Host, &'a Mem);

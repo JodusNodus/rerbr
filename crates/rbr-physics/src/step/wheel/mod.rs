@@ -34,30 +34,6 @@ pub const M3A9E0: u32 = 0x53a9e0; // E51Wheel::M3A9E0: the turn axis
 pub const M3AEF0: u32 = 0x53aef0; // E51Wheel::M3AEF0: the walk and its gain
 pub const M3B880: u32 = 0x53b880; // E51Wheel::M3B880: the strut's travel clamp, the end of Vf28
 
-/// Dispatch a wheel vtable call directly when `target` is one of the seven wheel methods (`E43Vf20`, `Vf28`, `E43Vf58`,
-/// `E43Vf5C`, `E43Vf6C`, `M3B5B0`, `M3DD30`), returning `Some(eax)`. Returns `None` for any other target.
-pub(crate) fn dispatch(host: &dyn Host, mem: &mut Mem, _sp: u32, target: u32, wheel: u32, args: &[u32]) -> Option<u32> {
-    match target {
-        E43VF5C => Some(forward_to_car_and_clear_at(host, mem, wheel)),
-        E43VF58 => Some(hook_at(host, mem, wheel, args[0])),
-        M3B5B0 => Some(refresh_solid_at(host, mem, wheel)),
-        M3DD30 => {
-            step::wheel_step_at(host, mem, wheel, f32::from_bits(args[0]));
-            Some(0)
-        }
-        VF28 => Some(step::finish_at(host, mem, wheel)),
-        E43VF20 => {
-            clear_and_forward_at(host, mem, wheel, args[0]);
-            Some(0)
-        }
-        E43VF6C => {
-            forward_vf6c_at(host, mem, wheel, f32::from_bits(args[0]));
-            Some(0)
-        }
-        _ => None,
-    }
-}
-
 /// Runs `run` on the wheel's store: the step's wheels in typed storage while the host holds them ([`Host::typed`]),
 /// any other wheel, and every wheel per call, on the image (`layout::WheelView`); the car's own state, the
 /// definitions and the solids likewise.
@@ -70,34 +46,6 @@ pub(crate) fn on_wheel_store<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce
         .with_stage_blocks(Some(&t.stage_blocks))
         .with_damage_handler(t.damage_handler.as_ref());
     run(&mut view)
-}
-
-/// `host.call_at(sp, target, ecx, args)` with subsystem targets dispatched directly.
-pub(crate) fn call_wheel(
-    host: &dyn Host,
-    _wheel: u32,
-    sp: u32,
-    target: u32,
-    ecx: u32,
-    args: &[u32],
-) -> crate::step::Called {
-    let mut mem = None;
-    host.with_image(&mut |m| {
-        mem = Some(m.clone());
-        None
-    });
-    if let Some(mut mem) = mem {
-        if let Some(eax) = dispatch(host, &mut mem, sp, target, ecx, args)
-            .or_else(|| crate::step::car_body::dispatch(host, &mut mem, sp, target, ecx, args))
-            .or_else(|| crate::step::collision::dispatch(host, &mut mem, sp, target, ecx, args))
-            .or_else(|| crate::step::physics_core::dispatch(host, &mut mem, sp, target, ecx, args))
-            .or_else(|| crate::step::rigid_body::dispatch(host, &mut mem, sp, target, ecx, args))
-            .or_else(|| crate::step::entities::dispatch_entity(host, &mut mem, sp, target, ecx, args))
-        {
-            return crate::step::Called { eax, st0: f64::NAN };
-        }
-    }
-    host.call_at(sp, target, ecx, args)
 }
 
 /// The field `slot` of the wheel at `this` as a step leaves it at this point: the typed storage's while the host holds

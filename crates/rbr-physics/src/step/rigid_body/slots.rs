@@ -7,11 +7,8 @@ use crate::rigid_body::impulse::{self, ImpulseArgs, ImpulseHost};
 use crate::rigid_body::layout::{self, SolidView, Vec4};
 use crate::rigid_body::scratch::FlushHost;
 use crate::rigid_body::store::RigidStore;
-use crate::rigid_body::vote::{probe_ground, Vote, VoteHost};
-use crate::stage::layout as stage_layout;
 use crate::store::Raw;
 
-use super::force_pass::vcall_at;
 use super::{with_solids, SLOT_HOOK};
 use crate::step::{aligned_frame, Host};
 
@@ -76,7 +73,7 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
         crate::step::entities::compose_a(self.host, store.mem_mut(), walker, row, matrix, out)
     }
 
-    fn hook(&mut self, store: &mut SolidView, sp: u32, hook: u32, call: layout::HookCall) {
+    fn hook(&mut self, store: &mut SolidView, _sp: u32, hook: u32, call: layout::HookCall) {
         let target = layout::vtable_target(store.mem(), hook, SLOT_HOOK);
         if target == 0x4f12a0 || target == 0x4ec140 {
             // The damage handler reads the composed point and the event's point by value (it never reads the slip).
@@ -97,14 +94,7 @@ impl layout::ImpulseTailCalls<SolidView<'_>> for ImpulseCalls<'_> {
             }
             return;
         }
-        // Another hook is called by address: the composed point and the slip are staged in the frame.
-        let a = call.args;
-        let (slip, point) = (call.out - 0x10, call.out - 0x20);
-        crate::step::entities::store_row(self.host, store.mem_mut(), call.out, call.composed);
-        crate::step::entities::store_row(self.host, store.mem_mut(), slip, a.slip);
-        crate::step::entities::store_row(self.host, store.mem_mut(), point, a.point);
-        let words = [a.ids[0], a.ids[1], call.pair, a.size.to_bits(), a.slip_speed.to_bits(), call.out, point, slip];
-        vcall_at(store.mem(), self.host, sp, hook, SLOT_HOOK, &words);
+        panic!("contact hook {target:#x} on {hook:#x} is none of the damage handler's (E36DamageOps slots 1 and 2)");
     }
 
     fn ring_append(&mut self, store: &mut SolidView, ring: u32, args: [u32; 4]) {
@@ -134,12 +124,6 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
         s.store_body(this, &body);
         layout::impulse_tail(s, this, args, frame, &mut calls)
     });
-}
-
-/// `CSolid::E43VfA0` (0x52ad10): subtract the current position, then transform the rows by the current matrix.
-pub(super) fn e43vfa0_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::rows_to_body(s, this, rows, count))
 }
 
 /// `E46Impulse::Impulse640` (0x529640) on `this` with `(dir*, penetration, mu)`: the brake-wall impulse's four-lane
@@ -183,93 +167,4 @@ pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, torque: Vec4
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
     with_solids(host, mem, |s| layout::scratch_accumulate(s, this, torque, flags, &mut flush))
         .expect("an original callee is unavailable");
-}
-
-/// `CSolid::E43VfAC` (0x52ad40): the body's matrix times the rows, stored back in place.
-pub(super) fn transform_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::transform_body_rows(s, this, rows, count));
-}
-
-/// `CSolid::E43VfB0` (0x52add0): the three-lane variant.
-pub(super) fn transform_rows3_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::transform_body_rows3(s, this, rows, count));
-}
-
-/// `CSolid::E43VfA4` (0x52b110): the start quaternion plus the start position.
-pub(super) fn quat_plus_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::quat_plus_body_rows(s, this, rows, count));
-    rows
-}
-
-/// `CSolid::E43VfA8` (0x52b1f0): rows in the start pose's local frame.
-pub(super) fn quat_diff_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::quat_diff_body_rows(s, this, rows, count));
-    rows
-}
-
-/// `CSolid::E43VfB4` (0x52b2e0): transform by the start quaternion.
-pub(super) fn quat_transform_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::quat_transform_body_rows(s, this, rows, count));
-    rows
-}
-
-/// `CSolid::E43VfB8` (0x52b380): the alternate quaternion row order.
-pub(super) fn quat_rows_b8_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::body_rotate_rows(s, this, rows, count));
-    rows
-}
-
-/// `CSolid::E43VfBC` (0x52aec0): the origin folded into the fourth lane.
-pub(super) fn fold_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, count: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::fold_body_rows(s, this, rows, count));
-    rows
-}
-
-/// `CSolid::E43Vf9C` (0x52ac80): the matrix scales the rows, then the origin is added to them; returns `rows`.
-pub(super) fn scale_add_rows_at(host: &dyn Host, mem: &mut Mem, this: u32, rows: u32, n: u32) -> u32 {
-    host.ran_direct();
-    with_solids(host, mem, |s| layout::scale_add_rows(s, this, rows, n))
-}
-
-/// `Step77`'s vote, as the original makes it: the position by address (`pos_at`, the body's +0x140), the point in its
-/// local at the aligned frame's -0x50 (the position copied, z lowered), the output in its local at -0x40 (the index
-/// at +0x20, the scale at +0x30); the vote is entered at -0x70.
-struct Step77Vote<'a> {
-    mem: Mem,
-    host: &'a dyn Host,
-    scratch: u32,
-    pos_at: u32,
-}
-
-impl VoteHost for Step77Vote<'_> {
-    fn vote(&mut self, _pos: Vec4, point: Vec4) -> Result<Option<Vote>, HostUnavailable> {
-        let (local, out) = (self.scratch - 0x50, self.scratch - 0x40);
-        point.store(&mut self.mem, local);
-        let system = stage_layout::CollisionQuery::BodyProbe.system(&self.mem);
-        let voted = vcall_at(&self.mem, self.host, self.scratch - 0x70, system, 0, &[self.pos_at, local, out]).eax != 0;
-        Ok(voted.then(|| Vote { index: self.mem.u32(out + 0x20), scale: self.mem.f32(out + 0x30) }))
-    }
-}
-
-/// `CSolid::Step77` (0x529d30) on `body` with the drop `drop` as a value: the vote for the body's position lowered
-/// by it (`vote::probe_ground`), returning the index word and the new drop the address form wrote through `a*`/`b*`.
-pub(crate) fn probe_ground_at(
-    host: &dyn Host,
-    mem: &mut Mem,
-    body: u32,
-    drop: f32,
-) -> crate::rigid_body::vote::GroundProbe {
-    host.ran_direct();
-    let esp = host.call_esp(0);
-    let pos_at = body + 0x140;
-    let mut vote = Step77Vote { mem: mem.clone(), host, scratch: aligned_frame(esp), pos_at };
-    let pos = with_solids(host, mem, |s| s.row(pos_at));
-    probe_ground(pos, drop, &mut vote).expect("an original callee is unavailable")
 }

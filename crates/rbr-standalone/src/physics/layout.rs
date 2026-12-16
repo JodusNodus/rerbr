@@ -127,10 +127,10 @@ mod tests {
     #[test]
     fn boot_uses_the_ngp_load_budget_without_executable_code() {
         use rbr_physics::ngp::layout::runtime::Runtime;
-        assert_eq!(load_substeps(&Runner::new(Mem::new(), false)), LOAD_SUBSTEPS);
+        assert_eq!(load_substeps(&Runner::new(Mem::new())), LOAD_SUBSTEPS);
         let mut boot = Mem::new();
         boot.set_ngp_runtime(Runtime::new([0; 3], 1));
-        assert_eq!(load_substeps(&Runner::new(boot, false)), 1500);
+        assert_eq!(load_substeps(&Runner::new(boot)), 1500);
     }
 
     #[test]

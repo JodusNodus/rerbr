@@ -377,17 +377,17 @@ impl E4F0Host<'_> {
 }
 
 impl CarPathCalls for E4F0Host<'_> {
-    fn car_frame(&mut self, buf: u32) -> u32 {
+    fn car_frame(&mut self, _buf: u32) -> u32 {
         let car = self.car();
         let vtable = self.host.typed().entities.read(car).unwrap_or_else(|| self.mem.u32(car));
         let target = crate::exe_view::slot(vtable, 0x30);
-        crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
+        crate::step::call_trivial(self.host, target, car)
     }
 
-    fn body_frame(&mut self, u: u32) -> u32 {
+    fn body_frame(&mut self, _car_frame: u32) -> u32 {
         let vtable = self.host.typed().entities.read(self.this).unwrap_or_else(|| self.mem.u32(self.this));
         let target = crate::exe_view::slot(vtable, 0x30);
-        crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[0, u])
+        crate::step::call_trivial(self.host, target, self.this)
     }
 
     fn carry_pose(&mut self, x: u32, a: Vec4, b: u32, c: u32) -> Vec4 {

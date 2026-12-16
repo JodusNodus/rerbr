@@ -46,13 +46,12 @@ pub(crate) fn contact_vote_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32
 
 /// `BigA`'s callees at the original's stack: `frame` is its aligned locals after its callee-saves (the frame point at
 /// +0x40, the response at +0x20, the transform's source at +0x60, the offset at +0x30, the sample's words at +0x14 and
-/// +0x18), `e` the contact and `a` the pair's first output.
+/// +0x18) and `a` the pair's first output.
 struct ContactCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
     scratch: u32,
-    e: u32,
     a: u32,
     /// The frame point `compose` made (the original's slot at `scratch + 0x40`).
     point: Vec4,
@@ -122,25 +121,7 @@ impl ContactHost for ContactCalls<'_> {
             crate::step::car_body::damage_slot1_at(self.host, &mut self.mem, hook, impact);
             return Ok(());
         }
-        // Another hook is called by address, with the words it would find on the stack.
-        let offset = self.scratch + 0x30;
-        for (k, v) in [h.offset.x, h.offset.y, h.offset.z].into_iter().enumerate() {
-            self.mem.set_f32(offset + 4 * k as u32, v);
-        }
-        crate::step::fill_residue(&mut self.mem, offset + 0xc, 1);
-        self.point.store(&mut self.mem, self.scratch + 0x40);
-        let args = [
-            h.first,
-            h.second,
-            h.id,
-            h.length.to_bits(),
-            h.reach.to_bits(),
-            self.e + 0x40,
-            self.scratch + 0x40,
-            offset,
-        ];
-        self.host.call_at(self.scratch - 0x24, target, hook, &args);
-        Ok(())
+        panic!("sample hook {target:#x} on {hook:#x} is none of the damage handler's (E36DamageOps slots 1 and 2)");
     }
 }
 
@@ -160,7 +141,6 @@ pub(crate) fn big_a_at(
         host,
         this,
         scratch: aligned_frame(esp) - 0x70,
-        e,
         a,
         point: Vec4::default(),
         composed: contact.vector,

@@ -193,8 +193,8 @@ impl SolverHost for DueEventCalls<'_> {
 }
 
 impl EventBodyHost for Callees<'_> {
-    fn transform(&mut self, sp: u32, target: u32, body: u32) -> u32 {
-        crate::step::call_or_trivial(self.0, sp, target, body, &[])
+    fn transform(&mut self, _sp: u32, target: u32, body: u32) -> u32 {
+        crate::step::call_trivial(self.0, target, body)
     }
 
     fn pair_walk(&mut self, _sp: u32, event: u32, row: Vec4, b: u32, out: u32) -> Vec4 {

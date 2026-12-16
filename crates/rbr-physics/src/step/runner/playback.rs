@@ -5,15 +5,15 @@ use rbr_recording::CONTROL_BYTES;
 
 use super::heap::RunGuard;
 use super::image::LOAD_STATE;
-use super::{Runner, EMIT, EMIT_OFFSET, STEP_FORWARD};
+use super::{Runner, EMIT, STEP_FORWARD};
 use crate::fpu::Precision;
-use crate::step::{Regs, Return};
+use crate::step::Return;
 
-/// One playback step from the call slot `slot` (`StepForward`'s return address slot, `regs` the other registers):
+/// One playback step of the physics object `physics` from the call slot `slot` (`StepForward`'s return address slot):
 /// the control payload `control` (`None` for the image's own step, whose control was emitted before it) through NGP's
 /// control input ([`emit`]), then `StepForward(substeps)`; its calls are host calls from `slot`. The return address
 /// and the argument are not staged: nothing reads them back.
-pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<&[u8; CONTROL_BYTES]>, substeps: u32) -> Return {
+pub fn step(runner: &Runner, physics: u32, slot: u32, control: Option<&[u8; CONTROL_BYTES]>, substeps: u32) -> Return {
     let _run = RunGuard::new(&runner.run_depth);
     let _ngp = crate::ngp::layout::address::Scope::new(runner.ngp_base);
     let _run = crate::exe_view::Scope::new(runner.singletons.get());
@@ -23,25 +23,22 @@ pub fn step(runner: &Runner, regs: Regs, slot: u32, control: Option<&[u8; CONTRO
     let pc53 = runner.app_state() != LOAD_STATE;
     crate::fpu::set_precision(if pc53 { Precision::Pc53 } else { Precision::Pc24 });
     if let Some(control) = control {
-        emit(runner, regs, slot, control);
+        emit(runner, slot, control);
     }
-    let entry = Regs { esp: slot, ..regs };
     let mut mem = runner.step_mem();
-    runner.with_frame(STEP_FORWARD, &entry, || {
-        crate::step::physics_core::step_forward_at(runner.host(), &mut mem, &entry, substeps)
+    runner.with_frame(STEP_FORWARD, slot, || {
+        crate::step::physics_core::step_forward_at(runner.host(), &mut mem, physics, slot, substeps)
     })
 }
 
 /// [`step`]'s `Emit` of the payload `control`, its eight words as values: NGP hands the payload to the player car's control input itself;
 /// the car has no connection on the emit, and NGP's walk of the other listeners reaches no physics (`notes/ngp.md`,
 /// "Controls under NGP").
-pub(super) fn emit(runner: &Runner, regs: Regs, slot: u32, control: &[u8; CONTROL_BYTES]) {
-    let at = crate::exe_view::signal_manager(&runner.raw) + EMIT_OFFSET;
-    let entry = Regs { ecx: at, esp: slot, ..regs };
+pub(super) fn emit(runner: &Runner, slot: u32, control: &[u8; CONTROL_BYTES]) {
     let car = runner.car();
     let mut mem = runner.step_mem();
     let payload: [u32; 8] = std::array::from_fn(|k| u32::from_le_bytes(control[4 * k..4 * k + 4].try_into().unwrap()));
-    runner.with_frame(EMIT, &entry, || {
+    runner.with_frame(EMIT, slot, || {
         crate::step::car_body::update_seed_at(runner.host(), &mut mem, car, payload);
     });
 }
@@ -72,24 +69,24 @@ const ASSIST_WORDS: [u32; 3] = [1, 0x3F00_0000, 0x4080_0000];
 /// control payload goes to the control input as a value.
 pub struct Playback {
     pub runner: Runner,
-    regs: Regs,
+    physics: u32,
     slot: u32,
 }
 
 impl Playback {
-    /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` entered from
-    /// `slot` with `regs`.
-    pub fn from_image(mem: Mem, regs: Regs, slot: u32, keep_going: bool) -> Self {
+    /// The playback of a memory image built by the boot (`rbr-standalone --boot`): `StepForward` of the physics object
+    /// `physics` entered from `slot`.
+    pub fn from_image(mem: Mem, physics: u32, slot: u32) -> Self {
         let ngp_base = crate::ngp::layout::address::base_in(&mem);
-        Playback { runner: Runner { ngp_base, ..Runner::new(mem, keep_going) }, regs, slot }
+        Playback { runner: Runner { ngp_base, ..Runner::new(mem) }, physics, slot }
     }
 
-    /// [`step`] with the payload `control` (`None` for the image's own step). A stop panics as [`Runner::enter`].
+    /// [`step`] with the payload `control` (`None` for the image's own step).
     /// The step runs on the typed state installed at boot, held after it (dropped on a stop); readers between steps
     /// see it through [`Runner::with_held`].
     pub fn step(&self, control: Option<&[u8; CONTROL_BYTES]>, substeps: u32) -> Return {
         let _typed = HeldTyped::hold(&self.runner);
-        step(&self.runner, self.regs, self.slot, control, substeps)
+        step(&self.runner, self.physics, self.slot, control, substeps)
     }
 
     /// `NotifyA`'s vector (`p[4..8]` of `CSigCarToCarInputFilter`): `MB560` of the car's vector at +0x220, as `CCar::Vf28x`
@@ -100,14 +97,13 @@ impl Playback {
         let _run = RunGuard::new(&self.runner.run_depth);
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
         let _globals = crate::exe_view::Scope::new(self.runner.singletons.get());
-        let entry = Regs { esp: self.slot, ..self.regs };
         let scratch = (self.slot - 0x100) & !0xf;
         let (car, frame) = (self.runner.car(), crate::entities::layout::identity_root());
         // As values (`entities::op`): none of the call's words, which the next step's frames write before any read
         // (residue audit).
         // The walk's output slot (`scratch`) names it only: the row is a value.
         let mut done = crate::math::vec::Vec4::default();
-        self.runner.with_frame(STEP_FORWARD, &entry, || {
+        self.runner.with_frame(STEP_FORWARD, self.slot, || {
             let host = self.runner.host();
             host.with_image(&mut |mem| {
                 let row = crate::step::entities::load_row(host, mem, car + 0x220);
@@ -130,8 +126,7 @@ impl Playback {
         let _typed = HeldTyped::hold(&self.runner);
         let mut mem = self.runner.step_mem();
         let car = self.runner.car();
-        let entry = Regs { ecx: crate::exe_view::signal_manager(&mem) + EMIT_OFFSET, esp: self.slot, ..self.regs };
-        self.runner.with_frame(EMIT, &entry, || {
+        self.runner.with_frame(EMIT, self.slot, || {
             crate::step::car_body::assist_at(self.runner.host(), &mut mem, car, ASSIST_WORDS);
         });
     }
@@ -141,7 +136,7 @@ impl Playback {
         let _run = RunGuard::new(&self.runner.run_depth);
         let _ngp = crate::ngp::layout::address::Scope::new(self.runner.ngp_base);
         let _run = crate::exe_view::Scope::new(self.runner.singletons.get());
-        emit(&self.runner, self.regs, self.slot, control);
+        emit(&self.runner, self.slot, control);
         self.runner.held_changed();
     }
 }
