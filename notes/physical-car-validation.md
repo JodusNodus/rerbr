@@ -101,6 +101,7 @@ empty). Both moved onto measured cars, `data/cars/vw-golf-ii-gti-16v-gra/sources
   the road car, less about 30 mm for the tarmac lowering (an Evo tarmac set-up sits 30 mm under stock, a forum report:
   weak), plus 10 mm for the larger tyre; the cage and the stripped trim are taken as cancelling. Empty 0.47 -> 0.521,
   running 0.488 -> 0.531 (gravel 0.590). The old value implied a car 70 mm lower than a road car; +-0.03 m remains.
+- Autopilot RSF 504, Golf filled from the Golf pack (`ngp-car fill --keep-core`), `--physics physical`: both finish; before 43027 steps, body touched the stage on 54 steps (deepest 0.023 m); after 43093 steps, 42 touches (0.018 m); discs 153-563 / 153-561 C.
 - The RSF NGP pack (reference only) has inertia about [323, 1575, 1615], inside the regression's band; its CG is about
   40 mm above the old value, which the new one agrees with.
 
