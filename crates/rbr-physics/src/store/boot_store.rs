@@ -61,6 +61,21 @@ impl BootStore {
         self.held.write().unwrap().insert(at, bytes, name);
     }
 
+    /// Cuts `at..at + len` out of the block that holds it (the block splits around it): the range's words have
+    /// another home from here (a held stage block, [`BootStore::hold`]).
+    pub fn cut(&self, at: u32, len: u32) {
+        let mut blocks = self.blocks.write().unwrap();
+        let Place::Block(k, offset) = Self::place(&blocks, at, len as usize) else {
+            panic!("{at:#x}+{len:#x} is in no boot store block");
+        };
+        let (start, bytes) = blocks.remove(k);
+        let end = offset + len as usize;
+        let parts = [(start, &bytes[..offset]), (at + len, &bytes[end..])];
+        for (j, (part_at, part)) in parts.into_iter().filter(|(_, p)| !p.is_empty()).enumerate() {
+            blocks.insert(k + j, (part_at, part.into()));
+        }
+    }
+
     /// The held blocks ([`BootStore::hold`]).
     pub fn held(&self) -> Blocks {
         self.held.read().unwrap().clone()
@@ -233,6 +248,27 @@ mod tests {
         assert_eq!(mem.u32(0x1000_0004), 9);
         assert_eq!(mem.pages().unwrap().word(0x1000_0014), Some(0), "a block's word is not in the pages");
         assert_eq!(&store.block(0x1000_0010)[4..8], &7u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_cut_range_is_held_and_the_block_keeps_the_rest() {
+        let (mut mem, store) = mem();
+        store.add(0x1000_0000, 0x20);
+        mem.set_u32(0x1000_0004, 5);
+        mem.set_u32(0x1000_0018, 6);
+        store.cut(0x1000_0008, 0x10);
+        store.hold(0x1000_0008, &[7; 0x10], "held");
+        assert_eq!((mem.u32(0x1000_0004), mem.u32(0x1000_0018), mem.u32(0x1000_000c)), (5, 6, 0x0707_0707));
+        let ranges: Vec<_> = store.ranges().into_iter().map(|(r, _)| r).collect();
+        assert_eq!(ranges, [0x1000_0000..0x1000_0008, 0x1000_0018..0x1000_0020]);
+    }
+
+    #[test]
+    #[should_panic(expected = "a write into a held stage block")]
+    fn a_write_into_a_held_block_panics() {
+        let (mut mem, store) = mem();
+        store.hold(0x1000_0010, &[0; 0x10], "held");
+        mem.set_u32(0x1000_0014, 1);
     }
 
     #[test]
