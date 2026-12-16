@@ -2787,8 +2787,21 @@ each on a busy machine; a second run of five scenes came within 0.1 ms. CPU time
   fragment shader (triangles of a few pixels shade whole 2x2 quads) would behave so.
 - Ouninpohja's cascades by layer (`--profile`, so the clocked-down times; Ultra / High): the first 7.94 / 3.27 ms, the
   second 6.38 / 1.74 on its turns. Two to four times for four times the texels: fill.
-- Open: what in the car's draws costs outside the car; Ultra's cascades on the DiRT stages; AC Joux Verte chase 19.4 ms
-  with 5.6 outside every span (the CPU held 17 ms a frame that run; not checked).
+- The car's lit draws outside the car are its fragment shader: texture only (`PERF_SHADE` 1) 580 chase 1.71 to 0.45
+  ms. By term switched off: `lit()` 1.20, the coat 1.58, the surroundings 1.55, the car's shadow 1.63, the ground
+  bounce 0.83, of which its two lookups under the car (`car_shadow`, `car_contact`) all but 0.01.
+- `car_ground`: those two lookups drawn once a frame into a 256 square of 16 m about the car, read by the bounce.
+  Lit 580 chase 1.71 to 0.89 ms, 532 fly-by 2.14 to 0.97, 126 night 1.17 to 0.60, the cockpit unchanged; GPU frame
+  14.99 to 14.15, 17.58 to 16.38, 12.66 to 12.07; the map itself 0.03. Eight reference shots at 1080p byte-identical.
+- Ouninpohja's cascades (8.35 ms) are the cut-out read's memory, not fill: the cut-out casters without their fragment
+  stage 1.24 ms; the alpha read 3 levels coarser than the map texel's footprint 3.11; `SUN_ALPHA_FINER` 3 (as
+  shipped) / 2 / 1: 8.35 / 4.85 / 3.66. At 2 and 1 the crowns' gaps fill (Panzerplatte's road dapple, Hafren's
+  forest floor visibly darker; RMSE to 0.017 and 0.033), so not taken. A coverage-keeping alpha read at the footprint
+  would hold the dapple at about 3 to 3.5 ms: not built.
+- Tried, no gain, not kept: the car's unused `shine` skipped (0.05 ms); the fog volume integrated along the view once
+  and read with one tap (post -0.44 ms, the integrate pass +0.40 to 0.55); the cut-out casters in passes by depth
+  from the sun (`Load` between; 1 / 4 / 12 slabs 8.35 / 8.98 / 9.05 ms).
+- Open: AC Joux Verte chase 19.4 ms with 5.6 outside every span (the CPU held 17 ms a frame that run; not checked).
 
 ### Benchmark (2026-11-02)
 
