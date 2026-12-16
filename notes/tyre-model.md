@@ -3398,6 +3398,13 @@ saved rank pages are read below.
   held-drag crr median ours 0.0019 → 0.0081 against NGP 0.0064, coast pass 0/18 → 4/18 (crr, crr_free and b_free
   together); the +0.0062..0.0065 each car gained is the coefficient, and the gap left is the car's pre-existing
   residual (`b_free` unchanged, median ours 0.00038 against NGP 0.00032).
+  Speed term (2026-12-16, `wheel::ROLLING_SPEED`, `BrushCompound::rolling_speed`, the physical car and the catalogue's tyres): the
+  coefficient is `f0 + f2 v²` at the wheel's rim speed, f2 = 0.40e-7 per (km/h)² = 5.184e-7 per (m/s)² on tarmac, the fallback
+  and ice (Bosch's radial fit, Wong eq. 1.1; +0.0013 at 50 m/s; zero at standstill, so unchanged there), 0 on gravel, snow, rock and
+  grass (no source). `rbr-tyre`'s `brush_compound` carries the default's field but the hook reads no rolling moment, so the
+  experimental profiles are unchanged (the gate). The scorecard rows `tarmac-car-coast-crr` / `ice-car-coast-crr` are NGP's and the
+  hook's (`coast_test.py` through `rbr-physics`), so this does not move them; the physical car's closeness coast crr median
+  (8 cars, plain, catalogue) 0.00910 -> 0.00929 against NGP's 0.00818, inside the published band 0.007-0.0135.
 
 ## Scorecard
 

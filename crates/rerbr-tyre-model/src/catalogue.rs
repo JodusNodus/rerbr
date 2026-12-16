@@ -10,7 +10,7 @@
 
 use crate::brush::{self, Calibration};
 use crate::loose::{Levels, Loose};
-use crate::wheel::{BrushCompound, Vertical, ROLLING_RESISTANCE};
+use crate::wheel::{BrushCompound, Vertical, ROLLING_RESISTANCE, ROLLING_SPEED};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -162,6 +162,7 @@ impl Type {
             half_length: fz0 / (2.0 * tread * PATCH_FILL * self.pressure_kpa * 1000.0),
             half_length_width: 0.0,
             rolling_resistance: ROLLING_RESISTANCE,
+            rolling_speed: ROLLING_SPEED,
             vertical: Vertical::spring(stiffness),
             class_friction: b.class_friction,
             class_wet_slope: b.class_wet_slope,

@@ -43,6 +43,14 @@ use crate::loose::{self, Loose};
 /// `notes/tyre-model.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
 pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
 
+/// The speed term of the rolling resistance per material class, per (m/s)²: `f = f0 + f2 v²` (the form of SAE J2452's
+/// and Bosch's fits). Hard surfaces (tarmac, the fallback, ice) take Bosch's radial car tyre fit on smooth road at rated
+/// load and pressure, `f = 0.0136 + 0.40e-7 V²` with V in km/h up to 150 (Wong, Theory of Ground Vehicles, eq. 1.1,
+/// Fig. 1.3; in the library): 0.40e-7 × 3.6² = 5.184e-7 per (m/s)², +0.0013 at 50 m/s (a bias-ply tyre's fit,
+/// 0.19e-6 per (km/h)², would give +0.0062). Grade G for that figure, and above 150 km/h an extrapolation. Gravel, snow, rock
+/// and grass: no source for a speed term, 0 (their coefficient is measured at 10-17 m/s).
+pub const ROLLING_SPEED: [f32; 7] = [5.184e-7, 0.0, 5.184e-7, 0.0, 0.0, 5.184e-7, 0.0];
+
 /// The index in [`ROLLING_RESISTANCE`] of grass: NGP's class 5 on soil (on a hard surface the class is ice).
 pub const GRASS_ROLLING: usize = 6;
 
@@ -260,6 +268,9 @@ pub struct BrushCompound {
     /// moment is `coefficient × load × radius`, opposing the spin, so a free-rolling wheel costs the car about
     /// this share of its load as a drag force ([`BrushCompound::rolling_coefficient`]).
     pub rolling_resistance: [f32; 7],
+    /// The rolling resistance's speed term per material class, per (m/s)² of the wheel's rim speed, added to the
+    /// coefficient as `term × v²` ([`ROLLING_SPEED`]).
+    pub rolling_speed: [f32; 7],
     /// Vertical behaviour under load.
     pub vertical: Vertical,
     /// Friction factor per material class (by NGP's class indices), at the compound's design wetness.
@@ -282,7 +293,7 @@ impl BrushCompound {
 
     /// The rolling resistance coefficient over a hit's two classes, blended (grass for class 5 on soil, tarmac's past
     /// the classes).
-    pub fn rolling_coefficient(&self, surface: &Surface) -> f32 {
+    pub fn rolling_coefficient(&self, surface: &Surface, speed: f32) -> f32 {
         let of = |class: u32| {
             let index = if class == crate::tuning::ICE_CLASS && surface.soil_depth > 0.0 {
                 GRASS_ROLLING
@@ -291,7 +302,7 @@ impl BrushCompound {
             } else {
                 brush::TARMAC_CLASS as usize
             };
-            self.rolling_resistance[index]
+            self.rolling_resistance[index] + self.rolling_speed[index] * speed * speed
         };
         let b = surface.blend.clamp(0.0, 1.0);
         of(surface.class[0]) * (1.0 - b) + of(surface.class[1]) * b
@@ -340,6 +351,7 @@ pub fn default_compound() -> BrushCompound {
         half_length: 0.07,
         half_length_width: 0.20,
         rolling_resistance: ROLLING_RESISTANCE,
+        rolling_speed: ROLLING_SPEED,
         vertical: Vertical::spring(500_000.0),
         class_friction: [1.0; 6],
         class_wet_slope: [0.0; 6],
@@ -464,8 +476,9 @@ impl Tyre for Brush {
         // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
         // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
         let spin_speed = x.spin * x.radius;
-        let rolling_moment = -self.compound.rolling_coefficient(&x.surface) * x.load * x.radius * spin_speed
-            / (spin_speed * spin_speed + 0.25).sqrt();
+        let rolling_moment =
+            -self.compound.rolling_coefficient(&x.surface, spin_speed) * x.load * x.radius * spin_speed
+                / (spin_speed * spin_speed + 0.25).sqrt();
         Force {
             forward,
             left,
@@ -542,7 +555,7 @@ mod tests {
         // settles to a steady slip whose force is -coefficient × load, so the mass decelerates at
         // coefficient × g, less the wheel inertia's share m / (m + I/R²).
         let compound = default_compound();
-        let coeff = f64::from(compound.rolling_coefficient(&rolling(20.0, 0.0).surface));
+        let coeff = f64::from(compound.rolling_coefficient(&rolling(20.0, 0.0).surface, 20.0));
         let mut tyre = Brush::new(compound);
         let (load, radius, inertia) = (4000.0f32, 0.315f32, 1.0f32);
         let mass = load / 9.80665;
@@ -683,23 +696,37 @@ mod tests {
     }
 
     #[test]
+    fn rolling_resistance_grows_with_speed_on_hard_surfaces_only() {
+        let c = default_compound();
+        let tarmac = rolling(15.0, 0.0).surface;
+        let gravel = on_gravel(rolling(15.0, 0.0)).surface;
+        assert_eq!(c.rolling_coefficient(&tarmac, 0.0), 0.0095);
+        // Bosch's radial fit: 0.40e-7 per (km/h)², +0.001296 at 50 m/s (180 km/h).
+        let at_50 = c.rolling_coefficient(&tarmac, 50.0);
+        assert!((at_50 - (0.0095 + 0.40e-7 * 180.0 * 180.0)).abs() < 1e-6, "{at_50}");
+        assert_eq!(c.rolling_coefficient(&gravel, 50.0), 0.018);
+    }
+
+    #[test]
     fn rolling_resistance_follows_the_material_class() {
         let c = default_compound();
         let tarmac = rolling(15.0, 0.0);
         let gravel = on_gravel(tarmac);
-        assert_eq!(c.rolling_coefficient(&tarmac.surface), 0.0095);
-        assert_eq!(c.rolling_coefficient(&gravel.surface), 0.018);
+        assert_eq!(c.rolling_coefficient(&tarmac.surface, 0.0), 0.0095);
+        assert_eq!(c.rolling_coefficient(&gravel.surface, 0.0), 0.018);
         // A blend is linear in its shares; a class past the table takes tarmac's (6 is no class: grass is 5 on soil).
         let half = Surface { class: [2, loose::GRAVEL_CLASS], blend: 0.5, ..tarmac.surface };
-        assert!((c.rolling_coefficient(&half) - 0.01375).abs() < 1e-7);
-        assert_eq!(c.rolling_coefficient(&Surface { class: [9, 9], ..tarmac.surface }), 0.0095);
-        assert_eq!(c.rolling_coefficient(&Surface { class: [6, 6], ..tarmac.surface }), 0.0095);
+        assert!((c.rolling_coefficient(&half, 0.0) - 0.01375).abs() < 1e-7);
+        assert_eq!(c.rolling_coefficient(&Surface { class: [9, 9], ..tarmac.surface }, 0.0), 0.0095);
+        assert_eq!(c.rolling_coefficient(&Surface { class: [6, 6], ..tarmac.surface }, 0.0), 0.0095);
         // Class 5: ice on a hard surface, grass on soil.
         let class5 = Surface { class: [5, 5], ..tarmac.surface };
-        assert_eq!(c.rolling_coefficient(&class5), 0.0095);
-        assert_eq!(c.rolling_coefficient(&Surface { soil_depth: 0.03, ..class5 }), 0.05);
+        assert_eq!(c.rolling_coefficient(&class5, 0.0), 0.0095);
+        assert_eq!(c.rolling_coefficient(&Surface { soil_depth: 0.03, ..class5 }, 0.0), 0.05);
         let mut t = Brush::new(c);
         let (on_tarmac, on_gravel) = (settle(&mut t, &tarmac, 300), settle(&mut t, &gravel, 300));
-        assert!((on_gravel.rolling_moment / on_tarmac.rolling_moment - 0.018 / 0.0095).abs() < 1e-3);
+        assert!(
+            (on_gravel.rolling_moment / on_tarmac.rolling_moment - 0.018 / (0.0095 + 5.184e-7 * 225.0)).abs() < 1e-3
+        );
     }
 }

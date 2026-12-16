@@ -141,14 +141,14 @@ pressure and wear, and a loose-surface model.
    curve of temperature (cold, peak, fade) and torque scaled by it; disc mass from the core, so heat capacity is real.
    Verify: a repeated 100 → 0 km/h series gives the published fade (stopping distance up 15–30 % for a rally pad at 600 °C),
    and the closeness tests' straight braking at ambient temperature moves under 1 %.
-2. **Aero without angle, yaw or height (simplified).** Drag follows forward speed only and downforce is a fixed (v/v_ref)²
+2. **Aero without angle, yaw or height (simplified). Side drag DONE (2026-12-16, `physics/resistance`); pitch/yaw downforce tables and the centre-of-pressure height not (no data).** Drag follows forward speed only and downforce is a fixed (v/v_ref)²
    at two axle points; AC drives each wing by its air speed vector with LUTs of angle of attack, yaw and ride height.
    Missing: drag on a sideways slide (a car in a hairpin drift), downforce loss when pitched or yawed, and the pitch
    moment of the centre of pressure. Fix: compute drag from the full body air-speed vector (CdA·|v|·v, with a side
    CdA ≥ forward) at a stated centre-of-pressure height and add downforce vs pitch/yaw tables only where the car's
    data has them. Verify: the coast-down and top-speed tests unchanged at zero slip; a drift in the closeness manoeuvres
    loses speed faster with side drag.
-3. **Rolling resistance with no speed term.** Ours is a constant coefficient per surface class (0.0095 tarmac). AC adds a
+3. **Rolling resistance with no speed term. Speed term DONE on hard classes (2026-12-16, `wheel::ROLLING_SPEED`, Bosch radial fit via Wong eq. 1.1); pressure and slip factors not.** Ours is a constant coefficient per surface class (0.0095 tarmac). AC adds a
    rr1·v² term and pressure and slip factors; real tyres grow about 0.002–0.004 over 0–200 km/h and with pressure.
    Fix: add a quadratic speed term to `ROLLING_RESISTANCE` use in `wheel.rs`, with the coefficient from a tyre
    resistance source, and keep the coast fit. Verify: the `tarmac-car-coast-crr` and `ice-car-coast-crr` scorecard rows
