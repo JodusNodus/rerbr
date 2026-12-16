@@ -236,9 +236,10 @@ impl Runner {
         self.app_state.get().expect("the application state is taken when the boot hands over")
     }
 
-    /// The player's car (`g_8ef660`), as the boot hands it over.
+    /// The player's car (`g_8ef660`), as the boot hands it over; a runner the boot never handed over (a raw image's,
+    /// for the tools that dump one) reads its image's word.
     pub fn car(&self) -> u32 {
-        self.globals().car()
+        self.singletons.get().map_or_else(|| self.raw.u32(CAR_PTR), |globals| globals.car())
     }
 
     /// The pointer globals the boot hands over.
@@ -255,6 +256,7 @@ impl Runner {
     /// ones under the `poison` feature): stepping and restarts run on it and never lift from the image.
     pub fn set_typed(&self, typed: Typed) {
         let singletons = crate::exe_view::Singletons::capture(&self.raw);
+        crate::exe_view::check_static_data(&self.raw);
         #[cfg(feature = "poison")]
         {
             let mut retired = typed.retired();

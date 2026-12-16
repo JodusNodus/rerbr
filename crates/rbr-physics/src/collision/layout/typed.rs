@@ -830,7 +830,10 @@ impl<'a> CollisionView<'a> {
     /// A body's word: a held entity's, else the image's.
     #[inline]
     fn body_word(&self, at: u32) -> u32 {
-        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
+        self.entities
+            .and_then(|e| e.read(at))
+            .or_else(|| crate::exe_view::static_word(at))
+            .unwrap_or_else(|| self.mem.u32(at))
     }
 
     #[inline]

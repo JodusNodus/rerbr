@@ -59,7 +59,7 @@ pub fn release_target(mem: &mut Mem, target: u32) {
 
 /// The state of a `CPhysics` (+0x20).
 pub fn state_of(mem: &Mem, physics: u32) -> u32 {
-    mem.u32(physics + 0x20)
+    crate::exe_view::physics_word(mem, physics, crate::exe_view::PHYSICS_STATE_AT)
 }
 
 /// The physics object (`g_1659b70`).

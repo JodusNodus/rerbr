@@ -64,13 +64,13 @@ pub use grid_edges::{
     edge_edge_vertices, grid_add_edge, store_edge_edge_sample_bytes, EdgeEdgeHit,
 };
 pub use mesh_query::{
-    box_sat_overlap, expect_collision_system, face_hit, load_material_pair, load_sat_box, material_manager,
-    mesh_copy_bounds, mesh_ray_query, mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle,
-    ray_clear, ray_seeds, ray_triangle, seg_test, segment_hit, segment_query, segment_sweep, segment_test,
-    store_point_triangle, store_ray_triangle_result, world_axes_overlap,
+    box_sat_overlap, face_hit, load_material_pair, load_sat_box, material_manager, mesh_copy_bounds, mesh_ray_query,
+    mesh_ray_worklist, mesh_tag, mesh_test, mesh_vertices, node_walk, point_triangle, ray_clear, ray_seeds,
+    ray_triangle, seg_test, segment_hit, segment_query, segment_sweep, segment_test, store_point_triangle,
+    store_ray_triangle_result, world_axes_overlap,
 };
 pub use record::ContactRecord;
-pub use solver::{contact_row_frame, ctor_solver, expect_solver, solve_event_frame, SolveEventFrame};
+pub use solver::{contact_row_frame, ctor_solver, solve_event_frame, SolveEventFrame, SOLVER_VTABLE};
 pub(crate) use solver::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
 pub use typed::{
     CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,

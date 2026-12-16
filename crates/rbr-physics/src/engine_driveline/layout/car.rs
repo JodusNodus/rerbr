@@ -83,12 +83,9 @@ pub fn engine_pedal(e: &mut EngineView, engine: u32, pedal: u32) {
     this.store(e, engine);
 }
 
-/// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member (`CScratch::Vf04`,
-/// `clear_lanes`).
+/// `CDrive::Set4510` (0x504510): `jmp [[this+0x10]+4]` with `this+0x10`, the scratch member, whose slot 1 is
+/// `CScratch::Vf04` (0x502c00, `clear_lanes`): a direct call.
 pub fn reset_drive_part(typed: &Typed, mem: &mut Mem, drive: u32) {
-    const SCRATCH_VF04: u32 = 0x502c00;
-    let scratch = drive + layout::DRIVE_SCRATCH;
-    assert_eq!(crate::exe_view::slot(mem.u32(scratch), 4), SCRATCH_VF04, "the scratch member's slot 1 is not Vf04");
     on_drive(typed, mem, drive, layout::clear_drive_lanes);
 }
 

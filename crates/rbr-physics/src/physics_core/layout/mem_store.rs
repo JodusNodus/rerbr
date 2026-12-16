@@ -183,8 +183,8 @@ impl<S: CoreFields> CoreStore for S {
         self.u32(node + NODE_NEXT_AT)
     }
 
-    fn node_slot(&self, node: u32, offset: u32) -> u32 {
-        crate::exe_view::slot(self.u32(node), offset)
+    fn solver_slot(&self, offset: u32) -> u32 {
+        crate::exe_view::slot(crate::collision::layout::SOLVER_VTABLE, offset)
     }
 
     fn elapsed(&self, state: u32) -> f64 {

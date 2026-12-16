@@ -118,11 +118,11 @@ pub fn step_forward<S: CoreStore>(
                 let telemetry = store.telemetry();
                 host.telemetry_after_solve(telemetry);
                 let solver = store.solver(this);
-                host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
+                host.solver_post(store.solver_slot(SOLVER_POST_SLOT), solver);
             }
 
             let solver = store.solver(this);
-            host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
+            host.solver_post(store.solver_slot(SOLVER_POST_SLOT), solver);
 
             let state = store.physics_state(this);
             walk_nodes(store, store.bodies_head(state), |node| host.post_contact(node));

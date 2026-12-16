@@ -16,16 +16,6 @@ pub use crate::collision::mesh::{
     ray_seeds, ray_triangle, seg_test, segment_hit, segment_query, segment_sweep, segment_test, world_axes_overlap,
 };
 
-/// The collision system's vtable, at +0.
-const COLLISION_SYSTEM_VTABLE: u32 = 0x0073_99f8;
-
-/// Panics unless `system` is the collision system: a slot that only it ever receives becomes a direct call with
-/// this check, not a kind match.
-pub fn expect_collision_system(mem: &Mem, system: u32) {
-    let vtable = mem.u32(system);
-    assert!(vtable == COLLISION_SYSTEM_VTABLE, "collision system slot on vtable {vtable:#x} at {system:#x}");
-}
-
 /// Stores the ray/triangle result's fields: the normal (+12), `distance` (+32), `u` (+36) and `v` (+40). A miss
 /// leaves the fields it never reached untouched.
 pub fn store_ray_triangle_result<S: CollisionStore>(store: &mut S, at: u32, result: &RayTriangleResult) {

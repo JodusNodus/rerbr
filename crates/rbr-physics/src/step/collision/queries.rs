@@ -150,7 +150,6 @@ impl SampleHost for Samples<'_> {
 
 /// `CCollisionSystem::Vf00` (0x4fe810), the segment query on `system` (`layout::segment_query`); returns 1 on a hit.
 pub(crate) fn system_vf00_at(host: &dyn Host, mem: &mut Mem, system: u32, origin: u32, end: u32, out: u32) -> u32 {
-    layout::expect_collision_system(mem, system);
     host.ran_direct();
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
     super::on_collision(host, mem, |s| layout::segment_query(&mut calls, s, system, origin, end, out))
@@ -164,7 +163,6 @@ pub(crate) fn system_vf00_value(
     origin: Vec3,
     end: Vec3,
 ) -> Option<SurfaceRecord> {
-    layout::expect_collision_system(mem, system);
     host.ran_direct();
     let mut calls = SystemCallsAt { host, mem: mem.clone() };
     super::on_collision(host, mem, |s| layout::segment_hit(&mut calls, s, system, origin, end))

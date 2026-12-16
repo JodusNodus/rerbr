@@ -130,10 +130,8 @@ const PLACEMENT_HANDLE: u32 = 0x40;
 const PLACEMENT_FLAGS: u32 = 0x44;
 /// A collision grid's name.
 const GRID_NAME: u32 = 0x684;
-/// The physics object's definition and scratch, and its own debug word; the scratch's stack of parents (`+0xe848`) and
+/// The physics object's own debug word; the scratch's stack of parents (`+0xe848`) and
 /// its top index (`+0xe888`, -1 when empty); the definition's debug word.
-const PHYSICS_DEF: u32 = 0x24;
-const PHYSICS_SCRATCH: u32 = 0x28;
 const PHYSICS_DEBUG: u32 = 0x38;
 const PARENTS: u32 = 0xE848;
 const PARENT_TOP: u32 = 0xE888;
@@ -178,7 +176,7 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
     let name = if grid == 0 { 0 } else { mem.u32(grid + GRID_NAME) };
     let name = (name != 0).then(|| c_string(mem, name));
     let kind = signal::placement_kind(mem.u32(placement + PLACEMENT_OBJECT_TYPE), name.as_deref());
-    let scratch = mem.u32(physics + PHYSICS_SCRATCH);
+    let scratch = crate::exe_view::physics_word(mem, physics, crate::exe_view::STEP_SCRATCH_AT);
     let parent = current_parent(mem, scratch);
     let object = create_entity(mem, host, kind, mem.u32(placement + PLACEMENT_HANDLE), parent)?;
     mem.set_u32(placement + PLACEMENT_OBJECT, object);
@@ -195,7 +193,7 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
     } else {
         host.sleep(mem, object)?;
     }
-    let def = mem.u32(physics + PHYSICS_DEF);
+    let def = crate::exe_view::physics_word(mem, physics, crate::exe_view::KEEPER_AT);
     if (mem.u32(def + DEF_DEBUG) | mem.u32(physics + PHYSICS_DEBUG)) & 0x100 != 0 {
         return Err(HostUnavailable);
     }

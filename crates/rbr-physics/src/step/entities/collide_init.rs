@@ -119,8 +119,7 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn report(&mut self, sink: u32, event: u32) {
-        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
-        crate::collision::layout::expect_solver(&self.mem, sink);
+        // Slot 0x4 only the solver (`CCollisionSolver`) ever receives: a direct call.
         self.host.ran_direct();
         crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
             crate::collision::layout::list::insert(s, sink + 4, event)

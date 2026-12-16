@@ -61,10 +61,36 @@ pub fn data(at: u32) -> u32 {
     rbr_formats::exe_data::u32(at).expect("a static word is in the exe's data")
 }
 
+/// The `.data` ranges a step reads as constants, each as the exe's file holds it (the boot never writes them;
+/// [`check_static_data`] asserts it at the handover): the collect object's entry frame (its centre `+0x10` and axes
+/// `+0x70`; its extents `+0x30` are the boot's) and the fence types (`g_fenceTypes`, 15 rows of 0x2c bytes).
+const STATIC_DATA: [(Range<u32>, &str); 3] = [
+    (COLLECT_OBJECT + 0x10..COLLECT_OBJECT + 0x20, "exe static: collect object entry centre"),
+    (COLLECT_OBJECT + 0x70..COLLECT_OBJECT + 0xa0, "exe static: collect object entry axes"),
+    (0x007d_81a0..0x007d_81a0 + 15 * 0x2c, "exe static: fence types"),
+];
+
+/// The word at `at` of a [`STATIC_DATA`] range as the exe's file holds it (a word the file leaves out is zero, as
+/// the loader maps it); None outside them.
+pub fn static_word(at: u32) -> Option<u32> {
+    STATIC_DATA.iter().any(|(range, _)| range.contains(&at)).then(|| rbr_formats::exe_data::u32(at).unwrap_or(0))
+}
+
+/// Panics unless `mem` holds the exe's file data in every [`STATIC_DATA`] word, as the boot leaves them.
+pub fn check_static_data(mem: &crate::mem::Mem) {
+    for (range, name) in &STATIC_DATA {
+        for at in range.clone().step_by(4) {
+            let file = rbr_formats::exe_data::u32(at).unwrap_or(0);
+            assert_eq!(mem.u32(at), file, "exe view: the boot wrote {name} at {at:#x}");
+        }
+    }
+}
+
 /// The image's copies of the view's words, named: retired from the image, so no step read reaches them.
 pub fn retired() -> Vec<(Range<u32>, String)> {
     let statics = STATICS.iter().map(|&(at, name)| (at..at + 4, name.to_string()));
-    std::iter::once((RDATA, "exe .rdata (the exe view)".to_string())).chain(statics).collect()
+    let data = STATIC_DATA.iter().map(|(range, name)| (range.clone(), name.to_string()));
+    std::iter::once((RDATA, "exe .rdata (the exe view)".to_string())).chain(statics).chain(data).collect()
 }
 
 fn words() -> &'static [u32] {
@@ -101,10 +127,22 @@ pub struct Singletons {
     car: u32,
     flow: u32,
     damage_select: u32,
+    manager_wall: u32,
 }
 
 use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT};
 use crate::physics_core::layout::{CELL_GRID_GLOBAL, PHYSICS_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
+
+/// The wall manager's wall (`manager + 4`): the run's capture, else `mem`'s word.
+pub fn manager_wall<R: crate::store::Raw + ?Sized>(mem: &R, manager: u32) -> u32 {
+    match RUN.get() {
+        Some(run) => {
+            debug_assert_eq!(manager, crate::physics_core::layout::wall_manager(), "the wall manager");
+            run.manager_wall
+        }
+        None => mem.u32(manager + MANAGER_WALL_AT),
+    }
+}
 
 /// The word at `this + at` of the physics object `this` (its state, keeper or step scratch): the run's capture, else
 /// `mem`'s word (the boot's construction, a test's image).
@@ -129,6 +167,8 @@ const PHYSICS_DEF: u32 = crate::physics_core::layout::material::PHYSICS_DEF;
 pub const PHYSICS_STATE_AT: u32 = 0x20;
 pub const KEEPER_AT: u32 = 0x24;
 pub const STEP_SCRATCH_AT: u32 = 0x28;
+/// The wall manager's wall (`+4` of the object `WALL_MANAGER_GLOBAL`, one of [`STATICS`], points at).
+const MANAGER_WALL_AT: u32 = 4;
 
 impl Singletons {
     /// The words as `mem` holds them.
@@ -146,6 +186,7 @@ impl Singletons {
             car: mem.u32(CURRENT_CAR),
             flow: mem.u32(FLOW_OBJECT),
             damage_select: mem.u32(DAMAGE_SELECT),
+            manager_wall: mem.u32(crate::physics_core::layout::wall_manager() + MANAGER_WALL_AT),
         }
     }
 
@@ -164,6 +205,7 @@ impl Singletons {
             (CURRENT_CAR, "player car"),
             (FLOW_OBJECT, "flow object"),
             (DAMAGE_SELECT, "damage selection"),
+            (crate::physics_core::layout::wall_manager() + MANAGER_WALL_AT, "wall manager's wall"),
         ]
         .into_iter()
         .map(|(at, name)| (at..at + 4, format!("exe singleton: {name}")))

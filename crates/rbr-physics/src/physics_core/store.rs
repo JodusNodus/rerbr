@@ -45,8 +45,8 @@ pub trait CoreStore: Raw {
     fn bodies_head(&self, state: u32) -> u32;
     fn second_head(&self, state: u32) -> u32;
     fn node_next(&self, node: u32) -> u32;
-    /// The function at the node's virtual slot `offset`.
-    fn node_slot(&self, node: u32, offset: u32) -> u32;
+    /// The function at the solver's (`CCollisionSolver`'s) virtual slot `offset`.
+    fn solver_slot(&self, offset: u32) -> u32;
     fn elapsed(&self, state: u32) -> f64;
     fn set_elapsed(&mut self, state: u32, value: f64);
 

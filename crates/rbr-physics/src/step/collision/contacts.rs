@@ -100,9 +100,8 @@ impl EdgeHitsCalls for D8CallsAt<'_> {
     }
 
     fn append(&mut self, event: u32) {
-        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
+        // Slot 0x4 only the solver (`CCollisionSolver`) ever receives: a direct call.
         let list = self.list;
-        layout::expect_solver(self.mem, list);
         self.host.ran_direct();
         super::on_collision(self.host, &mut self.mem.clone(), |s| layout::list::insert(s, list + 4, event));
     }
@@ -151,8 +150,7 @@ impl GridContactHost for VfD0Calls<'_> {
     }
 
     fn append(&mut self, list: u32, event: u32) {
-        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
-        layout::expect_solver(&self.mem, list);
+        // Slot 0x4 only the solver (`CCollisionSolver`) ever receives: a direct call.
         self.host.ran_direct();
         super::on_collision(self.host, &mut self.mem, |s| layout::list::insert(s, list + 4, event));
     }

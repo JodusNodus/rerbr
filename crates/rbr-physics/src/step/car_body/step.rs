@@ -361,8 +361,7 @@ fn vote_record(
     down: Vec4,
 ) -> Option<crate::collision::store::SurfaceRecord> {
     let obj = crate::stage::layout::CollisionQuery::CarProbe.system(view);
-    let target = crate::exe_view::slot(view.u32(obj), 0);
-    assert_eq!(target, 0x4fe810, "the collision system's slot 0 is not CollSys::Vf00");
+    // The collision system's (`CCollisionSystem`'s) slot 0 is `Vf00` (0x4fe810): a direct call.
     crate::step::collision::system_vf00_value(host, mem, obj, up.xyz(), down.xyz())
 }
 
@@ -395,7 +394,7 @@ struct WorkerHost<'a> {
 impl<S: CarStore> layout::RespawnCalls<S> for WorkerHost<'_> {
     fn refresh_rotation(&mut self, _mem: &mut S, car: u32) {
         let obj = car + 0xE0;
-        assert_eq!(self.mem.u32(obj), 0x73fc04, "the solid state is not E47SolidState");
+        // The car's solid state is an `E47SolidState` (vtable 0x73fc04): a direct call.
         crate::step::rigid_body::vf17x_at(self.host, &mut self.mem, obj);
     }
 

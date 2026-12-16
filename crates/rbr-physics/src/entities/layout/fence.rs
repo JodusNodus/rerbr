@@ -58,13 +58,56 @@ fn group_block_size(n: u32, cols: u32, rows: u32, layers: u32) -> u32 {
 /// back with the allocator heap's bookkeeping.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fences {
+    /// A group's header words the build reads, captured at the handover.
+    pub headers: HashMap<u32, GroupHeader>,
     /// A group's block base, from its build's allocation.
     pub groups: HashMap<u32, u32>,
     /// A segment's flags word (`+0x5c`), by segment address.
     pub flags: HashMap<u32, u32>,
 }
 
+/// The words of a group (`E90Group`) its build reads: its post count (`+0`, its dummy pool's), its dummies (`+0xc`)
+/// and its fence type (`+0x2c`). The stage's fence load writes them and nothing changes them after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GroupHeader {
+    pub posts: u32,
+    pub dummies: u32,
+    pub fence_type: u32,
+}
+
+const GROUP_POSTS: u32 = 0x0;
+const GROUP_DUMMIES: u32 = 0xc;
+const GROUP_TYPE: u32 = 0x2c;
+/// The fence handler's group pool (`+0x720`): its count (`+0`) and data (`+0xc`); a group is 0x50 bytes.
+const HANDLER_GROUPS: u32 = 0x720;
+const GROUP_SIZE: u32 = 0x50;
+
+impl GroupHeader {
+    /// The header of the group at `group` in `mem`.
+    pub fn lift(mem: &Mem, group: u32) -> Self {
+        Self {
+            posts: mem.u32(group + GROUP_POSTS),
+            dummies: mem.u32(group + GROUP_DUMMIES),
+            fence_type: mem.u32(group + GROUP_TYPE),
+        }
+    }
+}
+
 impl Fences {
+    /// The headers of the fence handler's groups as `mem` holds them (none where the handler is not mapped).
+    pub fn lift(mem: &Mem) -> Self {
+        let pool = FENCE_HANDLER + HANDLER_GROUPS;
+        let word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
+        let (count, data) = (word(pool).unwrap_or(0), word(pool + 0xc).unwrap_or(0));
+        let headers = (0..count).map(|k| data + k * GROUP_SIZE).map(|g| (g, GroupHeader::lift(mem, g))).collect();
+        Self { headers, ..Self::default() }
+    }
+
+    /// A captured group's header.
+    pub fn header(&self, group: u32) -> GroupHeader {
+        *self.headers.get(&group).unwrap_or_else(|| panic!("fence group {group:#x} has no captured header"))
+    }
+
     /// Whether the group's block is allocated (it is built).
     pub fn built(&self, group: u32) -> bool {
         self.groups.contains_key(&group)
@@ -72,7 +115,12 @@ impl Fences {
 
     /// The built groups' allocation words (`+0x3c`), retired from the image.
     pub fn retired(&self) -> impl Iterator<Item = (std::ops::Range<u32>, String)> + '_ {
-        self.groups.keys().map(|&group| (group + 0x3c..group + 0x40, "fence group allocation".to_string()))
+        let built = self.groups.keys().map(|&group| (group + 0x3c..group + 0x40, "fence group allocation".to_string()));
+        let headers = self.headers.keys().flat_map(|&group| {
+            [GROUP_POSTS, GROUP_DUMMIES, GROUP_TYPE]
+                .map(|at| (group + at..group + at + 4, "fence group header".to_string()))
+        });
+        built.chain(headers)
     }
 
     /// Records a group's build allocation.
@@ -116,6 +164,10 @@ pub trait FenceGroupCalls {
     fn set_dummy_word(&mut self, mem: &mut Mem, at: u32, value: u32) {
         mem.set_u32(at, value);
     }
+    /// The group's header words.
+    fn header(&self, mem: &Mem, group: u32) -> GroupHeader {
+        GroupHeader::lift(mem, group)
+    }
     /// Whether the group is built (its block allocated).
     fn built(&self, group: u32) -> bool;
     /// Records the group's block base in the held cloth.
@@ -131,18 +183,20 @@ pub fn build_fence_group(mem: &mut Mem, group: u32, calls: &mut impl FenceGroupC
     if calls.built(group) {
         return;
     }
-    let n = mem.u32(group);
-    let type_at = FENCE_TYPES.wrapping_add(mem.u32(group + 0x2c).wrapping_mul(FENCE_TYPE_STRIDE));
-    let cols = mem.u32(type_at + 8);
-    let rows = mem.u32(type_at + 0xc);
-    let layers = mem.u32(type_at + 0x24);
+    let header = calls.header(mem, group);
+    let n = header.posts;
+    let type_at = FENCE_TYPES.wrapping_add(header.fence_type.wrapping_mul(FENCE_TYPE_STRIDE));
+    let fence_type = |at: u32| crate::exe_view::static_word(at).expect("a fence type word is in the exe's table");
+    let cols = fence_type(type_at + 8);
+    let rows = fence_type(type_at + 0xc);
+    let layers = fence_type(type_at + 0x24);
     let bytes = group_block_size(n, cols, rows, layers);
     let allocation = calls.allocate(bytes);
     calls.note_group(group, allocation);
 
     let pool = group + 0x40;
     let mem_end = calls.init(pool, n.wrapping_add(n.wrapping_sub(1)), allocation);
-    let dummies = mem.u32(group + 0xc);
+    let dummies = header.dummies;
     let mut prev = allocation;
     calls.register_segment(prev);
     let mut cursor = calls.build_first_post(FENCE_HANDLER, prev, dummies, mem_end);

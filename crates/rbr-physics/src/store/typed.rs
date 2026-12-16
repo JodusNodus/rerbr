@@ -148,7 +148,7 @@ impl Typed {
             drive_line,
             sample_table: crate::stage::layout::MATERIAL_TABLE,
             stage_blocks,
-            fences: RefCell::new(Fences::default()),
+            fences: RefCell::new(Fences::lift(mem)),
             damage_options: RefCell::new(DamageOptions::default()),
             time_keeper: crate::step::timekeeper::layout::TimeKeeperOwn::lift(mem),
             replay_at: mem.u32(crate::physics_core::layout::TELEMETRY_GLOBAL),

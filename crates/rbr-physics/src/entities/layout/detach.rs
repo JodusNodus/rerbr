@@ -11,7 +11,6 @@ const WALKER_MARKS: [u32; 2] = [0x4, 0x20];
 use crate::entities::{hinge_detach, hinge_impulse};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
-use crate::physics_core;
 use crate::physics_core::layout::entity_lists::EntityListStore;
 use crate::physics_core::layout::{INIT_PASS_SLOT, POST_CONTACT_SLOT};
 use crate::rigid_body::impulse::ImpulseArgs;
@@ -85,8 +84,6 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
 /// The detach signal (`CMultiSignal1<CSigDetachFromParent>`) and the body event signal in the signal object.
 const DETACH_SIGNAL: u32 = 0xba58;
 const BODY_EVENT_SIGNAL: u32 = 0xec98;
-/// The physics object's `CState`.
-const PHYSICS_STATE: u32 = 0x20;
 /// The hinged body's parent, its entity link (+0x10, its list at +0x18), its owner word, cell link, orientation,
 /// position, velocities, accumulators and the start pose.
 const BODY_PARENT: u32 = 0x44;
@@ -290,6 +287,6 @@ fn file_again<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &m
     let grid = crate::exe_view::cell_grid(mem);
     let cell = calls.cell_link_at(mem.mem_mut(), grid, x, y);
     calls.move_to_cell(mem.mem_mut(), this + BODY_CELL_LINK, cell);
-    let state = mem.word(physics_core::layout::physics(mem.mem()) + PHYSICS_STATE);
+    let state = crate::exe_view::physics_state(mem.mem());
     calls.file_in_state(mem.mem_mut(), state, this);
 }

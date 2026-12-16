@@ -105,7 +105,7 @@ pub fn collide_window<S: CoreStore>(
             }
             host.telemetry_after_solve(store.telemetry());
             let solver = store.solver(this);
-            host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
+            host.solver_post(store.solver_slot(SOLVER_POST_SLOT), solver);
             let more = left > floor;
             if !more {
                 break;

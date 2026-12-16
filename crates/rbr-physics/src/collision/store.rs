@@ -404,7 +404,7 @@ pub trait CollisionStore: Raw {
     }
     /// The wall manager's wall (0 without one).
     fn manager_wall(&self, manager: u32) -> u32 {
-        self.u32(manager + 4)
+        crate::exe_view::manager_wall(self, manager)
     }
     /// The four vertices of segment record `index`.
     fn wall_segment(&self, mesh: u32, index: u32) -> [[f32; 2]; 4] {

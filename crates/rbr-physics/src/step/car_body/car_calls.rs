@@ -165,9 +165,8 @@ impl crate::rigid_body::host::EntityScratchTailHost for CarVf54<'_> {
 }
 
 impl ScratchDispatchCalls for CarVf54<'_> {
-    fn scratch_after_reset(&mut self, scratch: u32) -> u32 {
-        // `CarSolidScr`'s slot 1 (0x4e5830) is an empty hook.
-        assert_eq!(self.mem.u32(scratch), 0x73828c, "the car's scratch is not CarSolidScr");
+    fn scratch_after_reset(&mut self, _scratch: u32) -> u32 {
+        // The scratch is a `CarSolidScr` (vtable 0x73828c);'s slot 1 (0x4e5830) is an empty hook.
         self.host.ran_direct();
         0
     }

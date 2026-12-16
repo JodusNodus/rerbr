@@ -65,12 +65,12 @@ pub fn capture_geometry(mem: &Mem, col: Option<(u32, u32)>) -> Blocks {
         if sample_data != 0 {
             blocks.add(mem, sample_data, SAMPLE_DATA_SIZE, "grid sample data");
         }
+        // The sample tables are square: the first `width` by `width`, the second `height` by `height`
+        // (`cells::sample_index`).
         let (width, height) = (u32::from(mem.u16(grid + 0x404)), u32::from(mem.u16(grid + 0x406)));
-        if width != 0 && height != 0 {
-            for at in [mem.u32(grid + 0x408), mem.u32(grid + 0x40c)] {
-                if at != 0 {
-                    blocks.add(mem, at, width * height, "grid sample table");
-                }
+        for (at, side) in [(mem.u32(grid + 0x408), width), (mem.u32(grid + 0x40c), height)] {
+            if at != 0 && side != 0 {
+                blocks.add(mem, at, side * side, "grid sample table");
             }
         }
     }
