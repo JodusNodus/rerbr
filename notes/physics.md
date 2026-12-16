@@ -715,6 +715,18 @@ and return `Vec4`s and stage nothing (the hinge's angular acceleration is `Hinge
 the carry, not before). NGP's operator new in a step is `Host::alloc` (no by-address call left on drive2). The blend
 ops' surface class word (wheel `+0xbec`, 0 on every drive) is `Wheel::patch_class`, synced at `at_boot`; the light
 system's block pointers (car `+0x840`, `+0x84c`) are `CarOwn::lights`; both retired.
+The collision queries return values: the brake wall probe's leaves, VfF0's segment hit (its point's w `RESIDUE`, was a
+stack leftover), the cell queries' cells, the segment query's ray and nearest face (`CCollisionSystem::Vf00`'s record),
+`E36Collect`'s list and count. The detectors are `DetectorValue`s (giant, L2/L1 penetration and collision) through the
+walk, the cell notify and the dispatch; the name walk's functor is a `Functor` value. The ground probe's copy (w
+`RESIDUE`), the car votes' records, the wheel's `to_world` row and the hinge state payload are values. The collect's
+entry frame (centre, axes) is the transforms' output, the OBB tests take it. The playback hands the control payload to
+the control input as a value; `StepForward`'s and `CollideWork`'s own frame words (prologue, locals, argument slot,
+return addresses, profiler entries) are not staged: nothing read them. Staged still (a reader reads them back):
+`Vf44x`'s grid bounds (a 3-lane stage read as 4 lanes into car state `+0x2c`/`+0x3c`), the contact frame's records
+(`members.rs` `sub_block_init`), the sampler's raw block (`+0x44`/`+0x48` read), the mounted body's calls. The entry's
+contact slots (`EntryBox`, exe) carry lanes across calls (normal w, position w, the factor), so they are state for a
+typed home, not scratch. The grid bank is S7b-2's. drive2 3000 steps: stack scratch 466 to 26 accesses.
 
 ## Entities
 
