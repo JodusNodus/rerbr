@@ -168,6 +168,10 @@ pub struct Driveline {
     pub rear_split: f32,
     /// The centre, front and rear differentials, by kind.
     pub diffs: [BuiltDiff; 3],
+    /// The handbrake pull from which the centre diff is open (the core's `handbrake_release`: NGP's VCU zeroes the
+    /// centre lock from there, and real rally cars with a hydraulic handbrake free the rear axle for a handbrake
+    /// turn (G: no cited source); `None`: never).
+    pub centre_release: Option<f32>,
     pub efficiency: f32,
     pub clutch_capacity: f32,
     /// The shift's phases, `[up, down]` (a shift out of neutral takes the up phases).
@@ -286,6 +290,7 @@ impl Driveline {
                 BuiltDiff::build(&spec.driveline.diffs.front, peak),
                 BuiltDiff::build(&spec.driveline.diffs.rear, peak),
             ],
+            centre_release: spec.driveline.diffs.centre.handbrake_release.map(|r| r as f32),
             efficiency: {
                 let stated = spec.driveline.efficiency.map(|e| (e as f32).clamp(0.0, 1.0));
                 let default = match layout {
@@ -875,7 +880,9 @@ impl DriveState {
                 dt,
             );
         }
-        if matches!(d.layout, Layout::Awd) {
+        // The centre diff, but while the handbrake is pulled to its release (NGP's test).
+        let released = d.centre_release.is_some_and(|release| pedal_hand >= release);
+        if matches!(d.layout, Layout::Awd) && !released {
             couple_centre(
                 &mut spins_out,
                 spins,
@@ -1064,6 +1071,7 @@ mod tests {
             layout: Layout::Awd,
             rear_split: 0.5,
             diffs: [diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0)],
+            centre_release: None,
             efficiency: 0.9,
             clutch_capacity: 640.0,
             shifts: [ShiftPhases { latency: 0.05, disengage: 0.08, engage: 0.12 }; 2],

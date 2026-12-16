@@ -1,7 +1,7 @@
 //! The handbrake on the physical car: at 60 km/h on a flat plane the full handbrake locks the rear wheels and the
 //! fronts keep rolling (a rally hydraulic handbrake does, in gear or out), and a steered car yaws. On the Golf (which
 //! states no handbrake torque: the build's multiple of the rear service brakes) and, where `RBR_CAR_PACKS` or
-//! `RBR_RSF` name the installed packs, on the two-wheel-drive pack cars (which state it: NGP's pressure).
+//! `RBR_RSF` name the installed packs, on the pack cars (rear, front and all-wheel drive) (which state it: NGP's pressure).
 
 mod validation_support;
 use validation_support::*;
@@ -84,8 +84,8 @@ fn pack(name: &str) -> Option<SpecCar> {
 
 #[test]
 fn the_pack_cars_state_a_handbrake_and_it_locks_their_rears() {
-    // Two-wheel drive: an all-wheel drive's centre diff (NGP's `CenterDiffHandbrakeRelease`) is not released yet.
-    for name in ["Porsche_911_SC_RS_GrpB_ngp6", "Fiat_131_Abarth_Grp4_ngp6"] {
+    // The Lancer is all-wheel drive: its centre diff opens at the handbrake (`CenterDiffHandbrakeRelease`).
+    for name in ["Porsche_911_SC_RS_GrpB_ngp6", "Fiat_131_Abarth_Grp4_ngp6", "Mitsubishi_Lancer_Evo_II_GrpA_ngp6"] {
         let Some(spec) = pack(name) else {
             eprintln!("{name}: pack not installed, skipped");
             continue;
