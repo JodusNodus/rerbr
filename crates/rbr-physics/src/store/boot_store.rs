@@ -156,12 +156,21 @@ impl BootStore {
 /// overlap. The store's blocks hold words the owned homes also hold (the material manager's entries, for one);
 /// those parts retire through their owners, not through the store.
 pub fn outside(ranges: Vec<(Range<u32>, String)>, taken: &[(Range<u32>, String)]) -> Vec<(Range<u32>, String)> {
-    let mut taken: Vec<_> = taken.iter().map(|(r, _)| r.clone()).collect();
-    taken.sort_unstable_by_key(|r| r.start);
+    let mut sorted: Vec<_> = taken.iter().map(|(r, _)| r.clone()).collect();
+    sorted.sort_unstable_by_key(|r| r.start);
+    // Merged into disjoint ranges, so each range finds the taken ones it meets by a search.
+    let mut taken: Vec<Range<u32>> = Vec::new();
+    for r in sorted {
+        match taken.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => taken.push(r),
+        }
+    }
     let mut out = Vec::new();
     for (range, name) in ranges {
         let mut start = range.start;
-        for t in taken.iter().filter(|t| t.start < range.end && t.end > range.start) {
+        let first = taken.partition_point(|t| t.end <= range.start);
+        for t in taken[first..].iter().take_while(|t| t.start < range.end) {
             if t.start > start {
                 out.push((start..t.start, name.clone()));
             }
@@ -357,6 +366,9 @@ mod tests {
         let got = outside(vec![n(0..100), n(200..300)], &[n(10..20), n(90..210), n(250..260)]);
         let got: Vec<_> = got.into_iter().map(|(r, _)| r).collect();
         assert_eq!(got, [0..10, 20..90, 210..250, 260..300]);
+        let got = outside(vec![n(0..100)], &[n(30..40), n(10..35), n(50..60), n(55..58)]);
+        let got: Vec<_> = got.into_iter().map(|(r, _)| r).collect();
+        assert_eq!(got, [0..10, 40..50, 60..100], "overlapping taken ranges");
     }
 
     #[test]
