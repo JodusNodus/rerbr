@@ -5,10 +5,10 @@
 
 /// The air's temperature, °C: the contract carries none (a guess: a mild stage day; ISA's sea level is 15).
 pub const AMBIENT_C: f32 = 20.0;
-/// The discs' temperature at the start, °C: Brembo's best range for its WRC discs is 450-550 °C, where the pad's friction
+/// The discs' temperature at the start, °C: the middle of Brembo's best range for its WRC discs, 450-550 °C, where the pad's friction
 /// is the spec's. A guess; a car arriving cold (a liaison with no braking) would start at `AMBIENT_C` and its first
 /// stops would be weaker by the curve's cold side (a product decision).
-pub const START_C: f32 = 450.0;
+pub const START_C: f32 = 500.0;
 
 /// Grey cast iron's density, kg/m³ (FC250 brake iron, 7220 in published thermal studies).
 const IRON_DENSITY: f32 = 7220.0;
