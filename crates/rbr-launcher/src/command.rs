@@ -1742,6 +1742,11 @@ mod tests {
         assert_eq!(enhance_list(&blurred), "blur");
         assert_eq!(Quality::of(blurred), Some(Quality::Low));
         assert!(Quality::High.over(blurred).motion_blur);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::DiscreteGpu), Quality::High);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::IntegratedGpu), Quality::Medium);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::Cpu), Quality::Low);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::VirtualGpu), Quality::Low);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::Other), Quality::Low);
     }
 
     /// The advanced H-shifter takes the car's gearbox and the grind from RBRControls' folder.

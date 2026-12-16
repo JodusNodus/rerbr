@@ -150,6 +150,17 @@ pub enum Quality {
 impl Quality {
     pub const ALL: [Quality; 4] = [Quality::Low, Quality::Medium, Quality::High, Quality::Ultra];
 
+    /// Starting preset for a new install by GPU adapter type (`wgpu::DeviceType`): discrete GPUs start on High,
+    /// integrated GPUs on Medium (M3 Pro hits 50–80 fps at 1080p Medium; users can drop to Low or raise to High/Ultra),
+    /// and software/unknown adapters on Low.
+    pub const fn for_device(device_type: wgpu::DeviceType) -> Quality {
+        match device_type {
+            wgpu::DeviceType::DiscreteGpu => Quality::High,
+            wgpu::DeviceType::IntegratedGpu => Quality::Medium,
+            wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Cpu | wgpu::DeviceType::Other => Quality::Low,
+        }
+    }
+
     /// Its choices.
     pub const fn graphics(self) -> Graphics {
         let high = Graphics {

@@ -347,6 +347,14 @@ impl Form {
                 parts: settings.hud_hide.unwrap_or_default(),
                 layout: settings.hud_layout.unwrap_or_default(),
             },
+            graphics_defaulted: settings.grass.is_none()
+                && settings.windscreen.is_none()
+                && settings.relief.is_none()
+                && settings.wet_roads.is_none()
+                && settings.detail.is_none()
+                && settings.mirrors.is_none()
+                && settings.reflection_rate.is_none()
+                && settings.reflection_scale.is_none(),
             graphics: Graphics {
                 grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
                 windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),

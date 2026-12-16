@@ -17,14 +17,18 @@ pub(crate) const FAR: f32 = 800.0;
 pub(crate) const SLICES: u32 = 64;
 /// The froxels per render pixel: 160x90 at 1080p (the brief's suggested start), scaling with the render size.
 const DIVISOR: u32 = 12;
+/// The divisor on [`crate::renderer::Detail::Low`]: half the froxels each side (80x45 at 1080p, 107x60 at 1440p;
+/// four times fewer light-pass threads).
+const LOW_DIVISOR: u32 = 24;
 /// The grid's bounds, froxels: below 80x45 the dust blobs alias, above 256x144 the light pass costs more than its
 /// millisecond at 1440p (not measured: no GPU capture exists yet).
 const MIN: (u32, u32) = (80, 45);
 const MAX: (u32, u32) = (256, 144);
 
-/// The grid for frames of `size` (the frame's render size): `(nx, ny)`, [`SLICES`] deep.
-pub(crate) fn size((width, height): (u32, u32)) -> (u32, u32) {
-    (width.div_ceil(DIVISOR).clamp(MIN.0, MAX.0), height.div_ceil(DIVISOR).clamp(MIN.1, MAX.1))
+/// The grid for frames of `size` (the frame's render size) at `detail`: `(nx, ny)`, [`SLICES`] deep.
+pub(crate) fn size((width, height): (u32, u32), low: bool) -> (u32, u32) {
+    let divisor = if low { LOW_DIVISOR } else { DIVISOR };
+    (width.div_ceil(divisor).clamp(MIN.0, MAX.0), height.div_ceil(divisor).clamp(MIN.1, MAX.1))
 }
 
 /// The light pass's workgroups for `grid` at 4x4x4 threads a group.
@@ -87,12 +91,16 @@ mod tests {
 
     #[test]
     fn the_grid_scales_with_the_render_size() {
-        assert_eq!(size((1920, 1080)), (160, 90));
-        assert_eq!(size((2560, 1440)), (214, 120));
-        assert_eq!(size((1280, 720)), (107, 60));
+        assert_eq!(size((1920, 1080), false), (160, 90));
+        assert_eq!(size((2560, 1440), false), (214, 120));
+        assert_eq!(size((1280, 720), false), (107, 60));
         // Clamped, so a small preview and 4K stay usable.
-        assert_eq!(size((640, 360)), (80, 45));
-        assert_eq!(size((3840, 2160)), (256, 144));
+        assert_eq!(size((640, 360), false), (80, 45));
+        assert_eq!(size((3840, 2160), false), (256, 144));
+        // On Low detail the grid halves each side, still floored at MIN.
+        assert_eq!(size((1920, 1080), true), (80, 45));
+        assert_eq!(size((2560, 1440), true), (107, 60));
+        assert_eq!(size((3840, 2160), true), (160, 90));
     }
 
     #[test]

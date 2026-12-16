@@ -201,3 +201,36 @@ fn r2_heave_and_pitch_damping_ratios() {
         assert!(*z < 0.03, "mode {n}: floor {z}");
     }
 }
+
+/// D1: a damper dyno on the Golf's front-left corner. The force over a sweep of speeds against the textbook
+/// two-slope curve (slow rate to the knee, the fast rate as the slope past it; Dixon, "The Shock Absorber
+/// Handbook" ch. 4, and NGP's and AC's own form) from the spec's rates. The Golf's spec states no fast stage, so
+/// one is given here: a bump knee at 0.1 m/s and a rebound knee at 0.15 m/s.
+#[test]
+fn d1_damper_dyno_follows_the_two_slope_curve() {
+    let mut spec = golf_resolved();
+    let c = &mut spec.corners[0];
+    c.fast_bump_damping = Some(3000.0);
+    c.fast_bump_threshold = Some(0.1);
+    c.fast_rebound_damping = Some(5000.0);
+    c.fast_rebound_threshold = Some(0.15);
+    let (bump, rebound) = (c.bump_damping.unwrap(), c.rebound_damping.unwrap());
+    let car = rerbr_car_physics::build_with(
+        &spec,
+        rerbr_car_physics::BuildOptions { variant: None, setup: None, ..Default::default() },
+    )
+    .expect("builds");
+    let corner = car.corner(0);
+    let hand =
+        |slow: f64, fast: f64, knee: f64, v: f64| if v > knee { slow * knee + fast * (v - knee) } else { slow * v };
+    let mut last = f64::NEG_INFINITY;
+    for i in -100..=100 {
+        let v = i as f64 * 0.01;
+        // The element at mid travel (off the bump rubber and the droop strap); the spring's part is the static force.
+        let force = (corner.damping_force(0.0, v as f32)) as f64;
+        let want = if v > 0.0 { hand(bump, 3000.0, 0.1, v) } else { -hand(rebound, 5000.0, 0.15, -v) };
+        assert!((force - want).abs() <= 1e-4 * want.abs().max(1.0) + 0.05, "v {v}: {force} against {want}");
+        assert!(force >= last, "monotone at {v}");
+        last = force;
+    }
+}
