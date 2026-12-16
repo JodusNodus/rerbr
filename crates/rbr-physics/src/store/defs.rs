@@ -290,7 +290,10 @@ impl Defs {
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(img, unit) });
         let drive = car.drive.image.def;
         if drive != 0 {
-            defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(img, drive, crate::physics_core::layout::def_flags(mem)) });
+            defs.drive = Some(Held {
+                at: drive,
+                def: DriveDefinition::lift(img, drive, crate::physics_core::layout::def_flags(mem)),
+            });
         }
         let engine = car.engine.image.def;
         defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(img, engine) });

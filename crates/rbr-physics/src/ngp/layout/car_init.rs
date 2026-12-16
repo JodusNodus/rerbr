@@ -276,8 +276,18 @@ pub fn init(
     mem.set_u32(data.at(0x1017_4bb0), 0x7e_cd04);
     mem.set_u32(data.at(0x1017_60d4), 0x89_3600);
     let def = objects.car_def;
-    let air =
-        engine(mem, defs, data, &c, &objects, height, tables, boot.engine.typed.get_mut(), boot.drive.typed.get_mut(), ngp);
+    let air = engine(
+        mem,
+        defs,
+        data,
+        &c,
+        &objects,
+        height,
+        tables,
+        boot.engine.typed.get_mut(),
+        boot.drive.typed.get_mut(),
+        ngp,
+    );
     vcu(mem, defs, data, &c);
     drive(mem, defs, data, &c, &objects, boot.drive.typed.get_mut());
     clamp_to(defs, def + 0x22c, c.options.car.steering_lock);
