@@ -54,7 +54,7 @@ use crate::handles;
 
 mod hosts;
 
-use hosts::{BootHeap, BuildHeap, CarMeshes, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
+use hosts::{BootHeap, BuildHeap, CarMeshes, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE};
 
 /// NGP.dll's base in the reference runs; its `.data` (`0x10171000..0x10178000` at the file base) starts zeroed.
 const NGP: car_init::Data = car_init::Data { base: runtime::BASE };
@@ -386,8 +386,6 @@ const COMPLETE_SETUP: u32 = 0x007E_CD00;
 const SETUP_OPTIONS: u32 = 0x007E_CD04;
 /// The time card's block (`CTimeKeeper::Init`'s).
 const CARD_SIZE: u32 = 0x1E0;
-/// `QueryPerformanceCounter`'s import slot; the boot puts the runner's stand-in address there.
-const QPC_SLOT: u32 = 0x0072_9190;
 /// The track state (its `.mat` image word at +0x148).
 const TRACK_STATE_SIZE: u32 = 0x150;
 /// Free memory for the original's temporaries (the placements, `SyncGrid`'s vertices, the fire mesh's descriptor).
@@ -422,7 +420,7 @@ pub struct Image {
     pub engine_starts_off: bool,
     /// The definition store the boot heap's definitions, setups and options are in, until the boot's end freezes it.
     pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
-    /// The boot's mapped pages (base, size), the build blocks' pages with them ([`regions`]).
+    /// The pages of the boot's memory (base, size): its store's blocks and the build blocks ([`regions`]).
     pub regions: Vec<(u32, u32)>,
     /// `StepForward`'s entry registers (the physics object in ecx) and its return slot.
     pub regs: Regs,
@@ -573,12 +571,19 @@ fn store_car_placement(
     mem.set_u32(at + PLACEMENT_TAIL, part.tail);
 }
 
-/// The pages `pages` maps and those the build blocks `built` lie in (the boot's allocations, where a pointer the
-/// recording holds elsewhere is relocated), as `Pages::regions` gives them: runs of 4 KiB pages.
-fn regions(pages: &Pages, built: &[std::ops::Range<u32>]) -> Vec<(u32, u32)> {
+/// Ends the boot's stack (the build's control payload, `UpdateMrr`'s frames): its block is cut from the store, not
+/// retired, and the step's stack is the pages' (zero from the build's end).
+pub fn cut_stack(image: &Image) {
+    image.store.cut(STACK_LO, STACK_HI - STACK_LO);
+}
+
+/// The pages the store's blocks and the build blocks `built` lie in (the boot's memory, where a pointer the
+/// recording holds elsewhere is relocated; the held stage blocks are cut from build blocks): runs of 4 KiB pages.
+fn regions(store: &rbr_physics::store::boot_store::BootStore, built: &[std::ops::Range<u32>]) -> Vec<(u32, u32)> {
     const PAGE: u32 = 0x1000;
-    let mut runs: Vec<_> = pages.regions().into_iter().map(|(base, size)| base..base + size).collect();
-    runs.extend(built.iter().map(|r| r.start & !(PAGE - 1)..r.end.next_multiple_of(PAGE)));
+    let blocks = store.ranges().into_iter().map(|(r, _)| r);
+    let mut runs: Vec<_> =
+        blocks.chain(built.iter().cloned()).map(|r| r.start & !(PAGE - 1)..r.end.next_multiple_of(PAGE)).collect();
     runs.sort_unstable_by_key(|r| r.start);
     let mut out: Vec<std::ops::Range<u32>> = Vec::new();
     for r in runs {
@@ -649,31 +654,41 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The game thread loads at PC=24 (`notes/ngp.md`, "x87 precision"), NGP's race steps on its own thread aside.
     rbr_physics::fpu::set_precision(rbr_physics::fpu::Precision::Pc24);
     let pages = Pages::default();
-    // The boot heap is routed to the definition store (`store::boot_store`): its blocks and held stage blocks the
-    // store's, the rest the pages'.
-    let store = std::sync::Arc::new(rbr_physics::store::boot_store::BootStore::new(pages.clone()));
-    // The route starts at the collision-grid bank, whose stage grids the store holds too (`BootStore::hold`).
+    // The boot's memory is routed to its store (`store::boot_store`) from the lowest fixed-address block (the
+    // stack) to the highest's end (NGP's `.data`): the store is the route's only memory, its blocks and held stage
+    // blocks. The fixed-address blocks (the stack, the build's scratch, the exe's `.data` with the car's grids, NGP's
+    // image) are registered up front, the heap's as they are allocated.
+    let store = std::sync::Arc::<rbr_physics::store::boot_store::BootStore>::default();
     let bank = rbr_physics::collision::layout::col_grid_at(0);
-    let mut mem = Mem::with_pages_around(pages.clone(), bank..HEAP_END, store.clone());
+    let mut mem =
+        Mem::with_pages_around(pages.clone(), STACK_LO..NGP.at(NGP_DATA.0) + NGP_DATA.1 as u32, store.clone());
     let mut built = Vec::new();
 
     let ngp_tables = rbr_formats::ngp::load(data)?;
 
-    // The exe's immutable tables, vtables and initial globals the run reads (`exe_data`). The standalone never maps
-    // executable instructions.
-    for (at, size) in rbr_formats::exe_data::SECTIONS {
-        mem.map(at, &vec![0; size as usize]);
-    }
-    for &(at, words) in rbr_formats::exe_data::RUNS {
+    // The exe's `.data` (its initial globals and fixed objects, `exe_data`'s runs over zeros) as fixed-address store
+    // blocks, the car's grids' (ids 0 to 9, below the stage's, which the car's meshes are built in, setup adoption
+    // moves and `Typed::at_boot` decodes) its own; the stage's grids and statics are held over it
+    // (`BootStore::hold_over`). Its `.rdata` is the store's read only from the exe's data (`exe_view::read_rdata`).
+    // The standalone never maps executable instructions.
+    let (exe_data, exe_size) = rbr_formats::exe_data::SECTIONS[1];
+    let grids = rbr_physics::collision::layout::col_grid_at(10);
+    // The boot's stack (the control payload at its bottom, the frames `UpdateMrr` runs in; `cut_stack` ends it) and
+    // the original's temporaries (below the exe's sections).
+    store.add(STACK_LO, STACK_HI - STACK_LO);
+    store.add(SCRATCH, SCRATCH_SIZE);
+    store.add(exe_data, bank - exe_data);
+    store.add(bank, grids - bank);
+    store.add(grids, exe_data + exe_size - grids);
+    for &(at, words) in rbr_formats::exe_data::RUNS.iter().filter(|(at, _)| *at >= exe_data) {
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
-    // The car's grids (ids 0 to 9, below the stage's): a store block the car's meshes are built in, which setup
-    // adoption moves (the hinged grids' vertices) and `Typed::at_boot` decodes.
-    store.add(bank, rbr_physics::collision::layout::col_grid_at(10) - bank);
     rbr_physics::mem::exe_reads::start();
-    mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
-    mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
-    mem.map(NGP.at(NGP_DATA.0), &vec![0; NGP_DATA.1]);
+    // NGP's image: its `.rdata` and its `.data`, fixed-address blocks above the heap.
+    let ngp_rdata = NGP.at(ngp_tables.rdata.address);
+    store.add(ngp_rdata, ngp_tables.rdata.bytes.len() as u32);
+    mem.map(ngp_rdata, &ngp_tables.rdata.bytes);
+    store.add(NGP.at(NGP_DATA.0), NGP_DATA.1 as u32);
     let heap =
         BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone(), built: Rc::default() };
 
@@ -884,7 +899,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     load::emit_car_meshes(&mut mem, &mut CarMeshes { heap: heap.clone(), store: store.clone() }, hh_base, &meshes);
     load::emit_animation_object_mesh(&mut mem, SCRATCH);
     let (shape, shape_bytes) = load::mesh_params();
-    store.hold(shape, &shape_bytes, "grid shape");
+    store.hold_over(shape, &shape_bytes, "grid shape");
     built.push(("car collision meshes", meshes.len() as u64 + 1));
 
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
@@ -942,8 +957,8 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     }
     mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
-    let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
-    let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
+    let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take_built(car_init::SPEED_RING_SIZE));
+    let idle_table = heap.take_built(car_init::IDLE_TABLE_SIZE);
     let stage_blocks = store.held();
     // The boot's end decodes the stage world from its build blocks alone (the store's view); the car from the image.
     let view = store.view();
@@ -998,11 +1013,11 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // The exe's static data the step reads from its file (`exe_view::static_word`): the build left it as the file holds it.
     rbr_physics::exe_view::check_static_data(&mem);
 
-    // The stack.
-    mem.map(STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
+    // The step's stack, in the pages: the route covers it until the boot's end (`Runner::end_boot`).
+    rbr_physics::mem::Backend::write(&pages, STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
     rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
-    let regions = regions(&pages, &heap.built.borrow());
+    let regions = regions(&store, &heap.built.borrow());
     Ok(Image {
         engine_starts_off: rbr_physics::engine_driveline::layout::starts_off(
             race.flow_mode,
@@ -1363,6 +1378,7 @@ mod tests {
                         writable: true,
                     }));
                     let init = ngp_init(&mut inputs, &image, &mut typed);
+                    cut_stack(&image);
                     typed.finish_boot(runner.image(), init);
                 }
             }

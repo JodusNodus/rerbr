@@ -517,8 +517,13 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   reach them through the boot `Mem`'s route until C2/C6.
 - The boot's definition store (`store::boot_store::BootStore`, boot only): the walk's records (above) and every
   other store block (`BootHeap::take_stored`, `take_built`) at their boot-heap addresses (the frame record and
-  carried damage compare them). The boot's `Mem` routes the boot
-  heap to it: a block's access is the store's, the rest the pages', an access across a block's edge panics. Setup
+  carried damage compare them). The boot's `Mem` routes the stack's start to NGP's `.data` end to it, and the
+  store is that range's only memory (R2, 2026-12-16): fixed-address blocks for the stack, the build's scratch, the
+  exe's `.data` (with the car grids' bank, `RUNS` mapped in) and NGP's `.rdata`/`.data`, registered up front; the
+  exe's `.rdata` read from `exe_view::read_rdata` (a write panics); a read outside every block finds nothing, a write
+  there or an access across a block's edge panics. The stack block is the boot's alone (`boot::cut_stack` before
+  `finish_boot`): the step's stack is zero in the pages (zeroing `UpdateMrr`'s leftovers is bit-exact on drive2 and
+  awd). The compare's relocation regions are the store's blocks and the build blocks. Setup
   adoption, `UpdateMrr` and `ngp_init` read and write it there. The complete setup and the options are decoded
   from their records right after the files' walks (`load::CompleteSetup`/`SetupOptions::lift`, slice C3): the
   race's selections (gear rows, top mounts, tyre type, aids) are pure functions of the decoded structs
@@ -538,8 +543,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
 - The stage world's build blocks (T2): the props, the meshes, the wall, the ground, the fence, the cell grid, its
   table and every link block (the car's filing's too) are allocated as store blocks (`BuildHeap`, `BootHeap::take_built`),
   never mapped in the pages; a range the stage load holds as a value (faces, shapes, the wall's root) is cut out of its
-  block first (`BootStore::cut`). The boot's end decodes them once from `BootStore::view` (the store without the
-  pages: a read outside every block or across an edge, and any write, panics): `EntitySeed::decode` per constructor
+  block first (`BootStore::cut`). The boot's end decodes them once from `BootStore::view` (the store read only: a read outside every block or across an edge, and any write, panics): `EntitySeed::decode` per constructor
   record (`BootEntity`: address and parent, or a world record's values) gives every entity word, its cell link record
   and its constant member words (`+0x5c`, the hook's vtable; `Entities::const_words`, inserted into the constant
   blocks at the handover); `CellTable::finish_boot` and `CellLinks::new_at_boot` read the table and the link blocks
