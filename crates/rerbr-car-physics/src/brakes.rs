@@ -5,9 +5,10 @@
 
 /// The air's temperature, °C: the contract carries none (a guess: a mild stage day; ISA's sea level is 15).
 pub const AMBIENT_C: f32 = 20.0;
-/// The discs' temperature at the start, °C: a car reaches a stage start after a liaison with its pads warmed into
-/// the working range's foot (Ferodo's rally compounds work from 200 °C). Guess; a cold start is `Disc::new(.., AMBIENT_C)`.
-pub const START_C: f32 = 200.0;
+/// The discs' temperature at the start, °C: Brembo's best range for its WRC discs is 450-550 °C, where the pad's friction
+/// is the spec's. A guess; a car arriving cold (a liaison with no braking) would start at `AMBIENT_C` and its first
+/// stops would be weaker by the curve's cold side (a product decision).
+pub const START_C: f32 = 450.0;
 
 /// Grey cast iron's density, kg/m³ (FC250 brake iron, 7220 in published thermal studies).
 const IRON_DENSITY: f32 = 7220.0;
@@ -26,13 +27,21 @@ const EMISSIVITY: f32 = 0.5;
 const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
 
 /// The pad's friction against disc temperature, as a share of the spec's `pad_friction` (its working value):
-/// `(°C, share)`. The window is Ferodo's published one for its rally and Group N compounds (average mu 0.46-0.48 over
-/// 200-650 °C, DS3000 to 650, others to 750; Brembo WRC: discs best at 450-550 °C, trouble past 600-700 °C), so
-/// flat there. Below it the pad is cold (the racing chart's mu at 100 °C is about 0.8 of the window's; a road
-/// pad's mu at room temperature is half its peak, `mdpi-2023-brake-pad-temperature-friction`) and above the
-/// window's end the fade (the shape past the end is a guess: Ferodo prints the window's ends, not the slope).
-const PAD_CURVE: [(f32, f32); 7] =
-    [(20.0, 0.70), (100.0, 0.85), (200.0, 1.0), (650.0, 1.0), (750.0, 0.85), (850.0, 0.65), (1000.0, 0.40)];
+/// `(°C, share)`. Read off the rally compounds' charts (`notes/vehicle-dynamics-evidence.md`, "Brake torque sanity"):
+/// Ferodo DS3000 0.39 at 150 °C, 0.51 at 500-600, 0.495 at 700; DS2500 0.40-0.425 up to 0.36 at 700; Pagid RST5 rises
+/// 11 % from 100 to 650 °C. So 0.76 at 150 °C, flat at 450-600 (Brembo's best disc range 450-550), 0.91 at 700 (the
+/// two Ferodos' mean). Between the points, below 150 °C and past 700 °C (no chart goes there; Ferodo's windows run to
+/// 650-850 °C) the shape is a guess (grade G).
+const PAD_CURVE: [(f32, f32); 8] = [
+    (20.0, 0.65),
+    (150.0, 0.76),
+    (300.0, 0.90),
+    (450.0, 1.0),
+    (600.0, 1.0),
+    (700.0, 0.91),
+    (800.0, 0.78),
+    (1000.0, 0.45),
+];
 
 /// The pad's friction share at a disc temperature (the curve, held flat past its ends).
 pub fn pad_mu_scale(temp_c: f32) -> f32 {
@@ -145,13 +154,14 @@ mod tests {
 
     #[test]
     fn pad_friction_follows_the_curve() {
-        assert_eq!(pad_mu_scale(-40.0), 0.70);
-        assert!((pad_mu_scale(60.0) - 0.775).abs() < 1e-6);
-        assert_eq!(pad_mu_scale(200.0), 1.0);
-        assert_eq!(pad_mu_scale(500.0), 1.0);
-        assert_eq!(pad_mu_scale(650.0), 1.0);
-        assert!((pad_mu_scale(800.0) - 0.75).abs() < 1e-6);
-        assert_eq!(pad_mu_scale(2000.0), 0.40);
+        assert_eq!(pad_mu_scale(-40.0), 0.65);
+        assert_eq!(pad_mu_scale(150.0), 0.76);
+        assert!((pad_mu_scale(375.0) - 0.95).abs() < 1e-6);
+        assert_eq!(pad_mu_scale(450.0), 1.0);
+        assert_eq!(pad_mu_scale(600.0), 1.0);
+        assert!((pad_mu_scale(700.0) - 0.91).abs() < 1e-6);
+        assert!((pad_mu_scale(750.0) - 0.845).abs() < 1e-6);
+        assert_eq!(pad_mu_scale(2000.0), 0.45);
     }
 
     #[test]
