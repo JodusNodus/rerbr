@@ -149,10 +149,8 @@ impl Type {
             thin_film_loss: b.thin_film_loss,
         };
         let height = (size.radius - rim).max(0.01);
-        let stiffness = size
-            .vertical_stiffness
-            .filter(|k| *k > 0.0)
-            .unwrap_or(VERTICAL_OVER_LOAD_PER_HEIGHT * 2.0 * fz0 / height);
+        let stiffness =
+            size.vertical_stiffness.filter(|k| *k > 0.0).unwrap_or(VERTICAL_OVER_LOAD_PER_HEIGHT * 2.0 * fz0 / height);
         let compound = BrushCompound {
             calibration,
             carcass_y: cy0 / (SIGMA_OVER_RADIUS * size.radius),

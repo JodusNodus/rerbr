@@ -450,7 +450,8 @@ fn pack_wheels(
 /// variant and default setup, as the build resolves it); an axle with no stated size runs the type's reference size.
 pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
     let variant = spec.variant_for(surface).map(str::to_owned);
-    let setup = variant.as_ref().filter(|v| spec.setups.contains_key(&format!("default-{v}"))).map(|v| format!("default-{v}"));
+    let setup =
+        variant.as_ref().filter(|v| spec.setups.contains_key(&format!("default-{v}"))).map(|v| format!("default-{v}"));
     let spec = spec.resolve(variant.as_deref(), setup.as_deref())?;
     let ty = rerbr_tyre_model::catalogue::for_kind(kind);
     let reference = ty.reference_size();
@@ -685,7 +686,15 @@ fn run_stage_one(
     let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
     live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
-    let prepared = prepare_tyres(&entry.spec, tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"), race.tyre)?;
+    let prepared = prepare_tyres(
+        &entry.spec,
+        tables,
+        &entry.files,
+        &entry.name,
+        "brush-ngp",
+        &format!("{surface}.lsp"),
+        race.tyre,
+    )?;
     let pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
