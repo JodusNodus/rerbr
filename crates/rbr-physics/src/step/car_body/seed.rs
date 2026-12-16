@@ -196,7 +196,7 @@ impl WiringCalls for Mrr<'_> {
             }
             target::HINGED_FRAME_SETUP => crate::step::entities::sim_efe0(self.host, &mut self.mem, this),
             target::MOUNTED_ATTACH => {
-                crate::physics_core::layout::mounted::set_state(&mut self.mem, this, args[0]);
+                self.host.typed().entities.set_word(&mut self.mem, this + 0x580, args[0]);
                 self.host.ran_direct();
             }
             target::MOUNTED_REFRESH => crate::step::physics_core::mounted_pose_update(self.host, &mut self.mem, this),

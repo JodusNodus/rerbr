@@ -435,6 +435,8 @@ pub struct EntitySeed {
     hook: u32,
     key: u32,
     marks: [u32; 4],
+    /// A mounted body's state pointer (`+0x580`) as the build left it.
+    mounted_state: u32,
     frames: [u32; 8],
     state_vtable: u32,
     state_owner: u32,
@@ -513,6 +515,7 @@ impl EntitySeed {
             hook,
             key,
             marks: if has_owner(kind) { MARKS_AT.map(word) } else { [0; 4] },
+            mounted_state: if kind == Kind::Body(Body::Mounted) { word(super::const_words::MOUNTED_STATE) } else { 0 },
             frames: FRAME_OFFSETS.map(word),
             state_vtable: word(STATE_AT),
             state_owner: if has_bounds(kind) { word(STATE_OWNER_AT) } else { 0 },
@@ -792,6 +795,7 @@ struct Entity {
     hook: Cell<u32>,
     key: Cell<u32>,
     marks: Cell<[u32; 4]>,
+    mounted_state: Cell<u32>,
     frames: Cell<[u32; 8]>,
     state_vtable: Cell<u32>,
     state_owner: Cell<u32>,
@@ -1032,6 +1036,7 @@ impl Entities {
                     hook: Cell::new(seed.hook),
                     key: Cell::new(seed.key),
                     marks: Cell::new(seed.marks),
+                    mounted_state: Cell::new(seed.mounted_state),
                     frames: Cell::new(seed.frames),
                     state_vtable: Cell::new(seed.state_vtable),
                     state_owner: Cell::new(seed.state_owner),
@@ -1649,6 +1654,9 @@ impl Entities {
             if off == STATE_AT {
                 return Some(e.state_vtable.get());
             }
+            if off == super::const_words::MOUNTED_STATE && e.kind == Kind::Body(Body::Mounted) {
+                return Some(e.mounted_state.get());
+            }
             if has_bounds(e.kind) && off == STATE_OWNER_AT {
                 return Some(e.state_owner.get());
             }
@@ -1723,6 +1731,10 @@ impl Entities {
             }
             if off == STATE_AT {
                 e.state_vtable.set(value);
+                return true;
+            }
+            if off == super::const_words::MOUNTED_STATE && e.kind == Kind::Body(Body::Mounted) {
+                e.mounted_state.set(value);
                 return true;
             }
             if has_bounds(e.kind) && off == STATE_OWNER_AT {
