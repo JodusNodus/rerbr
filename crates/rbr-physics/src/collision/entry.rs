@@ -1,12 +1,13 @@
 //! The collision entry: the sphere and box tests and the cell walk that collects contacts, generic over the store.
 
 use super::layout::entry::{COMPOSE, PAIR_WALK};
+use super::layout::EntrySlot;
 use super::obb::{self, ObbFrame};
 use super::store::CollisionStore;
 use crate::math::vec::{Vec3, Vec4};
 
-/// A separated sphere writes nothing. Otherwise the contact at `index` takes the sphere as its input, then its
-/// depth, position, cleared kind, and normal.
+/// A separated sphere writes nothing. Otherwise the contact at `index` takes the sphere as its input, its depth,
+/// position and normal, and a cleared factor.
 pub fn sphere_box<S: CollisionStore>(
     store: &mut S,
     object: u32,
@@ -19,21 +20,33 @@ pub fn sphere_box<S: CollisionStore>(
         return 0;
     }
 
-    let fields = obb::sphere_contact(frame, sphere, radius, store.contact_normal_w(object, index));
-    store.store_sphere_contact(object, index, sphere, &fields);
+    let mut slot = store.entry_slot(object, index);
+    let fields = obb::sphere_contact(frame, sphere, radius, slot.normal.w);
+    slot.input = sphere;
+    slot.depth = fields.depth;
+    slot.position = fields.position;
+    slot.factor = 0.0;
+    slot.normal = fields.normal;
+    store.set_entry_slot(object, index, &slot);
     1
 }
 
 /// A separated pair writes nothing. Otherwise the contact at `index` takes its depth, the input vector, the
-/// position (the position's w lane is kept), the metric, and the normal.
+/// position (the position's w lane is kept), the metric as its factor, and the normal.
 pub fn obb_test<S: CollisionStore>(store: &mut S, object: u32, frame: &ObbFrame, input: [Vec4; 5], index: u32) -> u32 {
     let [a, b, c, d, e] = input;
     if !obb::obb_overlaps(frame, a, b, c, d, e) {
         return 0;
     }
 
-    let fields = obb::obb_contact(frame, a, b, store.contact_normal_w(object, index));
-    store.store_obb_contact(object, index, a, &fields);
+    let mut slot = store.entry_slot(object, index);
+    let fields = obb::obb_contact(frame, a, b, slot.normal.w);
+    slot.depth = fields.depth;
+    slot.input = a;
+    slot.position = fields.position.extend(slot.position.w);
+    slot.factor = fields.metric;
+    slot.normal = fields.normal;
+    store.set_entry_slot(object, index, &slot);
     1
 }
 
@@ -57,15 +70,15 @@ pub trait CollectHost {
     fn length(&mut self, vector: Vec4) -> f32;
 }
 
-/// Transforms the query box, traverses its four grid buckets, and collects box/sphere contacts: the object's contact
-/// list and the count, `None` for none (the original's `list**` and `count*` outputs, in its caller's frame). The body
+/// Transforms the query box, traverses its four grid buckets, and collects box/sphere contacts: the object's filled
+/// contact slots, `None` for none (the original's `list**` and `count*` outputs, in its caller's frame). The body
 /// transforms, the body virtuals, and the grid selector stay explicit host calls.
 pub fn collect<S: CollisionStore>(
     store: &mut S,
     object: u32,
     body: u32,
     host: &mut impl CollectHost,
-) -> Option<(u32, u32)> {
+) -> Option<Vec<EntrySlot>> {
     let matrix = store.collide_matrix();
     let entry = store.entry_frame(object);
 
@@ -110,7 +123,9 @@ pub fn collect<S: CollisionStore>(
                     };
                     if contact {
                         let tag = store.collision_tag(collision);
-                        store.store_contact_tag(object, count, tag);
+                        let mut slot = store.entry_slot(object, count);
+                        slot.kind = slot.kind & !0xff | u32::from(tag);
+                        store.set_entry_slot(object, count, &slot);
                         count += 1;
                     }
                 }
@@ -119,5 +134,5 @@ pub fn collect<S: CollisionStore>(
         }
     }
 
-    (count != 0).then(|| (store.contact_list(object), count))
+    (count != 0).then(|| (0..count).map(|k| store.entry_slot(object, k)).collect())
 }

@@ -11,13 +11,12 @@ use super::layout::event_pool::{
 };
 use super::layout::list;
 use super::layout::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
-use super::obb::{ObbContact, SphereContact};
 use super::overlap::SatBox;
 use crate::collision::layout::{
     edge_edge_bounds, edge_edge_face, edge_edge_face_count, edge_edge_face_is_valid, edge_edge_hit_word,
     edge_edge_sample_bytes, edge_edge_sample_dimensions, edge_edge_sample_indices, edge_edge_vertex_samples,
     edge_edge_vertices, load_material_pair, load_sat_box, material_manager, shape_axis, shape_extent, ColGrid,
-    SEG_COUNT, SEG_INDEX,
+    EntrySlot, SEG_COUNT, SEG_INDEX,
 };
 use crate::math::vec::{Vec3, Vec4};
 use crate::physics_core::layout::material;
@@ -637,28 +636,16 @@ pub trait CollisionStore: Raw {
     fn entry_extents(&self, object: u32) -> [f32; 3] {
         CollisionStore::entry_extents(self.mem(), object)
     }
-    /// The w lane of the slot's previous normal, which the contact's normalisation scales.
-    fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
-        CollisionStore::contact_normal_w(self.mem(), object, index)
+    /// The entry's contact slot `index`, as the last collect to fill it left it.
+    fn entry_slot(&self, object: u32, index: u32) -> EntrySlot {
+        CollisionStore::entry_slot(self.mem(), object, index)
     }
-    /// Writes contact `index` of the entry; the OBB contact keeps the position's w lane.
-    fn store_sphere_contact(&mut self, object: u32, index: u32, input: Vec4, contact: &SphereContact) {
-        CollisionStore::store_sphere_contact(self.mem_mut(), object, index, input, contact)
-    }
-    fn store_obb_contact(&mut self, object: u32, index: u32, input: Vec4, contact: &ObbContact) {
-        CollisionStore::store_obb_contact(self.mem_mut(), object, index, input, contact)
-    }
-    /// The surface tag byte of contact `index`.
-    fn store_contact_tag(&mut self, object: u32, index: u32, tag: u8) {
-        CollisionStore::store_contact_tag(self.mem_mut(), object, index, tag)
+    fn set_entry_slot(&mut self, object: u32, index: u32, slot: &EntrySlot) {
+        CollisionStore::set_entry_slot(self.mem_mut(), object, index, slot)
     }
     /// Where the entry's frame goes into the bodies' transforms.
     fn entry_frame(&self, object: u32) -> EntryFrame {
         CollisionStore::entry_frame(self.mem(), object)
-    }
-    /// The address the entry's contact records are listed at.
-    fn contact_list(&self, object: u32) -> u32 {
-        CollisionStore::contact_list(self.mem(), object)
     }
     /// The matrix address the entry composes with.
     fn collide_matrix(&self) -> u32 {

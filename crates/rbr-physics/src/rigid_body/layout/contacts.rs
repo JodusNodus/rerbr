@@ -3,26 +3,8 @@
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::rigid_body::contact::Contact;
-use crate::rigid_body::contact_list::Record;
 use crate::rigid_body::store::RingHeader;
 use crate::store::Raw;
-
-/// The contact records `E36Collect` left: `count` records of 0x40 bytes from `list` (`BigB` reads them in order).
-pub fn contact_records(mem: &Mem, list: u32, count: u32) -> Vec<Record> {
-    (0..count)
-        .map(|i| {
-            let at = list + 0x40 * i;
-            Record {
-                point: Vec4::load(mem, at),
-                direction: Vec4::load(mem, at + 0x10),
-                aux: Vec4::load(mem, at + 0x20),
-                weight: mem.f32(at + 0x30),
-                kind: mem.u32(at + 0x34),
-                factor: mem.f32(at + 0x38),
-            }
-        })
-        .collect()
-}
 
 /// The body's contact list word (`CSolid+0x274`, also the sleep-armed word): the list's count is at +4, its 0x60-byte
 /// records from +0x10.

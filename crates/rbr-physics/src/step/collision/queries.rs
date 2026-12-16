@@ -72,7 +72,13 @@ impl CollectHost for CollectCalls<'_> {
 /// `list**` and `count*` outputs take, `None` for its 0 result. The original's frame holds the collect's temporaries
 /// (the compose outputs' range ids here; the original's body esp: after `push ebp; and esp, -0x10; sub esp, 0xe4` and
 /// its three pushes).
-pub(crate) fn collect_at(host: &dyn Host, mem: &mut Mem, esp: u32, world: u32, body: u32) -> Option<(u32, u32)> {
+pub(crate) fn collect_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    world: u32,
+    body: u32,
+) -> Option<Vec<layout::EntrySlot>> {
     let frame = ((esp - 4) & !0xF) - 0xF0;
     let mut calls = CollectCalls { host, mem: mem.clone(), frame: collect_frame(frame) };
     super::on_collision(host, mem, |s| layout::entry::collect(s, world, body, &mut calls))

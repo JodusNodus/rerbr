@@ -168,7 +168,19 @@ impl ListHost for Calls<'_> {
         self.host.ran_direct();
         let esp = self.host.call_esp(0);
         let found = crate::step::collision::collect_at(self.host, &mut self.mem, esp, world, self.body);
-        Ok(found.map(|(list, count)| layout::contact_records(&self.mem, list, count)))
+        Ok(found.map(|slots| {
+            slots
+                .iter()
+                .map(|s| Record {
+                    point: s.position,
+                    direction: s.normal,
+                    aux: s.input,
+                    weight: s.depth,
+                    kind: s.kind,
+                    factor: s.factor,
+                })
+                .collect()
+        }))
     }
 
     fn retire(&mut self) -> Result<(), HostUnavailable> {

@@ -26,8 +26,7 @@ pub use crate::rigid_body::solid_window::{
 };
 pub(crate) use contacts::HALF;
 pub use contacts::{
-    contact_count, contact_list, contact_record, contact_records, impulse_tail_frame, load_contact, ImpulseTailFrame,
-    CONTACT_LIST,
+    contact_count, contact_list, contact_record, impulse_tail_frame, load_contact, ImpulseTailFrame, CONTACT_LIST,
 };
 pub use mem_store::SolidWords;
 pub use rest::{solid_filing, solid_filing_with, solid_sleep, solid_soften, solid_wake, RestHost, VerySoftHost};

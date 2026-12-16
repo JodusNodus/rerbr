@@ -1,7 +1,7 @@
 //! The Mem store of the collision subsystem: the layout's reads and writes behind `CollisionStore`.
 
 use super::col_grids::{ColGrid, PHYSICS_GLOBAL};
-use super::entry_box::EntryBox;
+use super::entry_box::{EntryBox, EntrySlot};
 use super::solver::{
     BODY_CONTACT_ROW, BODY_CONTACT_ROW_SIZE, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_COUNT,
     SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
@@ -10,7 +10,6 @@ use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WAL
 use super::{take_grid_flags, Body};
 use crate::collision::brake_wall::EdgeCross;
 use crate::collision::contact_solver::ContactRow;
-use crate::collision::obb::{ObbContact, SphereContact};
 use crate::collision::store::{CollisionStore, EntryFrame, SurfaceRecord};
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -156,39 +155,16 @@ impl CollisionStore for Mem {
         EntryBox::new(object).extents(self)
     }
 
-    fn contact_normal_w(&self, object: u32, index: u32) -> f32 {
-        EntryBox::new(object).contact(index).normal(self).w
+    fn entry_slot(&self, object: u32, index: u32) -> EntrySlot {
+        EntryBox::new(object).slot(self, index)
     }
 
-    fn store_sphere_contact(&mut self, object: u32, index: u32, input: Vec4, contact: &SphereContact) {
-        let slot = EntryBox::new(object).contact(index);
-        slot.set_input(self, input);
-        slot.set_depth(self, contact.depth);
-        slot.set_position(self, contact.position);
-        slot.clear_kind(self);
-        slot.set_normal(self, contact.normal);
-    }
-
-    fn store_obb_contact(&mut self, object: u32, index: u32, input: Vec4, contact: &ObbContact) {
-        let slot = EntryBox::new(object).contact(index);
-        let position_w = slot.position(self).w;
-        slot.set_depth(self, contact.depth);
-        slot.set_input(self, input);
-        slot.set_position(self, contact.position.extend(position_w));
-        slot.set_metric(self, contact.metric);
-        slot.set_normal(self, contact.normal);
-    }
-
-    fn store_contact_tag(&mut self, object: u32, index: u32, tag: u8) {
-        self.map(object.wrapping_add(index.wrapping_mul(0x40)).wrapping_add(0xC4), &[tag]);
+    fn set_entry_slot(&mut self, object: u32, index: u32, slot: &EntrySlot) {
+        EntryBox::new(object).set_slot(self, index, slot);
     }
 
     fn entry_frame(&self, object: u32) -> EntryFrame {
         EntryFrame { centre_in: object, axes_in: [object + 0x60, object + 0x70, object + 0x80] }
-    }
-
-    fn contact_list(&self, object: u32) -> u32 {
-        object.wrapping_add(0x90)
     }
 
     fn collide_matrix(&self) -> u32 {

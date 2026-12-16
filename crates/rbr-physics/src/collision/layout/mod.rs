@@ -50,7 +50,7 @@ pub use col_grids::{
     alloc_collision_id, build_col_grid, col_grid_at, collision_mesh_factory, edge_sample, load_col_grid,
     load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid, GridSyncHost,
 };
-pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContact};
+pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContacts, EntrySlot};
 pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, prefill_pool, query_event_bodies,
     relative_point_velocity, EventBodyHost, EVENT_SIZE,

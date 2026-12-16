@@ -22,6 +22,7 @@ use std::ops::Range;
 use super::cell_links::CellLinks;
 use super::cell_table::CellTable;
 use super::col_grids::{col_grid_at, ColGrid};
+use super::entry_box::{EntryContacts, EntrySlot};
 use super::event_pool::{self, EVENT_BODY, EVENT_COUNT, EVENT_NEXT, EVENT_PARTNER, EVENT_WORDS};
 use super::events::{pool_events, EVENT_SIZE};
 use super::mem_store::open_rows_header;
@@ -393,6 +394,8 @@ pub struct CollisionTyped {
     pub bank_hits: HashMap<u32, [u8; 2]>,
     /// The brake wall's leaf collector (`wall + 0x7c`, its count at +0x190): the leaves the last box query gathered.
     pub leaves: Option<LeafList>,
+    /// `E36Collect`'s contact slots (none without a solver).
+    pub entry: Option<EntryContacts>,
 }
 
 /// The wall's leaf collector: its address and the nodes in the order the query pushed them.
@@ -465,6 +468,8 @@ impl CollisionTyped {
             grids: std::array::from_fn(|k| GridHitsObj::hits.load(mem, col_grid_at(k as u32 + 1))),
             bank_hits,
             leaves: None,
+            entry: (image.solver != 0)
+                .then(|| EntryContacts::lift(mem, crate::exe_view::data(crate::exe_view::COLLECT_OBJECT))),
         }
     }
 }
@@ -520,6 +525,7 @@ impl CarCollision {
         }
         let t = self.typed.borrow();
         let mut ranges: Vec<_> = super::events::pool_ranges().collect();
+        ranges.extend(t.entry.as_ref().map(EntryContacts::owned));
         ranges.extend(t.leaves.iter().map(|l| (l.range(), "wall leaf collector".to_string())));
         ranges.extend(
             t.events
@@ -735,6 +741,11 @@ impl<'a> CollisionView<'a> {
             Some(h) => Some(&h.typed),
             None => self.bank,
         }
+    }
+
+    /// The held contact slots of the entry `object`.
+    fn entry_cell(&self, object: u32) -> Option<&'a RefCell<CollisionTyped>> {
+        self.held.map(|h| &h.typed).filter(|c| c.borrow().entry.as_ref().is_some_and(|e| e.object == object))
     }
 
     /// The typed cell when `collector` is the held wall's leaf list.
@@ -1085,6 +1096,20 @@ impl Raw for CollisionView<'_> {
 }
 
 impl CollisionStore for CollisionView<'_> {
+    fn entry_slot(&self, object: u32, index: u32) -> EntrySlot {
+        match self.entry_cell(object) {
+            Some(cell) => cell.borrow().entry.as_ref().expect("held").slots[index as usize],
+            None => CollisionStore::entry_slot(&*self.mem, object, index),
+        }
+    }
+
+    fn set_entry_slot(&mut self, object: u32, index: u32, slot: &EntrySlot) {
+        match self.entry_cell(object) {
+            Some(cell) => cell.borrow_mut().entry.as_mut().expect("held").slots[index as usize] = *slot,
+            None => CollisionStore::set_entry_slot(self.mem, object, index, slot),
+        }
+    }
+
     fn clear_collector(&mut self, collector: u32) {
         match self.leaf_list(collector) {
             Some(cell) => cell.borrow_mut().leaves.as_mut().expect("held").nodes.clear(),
