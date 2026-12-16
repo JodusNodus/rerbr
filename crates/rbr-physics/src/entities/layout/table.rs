@@ -1402,6 +1402,31 @@ impl Entities {
         self.entries[id.index()].grid.get()
     }
 
+    /// The definition pointer (+0x34) of the solid `id`.
+    #[inline]
+    pub fn definition(&self, id: EntityId) -> u32 {
+        self.entries[id.index()].definition.get()
+    }
+
+    /// The scale word (+0xd0) of the solid `id`.
+    #[inline]
+    pub fn scale(&self, id: EntityId) -> u32 {
+        self.entries[id.index()].scale.get()
+    }
+
+    /// The hook pointer (+0x3cc) of the solid `id`.
+    #[inline]
+    pub fn hook(&self, id: EntityId) -> u32 {
+        self.entries[id.index()].hook.get()
+    }
+
+    /// The key (+0x30) of the solid `id`, a body of a kind that holds one.
+    #[inline]
+    pub fn key(&self, id: EntityId) -> u32 {
+        debug_assert!(has_key(self.kind(id)), "{:?} holds no key", self.kind(id));
+        self.entries[id.index()].key.get()
+    }
+
     /// The collision grid pointer (+0x64) of the entity at `at`, when held.
     #[inline]
     pub fn grid_at(&self, at: u32) -> Option<u32> {
@@ -1907,6 +1932,16 @@ impl Entities {
     /// The head of the end-step list (+0x480) of `state`.
     pub fn second_head(&self, state: u32) -> Option<u32> {
         (state == self.state).then(|| self.address_of(self.heads.get()[3].first))
+    }
+
+    /// The first body of the bodies list (+0x450) as an id; none while the state is not held.
+    pub fn bodies_first(&self) -> Option<EntityId> {
+        (self.state != 0).then(|| self.heads.get()[0].first).flatten()
+    }
+
+    /// The entity after `id` in its list (its link's next, +0x10) as an id.
+    pub fn list_next(&self, id: EntityId) -> Option<EntityId> {
+        self.entries[id.index()].lists.get().next
     }
 
     /// The entity after `node` in its list (its link's next, +0x10).

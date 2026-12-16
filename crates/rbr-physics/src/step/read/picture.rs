@@ -51,10 +51,7 @@ fn pose_of(body: &crate::rigid_body::layout::Body) -> ([f32; 3], [f32; 4]) {
 fn awake(runner: &Runner) -> Vec<crate::physics_core::layout::AwakeBody> {
     use crate::physics_core::layout::{awake_bodies, awake_bodies_held};
     runner.with_held(|held| match held {
-        Some(t) => {
-            let mut mem = runner.unheld_image().clone();
-            awake_bodies_held(&mut mem, &t.entities, Some(&t.car.own))
-        }
+        Some(t) => awake_bodies_held(&t.entities, Some(&t.car.own)),
         None => awake_bodies(runner.unheld_image()),
     })
 }

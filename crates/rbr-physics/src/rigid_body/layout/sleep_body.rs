@@ -12,6 +12,8 @@ use super::{
     SCRATCH_SCALE, SLEEP_TIMER, START_ANGULAR_VELOCITY, START_LINEAR_VELOCITY, START_ORIENTATION, START_POSITION,
     STEP_FLAGS, WINDOW_PROGRESS,
 };
+use crate::car_body::layout::CarOwn;
+use crate::entities::layout::{Entities, EntityId};
 use crate::math::quat::Quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
@@ -186,13 +188,35 @@ impl Body {
         let parent = w.word(this + PARENT);
         let body_flags = w.word(this + ENTITY_FLAGS) as u8;
         match w.held(this) {
-            Some(solid) => Self::from_held(solid, w, this, parent, body_flags),
+            Some(solid) => Self::from_held(
+                solid,
+                parent,
+                body_flags,
+                f32::from_bits(w.word(this + SCRATCH_SCALE)),
+                w.sort_key_word(this).unwrap_or_else(|| w.word(this + 0x30)),
+                w.word(this + HOOK),
+            ),
             None => Self::read_words(w, this),
         }
     }
 
-    /// [`Body::read_words`] with the solid held: its typed state's words at once, the rest the image's.
-    fn from_held<W: SolidWords + ?Sized>(s: &HeldSolid, w: &W, this: u32, parent: u32, body_flags: u8) -> Self {
+    /// The body `id` of `entities`, by its fields: the solid's typed state, the entity's own words, and the car's sort
+    /// key as the state owner of the car `car` holds.
+    pub fn of_entity(entities: &Entities, car: Option<&CarOwn>, id: EntityId) -> Self {
+        let at = entities.address(id);
+        let solid = entities.solid(id).unwrap_or_else(|| panic!("{at:#x} is no held solid"));
+        let state_owner = match car.and_then(|own| own.read(at, crate::car_body::layout::slot::sort_key)) {
+            Some(sort_key) => sort_key,
+            None => entities.key(id),
+        };
+        let parent = entities.parent(id).map_or(0, |parent| entities.address(parent));
+        let scale = f32::from_bits(entities.scale(id));
+        Self::from_held(solid, parent, entities.flags(id) as u8, scale, state_owner, entities.hook(id))
+    }
+
+    /// A body from its held solid and the words around it: the parent pointer, the flags byte, the scale, the state owner
+    /// and the hook.
+    fn from_held(s: &HeldSolid, parent: u32, body_flags: u8, scratch_scale: f32, state_owner: u32, hook: u32) -> Self {
         let quat = |[x, y, z, w]: [f32; 4]| Quat { x, y, z, w };
         Body {
             linear_velocity: Vec4::from(s.get(Solid::linear_velocity)),
@@ -213,7 +237,7 @@ impl Body {
             sampled: s.get(Solid::sampled),
             sampled_dirty: s.get(Solid::sampled_dirty),
             scratch: Vec4::from(s.get(Solid::scratch)),
-            scratch_scale: f32::from_bits(w.word(this + SCRATCH_SCALE)),
+            scratch_scale,
             angular_accel: Vec4::from(s.get(Solid::angular_accel)),
             linear_accel: Vec4::from(s.get(Solid::linear_accel)),
             prev_angular_velocity: Vec4::from(s.get(Solid::prev_angular_velocity)),
@@ -222,12 +246,12 @@ impl Body {
             accel_angular_est: Vec4::from(s.get(Solid::accel_angular_est)),
             accel_linear_filt: Vec4::from(s.get(Solid::accel_linear_filt)),
             accel_angular_filt: Vec4::from(s.get(Solid::accel_angular_filt)),
-            state_owner: w.sort_key_word(this).unwrap_or_else(|| w.word(this + 0x30)),
+            state_owner,
             force: Vec4::from(s.get(Solid::force)),
             tweak_a_dirty: s.get(Solid::dirty),
             tweak_b_dirty: s.get(Solid::tweak_b_dirty),
             very_soft: s.get(Solid::very_soft),
-            hook: w.word(this + HOOK),
+            hook,
             ring_tail: s.get(Solid::ring_tail),
         }
     }
