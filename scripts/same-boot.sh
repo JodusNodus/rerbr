@@ -23,7 +23,7 @@ mkdir -p "$work"
 
 base_rev=$(git rev-parse "${1:-main}") || exit 1
 base_short=${base_rev:0:12}
-git show "$base_rev:crates/rbr-standalone/src/args.rs" 2>/dev/null | grep -q 'boot-digest' ||
+git grep -q 'boot-digest' "$base_rev" -- crates/rbr-standalone/src/args.rs ||
     { echo "same-boot: the base $base_short predates --boot-digest"; exit 1; }
 cache_key=$base_short
 base_bin=$work/bin-base-$cache_key
