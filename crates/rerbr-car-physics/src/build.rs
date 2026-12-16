@@ -112,6 +112,11 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // The axle's static toe (per wheel, toe-in positive) on the spin axis, over the toe the pose already has: for
         // the tables with no strut hardpoints (twist-beam and straight); a strut's linkage closes on its own pose.
         let toe_in = spec.axles[i / 2].static_toe_deg.map_or(0.0, |t| t.to_radians() - pose.toe);
+        // The axle's static camber, over the camber the pose has: the spin axis tilted in the knuckle about the
+        // wheel's forward axis (an eccentric camber bolt; NGP's `WheelAxisInclination`), on every table. The pose's
+        // camber is `-asin(spin.z)`, positive with the top out, as the setup's.
+        let tilt = spec.axles[i / 2].static_camber_deg.map_or(0.0, |c| pose.camber - c.to_radians());
+        let spin = if tilt == 0.0 { spin } else { DQuat::from_rotation_x(tilt * spin.y.signum()) * spin };
         let spin_toed =
             if toe_in == 0.0 { spin } else { DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin };
         let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
