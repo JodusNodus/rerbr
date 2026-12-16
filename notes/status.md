@@ -132,9 +132,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
      - C6: the car's placements, damage host, grids, mesh names and seed in build blocks, decoded from the store's
        view; `frame_boot` from that view. C8: the damage handler built from its constructor, resets or carried words
        and level. T1/T2/R1: the stage, its objects and the physics object, keeper and app objects as build blocks.
-     - Left for R2 (the boot's `Mem` deleted): adoption (it writes ~1500 non-definition words in the wheel and
-       scratch objects) as values; `UpdateMrr`'s frame words and NGP init on pages (NGP's ring and idle table);
-       `Defs::capture`/`lift_mounted` over the image; `DamageHandlerOwn::built`'s scratch `Mem`; the port and host
+     - R2: no pages behind the boot. The boot store is its route's only memory (the stack, scratch, the exe's
+       `.data`, NGP's image as fixed-address blocks; `.rdata` from `exe_view`; NGP's ring and idle table build
+       blocks; `Defs::capture`/`lift_mounted` over the store's view). Adoption stays on the store-backed `Mem`;
+       `DamageHandlerOwn::built`'s scratch `Mem` stays. Left for the simplification pass: the port and host
        traits' `Mem`. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
      allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
      raw stage and grid blocks keep the original's layout until then.
