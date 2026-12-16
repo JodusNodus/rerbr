@@ -64,25 +64,24 @@ fn wall_with_leaf(mem: &mut Mem, wall: u32, word: u16) {
 }
 
 #[test]
-fn raycast_entry_copies_the_point_and_runs_the_wall() {
+fn raycast_entry_runs_the_wall_on_the_point() {
     let _pc24 = Precision::Pc24.scope();
     let mut mem = Mem::new();
     mem.map(BASE, &vec![0; 0x8000]);
     mem.map(0x893600, &[0; 0x10]);
-    let (manager, point, tmp) = (BASE, BASE + 0x100, BASE + 0x200);
+    let (manager, point) = (BASE, BASE + 0x100);
     mem.set_u32(point, 0);
     mem.set_u32(point + 4, 0x4000_0000);
     let mut out = [0, 0, 0, 0x7777, 0, 0, 0];
     let mut emits = Emits::default();
     let xy = mem.u32s(point);
-    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out, tmp), 0);
-    assert_eq!((mem.u32(tmp), mem.u32(tmp + 4)), (0, 0x4000_0000));
+    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out), 0);
     assert!(emits.0.is_empty());
 
     let wall = BASE + 0x1000;
     mem.set_u32(manager + 4, wall);
     mem.set_u32(wall + 0x214, 1);
-    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out, tmp), 0);
+    assert_eq!(wall_probe(&mut emits, &mut mem, manager, xy, &mut out), 0);
     assert_eq!(mem.u32(wall + 0x214), 0);
     assert!(emits.0.is_empty());
 }
@@ -93,23 +92,20 @@ fn wall_raycast_answers_the_first_segment_the_point_is_inside_of() {
     let mut mem = Mem::new();
     mem.map(BASE, &vec![0; 0x8000]);
     mem.map(0x893600, &[0; 0x10]);
-    let (wall, point, hits) = (BASE + 0x1000, BASE + 0x100, BASE + 0x400);
-    mem.set_u32(hits + 0x190, 0);
-    mem.set_f32(point, 0.0);
-    mem.set_f32(point + 4, 0.0);
+    let (wall, point) = (BASE + 0x1000, [0.0, 0.0]);
     let mut out = [0, 0, 0, 0x7777, 0, 0, 0];
     wall_with_leaf(&mut mem, wall, 0);
 
     let mut emits = Emits::default();
     mem.set_u32(wall + 0x214, 1);
-    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out, hits), 1);
+    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out), 1);
     assert_eq!(mem.u32(wall + 0x214), 0);
     assert_eq!(out, [1.0f32.to_bits(), 0, 0, 0x7777, 0, 1.0f32.to_bits(), 2]);
     assert!(emits.0.is_empty());
 
     mem.set_u32(0x893600, 0x1234_0000);
     wall_with_leaf(&mut mem, wall, 0x4000);
-    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out, hits), 0);
+    assert_eq!(wall_raycast(&mut emits, &mut mem, wall, point, &mut out), 0);
     assert_eq!(out[6], 4);
     assert_eq!(emits.0, [(0x1234_0000 + 0xa780, 4)]);
 }

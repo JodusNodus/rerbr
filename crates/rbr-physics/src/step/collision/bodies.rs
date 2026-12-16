@@ -162,6 +162,11 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -
     Some(cells)
 }
 
+/// `E45_M40C0` on the corners as values: [`box_cells_direct`], else the call's port with the lookups.
+pub(crate) fn box_cells(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -> [u32; 4] {
+    box_cells_direct(host, mem, lo, hi).unwrap_or_else(|| crate::step::physics_core::box_cells_of_at(host, mem, lo, hi))
+}
+
 /// `CBody::Vf40` (0x4e1120) on `body` entered at `sp`; returns the base walk's result.
 pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
     host.ran_direct();

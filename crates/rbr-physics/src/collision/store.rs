@@ -408,10 +408,6 @@ pub trait CollisionStore: Raw {
     fn manager_wall(&self, manager: u32) -> u32 {
         self.u32(manager + 4)
     }
-    /// The probe's point buffer at `at`: the point's x and y words.
-    fn store_probe_point(&mut self, at: u32, xy: [u32; 2]) {
-        CollisionStore::store_probe_point(self.mem_mut(), at, xy)
-    }
     /// The four vertices of segment record `index`.
     fn wall_segment(&self, mesh: u32, index: u32) -> [[f32; 2]; 4] {
         let base = mesh + 8 * index;

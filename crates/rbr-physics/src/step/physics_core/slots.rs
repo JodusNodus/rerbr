@@ -3,6 +3,7 @@
 
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+use crate::physics_core::detect::Xy;
 use crate::physics_core::layout;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
 use crate::physics_core::layout::entity_lists::EntityListStore;
@@ -101,6 +102,14 @@ impl GridHost for Cells<'_> {
     fn cell_link_at(&mut self, grid: u32, x: f32, y: f32) -> u32 {
         crate::step::collision::lookup_twin_at(self.host, &mut self.mem, grid, x, y)
     }
+}
+
+/// `E45_M40C0` (0x5240c0) on the corners as values: the four cells of the box between `a` and `b`, through the
+/// lookups (no call words; the corners and cells the original stages are read by nothing else).
+pub(crate) fn box_cells_of_at(host: &dyn Host, mem: &mut Mem, a: Xy, b: Xy) -> [u32; 4] {
+    host.ran_direct();
+    let mut cells = Cells { mem: mem.clone(), host };
+    detect::box_cells_of(mem, &host.typed().defs.blocks, &mut cells, a, b)
 }
 
 /// `E45_M40C0` (0x5240c0): the cells of the box between `a` and `b`, written to `out`.

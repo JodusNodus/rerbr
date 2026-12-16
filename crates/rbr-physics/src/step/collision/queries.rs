@@ -14,7 +14,6 @@ use crate::store::Raw;
 use super::Callees;
 use crate::entities::layout::{sample_indexed, Indexed};
 use crate::stage::layout::on_stage;
-use crate::step::rigid_body::OPERATOR_NEW;
 use crate::step::Host;
 
 /// The calls of `E36Collect` (0x4f3950), holding its frame: each runs at the original's stack pointer below the
@@ -64,15 +63,7 @@ impl CollectHost for CollectCalls<'_> {
     }
 
     fn query_cells(&mut self, lo: Vec3, hi: Vec3) -> [u32; 4] {
-        let f = self.frame;
-        let corners = [lo, hi].map(|c| Xy { x: c.x, y: c.y });
-        super::box_cells_direct(self.host, &mut self.mem, corners[0], corners[1]).unwrap_or_else(|| {
-            // Only the original's call reads the corners by address.
-            lo.store(&mut self.mem, f.lo);
-            hi.store(&mut self.mem, f.hi);
-            crate::step::physics_core::box_cells_at(self.host, &mut self.mem, f.lo, f.hi, f.cells);
-            [0, 4, 8, 12].map(|k| self.mem.u32(f.cells + k))
-        })
+        super::box_cells(self.host, &mut self.mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y })
     }
 
     fn length(&mut self, vector: Vec4) -> f32 {
@@ -173,36 +164,9 @@ impl SampleHost for SystemCallsAt<'_> {
 
 /// `E38SegmentSweep` on `mem` without the call (a direct caller): the sweep with the collision's cell queries,
 /// from `start` to `end` as values; the hit it finds goes nowhere (the wheel probe reads none).
-pub(crate) fn segment_sweep_in(host: &dyn Host, mem: &mut Mem, scratch: u32, start: Vec3, end: Vec3) {
+pub(crate) fn segment_sweep_in(host: &dyn Host, mem: &mut Mem, start: Vec3, end: Vec3) {
     host.ran_direct();
-    let mut calls = SweepCells { host, stage: scratch };
-    super::on_collision(host, mem, |s| layout::segment_sweep(&mut calls, s, start, end));
-}
-
-/// The segment sweep's cell queries, staging the box and heads at `stage` in the image for the address-taking
-/// cell query.
-struct SweepCells<'a> {
-    host: &'a dyn Host,
-    stage: u32,
-}
-
-impl CellQueryHost<CollisionView<'_>> for SweepCells<'_> {
-    fn query_cells(&mut self, store: &mut CollisionView, lo: Vec3, hi: Vec3) -> [u32; 4] {
-        let mem = store.mem_mut();
-        lo.store(mem, self.stage);
-        hi.store(mem, self.stage + 0x10);
-        let cells = self.stage + 0x20;
-        match super::box_cells_direct(self.host, mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
-            Some(found) => {
-                crate::physics_core::layout::set_cells(mem, cells, found);
-                found
-            }
-            None => {
-                crate::step::physics_core::box_cells_at(self.host, mem, self.stage, self.stage + 0x10, cells);
-                [0, 1, 2, 3].map(|k| mem.u32(cells + 4 * k))
-            }
-        }
-    }
+    super::on_collision(host, mem, |s| layout::segment_sweep(&mut Callees(host), s, start, end));
 }
 
 impl GridSyncHost<crate::collision::layout::CollisionView<'_>> for Callees<'_> {
@@ -248,28 +212,14 @@ impl RayHost for Callees<'_> {
 
 impl CellQueryHost<CollisionView<'_>> for Callees<'_> {
     fn query_cells(&mut self, store: &mut CollisionView, lo: Vec3, hi: Vec3) -> [u32; 4] {
-        // The cell query still takes its box by address: staged below the caller's placement (consumed by the
-        // query, its heads read back as values).
-        let stage = self.0.call_esp(0) - 0x60;
-        let (mem, cells) = (store.mem_mut(), stage + 0x20);
-        lo.store(mem, stage);
-        hi.store(mem, stage + 0x10);
-        match super::box_cells_direct(self.0, mem, Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y }) {
-            Some(found) => {
-                crate::physics_core::layout::set_cells(mem, cells, found);
-                found
-            }
-            None => {
-                crate::step::physics_core::box_cells_at(self.0, mem, stage, stage + 0x10, cells);
-                [0, 1, 2, 3].map(|k| mem.u32(cells + 4 * k))
-            }
-        }
+        super::box_cells(self.0, store.mem_mut(), Xy { x: lo.x, y: lo.y }, Xy { x: hi.x, y: hi.y })
     }
 }
 
 impl AllocHost for Callees<'_> {
+    /// The CRT's operator new: the stand-in allocator's block, counted as the call's run (no call words).
     fn allocate(&mut self, bytes: u32) -> u32 {
-        self.0.call(OPERATOR_NEW, 0, &[bytes]).eax
+        self.0.alloc(bytes)
     }
 }
 

@@ -236,7 +236,7 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn segment_sweep(&mut self, a: Vec3, b: Vec3) {
         // Its tags and distance went to frame words nothing reads (the probe takes no hit from it).
-        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b);
+        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, a, b);
     }
 
     fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {

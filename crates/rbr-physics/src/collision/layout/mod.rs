@@ -75,8 +75,9 @@ pub use typed::{
     ContactRowObj, ContactRows, GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj, GROUND_SCRATCH,
 };
 pub use vec_ops::{scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
-pub(in crate::collision) use walls::probe_hits;
-pub use walls::{brake_wall_contact, query_wall_box, wall_box_frame, wall_probe, wall_raycast, wall_segment_hit};
+pub use walls::{
+    brake_wall_contact, query_wall_box, wall_box_frame, wall_crossing, wall_probe, wall_raycast, wall_segment_hit,
+};
 pub use walls::{wall_ends_frame, WallBoxFrame};
 pub(crate) use walls::{SEG_COUNT, SEG_INDEX};
 
