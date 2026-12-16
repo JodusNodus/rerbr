@@ -5,7 +5,7 @@
 //! Usage: `--ct-pairing experimental|all|both|plain|brush` (default `experimental`, the bar): `experimental`,
 //! NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning, its aero, 17 %
 //! four-wheel-drive loss, rate-preserving path) against our car on the `realistic` engine and the calibrated
-//! brush (`brush-ngp`); `plain`, our car on our brush (`--ct-tyre brush-default|brush-ngp`, default `brush-ngp`)
+//! brush (`brush-ngp`); `plain`, our car on our brush (`--ct-tyre catalogue|brush-default|brush-ngp`, default `brush-ngp`; the catalogue's type sized by the spec)
 //! against bare NGP; `brush`, the attribution pairing, our car on the calibrated brush against NGP on the same
 //! brush through `ngp-brush` (`both` is plain+brush, `all` all three). `--ct-engine curve|realistic` overrides our
 //! engine in every pairing (otherwise `realistic` in `experimental`, `curve` in the others). The report's headline
@@ -372,12 +372,22 @@ pub(crate) fn build_physical_car(
 pub(crate) enum Prepared {
     Default,
     BrushNgp(Box<[(rerbr_tyre_model::wheel::BrushCompound, rerbr_tyre_model::loose::Loose); 4]>),
+    /// The catalogue's type for the race's tyre kind, sized per axle by the spec (`rerbr_tyre_model::catalogue`);
+    /// the loose tyre only where the type has one.
+    Catalogue(Box<[rerbr_tyre_model::catalogue::Built; 4]>),
 }
 
 impl Prepared {
     pub(crate) fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
         match self {
             Prepared::Default => rerbr_car_physics::default_tyres(),
+            Prepared::Catalogue(tyres) => std::array::from_fn(|i| {
+                let t = &tyres[i];
+                Box::new(match &t.loose {
+                    Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
+                    None => rerbr_tyre_model::wheel::Brush::new(t.compound),
+                }) as Box<dyn rerbr_tyre_model::wheel::Tyre>
+            }),
             Prepared::BrushNgp(tyres) => std::array::from_fn(|i| {
                 let (compound, loose) = &tyres[i];
                 Box::new(rerbr_tyre_model::wheel::Brush::with_loose(*compound, loose.clone()))
@@ -436,10 +446,37 @@ fn pack_wheels(
     }))
 }
 
-/// One car's tyres under `choice` (`brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
+/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind`, the spec resolved for `surface` (its
+/// variant and default setup, as the build resolves it); an axle with no stated size runs the type's reference size.
+pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
+    let variant = spec.variant_for(surface).map(str::to_owned);
+    let setup = variant.as_ref().filter(|v| spec.setups.contains_key(&format!("default-{v}"))).map(|v| format!("default-{v}"));
+    let spec = spec.resolve(variant.as_deref(), setup.as_deref())?;
+    let ty = rerbr_tyre_model::catalogue::for_kind(kind);
+    let reference = ty.reference_size();
+    let built = std::array::from_fn(|i| {
+        let axle = &spec.tyres[i / 2];
+        let radius = axle.radius.or(spec.tyre_radius).filter(|r| *r > 0.0);
+        let size = match (axle.width.filter(|w| *w > 0.0), radius) {
+            (Some(width), Some(radius)) => rerbr_tyre_model::catalogue::Size {
+                width,
+                radius,
+                rim_radius: axle.rim_radius,
+                tread_width: axle.tread_width,
+                vertical_stiffness: axle.vertical_stiffness,
+            },
+            _ => reference,
+        };
+        ty.build(&size)
+    });
+    Ok(Prepared::Catalogue(Box::new(built)))
+}
+
+/// One car's tyres under `choice` (`catalogue|brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
 /// from `surface_file`, on NGP's tyre `kind` (the race's tyre, `boot::Race::tyre`: the compound the run
 /// picks, as NGP's car would run it; 0 the dry tarmac tyre on the pads).
 pub(crate) fn prepare_tyres(
+    spec: &rbr_car_spec::car::Car,
     tables: Option<&rbr_formats::ngp::Tables>,
     files: &[rbr_ngp_car::PackFile],
     name: &str,
@@ -449,6 +486,7 @@ pub(crate) fn prepare_tyres(
 ) -> Result<Prepared, String> {
     match choice {
         "brush-default" => Ok(Prepared::Default),
+        "catalogue" => catalogue_tyres(spec, kind, surface_file.trim_end_matches(".lsp")),
         "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name, surface_file)?;
@@ -463,7 +501,7 @@ pub(crate) fn prepare_tyres(
             let tyres: [_; 4] = tyres.try_into().map_err(|_| format!("{name}: four wheels"))?;
             Ok(Prepared::BrushNgp(Box::new(tyres)))
         }
-        other => Err(format!("--ct-tyre {other}: brush-default or brush-ngp")),
+        other => Err(format!("--ct-tyre {other}: catalogue, brush-default or brush-ngp")),
     }
 }
 
@@ -647,7 +685,7 @@ fn run_stage_one(
     let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
     live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
-    let prepared = prepare_tyres(tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"), race.tyre)?;
+    let prepared = prepare_tyres(&entry.spec, tables, &entry.files, &entry.name, "brush-ngp", &format!("{surface}.lsp"), race.tyre)?;
     let pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
@@ -765,7 +803,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         pairings.push(Pairing {
             label: "experimental",
             profile: crate::profile::Profile::EXPERIMENTAL,
-            tyre: "brush-ngp".to_string(),
+            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
             engine: args.ct_engine.clone().unwrap_or_else(|| crate::profile::Profile::EXPERIMENTAL.engine.to_string()),
         });
     }
@@ -790,7 +828,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let stage_wanted = want.contains("stage");
     // The NGP preset tables, read once from the installed DLL (only the NGP choices need them).
     let tables: Option<&'static rbr_formats::ngp::Tables> =
-        if stage_wanted || pairings.iter().any(|p| p.tyre != "brush-default") {
+        if stage_wanted || pairings.iter().any(|p| p.tyre == "brush-ngp") {
             Some(rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?)
         } else {
             None
@@ -1003,6 +1041,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             if let (Some(start), Some(plane)) = (start_pose, plane.as_ref()) {
                 let prepared = attempt("prepare tyres", &entry.name, || {
                     prepare_tyres(
+                        &entry.spec,
                         tables,
                         &entry.files,
                         &entry.name,

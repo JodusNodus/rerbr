@@ -54,12 +54,11 @@ const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
 /// our loose tyre's own physics, left as it is; the per-surface sensitivity is the knob for a heavier gravel wheel.
 pub const FFB_SCALE: f32 = 1.0;
 
-/// The chosen car's spec and pack files, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
+/// The chosen car's spec, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
 /// resolved into the race's `car_pack`) imported pack -> spec, or a `--car-spec` file read as it stands.
 /// A retail slot car has neither: refused, since the physical car builds from a spec's core.
 pub struct RaceCar {
     pub spec: rbr_car_spec::car::Car,
-    pub files: Vec<rbr_ngp_car::PackFile>,
 }
 
 pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -> Result<RaceCar, String> {
@@ -68,51 +67,36 @@ pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -
         let files: Vec<rbr_ngp_car::PackFile> =
             pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
         let spec = rbr_ngp_car::import(&name, &files)?.car;
-        return Ok(RaceCar { spec, files });
+        return Ok(RaceCar { spec });
     }
     if let Some(path) = spec_path {
         let spec = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;
-        return Ok(RaceCar { spec, files: Vec::new() });
+        return Ok(RaceCar { spec });
     }
     Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())
 }
 
-/// Whether our car drives `race` live: tarmac, and gravel on a pack car's tyres (the brush, loose-v1 on soil,
-/// calibrated from the pack's wheels; a `--car-spec` car has no pack wheels, so no loose calibration). Snow is refused: its
-/// loose levels are calibrated, but the ice under snow stages (NGP's class 5 hard ground) wants the studded tyre's
+/// Whether our car drives `race` live: tarmac and gravel, on the tyre catalogue's types for the race's tyre kind
+/// (`rerbr_tyre_model::catalogue`: the brush, loose-v1 on soil for the gravel types). Snow is refused: its loose
+/// levels are in the catalogue, but the ice under snow stages (NGP's class 5 hard ground) wants the studded tyre's
 /// level and the low-friction slip stiffnesses, which `rerbr-tyre-model`'s wheel tyre does not have.
-pub fn drivable(race: &crate::boot::Race, chosen: &RaceCar) -> Result<(), &'static str> {
+pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'static str> {
     match race.surface {
-        "tarmac" => Ok(()),
-        "gravel" if !chosen.files.is_empty() => Ok(()),
-        "gravel" => Err("gravel needs a pack car: a --car-spec car has no loose tyre calibration"),
+        "tarmac" | "gravel" => Ok(()),
         _ => Err("the physical car drives tarmac and gravel stages only"),
     }
 }
 
-/// Builds the physical car for `race` (its surface's variant and default setup): a pack car on the `brush-ngp`
-/// tyres (the brush, loose-v1 on soil) calibrated from the surface file's wheels on the race's tyre, a
-/// `--car-spec` car on `brush-default` (a spec has no pack wheels to calibrate from: the brush on soil too),
-/// the profile's `engine` model.
+/// Builds the physical car for `race` (its surface's variant and default setup) on the catalogue's type for the
+/// race's tyre kind, sized per axle by the spec (a car with no stated size runs the type's reference size), the
+/// profile's `engine` model. `_data` is unused now: the tyres no longer read NGP's tables.
 pub fn build(
-    data: &rbr_formats::data::Data,
+    _data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
     chosen: &RaceCar,
     engine: &str,
 ) -> Result<rerbr_car_physics::Car, String> {
-    let prepared = if chosen.files.is_empty() {
-        crate::car_tests::prepare_tyres(None, &chosen.files, &chosen.spec.name, "brush-default", "tarmac.lsp", 0)?
-    } else {
-        let tables = rbr_formats::ngp::load(data).map_err(|e| format!("the NGP tables: {e}"))?;
-        crate::car_tests::prepare_tyres(
-            Some(tables),
-            &chosen.files,
-            &chosen.spec.name,
-            "brush-ngp",
-            &format!("{}.lsp", race.surface),
-            race.tyre,
-        )?
-    };
+    let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface)?;
     crate::car_tests::build_physical_car(&chosen.spec, &prepared, engine, race.surface)
 }
 
