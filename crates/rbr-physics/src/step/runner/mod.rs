@@ -281,6 +281,7 @@ impl Runner {
         }
         let runtime = self.raw.ngp_runtime().cloned();
         let mut consts = crate::store::const_blocks::ConstBlocks::default();
+        consts.insert_words(typed.entities.const_words());
         consts.insert_words(&typed.handover.const_words);
         consts.insert_words(&crate::collision::layout::const_words());
         let consts = Arc::new(consts);

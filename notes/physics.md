@@ -543,9 +543,9 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   `UpdateA720` seed are build blocks; the car grids 0-9 are one store block at the bank, which the car's meshes build
   in and adoption moves, decoded from the view at `Typed::at_boot` (`decode_car_grids`). The car's seeds decode from
   the view at the build's end; `read_boot_inputs` reads the view after adoption (the game mode's engine start a
-  value, `starts_off`); `frame_boot` is the car's and wheels' bytes from the view (`frame_bytes_of`). The car tree's
-  and the bodies' constant words are taken from the view at `Typed::finish_boot` (after `UpdateMrr` attaches the
-  mounted states), into `Typed::handover`; the handover reads no image, and the tyre lab's spans are taken before
+  value, `starts_off`); `frame_boot` is the car's and wheels' bytes from the view (`frame_bytes_of`). Every body's
+  constant member words are its seed's (the car's tree's too, its mounted states typed since C7); the car's own
+  constant words are taken from the view at `Typed::finish_boot` into `Typed::handover`; the handover reads no image, and the tyre lab's spans are taken before
   the route ends (`Runner::end_boot`). The boot's `Mem` still serves adoption, `UpdateMrr` and NGP's init (C2, C7),
   `Defs::capture` and the walk (C2, C4) and the damage handler (C8); in the pages are NGP's speed ring and idle table (C2).
 - The car calls its parts directly: its step and seed run the VCU (`vcu::step`, `vcu::read_packet`), the drive's
