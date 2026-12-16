@@ -1,38 +1,31 @@
 //! The definitions a step reads, held read only (`notes/physics.md` "Store seam"). They are constant after the boot's
 //! `ngp_init`: nothing in a step, and nothing between steps (setup adoption, a respawn, a restart) writes them; a
-//! restart restores them with the snapshot. [`Defs::lift`] reads them from the image only at `Typed::from_boot` and
-//! for a boot construction frame, and holds:
+//! restart restores them with the snapshot. The boot captures each where its last writer finishes it: the bodies'
+//! solid definitions after the physics files' walk ([`Blocks::add_solid_def`]), the car's and the physics
+//! definition after `ngp_init` ([`Defs::capture`]); `UpdateMrr` reads the capture after setup adoption
+//! (`store::typed::AdoptedDefs`). They hold:
 //!
-//! - [`DefBlocks`], one read-only copy of each definition object's bytes (the car's `CCar::CDef` with the VCU's, the
-//!   drive's and the engine's embedded in it, each wheel's with its strut's and tyre setup's, the physics definition's
-//!   flags word), read by address ([`DefBlocks::word`]): every raw word a step reads of a definition comes from here. A read outside the blocks is an error.
-//! - the decoded definitions (the struts', the tyres', the VCU's, the drive's and the engine's), views the typed
-//!   subsystems read their fields from; each is [`checked`] against the image under the `poison` feature.
+//! - no raw copy of a definition: every word a step reads is a named field of a decoded definition below (the physics
+//!   definition's tail, the solids', the car's, the wheels', the mounted and hinged bodies', the struts', the tyres',
+//!   the VCU's, the drive's and the engine's), found by the definition's address;
+//!   each is [`checked`] against the image under the `poison` feature where a typed subsystem lifts it.
 //!
 //! The words a step writes inside a definition (the wheel definitions' frames `+0x880..+0x900`, the tyre setups'
 //! by-load tables `+0x204..+0x284`) are typed state of their owners (the wheels', the tyres'), retired from the
-//! image; the blocks' copies of them are their boot values only, never read by a step. With the `poison` feature
-//! the step watches the blocks' bytes ([`Defs::watched`], `Mem::watch_writes`): a write into them during a step
+//! image; their boot values are not read by a step. With the `poison` feature
+//! the step watches the definition objects' bytes ([`Defs::guarded`], [`Defs::watched`], `Mem::watch_writes`): a write into them during a step
 //! fails the run.
 
 use std::ops::Range;
-use std::sync::Arc;
 
-use crate::car_body::store::CarStore;
-use crate::engine_driveline::layout::{DriveDefinition, DriveObjects, EngineDefinition, EngineObjects};
+use crate::engine_driveline::layout::{DriveDefinition, EngineDefinition};
 use crate::mem::Mem;
 use crate::ngp::layout::address::CarTuning;
-use crate::physics_core::layout::physics_global;
-use crate::spring_damper::layout::{self as strut, ControllerObj};
+use crate::spring_damper::layout as strut;
 use crate::spring_damper::Definition;
 use crate::tyre::layout::TyreDef;
 use crate::vcu::layout as vcu;
 use crate::wheel::layout as wheel;
-
-/// The physics object's definition pointer (`+0x24`) and the definition's flags word (`+0x160cc`): the words
-/// `physics_core::layout::def_flags` reads.
-const PHYSICS_DEF: u32 = 0x24;
-const DEF_FLAGS: u32 = 0x160CC;
 
 /// The car's definition's size, and the wheel definition's with where its strut definition and tyre setup lie in it.
 const CAR_DEF_BYTES: u32 = 0x44E0;
@@ -48,7 +41,7 @@ pub struct Held<T> {
 }
 
 /// One held object's bytes, read once.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Block {
     at: u32,
     name: &'static str,
@@ -64,7 +57,7 @@ impl Block {
 /// Read-only objects a step reads by address, held off the image (see the module doc; the stage's collision
 /// data is held in one too, `crate::stage::blocks`). A read that starts inside a block but runs past its end
 /// is an error, never a fall to the image.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Blocks(Vec<Block>);
 
 /// The definition objects' blocks ([the module doc](self)).
@@ -72,8 +65,35 @@ pub type DefBlocks = Blocks;
 
 impl Blocks {
     /// Reads the `len` bytes at `at` (once; not at 0). A range that overlaps blocks already held merges with them into
-    /// one block (the bytes read again whole), so no two blocks overlap.
+    /// one block (the bytes read again whole), so no two blocks overlap; the merged block keeps the first's name
+    /// unless the new range spans it whole.
     pub fn add(&mut self, mem: &Mem, at: u32, len: u32, name: &'static str) {
+        self.merge(at, len, name, false, |lo, hi, _| mem.read(lo, (hi - lo) as usize));
+    }
+
+    /// Holds `bytes` at `at`, built as values: [`Blocks::add`] without the read (the bytes of blocks it merges with
+    /// kept where `bytes` does not cover them).
+    pub fn insert(&mut self, at: u32, bytes: &[u8], name: &'static str) {
+        self.merge(at, bytes.len() as u32, name, true, |lo, hi, merged| {
+            let mut out = vec![0; (hi - lo) as usize];
+            for b in merged {
+                out[(b.at - lo) as usize..(b.end() - lo) as usize].copy_from_slice(&b.bytes);
+            }
+            out[(at - lo) as usize..(at - lo) as usize + bytes.len()].copy_from_slice(bytes);
+            out
+        });
+    }
+
+    /// Holds `at..at + len` with the bytes `bytes(lo, hi, merged)` gives for the range it spans once merged with the
+    /// blocks it overlaps (`merged`); a range held already as one block is read again only when `overwrite`.
+    fn merge(
+        &mut self,
+        at: u32,
+        len: u32,
+        name: &'static str,
+        overwrite: bool,
+        bytes: impl FnOnce(u32, u32, &[Block]) -> Vec<u8>,
+    ) {
         if at == 0 || len == 0 {
             return;
         }
@@ -85,12 +105,13 @@ impl Blocks {
             hi = hi.max(self.0[last].end());
             last += 1;
         }
-        let name = self.0.get(first).filter(|_| last > first).map_or(name, |b| b.name);
-        if last == first + 1 && (lo, hi) == (self.0[first].at, self.0[first].end()) {
+        let spans = (lo, hi) == (at, at + len);
+        let name = self.0.get(first).filter(|_| last > first && !spans).map_or(name, |b| b.name);
+        if !overwrite && last == first + 1 && (lo, hi) == (self.0[first].at, self.0[first].end()) {
             return;
         }
-        let block = Block { at: lo, name, bytes: mem.read(lo, (hi - lo) as usize).into() };
-        self.0.splice(first..last, [block]);
+        let bytes = bytes(lo, hi, &self.0[first..last]).into();
+        self.0.splice(first..last, [Block { at: lo, name, bytes }]);
     }
 
     /// The `len` bytes at `at` where one block holds them whole; `None` where no block starts at or before
@@ -110,6 +131,23 @@ impl Blocks {
     #[inline]
     pub fn owns(&self, at: u32, len: usize) -> bool {
         self.slice(at, len).is_some()
+    }
+
+    /// The solid definition (`CSolid::CDef`) at `def`: a body's, a car's or a wheel's at the start of its own, within
+    /// its allocation's `len` bytes (a car body's `CCarBody::CDef` is shorter).
+    pub fn add_solid_def(&mut self, mem: &Mem, def: u32, len: u32) {
+        self.add(mem, def, crate::rigid_body::layout::DEF_SIZE.min(len), "solid def");
+    }
+
+    /// Each block's address, name and bytes, in address order (the boot digest hashes them: `store::digest`).
+    pub(crate) fn chunks(&self) -> impl Iterator<Item = (u32, &'static str, &[u8])> + '_ {
+        self.0.iter().map(|b| (b.at, b.name, &b.bytes[..]))
+    }
+
+    /// The name of the block holding `at`.
+    pub fn name_at(&self, at: u32) -> Option<&'static str> {
+        let k = self.0.partition_point(|b| b.end() <= at);
+        self.0.get(k).filter(|b| b.at <= at).map(|b| b.name)
     }
 
     /// The ranges the blocks stand for, named.
@@ -140,35 +178,44 @@ impl Blocks {
 }
 
 /// Up to one definition of a kind per wheel slot: the slot's, unless an earlier slot holds it.
+/// The tyre setup bytes the developer's tyre image keeps ([`Defs::tyre_setup_bytes`]).
+pub const TYRE_SETUP_BYTES: u32 = 0x400;
+
 pub type PerWheel<T> = [Option<Held<T>>; 4];
 
 /// The definitions of a car's struts and tyres, each once, and its VCU's, its drive's and its engine's, with the
 /// raw words of every definition.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Defs {
-    /// The raw definition words.
-    pub blocks: Arc<DefBlocks>,
+    /// The byte ranges of the boot's definition objects, named: what a step must not write ([`Defs::watched`]).
+    pub guarded: Vec<(Range<u32>, String)>,
+    /// Each wheel's tyre setup bytes as the boot leaves them, for the developer's tyre image alone
+    /// (`step::read::tyre_image_spans`): no step reads them.
+    pub tyre_setup_bytes: Vec<(u32, Box<[u8]>)>,
+    /// Every body's solid definition (`CSolid::CDef`: the registry's, the car's and each wheel's, which head their
+    /// own definitions), decoded, by address (many bodies share one).
+    pub solids: Vec<Held<crate::rigid_body::layout::Def>>,
+    /// The car's definition words a step reads.
+    pub car: Option<Held<crate::car_body::layout::CarDef>>,
+    /// Each wheel's definition words, once per definition.
+    pub wheels: Vec<Held<wheel::WheelDef>>,
+    /// The mounted bodies' definitions, decoded at the boot's end (beside the hinged ones').
+    pub mounted: Vec<Held<crate::physics_core::layout::MountedDef>>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,
     pub vcu: Option<Held<vcu::Def>>,
     pub drive: Option<Held<DriveDefinition>>,
     /// The engine's definition (the words its ports read, served at their addresses by the engine's view).
     pub engine: Option<Held<EngineDefinition>>,
+    /// The hinged bodies' definitions, decoded at the boot's end (after `UpdateMrr`'s refresh built their
+    /// frames, `entities::layout::capture_defs`); empty in the boot's staging capture, whose refresh reads
+    /// the words it has just built from the store.
+    pub hinges: Vec<Held<crate::entities::layout::HingeDef>>,
     /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
     pub ngp: Option<CarTuning>,
-    /// The physics definition's debug flags word (`def + 0x160e0` through the physics global): constant
-    /// after the boot that builds the definition; the tyre step copies its debug words when bit 0x20 is set.
-    pub debug_flags: u32,
-    /// The physics definition keeper's address (through the physics global), whose block the lift
-    /// captures whole: the gravity, drag-gate and debug words live at its `+0x160a0` end.
-    pub keeper: u32,
-    /// The physics object's address (the physics global's word), lifted like the keeper: the word
-    /// chases that read it per step (the timer card, the drag gate) take it from here under a held store.
-    pub world: u32,
-    /// The signal manager's address (its global's word) and the telemetry global's word: constant
-    /// after boot, lifted beside the keeper for the by-address readers.
-    pub signal_manager: u32,
-    pub telemetry: u32,
+    /// The physics definition's tail words (`MaxTimeStep`, gravity, flags, debug and log flags, the
+    /// velocity clamps), lifted at the capture (`None` where the boot image holds no keeper).
+    pub physics: Option<Held<crate::physics_core::layout::PhysicsDef>>,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -183,95 +230,200 @@ fn add<T>(list: &mut PerWheel<T>, k: usize, at: u32, lift: impl FnOnce(u32) -> T
 }
 
 impl Defs {
-    /// The definitions of the car at `car` (its wheels', their struts' and tyres', its own, its VCU's, its drive's and its
-    /// engine's) and of the bodies at `bodies` (their `CSolid::CDef`s, the props' included: one block each,
-    /// deduped by address against the car's and wheels' blocks), from the image.
-    pub fn lift(mem: &Mem, car: u32, bodies: &[u32]) -> Self {
+    /// The definitions of the boot's car `car` (its wheels', their struts' and tyres', its own, its VCU's, its
+    /// drive's and its engine's, found by the typed captures of their pointers), the physics definition's and NGP's
+    /// per-car words, as their last writers leave them, with the blocks captured before them (`blocks`: the bodies'
+    /// solid definitions, which a car's or wheel's own block takes in): the car's from `img` (NGP's init,
+    /// [`Defs::build_image`]), the bodies' and the physics definition's from the walk's records (`records`, the
+    /// boot store's view), the physics object's pointer from `mem` and NGP's words from `mem` and `written`.
+    pub fn capture(
+        mem: &Mem,
+        records: &Mem,
+        img: &Mem,
+        written: &crate::ngp::layout::car_init::Written,
+        car: &crate::store::typed::CarTyped,
+        mut blocks: DefBlocks,
+    ) -> Self {
         let mut defs = Defs::default();
-        let mut blocks = DefBlocks::default();
-        for (k, at) in mem.wheel_pointers(car).into_iter().enumerate().filter(|&(_, at)| at != 0) {
-            let def = mem.u32(at + wheel::DEF);
-            let strut_def = ControllerObj::definition.load(mem, at + wheel::STRUT);
-            let tyre_def = mem.u32(at + wheel::TYRE_DEF);
+        // The bodies' solid definitions the boot captured (before the car's and the wheels' spans merge into them),
+        // decoded at their last writer.
+        for (at, name, _) in blocks.chunks() {
+            if name == "solid def" {
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(records, at) });
+            }
+        }
+        let solid = |defs: &mut Defs, at: u32| {
+            if at != 0 && defs.solid(at).is_none() {
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(img, at) });
+            }
+        };
+        solid(&mut defs, car.own.def);
+        defs.car = Some(Held { at: car.own.def, def: crate::car_body::layout::CarDef::lift(img, car.own.def) });
+        let struts = car.struts.borrow();
+        for k in 0..4 {
+            let Some(pointers) = car.wheels.pointers[k] else { continue };
+            let def = pointers.def;
+            let strut_def = struts.images[k].expect("a boot wheel's strut").definition;
+            let tyre_def = pointers.tyre_def;
             assert!(
                 def == 0 || (strut_def == def + WHEEL_STRUT && tyre_def == def + WHEEL_TYRE),
                 "a wheel's strut definition and tyre setup lie in its definition"
             );
-            blocks.add(mem, def, WHEEL_DEF_BYTES, "wheel def");
-            add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(mem, def));
-            add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(mem, def));
+            // Without its frames (`DEF_FRAMES`): their home is the wheels' (`CarWheels::frames`), which `UpdateMrr`
+            // writes.
+            solid(&mut defs, def);
+            if def != 0 && defs.wheels.iter().all(|held| held.at != def) {
+                defs.wheels.push(Held { at: def, def: wheel::WheelDef::lift(img, def) });
+            }
+            blocks.add(records, def, wheel::DEF_FRAMES.start, "wheel def");
+            blocks.add(records, def + wheel::DEF_FRAMES.end, WHEEL_DEF_BYTES - wheel::DEF_FRAMES.end, "wheel def");
+            add(&mut defs.struts, k, strut_def, |def| strut::lift_definition(img, def));
+            add(&mut defs.tyres, k, tyre_def, |def| TyreDef::lift(img, def));
+            defs.tyre_setup_bytes.push((
+                tyre_def,
+                (tyre_def..tyre_def + TYRE_SETUP_BYTES)
+                    .step_by(4)
+                    .flat_map(|at| img.try_read(at, 4).map_or([0; 4], |b| b.try_into().expect("a word")))
+                    .collect(),
+            ));
         }
-        blocks.add(mem, mem.def_address(car), CAR_DEF_BYTES, "car def");
+        blocks.add(records, car.own.def, CAR_DEF_BYTES, "car def");
         // Through the physics global where the image has it (a synthetic image may not map it).
         let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
-        defs.keeper = image_word(defs.world + 0x24).unwrap_or(0);
-        defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
-        defs.signal_manager = image_word(crate::physics_core::layout::SIGNAL_MANAGER).unwrap_or(0);
-        defs.telemetry = image_word(crate::physics_core::layout::TELEMETRY_GLOBAL).unwrap_or(0);
-        if defs.keeper != 0 {
-            // The keeper's tail past the material manager's entries (which follow its header in the
-            // same allocation and are captured with the stage blocks): the gravity, drag-gate and
-            // debug words live there; capturing the whole span would retire the manager twice over.
-            let manager = crate::collision::layout::material_manager(mem);
-            let manager_end = manager
-                + 0xc
-                + crate::physics_core::layout::material::TAGS * crate::physics_core::layout::material::SIZE;
-            let tail = defs.keeper.max(manager_end);
-            if tail < defs.keeper + 0x16100 {
-                blocks.add(mem, tail, defs.keeper + 0x16100 - tail, "physics def");
-            }
-        }
-        // After the car's and wheels' blocks: a car's or wheel's solid definition is its own block's start.
-        for at in bodies {
-            blocks.add(
-                mem,
-                mem.u32(at + crate::rigid_body::layout::DEFINITION),
-                crate::rigid_body::layout::DEF_SIZE,
-                "solid def",
-            );
-        }
-        let unit = vcu::ScratchObj::def.load(mem, crate::car_body::layout::scratch_at(car));
-        defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(mem, unit) });
-        let drive = DriveObjects::at(mem, crate::car_body::layout::drive_at(car)).def;
+        // The physics object and its keeper are the handover's capture (`exe_view::Singletons`); the lift only
+        // follows them to the keeper's block.
+        let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
+        let keeper = image_word(world + 0x24).unwrap_or(0);
+        defs.physics =
+            crate::physics_core::layout::PhysicsDef::lift(records, keeper).map(|def| Held { at: keeper, def });
+        let unit = car.vcu.image.def;
+        defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(img, unit) });
+        let drive = car.drive.image.def;
+        // The step flags as the physics definition's record holds them.
+        let flags =
+            defs.physics.as_ref().map_or_else(|| crate::physics_core::layout::def_flags(mem), |held| held.def.flags);
         if drive != 0 {
-            defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(mem, drive) });
-            blocks.add(mem, mem.u32(physics_global(mem) + PHYSICS_DEF) + DEF_FLAGS, 4, "physics def flags");
+            defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(img, drive, flags) });
         }
-        let engine = EngineObjects::at(mem, crate::car_body::layout::engine_at(car)).def;
-        defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(mem, engine) });
+        let engine = car.engine.image.def;
+        defs.engine = (engine != 0).then(|| Held { at: engine, def: EngineDefinition::lift(img, engine) });
         if engine != 0 {
-            // The definition's whole span: the curve and blend tables inline in it (past the decoded
-            // words) are read per step through the engine view's held blocks, never the image.
             let span = crate::engine_driveline::layout::ENGINE_DEF_BYTES;
-            blocks.add(mem, engine + span.start, span.end - span.start, "engine def");
-            // The blend tables' record arrays and sub-tables, walked by their pointers (the readers'
-            // own shape): the outer count at the table, each record's count and sub-table pointer.
-            for off in [crate::engine_driveline::layout::BOOST_TABLE, crate::engine_driveline::layout::BAND_TABLE] {
-                let at = engine + off;
-                let (Some(count), Some(records)) = (image_word(at), image_word(at + 4)) else { continue };
-                if count == 0 || count > 4096 || records == 0 || mem.try_read(records, count as usize * 0xC).is_none() {
-                    continue;
-                }
-                blocks.add(mem, records, count * 0xC, "engine blend records");
-                for k in 0..count {
-                    let row = records + 0xC * k;
-                    let (Some(n), Some(base)) = (image_word(row + 4), image_word(row + 8)) else { continue };
-                    if n != 0 && n <= 4096 && base != 0 && mem.try_read(base, n as usize * 0xC).is_some() {
-                        blocks.add(mem, base, n * 0xC, "engine blend sub-table");
-                    }
+            blocks.add(records, engine + span.start, span.end - span.start, "engine def");
+        }
+        defs.guarded = blocks.watched().collect();
+        defs.ngp = CarTuning::read(mem, written);
+        defs
+    }
+
+    /// The memory holding only the car's definitions (its car definition, each wheel's, and the engine's blend tables)
+    /// as the boot's store has them: what setup adoption's last writer and NGP's init mutate, and the capture lifts
+    /// from; nothing else of the image is in it.
+    /// `records` is the boot store's view (`BootStore::view`): the walk's records.
+    pub fn build_image(records: &Mem, car: &crate::store::typed::CarTyped) -> Mem {
+        let mem = records;
+        let mut img = Mem::new();
+        let mut map = |at: u32, len: u32| {
+            if at != 0 && img.try_read(at, 1).is_none() {
+                img.map(at, &mem.read(at, len as usize));
+            }
+        };
+        map(car.own.def, CAR_DEF_BYTES);
+        for pointers in car.wheels.pointers.iter().flatten() {
+            map(pointers.def, WHEEL_DEF_BYTES);
+        }
+        // The engine's blend tables' record arrays and sub-tables, walked by their pointers.
+        let engine = car.engine.image.def;
+        for off in [crate::engine_driveline::layout::BOOST_TABLE, crate::engine_driveline::layout::BAND_TABLE] {
+            let word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
+            let (Some(count), Some(records)) = (word(engine + off), word(engine + off + 4)) else { continue };
+            if count == 0 || count > 4096 || records == 0 || mem.try_read(records, count as usize * 0xC).is_none() {
+                continue;
+            }
+            map(records, count * 0xC);
+            for k in 0..count {
+                let row = records + 0xC * k;
+                let (Some(n), Some(base)) = (word(row + 4), word(row + 8)) else { continue };
+                if n != 0 && n <= 4096 && base != 0 && mem.try_read(base, n as usize * 0xC).is_some() {
+                    map(base, n * 0xC);
                 }
             }
         }
-        defs.blocks = Arc::new(blocks);
-        defs.ngp = CarTuning::read(mem);
-        defs
+        img
+    }
+
+    /// The physics definition's `MaxTimeStep` (the keeper's `+0x1608c`), the step `CTimeKeeper::Check` divides by and
+    /// the game's clock steps.
+    pub fn max_time_step(&self) -> f32 {
+        self.physics().max_time_step
+    }
+
+    /// The physics definition's decoded tail, where the capture lifted it (`None` on a synthetic image).
+    #[inline]
+    pub fn physics_def(&self) -> Option<crate::physics_core::layout::PhysicsDef> {
+        self.physics.as_ref().map(|held| held.def)
+    }
+
+    /// The physics definition's decoded tail words, where the capture lifted them.
+    #[inline]
+    pub fn physics(&self) -> &crate::physics_core::layout::PhysicsDef {
+        &self.physics.as_ref().expect("the physics definition's tail is held").def
     }
 
     /// NGP's per-car words: only NGP's hooks ask.
     #[inline]
     pub fn ngp(&self) -> &CarTuning {
         self.ngp.as_ref().expect("hooked only with NGP")
+    }
+
+    /// The car's definition at `at`: an error where it is not the held car's.
+    #[inline]
+    pub fn car(&self, at: u32) -> crate::car_body::layout::CarDef {
+        self.car
+            .as_ref()
+            .filter(|held| held.at == at)
+            .map(|held| held.def)
+            .unwrap_or_else(|| panic!("{at:#x} is no held car definition"))
+    }
+
+    /// The wheel definition at `at`: an error where it is not a held wheel's.
+    #[inline]
+    pub fn wheel(&self, at: u32) -> wheel::WheelDef {
+        self.wheels
+            .iter()
+            .find(|held| held.at == at)
+            .map(|held| held.def)
+            .unwrap_or_else(|| panic!("{at:#x} is no held wheel definition"))
+    }
+
+    /// Decodes the definitions of the mounted bodies `entities` holds (each body's `+0x34` word), beside the hinged ones'.
+    pub fn lift_mounted(&mut self, mem: &Mem, entities: &crate::entities::layout::Entities) {
+        use crate::entities::layout::{Body, Kind};
+        for id in entities.ids() {
+            if entities.kind(id) != Kind::Body(Body::Mounted) {
+                continue;
+            }
+            let def = entities.word(mem, entities.address(id) + 0x34);
+            if def != 0 && self.mounted.iter().all(|held| held.at != def) {
+                self.mounted.push(Held { at: def, def: crate::physics_core::layout::MountedDef::lift(mem, def) });
+            }
+        }
+    }
+
+    /// The mounted definition at `at`; a step reads only the held ones.
+    #[inline]
+    pub fn mounted(&self, at: u32) -> &crate::physics_core::layout::MountedDef {
+        self.mounted
+            .iter()
+            .find(|held| held.at == at)
+            .map(|held| &held.def)
+            .unwrap_or_else(|| panic!("{at:#x} is no held mounted definition"))
+    }
+
+    /// The solid definition at `at`, if held.
+    #[inline]
+    pub fn solid(&self, at: u32) -> Option<&crate::rigid_body::layout::Def> {
+        self.solids.iter().find(|held| held.at == at).map(|held| &held.def)
     }
 
     /// The strut definition at `at`, if held.
@@ -284,6 +436,12 @@ impl Defs {
     #[inline]
     pub fn tyre(&self, at: u32) -> Option<&TyreDef> {
         find(&self.tyres, at)
+    }
+
+    /// The hinged definition at `at`, if held.
+    #[inline]
+    pub fn hinge(&self, at: u32) -> Option<&crate::entities::layout::HingeDef> {
+        self.hinges.iter().find(|held| held.at == at).map(|held| &held.def)
     }
 
     /// The VCU's definition at `at`, if held.
@@ -322,17 +480,22 @@ impl Defs {
 
     /// The byte ranges the held definitions stand for, named: what a step must not write.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
-        let mut out: Vec<_> = self.blocks.watched().collect();
+        let mut out = self.guarded.clone();
+        out.extend(self.physics.iter().map(|held| {
+            let tail = crate::physics_core::layout::PHYSICS_TAIL;
+            (held.at + tail.start..held.at + tail.end, "physics def tail".to_string())
+        }));
         out.extend(self.ngp.iter().flat_map(|t| &t.watched).map(|&a| (a..a + 4, format!("ngp word {a:#x}"))));
         out
     }
 }
 
-/// `typed`, a held definition's answer; with the `poison` feature checked against the image's (`image`).
+/// `typed`, a held definition's answer; with the `poison` feature checked against the image's (`image`) during the
+/// boot (after its handover the image holds no definition).
 #[inline(always)]
 pub fn checked<T: PartialEq + std::fmt::Debug>(typed: T, _image: impl FnOnce() -> T) -> T {
     #[cfg(feature = "poison")]
-    {
+    if !crate::exe_view::handed_over() {
         let image = _image();
         assert_eq!(typed, image, "a typed definition's answer differs from the image's");
     }

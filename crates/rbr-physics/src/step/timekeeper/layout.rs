@@ -101,7 +101,8 @@ pub fn store_new(mem: &mut Mem, keeper: u32, card: u32, value: &TimeKeeper) {
     }
 }
 
-/// The physics definition's `MaxTimeStep`, the step `Check` divides by.
+/// The physics definition's `MaxTimeStep` in a test's image (the held one is `Defs::max_time_step`).
+#[cfg(test)]
 pub fn max_time_step(mem: &Mem) -> f32 {
     mem.f32(mem.u32(mem.u32(APP) + 0x24) + 0x1608c)
 }
@@ -109,7 +110,7 @@ pub fn max_time_step(mem: &Mem) -> f32 {
 /// The state (`CState`), the application root's +0x20: its step counter (+0x18, the physics core's
 /// `slot::step_counter`) is the value `Update` takes mod 100.
 pub fn state(mem: &Mem) -> u32 {
-    mem.u32(mem.u32(APP) + 0x20)
+    crate::exe_view::physics_state(mem)
 }
 
 /// Writes the double `value` at `at`.
@@ -208,6 +209,18 @@ pub struct TimeKeeperOwn {
 }
 
 impl TimeKeeperOwn {
+    /// The keeper at `keeper_at` and its card at `card_at` as the boot built them, decoded once from `view` (their
+    /// build blocks, `store::boot_store`).
+    pub fn decode(view: &Mem, keeper_at: u32, card_at: u32) -> Self {
+        use crate::store::Object;
+        Self {
+            keeper_at,
+            card_at,
+            keeper: std::cell::RefCell::new(TimeKeeperObj::lift(view, keeper_at)),
+            card: std::cell::RefCell::new(TimeCardObj::lift(view, card_at)),
+        }
+    }
+
     /// The keeper at the application root's +0x40 and its card, lifted where the image has them.
     pub fn lift(mem: &Mem) -> Option<Self> {
         use crate::store::Object;
@@ -244,8 +257,9 @@ impl TimeKeeperOwn {
         out
     }
 
-    /// Writes the held words back to the image (the boot image and explicit captures only).
-    pub fn lower(&self, mem: &mut Mem) {
+    /// Writes the held words into `mem` at their objects' addresses (tests only: the step and the boot never lower).
+    #[cfg(test)]
+    pub(crate) fn lower_for_test(&self, mem: &mut Mem) {
         use crate::store::Object;
         self.keeper.borrow().lower(mem, self.keeper_at);
         self.card.borrow().lower(mem, self.card_at);
@@ -455,7 +469,7 @@ mod tests {
         let before = mem.read(0x1000, len);
         let mut lowered = Mem::new();
         lowered.map(0x1000, &before);
-        own.lower(&mut lowered);
+        own.lower_for_test(&mut lowered);
         assert_eq!(lowered.read(0x1000, len), before);
     }
 

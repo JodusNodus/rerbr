@@ -1,18 +1,17 @@
 //! The `.data` the step reads before the physics load writes it: the statics, the car meshes, the profiler sample,
-//! the replay stand-in, the signal manager and the registry.
+//! the replay stand-in and the signal manager.
 
 use crate::load::car_grids::{CarMesh, SampleMap};
-use crate::load::Registry;
 use crate::mem::Mem;
 use crate::physics_core::layout::construct::Heap;
 use crate::physics_core::layout::prof_calls::EnterHost;
-use crate::physics_core::layout::{REGISTRY, TELEMETRY_GLOBAL};
+use crate::physics_core::layout::TELEMETRY_GLOBAL;
 use crate::{collision, physics_core};
 
 /// The block a static initializer (0x7239d0) fills: a cleared vector, then three `.rdata` constants (1.0, 2.2 and 0.75),
 /// which `E36Collect` (0x4f3950) reads.
 const COLLECT_STATICS: u32 = 0x007c_7050;
-const COLLECT_CONSTANTS: [u32; 3] = [0x0079_5e14, 0x0073_9488, 0x0072_f448];
+pub(crate) const COLLECT_CONSTANTS: [u32; 3] = [0x0079_5e14, 0x0073_9488, 0x0072_f448];
 /// The collision mesh parameters `E02FireCollisionMesh` (0x440980) stores and hands to the animation objects' meshes:
 /// two words 0, then 1.0 at +8 and 0.3 at +0x10 (`.rdata` constants). `E33Mat34::ComposeA` and `E36Collect` read them
 /// through the meshes.
@@ -32,6 +31,30 @@ pub fn store_statics(mem: &mut Mem) {
     for (offset, at) in MESH_PARAM_CONSTANTS {
         let value = mem.u32(at);
         mem.set_u32(MESH_PARAMS + offset, value);
+    }
+}
+
+/// The animation objects' mesh's shape record (grid 9's, a sphere's 0x20 bytes) as [`store_statics`] leaves it at
+/// `MESH_PARAMS`, built from the exe's `.rdata`: its address and bytes, for the step's held blocks.
+pub fn mesh_params() -> (u32, [u8; 0x20]) {
+    let mut bytes = [0; 0x20];
+    for (offset, at) in MESH_PARAM_CONSTANTS {
+        bytes[offset as usize..offset as usize + 4].copy_from_slice(&crate::exe_view::u32(at).to_le_bytes());
+    }
+    (MESH_PARAMS, bytes)
+}
+
+/// The car meshes' heap: [`Heap::alloc`] for the descriptors and vertices the grid build reads once, [`hold`] for
+/// the arrays the grids keep (faces, samples, sample maps), which a step reads. By default a held array is an
+/// allocated block with the bytes mapped.
+///
+/// [`hold`]: CarMeshHeap::hold
+pub trait CarMeshHeap: Heap {
+    fn hold(&mut self, mem: &mut Mem, bytes: &[u8], name: &'static str) -> u32 {
+        let _ = name;
+        let at = self.alloc(mem, bytes.len() as u32);
+        mem.map(at, bytes);
+        at
     }
 }
 
@@ -61,11 +84,11 @@ pub const CAR_MESH_NAMES: [(&str, u32); 8] = [
 /// collision grid. HedgeHog3D is at `hh_base`. The heap gives, in this order: the body's maps (the file's first, then
 /// its second; the file loader's), then per mesh its descriptor, vertices (16 bytes each, `w` not written), faces (7
 /// bytes each) and the body's samples. The names are [`CAR_MESH_NAMES`]. Returns the descriptors.
-pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl Heap, hh_base: u32, meshes: &[CarMesh]) -> Vec<u32> {
+pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl CarMeshHeap, hh_base: u32, meshes: &[CarMesh]) -> Vec<u32> {
     let maps: Vec<[u32; 2]> = meshes
         .iter()
         .map(|m| {
-            let mut data = |map: &SampleMap| map.data.as_ref().map_or(0, |d| put(mem, host, d));
+            let mut data = |map: &SampleMap| map.data.as_ref().map_or(0, |d| host.hold(mem, d, "grid sample table"));
             let b = data(&m.map_b);
             [data(&m.map_a), b]
         })
@@ -79,7 +102,7 @@ pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl Heap, hh_base: u32, meshes
                 mem.set_f32(vertices + 16 * k as u32 + 4 * lane as u32, x);
             }
         }
-        let faces = put(mem, host, m.faces.as_flattened());
+        let faces = host.hold(mem, m.faces.as_flattened(), "grid faces");
         mem.set_u32(desc, m.id);
         mem.set_u32(desc + 8, hh_base + CAR_MESH_NAMES[m.id as usize - 1].1);
         mem.map(desc + 0xc, &(m.vertices.len() as u16).to_le_bytes());
@@ -88,7 +111,7 @@ pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl Heap, hh_base: u32, meshes
         mem.set_u32(desc + 0x14, faces);
         if let Some(samples) = &m.samples {
             mem.set_u32(desc + 0x18, samples.len() as u32);
-            let data = put(mem, host, samples.as_flattened());
+            let data = host.hold(mem, samples.as_flattened(), "grid sample data");
             mem.set_u32(desc + 0x1c, data);
             mem.map(desc + 0x20, &m.map_a.size.to_le_bytes());
             mem.map(desc + 0x22, &m.map_b.size.to_le_bytes());
@@ -132,7 +155,7 @@ pub fn enter_frame_sample(mem: &mut Mem, host: &mut impl EnterHost) {
 
 /// The replay manager's global (`g_e19Ptr893634`) and its state word, which `E19IsState2` (0x499900) tests for 2 under
 /// `CCar::UpdateSeed`; `CReplayManager::Ctor` (0x49b800) stores 3 there (no replay running).
-const REPLAY_STATE: u32 = 0x10;
+pub const REPLAY_STATE: u32 = 0x10;
 const REPLAY_IDLE: u32 = 3;
 /// The stand-in's size: the words up to the state.
 pub const REPLAY_STAND_IN_SIZE: u32 = 0x14;
@@ -163,22 +186,3 @@ pub fn construct_signal_manager(mem: &mut Mem, at: u32, state: u32) {
 /// The signal manager's members and their size: the block `CPC_Application` allocates (0x109e8).
 pub const SIGNAL_COUNT: u32 = 127;
 pub const SIGNAL_SIZE: u32 = 0x218;
-
-/// The definition registry's count (`+8`) and its entries (`+0x1c`, 0x14 bytes each: the definition, then the name's
-/// token-heap block).
-const REGISTRY_COUNT: u32 = 8;
-const REGISTRY_ENTRIES: u32 = 0x1C;
-const REGISTRY_ENTRY: u32 = 0x14;
-
-/// The registry (`CDefFactory` at 0x7c8040) in memory as `CDefManager::Vf14` (0x501ef0) leaves it: the count and each
-/// entry's definition, which `E39_EntfCreate` reads. The name words are not stored (nothing the step or the placements
-/// run reads them).
-pub fn store_registry(mem: &mut Mem, registry: &Registry) {
-    let at = REGISTRY;
-    mem.set_u32(at + REGISTRY_COUNT, registry.entries().len() as u32);
-    for (k, entry) in registry.entries().iter().enumerate() {
-        let entry_at = at + REGISTRY_ENTRIES + REGISTRY_ENTRY * k as u32;
-        mem.map(entry_at, &[0; REGISTRY_ENTRY as usize]);
-        mem.set_u32(entry_at, entry.def);
-    }
-}

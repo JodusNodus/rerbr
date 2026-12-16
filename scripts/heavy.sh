@@ -6,7 +6,9 @@
 #   scripts/heavy.sh COMMAND [ARGS...]
 #   scripts/heavy.sh --status    the run holding the lock and the runs waiting for it
 # RBR_HEAVY_MEMORY caps the scope (default 60%, systemd's MemoryMax syntax); swap is capped at 2G so a run fails fast
-# instead of thrashing. Without systemd-run (macOS, no user session) only the lock applies; without flock, neither.
+# instead of thrashing. RBR_HEAVY_TIMEOUT stops a run after that many minutes (default 40, 0 for none; the sweeps set
+# none) so a run that slowed down or hung frees the queue: TERM to its process group, KILL 30 s later, exit 124.
+# Without systemd-run (macOS, no user session) only the lock applies; without flock, neither.
 # rust-check.sh, gate.sh and test.sh go through it themselves; a command already inside it (RBR_HEAVY=1) runs as it is.
 # The lock is this script's, not the command's: the command runs without the lock's descriptor, so the lock ends when
 # the command does, whatever it leaves running. TERM, HUP and INT are passed on to the command.
@@ -47,13 +49,18 @@ fi
 if systemctl --user cat sccache.service >/dev/null 2>&1 && ! systemctl --user is-active --quiet sccache.service; then
     systemctl --user start sccache.service || true
 fi
+limit=${RBR_HEAVY_TIMEOUT:-40}
+timer=()
+if [ "$limit" != 0 ] && command -v timeout >/dev/null; then
+    timer=(timeout --kill-after=30 "${limit}m")
+fi
 exec 9>"$lock"
 if ! flock -n 9; then
     echo "heavy: waiting for $(held)" >&2
     flock 9
 fi
 echo "$$ $(date +%s) $PWD $*" >"$holder"
-( trap - INT QUIT; exec ${scope[@]+"${scope[@]}"} "$@" ) 9>&- <&0 &
+( trap - INT QUIT; exec ${scope[@]+"${scope[@]}"} ${timer[@]+"${timer[@]}"} "$@" ) 9>&- <&0 &
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null || true' TERM HUP
 trap 'kill -INT "$child" 2>/dev/null || true' INT
@@ -63,4 +70,7 @@ while :; do
     wait "$child" || status=$?
     kill -0 "$child" 2>/dev/null || break
 done
+if [ "$status" = 124 ] && [ ${#timer[@]} -gt 0 ]; then
+    echo "heavy: stopped after $limit min (RBR_HEAVY_TIMEOUT): a check far past its usual time is a slowdown to find" >&2
+fi
 exit "$status"

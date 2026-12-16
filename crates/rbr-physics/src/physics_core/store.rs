@@ -45,8 +45,8 @@ pub trait CoreStore: Raw {
     fn bodies_head(&self, state: u32) -> u32;
     fn second_head(&self, state: u32) -> u32;
     fn node_next(&self, node: u32) -> u32;
-    /// The function at the node's virtual slot `offset`.
-    fn node_slot(&self, node: u32, offset: u32) -> u32;
+    /// The function at the solver's (`CCollisionSolver`'s) virtual slot `offset`.
+    fn solver_slot(&self, offset: u32) -> u32;
     fn elapsed(&self, state: u32) -> f64;
     fn set_elapsed(&mut self, state: u32, value: f64);
 
@@ -89,7 +89,7 @@ pub trait CoreStore: Raw {
     fn mounted_pose_at(&self, body: EntityId) -> u32;
     fn mounted_pose_copy_at(&self, body: EntityId) -> u32;
     /// The car's block the pose composes on (0 stays 0), and the car's pose.
-    fn car_block(&self, car: u32) -> u32;
+    fn car_block(&self, car: u32) -> Vec4;
     fn car_pose(&self, car: u32) -> u32;
     fn mounted_owner(&self, body: EntityId) -> u32;
     fn set_mounted_dirty(&mut self, body: EntityId, value: u32);
@@ -123,17 +123,12 @@ pub trait CoreStore: Raw {
     fn mount_velocity_at(&self, body: EntityId) -> u32;
     /// The pose of the mount on the car.
     fn mount_point(&self, car: u32) -> Vec4;
-    fn mount_point_at(&self, car: u32) -> u32;
     /// The address of the definition's `vecGravity` key (null only for the sentinel definition).
     fn gravity_key(&self) -> u32;
     /// Copies the gravity vector of the `vecGravity` key at `key` to `to`, as four words.
     fn copy_key_gravity(&mut self, key: u32, to: u32);
-    fn mounted_key(&self, body: EntityId) -> u32;
     fn mounted_event_sent(&self, body: EntityId) -> u32;
     fn set_mounted_event_sent(&mut self, body: EntityId, value: u32);
-    /// Copies the body's rotation or position vector, four words, to `to`.
-    fn copy_mounted_rotation(&mut self, body: EntityId, to: u32);
-    fn copy_mounted_position(&mut self, body: EntityId, to: u32);
     /// The motion terms of the body the point velocity reads.
     fn body_motion(&self, body: u32) -> BodyMotion;
 
@@ -144,8 +139,8 @@ pub trait CoreStore: Raw {
     fn inverse_mass(&self, body: u32) -> f32;
     /// The address of the walk's output in the accumulate's locals (`temp`: the gravity copy, then the output).
     fn accumulate_out(&self, temp: u32) -> u32;
-    /// Copies the gravity vector (the definition's) to `to`, as four words.
-    fn copy_gravity(&mut self, to: u32);
+    /// The gravity vector (the definition's four words).
+    fn gravity(&self) -> Vec4;
 
     /// Copies the 16 bytes of the vector at `from` to `to` (as four words, so the bits are kept).
     fn copy_vec4(&mut self, from: u32, to: u32) {

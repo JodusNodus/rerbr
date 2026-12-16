@@ -13,7 +13,7 @@ use crate::collision::layout::CarCollision;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{Blocks, DefBlocks};
+use crate::store::defs::{Blocks, Defs};
 use crate::store::typed::CarTyped;
 use crate::store::{Object, Raw, Tabled, Value};
 
@@ -43,8 +43,9 @@ crate::object! {
 crate::object! {
     /// The physics state's changing words (`CPhysics::CState`, the physics object's `+0x20`).
     pub struct StateObj, size 0x28 {
-        /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header and dirty word stay in the
-        /// image).
+        /// The counter tweak's dirty word (the `CUnsigned` at `+0x0c`, dirty at +8): set every substep.
+        step_dirty @ 0x14: u32,
+        /// The substep counter: the value of the NTweak `CUnsigned` at `+0x0c` (its header stays in the image).
         step_counter @ 0x18: u32,
         /// The physics clock, s.
         elapsed @ 0x20: f64,
@@ -109,7 +110,7 @@ pub mod slot {
     slots! {
         Physics PhysicsObj physics: hits: u32, hits_last: u32, hits_maximum: u32, pass_maximum: u32, pass_count: u32,
             contact_hit: u32, drag_flags: u32, timer_keeper: u32, single_step_delay: u32, single_step_pending: u32;
-        State StateObj state: step_counter: u32, elapsed: f64;
+        State StateObj state: step_counter: u32, step_dirty: u32, elapsed: f64;
         Globals StepGlobals globals: call_count: u32, step_index: u32;
     }
 }
@@ -124,7 +125,7 @@ pub trait CoreFields: SolidWords {
     /// The physics definition keeper's address (the physics object's +0x24 word): the lifted one
     /// where a store holds the definitions, else the chase.
     fn physics_keeper(&self) -> u32 {
-        self.u32(super::globals::physics_global(self.mem()) + 0x24)
+        crate::exe_view::keeper(self.mem())
     }
     fn set_core_field<T: Value>(&mut self, base: u32, slot: Slot<T>, value: T);
     /// The entity table a step holds, for the walks over the state lists. None on the image (the per-call path).
@@ -171,39 +172,19 @@ pub struct Core {
 }
 
 impl Core {
-    /// Initialises a fresh [`Core`] directly at boot for the physics object at `physics` and its state at `state_at`
-    /// (matching `CPhysics::CPhysics` + `CPhysics::CState::StateImage`: counters zero, `elapsed = 43185.0`).
-    pub fn new_at_boot(physics: u32, state_at: u32) -> Self {
+    /// The core the boot built, decoded once from `view` (the build blocks the physics object at `physics` and its
+    /// state at `state_at` were built in, `store::boot_store`); the step globals (`.data`) as the exe holds them,
+    /// zero.
+    pub fn decode(view: &Mem, physics: u32, state_at: u32) -> Self {
         let state = CoreState {
-            physics: PhysicsObj {
-                hits: 0,
-                hits_last: 0,
-                hits_maximum: 0,
-                pass_maximum: 0,
-                pass_count: 0,
-                contact_hit: 0,
-                drag_flags: 0,
-                timer_keeper: 0,
-                single_step_delay: 0,
-                single_step_pending: 0,
-            },
-            state: StateObj { step_counter: 0, elapsed: 43185.0 },
+            physics: PhysicsObj::lift(view, physics),
+            state: StateObj::lift(view, state_at),
             globals: StepGlobals { call_count: 0, step_index: 0 },
         };
         Core { physics, state_at, state: Cell::new(state) }
     }
 
     /// The physics object the physics global points at, and its state, lifted from the image.
-    /// Takes the boot constructors' image writes into the typed fields they fill on the image
-    /// only (the drag word and the time keeper's address, set on the physics object at boot
-    /// before the typed core exists).
-    pub fn sync_boot_words(&self, mem: &Mem) {
-        let mut state = self.state.get();
-        state.physics.drag_flags = mem.u32(self.physics + slot::drag_flags.at);
-        state.physics.timer_keeper = mem.u32(self.physics + slot::timer_keeper.at);
-        self.state.set(state);
-    }
-
     pub fn lift(mem: &Mem) -> Self {
         let physics = mem.u32(PHYSICS_GLOBAL);
         let state_at = mem.u32(physics + super::step_forward::STEP_STATE_AT);
@@ -215,17 +196,14 @@ impl Core {
         Core { physics, state_at, state: Cell::new(state) }
     }
 
-    /// Writes the state back to the image.
-    pub fn lower(&self, mem: &mut Mem) {
-        let state = self.state.get();
-        state.physics.lower(mem, self.physics);
-        state.state.lower(mem, self.state_at);
-        state.globals.lower(mem, PHYSICS_GLOBAL);
-    }
-
     /// The physics clock, s: the state's double, which `Record` is given and `StepForward` advances.
     pub fn clock(&self) -> f64 {
         self.state.get().state.elapsed
+    }
+
+    /// The drag gate's word (`CPhysics+0x38`).
+    pub fn drag_flags(&self) -> u32 {
+        self.state.get().physics.drag_flags
     }
 
     /// The address of the object `part`.
@@ -286,7 +264,7 @@ pub struct CoreView<'a> {
     entities: Option<&'a Entities>,
     collision: Option<&'a CarCollision>,
     car: Option<&'a CarTyped>,
-    defs: Option<&'a DefBlocks>,
+    defs: Option<&'a Defs>,
     stage: Option<&'a Blocks>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
@@ -307,7 +285,7 @@ impl<'a> CoreView<'a> {
     }
 
     /// The store with the step's held definitions.
-    pub fn with_defs(self, defs: Option<&'a DefBlocks>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
         CoreView { defs, ..self }
     }
 
@@ -376,7 +354,8 @@ impl Raw for CoreView<'_> {
 
     #[inline]
     fn u32(&self, at: u32) -> u32 {
-        // The damage handler's words are its typed object's (the pose reads some by address here).
+        // The damage handler's words are its typed object's (the pose reads some by address here); a held
+        // definition's word is its capture's (the gravity key in the physics definition, for one).
         self.damage_handler
             .and_then(|h| h.word(at))
             .or_else(|| self.stage.and_then(|s| s.get(at)))
@@ -399,7 +378,7 @@ impl Raw for CoreView<'_> {
     fn u32s<const N: usize>(&self, at: u32) -> [u32; N] {
         match self.stage_slice(at, 4 * N) {
             Some(b) => std::array::from_fn(|k| u32::from_le_bytes(b[4 * k..4 * k + 4].try_into().expect("a word"))),
-            None => self.mem.u32s(at),
+            None => std::array::from_fn(|k| self.u32(at + 4 * k as u32)),
         }
     }
 
@@ -425,12 +404,36 @@ impl super::entity_lists::EntityListStore for CoreView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
     #[inline]
-    fn defs(&self) -> &DefBlocks {
+    fn defs(&self) -> &Defs {
         self.defs.expect("the view holds the step's definitions")
+    }
+
+    #[inline]
+    fn def_max_time_step(&self) -> f32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.max_time_step,
+            None => SolidWords::def_max_time_step(self),
+        }
+    }
+
+    #[inline]
+    fn impulse_clamps(&self) -> (f32, f32) {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
+            None => SolidWords::impulse_clamps(self),
+        }
+    }
+
+    #[inline]
+    fn def_log_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.log_flags,
+            None => SolidWords::def_log_flags(self),
+        }
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
-        self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at))
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.mem.u32(at))
     }
 
     #[inline]
@@ -443,7 +446,7 @@ impl SolidWords for CoreView<'_> {
 
     #[inline]
     fn words<const N: usize>(&self, at: u32) -> [u32; N] {
-        self.entities.map_or_else(|| self.mem.u32s(at), |e| e.words(self.mem, at))
+        self.entities.map_or_else(|| self.u32s(at), |e| e.words(self.mem, at))
     }
 
     #[inline]
@@ -462,7 +465,7 @@ impl SolidWords for CoreView<'_> {
 impl CoreFields for CoreView<'_> {
     #[inline]
     fn body_def(&self, body: u32) -> u32 {
-        self.car.and_then(|c| c.body_def(body)).unwrap_or_else(|| self.u32(body + 0x34))
+        self.car.and_then(|c| c.body_def(body)).unwrap_or_else(|| SolidWords::word(self, body + 0x34))
     }
 
     #[inline]
@@ -488,28 +491,36 @@ impl CoreFields for CoreView<'_> {
     }
 }
 
-/// `lower(lift(image))` of the core's typed state into an empty image, compared with `mem` on every owned byte: their
-/// count, or the first byte that differs.
-pub fn round_trip(mem: &Mem) -> Result<usize, String> {
-    let core = Core::lift(mem);
-    let mut out = Mem::new();
-    core.lower(&mut out);
-    let mut bytes = 0;
-    for (range, name) in core.owned() {
-        let len = (range.end - range.start) as usize;
-        let (want, got) = (mem.read(range.start, len), out.read(range.start, len));
-        if let Some(k) = want.iter().zip(&got).position(|(a, b)| a != b) {
-            return Err(format!("{name} at {:#010x}: +{k:#x} differs after lower(lift)", range.start));
-        }
-        bytes += len;
-    }
-    Ok(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::store::check_table;
+
+    /// The core's typed state written into `mem` at its objects' addresses.
+    fn lower(core: &Core, mem: &mut Mem) {
+        let state = core.state.get();
+        state.physics.lower(mem, core.physics);
+        state.state.lower(mem, core.state_at);
+        state.globals.lower(mem, PHYSICS_GLOBAL);
+    }
+
+    /// `lower(lift(image))` of the core's typed state into an empty image, compared with `mem` on every owned byte: their
+    /// count, or the first byte that differs.
+    fn round_trip(mem: &Mem) -> Result<usize, String> {
+        let core = Core::lift(mem);
+        let mut out = Mem::new();
+        lower(&core, &mut out);
+        let mut bytes = 0;
+        for (range, name) in core.owned() {
+            let len = (range.end - range.start) as usize;
+            let (want, got) = (mem.read(range.start, len), out.read(range.start, len));
+            if let Some(k) = want.iter().zip(&got).position(|(a, b)| a != b) {
+                return Err(format!("{name} at {:#010x}: +{k:#x} differs after lower(lift)", range.start));
+            }
+            bytes += len;
+        }
+        Ok(bytes)
+    }
 
     const PHYSICS: u32 = 0x2000;
     const STATE: u32 = 0x3000;
@@ -535,7 +546,7 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_every_owned_byte() {
-        assert_eq!(round_trip(&image()), Ok(10 * 4 + 4 + 8 + 2 * 4));
+        assert_eq!(round_trip(&image()), Ok(10 * 4 + 2 * 4 + 8 + 2 * 4));
     }
 
     /// The view's fields are the held state's for the held objects, the image's for another, and stores go to the same.
@@ -554,7 +565,7 @@ mod tests {
         assert_ne!(mem.u32(PHYSICS + 0x18), 9);
         assert_eq!(mem.u32(PHYSICS_GLOBAL + 8), 7);
         assert_eq!(mem.u32(0x4018), 11);
-        core.lower(&mut mem);
+        lower(&core, &mut mem);
         assert_eq!(mem.u32(PHYSICS + 0x18), 9);
         assert_eq!(f64::load(&mem, STATE + 0x20), 2.5);
         assert_eq!(mem.u32(PHYSICS_GLOBAL + 8), 3);

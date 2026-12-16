@@ -14,6 +14,7 @@ use crate::physics_core::layout::passenger_ctor::PassengerHost;
 pub(super) use crate::physics_core::layout::SIGNAL_MANAGER as SIGNALS;
 use crate::physics_core::layout::{construct, passenger_ctor};
 use crate::rigid_body::host::HostUnavailable;
+use crate::store::records::Words;
 use crate::vcu::layout::SimParts;
 use crate::{collision, engine_driveline, entities, ntweak, rigid_body, vcu};
 
@@ -24,7 +25,7 @@ const LIGHT_DEF_NAME: u32 = 0x0073_80B4;
 /// `CCarLightSystem::CDef::CDef` (0x4f1570) on the definition at `this`: the base, the vtable, a real at +0xc, then
 /// unsigneds from +0x1c to +0x1fc (six single ones, then six arrays of four: the low beams, high beams, rear, brake and
 /// reverse lights and one more).
-pub fn construct_light_def(mem: &mut Mem, this: u32) {
+pub fn construct_light_def<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, LIGHT_DEF_NAME);
     mem.set_u32(this, LIGHT_DEF_VTABLE);
     ntweak::construct_real(mem, this + 0xC);
@@ -38,7 +39,7 @@ const SETUP_VTABLE: u32 = 0x0072_E494;
 
 /// `CCar::CSetup::CSetup` (0x47b620) on the setup at `this`: an unnamed tweak, its vtable, and the reals at +0xc, +0x1c
 /// and +0x2c (`MaxSteeringLock`, `FrontRollBarStiffness`, `RearRollBarStiffness`).
-pub fn construct_setup(mem: &mut Mem, this: u32) {
+pub fn construct_setup<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, SETUP_VTABLE);
     for at in [0xC, 0x1C, 0x2C] {
@@ -52,7 +53,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_E724;
 /// `CCar::CSetupOptions::CSetupOptions` (0x47d260) on the options at `this`: an unnamed tweak, its vtable, three ranges
 /// (`E13RealTriple`s: steering lock and the two roll bars) from +0xc, the vector at +0xa0 (`vecCenterOfGravity`), the
 /// real at +0xc0 (`InverseMass`) and 20 reals from +0xd0 (`Tq00`..`Tq95`).
-pub fn construct_options(mem: &mut Mem, this: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, OPTIONS_VTABLE);
     for at in (0xC..0x9C).step_by(0x10) {
@@ -76,25 +77,25 @@ pub fn copy_setup(mem: &mut Mem, def: u32, setup: u32) {
 /// The passengers' constructor calls, ported.
 struct PassengerTweaks;
 
-impl PassengerHost for PassengerTweaks {
-    fn base(&mut self, mem: &mut Mem, at: u32, name: u32) {
+impl<W: Words + ?Sized> PassengerHost<W> for PassengerTweaks {
+    fn base(&mut self, mem: &mut W, at: u32, name: u32) {
         ntweak::construct_base(mem, at, name);
     }
 
-    fn unsigned(&mut self, mem: &mut Mem, at: u32) {
+    fn unsigned(&mut self, mem: &mut W, at: u32) {
         ntweak::construct_unsigned(mem, at);
     }
 
-    fn real(&mut self, mem: &mut Mem, at: u32) {
+    fn real(&mut self, mem: &mut W, at: u32) {
         ntweak::construct_real(mem, at);
     }
 
-    fn clear(&mut self, mem: &mut Mem, at: u32) {
-        rigid_body::layout::clear_vec(mem, at);
+    fn clear(&mut self, mem: &mut W, at: u32) {
+        crate::store::records::clear_row(mem, at);
     }
 
     /// `CPassenger::CScratch::Vf04` (0x5224e0) returns.
-    fn scratch_reset(&mut self, _: &mut Mem, _: u32) {}
+    fn scratch_reset(&mut self, _: &mut W, _: u32) {}
 }
 
 /// `CCar::CDef`'s vtable (0x7382a4).
@@ -120,7 +121,7 @@ const DEF_DEFAULTS: [(u32, f32); 4] = [(0x4494, 10.0), (0x4474, 2.0), (0x4484, 0
 /// vtable, six reals (+0x1f0..+0x240), the definitions inside it (the engine's allocates from `host`), an unsigned
 /// (+0x4444), two reals (+0x4454, the anti-roll bars), four reals and two unsigneds (+0x4474..+0x44c4), then the
 /// defaults.
-pub fn construct_def(mem: &mut Mem, host: &mut impl construct::Heap, this: u32, outer: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl construct::Heap<W>, this: u32, outer: u32) {
     rigid_body::layout::construct_def(mem, this, outer);
     mem.set_u32(this, DEF_VTABLE);
     for at in (0x1F0..0x250).step_by(0x10) {
@@ -148,7 +149,7 @@ pub fn construct_def(mem: &mut Mem, host: &mut impl construct::Heap, this: u32, 
 
 /// `CCar::CDef::Create(outer)` (0x4e6f20): a definition block from `host`, built by `construct_def` on `outer`. Returns
 /// the block, or 0 when the allocation fails.
-pub fn new_def(mem: &mut Mem, outer: u32, host: &mut impl construct::Heap) -> u32 {
+pub fn new_def<W: Words + ?Sized>(mem: &mut W, outer: u32, host: &mut impl construct::Heap<W>) -> u32 {
     let block = host.alloc(mem, DEF_SIZE);
     if block != 0 {
         construct_def(mem, host, block, outer);
@@ -453,7 +454,7 @@ pub const BODY_DEF_AFTER_PARSE: u32 = 0x004E_B5E0;
 
 /// `CCarBody::CDef::CDef(name)` (0x4eb510) on the definition at `this`: the body definition's base, the vtable, then the
 /// centre of gravity vector.
-pub fn construct_body_def(mem: &mut Mem, this: u32, name: u32) {
+pub fn construct_body_def<W: Words + ?Sized>(mem: &mut W, this: u32, name: u32) {
     collision::layout::state::body_def_ctor(mem, this, name);
     mem.set_u32(this, BODY_DEF_VTABLE);
     ntweak::construct_vector(mem, this + BODY_DEF_CENTER);
@@ -461,7 +462,7 @@ pub fn construct_body_def(mem: &mut Mem, this: u32, name: u32) {
 
 /// `CCarBody::NewDefD0(name)` (0x4eba80): a body definition block from `host`, built by [`construct_body_def`]. Returns
 /// the block, or 0 when the allocation fails.
-pub fn new_body_def(mem: &mut Mem, name: u32, host: &mut impl construct::Heap) -> u32 {
+pub fn new_body_def<W: Words + ?Sized>(mem: &mut W, name: u32, host: &mut impl construct::Heap<W>) -> u32 {
     let block = host.alloc(mem, BODY_DEF_SIZE);
     if block != 0 {
         construct_body_def(mem, block, name);
@@ -509,7 +510,7 @@ pub fn new_body(mem: &mut Mem, host: &mut (impl construct::Heap + CtorHost), def
 
 /// `CCarBody::CDef::Vf44` (0x4eb5e0), run after each group applied to the body definition at `this`: sets its word
 /// `+0x140` to 1.
-pub fn body_def_after_parse(mem: &mut Mem, this: u32) {
+pub fn body_def_after_parse<W: Words + ?Sized>(mem: &mut W, this: u32) {
     mem.set_u32(this + BODY_DEF_PARSED, 1);
 }
 

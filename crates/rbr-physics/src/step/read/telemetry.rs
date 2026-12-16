@@ -64,7 +64,7 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
                         wear: w.counter.value as u32,
                     }
                 }
-                None => brake_disc(&s.mem, car, i as u32),
+                None => brake_disc(&s.consts, car, i as u32),
             };
             if wheel == 0 {
                 return TelemetryWheel {
@@ -102,7 +102,7 @@ pub fn telemetry_state(runner: &Runner) -> TelemetryState {
                     let own = &t.car.drive.typed.borrow().own;
                     BrakePressures { foot: own.brake_torque.value, hand: own.lane_scaled.value }
                 }
-                None => brake_pressures(&s.mem, car),
+                None => brake_pressures(&s.consts, car),
             },
             engine: s.engine(
                 |e, engine| engine_telemetry(e, EngineObjects::at(e, engine).state),

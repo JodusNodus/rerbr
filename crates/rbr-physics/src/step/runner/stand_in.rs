@@ -53,9 +53,9 @@ pub(crate) fn is_ret(addr: u32) -> bool {
 pub fn stand_in(mem: &Mem, addr: u32) -> Option<StandIn> {
     // An image without the exe's code (`rbr-standalone --boot`) has the code stand-ins by address.
     let Some(code) = mem.try_read(addr, 3) else {
-        return CODE_STAND_INS.iter().find_map(|&(at, s)| (at == addr).then_some(s)).or_else(|| by_address(mem, addr));
+        return CODE_STAND_INS.iter().find_map(|&(at, s)| (at == addr).then_some(s)).or_else(|| by_address(addr));
     };
-    code_stand_in(&code).or_else(|| by_address(mem, addr))
+    code_stand_in(&code).or_else(|| by_address(addr))
 }
 
 /// The stand-in `code` (at least 3 bytes) is by itself: a `ret n`.
@@ -68,13 +68,13 @@ pub(super) fn code_stand_in(code: &[u8]) -> Option<StandIn> {
 }
 
 /// The stand-ins known by their address: the CRT's and `QueryPerformanceCounter`.
-fn by_address(mem: &Mem, addr: u32) -> Option<StandIn> {
+fn by_address(addr: u32) -> Option<StandIn> {
     Some(match addr {
         CRT_NEW | CRT_NEW_ARRAY => StandIn::Allocate,
         CRT_DELETE | CRT_DELETE_ARRAY => StandIn::Free,
         CRT_SIN => StandIn::Sin,
         CRT_COS => StandIn::Cos,
-        _ if addr == mem.u32(QUERY_PERFORMANCE_COUNTER) => StandIn::Counter,
+        QUERY_PERFORMANCE_COUNTER => StandIn::Counter,
         _ if Some(addr) == crate::ngp::layout::address::at(crate::ngp::layout::address::OPERATOR_NEW) => {
             StandIn::Allocate
         }

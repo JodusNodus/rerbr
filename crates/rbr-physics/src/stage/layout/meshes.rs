@@ -6,7 +6,10 @@ use rbr_formats::trk;
 use super::files::{NoParent, StageHost};
 use super::images::MESH_RECORD;
 use super::{MESH_COUNT, MESH_SLOTS};
-use crate::collision::layout::{alloc_collision_id, cell_link_at, collision_mesh_factory, move_to_cell, unlink, Vec4};
+use crate::collision::layout::{
+    alloc_collision_id, cell_link_at, col_grid_bytes, mesh_grid, move_to_cell, unlink, Vec4,
+};
+use crate::collision::mesh_grid::MeshDesc;
 use crate::entities::layout::{construct_entity, BootEntity, EntityArgs, HeldMesh, HeldWorld, World};
 use crate::mem::Mem;
 use crate::physics_core::layout::Filing;
@@ -183,14 +186,18 @@ pub fn load_collision_meshes(mem: &mut Mem, host: &mut impl StageHost, data: &tr
         mem.map(desc + DESC_FACE_COUNT, &face_count.to_le_bytes());
         let faces = host.alloc(mem, u32::from(face_count) * 7);
         mem.set_u32(desc + DESC_FACES, faces);
-        for (at, f) in (faces..).step_by(7).zip(&mesh.faces) {
-            mem.set_u8(at + 3, f.tag);
-            for (k, &index) in (0..).zip(&f.indices) {
-                mem.set_u8(at + k, index as u8);
-            }
-        }
+        let face_rows = face_rows(&mem.read(faces, usize::from(face_count) * 7), &mesh.faces);
+        host.hold(mem, faces, face_rows.as_flattened(), "grid faces");
         if mesh.is_static() {
-            collision_mesh_factory(mem, desc);
+            let rows = |d: &MeshDesc| {
+                let xyz = |v: &trk::Vec3| Vec4 { x: v.x, y: v.y, z: v.z, w: 0.0 };
+                let mut vertices: Vec<_> = mesh.vertices.iter().map(xyz).collect();
+                vertices.resize(usize::from(d.vertex_count as u8), Vec4::default());
+                (vertices, face_rows.clone())
+            };
+            if let Some((at, grid)) = mesh_grid(mem, desc, |_, d| rows(d)) {
+                host.hold(mem, at, &col_grid_bytes(&grid), "collision grid");
+            }
         }
         let collision = if mesh.is_static() { id } else { desc };
         for object in &mesh.objects {
@@ -247,23 +254,44 @@ fn store_shape(mem: &mut Mem, host: &mut impl StageHost, desc: u32, shape: &trk:
         trk::CollisionShape::None | trk::CollisionShape::Unknown { .. } => return,
     };
     let record = host.alloc(mem, size);
+    let mut bytes = mem.read(record, size as usize);
+    let mut put = |word: usize, value: u32| bytes[4 * word..4 * word + 4].copy_from_slice(&value.to_le_bytes());
+    let xyz = |put: &mut dyn FnMut(usize, u32), word: usize, v: &trk::Vec3| {
+        for (k, c) in [v.x, v.y, v.z].into_iter().enumerate() {
+            put(word + k, c.to_bits());
+        }
+    };
     match shape {
         trk::CollisionShape::Bounds { min, max } => {
-            store_xyz(mem, record, min);
-            store_xyz(mem, record + 0x10, max);
+            xyz(&mut put, 0, min);
+            xyz(&mut put, 4, max);
             let one = mem.u32(ONE);
             for (word, value) in [(8, one), (9, 0), (10, 0), (12, 0), (13, 0), (14, one), (16, 0), (17, one), (18, 0)] {
-                mem.set_u32(record + 4 * word, value);
+                put(word, value);
             }
         }
         trk::CollisionShape::Sphere { center, radius } => {
-            store_xyz(mem, record, center);
-            mem.set_f32(record + 0x10, *radius);
+            xyz(&mut put, 0, center);
+            put(4, radius.to_bits());
         }
         _ => unreachable!(),
     }
+    host.hold(mem, record, &bytes, "grid shape");
     mem.set_u32(desc + DESC_SHAPE, record);
     mem.set_u32(desc + DESC_FLAGS, mem.u32(desc + DESC_FLAGS) | flag);
+}
+
+/// The faces' rows as the loader stores them over the block's bytes (`block`): the tag in byte 3, each index word's
+/// low byte in bytes 0-2, bytes 4-6 unset (the block's).
+fn face_rows(block: &[u8], faces: &[trk::CollisionFace]) -> Vec<[u8; 7]> {
+    let mut rows: Vec<[u8; 7]> = block.chunks_exact(7).map(|row| row.try_into().expect("a row")).collect();
+    for (row, f) in rows.iter_mut().zip(faces) {
+        row[3] = f.tag;
+        for (k, &index) in f.indices.iter().enumerate() {
+            row[k] = index as u8;
+        }
+    }
+    rows
 }
 
 /// A loader vector's three floats at `at`; the word after is not touched.

@@ -15,7 +15,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{DefBlocks, Defs};
+use crate::store::defs::Defs;
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
 
@@ -65,9 +65,13 @@ car_state! {
     pub struct CarState, size 0x1d60 {
         /// The entity sort key (`CCar::Get30`'s word at +0x30).
         sort_key @ 0x30: u32,
+        /// `CCar::Vf4xx`'s downforce outputs (+0x4a4): the speed ratio squared and the front and rear forces.
+        aero @ 0x4a4: [f32; 3],
         /// The passenger object's host and step-host pointers (+0x8b0 + 0x14/+0x40), constants the
         /// core store reads by address through this view.
         passenger_host @ 0x8c4: u32,
+        /// The passenger's velocity row (+0x8b0 + 0x30): the step's walk writes it, the spring and the pull read it.
+        passenger_velocity @ 0x8e0: Vec4,
         passenger_step_host @ 0x8f0: u32,
         /// The control update's step counter and, at its first four thousand-step marks, the timer word and the
         /// payload's steering.
@@ -101,18 +105,32 @@ car_state! {
         roll_bar_1_2 @ 0xa88: f32,
         roll_bar_1_3_dirty @ 0xa94: u32,
         roll_bar_1_3 @ 0xa98: f32,
+        /// The two vectors the respawn zeroes (`CCar::Vf180`); nothing the port runs reads them.
+        respawn_cleared_0 @ 0xaa0: Vec4,
+        respawn_cleared_1 @ 0xac0: Vec4,
         /// The steered wheels' torque sum, the filtered steering torque, the steering slew, target and target rate
         /// cells (dirty word then value each).
         steer_torque_sum_dirty @ 0xad8: u32,
         steer_torque_sum @ 0xadc: f32,
         ffb_torque_dirty @ 0xae8: u32,
         ffb_torque @ 0xaec: f32,
-        steer_slew_dirty @ 0xaf8: u32,
+        // 0xaf8 (the steer-slew cell's dirty word) is the drive's transfer slot (`state - 0x98`): one word, held there.
         steer_slew @ 0xafc: f32,
         steer_target_dirty @ 0xb08: u32,
         steer_target @ 0xb0c: f32,
         steer_target_rate_dirty @ 0xb18: u32,
         steer_target_rate @ 0xb1c: f32,
+        /// The light state's brake and neutral tweaks (`CCarLightSystem::CState` + 0x50 and + 0x60): dirty word, value.
+        brake_light_dirty @ 0x1428: u32,
+        brake_light @ 0x142c: u32,
+        neutral_light_dirty @ 0x1438: u32,
+        neutral_light @ 0x143c: u32,
+        /// The passenger host's spring rows (the host at +0x1450): the rate, its target (the pull's rate vector), the
+        /// offset and its target (the pull's offset vector).
+        host_rate @ 0x1470: Vec4,
+        host_rate_target @ 0x1490: Vec4,
+        host_offset @ 0x14c0: Vec4,
+        host_offset_target @ 0x14e0: Vec4,
         smoothed_vector @ 0x15d0: Vec4,
         respawn_countdown @ 0x15e4: f32,
         /// The speed sum's cell (dirty word then value).
@@ -123,6 +141,8 @@ car_state! {
         /// The speed before the update (+0x1600, `m_speedPre`): the hinged slip reads it through the
         /// car's held state (its state object's +0xc00), never the image's stale copy.
         speed_pre @ 0x1600: f32,
+        /// The direction opposite the velocity (+0x1610, `m_dirBack`): the hinged bodies copy it by its address.
+        dir_back @ 0x1610: Vec4,
         overload_flag @ 0x1668: u32,
         wall_penetration @ 0x166c: f32,
         override_timer @ 0x1670: f32,
@@ -162,7 +182,7 @@ const CELL_VALUES: [Slot<f32>; 14] = [
 ];
 
 /// The slots of the value cells' dirty words, typed like their values (a cell's real: header, dirty, value).
-const CELL_DIRTIES: [Slot<u32>; 14] = [
+const CELL_DIRTIES: [Slot<u32>; 15] = [
     slot::roll_bar_0_0_dirty,
     slot::roll_bar_0_1_dirty,
     slot::roll_bar_0_2_dirty,
@@ -173,10 +193,11 @@ const CELL_DIRTIES: [Slot<u32>; 14] = [
     slot::roll_bar_1_3_dirty,
     slot::steer_torque_sum_dirty,
     slot::ffb_torque_dirty,
-    slot::steer_slew_dirty,
     slot::steer_target_dirty,
     slot::steer_target_rate_dirty,
     slot::speed_sum_dirty,
+    slot::brake_light_dirty,
+    slot::neutral_light_dirty,
 ];
 
 /// The typed slot of the cell dirty word at `offset` in the car, if it is one.
@@ -193,10 +214,26 @@ pub fn cell_value_slot(offset: u32) -> Option<Slot<f32>> {
 /// [`CarView`] on the step's held state. `CarStore` is implemented over it (`car.rs`); the physics core's fields it reads
 /// (the clock and the substep counter) are the core's (`CoreFields`).
 pub trait CarFields: CoreFields {
-    /// The physics definition keeper's word at `off` from the held def blocks, where a store
-    /// captured the keeper block; `None` reads the image's.
-    fn keeper_word(&self, _off: u32) -> Option<u32> {
+    /// The physics definition's tail words where a store holds them (the held definitions'
+    /// `PhysicsDef`); `None` reads the image's keeper chain.
+    fn keeper_gravity(&self) -> Option<crate::math::vec::Vec3> {
         None
+    }
+    /// The keeper's debug flags word (`+0x160e0`) where held; `None` reads the image's.
+    fn keeper_debug_flags(&self) -> Option<u32> {
+        None
+    }
+    /// The keeper's log and drag-gate flags word (`+0x160f4`) where held; `None` reads the image's.
+    fn keeper_log_flags(&self) -> Option<u32> {
+        None
+    }
+    /// The keeper's `MaxTimeStep` (`+0x1608c`) where held; `None` reads the image's.
+    fn keeper_max_time_step(&self) -> Option<f32> {
+        None
+    }
+    /// The physics definition's step flags (`+0x160cc`) where held; the image chain's by default.
+    fn def_step_flags(&self) -> u32 {
+        self.u32(self.u32(crate::car_body::layout::WORLD) + 0x24 + 0x160cc)
     }
 
     /// The hinge link target's word at `at` where a store holds the targets; `None` reads the image's.
@@ -215,15 +252,14 @@ pub trait CarFields: CoreFields {
     /// The physics object's address (the world), where a store lifted it; 0 reads it on the image.
     /// The default chases the physics global.
     fn world_addr(&self) -> u32 {
-        self.u32(crate::physics_core::layout::PHYSICS_GLOBAL)
+        crate::exe_view::physics(self)
     }
 
     /// The physics definition keeper's address (the world's +0x24 word): the lifted one where a
     /// store has it, else the chase. (Not the time keeper's, at +0x40: a different object.)
     fn physics_keeper(&self) -> u32 {
-        let world = self.world_addr();
-        if world != 0 {
-            self.u32(world + 0x24)
+        if self.world_addr() != 0 {
+            crate::exe_view::keeper(self)
         } else {
             0
         }
@@ -232,9 +268,8 @@ pub trait CarFields: CoreFields {
     /// The physics state's address (the timer card): the held core's where a store holds it, else
     /// the world's +0x20 word.
     fn timer_state(&self) -> u32 {
-        let world = self.world_addr();
-        if world != 0 {
-            self.u32(world + 0x20)
+        if self.world_addr() != 0 {
+            crate::exe_view::physics_state(self)
         } else {
             0
         }
@@ -254,19 +289,23 @@ pub trait CarFields: CoreFields {
     fn wheel_travel(&self, wheel: u32) -> f32 {
         self.f32(wheel + wheel_slot::strut_length.at)
     }
+    /// The moment arm of the wheel at `wheel` (the wheel's typed state's), read by NGP's downforce.
+    fn wheel_arm(&self, wheel: u32) -> f32 {
+        self.f32(wheel + wheel_slot::arm.at)
+    }
+    /// The vtable word at `at` (an entity object's `+0x0`): the held entity's where the table holds it.
+    fn vtable_word(&self, at: u32) -> u32 {
+        self.u32(at)
+    }
     /// The car's setup (`CCar::CDef`) address: the pointer at `car+0x34` (the held car's definition's address, `CarView`).
     #[inline]
     fn def_pointer(&self, car: u32) -> u32 {
         self.u32(car + CAR_DEF)
     }
-    /// The word at `off` of the car definition at `def` (the image's; a typed store's held definition's, `CarView`).
+    /// The decoded car definition of `car` (the held definitions').
     #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        self.u32(def + off)
-    }
-    #[inline]
-    fn def_f32(&self, def: u32, off: u32) -> f32 {
-        f32::from_bits(self.def_u32(def, off))
+    fn car_definition(&self, car: u32) -> super::CarDef {
+        self.defs().car(self.def_pointer(car))
     }
 }
 
@@ -298,36 +337,77 @@ pub struct CarOwn {
     pub at: u32,
     /// The car's setup (`CCar::CDef`) address (`car+0x34`): a constant word, read once at boot.
     pub def: u32,
+    /// The light system's block pointers (`car+0x838`'s `+8` and `+0x14`), held here alone after boot.
+    pub lights: LightPointers,
     pub state: RefCell<CarState>,
 }
 
+/// The car's light system (`CCarLightSystem`, `car+0x838`): its state block pointer (`+8`, the constructor's) and
+/// flag block pointer (`+0x14`, `UpdateMrr`'s `Attach`). Constant after boot; the light setters take them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LightPointers {
+    pub state: u32,
+    pub flags: u32,
+}
+
+impl LightPointers {
+    /// The light system's offset in the car.
+    pub const SYSTEM: u32 = 0x838;
+    /// The state block pointer's and the flag block pointer's offsets in the light system.
+    const STATE: u32 = 8;
+    const FLAGS: u32 = 0x14;
+
+    /// The constructor's state block pointer of the car at `car`'s light system (the flag block is attached later).
+    pub fn constructed(mem: &Mem, car: u32) -> Self {
+        LightPointers { state: mem.u32(car + Self::SYSTEM + Self::STATE), flags: 0 }
+    }
+
+    /// The two pointer words at their image addresses (the frame record's lay-over).
+    pub fn image_words(self, car: u32) -> [(u32, u32); 2] {
+        let system = car + Self::SYSTEM;
+        [(system + Self::STATE, self.state), (system + Self::FLAGS, self.flags)]
+    }
+
+    /// The pointer word at the image address `at`, `None` for another address (the lamp reader's).
+    pub fn word(self, car: u32, at: u32) -> Option<u32> {
+        self.image_words(car).into_iter().find(|&(a, _)| a == at).map(|(_, w)| w)
+    }
+
+    /// The two pointer words' ranges, retired after boot.
+    pub fn owned(car: u32) -> [(Range<u32>, String); 2] {
+        let system = car + Self::SYSTEM;
+        [
+            (system + Self::STATE..system + Self::STATE + 4, "car lights state".to_string()),
+            (system + Self::FLAGS..system + Self::FLAGS + 4, "car lights flags".to_string()),
+        ]
+    }
+}
+
 impl CarOwn {
-    /// The constructor's zero-filled state after `UpdateMrr` sends its first neutral control packet. The clock
-    /// has not stepped yet, so the first control mark is zero; NGP's init does not change these fields.
-    pub fn new_at_boot(car: u32, def: u32) -> Self {
+    /// The constructor's state (`construct_car`): zero-filled, no control step counted and no mark yet.
+    /// `UpdateMrr`'s first neutral control packet counts the first step on it.
+    pub fn new_at_boot(car: u32, def: u32, lights: LightPointers) -> Self {
         let state = CarState {
-            step_count: 1,
-            step_mark_timers: [0, u32::MAX, u32::MAX, u32::MAX],
+            step_mark_timers: [u32::MAX; 4],
             override_timer: super::construct::OVERRIDE_TIMER_INITIAL,
             ..Default::default()
         };
-        CarOwn { at: car, def, state: RefCell::new(state) }
+        CarOwn { at: car, def, lights, state: RefCell::new(state) }
+    }
+
+    /// The damage handler the car is wired to (`+0x9f4`, `UpdateMrr`'s first store).
+    pub fn damage_handler(&self) -> u32 {
+        self.state.borrow().damage_handler
+    }
+
+    /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; the image keeps no copy).
+    pub fn set_damage_handler(&self, handler: u32) {
+        self.state.borrow_mut().damage_handler = handler;
     }
 
     /// The car at `car`'s definition pointer, as the boot constructor takes it ([`CarOwn::new_at_boot`]).
     pub fn definition_of(mem: &Mem, car: u32) -> u32 {
         u32::load(mem, car + CAR_DEF)
-    }
-
-    /// The car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        CarOwn { at: car, def: u32::load(mem, car + CAR_DEF), state: RefCell::new(CarState::lift(mem, car)) }
-    }
-
-    /// Writes the state back to the image: the boot image and explicit captures only (a step never lowers it; the
-    /// frame record lays its words over from [`CarOwn::image_words`], and its ranges are retired from the image).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.state.borrow().lower(mem, self.at);
     }
 
     /// Every owned word at its image address, in table order, through the same `word_of` mapping the table's
@@ -345,6 +425,32 @@ impl CarOwn {
         out
     }
 
+    /// The car's fields other homes read and write by address (the downforce words, the passenger's rows, the
+    /// direction back): the typed state's word at `at`.
+    pub fn address_word(&self, at: u32) -> Option<u32> {
+        let off = at.wrapping_sub(self.at);
+        Self::ADDRESSED.iter().any(|r| r.contains(&off)).then(|| self.state.borrow().word_of(off)).flatten()
+    }
+
+    /// Stores the word at `at` where [`CarOwn::address_word`] holds it; false elsewhere.
+    pub fn set_address_word(&self, at: u32, value: u32) -> bool {
+        let off = at.wrapping_sub(self.at);
+        Self::ADDRESSED.iter().any(|r| r.contains(&off)) && self.state.borrow_mut().set_word_of(off, value)
+    }
+
+    /// The offsets [`CarOwn::address_word`] serves.
+    const ADDRESSED: [Range<u32>; 9] = [
+        0x4a4..0x4b0,
+        0x8e0..0x8f0,
+        0x1428..0x1430,
+        0x1438..0x1440,
+        0x1470..0x1480,
+        0x1490..0x14a0,
+        0x14c0..0x14d0,
+        0x14e0..0x14f0,
+        0x1610..0x1620,
+    ];
+
     /// The field `slot` of the car at `car`, if it is this one.
     pub fn read<T>(&self, car: u32, slot: Slot<T>) -> Option<T> {
         (car == self.at).then(|| (slot.get)(&self.state.borrow()))
@@ -358,7 +464,7 @@ impl CarOwn {
     /// Every owned byte range, named by its field.
     /// Every owned word at its image address, except the boot-synced words
     /// ([`CarOwn::synced_owned`]: the constructors write and read them on the image, so they
-    /// retire after boot and sync at `from_boot`, the blend block's pattern).
+    /// retire after boot and sync at `Typed::at_boot`, the blend block's pattern).
     pub fn owned(&self) -> Vec<(Range<u32>, String)> {
         let at = self.at;
         CarState::FIELDS
@@ -380,17 +486,46 @@ impl CarOwn {
             slot::passenger_host,
             slot::passenger_step_host,
             slot::damage_handler,
+            slot::brake_light,
+            slot::neutral_light,
         ]) {
             (s.set)(&mut state, mem.u32(self.at + s.at));
+        }
+        state.aero = Value::load(mem, self.at + slot::aero.at);
+        for s in [
+            slot::passenger_velocity,
+            slot::host_rate,
+            slot::host_rate_target,
+            slot::host_offset,
+            slot::host_offset_target,
+            slot::dir_back,
+        ] {
+            (s.set)(&mut state, Value::load(mem, self.at + s.at));
         }
     }
 
     /// The boot constructors write these fields on the image only (the cells' dirty words, the
     /// graph word, the passenger host pointers), so they are not owned (the boot guard) but
-    /// retired after boot, synced at `from_boot`.
+    /// retired after boot, synced at `Typed::at_boot`.
     fn boot_synced(name: &str) -> bool {
         name.ends_with("_dirty")
-            || matches!(name, "graph_2d" | "passenger_host" | "passenger_step_host" | "sort_key" | "damage_handler")
+            || matches!(
+                name,
+                "graph_2d"
+                    | "passenger_host"
+                    | "passenger_step_host"
+                    | "sort_key"
+                    | "damage_handler"
+                    | "brake_light"
+                    | "neutral_light"
+                    | "aero"
+                    | "passenger_velocity"
+                    | "host_rate"
+                    | "host_rate_target"
+                    | "host_offset"
+                    | "host_offset_target"
+                    | "dir_back"
+            )
     }
 
     /// The boot-synced words' ranges, retired after boot (see [`CarOwn::owned`]).
@@ -422,6 +557,8 @@ pub struct CarView<'a> {
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     /// The damage handler object, where given (the damage ports' by-address words are its).
     damage_handler: Option<&'a super::DamageHandlerOwn>,
+    /// The drive, whose transfer slot is the car's steer-slew dirty word (the same word in the original).
+    drive: Option<&'a crate::engine_driveline::layout::CarDrive>,
 }
 
 impl<'a> CarView<'a> {
@@ -438,6 +575,7 @@ impl<'a> CarView<'a> {
             time_keeper: None,
             link_targets: None,
             damage_handler: None,
+            drive: None,
         }
     }
 
@@ -469,6 +607,11 @@ impl<'a> CarView<'a> {
     /// The store with the hinge link targets held too (none: their words on the image).
     pub fn with_link_targets(self, link_targets: Option<&'a crate::store::typed::LinkTargets>) -> Self {
         CarView { link_targets, ..self }
+    }
+
+    /// The store with the drive held too (none: the transfer slot on the image).
+    pub fn with_drive(self, drive: Option<&'a crate::engine_driveline::layout::CarDrive>) -> Self {
+        CarView { drive, ..self }
     }
 
     /// The store with the damage handler held too (none: its words on the image).
@@ -520,33 +663,28 @@ impl<'a> CarView<'a> {
     /// The held car's word at `at` where the core store reads car words by address (the passenger
     /// object's host pointers): the typed field's, never the image's stale copy.
     fn own_word(&self, at: u32) -> Option<u32> {
-        // The signal manager's and telemetry globals: the boot's constant words, lifted on the defs.
-        if let Some(defs) = self.defs {
-            match at {
-                crate::physics_core::layout::SIGNAL_MANAGER if defs.signal_manager != 0 => {
-                    return Some(defs.signal_manager);
-                }
-                crate::physics_core::layout::TELEMETRY_GLOBAL if defs.telemetry != 0 => {
-                    return Some(defs.telemetry);
-                }
-                _ => {}
-            }
+        if let Some(drive) = self.drive.filter(|d| d.image.state.wrapping_sub(0x98) == at) {
+            return Some(drive.typed.borrow().transfer.to_bits());
         }
         let own = self.own?;
         match at.wrapping_sub(own.at) {
             0x8c4 => own.read(own.at, slot::passenger_host),
             0x8f0 => own.read(own.at, slot::passenger_step_host),
-            _ => None,
+            _ => own.address_word(at),
         }
     }
 
     /// Stores the held car's word at `at` (the same by-address words [`CarView::own_word`]).
     fn set_own_word(&mut self, at: u32, value: u32) -> bool {
+        if let Some(drive) = self.drive.filter(|d| d.image.state.wrapping_sub(0x98) == at) {
+            drive.typed.borrow_mut().transfer = f32::from_bits(value);
+            return true;
+        }
         let Some(own) = self.own else { return false };
         match at.wrapping_sub(own.at) {
             0x8c4 => (slot::passenger_host.set)(&mut own.state.borrow_mut(), value),
             0x8f0 => (slot::passenger_step_host.set)(&mut own.state.borrow_mut(), value),
-            _ => return false,
+            _ => return own.set_address_word(at, value),
         }
         true
     }
@@ -630,8 +768,32 @@ impl Raw for CarView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CarView<'_> {
     #[inline]
-    fn defs(&self) -> &DefBlocks {
-        &self.defs.expect("the view holds the step's definitions").blocks
+    fn defs(&self) -> &Defs {
+        self.defs.expect("the view holds the step's definitions")
+    }
+
+    #[inline]
+    fn def_max_time_step(&self) -> f32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.max_time_step,
+            None => SolidWords::def_max_time_step(self),
+        }
+    }
+
+    #[inline]
+    fn impulse_clamps(&self) -> (f32, f32) {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => (physics.clamp_limit, physics.clamp_scale),
+            None => SolidWords::impulse_clamps(self),
+        }
+    }
+
+    #[inline]
+    fn def_log_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.log_flags,
+            None => SolidWords::def_log_flags(self),
+        }
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
@@ -639,12 +801,13 @@ impl SolidWords for CarView<'_> {
         // word; the handler object's other words are its typed object's; the rest is the
         // entities' or the image's.
         self.handler_word(at)
+            .or_else(|| self.own.and_then(|own| own.address_word(at)))
             .unwrap_or_else(|| self.entities.map_or_else(|| self.mem.u32(at), |e| e.word(self.mem, at)))
     }
 
     #[inline]
     fn set_word(&mut self, at: u32, value: u32) {
-        if self.set_handler_word(at, value) {
+        if self.set_handler_word(at, value) || self.own.is_some_and(|own| own.set_address_word(at, value)) {
             return;
         }
         match self.entities {
@@ -672,13 +835,6 @@ impl SolidWords for CarView<'_> {
 }
 
 impl CoreFields for CarView<'_> {
-    fn physics_keeper(&self) -> u32 {
-        match self.defs.filter(|d| d.keeper != 0) {
-            Some(d) => d.keeper,
-            None => self.u32(self.u32(crate::physics_core::layout::PHYSICS_GLOBAL) + 0x24),
-        }
-    }
-
     #[inline]
     fn core_field<T: Value>(&self, base: u32, slot: CoreSlot<T>) -> T {
         self.core.and_then(|c| c.read(base, slot)).unwrap_or_else(|| T::load(self.mem, base + slot.at))
@@ -694,8 +850,35 @@ impl CoreFields for CarView<'_> {
 
 impl CarFields for CarView<'_> {
     #[inline]
-    fn keeper_word(&self, off: u32) -> Option<u32> {
-        self.defs.filter(|d| d.keeper != 0).and_then(|d| d.blocks.get(d.keeper + off))
+    fn keeper_gravity(&self) -> Option<crate::math::vec::Vec3> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| crate::math::vec::Vec3 {
+            x: p.gravity[0],
+            y: p.gravity[1],
+            z: p.gravity[2],
+        })
+    }
+
+    #[inline]
+    fn keeper_debug_flags(&self) -> Option<u32> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| p.debug_flags)
+    }
+
+    #[inline]
+    fn keeper_log_flags(&self) -> Option<u32> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| p.log_flags)
+    }
+
+    #[inline]
+    fn keeper_max_time_step(&self) -> Option<f32> {
+        self.defs.and_then(|d| d.physics_def()).map(|p| p.max_time_step)
+    }
+
+    #[inline]
+    fn def_step_flags(&self) -> u32 {
+        match self.defs.and_then(|d| d.physics_def()) {
+            Some(physics) => physics.flags,
+            None => CarFields::def_step_flags(self),
+        }
     }
 
     fn link_target_word(&self, at: u32) -> Option<u32> {
@@ -706,20 +889,6 @@ impl CarFields for CarView<'_> {
         match self.time_keeper.filter(|o| o.keeper_at == keeper) {
             Some(o) => o.card_words(),
             None => CarFields::time_card_words(self, keeper),
-        }
-    }
-
-    fn world_addr(&self) -> u32 {
-        match self.defs.filter(|d| d.world != 0) {
-            Some(d) => d.world,
-            None => self.u32(crate::physics_core::layout::PHYSICS_GLOBAL),
-        }
-    }
-
-    fn physics_keeper(&self) -> u32 {
-        match self.defs.filter(|d| d.keeper != 0) {
-            Some(d) => d.keeper,
-            None => CarFields::physics_keeper(self),
         }
     }
 
@@ -767,16 +936,20 @@ impl CarFields for CarView<'_> {
     }
 
     #[inline]
-    fn def_pointer(&self, car: u32) -> u32 {
-        self.held(car).expect("the car is held").def
+    fn wheel_arm(&self, wheel: u32) -> f32 {
+        self.wheels
+            .and_then(|w| w.read(wheel, wheel_slot::arm))
+            .unwrap_or_else(|| self.mem.f32(wheel + wheel_slot::arm.at))
     }
 
     #[inline]
-    fn def_u32(&self, def: u32, off: u32) -> u32 {
-        match self.defs {
-            Some(defs) => defs.blocks.word(def + off),
-            None => self.mem.u32(def + off),
-        }
+    fn vtable_word(&self, at: u32) -> u32 {
+        self.entities.and_then(|e| e.read(at)).unwrap_or_else(|| self.u32(at))
+    }
+
+    #[inline]
+    fn def_pointer(&self, car: u32) -> u32 {
+        self.held(car).expect("the car is held").def
     }
 }
 
@@ -821,7 +994,7 @@ mod tests {
             assert!(cell_value_slot(at + 0xc).is_some(), "{at:#x}");
         }
         // The pointers, the solid's words, the cells' headers and the parts are not owned.
-        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690].into_iter().chain([DIR_BACK]) {
+        for at in [0x34, 0x140, 0x190, 0x1c0, 0x370, 0x470, 0x4a0, 0x4b0, 0x690, 0x1690].into_iter() {
             assert!(CarState::field_at(at).is_none(), "{at:#x}");
         }
     }
@@ -834,10 +1007,20 @@ mod tests {
         mem
     }
 
+    /// The car at [`CAR_AT`] as `mem` holds it.
+    fn lifted(mem: &Mem) -> CarOwn {
+        CarOwn {
+            at: CAR_AT,
+            def: u32::load(mem, CAR_AT + CAR_DEF),
+            lights: LightPointers::default(),
+            state: RefCell::new(CarState::lift(mem, CAR_AT)),
+        }
+    }
+
     #[test]
     fn the_view_reads_and_writes_the_held_state_and_the_image_otherwise() {
         let mut mem = image(0);
-        let held = CarOwn::lift(&mem, CAR_AT);
+        let held = lifted(&mem);
         let mut view = CarView::new(&mut mem, Some(&held), None);
         view.set_override_timer(CAR_AT, 2.5);
         view.set_wall_contact(CAR_AT, 0.25);
@@ -848,7 +1031,7 @@ mod tests {
         // The cell's dirty word is held with its value; both wait for the lower.
         assert_eq!(mem.u32(CAR_AT + 0xae8), image(0).u32(CAR_AT + 0xae8));
         assert_eq!(mem.u32(CAR_AT + OVERRIDE_TIMER), image(0).u32(CAR_AT + OVERRIDE_TIMER));
-        held.lower(&mut mem);
+        held.state.borrow().lower(&mut mem, CAR_AT);
         assert_eq!(mem.f32(CAR_AT + OVERRIDE_TIMER), 2.5);
         assert_eq!(mem.f32(CAR_AT + WALL_CONTACT), 0.25);
         assert_eq!(mem.f32(CAR_AT + 0xaec), 7.0);
@@ -864,9 +1047,9 @@ mod tests {
     #[test]
     fn image_words_are_the_words_lower_writes() {
         let a = image(0);
-        let own = CarOwn::lift(&a, CAR_AT);
+        let own = lifted(&a);
         let mut b = image(0x5a);
-        own.lower(&mut b);
+        own.state.borrow().lower(&mut b, CAR_AT);
         for (at, word) in own.image_words() {
             assert_eq!(b.u32(at), word, "{at:#x}");
         }

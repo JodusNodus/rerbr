@@ -74,6 +74,8 @@ struct Ground<'a> {
     tuning: WheelTuning,
     /// The entities the probe collected and their grids (`E46_Kernel5bd0`'s output), once it has.
     hits: Option<Vec<KernelHit>>,
+    /// The leaves the box query's walk found (the original's collider list), which the mesh rays read.
+    leaves: Vec<u32>,
 }
 
 /// The edge tests of the probe's ray sweep: `E37GridOps::EdgeEdge` on a collected grid (thiscall, six stack
@@ -86,12 +88,10 @@ struct EdgeDirect<'a> {
 impl EdgeHost for EdgeDirect<'_> {
     fn edge_edge(&mut self, grid: &mut GridCopy, start: Vec4, end: Vec3) -> Option<EdgeHit> {
         self.host.ran_direct();
-        crate::collision::grid_edge::edge_edge_copy(&self.mem, grid, start, end).map(|h| EdgeHit {
-            point: h.point,
-            dist: h.distance,
-            normal: h.normal,
-            hit_word: h.material,
+        crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            crate::collision::grid_edge::edge_edge_copy(&*s, grid, start, end)
         })
+        .map(|h| EdgeHit { point: h.point, dist: h.distance, normal: h.normal, hit_word: h.material })
     }
 }
 
@@ -137,9 +137,9 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn query_box_faces(&mut self, object: u32, centre: Vec3, half: Vec3) {
         self.host.ran_direct();
-        // On the collision store (the stage blocks route the mesh faces), as `query_box_faces`'s other callers run it.
-        crate::step::collision::on_grids(self.host, &mut self.mem, &[object], |s| {
-            crate::collision::mesh::seg_test(s, object, centre, half, 0)
+        // On the collision store (the stage blocks route the mesh faces), as the mesh queries' other callers run it.
+        self.leaves = crate::step::collision::on_grids(self.host, &mut self.mem, &[object], |s| {
+            crate::collision::mesh::seg_test(s, object, centre, half)
         });
     }
 
@@ -167,7 +167,9 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn mesh_ray_query(&mut self, object: u32, start: Vec3, test: Vec3) -> (u32, [u32; 15]) {
         // The record's words as the block copy reads them (the word at +0xc is never copied).
-        let Some(r) = crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, object, start, test, 0) else {
+        let Some(r) =
+            crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, object, start, test, &self.leaves)
+        else {
             return (0, [0; 15]);
         };
         let f = f32::to_bits;
@@ -238,7 +240,7 @@ impl layout::GroundCalls for Ground<'_> {
 
     fn segment_sweep(&mut self, a: Vec3, b: Vec3) {
         // Its tags and distance went to frame words nothing reads (the probe takes no hit from it).
-        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, self.frame - 0x820, a, b);
+        crate::step::collision::segment_sweep_in(self.host, &mut self.mem, a, b);
     }
 
     fn pick_contact(&mut self, wheel: u32, a: layout::RayBlockId, b: layout::RayBlockId) -> Vec4 {
@@ -325,15 +327,15 @@ struct Compose<'a> {
 }
 
 impl FrameCompose for Compose<'_> {
-    fn compose_frames(&mut self, entity: u32, a: u32, t: u32, out: u32) -> u32 {
+    fn compose_frames(&mut self, entity: u32, a: Vec4, t: u32, out: u32) -> Vec4 {
+        let mut done = Vec4::default();
         self.host
             .with_image(&mut |mem| {
-                let row = crate::step::entities::load_row(self.host, mem, a);
-                let done = crate::step::entities::compose_a(self.host, mem, entity, row, t, out);
-                crate::step::entities::store_row(self.host, mem, out, done);
+                done = crate::step::entities::compose_a(self.host, mem, entity, a, t, out);
                 Some(out)
             })
-            .expect("compose_frames requires runner image")
+            .expect("compose_frames requires runner image");
+        done
     }
 }
 
@@ -382,16 +384,25 @@ impl layout::StepCalls for Step<'_> {
         // The probe's frame below this call's words, as the binding's entry computes it.
         let frame = ((f - 0xC - 4) & !0xF) - layout::PROBE_PROLOGUE;
         let tuning = super::probe_tuning_mem(self.host, &self.mem);
-        let mut calls =
-            Ground { mem: self.mem.clone(), host: self.host, frame, wheel: this, tuning: tuning.wheel, hits: None };
+        let mut calls = Ground {
+            mem: self.mem.clone(),
+            host: self.host,
+            frame,
+            wheel: this,
+            tuning: tuning.wheel,
+            hits: None,
+            leaves: Vec::new(),
+        };
         let (mem, host) = (&mut self.mem, self.host);
         let (hit, point, normal) = on_wheel_store(host, mem, |m| layout::ground_probe(m, &mut calls, this, tuning));
         layout::GroundProbeOut { hit, point, normal }
     }
 
     fn car_slot(&mut self, car: u32) -> u32 {
-        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00).
-        let slot = self.mem.u32(self.mem.u32(car) + 0x30);
+        // The car's slot 12 (`[[car] + 0x30]`): the identity getter (`E43PairWalk::MFc00`, 0x519c00). The
+        // car's vtable word is its entity frame's first word, held in the entity table.
+        let vtable = self.host.typed().entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let slot = crate::exe_view::slot(vtable, 0x30);
         assert_eq!(slot, crate::step::entities::NODE_OF, "car_slot: slot 12 is not the identity getter");
         self.host.ran_direct();
         car
@@ -405,25 +416,21 @@ impl layout::StepCalls for Step<'_> {
         self.host.ran_direct();
         let f = self.scratch;
         let (a, b) = (this + HUB_POSITION, f + 0x80);
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
         let mut compose = Compose { host: self.host };
-        car_transform::world_compose(&mut compose, car, a, b);
-        Vec4::load(&self.mem, b)
+        car_transform::world_compose(&mut compose, car, row, b)
     }
 
     fn to_world(&mut self, car: u32, this: u32) -> Vec4 {
         self.host.ran_direct();
         let f = self.scratch;
-        let b = f + 0x1C0;
         // The knuckle's three lanes: the held wheel's typed value, as the binding reads them.
         let v = super::read_wheel(self.host, &self.mem, this, wheel_slot::neg_knuckle_z).xyz();
         let mut walk = WalkVec { host: self.host, mem: self.mem.clone(), scratch: f + 0x210 };
         let w = car_transform::to_world(&mut walk, car, v);
-        // Three lanes written, the fourth untouched, as the binding leaves it; its word at `f + 0x1CC` is never
-        // written, and holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's word 19
-        // 0x0), so the w lane is `RESIDUE` (0.0).
-        self.mem.set_f32(b, w.x);
-        self.mem.set_f32(b + 4, w.y);
-        self.mem.set_f32(b + 8, w.z);
+        // The original writes three lanes at `f + 0x1C0` (read by nothing else); its fourth word at `f + 0x1CC` is
+        // never written, and holds 0 on the recorded drives (drive2 3000 steps: every `dead_bits` 0x0, the signal's
+        // word 19 0x0), so the w lane is `RESIDUE` (0.0).
         Vec4 { x: w.x, y: w.y, z: w.z, w: f32::from_bits(crate::step::RESIDUE) }
     }
 
@@ -696,7 +703,8 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
         match host.models().filter(|m| m.tyre_is_set()) {
             Some(m) => {
-                let surface = layout::surface_classes_typed(Some(&typed.car.wheels), mem, scratch);
+                let surface =
+                    layout::surface_classes_typed(Some(&typed.car.wheels), Some(&typed.stage_blocks), mem, scratch);
                 m.with_tyre(scratch, surface, |model| {
                     tyres::step_typed(&typed, mem, scratch, &args, &thermal, model, scale)
                 })

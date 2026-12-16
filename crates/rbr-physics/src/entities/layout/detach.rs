@@ -3,12 +3,16 @@
 //! car's pose and velocities are their solids' words, held over a step.
 
 use super::hinge_state::HINGE_OWNER;
+
+/// The root identity's walker count, and the two walker marks of a CEntity (the walker, then its serial).
+const WALKER_COUNT: u32 = 8;
+const WALKER_MARKS: [u32; 2] = [0x4, 0x20];
+
 use crate::entities::{hinge_detach, hinge_impulse};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
-use crate::physics_core;
 use crate::physics_core::layout::entity_lists::EntityListStore;
-use crate::physics_core::layout::{CELL_GRID_GLOBAL, INIT_PASS_SLOT, POST_CONTACT_SLOT, SIGNAL_MANAGER};
+use crate::physics_core::layout::{INIT_PASS_SLOT, POST_CONTACT_SLOT};
 use crate::rigid_body::impulse::ImpulseArgs;
 use crate::rigid_body::layout::SolidWords;
 
@@ -18,7 +22,7 @@ use crate::rigid_body::layout::SolidWords;
 /// (`E43_ExclA060`, a leaf run as the port) takes no stack pointer.
 pub trait ImpulseCalls {
     /// `CCar::ToWorld` (0x4e68e0) of the hinge pose through the car: the hinge axis, four floats.
-    fn xform(&mut self, car: u32, pose: u32) -> Vec4;
+    fn xform(&mut self, car: u32, pose: Vec4) -> Vec4;
     /// The constructor (0x52f090) of the frame's `-0x10` scratch: no values, kept for the call's placement.
     fn construct(&mut self);
     /// `CFloat3::Scale` (0x473cd0) of the axis by the axial impulse: the scaled axis.
@@ -40,7 +44,10 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
     // The owner car (+0x3d0) through the held word (the owner id's address while held).
     let car = mem.word(this + HINGE_OWNER);
     let def = mem.u32(this + 0x34);
-    let t = calls.xform(car, def + 0x2c0);
+    let hinge = mem.hinge_definition(def);
+    let [ax, ay, az, aw] = hinge.hinge_axis_rf;
+    let (inertia, detach_hold) = (hinge.inertia, hinge.detach_hold);
+    let t = calls.xform(car, Vec4 { x: ax, y: ay, z: az, w: aw });
 
     let p = args.point;
     let b = args.vector;
@@ -49,21 +56,22 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
     let cross = arm.cross3(b.xyz());
     let c = cross.extend(0.0);
     let projection = hinge_impulse::torque_about_axis(t, c);
-    let denominator = mem.f32(def + 0x4bc);
+    let denominator = inertia;
     calls.construct();
     let rate = mem.f32(this + 0x40c) + projection / denominator;
     mem.set_f32(this + 0x40c, rate);
 
     let dot = b.z * t.z + b.y * t.y;
     let dot = dot + b.x * t.x;
-    let (dot, clamped) = hinge_impulse::clamp_axial_impulse(dot, mem.f32(0x731d00), mem.f32(0x73d3bc));
+    let (dot, clamped) =
+        hinge_impulse::clamp_axial_impulse(dot, crate::exe_view::f32(0x731d00), crate::exe_view::f32(0x73d3bc));
     let scaled = calls.scale(t, dot);
 
-    if mem.u32(def + 0x50c) == 0 {
+    if detach_hold == 0 {
         let passed_dot = hinge_impulse::car_magnitude(dot);
         calls.car_impulse(mem.word(this + HINGE_OWNER), hinge_impulse::car_impulse_args(args, scaled, passed_dot));
     }
-    if clamped && mem.u32(def + 0x50c) == 0 {
+    if clamped && detach_hold == 0 {
         let link = mem.word(this + 0x650);
         if !mem.set_link_target_word(link, 0) {
             mem.set_u32(link, 0);
@@ -79,8 +87,6 @@ pub fn apply_impulse_owned<S: SolidWords>(mem: &mut S, this: u32, args: ImpulseA
 /// The detach signal (`CMultiSignal1<CSigDetachFromParent>`) and the body event signal in the signal object.
 const DETACH_SIGNAL: u32 = 0xba58;
 const BODY_EVENT_SIGNAL: u32 = 0xec98;
-/// The physics object's `CState`.
-const PHYSICS_STATE: u32 = 0x20;
 /// The hinged body's parent, its entity link (+0x10, its list at +0x18), its owner word, cell link, orientation,
 /// position, velocities, accumulators and the start pose.
 const BODY_PARENT: u32 = 0x44;
@@ -163,8 +169,8 @@ pub trait DetachCalls {
     fn clear_accumulators(&mut self, mem: &mut Mem, body: u32);
     /// `CLink::Unlink` (0x4e41a0).
     fn unlink(&mut self, mem: &mut Mem, link: u32);
-    /// `CEntity::E43_InitBD0` (0x519bd0).
-    fn init_walker_marks(&mut self, mem: &mut Mem, body: u32);
+    /// `CEntity::E43_InitBD0` (0x519bd0) ran: its words are [`init_walker_marks`]'s.
+    fn ran_init_walker_marks(&mut self);
     /// `CCellGrid::LinkAt` (0x4e03b0): the cell link at `(x, y)`.
     fn cell_link_at(&mut self, mem: &mut Mem, grid: u32, x: u32, y: u32) -> u32;
     /// `E38MoveToCell` (0x4faeb0, cdecl).
@@ -246,12 +252,23 @@ fn detach_tail<S: SolidWords + EntityListStore>(
         }
     }
     file_again(mem, this, calls);
-    let signals = mem.word(SIGNAL_MANAGER);
+    let signals = crate::exe_view::signal_manager(mem);
     calls.emit_detach(signals + DETACH_SIGNAL, mem.word(this + BODY_OWNER_WORD));
     calls.slot(mem.mem_mut(), this, INIT_PASS_SLOT);
     let event = DetachEvent { owner, before, after: pose(mem, this) };
-    let signals = mem.word(SIGNAL_MANAGER);
+    let signals = crate::exe_view::signal_manager(mem);
     calls.emit_event(signals + BODY_EVENT_SIGNAL, event);
+}
+
+/// The entity's walker marks at `this` (`+0x4` and `+0x20`, each with its serial after it): both get the root identity
+/// and its count plus one.
+fn init_walker_marks<S: SolidWords>(mem: &mut S, this: u32) {
+    let walker = super::frames::identity_root();
+    let serial = hinge_detach::next_serial(mem.word(walker + WALKER_COUNT));
+    for at in WALKER_MARKS {
+        mem.set_word(this + at, walker);
+        mem.set_word(this + at + 4, serial);
+    }
 }
 
 /// The body leaves its car's list and is filed again in its cell and the physics state.
@@ -267,11 +284,12 @@ fn file_again<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &m
     mem.set_word(this + BODY_PARENT, 0);
     mem.set_word(this + HINGE_OWNER, 0);
     calls.slot(mem.mem_mut(), this, BODY_EVENT_SLOT);
-    calls.init_walker_marks(mem.mem_mut(), this);
+    calls.ran_init_walker_marks();
+    init_walker_marks(mem, this);
     let (x, y) = (mem.word(this + BODY_POSITION), mem.word(this + BODY_POSITION + 4));
-    let grid = mem.word(CELL_GRID_GLOBAL);
+    let grid = crate::exe_view::cell_grid(mem);
     let cell = calls.cell_link_at(mem.mem_mut(), grid, x, y);
     calls.move_to_cell(mem.mem_mut(), this + BODY_CELL_LINK, cell);
-    let state = mem.word(physics_core::layout::physics(mem.mem()) + PHYSICS_STATE);
+    let state = crate::exe_view::physics_state(mem.mem());
     calls.file_in_state(mem.mem_mut(), state, this);
 }

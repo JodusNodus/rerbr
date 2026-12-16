@@ -24,7 +24,7 @@ pub fn at_model_idle(t: Tuning) -> Tuning {
 
 /// The VCU's callees on the typed state the step holds: the held drive's, engine's and car's run here, on their
 /// typed state with the values as arguments, each notifying `on_direct` so the runner counts it as a run. The light
-/// setters run on the image (their words are no typed state's), the slip query on the held unit with its getters here.
+/// setters run on the car's view (their words are the car state's), the slip query on the held unit with its getters here.
 struct VcuCallees<'a, F> {
     typed: &'a Typed,
     mem: Mem,
@@ -51,10 +51,18 @@ impl<F: FnMut()> VcuCallees<'_, F> {
             .with_damage(Some(&self.typed.damage_options)))
     }
 
-    fn lights<T>(&mut self, run: impl FnOnce(&mut Mem) -> T) -> T {
+    /// A light setter on the car's light system at `lights`, with its block pointers from the held car.
+    fn lights<T>(
+        &mut self,
+        lights: u32,
+        run: impl FnOnce(&mut crate::car_body::layout::CarView, crate::car_body::layout::LightPointers) -> T,
+    ) -> T {
         assert!(self.typed.car.vcu.is(self.scratch), "{HELD}");
+        let own = &self.typed.car.own;
+        assert_eq!(lights, own.at + crate::car_body::layout::LightPointers::SYSTEM, "the held car's light system");
+        let pointers = own.lights;
         (self.on_direct)();
-        run(&mut self.mem)
+        run(&mut self.typed.car_view(&mut self.mem), pointers)
     }
 }
 
@@ -82,11 +90,11 @@ impl<F: FnMut()> VcuCalls for VcuCallees<'_, F> {
     }
 
     fn set_brake_light(&mut self, lights: u32, on: bool) {
-        self.lights(|mem| car_layout::set_brake_light(mem, lights, on as u32));
+        self.lights(lights, |mem, p| car_layout::set_brake_light(mem, p, on as u32));
     }
 
     fn set_neutral_light(&mut self, lights: u32, on: bool) {
-        self.lights(|mem| car_layout::set_neutral_light(mem, lights, on as u32));
+        self.lights(lights, |mem, p| car_layout::set_neutral_light(mem, p, on as u32));
     }
 
     /// The VCU's own query on the held unit (a second view of its `Cell`, the outer FlagDispatch's still open), its

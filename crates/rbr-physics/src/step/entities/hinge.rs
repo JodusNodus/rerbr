@@ -6,7 +6,7 @@ use crate::entities::hinge_pivot::PivotCalls;
 use crate::entities::hinge_pose::{PoseCalls, PoseState};
 use crate::entities::hinge_refresh::{self, RefreshCalls, RefreshState};
 use crate::entities::hinge_slip::SlipCalls;
-use crate::entities::hinge_solve::{ContactHandles, EntryTerms, Outcome, SolveCalls, SolveTerms};
+use crate::entities::hinge_solve::{EntryTerms, Outcome, SolveCalls, SolveTerms};
 use crate::entities::layout::{self, EntityId};
 use crate::entities::store::HingeStore;
 use crate::math::vec::Vec4;
@@ -45,11 +45,13 @@ impl hinge_advance::Calls for F950Host<'_> {
         set_dirty(self.host, &mut self.mem, at);
     }
 
-    fn scale_vector(&mut self, vec: u32, s: f32, out: u32) {
-        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run.
+    fn scale_vector(&mut self, vec: [f32; 4], s: f32, out: u32) {
+        // `CFloat3::Scale`'s port, a leaf binding: no call words, counted as its run. The vector (the definition's
+        // hinge axis) is a value; the scaled one goes to `out`.
         self.host.ran_direct();
+        let v = Vec4::from(vec).scale(s);
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
-            crate::collision::layout::scaled(solids, vec, out, s)
+            crate::rigid_body::layout::SolidWords::set_words4(solids, out, [v.x, v.y, v.z, v.w].map(f32::to_bits))
         });
     }
 
@@ -63,7 +65,7 @@ impl hinge_advance::Calls for F950Host<'_> {
         sim_d160(self.host, &mut self.mem, self.scratch - 0x44, this);
     }
 
-    fn emit_state(&mut self, _signal: u32, _sig: u32) -> u32 {
+    fn emit_state(&mut self, _signal: u32, _payload: &crate::entities::store::StatePayload) -> u32 {
         // The body-state signal has no host consumer: an empty emit leaves nothing a later read sees
         // (the guard goes 1 then 0, eax 0): counted only.
         self.host.ran_direct();
@@ -80,12 +82,12 @@ fn with_hinged<T>(host: &dyn Host, mem: &mut Mem, this: u32, run: impl FnOnce(&m
 }
 
 /// `CHingedRigidBody::SimF950` (0x51f950) on `this` entered at `sp` with `dt`: the hinge's per-step update (see
-/// `crate::entities::hinge_advance`). The payload is written in the scratch slot the original uses (`scratch - 0x30`).
+/// `crate::entities::hinge_advance`). The state payload (the original's at `scratch - 0x30`) is a value its emit takes.
 pub(super) fn sim_f950_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32, dt: f32) -> u32 {
     host.ran_direct();
     let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = F950Host { mem: mem.clone(), host, scratch };
-    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, scratch - 0x30, &mut calls))
+    with_hinged(host, mem, this, |s, body| layout::hinge_advance_at(s, body, dt, &mut calls))
 }
 
 /// `CHingedRigidBody::SimC960` (0x51c960), the rotation block from the hinge angle. Its eax is the sine and cosine's
@@ -107,19 +109,23 @@ struct SlipHost<'a> {
 }
 
 impl SlipCalls for SlipHost<'_> {
-    fn copy_vector(&mut self, to: u32, from: u32) {
-        crate::step::collision::copy_vec4(self.host, &mut self.mem, to, from);
+    fn copy_vector(&mut self, from: u32) -> Vec4 {
+        crate::step::collision::copy_vec4_of(self.host, &mut self.mem, from)
     }
 
-    fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
+    fn row(&mut self, at: u32) -> Vec4 {
+        crate::step::entities::load_row(self.host, &mut self.mem, at)
+    }
+
+    fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> [f32; 3] {
         let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        layout::vec3(&self.mem, out)
+        [done.x, done.y, done.z]
     }
 
     fn car_speed(&self, state: u32) -> f32 {
-        layout::car_speed(&self.mem, state)
+        let car = state.wrapping_sub(crate::car_body::layout::STATE);
+        let held = self.host.typed().car.own.read(car, crate::car_body::layout::slot::speed_pre);
+        held.unwrap_or_else(|| layout::car_speed(&self.mem, state))
     }
 }
 
@@ -137,20 +143,19 @@ struct PivotHost<'a> {
 }
 
 impl PivotCalls for PivotHost<'_> {
-    fn store_vector(&mut self, at: u32, words: [u32; 3]) {
-        layout::store_walk_vector(&mut self.mem, at, words);
+    fn carry(&mut self, receiver: u32, row: Vec4, b: u32, out: u32) -> Vec4 {
+        crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out)
     }
 
-    fn carry(&mut self, receiver: u32, a: u32, b: u32, out: u32) -> [f32; 3] {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, receiver, row, b, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+    fn row(&mut self, at: u32) -> Vec4 {
+        crate::step::entities::load_row(self.host, &mut self.mem, at)
+    }
+
+    fn compose_with_car(&mut self, car: u32, input: Option<[f32; 4]>, out: u32) -> [f32; 3] {
+        // The definition's hinge point value (zero when its gate is unset), composed with no image read of it.
+        let row = input.map_or(Vec4::default(), Vec4::from);
+        let done = crate::step::car_body::body_compose(self.host, &mut self.mem, car, row, out);
         [done.x, done.y, done.z]
-    }
-
-    fn compose_with_car(&mut self, car: u32, a: u32, out: u32) -> [f32; 3] {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, car, a, out);
-        layout::vec3(&self.mem, out)
     }
 }
 
@@ -178,13 +183,24 @@ impl PoseCalls for D160Host<'_> {
         with_hinged(self.host, &mut self.mem, self.this, |s, body| s.store_pose_state(body, state));
     }
 
-    fn car_transform(&mut self, car: u32, pose: u32, out: u32) {
-        crate::step::car_body::compose_body_into_world_at(self.host, &mut self.mem, car, pose, out);
+    fn car_transform(&mut self, car: u32, pose: [f32; 4], out: u32) {
+        // `compose_body_into_world` on values: the definition's hinge point composed with the car's body
+        // against the car, then against the world frame, with no image read of the point.
+        use crate::car_body::store::CarStore;
+        let body = self.mem.body(car);
+        assert_ne!(body, 0, "body_compose: the body is unset (the original halts)");
+        self.host.ran_direct();
+        self.host.ran_direct();
+        let first = crate::step::entities::compose_a(self.host, &mut self.mem, body, Vec4::from(pose), car, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, first);
+        let frame = crate::entities::layout::identity_root();
+        assert_ne!(frame, 0, "compose_body_into_world: the world frame is unset (the original halts here)");
+        let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, first, frame, out);
+        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
-    fn carry_into_car(&mut self, car: u32, vector: u32, identity: u32, out: u32) {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, vector);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, row, identity, out);
+    fn carry_into_car(&mut self, car: u32, vector: [f32; 4], identity: u32, out: u32) {
+        let done = crate::step::entities::mb560(self.host, &mut self.mem, car, Vec4::from(vector), identity, out);
         crate::step::entities::store_row(self.host, &mut self.mem, out, done);
     }
 
@@ -252,10 +268,10 @@ impl SolveCalls for SolveHost<'_> {
         sim_ea80(self.host, &mut self.mem, this)
     }
 
-    fn contact_load(&mut self, this: u32, frame: &ContactHandles) -> Option<([f32; 3], [f32; 3])> {
-        let (args, sp) = ([frame.force, frame.torque, 3.0f32.to_bits()], self.scratch - 0xc0);
-        self.voted = crate::step::rigid_body::contact_vote_at(self.host, &mut self.mem, this, sp, args) != 0;
-        self.voted.then(|| (layout::vec3(&self.mem, frame.force), layout::vec3(&self.mem, frame.torque)))
+    fn contact_load(&mut self, this: u32) -> Option<([f32; 3], [f32; 3])> {
+        let voted = crate::step::rigid_body::contact_vote_at(self.host, &mut self.mem, this, self.scratch - 0xc0, 3.0);
+        self.voted = voted.is_some();
+        voted.map(|(force, torque)| ([force.x, force.y, force.z], [torque.x, torque.y, torque.z]))
     }
 }
 
@@ -266,7 +282,7 @@ pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) ->
     let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = SolveHost { mem: mem.clone(), host, scratch, voted: false };
     let body = host.typed().entities.id(this).expect("hinged body not in table");
-    match with_solids(host, mem, |s| layout::hinge_solve_at(s, body, scratch, &mut calls)) {
+    match with_solids(host, mem, |s| layout::hinge_solve_at(s, body, &mut calls)) {
         Outcome::Linked => with_solids(host, mem, |s| s.hinge_link(body)),
         Outcome::Unowned { result } => result,
         Outcome::Solved(_) if calls.voted => with_solids(host, mem, |s| s.hinge_definition(body)),
@@ -331,13 +347,13 @@ impl RefreshCalls for EfeHost<'_> {
     }
 
     fn add_grid_edge(&mut self, grid: u32, vec: [f32; 4]) {
-        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run.
+        // `E37GridOps::AddEdge`'s port, a leaf binding: its one write, counted as its run. The grid's
+        // vertices are the held car grid's, so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::layout::grid_add_edge(
-            &mut self.mem,
-            grid,
-            crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] },
-        );
+        let vec = crate::math::vec::Vec3 { x: vec[0], y: vec[1], z: vec[2] };
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::layout::grid_add_edge(view, grid, vec)
+        });
     }
 }
 
@@ -363,12 +379,14 @@ impl E4F0Host<'_> {
 impl CarPathCalls for E4F0Host<'_> {
     fn car_frame(&mut self, buf: u32) -> u32 {
         let car = self.car();
-        let target = self.mem.u32(self.mem.u32(car) + 0x30);
+        let vtable = self.host.typed().entities.read(car).unwrap_or_else(|| self.mem.u32(car));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x48, target, car, &[buf])
     }
 
     fn body_frame(&mut self, u: u32) -> u32 {
-        let target = self.mem.u32(self.mem.u32(self.this) + 0x30);
+        let vtable = self.host.typed().entities.read(self.this).unwrap_or_else(|| self.mem.u32(self.this));
+        let target = crate::exe_view::slot(vtable, 0x30);
         crate::step::call_or_trivial(self.host, self.scratch - 0x50, target, self.this, &[0, u])
     }
 
@@ -401,28 +419,21 @@ struct F350Host<'a> {
 }
 
 impl crate::entities::layout::ImpulseCalls for F350Host<'_> {
-    fn xform(&mut self, car: u32, pose: u32) -> Vec4 {
-        // The transformed axis at `-0x50`.
-        let out = self.scratch - 0x50;
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, pose, out);
-        Vec4::load(&self.mem, out)
+    fn xform(&mut self, car: u32, pose: Vec4) -> Vec4 {
+        // The transformed axis (the original's at `-0x50`, its fourth lane not written: `RESIDUE`).
+        let axis = crate::step::car_body::to_world_of(self.host, &mut self.mem, car, pose.xyz());
+        axis.extend(f32::from_bits(crate::step::RESIDUE))
     }
 
     fn construct(&mut self) {
-        // The scratch at `-0x10`, never read: write directly to the image.
+        // The scratch at `-0x10`, never read: counted only.
         self.host.ran_direct();
-        crate::ntweak::construct_base(&mut self.mem, self.scratch - 0x10, 0);
     }
 
     fn scale(&mut self, vector: Vec4, scalar: f32) -> Vec4 {
-        // The axis at `-0x50`, the scaled axis at `-0x20`: `CFloat3::Scale`'s port, a leaf binding.
-        let (at, out) = (self.scratch - 0x50, self.scratch - 0x20);
-        vector.store(&mut self.mem, at);
+        // `CFloat3::Scale`'s port, a leaf binding: counted as its run.
         self.host.ran_direct();
-        crate::step::rigid_body::with_solids(self.host, &mut self.mem, |solids| {
-            crate::collision::layout::scaled(solids, at, out, scalar)
-        });
-        Vec4::load(&self.mem, out)
+        vector.scale(scalar)
     }
 
     fn car_impulse(&mut self, car: u32, args: ImpulseArgs) {
@@ -495,17 +506,15 @@ pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
     0
 }
 
-/// Where a detach's frame holds what its callees take by address, from the frame's base.
+/// Where a detach's frame holds the position composed through the car (what names the walk's output), from the
+/// frame's base.
 struct DetachSlots {
-    /// The position composed through the car.
     composed: u32,
-    /// The orientation turned by the car's.
-    turned: u32,
 }
 
-const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20, turned: 0x30 };
-const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0, turned: 0 };
-const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40, turned: 0x50 };
+const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20 };
+const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0 };
+const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40 };
 
 /// The original callees of `SimDA60`, `SimFD00` and `StepBig`, through the host. The struct holds the function's frame
 /// (its esp after the prologue) and where it keeps each value; the calls enter at the original's depths, the same in
@@ -518,10 +527,10 @@ struct DetachHost<'a> {
 }
 
 impl DetachHost<'_> {
-    /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
-    fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, local, self.scratch + out);
-        Vec4::load(&self.mem, self.scratch + out)
+    /// `CCar::ToWorld` (0x4e68e0) of the vector at `local`: three lanes (the fourth, the frame's, goes unread).
+    fn car_to_world(&mut self, car: u32, local: u32) -> Vec4 {
+        crate::step::car_body::to_world_value(self.host, &mut self.mem, car, local)
+            .extend(f32::from_bits(crate::step::RESIDUE))
     }
 }
 
@@ -529,21 +538,17 @@ impl layout::PoseToWorldCalls for DetachHost<'_> {
     fn compose_a(&mut self, car: u32, src: u32, o2: u32) -> Vec4 {
         let out = self.scratch + self.slots.composed;
         let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, row, o2, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::compose_a(self.host, &mut self.mem, car, row, o2, out)
     }
 
     fn quat_mul(&mut self, this: u32, b: u32) -> Vec4 {
         // `E15Shell::M83DD0`'s port, a leaf: no call words, counted as its run.
-        let out = self.scratch + self.slots.turned;
         self.host.ran_direct();
-        crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
+        let p = crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
             let p = crate::step::rigid_body::load_quat(s, this);
-            let p = crate::math::quat::mul(p, crate::step::rigid_body::load_quat(s, b));
-            crate::step::rigid_body::store_quat(s, out, p);
+            crate::math::quat::mul(p, crate::step::rigid_body::load_quat(s, b))
         });
-        Vec4::load(&self.mem, out)
+        Vec4 { x: p.x, y: p.y, z: p.z, w: p.w }
     }
 }
 
@@ -554,11 +559,11 @@ impl layout::DetachCalls for DetachHost<'_> {
     }
 
     fn to_world_linear(&mut self, car: u32, local: u32) -> Vec4 {
-        self.car_to_world(car, local, 0x30)
+        self.car_to_world(car, local)
     }
 
     fn to_world_angular(&mut self, car: u32, local: u32) -> Vec4 {
-        self.car_to_world(car, local, 0x20)
+        self.car_to_world(car, local)
     }
 
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
@@ -585,10 +590,10 @@ impl layout::DetachCalls for DetachHost<'_> {
         });
     }
 
-    fn init_walker_marks(&mut self, mem: &mut Mem, body: u32) {
-        // `CEntity::E43_InitBD0` (0x519bd0), a leaf called with exactly its words: no words written.
+    fn ran_init_walker_marks(&mut self) {
+        // `CEntity::E43_InitBD0` (0x519bd0), a leaf called with exactly its words (stored by the caller): counted as
+        // its run.
         self.host.ran_direct();
-        layout::init_walker_marks(mem, body);
     }
 
     fn cell_link_at(&mut self, mem: &mut Mem, grid: u32, x: u32, y: u32) -> u32 {
@@ -626,18 +631,16 @@ impl layout::DetachCalls for DetachHost<'_> {
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
         let out = self.scratch + self.slots.composed;
-        crate::step::car_body::world_compose_at(self.host, &mut self.mem, car, point, out);
-        Vec4::load(&self.mem, out)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        crate::step::car_body::world_compose(self.host, &mut self.mem, car, row, out)
     }
 
     fn quat_norm(&mut self, quat: Vec4, out: u32) {
         // `E34Quat::Norm`'s port, a leaf: no call words, counted as its run.
-        let at = self.scratch + self.slots.turned;
-        quat.store(&mut self.mem, at);
         self.host.ran_direct();
+        let q = crate::math::quat::Quat { x: quat.x, y: quat.y, z: quat.z, w: quat.w };
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
-            let q = crate::math::quat::normalize(crate::step::rigid_body::load_quat(s, at));
-            crate::step::rigid_body::store_quat(s, out, q);
+            crate::step::rigid_body::store_quat(s, out, crate::math::quat::normalize(q));
         });
     }
 }

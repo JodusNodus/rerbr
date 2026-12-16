@@ -9,8 +9,9 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core::detect::{self, EdgeHit, Xy};
 use crate::physics_core::layout;
+use crate::physics_core::layout::detector_hosts::L2Pen;
 use crate::physics_core::layout::KernelHit;
-use crate::store::defs::DefBlocks;
+use crate::store::defs::Defs;
 
 /// The CDef flag that widens the cell lookup (`0x2000` of the CDef's flags, +0x160cc).
 const CELL_WIDEN_FLAG: u32 = 0x2000;
@@ -21,18 +22,12 @@ pub trait GridHost {
     fn cell_link_at(&mut self, grid: u32, x: f32, y: f32) -> u32;
 }
 
-/// `E45_M40C0` (0x5240c0, cdecl): the cells of the box between the corners at `a` and `b`, written to `out`. The grid
-/// is the cell grid global, and the box is widened when the CDef's flags have `0x2000` (the drive's flags do).
-/// The out-pointer form (the per-call adapter): [`box_cells_of`] written to `out`.
-pub fn box_cells(mem: &mut Mem, defs: &DefBlocks, host: &mut impl GridHost, a: u32, b: u32, out: u32) {
-    let cells = box_cells_of(mem, defs, host, layout::xy(mem, a), layout::xy(mem, b));
-    layout::set_cells(mem, out, cells);
-}
-
-/// The four cells of the box between the corners `a` and `b` as values (`E45_M40C0`'s result, the held path's).
-pub fn box_cells_of(mem: &Mem, defs: &DefBlocks, host: &mut impl GridHost, a: Xy, b: Xy) -> [u32; 4] {
+/// `E45_M40C0` (0x5240c0, cdecl): the four cells of the box between the corners `a` and `b` (the original takes them
+/// by address and writes the cells to its `out`). The grid is the cell grid global, and the box is widened when the
+/// CDef's flags have `0x2000` (the drive's flags do).
+pub fn box_cells(mem: &Mem, defs: &Defs, host: &mut impl GridHost, a: Xy, b: Xy) -> [u32; 4] {
     let grid = layout::cell_grid(mem);
-    let widened = layout::held_def_flags(mem, defs) & CELL_WIDEN_FLAG != 0;
+    let widened = defs.physics().flags & CELL_WIDEN_FLAG != 0;
     detect::box_cells(|x, y| host.cell_link_at(grid, x, y), a, b, widened)
 }
 
@@ -50,37 +45,21 @@ pub fn sweep_edges_of(host: &mut impl EdgeHost, a: Vec4, b: Vec3, list: &mut [Ke
     detect::edge_sweep(|i| host.edge_edge(&mut list[i].grid, a, b), &pairs)
 }
 
-/// The vtable `CL2PenetrationDetector` stores (0x73f5c0).
-pub(crate) const L2_PENETRATION_VTABLE: u32 = 0x0073_f5c0;
-
 /// The caller's side of the penetration detector's constructor: `E38RaySeeds` (0x4f6550, thiscall on the sub-object at
 /// +0x30, which it clears), and `E01Vec4::CopyFrom` (0x43c5b0, thiscall: the 16 bytes at `from` go to `to`).
 pub trait PenetrationHost {
-    fn ray_seeds(&mut self, mem: &mut Mem, seeds: u32);
-    fn copy_vec4(&mut self, mem: &mut Mem, to: u32, from: u32);
+    fn ray_seeds(&mut self);
+    fn copy_vec4(&mut self, from: Vec4) -> Vec4;
 }
 
-/// `CL2PenetrationDetector::Ctor` (0x5235b0, thiscall, five stack arguments): the owner `a` at +4, the vectors `b` and `c`
-/// at +0x10 and +0x20, the float `d` at +0x6e0, the word `e` at +0x6e4 and zero at +0x6e8. Returns the object.
-pub fn l2_penetration_ctor(
-    mem: &mut Mem,
-    host: &mut impl PenetrationHost,
-    this: u32,
-    owner: u32,
-    b: u32,
-    c: u32,
-    d: f32,
-    e: u32,
-) -> u32 {
-    layout::set_word(mem, this, L2_PENETRATION_VTABLE);
-    host.ray_seeds(mem, this + 0x30);
-    layout::set_word(mem, this + 0x4, owner);
-    host.copy_vec4(mem, this + 0x10, b);
-    host.copy_vec4(mem, this + 0x20, c);
-    layout::set_f32(mem, this + 0x6e0, d);
-    layout::set_word(mem, this + 0x6e4, e);
-    layout::set_word(mem, this + 0x6e8, 0);
-    this
+/// `CL2PenetrationDetector::Ctor` (0x5235b0, thiscall, five stack arguments) as the detector's `Vf04` reads it: the
+/// owner `a` at +4, the vectors `b` and `c` at +0x10 and +0x20 and the word `e` at +0x6e4. The vtable, the seeded
+/// rays at +0x30, the float `d` at +0x6e0 and the zero at +0x6e8 are read by nothing.
+pub fn l2_penetration_ctor(host: &mut impl PenetrationHost, owner: u32, b: Vec4, c: Vec4, e: u32) -> L2Pen {
+    host.ray_seeds();
+    let lo = host.copy_vec4(b).xyz();
+    let hi = host.copy_vec4(c).xyz();
+    L2Pen { owner, lo, hi, word: e }
 }
 
 /// The caller's side of the grid build: `CBrakeWallManager::QueryWall` (0x4e4140, thiscall; the two corners of the walls,
@@ -99,7 +78,7 @@ pub fn build_cell_grid(mem: &mut Mem, host: &mut impl GridBuildHost) {
     if layout::cell_grid(mem) != 0 {
         return;
     }
-    let walls = host.query_wall(mem, layout::wall_manager(mem));
+    let walls = host.query_wall(mem, layout::wall_manager());
     let (min, width, height) = detect::grid_bounds(walls);
     let object = host.alloc_grid(mem);
     let grid = if object == 0 { 0 } else { host.construct_grid(mem, object, min, width, height) };

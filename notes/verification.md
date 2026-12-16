@@ -284,8 +284,14 @@ dependents; `--batch` (per batch of merges into an integration branch) tests the
 
 `scripts/same-build.sh [BASE_REV]` compares a refactor with the base build: what presentation reads, which must be
 SAME. The image is advisory (2026-12-09, [status.md](status.md) decisions) and no longer compared there
-(2026-12-14: retired words keep their boot values by design); `same-image.py` compares it on demand and lists the
-words.
+(the image after the boot's handover is the constant blocks alone); `same-image.py` compares the typed state and
+the constant blocks on demand and lists the sections that differ.
+
+`scripts/same-boot.sh [BASE_REV]` compares two builds' boots, for the imageless-boot slices: both run
+`rbr-standalone --boot-digest FILE` over a boot matrix (maps, car slots and packs, fresh and carried damage,
+tyres, a setup, a school lesson, a championship stage; a missing input is skipped and said) and the digests
+compare section by section (`case section SAME|DIFFERENT`), the per-step typed hash of the first 120 steps
+aggregated unless one differs. `same-boot: PASS` needs every section SAME.
 
 ## Measuring cost
 
@@ -311,5 +317,6 @@ summed over a hybrid CPU's PMUs; needs `perf_event_paranoid` at most 2). Elsewhe
   Instruments; `xctrace` sets neither that nor GPU counters). Start view: stage 2.0-3.6 ms of 2.6-4.5 ms.
 
 Detail (plugin modes, C++ transplant flow, timings): rbr-recomp `harness/README.md`.
-- Image survey (the imageless-step progress meter): build with `cargo build --profile gate --target-dir target/survey -p rbr-standalone --features rbr-physics/image-survey`, then run a drive with `RBR_IMAGE_SURVEY=<path>` set; every post-boot image access is appended once per (address, length, kind, caller) for grouping by owner.
-- Summary mode: with `RBR_IMAGE_SURVEY_SUMMARY=1` instead, accesses aggregate in memory per owner (the held `Typed`'s owned ranges) and caller and print at thread exit, persistent words only — scratch (the runner's heap window, the playback-registered stack and control ranges) is counted separately and excluded. The persistent table is the remaining "no persistent state on the image" list within the run's coverage.
+- Constant-block survey (the progress meter of their retirement): build with `--features rbr-physics/image-survey`
+  and run a drive with `RBR_IMAGE_SURVEY=<path>`: the reads of each `ConstBlocks` owner after the handover, a line
+  `OWNER READS` each, written as the run's blocks drop (stderr without the path).

@@ -216,8 +216,9 @@ const FIRST_CHILD: u32 = 0x48;
 /// definition's factory makes the part (`factory`), which is placed (`CSolid::Vf44`, or `CBody::Vf44` for the car body),
 /// attached to the car (`CCar::Vf150x` and `CEntity::E43Vf150`) or filed, and woken or put to sleep. The cell grid is
 /// the stage's; `heap` gives the cells' link blocks, and `sync_scratch` is free memory for `SyncGrid`'s vertices (its
-/// stack).
+/// stack). `registry` answers `E39_EntfCreate`.
 pub struct CarParts<'a, F, H> {
+    pub registry: &'a crate::load::Registry,
     pub factory: F,
     pub heap: &'a mut H,
     pub sync_scratch: u32,
@@ -307,6 +308,10 @@ impl car_body::wheel::WheelCalls for AttachCalls {
 const SLOT_EXCLUSION_ADD: (u32, u32) = (0xEC, 0x0051_A040);
 
 impl<F: PartFactory, H: entities::exclusion::Heap> NotifyHost for CarParts<'_, F, H> {
+    fn entry_def(&mut self, _: &Mem, kind: u32) -> u32 {
+        self.registry.entry_def(kind)
+    }
+
     fn def_new(
         &mut self,
         mem: &mut Mem,

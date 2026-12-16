@@ -36,7 +36,7 @@ pub fn drive_line_point(runner: &Runner, distance: f32) -> [f32; 3] {
     use crate::stage::layout::StageView;
     state(runner, |s| {
         let line = s.held.map(|t| t.drive_line).expect("the held Typed holds the lifted drive line");
-        let view = StageView::new(s.held.map(|t| &*t.stage), &s.mem).with_drive_line(line).typed_only();
+        let view = StageView::new(s.held.map(|t| &*t.stage), &s.consts).with_drive_line(line).typed_only();
         let p = crate::engine_driveline::layout::sample(&view, line, distance);
         [p.x, p.y, p.z]
     })
@@ -108,7 +108,7 @@ pub fn poll_state(runner: &Runner) -> PollState {
         let scratch = scratch_at(s.car);
         let vcu_enabled = match s.held.filter(|t| t.car.vcu.is(scratch)) {
             Some(t) => t.car.vcu.unit.get().scratch.vcu_enabled,
-            None => ScratchObj::vcu_enabled.load(&s.mem, scratch),
+            None => ScratchObj::vcu_enabled.load(&s.consts, scratch),
         };
         PollState { car_missing: false, vcu_enabled, gear_in_use: s.drive().gear as u32 }
     })

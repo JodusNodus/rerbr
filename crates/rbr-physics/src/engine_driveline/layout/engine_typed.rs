@@ -19,7 +19,7 @@ use super::drive_objects::{IntLane, Lane};
 use super::engine_definition::EngineDefinition;
 use super::engine_objects::{EngineObjects, ENGINE_DEF_PTR, ENGINE_OPTIONS_PTR, ENGINE_STATE_PTR};
 use crate::mem::Mem;
-use crate::store::defs::{self, DefBlocks, Defs, Held};
+use crate::store::defs::{Defs, Held};
 use crate::store::{Object, Raw, Tabled};
 
 crate::object! {
@@ -64,8 +64,12 @@ crate::object! {
         boost_scaled @ 0x38: f32,
         /// The misfire output word (`Sim8CF0`'s counterpart in the state record).
         misfire_out @ 0x3c: f32,
+        /// `Sim8890`'s radiator flow (`overheat_step`'s output at +0x40).
+        radiator_flow @ 0x40: f32,
         excess_flow @ 0x44: f32,
         excess_ratio @ 0x48: f32,
+        /// The four cylinders' fired flags (`slot_roll`: 1 when the slot fires).
+        cylinder_fired @ 0x4c: [u32; 4],
         turbo_speed @ 0x5c: f32,
         boost @ 0x60: [f32; 4],
         band @ 0x70: [f32; 4],
@@ -160,25 +164,34 @@ impl Default for DamageOptions {
 impl DamageOptions {
     /// The block's size in bytes (its last word is the alive word at `+0x74`).
     pub const SIZE: u32 = 0x78;
+    /// The drive block's size in bytes.
+    pub const DRIVE_SIZE: u32 = 37 * 4;
 
-    /// The block at `base` as the boot image holds it (empty where there is no engine).
-    pub fn lift(mem: &Mem, base: u32, drive_base: u32) -> Self {
-        let mut words = [0u32; 30];
-        let (seed_at, seed) = if base != 0 {
-            words = std::array::from_fn(|k| mem.u32(base + 4 * k as u32));
-            let seed_at = words[0];
-            (seed_at, if seed_at != 0 { mem.u32(seed_at) } else { 0 })
-        } else {
-            (0, 0)
-        };
-        let drive_words =
-            if drive_base != 0 { std::array::from_fn(|k| mem.u32(drive_base + 4 * k as u32)) } else { [0; 37] };
-        DamageOptions { base, words, seed_at, seed, drive_base, drive_words }
+    /// Attaches the engine block at `base` (`CEngine::Set48`, `UpdateMrr`'s engine attach) with its `words` and the
+    /// seed word its first word points at (`seed` of that address), both taken from their home before it (the
+    /// damage handler).
+    pub fn attach_engine(&mut self, base: u32, words: &[u32], seed: impl FnOnce(u32) -> u32) {
+        self.base = base;
+        self.words = words.try_into().expect("the engine block's words");
+        self.seed_at = self.words[0];
+        self.seed = if self.seed_at != 0 { seed(self.seed_at) } else { 0 };
+    }
+
+    /// Attaches the drive's damage block at `base` (`E39_Link3AB0`, `UpdateMrr`'s drive attach) with its `words`,
+    /// taken from their home before it (the damage handler).
+    pub fn attach_drive(&mut self, base: u32, words: &[u32]) {
+        self.drive_base = base;
+        self.drive_words = words.try_into().expect("the drive block's words");
     }
 
     /// The block's base address (0 without an engine).
     pub fn base(&self) -> u32 {
         self.base
+    }
+
+    /// The drive's damage block's base address (the drive's `+0x170`, the car's sensor block at `+0x620`).
+    pub fn drive_base(&self) -> u32 {
+        self.drive_base
     }
 
     /// The aligned word at `at`, where the block holds it.
@@ -235,7 +248,7 @@ impl DamageOptions {
             retired.push((self.seed_at..self.seed_at + 4, "damage seed".to_string()));
         }
         if self.drive_base != 0 {
-            retired.push((self.drive_base..self.drive_base + 0x94, "drive damage".to_string()));
+            retired.push((self.drive_base..self.drive_base + Self::DRIVE_SIZE, "drive damage".to_string()));
         }
         retired
     }
@@ -278,6 +291,11 @@ impl EngineImage {
         EngineImage { engine, state: objects.state, def: objects.def, options: objects.options }
     }
 
+    /// The option block's pointer as the image laid it (`+0x48`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.engine + super::engine_objects::ENGINE_OPTIONS_PTR, self.options)
+    }
+
     /// The engine's objects: the pointers read at boot.
     pub fn objects(&self) -> EngineObjects {
         EngineObjects { def: self.def, state: self.state, options: self.options }
@@ -312,7 +330,7 @@ impl EngineImage {
     /// The owned byte ranges with their names. The state record's own words (`misfire_out` and the
     /// damper tweaks' headers) are not owned: the boot constructors write their image copy before the typed
     /// engine is built (and may not read owned words back), so the image copy serves the per-call
-    /// store until the sync at `Typed::from_boot` seeds the typed fields from it.
+    /// store until the sync at `Typed::at_boot` seeds the typed fields from it.
     pub fn owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         let own = EngineObj::owned(self.engine).map(|r| (r, "engine".to_string()));
         let state = EngineStateObj::owned(self.state)
@@ -323,7 +341,7 @@ impl EngineImage {
     }
 
     /// The state record's own words' offsets (`misfire_out`, the damper tweaks' headers): typed, not owned (see [`Self::owned`]).
-    const RECORD_WORDS: [u32; 3] = [0x3c, 0x1e4, 0x1f4];
+    const RECORD_WORDS: [u32; 5] = [0x3c, 0x40, 0x4c, 0x1e4, 0x1f4];
 
     /// The state record's own words' ranges: retired after boot like every other typed word, so a stale image
     /// access panics under poison.
@@ -415,21 +433,10 @@ impl CarEngine {
         CarEngine { image, typed: RefCell::new(EngineTyped { own: EngineObj::default(), state, roll }) }
     }
 
-    /// The engine of the car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        Self::of(mem, crate::car_body::layout::engine_at(car))
-    }
-
     /// The engine at `engine`, lifted from the image.
     pub fn of(mem: &Mem, engine: u32) -> Self {
         let image = EngineImage::of(mem, engine);
         CarEngine { image, typed: RefCell::new(image.lift(mem)) }
-    }
-
-    /// Writes the engine's state back to the image: the boot image and the per-call path only (a step never
-    /// lowers it; the frame record lays its words over from [`CarEngine::image_words`]).
-    pub fn lower(&self, mem: &mut Mem) {
-        self.image.lower(&self.typed.borrow(), mem);
     }
 
     /// Every owned word at its image address, in the tables' order: the words [`EngineImage::lower`] writes, for
@@ -449,6 +456,8 @@ impl CarEngine {
     pub fn sync_record_words(&self, mem: &Mem) {
         let mut typed = self.typed.borrow_mut();
         typed.state.misfire_out = mem.f32(self.image.state + 0x3c);
+        typed.state.radiator_flow = mem.f32(self.image.state + 0x40);
+        typed.state.cylinder_fired = std::array::from_fn(|k| mem.u32(self.image.state + 0x4c + 4 * k as u32));
         let header = |at: u32| [mem.u32(at), mem.u32(at + 4)];
         typed.state.smoothed_header = header(self.image.state + 0x1e4);
         typed.state.solved_header = header(self.image.state + 0x1f4);
@@ -456,7 +465,7 @@ impl CarEngine {
 
     /// The engine as a store: its state here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> EngineView<'a> {
-        EngineView { mem, held: (self.image, &self.typed), def: None, blocks: None, damage: None, damage_handler: None }
+        EngineView { mem, held: (self.image, &self.typed), def: None, damage: None, damage_handler: None }
     }
 
     /// Every owned byte range, named.
@@ -478,8 +487,6 @@ pub struct EngineView<'a> {
     mem: &'a mut Mem,
     held: (EngineImage, &'a RefCell<EngineTyped>),
     def: Option<&'a Held<EngineDefinition>>,
-    /// The held definition blocks the engine definition's words not decoded in `def` are read from.
-    blocks: Option<&'a DefBlocks>,
     /// The damage options' typed home, where given (the option block's words are its writers').
     damage: Option<&'a RefCell<DamageOptions>>,
     /// The damage handler object, where given (its words outside the option blocks are its).
@@ -489,7 +496,7 @@ pub struct EngineView<'a> {
 impl<'a> EngineView<'a> {
     /// The view with the engine definition `defs` holds read from it (read only: a write goes to the image).
     pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
-        EngineView { def: defs.and_then(|d| d.engine.as_ref()), blocks: defs.map(|d| &*d.blocks), ..self }
+        EngineView { def: defs.and_then(|d| d.engine.as_ref()), ..self }
     }
 
     /// The view with the damage options held too (none: the option block on the image).
@@ -522,10 +529,7 @@ impl<'a> EngineView<'a> {
             return Some(word);
         }
         let held = self.def?;
-        match held.def.word(at.wrapping_sub(held.at)) {
-            Some(word) => Some(defs::checked(word, || self.mem.u32(at))),
-            None => self.blocks?.get(at),
-        }
+        held.def.word(at.wrapping_sub(held.at))
     }
 
     /// Writes the held engine's word at the aligned address `at`; false where it does not hold it.
@@ -648,7 +652,14 @@ mod tests {
         mem.set_f32(OPTIONS + 0x58, 1.5);
         mem.set_u32(SEED_AT, 77);
         mem.map(SEED_AT + 0x1000, &[0; 0x94]);
-        let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
+        let lift = |mem: &Mem| {
+            let words = |at: u32, size: u32| (at..at + size).step_by(4).map(|at| mem.u32(at)).collect::<Vec<_>>();
+            let mut held = DamageOptions::default();
+            held.attach_drive(SEED_AT + 0x1000, &words(SEED_AT + 0x1000, DamageOptions::DRIVE_SIZE));
+            held.attach_engine(OPTIONS, &words(OPTIONS, DamageOptions::SIZE), |at| mem.u32(at));
+            held
+        };
+        let mut held = lift(&mem);
         assert_eq!(held.word(OPTIONS + 0x58), Some(1.5f32.to_bits()));
         assert_eq!(held.word(SEED_AT), Some(77));
         assert_eq!(held.word(OPTIONS + DamageOptions::SIZE), None);
@@ -659,7 +670,7 @@ mod tests {
         // The drive block: enables, fields and the gear scales held.
         mem.set_u32(SEED_AT + 0x1000 + 4, 1);
         mem.set_u32(SEED_AT + 0x1000 + 0x80, 1);
-        let mut held = DamageOptions::lift(&mem, OPTIONS, SEED_AT + 0x1000);
+        let mut held = lift(&mem);
         assert_eq!(held.word(SEED_AT + 0x1000 + 4), Some(1));
         assert_eq!(held.word(SEED_AT + 0x1000 + 0x80), Some(1));
         assert_eq!(held.word(SEED_AT + 0x1000 + 0x48), Some(0));
@@ -692,7 +703,7 @@ mod tests {
         for off in [0x4, 0x8, 0x44, 0x48] {
             assert!(EngineObj::field_at(off).is_none(), "engine {off:#x}");
         }
-        for off in (0x40..0x44).step_by(4).chain((0x4c..0x5c).step_by(4)).chain([0xc, 0x274, 0x278]) {
+        for off in [0xc, 0x274, 0x278] {
             assert!(EngineStateObj::field_at(off).is_none(), "state {off:#x}");
         }
     }
@@ -775,7 +786,7 @@ mod tests {
         view.set_u8(ENGINE + 0x1d, 0x77);
         let state = EngineState::load(&view, STATE);
         let own = EngineOwn::load(&view, ENGINE);
-        engine.lower(&mut mem);
+        engine.image.lower(&engine.typed.borrow(), &mut mem);
         let mut want = image(0);
         for &at in &words {
             if at != ENGINE + ENGINE_STATE_PTR {

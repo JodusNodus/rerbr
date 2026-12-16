@@ -1,10 +1,9 @@
-//! The mounted body's velocity pull and position step, over the physics core's store. The calls into the
-//! host run through the layout's frames, whose words the walks use.
+//! The mounted body's velocity pull and position step, over the physics core's store. The pull's temporaries are
+//! values; the layout's frames place the host calls and name the walk's output.
 
-use super::accumulate::point_velocity_at;
 use super::layout::mounted_calls::{PullFrame, StepFrame};
 use super::layout::{MountedPullHost, MountedStepHost};
-use super::math::{mounted_step, mounted_velocity, Vec3, Vec4};
+use super::math::{mounted_step, mounted_velocity, point_velocity, Vec4};
 use super::store::CoreStore;
 use crate::entities::layout::EntityId;
 
@@ -28,27 +27,27 @@ pub fn mounted_pull<S: CoreStore>(
     if key == 0 {
         return None;
     }
-    let mount = store.mount_point_at(store.mounted_car(body));
-    host.world_compose(frame.compose_sp(), owner, mount, frame.composed());
-    point_velocity_at(store, owner, frame.composed(), frame.term());
-    store.copy_key_gravity(key, frame.gravity());
-    let gravity = Vec4::load(store, frame.gravity());
-    let term = Vec4::load(store, frame.term());
-    Vec3 { x: term.x - gravity.x, y: term.y - gravity.y, z: term.z - gravity.z }.store(store, frame.term());
-    host.walk(frame.walk_sp(), frame.term(), owner, frame.walked());
+    let mount = store.mount_point(store.mounted_car(body));
+    let composed = host.world_compose(owner, mount, frame.composed());
+    let [x, y, z] = point_velocity(&store.body_motion(owner), composed);
+    // The definition's gravity (`vecGravity`, the key's value); the term's fourth lane is a frame word the original
+    // does not write: the residue (notes/physics.md "Residue rule"), as is the gap's.
+    let gravity = store.gravity();
+    let residue = f32::from_bits(crate::step::RESIDUE);
+    let term = Vec4 { x: x - gravity.x, y: y - gravity.y, z: z - gravity.z, w: residue };
+    let walked = host.walk(term, owner, frame.walked());
     let position = store.mounted_position(body);
     let point = store.mount_point(store.mounted_car(body));
-    let w = host.gap_lane().map_or_else(|| store.f32(frame.gap_w()), f32::from_bits);
-    let gap = Vec4 { x: position.x - point.x, y: position.y - point.y, z: position.z - point.z, w };
-    Vec3 { x: gap.x, y: gap.y, z: gap.z }.store(store, frame.gap());
-    let velocity = mounted_velocity(Vec4::load(store, frame.walked()), gap, store.mounted_linear(body));
+    let gap = Vec4 { x: position.x - point.x, y: position.y - point.y, z: position.z - point.z, w: residue };
+    let velocity = mounted_velocity(walked, gap, store.mounted_linear(body));
     store.set_mount_velocity(body, velocity);
     Some(store.mount_velocity_at(body))
 }
 
 /// The mounted body's position step on the body `body`, through the layout's step frame. A body without an owner
-/// runs the solid body's step. Else the velocity and the position step (`math::mounted_step`), and the payloads are
-/// built in the frame: on the first step only, the body event, then the state.
+/// runs the solid body's step. Else the velocity and the position step (`math::mounted_step`), then the emits: on the
+/// first step only, the body event, then the state. Their payloads (the key, the position and the rotation) are not
+/// built: the emits have no reader.
 pub fn mounted_position_step<S: CoreStore>(
     store: &mut S,
     host: &mut impl MountedStepHost,
@@ -66,19 +65,8 @@ pub fn mounted_position_step<S: CoreStore>(
     store.set_mounted_linear(body, step.linear);
     store.set_mounted_position(body, step.position);
     if store.mounted_event_sent(body) == 0 {
-        let sig = frame.event();
-        store.set_u32(sig.second_word(), store.mounted_key(body));
-        store.set_u32(sig.first_word(), 1);
-        store.copy_mounted_rotation(body, sig.rotation());
-        store.copy_mounted_position(body, sig.position());
-        store.copy_vec4(sig.rotation(), sig.rotation_copy());
-        store.copy_vec4(sig.position(), sig.position_copy());
-        host.emit_event(frame.emit_sp(), store.body_event_signal(), sig.first_word());
+        host.emit_event(frame.emit_sp(), store.body_event_signal());
         store.set_mounted_event_sent(body, 1);
     }
-    let sig = frame.state();
-    store.set_u32(sig.first_word(), store.mounted_key(body));
-    store.copy_mounted_rotation(body, sig.rotation());
-    store.copy_mounted_position(body, sig.position());
-    host.emit_state(frame.emit_sp(), store.body_state_signal(), sig.first_word())
+    host.emit_state(frame.emit_sp(), store.body_state_signal())
 }

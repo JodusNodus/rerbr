@@ -5,34 +5,34 @@ use rbr_formats::lsp::Node;
 use rbr_formats::lsp_keys::Class;
 
 use crate::load::Registry;
-use crate::mem::Mem;
 use crate::ntweak::{self, ApplyHost, Unsupported};
 use crate::physics_core::layout::construct::{self, Heap};
 use crate::physics_core::layout::mounted_ctor::{self, MountedHost};
 use crate::physics_core::layout::setup::DEF_SIZE;
+use crate::store::records::Words;
 use crate::{car_body, entities, rigid_body, wheel};
 
 /// The mounted definition's calls, answered by the ports: the solid definition's constructor and the unsigned's.
 pub(super) struct Mounted<'a, H>(pub(super) &'a mut H);
 
-impl<H: Heap> Heap for Mounted<'_, H> {
-    fn alloc(&mut self, mem: &mut Mem, size: u32) -> u32 {
+impl<W: Words + ?Sized, H: Heap<W>> Heap<W> for Mounted<'_, H> {
+    fn alloc(&mut self, mem: &mut W, size: u32) -> u32 {
         self.0.alloc(mem, size)
     }
 }
 
-impl<H> MountedHost for Mounted<'_, H> {
-    fn solid_def(&mut self, mem: &mut Mem, at: u32, name: u32) {
+impl<W: Words + ?Sized, H> MountedHost<W> for Mounted<'_, H> {
+    fn solid_def(&mut self, mem: &mut W, at: u32, name: u32) {
         rigid_body::layout::construct_def(mem, at, name);
     }
 
-    fn unsigned(&mut self, mem: &mut Mem, at: u32) {
+    fn unsigned(&mut self, mem: &mut W, at: u32) {
         ntweak::construct_unsigned(mem, at);
     }
 }
 
 /// A factory's definition, built on the registry's name block `outer`; `None` for a factory the files do not use.
-fn make_def(mem: &mut Mem, host: &mut impl Heap, factory: &str, outer: u32) -> Option<u32> {
+fn make_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl Heap<W>, factory: &str, outer: u32) -> Option<u32> {
     match factory {
         // `CSolid::NewDef` (0x52b8b0)
         "Solid" => Some(rigid_body::layout::new_def(mem, outer, host)),
@@ -77,20 +77,21 @@ struct Linked<'a, H> {
     registry: &'a mut Registry,
 }
 
-impl<H: ApplyHost + Heap> ApplyHost for Linked<'_, H> {
-    fn alloc_name(&mut self, mem: &mut Mem, len: u32) -> u32 {
+impl<W: Words + ?Sized, H: ApplyHost<W> + Heap<W>> ApplyHost<W> for Linked<'_, H> {
+    fn alloc_name(&mut self, mem: &mut W, len: u32) -> u32 {
         self.host.alloc_name(mem, len)
     }
 
-    /// The car body definition's after-parse slot is ported; the others go to the host.
-    fn after_parse(&mut self, mem: &mut Mem, this: u32) {
-        match mem.u32(mem.u32(this) + AFTER_PARSE_SLOT) {
+    /// The car body definition's after-parse slot is ported; the others go to the host. The slot is read from the
+    /// exe's table (`exe_data`), the object's vtable word from its record.
+    fn after_parse(&mut self, mem: &mut W, this: u32) {
+        match rbr_formats::exe_data::u32(mem.u32(this) + AFTER_PARSE_SLOT).unwrap_or(0) {
             car_body::layout::BODY_DEF_AFTER_PARSE => car_body::layout::body_def_after_parse(mem, this),
             _ => self.host.after_parse(mem, this),
         }
     }
 
-    fn def_index(&mut self, _: &Mem, name: &str) -> Option<u32> {
+    fn def_index(&mut self, _: &W, name: &str) -> Option<u32> {
         self.registry.index(name)
     }
 
@@ -99,7 +100,7 @@ impl<H: ApplyHost + Heap> ApplyHost for Linked<'_, H> {
     /// registers the name with no definition (0), and its group is not walked.
     fn define(
         &mut self,
-        mem: &mut Mem,
+        mem: &mut W,
         factory: &str,
         block: u32,
         name: &str,
@@ -122,7 +123,7 @@ impl<H: ApplyHost + Heap> ApplyHost for Linked<'_, H> {
 
 /// `E46_CreateDef`'s block (0x526660) with `CPhysics::CDef::CDef` (0x524c70) on it, its members built by their ports.
 /// Returns the definition (0 when the allocation fails).
-pub fn new_physics_def(mem: &mut Mem, host: &mut impl Heap) -> u32 {
+pub fn new_physics_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl Heap<W>) -> u32 {
     let def = host.alloc(mem, DEF_SIZE);
     if def != 0 {
         construct::construct_physics_def(mem, &mut crate::physics_core::layout::Ported, def);
@@ -133,9 +134,9 @@ pub fn new_physics_def(mem: &mut Mem, host: &mut impl Heap) -> u32 {
 /// A physics file's root group (`prime.lsp`, `physics.lsp`, the car's `common.lsp` and surface file) walked on the
 /// physics definition at `def`, as `E46_InitPhysics` (0x5266d0) hands it to the definition's `Parse`: its definition
 /// manager's groups make or find each definition in `registry` and walk its group on it.
-pub fn physics_file(
-    mem: &mut Mem,
-    host: &mut (impl ApplyHost + Heap),
+pub fn physics_file<W: Words + ?Sized>(
+    mem: &mut W,
+    host: &mut (impl ApplyHost<W> + Heap<W>),
     registry: &mut Registry,
     def: u32,
     root: &[Node],

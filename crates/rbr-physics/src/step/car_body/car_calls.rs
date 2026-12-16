@@ -12,7 +12,6 @@ use crate::car_body::{self as car, layout};
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 
-use super::members::FLOW_OBJECT;
 use crate::car_body::store::CarStore;
 use crate::step::{aligned_frame, Host};
 
@@ -55,19 +54,16 @@ impl FrameWalk for Car<'_> {
 }
 
 impl FrameCompose for Car<'_> {
-    fn compose_frames(&mut self, this: u32, a: u32, t: u32, out: u32) -> u32 {
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, a);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, this, row, t, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        out
+    fn compose_frames(&mut self, this: u32, a: Vec4, t: u32, out: u32) -> Vec4 {
+        crate::step::entities::compose_a(self.host, &mut self.mem, this, a, t, out)
     }
 }
 
 impl PlacementCalls for Car<'_> {
-    fn body_compose(&mut self, mem: &mut Mem, car: u32, a: u32, out: u32) {
+    fn body_compose(&mut self, mem: &mut Mem, car: u32, a: Vec4, out: u32) -> Vec4 {
         // `CCar::BodyCompose` (0x4e6a30).
         self.host.ran_direct();
-        car::transform::body_compose(self, mem, car, a, out);
+        car::transform::body_compose(self, mem, car, a, out)
     }
 
     fn identity(&mut self, car: u32) -> u32 {
@@ -88,9 +84,12 @@ impl EdgeCalls for Car<'_> {
     }
 
     fn add_edge(&mut self, grid: u32, edge: Vec4) {
-        // `E37GridOps::AddEdge` (0x4f65b0) on the grid.
+        // `E37GridOps::AddEdge` (0x4f65b0) on the grid: its vertices are the held car grid's (the one
+        // write a step makes to it), so the add runs on the collision store.
         self.host.ran_direct();
-        crate::collision::grid_edge::grid_add_edge(&mut self.mem, grid, edge.xyz());
+        crate::step::collision::on_collision(self.host, &mut self.mem, |view| {
+            crate::collision::grid_edge::grid_add_edge(view, grid, edge.xyz())
+        });
     }
 
     fn entity_refresh(&mut self, car: u32, a: u32) -> u32 {
@@ -159,16 +158,15 @@ pub(super) struct CarVf54<'a> {
 impl crate::rigid_body::host::EntityScratchTailHost for CarVf54<'_> {
     fn entity_scratch_tail(&mut self) -> Result<(), crate::rigid_body::host::HostUnavailable> {
         let entity = self.car + 0x5c;
-        let target = self.mem.u32(self.mem.u32(entity) + 4);
+        let target = crate::exe_view::slot(self.mem.u32(entity), 4);
         crate::step::call_or_trivial(self.host, 0, target, entity, &[]);
         Ok(())
     }
 }
 
 impl ScratchDispatchCalls for CarVf54<'_> {
-    fn scratch_after_reset(&mut self, scratch: u32) -> u32 {
-        // `CarSolidScr`'s slot 1 (0x4e5830) is an empty hook.
-        assert_eq!(self.mem.u32(scratch), 0x73828c, "the car's scratch is not CarSolidScr");
+    fn scratch_after_reset(&mut self, _scratch: u32) -> u32 {
+        // The scratch is a `CarSolidScr` (vtable 0x73828c);'s slot 1 (0x4e5830) is an empty hook.
         self.host.ran_direct();
         0
     }
@@ -180,7 +178,7 @@ impl ProbeCalls for Car<'_> {
     }
 
     fn flow_gate(&mut self) -> u32 {
-        let flow = self.mem.u32(FLOW_OBJECT);
+        let flow = crate::exe_view::flow(&self.mem);
         self.host.ran_direct();
         self.mem.damage_select(flow)
     }
@@ -203,48 +201,57 @@ fn vec_at(host: &dyn Host, mem: &Mem, at: u32) -> Vec3 {
     Vec3 { x: lane(0), y: lane(1), z: lane(2) }
 }
 
-fn set_vec(host: &dyn Host, mem: &mut Mem, at: u32, v: Vec3) {
-    for (k, lane) in [v.x, v.y, v.z].into_iter().enumerate() {
-        crate::step::rigid_body::set_solid_word(host, mem, at + 4 * k as u32, lane.to_bits());
-    }
+/// `CCar::ToWorld` (0x4e68e0) on `car` of the vector at `a`: its three lanes as a value.
+pub(crate) fn to_world_value(host: &dyn Host, mem: &mut Mem, car: u32, a: u32) -> Vec3 {
+    let v = vec_at(host, mem, a);
+    to_world_of(host, mem, car, v)
 }
 
-/// `CCar::ToWorld` (0x4e68e0) on `car`: walks the vector at `a` against the world frame into `b`.
-pub(crate) fn to_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
+/// [`to_world_value`] of the vector `a` itself.
+pub(crate) fn to_world_of(host: &dyn Host, mem: &mut Mem, car: u32, a: Vec3) -> Vec3 {
     assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
-    let v = car::transform::to_world(&mut calls, car, vec_at(host, mem, a));
-    set_vec(host, mem, b, v);
+    car::transform::to_world(&mut calls, car, a)
 }
 
-/// `CCar::WorldCompose` (0x4e6950) on `car`: `FrameCompose(S30(car), a, frame, b)`.
-pub(crate) fn world_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
+/// `CCar::WorldCompose` (0x4e6950) on `car`: `FrameCompose(S30(car), a, frame, b)` on the row `a`; the original's output
+/// `b` names the destination only. Returns the row.
+pub(crate) fn world_compose(host: &dyn Host, mem: &mut Mem, car: u32, a: Vec4, b: u32) -> Vec4 {
     assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
-    car::transform::world_compose(&mut calls, car, a, b);
+    car::transform::world_compose(&mut calls, car, a, b)
 }
 
-/// `CCar::BodyCompose` (0x4e6a30) on `car`: `FrameCompose(S30(body), a, S30(car), b)`.
-pub(crate) fn body_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
+/// `CCar::BodyCompose` (0x4e6a30) on `car`: `FrameCompose(S30(body), a, S30(car), b)` on the row `a`; `b` names the
+/// destination only. Returns the row.
+pub(crate) fn body_compose(host: &dyn Host, mem: &mut Mem, car: u32, a: Vec4, b: u32) -> Vec4 {
     assert_ne!(mem.body(car), 0, "the body is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
-    car::transform::body_compose(&mut calls, mem, car, a, b);
+    car::transform::body_compose(&mut calls, mem, car, a, b)
 }
 
-/// `CCar::Xform8130` (0x4e8130) on `car`: the body frame into scratch `M1`, then `FrameCompose` with the frame global.
-pub(crate) fn compose_body_into_world_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
+/// [`body_compose`] of the row at `a`, stored at `b`.
+pub(crate) fn body_compose_at(host: &dyn Host, mem: &mut Mem, car: u32, a: u32, b: u32) {
+    let row = crate::step::entities::load_row(host, mem, a);
+    let done = body_compose(host, mem, car, row, b);
+    crate::step::entities::store_row(host, mem, b, done);
+}
+
+/// `CCar::Xform8130` (0x4e8130) on `car`: the body frame into scratch `M1` (named only), then `FrameCompose` with the
+/// frame global, on the row `a`; `b` names the destination only. Returns the row.
+pub(crate) fn compose_body_into_world(host: &dyn Host, mem: &mut Mem, car: u32, a: Vec4, b: u32) -> Vec4 {
     assert_ne!(crate::entities::layout::identity_root(), 0, "the frame global is unset (the original halts)");
     host.ran_direct();
     let esp = host.call_esp(0);
     let mut calls = car_calls_at(host, mem, esp);
     let m1 = calls.scratch + M1;
-    car::world_placement::compose_body_into_world(&mut calls, mem, car, a, b, m1);
+    car::world_placement::compose_body_into_world(&mut calls, mem, car, a, b, m1)
 }
 
 /// `CCar::RefreshEdge` (0x4e72d0): `PushGridEdge`, then `Vf20` on the car with `a`; returns eax.

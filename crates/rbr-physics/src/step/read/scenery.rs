@@ -37,7 +37,8 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
         let Some(t) = held else { return Vec::new() };
         let e = &t.entities;
         let mut image = mem.clone();
-        let view = SolidView::new(&mut image, e).with_defs(Some(&t.defs.blocks));
+        let view =
+            SolidView::new(&mut image, e).with_defs(Some(&t.defs)).with_debug_flags(Some(t.defs.physics().debug_flags));
         e.ids()
             .filter(|&id| e.kind(id) == Kind::Body(Body::Solid))
             .filter_map(|id| {

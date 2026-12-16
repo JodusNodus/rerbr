@@ -13,7 +13,7 @@ mod typed;
 
 pub use crate::physics_core::layout::vtable_target;
 pub use crate::rigid_body::solid_contacts::{
-    contact_vote, contact_worker, impulse_tail, ring_append, ContactOut, HookCall, ImpulseTailCalls,
+    contact_vote, contact_worker, impulse_tail, ring_append, HookCall, ImpulseTailCalls,
 };
 pub use crate::rigid_body::solid_rows::{
     body_rotate_rows, clamp_velocity_along, def_flag, fold_body_rows, point_velocity_at, quat_diff_body_rows,
@@ -26,8 +26,7 @@ pub use crate::rigid_body::solid_window::{
 };
 pub(crate) use contacts::HALF;
 pub use contacts::{
-    contact_count, contact_list, contact_record, contact_records, impulse_tail_frame, load_contact, ImpulseTailFrame,
-    CONTACT_LIST,
+    contact_count, contact_list, contact_record, impulse_tail_frame, load_contact, ImpulseTailFrame, CONTACT_LIST,
 };
 pub use mem_store::SolidWords;
 pub use rest::{solid_filing, solid_filing_with, solid_sleep, solid_soften, solid_wake, RestHost, VerySoftHost};
@@ -41,7 +40,7 @@ pub use solid_ctor::{
     DEF_SIZE, SOLID_SIZE, SOLID_VTABLE,
 };
 pub use telemetry::{car_motion, CarMotion};
-pub use typed::{HeldSolid, OwnTable, Solid, SolidView, HINGED_OWN, MOUNTED_OWN};
+pub use typed::{HeldSolid, OwnTable, Solid, SolidView, HINGED_OWN, MOUNTED_OWN, WHEEL_OWN};
 
 /// The `CSolid` members the ports read and write (`notes/physics.md` "Rigid body", which marks the inferred ones).
 pub const ORIENTATION: u32 = 0x100;
@@ -81,6 +80,9 @@ pub const ACCEL_ANGULAR_FILT: u32 = 0x260;
 pub const STEP_FLAGS: u32 = 0x3b4;
 
 /// `CSolid::CDef` members the ports read (rbr-recomp `notes/physics/rigid-body.md` 2a).
+/// The local-inverse-inertia vector tweak's header word (`vecLocalInverseInertiaDiagonal` at `+0x120`, its gate;
+/// the diagonal's lanes are at `+0x130`).
+pub const DEF_INERTIA_GATE: u32 = 0x120;
 pub const DEF_LOCAL_INVERSE_INERTIA: u32 = 0x130;
 pub const DEF_INVERSE_MASS: u32 = 0x16c;
 pub const DEF_SLEEPABLE: u32 = 0x1ac;

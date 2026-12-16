@@ -22,8 +22,8 @@
 //! `--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic]` (with `--boot`)
 //! runs the stage as a championship's (flow mode 3, `rbr_gameplay::race_options::ChampionshipOptions`): the season's
 //! skill sets the outside-assistance penalty (10, 20, 35 s) and shuts the assistance gate at champion, and the
-//! championship's damage level (default realistic, the game's) goes to the car instead of `--damage`'s. The season
-//! daemon the gate reads is a stand-in holding the skill only (`boot::season_stand_in`, ours).
+//! championship's damage level (default realistic, the game's) goes to the car instead of `--damage`'s. The boot
+//! builds no season daemon: the gate reads the skill from the race (`exe_view::season_skill`, ours).
 //! `--championship-false-starts N` gives the player's false starts so far in the rally: a jump start costs 10, 15, 30
 //! or 600 s by it (`E80Daemon::IdxFloat`), and the result says whether the stage had one (`false_start`).
 //! `--start-time H:MM` gives the start board's clock: a championship stage's is the season queue's head (the launcher's
@@ -219,6 +219,9 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(out) = &args.boot_digest {
+        return boot_digest(&args, out, &data, &race, &stage);
+    }
     if args.live {
         return live(&args, &data, &race, &stage);
     }
@@ -235,6 +238,19 @@ fn run() -> ExitCode {
         unreachable!("args() requires a recording unless --live or --autopilot --boot");
     };
     headless::run_all(&args, &data, &stage, &race, recording)
+}
+
+/// `--boot-digest OUT`: boots and writes the finished boot's typed sections and its first steps' typed
+/// hashes (`headless/boot_digest.rs`, for `scripts/same-boot.sh`), then stops.
+fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
+    let r = run_guarded("the boot digest", || headless::boot_digest::run(args, out, data, stage, race));
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("rbr-standalone: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.

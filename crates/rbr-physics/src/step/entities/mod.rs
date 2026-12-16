@@ -27,10 +27,10 @@ pub(crate) use hinge::{sim_e4f0_at, sim_efe0, sim_f350_at, sim_fd00_at, step_big
 use hinge::{sim_ead0_at, sim_f950_at};
 pub(crate) use matrices::{
     compose_a, compose_b, copy_blocks, fetch_grid, fetch_x, fetch_x_direct, load_row, load_rows, mb560, store_row,
-    store_rows, transform_direct, ROWS_BUF,
+    store_rows, ROWS_BUF,
 };
 use walks::route_pair_grids_at;
-pub(crate) use walks::{walk_at, EntityWalk};
+pub(crate) use walks::{walk_at, EntityWalk, Functor};
 
 pub const VF48: u32 = 0x51a440;
 pub const VF58: u32 = 0x51a250;
@@ -48,8 +48,6 @@ pub const PAIR_MAB30: u32 = 0x51ab30;
 pub const PAIR_MAB40: u32 = 0x51ab40;
 pub const NODE_OF: u32 = 0x519c00;
 pub const OLD_FRAME_OF: u32 = 0x519c10;
-/// `CPlainUnaryFunction::Vf04x`, the functor call the pre-order walk runs itself.
-const FUNCTOR_VF04X: u32 = 0x51a120;
 pub const MUL4: u32 = 0x51c8c0;
 pub const FRAME_VF04: u32 = 0x519530;
 pub const FRAME_VF08: u32 = 0x519560;

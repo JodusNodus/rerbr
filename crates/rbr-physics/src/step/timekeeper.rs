@@ -2,7 +2,7 @@
 //! called by `CCar::Vf6cx` once a step) and `Update` (0x4a0320, its count steers `CCar::Update9AF0`). The typed port is
 //! `rbr_gameplay::timing`; the keeper and card are read from and written to the held typed state (`layout`).
 //!
-//! `Record`'s checkpoint payload is written but not emitted (`CMultiSignal1::Emit` 0x4a0390 has no consumer). The
+//! `Record`'s checkpoint is not emitted (`CMultiSignal1::Emit` 0x4a0390 has no consumer). The
 //! original emits from two frames: `Check` (the start, when `Check` started timing) before `Record` sets `last` and
 //! `cur`, and `Record` itself otherwise; the card is stored in that order.
 
@@ -14,16 +14,21 @@ use crate::step::Host;
 use rbr_gameplay::timing::{Checkpoint, CheckpointKind};
 
 /// `CTimeKeeper::Record` (0x4a0540) on `keeper` with `f8` and the clock `timer`: the card's update and the
-/// checkpoint emit, its payload at `payload_at`. The caller counts the run. The call's words are not written: none
-/// is read after them.
-pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, timer: f64, payload_at: u32) {
+/// checkpoint emit. `max_time_step` is the physics definition's (`Defs::max_time_step`). The caller counts the run.
+/// The call's words and the emit's payload (`layout::payload`) are not written: none is read after them. Returns
+/// the checkpoint the emit carries.
+pub(crate) fn record_in(
+    host: &dyn Host,
+    keeper: u32,
+    (f8, timer, max_time_step): (f32, f64, f32),
+) -> Option<Checkpoint> {
     let own = host.time_keeper();
     assert_eq!(own.keeper_at, keeper, "Record runs on the held keeper");
     let before = own.load_card();
-    let (after, checkpoint) = before.record(f8, timer, layout::max_time_step(mem));
+    let (after, checkpoint) = before.record(f8, timer, max_time_step);
     let Some(cp) = checkpoint else {
         own.store_card(&after);
-        return;
+        return None;
     };
     if checked_by_check(&before, &cp) {
         let mut started = after;
@@ -31,20 +36,18 @@ pub(crate) fn record_in(host: &dyn Host, mem: &mut Mem, keeper: u32, f8: f32, ti
         started.cur = before.cur;
         own.store_card(&started);
         own.set_flag20();
-        emit_in(host, mem, payload_at, &cp);
+        emit(host);
         own.store_card(&after);
     } else {
         own.store_card(&after);
-        emit_in(host, mem, payload_at, &cp);
+        emit(host);
     }
+    Some(cp)
 }
 
-/// The checkpoint payload written, but not emitted: `CSigCheckPointTime` has no host consumer. An empty emit
-/// leaves nothing a later read sees: counted only.
-fn emit_in(host: &dyn Host, mem: &mut Mem, at: u32, cp: &Checkpoint) {
-    for (k, word) in layout::payload(cp).iter().enumerate() {
-        mem.set_u32(at + 4 * k as u32, *word);
-    }
+/// The checkpoint emit: `CSigCheckPointTime` has no host consumer. An empty emit leaves nothing a later read sees:
+/// counted only.
+fn emit(host: &dyn Host) {
     host.ran_direct();
 }
 
@@ -129,14 +132,14 @@ mod tests {
         // Before the start (origin 43200, clock 43185): the distance is past the start line, so Check's second branch.
         let mut mem = world(43200.0, 43185.0, 0.0);
         let host = Calls { keeper: RefCell::new(layout::TimeKeeperOwn::lift(&mem)), ..Default::default() };
-        record_in(&host, &mut mem, 0x2000, 150.0, 43185.0, 0x9000 - 0x3c);
-        host.keeper.borrow().as_ref().expect("lifted").lower(&mut mem);
+        let dt = layout::max_time_step(&mem);
+        let cp = record_in(&host, 0x2000, (150.0, 43185.0, dt)).expect("a checkpoint");
+        host.keeper.borrow().as_ref().expect("lifted").lower_for_test(&mut mem);
         assert_eq!(mem.u32(0x1040), 1, "started");
         assert_eq!(mem.u32(0x1020), 1, "flag20 set by Check");
         assert_eq!(mem.f32(0x101c), 150.0, "last");
         let calls = host.calls.borrow();
         assert!(calls.is_empty(), "the checkpoint emit is dropped (no host call)");
-        let payload = (0..5).map(|k| mem.u32(0x9000 - 0x3c + 4 * k)).collect::<Vec<_>>();
-        assert_eq!(payload, [0, 1, (-15.0f32).to_bits(), 0, 1]);
+        assert_eq!(layout::payload(&cp), [0, 1, (-15.0f32).to_bits(), 0, 1]);
     }
 }

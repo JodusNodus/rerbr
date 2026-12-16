@@ -7,6 +7,8 @@
 #   physics PASS and exits 0 (84084/84084);
 # - poison: a build with rbr-physics/poison into target/poison (a read of a typed-state word from the image while a step
 #   holds it panics) and the drive with it, PASS as the standalone check;
+# - poison-awd: ap-awd-wet (Evo IX N4 on map 41, realistic damage: parts detach, so the damage paths the drive2 drive
+#   does not reach) through the same poison build to 40392 steps, beside the poison drive; GATE_NO_POISON_AWD=1 skips it;
 # - aids: the drive's command again with every driving aid on, the paths drive2 (aids off) does not reach: PASS on exit
 #   status 0, or 1 with no failure but the recording's (no stop, the time card and the application state equal;
 #   headless/report.rs);
@@ -135,6 +137,14 @@ poison_drive() {
         ${extra[@]+"${extra[@]}"}
 }
 
+poison_awd_drive() {
+    local steps=40392
+    [ "$quick" = 1 ] && steps=${GATE_QUICK_STEPS:-$steps}
+    "$PY" -I -B harness/rsf_compare.py "$RBR_RECORDINGS/rsf/ap-awd-wet" --attempt 1 --sections physics \
+        --fast --stop-on-diff --out "$out/poison-awd" --standalone "$poison_bin" --settings "$settings_bin" \
+        --steps "$steps"
+}
+
 # rsf_compare's headline "attempt 5: <stage> | <physics> | ...": the physics column, PASS only with exit status 0.
 standalone() {
     if [ "$2" = 124 ]; then
@@ -157,7 +167,9 @@ if [ "$quick" = 1 ]; then
         --bin rbr-standalone --bin rsf-settings --features rbr-physics/poison
     finish poison_build built
     [ "$fail" = 0 ] && start_drive poison poison_drive
+    [ "$fail" = 0 ] && [ -z "${GATE_NO_POISON_AWD:-}" ] && start_drive poison_awd poison_awd_drive
     [ -n "${pid_poison:-}" ] && finish poison standalone
+    [ -n "${pid_poison_awd:-}" ] && finish poison_awd standalone
     [ "$fail" = 0 ] && echo "gate (quick, $quick_steps steps): PASS" || { echo "gate (quick): FAIL"; exit 1; }
     exit $fail
 fi
@@ -186,6 +198,7 @@ start_drive retail drive ngp-pair1 1 --steps 13043
 
 finish poison_build built
 [ "$fail" = 0 ] && start_drive poison poison_drive
+[ "$fail" = 0 ] && [ -z "${GATE_NO_POISON_AWD:-}" ] && start_drive poison_awd poison_awd_drive
 
 aids() {
     if [ "$2" = 124 ]; then
@@ -198,6 +211,7 @@ aids() {
 
 finish standalone standalone
 [ -n "${pid_poison:-}" ] && finish poison standalone
+[ -n "${pid_poison_awd:-}" ] && finish poison_awd standalone
 finish aids aids
 finish tarmac standalone
 for c in fwd-gravel rwd-gravel fwd-tarmac awd-wet rwd-wet; do finish $c standalone; done
