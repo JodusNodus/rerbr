@@ -124,7 +124,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
    - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) and S7c (the step
      touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
    - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
-     the gate): S1–S6, S5b, S8, C0–C6, C8, T1, T2, R1 and C7's control payload and mounted state done.
+     the gate): done (S1–S6, S5b, S8, C0–C8, T1, T2, R1, R2; batch 29 at 994e24e15: poison suite, full gate,
+     `rust-check --batch`, `same-build 99e5955e4` PASS). Image retirement is done; the simplification pass is next.
      - C1: the step's definitions decoded. C2: NGP's `car_init` mutates a definitions-only image (`Defs::build_image`),
        takes the tyre copies as values and writes no `.data` word. C3: setups and options decoded. C4: the definition
        walk in its own records (no `Mem`). C5: the car spec is the walk's input for every car, retail slots imported
