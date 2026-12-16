@@ -158,9 +158,9 @@ impl Typed {
         drive_line: u32,
         world: BootWorld,
     ) -> Self {
-        boot.wheels.sync_blend_ops(mem);
-        boot.own.sync_boot_words(mem);
-        boot.engine.sync_record_words(mem);
+        boot.wheels.sync_blend_ops(view);
+        boot.own.sync_boot_words(view);
+        boot.engine.sync_record_words(view);
         let mut typed = Typed {
             car: CarTyped::from_boot(collision, boot),
             core,

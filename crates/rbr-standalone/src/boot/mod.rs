@@ -827,7 +827,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let meshes = car_grids::car_meshes(&bodies).ok_or(format!("{model}: no car meshes"))?;
     let names = load_layout::CAR_MESH_NAMES;
     let (low, high) = names.iter().fold((u32::MAX, 0), |(lo, hi), &(_, at)| (lo.min(at), hi.max(at)));
-    let hh_base = heap.take(high - low + 0x20) - low;
+    let hh_base = heap.take_built(high - low + 0x20) - low;
     for (name, at) in names {
         mem.map(hh_base + at, &[name.as_bytes(), &[0]].concat());
     }
@@ -878,7 +878,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let (fence_members, fences) = stage::load_fence(&mut mem, &mut BuildHeap(heap.clone()), &fence);
     entity_members.extend(fence_members.into_iter().map(|e| (e, true)));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
-    let seed = heap.take(load_layout::SEED_SIZE);
+    let seed = heap.take_built(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
     if race.flow_mode == FlowMode::CHAMPIONSHIP.value() {
         // The season daemon's block (up to its skill word, +0x8e84), unbuilt and unread (the skill is
