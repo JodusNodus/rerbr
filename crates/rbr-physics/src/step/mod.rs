@@ -65,15 +65,6 @@ impl Return {
     }
 }
 
-/// Why a binding did not run: the runner stops ([`runner::Stop`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decline {
-    /// No binding at this address.
-    NotBound,
-    /// The inputs take a path the port does not cover (or the binding doesn't map yet).
-    Unsupported(&'static str),
-}
-
 /// What an original function returned: eax and the x87 top of stack (meaningful only for a float function).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Called {

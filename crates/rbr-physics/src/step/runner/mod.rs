@@ -67,7 +67,7 @@ const CRT_DELETE_ARRAY: u32 = 0x70c27e;
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
 /// state +0x48) / dt`, which nothing in `Step` changes after it. `None` when the step took the no-contact path, which
 /// clears the block's flag (`+0x47c`).
-fn tyre_term(host: &dyn Host, _mem: &Mem, scratch: u32, dt: f32) -> Option<f32> {
+fn tyre_term(host: &dyn Host, scratch: u32, dt: f32) -> Option<f32> {
     use crate::tyre::layout::sig;
     // The tyre's words as the step left them (the held tyre's while the step holds it), and its definition's
     // tread depth and carcass radius from the held definition.
@@ -87,7 +87,6 @@ fn tyre_term(host: &dyn Host, _mem: &Mem, scratch: u32, dt: f32) -> Option<f32> 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stop {
     Unbound { addr: u32, caller: u32 },
-    Declined { addr: u32, caller: u32, why: &'static str },
 }
 
 /// The panic payload of a strict stop, so the driver tells it from a port's own failure.
@@ -828,9 +827,6 @@ impl std::fmt::Display for Stop {
             Stop::Unbound { addr, caller } => {
                 write!(f, "unbound {addr:#x} (called from {caller:#x})")
             }
-            Stop::Declined { addr, caller, why } => {
-                write!(f, "{addr:#x} declined (called from {caller:#x}): {why}")
-            }
         }
     }
 }
@@ -899,7 +895,7 @@ impl Host for Runner {
 
     fn tyre_stepped(&self, scratch: u32, dt: f32) {
         if self.keep_tyre_particles {
-            self.captures.push_tyre_term(scratch, tyre_term(self, &self.raw, scratch, dt));
+            self.captures.push_tyre_term(scratch, tyre_term(self, scratch, dt));
         }
     }
 
