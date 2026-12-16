@@ -123,8 +123,25 @@ fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
         let image_path = dir.join("held.image");
         crate::tyre_probe::write_image(&playback.runner, 9, &image_path).unwrap();
         // Under poison the retired words are not in the image: a probe of the raw image has nothing to compare.
+        // Retired words have no image copy since the boot store froze without copying its blocks, so the raw
+        // dump's capture first lays the held stage and definition blocks over the raw image, as a capture would.
         if !rbr_physics::mem::POISON {
             let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
+            let mut mem = image.image().clone();
+            playback.runner.with_held(|held| {
+                if let Some(t) = held {
+                    for (range, _) in t.stage_blocks.watched().chain(t.defs.blocks.watched()) {
+                        for at in (range.start..range.end).step_by(4) {
+                            let word = t
+                                .stage_blocks
+                                .get(at)
+                                .or_else(|| t.defs.blocks.get(at))
+                                .expect("a watched word is held");
+                            mem.set_u32(at, word);
+                        }
+                    }
+                }
+            });
             let raw_probe_path = dir.join("image.probe");
             let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
             probe.dump(&image, 7).unwrap();
