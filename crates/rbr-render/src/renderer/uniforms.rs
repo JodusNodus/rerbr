@@ -3,8 +3,8 @@
 
 use super::frame::View;
 use super::shadows::{
-    filter_steps, map_box, GROUND_REACH, GROUND_SCALE, GROUND_SCALE_COCKPIT, OVERCAST_BLUR, OVERCAST_SHADE,
-    SHADOW_MOST, SHADOW_SCALE, SHADOW_SIZE, SUN_SHADE,
+    filter_steps, map_box, shadow_size, GROUND_REACH, GROUND_SCALE, GROUND_SCALE_COCKPIT, OVERCAST_BLUR,
+    OVERCAST_SHADE, SHADOW_MOST, SHADOW_SCALE, SUN_SHADE,
 };
 use super::Renderer;
 use crate::camera;
@@ -334,9 +334,10 @@ impl Renderer {
                 ],
             )
         });
+        let car_shadow_size = shadow_size(self.enhance.detail);
         let boxes = shadow_matrices.zip(self.car_box()).map_or([[0.0; 4]; 2], |(matrices, bounds)| {
             [(matrices[0], 1.5 * shadow[2]), (matrices[1], 2.5 * ground[1])]
-                .map(|(matrix, reach)| map_box(matrix, bounds, reach + 2.0 / SHADOW_SIZE as f32))
+                .map(|(matrix, reach)| map_box(matrix, bounds, reach + 2.0 / car_shadow_size as f32))
         });
         let reflection = f32::from(u8::from(reflect && self.reflection.drawn.get() >= 6));
         let probes = f32::from(u8::from(reflect && self.probes.baked));

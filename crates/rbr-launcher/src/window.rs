@@ -43,11 +43,20 @@ impl Form {
         sizes.dedup();
         self.sizes = sizes;
     }
+
+    /// Sets the starting quality preset from the graphics adapter's type when no Quality key was saved yet.
+    pub fn apply_device_default(&mut self, device_type: wgpu::DeviceType) {
+        if self.graphics_defaulted {
+            self.graphics = crate::graphics_page::Quality::for_device(device_type).over(self.graphics);
+            self.graphics_defaulted = false;
+        }
+    }
 }
 
 /// The window, its surface and egui's state and renderer.
 struct Gfx {
     window: Arc<Window>,
+    device_type: wgpu::DeviceType,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -79,6 +88,7 @@ impl Gfx {
             ..Default::default()
         }))
         .map_err(|e| e.to_string())?;
+        let device_type = adapter.get_info().device_type;
         let (device, queue) = futures_executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
             .map_err(|e| e.to_string())?;
         let capabilities = surface.get_capabilities(&adapter);
@@ -106,7 +116,7 @@ impl Gfx {
             Some(device.limits().max_texture_dimension_2d as usize),
         );
         let renderer = egui_wgpu::Renderer::new(&device, format, Default::default());
-        Ok(Gfx { window, surface, device, queue, config, stale, egui, renderer })
+        Ok(Gfx { window, device_type, surface, device, queue, config, stale, egui, renderer })
     }
 
     fn configure(&mut self) {
@@ -308,7 +318,7 @@ impl App {
                     let mut saved = false;
                     let delay = gfx.redraw(|ctx| saved = self.choose_folder(ctx));
                     if saved {
-                        self.load(&gfx.window);
+                        self.load(&gfx.window, gfx.device_type);
                     }
                     delay
                 };
@@ -326,12 +336,12 @@ impl App {
                         event_loop.exit();
                         return;
                     }
-                    data_folder::Step::Reload => self.load(&gfx.window),
+                    data_folder::Step::Reload => self.load(&gfx.window, gfx.device_type),
                     data_folder::Step::Stay => {}
                 }
                 // A new install folder: the form is loaded again (once the viewer has closed).
                 if self.form.as_ref().is_some_and(|f| f.reload && f.child.is_none()) {
-                    self.load(&gfx.window);
+                    self.load(&gfx.window, gfx.device_type);
                 }
                 if delay.is_zero() {
                     gfx.window.request_redraw();
@@ -348,12 +358,13 @@ impl App {
     }
 
     /// Loads the form from the settings file.
-    pub fn load(&mut self, window: &Window) {
+    pub fn load(&mut self, window: &Window, device_type: wgpu::DeviceType) {
         let settings = read_settings(&self.start.settings);
         // The Add's notice survives the reload that follows an NGP being added.
         let notice = self.form.as_mut().map(|f| std::mem::take(&mut f.content.notice));
         match load(&self.start, settings) {
             Ok(mut form) => {
+                form.apply_device_default(device_type);
                 form.content.notice = notice.unwrap_or_default();
                 form.set_monitor(window);
                 form.log_missing_programs();
@@ -393,6 +404,7 @@ impl ApplicationHandler for App {
         match Gfx::new(event_loop) {
             Ok(gfx) => {
                 if let Some(form) = &mut self.form {
+                    form.apply_device_default(gfx.device_type);
                     form.set_monitor(&gfx.window);
                 }
                 gfx.window.request_redraw();
