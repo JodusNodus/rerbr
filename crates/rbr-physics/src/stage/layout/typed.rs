@@ -288,11 +288,12 @@ impl<'a> StageView<'a> {
         (offset < SLOTS * SLOT_SIZE && offset % SLOT_SIZE == 0).then_some((m, (offset / SLOT_SIZE) as usize))
     }
 
-    /// With the `poison` feature, `typed` checked against the image's answer (`image` on the unpoisoned memory).
+    /// With the `poison` feature, `typed` checked against the image's answer (`image` on the unpoisoned memory) during
+    /// the boot (after its handover the image holds no stage word).
     #[inline(always)]
     fn checked<T: PartialEq + std::fmt::Debug>(&self, typed: T, _image: impl FnOnce(&Mem) -> T) -> T {
         #[cfg(feature = "poison")]
-        if self.compare {
+        if self.compare && !crate::exe_view::handed_over() {
             let image = _image(&self.mem.unpoisoned());
             assert_eq!(typed, image, "the typed stage's answer differs from the image's");
         }

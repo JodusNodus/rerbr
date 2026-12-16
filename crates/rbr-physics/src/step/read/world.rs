@@ -71,11 +71,11 @@ impl WorldQuery for StageWorld<'_> {
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
         let mem = &*self.image();
-        if crate::exe_view::physics_def(mem) == 0 {
-            return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
-        }
         // The material manager's words are the held stage blocks' (retired from the image), else the image's.
         self.runner.with_held(|held| {
+            if crate::exe_view::physics_def(mem) == 0 {
+                return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
+            }
             let word = |at: u32| held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
             let byte = |at: u32| (word(at & !3) >> (8 * (at & 3))) as u8;
             let entry = material::tag_entry_with(material::manager(mem), tag, byte);
@@ -147,6 +147,14 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
         let _ = write!(h, "{v:?}");
         h.0
     }
+    // The constant blocks never change after the handover; hashed with the typed state, they cover every word a step
+    // or presentation reads.
+    let consts = runner.const_blocks().map(|c| {
+        c.chunks().fold(0xcbf2_9ce4_8422_2325u64, |h, (at, name, bytes)| {
+            let h = (h ^ hash_debug(&(at, name))).wrapping_mul(0x0000_0100_0000_01b3);
+            bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
+        })
+    });
     runner.with_held(|held| {
         let t = held?;
         Some(vec![
@@ -181,6 +189,7 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
             }),
             ("core", hash_debug(&t.core)),
             ("entities", t.entities.words_hash()),
+            ("consts", consts.unwrap_or(0)),
         ])
     })
 }

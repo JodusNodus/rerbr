@@ -9,6 +9,7 @@ pub mod cell_links;
 mod cell_table;
 mod col_grids;
 pub mod collide_hosts;
+mod const_words;
 pub mod dictionary;
 pub mod entry;
 mod entry_box;
@@ -51,6 +52,7 @@ pub use col_grids::{
     load_col_grid, load_mesh_desc, select_table, store_col_grid, store_samples, sync_grid, vertex_sample, ColGrid,
     GridSyncHost,
 };
+pub use const_words::const_ranges;
 pub use entry_box::{shape_axis, shape_extent, EntryBox, EntryContacts, EntrySlot};
 pub use events::{
     apply_event_impulse, init_full, make_event_at, make_event_frame, prefill_pool, query_event_bodies,

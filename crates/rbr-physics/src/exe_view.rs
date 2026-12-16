@@ -221,6 +221,11 @@ impl Singletons {
     pub fn keeper(&self) -> u32 {
         self.keeper
     }
+
+    /// The wall manager's wall.
+    pub fn manager_wall(&self) -> u32 {
+        self.manager_wall
+    }
 }
 
 thread_local! {
@@ -242,6 +247,11 @@ impl Drop for Scope {
     fn drop(&mut self) {
         RUN.set(self.0);
     }
+}
+
+/// Whether a run after the boot's handover is on this thread (its image is the constant blocks alone).
+pub fn handed_over() -> bool {
+    RUN.get().is_some()
 }
 
 /// The run's capture's field, else `mem`'s word at `at` (the boot's construction).

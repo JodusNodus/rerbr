@@ -105,6 +105,7 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
 #[test]
 fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
     quick_race(|data, stage, race| {
+        let race = boot::Race { keep_tyre_image: true, ..race };
         let (playback, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, true).unwrap();
         let dir = std::env::temp_dir().join(format!("rbr-tyre-probe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -122,36 +123,6 @@ fn the_tyre_probe_reads_held_frames_and_preserves_its_capture_bytes() {
 
         let image_path = dir.join("held.image");
         crate::tyre_probe::write_image(&playback.runner, 9, &image_path).unwrap();
-        // Under poison the retired words are not in the image: a probe of the raw image has nothing to compare.
-        // Retired words have no image copy since the boot store froze without copying its blocks, so the raw
-        // dump's capture first lays the held stage and definition blocks over the raw image, as a capture would.
-        if !rbr_physics::mem::POISON {
-            let image = rbr_physics::step::runner::Runner::new(playback.runner.image().clone(), false);
-            let mut mem = image.image().clone();
-            playback.runner.with_held(|held| {
-                if let Some(t) = held {
-                    for (range, _) in t.stage_blocks.watched().chain(t.defs.blocks.watched()) {
-                        for at in (range.start..range.end).step_by(4) {
-                            let word = t
-                                .stage_blocks
-                                .get(at)
-                                .or_else(|| t.defs.blocks.get(at))
-                                .expect("a watched word is held");
-                            mem.set_u32(at, word);
-                        }
-                    }
-                }
-            });
-            let raw_probe_path = dir.join("image.probe");
-            let mut probe = crate::tyre_probe::TyreProbe::create(&raw_probe_path, Some(7)).unwrap();
-            probe.dump(&image, 7).unwrap();
-            probe.dump(&image, 8).unwrap();
-            probe.dump(&image, 9).unwrap();
-            drop(probe);
-            assert_eq!(std::fs::read(probe_path).unwrap(), std::fs::read(raw_probe_path).unwrap());
-            // The raw image has no footprint capture: the wear tables' addresses are the held tyres' alone.
-            assert!(crate::tyre_probe::write_image(&image, 9, &dir.join("image.image")).is_err());
-        }
         std::fs::remove_dir_all(dir).unwrap();
     });
 }
@@ -1468,16 +1439,15 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             let answer = live.answer(&control).unwrap();
             assert!(!live.stopped(), "the drive stopped");
             let runner = live.runner();
-            let mem = runner.image();
-            let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
+            let car = runner.car();
             let world = rbr_physics::step::read::StageWorld::new(runner);
             for k in 0..4u32 {
-                // The wheel slots are the entities' words (retired): the held table where held.
+                // The wheel slots are the entities' words (retired): the held table's.
                 let wheel = runner
                     .with_held(|held| {
                         held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
                     })
-                    .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+                    .expect("the car's wheel slots are held");
                 // The centre block is a typed wheel word (a step no longer lowers it).
                 let block = runner.with_held(|held| {
                     use rbr_physics::wheel::layout::slot;
@@ -1570,9 +1540,8 @@ fn ground_drive(
         if step < 200 || step % 10 != 0 {
             continue;
         }
-        let mem = playback.runner.image();
-        let car = mem.u32(rbr_physics::step::runner::CAR_PTR);
-        // The car's position and wheel slots are the entities' words (retired): the held table where held.
+        let car = playback.runner.car();
+        // The car's position and wheel slots are the entities' words (retired): the held table's.
         let pos = rbr_physics::step::read::car_pose(&playback.runner).position;
         for k in 0..4u32 {
             let wheel = playback
@@ -1580,7 +1549,7 @@ fn ground_drive(
                 .with_held(|held| {
                     held.and_then(|t| t.entities.read(rbr_physics::car_body::layout::wheel_list_at(car, k)))
                 })
-                .unwrap_or_else(|| mem.u32(rbr_physics::car_body::layout::wheel_list_at(car, k)));
+                .expect("the car's wheel slots are held");
             // The centre ray block is a typed wheel word (a step no longer lowers it): its hit word gates the ray.
             let centre_hit = playback.runner.with_held(|held| {
                 use rbr_physics::wheel::layout::slot;

@@ -139,6 +139,10 @@ pub struct Runner {
     ticks: Cell<u64>,
     /// Whether the tyre-particle payloads are kept (the live viewer's particles; off in every check).
     pub keep_tyre_particles: bool,
+    /// Whether the boot's handover keeps the tyre lab's footprint spans (`rbr-standalone --tyre-image`,
+    /// `step::read::tyre_probe_image`; off in every check), and the spans it kept.
+    pub keep_tyre_image: bool,
+    tyre_image: Option<Vec<(u32, Vec<u8>)>>,
     /// Whether the steered wheels' adds to the steering torque sum are kept (`rbr-standalone --steer-breakdown`; off
     /// in every check), and those kept since the last [`Runner::take_steer_torques`].
     pub keep_steer_torques: bool,
@@ -153,6 +157,8 @@ pub struct Runner {
     /// The singleton pointers captured at the end of boot ([`Runner::set_typed`] outside construction): the runs read
     /// them through [`crate::exe_view::Scope`], and their image words are retired.
     pub singletons: Cell<Option<crate::exe_view::Singletons>>,
+    /// The constant blocks the handover captured ([`Runner::set_typed`]): the image after it is these alone.
+    consts: Option<Arc<crate::store::const_blocks::ConstBlocks>>,
     /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
     pub models: crate::step::models::Models,
     /// The typed state from boot on ([`Runner::hold_for_boot`], then [`Runner::set_typed`]), held across steps: a step
@@ -211,12 +217,15 @@ impl Runner {
             first_met: RefCell::default(),
             ticks: Cell::new(1 << 40),
             keep_tyre_particles: false,
+            keep_tyre_image: false,
+            tyre_image: None,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
             models: crate::step::models::Models::default(),
             captures: Watch::default(),
             ngp_base: 0,
             singletons: Cell::new(None),
+            consts: None,
             app_state: Cell::new(None),
             held: RefCell::default(),
             stale: Cell::new(false),
@@ -252,30 +261,47 @@ impl Runner {
         self.held.borrow().is_some()
     }
 
-    /// Installs the typed state the boot built into the runner (poisoning its owned ranges and retiring its retired
-    /// ones under the `poison` feature): stepping and restarts run on it and never lift from the image.
-    pub fn set_typed(&self, typed: Typed) {
+    /// Installs the typed state the boot built into the runner: stepping and restarts run on it and never lift from
+    /// the image. The first install is the boot's handover ([`Runner::hand_over`]); a restart's reinstalls.
+    pub fn set_typed(&mut self, typed: Typed) {
+        if self.singletons.get().is_none() {
+            self.hand_over(&typed);
+        }
+        self.hold(typed, true);
+    }
+
+    /// The boot's handover: the pointer globals ([`crate::exe_view::Singletons`]) and the application state are
+    /// captured, the exe's static data checked, and the image becomes the constant blocks alone
+    /// ([`crate::store::const_blocks`]): from here a read outside them, and any write, panics in every build.
+    fn hand_over(&mut self, typed: &Typed) {
         let singletons = crate::exe_view::Singletons::capture(&self.raw);
         crate::exe_view::check_static_data(&self.raw);
-        #[cfg(feature = "poison")]
-        {
-            let mut retired = typed.retired();
-            retired.extend(crate::exe_view::retired());
-            retired.extend(singletons.retired());
-            let at = image::app_state_at(&self.raw);
-            retired.push((at..at + 4, "application state".to_string()));
-            self.gate.retire(&retired);
-        }
-        self.singletons.set(Some(singletons));
         if self.app_state.get().is_none() {
             self.app_state.set(Some(self.raw.u32(image::app_state_at(&self.raw))));
         }
-        #[cfg(feature = "image-survey")]
-        {
-            self.raw.survey_begin();
-            self.raw.survey_ranges(typed.owned());
+        let mut ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
+        ranges.extend(crate::entities::layout::const_ranges(&self.raw, &typed.entities));
+        let runtime = self.raw.ngp_runtime().cloned();
+        let systems = runtime.as_ref().map_or(&[][..], |r| &r.collision_systems[..]);
+        ranges.extend(crate::collision::layout::const_ranges(
+            &self.raw,
+            systems,
+            crate::stage::layout::SYSTEM_SIZE,
+            singletons.manager_wall(),
+            &typed.stage_blocks,
+        ));
+        if self.keep_tyre_image {
+            self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
         }
-        self.hold(typed, true);
+        let consts = Arc::new(crate::store::const_blocks::ConstBlocks::capture(&self.raw, ranges));
+        let image = consts.clone().into_mem(runtime);
+        self.consts = Some(consts);
+        self.singletons.set(Some(singletons));
+        self.spare.borrow_mut().clear();
+        #[cfg(feature = "poison")]
+        self.poisoned.borrow_mut().take();
+        self.mem = image.clone();
+        self.raw = image;
     }
 
     /// Holds the typed state the boot is building, for `UpdateMrr` ([`Runner::update_mrr`]) to run on: its owned
@@ -284,38 +310,12 @@ impl Runner {
         self.hold(typed, false);
     }
 
-    /// Holds `typed`; with `exe`, the exe view's ranges are poisoned too (after boot: the boot's construct code
-    /// still reads constants through the image).
-    fn hold(&self, typed: Typed, #[cfg_attr(not(feature = "poison"), allow(unused_variables))] exe: bool) {
+    /// Holds `typed`. Before the handover (`handed_over` false: the boot's `UpdateMrr`) its owned ranges are poisoned
+    /// under the `poison` feature; after it the image is the constant blocks alone, with nothing to poison.
+    fn hold(&self, typed: Typed, #[cfg_attr(not(feature = "poison"), allow(unused_variables))] handed_over: bool) {
         #[cfg(feature = "poison")]
-        {
-            // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns its owned
-            // ranges): the owned ranges are poisoned while held.
-            let mut owned = typed.owned();
-            if exe {
-                // After boot the retired words too: those kept out of `owned()` for the boot guard have their typed
-                // home only, and a step's image access to them panics.
-                // (a word named by two retired entries, or inside an owned range, is poisoned once)
-                // (the owned ranges merged, sorted and disjoint, so the first ending after `range.start` is the only
-                // candidate; owned ranges can nest)
-                let mut held: Vec<_> = owned.iter().map(|(r, _)| r.clone()).collect();
-                held.sort_unstable_by_key(|r| r.start);
-                held.dedup_by(|b, a| {
-                    let overlaps = b.start < a.end;
-                    if overlaps {
-                        a.end = a.end.max(b.end);
-                    }
-                    overlaps
-                });
-                for (range, name) in typed.retired() {
-                    let k = held.partition_point(|h| h.end <= range.start);
-                    if !held.get(k).is_some_and(|h| h.start < range.end) {
-                        owned.push((range, name));
-                    }
-                }
-                owned.extend(crate::exe_view::retired());
-                owned.extend(self.singletons.get().expect("captured before the hold").retired());
-            }
+        if !handed_over {
+            let owned = typed.owned();
             self.gate.hold(&owned);
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
@@ -505,8 +505,11 @@ impl Runner {
     }
 
     /// Runs `read` on the typed state held across steps, without lowering it; `None` when nothing is held (the image
-    /// holds every word then: [`Runner::unheld_image`]). For readers between steps that run every step.
+    /// holds every word then: [`Runner::unheld_image`]). For readers between steps that run every step, in the handover's
+    /// scopes (the pointer globals, NGP's base) as a step is: the image holds no global.
     pub fn with_held<R>(&self, read: impl FnOnce(Option<&Typed>) -> R) -> R {
+        let _exe = crate::exe_view::Scope::new(self.singletons.get());
+        let _ngp = crate::ngp::layout::address::Scope::new(self.ngp_base);
         read(self.held.borrow().as_ref())
     }
 
@@ -517,13 +520,14 @@ impl Runner {
         &self.mem
     }
 
-    /// The image behind the gate, for two whole-span reads only: the frame record (`step::read::frame_bytes`)
-    /// and the tyre lab's footprint capture (`step::read::tyre_probe_image`, which lowers the tyres explicitly
-    /// for complete bytes). Their spans cross the retired words — laid over from the typed state right after,
-    /// or recorded whole by the capture — so reading them through the gate would panic at words no word reader
-    /// uses. Lower first ([`Runner::image`]); never for word readers — those go through the typed state.
-    pub(crate) fn frame_record_image(&self) -> &Mem {
-        &self.raw
+    /// The constant blocks the handover captured, none before it.
+    pub fn const_blocks(&self) -> Option<&crate::store::const_blocks::ConstBlocks> {
+        self.consts.as_deref()
+    }
+
+    /// The tyre lab's footprint spans the handover kept ([`Runner::keep_tyre_image`]).
+    pub(crate) fn tyre_image_spans(&self) -> Option<&[(u32, Vec<u8>)]> {
+        self.tyre_image.as_deref()
     }
 
     /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). The typed state held

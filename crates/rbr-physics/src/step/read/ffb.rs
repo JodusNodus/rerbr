@@ -106,7 +106,7 @@ fn synthetic(s: &State, wheel: u32) -> SyntheticInput {
         let (classes, blend) = surface_classes_typed(
             s.held.map(|t| &t.car.wheels),
             s.held.map(|t| &*t.stage_blocks),
-            &s.mem,
+            &s.consts,
             wheel + TYRE_SCRATCH,
         );
         (tyre.state.vertical_stiffness, tyre.scratch.normal_force, classes, blend, tyre.scratch.soil_thickness)
@@ -169,7 +169,7 @@ pub fn steer_state(runner: &Runner) -> SteerState {
             let (classes, blend) = surface_classes_typed(
                 s.held.map(|t| &t.car.wheels),
                 s.held.map(|t| &*t.stage_blocks),
-                &s.mem,
+                &s.consts,
                 wheel + TYRE_SCRATCH,
             );
             Some(SteerWheel { scratch: s.tyre(wheel).scratch, classes, blend })

@@ -5,6 +5,7 @@
 
 mod classes;
 mod collide_init;
+mod const_words;
 mod construct;
 mod detach;
 mod entity_slots;
@@ -32,6 +33,7 @@ pub use classes::{
     GROUND_TWEAK_MEMBERS, GROUND_VTABLE,
 };
 pub use collide_init::{collide_init, CollideHost};
+pub use const_words::const_ranges;
 pub use construct::{
     append_child, construct_base, construct_entity, construct_entity_def, construct_ground_def, construct_hinged,
     construct_hinged_def, ground_make, hinged_def_new, new_hinged, sibling, EntityArgs, HINGED_DEF_SIZE, HINGED_SIZE,

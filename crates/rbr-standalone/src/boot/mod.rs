@@ -135,6 +135,9 @@ pub struct Race {
     pub ffb_sensitivity: [i32; 3],
     /// NGP's `headGasketDurability` (1, its default, leaves the stall roll as 1.02's; `runtime::head_gasket`).
     pub head_gasket_durability: i32,
+    /// Whether the boot keeps the tyre lab's footprint spans for `--tyre-image` (`Runner::keep_tyre_image`): a
+    /// capture, no game setting.
+    pub keep_tyre_image: bool,
 }
 
 /// An NGP car pack with the tyres it runs on. A car that comes from a spec (`--car-spec --car-model`) has no
@@ -176,6 +179,7 @@ impl Race {
             false_starts: 0,
             ffb_sensitivity: [100; 3],
             head_gasket_durability: 1,
+            keep_tyre_image: false,
         }
     }
 

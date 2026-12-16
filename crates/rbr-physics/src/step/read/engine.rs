@@ -57,19 +57,18 @@ pub fn ratio_ring_newest(runner: &Runner) -> f32 {
     state(runner, |s| {
         let drive = drive_at(s.car);
         let ring = match s.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.view(&mut s.mem, &t.damage_options).ratio_ring(),
-            None => RatioRing::load(&s.mem, ratio_ring_at(s.drive_objects().state)),
+            Some(t) => t.car.drive.view(&mut s.consts, &t.damage_options).ratio_ring(),
+            None => RatioRing::load(&s.consts, ratio_ring_at(s.drive_objects().state)),
         };
         ring.values[ring.index as usize]
     })
 }
 
-/// The car's VCU definition.
+/// The car's VCU definition: the held one at the held unit's definition address.
 fn vcu_def(s: &State) -> VcuDef {
-    let def = s.mem.u32(scratch_at(s.car));
-    match s.held.and_then(|t| t.defs.vcu(def)) {
-        Some(held) => held.clone(),
-        None => crate::vcu::layout::def(&s.mem, def),
+    match s.held {
+        Some(t) => t.defs.vcu(t.car.vcu.image.def).expect("the car's VCU definition is held").clone(),
+        None => crate::vcu::layout::def(&s.consts, s.consts.u32(scratch_at(s.car))),
     }
 }
 
@@ -102,9 +101,9 @@ pub fn gearbox(runner: &Runner) -> rbr_recording::gearbox::Gearbox {
                 ratios: std::array::from_fn(|g| held.bands[g].ratio),
             },
             None => rbr_recording::gearbox::Gearbox {
-                drive_speed: drive_speed_key * WorkerDef::load(&s.mem, def).ratio_gain,
-                count: DriveDef::load(&s.mem, def).gear_count,
-                ratios: std::array::from_fn(|g| GearBand::load(&s.mem, def, g as u32).ratio),
+                drive_speed: drive_speed_key * WorkerDef::load(&s.consts, def).ratio_gain,
+                count: DriveDef::load(&s.consts, def).gear_count,
+                ratios: std::array::from_fn(|g| GearBand::load(&s.consts, def, g as u32).ratio),
             },
         }
     })

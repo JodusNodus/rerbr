@@ -9,6 +9,7 @@ mod callees;
 mod car;
 mod car_calls;
 mod car_parts;
+mod const_words;
 mod construct;
 mod damage_ctor;
 mod damage_handler;
@@ -43,6 +44,7 @@ pub use car_parts::{
     drive_at, engine_at, hinged_slot, mounted_slot, passenger_at, scratch_at, wheel_list_at, Setup, TimeKeeperDiff,
     FLOW_OBJECT, SETUP_COPY,
 };
+pub use const_words::const_ranges;
 pub use construct::{
     body_def_after_parse, construct_body, construct_body_def, construct_car, construct_def, construct_light_def,
     construct_light_state, construct_lights, construct_options, construct_setup, construct_state, copy_setup, new_body,

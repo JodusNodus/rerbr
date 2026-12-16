@@ -329,6 +329,9 @@ pub struct CarTuning {
     pub braking: f32,
     pub wrapper_stall_speed: f32,
     pub emit_impact: f32,
+    /// The NSD1 record's words, the car init's: the gear and differential load caps and the minimum rpm
+    /// (`rbr_recording::sound::NGP_GEAR_LOAD_CAP`..; presentation reads them, no step).
+    pub sound: [f32; 3],
     /// The running addresses of the words read: what a step must not write.
     pub watched: Vec<u32>,
 }
@@ -401,6 +404,7 @@ impl CarTuning {
                 braking: d(0x1017_234c),
                 wrapper_stall_speed: d(0x1017_1a9c),
                 emit_impact: d(0x1017_130c),
+                sound: [d(0x1017_1acc), d(0x1017_1ad0), d(0x1017_1ad4)],
                 watched,
             }
         })

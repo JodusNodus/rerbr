@@ -128,6 +128,12 @@ impl Blocks {
         self.0.iter().map(|b| (b.at, b.name, &b.bytes[..]))
     }
 
+    /// The name of the block holding `at`.
+    pub fn name_at(&self, at: u32) -> Option<&'static str> {
+        let k = self.0.partition_point(|b| b.end() <= at);
+        self.0.get(k).filter(|b| b.at <= at).map(|b| b.name)
+    }
+
     /// The ranges the blocks stand for, named.
     pub fn watched(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         self.0.iter().map(|b| (b.at..b.end(), format!("{} {:#x}", b.name, b.at)))
@@ -348,11 +354,12 @@ impl Defs {
     }
 }
 
-/// `typed`, a held definition's answer; with the `poison` feature checked against the image's (`image`).
+/// `typed`, a held definition's answer; with the `poison` feature checked against the image's (`image`) during the
+/// boot (after its handover the image holds no definition).
 #[inline(always)]
 pub fn checked<T: PartialEq + std::fmt::Debug>(typed: T, _image: impl FnOnce() -> T) -> T {
     #[cfg(feature = "poison")]
-    {
+    if !crate::exe_view::handed_over() {
         let image = _image();
         assert_eq!(typed, image, "a typed definition's answer differs from the image's");
     }
