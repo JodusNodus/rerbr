@@ -67,9 +67,6 @@ const RIM_SHARE: f64 = 1.0;
 /// tyres 6-7 K cooler on a wet road (J. Civ. Eng. Archit. 9 (2015) 1302): this tyre rolling at 80 km/h runs 6.7 K
 /// cooler (the test).
 const WET_COOLING: f64 = 0.8;
-/// The grip's temperature is the skin's and the tread's mean (a guess: a probe or a pyrometer reads the tread
-/// between its skin and its core).
-const SKIN_WEIGHT: f64 = 0.5;
 
 /// A type's thermal data (`data/tyres/*.json`): the compound's working window and how grip falls outside it.
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -202,9 +199,11 @@ impl Tread {
         Tread { temps: Temperatures { surface: t, bulk: t }, carcass: t, budget: Budget::default() }
     }
 
-    /// The temperature the grip reads, °C.
+    /// The temperature the grip reads, °C: the tread's, not the skin's. The makers' windows are probe readings in the
+    /// tread (Pirelli: "temperatures measured on the tread", inner, centre and outer, `pirelli-ra-asphalt-pdf`), and
+    /// Farroni et al. 2020 tie the grip to the tread core; the skin's slide spikes would only pull the factor down.
     pub fn grip_temperature(&self) -> f64 {
-        SKIN_WEIGHT * self.temps.surface + (1.0 - SKIN_WEIGHT) * self.temps.bulk - 273.15
+        self.temps.bulk - 273.15
     }
 
     pub fn report(&self, p: &Params) -> Report {

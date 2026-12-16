@@ -151,7 +151,7 @@ its tests stay; the grip figures are the curve's value, not applied, so closenes
 The physical car's tyre has a temperature: `rerbr-tyre-model/src/tread.rs` per wheel a skin (0.5 mm), the tread under it and
 the carcass, on `thermal`'s conduction, convection and heat-share functions, with its own capacities (rubber density and
 specific heat, the size's tread band and sidewalls), the road coupling of West & Limebeer and no NGP number. The grip is
-the catalogue type's curve of the mean of the skin and the tread, normalised to 1 at the temperature the type's levels
+the catalogue type's curve of the tread's temperature (not the skin's: Pirelli's windows are probe readings in the tread), normalised to 1 at the temperature the type's levels
 stand for (`reference_c`: tarmac dry 75 °C, wet 30, gravel hard 75, soft 60; evidence and grades per type in `SOURCES.md`): the compound's
 grip is 1 inside its working window (Pirelli's tables, `pirelli-ra-asphalt-pdf` and `pirelli-rally-2016-ivalto`: tarmac
 dry RA7 50-90 °C, wet 20-60, gravel hard K4/AT6 50-100, soft K6/AT8 20-60; snow none), −0.5 %/K below it and −0.3 %/K
@@ -178,7 +178,7 @@ autopilot prints the budget; before = `physics/tyre-temp`):
 | Skin to tread | 203 W/K (k A / 0.5 mm) | the nodes' centres are half the tread's depth apart, 4 mm | **fixed** to k A / (depth / 2), 25 W/K: the tread no longer rides the skin |
 | Tread to carcass | 13 W/K (k A / depth) | West & Limebeer's fitted `p3` 252.5 / 263.5 / 174.9 / 181.4 W/(m²·K) over the tread's area | **taken**: 218.1 W/(m²·K), 88 W/K here |
 | Air convection out (tread, sidewalls) | 329 + 304 W | West & Limebeer eq. 10 and Farroni eq. 13 (open wheel; the same correlation); Harsh & Shyrokau's FSAE tread loss 2 V + 10 = 50 W/K at 20 m/s against 26 W/K here | kept; a wheel arch's shielding has no published factor, left at 1 |
-| Grip temperature | 0.5 skin + 0.5 tread | Farroni ties the grip to the tread core, West & Limebeer to their one tread node | kept (G); the skin's peaks (47-222 °C over the runs, the high ones in lockups) pull the curve's factor down by at most 15 % at those moments (min 0.843 on RSF 159) |
+| Grip temperature | was 0.5 skin + 0.5 tread | Pirelli: "temperatures measured on the tread" at inner, centre and outer points (a probe, `pirelli-ra-asphalt-pdf`); Farroni ties the grip to the tread core | **changed** to the tread node alone (user decision 2026-12-16): the skin's slide spikes (47-222 °C over the runs) pulled the factor down to 0.843 (0.765 with heavier slip power) where the tread alone floors at 0.900 |
 
 Energy: 1274 W in per tyre over 302 s is 385 kJ, 24 K at best on the tyre's 16 kJ/K from a 30 °C start, so no sink coefficient
 alone makes a five-minute stage warm it into the window; the window is a 10-20 minute stage's (Pirelli's hot pressures are
@@ -194,33 +194,28 @@ run (min / mean; **not applied**) with the corrected heating; before in brackets
 
 | Run (steps) | Tread | Carcass | Skin | Grip curve min / mean | Heat in, W (friction + rolling + rim) |
 |---|---|---|---|---|---|
-| RSF 504 tarmac, kind 0 (302 s) | 45 (38) | 50 (36) | 108 (90) | 0.899 / 0.918 (0.913) | 528 + 746 + 443 |
-| RSF 159 Swiss Tarmac (563 s) | 71 (49) | 84 (36) | 222 (156) | 0.843 / 0.936 (0.923) | 1006 + 383 + 1001 |
-| RSF 179 Northumbria Tarmac (695 s) | 72 (40) | 82 (36) | 106 (83) | 0.900 / 0.938 (0.914) | 625 + 477 + 918 |
-| RSF 225 Falstone Tarmac (430 s) | 57 | 64 | 47 | 0.900 / 0.925 | 465 + 587 + 746 |
-| RSF 345 gravel, kind 4 soft (696 s) | 72 (35) | 81 (38) | 58 (53) | 1.000 / 1.000 | 737 + 806 + 977 |
-| RSF 345 gravel, kind 3 hard (696 s) | 72 | 81 | 59 | 0.900 / 0.944 | 708 + 806 + 982 |
+| RSF 504 tarmac, kind 0 (302 s) | 45 (38) | 50 (36) | 108 (90) | 0.900 / 0.927 (0.913) | 528 + 746 + 443 |
+| RSF 159 Swiss Tarmac (563 s) | 71 (49) | 84 (36) | 222 (156) | 0.900 / 0.943 (0.923) | 1006 + 383 + 1001 |
+| RSF 179 Northumbria Tarmac (695 s) | 72 (40) | 82 (36) | 106 (83) | 0.900 / 0.948 (0.914) | 625 + 477 + 918 |
+| RSF 225 Falstone Tarmac (430 s) | 57 | 64 | 47 | 0.900 / 0.939 | 465 + 587 + 746 |
+| RSF 345 gravel, kind 4 soft (696 s) | 72 (35) | 81 (38) | 58 (53) | 0.964 / 0.997 | 737 + 806 + 977 |
+| RSF 345 gravel, kind 3 hard (696 s) | 72 | 81 | 59 | 0.900 / 0.960 | 708 + 806 + 982 |
 | RSF 504, kind 2 wet tyre on dry (295 s) | 44 | 49 | 52 | 1.000 / 1.000 | 410 + 757 + 442 |
 
 With the grip on, the cold start costs 10 % (30 °C against RA7's 50) for the first minutes of a stage and the factor reaches 1.0
-once the tread passes 50 °C (about 4 minutes of a tarmac stage): the mean is 0.92-0.94, 0.944 on hard gravel; a tyre that
+once the tread passes 50 °C (about 4 minutes of a tarmac stage): the mean is 0.93-0.95, 0.960 on hard gravel; a tyre that
 has run a liaison (start nearer 50 °C) would not pay it. Stage times and closeness are unchanged (grip off): RSF 504 43 282 steps
 both ways.
 
-Is the driver too gentle? (2026-12-16, test-only knobs, removed.) The autopilot plans 0.5 g lateral and 0.4 g braking; its
-achieved |lat| on RSF 504 is p50 0.10 g, p95 0.47 g (total |a| p95 0.69 g). Raised to 1.0 g / 0.8 g and 1.2 g / 0.9 g it reaches total |a|
-p95 1.04 and 1.16 g, finishes in 258 and 256 s (302 s) and its slip power is 1606 and 1946 W per tyre (1055): the tread
-ranges 30-42 and 30-41 °C with the brake heat in. The recorded NGP drive of a person (drive1/2, Fiesta Rally3, stage 176, 67 s,
-|a| p95 1.03 g, mean 26 m/s) reads, from NGP's tyre scratch (force times slip velocity), 3606 W per tyre (1320 longitudinal, 2285
-lateral): 3.4 times the autopilot's, 1.9 times the hard autopilot's at the same g (NGP's tyre slips more for a force; a cross-check, not a
-value). Feeding the model 3.4 times the slip power (and 1.85 with the 1.2 g plan) raises the tread by 2-7 K only: with no brake heat
-RSF 504 40 °C (38), RSF 179 46 (40), RSF 159 52 (49); the friction heat that the skin takes (about 0.5 of the slip power) leaves
-through the road (road out 1316 W against 381 W on 504, the skin peaking 130-300 °C in slides), because rubber's diffusivity carries
-the surface heat 0.1 mm a revolution. With the brake heat and 3.4 times: 504 47 °C, 179 78 °C. So driving harder does not warm the
-tread into the window; the disc's heat does. Which temperature: Pirelli's table is the tread measured at the inner, centre and outer
-points (a probe, `pirelli-ra-asphalt-pdf`), our `tread` node, not the skin; the blend 0.5 skin + 0.5 tread pulls the factor down in
-slides (min 0.765 against 0.899 on 504 with 3.4 times the slip power; tread alone 0.900 and 0.986), so tread alone matches the window's meaning
-better (Farroni: grip follows the tread core); left at the blend while the grip is off.
+Driver intensity does not heat the tread (2026-12-16, test-only knobs, removed): the autopilot plans 0.5 g lateral and 0.4 g braking
+(RSF 504 total |a| p95 0.69 g); at 1.0 and 1.2 g (p95 1.04, 1.16 g) its slip power is 1606 and 1946 W per tyre (1055) and the tread 41-42 °C,
+and at 3.4 times the slip power (the level below) 40 °C against 38 (RSF 179 46 against 40, RSF 159 52 against 49): the skin's heat leaves through the
+road (road out 1316 W against 381 W) because rubber carries the surface heat 0.1 mm a revolution; with the brake heat and 3.4 times, RSF 179 reaches 78 °C.
+NGP's tyre on a recorded person's drive (drive1/2, Fiesta Rally3, stage 176, |a| p95 1.03 g) reads 3606 W of slip power per tyre (force times slip velocity),
+3.4 times the autopilot's and 1.9 times the hard autopilot's at the same g: a cross-check, and a reason to look later at the brush's slip stiffness.
+Which temperature: Pirelli's table is "temperatures measured on the tread" (inner, centre, outer: a probe, `pirelli-ra-asphalt-pdf`), so the grip reads the tread node alone.
+`RIM_SHARE` stays 1.0, set to match Pirelli's published pressure rise (RA7 1.6 bar cold to 2.0-2.3 hot: the gas at 66-97 °C); the same sheet's text,
+"hot working pressures are usually 2.2-2.5 bar", is the alternative reading (86-119 °C) that would put it higher.
 
 Earlier results (`physics/tyre-temp`, before the heat budget):
 
