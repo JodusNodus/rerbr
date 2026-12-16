@@ -194,7 +194,15 @@ impl Renderer {
             let soft = self.particles.as_ref().is_some_and(|p| p.soft_billboards());
             let rain = (self.effects.precipitating() || soft).then_some((&self.effects, &target.effects));
             let attachments = [&target.resolved_view, &target.depth];
-            self.draw_scene(&mut encoder, attachments, view.view_projection, pass, rain.is_some(), view.size.1);
+            self.draw_scene(
+                &mut encoder,
+                attachments,
+                view.view_projection,
+                pass,
+                rain.is_some(),
+                view.size.1,
+                &mut None,
+            );
             let reflect = mirrors::reflection(placed.corners.iter().sum::<glam::Vec3>() / 4.0, placed.normal);
             if let Some((effects, group)) = rain {
                 effects.write_mirror(&self.queue, view.view_projection, reflect, view.size);

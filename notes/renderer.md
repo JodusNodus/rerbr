@@ -2757,6 +2757,33 @@ slow state, within noise); the mask's range shortcut also before `overcast_filte
 scene 3.59 against 3.61, noise; the bench has no overcast path to hit). Not tried: trades on the mask or GTAO (half-size mask,
 fewer slices), stage shading registers.
 
+### GPU survey (2026-12-16)
+
+Where the GPU's frame goes, 16 scenes at 4K Ultra with the grass (RX 9060 XT, radv), each a reference shot drawn
+offscreen back to back with the log on (`render-shots.py --size 3840x2160 --jobs 1 --args "--frames 600 --perf-log
+DIR"`), the steady seconds' means (the log's first second and its summary tables mix in the frames read back). One run
+each on a busy machine; a second run of five scenes came within 0.1 ms. CPU times not usable.
+- `--frames --profile` reads every frame back, so the GPU clocks down: its times are about 1.9 times the steady ones
+  (450 fly-by scene 11.4 against 6.0 ms). Good for a before and after pair, not as a frame's cost.
+- The scene span's parts are spans of their own, `scene: ...` within `scene` (prepass, ambient occlusion, sun mask,
+  occlusion cull, and inside the colour pass lit, opaque, sky, backdrop, blended: `Profiler::mark_in`, where the device
+  stamps inside passes). GPU frame 10.3 to 20.5 ms; scene 3.9 to 8.7 everywhere, and at half the render scale 4.3 to
+  1.3 (450 rain cockpit, 99 draws), 7.1 to 2.6 (DiRT Ouninpohja): fill. Its parts, 450 rain cockpit / 532 fog fly-by /
+  Ouninpohja fly-by / 580 chase / 126 night chase: prepass 0.50 / 1.93 / 1.90 / 1.65 / 0.43, ambient occlusion 0.38 /
+  0.62 / 0.60 / 0.42 / 0.61, sun mask 0.44 / 0.69 / 0.80 / 0.18 / 0.27, cull 0.06 to 0.09, lit (the car, the crew)
+  1.62 / 2.14 / 0.54 / 1.71 / 1.17, opaque 1.17 / 2.90 / 2.95 / 2.38 / 3.40, sky and backdrop under 0.5, blended 0.01
+  to 0.25 (0.80 at night).
+- Sun cascades: 0.5 to 2.5 ms, but Ouninpohja fly-by 8.3 and Hafren cockpit 5.2; `--detail high` 8.3 to 3.3 and 580
+  2.5 to 0.95. Not by the frame's size.
+- Post 1.4 to 2.1 and the resolve 0.8 to 1.1 ms are the output's size: unchanged at half the render scale (post 1.51
+  to 1.41). The particles after the resolve too (532 fog fly-by 2.61 to 2.40).
+- By switching off: grass 1.0 to 1.4 ms, relief 0.6 to 0.7, screen reflections 0.3 to 0.6 net, mirrors 0.4 (450
+  cockpit), the resolve and what hangs on it 1.3; `RBR_OCCLUSION=off` 580 chase +0.14, Ouninpohja -0.05 (nothing
+  either way in these two views).
+- Open: the lit draws' 1.2 to 2.1 ms for the share of the frame the car covers (its shader, or the draws the prepass
+  leaves out painted over); Ultra's cascades on the DiRT stages; AC Joux Verte chase 19.4 ms with 5.6 outside every
+  span (the CPU held 17 ms a frame that run; not checked).
+
 ### Benchmark (2026-11-02)
 
 `scripts/bench.py`: the autopilot drives the worst case live, fullscreen, every option at its most, frame rate

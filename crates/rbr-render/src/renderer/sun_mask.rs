@@ -158,16 +158,18 @@ impl SunMask {
     }
 
     /// Works the mask and the occlusion out from the depth and normals the main view's prepass stored, with the
-    /// `frame`.
+    /// `frame`; `occlusion_drawn` is called between the two (the profiler's mark).
     pub(super) fn draw(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         queue: &wgpu::Queue,
         frame: &wgpu::BindGroup,
         view_projection: glam::Mat4,
+        occlusion_drawn: impl FnOnce(&mut wgpu::CommandEncoder),
     ) {
         let (Some(passes), Some(gtao)) = (&self.passes, &self.gtao) else { return };
         gtao.draw(encoder, queue, [frame, &self.targets.depth], view_projection);
+        occlusion_drawn(encoder);
         let groups = [frame, &passes.empty, &self.targets.depth];
         gpu_util::full_screen_pass(
             encoder,

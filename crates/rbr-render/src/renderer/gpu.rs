@@ -59,6 +59,7 @@ pub fn request_gpu(instance: &wgpu::Instance, compatible_surface: Option<&wgpu::
             | adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_PASSES
                     | wgpu::Features::INDIRECT_FIRST_INSTANCE),
         // The reflection probes take six layers each (`probes::MOST`).
         // The reflections' fragment stage reads 17 sampled textures, past the default 16, which wgpu 30 checks at

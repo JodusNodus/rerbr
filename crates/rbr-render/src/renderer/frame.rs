@@ -440,6 +440,7 @@ impl Renderer {
                     View::Main,
                     true,
                     self.depth_size.1,
+                    profiler,
                 );
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
@@ -456,6 +457,7 @@ impl Renderer {
                     View::Main,
                     true,
                     self.depth_size.1,
+                    profiler,
                 );
                 span(profiler, encoder, "scene", t);
                 stats
@@ -463,7 +465,7 @@ impl Renderer {
             Some(ssr) => {
                 let levels = [&ssr.levels[0], &self.depth_view];
                 let (stats, later) =
-                    self.draw_scene(encoder, levels, view_projection, View::Main, true, self.depth_size.1);
+                    self.draw_scene(encoder, levels, view_projection, View::Main, true, self.depth_size.1, profiler);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_reflections(encoder, ssr, resolved, view_projection, &later);
@@ -543,6 +545,7 @@ impl Renderer {
     /// Draws the sky and the meshes `view` shows of `view_projection` into `[target, depth]`. `keep` is whether
     /// the depth is stored after the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
     /// for [`Renderer::draw_car_glass`].
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_scene<'a>(
         &'a self,
         encoder: &mut wgpu::CommandEncoder,
@@ -551,6 +554,7 @@ impl Renderer {
         view: View,
         keep: bool,
         height: u32,
+        profiler: &mut Option<Profiler>,
     ) -> (FrameStats, Vec<(&'a GpuMesh, f32)>) {
         let depth_store = if keep { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
@@ -568,8 +572,12 @@ impl Renderer {
         let depth_keep = if occluded { wgpu::StoreOp::Store } else { depth_store };
         // The clouds where they are due ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)).
         if view == View::Main {
+            let t = mark(profiler, encoder);
             self.cloud_volume.draw(encoder, &self.frames[0].bind_group);
+            span(profiler, encoder, "scene: clouds", t);
         }
+        // The parts of the main view's frame before its colour pass, each a span within the caller's.
+        let mut t = mark(profiler, encoder);
         // The grass made on the GPU for this view (the main view's before its frame, `Renderer::draw_frame`).
         let grass_view = match view {
             View::Main => Some(0),
@@ -713,14 +721,24 @@ impl Renderer {
         let prepass_args = args.args.len();
         if masked || occluded {
             drop(pass);
+            let mut next = |encoder: &mut wgpu::CommandEncoder, label| {
+                span(profiler, encoder, label, t);
+                t = mark(profiler, encoder);
+            };
+            next(encoder, "scene: prepass");
             if masked {
-                self.sun_mask.draw(encoder, &self.queue, &self.frames[0].bind_group, view_projection);
+                let frame = &self.frames[0].bind_group;
+                self.sun_mask.draw(encoder, &self.queue, frame, view_projection, |encoder| {
+                    next(encoder, "scene: ambient occlusion");
+                });
+                next(encoder, "scene: sun mask");
             }
             if occluded {
                 if let Some(occlusion) = &self.occlusion {
                     culled =
                         occlusion.build(encoder, depth) && occlusion.cull(encoder, (args.first + prepass_args) as u32);
                 }
+                next(encoder, "scene: occlusion cull");
             }
             let colour = match occluded && !masked {
                 // The unmasked split keeps the colour the prepass pass cleared (its draws write none of it).
@@ -741,9 +759,15 @@ impl Renderer {
             pass.set_bind_group(2, self.sun_mask.group(), &[]);
             bound = Bound::new(&self.buffers);
         }
+        // The colour pass's parts, timed within it (the main view's alone: the others pass no profiler).
+        let mut part = profiler.as_mut().and_then(|p| p.mark_in(&mut pass));
+        let mut next = |pass: &mut wgpu::RenderPass<'_>, label| {
+            part = profiler.as_mut().and_then(|p| p.span_in(pass, label, part));
+        };
         if laid_first {
             self.record(&mut pass, &mut bound, &lit, &mut args, occluded);
         }
+        next(&mut pass, "scene: lit");
         // The draws that test against the prepass's depth come out the same in any order: first, by state, so that
         // each state's are one run. The others keep their order after them.
         if self.scene_args.is_some() {
@@ -758,6 +782,7 @@ impl Renderer {
             made.draw(&mut pass, slot);
             bound.unbind();
         }
+        next(&mut pass, "scene: opaque");
         let size = depth.texture().size();
         let (width, height) = (size.width as f32, size.height as f32);
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 0.0);
@@ -766,8 +791,10 @@ impl Renderer {
         pass.set_bind_group(1, self.cloud_volume.sky_group(), &[]);
         pass.draw(0..3, 0..1);
         self.record(&mut pass, &mut bound, &sky_items, &mut args, false);
+        next(&mut pass, "scene: sky");
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
         self.record(&mut pass, &mut bound, &backdrop_items, &mut args, false);
+        next(&mut pass, "scene: backdrop");
         self.record(&mut pass, &mut bound, &rest, &mut args, occluded);
         // The marks lie on the ground, so the car's reflection cube shows them too (ours). Each cube face is its own
         // submission, so the marks' view written here is the face's.
@@ -778,6 +805,7 @@ impl Renderer {
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());
         }
+        next(&mut pass, "scene: blended");
         if let (Some(buffer), false) = (&self.scene_args, args.args.is_empty()) {
             let offset = (args.first * size_of::<DrawArgs>()) as u64;
             self.queue.write_buffer(buffer, offset, bytemuck::cast_slice(&args.args));
