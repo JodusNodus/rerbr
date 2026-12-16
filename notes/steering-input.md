@@ -56,7 +56,7 @@ Two layers, both ours, both on the input side:
 ### Stick response and speed fade
 
 The launcher preview and live driving use the same response. For a forward speed `v` in m/s, a slip angle
-`a`, and stick magnitude `x` after the deadzones, the v2 calculation is
+`a`, and stick magnitude `x` after the deadzones, the v2 and v3 calculation is
 
 ```
 remaining = 1 - min(abs(sin(a)) / sin(release_angle), 1)
@@ -67,16 +67,23 @@ target    = sign(input) * lock * (x + (x*x - x) * bend)
 
 Each speed effect reaches its cap before slip releases it. Even above saturation a small slide immediately
 restores some lock and softens the effect of the curve. At the release angle both effects vanish. With fade
-off the lock is always 1 and the same release angle still controls the curve. Both rates scale with available
-lock. The filter recomputes the target every tick, including when the driver holds the stick still.
+off the lock is always 1 and the same release angle still controls the curve. The filter recomputes the target every tick,
+including when the driver holds the stick still.
+
+At constant lock, both rates scale with that lock. To handle shrinking lock as a slide ends, v3 uses
+the steering magnitude at the start of the return as a floor for the return
+rate's scale. This keeps the time to centre within the configured return time (rounded to a tick), even
+at 95% fade. Reaching the target or centre, turning further or switching inputs ends that return. A turn
+on the opposite side starts at the current lock's normal rate.
 
 - Defaults are 5% inner and 5% outer deadzone, 3/s turn, 5/s return, 1× response, 50% fade at 180 km/h and
   40° release. Keyboard defaults are 2.5/s turn and 5/s return. The launcher displays times across the lock.
 - The existing `[steering]` fields stay valid. Outer deadzone is `100 - stick_saturation` in percent.
   Curve and fade stay in percent on disk and the command line. The file stores km/h and the command uses m/s.
 - The replay header keeps the stepping arguments. New launcher drives use
-  `--stick-steering v2,RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (defaults `v2,3,5,100,50,50,40`).
-  The release angle is recorded even at zero fade.
+  `--stick-steering v3,RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (defaults `v3,3,5,100,50,50,40`).
+  The release angle is recorded even at zero fade. Replays with `v2,` still scale the return rate with
+  the current lock alone, even when returning from outside it.
 - Existing three-field commands keep the original NotifyA curve without fade. Existing unversioned six-field
   commands keep the original curve and apply slip before limiting speed for fade. Both use the original
   stepping behaviour, independent of the player's current settings. The replay payload is unchanged.

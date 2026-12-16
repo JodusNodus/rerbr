@@ -372,6 +372,8 @@ pub struct Filter {
     flags: u32,
     input: Raw,
     prev: [f32; CHANNELS],
+    /// Magnitude at the start of an uninterrupted stick return, before the lock can shrink.
+    return_from: f32,
     speed: f32,
     /// The car's forward speed and body-frame velocity vector, for a custom slip-angle fade release on sticks.
     motion: Option<(f32, [f32; 4])>,
@@ -386,6 +388,7 @@ impl Filter {
             flags: 0,
             input: Raw::default(),
             prev: [0.0; CHANNELS],
+            return_from: 0.0,
             speed: 0.0,
             motion: None,
             steering: Steering::default(),
@@ -422,13 +425,14 @@ impl Filter {
     /// `E16Filter::Tic` (0x48c500): filters every channel once from its raw value and its last output, and clears the
     /// accumulated flags. `dt` is the physics step (`MaxTimeStep`).
     pub fn tic(&mut self, dt: f32) -> Filtered {
+        let mut return_from = 0.0;
         let channels: [f32; CHANNELS] = std::array::from_fn(|i| {
             let grid = self.grid.cell(i);
             let raw = self.input.channels[i];
             if i == 0 {
                 let select = self.grid.select[0];
                 if let Some(stick) =
-                    self.steering.stick.filter(|s| select == STICK_CELL && s.model == StickModel::Progressive)
+                    self.steering.stick.filter(|s| select == STICK_CELL && s.model != StickModel::Legacy)
                 {
                     let (forward, sideways) = match self.motion {
                         Some((speed, vector)) => (speed, sideways_share(vector).unwrap_or(1.0).abs()),
@@ -436,7 +440,22 @@ impl Filter {
                     };
                     let response = stick.response(forward, sideways);
                     let target = response.target(raw);
-                    return step_rates(stick.rates, target, self.prev[i], dt, response.lock, target.signum());
+                    let prev = self.prev[i];
+                    let sign = target.signum();
+                    // When a slide ends, the new lock can be much smaller than the steering already
+                    // applied. Keep the excursion that started the return until we reach the target or
+                    // centre. Recomputing it from the shrinking output would slow the return every tick.
+                    let returning = prev * sign < 0.0 || target.abs() < prev.abs();
+                    let excursion = if stick.model == StickModel::BoundedReturn && returning {
+                        self.return_from.max(prev.abs())
+                    } else {
+                        0.0
+                    };
+                    let out = step_rates(stick.rates, target, prev, dt, response.lock.max(excursion), sign);
+                    if out != target && out != 0.0 {
+                        return_from = excursion;
+                    }
+                    return out;
                 }
                 let (cell, a) = self.steering.steer(select, grid, raw, self.speed);
                 if let Some(speed) = self.steering.stick_fade_speed(select, self.speed, self.motion) {
@@ -454,6 +473,7 @@ impl Filter {
             channels,
             gear: self.input.gear,
         };
+        self.return_from = return_from;
         self.prev = channels;
         self.flags = 0;
         out
