@@ -867,6 +867,13 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   starts as before. The droop end is a strap of 1 MN/m half critical against the hub from the droop stop's length
   (`suspension.rs STRAP_RATE`, a guess), the clamp 0.02 m past it; the damper's rate is the hub's `qd`, not a
   difference clamped at 8 m/s.
+- Cost: 7-8 us a step of the Golf in-process on the plane (release; `validation_wheel step_cost`, `--ignored`).
+- Closeness (8 cars, experimental, pad-tarmac, flat, noise 0; `/tmp/gb/packs8`): pass 369 -> 368/512, the Golf 33 -> 33/64.
+  Roll 59 -> 70/96 (the hubs' weight and the sprung CG), brake-threshold +1, brake150 Porsche +3; down: rest 75 -> 68/80
+  (cg_height: the spring now carries the sprung weight only, so the body rides 5-10 mm higher than NGP's, whose spring
+  carries the whole wheel load: a physical difference, not a fit), brake100 -2 and C2's brake150 -3 (our car already
+  stopped shorter than NGP: 40.6 -> 40.3 m against 42.7), lift -2 and circle -2 marginal. Autopilot, RSF 101 Autiovaara II,
+  Fiesta Rally2, `--physics physical`: finishes, 73342 steps against 73363 before, no body touches.
 - Verified: statics, braking transfer, roll (S1-S3), R1, wheel hop at the quarter car's frequency and damping (W1),
   a drop and a 30 mm step (W2, W3): `notes/physical-car-validation.md`.
 
