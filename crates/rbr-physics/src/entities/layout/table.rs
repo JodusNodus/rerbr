@@ -1402,6 +1402,19 @@ impl Entities {
         self.entries[id.index()].grid.get()
     }
 
+    /// The definition pointer (+0x34) of the solid `id`.
+    #[inline]
+    pub fn definition(&self, id: EntityId) -> u32 {
+        self.entries[id.index()].definition.get()
+    }
+
+    /// The key (+0x30) of the solid `id`, a body of a kind that holds one.
+    #[inline]
+    pub fn key(&self, id: EntityId) -> u32 {
+        debug_assert!(has_key(self.kind(id)), "{:?} holds no key", self.kind(id));
+        self.entries[id.index()].key.get()
+    }
+
     /// The collision grid pointer (+0x64) of the entity at `at`, when held.
     #[inline]
     pub fn grid_at(&self, at: u32) -> Option<u32> {
