@@ -1,10 +1,9 @@
-//! The mounted body's velocity pull and position step, over the physics core's store. The calls into the
-//! host run through the layout's frames, whose words the walks use.
+//! The mounted body's velocity pull and position step, over the physics core's store. The pull's temporaries are
+//! values; the layout's frames place the host calls and name the walk's output.
 
-use super::accumulate::point_velocity_at;
 use super::layout::mounted_calls::{PullFrame, StepFrame};
 use super::layout::{MountedPullHost, MountedStepHost};
-use super::math::{mounted_step, mounted_velocity, Vec3, Vec4};
+use super::math::{mounted_step, mounted_velocity, point_velocity, Vec4};
 use super::store::CoreStore;
 use crate::entities::layout::EntityId;
 
@@ -29,19 +28,18 @@ pub fn mounted_pull<S: CoreStore>(
         return None;
     }
     let mount = store.mount_point_at(store.mounted_car(body));
-    host.world_compose(frame.compose_sp(), owner, mount, frame.composed());
-    point_velocity_at(store, owner, frame.composed(), frame.term());
-    store.copy_key_gravity(key, frame.gravity());
-    let gravity = Vec4::load(store, frame.gravity());
-    let term = Vec4::load(store, frame.term());
-    Vec3 { x: term.x - gravity.x, y: term.y - gravity.y, z: term.z - gravity.z }.store(store, frame.term());
-    host.walk(frame.walk_sp(), frame.term(), owner, frame.walked());
+    let composed = host.world_compose(owner, mount, frame.composed());
+    let [x, y, z] = point_velocity(&store.body_motion(owner), composed);
+    // The definition's gravity (`vecGravity`, the key's value); the term's fourth lane is a frame word the original
+    // does not write: the residue (notes/physics.md "Residue rule"), as is the gap's.
+    let gravity = store.gravity();
+    let residue = f32::from_bits(crate::step::RESIDUE);
+    let term = Vec4 { x: x - gravity.x, y: y - gravity.y, z: z - gravity.z, w: residue };
+    let walked = host.walk(term, owner, frame.walked());
     let position = store.mounted_position(body);
     let point = store.mount_point(store.mounted_car(body));
-    let w = host.gap_lane().map_or_else(|| store.f32(frame.gap_w()), f32::from_bits);
-    let gap = Vec4 { x: position.x - point.x, y: position.y - point.y, z: position.z - point.z, w };
-    Vec3 { x: gap.x, y: gap.y, z: gap.z }.store(store, frame.gap());
-    let velocity = mounted_velocity(Vec4::load(store, frame.walked()), gap, store.mounted_linear(body));
+    let gap = Vec4 { x: position.x - point.x, y: position.y - point.y, z: position.z - point.z, w: residue };
+    let velocity = mounted_velocity(walked, gap, store.mounted_linear(body));
     store.set_mount_velocity(body, velocity);
     Some(store.mount_velocity_at(body))
 }

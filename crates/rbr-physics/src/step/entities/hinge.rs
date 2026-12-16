@@ -506,17 +506,15 @@ pub(crate) fn sim_f350_at(host: &dyn Host, mem: &mut Mem, entry: u32, this: u32,
     0
 }
 
-/// Where a detach's frame holds what its callees take by address, from the frame's base.
+/// Where a detach's frame holds the position composed through the car (what names the walk's output), from the
+/// frame's base.
 struct DetachSlots {
-    /// The position composed through the car.
     composed: u32,
-    /// The orientation turned by the car's.
-    turned: u32,
 }
 
-const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20, turned: 0x30 };
-const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0, turned: 0 };
-const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40, turned: 0x50 };
+const DA60_SLOTS: DetachSlots = DetachSlots { composed: 0x20 };
+const FD00_SLOTS: DetachSlots = DetachSlots { composed: 0 };
+const STEP_BIG_SLOTS: DetachSlots = DetachSlots { composed: 0x40 };
 
 /// The original callees of `SimDA60`, `SimFD00` and `StepBig`, through the host. The struct holds the function's frame
 /// (its esp after the prologue) and where it keeps each value; the calls enter at the original's depths, the same in
@@ -529,10 +527,10 @@ struct DetachHost<'a> {
 }
 
 impl DetachHost<'_> {
-    /// `CCar::ToWorld` (0x4e68e0) of the vector at `local` into the frame's `out`.
-    fn car_to_world(&mut self, car: u32, local: u32, out: u32) -> Vec4 {
-        crate::step::car_body::to_world_at(self.host, &mut self.mem, car, local, self.scratch + out);
-        Vec4::load(&self.mem, self.scratch + out)
+    /// `CCar::ToWorld` (0x4e68e0) of the vector at `local`: three lanes (the fourth, the frame's, goes unread).
+    fn car_to_world(&mut self, car: u32, local: u32) -> Vec4 {
+        crate::step::car_body::to_world_value(self.host, &mut self.mem, car, local)
+            .extend(f32::from_bits(crate::step::RESIDUE))
     }
 }
 
@@ -540,21 +538,17 @@ impl layout::PoseToWorldCalls for DetachHost<'_> {
     fn compose_a(&mut self, car: u32, src: u32, o2: u32) -> Vec4 {
         let out = self.scratch + self.slots.composed;
         let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, car, row, o2, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::compose_a(self.host, &mut self.mem, car, row, o2, out)
     }
 
     fn quat_mul(&mut self, this: u32, b: u32) -> Vec4 {
         // `E15Shell::M83DD0`'s port, a leaf: no call words, counted as its run.
-        let out = self.scratch + self.slots.turned;
         self.host.ran_direct();
-        crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
+        let p = crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
             let p = crate::step::rigid_body::load_quat(s, this);
-            let p = crate::math::quat::mul(p, crate::step::rigid_body::load_quat(s, b));
-            crate::step::rigid_body::store_quat(s, out, p);
+            crate::math::quat::mul(p, crate::step::rigid_body::load_quat(s, b))
         });
-        Vec4::load(&self.mem, out)
+        Vec4 { x: p.x, y: p.y, z: p.z, w: p.w }
     }
 }
 
@@ -565,11 +559,11 @@ impl layout::DetachCalls for DetachHost<'_> {
     }
 
     fn to_world_linear(&mut self, car: u32, local: u32) -> Vec4 {
-        self.car_to_world(car, local, 0x30)
+        self.car_to_world(car, local)
     }
 
     fn to_world_angular(&mut self, car: u32, local: u32) -> Vec4 {
-        self.car_to_world(car, local, 0x20)
+        self.car_to_world(car, local)
     }
 
     fn slot(&mut self, mem: &mut Mem, body: u32, slot: u32) {
@@ -637,18 +631,16 @@ impl layout::DetachCalls for DetachHost<'_> {
 impl layout::MountedDetachCalls for DetachHost<'_> {
     fn world_compose(&mut self, car: u32, point: u32) -> Vec4 {
         let out = self.scratch + self.slots.composed;
-        crate::step::car_body::world_compose_at(self.host, &mut self.mem, car, point, out);
-        Vec4::load(&self.mem, out)
+        let row = crate::step::entities::load_row(self.host, &mut self.mem, point);
+        crate::step::car_body::world_compose(self.host, &mut self.mem, car, row, out)
     }
 
     fn quat_norm(&mut self, quat: Vec4, out: u32) {
         // `E34Quat::Norm`'s port, a leaf: no call words, counted as its run.
-        let at = self.scratch + self.slots.turned;
-        quat.store(&mut self.mem, at);
         self.host.ran_direct();
+        let q = crate::math::quat::Quat { x: quat.x, y: quat.y, z: quat.z, w: quat.w };
         crate::step::rigid_body::with_solids(self.host, &mut self.mem, |s| {
-            let q = crate::math::quat::normalize(crate::step::rigid_body::load_quat(s, at));
-            crate::step::rigid_body::store_quat(s, out, q);
+            crate::step::rigid_body::store_quat(s, out, crate::math::quat::normalize(q));
         });
     }
 }
