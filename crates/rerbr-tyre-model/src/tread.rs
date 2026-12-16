@@ -15,19 +15,15 @@
 use crate::thermal::{convection, Temperatures, RUBBER_CONDUCTIVITY, TYRE_SHARE};
 use serde::Deserialize;
 
-/// Whether the brush's grip follows the tread's temperature. Off (user decision 2026-12-16) until the heating is
-/// validated against published tread temperatures and the grip is chosen to be on (`notes/tyre-catalogue.md`, "Tyre
-/// temperature"): the temperatures are tracked and reported, the grip factor the brush uses is 1.
-pub const GRIP_FROM_TEMPERATURE: bool = false;
+/// Whether the brush's grip follows the tread's temperature: on (user decision 2026-12-17, with the preheated start
+/// [`Tread::start`]), since the heating matches Pirelli's window and pressure rise under a person's driving
+/// (`notes/tyre-catalogue.md`, "Tyre temperature"). Off, the temperatures are tracked and reported and the factor is 1.
+pub const GRIP_FROM_TEMPERATURE: bool = true;
 
 /// The air's temperature, K: the contract carries none (a guess, as the brakes' 20 °C: a mild stage day).
 pub const AMBIENT: f64 = 293.15;
 /// The road's temperature over the air's, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
 pub const ROAD_OVER_AIR: f64 = 10.0;
-/// The tyre at a stage start over the air, K: the cold pressure is set at the start line (Pirelli's rally tables give
-/// a cold and a hot pressure per stage), the liaison's rolling warms it a little (a guess; with a start at the air's
-/// temperature the tread sits at the soft compounds' window edge).
-pub const START_OVER_AIR: f64 = 10.0;
 
 /// The tread rubber's density, kg/m³: a carbon-black filled NR/SBR tread compound 1052 (Polymers 15 (2023) 4503,
 /// recipe 1).
@@ -230,9 +226,12 @@ pub struct Report {
 }
 
 impl Tread {
-    /// A tyre at a stage start.
-    pub fn start() -> Tread {
-        let t = AMBIENT + START_OVER_AIR;
+    /// A tyre at a stage start: preheated through to the temperature its type's levels stand for (`d.reference_c`,
+    /// grip factor 1). Pirelli's rally tables run tyres "preheated or used cold" (`pirelli-ra-asphalt-pdf`,
+    /// `pirelli-rally-2016-ivalto`), Michelin's heaters to 80 °C at most, 45 minutes to stabilise
+    /// (`michelin-pressure-2024`); every reference is under 80. A setup choice; the liaison's cooling is not modelled.
+    pub fn start(d: &Data) -> Tread {
+        let t = d.reference_c + 273.15;
         Tread { temps: Temperatures { surface: t, bulk: t }, carcass: t, budget: Budget::default() }
     }
 
@@ -327,6 +326,11 @@ mod tests {
         t
     }
 
+    /// A tyre 10 K over the air, through (the heat flows' tests are of a cold tyre).
+    fn cold() -> Tread {
+        Tread::start(&Data { reference_c: AMBIENT - 273.15 + 10.0, ..MEDIUM })
+    }
+
     #[test]
     fn the_grip_is_the_whole_inside_the_window_and_falls_outside_to_the_floor() {
         let g = |c| grip_factor(&MEDIUM, c);
@@ -377,7 +381,7 @@ mod tests {
     #[test]
     fn a_slide_heats_the_skin_in_seconds_and_the_tread_in_tens_of_seconds() {
         let p = params();
-        let start = Tread::start();
+        let start = cold();
         let slide = run(start, &p, &input(40_000.0, 20.0), 1.0);
         assert!(slide.temps.surface - start.temps.surface > 25.0, "{slide:?}");
         assert!(slide.temps.bulk - start.temps.bulk < 3.0, "{slide:?}");
@@ -405,7 +409,7 @@ mod tests {
         let p = params();
         let surface = Input { slip_lat: 2000.0, ..input(0.0, 25.0) };
         let blocks = Input { deformation: 2000.0, ..surface };
-        let (a, b) = (run(Tread::start(), &p, &surface, 60.0), run(Tread::start(), &p, &blocks, 60.0));
+        let (a, b) = (run(cold(), &p, &surface, 60.0), run(cold(), &p, &blocks, 60.0));
         assert!(b.temps.bulk - a.temps.bulk > 1.5, "{a:?} {b:?}");
         assert!(b.temps.surface < a.temps.surface, "{a:?} {b:?}");
     }
@@ -416,7 +420,7 @@ mod tests {
         let p = params();
         let dry = Input { rolling_power: 0.012 * 4000.0 * 22.2, ..input(0.0, 22.2) };
         let wet = Input { wetness: 1.0, ..dry };
-        let (d, w) = (run(Tread::start(), &p, &dry, 1800.0), run(Tread::start(), &p, &wet, 1800.0));
+        let (d, w) = (run(cold(), &p, &dry, 1800.0), run(cold(), &p, &wet, 1800.0));
         let cooler = d.temps.bulk - w.temps.bulk;
         assert!((6.0..7.5).contains(&cooler), "{cooler} {d:?} {w:?}");
     }
