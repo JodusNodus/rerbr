@@ -85,9 +85,10 @@ on the opposite side starts at the current lock's normal rate.
   `--stick-steering v3,RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (defaults `v3,3,5,100,50,50,40`).
   The release angle is recorded even at zero fade. Replays with `v2,` still scale the return rate with
   the current lock alone, even when returning from outside it.
-- Existing three-field commands keep the original NotifyA curve without fade. Existing unversioned six-field
-  commands keep the original curve and apply slip before limiting speed for fade. Both use the original
-  stepping behaviour, independent of the player's current settings. The replay payload is unchanged.
+- Three-field commands keep the original NotifyA curve without fade. Unversioned six-field commands apply
+  slip before limiting speed for fade. Before `fff57ed15` the same arguments skipped fade when the shaped
+  input equalled the last output. On a digest mismatch `serve_replay` retries that rule once and requires every
+  frame through the mismatch to match its recorded step count and digest. The replay payload is unchanged.
 
 ## The curve's fit
 
@@ -109,7 +110,9 @@ too small and unlike the others: left out).
 - Unit tests: the square gate, dead zone and saturation; the curve's ends (0 and full lock at every speed) and its k;
   time to full lock and back at the rates; fade while accelerating, sliding and straightening with the stick held;
   cell 1 and 3 overrides, and the grid's path without the flags. Replay tests step old and v2 headers at
-  300 km/h with slip. Launcher tests exercise separate resets, simulated stick input and manual chart dragging.
+  300 km/h with slip. `replay_resolves_the_six_field_stick_from_the_recorded_digests` checks both six-field
+  rules, repeat playback and rejection of a damaged digest. Launcher tests exercise separate resets, simulated
+  stick input and manual chart dragging.
 - `scripts/rust-check.sh`; the gate once (nothing in `--boot` changes).
 - Not verified here: a real pad on any platform (no pad on this machine). evdev's gamepad mark and axis pairs follow
   the kernel's gamepad convention; SDL's come from its mapping (the SDL path compiles on Linux for its test only, and

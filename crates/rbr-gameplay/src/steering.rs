@@ -372,6 +372,35 @@ mod tests {
     use crate::filter::step;
 
     const DT: f32 = 0.007;
+
+    #[test]
+    fn only_unversioned_fade_can_replay_the_held_stick_shortcut() {
+        use crate::filter::{Filter, Grid, Raw};
+        let filter = |arg| {
+            Filter::new(Grid::from_settings(&crate::ini::Ini::default()))
+                .with_steering(Steering { stick: Some(Stick::parse(arg).unwrap()), keys: None })
+        };
+        for arg in ["3,5,100", "3,5,100,0,50,40", "v2,3,5,100,50,50,40", "v3,3,5,100,50,50,40"] {
+            assert!(!filter(arg).try_early_stick_fade(), "{arg}");
+        }
+        let mut later = filter("3,5,100,50,50,40");
+        let mut early = later.clone();
+        assert!(early.try_early_stick_fade());
+        assert!(!early.try_early_stick_fade());
+        let mut raw = Raw::default();
+        (raw.channels[0], raw.select[0]) = (1.0, STICK_CELL);
+        for f in [&mut early, &mut later] {
+            f.notify(&raw);
+            for _ in 0..60 {
+                f.tic(DT);
+            }
+            assert_eq!(f.tic(DT).channels[0], 1.0);
+            f.set_motion(Some((1.0, [0.0, -1.0, 0.0, 0.0])));
+        }
+        assert_eq!(early.tic(DT).channels[0], 1.0);
+        assert_eq!(later.tic(DT).channels[0], 0.99);
+    }
+
     #[test]
     fn replay_headers_keep_the_original_filter_or_the_progressive_one() {
         use crate::filter::{Filter, Grid, Raw};

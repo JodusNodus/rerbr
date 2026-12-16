@@ -293,6 +293,11 @@ impl Game {
         self.filter = self.filter.clone().with_steering(steering);
     }
 
+    /// Switch a replay's start state to the earlier of the two unversioned stick fades, once.
+    pub fn try_early_stick_fade(&mut self) -> bool {
+        self.filter.try_early_stick_fade()
+    }
+
     /// The camera's start orbit, with [`Game::with_camera_go`].
     pub fn start_camera(&self) -> Option<StartCamera> {
         self.start_camera

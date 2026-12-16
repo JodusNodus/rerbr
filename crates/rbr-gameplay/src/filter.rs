@@ -379,6 +379,8 @@ pub struct Filter {
     motion: Option<(f32, [f32; 4])>,
     /// Ours beside the grid for the steering channel (`crate::steering`); the default leaves the grid's.
     steering: Steering,
+    /// The first six-field replays skipped fade when the shaped input equalled the last output.
+    early_stick_fade: bool,
 }
 
 impl Filter {
@@ -392,16 +394,27 @@ impl Filter {
             speed: 0.0,
             motion: None,
             steering: Steering::default(),
+            early_stick_fade: false,
         }
     }
 
     /// The filter with ours for the steering channel ([`Steering::steer`]).
     pub fn with_steering(self, steering: Steering) -> Self {
-        Self { steering, ..self }
+        Self { steering, early_stick_fade: false, ..self }
     }
 
     pub fn steering(&self) -> Steering {
         self.steering
+    }
+
+    /// Only unversioned commands with fade can have either held-stick behaviour.
+    pub(crate) fn try_early_stick_fade(&mut self) -> bool {
+        if self.early_stick_fade || !self.steering.stick.is_some_and(|s| s.model == StickModel::Legacy && s.fade > 0.0)
+        {
+            return false;
+        }
+        self.early_stick_fade = true;
+        true
     }
 
     /// `E16Filter::NotifyB` (0x48ab40): stores one poll's control.
@@ -459,6 +472,9 @@ impl Filter {
                 }
                 let (cell, a) = self.steering.steer(select, grid, raw, self.speed);
                 if let Some(speed) = self.steering.stick_fade_speed(select, self.speed, self.motion) {
+                    if self.early_stick_fade {
+                        return step(&cell, a, self.prev[i], dt, speed);
+                    }
                     // A held stick can equal the previous output while speed or slip changes the faded target.
                     return step_active(&cell, a, self.prev[i], dt, speed);
                 }
