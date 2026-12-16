@@ -13,7 +13,7 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
 use crate::physics_core;
 use crate::physics_core::layout::entity_lists::EntityListStore;
-use crate::physics_core::layout::{CELL_GRID_GLOBAL, INIT_PASS_SLOT, POST_CONTACT_SLOT, SIGNAL_MANAGER};
+use crate::physics_core::layout::{INIT_PASS_SLOT, POST_CONTACT_SLOT};
 use crate::rigid_body::impulse::ImpulseArgs;
 use crate::rigid_body::layout::SolidWords;
 
@@ -252,11 +252,11 @@ fn detach_tail<S: SolidWords + EntityListStore>(
         }
     }
     file_again(mem, this, calls);
-    let signals = mem.word(SIGNAL_MANAGER);
+    let signals = crate::exe_view::signal_manager(mem);
     calls.emit_detach(signals + DETACH_SIGNAL, mem.word(this + BODY_OWNER_WORD));
     calls.slot(mem.mem_mut(), this, INIT_PASS_SLOT);
     let event = DetachEvent { owner, before, after: pose(mem, this) };
-    let signals = mem.word(SIGNAL_MANAGER);
+    let signals = crate::exe_view::signal_manager(mem);
     calls.emit_event(signals + BODY_EVENT_SIGNAL, event);
 }
 
@@ -287,7 +287,7 @@ fn file_again<S: SolidWords + EntityListStore>(mem: &mut S, this: u32, calls: &m
     calls.ran_init_walker_marks();
     init_walker_marks(mem, this);
     let (x, y) = (mem.word(this + BODY_POSITION), mem.word(this + BODY_POSITION + 4));
-    let grid = mem.word(CELL_GRID_GLOBAL);
+    let grid = crate::exe_view::cell_grid(mem);
     let cell = calls.cell_link_at(mem.mem_mut(), grid, x, y);
     calls.move_to_cell(mem.mem_mut(), this + BODY_CELL_LINK, cell);
     let state = mem.word(physics_core::layout::physics(mem.mem()) + PHYSICS_STATE);

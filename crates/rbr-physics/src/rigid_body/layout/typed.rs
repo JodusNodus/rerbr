@@ -528,6 +528,11 @@ impl SolidWords for SolidView<'_> {
     }
 
     #[inline]
+    fn node_at(&self, at: u32) -> Option<crate::entities::walk::Node> {
+        self.entities.node_at(at)
+    }
+
+    #[inline]
     fn word(&self, at: u32) -> u32 {
         if let Some(word) = self.handler_word(at) {
             return word;

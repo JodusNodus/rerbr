@@ -1043,6 +1043,16 @@ impl Entities {
         })
     }
 
+    /// The `CEntityFrame` at `at` as a step sees it: its depth from [`Entities::node_at`] where the table holds the
+    /// frame's node, else the image's, the other words as [`Entities::word`] has them.
+    pub fn entity_frame(&self, mem: &Mem, at: u32) -> crate::entities::frame::EntityFrame {
+        crate::entities::frame::EntityFrame {
+            parent: self.word(mem, at + super::store_mem::FRAME_PARENT),
+            depth: self.node_at(at).map_or_else(|| self.word(mem, at + super::store_mem::FRAME_DEPTH), |n| n.depth),
+            owner: self.word(mem, at + super::store_mem::FRAME_OWNER),
+        }
+    }
+
     /// The root identity node's address (0 without one).
     pub fn identity_at(&self) -> u32 {
         self.identity_at
@@ -1615,10 +1625,16 @@ impl Entities {
     /// The word at `at` as a step leaves it: a held word's typed state, else `mem`'s.
     #[inline]
     pub fn word(&self, mem: &Mem, at: u32) -> u32 {
-        self.read(at).unwrap_or_else(|| {
+        self.read(at).or_else(|| self.identity_word(at)).unwrap_or_else(|| {
             self.image_word(at, false);
             mem.u32(at)
         })
+    }
+
+    /// The root identity node's word at `at`, where `at` lies in it: the boot's, which no step writes.
+    fn identity_word(&self, at: u32) -> Option<u32> {
+        let k = at.wrapping_sub(self.identity_at);
+        (self.identity_at != 0 && k < 16 && k.is_multiple_of(4)).then(|| self.identity_words[(k / 4) as usize])
     }
 
     /// Stores the word at `at`: into the held word where one names it, else into `mem`.

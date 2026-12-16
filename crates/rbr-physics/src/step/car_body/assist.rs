@@ -45,7 +45,11 @@ impl AssistCalls for Car<'_> {
     /// ([`Host::ran_direct`]).
     fn set_dirty(&mut self, state: u32) {
         self.host.ran_direct();
-        ntweak::set_dirty(&mut self.mem, state);
+        // The dirty word of the car's FFB torque cell is the held car's: `SetDirty`'s store of 1 there.
+        let typed = self.host.typed();
+        let own = &typed.car.own;
+        assert_eq!(state + ntweak::DIRTY, own.at + 0xae8, "the car's own cell is the one made dirty");
+        own.write(own.at, crate::car_body::layout::slot::ffb_torque_dirty, 1).expect("the held car's dirty word");
     }
 }
 

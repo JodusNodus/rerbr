@@ -94,7 +94,7 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
     }
     let frame = EntityFrame {
         parent: node_word(store, at + FRAME_PARENT),
-        depth: node_word(store, at + FRAME_DEPTH),
+        depth: store.node_at(at).map_or_else(|| node_word(store, at + FRAME_DEPTH), |node| node.depth),
         owner: node_word(store, at + FRAME_OWNER),
     };
     if frame.depth == 0 {

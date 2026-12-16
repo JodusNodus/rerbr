@@ -176,10 +176,6 @@ pub struct Defs {
     /// The physics object's address (the physics global's word), lifted like the keeper: the word
     /// chases that read it per step (the timer card, the drag gate) take it from here under a held store.
     pub world: u32,
-    /// The signal manager's address (its global's word) and the telemetry global's word: constant
-    /// after boot, lifted beside the keeper for the by-address readers.
-    pub signal_manager: u32,
-    pub telemetry: u32,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -223,8 +219,6 @@ impl Defs {
         defs.world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
         defs.keeper = image_word(defs.world + 0x24).unwrap_or(0);
         defs.debug_flags = image_word(defs.keeper + 0x160E0).unwrap_or(0);
-        defs.signal_manager = image_word(crate::physics_core::layout::SIGNAL_MANAGER).unwrap_or(0);
-        defs.telemetry = image_word(crate::physics_core::layout::TELEMETRY_GLOBAL).unwrap_or(0);
         if defs.keeper != 0 {
             // The keeper's tail past the material manager's entries (which follow its header in the
             // same allocation and are captured with the stage blocks): the gravity, drag-gate and
