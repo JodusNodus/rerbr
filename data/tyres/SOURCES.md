@@ -9,14 +9,14 @@ Every type states its curves at its **reference size** and **reference load** (`
 | Quantity | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
 | fz0(size) | `fz0_ref (V / V_ref)^0.8`, V = π W (R² − r_rim²) | N | ETRTO load formula, capacity ∝ volume^0.8 (`etrto-2015-malinverni-standardisation` §8); `notes/tyre-catalogue.md` (a) | D |
-| Cα at fz0 | `c_alpha · fz0`; Cα(Fz) = Cα(fz0)(Fz/fz0)^0.6 | N/rad | TMeasy states slip stiffness as multiples of P_N (`chrono-2023-tmeasy-guess-pars`); 0.6 is the brush's `M_CY` | D form; level G; `M_CY` 0.6 G (NGP-fit) |
-| Cx0 | 1.54 × Cy0 (`HARD_KX_OVER_KY`) | | TMeasy dFx0/dFy0 18.4/16.0 = 1.15 on a road tyre; 1.54 is the brush's | G (NGP-fit) |
+| Cα at fz0 | `c_alpha · fz0`; Cα(Fz) = Cα(fz0)(Fz/fz0)^0.6 | N/rad | TMeasy states slip stiffness as multiples of P_N (`chrono-2023-tmeasy-guess-pars`); 0.6 is the brush's `M_CY` (Goodyear sets 0.47 / 0.69, open) | D form; level G (below); `M_CY` 0.6 G |
+| Cx0 | 1.4 × Cy0 (`catalogue::CX_OVER_CY` = `KX_OVER_KY`) | | mean of the MF and TMeasy sets' 1.62 and 1.15; Kx/Fz 32, inside the slick's measured 29-36 (`notes/tyre-model.md`); was the brush's NGP-fit 1.54 | D |
 | peak μ load sensitivity | `(Fz/fz0)^(n−1)`, n_y 0.87, n_x 0.93 (`N_MU_Y`, `N_MU_X`) | | brush constants, partly fitted to NGP's load tables (`notes/tyre-model.md` "Candidate") | G (NGP-fit) |
 | vertical stiffness | `4.3 · 2 fz0 / h`, h = R − r_rim, a linear spring; the spec's `vertical_stiffness` replaces it | N/m | three MF sets: k_z h / L_max 4.3 / 4.2 / 4.5 (`notes/tyre-catalogue.md`); slick 221-251 N/mm (`hoosier-2023-formula-atlantic-tire-spring-rates`) | D |
 | rim radius, if the spec has none | R − (h/W)_ref · W | m | type's reference proportion | G |
 | tread width, if none | 0.85 W | m | type's `tread_ratio` (tread narrower than the section) | G |
 | half length at fz0 | `fz0 / (2 w_tread f p)`, f = 0.65 | m | pressure balance, contact pressure ∝ p; f from 0.07 m at 4 kN, 0.20 m tread, 2.2 bar (the old default); half length ∝ sqrt(Fz/fz0) (`tn:pacejka-book` 4.E1) | D form, G f |
-| lateral carcass stiffness | `Cα(fz0) / (1.5 R)` | N/m | relaxation length σ = R at nominal (Pacejka), MF-Swift 1.0-1.8 (`tyre-model.md` relaxation row); 1.5 reproduces the old 180 kN/m at 85 kN/rad, R 0.315 | G |
+| lateral carcass stiffness | `Cα(fz0) / (1.5 R)` | N/m | relaxation length σ = R at nominal (Pacejka), MF-Swift 1.0-1.8 (mean 1.43), car tyre bench 0.3-0.9 m (`tyre-model.md` relaxation row); 1.5 kept, its settling length 0.38 m at 4 kN is inside the bench band; follows Cα | G |
 | rolling resistance per class | `wheel::ROLLING_RESISTANCE` | | published figures of the old default compound | D (see `wheel.rs`) |
 | temperature, wear, pressure in the force | none: the physical car's wheel tyre runs the calibration point's temperature and a new tread (factor 1) | | unchanged from the brush on the physical car | |
 
@@ -24,7 +24,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
-| `c_alpha` | 21.25 | per rad | the old default compound: Cy0 85 000 N/rad at 4 kN (a racing radial's slip stiffness there); not `CORNERING_OVER_NGP` | G |
+| `c_alpha` | 22.9 | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-model.md`); Cy0 91.6 kN/rad at 4 kN. Not `CORNERING_OVER_NGP`; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
 | `mu_ys`, `mu_xs` | 1.15 | | the old default compound's static level on the world's dry tarmac (1.15), so factor 1 there | G (NGP-fit: the world's tarmac level is NGP's material table) |
 | `mu_yk`, `mu_xk` | 0.95 | | the old default compound's kinetic level | G (NGP-fit) |
 | `surface_static`, `surface_kinetic` | 1.15 / 0.95 | | the world's dry-tarmac levels the set is normalised to | G (NGP-fit) |

@@ -157,6 +157,19 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
   (kinetic), so the peak is 1.29 and the locked μ 0.97 at 10 m/s, 0.89 at 20, 0.82 at 30. The absolute level is the
   surface's (open decision: a surface level, not a type's).
 
+## Slip stiffness and relaxation (2026-12-16)
+
+The catalogue's turn-in values come from published data, not from NGP (`crates/rerbr-tyre-model/tests/slip_stiffness.rs` prints them).
+
+| Quantity | Value | Evidence | Grade |
+|---|---|---|---|
+| Cα/Fz at fz0 (nominal `c_alpha`) | 22.9 per rad (was 21.25); at 4 kN the secant at 1° reads 20.3 (was 19.0) | `tyre-model.md` "Racing slick on a car: lateral" (front 30-32 /rad) and the radial rows (34, slicks 31-39); a treaded rally tyre sits between, so the brush's earlier 22.9 stands | G (bracketed by published rows, no measured rally tyre) |
+| Cα load exponent | 0.6 kept (`M_CY`) | Goodyear sets 0.47 and 0.69; the slick's front axle 0.9 is confounded with speed; sources leave it open | G |
+| Cx/Cy at fz0 | 1.4 (was 1.54), `catalogue::CX_OVER_CY` | mean of the MF and TMeasy sets' 1.62 and 1.15; gives Kx/Fz 32 at Cα/Fz 22.9, inside the slick's 29-36 | D |
+| σ/R | 1.5 kept (σ = 0.48 m nominal; carcass stiffness follows Cα, so σ does not move with it); measured settling 0.38 m at 4 kN, 15 m/s | MF sets 1.01 / 1.84 (mean 1.43); car tyre bench 0.3-0.9 m | G, inside the band |
+
+Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.6e-8 Fz² (0.68 m at 15 m/s and 4 kN, 1.0 m at 30), needs a speed-dependent σ in the brush's equations; a per-axle Cα is a car-spec decision. The loose types' `c_alpha` (10.2, 10.9) stay NGP-solved (G, NGP-fit).
+
 ## Open
 
 - The loose levels and several brush constants are NGP-derived (G, NGP-fit) until published rally-tyre load

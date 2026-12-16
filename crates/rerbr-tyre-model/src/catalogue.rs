@@ -24,6 +24,11 @@ pub const PATCH_FILL: f64 = 0.65;
 /// The lateral carcass relaxation length over the outer radius, `σ = 1.5 R` (G, MF-Swift sets 1.0 to 1.8).
 pub const SIGMA_OVER_RADIUS: f64 = 1.5;
 
+/// The longitudinal over cornering slip stiffness at fz0: the mean of the MF and TMeasy sets' 1.62 and 1.15 (D),
+/// inside the slick's measured Kx/Fz 29-36 at Cα/Fz 22.9 (`notes/tyre-catalogue.md`, "Slip stiffness and
+/// relaxation"). Not the brush's `HARD_KX_OVER_KY` (1.54, NGP-fit), which the other paths keep.
+pub const CX_OVER_CY: f64 = brush::KX_OVER_KY;
+
 /// A tyre's stated size, m. `rim_radius` and `tread_width` fall back to the type's reference proportions; a stated
 /// `vertical_stiffness` (N/m, at the working pressure) replaces the law's.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,7 +139,7 @@ impl Type {
         let calibration = Calibration {
             fz0,
             cy0,
-            cx0: brush::HARD_KX_OVER_KY * cy0,
+            cx0: CX_OVER_CY * cy0,
             mu_ys: b.mu_ys,
             mu_yk: b.mu_yk,
             mu_xs: b.mu_xs,

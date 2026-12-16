@@ -13,7 +13,7 @@
  "reference_load": 4000.0,
  "pressure_kpa": 220,
  "brush": {
-  "c_alpha": 21.25,
+  "c_alpha": 22.9,
   "mu_ys": 1.15,
   "mu_yk": 0.95,
   "mu_xs": 1.15,
