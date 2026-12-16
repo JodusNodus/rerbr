@@ -60,6 +60,7 @@ impl Renderer {
         size: (u32, u32),
         frame_view: FrameView<'_>,
     ) -> FrameStats {
+        let mut setup = perf_log::span("frame: setup");
         self.scene_args_used.set(0);
         self.mesh_grid.refresh(&self.meshes);
         let (view_projection, sky_view_projection) = frame_view.matrices();
@@ -126,7 +127,13 @@ impl Renderer {
         let mut far = None;
         let mut due = [true; 3];
         if let (Some(cascades), Some((_, slices))) = (&mut self.cascades, &made) {
-            due = self.cascades_drawn.due(cascades, slices, light, quality);
+            let touched = self.mesh_grid.take_touched();
+            let moved = self.movers.moved(&self.meshes, touched);
+            let touched = |matrix: Mat4| {
+                let frustum = crate::camera::Frustum::from_view_projection(matrix);
+                moved.iter().any(|&(centre, half)| frustum.intersects_box(centre, half))
+            };
+            due = self.cascades_drawn.due(cascades, slices, light, quality, touched);
             match self.far_drawn.filter(|drawn| drawn.kept(eye, light, quality)) {
                 Some(drawn) => (cascades.far, cascades.far_texel) = (drawn.matrix, drawn.texel),
                 None => {
@@ -147,9 +154,11 @@ impl Renderer {
         }
         let lamps_light = self.lamps_light();
         self.lamp_matrix = lamps_light.then(|| self.lamp_shadow_matrix()).flatten();
+        setup.next("frame: grass");
         if first {
             self.stream_grass(eye, camera::forward(view_projection));
         }
+        drop(setup);
         let mut profiler = self.profiler.take();
         let drop = sun::backdrop_drop(self.shadow_light());
         let layers = Layers { cascades: self.cascades, due, far, lamp: self.lamp_matrix, world, eye, drop };
@@ -185,6 +194,7 @@ impl Renderer {
                 }
                 _ => None,
             };
+            let prepare = perf_log::span("frame: prepare");
             // The sky's tables first: the game's light follows their day light (`game_light`).
             self.update_skylight(&mut profiler);
             // The reflection cube's faces draw none of these.
@@ -212,6 +222,7 @@ impl Renderer {
                     pass.scene(&self.device, SCENE_FORMAT, size);
                 }
             }
+            std::mem::drop(prepare);
             // What a mark itself costs, to take from the stages' times.
             let t = mark(&mut profiler, encoder);
             span(&mut profiler, encoder, "(nothing)", t);

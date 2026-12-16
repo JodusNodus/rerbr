@@ -376,13 +376,16 @@ pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality) -> (Cascades
 /// reach (`texel_filter`, 2.5) and the lookup's offset along the normal (1.5).
 const HELD_MARGIN: f32 = 4.0;
 
-/// Each cascade is drawn on the frames whose number is the second modulo the first ([`CascadesDrawn`]): the first
-/// (the car's surroundings, the characters near it) every frame, the second every other frame, the third every fourth
-/// between the second's.
+/// A cascade a moving caster touched is drawn again on the frames whose number is the second modulo the first
+/// ([`CascadesDrawn`]): the first (the car's surroundings, the characters near it) every frame, the second every other
+/// frame, the third every fourth between the second's.
 const TURNS: [(u64, u64); 3] = [(1, 0), (2, 0), (4, 1)];
 
-/// What the cascades were last drawn with (ours): each is drawn on its turns ([`TURNS`]), and between them the frame
-/// reads it through the matrix it was drawn with, while that still holds the view's slice.
+/// What the cascades were last drawn with (ours): the frame reads each through the matrix it was drawn with while that
+/// still holds the view's slice, under the same light and size; then it is drawn again, or on its turn ([`TURNS`]) when
+/// a moving caster touched it. Only the stage casts into them (the car has its own map), so a held cascade is the one
+/// drawn now. A cascade's sphere (`cascades`) holds its slice with metres to spare: at 0.3 m a frame the near one is
+/// drawn every 20 to 50 frames, straight or through a bend (2026-12-17, 1.4 to 1.9 ms of 9 at 1440p before).
 #[derive(Debug, Default)]
 pub(crate) struct CascadesDrawn {
     held: [Option<HeldCascade>; 3],
@@ -399,8 +402,16 @@ struct HeldCascade {
 
 impl CascadesDrawn {
     /// Which of `cascades` (made with [`cascades`] for the slices `slices`, light travelling along `light` and
-    /// `quality`) are drawn this frame; those kept take the matrix and texel they were drawn with.
-    pub(crate) fn due(&mut self, cascades: &mut Cascades, slices: &Slices, light: Vec3, quality: Quality) -> [bool; 3] {
+    /// `quality`) are drawn this frame; those kept take the matrix and texel they were drawn with. `touched` tells
+    /// whether a caster that moved since the last frame was or is in the map of a matrix.
+    pub(crate) fn due(
+        &mut self,
+        cascades: &mut Cascades,
+        slices: &Slices,
+        light: Vec3,
+        quality: Quality,
+        touched: impl Fn(Mat4) -> bool,
+    ) -> [bool; 3] {
         let frame = self.frame;
         self.frame = frame.wrapping_add(1);
         std::array::from_fn(|i| {
@@ -408,7 +419,7 @@ impl CascadesDrawn {
             let (every, phase) = TURNS[i];
             let turn = frame % every == phase;
             let kept = self.held[i].filter(|held| {
-                !turn
+                !(turn && touched(held.matrix))
                     && held.light == light
                     && held.size == quality.size
                     && slices[i].iter().all(|&point| {
@@ -561,27 +572,32 @@ mod tests {
     }
 
     #[test]
-    fn the_outer_cascades_are_drawn_in_turn_while_they_hold_the_view() {
+    fn a_cascade_is_held_while_it_holds_the_view_and_no_caster_moved_in_it() {
         let quality = Quality { size: 4096, search_texels: 32.0, soft_texels: 8.0 };
         let sun = Vec3::new(0.4, -0.7, 0.3).normalize();
-        let view = |x: f32| {
-            let eye = Vec3::new(x, 2.0, 0.0);
+        // The eye going forward.
+        let view = |z: f32| {
+            let eye = Vec3::new(0.0, 2.0, z);
             directx::perspective(1.0, 16.0 / 9.0, 0.1, 1000.0) * view::look_to_mat4(eye, Vec3::Z, Vec3::Y)
         };
         let mut drawn = CascadesDrawn::default();
-        let mut due = |x: f32| {
+        let mut due = |x: f32, moved: bool| {
             let (mut made, slices) = cascades(&[view(x)], sun, quality);
-            drawn.due(&mut made, &slices, sun, quality)
+            drawn.due(&mut made, &slices, sun, quality, |_| moved)
         };
-        assert_eq!(due(0.0), [true; 3]);
-        // Steps of 20 cm: the outer cascades are kept between their turns.
-        assert_eq!(due(0.2), [true, false, true]);
-        assert_eq!(due(0.4), [true, true, false]);
-        assert_eq!(due(0.6), [true, false, false]);
-        assert_eq!(due(0.8), [true, true, false]);
-        assert_eq!(due(1.0), [true, false, true]);
+        assert_eq!(due(0.0, false), [true; 3]);
+        // Steps of 20 cm with nothing moving: all of them kept.
+        assert_eq!(due(0.2, false), [false; 3]);
+        assert_eq!(due(0.4, false), [false; 3]);
+        // A caster moving in them: each on its turn.
+        assert_eq!(due(0.6, true), [true, false, false]);
+        assert_eq!(due(0.8, true), [true, true, false]);
+        assert_eq!(due(1.0, true), [true, false, true]);
+        // At 30 cm a frame the near one is drawn again now and then, as its slice leaves it.
+        let drawn = (1..=200).filter(|&step| due(1.0 + 0.3 * step as f32, false)[0]).count();
+        assert!((2..=40).contains(&drawn), "{drawn}");
         // A cut to another place: all of them again.
-        assert_eq!(due(300.0), [true; 3]);
+        assert_eq!(due(300.0, false), [true; 3]);
     }
 }
 

@@ -44,6 +44,8 @@ const SYNC_DISTANCE: f32 = 24.0;
 const UPLOAD_TILES: usize = 64;
 /// A tile farther than a waiting one by this gives up its place in the pool.
 const LEAD: f32 = 16.0;
+/// How far the eye goes, metres, before the field's tiles that may be in reach are listed again ([`Made::update`]).
+const LISTED_MOVE: f32 = 16.0;
 /// The most worker threads baking tiles: a quarter of the machine's threads up to this.
 const WORKERS: usize = 4;
 /// The compute pass's workgroup size (`grass_made.wgsl`).
@@ -359,6 +361,9 @@ pub(crate) struct Made {
     slots: Vec<Option<(i32, i32)>>,
     /// The tiles baked with no grass.
     bare: HashSet<(i32, i32)>,
+    /// The field's tiles within reach and [`LISTED_MOVE`] of the eye where they were listed, by column then row: a
+    /// frame looks at these alone (scanning the square of a dense field's reach took 0.6 ms of the frame).
+    listed: Option<(Vec2, Vec<(i32, i32)>)>,
     /// The tiles in reach this frame, resident.
     drawn: Vec<(i32, i32)>,
     /// The tiles in reach not yet resident.
@@ -598,6 +603,7 @@ impl Made {
             resident: HashMap::new(),
             slots: vec![None; tiles],
             bare: HashSet::new(),
+            listed: None,
             drawn: Vec::new(),
             missing: 0,
             baked: (0, 0.0),
@@ -672,13 +678,17 @@ impl Made {
         let centre = |(x, z): (i32, i32)| Vec2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
         let away = |tile: (i32, i32)| seen(centre(tile) - eye.xz(), forward);
         let reach = self.field.level.reach() + TILE;
-        let (cx, cz) = tile_of(eye);
-        let r = (reach / TILE).ceil() as i32;
-        let mut wanted: Vec<((i32, i32), f32)> = (cx - r..=cx + r)
-            .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
-            .filter(|tile| self.field.tiles.contains_key(tile) && !self.bare.contains(tile))
-            .map(|tile| (tile, away(tile)))
-            .filter(|&(_, d)| d < reach)
+        // A tile seen within reach (`seen`, no nearer than its distance) is within reach of the eye, so within reach
+        // and the move of where the list was made.
+        if self.listed.as_ref().is_none_or(|(at, _)| at.distance(eye.xz()) > LISTED_MOVE) {
+            let tiles = tiles_near(|tile| self.field.tiles.contains_key(tile), eye, reach + LISTED_MOVE);
+            self.listed = Some((eye.xz(), tiles));
+        }
+        let listed = self.listed.as_ref().map_or(&[][..], |(_, tiles)| &tiles[..]);
+        let mut wanted: Vec<((i32, i32), f32)> = listed
+            .iter()
+            .map(|&tile| (tile, away(tile)))
+            .filter(|&(tile, d)| d < reach && !self.bare.contains(&tile))
             .collect();
         wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
         wanted.truncate(self.slots.len());
@@ -815,6 +825,17 @@ impl Made {
     }
 }
 
+/// The tiles (those `has` holds) whose middle lies within `near` metres of `eye` on the ground, by column then row.
+fn tiles_near(has: impl Fn(&(i32, i32)) -> bool, eye: Vec3, near: f32) -> Vec<(i32, i32)> {
+    let (cx, cz) = tile_of(eye);
+    let r = (near / TILE).ceil() as i32 + 1;
+    let centre = |(x, z): (i32, i32)| Vec2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+    (cx - r..=cx + r)
+        .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
+        .filter(|&tile| centre(tile).distance(eye.xz()) < near && has(&tile))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -924,6 +945,31 @@ mod tests {
         }
         field.triangles[1].first = 1;
         assert!(at(&field) < 0.2, "{}", at(&field));
+    }
+
+    #[test]
+    fn the_listed_tiles_give_what_a_scan_of_the_reach_gives_within_their_move() {
+        // A patchy field: every third tile or so.
+        let has = |&(x, z): &(i32, i32)| (x * 7 + z * 13).rem_euclid(3) != 0;
+        let reach = 300.0 + TILE;
+        let centre = |(x, z): (i32, i32)| Vec2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+        let at = Vec3::new(1234.5, 0.0, -987.25);
+        let listed = tiles_near(has, at, reach + LISTED_MOVE);
+        for k in 0..64 {
+            let angle = k as f32 * 0.7;
+            let step = LISTED_MOVE * (k as f32 / 64.0);
+            let eye = at + Vec3::new(angle.cos() * step, 0.0, angle.sin() * step);
+            let forward = Vec2::new((angle * 1.9).cos(), (angle * 1.9).sin());
+            let away = |tile: (i32, i32)| seen(centre(tile) - eye.xz(), forward);
+            let (cx, cz) = tile_of(eye);
+            let r = (reach / TILE).ceil() as i32;
+            let scanned: Vec<_> = (cx - r..=cx + r)
+                .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
+                .filter(|tile| has(tile) && away(*tile) < reach)
+                .collect();
+            let from_list: Vec<_> = listed.iter().copied().filter(|&tile| away(tile) < reach).collect();
+            assert_eq!(from_list, scanned, "eye {eye}");
+        }
     }
 }
 

@@ -650,6 +650,7 @@ impl Renderer {
             world_drawn: None,
             far_drawn: None,
             cascades_drawn: Default::default(),
+            movers: Default::default(),
             time: 0.0,
             lamps: [LampUniform::default(); MAX_LAMPS],
             lamp_matrix: None,

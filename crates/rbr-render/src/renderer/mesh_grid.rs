@@ -31,11 +31,14 @@ pub(super) struct MeshGrid {
     always: Vec<u32>,
     /// Per mesh, its box while it is still; none for one that moves or has no box.
     still: Vec<Option<(Vec3, Vec3)>>,
+    /// The meshes shown, hidden or given anew since [`MeshGrid::take_touched`] (the sun's held cascades, [`super::shadows::Movers`]).
+    touched: Vec<u32>,
 }
 
 impl MeshGrid {
     /// Mesh `index`'s box was given anew: from now on it is looked at by every pass.
     pub(super) fn moved(&mut self, index: usize) {
+        self.touch(index);
         if self.moved.len() <= index {
             self.moved.resize(index + 1, false);
         }
@@ -43,6 +46,16 @@ impl MeshGrid {
             self.moved[index] = true;
             self.stale = true;
         }
+    }
+
+    /// Mesh `index` was shown, hidden or given anew.
+    pub(super) fn touch(&mut self, index: usize) {
+        self.touched.push(index as u32);
+    }
+
+    /// The meshes shown, hidden or given anew since the last call.
+    pub(super) fn take_touched(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.touched)
     }
 
     /// Makes the grid again over `meshes` if they or the moving ones changed.
@@ -89,6 +102,7 @@ impl MeshGrid {
             cells,
             always,
             still,
+            touched: std::mem::take(&mut self.touched),
         };
     }
 

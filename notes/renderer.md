@@ -2165,6 +2165,14 @@ Lighting, in pieces (each measured on its own before the merge):
   the view, but the chase car came out darker: parts of it cast into that cascade and shaded it a frame late). The first
   cascade's depth ranges (`ShadowRange::sun`) cost 0.21 ms a frame at 4096 (reading the layer); caster culling by the
   view's slice cannot be exact: the surroundings and reflection cubes and the mirrors read the cascades all round.
+- Held cascades (2026-12-17, `sun::CascadesDrawn::due`, `shadows::Movers`): a cascade is drawn again only when its
+  slice leaves it (cuts, light or size changes) or, on its turn, when a caster that moved, was shown or hidden since the
+  last frame was or is in it (`MeshGrid::touch`); the turns alone no longer redraw it. The sphere fit holds the slice
+  for metres. 580 drive replayed offscreen (`--video-span 60,120`, 1440p Ultra, RX 9060 XT): cascades and lamp shadow
+  1.31 to 0.74 ms GPU mean (chase), 1.33 to 0.74 (cockpit); GPU frame 12.44 to 11.53, 13.70 to 13.24; their CPU span
+  (shadow thread) 0.49 to 0.26. Layers drawn per frame 1, 1/2, 1/4 to 0.56, 0.29, 0.17 (chase); the first's redraws are
+  the swaying chase camera and the crew or car mesh that casts (set on about 1 frame in 6, drawn fresh as before).
+  Video frames against before: under 0.008% of pixels more than 10% apart, scattered (compression).
 - Cascade blend (2026-12-14, `CASCADE_BLEND` in `shader.wgsl`, `mask_sun`): the main view's mask fades the last 20% of
   each cascade's reach (11.2-14, 36-45, 120-150 m) into the next layer, as the common engines' cascade transition, so the
   first cascade's soft penumbrae and leaf flecks no longer turn into the second's hard texel-filtered edges at a line
@@ -2693,6 +2701,14 @@ wait and shows 2.2-2.4 ms. Where the live CPU went (user's 4K Loch Ard 127_N wet
   preparation, and the mirrors waited for it).
 - The input and live-state spikes (p99 4.2, p99.9 6.7): the frame thread locked the sound mixer's mutex (the
   H-shifter's grind every frame, each sound step), and the audio callback holds it for a whole block's mix.
+- 2026-12-17, 580 drive replayed (`--video-span 60,80`, 1440p Ultra, dense grass), main thread mean ms: scene update
+  1.6-1.8 (the car 1.2-1.35: crew skinning 0.25-0.44 and its upload 0.1-0.17, moving parts placed 0.27-0.31 and
+  uploaded 0.16, glass 0.15-0.28; particles 0.23-0.25; characters 0.08, p99 1.0); render 3.1-3.4 (finish scene
+  commands 0.65-0.84, mirrors 0.73 in the cockpit, submit scene 0.28-0.41, frame setup 0.74-0.81 of which grass
+  streaming 0.68). Grass streaming scanned dense grass's whole square of reach (79 by 79 tiles) every frame; it now
+  looks at the field's tiles listed within reach and 16 m of where they were listed (`Made::listed`, `tiles_near`, the
+  same tiles in the same order): 0.70 to 0.17 ms (p99 0.68, the listing every 16 m). Spans `world: ...`, `car: ...`,
+  `crew: ...`, `parts: ...`, `frame: setup`, `frame: grass`, `frame: prepare`.
 
 Kept, each exact (4K and 1440p shots byte-identical). Replay-video medians of 3 interleaved runs, render mean / p99:
 - The sun's maps are recorded from the start of `render()` and submitted with the first mirror. Loch Ard cockpit:
