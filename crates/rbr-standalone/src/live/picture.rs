@@ -174,7 +174,7 @@ impl Picture {
     pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
         let no_offsets = hub::record([0.0; 4]);
         let hub = [no_offsets.as_slice(), self.hub.get(no_offsets.len()..).unwrap_or_default()].concat();
-        let surface = Steering::from_payload(&self.steering).ok().and_then(|s| s.surface);
+        let surface = Steering::from_record(&self.steering).ok().and_then(|s| s.surface);
         // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry: the parked NGP car's
         // would hold the whistle still.
         let sound = Sound::from_bytes(&self.sound).map_or_else(

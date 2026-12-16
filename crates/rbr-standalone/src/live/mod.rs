@@ -762,7 +762,7 @@ impl<'a> Live<'a> {
         self.last.flow = self.flow_record(&pending.flow);
         self.last.dash = self.dash(signals, &pace);
         if self.ffb_tyres.is_some() {
-            if let Ok(steering) = rbr_recording::ffb::Steering::from_payload(&self.last.steering) {
+            if let Ok(steering) = rbr_recording::ffb::Steering::from_record(&self.last.steering) {
                 self.last.steering = rbr_recording::ffb::Steering { force: self.wheel_force(), ..steering }.to_bytes();
             }
         }
