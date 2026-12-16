@@ -415,9 +415,15 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
 - Callers on held state skip the call's words and sometimes the call itself where no later reader reads them (the
   residue rule above; evidence: the recordings stay equal with the words filled with a NaN, and the gate): `crate::enter`
   (call's words written, run counted), `crate::enter_leaf` (not written), `Host::call_in_place` (the binding in a frame of
-  its own, none of the call's words), `Host::with_image` (a Rust port with values on the image), `crate::trivial` (the
-  slot-12 getter 0x519c00 (eax `this`), the slot-13 getter 0x519c10 (`this + 0x1c`), the empty hook 0x52f480, the `ret n`
-  stand-ins whose eax no caller reads).
+  its own, none of the call's words), `Host::with_image` (a Rust port with values on the image), `crate::step::call_trivial`
+  (the slot-12 getter 0x519c00 (eax `this`), the slot-13 getter 0x519c10 (`this + 0x1c`), the empty hook 0x52f480, the
+  `ret n` stand-ins whose eax no caller reads; it takes no sp and no arguments, and any other target panics).
+- Host calls by address are dead: over the full gate's drives and their boots (2026-12-16 probe) every call of the
+  twelve former `call_or_trivial` sites was one of those trivial targets, and neither `wheel::call_wheel` nor
+  `Runner::call_host` (the body of `Host::call_at`) was ever entered. What is left of them are the "unknown target:
+  stop" fallbacks (`call_wheel`'s, the damage functor's, the body event's hook). The caller's stack addresses still
+  matter in one place: `collision/bodies.rs`'s VfCC corner cache keys on the entry sp and the run count
+  (`Host::entered`).
 - Where the callees are direct: the VCU's calls of the drive, engine and car (`vcu::VcuCallees`), its light setters and
   slip query; the car's `Get4540` and `SetDirty`; the wheel's calls of the tyre's setters, relaxation and tail getters,
   the strut (NGP's spring step, `GetName`) and the tyre step (NGP's wrapper, `ngp::tyre_step`; its term through
