@@ -1229,8 +1229,8 @@ before and after compare. Snow is refused still.
   decel 0.85 → 1.03, circle peak g 0.945 → 0.987).
 - Autopilot, Fiesta Rally2 (`--physics physical`, 400000 steps): RSF 101 gravel finishes, 73352 steps (73342 before),
   no body touches; RSF 504 tarmac finishes, 42940 steps (42136 before) with 411 body touches (364 on props, deepest
-  0.057 m; 11 before): the softer front (Cα 85 kN/rad per 4 kN against `brush-ngp`'s 117) runs the mid-stage hairpin
-  wide and stops at its props.
+  0.057 m; 11 before): the car runs the mid-stage hairpin wide (4.3 m off the line, nearly stopped at step 21875); not
+  diagnosed (likely the lower slip stiffness, 85 kN/rad at 4 kN against `brush-ngp`'s 117 for the same car).
 - Validation suite unchanged (it runs `default_tyres`); `scripts/test.sh` on the five crates and `scripts/gate.sh --quick` PASS.
 
 ## Spec fields per subsystem
