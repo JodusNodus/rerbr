@@ -2801,7 +2801,14 @@ each on a busy machine; a second run of five scenes came within 0.1 ms. CPU time
 - Tried, no gain, not kept: the car's unused `shine` skipped (0.05 ms); the fog volume integrated along the view once
   and read with one tap (post -0.44 ms, the integrate pass +0.40 to 0.55); the cut-out casters in passes by depth
   from the sun (`Load` between; 1 / 4 / 12 slabs 8.35 / 8.98 / 9.05 ms).
-- Open: AC Joux Verte chase 19.4 ms with 5.6 outside every span (the CPU held 17 ms a frame that run; not checked).
+- The CPU is not the limit: at 640x360 (the GPU's fill gone) the frame less the CPU's idle wait is 3.5 ms at 580
+  chase (1986 draws), 4.4 Ouninpohja (2201), 3.8 Hafren 2 cockpit (3775), under 1 in the cockpit bench; the log's
+  `encoding` includes the wait on the GPU. What stays at that size is the cascades (Hafren 2 5.3 of 8.0 ms GPU, 580
+  2.5 of 6.0): they do not shrink with the resolution.
+- The prepass's alpha read is not the cascades' problem (it reads at the screen's own level): without the read, the
+  cards solid, 580 chase 1.65 to 1.41 ms, Ouninpohja 1.90 to 1.07, part of it the solid cards' occlusion.
+- Open: AC Joux Verte chase 19.4 ms with 5.6 outside every span at 4K; at 640x360 its frame is 3.3 ms, so GPU work
+  that scales with the resolution and has no span.
 
 ### Benchmark (2026-11-02)
 
