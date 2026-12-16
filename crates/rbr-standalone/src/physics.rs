@@ -191,7 +191,7 @@ pub fn boot_playback(
 ) -> Result<(Playback, boot::Image), String> {
     let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
     let image = boot::build(data, name, state.value(), race)?;
-    let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
+    let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, false);
     playback.runner.ngp_base = image.ngp.base;
     if !track_allocator {
         playback.runner.untrack_allocator();

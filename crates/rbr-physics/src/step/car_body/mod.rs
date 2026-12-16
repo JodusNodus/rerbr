@@ -32,7 +32,7 @@ pub(crate) use members::{
 };
 use members::{state_vf44x_at, subtract_points_at};
 pub(crate) use seed::{adopt_setups_at, update_mrr_at};
-pub(crate) use seed::{append_a980_at, payload_words, update_seed_at};
+pub(crate) use seed::{append_a980_at, update_seed_at};
 pub(crate) use step::{apply_forces_at, run_countdown_at, step_car_at, step_controls_at};
 
 /// Runs `run` on the car's store: the step's car, its wheels and its solids

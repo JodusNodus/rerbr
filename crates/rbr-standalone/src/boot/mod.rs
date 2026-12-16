@@ -429,10 +429,9 @@ pub struct Image {
     /// The definition store the boot heap's definitions, setups and options are in, until the boot's end freezes it.
     pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
     pub regions: Vec<(u32, u32)>,
-    /// `StepForward`'s entry registers (the physics object in ecx), its return slot, and where the control goes.
+    /// `StepForward`'s entry registers (the physics object in ecx) and its return slot.
     pub regs: Regs,
     pub slot: u32,
-    pub control_at: u32,
     /// The car and the block `UpdateA720` takes.
     pub car: u32,
     pub seed: u32,
@@ -865,7 +864,6 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         store,
         regs: Regs { ecx: physics_at, esp: STEP_SLOT, ..Regs::default() },
         slot: STEP_SLOT,
-        control_at: STACK_LO,
         car,
         seed,
         setup: complete,

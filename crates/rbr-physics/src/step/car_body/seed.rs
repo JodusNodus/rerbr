@@ -89,7 +89,7 @@ pub(crate) fn update_seed_at(host: &dyn Host, mem: &mut Mem, car: u32, payload: 
 }
 
 /// The control payload's eight words at `at` in the image, as a value.
-pub(crate) fn payload_words(mem: &Mem, at: u32) -> [u32; 8] {
+fn payload_words(mem: &Mem, at: u32) -> [u32; 8] {
     std::array::from_fn(|k| mem.u32(at + 4 * k as u32))
 }
 
