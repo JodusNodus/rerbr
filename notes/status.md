@@ -125,8 +125,12 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
      touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
    - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
      the gate): S1–S6, S5b, S8, C0 (`same-boot`) and C3 (setups and options decoded) done; C1 done (the step's
-     definitions decoded, `Defs.blocks` gone); C2 (in progress)
-     adoption and NGP's `car_init` on the decoded definitions (outputs `CarTuning`, `NgpAir`, `NgpEngine`); C4 the
+     definitions decoded, `Defs.blocks` gone); C2 done but for adoption's ports: NGP's `car_init` mutates a
+     definitions-only image (`Defs::build_image`; the staging and final captures lift from it), takes NGP's tyre copies
+     as values (`TyreCopies`), writes no `.data` word (`Written`, read by `CarTuning::read`) and no idle table; it still writes
+     the car's `+0xfe8` and drive `+0x4b0+0x1dc` (C6). Adoption runs on the boot store (it writes ~1500 non-definition
+     words in the wheel and scratch objects, so it cannot run on the definitions-only image); its value-based rewrite
+     goes to R2; C4 the
      definition walk into its own records (no `Mem`), decoded once; C5 the car spec as the input (retail slots
      imported to specs, proven on 8 slots × 3 surfaces); C6 the car's constructors, `frame_boot` and car grids as
      values (`CarInputs::read` goes); C7 `UpdateMrr`'s last image words; C8 the damage handler from the carried

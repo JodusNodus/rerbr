@@ -507,7 +507,7 @@ Evidence for every row: drive2 attempt 5 held (84084/84084), the poison build (a
   from their blocks right after the files' walks (`load::CompleteSetup`/`SetupOptions::lift`, slice C3): the
   race's selections (gear rows, top mounts, tyre type, aids) are pure functions of the decoded structs
   (`select_gear_rows`, `select_top_mount`, `tyre_type_offset`), stored back into the image blocks for setup
-  adoption, which still copies the image (slice C2); NGP's `car_init`, the engine figures and presentation read
+  adoption, which still copies the image (R2); NGP's `car_init`, the engine figures and presentation read
   the decoded structs, held on `Typed` (`setup`, `setup_options`) in place of the options block. The seven tyre
   types stay image-only (adoption dereferences the selected one). `Typed::finish_boot` captures `Defs` (with the
   hinged bodies' decoded definitions, `HingeDef`, after `UpdateMrr`'s refresh built their frames), freezes the
