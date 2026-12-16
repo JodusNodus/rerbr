@@ -207,6 +207,21 @@ once the tread passes 50 °C (about 4 minutes of a tarmac stage): the mean is 0.
 has run a liaison (start nearer 50 °C) would not pay it. Stage times and closeness are unchanged (grip off): RSF 504 43 282 steps
 both ways.
 
+Is the driver too gentle? (2026-12-16, test-only knobs, removed.) The autopilot plans 0.5 g lateral and 0.4 g braking; its
+achieved |lat| on RSF 504 is p50 0.10 g, p95 0.47 g (total |a| p95 0.69 g). Raised to 1.0 g / 0.8 g and 1.2 g / 0.9 g it reaches total |a|
+p95 1.04 and 1.16 g, finishes in 258 and 256 s (302 s) and its slip power is 1606 and 1946 W per tyre (1055): the tread
+ranges 30-42 and 30-41 °C with the brake heat in. The recorded NGP drive of a person (drive1/2, Fiesta Rally3, stage 176, 67 s,
+|a| p95 1.03 g, mean 26 m/s) reads, from NGP's tyre scratch (force times slip velocity), 3606 W per tyre (1320 longitudinal, 2285
+lateral): 3.4 times the autopilot's, 1.9 times the hard autopilot's at the same g (NGP's tyre slips more for a force; a cross-check, not a
+value). Feeding the model 3.4 times the slip power (and 1.85 with the 1.2 g plan) raises the tread by 2-7 K only: with no brake heat
+RSF 504 40 °C (38), RSF 179 46 (40), RSF 159 52 (49); the friction heat that the skin takes (about 0.5 of the slip power) leaves
+through the road (road out 1316 W against 381 W on 504, the skin peaking 130-300 °C in slides), because rubber's diffusivity carries
+the surface heat 0.1 mm a revolution. With the brake heat and 3.4 times: 504 47 °C, 179 78 °C. So driving harder does not warm the
+tread into the window; the disc's heat does. Which temperature: Pirelli's table is the tread measured at the inner, centre and outer
+points (a probe, `pirelli-ra-asphalt-pdf`), our `tread` node, not the skin; the blend 0.5 skin + 0.5 tread pulls the factor down in
+slides (min 0.765 against 0.899 on 504 with 3.4 times the slip power; tread alone 0.900 and 0.986), so tread alone matches the window's meaning
+better (Farroni: grip follows the tread core); left at the blend while the grip is off.
+
 Earlier results (`physics/tyre-temp`, before the heat budget):
 
 | Run | Tread | Skin max | Carcass max | Grip factor min / max / mean |
