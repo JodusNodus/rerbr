@@ -4,7 +4,7 @@
 //! `rbr-gameplay/README.md` (git 9c28c0b8); the arithmetic is the asm's (f32 at each operation, the order of the operands as compiled).
 
 use crate::ini::Ini;
-use crate::steering::Steering;
+use crate::steering::{Rates, Steering, StickModel, STICK_CELL};
 use rbr_formats::saves::profile::{FilterCell, FilterChannel, InputFilter};
 
 /// Channels: 0 steering (raw +0x14), then 1 to 4 (raw +0x18, +0x1c, +0x20, +0x24).
@@ -222,6 +222,17 @@ pub fn notify_a_slip_angle(speed: f32, vector: [f32; 4], slip_degrees: f32) -> f
 
 fn notify_a_with_sin(speed: f32, vector: [f32; 4], sin_slip: f32) -> f32 {
     let speed = if speed <= 0.0 { 0.0 - speed } else { speed };
+    let Some(x) = sideways_share(vector) else { return 0.0 };
+    let mut across = x / sin_slip;
+    if across <= 0.0 {
+        across = 0.0 - across;
+    }
+    let across = if 0.0 <= across { across.min(1.0) } else { 0.0 };
+    (1.0 - across) * speed
+}
+
+/// Signed horizontal sine of slip, with the original NotifyA direction and length checks.
+fn sideways_share(vector: [f32; 4]) -> Option<f32> {
     let [x, y, ..] = vector;
     let z = 0.0_f32;
     let length = ((x * x + y * y) + z * z).sqrt();
@@ -229,15 +240,10 @@ fn notify_a_with_sin(speed: f32, vector: [f32; 4], sin_slip: f32) -> f32 {
         let scale = 1.0 / length;
         let (x, y) = (scale * x, scale * y);
         if y < 0.0 {
-            let mut across = x / sin_slip;
-            if across <= 0.0 {
-                across = 0.0 - across;
-            }
-            let across = if 0.0 <= across { across.min(1.0) } else { 0.0 };
-            return (1.0 - across) * speed;
+            return Some(x);
         }
     }
-    0.0
+    None
 }
 
 /// `E16Filter::Step` (0x48af90) for one channel: the target `a`, the previous output `b`, the step `dt`, and the speed
@@ -265,26 +271,30 @@ fn step_active(cell: &Cell, a: f32, b: f32, dt: f32, speed: f32) -> f32 {
         scale = speed_scale(speed, cell.fade, cell.fade_speed);
         a = (a * scale).clamp(-1.0, 1.0);
     }
-    if cell.rise == 0.0 && cell.fall == 0.0 {
+    step_rates(Rates { rise: cell.rise, fall: cell.fall }, a, b, dt, scale, sign)
+}
+
+fn step_rates(rates: Rates, a: f32, b: f32, dt: f32, scale: f32, sign: f32) -> f32 {
+    if rates.rise == 0.0 && rates.fall == 0.0 {
         return a;
     }
     let (mut a, b) = if sign < 0.0 { (0.0 - a, 0.0 - b) } else { (a, b) };
     if b <= a {
         if b >= 0.0 {
-            if b < a && cell.rise != 0.0 {
-                let up = cell.rise * scale * dt + b;
+            if b < a && rates.rise != 0.0 {
+                let up = rates.rise * scale * dt + b;
                 if up < a {
                     a = up;
                 }
             }
-        } else if cell.fall != 0.0 {
-            a = cell.fall * scale * dt + b;
+        } else if rates.fall != 0.0 {
+            a = rates.fall * scale * dt + b;
             if a >= 0.0 {
                 a = 0.0;
             }
         }
-    } else if cell.fall != 0.0 {
-        let down = b - cell.fall * scale * dt;
+    } else if rates.fall != 0.0 {
+        let down = b - rates.fall * scale * dt;
         if a < down {
             a = down;
         }
@@ -404,7 +414,7 @@ impl Filter {
     }
 
     /// The car's forward speed and body-frame velocity vector (`notify_a_speed` clamped at 0, `notify_a_vector`),
-    /// used by stick speed fade when a custom full-deflection slip angle is active.
+    /// used for the stick's speed fade and slip release.
     pub fn set_motion(&mut self, motion: Option<(f32, [f32; 4])>) {
         self.motion = motion;
     }
@@ -417,6 +427,17 @@ impl Filter {
             let raw = self.input.channels[i];
             if i == 0 {
                 let select = self.grid.select[0];
+                if let Some(stick) =
+                    self.steering.stick.filter(|s| select == STICK_CELL && s.model == StickModel::Progressive)
+                {
+                    let (forward, sideways) = match self.motion {
+                        Some((speed, vector)) => (speed, sideways_share(vector).unwrap_or(1.0).abs()),
+                        None => (self.speed, 0.0),
+                    };
+                    let response = stick.response(forward, sideways);
+                    let target = response.target(raw);
+                    return step_rates(stick.rates, target, self.prev[i], dt, response.lock, target.signum());
+                }
                 let (cell, a) = self.steering.steer(select, grid, raw, self.speed);
                 if let Some(speed) = self.steering.stick_fade_speed(select, self.speed, self.motion) {
                     // A held stick can equal the previous output while speed or slip changes the faded target.
