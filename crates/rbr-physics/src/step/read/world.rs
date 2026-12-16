@@ -11,11 +11,8 @@ use rerbr_car_contract::{GroundHit, SurfaceRead, WorldQuery};
 ///
 /// A query context, built once and reused across calls and steps: it holds one clone of the runner's unheld
 /// image (re-taken only when that clone no longer shares its bytes with the runner's image: a replaced image, or
-/// a byte-map image, whose clones never share) and with it the ground query's scratch, mapped zeroed on the
-/// first query that finds it unmapped and reused as it stands after (every scratch byte a call reads it wrote
-/// earlier in the call; see `prepare_ground_scratch`). Queries write only that scratch, past the allocator heap
-/// where no step maps, as the per-call clone did before; a step between queries is seen through the shared bytes
-/// and the held state read at query time, so one context serves a whole drive (building one per step costs only
+/// a byte-map image, whose clones never share). Queries write nothing; a step between queries is seen through the
+/// shared bytes and the held state read at query time, so one context serves a whole drive (building one per step costs only
 /// the clone check). Not re-entrant: a query running inside another query on the same world panics.
 pub struct StageWorld<'a> {
     runner: &'a Runner,

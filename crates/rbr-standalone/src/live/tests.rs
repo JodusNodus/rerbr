@@ -1780,13 +1780,6 @@ fn ground_query_cost() {
             timed(map, "world context", 1, 100_000, || {
                 std::hint::black_box(rbr_physics::step::read::StageWorld::new(&playback.runner));
             });
-            // The scratch `ground_hit` maps zeroed on every call (`GROUND_SCRATCH` in `collision::layout::typed`).
-            let mut scratch = playback.runner.unheld_image().clone();
-            let zeros = vec![0u8; 0x1_0000];
-            timed(map, "scratch zero", 1, 20_000, || {
-                scratch.map(0x7f80_0000, &zeros);
-                std::hint::black_box(&scratch);
-            });
             eprintln!("track-{map}: {} rays, sink {sink}", rays.len());
         }
     })

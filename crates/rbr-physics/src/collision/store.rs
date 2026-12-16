@@ -450,19 +450,6 @@ pub trait CollisionStore: Raw {
     fn tree_root(&self, owner: u32) -> u32 {
         self.u32(owner + 8)
     }
-    /// The collider's own list of records, used when the caller gives none.
-    fn own_list(&self, owner: u32) -> u32 {
-        CollisionStore::own_list(self.mem(), owner)
-    }
-    fn list_len(&self, list: u32) -> u32 {
-        self.u32(list)
-    }
-    fn list_record(&self, list: u32, index: u32) -> u32 {
-        self.u32(list + 4 * index)
-    }
-    fn store_list_record(&mut self, list: u32, index: u32, record: u32) {
-        self.set_u32(list + 4 * index, record)
-    }
     /// The address of a query box's half extents (its centre is at the box's address).
     fn query_box_half(&self, query: u32) -> u32 {
         CollisionStore::query_box_half(self.mem(), query)

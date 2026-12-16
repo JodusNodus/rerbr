@@ -204,10 +204,6 @@ impl CollisionStore for Mem {
         take_grid_flags(self, body)
     }
 
-    fn own_list(&self, owner: u32) -> u32 {
-        owner + 0x1014
-    }
-
     fn query_box_half(&self, query: u32) -> u32 {
         query + 12
     }

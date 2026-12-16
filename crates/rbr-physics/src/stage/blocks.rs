@@ -6,9 +6,8 @@
 //! the boot's stage load. The one mutable part of a captured grid — its two hit bytes (`+0x688`), which
 //! the event builder takes and the edge tests leave — is not held here: it is typed state beside the car
 //! grids' hit bytes (`CollisionTyped::bank_hits`), so a `Typed` snapshot clones it by value like every
-//! other held word. (A mesh object's own list at `+0x1014`
-//! is scratch a query collects into; no step path writes one on a held object — the view's write guard
-//! refuses it.)
+//! other held word. (A mesh object's own list at `+0x1014`, which the original's queries collect into, is a
+//! value in the port: the walk returns its leaves.)
 //!
 //! A boot captures them where the stage load finishes ([`capture_geometry`]) and NGP's stage init finishes the
 //! material manager ([`capture_materials`]). A boot that builds the stage from
