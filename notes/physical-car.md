@@ -1231,6 +1231,7 @@ before and after compare. Snow is refused still.
   no body touches; RSF 504 tarmac finishes, 42940 steps (42136 before) with 411 body touches (364 on props, deepest
   0.057 m; 11 before): the car runs the mid-stage hairpin wide (4.3 m off the line, nearly stopped at step 21875); not
   diagnosed (likely the lower slip stiffness, 85 kN/rad at 4 kN against `brush-ngp`'s 117 for the same car).
+- Golf `--ct-spec` on gravel (stage test RSF 345, first 5 km, catalogue `rally-gravel-soft`, the spec's 155/90-15 gravel tyre): finishes the 5 km in 408.0 s against the Golf pack's NGP 395.4 s, off-line max 1.45 m (NGP 1.41); was refused before. RSF 504 (tarmac) 246.7 s against 260.0.
 - Validation suite unchanged (it runs `default_tyres`); `scripts/test.sh` on the five crates and `scripts/gate.sh --quick` PASS.
 
 ## Spec fields per subsystem
