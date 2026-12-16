@@ -65,11 +65,23 @@ mod tests {
         (mem, entities, body)
     }
 
+    /// The held definitions of a mounted body whose `+0x34` definition is the null one (words 0).
+    fn defs() -> crate::store::defs::Defs {
+        crate::store::defs::Defs {
+            mounted: vec![crate::store::defs::Held { at: 0, def: super::super::MountedDef::default() }],
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn dirty_flag_is_set_for_any_enabled_state() {
         for (state, dirty) in [(0, 0), (1, 1), (2, 1)] {
             let (mut mem, entities, body) = mounted(state);
-            pose_update(&mut CoreView::new(&mut mem, None).with_entities(Some(&entities)), &mut Silent, body);
+            pose_update(
+                &mut CoreView::new(&mut mem, None).with_defs(Some(&defs())).with_entities(Some(&entities)),
+                &mut Silent,
+                body,
+            );
             assert_eq!(entities.word(&mem, BODY + DIRTY_AT), dirty, "state {state}");
         }
     }
@@ -80,7 +92,11 @@ mod tests {
         // The source is a held word: write it through the table, as the step does.
         entities.write(BODY + SOURCE_AT, 0x3f80_0000);
         entities.write(BODY + SOURCE_AT + 12, 0x7fc0_0001);
-        pose_update(&mut CoreView::new(&mut mem, None).with_entities(Some(&entities)), &mut Silent, body);
+        pose_update(
+            &mut CoreView::new(&mut mem, None).with_defs(Some(&defs())).with_entities(Some(&entities)),
+            &mut Silent,
+            body,
+        );
         assert_eq!(entities.word(&mem, BODY + TARGET_AT), 0x3f80_0000);
         assert_eq!(entities.word(&mem, BODY + TARGET_AT + 12), 0x7fc0_0001);
     }
