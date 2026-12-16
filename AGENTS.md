@@ -135,6 +135,10 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - Each worktree has its own `target/`, so a new one compiles everything (twice for the gate: normal and poison).
   Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
   remove worktrees when their line of work ends.
+- The disk is shared and fills: keep run outputs under `/tmp/<worktree>-<what>/` and remove them when the task ends;
+  when a branch merges, clear its worktree's `target/*/incremental` (the largest part of a target, rebuilt on demand).
+  `heavy.sh` refuses to start a run below `RBR_HEAVY_MIN_FREE` GB free (default 20, exit 75): free your own space,
+  never another session's files.
 
 ## Checks: when and who
 
