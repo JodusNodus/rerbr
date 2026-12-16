@@ -11,7 +11,7 @@ use crate::{collision, physics_core};
 /// The block a static initializer (0x7239d0) fills: a cleared vector, then three `.rdata` constants (1.0, 2.2 and 0.75),
 /// which `E36Collect` (0x4f3950) reads.
 const COLLECT_STATICS: u32 = 0x007c_7050;
-const COLLECT_CONSTANTS: [u32; 3] = [0x0079_5e14, 0x0073_9488, 0x0072_f448];
+pub(crate) const COLLECT_CONSTANTS: [u32; 3] = [0x0079_5e14, 0x0073_9488, 0x0072_f448];
 /// The collision mesh parameters `E02FireCollisionMesh` (0x440980) stores and hands to the animation objects' meshes:
 /// two words 0, then 1.0 at +8 and 0.3 at +0x10 (`.rdata` constants). `E33Mat34::ComposeA` and `E36Collect` read them
 /// through the meshes.
@@ -131,7 +131,7 @@ pub fn enter_frame_sample(mem: &mut Mem, host: &mut impl EnterHost) {
 
 /// The replay manager's global (`g_e19Ptr893634`) and its state word, which `E19IsState2` (0x499900) tests for 2 under
 /// `CCar::UpdateSeed`; `CReplayManager::Ctor` (0x49b800) stores 3 there (no replay running).
-const REPLAY_STATE: u32 = 0x10;
+pub const REPLAY_STATE: u32 = 0x10;
 const REPLAY_IDLE: u32 = 3;
 /// The stand-in's size: the words up to the state.
 pub const REPLAY_STAND_IN_SIZE: u32 = 0x14;

@@ -235,11 +235,12 @@ impl Defs {
     /// per-car words, as their last writers leave them, with the blocks captured before them (`blocks`: the bodies'
     /// solid definitions, which a car's or wheel's own block takes in): the car's from `img` (NGP's init,
     /// [`Defs::build_image`]), the bodies' and the physics definition's from the walk's records (`records`, the
-    /// boot store's view), the physics object's pointer and NGP's words from `mem`.
+    /// boot store's view), the physics object's pointer from `mem` and NGP's words from `mem` and `written`.
     pub fn capture(
         mem: &Mem,
         records: &Mem,
         img: &Mem,
+        written: &crate::ngp::layout::car_init::Written,
         car: &crate::store::typed::CarTyped,
         mut blocks: DefBlocks,
     ) -> Self {
@@ -311,7 +312,7 @@ impl Defs {
             blocks.add(records, engine + span.start, span.end - span.start, "engine def");
         }
         defs.guarded = blocks.watched().collect();
-        defs.ngp = CarTuning::read(mem);
+        defs.ngp = CarTuning::read(mem, written);
         defs
     }
 

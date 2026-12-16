@@ -36,6 +36,11 @@ impl CellTable {
         CellTable { grid, header, slots: RefCell::default() }
     }
 
+    /// The grid's address (0 without one).
+    pub fn grid(&self) -> u32 {
+        self.grid
+    }
+
     /// Holds the filled slots of the grid as the boot image has them (including any `UpdateA720` filled). This reads
     /// the flat table, never the lists hanging from its link blocks.
     pub fn finish_boot(&self, mem: &Mem) {

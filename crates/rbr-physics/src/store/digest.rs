@@ -337,5 +337,54 @@ pub fn sections(typed: &Typed) -> Vec<(&'static str, u64)> {
         ("retired", hash_ranges(&typed.retired())),
         ("owned", hash_ranges(&typed.owned())),
         ("watched", hash_ranges(&typed.watched())),
+        ("replay", {
+            let mut h = Fnv::new();
+            h.word(typed.replay_at);
+            h.word(typed.replay_state);
+            h.done()
+        }),
+    ]
+}
+
+/// What the handover took besides the typed state: the pointer globals, the application state, and the constant
+/// blocks' bytes by address (the car tree's, the entities', the flow words and the collect extents), so a rebuild
+/// that moves where one comes from hashes equal while its values do.
+pub fn handover(runner: &crate::step::runner::Runner) -> Vec<(&'static str, u64)> {
+    let consts = runner.const_blocks().expect("the boot has handed over");
+    let mut bytes: Vec<(u32, u8)> = consts
+        .chunks()
+        .flat_map(|(at, _, block)| block.iter().enumerate().map(move |(i, &b)| (at + i as u32, b)))
+        .collect();
+    bytes.sort_unstable();
+    let mut h = Fnv::new();
+    h.count(bytes.len());
+    for (at, b) in bytes {
+        h.word(at);
+        h.bytes(&[b]);
+    }
+    vec![
+        ("handover_singletons", {
+            let g = runner.singletons.get().expect("the boot has handed over");
+            let mut h = Fnv::new();
+            for word in [
+                g.signal_manager,
+                g.telemetry,
+                g.cell_grid,
+                g.physics,
+                g.physics_state,
+                g.keeper,
+                g.step_scratch,
+                g.physics_def,
+                g.car,
+                g.flow,
+                g.damage_select,
+                g.manager_wall,
+            ] {
+                h.word(word);
+            }
+            h.done()
+        }),
+        ("handover_app_state", hash_debug(&runner.app_state())),
+        ("handover_consts", h.done()),
     ]
 }

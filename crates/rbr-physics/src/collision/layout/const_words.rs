@@ -1,14 +1,16 @@
 //! The collision's boot-built words a step reads and no held block covers ([`crate::store::const_blocks`]): the
-//! collect object's extents. (NGP's collision system copies and the wall's root node are stage blocks,
+//! collect object's extents, as values. (NGP's collision system copies and the wall's root node are stage blocks,
 //! `crate::stage::blocks`.)
 
-use std::ops::Range;
-
-/// The collect object's entry box (`exe_view::COLLECT_OBJECT + 0x10`) and its extents (`+0x20`, three floats): the
-/// boot writes them (the rest of the frame is the exe's file data).
-const COLLECT_EXTENTS: Range<u32> = crate::exe_view::COLLECT_OBJECT + 0x30..crate::exe_view::COLLECT_OBJECT + 0x3c;
-
-/// The ranges: the collect object's extents.
-pub fn const_ranges() -> Vec<(Range<u32>, &'static str)> {
-    vec![(COLLECT_EXTENTS, "collect object extents")]
+/// The collect object's extents (`exe_view::COLLECT_OBJECT + 0x30`, three floats): the static initializer's
+/// `.rdata` constants (`load::layout::COLLECT_CONSTANTS`, which the boot's `store_statics` copies there), as values
+/// (address, value, owner).
+pub fn const_words() -> Vec<(u32, u32, &'static str)> {
+    let extents = crate::exe_view::COLLECT_OBJECT + 0x30;
+    let constant = |at: u32| rbr_formats::exe_data::u32(at).expect("a collect constant is in the exe's data");
+    (0..3u32)
+        .map(|k| {
+            (extents + 4 * k, constant(crate::load::layout::COLLECT_CONSTANTS[k as usize]), "collect object extents")
+        })
+        .collect()
 }

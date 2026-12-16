@@ -5,10 +5,9 @@
 //! update runs on a local neutral block (every word zero but the gear word, which is left as it was), and
 //! the car-init emit takes the pair (the car, its sort key). The order is the original's.
 
-use super::layout::{self, control as word, handler, wiring as callee, CarView};
+use super::layout::{self, handler, wiring as callee, CarView};
 use crate::car_body::store::CarStore;
 use crate::rigid_body::layout::SolidWords;
-use crate::store::Raw;
 
 /// The calls the wiring makes out of its own body, and its store.
 pub trait WiringCalls {
@@ -20,6 +19,9 @@ pub trait WiringCalls {
     /// A call out of the body: `callee` on `object`, with the words `args` (the callee's arguments, first one first). The
     /// callee's return is not used.
     fn call(&mut self, callee: u32, object: u32, args: &[u32]);
+    /// The control update on `car` with the neutral payload: every word zero but the gear word (`block + 0x18`), which
+    /// stays what the frame holds, `block` being the local block's address in the original's frame.
+    fn apply_control(&mut self, car: u32, block: u32);
     /// The car-init emit on `emitter` with the pair (the car, its sort key), passed by pointer.
     fn emit(&mut self, emitter: u32, pair: [u32; 2]);
 }
@@ -56,12 +58,7 @@ pub fn wire_damage(calls: &mut impl WiringCalls, car: u32, block: u32) {
         }
     }
     calls.call(callee::DRIVE_HOOK, layout::drive_at(car), &[]);
-    calls.with_store(|m| {
-        for at in [word::THROTTLE, word::BRAKE, word::HANDBRAKE, word::CLUTCH, word::STEERING, word::FLAGS, word::AUX] {
-            m.set_u32(block + at, 0);
-        }
-    });
-    calls.call(callee::APPLY_CONTROL, car, &[block]);
+    calls.apply_control(car, block);
     let (emitter, key) = calls.with_store(|m| (layout::signal_at(m, layout::CAR_INIT_EMITTER_AT), m.sort_key(car)));
     calls.emit(emitter, [car, key]);
 }

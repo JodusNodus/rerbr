@@ -134,8 +134,8 @@ pub fn table_word(mem: &Mem, table: u32, index: u32) -> u32 {
 }
 
 /// The state word of a mounted body's enable flag: the pointer at +0x580 points at it.
-pub fn mounted_state<S: crate::store::Raw>(mem: &S, body: u32) -> u32 {
-    mem.u32(mem.u32(body + 0x580))
+pub fn mounted_state<S: crate::rigid_body::layout::SolidWords>(mem: &S, body: u32) -> u32 {
+    mem.u32(mem.word(body + 0x580))
 }
 
 /// Points a mounted body's enable flag (+0x580) at the state word `state`.

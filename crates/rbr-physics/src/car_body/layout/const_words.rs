@@ -1,12 +1,11 @@
 //! The car's boot-built words a step reads and no typed home holds yet ([`crate::store::const_blocks`]): its name,
 //! its `+0x5c` member's vtable (a dispatching read), its body, its VCU scratch's parts, its engine simulation's car,
 //! its engine's `+0x188` (presentation's exhaust word), the four words past its drive object (the sound record's for a
-//! damaged wheel), its light state's switches (presentation's lamp event) and the
-//! flow object's words the damage gate reads.
+//! damaged wheel) and its light state's switches (presentation's lamp event). The flow object's words the damage gate
+//! reads are the boot's values (`store::typed::Handover`).
 
 use std::ops::Range;
 
-use super::car_parts::FLOW_OBJECT;
 use crate::mem::Mem;
 
 /// The car's words, by offset: the name (`+0x3c`), the `+0x5c` member's vtable, the body (`+0x4a0`), the VCU
@@ -24,22 +23,9 @@ const CAR_WORDS: [(u32, u32, &str); 7] = [
     (0x115c, 4, "car engine simulation's car"),
 ];
 
-/// The flow object's state (`+0`) and host (`+0xc98`), and the host's tag word.
-const FLOW_STATE: u32 = 0;
-const FLOW_HOST: u32 = 0xc98;
-
-/// The ranges of the car at `car` and of the flow object, as `mem` holds the pointers.
+/// The ranges of the car at `car`, as `mem` holds the pointers.
 pub fn const_ranges(mem: &Mem, car: u32) -> Vec<(Range<u32>, &'static str)> {
     let mut ranges: Vec<_> = CAR_WORDS.iter().map(|&(at, len, name)| (car + at..car + at + len, name)).collect();
     ranges.extend(super::lamps::switch_ranges(mem, car));
-    let flow = mem.u32(FLOW_OBJECT);
-    if flow != 0 {
-        ranges.push((flow + FLOW_STATE..flow + FLOW_STATE + 4, "flow state"));
-        ranges.push((flow + FLOW_HOST..flow + FLOW_HOST + 4, "flow host"));
-        let host = mem.u32(flow + FLOW_HOST);
-        if host != 0 {
-            ranges.push((host..host + 4, "flow host tag"));
-        }
-    }
     ranges
 }
