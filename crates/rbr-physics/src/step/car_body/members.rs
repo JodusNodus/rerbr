@@ -16,21 +16,10 @@ use crate::car_body::store::CarStore;
 use crate::step::rigid_body::set_solid_word;
 use crate::step::Host;
 
-/// `Collide6000`'s body (the aligned locals below its entry: the frame aligned down to 16 bytes, then 0x58 and two
-/// saved registers below it): the scaled direction at +0x30, the origin at +0x20, the edge's out-words at +0x50,
-/// +0x1c, +0x40 and +0x18. The grid and the edge enter 28 bytes below the body (the original pushes the six EdgeEdge
-/// arguments before its grid call); the hits' grid, with no pushes, 4 bytes below it.
+/// `Collide6000`'s calls. The edge's out-words (its frame's) are read by nothing: only the hit counts.
 struct Collide6000Host<'a> {
     host: &'a dyn Host,
     mem: Mem,
-    body: u32,
-}
-
-impl<'a> Collide6000Host<'a> {
-    fn new(host: &'a dyn Host, mem: &Mem, entry: u32) -> Self {
-        let body = ((entry - 4) & !0xf) - 0x60;
-        Collide6000Host { host, mem: mem.clone(), body }
-    }
 }
 
 impl layout::EdgeProbeCalls for Collide6000Host<'_> {
@@ -41,11 +30,7 @@ impl layout::EdgeProbeCalls for Collide6000Host<'_> {
     fn edge_edge(&mut self, grid: u32, dir: Vec4, origin: Vec4) -> u32 {
         self.host.ran_direct();
         let found = crate::step::collision::edge_edge_at(self.host, &mut self.mem, grid, dir, origin.xyz());
-        crate::step::collision::store_edge_hit(
-            &mut self.mem,
-            found,
-            [self.body + 0x50, self.body + 0x1c, self.body + 0x40, self.body + 0x18],
-        )
+        u32::from(found.is_some())
     }
 
     fn hits_grid(&mut self, car: u32) -> u32 {
@@ -96,16 +81,11 @@ pub(crate) fn clear480_at(host: &dyn Host, mem: &mut Mem, _car: u32, tag: u32) {
     }
 }
 
-fn collide6000_body(host: &dyn Host, mem: &mut Mem, esp: u32, car: u32, dir: Vec4) -> [u32; 2] {
-    let mut calls = Collide6000Host::new(host, mem, esp);
-    layout::edge_probe(mem, car, dir, &mut calls)
-}
-
 /// `Collide6000` (0x4e6000) on `car`: the probe on `dir`, the words for `c` and `b`.
 pub(crate) fn collide6000_at(host: &dyn Host, mem: &mut Mem, car: u32, dir: Vec4) -> [u32; 2] {
     host.ran_direct();
-    let esp = host.call_esp(0);
-    collide6000_body(host, mem, esp, car, dir)
+    let mut calls = Collide6000Host { host, mem: mem.clone() };
+    layout::edge_probe(mem, car, dir, &mut calls)
 }
 
 /// `CCar::Vf128x` (0x4e6100) on `car` entered at `entry` with eight words: matrix compose, collision probe and solid

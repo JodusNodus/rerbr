@@ -23,7 +23,7 @@ pub(crate) use bodies::{
 };
 pub(crate) use brake_wall::{raycast_entry_at, wall_overlaps_at};
 pub(crate) use contacts::{body_box_test_at, body_d0_at, body_d8_at, body_dc_at, body_edge_test_at};
-pub(crate) use edge::{edge_edge_at, store_edge_hit};
+pub(crate) use edge::edge_edge_at;
 pub(crate) use queries::{
     body_grid_bounds_at, carry_grid_copy, collect_at, copy_grid_value_at, face_hit_at, mesh_ray_hit_in,
     segment_sweep_in, segment_test_at, sync_grid_at, system_vf00_at, system_vf00_value,
