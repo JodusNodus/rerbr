@@ -91,8 +91,11 @@ pub struct Car {
     mass: f32,
     /// Moments of inertia about the centre of gravity, `[roll, pitch, yaw]` (ISO axes).
     inertia: [f32; 3],
-    /// Centre of gravity, ISO car frame relative the spec origin.
+    /// The sprung body's centre of gravity, ISO car frame relative the spec origin (the spec's, the whole car's, less
+    /// the hubs at their init centres).
     cg_iso: Vec3,
+    /// The whole car's centre of gravity (the spec's), what the body reads report.
+    cg_total_iso: Vec3,
     corners: [Corner; 4],
     /// The anti-roll bars' rates per axle (front, rear), N per metre of element-travel difference
     /// between the axle's two corners along their struts.
@@ -127,6 +130,10 @@ pub struct Car {
     /// The body's acceleration and angular acceleration (world) of its last step: the hubs' inertial forces.
     acc: Vec3,
     alpha_world: Vec3,
+    /// The body's velocities at the end of the last step (the accelerations are the change since, impulses between
+    /// steps included).
+    vel_last: Vec3,
+    ang_last: Vec3,
     /// A hub with no state yet (after a placement) takes the geometric travel under the ground at its first step.
     hub_fresh: bool,
 }
@@ -135,6 +142,17 @@ impl Car {
     /// What the sound hears of each wheel after the last step ([`WheelSound`]).
     pub fn wheel_sounds(&self) -> [WheelSound; 4] {
         std::array::from_fn(|i| self.wheels[i].sound)
+    }
+
+    /// The car's whole mass, kg (the weight's): the body's own, `body().mass`, is the sprung part.
+    pub fn total_mass(&self) -> f32 {
+        self.mass
+    }
+
+    /// The sprung body's centre of gravity in the contract's body frame: what the body turns about (`body().cg` is the
+    /// whole car's).
+    pub fn sprung_cg(&self) -> [f32; 3] {
+        crate::support::iso_to_body(self.cg_iso).to_array()
     }
 
     /// The car's name, for reports.
@@ -240,6 +258,7 @@ impl Car {
             mass,
             inertia,
             cg_iso,
+            cg_total_iso: cg_iso,
             corners,
             anti_roll_bars,
             driveline,
@@ -261,6 +280,8 @@ impl Car {
             sprung_mass: mass,
             acc: Vec3::ZERO,
             alpha_world: Vec3::ZERO,
+            vel_last: Vec3::ZERO,
+            ang_last: Vec3::ZERO,
             hub_fresh: true,
         };
         // The sprung body: the spec's centre of gravity and inertia are the whole car's, hubs at the wheel centres of
@@ -638,8 +659,8 @@ impl CarPhysics for Car {
         torque += aero_torque;
 
         // Semi-implicit Euler: velocities, then positions and orientation.
-        self.acc = force / self.sprung_mass;
         self.vel_cg += force * (dt / self.sprung_mass);
+        self.acc = (self.vel_cg - self.vel_last) / dt;
         let torque_body = r.transpose() * torque;
         let inertia_omega = Vec3::new(
             self.inertia[0] * self.ang_vel.x,
@@ -652,8 +673,8 @@ impl CarPhysics for Car {
             (torque_body.y - gyro.y) / self.inertia[1],
             (torque_body.z - gyro.z) / self.inertia[2],
         );
-        self.alpha_world = r * alpha;
         self.ang_vel += alpha * dt;
+        self.alpha_world = r * (self.ang_vel - self.ang_last) / dt;
         self.pos_cg += self.vel_cg * dt;
         let omega_world_new = r * self.ang_vel;
         let angle = omega_world_new.length() * dt;
@@ -661,6 +682,8 @@ impl CarPhysics for Car {
             let dq = Quat::from_axis_angle(omega_world_new / omega_world_new.length(), angle);
             self.quat = (dq * self.quat).normalize();
         }
+        self.vel_last = self.vel_cg;
+        self.ang_last = self.ang_vel;
 
         // Driveline and wheel spins (the tyres' forward forces above are this step's).
         let mut inertias = [0.0f32; 4];
@@ -724,6 +747,8 @@ impl CarPhysics for Car {
         }
         self.acc = Vec3::ZERO;
         self.alpha_world = Vec3::ZERO;
+        self.vel_last = self.vel_cg;
+        self.ang_last = Vec3::ZERO;
         self.hub_fresh = true;
     }
 
@@ -783,9 +808,9 @@ impl CarPhysics for Car {
 
     fn body(&self) -> BodyRead {
         BodyRead {
-            mass: self.mass,
+            mass: self.sprung_mass,
             inertia: self.inertia,
-            cg: crate::support::iso_to_body(self.cg_iso).to_array(),
+            cg: crate::support::iso_to_body(self.cg_total_iso).to_array(),
             angular_velocity: crate::support::iso_to_body(self.ang_vel).to_array(),
             shape: CollisionBox {
                 centre: crate::support::iso_to_body(self.shape_iso.0).to_array(),
@@ -799,7 +824,7 @@ impl CarPhysics for Car {
         if !j.is_finite() || !Vec3::from_array(at).is_finite() {
             return;
         }
-        self.vel_cg += j / self.mass;
+        self.vel_cg += j / self.sprung_mass;
         let moment_body = self.rotation().transpose() * (Vec3::from_array(at) - self.pos_cg).cross(j);
         self.ang_vel += moment_body / Vec3::from_array(self.inertia);
     }

@@ -30,8 +30,8 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | S2 | Pitch gradient (ride rates in series with the tyre, rear trailing arm's anti-lift through `j_x`) | 0.97 deg/g | 0.99 deg/g | matches (+2 %); without the anti-lift term the theory is 15 % off |
 | S3 | Roll gradient `m h/(K_f+K_r-W h)`, ground roll axis | 2.04 deg/g | 1.99 deg/g | matches (-2.4 %) |
 | S3 | Lateral transfer per wheel, split by roll stiffness (front/rear) | 726 / 466 N | 713 / 450 N | matches (-2 %, -3.5 %) |
-| R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, dampers at 0.1) | 2.367 / 2.964 Hz | 2.360 / 2.941 Hz | matches (0.3 %, 0.8 %). Before the hubs: massless theory 2.219 / 2.642, car 2.221 / 2.615 |
-| R2 | Their damping ratios | 0.078 / 0.096 | 0.099 / 0.106, floor 0.031 / 0.006 | raw +27 % / +10 %; less the floor (the ratio on a thousandth of the damping) -12 % / +4 %: passes at 20 %. Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
+| R1 | Heave and pitch frequencies (2-DOF on the sprung body, hubs as quarter-car masses, dampers at 0.1) | 2.367 / 2.964 Hz | 2.361 / 2.953 Hz | matches (0.3 %, 0.4 %). Before the hubs: massless theory 2.219 / 2.642, car 2.221 / 2.615 |
+| R2 | Their damping ratios | 0.078 / 0.096 | 0.099 / 0.110, floor 0.031 / 0.006 | raw +27 % / +14 %; less the floor (the ratio on a thousandth of the damping) -13 % / +8 %: passes at 20 %. Before the hubs: 0.073 / 0.086 theory, 0.090 / 0.091 car (+23 %, +5 %, `#[ignore]`) |
 | W1 | Wheel hop (front, dampers at 0.05): 2-DOF quarter car, tyre damping included | 19.04 Hz, ζ 0.097 | 19.16 Hz, ζ 0.097 (2 ms); 19.33 Hz, 0.089 (7 ms) | matches (0.6 %, 0 %; 1.5 %, 8 %) |
 | W2 | Dropped from 0.15 m: hub droops in the air, lands, rests at the placed car's ride height and loads | | strut -0.033 m in the air against 0.022 m at rest; peak 10.4 kN; rides within 3 mm, loads 1 % | matches |
 | W3 | Plane stepped up 30 mm under the resting car | | rises 0.0300 m, loads back to 1 %, peak 17 kN (4.9 x static) | matches |
@@ -54,7 +54,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
    own travel (the tyre in series), as the theory's `(kw + c s)(mu s^2 + kt)/(...)`; the raw ratios are still +27 %
    heave, +10 % pitch because the car holds ζ 0.031 (heave) with a thousandth of the damping: something else
    dissipates in the heave mode, most likely the tyres' patches (the wheels' paths move them along the ground, the
-   brush's relaxation drags) or the rolling resistance's load term. Less that floor the ratios are -12 % / +4 %. The
+   brush's relaxation drags) or the rolling resistance's load term. Less that floor the ratios are -13 % / +8 %. The
    floor's source is not isolated (the earlier +23 % was, in part, this).
 2. **More understeer than the bicycle (H1, H3): K 1.02 against 0.51 deg/g**, constant over 14-25 m/s at 0.25 g. Static
    camber and toe explain 0.16 deg/g (a run without them: K 0.87). The remainder is suspected in the twist beam's roll

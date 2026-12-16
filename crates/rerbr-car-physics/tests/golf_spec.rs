@@ -24,7 +24,7 @@ fn both_variants_resolve_and_build() {
         let rest = settle(&mut car, &mut FlatPlane, 3.0);
         eprintln!("{surface}: cg height {:.3} m, loads {:.0} N", rest.cg_height, rest.load_sum);
         assert!(rest.finite);
-        let weight = car.body().mass * 9.80665;
+        let weight = car.total_mass() * 9.80665;
         assert!((rest.load_sum / weight - 1.0).abs() < 0.01);
         let stated = resolved.cg.unwrap()[2] as f32;
         assert!(

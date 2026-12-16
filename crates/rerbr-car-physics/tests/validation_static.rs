@@ -23,7 +23,7 @@ fn weight(p: &Params) -> f64 {
 /// applied, and return it settled.
 fn hold(car: &mut Car, dir: [f64; 3], accel: f64, control: CarControl, seconds: f32) {
     car.place(placed_pose(car));
-    let m = f64::from(car.body().mass);
+    let m = f64::from(car.total_mass());
     for _ in 0..(seconds / DT) as usize {
         let at = car.pose().to_world(car.body().cg);
         let j = |d: f64| (m * accel * d * f64::from(DT)) as f32;
@@ -80,10 +80,8 @@ fn s2_braking_load_transfer_and_pitch_gradient() {
         "S2 front {front:.0} N (theory {want_f:.0}), rear {:.0} ({want_r:.0}), transfer {transfer:.0}",
         l[2] + l[3]
     );
-    // The test pushes the whole car's inertia force at the body's centre; the hubs' third of it (their `carry`) acts
-    // at the hubs' height, a little under it: 3 % of the transfer.
-    assert!((front - want_f).abs() < 0.03 * transfer, "front {front} against {want_f}");
-    assert!((l[2] + l[3] - want_r).abs() < 0.03 * transfer, "rear {} against {want_r}", l[2] + l[3]);
+    assert!((front - want_f).abs() < 0.02 * transfer, "front {front} against {want_f}");
+    assert!((l[2] + l[3] - want_r).abs() < 0.02 * transfer, "rear {} against {want_r}", l[2] + l[3]);
     let pitch = attitude(&car).0 - pitch0;
     // The body's drop at each axle: the element's compression over the wheel's path plus the tyre's deflection. The
     // element carries `Fn j_z + Ft j_x` (virtual work through the wheel's path): the rear trailing arm moves the wheel

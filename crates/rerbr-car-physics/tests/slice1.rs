@@ -18,7 +18,7 @@ fn synthetic_settles_and_loads_sum_to_weight() {
     let rest = settle(&mut car, &mut world, 3.0);
     eprintln!("synthetic rest: origin {:.3} m, loads {:.0} N", rest.origin_height, rest.load_sum);
     assert!(rest.finite, "NaN at rest");
-    let weight = car.body().mass * 9.80665;
+    let weight = car.total_mass() * 9.80665;
     assert!((rest.load_sum / weight - 1.0).abs() < 0.01, "loads {} against weight {}", rest.load_sum, weight);
     assert!(rest.origin_height > 0.0 && rest.origin_height < 0.25, "origin height {}", rest.origin_height);
 }
@@ -54,7 +54,7 @@ fn a_wheel_over_a_vertical_face_hangs_instead_of_taking_a_huge_load() {
     let wheels = car.wheels();
     let hanging = wheels.iter().filter(|w| !w.on_ground).count();
     assert_eq!(hanging, 2, "one side hangs: {:?}", wheels.iter().map(|w| w.load).collect::<Vec<_>>());
-    assert!(wheels.iter().all(|w| w.load < 2.0 * car.body().mass * 9.80665), "loads bounded");
+    assert!(wheels.iter().all(|w| w.load < 2.0 * car.total_mass() * 9.80665), "loads bounded");
     assert!(dv < 0.2, "no kick: dv {dv} m/s in one step");
 }
 
@@ -248,7 +248,7 @@ fn every_pack_builds_identically_without_its_namespaces_and_settles() {
         with.step(STEP, &CarControl::default(), &mut world);
         let next = with.wheels();
         let load_sum: f32 = wheels.iter().zip(next.iter()).map(|(a, b)| (a.load + b.load) / 2.0).sum();
-        let weight = with.body().mass * 9.80665;
+        let weight = with.total_mass() * 9.80665;
         let finite = with.pose().position.iter().all(|v| v.is_finite())
             && wheels.iter().chain(next.iter()).all(|w| w.load.is_finite() && w.spin.is_finite());
         assert!(finite, "{name}: NaN at rest");
@@ -295,7 +295,7 @@ fn an_impulse_changes_momentum_and_energy_as_a_rigid_body() {
     let body = car.body();
     let pose = car.pose();
     let r = Mat3::from_quat(Quat::from_array(pose.orientation));
-    let cg = Vec3::from_array(pose.to_world(body.cg));
+    let cg = Vec3::from_array(pose.to_world(car.sprung_cg()));
     // Body-frame inertia diagonal: [about body x (left: pitch), body y (back: roll), body z (yaw)].
     let [roll, pitch, yaw] = body.inertia;
     let inertia = r * Mat3::from_diagonal(Vec3::new(pitch, roll, yaw)) * r.transpose();
