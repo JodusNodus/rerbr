@@ -124,20 +124,18 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
    - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) and S7c (the step
      touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
    - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
-     the gate): S1–S6, S5b, S8, C0 (`same-boot`) and C3 (setups and options decoded) done; C1 done (the step's
-     definitions decoded, `Defs.blocks` gone); C2 done but for adoption's ports: NGP's `car_init` mutates a
-     definitions-only image (`Defs::build_image`; the staging and final captures lift from it), takes NGP's tyre copies
-     as values (`TyreCopies`), writes no `.data` word (`Written`, read by `CarTuning::read`) and no idle table; it still writes
-     the car's `+0xfe8` and drive `+0x4b0+0x1dc` (C6). Adoption runs on the boot store (it writes ~1500 non-definition
-     words in the wheel and scratch objects, so it cannot run on the definitions-only image); its value-based rewrite
-     goes to R2; C4 (in progress) the
-     definition walk into its own records (no `Mem`), decoded once; C5 the car spec as the input (retail slots
-     imported to specs, proven on 8 slots × 3 surfaces); C6 (in progress) the car's constructors, `frame_boot` and car grids as
-     values (`CarInputs::read` goes); C7 (control payload and mounted state done; the wheel, hinge and car object writes land in C6's build blocks, the frame words in R2) `UpdateMrr`'s last image words; C8 (done: the handler built from the constructor, reset or carried words and the level; the wiring's first slot a constant; same address and allocation order) the damage handler from the carried
-     damage; T1 the stage's blocks built directly (done: built as values and held by the boot store, the car grids'
-     arrays still captured until C6); T2 (done) props, fence, ground and cells as seeds,
-     each placed object built in its own boot-store block and decoded once (the seam C6 reuses); R1 (done: the physics object, time keeper, stand-ins and app objects in build blocks, decoded once) globals, Core,
-     pools; R2 the boot's `Mem` deleted. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
+     the gate): S1–S6, S5b, S8, C0–C6, C8, T1, T2, R1 and C7's control payload and mounted state done.
+     - C1: the step's definitions decoded. C2: NGP's `car_init` mutates a definitions-only image (`Defs::build_image`),
+       takes the tyre copies as values and writes no `.data` word. C3: setups and options decoded. C4: the definition
+       walk in its own records (no `Mem`). C5: the car spec is the walk's input for every car, retail slots imported
+       from `physics.rbz` (`car_spec::retail`; proven byte-equal on 8 slots and 102 RSF packs × 3 surfaces).
+     - C6: the car's placements, damage host, grids, mesh names and seed in build blocks, decoded from the store's
+       view; `frame_boot` from that view. C8: the damage handler built from its constructor, resets or carried words
+       and level. T1/T2/R1: the stage, its objects and the physics object, keeper and app objects as build blocks.
+     - Left for R2 (the boot's `Mem` deleted): adoption (it writes ~1500 non-definition words in the wheel and
+       scratch objects) as values; `UpdateMrr`'s frame words and NGP init on pages (NGP's ring and idle table);
+       `Defs::capture`/`lift_mounted` over the image; `DamageHandlerOwn::built`'s scratch `Mem`; the port and host
+       traits' `Mem`. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
      allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
      raw stage and grid blocks keep the original's layout until then.
 
