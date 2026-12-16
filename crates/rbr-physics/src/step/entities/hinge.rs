@@ -6,7 +6,7 @@ use crate::entities::hinge_pivot::PivotCalls;
 use crate::entities::hinge_pose::{PoseCalls, PoseState};
 use crate::entities::hinge_refresh::{self, RefreshCalls, RefreshState};
 use crate::entities::hinge_slip::SlipCalls;
-use crate::entities::hinge_solve::{ContactHandles, EntryTerms, Outcome, SolveCalls, SolveTerms};
+use crate::entities::hinge_solve::{EntryTerms, Outcome, SolveCalls, SolveTerms};
 use crate::entities::layout::{self, EntityId};
 use crate::entities::store::HingeStore;
 use crate::math::vec::Vec4;
@@ -269,10 +269,10 @@ impl SolveCalls for SolveHost<'_> {
         sim_ea80(self.host, &mut self.mem, this)
     }
 
-    fn contact_load(&mut self, this: u32, frame: &ContactHandles) -> Option<([f32; 3], [f32; 3])> {
-        let (args, sp) = ([frame.force, frame.torque, 3.0f32.to_bits()], self.scratch - 0xc0);
-        self.voted = crate::step::rigid_body::contact_vote_at(self.host, &mut self.mem, this, sp, args) != 0;
-        self.voted.then(|| (layout::vec3(&self.mem, frame.force), layout::vec3(&self.mem, frame.torque)))
+    fn contact_load(&mut self, this: u32) -> Option<([f32; 3], [f32; 3])> {
+        let voted = crate::step::rigid_body::contact_vote_at(self.host, &mut self.mem, this, self.scratch - 0xc0, 3.0);
+        self.voted = voted.is_some();
+        voted.map(|(force, torque)| ([force.x, force.y, force.z], [torque.x, torque.y, torque.z]))
     }
 }
 
@@ -283,7 +283,7 @@ pub(super) fn sim_ead0_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u32) ->
     let scratch = aligned_frame(host.call_esp(sp));
     let mut calls = SolveHost { mem: mem.clone(), host, scratch, voted: false };
     let body = host.typed().entities.id(this).expect("hinged body not in table");
-    match with_solids(host, mem, |s| layout::hinge_solve_at(s, body, scratch, &mut calls)) {
+    match with_solids(host, mem, |s| layout::hinge_solve_at(s, body, &mut calls)) {
         Outcome::Linked => with_solids(host, mem, |s| s.hinge_link(body)),
         Outcome::Unowned { result } => result,
         Outcome::Solved(_) if calls.voted => with_solids(host, mem, |s| s.hinge_definition(body)),

@@ -223,12 +223,11 @@ impl ForceHost for Calls<'_> {
     /// Made by the binding before the body is read.
     fn entity_walk(&mut self) {}
 
-    /// `Vf81x (frame+0x10, frame+0x20, 1.0)`.
+    /// `Vf81x (frame+0x10, frame+0x20, 1.0)`, its outputs values.
     fn vote(&mut self) -> Result<Option<(Vec4, Vec4)>, HostUnavailable> {
-        let (a, b) = (self.scratch + 0x10, self.scratch + 0x20);
-        let (args, sp) = ([a, b, 1.0f32.to_bits()], self.scratch - 0x10);
-        self.voted = contact_vote_at(self.host, &mut self.mem, self.body, sp, args) != 0;
-        Ok(self.voted.then(|| (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))))
+        let voted = contact_vote_at(self.host, &mut self.mem, self.body, self.scratch - 0x10, 1.0);
+        self.voted = voted.is_some();
+        Ok(voted)
     }
 
     /// The body after the vote's applies (`BigB`, when the body has flag 8, comes next), or after `BigB`'s (the transforms
