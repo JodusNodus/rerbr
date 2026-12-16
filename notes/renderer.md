@@ -2165,6 +2165,14 @@ Lighting, in pieces (each measured on its own before the merge):
   the view, but the chase car came out darker: parts of it cast into that cascade and shaded it a frame late). The first
   cascade's depth ranges (`ShadowRange::sun`) cost 0.21 ms a frame at 4096 (reading the layer); caster culling by the
   view's slice cannot be exact: the surroundings and reflection cubes and the mirrors read the cascades all round.
+- Held cascades (2026-12-17, `sun::CascadesDrawn::due`, `shadows::Movers`): a cascade is drawn again only when its
+  slice leaves it (cuts, light or size changes) or, on its turn, when a caster that moved, was shown or hidden since the
+  last frame was or is in it (`MeshGrid::touch`); the turns alone no longer redraw it. The sphere fit holds the slice
+  for metres. 580 drive replayed offscreen (`--video-span 60,120`, 1440p Ultra, RX 9060 XT): cascades and lamp shadow
+  1.31 to 0.74 ms GPU mean (chase), 1.33 to 0.74 (cockpit); GPU frame 12.44 to 11.53, 13.70 to 13.24; their CPU span
+  (shadow thread) 0.49 to 0.26. Layers drawn per frame 1, 1/2, 1/4 to 0.56, 0.29, 0.17 (chase); the first's redraws are
+  the swaying chase camera and the crew or car mesh that casts (set on about 1 frame in 6, drawn fresh as before).
+  Video frames against before: under 0.008% of pixels more than 10% apart, scattered (compression).
 - Cascade blend (2026-12-14, `CASCADE_BLEND` in `shader.wgsl`, `mask_sun`): the main view's mask fades the last 20% of
   each cascade's reach (11.2-14, 36-45, 120-150 m) into the next layer, as the common engines' cascade transition, so the
   first cascade's soft penumbrae and leaf flecks no longer turn into the second's hard texel-filtered edges at a line

@@ -219,7 +219,7 @@ impl Casting<'_> {
             Some(near) => Box::new(near.iter().map(|&i| &self.meshes[i as usize])),
             None => Box::new(self.meshes.iter()),
         };
-        for mesh in meshes.filter(|mesh| mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome && keep(mesh)) {
+        for mesh in meshes.filter(|mesh| casts(mesh) && keep(mesh)) {
             if mesh.bounds.is_some_and(|(centre, half)| !frustum.intersects_box(centre, half)) {
                 continue;
             }
@@ -236,15 +236,7 @@ impl Casting<'_> {
             casters.extend(
                 mesh.draws
                     .iter()
-                    .filter(|draw| {
-                        // The grass (`Lod::Close`) casts nothing: left out.
-                        draw.lod.shows(distance)
-                            && draw.lod != Lod::Close
-                            && (draw.pipeline.depth_write || mesh.layer == Layer::Sky)
-                            && !draw.pipeline.blend
-                            && (draw.bind.shade.is_none() || !mesh.car)
-                            && !draw.bind.water
-                    })
+                    .filter(|draw| draw.lod.shows(distance) && casting(mesh, draw))
                     .map(|draw| (mesh, draw)),
             );
         }
@@ -278,6 +270,50 @@ impl Casting<'_> {
                 bound.draw_instance(pass, mesh, draw, u32::from(mesh.layer == Layer::Sky));
             }
         });
+    }
+}
+
+/// Whether `mesh` is one the sun's maps may draw.
+fn casts(mesh: &GpuMesh) -> bool {
+    mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome
+}
+
+/// Whether `draw` of `mesh` casts into the sun's maps where its level of detail shows: those that write depth (or, the
+/// backdrop's, are opaque) and do not blend, not the car's lit ones, the water or the grass (`Lod::Close`).
+fn casting(mesh: &GpuMesh, draw: &GpuDraw) -> bool {
+    draw.lod != Lod::Close
+        && (draw.pipeline.depth_write || mesh.layer == Layer::Sky)
+        && !draw.pipeline.blend
+        && (draw.bind.shade.is_none() || !mesh.car)
+        && !draw.bind.water
+}
+
+/// The casters that moved, for the sun's held cascades ([`sun::CascadesDrawn`]): each one's box as last seen.
+#[derive(Debug, Default)]
+pub(super) struct Movers {
+    boxes: std::collections::HashMap<u32, (Vec3, Vec3)>,
+}
+
+impl Movers {
+    /// The boxes, where they were and where they are, of the meshes in `touched` (shown, hidden or given anew since
+    /// the last frame) that cast into the near cascades, shown or not.
+    pub(super) fn moved(&mut self, meshes: &[GpuMesh], mut touched: Vec<u32>) -> Vec<(Vec3, Vec3)> {
+        touched.sort_unstable();
+        touched.dedup();
+        let mut boxes = Vec::new();
+        for index in touched {
+            let Some(mesh) = meshes.get(index as usize) else {
+                continue;
+            };
+            let could = mesh.in_car.is_none() && !mesh.sky_dome && mesh.sun_cascades;
+            let now = mesh.bounds.filter(|_| could && mesh.draws.iter().any(|draw| casting(mesh, draw)));
+            let was = match now {
+                Some(now) => self.boxes.insert(index, now),
+                None => self.boxes.remove(&index),
+            };
+            boxes.extend(was.into_iter().chain(now));
+        }
+        boxes
     }
 }
 

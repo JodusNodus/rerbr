@@ -192,6 +192,8 @@ pub struct Renderer {
     far_drawn: Option<sun::FarDrawn>,
     /// What the second and third cascades hold ([`sun::CascadesDrawn`]).
     cascades_drawn: sun::CascadesDrawn,
+    /// The casters that moved, for the held cascades.
+    movers: shadows::Movers,
     /// Our tyre marks ([`crate::skidmarks_pass`]), made by the first [`Renderer::set_tyre_marks`].
     skid_marks: Option<crate::skidmarks_pass::SkidPass>,
     /// The stage's lamps ([`Renderer::set_stage_lamps`]): they light the stage at night and at dusk, and their bulbs

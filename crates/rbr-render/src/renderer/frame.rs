@@ -126,7 +126,13 @@ impl Renderer {
         let mut far = None;
         let mut due = [true; 3];
         if let (Some(cascades), Some((_, slices))) = (&mut self.cascades, &made) {
-            due = self.cascades_drawn.due(cascades, slices, light, quality);
+            let touched = self.mesh_grid.take_touched();
+            let moved = self.movers.moved(&self.meshes, touched);
+            let touched = |matrix: Mat4| {
+                let frustum = crate::camera::Frustum::from_view_projection(matrix);
+                moved.iter().any(|&(centre, half)| frustum.intersects_box(centre, half))
+            };
+            due = self.cascades_drawn.due(cascades, slices, light, quality, touched);
             match self.far_drawn.filter(|drawn| drawn.kept(eye, light, quality)) {
                 Some(drawn) => (cascades.far, cascades.far_texel) = (drawn.matrix, drawn.texel),
                 None => {

@@ -555,8 +555,11 @@ impl Renderer {
 
     /// Shows or hides stage mesh `index` (the car's interior or exterior set, by camera view).
     pub fn set_visible(&mut self, index: usize, visible: bool) {
-        if let Some(Some(slot)) = self.slots.get(index) {
-            self.meshes[*slot].visible = visible;
+        if let Some(&Some(slot)) = self.slots.get(index) {
+            if self.meshes[slot].visible != visible {
+                self.mesh_grid.touch(slot);
+            }
+            self.meshes[slot].visible = visible;
         }
     }
 
