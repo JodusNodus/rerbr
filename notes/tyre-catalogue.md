@@ -1,0 +1,126 @@
+# Tyre catalogue (ours, design)
+
+One tyre catalogue for the physical car: a few types (rally tarmac dry and wet, gravel, snow; road and rallycross later) that
+grip the same on every car, sized by the car's stated tyre (width, radius, rim) and nothing else. Replaces the per-car
+tyre fitted to NGP's tables (`car_tests::prepare_tyres` `brush-ngp`, `rbr_tyre::pack::wheel_from_tables`), which stays only
+as a closeness-test option. Design only; no physics changed. Grades: **D** published or derived from published, **G** guess.
+Sources are in `~/rerbr-dev/references/vehicle/sources/` (not in git) and `.../tyre-night/sources/` (`tn:`).
+
+## Today: the brush ignores size (2026-12-16)
+
+`crates/rerbr-tyre-model/tests/size_response.rs` (ignored, print-only; `cargo test -p rerbr-tyre-model --test size_response -- --ignored --nocapture`):
+default compound, 15 m/s, dry tarmac, widths 0.16/0.20/0.25 m, radii 0.28/0.31 m. Every column but trail is identical
+across all six size pairs at a load:
+
+| Load | peak μ_y | peak μ_x | Cα, N/rad | trail at 0.16 / 0.20 / 0.25 m |
+| --- | --- | --- | --- | --- |
+| 2 kN | 1.223 | 1.184 | 49 102 | 13.7 / 17.1 / 21.4 mm |
+| 4 kN | 1.111 | 1.133 | 76 162 | 17.7 / 22.1 / 27.6 mm |
+| 6 kN | 1.050 | 1.103 | 98 268 | 20.5 / 25.6 / 32.0 mm |
+
+Grip and slip stiffness depend only on `Fz / fz0` of the compound (`brush::stiffness_at`, `mu_axis`); radius enters the
+kinematics and the loaded radius; width scales only the half length (`wheel.rs` `width_scale`), which only the trail reads.
+That scaling points the wrong way: at a fixed load a wider patch is shorter (below). Loose-v1 ignores both as well.
+NGP's per-car tyre scales only with the car's mass (its load axis and stiffness tables by `0.000714/InverseMass`, and
+`Performance_NGP`, 0.95-1.0 in the 102 packs); the packs' widths and radii do nothing there (`tyre-model.md` brake test).
+
+## (a) The size law
+
+Quantities: W section width, R outer radius, h = R − r_rim the sidewall with tread, V = π/4·W·((2R)² − (2 r_rim)²) the
+annulus volume (m³), x = Fz / L_max the load as a share of the tyre's rated load.
+
+**Verdict on the hypothesis:** confirmed. Real tyres of one compound and construction family scale with a size-dependent
+rated (nominal) load: TMeasy states every force and slip stiffness as a multiple of P_N = 0.5·L_max with L_max from size
+and load index (`chrono-2023-tmeasy-guess-pars`); Pacejka scales the MF by the nominal load, `λ_Fz0`, and takes the half
+contact length ∝ sqrt(Fz/Fz0) (`tn:pacejka-book` eq. 4.E1, 4.9, 4.14). So a tyre sized for a heavier car does the same at
+proportionally larger load. The nominal load comes from the tyre's size (volume), not from the car's mass; the two
+correlate (97 packs: ln mass against ln V slope 0.65, r 0.66) but not tightly.
+
+| Quantity | Law | Grade | Evidence |
+| --- | --- | --- | --- |
+| Rated load | L_max = 79.4 kN · V^0.8 (V in m³) | D | ETRTO's load formula: capacity ∝ volume^0.8, pressure term linear (`etrto-2015-malinverni-standardisation` §8); constant from 205/60R15 LI 91 = 615 kg (`chrono-2023-tmeasy-guess-pars` table; LI 91 per `tn:pacejka-book` Table 9.4). Check: 225/50R18 set's Fz0 6762 N against 6675 (+1.3 %) |
+| Competition capacity | L_max × c_comp, c_comp ≥ 1 for rally and race tyres | G | the road law rates 235/40R18 at 5.8 kN and a 20/65-18 at 5.2 kN, under a rally car's 3.4 kN static and 5-6 kN cornering; no rated load published for competition tyres (the Michelin and Hankook rally sheets state none). Open question 1 |
+| Reference point | brush `fz0` = 0.5 L_max (TMeasy's P_N). MF sets put Fz0 at 0.66 (205/60R15) and 0.69 (255/55R20) of the law's L_max, Continental 225/50R18 at 1.01: authors differ, so the type states its curves over x, not over one convention | D | `tn:tno-205-60r15`, `tn:mf61-example`, `tn:continental-225-50r18`, TMeasy |
+| Peak μ, load sensitivity | μ(x) a type value, size-neutral; load sensitivity is the brush's `(Fz/fz0)^(n−1)`, so a bigger tyre at the same Fz sits lower in x and grips slightly more | D | TMeasy (forces ∝ P_N); the three sets over x 0.25 → 1: μ_y −8 / −21 / −13 % (brush n 0.87: −17 %). No set varies width at one compound; tyre-width tests searched for, none open |
+| Slip stiffness | Cα = c_α · Fz^0.6 · fz0^0.4, i.e. Cα(fz0) = c_α0 · fz0 with c_α0 a type value; Cx = type ratio × Cα | D scaling, G level | TMeasy dFy0 16.0 P_N, dFx0 18.4 P_N; the three sets at x 0.5: Cα/Fz 15.0 / 21.5 / 21.7 per rad (scatter is aspect ratio, construction and compound; R888R 22, slick 27: `tyre-model.md` stiffness against the library). No correction for profile h/W: G |
+| Vertical stiffness | k_z = 4.3 · L_max / h, a linear spring at the working pressure; the spec's `tyres[a].vertical_stiffness` where stated (no pack states one) | D | the three sets: k_z·h/L_max 4.3 / 4.2 / 4.5 (deflection at L_max = 0.23 h); Hoosier 23.0x9.5R15 slick 221-251 N/mm against 241; rallycross 240/640R17 320 N/mm against 260 (−19 %). TMeasy uses 0.16 h (6.25 L/h, 45 % stiffer than the sets). Pressure: +0.71 kN/m per kPa on a 225/45R17 (`lee-yoon-kim-2021-tire-stiffness-pressure`) |
+| Half length (trail only) | a(Fz) = a0 sqrt(Fz/fz0), a0 = fz0 / (2 · w_tread · f · p), f ≈ 0.65 | D form, G f | pressure balance (contact pressure ∝ p) and Pacejka's sqrt; f from the default 0.07 m at 4 kN, 0.20 m, 2.2 bar (not measured). Gives a0 nearly width-free (V^0.8 / W ∝ W^−0.2) and growing with diameter. Brush theory t0 = a/3 stays |
+| Lateral carcass stiffness | c_y = Cα(fz0) / σ, σ = R at fz0 | D rule, G factor | Pacejka's σ ≈ R at nominal load; MF-Swift sets σ/R0 1.0-1.8 (`tyre-model.md` relaxation row) |
+| Relaxation, thermal, rolling resistance | brush's own; not size dependent in v1 | G | |
+| Loose surfaces | width acts through load per width (Fz/W) on soil: narrower sinks and cuts, wider floats | G | direction only (Wong Bekker sinkage, `tn:wong-theory-ground-vehicles`); loose-v1 has no width term now |
+
+Not size laws, kept out of the catalogue's size terms: pressure (type reference, open question 3), temperature, wear,
+camber stiffness (brush's 0.05 of Cα).
+
+Searched and not found (2026-12-16): an open dataset varying width at one compound for peak μ or Cα (rim width: +10 %
+Cα for a wider rim, Rubber & Plastics News 2018, not fetched); an open NHTSA copy of the TRA load-formula derivation (the
+Akron host gates it behind a browser check; not bypassed); published rated loads of rally tyres.
+
+## (b) The catalogue
+
+Types, mapped from the game's kind (`boot::Race::tyre`, `StartGame`'s `TyreType04`: 0-2 tarmac dry/intermediate/wet, 3-5
+gravel dry/damp/wet, 6 snow; default tarmac 0, gravel 4, snow 6):
+
+| Type | Takes kinds | Brush | Loose-v1 | Sourcing |
+| --- | --- | --- | --- | --- |
+| `rally-tarmac-dry` | 0, 1 (damp tyre dropped, `tyre-model.md` 2026-12-13) | yes | no | D: tarmac targets, stage telemetry, implied grip (`tyre-model.md` "Racing and rally targets", "Implied grip") |
+| `rally-tarmac-wet` | 2 | yes, design wetness | no | D: TRL, Veith, wet stage data |
+| `rally-gravel` | 3, 4, 5 (one type, wetness from the surface) | yes | gravel | D: Coutermarsh, WRC gravel telemetry (`tyre-model.md` "Loose surfaces: loose-v1") |
+| `rally-snow` | 6 (studded a flag of the type) | yes | snow | D weak: WRC snow telemetry, Svendenius |
+| `road-*`, `rallycross-*` | later | | | MF 6.1 and 5.2 road sets; the rallycross slick has a measured k_z |
+
+Each type states, over x = Fz/L_max: peak μ_y and μ_x per surface class and their static/kinetic ratios, Stribeck and
+speed terms (the brush's constants), c_α0, Kx/Ky, load exponents, thin-film wet loss and design wetness, rolling
+resistance per class, a reference pressure and vertical-stiffness slope, and the loose-v1 levels. No width, radius or
+mass. Existing brush constants (`N_MU_*`, `M_CY`, `CORNERING_OVER_NGP`) were fitted to NGP in part (`tyre-model.md`); a type
+takes only the values that have a source and re-states the rest as G, with the `CORNERING_OVER_NGP` 1.3 dropped for the
+published Cα/Fz (open question 6).
+
+Home: `data/tyres/<type>.json` with `data/tyres/SOURCES.md`, as `data/cars/` has its sources file; our own values, no NGP
+numbers. Loader and size law in `rerbr-tyre-model` (`catalogue.rs`: pure, `Type` + `Size` → compound and loose tyre),
+not in `rbr-tyre`.
+
+## (c) How the physical car builds its tyre
+
+1. The type from the race's kind by the table above (`physics/physical.rs` `build`, today `race.tyre` into
+   `prepare_tyres`); a `--tyre-type` override later.
+2. The size per axle from the spec: `tyres[a]` width, radius, rim_radius, tread_width (fall back to width), and
+   `vertical_stiffness` where stated.
+3. `Type::compound(size)`: L_max, `fz0` = 0.5 L_max, `cy0` = c_α0·fz0, `cx0`, `half_length`, `carcass_y`, `Vertical::spring`
+   from the law above; the loose tyre likewise. Rear and front axles can differ.
+4. A car with no spec size runs the default size of the type (no `Prepared::Default` split).
+5. `brush-ngp` (`prepare_tyres`) stays as a closeness-test choice (`--ct-tyre brush-ngp`), reading NGP's tables at run time.
+
+## (d) Closeness against NGP
+
+- Per kg, the size law's L_max against the mass scaling: −13 % to +44 % over the 97 packs (p10/p90 −6 % / +21 %; lowest
+  the Rally3 Fiestas, highest the Group B and Trabant sizes). Peak μ at a fixed Fz moves as fz0^0.13 (+5 % / −2 % at the
+  extremes), Cα as fz0^0.4 (+16 % / −5 %). The 12 packs with `Performance_NGP` under 1 (0.95-0.99) lose that 1-5 %. So tarmac peak
+  g moves little; cornering stiffness, steering response and trail move more, and the closeness bands for the tyre-driven
+  metrics (pad steer gain, yaw response, FFB) will change once.
+- Keep tyre and chassis separable with three runs of the same pads: (1) NGP's car on NGP's tyre (reference), (2) our car on
+  `brush-ngp` (today: chassis only, tyre as close as the brush gets), (3) our car on the catalogue. (3) − (2) is the
+  tyre difference, (2) − (1) the chassis and the known brush difference. Add an NGP car on the catalogue tyre (the `ngp-brush`
+  hook given a compound, not a `Wheel` from tables) so the chassis difference reads without the tyre: not built, needs a
+  hook that takes a `BrushCompound` directly.
+- Tyre-only checks need no car: sweeps of the catalogue brush against NGP's curves at the car's own Fz0 and size
+  (`rbr-tyre-lab`), reported as a new row group "tyre", not as chassis rows.
+- Report catalogue rows with their own floors; do not move existing bands until (3) is run.
+
+## (e) Open questions
+
+1. Competition capacity c_comp: no rated load exists for rally tyres. Take c_comp from an explicit source for the
+   Rally2 tyre (none found), or state per type a load-sensitivity anchor (μ falls X % from static to the cornering peak)?
+2. Gravel kinds 3 and 5 (dry, wet): one `rally-gravel` as proposed, or three types as NGP?
+3. Tyre pressure: the spec has none. A type's reference pressure only (G), or `tyres[a].pressure` in the spec?
+4. `Performance_NGP` below 1 (12 packs): drop it, as "same grip on every car" implies?
+5. Add the loose-surface width term (Fz/W) now, or keep loose-v1 size-neutral until measured?
+6. `CORNERING_OVER_NGP` 1.3 and the other NGP-fitted brush constants: re-source them in the catalogue now (changes the
+   brush's feel) or carry them into the first types unchanged and flag them G?
+
+## Sources
+
+`etrto-2015-malinverni-standardisation` (load formula, volume^0.8), `chrono-2023-tmeasy-guess-pars` (size to parameters,
+LI table), `wikipedia-cold-inflation-pressure` (pressure exponent 0.8 / 0.65), `tn:pacejka-book`, `tn:tno-205-60r15`,
+`tn:continental-225-50r18`, `tn:mf61-example`, `hoosier-2023-formula-atlantic-tire-spring-rates`,
+`kth-2015-rallycross-jump-simulation`, `lee-yoon-kim-2021-tire-stiffness-pressure`, `hoosier-2023-gravel-rally-tyre-sizing`.
