@@ -19,6 +19,7 @@ use crate::entities::walk::{Node, Walker};
 use crate::mem::Mem;
 use crate::rigid_body::layout::{SolidView, SolidWords, Vec4};
 use crate::rigid_body::store::RigidStore;
+use crate::store::defs::Defs;
 use crate::store::Raw;
 
 use super::walks::walk_depth;
@@ -31,20 +32,20 @@ pub(crate) const ROWS_BUF: usize = 256;
 /// The row at `at` through the held entities' view (a held solid's words read typed, the rest the image's).
 /// Counted as a run when the row is a held solid's ([`Host::ran_direct`]: the call memo sees only the image).
 pub(crate) fn load_row(host: &dyn Host, mem: &mut Mem, at: u32) -> Vec4 {
-    let entities = held_entities(host);
-    if entities.read(at).is_some() {
+    let t = host.typed();
+    if t.entities.read(at).is_some() {
         host.ran_direct();
     }
-    SolidView::new(mem, &entities).row(at)
+    SolidView::new(mem, &t.entities).with_defs(Some(&t.defs)).row(at)
 }
 
 /// The rows at `at` (see [`load_row`]).
 pub(crate) fn load_rows(host: &dyn Host, mem: &mut Mem, at: u32, rows: &mut [Vec4]) {
-    let entities = held_entities(host);
-    if (0..rows.len() as u32).any(|k| entities.read(at + 16 * k).is_some()) {
+    let t = host.typed();
+    if (0..rows.len() as u32).any(|k| t.entities.read(at + 16 * k).is_some()) {
         host.ran_direct();
     }
-    let view = SolidView::new(mem, &entities);
+    let view = SolidView::new(mem, &t.entities).with_defs(Some(&t.defs));
     for (k, row) in rows.iter_mut().enumerate() {
         *row = view.row(at + 16 * k as u32);
     }
@@ -132,6 +133,9 @@ pub(crate) fn fetch_grid(host: &dyn Host, mem: &mut Mem, this: FramedGrid<'_>, a
         collision: &host.typed().car.collision,
         out: 0..0,
         on_held: false,
+        drag_flags: host.typed().core.drag_flags(),
+        debug_flags: host.typed().defs.physics().debug_flags,
+        defs: &host.typed().defs,
     };
     assert!(
         carry_grid(&mut frames, this.node, arg, 0, &mut grid.points[..count], &mut unread[..count]),
@@ -159,6 +163,12 @@ struct HeldFrames<'a> {
     out: Range<u32>,
     /// Whether the carry read a held solid's pose words (as `not_kept_on_held`).
     on_held: bool,
+    /// The physics object's drag gate word (the passage's gate reads it).
+    drag_flags: u32,
+    /// The physics definition's debug flags word.
+    debug_flags: u32,
+    /// The held definitions (the passage's gate reads the physics definition's word).
+    defs: &'a Defs,
 }
 
 impl HeldFrames<'_> {
@@ -167,7 +177,11 @@ impl HeldFrames<'_> {
     }
 
     fn view(&mut self) -> SolidView<'_> {
-        SolidView::new(self.mem, &self.entities).with_collision(Some(self.collision))
+        SolidView::new(self.mem, &self.entities)
+            .with_drag_flags(Some(self.drag_flags))
+            .with_debug_flags(Some(self.debug_flags))
+            .with_defs(Some(self.defs))
+            .with_collision(Some(self.collision))
     }
 }
 
@@ -176,7 +190,7 @@ impl Frames for HeldFrames<'_> {
 
     fn node(&self, at: u32) -> Node {
         let held = |off| self.collision.word(Some(&self.entities), at + off);
-        self.entities.identity_node(at).unwrap_or_else(|| match held(0) {
+        self.entities.node_at(at).unwrap_or_else(|| match held(0) {
             Some(_) => Node {
                 child: held(layout::store_mem::NODE_CHILD).expect("an event record holds its node words"),
                 depth: held(layout::store_mem::NODE_DEPTH).expect("an event record holds its node words"),
@@ -253,6 +267,9 @@ fn carried(
         collision: &host.typed().car.collision,
         out: out_at..out_at + 16 * rows.len() as u32,
         on_held: false,
+        drag_flags: host.typed().core.drag_flags(),
+        debug_flags: host.typed().defs.physics().debug_flags,
+        defs: &host.typed().defs,
     };
     assert!(
         carry(&mut frames, route, receiver, o2, out_at, &mut out[..rows.len()]),
@@ -268,18 +285,4 @@ fn carried(
 /// returns `out` (eax). `None` when the walk would run.
 pub(crate) fn fetch_x_direct(end: ContactEnd, arg: u32) -> Option<Vec4> {
     (end.node == arg).then_some(end.point)
-}
-
-/// `E33Mat34::M51B4C0` (`args[0]` row, thiscall on `this` with `(src, o2, out)`) or `E43PairWalk::MB560`
-/// (`(a, b, c)`) run here on values; false (nothing done) for another target.
-pub(crate) fn transform_direct(host: &dyn Host, mem: &mut Mem, target: u32, this: u32, args: [u32; 3]) -> bool {
-    if !matches!(target, super::COPY16_WALK | super::MB560) {
-        return false;
-    }
-    let [a, b, c] = args;
-    let row = load_row(host, mem, a);
-    let done =
-        if target == super::MB560 { mb560(host, mem, this, row, b, c) } else { compose_a(host, mem, this, row, b, c) };
-    store_row(host, mem, c, done);
-    true
 }

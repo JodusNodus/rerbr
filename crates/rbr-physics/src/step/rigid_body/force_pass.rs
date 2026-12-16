@@ -5,23 +5,20 @@ use crate::mem::Mem;
 use crate::rigid_body::contact_list::{Event, ListHost, Record};
 use crate::rigid_body::force::{force_pass, ForceHost};
 use crate::rigid_body::host::{BodyCalls, HostUnavailable};
-use crate::rigid_body::layout::{self, Body, Def, Vec4};
+use crate::rigid_body::layout::{self, Body, Vec4};
 use crate::rigid_body::response::ResponseHost;
 use crate::rigid_body::store::RigidStore;
 
 use super::contact_vote_at;
-use super::{with_solids, COLLECT_OBJECT};
+use super::with_solids;
 use crate::step::entities::dispatch;
 use crate::step::events::Event as StepEvent;
 use crate::step::{aligned_frame, Host};
 
 // The force pass, with its own contact list step (its transforms differ from `BigB`'s).
 
-/// The temporaries' offsets from [`Calls::temp`].
-const SRC: u32 = 0x00;
+/// The temporaries' offsets from [`Calls::temp`] (the transform's output names its slot only).
 const DST: u32 = 0x10;
-const LIST_CELL: u32 = 0x30;
-const COUNT_CELL: u32 = 0x34;
 /// Bytes below the entry the temporaries take (the host calls' frames start 0x1000 below).
 const TEMPS: u32 = 0x100;
 
@@ -47,22 +44,18 @@ impl ResponseHost for ResponseCalls<'_> {
         velocity.extend(0.0)
     }
 
+    /// The compose's output slot (`scratch + 0x10`) names the destination only.
     fn compose(&mut self, parent: u32, _point: Vec4) -> Vec4 {
         let output = self.scratch + 0x10;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let done = crate::step::entities::compose_a(self.host, &mut self.mem, walker, self.point, parent, output);
-        crate::step::entities::store_row(self.host, &mut self.mem, output, done);
-        done
+        crate::step::entities::compose_a(self.host, &mut self.mem, walker, self.point, parent, output)
     }
 
+    /// The transform's input and output slots (`scratch + 0x20`, `+ 0x30`) are values; the output's names it.
     fn parent_transform(&mut self, parent: u32, value: Vec4) -> Vec4 {
-        let input = self.scratch + 0x20;
         let output = self.scratch + 0x30;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        value.store(&mut self.mem, input);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output);
-        crate::step::entities::store_row(self.host, &mut self.mem, output, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, parent, value, walker, output)
     }
 }
 
@@ -88,7 +81,10 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
     );
     let def = {
         let typed = host.typed();
-        Def::load(&typed.defs.blocks, typed.car.body_def(this).unwrap_or_else(|| mem.u32(this + 0x34)))
+        *typed
+            .defs
+            .solid(typed.car.body_def(this).unwrap_or_else(|| super::solid_word(host, mem, this + 0x34)))
+            .expect("the body's solid definition is held")
     };
     let mut body = with_solids(host, mem, |s| s.body(this));
     let transforms =
@@ -100,7 +96,7 @@ pub(crate) fn e43vf64_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32) {
 
 /// A hook virtual call on `this` entered at `sp`.
 pub(super) fn vcall_at(mem: &Mem, host: &dyn Host, sp: u32, this: u32, slot: u32, args: &[u32]) -> crate::step::Called {
-    let target = mem.u32(mem.u32(this) + slot);
+    let target = crate::exe_view::slot(mem.u32(this), slot);
     crate::step::wheel::call_wheel(host, this, sp, target, this, args)
 }
 
@@ -131,11 +127,6 @@ impl<'a> Calls<'a> {
     fn new(host: &'a dyn Host, mem: &mut Mem, body: u32, esp: u32, scratch: u32, transforms: Transforms) -> Self {
         Calls { mem: mem.clone(), host, body, temp: (esp - TEMPS) & !0xf, scratch, transforms, voted: false }
     }
-
-    fn put(&mut self, at: u32, v: Vec4) -> u32 {
-        v.store(&mut self.mem, self.temp + at);
-        self.temp + at
-    }
 }
 
 impl BodyCalls for Calls<'_> {
@@ -147,50 +138,49 @@ impl BodyCalls for Calls<'_> {
         velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))
     }
 
-    /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame.
+    /// Slot 12 (`S30`) on the body, then `MB560 (src*, matrix, out*)`; the pass's own at its frame. The source and,
+    /// for `BigB`'s, the output are the original's temporaries: values here (their slots name the output only).
     fn transform(&mut self, v: Vec4) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let out = match self.transforms {
+        match self.transforms {
             Transforms::List => {
-                self.put(SRC, v);
                 let out = self.temp + DST;
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-                let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, body, out);
-                crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-                out
+                crate::step::entities::mb560(self.host, &mut self.mem, walker, v, body, out)
             }
             Transforms::Force(k) => {
                 let out = self.body + if k == 0 { 0x380 } else { 0x320 };
                 self.transforms = Transforms::Force(k + 1);
-                let src = self.scratch + 0x30 + 0x10 * k;
-                v.store(&mut self.mem, src);
                 let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
                 let done = crate::step::entities::mb560(self.host, &mut self.mem, body, v, walker, out);
                 crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-                return done;
+                done
             }
-        };
-        Vec4::load(&self.mem, out)
+        }
     }
 }
 
 impl ListHost for Calls<'_> {
     /// `E36Collect (body, list**, count*)` on the collision world; the list's 0x40-byte records.
     fn collect(&mut self) -> Result<Option<Vec<Record>>, HostUnavailable> {
-        let (list_cell, count_cell) = (self.temp + LIST_CELL, self.temp + COUNT_CELL);
-        self.mem.set_u32(list_cell, 0);
-        self.mem.set_u32(count_cell, 0);
-        let world = self.mem.u32(COLLECT_OBJECT);
+        let world = crate::exe_view::data(crate::exe_view::COLLECT_OBJECT);
         // `E36Collect`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(0);
-        let found =
-            crate::step::collision::collect_at(self.host, &mut self.mem, esp, world, self.body, list_cell, count_cell);
-        if found == 0 {
-            return Ok(None);
-        }
-        let list = self.mem.u32(list_cell);
-        Ok(Some(layout::contact_records(&self.mem, list, self.mem.u32(count_cell))))
+        let found = crate::step::collision::collect_at(self.host, &mut self.mem, esp, world, self.body);
+        Ok(found.map(|slots| {
+            slots
+                .iter()
+                .map(|s| Record {
+                    point: s.position,
+                    direction: s.normal,
+                    aux: s.input,
+                    weight: s.depth,
+                    kind: s.kind,
+                    factor: s.factor,
+                })
+                .collect()
+        }))
     }
 
     fn retire(&mut self) -> Result<(), HostUnavailable> {
@@ -233,12 +223,11 @@ impl ForceHost for Calls<'_> {
     /// Made by the binding before the body is read.
     fn entity_walk(&mut self) {}
 
-    /// `Vf81x (frame+0x10, frame+0x20, 1.0)`.
+    /// `Vf81x (frame+0x10, frame+0x20, 1.0)`, its outputs values.
     fn vote(&mut self) -> Result<Option<(Vec4, Vec4)>, HostUnavailable> {
-        let (a, b) = (self.scratch + 0x10, self.scratch + 0x20);
-        let (args, sp) = ([a, b, 1.0f32.to_bits()], self.scratch - 0x10);
-        self.voted = contact_vote_at(self.host, &mut self.mem, self.body, sp, args) != 0;
-        Ok(self.voted.then(|| (Vec4::load(&self.mem, a), Vec4::load(&self.mem, b))))
+        let voted = contact_vote_at(self.host, &mut self.mem, self.body, self.scratch - 0x10, 1.0);
+        self.voted = voted.is_some();
+        Ok(voted)
     }
 
     /// The body after the vote's applies (`BigB`, when the body has flag 8, comes next), or after `BigB`'s (the transforms

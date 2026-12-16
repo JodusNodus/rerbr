@@ -15,14 +15,14 @@ pub trait Calls {
     fn integrate_unowned(&mut self, body: u32, dt: f32) -> u32;
     /// Marks the tweak object at `at` dirty.
     fn mark_dirty(&mut self, at: u32);
-    /// The vector at `vector` scaled by `s`, written to `out`.
-    fn scale_vector(&mut self, vector: u32, s: f32, out: u32);
+    /// The vector `vector` (the definition's hinge axis) scaled by `s`, written to `out`.
+    fn scale_vector(&mut self, vector: [f32; 4], s: f32, out: u32);
     /// The end stops ([`super::hinge_stops::apply_stops`]) on the body.
     fn apply_stops(&mut self, body: u32);
     /// Poses the body ([`super::hinge_pose::update_pose`]).
     fn update_pose(&mut self, body: u32);
-    /// Emits the state signal `signal` with the payload at `payload`. Returns the emit's result.
-    fn emit_state(&mut self, signal: u32, payload: u32) -> u32;
+    /// Emits the state signal `signal` with the payload (the original's, in its frame). Returns the emit's result.
+    fn emit_state(&mut self, signal: u32, payload: &crate::entities::store::StatePayload) -> u32;
 }
 
 /// The sign the clamp and the zero rule use: 1, -1, or 0 (also for NaN, which compares as neither).

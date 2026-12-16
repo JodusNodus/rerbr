@@ -29,7 +29,6 @@ use rbr_formats::lsp;
 
 pub mod layout;
 pub mod plan;
-pub mod store;
 
 pub use layout::{
     apply, construct_base, construct_integer, construct_real, construct_unsigned, construct_vector, construct_vector4,

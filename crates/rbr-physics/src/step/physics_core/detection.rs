@@ -8,17 +8,15 @@ use crate::physics_core::detect::Xy;
 use crate::physics_core::layout;
 use crate::physics_core::layout::detect_calls::{self as detect, PenetrationHost};
 use crate::physics_core::layout::detector_hosts::{
-    CollideHost, CollisionRunHost, EntityGates, Giant, GiantHost, KernelHost, KernelTest, L1CollHost, L1PenHost,
-    L2CollHost, L2Held, L2PenHost, PenCheckHost,
+    CollideHost, CollisionRunHost, DetectorValue, EntityGates, Giant, GiantHost, KernelHost, KernelTest, L1Coll,
+    L1CollHost, L1Pen, L1PenHost, L2Coll, L2CollHost, L2Held, L2Pen, L2PenHost, PenCheckHost,
 };
 
-use super::slots::vslot;
-use crate::step::entities::EntityWalk;
+use crate::step::entities::{EntityWalk, Functor};
 use crate::step::{Ctx, Host};
 
 /// A detector's calls on the original, holding its frame `b` (the original's esp after its prologue,
-/// `layout::detector_frame`). Each call enters at the depth the original's pushes give, and what a callee takes by
-/// address is staged in the frame's slots, which each detector's impl names.
+/// `layout::detector_frame`). Each call enters at the depth the original's pushes give.
 struct Detector<'a> {
     mem: Mem,
     host: &'a dyn Host,
@@ -32,10 +30,17 @@ struct Detector<'a> {
 
 /// The detector at `detector` on `node` (its `Vf04`, slot 1), then on `walked`'s children (`CEntity::E43_Walk1F0`,
 /// 0x51a1f0), both entered at `sp`.
-fn visit(host: &dyn Host, mem: &mut Mem, sp: u32, detector: u32, held: Option<&L2Held>, node: u32, walked: u32) {
-    let target = vslot(mem, detector, 4);
-    assert!(dispatch_detector_vf04(host, mem, sp, target, detector, held, node), "unknown detector {target:#x}");
-    crate::step::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(detector, held));
+fn visit(
+    host: &dyn Host,
+    mem: &mut Mem,
+    sp: u32,
+    detector: DetectorValue,
+    held: Option<&L2Held>,
+    node: u32,
+    walked: u32,
+) {
+    dispatch_detector_vf04(host, mem, sp, detector, held, node);
+    crate::step::entities::walk_at(host, mem, sp, walked, EntityWalk::PreOrder(Functor::Detector(detector), held));
 }
 
 impl Detector<'_> {
@@ -106,27 +111,13 @@ impl Detector<'_> {
         crate::step::entities::dispatch::entity_box(self.host, &mut self.mem, entity, sp, lo, hi)
     }
 
-    /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi`, staged at `lo_at` and `hi_at`, into
-    /// `out`.
-    fn cells_into(&mut self, lo: Xy, hi: Xy, [lo_at, hi_at, out]: [u32; 3]) -> [u32; 4] {
-        for (at, corner) in [(lo_at, lo), (hi_at, hi)] {
-            self.mem.set_f32(at, corner.x);
-            self.mem.set_f32(at + 4, corner.y);
-        }
-        match crate::step::collision::box_cells_direct(self.host, &mut self.mem, lo, hi) {
-            Some(found) => {
-                layout::set_cells(&mut self.mem, out, found);
-                found
-            }
-            None => {
-                super::box_cells_at(self.host, &mut self.mem, lo_at, hi_at, out);
-                [0, 1, 2, 3].map(|k| self.mem.u32(out + 4 * k))
-            }
-        }
+    /// `E45_M40C0` (0x5240c0): the four cells of the box between `lo` and `hi`.
+    fn cells_of(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
+        crate::step::collision::box_cells(self.host, &mut self.mem, lo, hi)
     }
 
-    /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the detector at `detector`.
-    fn notify(&mut self, cell: u32, detector: u32, held: Option<&L2Held>) {
+    /// `CBodyLink::NotifyFiltered` (0x4e0080): the cell's bodies to the detector.
+    fn notify(&mut self, cell: u32, detector: DetectorValue, held: Option<&L2Held>) {
         // The port, counted as its run: it enters no call's words, as the in-place call did.
         self.host.ran_direct();
         crate::step::collision::notify_filtered_at(self.host, &mut self.mem, self.b - 8, cell, detector, held);
@@ -200,46 +191,24 @@ impl L1PenHost for Detector<'_> {
         self.box_into(entity, self.b + 0x30, self.b + 0x20)
     }
 
-    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, scale: u32, word: u32) {
-        let b = self.b;
-        lo.store(&mut self.mem, b + 0x30);
-        hi.store(&mut self.mem, b + 0x20);
+    fn build_l2(&mut self, owner: u32, lo: Vec4, hi: Vec4, _scale: u32, word: u32) -> L2Pen {
         // `CL2PenetrationDetector::Ctor`'s port, a leaf-shaped callee (its only calls seed rays and copy a
         // vector, neither of which moves the stack): no call words, counted as its run.
         self.host.ran_direct();
-        let mut calls = Penetration { host: self.host };
-        detect::l2_penetration_ctor(
-            &mut self.mem,
-            &mut calls,
-            b + 0x90,
-            owner,
-            b + 0x30,
-            b + 0x20,
-            f32::from_bits(scale),
-            word,
-        );
+        detect::l2_penetration_ctor(&mut Penetration { host: self.host }, owner, lo, hi, word)
     }
 
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
-        self.cells_into(lo, hi, [self.b + 0x30, self.b + 0x20, self.b + 0x80])
+        self.cells_of(lo, hi)
     }
 
-    fn notify_cell(&mut self, cell: u32) {
-        self.notify(cell, self.b + 0x90, None);
+    fn notify_cell(&mut self, cell: u32, l2: L2Pen) {
+        self.notify(cell, DetectorValue::L2Pen(l2), None);
     }
 
     fn visit_giant(&mut self, giant: Giant, node: u32) {
-        let at = self.b + 0x40;
-        self.mem.set_u32(at, GIANT_VTABLE);
-        self.mem.set_u32(at + 4, giant.owner);
-        giant.lo.store(&mut self.mem, at + 0x10);
-        giant.hi.store(&mut self.mem, at + 0x20);
-        self.mem.set_u32(at + 0x30, 0);
-        self.mem.set_u32(at + 0x34, 0);
-        self.mem.set_u32(at + 0x38, giant.scale);
-        self.mem.set_u32(at + 0x3c, giant.word);
         let mut mem = self.mem.clone();
-        visit(self.host, &mut mem, self.b - 8, at, None, node, giant.owner);
+        visit(self.host, &mut mem, self.b - 8, DetectorValue::Giant(giant), None, node, giant.owner);
     }
 
     fn clear_grids(&mut self) {
@@ -265,27 +234,18 @@ impl L1CollHost for Detector<'_> {
         self.box_into(entity, self.b + 0x40, self.b + 0x50)
     }
 
-    fn build_l2(&mut self, owner: u32, scale: u32, word: u32) {
-        let b = self.b;
-        let l2 = b + 0x18;
-        self.mem.set_u32(l2, L2_VTABLE);
-        self.mem.set_u32(l2 + 4, owner);
-        self.mem.set_u32(l2 + 0x20, scale);
-        self.mem.set_u32(l2 + 0x24, word);
-    }
-
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
-        self.cells_into(lo, hi, [self.b + 0x40, self.b + 0x50, self.b + 0x60])
+        self.cells_of(lo, hi)
     }
 
-    fn notify_cell(&mut self, cell: u32, held: &L2Held) {
-        self.notify(cell, self.b + 0x18, Some(held));
+    fn notify_cell(&mut self, cell: u32, l2: L2Coll, held: &L2Held) {
+        self.notify(cell, DetectorValue::L2Coll(l2), Some(held));
     }
 
-    fn visit_l2(&mut self, node: u32, held: &L2Held) {
+    fn visit_l2(&mut self, node: u32, l2: L2Coll, held: &L2Held) {
         // `CPhysics::Visit470` enters at `-8`; its calls are two words and its saved registers below.
         let mut mem = self.mem.clone();
-        visit(self.host, &mut mem, self.b - 0x18, self.b + 0x18, Some(held), node, node);
+        visit(self.host, &mut mem, self.b - 0x18, DetectorValue::L2Coll(l2), Some(held), node, node);
     }
 
     fn clear_grids(&mut self) {
@@ -388,7 +348,7 @@ impl L2CollHost for Detector<'_> {
 /// and high corner at `+0x40`, the cells at `+0x50`.
 impl KernelHost for Detector<'_> {
     fn cells(&mut self, lo: Xy, hi: Xy) -> [u32; 4] {
-        self.cells_into(lo, hi, [self.b + 0x30, self.b + 0x40, self.b + 0x50])
+        self.cells_of(lo, hi)
     }
 
     fn overlaps(&mut self, entity: u32, lo: Vec3, hi: Vec3) -> u32 {
@@ -443,11 +403,7 @@ impl Passes<'_> {
 
 impl PenCheckHost for Passes<'_> {
     fn visit(&mut self, solver: u32, state: u32, node: u32) {
-        let detector = self.entry - 0x10;
-        self.mem.set_u32(detector, L1_PEN_VTABLE);
-        self.mem.set_f32(detector + 4, 1.0);
-        self.mem.set_u32(detector + 8, solver);
-        self.mem.set_u32(detector + 0xc, state);
+        let detector = DetectorValue::L1Pen(L1Pen { scale: 1.0f32.to_bits(), solver, state });
         let mut mem = self.mem.clone();
         visit(self.host, &mut mem, self.entry - 0x1c, detector, None, node, node);
     }
@@ -455,10 +411,7 @@ impl PenCheckHost for Passes<'_> {
 
 impl CollisionRunHost for Passes<'_> {
     fn visit(&mut self, word: u32, solver: u32, node: u32) {
-        let detector = self.entry - 0xc;
-        self.mem.set_u32(detector, L1_COLLISION_VTABLE);
-        self.mem.set_u32(detector + 4, word);
-        self.mem.set_u32(detector + 8, solver);
+        let detector = DetectorValue::L1Coll(L1Coll { word, solver });
         let mut mem = self.mem.clone();
         visit(self.host, &mut mem, self.entry - 0x18, detector, None, node, node);
     }
@@ -515,7 +468,6 @@ impl CollideHost for Passes<'_> {
     }
 
     fn solver_post(&mut self, _target: u32, solver: u32) {
-        crate::collision::layout::expect_solver(&self.mem, solver);
         crate::step::collision::drain_events_at(self.host, &mut self.mem, solver);
     }
 
@@ -543,56 +495,42 @@ impl CollideHost for Passes<'_> {
     }
 }
 
-const GIANT_VTABLE: u32 = 0x0073_f5d0;
-const L2_VTABLE: u32 = 0x0073_f5a8;
-const L1_PEN_VTABLE: u32 = 0x0073_f5b4;
-const L1_COLLISION_VTABLE: u32 = 0x0073_f7b0;
-
-/// Dispatches a detector's `Vf04` (slot 1) by its target address directly in Rust: the five collision/penetration
-/// detectors (`CL2GiganticPenetrationDetector`, `CL2PenetrationDetector`, `E46L2Detector`, `E46L1PenDetector`,
-/// `CL1CollisionDetector`). Returns `true` if handled.
+/// A detector's `Vf04` (slot 1), run directly in Rust: the five collision/penetration detectors
+/// (`CL2GiganticPenetrationDetector` 0x5242c0, `CL2PenetrationDetector` 0x524480, `E46L2Detector` 0x5257e0,
+/// `E46L1PenDetector` 0x525a20, `CL1CollisionDetector` 0x526ad0), entered at `sp`.
 pub(crate) fn dispatch_detector_vf04(
     host: &dyn Host,
     mem: &mut Mem,
     sp: u32,
-    target: u32,
-    detector: u32,
+    detector: DetectorValue,
     held: Option<&L2Held>,
     other: u32,
-) -> bool {
-    let entry = || {
-        host.ran_direct();
-        host.call_esp(sp)
-    };
-    match target {
-        0x5242c0 => {
-            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::GIANT_LOCALS);
+) {
+    host.ran_direct();
+    let entry = host.call_esp(sp);
+    match detector {
+        DetectorValue::Giant(this) => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry, layout::GIANT_LOCALS);
             crate::step::collision::on_collision(host, mem, |s| {
-                layout::giant_penetration_detect(s, &mut calls, detector, other)
+                layout::giant_penetration_detect(s, &mut calls, this, other)
             });
-            true
         }
-        0x524480 => {
-            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L2PEN_LOCALS);
-            super::on_core_in(host, mem, |core| layout::l2_penetration_detect(core, &mut calls, detector, other));
-            true
+        DetectorValue::L2Pen(this) => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L2PEN_LOCALS);
+            super::on_core_in(host, mem, |core| layout::l2_penetration_detect(core, &mut calls, this, other));
         }
-        0x5257e0 => {
-            let mut calls = Detector { held, ..Detector::new_at(host, mem.clone(), entry(), layout::L2COLL_LOCALS) };
-            super::on_core_in(host, mem, |core| layout::l2_collision_detect(core, &mut calls, detector, other));
-            true
+        DetectorValue::L2Coll(this) => {
+            let mut calls = Detector { held, ..Detector::new_at(host, mem.clone(), entry, layout::L2COLL_LOCALS) };
+            super::on_core_in(host, mem, |core| layout::l2_collision_detect(core, &mut calls, this, other));
         }
-        0x525a20 => {
-            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L1PEN_LOCALS);
-            super::on_core_in(host, mem, |core| layout::l1_penetration_detect(core, &mut calls, detector, other));
-            true
+        DetectorValue::L1Pen(this) => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L1PEN_LOCALS);
+            super::on_core_in(host, mem, |core| layout::l1_penetration_detect(core, &mut calls, this, other));
         }
-        0x526ad0 => {
-            let mut calls = Detector::new_at(host, mem.clone(), entry(), layout::L1COLL_LOCALS);
-            super::on_core_in(host, mem, |core| layout::l1_collision_detect(core, &mut calls, detector, other));
-            true
+        DetectorValue::L1Coll(this) => {
+            let mut calls = Detector::new_at(host, mem.clone(), entry, layout::L1COLL_LOCALS);
+            super::on_core_in(host, mem, |core| layout::l1_collision_detect(core, &mut calls, this, other));
         }
-        _ => false,
     }
 }
 
@@ -633,14 +571,16 @@ struct Penetration<'a> {
 }
 
 impl PenetrationHost for Penetration<'_> {
-    fn ray_seeds(&mut self, _mem: &mut Mem, _seeds: u32) {
+    fn ray_seeds(&mut self) {
         // `E38RaySeeds` on the detector's sub-object at `+0x30`, counted as its run. Nothing reads the words it
         // seeds: the detector's `Vf04` reads the owner, the two corners and the word, and its response takes the
         // owner's grid in a frame of its own.
         self.host.ran_direct();
     }
 
-    fn copy_vec4(&mut self, mem: &mut Mem, to: u32, from: u32) {
-        crate::step::collision::copy_vec4(self.host, mem, to, from);
+    fn copy_vec4(&mut self, from: Vec4) -> Vec4 {
+        // `E01Vec4::CopyFrom`, counted as its run.
+        self.host.ran_direct();
+        from
     }
 }

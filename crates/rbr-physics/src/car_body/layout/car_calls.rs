@@ -4,8 +4,7 @@
 //! respawn.
 
 use super::car::{solid_scratch_at, solid_vec4, store_solid_vec4};
-use super::car_parts::FLOW_OBJECT;
-use super::construct::SIGNALS;
+use super::typed::LightPointers;
 use crate::car_body::assist::{self, AssistCalls, RetireCalls};
 use crate::car_body::edge::EdgeCalls;
 use crate::car_body::scratch_dispatch::ScratchDispatchCalls;
@@ -18,7 +17,7 @@ use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
 use crate::rigid_body::impulse::ImpulseArgs;
 use crate::stage::store::StageStore;
-use crate::{fpu, ntweak, rigid_body};
+use crate::{fpu, rigid_body};
 
 /// The native callees used by `CCar::Vf128x` (0x4e6100): `ComposeA` (the frame compose on `entity`), `Collide6000`
 /// (`edge_probe`) and `CSolid::E43Vf128` (`rigid_body::impulse::impulse`). The impl holds the impulse's frame; the
@@ -142,13 +141,11 @@ pub trait CarSoftenCalls<S = Mem> {
     fn solid_soften(&mut self, mem: &mut S, car: u32) -> u32;
 }
 
-const APP_ROOT_FLAG: u32 = 0x0165_9B68;
-
 /// `CCar::Vf158x` (0x4e5ee0; name ours: the car's soften): call the car's slot 0, set the app-root flag, then tail-call `CSolid::E43Vf158`.
+/// The flag (`0x1659b68`, set to 1) is not stored: nothing the port runs reads it.
 pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, car: u32) -> u32 {
-    let target = mem.u32(mem.u32(car));
+    let target = crate::exe_view::slot(mem.vtable_word(car), 0);
     calls.entity_name(mem, target, car);
-    mem.set_u32(APP_ROOT_FLAG, 1);
     calls.solid_soften(mem, car)
 }
 
@@ -156,7 +153,7 @@ pub fn car_soften<S: CarStore>(calls: &mut impl CarSoftenCalls<S>, mem: &mut S, 
 /// `Assist8DF0` with `(1, 0.5, 4.0)` when the flow holds, else `(0, 30.0, 4.0)`.
 pub fn retire_announce<S: CarStore>(calls: &mut impl RetireCalls, mem: &mut S, car: u32) {
     calls.emit_retire(3);
-    if mem.flow_holds(mem.u32(FLOW_OBJECT)) != 0 {
+    if mem.flow_holds(crate::exe_view::flow(mem)) != 0 {
         calls.assist(car, 1, 0x3F00_0000, 0x4080_0000);
     } else {
         calls.assist(car, 0, 0x41F0_0000, 0x4080_0000);
@@ -169,29 +166,30 @@ pub fn speed_sum_at(car: u32) -> u32 {
 }
 
 /// The light state's setters (`CCarLightSystem::Set1e40` 0x4f1e40 and `Set1ed0` 0x4f1ed0, `ret 4`): when the word
-/// `state_word` into the light block (`this + 8`) differs from `x`, the tweak `state_word - 0xc` (the `CBase` header of
-/// that light value) is made dirty and takes `x`, and the change word `change` of the block at `this + 0x14` is set.
-fn set_light<S: CarStore>(mem: &mut S, this: u32, x: u32, state_word: u32, change: u32) -> u32 {
-    let block = mem.u32(this + 8);
+/// `state_word` into the light block (the system's `+8`, `lights.state`) differs from `x`, the tweak `state_word - 0xc`
+/// (the `CBase` header of that light value) is made dirty and takes `x`, and the change word `change` of the flag block
+/// (the system's `+0x14`, `lights.flags`) is set.
+fn set_light<S: CarStore>(mem: &mut S, lights: LightPointers, x: u32, state_word: u32, change: u32) -> u32 {
+    let block = lights.state;
     if mem.u32(block + state_word) == x {
         return block;
     }
     let value = block + state_word - 0xc;
-    ntweak::set_dirty(mem.mem_mut(), value);
+    mem.set_u32(value + 8, 1);
     mem.set_u32(value + 0xc, x);
-    let changes = mem.u32(this + 0x14);
+    let changes = lights.flags;
     mem.set_u32(changes + change, 1);
     changes
 }
 
 /// `CCarLightSystem::Set1e40(x)` (0x4f1e40): the brake light. Returns the word `eax` keeps.
-pub fn set_brake_light<S: CarStore>(mem: &mut S, this: u32, x: u32) -> u32 {
-    set_light(mem, this, x, 0x5c, 0xc)
+pub fn set_brake_light<S: CarStore>(mem: &mut S, lights: LightPointers, x: u32) -> u32 {
+    set_light(mem, lights, x, 0x5c, 0xc)
 }
 
 /// `CCarLightSystem::Set1ed0(x)` (0x4f1ed0): the neutral light. Returns the word `eax` keeps.
-pub fn set_neutral_light<S: CarStore>(mem: &mut S, this: u32, x: u32) -> u32 {
-    set_light(mem, this, x, 0x6c, 0x10)
+pub fn set_neutral_light<S: CarStore>(mem: &mut S, lights: LightPointers, x: u32) -> u32 {
+    set_light(mem, lights, x, 0x6c, 0x10)
 }
 
 /// `CCar::AddADC(v)` (0x4e6660): the demand cell is dirtied, then `value += v`.
@@ -291,7 +289,7 @@ pub fn vote_probe_at<S: CarStore>(mem: &mut S, calls: &mut impl VoteCalls<S>, a:
 /// when given, is the w lane of the probe, the sample and the vote's output (frame words the original does not write:
 /// the sampler and the vote store three lanes; the vote, `Normalize`, the hit's copy and slot 97 read four: the pose's
 /// w, car `+0x14c`); without it the lane is 0 (the runner's, notes/physics.md "Stack residue is behaviour").
-pub fn run_countdown<S: CarStore>(
+pub fn run_countdown<S: CarStore + crate::car_body::layout::CarFields>(
     mem: &mut S,
     line: &impl StageStore,
     calls: &mut impl CountdownCalls<S>,
@@ -313,7 +311,9 @@ pub fn run_countdown<S: CarStore>(
         calls.start_window(mem, car);
         return;
     }
-    let tick = f32::from_bits(mem.keeper_word(0x1608C).unwrap_or_else(|| mem.u32(mem.physics_keeper() + 0x1608C)));
+    let tick = mem
+        .keeper_max_time_step()
+        .unwrap_or_else(|| mem.f32(crate::car_body::layout::CarFields::physics_keeper(mem) + 0x1608C));
     let left = timer - tick;
     mem.set_respawn_countdown(car, left);
     if left < 0.0 {
@@ -409,9 +409,10 @@ pub fn respawn_car<S: CarStore>(mem: &mut S, calls: &mut impl RespawnCalls<S>, c
     let z = f32::from_bits(mem.word(car + 0x148));
     mem.set_word(car + 0x148, ((z - composed.z) + z).to_bits());
     calls.clear_accumulators(mem, car);
-    for at in [0x1C0, 0x190, 0xAA0, 0xAC0] {
+    for at in [0x1C0, 0x190] {
         mem.zero_vec4(car + at);
     }
+    mem.clear_respawn_vectors(car);
     calls.wake(mem, car);
     let pending = mem.word(car + 0x274);
     if pending != 0 {
@@ -419,7 +420,7 @@ pub fn respawn_car<S: CarStore>(mem: &mut S, calls: &mut impl RespawnCalls<S>, c
         mem.set_word(car + 0x274, 0);
     }
     mem.set_wall_contact(car, 0.0);
-    let emitter = mem.u32(SIGNALS) + RESPAWN_EMITTER;
+    let emitter = crate::exe_view::signal_manager(mem) + RESPAWN_EMITTER;
     calls.emit_respawn(mem, emitter, a);
 }
 
@@ -457,7 +458,7 @@ pub fn snapshot<S: CarStore>(mem: &mut S, calls: &mut impl SnapshotCalls<S>, car
     let steering = mem.steer_input(car);
     let wheels =
         mem.wheel_pointers(car).map(|wheel| (wheel != 0).then(|| [mem.wheel_travel(wheel), mem.wheel_angle(wheel)]));
-    let emitter = mem.u32(SIGNALS) + REPLAY_STATE_EMITTER;
+    let emitter = crate::exe_view::signal_manager(mem) + REPLAY_STATE_EMITTER;
     calls.emit_replay_state(mem, emitter, SnapshotPayload { position, orientation, steering, wheels });
 }
 

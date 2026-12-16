@@ -1,6 +1,7 @@
 //! `CMountedRigidBody`: its pull (`Vf64`), step (`Vf6c`), state and pose.
 
 use crate::entities::layout::EntityId;
+use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::CoreView;
 use crate::physics_core::layout::{self, mounted_pose};
@@ -24,19 +25,13 @@ impl MountedPullHost for MountedCalls<'_> {
         0
     }
 
-    fn gap_lane(&mut self) -> Option<u32> {
-        Some(crate::step::RESIDUE)
+    fn world_compose(&mut self, owner: u32, point: Vec4, out: u32) -> Vec4 {
+        crate::step::car_body::world_compose(self.host, &mut self.mem, owner, point, out)
     }
 
-    fn world_compose(&mut self, _sp: u32, owner: u32, point: u32, out: u32) {
-        crate::step::car_body::world_compose_at(self.host, &mut self.mem, owner, point, out);
-    }
-
-    fn walk(&mut self, _sp: u32, src: u32, owner: u32, out: u32) {
+    fn walk(&mut self, row: Vec4, owner: u32, out: u32) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, src);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, owner, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, row, owner, out)
     }
 }
 
@@ -62,13 +57,13 @@ impl MountedStepHost for MountedCalls<'_> {
         0
     }
 
-    fn emit_event(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
+    fn emit_event(&mut self, _sp: u32, _signal: u32) -> u32 {
         // The body event has no host consumer: an empty emit leaves eax 0: counted only.
         self.host.ran_direct();
         0
     }
 
-    fn emit_state(&mut self, _sp: u32, _signal: u32, _sig: u32) -> u32 {
+    fn emit_state(&mut self, _sp: u32, _signal: u32) -> u32 {
         // The body-state signal has no host consumer: an empty emit leaves eax 0: counted only.
         self.host.ran_direct();
         0
@@ -90,17 +85,19 @@ struct PoseCalls<'a> {
     mem: Mem,
 }
 
-impl<S> mounted_pose::PoseHost<S> for PoseCalls<'_> {
-    fn set_dirty(&mut self, _: &mut S, base: u32) {
+impl<'v> mounted_pose::PoseHost<CoreView<'v>> for PoseCalls<'_> {
+    /// The flag through the store: a held solid's dirty word is its typed state's.
+    fn set_dirty(&mut self, store: &mut CoreView<'v>, base: u32) {
         self.host.ran_direct();
-        crate::ntweak::set_dirty(&mut self.mem, base);
+        crate::rigid_body::layout::SolidWords::set_word(store, base + crate::ntweak::DIRTY, 1);
     }
 
-    fn body_compose(&mut self, _: &mut S, owner: u32, a: u32, b: u32) {
-        crate::step::car_body::body_compose_at(self.host, &mut self.mem, owner, a, b);
+    fn body_compose(&mut self, _: &mut CoreView<'v>, owner: u32, a: Vec4, b: u32) {
+        let done = crate::step::car_body::body_compose(self.host, &mut self.mem, owner, a, b);
+        crate::step::entities::store_row(self.host, &mut self.mem, b, done);
     }
 
-    fn copy_from(&mut self, _: &mut S, to: u32, src: u32) {
+    fn copy_from(&mut self, _: &mut CoreView<'v>, to: u32, src: u32) {
         crate::step::collision::copy_vec4(self.host, &mut self.mem, to, src);
     }
 }

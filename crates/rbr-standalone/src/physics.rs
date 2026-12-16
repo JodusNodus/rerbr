@@ -191,32 +191,24 @@ pub fn boot_playback(
 ) -> Result<(Playback, boot::Image), String> {
     let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
     let image = boot::build(data, name, state.value(), race)?;
-    let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
+    let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, false);
     playback.runner.ngp_base = image.ngp.base;
-    playback.runner.set_stage(image.stage.clone());
     if !track_allocator {
         playback.runner.untrack_allocator();
     }
-    panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
-        .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
-    let mut car_boot = boot::car_typed(&boot::read_boot_inputs(playback.runner.image(), &image), race);
-    boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut car_boot);
-    let mem = playback.runner.image();
-    let mut entities = image.entities.clone();
-    entities.finish_boot(mem);
-    let mut typed_collision = image.collision.clone();
-    typed_collision.finish_boot(mem, &entities);
-    // The held definitions include NGP's per-car words, which are addressed from its base.
-    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-    let typed = rbr_physics::store::typed::Typed::from_boot(
-        mem,
-        image.car,
-        image.stage.clone(),
-        image.core.clone(),
-        typed_collision,
-        entities,
-        car_boot,
-    );
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        boot::adopt_setups(&playback.runner, &image);
+        boot::hold_for_mrr(&playback.runner, &image);
+        boot::update_mrr(&playback.runner, &image);
+    }))
+    .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
+    let mut typed = playback.runner.take_boot_typed();
+    let init = boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut typed);
+    if race.keep_tyre_image {
+        playback.runner.keep_tyre_image(&typed, &init.defs);
+    }
+    let typed = typed.finish_boot(playback.runner.image(), init);
+    playback.runner.end_boot();
     playback.runner.set_typed(typed);
     Ok((playback, image))
 }

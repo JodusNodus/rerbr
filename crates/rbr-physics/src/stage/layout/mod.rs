@@ -46,19 +46,19 @@ const SYSTEM_CONNECTIONS: [(u32, u32, u32); 2] =
 /// points at): the vtable, the image and tree words and the word after the slot cursor cleared, and the two connections, unlinked, owned
 /// by the system. Returns the system.
 pub fn collision_system_ctor(mem: &mut Mem, this: u32) -> u32 {
-    mem.set_u32(this, SYSTEM_VTABLE);
-    for at in [IMAGE, TREE, CURSOR + 4] {
-        mem.set_u32(this + at, 0);
-    }
-    for (at, vtable, callback) in SYSTEM_CONNECTIONS {
-        mem.set_u32(this + at, vtable);
-        for link in 1..4 {
-            mem.set_u32(this + at + 4 * link, 0);
-        }
-        mem.set_u32(this + at + 0x10, this);
-        mem.set_u32(this + at + 0x14, callback);
+    for (at, word) in system_ctor_words(this) {
+        mem.set_u32(this + at, word);
     }
     this
+}
+
+/// The words `E39_CollSysCtor` writes on the system at `this`, by offset, in its order.
+fn system_ctor_words(this: u32) -> Vec<(u32, u32)> {
+    let mut words = vec![(0, SYSTEM_VTABLE), (IMAGE, 0), (TREE, 0), (CURSOR + 4, 0)];
+    for (at, vtable, callback) in SYSTEM_CONNECTIONS {
+        words.extend([(at, vtable), (at + 4, 0), (at + 8, 0), (at + 0xc, 0), (at + 0x10, this), (at + 0x14, callback)]);
+    }
+    words
 }
 
 /// The brake-wall manager's wall (`+4`; the manager is `physics_core::layout::wall_manager`).

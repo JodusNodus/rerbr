@@ -1,13 +1,11 @@
 //! The brake walls (`E34WallVf`, `CBrakeWall`, `CBrakeWallManager`): the wall layout's constants and `VfF0`. The probes
 //! are `collision::wall`, generic over `CollisionStore`.
-//!
-//! `brake_wall_contact` stays on `Mem`: it clears the sub-block through `car_body::light::sub_block_init`.
 
 use crate::math::vec::Vec4;
 
 use super::wall_tree::WallSegmentHost;
 
-pub use crate::collision::wall::{query_wall_box, wall_probe, wall_raycast, wall_segment_hit};
+pub use crate::collision::wall::{query_wall_box, wall_crossing, wall_probe, wall_raycast, wall_segment_hit};
 
 /// The wall's fields that `E34WallVf::Raycast` reads and writes: the latch word (+0x214) and the segment vertex table
 /// (+0x218).
@@ -27,8 +25,7 @@ pub(super) const WALL_LEAVES: u32 = 0x7c;
 /// is the hit (`c`) and the second the normal (`e`); the fourth's `y` (`d`) and the zeros of `f`, `g` and `h` the
 /// walks never read. `None` for no hit.
 pub fn brake_wall_contact<E>(host: &mut impl WallSegmentHost<E>, this: u32, a: E, b: E) -> Option<[Vec4; 2]> {
-    let out = host.segment_hit(this, a, b)?;
-    Some([out[0], out[1]])
+    host.segment_hit(this, a, b)
 }
 
 /// `CBrakeWall::QueryBox`'s frame (`query_wall_box`, entered at `sp`): the fetched corner's placement, and the
@@ -58,9 +55,4 @@ pub struct WallEndsFrame {
 pub fn wall_ends_frame(sp: u32) -> WallEndsFrame {
     let base = super::aligned(sp) - 0x80;
     WallEndsFrame { first: base + 0x60, second: base + 0x70, fetch_sp: base - 0xc }
-}
-
-/// The raycast's leaf list in the probe's caller's frame, below the probe's point buffer `tmp`.
-pub fn probe_hits(tmp: u32) -> u32 {
-    tmp - 0x1a0
 }

@@ -495,7 +495,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   core field for the body's shape. With the floor at the 0.14 m sill height, the box's front and rear bottom edges grazed the road
   at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box has one floor, so the floor
   sits at the bumpers' height.
-- World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `query_box_faces` over the
+- World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `seg_test` over the
   probe's collision tree, the `.col` ground the wheels' rays hit. The scenery comes from
   `step::read::scenery(runner)`: each entity of kind `Solid` with a grid (+0x64), its held position and
   orientation, its inverse mass, and its `ColGrid` vertices in the solid's frame. RSF 504 has 6199 such

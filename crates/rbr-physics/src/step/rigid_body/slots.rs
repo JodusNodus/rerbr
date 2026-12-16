@@ -4,7 +4,7 @@
 use crate::mem::Mem;
 use crate::rigid_body::host::HostUnavailable;
 use crate::rigid_body::impulse::{self, ImpulseArgs, ImpulseHost};
-use crate::rigid_body::layout::{self, Def, SolidView, Vec4};
+use crate::rigid_body::layout::{self, SolidView, Vec4};
 use crate::rigid_body::scratch::FlushHost;
 use crate::rigid_body::store::RigidStore;
 use crate::rigid_body::vote::{probe_ground, Vote, VoteHost};
@@ -13,7 +13,6 @@ use crate::store::Raw;
 
 use super::force_pass::vcall_at;
 use super::{with_solids, SLOT_HOOK};
-use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
 /// `CSolid::Vf85` (0x52b870): the definition's flag as eax (0 or 1), on the held definitions.
@@ -45,26 +44,22 @@ struct ImpulseCalls<'a> {
 }
 
 impl ImpulseHost for ImpulseCalls<'_> {
-    /// `S30 (out*)`, then `MB560 (src*, pose, out*)` with the walker as ecx.
+    /// `S30 (out*)`, then `MB560 (src*, pose, out*)` with the walker as ecx: the source and output slots
+    /// (`scratch + 0x40`, `+ 0x30`) are values, the output's naming it.
     fn transform_by_body(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.scratch + 0x40, self.scratch + 0x30);
-        v.store(&mut self.mem, src);
+        let out = self.scratch + 0x30;
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, v, pose, out)
     }
 
-    /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx.
+    /// `S30 (src*, walker, out*)`, then `MB560 (src*, walker, out*)` with the pose as ecx: the slots (`scratch + 0x50`,
+    /// `+ 0x60`) are values, the output's naming it.
     fn transform_by_walker(&mut self, v: Vec4) -> Vec4 {
-        let (src, out) = (self.scratch + 0x50, self.scratch + 0x60);
-        v.store(&mut self.mem, src);
+        let out = self.scratch + 0x60;
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let pose = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.body);
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, pose, v, walker, out)
     }
 }
 
@@ -126,7 +121,11 @@ pub(crate) fn solid_impulse_at(host: &dyn Host, mem: &mut Mem, sp: u32, this: u3
     let esp = host.call_esp(sp);
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
-    let def = Def::load(&host.typed().defs.blocks, mem.u32(this + 0x34));
+    let def = *host
+        .typed()
+        .defs
+        .solid(super::solid_word(host, mem, this + 0x34))
+        .expect("the body's solid definition is held");
     let (mut body, point) = with_solids(host, mem, |s| (s.body(this), args.point));
     let mut calls = ImpulseCalls { mem: mem.clone(), host, body: this, scratch: aligned_frame(esp) - 0x80 };
     impulse::impulse(&mut body, &def, point, args.vector, &mut calls);
@@ -173,15 +172,14 @@ impl FlushHost for Flush<'_> {
 }
 
 /// The flush gate of `E43Vf70` and `E43Vf74`: the app's flags (the flush runs with bit 0x4000).
-pub(super) fn flush_gate(mem: &Mem) -> u32 {
-    let app = mem.u32(APP);
-    mem.u32(app + 0x38) | mem.u32(mem.u32(app + 0x24) + 0x160f4)
+pub(super) fn flush_gate(host: &dyn Host, _mem: &Mem) -> u32 {
+    host.typed().core.drag_flags() | host.typed().defs.physics().log_flags
 }
 
 /// `CSolid::E43Vf74` (0x529ea0): the scratch accumulate, then the flush when the app's flags have bit 0x4000.
 pub(crate) fn e43vf74_at(host: &dyn Host, mem: &mut Mem, this: u32, torque: Vec4) {
     host.ran_direct();
-    let flags = flush_gate(mem);
+    let flags = flush_gate(host, mem);
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
     with_solids(host, mem, |s| layout::scratch_accumulate(s, this, torque, flags, &mut flush))
         .expect("an original callee is unavailable");

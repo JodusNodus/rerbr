@@ -54,20 +54,16 @@ const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
 /// our loose tyre's own physics, left as it is; the per-surface sensitivity is the knob for a heavier gravel wheel.
 pub const FFB_SCALE: f32 = 1.0;
 
-/// The chosen car's spec, for the physical build: a pack car (`--rsf-car`/`--car-pack`,
-/// resolved into the race's `car_pack`) imported pack -> spec, or a `--car-spec` file read as it stands.
+/// The chosen car's spec, for the physical build: a pack car (`--rsf-car`/`--car-pack`, resolved into the race's
+/// `car_source`, its spec imported pack -> spec) or a `--car-spec` file read as it stands.
 /// A retail slot car has neither: refused, since the physical car builds from a spec's core.
 pub struct RaceCar {
     pub spec: rbr_car_spec::car::Car,
 }
 
 pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -> Result<RaceCar, String> {
-    if let Some(pack) = race.car_pack.as_ref().and_then(|cp| cp.pack.as_ref()) {
-        let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let files: Vec<rbr_ngp_car::PackFile> =
-            pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
-        let spec = rbr_ngp_car::import(&name, &files)?.car;
-        return Ok(RaceCar { spec });
+    if let Some(source) = &race.car_source {
+        return Ok(RaceCar { spec: source.car.clone() });
     }
     if let Some(path) = spec_path {
         let spec = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;

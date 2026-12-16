@@ -11,7 +11,8 @@ use crate::physics_core::layout::SIGNAL_MANAGER;
 use crate::rigid_body::emit::EmitHost;
 use crate::rigid_body::host::{HostUnavailable, SolidCtorHost};
 use crate::rigid_body::layout::Body;
-use crate::{fpu, ntweak, rigid_body, spring_damper, tyre};
+use crate::store::records::Words;
+use crate::{ntweak, rigid_body, spring_damper, tyre};
 
 /// `E51WheelDamage::Zero` (0x53b050, thiscall, no arguments): zeroes the damage record's thirteen words.
 pub fn damage_zero(mem: &mut Mem, this: u32) {
@@ -60,15 +61,6 @@ pub fn refresh_travel<S: WheelStore>(mem: &mut S, this: u32) -> u32 {
         mem.set_u32(this + 0xEDC, 0);
     }
     travel
-}
-
-/// `E51Wheel::UnkA860` (0x53a860, thiscall, stack words a, b, c; ret 0xc): `a` is the damage record (`this+0x7f0`), `b`
-/// is `SetUnk10` on the strut (0x52da40, `set_fade_pointer`: the strut's fade pair), and `c` is the wear table on the
-/// tyre scratch (`CScratch::Set414`, 0x532490, `store_wear_table`). The asm's order is the port's.
-pub fn tyre_tail_setup(mem: &mut Mem, this: u32, a: u32, b: u32, c: u32) {
-    mem.set_u32(this + DAMAGE, a);
-    spring_damper::layout::set_fade_pointer(mem, this + STRUT, b);
-    tyre::layout::store_wear_table(mem, this + TYRE_SCRATCH, c);
 }
 
 /// The calls `CWheel::Vf28` (0x53f230) makes that have an effect. Each is the original callee at its address, run at its
@@ -154,7 +146,7 @@ const DEF_VTABLE: u32 = 0x0074_281C;
 /// the tweaks in the asm's order (reals, unsigned, vectors), the spring damper and tyre definitions (+0x450, +0x56c), the
 /// reals at +0x904 to +0x964 and the vectors at +0x880 to +0x8f0. The five reals from +0x924 are marked dirty and take a
 /// value at +0xc; the float at +0x900 is zero. Returns `this`.
-pub fn def_ctor(mem: &mut Mem, this: u32, outer: u32) -> u32 {
+pub fn def_ctor<W: Words + ?Sized>(mem: &mut W, this: u32, outer: u32) -> u32 {
     rigid_body::layout::construct_def(mem, this, outer);
     mem.set_u32(this, DEF_VTABLE);
     for at in [0x1F0, 0x230, 0x240, 0x350, 0x360, 0x3E0, 0x3F0, 0x400, 0x410, 0x420] {
@@ -172,7 +164,7 @@ pub fn def_ctor(mem: &mut Mem, this: u32, outer: u32) -> u32 {
         ntweak::construct_real(mem, this + at);
     }
     for at in (0x880..0x900).step_by(0x10) {
-        rigid_body::layout::clear_vec(mem, this + at);
+        crate::store::records::clear_row(mem, this + at);
     }
     mem.set_f32(this + 0x900, 0.0);
     // The values are the float words at 0x742814, 0x742810, 0x74280c, 0x731e08 and 0x73e8a8.
@@ -188,7 +180,7 @@ const BODY_DEF_SIZE: u32 = 0x980;
 
 /// `CWheel::M3B610(outer)` (0x53b610, thiscall, ret 4): a definition block from `host`, built by `def_ctor` on `outer`.
 /// Returns the block, or 0 when the allocation fails.
-pub fn new_def(mem: &mut Mem, outer: u32, host: &mut impl Heap) -> u32 {
+pub fn new_def<W: Words + ?Sized>(mem: &mut W, outer: u32, host: &mut impl Heap<W>) -> u32 {
     let block = host.alloc(mem, BODY_DEF_SIZE);
     if block != 0 {
         def_ctor(mem, block, outer);
@@ -201,7 +193,7 @@ const SETUP_VTABLE: u32 = 0x0072_E584;
 
 /// `CWheel::CSetup::CSetup` (0x47bba0) on the setup at `this`: an unnamed tweak, its vtable, the real at +0xc, the vector
 /// at +0x20 and the reals at +0x40, +0x50 and +0x60 (the words `CopyCF30` reads). Returns `this`.
-pub fn setup_ctor(mem: &mut Mem, this: u32) -> u32 {
+pub fn setup_ctor<W: Words + ?Sized>(mem: &mut W, this: u32) -> u32 {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, SETUP_VTABLE);
     ntweak::construct_real(mem, this + 0xC);
@@ -219,7 +211,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_E904;
 /// +0xc (`nTopMountPositions`), eight vectors from +0x20 (`vecTopMount00`..), three ranges (`E13RealTriple`s)
 /// from +0x120, seven vectors from +0x1b0, five reals from +0x290, unsigneds at +0x2e0 and +0x2f0 and reals at +0x300 and
 /// +0x310.
-pub fn construct_options(mem: &mut Mem, this: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, OPTIONS_VTABLE);
     ntweak::construct_real(mem, this + 0xC);
@@ -243,17 +235,15 @@ pub fn construct_options(mem: &mut Mem, this: u32) {
     }
 }
 
-/// `CWheel::CSetup`'s `TopMountSlot` (a real, its value at +0xc; its `vecTopMountPosition` is `SETUP_TOP_MOUNT`), and
 /// `CWheel::CSetupOptions`' `vecTopMount00`: vector tweaks of 0x20 bytes, one after another.
-const SETUP_TOP_MOUNT_SLOT: u32 = 0xC + 0xC;
 const OPTIONS_TOP_MOUNTS: u32 = 0x20;
 const VECTOR_TWEAK: u32 = 0x20;
 
 /// The geometry pages' `vf48` (`CGeometryPageFront` 0x548a50 and `CGeometryPageRear` 0x548c60, the same loop over the
-/// four wheels) for the wheel setup at `setup` and its options at `options`: the setup's `vecTopMountPosition` becomes a
-/// copy of the options' top mount its `TopMountSlot` names (truncated).
-pub fn select_top_mount(mem: &mut Mem, setup: u32, options: u32) {
-    let slot = fpu::trunc_i32(f64::from(mem.f32(setup + SETUP_TOP_MOUNT_SLOT))) as u32;
+/// four wheels) on the image: the wheel setup at `setup`'s `vecTopMountPosition` becomes a whole copy of its
+/// options' top-mount tweak `slot` (the decoded setup's slot, truncated by the caller: `crate::load`'s
+/// `top_mount_index`).
+pub fn store_top_mount(mem: &mut Mem, setup: u32, options: u32, slot: u32) {
     mem.copy(
         setup + SETUP_TOP_MOUNT,
         options + OPTIONS_TOP_MOUNTS + slot.wrapping_mul(VECTOR_TWEAK),

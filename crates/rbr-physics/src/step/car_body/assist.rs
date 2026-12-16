@@ -45,7 +45,11 @@ impl AssistCalls for Car<'_> {
     /// ([`Host::ran_direct`]).
     fn set_dirty(&mut self, state: u32) {
         self.host.ran_direct();
-        ntweak::set_dirty(&mut self.mem, state);
+        // The dirty word of the car's FFB torque cell is the held car's: `SetDirty`'s store of 1 there.
+        let typed = self.host.typed();
+        let own = &typed.car.own;
+        assert_eq!(state + ntweak::DIRTY, own.at + 0xae8, "the car's own cell is the one made dirty");
+        own.write(own.at, crate::car_body::layout::slot::ffb_torque_dirty, 1).expect("the held car's dirty word");
     }
 }
 
@@ -75,17 +79,19 @@ pub(crate) fn assist_at(host: &dyn Host, mem: &mut Mem, car: u32, words: [u32; 3
 pub(crate) fn vf158x_at(host: &dyn Host, mem: &mut Mem, car: u32) -> u32 {
     host.ran_direct();
     struct Calls<'a>(&'a dyn Host);
-    impl car::layout::CarSoftenCalls for Calls<'_> {
-        fn entity_name(&mut self, mem: &Mem, _target: u32, car: u32) {
-            crate::step::entities::dispatch::name(self.0, mem, car);
+    impl car::layout::CarSoftenCalls<car::layout::CarView<'_>> for Calls<'_> {
+        fn entity_name(&mut self, mem: &car::layout::CarView<'_>, _target: u32, car: u32) {
+            use crate::store::Raw;
+            crate::step::entities::dispatch::name(self.0, mem.mem(), car);
         }
 
-        fn solid_soften(&mut self, mem: &mut Mem, car: u32) -> u32 {
-            crate::step::rigid_body::e43vf158_at(self.0, mem, 0, car)
+        fn solid_soften(&mut self, mem: &mut car::layout::CarView<'_>, car: u32) -> u32 {
+            use crate::store::Raw;
+            crate::step::rigid_body::e43vf158_at(self.0, mem.mem_mut(), 0, car)
         }
     }
     let mut calls = Calls(host);
-    car::layout::car_soften(&mut calls, mem, car)
+    super::on_car_in(host, mem, |m| car::layout::car_soften(&mut calls, m, car))
 }
 
 /// `E34_RetireA` (0x4e8fa0) on `car`: the retire announcer (`layout::retire_announce`).

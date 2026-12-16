@@ -237,14 +237,11 @@ pub const NGP_GEAR_LOAD_CAP: u32 = 0x1017_1acc;
 pub const NGP_DIFF_LOAD_CAP: u32 = 0x1017_1ad0;
 pub const NGP_MIN_RPM: u32 = 0x1017_1ad4;
 
-/// The game's `CCompleteCarSetupOptions` pointer (`0x7ecd04`, NGP's getter `0x10013cd0`) and NGP's `IdleRPM_NGP` in
-/// it (an integer, rpm), which `NGP.dll` sends its FMOD daemon as the start orbit's `rpms` (0x100b3310-0x100b3353).
-pub const SETUP_OPTIONS: u32 = 0x7e_cd04;
-pub const OPTIONS_IDLE_RPM: u32 = 0x13c0;
-
 /// The NGP sound record (NSD1): `f32 gear_load_cap, diff_load_cap, min_rpm, idle_rpm`, NGP.dll's words
 /// [`NGP_GEAR_LOAD_CAP`], [`NGP_DIFF_LOAD_CAP`] and [`NGP_MIN_RPM`] after the step and the car's `IdleRPM_NGP`
-/// ([`OPTIONS_IDLE_RPM`]). `Default` is the exe's caps and low rpm (tests, examples).
+/// (an integer, rpm, which `NGP.dll` sends its FMOD daemon as the start orbit's `rpms`
+/// 0x100b3310-0x100b3353; the physics side reads it from its decoded setup options). `Default` is the exe's caps
+/// and low rpm (tests, examples).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NgpSound {
     pub gear_load_cap: f32,

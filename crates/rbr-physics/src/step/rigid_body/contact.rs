@@ -11,41 +11,37 @@ use crate::rigid_body::vote::ContactVoteHost;
 
 use super::slots::{flush_gate, Flush};
 use super::{with_solids, SLOT_SAMPLE_HOOK};
-use crate::step::timekeeper::layout::APP;
 use crate::step::{aligned_frame, Host};
 
-/// The vote's `BigA` calls, at the original's stack: `frame` is the vote's aligned locals after its callee-saves (the pair
-/// at +0x20 and +0x30, the force at +0x1c, the depth at +0x18), `range` its third argument.
+/// The vote's `BigA` calls, at the original's stack: `frame` is the vote's aligned locals after its callee-saves (the
+/// pair's first output, `BigA`'s transform placement, at +0x20), `range` its third argument.
 struct VoteCalls<'a> {
     mem: Mem,
     host: &'a dyn Host,
     this: u32,
     scratch: u32,
-    range: u32,
+    range: f32,
 }
 
 impl ContactVoteHost for VoteCalls<'_> {
     fn contact(&mut self, k: u32) -> Result<Option<Impulse>, HostUnavailable> {
         let this = self.this;
         let e = with_solids(self.host, &mut self.mem, |s| layout::contact_record(s, this, k));
-        let (a, b) = (self.scratch + 0x20, self.scratch + 0x30);
-        let args = [a, b, self.scratch + 0x1c, self.scratch + 0x18, e, self.range];
         // `BigA`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(self.scratch - 0x1c);
-        let hit = big_a_at(self.host, &mut self.mem, esp, self.this, args) != 0;
-        Ok(hit.then(|| Impulse { force: Vec4::load(&self.mem, a), torque: Vec4::load(&self.mem, b) }))
+        Ok(big_a_at(self.host, &mut self.mem, esp, self.this, self.scratch + 0x20, e, self.range))
     }
 }
 
-/// `CSolid::Vf81x` (0x52c510) on `this`, entered at `sp` with `(a, b, range)`: the contact vote over the body's list.
-pub(crate) fn contact_vote_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, args: [u32; 3]) -> u32 {
+/// `CSolid::Vf81x` (0x52c510) on `this`, entered at `sp` with its outputs and `range`: the contact vote over the
+/// body's list, the summed force and torque when a record hit.
+pub(crate) fn contact_vote_at(host: &dyn Host, mem: &mut Mem, this: u32, sp: u32, range: f32) -> Option<(Vec4, Vec4)> {
     host.ran_direct();
     let esp = host.call_esp(sp);
-    let [a, b, range] = args;
     let mut calls = VoteCalls { mem: mem.clone(), host, this, scratch: aligned_frame(esp) - 0x40, range };
     let count = crate::step::collision::contact_count(host, mem, this);
-    with_solids(host, mem, |s| layout::contact_vote(s, count, a, b, &mut calls)).expect("the host answers every call")
+    layout::contact_vote(count, &mut calls).expect("the host answers every call")
 }
 
 /// `BigA`'s callees at the original's stack: `frame` is its aligned locals after its callee-saves (the frame point at
@@ -60,6 +56,8 @@ struct ContactCalls<'a> {
     a: u32,
     /// The frame point `compose` made (the original's slot at `scratch + 0x40`).
     point: Vec4,
+    /// The contact's composed point (the row's `+0x40`).
+    composed: Vec4,
 }
 
 impl BodyCalls for ContactCalls<'_> {
@@ -71,15 +69,12 @@ impl BodyCalls for ContactCalls<'_> {
         velocity.extend(w.unwrap_or(f32::from_bits(crate::step::RESIDUE)))
     }
 
-    /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker.
+    /// Slot 12 (`S30`, `(a*)`), then `MB560 (src*, the body, a*)` on the walker (the source slot, `scratch + 0x60`,
+    /// and `a`, which the pair's force overwrites, are values).
     fn transform(&mut self, src: Vec4) -> Vec4 {
-        let at = self.scratch + 0x60;
-        src.store(&mut self.mem, at);
         let body = crate::step::entities::dispatch::frame_of(self.host, &self.mem, self.this);
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, src, body, self.a);
-        crate::step::entities::store_row(self.host, &mut self.mem, self.a, done);
-        done
+        crate::step::entities::mb560(self.host, &mut self.mem, walker, src, body, self.a)
     }
 }
 
@@ -87,25 +82,29 @@ impl ContactHost for ContactCalls<'_> {
     /// `ComposeA (e+0x40, walker, frame point*)` on the body.
     fn compose(&mut self, _vector: Vec4) -> Vec4 {
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
-        let row = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
-        let done =
-            crate::step::entities::compose_a(self.host, &mut self.mem, self.this, row, walker, self.scratch + 0x40);
+        let done = crate::step::entities::compose_a(
+            self.host,
+            &mut self.mem,
+            self.this,
+            self.composed,
+            walker,
+            self.scratch + 0x40,
+        );
         self.point = done;
         done
     }
 
     fn sample(&mut self) -> Result<(u32, u32), HostUnavailable> {
-        let dir = Vec4::load(&self.mem, self.e + 0x40);
-        let [second, first] = crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, dir);
+        let [second, first] = crate::step::car_body::collide6000_at(self.host, &mut self.mem, self.this, self.composed);
         Ok((first, second))
     }
 
     /// The offset's lanes x, y, z go to `frame + 0x30` (its lane w is the stack's, as the original's).
     fn sample_hook(&mut self, h: &SampleHook) -> Result<(), HostUnavailable> {
-        let hook = self.mem.u32(self.this + 0x3cc);
+        let hook = super::solid_word(self.host, &self.mem, self.this + 0x3cc);
         let target = layout::vtable_target(&self.mem, hook, SLOT_SAMPLE_HOOK);
         // The hook's eighth word (the offset's address) is never read by the damage handler's slots.
-        let at = crate::step::entities::load_row(self.host, &mut self.mem, self.e + 0x40);
+        let at = self.composed;
         let impact = crate::car_body::layout::Impact {
             first: h.first,
             second: h.second,
@@ -145,22 +144,35 @@ impl ContactHost for ContactCalls<'_> {
     }
 }
 
-/// `CSolid::BigA` entered at `esp` with `(a, b, force, depth, e, range)`, as the binding runs it: eax.
-pub(crate) fn big_a_at(host: &dyn Host, mem: &mut Mem, esp: u32, this: u32, args: [u32; 6]) -> u32 {
-    let [a, b, force, depth, e, range] = args;
-    let mut calls =
-        ContactCalls { mem: mem.clone(), host, this, scratch: aligned_frame(esp) - 0x70, e, a, point: Vec4::default() };
-    let out = layout::ContactOut { force_out: a, torque_out: b, force, depth };
+/// `CSolid::BigA` entered at `esp` on the contact `e` with `range` (`a`, its first output, placed): the pair on a hit.
+pub(crate) fn big_a_at(
+    host: &dyn Host,
+    mem: &mut Mem,
+    esp: u32,
+    this: u32,
+    a: u32,
+    e: u32,
+    range: f32,
+) -> Option<Impulse> {
     let contact = crate::step::collision::read_contact(host, mem, e);
-    let range = f32::from_bits(range);
-    with_solids(host, mem, |s| layout::contact_worker(s, this, out, contact, range, &mut calls))
+    let mut calls = ContactCalls {
+        mem: mem.clone(),
+        host,
+        this,
+        scratch: aligned_frame(esp) - 0x70,
+        e,
+        a,
+        point: Vec4::default(),
+        composed: contact.vector,
+    };
+    with_solids(host, mem, |s| layout::contact_worker(s, this, contact, range, &mut calls))
         .expect("the host answers every call")
 }
 
 /// `CSolid::E43Vf70` (0x529340, slot 28) on `this` with `pp`, then the flush under `E43Vf74`'s gate.
 pub(crate) fn e43vf70_at(host: &dyn Host, mem: &mut Mem, this: u32, force: Vec4) -> u32 {
     host.ran_direct();
-    let (app, flags) = (mem.u32(APP), flush_gate(mem));
+    let (app, flags) = (crate::exe_view::physics(mem), flush_gate(host, mem));
     let mut body = with_solids(host, mem, |s| s.body(this));
     let mut flush = Flush { mem: mem.clone(), host, this, eax: None };
     accumulate_force(&mut body, force, flags, &mut flush).expect("an original callee is unavailable");

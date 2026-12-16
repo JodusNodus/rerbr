@@ -28,6 +28,7 @@ pub use construct::{
     construct_drive, construct_drive_def, construct_drive_options, construct_drive_part, construct_drive_setup,
     construct_drive_state, construct_engine, construct_engine_def, construct_engine_options, construct_engine_scratch,
     construct_engine_setup, construct_engine_state, drive_reset_part, reset_drive_damage, reset_engine_damage,
+    starts_off,
 };
 pub use curve::{
     brake_block_at, curve_input_at, curve_row_at, ratio_ring_at, with_gear, with_worker, BrakeBlock, CurveInput,
@@ -37,7 +38,7 @@ pub use drive_calls::{
     clear_drive_lanes, clear_lanes, distance_at, drive_gate, mat4_inverse_transposed, set_diff_lock,
     set_wheel_offset_and_bias, table_entry_field_at, wheel_prev_force, wheel_slip, DRIVE_SCRATCH,
 };
-pub use drive_def::{DriveDefinition, DRIVE_DEF_BYTES};
+pub use drive_def::{DriveDefinition, DriveTables, DRIVE_DEF_BYTES};
 pub use drive_line::{
     block_size, entries_held, entry_at, last_distance, sample, spline_at, COUNT_AT, MAX_ENTRIES, STRIDE,
 };
@@ -48,12 +49,9 @@ pub use drive_typed::{
 };
 pub use engine_calls::{
     abs_rpm_term, boost_pressure, compliance, coolant_temperature, engine_running, engine_state_speed,
-    exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, set_options, slot_roll, torque_curve,
-    ROLL_TABLE,
+    exhaust_blend_at, options_first_gate, pedal_cosine, rev_gate, set_cut_flags, slot_roll, torque_curve, ROLL_TABLE,
 };
-pub use engine_definition::{
-    torque_cut, turbo, EngineDefinition, BAND_TABLE, BOOST_TABLE, ENGINE_DEF_BYTES, EXHAUST_ROWS,
-};
+pub use engine_definition::{turbo, EngineDefinition, BAND_TABLE, BOOST_TABLE, ENGINE_DEF_BYTES, EXHAUST_ROWS};
 pub use engine_figures::{engine_figures, EngineFigures, NGP_ENGINE_MODES};
 pub use engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning, LoadDef};
 pub use engine_sim::{
@@ -65,7 +63,7 @@ pub use engine_typed::{
     EngineView,
 };
 pub use present::{engine_noise, ENGINE_SPEED_AT, NOISE_BYTES, STATE_FLOW_AT, STATE_NOISE_AT};
-pub use setup::{drive_setup_into_def, link_worker, normalize_gear_rows, select_gear_rows};
+pub use setup::drive_setup_into_def;
 pub use step::step_drive;
 pub use tables::{BlendKnot, CurveKnot, UnitSplit};
 pub use telemetry::{engine_telemetry, EngineTelemetry};
