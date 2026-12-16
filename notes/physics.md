@@ -397,7 +397,7 @@ Sequence functions are generic over the trait, never `dyn` (the VCU's, the tyres
   the entity table); `car+0xfe8` stays an image word (not a mirror); `car+0xfec` is the drive state's engine speed. No
   `CarBoot`-owned state is read by the constructors, NGP init or the finalized definition capture (`Defs::capture`): guarded
   equivalence before/after init over four NGP slots, four damage levels, seven tyre choices and fresh/carried damage,
-  including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`).
+  including hub/top-mount/steering damage and tread wear (`boot::tests::the_car_state_reads_no_owned_word_with_fresh_and_carried_damage`).
 - Views compose: `with_defs`, `with_core` (the car's clock, `CarFields: CoreFields`), `with_solids` (car, wheel,
   collision, core); an address a view does not hold (another car, a prop) is the image's.
 - Readers outside the bindings during a step (NGP's wrappers, the hinged and mounted bodies, `CCar::ToWorld`) use
@@ -880,7 +880,7 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    the lift before setup and the same entities after it on dry snow, wet gravel and wet tarmac
    (`the_boot_world_has_every_owned_word_before_and_after_setup`),
    and all seven car subsystems match with zero owned-state reads across 224 boot combinations
-   (`the_car_state_reads_no_owned_word_and_ngp_init_matches_the_image_with_fresh_and_carried_damage`). Stage 5 complete.
+   (`the_car_state_reads_no_owned_word_with_fresh_and_carried_damage`). Stage 5 complete.
 
 ## Scenery
 
