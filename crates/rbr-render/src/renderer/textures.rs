@@ -214,6 +214,8 @@ pub(super) struct Views {
     pub(super) banks: BTreeMap<TextureRef, f32>,
     /// The road textures' relief strengths and deep loose layers' shares ([`crate::puddles::relief_grains`]).
     pub(super) grains: BTreeMap<TextureRef, [f32; 2]>,
+    /// The cut-out textures' alpha for the sun's cascades ([`crate::sun_cut`]).
+    pub(super) cuts: BTreeMap<TextureRef, wgpu::TextureView>,
 }
 
 impl Views {
@@ -344,6 +346,11 @@ pub(super) fn bind_group(
             view(layer_views[4]),
             view(layer_views[5]),
             view(layer_views[0]),
+            // Its own texture where it has no mask (`fs_sun` tells by the size).
+            view(match key.textures[0] {
+                Source::Texture(texture) => views.cuts.get(&texture).unwrap_or(views.get(key.textures[0])),
+                source => views.get(source),
+            }),
         ],
     )
 }

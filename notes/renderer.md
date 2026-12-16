@@ -2796,8 +2796,15 @@ each on a busy machine; a second run of five scenes came within 0.1 ms. CPU time
 - Ouninpohja's cascades (8.35 ms) are the cut-out read's memory, not fill: the cut-out casters without their fragment
   stage 1.24 ms; the alpha read 3 levels coarser than the map texel's footprint 3.11; `SUN_ALPHA_FINER` 3 (as
   shipped) / 2 / 1: 8.35 / 4.85 / 3.66. At 2 and 1 the crowns' gaps fill (Panzerplatte's road dapple, Hafren's
-  forest floor visibly darker; RMSE to 0.017 and 0.033), so not taken. A coverage-keeping alpha read at the footprint
-  would hold the dapple at about 3 to 3.5 ms: not built.
+  forest floor visibly darker; RMSE to 0.017 and 0.033), so not taken.
+- `sun_cut`: each cut-out texture wider than 1024 gets its alpha again in one channel, every level holding one texel
+  in 8 of the level 3 finer, so `fs_sun` reads the same finer texels side by side (nearer casters, under the mask's
+  first level, read the texture as before). Cascades Ouninpohja 8.33 to 3.66 ms, Hafren 2 cockpit 5.24 to 1.95,
+  Vargåsen 1.59 to 1.12, 580 chase and BTB Chevron unchanged; the texture phase of the load within 0.1 s, the load's
+  peak memory +0.5 to 1.3 GB while the levels decode. The stipple's texels differ from before (Panzerplatte RMSE
+  0.033, a road crop's mean 0.4189 to 0.4175), the dapple's look kept by eye: to be judged in motion.
+- Tried for the same, not kept: a threshold per level keeping level 0's cut share (one for the texture: sparse crowns
+  opened, the road lighter); the level's alpha as a kept share, dithered (the dapple washed to an even shade).
 - Tried, no gain, not kept: the car's unused `shine` skipped (0.05 ms); the fog volume integrated along the view once
   and read with one tap (post -0.44 ms, the integrate pass +0.40 to 0.55); the cut-out casters in passes by depth
   from the sun (`Load` between; 1 / 4 / 12 slabs 8.35 / 8.98 / 9.05 ms).

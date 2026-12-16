@@ -735,6 +735,8 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
             texture_entry(10, TEXTURE),
             texture_entry(11, TEXTURE),
             texture_entry(12, TEXTURE),
+            // The first texture's alpha for the sun's cascades (`sun_cut.rs`).
+            texture_entry(13, TEXTURE),
         ],
     });
     [frame_layout, shadow_layout, texture_layout]

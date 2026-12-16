@@ -229,6 +229,10 @@ impl Renderer {
             detail,
             banks: terrain_detail::bank_shares(&stage.meshes),
             grains: stage.relief_grains.clone(),
+            cuts: crate::sun_cut::masks(stage)
+                .iter()
+                .map(|(&texture, mask)| (texture, mask.texture(&device, &queue).create_view(&Default::default())))
+                .collect(),
         };
         rbr_btb::phases::mark("gpu: texture parse + upload");
         let start_board = stage.start_board().and_then(|texture| {

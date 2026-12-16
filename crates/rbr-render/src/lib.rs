@@ -72,6 +72,7 @@ pub mod stage_picture;
 pub mod stage_probe;
 pub mod start_board;
 mod sun;
+mod sun_cut;
 pub mod sunlit;
 mod taa;
 mod terrain_detail;
