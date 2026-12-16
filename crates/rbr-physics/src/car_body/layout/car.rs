@@ -113,10 +113,10 @@ pub fn steer_torque_sum_at(car: u32) -> u32 {
     car + 0xad0
 }
 
-/// `CCarLightSystem::Attach(flags)` (0x4f1e00) on the light system at `lights`: the flag block (`+0x14`) and its words
-/// +0, +0xc, +0x14, +8, +4, +0x18 and +0x10 set to 1, in the asm's order.
-pub fn attach_lights<S: CarStore>(mem: &mut S, lights: u32, flags: u32) {
-    mem.set_u32(lights + 0x14, flags);
+/// `CCarLightSystem::Attach(flags)` (0x4f1e00)'s words in the flag block at `flags`: +0, +0xc, +0x14, +8, +4, +0x18 and
+/// +0x10 set to 1, in the asm's order. The block's pointer (the system's `+0x14`, stored first) is the caller's
+/// (`LightPointers::flags`).
+pub fn attach_lights<S: CarStore>(mem: &mut S, flags: u32) {
     for off in [0, 0xc, 0x14, 0x8, 0x4, 0x18, 0x10] {
         mem.set_u32(flags + off, 1);
     }

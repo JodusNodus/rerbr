@@ -71,4 +71,4 @@ pub use offsets::{
     RETIRE_EMITTER_AT, STAND_STILL_EMITTER_AT, THROTTLE_AT, TWEAK_BLOCK_WORDS,
 };
 pub use sensor::sensor_brakes_and_battery;
-pub use typed::{cell_value_slot, slot, CarFields, CarOwn, CarState, CarView, Slot, STEP_MARK_STEERING};
+pub use typed::{cell_value_slot, slot, CarFields, CarOwn, CarState, CarView, LightPointers, Slot, STEP_MARK_STEERING};

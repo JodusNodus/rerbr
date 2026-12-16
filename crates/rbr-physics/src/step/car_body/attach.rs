@@ -11,6 +11,19 @@ pub(super) fn handler(host: &dyn Host, damage: u32) {
     host.boot_typed_mut().car.own.set_damage_handler(damage);
 }
 
+/// `CCarLightSystem::Attach(flags)` (0x4f1e00) on the car's light system at `lights`: the flag block pointer (`+0x14`)
+/// into the car's light pointers, then the block's words.
+pub(super) fn lights(host: &dyn Host, mem: &mut Mem, lights: u32, flags: u32) {
+    {
+        let mut typed = host.boot_typed_mut();
+        let own = &mut typed.car.own;
+        assert_eq!(lights, own.at + crate::car_body::layout::LightPointers::SYSTEM, "the boot car's light system");
+        own.lights.flags = flags;
+    }
+    super::on_car_in(host, mem, |m| crate::car_body::layout::attach_lights(m, flags));
+    host.ran_direct();
+}
+
 /// `E39_Link3AB0(worker)` (0x503ab0) on the drive: the damage block (`+0x170`), which the damage options hold from
 /// here on, then its enable (the block's `+0x78`, [`WORKER_ENABLE`]) into them.
 pub(super) fn drive(host: &dyn Host, mem: &mut Mem, drive: u32, worker: u32) {

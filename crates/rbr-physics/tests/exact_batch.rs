@@ -1,7 +1,7 @@
 //! The small ports of the C++-exact batch: the light setters, the brake-wall raycast entry, the segment test and the
 //! profiler exit.
 
-use rbr_physics::car_body::layout::{set_brake_light, set_neutral_light};
+use rbr_physics::car_body::layout::{set_brake_light, set_neutral_light, LightPointers};
 use rbr_physics::collision::layout::wall_tree::RaycastCalls;
 use rbr_physics::collision::layout::{seg_test, wall_probe, wall_raycast};
 use rbr_physics::fpu::Precision;
@@ -23,15 +23,14 @@ fn memory() -> Mem {
 fn light_setters_dirty_the_value_and_flag_the_change() {
     let _pc24 = Precision::Pc24.scope();
     let mut mem = memory();
-    let (this, block, changes) = (BASE, BASE + 0x100, BASE + 0x400);
-    mem.set_u32(this + 8, block);
-    mem.set_u32(this + 0x14, changes);
-    assert_eq!(set_brake_light(&mut mem, this, 0), block);
+    let (block, changes) = (BASE + 0x100, BASE + 0x400);
+    let lights = LightPointers { state: block, flags: changes };
+    assert_eq!(set_brake_light(&mut mem, lights, 0), block);
     assert_eq!(mem.u32(changes + 0xc), 0);
-    assert_eq!(set_brake_light(&mut mem, this, 1), changes);
+    assert_eq!(set_brake_light(&mut mem, lights, 1), changes);
     assert_eq!((mem.u32(block + 0x58), mem.u32(block + 0x5c)), (1, 1));
     assert_eq!(mem.u32(changes + 0xc), 1);
-    set_neutral_light(&mut mem, this, 7);
+    set_neutral_light(&mut mem, lights, 7);
     assert_eq!((mem.u32(block + 0x68), mem.u32(block + 0x6c)), (1, 7));
     assert_eq!(mem.u32(changes + 0x10), 1);
 }
