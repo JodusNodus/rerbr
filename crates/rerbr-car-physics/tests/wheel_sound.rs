@@ -37,6 +37,15 @@ fn rolling_is_no_slide_and_locked_braking_slides_every_patch() {
         assert_eq!(w.tags, [rerbr_car_physics::defaults::PLANE_TAG; 2]);
         assert!(w.strut_velocity.abs() < 1.0);
     }
+    // The discs start at a liaison's temperature and the pad holds less there (`brakes::pad_mu_scale`): hard stops from
+    // speed bring them to their working range first (250 C: the pad's full share, the front discs), the car put back at speed each time.
+    for _ in 0..4 {
+        run(&mut car, &mut world, 1.5, &CarControl { brake: 0.8, ..CarControl::default() });
+        let mut pose = placed_pose(&car);
+        pose.velocity = [0.0, -20.0, 0.0];
+        car.place(pose);
+    }
+    assert!(car.disc_temperatures()[0] > 250.0, "{:?}", car.disc_temperatures());
     // Brakes and handbrake on: the wheels lock, the patches slide whole and the spin is far from the ground's.
     let lock = CarControl { brake: 1.0, handbrake: 1.0, ..CarControl::default() };
     run(&mut car, &mut world, 0.5, &lock);

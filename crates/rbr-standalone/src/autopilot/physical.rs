@@ -128,7 +128,7 @@ pub fn drive_physical(
     let mut reached = false;
     let mut done = 0u32;
     let mut off_road = 0u32;
-    let mut peak_disc = 0.0f32;
+    let (mut peak_disc, mut coolest_disc) = (0.0f32, f32::MAX);
     let mut airborne = 0u32;
     let (mut contact_steps, mut deepest, mut deepest_step) = (0u32, 0.0f32, 0u32);
     let (mut props_awake, mut prop_steps) = (0usize, 0u32);
@@ -195,16 +195,20 @@ pub fn drive_physical(
             end = format!("fell through the ground at step {k} (airborne, sinking at {:.1} m/s)", pose.velocity[2]);
             break;
         }
-        peak_disc = car.car.disc_temperatures().into_iter().fold(peak_disc, f32::max);
+        let discs = car.car.disc_temperatures();
+        peak_disc = discs.into_iter().fold(peak_disc, f32::max);
+        coolest_disc = discs.into_iter().fold(coolest_disc, f32::min);
         if k % 500 == 0 {
             eprintln!(
-                "physical: step {k}: at {at_dist:.1} of {total:.1} m, {off:.1} m off the driveline, {:.1} m/s, gear {}, engine {:.0} rad/s, at {:.0},{:.0},{:.1}, discs {peak_disc:.0} C at most",
+                "physical: step {k}: at {at_dist:.1} of {total:.1} m, {off:.1} m off the driveline, {:.1} m/s, gear {}, engine {:.0} rad/s, at {:.0},{:.0},{:.1}, discs now {:.0} to {:.0} C, {peak_disc:.0} at most",
                 pose.speed(),
                 sense.gear,
                 sense.engine,
                 pose.position[0],
                 pose.position[1],
-                pose.position[2]
+                pose.position[2],
+                discs.into_iter().fold(f32::MAX, f32::min),
+                discs.into_iter().fold(0.0, f32::max)
             );
         }
         // The countdown (the race clock's 7 s): handbrake on, engine revved in neutral, as the NGP drive
@@ -232,7 +236,10 @@ pub fn drive_physical(
         props_awake = props_awake.max(touch.props_awake);
         prop_steps += u32::from(touch.prop_impulse > 0.0);
     }
-    eprintln!("physical: the hottest brake disc reached {peak_disc:.0} C");
+    eprintln!(
+        "physical: the brake discs ranged {coolest_disc:.0} to {peak_disc:.0} C, the pad's lowest friction share {:.2}",
+        rerbr_car_physics::brakes::pad_mu_scale(coolest_disc).min(rerbr_car_physics::brakes::pad_mu_scale(peak_disc))
+    );
     eprintln!(
         "physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m at step \
          {deepest_step}); it touched props on {prop_steps} steps, {} moved, at most {props_awake} awake at once",

@@ -51,8 +51,8 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | L1 | Coast-down, `C_rr` 0.0095, `rho` 1.225, `C_d A` 0.663 m^2, 35 m/s | 26.84 / 19.74 m/s at 15 / 40 s | 26.99 / 19.99 | matches (0.4-0.7 %) |
 | L2 | Locked-wheel braking `z = sum(mu_i Fz_i)/W` with the tyre's own locked mu at the sliding speed, transfer from `m z h/L` | 1.131 / 1.169 / 1.246 g at 20 / 15 / 6 m/s | 1.130 / 1.169 / 1.246 | matches (the first half second after lock-up reads 7 % high: carcass lag) |
 | L3 | Spec bias 0.70 front under the ideal `(b+mu h)/L` = 0.84 at mu 1.1: the rear locks first | rear | rear (pedal 0.69) | matches |
-| B1 | Ten stops 100 → 0 km/h, 30 s apart standing, pedal 0.5 (no lock): discs heat by the energy balance; the rally pads' charts hold their average µ to 650-750 °C | 0 to +15 % | front discs 722 °C, last stop +0.7 % (44.8 → 45.1 m) | matches |
-| B2 | Thirty-one stops 6 s apart (a descent): the stop lengthens by the curve's loss at the discs' temperature | between the rear's and front's 1/µ share | +63 % at 970 °C front (past every chart: the curve there is a guess) | no source past 700 °C; cooling counts only the faces and edge (vanes not), so the descent runs hot |
+| B1 | Ten stops 100 → 0 km/h, 30 s apart standing, pedal 0.5 (no lock): discs heat by the energy balance; the first stop is on the pad's cold side (0.90 at 150 °C, 1.0 from 250), after it the rally pads hold their average µ to 700 °C | first stop +2 to +12 %; last two inside 1 % | first 47.1 m, last 44.8 m (+5 %), front discs 536 °C | matches |
+| B2 | Thirty-one stops 6 s apart (a descent): the stop lengthens by the curve's loss at the discs' temperature | between the rear's and front's 1/µ share | +16 % at 890 °C front (the curve there, past 800 °C, is a guess) | no source past 800 °C; the vanes' cooling is a factor 2 (Limpert's 50-60 % share) |
 
 ## Findings
 
@@ -84,6 +84,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
   flat, noise 0, catalogue, all pairings; 8 cars): 1 of 1536 metrics flips (brush, Alpine, brake-threshold band64, pass to
   fail by 0.02 m of 12.2), pass counts per test unchanged (roll, step, lift); the Golf (no fast stage) is byte-identical.
   The pad has no bump test. Autopilot RSF 504 and 101 (Fiesta Rally2, physical) finish.
+  Brake temperatures on the autopilot (Fiesta Rally2, physical, `rbr-standalone --autopilot`, which now prints the disc range and the pad's lowest share): RSF 504 discs 124-576 °C, pad share 0.88 at lowest (a rear disc cooling to 124 °C; Brembo's optimum 450-550 °C, critical past 600-700 on tarmac); gravel 345's first 7 km 172-693 °C, 0.92. Before the cold-end, vane and start changes: 504 318-805 °C, 345 471-855 °C. The hairpin at 4 km of 504 is overshot in every variant.
 
 ## Method notes
 

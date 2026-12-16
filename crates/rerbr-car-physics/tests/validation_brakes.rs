@@ -26,9 +26,9 @@ fn stop(car: &mut rerbr_car_physics::Car, pedal: f32) -> f32 {
 }
 
 /// B1: ten stops, 30 s apart (standing in the gap, the least cooling): the distance of each, the discs' peak
-/// temperature, and the fade at the series' end.
+/// temperature, the cold first stop and the flat window after it.
 #[test]
-fn b1_repeated_stops_heat_the_discs_and_lengthen_the_stop() {
+fn b1_repeated_stops_heat_the_discs_and_the_cold_first_stop_is_longer() {
     let mut car = golf();
     rest(&mut car, 2.0);
     let pedal = std::env::var("B1_PEDAL").ok().and_then(|s| s.parse().ok()).unwrap_or(0.5);
@@ -43,11 +43,19 @@ fn b1_repeated_stops_heat_the_discs_and_lengthen_the_stop() {
             car.step(DT, &CarControl { brake: 0.0, clutch: 1.0, ..Default::default() }, &mut FlatPlane);
         }
     }
-    let rise = dist[9] / dist[0] - 1.0;
-    eprintln!("B1 first {:.1} m, last {:.1} m, +{:.1} %, peak front disc {peak:.0} C", dist[0], dist[9], rise * 100.0);
-    assert!(peak > 600.0, "ten hard stops heat the discs: {peak}");
-    // At 700 C the rally pads read 3-15 % under their working value (Ferodo DS3000, DS2500).
-    assert!((0.0..0.15).contains(&rise), "the stop lengthens by the pad's fade: {rise}");
+    let (cold, warm) = (dist[0] / dist[9] - 1.0, dist[9] / dist[5] - 1.0);
+    eprintln!(
+        "B1 first {:.1} m, last {:.1} m, cold +{:.1} %, peak front disc {peak:.0} C",
+        dist[0],
+        dist[9],
+        cold * 100.0
+    );
+    assert!(peak > 450.0, "ten stops heat the discs: {peak}");
+    // The first stop is on the pad's cold side (0.90 at 150 C, 1.0 from 250: Ferodo and Pagid rally charts): longer by
+    // a few per cent, never by the 35 % a flat-zero cold curve would give.
+    assert!((0.02..0.12).contains(&cold), "the cold first stop lengthens by the pad's cold loss: {cold}");
+    // Inside the working window (to 700 C) the stop no longer changes.
+    assert!(warm.abs() < 0.01, "no fade inside the window: {warm}");
 }
 
 /// B2: a mountain descent, 30 stops 6 s apart: past the pad's working window (650 C) the stop lengthens by about the

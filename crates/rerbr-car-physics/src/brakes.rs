@@ -1,14 +1,16 @@
 //! Brake discs' heat and the pad's fade (`notes/ac-physics-powertrain-review.md` item 1): each disc a lumped
 //! temperature, heated by the brake torque times the wheel's speed, cooled by convection growing with the car's
-//! speed and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
+//! speed (the vanes doubling it) and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
 //! one small state; the evidence per constant is in `notes/vehicle-dynamics-evidence.md` "Brakes".
 
 /// The air's temperature, °C: the contract carries none (a guess: a mild stage day; ISA's sea level is 15).
 pub const AMBIENT_C: f32 = 20.0;
-/// The discs' temperature at the start, °C: the middle of Brembo's best range for its WRC discs, 450-550 °C, where the pad's friction
-/// is the spec's. A guess; a car arriving cold (a liaison with no braking) would start at `AMBIENT_C` and its first
-/// stops would be weaker by the curve's cold side (a product decision).
-pub const START_C: f32 = 500.0;
+/// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section, where discs run
+/// 100-250 °C in street use (road-use figures from web pages, soft), 175 the middle. Brembo's WRC iron discs "do not
+/// need to be brought up to high temperatures" to brake. A guess (G; a start from the service park or a long wait
+/// would be nearer ambient, a product choice). 150 or 175 °C alike for the pad (0.90, 0.93): the first stops differ by
+/// under 3 %.
+pub const START_C: f32 = 175.0;
 
 /// Grey cast iron's density, kg/m³ (FC250 brake iron, 7220 in published thermal studies).
 const IRON_DENSITY: f32 = 7220.0;
@@ -24,19 +26,26 @@ const AIR_NU: f32 = 1.6e-5;
 const H_NATURAL: f32 = 10.0;
 /// A cast iron disc's emissivity: measured between 0.15 and 0.9 with the surface (`mdpi-2020-disc-brakes-aero-thermal`).
 const EMISSIVITY: f32 = 0.5;
+/// A vented disc's total convective cooling over its outer faces' own: Limpert finds the vanes give "as much as 50 or
+/// 60 percent" of the total at high rotor speed, so up to 2-2.5 times the faces alone; 2.0 (D band, the pick G: the
+/// vanes' share is lower at low speed, where the floor of 10 W/m²K rules anyway). Every disc is taken as vented.
+const VENT_FACTOR: f32 = 2.0;
 const STEFAN_BOLTZMANN: f32 = 5.670_374e-8;
 
 /// The pad's friction against disc temperature, as a share of the spec's `pad_friction`, taken as the maker's
-/// figure: Ferodo states one average mu over a compound's working window (DS3000 0.48 over 200-650 °C, DS2500 and
-/// DSUNO over 200-750). `(°C, share)`. Inside the window the curve is flat (the charts' rise inside it, DS3000 0.39 at
-/// 150 °C to 0.51 at 500-600, is the average's spread). Below it the pad is cold: 0.81 at 150 °C (DS3000's 0.39 over
-/// its 0.48 average), 0.65 at 20 °C (a road pad is at half its peak at room temperature,
-/// `mdpi-2023-brake-pad-temperature-friction`; the rally pads' chart does not go there). The window ends at 700 °C, the
-/// middle of the rally compounds' published ends (DS3000 650, DS2500, DS1.11 and DSUNO 750; DS3000 reads 1.03 and DS2500
-/// 0.90 of their averages at 700); past it the fade is a guess (no chart goes further; Brembo calls discs past
-/// 600-700 °C critical). Grades: window C, cold at 150 °C C, 20 °C and past 700 °C G.
+/// figure: Ferodo states one average mu over a compound's working window (DS3000 0.48 over 200-650 °C, DSUNO 0.48
+/// over 200-750). `(°C, share)`. Inside the window the curve is flat (the charts' rise inside it, DS3000 0.39 at 150 °C
+/// to 0.51 at 500-600, is the average's spread). Cold end (D, charts read to ±0.01, over each maker's average): at
+/// 150 °C Ferodo DS3000 0.81 and DSUNO 0.92 (their chart starts there), Pagid RST 1-5 0.93-0.97 at 150 (0.89-0.96 at
+/// 100 °C, where their chart starts), mean 0.90; the makers rate their rally compounds to ambient (EBC lists RP-X, the
+/// equivalent of RST 1/5 and DS3000/DSUNO, for 0-750 °C), so none lacks bite cold. The average is reached at 250 °C
+/// (DS3000 at 300, DSUNO at 250, Pagid always: G). 20 °C (G): 0.80, under the cold end's mean slope and above the lowest
+/// share any source gives (a copper road pad at 0.77 of its peak at room temperature, `mdpi-2023-brake-pad-temperature-friction`);
+/// no rally chart goes there. The window ends at 700 °C, the middle of the rally compounds' published ends (DS3000 650,
+/// DSUNO and DS1.11 750; DS3000 reads 1.03 at 700 and 0.94 at 800, DSUNO 1.0 at 800, 800 °C D: 0.95). Past 800 °C no
+/// chart goes (Brembo calls discs past 600-700 °C critical): the fade is a guess (G).
 const PAD_CURVE: [(f32, f32); 7] =
-    [(20.0, 0.65), (150.0, 0.81), (200.0, 1.0), (700.0, 1.0), (800.0, 0.85), (900.0, 0.65), (1000.0, 0.45)];
+    [(20.0, 0.80), (150.0, 0.90), (250.0, 1.0), (700.0, 1.0), (800.0, 0.95), (900.0, 0.70), (1000.0, 0.45)];
 
 /// The pad's friction share at a disc temperature (the curve, held flat past its ends).
 pub fn pad_mu_scale(temp_c: f32) -> f32 {
@@ -71,7 +80,7 @@ pub struct Disc {
 }
 
 impl Disc {
-    /// A disc of outer radius `radius` (m) and `mass` kg (`None`: the ring's iron at `MEAN_THICKNESS`; the vanes' own surface is not counted in the cooling, a low guess) at `temp`.
+    /// A disc of outer radius `radius` (m) and `mass` kg (`None`: the ring's iron at `MEAN_THICKNESS`; the vanes' cooling is `VENT_FACTOR`) at `temp`.
     pub fn new(radius: f32, mass: Option<f32>, temp: f32) -> Disc {
         let ring = std::f32::consts::PI * radius * radius * (1.0 - INNER_OVER_OUTER * INNER_OVER_OUTER);
         let mass = mass.filter(|m| m.is_finite() && *m > 0.5).unwrap_or(ring * MEAN_THICKNESS * IRON_DENSITY);
@@ -98,7 +107,7 @@ impl Disc {
         let heat = torque.abs() * omega.abs();
         let kelvin = |c: f32| c + 273.15;
         let radiation = EMISSIVITY * STEFAN_BOLTZMANN * (kelvin(self.temp).powi(4) - kelvin(ambient).powi(4));
-        let convection = self.convection(speed) * (self.temp - ambient);
+        let convection = VENT_FACTOR * self.convection(speed) * (self.temp - ambient);
         let cooling = self.area * (convection + radiation);
         self.temp += (heat - cooling) * dt / (self.mass * iron_specific_heat(self.temp));
     }
@@ -149,13 +158,13 @@ mod tests {
 
     #[test]
     fn pad_friction_follows_the_curve() {
-        assert_eq!(pad_mu_scale(-40.0), 0.65);
-        assert_eq!(pad_mu_scale(150.0), 0.81);
-        assert!((pad_mu_scale(175.0) - 0.905).abs() < 1e-6);
+        assert_eq!(pad_mu_scale(-40.0), 0.80);
+        assert_eq!(pad_mu_scale(150.0), 0.90);
+        assert!((pad_mu_scale(200.0) - 0.95).abs() < 1e-6);
         assert_eq!(pad_mu_scale(450.0), 1.0);
         assert_eq!(pad_mu_scale(700.0), 1.0);
-        assert!((pad_mu_scale(750.0) - 0.925).abs() < 1e-6);
-        assert!((pad_mu_scale(900.0) - 0.65).abs() < 1e-6);
+        assert!((pad_mu_scale(750.0) - 0.975).abs() < 1e-6);
+        assert!((pad_mu_scale(900.0) - 0.70).abs() < 1e-6);
         assert_eq!(pad_mu_scale(2000.0), 0.45);
     }
 
