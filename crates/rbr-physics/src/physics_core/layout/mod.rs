@@ -69,9 +69,8 @@ pub use physics_ctor::{
 pub use prof_calls::{prof_enter, store_frequency};
 pub use signal_emit::{emit, SignalHost};
 pub use step_forward::{
-    seed_body_pass_edi, seed_penetration_entry, seed_penetration_exit, seed_step_forward_entry, step_forward,
-    step_scratch_events, StepStack, END_STEP_SLOT, INIT_PASS_SLOT, POST_BODIES_SLOT, POST_CONTACT_SLOT, PRE_STEP_SLOT,
-    SOLVER_POST_SLOT,
+    step_forward, step_scratch_events, StepStack, END_STEP_SLOT, INIT_PASS_SLOT, POST_BODIES_SLOT, POST_CONTACT_SLOT,
+    PRE_STEP_SLOT, SOLVER_POST_SLOT,
 };
 pub use typed::{Core, CoreFields, CoreState, CoreView};
 pub use vectors::{
