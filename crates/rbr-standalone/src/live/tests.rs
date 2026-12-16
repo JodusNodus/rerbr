@@ -48,24 +48,18 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
     use rbr_physics::entities::layout::Entities;
     use rbr_physics::mem::Mem;
 
-    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision, words: bool) {
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision) {
         let lifted_cells = CellTable::lift(mem);
         lifted_cells.finish_boot(mem);
         assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");
         let lifted_links = CellLinks::lift(mem, &lifted_cells);
         let lifted = Entities::lift(mem, car, &lifted_links.bodies(mem));
-        if words {
-            assert!(entities == &lifted, "the boot entity table differs from the constructed image");
-        } else {
-            // After setup the held entity words are the only copy (`UpdateMrr` runs on them): the same entities
-            // and owned words, the image's values older.
-            assert!(entities.owned() == lifted.owned(), "the boot entity table's entities differ from the image's");
-        }
+        assert!(entities == &lifted, "the boot entity table differs from the constructed image");
         let owned: Vec<_> = collision.links.owned().into_iter().map(|(range, _)| range).collect();
         let lifted_owned: Vec<_> = lifted_links.owned().into_iter().map(|(range, _)| range).collect();
         assert!(owned == lifted_owned, "every filed link is held");
         // The held words are the only copy once the boot is done (retired): the image is read before only.
-        for (range, name) in collision.links.owned().into_iter().filter(|_| words) {
+        for (range, name) in collision.links.owned() {
             for k in 0..3 {
                 assert_eq!(
                     collision.links.word(mem, range.start, k),
@@ -92,11 +86,16 @@ fn the_boot_world_has_every_owned_word_before_and_after_setup() {
             let stage = stage_data(data, &name, race.car).unwrap();
             let state = rbr_gameplay::stage::Stage::quick_race(stage.number, stage.car).load_ready().state();
             let image = boot::build(data, &name, state.value(), &race).unwrap();
-            check(&image.mem, image.car, &image.entities, &image.collision, true);
-            let (playback, image) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
+            check(&image.mem, image.car, &image.entities, &image.collision);
+            // After setup the held tables are the only copy (`UpdateMrr` runs on them; the stage world's build blocks
+            // retire with the boot store): the same entities, owned words, cells and filed links as the boot's.
+            let (playback, _) = crate::physics::boot_playback(data, &stage, &name, &race, true).unwrap();
             playback.runner.with_held(|held| {
                 let typed = held.expect("boot installs the typed world");
-                check(&image.mem, image.car, &typed.entities, &typed.car.collision, false);
+                assert!(typed.entities.owned() == image.entities.owned(), "setup changed the boot's entities");
+                let collision = &typed.car.collision;
+                assert!(collision.cells == image.collision.cells, "setup changed the boot's cell table");
+                assert!(collision.links.owned() == image.collision.links.owned(), "setup changed the filed links");
             });
         }
     });
