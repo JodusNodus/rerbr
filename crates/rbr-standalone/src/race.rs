@@ -80,18 +80,17 @@ pub(crate) fn pack_name(pack: &car_pack::Pack) -> String {
     }
 }
 
-/// A pack car: its init trees for `surface` come from the pack imported as a spec (step 3) — the pack itself is read
-/// only for that import, and the boot loads the built trees.
-fn pack_car(pack: car_pack::Pack, tyre_brand: &'static str, surface: &str) -> Result<boot::CarPack, String> {
-    let init_nodes = Some(crate::car_spec::from_pack(&pack, surface)?);
-    Ok(boot::CarPack { name: pack_name(&pack), pack: Some(pack), tyre_brand, init_nodes })
+/// A pack car: the pack imported as a spec, which the boot's walk takes as the car's files (C5).
+pub(crate) fn pack_source(pack: car_pack::Pack, tyre_brand: &'static str) -> Result<boot::CarSource, String> {
+    let car = crate::car_spec::from_pack(&pack)?;
+    Ok(boot::CarSource { name: pack_name(&pack), pack: Some(pack), tyre_brand, car })
 }
 
 /// `--rsf-car KEY`: the data with the car's model in the pack slot, and its pack with its tyres.
-fn rsf_car(data: Data, key: &str, surface: &str) -> Result<(Data, boot::CarPack), String> {
+fn rsf_car(data: Data, key: &str) -> Result<(Data, boot::CarSource), String> {
     let selected = rsf::select(data, key, std::env::var_os("RBR_RSF").as_deref().map(Path::new))?;
     eprintln!("{}", selected.describe());
-    Ok((selected.data, pack_car(selected.pack, selected.tyre_brand, surface)?))
+    Ok((selected.data, pack_source(selected.pack, selected.tyre_brand)?))
 }
 
 /// The root group of a setup file (`--setup`), checked as a setup (`rbr_gameplay::setup`).
@@ -116,9 +115,9 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     if tyre != asked {
         eprintln!("tyre: {} has no tyre {asked}, running tyre {tyre}", args.physics.name);
     }
-    let (data, car_pack) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
+    let (data, car_source) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
         (Some(key), _) => {
-            let (data, pack) = rsf_car(data, key, surface)?;
+            let (data, pack) = rsf_car(data, key)?;
             (data, Some(pack))
         }
         // `--car-spec --car-model`: the car comes from the spec and has no pack — its model resolves as a pack
@@ -126,14 +125,14 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         (None, Some(spec)) => {
             let (data, model) = args.pack_car.spec_model(data)?;
             eprintln!("spec car {} (model {})", spec.display(), model.entry.file_name);
-            let (name, nodes) = crate::car_spec::from_spec(spec, surface)?;
-            (data, Some(boot::CarPack { pack: None, name, tyre_brand: "pirelli", init_nodes: Some(nodes) }))
+            let car = crate::car_spec::from_spec(spec)?;
+            (data, Some(boot::CarSource { pack: None, name: car.name.clone(), tyre_brand: "pirelli", car }))
         }
         (None, None) if args.pack_car.pack.is_some() => {
             let key = args.pack_car.key.as_deref().unwrap_or("pack car");
             let selected = args.pack_car.resolve(data)?;
             eprintln!("{}", selected.describe(key, None));
-            (selected.data, Some(pack_car(selected.pack, selected.tyre_brand, surface)?))
+            (selected.data, Some(pack_source(selected.pack, selected.tyre_brand)?))
         }
         (None, None) => (data, None),
     };
@@ -183,7 +182,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         ffb_sensitivity: args.ffb_sensitivity.unwrap_or([100; 3]),
         head_gasket_durability: args.head_gasket_durability.unwrap_or(1),
         keep_tyre_image: args.tyre_image.is_some(),
-        car_pack,
+        car_source,
         options,
         damage: carried,
         surface,
@@ -204,7 +203,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
 /// else `RBR_RSF`).
 pub fn engine_car(args: &Args, race: Option<&boot::Race>, slot: u32) -> rbr_engine::Car {
     let given = |group: Option<String>, year: Option<u32>| (args.car_group.clone().or(group), args.car_year.or(year));
-    let Some(car) = race.and_then(|race| race.car_pack.as_ref()) else {
+    let Some(car) = race.and_then(|race| race.car_source.as_ref()) else {
         let folder = setup::CAR_FOLDERS
             .get(slot as usize)
             .map_or(format!("car {slot}"), |dir| dir.trim_start_matches("Physics/").trim_end_matches('/').to_string());
@@ -274,11 +273,11 @@ mod tests {
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
         let race = boot::Race {
-            car_pack: Some(boot::CarPack {
+            car_source: Some(boot::CarSource {
                 pack: Some(pack),
                 name: "My_Car_ngp7".into(),
                 tyre_brand: "pirelli",
-                init_nodes: None,
+                car: Default::default(),
             }),
             ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
         };
