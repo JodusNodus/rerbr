@@ -1059,15 +1059,8 @@ impl Entities {
             };
             e.owner.set(id_in(&starts, owner));
         }
-        // The constant member words of the entities outside the car's tree (the car's are read at the handover).
-        let car_id = id_in(&starts, car);
-        let in_car = |e: &Entity| car_id.is_some() && (e.at == car || e.parent.get() == car_id);
-        let mut consts: Vec<_> = entries
-            .iter()
-            .zip(&seeds)
-            .filter(|(e, _)| !in_car(e))
-            .flat_map(|(_, seed)| seed.consts.iter().copied())
-            .collect();
+        // The constant member words, as the seeds decoded them.
+        let mut consts: Vec<_> = seeds.iter().flat_map(|seed| seed.consts.iter().copied()).collect();
         consts.sort_unstable();
         consts.dedup();
         assert!(consts.windows(2).all(|w| w[0].0 != w[1].0), "a constant word decoded with two values");
@@ -1137,15 +1130,9 @@ impl Entities {
     }
 
     /// The bodies' constant member words a step reads (address, value, owner; `const_words`), for the handover's
-    /// constant blocks (`store::const_blocks`): the seeds' as they decoded them, the car's tree's as `image` holds them
-    /// (the car is lifted from the image until its placements are built in build blocks too; `UpdateMrr` attaches the
-    /// mounted bodies' states after the boot's end).
-    pub fn const_words(&self, image: &Mem) -> Vec<(u32, u32, &'static str)> {
-        let car_id = self.id(self.car_at);
-        let in_car = |e: &&Entity| self.car_at != 0 && (e.at == self.car_at || e.parent.get() == car_id);
-        let car =
-            self.entries.iter().filter(in_car).flat_map(|e| super::const_words::member_words(image, e.at, e.kind));
-        self.consts.iter().copied().chain(car).collect()
+    /// constant blocks (`store::const_blocks`), as the seeds decoded them.
+    pub fn const_words(&self) -> &[(u32, u32, &'static str)] {
+        &self.consts
     }
 
     /// The root identity node at `at`, where `at` is it: its child and depth as a walk node.

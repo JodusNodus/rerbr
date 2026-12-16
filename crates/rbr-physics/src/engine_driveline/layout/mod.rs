@@ -28,6 +28,7 @@ pub use construct::{
     construct_drive, construct_drive_def, construct_drive_options, construct_drive_part, construct_drive_setup,
     construct_drive_state, construct_engine, construct_engine_def, construct_engine_options, construct_engine_scratch,
     construct_engine_setup, construct_engine_state, drive_reset_part, reset_drive_damage, reset_engine_damage,
+    starts_off,
 };
 pub use curve::{
     brake_block_at, curve_input_at, curve_row_at, ratio_ring_at, with_gear, with_worker, BrakeBlock, CurveInput,

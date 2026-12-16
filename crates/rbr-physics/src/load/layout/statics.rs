@@ -34,6 +34,30 @@ pub fn store_statics(mem: &mut Mem) {
     }
 }
 
+/// The animation objects' mesh's shape record (grid 9's, a sphere's 0x20 bytes) as [`store_statics`] leaves it at
+/// `MESH_PARAMS`, built from the exe's `.rdata`: its address and bytes, for the step's held blocks.
+pub fn mesh_params() -> (u32, [u8; 0x20]) {
+    let mut bytes = [0; 0x20];
+    for (offset, at) in MESH_PARAM_CONSTANTS {
+        bytes[offset as usize..offset as usize + 4].copy_from_slice(&crate::exe_view::u32(at).to_le_bytes());
+    }
+    (MESH_PARAMS, bytes)
+}
+
+/// The car meshes' heap: [`Heap::alloc`] for the descriptors and vertices the grid build reads once, [`hold`] for
+/// the arrays the grids keep (faces, samples, sample maps), which a step reads. By default a held array is an
+/// allocated block with the bytes mapped.
+///
+/// [`hold`]: CarMeshHeap::hold
+pub trait CarMeshHeap: Heap {
+    fn hold(&mut self, mem: &mut Mem, bytes: &[u8], name: &'static str) -> u32 {
+        let _ = name;
+        let at = self.alloc(mem, bytes.len() as u32);
+        mem.map(at, bytes);
+        at
+    }
+}
+
 /// A `CSigCollisionMesh` (0x34 bytes): `collision::layout::load_mesh_desc` has the fields.
 const MESH_DESC_SIZE: u32 = 0x34;
 /// The animation objects' mesh `E02FireCollisionMesh` emits: grid 9, a sphere (flag 0x10000) named `"animationobject"`
@@ -60,11 +84,11 @@ pub const CAR_MESH_NAMES: [(&str, u32); 8] = [
 /// collision grid. HedgeHog3D is at `hh_base`. The heap gives, in this order: the body's maps (the file's first, then
 /// its second; the file loader's), then per mesh its descriptor, vertices (16 bytes each, `w` not written), faces (7
 /// bytes each) and the body's samples. The names are [`CAR_MESH_NAMES`]. Returns the descriptors.
-pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl Heap, hh_base: u32, meshes: &[CarMesh]) -> Vec<u32> {
+pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl CarMeshHeap, hh_base: u32, meshes: &[CarMesh]) -> Vec<u32> {
     let maps: Vec<[u32; 2]> = meshes
         .iter()
         .map(|m| {
-            let mut data = |map: &SampleMap| map.data.as_ref().map_or(0, |d| put(mem, host, d));
+            let mut data = |map: &SampleMap| map.data.as_ref().map_or(0, |d| host.hold(mem, d, "grid sample table"));
             let b = data(&m.map_b);
             [data(&m.map_a), b]
         })
@@ -78,7 +102,7 @@ pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl Heap, hh_base: u32, meshes
                 mem.set_f32(vertices + 16 * k as u32 + 4 * lane as u32, x);
             }
         }
-        let faces = put(mem, host, m.faces.as_flattened());
+        let faces = host.hold(mem, m.faces.as_flattened(), "grid faces");
         mem.set_u32(desc, m.id);
         mem.set_u32(desc + 8, hh_base + CAR_MESH_NAMES[m.id as usize - 1].1);
         mem.map(desc + 0xc, &(m.vertices.len() as u16).to_le_bytes());
@@ -87,7 +111,7 @@ pub fn emit_car_meshes(mem: &mut Mem, host: &mut impl Heap, hh_base: u32, meshes
         mem.set_u32(desc + 0x14, faces);
         if let Some(samples) = &m.samples {
             mem.set_u32(desc + 0x18, samples.len() as u32);
-            let data = put(mem, host, samples.as_flattened());
+            let data = host.hold(mem, samples.as_flattened(), "grid sample data");
             mem.set_u32(desc + 0x1c, data);
             mem.map(desc + 0x20, &m.map_a.size.to_le_bytes());
             mem.map(desc + 0x22, &m.map_b.size.to_le_bytes());

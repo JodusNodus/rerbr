@@ -147,11 +147,15 @@ fn try_f32(mem: &Mem, at: u32) -> Option<f32> {
     try_u32(mem, at).map(f32::from_bits)
 }
 
-/// The spans [`tyre_probe_image`] records, as the boot's image holds them where the boot hands over (`mem`, with
-/// `typed` about to be held): the car's pointer, each wheel's slot, its tyre scratch, state, setup, wear table and
+/// The spans [`tyre_probe_image`] records, as the boot's image holds them after NGP's init (`mem`, before the boot's
+/// store freezes; `typed` the boot's state, `defs` the definitions NGP's init left): the car's pointer, each wheel's slot, its tyre scratch, state, setup, wear table and
 /// contact record, the words the sidecar reads, and NGP's `.data`. Taken only for a run that asks for the capture
 /// (`Runner::keep_tyre_image`); a span the image does not map is left out.
-pub(crate) fn tyre_image_spans(mem: &Mem, typed: &crate::store::typed::Typed) -> Vec<(u32, Vec<u8>)> {
+pub(crate) fn tyre_image_spans(
+    mem: &Mem,
+    typed: &crate::store::typed::Typed,
+    defs: &crate::store::defs::Defs,
+) -> Vec<(u32, Vec<u8>)> {
     let car = mem.u32(CAR_PTR);
     // `try_read` throughout: a wheel without a built tyre, or a run without NGP, maps no span there, and the
     // capture leaves it out (the lab reports what it lacks).
@@ -164,16 +168,22 @@ pub(crate) fn tyre_image_spans(mem: &Mem, typed: &crate::store::typed::Typed) ->
         }
         let Some(image) = image else { continue };
         for (at, len) in [(image.scratch, SCRATCH_LEN), (image.state, STATE_LEN), (image.record, RECORD_LEN)] {
-            spans.push((at, mem.try_read(at, len as usize)));
+            spans.push((at, words(mem, at, len as usize)));
         }
         // The tyre setup's words are a definition block's (the boot store's, which the image does not keep), the
         // footprint's words past the block the image's, 0 where neither maps one.
-        let def = typed.defs.tyre_setup_bytes.iter().find(|(at, _)| *at == image.def);
+        let def = defs.tyre_setup_bytes.iter().find(|(at, _)| *at == image.def);
         spans.push((image.def, def.map(|(_, bytes)| bytes.to_vec())));
-        spans.push((image.wear, mem.try_read(image.wear, WEAR_LEN as usize)));
+        spans.push((image.wear, words(mem, image.wear, WEAR_LEN as usize)));
     }
     spans.push((NGP_DATA.0, mem.try_read(NGP_DATA.0, NGP_DATA.1)));
     spans.into_iter().filter_map(|(at, bytes)| Some((at, bytes?))).collect()
+}
+
+/// `len` bytes at `at` word by word: a span may run past its object's boot store block into the next (the store
+/// reads no span across a block's edge); `None` where a word is unmapped.
+fn words(mem: &Mem, at: u32, len: usize) -> Option<Vec<u8>> {
+    (at..at + len as u32).step_by(4).map(|w| mem.try_read(w, 4)).collect::<Option<Vec<_>>>().map(|w| w.concat())
 }
 
 /// Captures the tyre lab's raw footprints. Unlike the text probe, this needs every byte, including headers and

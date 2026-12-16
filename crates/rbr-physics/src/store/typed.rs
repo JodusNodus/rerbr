@@ -151,6 +151,8 @@ impl Typed {
     #[allow(clippy::too_many_arguments)]
     pub fn at_boot(
         mem: &Mem,
+        view: &Mem,
+        car: u32,
         stage: Arc<Stage>,
         core: Core,
         collision: CarCollision,
@@ -161,9 +163,9 @@ impl Typed {
         drive_line: u32,
         world: BootWorld,
     ) -> Self {
-        boot.wheels.sync_blend_ops(mem);
-        boot.own.sync_boot_words(mem);
-        boot.engine.sync_record_words(mem);
+        boot.wheels.sync_blend_ops(view);
+        boot.own.sync_boot_words(view);
+        boot.engine.sync_record_words(view);
         let mut typed = Typed {
             car: CarTyped::from_boot(collision, boot),
             core,
@@ -186,14 +188,14 @@ impl Typed {
             handover: world.handover,
             link_targets: RefCell::new(std::collections::HashMap::new()),
             damage_handler: None,
-            frame_boot: crate::step::runner::frame_bytes(mem).into(),
+            frame_boot: crate::step::runner::frame_bytes_of(view, car).into(),
         };
         if let Some(wall) = typed.entities.wall() {
             typed.car.collision.hold_wall_leaves(wall);
         }
         // The car's grids as setup adoption leaves them (its hinged grids' vertices moved on the image):
         // their capture is here, at the adopted state, not at the build's lift.
-        typed.car.collision.lift_car_grids(mem);
+        typed.car.collision.decode_car_grids(view);
         // The staging capture is lifted from the car's definitions alone, as the boot's final one is.
         let img = Defs::build_image(mem, &typed.car);
         typed.defs = Defs::capture(mem, mem, &img, &Default::default(), &typed.car, solid_defs);
@@ -218,10 +220,11 @@ impl Typed {
     /// without copying its blocks into the pages; their ranges retire from the image ([`Typed::boot_store`]).
     pub fn finish_boot(mut self, mem: &Mem, init: Initialized) -> Self {
         let Initialized { defs, air, ngp_engine, stage_blocks, drive_line, setup, setup_options, store } = init;
+        let view = store.view();
         self.stage_blocks = stage_blocks;
         self.drive_line = drive_line;
         // The frame record's base after `ngp_init`'s span words (the copy `UpdateMrr` ran on is older).
-        self.frame_boot = crate::step::runner::frame_bytes(mem).into();
+        self.frame_boot = crate::step::runner::frame_bytes_of(&view, self.handover.singletons.car).into();
         self.defs = defs;
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
@@ -231,6 +234,9 @@ impl Typed {
         self.setup_options = setup_options;
         self.air = air;
         self.ngp_engine = RefCell::new(ngp_engine);
+        // The car's constant words the handover keeps, final here, from the store's blocks.
+        let car = self.handover.singletons.car;
+        self.handover.const_words.extend(crate::car_body::layout::const_words(&view, car));
         store.freeze();
         let taken = [self.owned(), self.retired(), self.defs.watched()].concat();
         self.boot_store = crate::store::boot_store::outside(store.ranges(), &taken);
@@ -393,14 +399,14 @@ pub struct CarInputs {
 }
 
 impl CarInputs {
-    /// Reads the car at `car`'s inputs from the boot image, its VCU setup at `vcu_setup` and its four tyre setups at
-    /// `tyre_setups`.
-    pub fn read(mem: &Mem, car: u32, vcu_setup: u32, tyre_setups: [u32; 4]) -> Self {
+    /// Reads the car at `car`'s inputs from the boot's build view, its VCU setup at `vcu_setup` and its four tyre
+    /// setups at `tyre_setups`; the game mode's engine start is `engine_starts_off`.
+    pub fn read(mem: &Mem, car: u32, vcu_setup: u32, tyre_setups: [u32; 4], engine_starts_off: bool) -> Self {
         CarInputs {
             car,
             struts: crate::spring_damper::layout::StrutsInputs::read(mem, car),
             vcu: crate::vcu::layout::VcuInputs::read(mem, car, vcu_setup),
-            drive: crate::engine_driveline::layout::DriveInputs::read(mem, car),
+            drive: crate::engine_driveline::layout::DriveInputs::read(mem, car, engine_starts_off),
             engine: crate::engine_driveline::layout::EngineImage::of(mem, crate::car_body::layout::engine_at(car)),
             engine_roll: crate::engine_driveline::layout::roll_table_at_start(),
             tyres: crate::tyre::layout::TyresInputs::read(mem, car, tyre_setups),

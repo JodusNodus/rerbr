@@ -34,8 +34,8 @@ mod watch;
 
 use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
 pub use compare::{
-    frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words, word_name, Compare,
-    Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
+    frame_bytes, frame_bytes_of, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words,
+    word_name, Compare, Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
 };
 use heap::{Base, RunGuard, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
@@ -139,9 +139,8 @@ pub struct Runner {
     ticks: Cell<u64>,
     /// Whether the tyre-particle payloads are kept (the live viewer's particles; off in every check).
     pub keep_tyre_particles: bool,
-    /// Whether the boot's handover keeps the tyre lab's footprint spans (`rbr-standalone --tyre-image`,
-    /// `step::read::tyre_probe_image`; off in every check), and the spans it kept.
-    pub keep_tyre_image: bool,
+    /// The tyre lab's footprint spans the boot kept ([`Runner::keep_tyre_image`]; `rbr-standalone --tyre-image`,
+    /// `step::read::tyre_probe_image`; none in every check).
     tyre_image: Option<Vec<(u32, Vec<u8>)>>,
     /// Whether the steered wheels' adds to the steering torque sum are kept (`rbr-standalone --steer-breakdown`; off
     /// in every check), and those kept since the last [`Runner::take_steer_torques`].
@@ -217,7 +216,6 @@ impl Runner {
             first_met: RefCell::default(),
             ticks: Cell::new(1 << 40),
             keep_tyre_particles: false,
-            keep_tyre_image: false,
             tyre_image: None,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
@@ -279,13 +277,9 @@ impl Runner {
         if self.app_state.get().is_none() {
             self.app_state.set(Some(typed.handover.app_state));
         }
-        let ranges = crate::car_body::layout::const_ranges(&self.raw, singletons.car());
         let runtime = self.raw.ngp_runtime().cloned();
-        if self.keep_tyre_image {
-            self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed));
-        }
-        let mut consts = crate::store::const_blocks::ConstBlocks::capture(&self.raw, ranges);
-        consts.insert_words(&typed.entities.const_words(&self.raw));
+        let mut consts = crate::store::const_blocks::ConstBlocks::default();
+        consts.insert_words(typed.entities.const_words());
         consts.insert_words(&typed.handover.const_words);
         consts.insert_words(&crate::collision::layout::const_words());
         let consts = Arc::new(consts);
@@ -520,7 +514,13 @@ impl Runner {
         self.consts.as_deref()
     }
 
-    /// The tyre lab's footprint spans the handover kept ([`Runner::keep_tyre_image`]).
+    /// Keeps the tyre lab's footprint spans as the boot's image holds them after NGP's init, `typed` the boot's
+    /// state and `defs` the definitions the init left, before [`Typed::finish_boot`] freezes the boot's store.
+    pub fn keep_tyre_image(&mut self, typed: &Typed, defs: &crate::store::defs::Defs) {
+        self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed, defs));
+    }
+
+    /// The tyre lab's footprint spans the boot kept ([`Runner::keep_tyre_image`]).
     pub(crate) fn tyre_image_spans(&self) -> Option<&[(u32, Vec<u8>)]> {
         self.tyre_image.as_deref()
     }

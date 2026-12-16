@@ -464,7 +464,12 @@ pub(super) const START_ENGINE_SPEED: f32 = 400.0;
 /// `0x566690` on the game's options: mode 7 with sub-mode 0 or 10, where the drive state's engine speed starts at 0.
 pub(super) fn engine_starts_off(mem: &Mem) -> bool {
     let options = mem.u32(FLOW_OBJECT);
-    mem.u32(options) == 7 && matches!(mem.u32(options + 0xCA4), 0 | 10)
+    starts_off(mem.u32(options), mem.u32(options + 0xCA4))
+}
+
+/// `0x566690`'s answer for the flow's mode and lesson word (`+0xca4`).
+pub fn starts_off(mode: u32, lesson: u32) -> bool {
+    mode == 7 && matches!(lesson, 0 | 10)
 }
 
 /// `CDrive::CState::CState` (0x505480, thiscall, three stack arguments it does not read) on the state at `this`: the

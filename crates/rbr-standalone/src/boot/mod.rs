@@ -54,7 +54,7 @@ use crate::handles;
 
 mod hosts;
 
-use hosts::{BootHeap, BuildHeap, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
+use hosts::{BootHeap, BuildHeap, CarMeshes, Files, NoCalls, PhysicsCalls, Profiler, StageCalls, HEAP_BASE, HEAP_END};
 
 /// NGP.dll's base in the reference runs; its `.data` (`0x10171000..0x10178000` at the file base) starts zeroed.
 const NGP: car_init::Data = car_init::Data { base: runtime::BASE };
@@ -418,6 +418,8 @@ const STEP_SLOT: u32 = STACK_HI - 0x1000;
 /// The built image and where the step starts.
 pub struct Image {
     pub mem: Mem,
+    /// Whether the game mode starts the engine off (`engine_driveline::layout::starts_off`: a school lesson's).
+    pub engine_starts_off: bool,
     /// The definition store the boot heap's definitions, setups and options are in, until the boot's end freezes it.
     pub store: std::sync::Arc<rbr_physics::store::boot_store::BootStore>,
     /// The boot's mapped pages (base, size), the build blocks' pages with them ([`regions`]).
@@ -665,6 +667,9 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     for &(at, words) in rbr_formats::exe_data::RUNS {
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
+    // The car's grids (ids 0 to 9, below the stage's): a store block the car's meshes are built in, which setup
+    // adoption moves (the hinged grids' vertices) and `Typed::at_boot` decodes.
+    store.add(bank, rbr_physics::collision::layout::col_grid_at(10) - bank);
     rbr_physics::mem::exe_reads::start();
     mem.set_u32(QPC_SLOT, rbr_physics::step::runner::QUERY_PERFORMANCE_COUNTER);
     mem.map(NGP.at(ngp_tables.rdata.address), &ngp_tables.rdata.bytes);
@@ -833,7 +838,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
     // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
-    let damage_host = heap.take(car_body::layout::DAMAGE_HOST_SIZE);
+    let damage_host = heap.take_built(car_body::layout::DAMAGE_HOST_SIZE);
     car_body::layout::construct_damage_host(&mut mem, damage_host);
     let slot = |k: u32| damage_host + DAMAGE_SLOTS + car_body::layout::DAMAGE_OPS_SIZE * k;
     for k in 0..4 {
@@ -872,17 +877,19 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let meshes = car_grids::car_meshes(&bodies).ok_or(format!("{model}: no car meshes"))?;
     let names = load_layout::CAR_MESH_NAMES;
     let (low, high) = names.iter().fold((u32::MAX, 0), |(lo, hi), &(_, at)| (lo.min(at), hi.max(at)));
-    let hh_base = heap.take(high - low + 0x20) - low;
+    let hh_base = heap.take_built(high - low + 0x20) - low;
     for (name, at) in names {
         mem.map(hh_base + at, &[name.as_bytes(), &[0]].concat());
     }
-    load::emit_car_meshes(&mut mem, &mut heap.clone(), hh_base, &meshes);
+    load::emit_car_meshes(&mut mem, &mut CarMeshes { heap: heap.clone(), store: store.clone() }, hh_base, &meshes);
     load::emit_animation_object_mesh(&mut mem, SCRATCH);
+    let (shape, shape_bytes) = load::mesh_params();
+    store.hold(shape, &shape_bytes, "grid shape");
     built.push(("car collision meshes", meshes.len() as u64 + 1));
 
     // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
     // The cell grid's link blocks the car's filing makes are the grid's, in build blocks.
-    let (mut factory_heap, mut cell_heap) = (heap.clone(), BuildHeap(heap.clone()));
+    let (mut factory_heap, mut cell_heap) = (BuildHeap(heap.clone()), BuildHeap(heap.clone()));
     let mut parts = load_layout::CarParts {
         registry: &registry,
         factory: load_layout::Factories(&mut factory_heap),
@@ -910,7 +917,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         if k == 0 {
             car = mem.u32(at + PLACEMENT_OBJECT);
         }
-        entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), false));
+        entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), true));
     }
     built.push(("car placements", CAR_PARTS.len() as u64));
     let tyre_copies = car_init::copy_tyre_defs(&mem, car);
@@ -921,7 +928,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     let (fence_members, fences) = stage::load_fence(&mut mem, &mut BuildHeap(heap.clone()), &fence);
     entity_members.extend(fence_members.into_iter().map(|e| (e, true)));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
-    let seed = heap.take(load_layout::SEED_SIZE);
+    let seed = heap.take_built(load_layout::SEED_SIZE);
     load_layout::store_seed(&mut mem, seed, complete);
     if race.flow_mode == FlowMode::CHAMPIONSHIP.value() {
         // The season daemon's block (up to its skill word, +0x8e84), unbuilt and unread (the skill is
@@ -937,8 +944,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
     let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take(car_init::SPEED_RING_SIZE));
     let idle_table = heap.take(car_init::IDLE_TABLE_SIZE);
-    let mut stage_blocks = store.held();
-    rbr_physics::stage::blocks::capture_car_arrays(&mut stage_blocks, &mem);
+    let stage_blocks = store.held();
     // The boot's end decodes the stage world from its build blocks alone (the store's view); the car from the image.
     let view = store.view();
     let seeds: Vec<_> =
@@ -998,6 +1004,10 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     let regions = regions(&pages, &heap.built.borrow());
     Ok(Image {
+        engine_starts_off: rbr_physics::engine_driveline::layout::starts_off(
+            race.flow_mode,
+            race.lesson.map_or(0, |lesson| lesson.index()),
+        ),
         regions,
         mem,
         store,
@@ -1038,11 +1048,13 @@ pub fn adopt_setups(runner: &Runner, image: &Image) {
 /// state from its inputs after setup adoption ([`read_boot_inputs`]) and the definitions as adoption leaves them.
 pub fn hold_for_mrr(runner: &Runner, image: &Image) {
     let mem = runner.image();
-    let car = rbr_physics::store::typed::CarBoot::new(&read_boot_inputs(mem, image));
+    let car = rbr_physics::store::typed::CarBoot::new(&read_boot_inputs(&image.store.view(), image));
     // NGP's per-car words in the captured definitions are addressed from its base.
     let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
     let typed = rbr_physics::store::typed::Typed::at_boot(
         mem,
+        &image.store.view(),
+        image.car,
         image.stage.clone(),
         image.core.clone(),
         image.collision.clone(),
@@ -1061,11 +1073,12 @@ pub fn update_mrr(runner: &Runner, image: &Image) {
     runner.update_mrr(image.slot - 0x100, image.car);
 }
 
-/// What the car systems' constructors read from the image, once, after setup adoption and before NGP changes the
-/// definitions: the one place the car's boot state reads the image.
-pub fn read_boot_inputs(mem: &Mem, image: &Image) -> rbr_physics::store::typed::CarInputs {
+/// What the car systems' constructors read, once, after setup adoption and before NGP changes the definitions: the
+/// car's objects and definitions as `view` (the boot store's) holds them, and the game mode's engine start.
+pub fn read_boot_inputs(view: &Mem, image: &Image) -> rbr_physics::store::typed::CarInputs {
     let setups = load::setups(image.setup);
-    rbr_physics::store::typed::CarInputs::read(mem, image.car, setups.vcu, setups.wheels.map(|w| w.tyre))
+    let tyres = setups.wheels.map(|w| w.tyre);
+    rbr_physics::store::typed::CarInputs::read(view, image.car, setups.vcu, tyres, image.engine_starts_off)
 }
 
 /// NGP's per-car init (`car_init::init`) and stage init as the race starts, after `UpdateA720`, on the boot's typed
