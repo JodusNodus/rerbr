@@ -16,7 +16,7 @@ use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
-use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
@@ -157,6 +157,8 @@ pub struct Settings {
     pub wet_roads: Option<WetRoads>,
     /// The additions' detail (`viewer --detail`).
     pub detail: Option<Detail>,
+    /// The cockpit interior's light (`viewer --cockpit-lighting`).
+    pub cockpit_lighting: Option<CockpitLighting>,
     /// The car's and the stage's textures upscaled (`viewer --upscale-textures`).
     pub upscale_textures: Option<bool>,
     /// The driving window's frame presentation (`viewer --present`).
@@ -537,6 +539,7 @@ impl Settings {
             anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
             wet_roads: launcher.choice("wet_roads"),
             detail: launcher.choice("detail"),
+            cockpit_lighting: launcher.choice("cockpit_lighting"),
             upscale_textures: launcher.on_off("upscale_textures"),
             present: launcher.parsed("present", Present::parse),
             max_fps: launcher.number("max_fps").filter(|v| FRAME_CAPS.contains(v)),
@@ -675,6 +678,7 @@ impl Settings {
             ("anti_aliasing", self.anti_aliasing.map(|v| v.name().to_owned())),
             ("wet_roads", choice(self.wet_roads)),
             ("detail", choice(self.detail)),
+            ("cockpit_lighting", choice(self.cockpit_lighting)),
             ("upscale_textures", on_off_text(self.upscale_textures)),
             ("present", self.present.map(|v| v.name().to_owned())),
             ("max_fps", text(self.max_fps)),
@@ -807,6 +811,7 @@ mod tests {
             anti_aliasing: Some(AntiAliasing::Off),
             wet_roads: Some(WetRoads::Low),
             detail: Some(Detail::Ultra),
+            cockpit_lighting: Some(CockpitLighting::Low),
             upscale_textures: Some(true),
             present: Some(Present::Immediate),
             max_fps: Some(120),
@@ -998,6 +1003,8 @@ mod tests {
         assert!(clock_args(None).is_empty());
         assert!(text.contains("render_scale = 75\nanti_aliasing = off\nwet_roads = low\ndetail = ultra\n"), "{text}");
         assert_eq!(Settings::parse("[launcher]\ndetail = high\n").detail, Some(Detail::High));
+        let low = Settings::parse("[launcher]\ncockpit_lighting = low\n").cockpit_lighting;
+        assert_eq!(low, Some(CockpitLighting::Low));
         assert_eq!(Settings::parse("[launcher]\nwet_roads = medium\n").wet_roads, Some(WetRoads::Medium));
         assert!(text.contains("present = immediate\nmax_fps = 120\nmirrors = on\nreflection_updates = 2\nreflection_resolution = 75\n"), "{text}");
         assert_eq!(Settings::parse("[launcher]\nmax_fps = 100\n").max_fps, None);
@@ -1142,6 +1149,7 @@ mod tests {
                 "anti_aliasing = off\n",
                 "wet_roads = low\n",
                 "detail = ultra\n",
+                "cockpit_lighting = low\n",
                 "upscale_textures = on\n",
                 "present = immediate\n",
                 "max_fps = 120\n",
@@ -1325,6 +1333,7 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nwetness = soaked\n").wetness, None);
         assert_eq!(Settings::parse("[launcher]\ndamage = hard\n").damage, None);
         assert_eq!(Settings::parse("[launcher]\ndetail = max\n").detail, None);
+        assert_eq!(Settings::parse("[launcher]\ncockpit_lighting = off\n").cockpit_lighting, None);
         assert_eq!(Settings::parse("[launcher]\nwet_roads = on\n").wet_roads, None);
         assert_eq!(Settings::parse("[launcher]\nmirrors = 4\n").mirrors, None);
         assert_eq!(Settings::parse("[launcher]\nreflection_updates = 4\n").reflection_rate, None);

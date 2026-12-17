@@ -352,6 +352,7 @@ impl Form {
                 && settings.relief.is_none()
                 && settings.wet_roads.is_none()
                 && settings.detail.is_none()
+                && settings.cockpit_lighting.is_none()
                 && settings.mirrors.is_none()
                 && settings.reflection_rate.is_none()
                 && settings.reflection_scale.is_none(),
@@ -362,6 +363,7 @@ impl Form {
                 motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
                 wet_roads: settings.wet_roads.unwrap_or(DEFAULT_GRAPHICS.wet_roads),
                 detail: settings.detail.unwrap_or(DEFAULT_GRAPHICS.detail),
+                cockpit_lighting: settings.cockpit_lighting.unwrap_or(DEFAULT_GRAPHICS.cockpit_lighting),
                 mirrors: settings.mirrors.unwrap_or(DEFAULT_GRAPHICS.mirrors),
                 reflection_rate: settings.reflection_rate.unwrap_or(DEFAULT_GRAPHICS.reflection_rate),
                 reflection_scale: settings.reflection_scale.unwrap_or(DEFAULT_GRAPHICS.reflection_scale),
@@ -512,6 +514,7 @@ impl Form {
             motion_blur: Some(self.graphics.motion_blur),
             wet_roads: Some(self.graphics.wet_roads),
             detail: Some(self.graphics.detail),
+            cockpit_lighting: Some(self.graphics.cockpit_lighting),
             mirrors: Some(self.graphics.mirrors),
             reflection_rate: Some(self.graphics.reflection_rate),
             reflection_scale: Some(self.graphics.reflection_scale),

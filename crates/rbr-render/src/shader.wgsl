@@ -87,6 +87,10 @@ struct Frame {
     height_fog: vec4<f32>,
     // The car body's model space to stage space, for its parts kept in model space (`placed`).
     car_body: mat4x4<f32>,
+    // The car's four reflection probes and in xy their blend, `probe_cells` at the body's origin once a frame
+    // (`Probes::cells`): `car_cells`.
+    car_probes: vec4<i32>,
+    car_blend: vec4<f32>,
     // The moon's light on the stage at night (`Atmosphere::moonlight`), and w the night's level (1 under a clear sky,
     // less under cloud; `Atmosphere::night_level`), which the night sky takes.
     moon: vec4<f32>,
@@ -1310,7 +1314,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The car's shadow takes only the sun's term (and a crack's glint): faces turned from the sun skip it.
     var shadowed = 0.0;
     if (lit_class() == 4u || dot(n, -frame.sun.xyz) > 0.0) {
-        shadowed = car_shadow(v.world);
+        shadowed = car_shadow_of(v.world, !(CABIN_LOW && in_car() && cabin_set(v)));
     }
     let view = normalize(frame.eye.xyz - v.world);
     // A window's crack (ours): its normal from the crack texture's alpha, and the facets' glint in the sun.
@@ -1488,8 +1492,9 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // Paint reflects less and a little blurred (`PAINT_GLOSS`).
         var shine = reflected(reflect(-view, n), PAINT_GLOSS.y) * f * PAINT_GLOSS.x * alpha * clean;
         // In the cabin only paint open to the sky (the bonnet seen through the glass, as `cabin_light` takes it) keeps
-        // its reflection, of what it sees out of the windows (`cabin_open`); the rest reflects as the cabin's plastics
-        // (`cabin_sheen`), whatever its class's Fresnel (the Clio Rally3's dash, `Kf` 1 from 0, read as glass).
+        // its reflection, of what it sees out of the windows (`cabin_open`); the rest none, whatever its class's Fresnel
+        // (the Clio Rally3's dash, `Kf` 1 from 0, read as glass). The plastics' faint sheen of the sky (2 to 3 %) went
+        // 2026-12-17 (user decision): 0.18 ms on a slow GPU.
         if (cabin_face) {
             let paint = select(0.0, smoothstep(CABIN_OUT.x, CABIN_OUT.y, 1.0 - v.specular.z), mode.fresnel.z != 0.0);
             // With the day's light the coat takes the open paint's reflection.
@@ -1497,10 +1502,8 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
             if (finished()) {
                 let seen = cabin_open(cabin_seen(v), 1.0 - v.specular.z, reflect(-view, n));
                 shaded = finish_over(shaded, finish_mirror(v, n, view, gloss, seen, shaded));
-                shine = open * paint;
-            } else {
-                shine = mix(cabin_sheen(v, n, view) * gloss, open, paint);
             }
+            shine = open * paint;
         } else if (finish_owns) {
             // A finish's reflection in place of the class's and of the clear coat (`finish.wgsl`).
             let open = specular_occlusion(visible, nv, mix(FINISH_BLUR.x, FINISH_BLUR.y, mode.finish[1].w) / 7.0);
@@ -2442,17 +2445,13 @@ fn probe_cells(at: vec3<f32>) -> ProbeCells {
     return ProbeCells(found, blend);
 }
 
-// `probe_cells` at the car (`frame.car_body`'s origin), looked up once per invocation for the reflections and the
-// cabin's light, which take it several times a pixel.
-var<private> car_probes: ProbeCells;
-var<private> car_probes_found: bool = false;
-
+// `probe_cells` at the car (`frame.car_body`'s origin), for the reflections and the cabin's light: taken once a frame
+// (`frame.car_probes`), not per pixel.
 fn car_cells() -> ProbeCells {
-    if (!car_probes_found) {
-        car_probes = probe_cells(frame.car_body[3].xyz);
-        car_probes_found = true;
+    if (frame.reflection.z == 0.0) {
+        return ProbeCells(vec4<i32>(0), vec2<f32>(0.0));
     }
-    return car_probes;
+    return ProbeCells(frame.car_probes, frame.car_blend.xy);
 }
 
 // `surrounding` with the probes `cells` of its point (`probe_cells`).
@@ -3150,6 +3149,11 @@ fn vs_shadow(v: VertexIn) -> @builtin(position) vec4<f32> {
 // map's far side (the ground beyond the car) compare at its far plane, so they are shadowed wherever the car is in the
 // map.
 fn car_shadow(world: vec3<f32>) -> f32 {
+    return car_shadow_of(world, true);
+}
+
+// `car_shadow`, or past the range's answer one filtered compare (not `soft`; `CABIN_LOW`'s interior set).
+fn car_shadow_of(world: vec3<f32>, soft: bool) -> f32 {
     if (frame.shadow.y == 0.0) {
         return 0.0;
     }
@@ -3170,6 +3174,9 @@ fn car_shadow(world: vec3<f32>) -> f32 {
     }
     if (reference > range.y) {
         return 1.0;
+    }
+    if (!soft) {
+        return 1.0 - textureSampleCompareLevel(shadow_map, shadow_sampler, uv, 0, reference);
     }
     // The sun's disc blurs the shadow by its casters' distance (PCSS as `soft_filter`): their mean depth from a 3x3
     // search over the filter's reach. The map's depth and uv both span its width, so the penumbra's radius in uv is

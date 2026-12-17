@@ -1,6 +1,6 @@
 //! Building a [`Renderer`]: uploading the stage and making its pipelines and bind groups.
 
-use super::enhance::{AntiAliasing, Detail, Enhance, ReflectionScale};
+use super::enhance::{AntiAliasing, CockpitLighting, Detail, Enhance, ReflectionScale};
 use super::gpu::Gpu;
 use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
@@ -315,6 +315,7 @@ impl Renderer {
             made_layout: made_layout.clone(),
             grass: enhance.grass.is_some(),
             relief: enhance.relief,
+            cabin_low: enhance.cockpit_lighting == CockpitLighting::Low,
             low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),

@@ -168,6 +168,10 @@ pub(super) struct FrameUniform {
     /// The car body's model space to stage space ([`Renderer::set_car_body`]), for its parts kept in model space
     /// ([`Renderer::set_car_vertices`]).
     car_body: [[f32; 4]; 4],
+    /// The car's four reflection probes and in `x` and `y` their blend ([`Probes::cells`](super::probes::Probes::cells)
+    /// at the body's origin): `car_cells` in `shader.wgsl`. 0 before the probes are baked.
+    car_probes: [i32; 4],
+    car_blend: [f32; 4],
     /// The moon's light on the stage at night ([`Atmosphere::moonlight`](crate::atmosphere::Atmosphere::moonlight)),
     /// and `w` the night's level ([`Atmosphere::night_level`](crate::atmosphere::Atmosphere::night_level)).
     moon: [f32; 4],
@@ -343,6 +347,8 @@ impl Renderer {
         });
         let reflection = f32::from(u8::from(reflect && self.reflection.drawn.get() >= 6));
         let probes = f32::from(u8::from(reflect && self.probes.baked));
+        let (car_probes, car_blend) = (self.car_body.filter(|_| self.probes.baked))
+            .map_or(([0; 4], [0.0; 4]), |body| self.probes.cells(body.w_axis.truncate()));
         let surroundings = f32::from(u8::from(reflect && self.surroundings.drawn.get() >= 6));
         // A probe's faces take the world's shadow layer alone: the far layer's reach a millimetre (`sun_reach` 0 past it).
         let splits = if view == View::Probe {
@@ -451,6 +457,8 @@ impl Renderer {
                 skylight: [0.0, true_sun, f32::from(u8::from(index == 0)), volume],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
+                car_probes,
+                car_blend,
                 moon: a.moonlight().extend(a.night_level()).to_array(),
                 occlusion: [
                     0.0,
@@ -502,7 +510,8 @@ crate::shader_check::wgsl_layout!(
         view_projection, inverse_view_projection, eye, fog_color, fog_range, haze, zenith, sun, ambient,
         diffuse, shadow_matrix, shadow, ground_matrix, ground, shadow_box, ground_box, reflection, wetness,
         enhance, sun_matrices, sun_shadow, sun_texels, sun_splits, world_matrix, world_shadow, wind, night,
-        lamp_matrix, lamps, relight, relight_light, dusk, clouds, skylight, height_fog, car_body, moon,
+        lamp_matrix, lamps, relight, relight_light, dusk, clouds, skylight, height_fog, car_body, car_probes,
+        car_blend, moon,
         occlusion, ground_grid, day_sun, day_sky, moon_disc, cloud_shadow, car_dirt, cabin, cabin_seen,
         street_light, street, grass, parts
     }
