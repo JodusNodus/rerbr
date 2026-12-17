@@ -95,7 +95,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   - `tyres` (live drives): each tyre's 0.6 surface + 0.4 tread temperature, the tyre step's weights, green at full
     grip, towards blue below and red above the tyre's best `RubMyFct` temperature as its temperature grip falls to
     0.85, with the tread worn under it (the mean of its eight sectors' wear, percent). From TYR1
-    (`rbr_recording::tyre`), which `rbr-standalone` reads from the tyre frames after the step. Corolla, gravel,
+    (`rbr_recording::tyre`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Physical::tyres`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
     `experimental`.
   - `trace`: the pedals and the steering over the last 10 s, at the bottom left (the car's status moves over it), from

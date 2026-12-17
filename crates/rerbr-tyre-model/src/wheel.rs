@@ -709,7 +709,7 @@ mod tests {
         assert!(worn(&rolls) < 1e-9 && worn(&slides) > 10.0 * worn(&rolls), "{} {}", worn(&rolls), worn(&slides));
         let hot = slides.tread_report().unwrap();
         // Worn tread does not change the force while the switch is off, and a new tyre brings it back unworn and at
-        // the stage-start temperature.
+        // the stage-start state (the preheated 75 °C, no heat budget run).
         const { assert!(!tread::GRIP_FROM_WEAR) };
         let (mut a, mut b) = (new.clone(), new.clone());
         b.thermal.as_mut().unwrap().1.worn = 0.004;
@@ -717,7 +717,7 @@ mod tests {
         slides.renew();
         let fresh = slides.tread_report().unwrap();
         assert_eq!(fresh.worn, 0.0);
-        assert!(fresh.surface < hot.surface, "{fresh:?} {hot:?}");
+        assert!(hot.budget.seconds > 1.0 && fresh.budget.seconds == 0.0 && fresh.surface == 75.0, "{fresh:?} {hot:?}");
     }
 
     #[test]
