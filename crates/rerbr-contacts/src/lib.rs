@@ -701,6 +701,7 @@ fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Vec3, Vec3)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     /// An upright box at `centre`.
     fn boxed(centre: Vec3, half: Vec3) -> BodyShape {
@@ -852,6 +853,111 @@ mod tests {
         let (n, depth) = hit.expect("crossed");
         assert!(n.x < -0.99 && (depth - 0.11).abs() < 1e-5, "{n:?} {depth}");
         assert!(crossed_hull(&wall, Vec3::new(-1.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 0.0)).is_none());
+    }
+
+    /// A car-like hull about the origin: a 1.8 x 4 m floor under a 1.4 x 2.4 m roof, 1 m tall (a frustum).
+    fn frustum() -> Arc<BodyTemplate> {
+        let corner = |x: f32, y: f32, z: f32| [x, y, z];
+        let mut v = Vec::new();
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            v.push(corner(0.9 * sx, 2.0 * sy, -0.5));
+            v.push(corner(0.7 * sx, 1.2 * sy, 0.5));
+        }
+        Arc::new(BodyTemplate::of_hull(&v).unwrap())
+    }
+
+    fn hull_at(template: &Arc<BodyTemplate>, at: Vec3) -> BodyShape {
+        BodyShape::of(
+            template,
+            &CarPose { position: at.to_array(), orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] },
+        )
+    }
+
+    /// A ground ridge along y between x = 0 and 0.9, 10 cm high at x = 0.45, over a flat road at z = 0 (wound so the
+    /// normals point up).
+    fn ridge() -> Vec<[[f32; 3]; 3]> {
+        let (lo, hi) = (-6.0, 6.0);
+        let strip = |x0: f32, z0: f32, x1: f32, z1: f32| {
+            let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).to_array();
+            [[v(x0, lo, z0), v(x1, lo, z1), v(x1, hi, z1)], [v(x0, lo, z0), v(x1, hi, z1), v(x0, hi, z0)]]
+        };
+        let mut g: Vec<[[f32; 3]; 3]> =
+            [(-9.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.45, 0.1), (0.45, 0.1, 0.9, 0.0), (0.9, 0.0, 11.0, 0.0)]
+                .iter()
+                .flat_map(|&(x0, z0, x1, z1)| strip(x0, z0, x1, z1))
+                .collect();
+        for t in &mut g {
+            let [a, b, c] = t.map(Vec3::from_array);
+            if (c - a).cross(b - a).z < 0.0 {
+                t.swap(1, 2);
+            }
+        }
+        g
+    }
+
+    /// A hull standing on the ground rests on it (every contact up, depth the sink), and a face resting across a ridge
+    /// that falls between the box's lattice points is met by the hull's sample points as well, which the box's lattice
+    /// passes over (the crest's edge inside the shape is found either way).
+    #[test]
+    fn a_hull_rests_on_the_ground_and_across_a_ridge() {
+        let template = frustum();
+        let flat = [
+            [[-10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [10.0, -10.0, 0.0]],
+            [[-10.0, -10.0, 0.0], [-10.0, 10.0, 0.0], [10.0, 10.0, 0.0]],
+        ];
+        // The floor 3 cm under the road.
+        let sunk = find(&hull_at(&template, Vec3::new(0.0, 0.0, 0.47)), None, &flat, &Scenery::default(), &[]);
+        assert!(sunk.len() >= 4, "{sunk:?}");
+        assert!(sunk.iter().all(|c| c.normal.z > 0.99 && (c.depth - 0.03).abs() < 1e-4), "{sunk:?}");
+        // The floor 5 cm over the road and 5 cm under the ridge's crest at x = 0.45, which lies between the box's lattice
+        // points (x = -0.9, 0, 0.9: all on the road) and over the hull's sample points.
+        let over_ridge = hull_at(&template, Vec3::new(0.0, 0.0, 0.55));
+        let found = find(&over_ridge, None, &ridge(), &Scenery::default(), &[]);
+        assert!(!found.is_empty() && found.iter().all(|c| c.normal.z > 0.9), "{found:?}");
+        assert!(
+            found.iter().any(|c| c.lattice.is_some() && c.depth > 0.02),
+            "a sample point meets the crest: {found:?}"
+        );
+        assert!(found.iter().all(|c| c.point.x > 0.0 && c.point.x < 0.9), "{found:?}");
+        let boxed = BodyShape::boxed(Vec3::new(0.0, 0.0, 0.55), Mat3::IDENTITY, Vec3::new(0.9, 2.0, 0.5)).unwrap();
+        let missed = find(&boxed, None, &ridge(), &Scenery::default(), &[]);
+        // The box's points pass over it; only the crest's edge clipped to the box meets it.
+        assert!(missed.iter().all(|c| c.lattice.is_none()), "{missed:?}");
+    }
+
+    /// A hull driven at a wall stops against it: the contacts' normals face back along the way it came, and the solve
+    /// takes the closing speed off.
+    #[test]
+    fn a_hull_sliding_into_a_wall_is_stopped_by_it() {
+        let template = frustum();
+        // A wall 0.4 m thick at x = 1.5 to 1.9, 10 m long and 3 m tall.
+        let wall: Vec<[f32; 3]> = [1.5, 1.9]
+            .iter()
+            .flat_map(|&x| [-5.0, 5.0].iter().flat_map(move |&y| [0.0, 3.0].map(move |z| [x, y, z])))
+            .collect();
+        let scenery =
+            Scenery::of([Placement { key: 1, vertices: &wall, orientation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] }]);
+        // The hull's side is 0.9 wide at the floor: its centre at x = 0.7 puts the side 0.1 m into the wall. Beside it
+        // (x = 0.6 gives 0) nothing touches.
+        let (before, now) =
+            (hull_at(&template, Vec3::new(0.4, 0.0, 1.0)), hull_at(&template, Vec3::new(0.7, 0.0, 1.0)));
+        assert!(find(&hull_at(&template, Vec3::new(0.5, 0.0, 1.0)), None, &[], &scenery, &[]).is_empty());
+        let contacts = find(&now, Some(&before), &[], &scenery, &[]);
+        assert!(
+            !contacts.is_empty() && contacts.iter().all(|c| c.normal.x < -0.99 && c.source == Source::Hull(0)),
+            "{contacts:?}"
+        );
+        let mut body = Body {
+            v: Vec3::new(5.0, 0.0, 0.0),
+            w: Vec3::ZERO,
+            inv_mass: 1.0 / 1200.0,
+            inv_inertia: Mat3::from_diagonal(Vec3::new(1.0 / 2000.0, 1.0 / 600.0, 1.0 / 2200.0)),
+            cg: Vec3::new(0.7, 0.0, 1.0),
+        };
+        let impulses = solve(&mut body, &contacts);
+        let total: Vec3 = impulses.iter().map(|(_, j)| *j).sum();
+        assert!(body.v.x < 0.0 && body.v.x > -restitution(5.0) * 5.0 - 0.2, "{}", body.v.x);
+        assert!(total.x < 0.0 && (total.x / 1200.0 + 5.0 - body.v.x).abs() < 1e-3, "{total:?} {}", body.v.x);
     }
 
     #[test]

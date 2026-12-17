@@ -695,6 +695,39 @@ mod tests {
         assert!(car.v.y < -9.6 && car.v.y > -10.0, "{}", car.v.y);
     }
 
+    /// A hull car against a prop: the contacts are the prop's, pushed along one normal that separates them (the car's
+    /// front pushed back, the prop forward), and a hull the prop does not reach finds none.
+    #[test]
+    fn a_hull_meets_a_prop_along_one_normal() {
+        let template = std::sync::Arc::new(
+            crate::BodyTemplate::of_hull(
+                &[(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+                    .iter()
+                    .flat_map(|&(sx, sy)| [[0.9 * sx, 2.0 * sy, -0.5], [0.7 * sx, 1.2 * sy, 0.5]])
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap(),
+        );
+        let at = |y: f32| {
+            let pose = rerbr_car_contract::CarPose {
+                position: [0.0, y, 1.0],
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                velocity: [0.0; 3],
+            };
+            BodyShape::of(&template, &pose)
+        };
+        let post = block(Vec3::new(0.1, 0.1, 1.0));
+        let props = Props::of([prop(1, &post, Vec3::new(0.0, 2.9, 1.0), Quat::IDENTITY, 2000.0)]);
+        let (low, high) = crate::query_bounds(&at(0.0), None);
+        // The car's front at y = 2.0; the post's near face at 2.8: clear. Moved 1 m on, the front is 0.2 m into the post.
+        assert!(crate::find(&at(0.0), None, &[], &Scenery::default(), &props.near(low, high)).is_empty());
+        let (low, high) = crate::query_bounds(&at(1.0), Some(&at(0.0)));
+        let contacts = crate::find(&at(1.0), Some(&at(0.0)), &[], &Scenery::default(), &props.near(low, high));
+        assert!(!contacts.is_empty() && contacts.iter().all(|c| c.source == Source::Prop(0)), "{contacts:?}");
+        assert!(contacts.iter().all(|c| c.normal.dot(contacts[0].normal) > 0.999), "one normal: {contacts:?}");
+        assert!(contacts[0].normal.y < -0.7, "the car is pushed back: {:?}", contacts[0].normal);
+    }
+
     /// A crate the box swallowed deep (its centre inside the box, near the floor): every contact pushes along one
     /// normal, the box's floor's, the shortest way out.
     #[test]
