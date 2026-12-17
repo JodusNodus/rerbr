@@ -6,13 +6,15 @@
 // forest is darker. The sun reaches it only through the glass: past the car's own shadow map (the roof, pillars and
 // dash shade each other), the stage's shadows (the sun's cascades, else the reflection cube toward the sun) and the
 // clouds, and stronger than the game's, so the patches it lights stand out; the sky's and the sun's light bounce off the
-// cabin's faces onto each other, baked per vertex (`car::cabin_bounce`, `cabin_bounce`). The interior takes a faint
-// sheen of what it reflects out of the windows (`cabin_sheen`). By night and dusk the headlights' light off the road
-// comes in through the glass. The dial faces keep at least the game's light, so they read under the dash's hood. With
+// cabin's faces onto each other, baked per vertex (`car::cabin_bounce`, `cabin_bounce`). By night and dusk the
+// headlights' light off the road comes in through the glass. The dial faces keep at least the game's light, so they read under the dash's hood. With
 // the day's light the interior set takes it instead (`cabin_day_lit`).
 
 // True for the lit draws (a pipeline override).
 override CABIN: bool = false;
+// `CockpitLighting::Low` (a pipeline override): the car's shadow on the interior set in one tap (`car_shadow_of`), its
+// sun patches' edges harder.
+override CABIN_LOW: bool = false;
 // `car::cabin_bounce::SUN_SLOPE`.
 const CABIN_SUN_SLOPE: f32 = 2.0;
 
@@ -132,8 +134,7 @@ fn cabin_headlights(n: vec3<f32>) -> vec3<f32> {
 // (`cabin_window`, in full), dimmed in the stage's shade about the car (`cabin_shade`); the sun past the car's, the
 // stage's and the clouds' shadows. What its rays meet of the cabin gives it back (`cabin_bounce`). By night the
 // headlights off the road (`lamp_bounce`). Paint open to the sky (the bonnet seen from inside) takes the outside view's light. The sun's
-// highlight is capped (`CABIN_HIGHLIGHT`): in full, on the dash seen at a grazing angle, it lit the plastic white;
-// `cabin_sheen` reflects. A dial
+// highlight is capped (`CABIN_HIGHLIGHT`): in full, on the dash seen at a grazing angle, it lit the plastic white. A dial
 // face takes at least `CABIN_GAUGE_LEAST` of the open sky's light, so that it reads in the binnacle's shade.
 const CABIN_GAUGE_LEAST: f32 = 0.5;
 // A clear pane's two faces' share of the sky's light, `(1 - F)^2` over the cosine-weighed hemisphere (`F` Schlick's,
@@ -181,7 +182,7 @@ const CABIN_NEUTRAL: f32 = 0.7;
 // (0.04 to 0.05): dashes, wheels and door cards lay at black with no form, and the cabin's own exposure, lifting them,
 // burnt the labels out. `CABIN_GAMMA` in its place spreads less (a texel at 0.1 gives 0.025 for 0.006, one at 0.9
 // 0.84 for 0.79), and no face gives back less than about `CABIN_INWARD`, a soft knee (the least a real surface
-// mirrors of the cabin about it), where its reflection stays in the car (`cabin_sheen` has the sky's). Tried: the
+// mirrors of the cabin about it), where its reflection stays in the car. Tried: the
 // floor alone at 0.02 and as a rough dielectric's share (both painted the i20 WRC's dark flocked dash a flat grey,
 // its texture gone), a floor in proportion to the texel (the cabin's exposure takes it back), gamma 1.5 and 1.8.
 // Not on the dials' faces, whose light has a floor of its own (`CABIN_GAUGE_LEAST`).
@@ -212,8 +213,10 @@ fn cabin_debug(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outs
 fn cabin_sun(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
     let to_sun = -frame.sun.xyz;
     var stage = outside.a;
+    // The first cascade's filtered compare a texel and a half off the face (`cabin_stage_lit`'s box until 2026-12-17:
+    // 0.12 ms on a slow GPU, its softer tree shadows barely seen).
     if (frame.sun_shadow.x != 0.0 && frame.sun_shadow.z == 0.0 && dot(n, to_sun) > 0.0 && shadowed < 1.0) {
-        stage = cabin_stage_lit(v.world, n);
+        stage = cabin_cascade(v.world + n * frame.sun_texels[0] * 1.5);
     }
     return max(dot(n, to_sun), 0.0) * (1.0 - shadowed) * stage * (1.0 - CLOUD_CAR_SHADE * under_cloud);
 }
@@ -256,17 +259,12 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     return e;
 }
 
-// The contact shading at the pixel (`contact_light`) over the 3 x 3 half-size texels about it: one texel's 12 taps
-// left a fixed speckle over the dash.
+// The contact shading at the pixel (`contact_light`), its half-size texel. Over the 3 x 3 texels about it until
+// 2026-12-17 (one texel's 12 taps had left a fixed speckle over the dash; the frame's TAA now gathers it): 0.28 of the
+// cockpit's 3.1 ms lit pass on a slow GPU, the frames barely apart.
 fn cabin_contact() -> f32 {
     let size = vec2<i32>(textureDimensions(sun_contact)) - 1;
-    var sum = 0.0;
-    for (var i = -1; i <= 1; i++) {
-        for (var j = -1; j <= 1; j++) {
-            sum += textureLoad(sun_contact, clamp(pixel / 2 + vec2<i32>(i, j), vec2<i32>(0), size), 0).r;
-        }
-    }
-    return sum / 9.0;
+    return textureLoad(sun_contact, clamp(pixel / 2, vec2<i32>(0), size), 0).r;
 }
 
 // `sun_lit` for the cabin, all within the first cascade: a box of the map's texels about `CABIN_PENUMBRA` metres to
@@ -350,22 +348,6 @@ fn cabin_shade(seen: vec3<f32>) -> vec3<f32> {
     }
     let shade = vec2<f32>(weighed.x / weighed.y, mean);
     return vec3<f32>(mix(vec2<f32>(CABIN_SHADE), vec2<f32>(1.0), shade), mean);
-}
-
-// The sheen of the interior's faces (plastics, cloth, dials): a rough dielectric's share (`environment_reflectance` at
-// `CABIN_ROUGHNESS`, 2 to 3 % of what it sees, as a low-gloss dash plastic) of the surroundings blurred
-// (`CABIN_SHEEN_LEVEL` of the cube), where the reflected direction leaves the car (`cabin_open`): the dash reflects the
-// sky through the windscreen, not where the roof is. A smooth one's Fresnel (F0 0.04) took a dash seen at a grazing
-// angle to a third of the sky.
-const CABIN_ROUGHNESS: f32 = 0.8;
-const CABIN_SHEEN_LEVEL: f32 = 3.0;
-
-fn cabin_sheen(v: VertexOut, n: vec3<f32>, view: vec3<f32>) -> vec3<f32> {
-    let reflectance = environment_reflectance(clamp(dot(n, view), 1e-3, 1.0), CABIN_ROUGHNESS);
-    let r = reflect(-view, n);
-    let seen = reflected(r, CABIN_SHEEN_LEVEL);
-    let grey = vec3<f32>(dot(seen, vec3<f32>(0.2126, 0.7152, 0.0722)));
-    return mix(seen, grey, CABIN_NEUTRAL) * reflectance * cabin_open(cabin_seen(v), 1.0 - v.specular.z, r);
 }
 
 // Where a baked vertex sees the sky (`car::cabin::seen`, turned with the car): the mean of its open rays' directions.

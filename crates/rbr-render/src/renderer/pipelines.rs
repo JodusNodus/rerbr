@@ -211,6 +211,8 @@ pub(super) struct Context {
     pub(super) grass: bool,
     /// [`Enhance::relief`](super::Enhance::relief).
     pub(super) relief: bool,
+    /// [`CockpitLighting::Low`](super::CockpitLighting::Low) (`CABIN_LOW` in `cabin.wgsl`).
+    pub(super) cabin_low: bool,
     /// [`Detail::Low`](super::Detail::Low) (`LOW_DETAIL` in `cloud_volume.wgsl` and `gtao.wgsl`): fewer steps.
     pub(super) low_detail: f64,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
@@ -441,6 +443,7 @@ impl Context {
                         ("CUBE_SHIFT", f64::from(self.cube_shift)),
                         // The near roads' relief (`Enhance::relief`); `RERBR_RELIEF=show` paints its materials.
                         ("RELIEF", f64::from(u8::from(self.relief))),
+                        ("CABIN_LOW", f64::from(u8::from(self.cabin_low))),
                         (
                             "RELIEF_SHOW",
                             f64::from(u8::from(

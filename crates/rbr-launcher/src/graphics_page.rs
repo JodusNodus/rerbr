@@ -10,7 +10,7 @@ use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
-use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale, Reflections};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
@@ -19,7 +19,7 @@ use crate::settings_page::{label_cell, row_tip};
 use crate::Form;
 
 /// The Quality section's choices: the renderer's additions (`viewer --enhance`), the wet roads (`--enhance wet` and
-/// `--reflections`), the detail (`--detail`), the mirrors (`--mirrors`) and how often and how sharp the reflections
+/// `--reflections`), the detail (`--detail`), the cockpit's light (`--cockpit-lighting`), the mirrors (`--mirrors`) and how often and how sharp the reflections
 /// update (`--reflection-rate`, `--reflection-res`). Each is kept under its own key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graphics {
@@ -32,6 +32,7 @@ pub struct Graphics {
     pub motion_blur: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
+    pub cockpit_lighting: CockpitLighting,
     pub mirrors: bool,
     /// How often the dynamic reflections update (`--reflection-rate`).
     pub reflection_rate: Rate,
@@ -134,14 +135,27 @@ impl Choice for Detail {
     }
 }
 
+impl Choice for CockpitLighting {
+    const ALL: &[Self] = &CockpitLighting::ALL;
+    fn name(self) -> &'static str {
+        CockpitLighting::name(self)
+    }
+    fn label(self) -> &'static str {
+        match self {
+            CockpitLighting::Low => "Low",
+            CockpitLighting::High => "High",
+        }
+    }
+}
+
 /// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
-    /// Our lighting at low detail ([`Detail::Low`]), without grass, the roads' relief, the wet roads, the windscreen's glass, the
+    /// Our lighting at low detail ([`Detail::Low`]) and the cockpit's light low, without grass, the roads' relief, the wet roads, the windscreen's glass, the
     /// mirrors or the live reflections ([`Rate::OFF`]: the car reflects the probes baked at load).
     Low,
     /// Our lighting, light grass and every addition but the windscreen's glass; the wet roads without the scenery's
-    /// reflections, the reflections updated every third frame at half size.
+    /// reflections, the reflections updated every third frame at half size, the cockpit's light low.
     Medium,
     High,
     /// High with the Ultra detail and dense grass.
@@ -171,6 +185,7 @@ impl Quality {
             motion_blur: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
+            cockpit_lighting: CockpitLighting::High,
             mirrors: true,
             reflection_rate: Rate::ALL[1],
             reflection_scale: ReflectionScale::ThreeQuarters,
@@ -178,6 +193,7 @@ impl Quality {
         match self {
             Quality::Low => Graphics {
                 detail: Detail::Low,
+                cockpit_lighting: CockpitLighting::Low,
                 grass: Grass::Off,
                 windscreen: false,
                 relief: false,
@@ -190,6 +206,7 @@ impl Quality {
             Quality::Medium => Graphics {
                 windscreen: false,
                 wet_roads: WetRoads::Low,
+                cockpit_lighting: CockpitLighting::Low,
                 reflection_rate: Rate::ALL[2],
                 reflection_scale: ReflectionScale::Half,
                 ..high
@@ -763,8 +780,8 @@ impl Form {
         kit::group_label(ui, "Quality", None);
         let g = &mut self.graphics;
         kit::panel(ui, |rows| {
-            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
-                       wet roads at low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
+            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, cockpit lighting low, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
+                       wet roads at low, cockpit lighting low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
                        with light grass, the reflections every 2nd frame at 75 %. Ultra: all, with dense grass, \
                        the reflections every frame at 100 %. The render scale and motion blur \
                        stay as they are";
@@ -812,6 +829,21 @@ impl Form {
                        frame time, and video memory on long stages";
             rows.row("Lighting detail", |ui| {
                 combo(ui, "detail", None, &mut g.detail, &Detail::ALL, Detail::label).on_hover_text(tip);
+            });
+
+            let tip = "The car's own shadow inside the cockpit: the sun patches through the windows. High: their edges \
+                       soft. Low, for weak GPUs: harder, slightly stepped edges, most seen with a low sun. About 0.25 ms \
+                       a frame at 1080p on a weak GPU, only in the cockpit view";
+            rows.row("Cockpit lighting", |ui| {
+                combo(
+                    ui,
+                    "cockpit lighting",
+                    None,
+                    &mut g.cockpit_lighting,
+                    &CockpitLighting::ALL,
+                    CockpitLighting::label,
+                )
+                .on_hover_text(tip);
             });
 
             let tip = "In the cockpit: the rear-view and door mirrors show the stage, the car and the cars behind. \
