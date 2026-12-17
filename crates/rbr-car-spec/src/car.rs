@@ -457,6 +457,10 @@ pub struct Corner {
     /// The bump stop's damping in rebound (extension) at the strut, N s/m: the effective one, likewise.
     #[serde(default)]
     pub bump_stop_damping_rebound: Option<f64>,
+    /// The tyre's running (cold, as set) inflation pressure, Pa: the setup's value, taken as it stands (no gas law, no
+    /// rise with temperature). Absent: the tyre model's own reference pressure. Not serialized when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tyre_pressure: Option<f64>,
 }
 
 /// What belongs to a whole axle.
@@ -1623,7 +1627,14 @@ mod tests {
         let mut car = Car::new("t");
         // Absent: not written, so a car without them reads and writes as before.
         let text = car.to_json();
-        for key in ["gearbox_kind", "shift_time_up", "clutch_capacity", "road_wheel_lock_rad", "vertical_stiffness"] {
+        for key in [
+            "gearbox_kind",
+            "shift_time_up",
+            "clutch_capacity",
+            "road_wheel_lock_rad",
+            "vertical_stiffness",
+            "tyre_pressure",
+        ] {
             assert!(!text.contains(key), "{key}");
         }
         car.driveline.gearbox_kind = Some(GearboxKind::SequentialPaddle);
@@ -1632,6 +1643,7 @@ mod tests {
         car.driveline.clutch_capacity = Some(650.0);
         car.steering.road_wheel_lock_rad = Some(0.58);
         car.tyres[1].vertical_stiffness = Some(230_000.0);
+        car.corners[2].tyre_pressure = Some(230_000.0);
         car.axle_geometry[0].caster = Some(0.06);
         car.axle_geometry[0].kingpin_inclination = Some(0.23);
         car.axle_geometry[0].scrub_radius = Some(0.012);
@@ -1647,6 +1659,7 @@ mod tests {
                 surfaces: vec!["gravel".into()],
                 patch: BTreeMap::from([
                     ("tyres.front.vertical_stiffness".into(), serde_json::json!(200_000.0)),
+                    ("corners.RF.tyre_pressure".into(), serde_json::json!(190_000.0)),
                     ("driveline.clutch_capacity".into(), serde_json::json!(500.0)),
                     ("driveline.gearbox_kind".into(), serde_json::json!("h_pattern")),
                 ]),
@@ -1654,6 +1667,7 @@ mod tests {
         );
         let gravel = base.resolve(Some("gravel"), None).unwrap();
         assert_eq!(gravel.tyres[0].vertical_stiffness, Some(200_000.0));
+        assert_eq!((gravel.corners[1].tyre_pressure, gravel.corners[0].tyre_pressure), (Some(190_000.0), None));
         assert_eq!(gravel.driveline.clutch_capacity, Some(500.0));
         assert_eq!(gravel.driveline.gearbox_kind, Some(GearboxKind::HPattern));
         assert_eq!(Car::from_json(&base.to_json()).unwrap(), base);

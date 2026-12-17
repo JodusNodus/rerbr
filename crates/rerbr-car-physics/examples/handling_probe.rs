@@ -106,7 +106,7 @@ fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dy
                 vertical_stiffness: axle.vertical_stiffness,
             },
         };
-        let t = ty.build(&size);
+        let t = ty.build_at(&size, spec.corners[i].tyre_pressure.map(|p| p / 1000.0));
         let brush = match &t.loose {
             Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
             None => rerbr_tyre_model::wheel::Brush::new(t.compound),

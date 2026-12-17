@@ -42,12 +42,14 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 /// axle by the spec (a pack's tread width gives the section; what is not stated is the reference size's), the
 /// profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
-    let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface)?;
     let Some(root) = &race.setup else {
+        let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface, None)?;
         return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
     };
     let spec = rbr_ngp_car::player::with_player_setup(&chosen.spec, race.surface, root)
         .map_err(|e| format!("--setup: {e}"))?;
+    let prepared =
+        crate::car_tests::catalogue_tyres(&spec, race.tyre, race.surface, Some(rbr_ngp_car::player::PLAYER))?;
     build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER))
 }
 
@@ -171,14 +173,35 @@ mod tests {
     }
 
     fn built(spec: &rbr_car_spec::car::Car, setup: Option<&Setup>) -> rerbr_car_physics::Car {
-        let prepared = crate::car_tests::catalogue_tyres(spec, 0, "tarmac").unwrap();
         match setup {
-            None => build_physical_car(spec, &prepared, "curve", "tarmac", None).unwrap(),
+            None => {
+                let prepared = crate::car_tests::catalogue_tyres(spec, 0, "tarmac", None).unwrap();
+                build_physical_car(spec, &prepared, "curve", "tarmac", None).unwrap()
+            }
             Some(setup) => {
                 let with = rbr_ngp_car::player::with_player_setup(spec, "tarmac", &root(setup)).unwrap();
+                let player = Some(rbr_ngp_car::player::PLAYER);
+                let prepared = crate::car_tests::catalogue_tyres(&with, 0, "tarmac", player).unwrap();
                 build_physical_car(&with, &prepared, "curve", "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap()
             }
         }
+    }
+
+    /// A wheel's running pressure (the core's `corners[w].tyre_pressure`) reaches its built tyre, as the catalogue's
+    /// pressure terms move it; a wheel without one is the type's reference build.
+    #[test]
+    fn a_running_pressure_reaches_the_built_tyre() {
+        let mut car = rbr_car_spec::car::Car::new("t");
+        car.corners[0].tyre_pressure = Some(250_000.0);
+        car.corners[2].tyre_pressure = Some(190_000.0);
+        let crate::car_tests::Prepared::Catalogue(tyres) =
+            crate::car_tests::catalogue_tyres(&car, 0, "tarmac", None).unwrap()
+        else {
+            panic!("the catalogue's tyres")
+        };
+        let k = |w: usize| tyres[w].compound.vertical.stiffness;
+        assert!(k(0) > k(1) && k(2) < k(1), "{} {} {}", k(0), k(1), k(2));
+        assert_eq!(format!("{:?}", tyres[1]), format!("{:?}", tyres[3]));
     }
 
     /// A setup with a changed spring rate and drop gear builds a car that reads them; the default setup's text builds
