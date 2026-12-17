@@ -50,7 +50,8 @@ Order of work:
 2. Setups (done 2026-12-17, "Setups" below): the packs' setup files mapped onto the physical car's spec (springs,
    dampers, bars, ride height, bias, diffs, gearing, camber, toe), through the launcher's setup page as under NGP.
 3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's.
-4. Damage, after a design pass: suspension and steering alignment, punctures, engine and radiator first.
+4. Damage, after a design pass (design: `physical-damage.md`): suspension and steering alignment, punctures, engine
+   and radiator first.
 5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): the failing cars listed and fixed.
 6. Championship, circuit and school on the physical car (they need 2-4).
 7. The switch: NGP or physical in the launcher; experimental hidden.
