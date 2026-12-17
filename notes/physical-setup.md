@@ -39,11 +39,10 @@ physical car:
 
 ## Gaps, ranked
 
-1. Spec cars have no setups. The Golf, our reference car, drives only `default-tarmac`/`default-gravel`; the
-   launcher's page edits NGP files, and a spec car has none. Needs a page on the spec's core in physical units
-   (springs, dampers, bars, ride height, camber, toe, bias, diff preload and bias, final drive, pressures) that
-   writes a named setup patch, ranges from the class rules. Product decision: the page's shape and where saved setups
-   live.
+1. Spec cars have setups: done through the `ngp` namespace (`phys-spec-setups`), the same page and mapping as pack cars
+   (`notes/physical-car.md`, "Setups"); a spec car with no namespace has none. The ranges are the namespace's (the
+   reference pack's), not class rules, and the keys the Golf's core states differently are mapped in
+   `rbr_ngp_car::player::restate`.
 2. Tyre pressure does nothing on the physical car. Needs a pressure input to the catalogue tyre from the table above
    and a core field (pressure per axle): a spec format decision.
 3. Camber is nearly dead. Needs camber terms on peak grip from a rally or road tyre fit, and three-zone tread

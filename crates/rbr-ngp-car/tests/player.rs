@@ -138,3 +138,21 @@ fn a_key_the_default_lacks_and_a_car_without_files_are_refused() {
         with_player_setup(&plain, "tarmac", &root("((\"CarSetup\" Car (\":-D\" MaxSteeringLock 0.5)))")).unwrap_err();
     assert!(err.contains("no NGP files"), "{err}");
 }
+
+/// A car whose own value is not the import's (a filled spec: its core is its own, the pack an approximation of it) moves
+/// by the change the key made in the import, not to the import's value; what it did not change stays its own.
+#[test]
+fn a_key_moves_the_cars_own_value_by_the_change() {
+    let mut car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    // The namespace as plain text (`ngp-car fill --keep-core`): the core can then differ from it.
+    car.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), rbr_ngp_car::frozen_namespace(&car).unwrap());
+    car.setups.get_mut("default-gravel").unwrap().patch.insert("corners.LF.spring_rate".into(), 70000.0.into());
+    let setup = root("((\"CarSetup\" SpringDamperLF (\":-D\" SpringStiffness 43000)))");
+    let with = with_player_setup(&car, "gravel", &setup).unwrap();
+    let (before, after) = (driven(&car, "gravel", "default-gravel"), driven(&with, "gravel", PLAYER));
+    assert_eq!(before.corners[0].spring_rate, Some(70000.0));
+    assert_eq!(after.corners[0].spring_rate, Some(71000.0));
+    let mut back = after.clone();
+    back.corners[0].spring_rate = before.corners[0].spring_rate;
+    assert_eq!(back, before);
+}
