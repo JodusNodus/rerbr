@@ -117,6 +117,8 @@ impl CarPhysics for NgpRef<'_> {
             clutch: 0.0,
             rev_limit: rbr_physics::step::read::rev_limit(runner) * std::f32::consts::PI / 30.0,
             throttle: 0.0,
+            // NGP's starter word reaches the sound as its own record word, not through this read.
+            cranking: false,
         }
     }
 

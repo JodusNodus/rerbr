@@ -728,7 +728,14 @@ mod tests {
             })
         }
         fn drive(&self) -> DriveRead {
-            DriveRead { gear: self.gear, engine_speed: self.engine, clutch: 0.0, rev_limit: 750.0, throttle: 0.0 }
+            DriveRead {
+                gear: self.gear,
+                engine_speed: self.engine,
+                clutch: 0.0,
+                rev_limit: 750.0,
+                throttle: 0.0,
+                cranking: false,
+            }
         }
         fn steering(&self) -> SteerRead {
             SteerRead { rack: 0.0, steering_torque: 0.0 }

@@ -56,6 +56,8 @@ pub struct DriveRead {
     pub rev_limit: f32,
     /// Effective throttle, 0..1, after the limiter and any shift cut.
     pub throttle: f32,
+    /// The starter is turning a dead engine over (the ignition held in its window); presentation plays the starter.
+    pub cranking: bool,
 }
 
 /// The steering as force feedback and tests read it.

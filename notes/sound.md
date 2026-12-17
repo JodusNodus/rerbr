@@ -313,6 +313,14 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
   replay's contacts are a low front corner for 50 ms at 30 m/s (the nose on a compression) and two longer ones;
   ranged impacts made 261 to 23 (not in code). A loop of metal dragged over concrete (embedded, CC BY) carried the
   contact in between; removed 2026-12-13 (labelled bad, 1.02 has none), so a scrape is silent between its impacts.
+- Scream (ours, 2026-12-17): one grunt per hit, as the ranged impact is one per contact: it plays on a new contact or
+  an emit 1.5 times harder than the last ranged one, and not within 1 s of the last (`SCREAM_GAP_STEPS`; a grunt is
+  0.36 s). 1.02 plays one for each emit over 8000, which in retail are rare; ours is the same unless two come inside a
+  contact or a second. The physical car's emits were 100-1000x NGP's scale (`notes/physical-car.md`, sound words), so
+  every step of a crash screamed, up to 15 grunts stacked in one crash (crash sweep, RSF 504, Fiesta Rally2).
+  The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
+  those, not 1/720 s ones). Evidence: `crash_sound` in `crash_runs.rs` (ignored; `CRASH_STAGE`, `CRASH_HIT`,
+  `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV).
 - Body slide (ours, 2026-11-12, on trial; user: a flipped car scraping along is not believable): with no wheel on
   the ground (`Tyres::slide`) the contact holds 30 steps, and on loose ground (the wheels' last surface not
   tarmac-first) the gravel skid loop plays under it (`Loop::Slide`, level 2 by the speed, pitch 0.7-1.0; `impact.rs`

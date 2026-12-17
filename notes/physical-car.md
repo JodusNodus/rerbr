@@ -339,8 +339,15 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   Word 2 (soil flow x 1000, the gravel hits' rate) is ours: `2.92 |R w - v_fwd| + 4.87 |v_left|`, a fit to NGP's word on
   gravel (RSF 101, autopilot, corr 0.988; the tyre's force magnitude only 0.35). Word 1 (tyre compression term) stays 0.
   The body's hits are PEV1 `CSigCarDamage` events (`Physical::take_impacts`, picture): the step's strongest contact
-  impulse over dt (N) times 0.08 (NGP's `impact_scale`), kind 2, above 500. Still empty: damage, particles, fires and
-  the splash (no PTC1).
+  impulse over the mass (the speed it takes off the car) times `EMIT_PER_SPEED_DROP` 1400 (G; NGP's Corolla emits ran
+  1030-1400 per m/s of speed lost in a step), kind 2, above 500. Until 2026-12-17 it was the impulse over dt times
+  0.08: step-dependent (5x higher at the live 1/720 s than at 7 ms), 100-1000x NGP's (crash sweep on RSF 504: emits to
+  2e6 against the scream's 8000; a body resting on a face emitted every step) and the scream played on each. Still
+  empty: damage, particles, fires and the splash (no PTC1).
+  The starter reaches the sound as SND1's drivetrain `p[9]` (NGP's starter word, which the ignition one-shot reads the
+  rise of): `DriveRead.cranking` (the starter turning the dead engine) held 0.1 s (`STARTER_WORD_HOLD`, G: a picture
+  reads the word once and the starter spins the engine to 250 rpm in 25 ms). That 25 ms is the starter's crank
+  phase: no audible cranking beyond the one-shot (a fire delay would be a physics decision, not made).
 - Force feedback is only our tyres' (`rbr_ffb::tyre_ffb::physical_torque`, `FFB_SCALE` times the car's `SteerRead`).
   Since 2026-12-16 the car gives the torque about each front wheel's own steering line (`Car::steering`; table's
   `steer_axis` and `steer_point`, strut: ball joint, plain table: the stated line's foot): the ground's force at the

@@ -97,16 +97,21 @@ fn the_held_ignition_cranks_the_engine_from_half_a_second_and_it_then_idles(engi
     // The first half second of the hold turns nothing over (NGP's starter waits 0.5 s).
     rig.run(0.45, ignition(pressed));
     assert!(rig.engine() < 1.0, "cranked inside the first 0.5 s: {} rad/s", rig.engine());
-    // Then it cranks and the engine catches within a second.
+    assert!(!rig.car.drive().cranking, "the read says cranking inside the first 0.5 s");
+    // Then it cranks (the read says so, for the sound) and the engine catches within a second.
     let mut caught = None;
+    let mut cranked = 0;
     for k in 0..(1.5 / DT) as usize {
         rig.run(DT, ignition(pressed));
+        cranked += usize::from(rig.car.drive().cranking);
         if caught.is_none() && rig.engine() > 0.8 * idle {
             caught = Some(0.45 + (k + 1) as f32 * DT);
         }
     }
     let caught = caught.unwrap_or_else(|| panic!("no start: {} rpm, idle {}", rig.engine() * RPM, idle * RPM));
     assert!((0.5..1.5).contains(&caught), "caught after {caught} s of ignition");
+    // The read holds while the starter turns a dead engine and lets go at the catch, with the ignition still held.
+    assert!(cranked > 0 && !rig.car.drive().cranking, "{cranked} steps cranking, then {}", rig.car.drive().cranking);
     // The ignition let go: the engine keeps idling.
     rig.run(2.0, pressed);
     assert!((rig.engine() - idle).abs() < 0.1 * idle, "idles at {} rpm, idle {}", rig.engine() * RPM, idle * RPM);
