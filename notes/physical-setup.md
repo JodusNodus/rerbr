@@ -45,7 +45,9 @@ physical car:
    writes a named setup patch, ranges from the class rules. Product decision: the page's shape and where saved setups
    live.
 2. Tyre pressure does nothing on the physical car. Needs a pressure input to the catalogue tyre from the table above
-   and a core field (pressure per axle): a spec format decision.
+   and a core field. Decided (user, 2026-12-17): the page's value is the running pressure, as NGP's (no gas law), and
+   each catalogue type's `pressure_kpa` is the reference where its data hold, so default cars do not change. The tyre
+   side is `phys-tyre-pressure`; the core field (per wheel, NGP's four keys) and its mapping follow.
 3. Camber is nearly dead. Needs camber terms on peak grip from a rally or road tyre fit, and three-zone tread
    temperature so camber can be set the way teams set it.
 4. Per-surface gears and handbrake for pack cars: in progress (`phys-surface-gears`).
