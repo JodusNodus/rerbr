@@ -1497,6 +1497,38 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
     });
 }
 
+/// The brake-wall query (`WorldQuery::brake_wall`) finds the stage's wall: walking out from the start along eight
+/// headings, each reaches a segment of the wall, whose normal is a unit vector pointing back toward the start, and the
+/// query writes nothing (asking again gives the same hit; the start itself is inside the stage, no wall there).
+#[test]
+fn the_brake_wall_query_finds_the_stage_s_wall() {
+    use rerbr_car_contract::WorldQuery;
+    quick_race(|data, stage, race| {
+        let live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        let world = rbr_physics::step::read::StageWorld::new(live.runner());
+        let boot = rbr_physics::step::read::car_pose(live.runner());
+        let start = [boot.position[0], boot.position[1]];
+        assert_eq!(world.brake_wall(start), None, "the start is inside the stage");
+        let mut found = 0;
+        for k in 0..8 {
+            let angle = k as f32 * std::f32::consts::FRAC_PI_4;
+            let dir = [angle.cos(), angle.sin()];
+            let hit = (1..4000).map(|i| i as f32 * 2.0).find_map(|d| {
+                let at = [start[0] + dir[0] * d, start[1] + dir[1] * d];
+                world.brake_wall(at).map(|hit| (at, hit))
+            });
+            let Some((at, hit)) = hit else { continue };
+            found += 1;
+            let length = (hit.normal[0] * hit.normal[0] + hit.normal[1] * hit.normal[1]).sqrt();
+            assert!((length - 1.0).abs() < 1e-3, "heading {k}: normal {:?}", hit.normal);
+            assert_eq!(world.brake_wall(at), Some(hit), "heading {k}: the query writes nothing");
+            assert!(hit.clamp_limit.is_finite() && hit.clamp_scale.is_finite());
+            eprintln!("heading {k}: wall at {at:?}: {hit:?}");
+        }
+        assert!(found >= 6, "the wall found along {found} of 8 headings");
+    });
+}
+
 /// One ground ray (`from`, unit `dir`, `len`) for the queries below.
 type GroundRay = ([f32; 3], [f32; 3], f32);
 

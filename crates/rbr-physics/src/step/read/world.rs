@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use crate::collision::layout::CollisionView;
 use crate::mem::Mem;
 use crate::step::runner::Runner;
-use rerbr_car_contract::{GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::{BrakeWallHit, GroundHit, SurfaceRead, WorldQuery};
 
 /// The stage as a [`WorldQuery`] (contract item 2): the ground query on the typed collision state
 /// (`CollisionView::ground_hit` over the unheld image, the held collision state where the runner holds it) and
@@ -65,6 +65,22 @@ impl WorldQuery for StageWorld<'_> {
                 None => CollisionView::image(&mut mem),
             };
             view.ground_triangles(low, high, out)
+        })
+    }
+
+    fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+        let mut mem = self.image();
+        self.runner.with_held(|held| {
+            let view = match held {
+                Some(t) => t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks)),
+                None => CollisionView::image(&mut mem),
+            };
+            view.brake_wall_hit(held, at)
         })
     }
 

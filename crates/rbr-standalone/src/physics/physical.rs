@@ -31,6 +31,7 @@ use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::contacts::{Contacts, StageObjects, StepContacts};
 use super::rescue::Rescue;
+use super::walls::Walls;
 
 /// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
 /// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
@@ -408,6 +409,8 @@ pub struct Physical {
     impacts: Vec<CarDamage>,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`PhysicalStep`]).
     rescue: Rescue,
+    /// The stage's brake walls on the car ([`Walls`]).
+    walls: Walls,
     /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
     /// drives and the closeness tests step the bare car).
     aids: Aids,
@@ -438,6 +441,7 @@ impl Physical {
             contacts: None,
             impacts: Vec::new(),
             rescue: Rescue::default(),
+            walls: Walls::default(),
             aids: Aids::new(Settings::default()),
         };
         physical.place(settle);
@@ -503,6 +507,7 @@ impl Physical {
             contacts.reset();
         }
         self.rescue = Rescue::default();
+        self.walls = Walls::default();
         if let Some(texture) = &self.texture {
             texture.reset();
         }
@@ -548,6 +553,12 @@ impl Physical {
                 self.impacts.extend(car_damage(&hit, dt));
             }
         }
+        // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
+        // on the centre of gravity.
+        let (pose, mass) = (self.pose(), self.car.body().mass);
+        if let Some(impulse) = self.walls.step(dt, &pose, mass, world) {
+            self.car.apply_impulse(pose.position, impulse);
+        }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }
 
@@ -575,6 +586,16 @@ impl Physical {
     /// The body's hits since the last picture, as the damage handler would have emitted them (PEV1's kind 1).
     pub fn take_impacts(&mut self) -> Vec<CarDamage> {
         std::mem::take(&mut self.impacts)
+    }
+
+    /// The brake walls' state: the wall contact time the game's stuck check reads, and the last step's emit.
+    pub fn walls(&self) -> &Walls {
+        &self.walls
+    }
+
+    /// The wall contact time cleared (the stuck check's assistance, [`rbr_gameplay::stuck`]).
+    pub fn clear_wall_contact(&mut self) {
+        self.walls.clear();
     }
 
     /// The outside assistance's code the last steps emitted, for the step's sample.
@@ -924,12 +945,24 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
             },
         }
         .sample(self.track);
-        inside_step(StepSample { outside_assistance, ..sample });
+        // The walls' emit is the school's: inside an emitting wall, or across its edge.
+        let emitted = self.car.walls().emitted();
+        inside_step(StepSample {
+            outside_assistance,
+            wall_inside: emitted == Some(false),
+            wall_crossed: emitted == Some(true),
+            wall_contact: Some(self.car.walls().contact()),
+            ..sample
+        });
     }
 
     /// The fall rescue's assist ([`Physical::assist`]): placed after the countdown, its code with the next sample.
     fn assist(&mut self) {
         self.car.assist();
+    }
+
+    fn clear_wall_contact(&mut self) {
+        self.car.clear_wall_contact();
     }
 
     fn drive_gear(&self) -> Option<u32> {

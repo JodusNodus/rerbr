@@ -12,5 +12,6 @@ pub mod traits;
 pub use control::CarControl;
 pub use pose::{CarPose, WheelPose};
 pub use traits::{
-    BodyRead, CarPhysics, CollisionBox, DriveRead, GroundHit, SteerRead, SurfaceRead, WheelRead, WorldQuery,
+    BodyRead, BrakeWallHit, CarPhysics, CollisionBox, DriveRead, GroundHit, SteerRead, SurfaceRead, WheelRead,
+    WorldQuery,
 };
