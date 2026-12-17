@@ -15,6 +15,8 @@ pub const FLAG_CALL_FOR_HELP: u32 = 0x10;
 pub const STOP_SPEED: f32 = 1.5;
 /// From the assistance to the placement, s (NGP's respawn countdown, `ASSIST_WORDS[1]`).
 pub const COUNTDOWN_SECONDS: f32 = 0.5;
+/// From a quiet assistance to the placement, s (`E34_RetireA`'s `Assist8DF0(0, 30.0, 4.0)`).
+pub const QUIET_COUNTDOWN_SECONDS: f32 = 30.0;
 /// The driver's control held neutral on the handbrake from the assistance, s (NGP's override, `ASSIST_WORDS[2]`).
 pub const HOLD_SECONDS: f32 = 4.0;
 /// Fewer than three wheels on the ground for longer than this (s) makes the code 1 (NGP's partial contact).
@@ -64,6 +66,14 @@ impl Rescue {
         self.flipped = code == 1;
         self.countdown = Some(COUNTDOWN_SECONDS);
         self.hold = HOLD_SECONDS;
+    }
+
+    /// `E34_RetireA`'s assistance when the assistance gate is shut (`Assist8DF0(0, 30.0, 4.0)`): the control held for
+    /// [`HOLD_SECONDS`] and the car placed after [`QUIET_COUNTDOWN_SECONDS`], with no outside assistance emitted.
+    pub fn assist_held(&mut self) {
+        self.countdown = Some(QUIET_COUNTDOWN_SECONDS);
+        self.hold = HOLD_SECONDS;
+        self.flipped = false;
     }
 
     /// After a step of `dt` with `on_ground` wheels touching: true when the car is to be placed now.

@@ -99,6 +99,7 @@ pub mod rbz;
 pub mod repair;
 pub mod rsf;
 pub mod saves;
+pub mod scripts;
 mod sg_framing;
 pub mod sga;
 pub mod sgc;

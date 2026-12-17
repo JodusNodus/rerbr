@@ -18,6 +18,23 @@ pub struct Chunk {
     pub body: Block,
 }
 
+impl Chunk {
+    /// The number the global function `name` returns first, when its body returns a literal (the retail
+    /// `CreateCollisionMesh` always does); `None` for no such function or a computed or non-numeric value.
+    pub fn returns(&self, name: &str) -> Option<f64> {
+        self.body.iter().find_map(|stmt| match stmt {
+            Stmt::Function { name: n, body, .. } if n == name => body.iter().find_map(|stmt| match stmt {
+                Stmt::Return(values) => match values.first() {
+                    Some(Expr::Number(n)) => Some(*n),
+                    _ => None,
+                },
+                _ => None,
+            }),
+            _ => None,
+        })
+    }
+}
+
 pub type Block = Vec<Stmt>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -428,6 +445,12 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_functions_literal_return_is_read() {
+        let chunk = parse(b"function A ()\n return 1\nend\nfunction B ()\n return x\nend").unwrap();
+        assert_eq!((chunk.returns("A"), chunk.returns("B"), chunk.returns("C")), (Some(1.0), None, None));
+    }
 
     #[test]
     fn parses_a_run_script() {

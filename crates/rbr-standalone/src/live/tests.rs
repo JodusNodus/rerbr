@@ -927,9 +927,13 @@ fn the_fall_rescue_s_assist_puts_a_moving_car_back() {
     });
 }
 
-/// `--live --physics physical` on RSF 504 with the Fiesta Rally2 pack, `f` run on the booted live (the car placed and
-/// settled at the start, the player's aids off); skipped without the data.
-fn with_physical_live(f: impl FnOnce(&mut Live) + Send + 'static) {
+/// What a test puts in the stage's script character boxes (the boot's are `live.characters`).
+type Boxes = fn(&Live) -> Vec<[f32; 3]>;
+
+/// `--live --physics physical` with the Fiesta Rally2 pack on RSF 504, or on the retail stage `retail` (`track-11_O`),
+/// `f` run on the booted live (the car placed and settled at the start, the player's aids off); skipped without the
+/// data.
+fn with_physical_live(retail: Option<&'static str>, boxes: Option<Boxes>, f: impl FnOnce(&mut Live) + Send + 'static) {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -944,21 +948,31 @@ fn with_physical_live(f: impl FnOnce(&mut Live) + Send + 'static) {
         eprintln!("{car} not installed; skipped");
         return;
     }
-    let argv =
-        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let stage_args = retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}"));
+    let argv = format!("--live --boot {stage_args} --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
     let env = |name| std::env::var_os(name).map(PathBuf::from);
     let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
     on_big_stack(move || {
         let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
+        match args.rsf.clone() {
+            Some(rsf) => {
+                let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+                args.stage = rsf.stage(weather.letter_char());
+            }
+            None => {
+                let (map, _) = rbr_formats::stage_files::parts(&args.stage).expect("a track-NN_L stage");
+                crate::race::race_weather(&args, map).unwrap();
+            }
+        }
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
         let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
         (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        if let Some(boxes) = boxes {
+            live.characters = boxes(&live);
+        }
         live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
         f(&mut live);
     })
@@ -970,9 +984,87 @@ fn with_physical_live(f: impl FnOnce(&mut Live) + Send + 'static) {
 /// penalty), and the frame's car block carries `Assist8DF0`'s words (the countdown +0x15e4 armed with 0.5 s and
 /// falling to the placement, the held control +0x1670 at 4 s, the partial-contact flag +0x9f0 for code 1), which
 /// `rbr_render::characters::scripted::Assist::emitted` turns into the assistance's code.
+/// The first of a retail stage's script character boxes ahead of the start, as (metres ahead, metres to the left of the
+/// start's heading): track-11_O's start marshal stands 3.7 m on and 1.7 m to the left of the car (`colliders`).
+fn marshal_at_the_start(live: &Live) -> (usize, f32, f32) {
+    let start = rbr_physics::step::read::car_pose(live.runner());
+    let f = start.forward();
+    let ahead = |c: &[f32; 3]| (c[0] - start.position[0]) * f[0] + (c[1] - start.position[1]) * f[1];
+    let left = |c: &[f32; 3]| -(c[0] - start.position[0]) * f[1] + (c[1] - start.position[1]) * f[0];
+    let (k, c) = live
+        .characters
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| ahead(c) > 0.0)
+        .min_by(|a, b| ahead(a.1).total_cmp(&ahead(b.1)))
+        .expect("a box ahead of the start");
+    (k, ahead(c), left(c))
+}
+
+/// Drives the physical car straight on from rest for `steps` answers; the count of times the race clock's assistance
+/// restarted, and the closest the car's origin came to the box `k` (xy, m).
+fn drive_straight(live: &mut Live, k: usize, steps: u32) -> (u32, f32) {
+    let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+    let (mut restarts, mut closest, mut timer) = (0, f32::MAX, live.game.race_clock().assist_timer);
+    for n in 0..steps {
+        let q = match n {
+            0..700 => QuantizedControl::default(),
+            700 => QuantizedControl { flags: 0x01, ..go },
+            _ => go,
+        };
+        let q = QuantizedControl { aux: u8::from(n >= 701 && (n - 701) % 1800 < 1700), ..q };
+        live.answer(&payload(&q.car_control(), 0)).unwrap();
+        let (p, c) = (live.physical().unwrap().pose().position, live.characters[k]);
+        closest = closest.min(((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2)).sqrt());
+        let now = live.game.race_clock().assist_timer;
+        restarts += u32::from(now < timer);
+        timer = now;
+    }
+    (restarts, closest)
+}
+
+/// A script character's collision box (`CreateCollisionMesh() == 1`, `E02FireStuff`) retires and assists the car that
+/// reaches it, as `E34_RetireA` does (`notes/gameplay.md` "Scripted events"). Passing beside track-11_O's start
+/// marshal, 1.7 m to the side of the car's line, the car is not assisted.
+#[test]
+fn the_physical_car_passing_beside_a_script_character_s_box_is_not_assisted() {
+    with_physical_live(Some("track-11_O"), None, |live| {
+        let (k, ahead, left) = marshal_at_the_start(live);
+        eprintln!("the box: {ahead:.1} m ahead, {left:.1} m to the left");
+        assert!(ahead > 2.0 && ahead < 6.0 && left.abs() > 1.0 && left.abs() < 3.0, "the start's marshal moved");
+        let (restarts, closest) = drive_straight(live, k, 3000);
+        eprintln!("beside: closest {closest:.2} m, assistance {restarts} times");
+        assert!(closest < 2.5 && restarts == 0 && live.penalties == 0.0, "{closest} m, {restarts}, {}", live.penalties);
+        assert!(!live.game.race_clock().assistance_window());
+    });
+}
+
+/// The same marshal standing in the car's line (the item moved sideways onto it): the car driven straight into it is
+/// assisted once, however long its body stays in contact: the race clock takes the outside assistance (and the
+/// spectators' car words rise, `the_physical_car_s_call_for_help_raises_the_flip_spectators_words`).
+#[test]
+fn the_physical_car_driven_into_a_script_character_s_box_is_assisted_once() {
+    fn onto_the_line(live: &Live) -> Vec<[f32; 3]> {
+        let start = rbr_physics::step::read::car_pose(live.runner());
+        let (k, ahead, _) = marshal_at_the_start(live);
+        let (f, c) = (start.forward(), live.characters[k]);
+        let mut boxes = live.characters.clone();
+        boxes[k] = [start.position[0] + ahead * f[0], start.position[1] + ahead * f[1], c[2]];
+        boxes
+    }
+    with_physical_live(Some("track-11_O"), Some(onto_the_line), |live| {
+        let (k, ..) = marshal_at_the_start(live);
+        let (restarts, _) = drive_straight(live, k, 4500);
+        let clock = live.game.race_clock();
+        assert_eq!(restarts, 1, "the assistance restarts once for the one hit");
+        // (No penalty: the marshal stands at the start line, and the clock is not running before the car crosses it.)
+        assert!(matches!(clock.code, 2 | 3) && clock.assistance_window(), "{clock:?}");
+    });
+}
+
 #[test]
 fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
-    with_physical_live(|live| {
+    with_physical_live(None, None, |live| {
         let car_words = |answer: &[u8]| {
             let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
             let word = |at| rbr_recording::read_f32(car, at).unwrap();

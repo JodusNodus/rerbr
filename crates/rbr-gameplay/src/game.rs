@@ -100,7 +100,14 @@ pub struct StepSample {
     /// Ours: the car's wall contact time, s, for a physics that does not run the stuck check itself ([`crate::stuck`]);
     /// `None` where it does (NGP's step).
     pub wall_contact: Option<f32>,
+    /// Ours: the car reached a script character's collision box in this step (`CSolid`'s call of `E34_RetireA`,
+    /// 0x4e8fa0), for a physics whose world holds the boxes itself ([`Game::character_box`]); NGP's step retires
+    /// inside its own.
+    pub character_hit: bool,
 }
+
+/// The code of the `CSigRetireCar` a script character's box emits (`E34_RetireA`).
+const CHARACTER_RETIRE: u32 = 3;
 
 /// One `StepForward(1)` in driving, or one part of a load-time
 /// `StepForward(40)` settle call. The host calls `inside_step` at the car's
@@ -132,6 +139,10 @@ pub trait PhysicsStep {
     /// without its motion probe, between steps ([`crate::fall`]). Its `CSigOutsideAssistance` comes with the next
     /// step's sample. A host without it does nothing.
     fn assist(&mut self) {}
+
+    /// Ours: `E34_RetireA`'s outside assistance with the assistance gate shut, `Assist8DF0(0, 30.0, 4.0)`: no
+    /// `CSigOutsideAssistance` comes of it. A host without one does nothing.
+    fn assist_held(&mut self) {}
 
     /// Ours: the wall contact time cleared, as the stuck check's assistance does ([`crate::stuck`]). A host without
     /// one does nothing.
@@ -741,6 +752,7 @@ impl Game {
         let mut event = event.expect("PhysicsStep must call its in-step callback once");
         self.rescue_fall(physics, &event);
         self.wall_stuck(physics, &mut event);
+        self.character_box(physics, &mut event);
         if let Some(sample) = self.last_sample {
             rules.after_step(&StepView {
                 sample,
@@ -768,6 +780,19 @@ impl Game {
                 physics.clear_wall_contact();
             }
             None => {}
+        }
+    }
+
+    /// A car that reached a script character's box (`E34_RetireA`, 0x4e8fa0): `CSigRetireCar` 3 (the race flow's rally
+    /// incident), then `Assist8DF0(1, 0.5, 4.0)` while the assistance gate is open, else `(0, 30.0, 4.0)`.
+    fn character_box(&mut self, physics: &mut impl PhysicsStep, event: &mut SubstepEvent) {
+        if !self.last_sample.is_some_and(|sample| sample.character_hit) {
+            return;
+        }
+        event.retire = event.retire.or(Some(CHARACTER_RETIRE));
+        match crate::flow::assistance_gate(self.assist_settings) {
+            true => physics.assist(),
+            false => physics.assist_held(),
         }
     }
 

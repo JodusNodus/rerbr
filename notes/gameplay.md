@@ -120,6 +120,30 @@ path (`--seed` is the viewer's). Evidence drives: `drive-rcv-help-corolla-34`, `
 - The flip spectators are five `load_car_flipN.lua`, cosmetic; `run_car_flip.lua` never runs. The viewer starts them
   from the frame's car block (the countdown +0x15e4, flag +0x9f0, override +0x1670 `Assist8DF0` writes), so a physics
   that does not fill those words (the physical car's `frame_bytes` does, from its rescue) raises none.
+- Script characters' boxes (the original's rule, `scripted-events.md` 3.1 in rbr-recomp): a `(2, 14)` item whose load
+  script's `CreateCollisionMesh()` returns nonzero (146 of the 217 retail scripts that define it: marshals, media,
+  mechanics, spectators, deer) gets a `CSigStuff` body at its point when the stage loads (`E02FireStuff`, 0x440a20): the
+  "animationobject" mesh, a sphere of 0.3 m (the shape record's first half length, the float at `0x72afcc`; the mesh
+  `emit_animation_object_mesh` already builds), material 200. A car reaching it makes `CSolid` call `E34_RetireA`
+  (0x4e8fa0, ported: `rigid_body::contact_list`): `CSigRetireCar` 3 (the race flow's rally incident), then
+  `Assist8DF0(1, 0.5, 4.0)` while the assistance gate is open, else `(0, 30.0, 4.0)` (no emit, no penalty).
+  **Ours, the physical car only**: `colliders` (`rbr-standalone`) reads the stage's `.lbs` items and the scripts
+  (`rbr_formats::scripts`, `lua::Chunk::returns`; the retail ones all return a literal, `all_retail_scripts_parse`),
+  keeping a kind-1 group's picked variant (`PickRand` with the viewer's default seed 0, `--seed` does not reach the
+  standalone); `Contacts` tests the car's hull against the spheres at the item points (not snapped to the ground, as the
+  original's) and reports a hit once for each time it is reached (the original retires in every step of the contact),
+  the game answers as above (`StepSample::character_hit`, `Game::character_box`, `PhysicsStep::assist_held`).
+  Checks: `the_physical_car_passing_beside_a_script_character_s_box_is_not_assisted` and
+  `..._driven_into_..._is_assisted_once` (track-11_O's start marshal, 3.7 m ahead and 1.7 m left of the start; moved
+  onto the car's line for the second; no penalty there: the clock is not running before the start line).
+  **Open (A, not done): the boxes in NGP's world.** NGP's boot emits no placement for them (so neither NGP nor 1.02 in
+  ours retires on a character; `notes/verification.md` records the car's cell link on track-21_O that a character's body
+  would explain). Size: the item selection (`Load` verdict, `LuaRandom` picks, kind-2 groups) lives in
+  `rbr_render::characters` with the model loading (about 1300 lines) and would have to move to a shared crate; the
+  placements join the boot in the original's order relative to the car's (entity ids, cell links, the handle numbering
+  `handles::objects_before_car` models, which the recordings are the oracle for); and our figures replace the retail
+  people, so the retail picks and our figures would need one source. Risk: the gate's drives (cell grid, entity
+  order); estimate 600+ lines across the renderer, a new crate and the boot. Not started.
 - Bird strike feeds only the sound. Crash-site scripts are unused in retail.
 
 ## Rally school

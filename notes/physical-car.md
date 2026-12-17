@@ -668,6 +668,11 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   held control +0x1670): the physical frame wrote none of them, so no spectators came (the penalty did). Now
   `Physical::frame_bytes` writes them from the rescue (`Rescue::car_words`), as `Assist8DF0` and the countdown do.
   Test `the_physical_car_s_call_for_help_raises_the_flip_spectators_words`. Not captured on screen.
+- Script characters' boxes (2026-12-17): the original retires and assists a car that reaches the sphere of a
+  `CreateCollisionMesh() == 1` item (`notes/gameplay.md` "Scripted events"). The physical car meets them in
+  `Contacts` (`CHARACTER_RADIUS` 0.3 m, `BodyShape::reaches`), the game answers once per reach with retire code 3 and the
+  call for help's assist (`Game::character_box`, `Rescue::assist_held` for the shut gate). `StageObjects::characters`
+  is filled by `Live::boot` (`colliders`); the headless `--physics physical` runs (`main.rs`, `car_tests`) pass none.
 - Cause 5, a road built twice (BTB `TM_spa26_chevron`): the ground mesh holds every road face twice, the up-facing copy
   1.6 cm *under* a down-facing one. A box point above both was behind the upper copy (a ceiling) within `SHALLOW` and
   was pushed down into the road every step (4188 of 5676 steps touching, the car stopped dead at 241 m, 5.8 to 0.4 m/s
