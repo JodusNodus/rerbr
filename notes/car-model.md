@@ -152,6 +152,9 @@ version is refused.
   Textual differences from the original: number text (`1395.0` -> `1395`, `+0.300` -> `0.3`) and the white space inside a
   claimed value; nothing else. Of 504 files in 42 packs 194 are byte-identical, the others identical token for token
   (numbers equal as `f32`); test `every_rsf_pack_round_trips` (`RBR_RSF`).
+- A player's setup file reads through the same mapping (`rbr_ngp_car::player::with_player_setup`): its values go into the
+  exported default setup text, the pack is imported again, and the difference of the resolved cars is a spec setup
+  `player` (`physical-car.md` "Setups"; a key the import leaves verbatim in the namespace has no effect).
 - Derived views (recomputed on import, ignored on export, `Derived` provenance): `wheelbase` (|front - rear `vecDriveAxleJointPos_VF` y| of
   the left wheels), `driveline.layout` (low nibble of `Features_NGP`: 3/4 FWD, 5 RWD, 1/6/7 AWD), `gear_ratios`,
   `reverse_ratio` (the default tarmac setup's `GearIdN` rows of `GearListNNGear/Pinion`, gear over pinion, as the game's

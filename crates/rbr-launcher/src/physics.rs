@@ -43,7 +43,7 @@ const PHYSICAL_PAGE: &str = "notes/physical-car.md";
 /// What the experimental physics keeps apart or leaves unsaved, shown beside the choice while it is picked.
 pub const NO_RECORDS: &str = "Experimental: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's only.";
 /// What the physical car drives and keeps, shown beside the choice while it is picked.
-pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac or gravel stage in a pack car, manual gears; no times, records, ghosts, replays or setups; championships, circuits and the rally school are NGP's only.";
+pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac or gravel stage in a pack car, manual gears, the Drive page's setup; no times, records, ghosts or replays; championships, circuits and the rally school are NGP's only.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else

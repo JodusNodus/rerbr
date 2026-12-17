@@ -663,8 +663,6 @@ impl Form {
         };
         self.select_setup();
         let setup = match self.setup.current_file(&self.here()) {
-            // The physical car drives the pack's default setup (`rbr-standalone --physics physical` takes no setup).
-            Ok(_) if !self.drive_physics().keeps_records() => None,
             Ok(setup) => setup,
             Err(e) => {
                 self.status = format!("setup: {e}");
@@ -1877,8 +1875,8 @@ mod tests {
     }
 
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
-    /// player's aids and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
-    /// (saves, profile, setup, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
+    /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's),
+    /// without what it refuses (saves, profile, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
     /// standalone would (a gravel stage, a retail slot car, a circuit or a school lesson) before starting.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
@@ -1919,7 +1917,6 @@ mod tests {
             for refused in [
                 "--saves",
                 "--profile",
-                "--setup",
                 "--telemetry-udp",
                 "--replay-out",
                 "--tyre-tuning",
@@ -1933,6 +1930,12 @@ mod tests {
             for kept in ["--save-replay", "--best-ghost", "--save-ghost", "--ghost"] {
                 assert!(!viewer.contains(&kept.to_owned()), "{kept}: {args:?}");
             }
+            // The default setup sends none; an edited one goes to `--setup` as it does for NGP's car.
+            assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
+            form.setup.setup.corners[0].spring_stiffness += 1000.0;
+            let args = launch(&mut form);
+            let file = value(standalone_part(&args), "--setup").expect("an edited setup is sent");
+            assert!(std::fs::read_to_string(&file).is_ok_and(|t| t.contains("SpringStiffness")), "{file}");
             // A snow stage starts too.
             form.map = form.catalog.maps.iter().position(|m| m.surface() == 2).unwrap();
             assert!(form.start_args(&mut CrtRand::srand(1234)).is_some(), "{}", form.status);

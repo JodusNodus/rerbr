@@ -686,7 +686,7 @@ fn run_stage_one(
         &format!("{surface}.lsp"),
         race.tyre,
     )?;
-    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
+    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface, None)?;
     crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, live.runner());
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
@@ -1054,7 +1054,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                 if let Some(prepared) = prepared {
                     // Probe the build once so a build error is one line, not one per run.
                     if attempt("build physical (probe)", &entry.name, || {
-                        build_physical_car(&entry.spec, &prepared, &pairing.engine, pad_surface)
+                        build_physical_car(&entry.spec, &prepared, &pairing.engine, pad_surface, None)
                     })
                     .is_some()
                     {
@@ -1501,8 +1501,9 @@ fn run_physical_set(
     };
     let fresh = |perturb_note: &str| -> Option<(rerbr_car_physics::Car, PhysWorld<'_>)> {
         let _ = perturb_note;
-        let car =
-            attempt("build physical", &entry.name, || build_physical_car(&entry.spec, prepared, engine, surface))?;
+        let car = attempt("build physical", &entry.name, || {
+            build_physical_car(&entry.spec, prepared, engine, surface, None)
+        })?;
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let mut world = match (&stage_car, use_stage) {

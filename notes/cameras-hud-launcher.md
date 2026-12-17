@@ -172,8 +172,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `physics = physical`, `rerbr --physics physical`; one of the two Physics switches at a time), drives our physical
   car ([physical-car.md](physical-car.md) "Live drive"). The command is
   the quick race's with `--physics physical` (and the car's group/year), the player's `--auto-gears` and `--clutch-help` (the car's aids, [physical-car.md](physical-car.md) "Live engine round"), `--ffb-tyres 25` only
-  with From the tyres on (else the standalone's suggested trail), and without what it refuses: `--saves`/`--profile`,
-  `--setup`, `--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
+  with From the tyres on (else the standalone's suggested trail), the Drive page's `--setup` (none for the default; the
+  physical car reads it through `rbr_ngp_car::player`, [physical-car.md](physical-car.md) "Setups"), and without what it
+  refuses: `--saves`/`--profile`, `--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
   and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
   Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
   car, a snow stage (`Map::surface` 2; tarmac and gravel drive), a circuit, a lesson; championships refuse it as the experimental
