@@ -29,6 +29,7 @@ held() {
 }
 
 if [ "${1:-}" = --status ]; then
+    command -v flock >/dev/null || { echo "no flock: runs are not queued"; exit 0; }
     if flock -n "$lock" true 2>/dev/null; then echo "free"; else echo "running: $(held)"; fi
     read -r holder_pid _ 2>/dev/null <"$holder" || holder_pid=
     for pid in $(pgrep -f '^[^ ]*bash [^ ]*heavy\.sh [^-]' || true); do
@@ -38,7 +39,9 @@ if [ "${1:-}" = --status ]; then
     exit 0
 fi
 [ $# -gt 0 ] || { echo "usage: scripts/heavy.sh COMMAND [ARGS...] | --status" >&2; exit 2; }
+# Without flock the command runs as it is, marked as inside: rust-check.sh, gate.sh and test.sh would else come back here.
 if [ -n "${RBR_HEAVY:-}" ] || ! command -v flock >/dev/null; then
+    export RBR_HEAVY=1
     exec "$@"
 fi
 export RBR_HEAVY=1
