@@ -30,6 +30,12 @@ experimental retires (its records, bests and replays stay under their versions; 
 the physical car). The bar is the game around the car, not closeness to NGP: the physical car is judged on realism,
 and NGP's closeness stays a cross-check.
 
+Until the switch, experimental gets no physics of its own: bug fixes only, and what reaches it through the crates it
+shares with the physical car (`rerbr-tyre-model`, `rbr-engine`; a change there still raises its version). New
+physics goes to the physical car. The convergence runs the other way: the physical car takes NGP's game features as
+data and rules (setups from the packs' files, NGP's damage rules as the design reference, the profiles' record
+versioning), not by moving NGP's code or swapping our subsystems into NGP's step (user, 2026-12-17).
+
 What the physical car lacks today (2026-12-17): setups (it drives the pack's default), damage (none: mechanical,
 punctures, parts), saves, records, replays and ghosts (refused), the championship, circuit and school pages (quick
 rallies only, `rbr-launcher` `PhysicsProfile::refusal`), retail slot cars (pack cars only), UDP telemetry, NGP's
