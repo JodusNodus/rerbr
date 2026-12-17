@@ -920,6 +920,11 @@ probably fit the wrong hour.
   removed 2026-12-03, user decision; `car_dpshad2.tga` is no longer read).
   Its map is 1024 a side at `--detail low` (2048 otherwise, `shadows::shadow_size`, 2026-12-16): M3 Pro 1080p Low
   0.45-1.1 ms a frame less on 4 scenes, stills RMSE under 0.005 against 2048.
+  Each layer is drawn into a corner of it (`shadows::drawn_share`, 2026-12-17): seen from outside both at half a side,
+  in the cockpit the sun's whole and the contact's at half. 580 replay at Medium 1080p, `car shadow` chase 0.40 to 0.23
+  ms, cockpit 0.45 to 0.37 (low-end proxy, below: chase 1.24 to 0.67); chase frames under 0.01% of pixels 10% apart.
+  The cockpit keeps the sun's layer whole: at half the foot of the A-pillar and the dash's corner take the sun where the
+  whole map shades them (580 cockpit, user-reviewed sheet).
   Tried and dropped (2026-12-16): a 1024 texture cap at Low (foliage and road visibly softer, Pine Ridge) and holding
   the sun's cascades until the slice leaves them (gains only on a still view; characters' shadows go stale).
 - Playback: body and tarmac tyres from the recorded poses; steering is not recorded.
@@ -2335,6 +2340,13 @@ own). 580 cockpit replay, frames byte-identical at 2, 8, 14 s: `scene: lit` Low 
 to 1.80 (GPU median 11.84 to 11.34); GPU at its lowest sclk with mclk 456 MHz (low-end proxy) Low 3.66 to 2.90 (median
 14.70 to 14.08), Medium 3.89 to 3.14 (median 18.26 to 17.48). Taking these apart on that proxy (lit 4.13): the outside
 lookups inside 1.3 ms, the window light 1.3, stage light, contact light and car shadow 0.1 to 0.3 each.
+Glare chain's first level (2026-12-17, user decision, `fs_glare_first`): a 4 x 4 box in 4 bilinear taps in place of the
+13-tap filter, which the next levels keep. `post: bloom` 0.27 to 0.17 ms at 1080p, 0.44 to 0.26 at 1440p Ultra, 0.88 to
+0.53 on the low-end proxy. A small bright light's glow at night is a little tighter (tail lights); day, golden, wet,
+dusk and night frames 0.01-0.14% of pixels over 5% apart. The cheaper upsample too (4 taps for the tent) saved 0.06 ms
+more and changed nothing more; not taken. Settings looked at the same day: a mirror resolution below 50% saves
+nothing (a mirror pass costs its draws, not its pixels: 0.53 to 0.50 ms at 25% on the proxy), one mirror alone 0.2 ms;
+no new setting (user: mirrors on or off is enough).
 
 Cabin bounce by the day's light (ours, 2026-10-30, `cabin_day_lit`): the constant inside floor and the sun's back share
 are gone. A closed room's interreflection gives the bounce: E = (1 - sky) x rho / (1 - rho) x the mean light the
