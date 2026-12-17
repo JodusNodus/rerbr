@@ -35,6 +35,7 @@ pub(super) struct Probes {
     pub(super) view: wgpu::TextureView,
     pub(super) buffer: wgpu::Buffer,
     points: Vec<Vec3>,
+    grid: Grid,
     pub(super) baked: bool,
 }
 
@@ -68,7 +69,7 @@ impl Probes {
         let grid = Grid::of(&points);
         let header = [grid.origin.x, grid.origin.y, CELL, LEVEL];
         let counts = [grid.columns, grid.rows, points.len() as u32, PASSES as u32];
-        let mut data: Vec<u32> = points.iter().map(|p| p.y.to_bits()).chain(grid.cells).collect();
+        let mut data: Vec<u32> = points.iter().map(|p| p.y.to_bits()).chain(grid.cells.iter().copied()).collect();
         // The struct's size rounds up to its 16-byte alignment.
         data.resize(data.len().next_multiple_of(4), 0);
         let bytes = [cast_slice(&header), cast_slice(&counts), cast_slice(&data)].concat();
@@ -80,7 +81,42 @@ impl Probes {
                 usage: wgpu::BufferUsages::STORAGE,
             },
         );
-        Probes { texture, view, buffer, points, baked: false }
+        Probes { texture, view, buffer, points, grid, baked: false }
+    }
+
+    /// `probe_cells` in `shader.wgsl` at `at`: the four surrounding cells' probes of `at`'s level and, in `x` and `y`,
+    /// the blend between them. Taken once a frame at the car (`FrameUniform::car_probes`): each of the car's pixels
+    /// looked it up, a loop over the cells' passes, 0.7 of the cockpit's 3.1 ms lit pass on a slow GPU.
+    pub(super) fn cells(&self, at: Vec3) -> ([i32; 4], [f32; 4]) {
+        self.grid.cells_at(&self.points, at)
+    }
+}
+
+impl Grid {
+    /// [`Probes::cells`] over the probes at `points`.
+    fn cells_at(&self, points: &[Vec3], at: Vec3) -> ([i32; 4], [f32; 4]) {
+        let last = Vec2::new(self.columns as f32, self.rows as f32) - 1.0;
+        let grid_at = ((Vec2::new(at.x, at.z) - self.origin) / CELL - 0.5).clamp(Vec2::ZERO, last);
+        let low = grid_at.floor();
+        let high = (low + 1.0).min(last);
+        let blend = grid_at - low;
+        let probe = |x: f32, y: f32| self.cell_probe(points, y as usize * self.columns as usize + x as usize, at.y);
+        let probes = [probe(low.x, low.y), probe(high.x, low.y), probe(low.x, high.y), probe(high.x, high.y)];
+        (probes, [blend.x, blend.y, 0.0, 0.0])
+    }
+
+    /// `cell_probe` in `shader.wgsl`: of cell `cell`'s passes, the nearest's probe, unless another's is nearer to
+    /// `height` by more than [`LEVEL`].
+    fn cell_probe(&self, points: &[Vec3], cell: usize, height: f32) -> i32 {
+        let off = |probe: u32| ((points[probe as usize].y - height).abs() - LEVEL).max(0.0);
+        let passes = &self.cells[cell * PASSES..(cell + 1) * PASSES];
+        let (mut best, mut least) = (passes[0], off(passes[0]));
+        for &probe in &passes[1..] {
+            if off(probe) < least {
+                (best, least) = (probe, off(probe));
+            }
+        }
+        best as i32
     }
 }
 
@@ -285,5 +321,12 @@ mod tests {
         let heights: Vec<f32> = grid.cells[at..at + 2].iter().map(|&k| points[k as usize].y).collect();
         assert_eq!(heights.len(), 2);
         assert!((heights[0] - heights[1]).abs() > 14.0, "{heights:?}");
+        // A point takes its own level's probes, and at a cell's centre that cell's alone.
+        let centre = grid.origin + (c.as_vec2() + 0.5) * CELL;
+        for height in [HEIGHT, 15.0 + HEIGHT] {
+            let (probes, blend) = grid.cells_at(&points, Vec3::new(centre.x, height, centre.y));
+            assert_eq!(&blend[..2], &[0.0, 0.0]);
+            assert!(probes.iter().all(|&k| (points[k as usize].y - height).abs() < 1.0), "{height}: {probes:?}");
+        }
     }
 }

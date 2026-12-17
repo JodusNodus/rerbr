@@ -87,6 +87,10 @@ struct Frame {
     height_fog: vec4<f32>,
     // The car body's model space to stage space, for its parts kept in model space (`placed`).
     car_body: mat4x4<f32>,
+    // The car's four reflection probes and in xy their blend, `probe_cells` at the body's origin once a frame
+    // (`Probes::cells`): `car_cells`.
+    car_probes: vec4<i32>,
+    car_blend: vec4<f32>,
     // The moon's light on the stage at night (`Atmosphere::moonlight`), and w the night's level (1 under a clear sky,
     // less under cloud; `Atmosphere::night_level`), which the night sky takes.
     moon: vec4<f32>,
@@ -2442,17 +2446,13 @@ fn probe_cells(at: vec3<f32>) -> ProbeCells {
     return ProbeCells(found, blend);
 }
 
-// `probe_cells` at the car (`frame.car_body`'s origin), looked up once per invocation for the reflections and the
-// cabin's light, which take it several times a pixel.
-var<private> car_probes: ProbeCells;
-var<private> car_probes_found: bool = false;
-
+// `probe_cells` at the car (`frame.car_body`'s origin), for the reflections and the cabin's light: taken once a frame
+// (`frame.car_probes`), not per pixel.
 fn car_cells() -> ProbeCells {
-    if (!car_probes_found) {
-        car_probes = probe_cells(frame.car_body[3].xyz);
-        car_probes_found = true;
+    if (frame.reflection.z == 0.0) {
+        return ProbeCells(vec4<i32>(0), vec2<f32>(0.0));
     }
-    return car_probes;
+    return ProbeCells(frame.car_probes, frame.car_blend.xy);
 }
 
 // `surrounding` with the probes `cells` of its point (`probe_cells`).
