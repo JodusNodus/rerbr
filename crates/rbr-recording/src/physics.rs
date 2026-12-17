@@ -9,11 +9,11 @@
 /// tyre, `ngp-brush` the tyre alone, `ngp-path` the force path alone, and the `-full` two the full path.
 pub const VERSIONS: [(&str, &str); 8] = [
     ("ngp", NGP_VERSION),
-    ("experimental", "0.3.1"),
-    ("experimental-engine", "0.2.0"),
+    ("experimental", "0.3.2"),
+    ("experimental-engine", "0.2.1"),
     ("ngp-brush", "0.1.1"),
     ("ngp-path", "0.2.0"),
-    ("experimental-path-full", "0.1.1"),
+    ("experimental-path-full", "0.1.2"),
     ("ngp-path-full", "0.1.0"),
     ("physical", "0.1.1"),
 ];
@@ -173,15 +173,15 @@ mod tests {
         assert_eq!(PhysicsId::parse("experimental-brush@0.1.0").unwrap().label(), "ReRBR engine and tyre 0.1.0");
         assert_eq!(PhysicsId::current("experimental-path"), PhysicsId::current("experimental"));
         assert_eq!(PhysicsId::parse("experimental-path@0.2.0").unwrap().label(), "ReRBR with hub force path 0.2.0");
-        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.3.1");
-        assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.2.0");
+        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.3.2");
+        assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.2.1");
         assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
     }
 
     #[test]
     fn a_patch_keeps_the_line_and_only_the_exact_version_is_current() {
         let id = |text: &str| PhysicsId::parse(text).unwrap();
-        let (first, patch) = (id("experimental@0.3.0"), id("experimental@0.3.2"));
+        let (first, patch) = (id("experimental@0.3.0"), id("experimental@0.3.1"));
         assert_eq!(patch.line(), first);
         assert_eq!(first.line(), first);
         assert_ne!(id("experimental@0.4.0").line(), first);
