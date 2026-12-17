@@ -325,6 +325,9 @@ struct Probes {
 @group(0) @binding(23) var relief_tiles: texture_2d_array<f32>;
 // The car's shadow (x) and contact (y) on the ground about it (`renderer::car_ground`, `car_ground_at`).
 @group(0) @binding(24) var car_ground: texture_2d<f32>;
+// The cabin's window light that is the same for every face (`renderer::cabin_lights`, `fs_cabin_lights`): texel 0
+// the light overhead, texel 1 the window light the cabin sees out by.
+@group(0) @binding(25) var cabin_lights: texture_2d<f32>;
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
@@ -1323,7 +1326,21 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // In the in-car view the interior has no shadow of the car's own body and no light from the surroundings, as
     // in the game (`notes/formats.md` "Shaders and vertex layouts", car constants), and [`INTERIOR_AMBIENT`] times the ambient.
     let inside = in_car();
-    let outside = surroundings(n, v.world);
+    // The surroundings' light (two lookups of four probes and two of the sky a pixel), only where the face takes it.
+    // Inside the car: the paint outside the interior set (the bonnet through the glass), and the interior set but by
+    // the day's light with the sun's cascades, where `cabin_day_lit`'s sun takes the cascades (where it would take
+    // `outside.a` instead, its term is 0) and only paint open to the sky (`CABIN_OUT`) mixes in the outside's light.
+    // The rest takes the interior ambient. The same frame; at Low in the cockpit on a low-end GPU the cabin's faces
+    // were 3.7 of 15 ms, the most of it this lookup and `cabin_lights`'.
+    var outside = vec4<f32>(1.0);
+    let cascades = frame.sun_shadow.x != 0.0 && frame.sun_shadow.z == 0.0;
+    let paint = mode.fresnel.z != 0.0;
+    let day_cabin = day_on() && !second_draw() && DEBUG_VIEW == 0u && cascades;
+    let open_paint = paint && 1.0 - v.specular.z > CABIN_OUT.x;
+    let interior = cabin_set(v);
+    if (!inside || (lit_class() == 1u && select(paint, !day_cabin || open_paint, interior))) {
+        outside = surroundings(n, v.world);
+    }
     var around = select(outside, vec4<f32>(vec3<f32>(INTERIOR_AMBIENT), 1.0), inside);
     var sunlit = 1.0;
     if (!inside) {

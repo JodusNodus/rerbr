@@ -601,6 +601,10 @@ impl Renderer {
             false => CLEAR_COLOR,
         };
         let mut stats = FrameStats::default();
+        // The cabin's window light for this view's frame, before the cabin's faces read it.
+        if view.with_car() && self.in_car(view) {
+            self.cabin_lights.draw(encoder);
+        }
         // With the sun's mask the main view's prepass is a pass of its own, whose depth the mask is worked out from
         // before the rest is drawn over it.
         let masked = view == View::Main && self.sun_mask.on();

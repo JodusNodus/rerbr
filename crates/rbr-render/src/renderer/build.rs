@@ -97,6 +97,7 @@ impl Renderer {
             .fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(low, high)| (low.min(p), high.max(p)))));
         let shadow_range = shadows::ShadowRange::new(&device, &shadow_view, car_shadow_size);
         let car_ground_view = super::car_ground::target(&device);
+        let cabin_lights_view = super::cabin_lights::target(&device);
         // The volumetric clouds' shadow map ([`cloud_volume::shadow_target`]), read by every draw.
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
         // The instanced models' records and crowns are bound with the frame.
@@ -156,6 +157,10 @@ impl Renderer {
                     wgpu::BindGroupEntry {
                         binding: 24,
                         resource: wgpu::BindingResource::TextureView(&car_ground_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 25,
+                        resource: wgpu::BindingResource::TextureView(&cabin_lights_view),
                     },
                 ],
             });
@@ -274,6 +279,20 @@ impl Renderer {
             car_ground_view,
             &frames[0].buffer,
             (&shadow_view, &shadow_sampler, &shadow_range.view),
+        );
+        let cabin_lights = super::cabin_lights::CabinLights::new(
+            &device,
+            &shader,
+            cabin_lights_view,
+            super::cabin_lights::Inputs {
+                frame: &frames[0].buffer,
+                sampler: &reflection_sampler,
+                sky: &skylight.cube_view,
+                surroundings: &surroundings_view,
+                probe_cubes: &probes.view,
+                probes: &probes.buffer,
+            },
+            reflection::cube_shift(surroundings_side),
         );
         let mask_layout = SunMask::layout(&device);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -714,6 +733,7 @@ impl Renderer {
             occlusion,
             shadow_range,
             car_ground,
+            cabin_lights,
             sun_range,
             reflection,
             surroundings,

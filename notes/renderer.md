@@ -2327,6 +2327,14 @@ Window colour (2026-10-30, `cabin_window`): what lies outside the seen way is ta
 as `open_sky_light` against the mean; against the overhead's luma the sky's blue came in twice (in `day_sky` and in the
 cube), and the Clio Rally3's white cage on Wythop 532 lit blue (blue minus red 78 to 33 of 255, the dash 40 to 18).
 Day Gabiria Escort, night Sardian Clio, fog Alpes GC8 cockpits unchanged (20 pixels past 8 of 255).
+Cabin lights once a frame (2026-12-17, `cabin_lights.rs`, `fs_cabin_lights`): the overhead and the light through the
+windows are the same for every cabin pixel, so a 2x1 target takes them once per in-car view and the cabin reads them
+(binding 25). Inside, `shade_car` takes `surroundings` only where it shows: lit paint on the outside, and on the interior
+set only without the day's cabin light or for paint open to the sky past `CABIN_OUT.x` (below it the mix is the cabin's
+own). 580 cockpit replay, frames byte-identical at 2, 8, 14 s: `scene: lit` Low 1080p 1.15 to 0.90 ms, Ultra 1440p 2.55
+to 1.80 (GPU median 11.84 to 11.34); GPU at its lowest sclk with mclk 456 MHz (low-end proxy) Low 3.66 to 2.90 (median
+14.70 to 14.08), Medium 3.89 to 3.14 (median 18.26 to 17.48). Taking these apart on that proxy (lit 4.13): the outside
+lookups inside 1.3 ms, the window light 1.3, stage light, contact light and car shadow 0.1 to 0.3 each.
 
 Cabin bounce by the day's light (ours, 2026-10-30, `cabin_day_lit`): the constant inside floor and the sun's back share
 are gone. A closed room's interreflection gives the bounce: E = (1 - sky) x rho / (1 - rho) x the mean light the

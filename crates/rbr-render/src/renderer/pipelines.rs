@@ -711,6 +711,8 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
                 ty: TEXTURE,
                 count: None,
             },
+            // The cabin's window light that is the same for every face (`renderer::cabin_lights`).
+            texture_entry(25, super::cabin_lights::BINDING),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

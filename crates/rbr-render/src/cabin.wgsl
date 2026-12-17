@@ -234,7 +234,7 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let contact = cabin_contact();
     let luma = dot(v.bounce_sky, vec3<f32>(0.2126, 0.7152, 0.0722));
     let hue = select(vec3<f32>(1.0), v.bounce_sky / max(luma, 1e-6), luma > 1e-6);
-    let seen_out = cabin_window(frame.cabin_seen.xyz, frame.cabin.w, IBL_TINT, CABIN_DAY_RANGE, cells);
+    let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0).rgb;
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
     let baked = sky_through * seen_out * shade.y * v.bounce_sky + sun_through * sun * hue;
     var e = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE) + sun_through * ndl;
@@ -403,6 +403,11 @@ const CABIN_RANGE: vec2<f32> = vec2<f32>(0.25, 2.0);
 const CABIN_DAY_RANGE: vec2<f32> = vec2<f32>(0.03, 4.0);
 
 fn cabin_window(seen: vec3<f32>, share: f32, tint: f32, range: vec2<f32>, cells: ProbeCells) -> vec3<f32> {
+    return cabin_window_under(seen, share, tint, range, cells, textureLoad(cabin_lights, vec2<i32>(0, 0), 0).rgb);
+}
+
+// `cabin_window` under the light `overhead` (`cabin_outside` straight up at `CABIN_LEVELS.x`).
+fn cabin_window_under(seen: vec3<f32>, share: f32, tint: f32, range: vec2<f32>, cells: ProbeCells, overhead: vec3<f32>) -> vec3<f32> {
     let length = length(seen);
     if (length < 1e-4) {
         return vec3<f32>(1.0);
@@ -410,7 +415,6 @@ fn cabin_window(seen: vec3<f32>, share: f32, tint: f32, range: vec2<f32>, cells:
     let gathered = smoothstep(0.67, 0.95, length / max(share, 1e-3));
     let outside = cabin_outside(seen / length, mix(CABIN_LEVELS.x, CABIN_LEVELS.y, gathered), cells);
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let overhead = cabin_outside(vec3<f32>(0.0, 1.0, 0.0), CABIN_LEVELS.x, cells);
     let ratio = outside / max(overhead, vec3<f32>(1e-4));
     let grey = dot(ratio, luma);
     let tinted = mix(vec3<f32>(grey), ratio, tint);
@@ -450,4 +454,17 @@ fn cabin_texel(texel: vec3<f32>) -> vec3<f32> {
     let chroma = max(texel.r, max(texel.g, texel.b)) - min(texel.r, min(texel.g, texel.b));
     let grey = 1.0 - smoothstep(CABIN_GREY, 2.0 * CABIN_GREY, chroma);
     return mix(texel, vec3<f32>(dot(texel, vec3<f32>(0.299, 0.587, 0.114))), grey);
+}
+
+// `cabin_lights`' texels (`renderer::cabin_lights`), drawn once a view that draws the cabin: the light overhead and the
+// window light the cabin sees out by, the same for every face; each was taken per pixel, with 4 probes a lookup.
+@fragment
+fn fs_cabin_lights(v: CarGroundOut) -> @location(0) vec4<f32> {
+    let cells = car_cells();
+    let overhead = cabin_outside(vec3<f32>(0.0, 1.0, 0.0), CABIN_LEVELS.x, cells);
+    if (v.position.x < 1.0) {
+        return vec4<f32>(overhead, 1.0);
+    }
+    let seen = cabin_window_under(frame.cabin_seen.xyz, frame.cabin.w, IBL_TINT, CABIN_DAY_RANGE, cells, overhead);
+    return vec4<f32>(seen, 1.0);
 }

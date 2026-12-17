@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 
 mod bounce;
 mod build;
+mod cabin_lights;
 mod car_ground;
 mod cloud_volume;
 mod depth_pyramid;
@@ -168,6 +169,8 @@ pub struct Renderer {
     shadow_range: shadows::ShadowRange,
     /// The car's shadow and contact on the ground about it, for the bounce ([`car_ground`]).
     car_ground: car_ground::CarGround,
+    /// The cabin's window light that is the same for every face, once a view that draws the cabin ([`cabin_lights`]).
+    cabin_lights: cabin_lights::CabinLights,
     /// The sun's first cascade's depth range per block, redrawn with it.
     sun_range: shadows::ShadowRange,
     /// `None` when no draw reflects ([`reflects`]) and the car has no paint that does (`reflection::paint_reflects`).
