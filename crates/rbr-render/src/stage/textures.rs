@@ -18,7 +18,8 @@ impl Stage {
     /// A stage in a folder of its own (RallySimFans) overlays its `TextureFilenameMap<id>.ini` on the retail map, and
     /// its requests are looked up in its folder first, then in the other stage folders beside it, then in `maps`, as
     /// archives (`<track>_textures.rbz`) or loose folders (`<track>_textures\..`). A request that none of those
-    /// has is tried last as the stage's base retail track's (`rsf::base_track`).
+    /// has is tried in the stage's other weathers and variants ([`other_folders`]), then as the stage's base retail
+    /// track's (`rsf::base_track`).
     pub fn load_textures(&mut self, maps: &Path) -> Result<(), Error> {
         if super::btb::is_btb(&self.name) {
             return super::btb::load_textures(self);
@@ -26,7 +27,8 @@ impl Stage {
         let map_bytes = read(&maps.join("TextureFilenameMap.dat"))?;
         let mut filename_map = stage_textures::FilenameMap::parse(&map_bytes).map_err(Error::FilenameMap)?;
         let mut dirs = vec![];
-        // An RSF stage's own track prefix and its base track's (`rsf::base_track`), whose textures stand in last.
+        // An RSF stage's own track prefix and its base track's (`rsf::base_track`), whose textures stand in after the
+        // stage's own folders.
         let mut base = None;
         let mut own = None;
         if let Some(folder) = stage_files::folder(&self.name) {
@@ -131,10 +133,12 @@ impl Stage {
                     })
                     .collect(),
             };
+            // The stage's own folders before its base track's: a converted variant (245 Chirdonhead Snow's `O`, no
+            // remap lines, no plates) takes its sibling variant's snow, not the summer base's (issue #24).
             let resolved: Vec<(Weather, String)> = requests
                 .into_iter()
-                .chain(on_base)
                 .chain(elsewhere)
+                .chain(on_base)
                 .chain(plain)
                 .map(|(weather, request)| (weather, filename_map.resolve(&request)))
                 .collect();
