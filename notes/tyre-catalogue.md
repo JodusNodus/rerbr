@@ -165,7 +165,7 @@ above, floor 0.6. Values, sources, grades and the NGP cross-check per value: `da
 temperature". `Brush::with_thermal` (the catalogue's `Built.thermal`), `Tyre::tread_report`, `Car::tread_reports`; the
 physical autopilot prints the range.
 
-Not in it: wear and pressure; the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
+Not in it: pressure (wear is a separate model, "Tyre wear" below); the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
 brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
 times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
 and weather (20 °C, as the brakes). Starting temperature: preheated to the type's reference (above; was air + 10 K).
@@ -285,6 +285,61 @@ brake discs' radiation and the gas's warming, none of which has a published coef
 tarmac with this tyre is therefore a lower bound set by what is modelled; a stage's finish time is within the 4003 m
 stuck spot's variance (43 482 steps without the temperature, 46 944 with start +10 K, 43 331 with +30 K).
 Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C (`tyre-model.md` "Tyre temperatures").
+
+## Tyre wear (2026-12-17, `physics/tyre-wear`)
+
+Per wheel, kept with the thermal state (`tread::Tread::worn`, m of depth; `Tyre::tread_report().worn`, the share of the type's
+tread depth, 0 new to 1): abrasion in the Archard / Schallamach form, the volume worn proportional to the frictional work of
+the patch (Grosch: abrasion per distance a power law of the dissipated energy, taken at exponent 1; Heinz & Grosch, Rubber
+Chem. Technol. 80 (2007) 580, `heinz-grosch-2007-rct`), spread evenly over the tread band: `d(worn) = ABRASION · P_slip · dt / (π D W)`,
+P_slip the slip power the heat budget already has (force times slip velocity, both axes; on soil loose-v1's own force
+times the same slip velocity, so its berm and shear work wear too). Free rolling has no slip power, so no wear. The tread
+stays at its depth for the heat capacities (no feedback) and, by default, for the grip.
+
+- **Coefficient** `tread::ABRASION` 1.9e-10 m³/J, **set to match a published figure**: Hankook's WRC tyre chief on Rally
+  Italia Sardegna's abrasive gravel, "tire wear is usually around 13 to 14 percent per stage" (Steven Cho, Messe Frankfurt
+  Automotive 2025; tread height 8 mm, groove 13 mm), Sardinia 2025's stages averaging 20.0 km (320.24 km in 16 stages,
+  Wikipedia): 13.5 % of the tread per 20 km. Our car's mean of its four tyres on RSF 345 (19.2 km, hard gravel, the physical
+  autopilot's 0.5 g plan) is 13.5 % per 20 km (front 14.5, rear 12.5). One value for all surfaces and types (G): the world
+  has no abrasivity, and Pirelli and Michelin rate surfaces only smooth / medium / abrasive. Not found: any per-stage wear
+  figure for tarmac, or a measured rally tyre's abrasion coefficient.
+- **Results**, Fiesta Rally2 on the physical autopilot (`--physics physical`), per tyre front left / right, rear left / right,
+  % of the tread worn, and its tread °C at the end; NGP's at its own finish beside it as a cross-check only:
+
+| Run | Distance | Ours worn % (per 20 km) | Ours tread °C | NGP worn % (tread °C) |
+|---|---|---|---|---|
+| RSF 345 gravel, hard (kind 3), 0.5 g plan | 19.2 km | 13.9 / 13.9 / 12.0 / 12.1 (14.5 / 14.5 / 12.5 / 12.6) | 78 / 79 / 57 / 57 | 0.23 / 0.23 / 0.25 / 0.25 (52 / 52 / 53 / 52) |
+| RSF 345 gravel, soft (kind 4) | 19.2 km | 15.0 / 15.0 / 13.3 / 13.4 (15.6 / 15.6 / 13.8 / 13.9) | 77 / 77 / 56 / 57 | |
+| RSF 504 tarmac (kind 0), 0.5 g plan | 5.4 km | 1.50 / 1.50 / 1.17 / 1.22 (5.6 / 5.6 / 4.3 / 4.5) | 65 / 66 / 61 / 61 | 0.75 / 0.74 / 0.49 / 0.50 (56 / 56 / 51 / 52) |
+| RSF 504, a person's intensity (plan 10, 8 m/s², test-only build) | 5.4 km | 4.18 / 3.24 / 2.24 / 2.41 (15.5 / 12.0 / 8.3 / 9.0) | 69 / 69 / 64 / 65 | |
+
+  The frictional work per tyre was 2.5-2.9 MJ over RSF 345, 0.2-0.25 MJ over RSF 504 (0.37-0.70 at a person's intensity). So
+  the wear is set by the gravel and the tarmac follows from the same coefficient: about 5 % per 20 km at 0.5 g, 8-15 % at a
+  person's pace, against 13.5 % on Sardinia's gravel: the right order, not validated (no tarmac figure). NGP's wear is a
+  third of a percent to three quarters over a stage (its own scale, no source): the cross-check says nothing about ours.
+  Wet-road and snow wear are the same law (not run; the lower friction lowers the slip power).
+- **Not counting twice**: the catalogue's levels and stiffnesses stand for a new tread (`SOURCES.md`: "wear: none, a new
+  tread"), so the tyre starts at depth 1 and a new tyre (restart, service: `Tyre::renew`, from `Physical::place`) is exactly
+  the catalogue's.
+- **HUD** (TYR1, `Physical::tyres`, `tyre_views`): the HUD's tyres part read the parked NGP car's record, so it never changed.
+  It now reads ours. NGP's displayed temperature is the one its grip follows (0.6 of the contact sector's surface and 0.4 of
+  the tread, its tyre step's weights; its sector surface ends within 2 K of its tread on RSF 345 and 504, above).
+  Ours follows the tread node alone (`Tread::grip_temperature`, the makers' windows are tread probe readings), so both
+  record temperatures carry the tread's: the HUD shows what the grip reads. The skin would swing 30 to 150 °C in
+  a stage and sit at 32 °C at a finish after a braking zone. The record's grip is our factor, its optimum the middle of the
+  compound's window (the HUD's cold / hot side), its wear the share worn. Options for the feed: (a) fill NGP's tyre layout
+  in the memory image (nothing of ours there, `layout.rs` is NGP's), (b) a new record, (c) fill the existing TYR1 record from
+  our tyre: (c) chosen, as the physical car already replaces the other records (`Picture::with_physical`); no HUD, record or
+  viewer change.
+- **Grip effect of wear, off** (`tread::GRIP_FROM_WEAR = false`, as the temperature's was first). On, it feeds the brush's
+  `tread_remaining` with `1 − worn share` (nothing else): the stiffness factor (Singh & Sivaramakrishnan, 60 % less tread
+  +30 % cornering stiffness: wear stiffens), the dry wear gain (+10 % peak μ at 60 % worn, from the same passenger-tyre table:
+  a worn tread grips more dry) and the wet partial hydroplaning (`wet_loss`: a worn tread loses in the wet, TRR 621, ADAC's
+  17-22 % of v_p at 2 of 8 mm). The two dry terms are a passenger tyre's; on a rally tyre the sign of the dry effect is
+  not known (a team's "too soft" soft tyre on dry gravel, `SOURCES.md` soft/hard row, is wear, not a grip figure). Evidence needed before it goes on: a measured rally or race tyre's friction or stage time against tread
+  depth or distance (Michelin's contact patch shrinking about 20 % over a stage, hotter and less molecular bonding, is
+  temperature as much as wear), and per-surface abrasivity so wear does not fall equally on smooth tarmac and sharp gravel.
+  By those terms a 20 km gravel stage would end with +2 % dry grip (0.167 × 0.135) and +5 % slip stiffness (2.6/(d + 1.6) at d 0.865): small, and unmeasured.
 
 ## Sliding level (2026-12-16)
 

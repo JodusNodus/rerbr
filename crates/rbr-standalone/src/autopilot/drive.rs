@@ -511,6 +511,22 @@ pub fn drive(
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
     }
+    // NGP's tyres at the end of the run (the HUD's record: the skin's mean and the tread's temperature, the mean wear):
+    // a cross-check for the physical car's, never a source.
+    for (name, t) in ["front left", "front right", "rear left", "rear right"]
+        .iter()
+        .zip(rbr_physics::step::read::tyre_temperatures(live.runner()))
+    {
+        if t.tread > 0.0 {
+            eprintln!(
+                "autopilot: NGP's {name} tyre: tread {:.1} C, skin {:.1} C, grip {:.3}, worn {:.2} % of the tread",
+                t.tread - 273.15,
+                t.surface - 273.15,
+                t.grip,
+                100.0 * t.wear
+            );
+        }
+    }
     if measure.race.is_some() {
         let [lock, track] = driver.guarded;
         eprintln!(

@@ -170,10 +170,10 @@ impl Picture {
     /// This picture (the parked NGP car's, for its static records) with our physical car's own records in place:
     /// the frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force (the surface index kept), the sound's engine,
     /// whine, water and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
-    /// tyres' centres; the parked car's tyre temperatures stay).
+    /// tyres' centres) and our tyres' temperatures and wear (TYR1, [`crate::physics::physical::tyre_views`]).
     pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
         let no_offsets = hub::record([0.0; 4]);
-        let hub = [no_offsets.as_slice(), self.hub.get(no_offsets.len()..).unwrap_or_default()].concat();
+        let hub = [no_offsets, tyre::record(car.tyres())].concat();
         let surface = Steering::from_record(&self.steering).ok().and_then(|s| s.surface);
         // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry: the parked NGP car's
         // would hold the whistle still.

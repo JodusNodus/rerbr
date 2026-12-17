@@ -14,7 +14,7 @@ physics, the core only, never reads a namespace"). NGP's faithful car (the port)
 - Then the physical car is improved deliberately away from that baseline (one named change at a time, measured), and AC
   and other cars run on it from their core directly, with no NGP filling.
 
-Non-goals (first milestone): bit-exactness; damage, detachable parts, tyre wear and temperatures, fluids; NGP's quirks
+Non-goals (first milestone): bit-exactness; damage, detachable parts, fluids (tyre temperatures and wear came later, below); NGP's quirks
 (they stay in `ngp.*`); a new world: stage, ground, objects and their step stay `rbr-physics`'s; changing NGP's port or
 the gate; championships and school (NGP only, `notes/status.md` 2026-12-09).
 
@@ -1322,6 +1322,14 @@ printed by the physical autopilot with the discs. The tyres start preheated to t
 1; was air + 10 K) and run a 20 °C air (the contract carries none). Closeness 280/512 with it on and off, no flip
 (`notes/tyre-catalogue.md` "Tyre temperature").
 
+- **HUD and wear** (`physics/tyre-wear`, 2026-12-17): the HUD's tyre part (TYR1) read the parked NGP car's tyres, so its
+  temperatures never moved; `Picture::with_physical` now fills TYR1 from `Physical::tyres` (`tyre_views`: our tread's
+  temperature as both the surface and the tread value, because NGP's displayed value is the temperature its grip follows
+  and ours follows the tread; the grip factor; the middle of the window as the optimum; the worn share as the wear). The tyre
+  has a wear (`tread::Tread::worn`, abrasion from the patch's frictional work, coefficient set to match Hankook's 13-14 %
+  per WRC gravel stage), shown in the HUD and reset by `Physical::place` (a start or a restart). The grip does not follow
+  it (`tread::GRIP_FROM_WEAR` off). Numbers, design note and sources: `notes/tyre-catalogue.md` "Tyre wear",
+  `data/tyres/SOURCES.md`. A restart now resets the tyres' temperature too (they kept it before).
 - Heating (`physics/tyre-heat`): the tarmac tread ran 30-50 °C because a five-minute stage puts 385 kJ into 16 kJ/K, the skin was tied to the
   tread (203 W/K, now 25), the tread to carcass was 13 W/K (now West & Limebeer's fitted 88 W/K) and the brake discs' radiation did not reach the tyre
   (now `Tyre::rim_heat` from `Disc::radiated`, `tread::RIM_SHARE`, 0.4 since the tread deformation heat, set to match Pirelli's pressure rise; `notes/tyre-catalogue.md` "Tread deformation"). Autopilot, Fiesta Rally2, tread °C at most:
