@@ -2823,6 +2823,14 @@ name = "rerbr-car-contract"
 version = "0.1.0"
 
 [[package]]
+name = "rerbr-car-damage"
+version = "0.1.0"
+dependencies = [
+ "rbr-gameplay",
+ "rbr-physics",
+]
+
+[[package]]
 name = "rerbr-car-physics"
 version = "0.1.0"
 dependencies = [
