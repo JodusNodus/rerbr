@@ -159,7 +159,7 @@ version is refused.
   the left wheels), `driveline.layout` (low nibble of `Features_NGP`: 3/4 FWD, 5 RWD, 1/6/7 AWD), `gear_ratios`,
   `reverse_ratio` (the default tarmac setup's `GearIdN` rows of `GearListNNGear/Pinion`, gear over pinion, as the game's
   `gear_ratio`), `final_drive` (final row's ratio times the drop gear row's inverse: all 42 packs give 3.5-7.5 this way and
-  0.1-0.3 the other; not checked against the drive line's own use).
+  0.1-0.3 the other; not checked against the drive line's own use), and `brakes.handbrake_torque` (with `HandbrakePercentage_NGP`). These four follow the surface: the base is tarmac's, and a surface whose default setup or options file reads differently carries its own as a `Derived` patch of `default-<surface>` (`derive::surface_views`).
 
 Mapping (core <- NGP key(s), conversion; sites in `slots.rs`; NGP frame `[x, y, z]` -> ISO `[-y, x, z]`).
 Strut lengths in the core are measured along the strut axis from the strut's foot on the lower arm (the

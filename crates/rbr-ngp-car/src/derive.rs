@@ -64,24 +64,6 @@ pub fn fill(view: &View, car: &mut Car) {
         car.wheelbase = Some((f - r).abs());
         derived(car, "wheelbase", "axle joint y of the left front and left rear wheel");
     }
-    // The handbrake's torque on the rear axle: NGP's rear brakes take `MaxHandbrakePressure` times the default tarmac
-    // setup's `HandbrakePercentage_NGP` (1 without one) at a full pull, on top of the pedal's pressure, over the same
-    // pad, pistons and radii as the service brake (`engine_driveline::brake::brake_step`, the handbrake term; the front
-    // wheels' gain is 0). A gravel or snow setup's smaller percentage is not in this one value.
-    if let (Some(mu), Some(pressure)) =
-        (car.brakes.pad_friction, view.number(Role::Common, &["CAR_ROOT", "Drive"], "MaxHandbrakePressure"))
-    {
-        let share = view.number(Role::Setup, &["CarSetup", "Drive"], "HandbrakePercentage_NGP").unwrap_or(1.0);
-        let rear: Option<f64> = car.brakes.wheels[2..].iter().map(|w| Some(w.piston_area? * w.effective_radius?)).sum();
-        if let Some(rear) = rear.filter(|r| *r > 0.0 && pressure > 0.0) {
-            car.brakes.handbrake_torque = Some(mu * pressure * share * rear);
-            derived(
-                car,
-                "brakes.handbrake_torque",
-                "pad friction x MaxHandbrakePressure x HandbrakePercentage_NGP x the rear wheels' piston area x effective radius",
-            );
-        }
-    }
     // The turbo flag is bit 0 of the engine-type word (10 NA, 11 turbo in every pack; the word itself stays
     // in the namespace, packed with bits that are not the engine's turbo meaning).
     if let Some(kind) = view.number(Role::Common, &["Engine"], "EngineType_NGP") {
@@ -97,24 +79,65 @@ pub fn fill(view: &View, car: &mut Car) {
         };
         derived(car, "driveline.layout", "drivetrain type, the low nibble of Features_NGP");
     }
+    let views = surface_views(view, car);
+    if !views.gear_ratios.is_empty() {
+        car.driveline.gear_ratios = views.gear_ratios;
+        car.driveline.reverse_ratio = views.reverse_ratio;
+        car.driveline.final_drive = views.final_drive;
+        derived(car, "driveline.gear_ratios", "the default setup's gear ids through the gear list (teeth ratio)");
+        derived(car, "driveline.final_drive", "final drive row times the drop gear row inverted, of the default setup");
+    }
+    if views.handbrake_torque.is_some() {
+        car.brakes.handbrake_torque = views.handbrake_torque;
+        derived(
+            car,
+            "brakes.handbrake_torque",
+            "pad friction x MaxHandbrakePressure x HandbrakePercentage_NGP x the rear wheels' piston area x effective radius",
+        );
+    }
+}
+
+/// The derived views that follow the default setup (and the options file) of a surface: its gearing and handbrake.
+#[derive(Default)]
+pub struct SurfaceViews {
+    pub gear_ratios: Vec<f64>,
+    pub reverse_ratio: Option<f64>,
+    pub final_drive: Option<f64>,
+    pub handbrake_torque: Option<f64>,
+}
+
+/// The surface views of `view`'s default setup. The handbrake's torque on the rear axle: NGP's rear brakes take
+/// `MaxHandbrakePressure` times the setup's `HandbrakePercentage_NGP` (1 without one) at a full pull, on top of the
+/// pedal's pressure, over the same pad, pistons and radii as the service brake (`engine_driveline::brake::brake_step`,
+/// the handbrake term; the front wheels' gain is 0), here with `car`'s brake values.
+pub fn surface_views(view: &View, car: &Car) -> SurfaceViews {
+    let mut out = SurfaceViews::default();
+    if let (Some(mu), Some(pressure)) =
+        (car.brakes.pad_friction, view.number(Role::Common, &["CAR_ROOT", "Drive"], "MaxHandbrakePressure"))
+    {
+        let share = view.number(Role::Setup, &["CarSetup", "Drive"], "HandbrakePercentage_NGP").unwrap_or(1.0);
+        let rear: Option<f64> = car.brakes.wheels[2..].iter().map(|w| Some(w.piston_area? * w.effective_radius?)).sum();
+        if let Some(rear) = rear.filter(|r| *r > 0.0 && pressure > 0.0) {
+            out.handbrake_torque = Some(mu * pressure * share * rear);
+        }
+    }
     let id = |key: &str| view.number(Role::Setup, &["CarSetup", "Drive"], key);
     // GearId0 is reverse (a negative gear), the next is neutral (no teeth), the rest the forward gears.
     let ids: Vec<f64> = (0..16).map_while(|k| id(&format!("GearId{k}"))).collect();
     let gear = |k: usize| ids.get(k).and_then(|i| ratio(view, *i));
     let forward: Vec<f64> = (1..ids.len()).filter_map(gear).filter(|r| *r > 0.0).collect();
     if !forward.is_empty() {
-        car.driveline.gear_ratios = forward;
-        car.driveline.reverse_ratio = gear(0).map(f64::abs);
+        out.gear_ratios = forward;
+        out.reverse_ratio = gear(0).map(f64::abs);
         // The drop gear's row holds the big wheel as the pinion: its reduction is the row's ratio inverted (all 42 packs
         // give 3.5 to 7.5 this way, 0.1 to 0.3 the other).
         let drive = |key: &str| id(key).and_then(|i| ratio(view, i));
-        car.driveline.final_drive = match (drive("FinalDriveId"), drive("DropGearId").map(f64::recip)) {
+        out.final_drive = match (drive("FinalDriveId"), drive("DropGearId").map(f64::recip)) {
             (Some(a), Some(b)) => Some(a * b),
             (a, b) => a.or(b),
         };
-        derived(car, "driveline.gear_ratios", "the default setup's gear ids through the gear list (teeth ratio)");
-        derived(car, "driveline.final_drive", "final drive row times the drop gear row inverted, of the default setup");
     }
+    out
 }
 
 const BLOCK: [&str; 4] = ["LF", "RF", "LB", "RB"];
