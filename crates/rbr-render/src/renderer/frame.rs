@@ -160,6 +160,14 @@ impl Renderer {
         }
         drop(setup);
         let mut profiler = self.profiler.take();
+        // The crew skinned for the frame (before every pass that draws it: the mirrors are submitted first).
+        let skinned = first
+            .then(|| {
+                let gpu = (&self.device, &self.queue);
+                let meshes = (&self.meshes[..], &self.buffers[..]);
+                self.skinning.dispatch(gpu, meshes, self.motion.as_ref(), &mut profiler)
+            })
+            .flatten();
         let drop = sun::backdrop_drop(self.shadow_light());
         let layers = Layers { cascades: self.cascades, due, far, lamp: self.lamp_matrix, world, eye, drop };
         let blocking = profiler.as_ref().is_some_and(Profiler::blocking);
@@ -247,8 +255,8 @@ impl Renderer {
                 encoder.finish()
             });
             let uploads = self.uploads.take();
-            if uploads.is_some() || particles.is_some() {
-                self.queue.submit(uploads.into_iter().chain(particles));
+            if uploads.is_some() || particles.is_some() || skinned.is_some() {
+                self.queue.submit(uploads.into_iter().chain(particles).chain(skinned));
             }
             if let (Some(casting), true) = (casting(), blocking) {
                 let t = mark(&mut profiler, &mut scene_encoder);

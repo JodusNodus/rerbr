@@ -4,9 +4,10 @@
 //! the resolve finds from the depth.
 //!
 //! The car's parts kept in its model space ([`Renderer::set_car_vertices`]) were where its previous body placed them,
-//! or their own previous matrices those that move on their own ([`Renderer::set_part_matrix`]). The meshes given in stage space ([`Renderer::set_vertices`]: the wheels, the steering wheel and the wipers, the
-//! ghost, the characters, the fences; the props' poses) keep their positions as last drawn in a second vertex buffer,
-//! per buffer of [`MeshBuffers`] at their vertices' index, made with the first of its meshes that moves.
+//! or their own previous matrices those that move on their own ([`Renderer::set_part_matrix`]). The meshes given in
+//! stage space ([`Renderer::set_vertices`]: the ghost, the characters, the fences; the props' poses) keep their
+//! positions as last drawn in a second vertex buffer, per buffer of [`MeshBuffers`] at their vertices' index, made with
+//! the first of its meshes that moves; the crew skinned on the GPU writes its own there ([`Renderer::set_skin`]).
 
 use super::frame::View;
 use super::meshes::{GpuMesh, MeshBuffers};
@@ -51,6 +52,8 @@ pub(super) struct Motion {
     previous: Vec<Option<wgpu::Buffer>>,
     /// The meshes given in stage space, by their index in [`Renderer::meshes`].
     tracks: HashMap<usize, Track>,
+    /// The meshes skinned on the GPU ([`Renderer::set_skin`]), which write their previous positions themselves.
+    skinned: std::collections::HashSet<usize>,
     /// Every mesh that has moved here since ([`Motion::given`], [`Motion::placed`]), ascending: the meshes to
     /// look at. One that no longer moves ([`Motion::moves`]) may stay listed; it is passed over.
     moving: Vec<usize>,
@@ -136,6 +139,7 @@ impl Motion {
             target: target(device, (1, 1)),
             previous: (0..buffers).map(|_| None).collect(),
             tracks: HashMap::new(),
+            skinned: Default::default(),
             moving: Vec::new(),
             last: None,
             drawn: Parts::default(),
@@ -181,9 +185,21 @@ impl Motion {
         self.note(index);
     }
 
+    /// Mesh `index` is skinned on the GPU from now on, which keeps its previous positions ([`Motion::previous`]).
+    pub(super) fn skinned(&mut self, index: usize) {
+        self.tracks.remove(&index);
+        self.skinned.insert(index);
+        self.note(index);
+    }
+
+    /// The previous positions of the vertices of pack `pack`, once a mesh in it has moved.
+    pub(super) fn previous(&self, pack: usize) -> Option<&wgpu::Buffer> {
+        self.previous.get(pack)?.as_ref()
+    }
+
     /// Whether the pass draws `mesh`, the mesh at `index`.
     fn moves(&self, index: usize, mesh: &GpuMesh) -> bool {
-        mesh.in_car.is_some() || self.tracks.contains_key(&index)
+        mesh.in_car.is_some() || self.tracks.contains_key(&index) || self.skinned.contains(&index)
     }
 
     /// Puts `last` (the view-projection and the body a view was last drawn with) in place of the drawn view's and gives
@@ -218,7 +234,8 @@ impl Motion {
                 device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("previous positions"),
                     size: u64::from(buffers[pack].vertex_count) * size_of::<[f32; 3]>() as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    // Storage too, for the skinned meshes to write theirs (`skinning.wgsl`).
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE,
                     mapped_at_creation: false,
                 })
             });

@@ -15,7 +15,9 @@ use super::uniforms::{frame_index, FrameBinding, FrameUniform};
 use super::uniforms::{LampUniform, MAX_LAMPS};
 use super::Renderer;
 use super::SHADER;
-use super::{bounce, cloud_volume, meshes, mirrors, motion, occlusion, occlusion_cull, probes, reflection, shadows};
+use super::{
+    bounce, cloud_volume, meshes, mirrors, motion, occlusion, occlusion_cull, probes, reflection, shadows, skinning,
+};
 use crate::dials;
 use crate::effects::Effects;
 use crate::foliage;
@@ -632,6 +634,7 @@ impl Renderer {
         let occlusion = scene_args
             .as_ref()
             .and_then(|args| occlusion_cull::OcclusionCull::new(&device, args, depth_size, &depth_view));
+        let skinning = skinning::Skinning::new(&device);
         Renderer {
             uploads: Uploads::new(&device),
             device,
@@ -641,6 +644,7 @@ impl Renderer {
             post,
             taa,
             motion,
+            skinning,
             motion_blur,
             volumetrics,
             effects,

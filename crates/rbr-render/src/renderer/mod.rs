@@ -42,6 +42,7 @@ mod placed;
 mod probes;
 mod reflection;
 mod shadows;
+mod skinning;
 mod sun_mask;
 mod textures;
 mod uniforms;
@@ -53,7 +54,7 @@ pub(crate) use depth_pyramid::SHADER as PYRAMID_SHADER;
 pub use enhance::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 pub use frame::FrameStats;
 pub use gpu::{instance, request_gpu, Gpu, GpuError};
-pub(crate) use meshes::mesh_bounds;
+pub(crate) use meshes::{mesh_bounds, placed_box};
 use meshes::{GpuMesh, MeshBuffers};
 #[cfg(test)]
 pub(crate) use occlusion_cull::SHADER as OCCLUSION_SHADER;
@@ -65,6 +66,9 @@ pub(crate) use reflection::BLIT;
 use reflection::{Reflection, ScreenReflection};
 #[cfg(test)]
 pub(crate) use shadows::RANGE_SHADER;
+#[cfg(test)]
+pub(crate) use skinning::SHADER as SKINNING_SHADER;
+pub use skinning::{SkinVertex, NO_BONE};
 use sun_mask::SunMask;
 use uniforms::FrameBinding;
 pub(crate) use uniforms::{LampUniform, MAX_LAMPS, MAX_STREET};
@@ -173,6 +177,8 @@ pub struct Renderer {
     taa: Option<crate::taa::Taa>,
     /// The motion of what moves of itself, for the temporal anti-aliasing (`None` without it).
     motion: Option<motion::Motion>,
+    /// The meshes skinned on the GPU ([`Renderer::set_skin`]).
+    skinning: skinning::Skinning,
     /// The motion blur over the temporal anti-aliasing's resolve (`None` unless [`Enhance::motion_blur`]).
     motion_blur: Option<crate::motion_blur::MotionBlur>,
     /// The volumetric fog, the only fog of our lighting ([`crate::volumetrics`]); it takes the height fog's near part

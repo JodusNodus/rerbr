@@ -614,7 +614,7 @@ pub(super) fn transformed_vertices(vertices: &[Vertex], transform: Mat4) -> Vec<
 }
 
 /// The stage-space box around the model-space box `(centre, half extent)` placed by `model_to_stage`.
-pub(super) fn placed_box(model_to_stage: Mat4, (centre, half): (Vec3, Vec3)) -> (Vec3, Vec3) {
+pub(crate) fn placed_box(model_to_stage: Mat4, (centre, half): (Vec3, Vec3)) -> (Vec3, Vec3) {
     let m = glam::Mat3::from_mat4(model_to_stage);
     let reach = glam::Mat3::from_cols(m.x_axis.abs(), m.y_axis.abs(), m.z_axis.abs()) * half;
     (model_to_stage.transform_point3(centre), reach)
