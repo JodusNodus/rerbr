@@ -653,6 +653,8 @@ struct Form {
     max_fps: u32,
     /// The driving window fills the monitor (`viewer --fullscreen`); `size` applies when off.
     fullscreen: bool,
+    /// Fullscreen's resolution (`viewer --resolution`), one of [`graphics_page::fullscreen_sizes`]; none: native.
+    fullscreen_size: Option<(u32, u32)>,
     /// Triple screens (`viewer --triple`); the field of view is the centre screen's.
     triple: bool,
     /// Each screen's diagonal (inches), frame (millimetres) and eye distance (centimetres).

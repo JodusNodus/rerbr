@@ -62,6 +62,7 @@ pub(crate) use occlusion_cull::SHADER as OCCLUSION_SHADER;
 pub use offscreen::ReadbackError;
 use pipelines::Context;
 pub(crate) use pipelines::{cutout, placed_layout, texture_entry, vertex_layout, SHADER, TEXTURE};
+pub(crate) use reflection::BLIT as BLIT_SHADER;
 #[cfg(test)]
 pub(crate) use reflection::BLIT;
 use reflection::{Reflection, ScreenReflection};
