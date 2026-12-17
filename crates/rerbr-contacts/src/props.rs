@@ -11,10 +11,10 @@ use std::collections::HashMap;
 use glam::{Mat3, Quat, Vec3, Vec4};
 use rerbr_car_contract::WorldQuery;
 
-use super::{
-    cell, faces, ground_contact, ground_frictions, inside_hull, solve_pairs, Body, Contact, Hull, Pair, Placement,
-    Scenery, Source, MARGIN, SHALLOW,
-};
+use crate::find::{faces, ground_contact, ground_frictions, inside_hull, Contact, Source, SHALLOW};
+use crate::scenery::{cell, Hull, Placement, Scenery};
+use crate::solve::{solve_pairs, Body, Pair};
+use crate::MARGIN;
 
 /// Gravity, m/s² (standard).
 const GRAVITY: f32 = 9.80665;

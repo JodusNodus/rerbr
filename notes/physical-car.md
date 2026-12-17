@@ -542,7 +542,9 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   in 8 m cells; a flat set is thickened 5 cm a side. This takes 6 ms on RSF 504. The hulls are built once
   (`physical::scenery`) and held by `Physical` (`with_contacts`).
 - `rerbr-contacts` (pure, no `rbr-physics`; in `rust-check.sh`'s no-`rbr-physics` list) holds the hulls, the
-  finder and the solver over plain shapes. `rbr-standalone`'s `physics/contacts.rs` is the glue: the world's
+  finder and the solver over plain shapes, one module each: `scenery.rs` (hulls, placements, the cells), `find.rs`
+  (contacts, the ground and hull tests, held normals, ground friction), `solve.rs` (`Body`, the sequential impulses,
+  restitution), with `body.rs` (the shape) and `props.rs` (the movable props); `lib.rs` re-exports them. `rbr-standalone`'s `physics/contacts.rs` is the glue: the world's
   reads in, the friction per ground face, the impulses out. Finder, after each car step, inside the box's swept
   bounds:
   - the box's 26 surface lattice points against the ground faces (behind a face inside its prism, either
