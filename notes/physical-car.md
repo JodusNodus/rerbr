@@ -486,14 +486,21 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   `CarPhysics::apply_impulse(at, impulse)` (world point and N s; the car does `Δv = J/m`, `Δω = I⁻¹ r×J`, and
   nothing else). `WorldQuery::ground_triangles(low, high, out)` (default none) gives the ground mesh's faces in a
   box. `NgpCar` returns no shape and panics on `apply_impulse`, since its contacts are the world's own.
-- The car's shape is one box from the core, which has no collision shape. It runs from the tyres' fore and aft
-  edges plus `BODY_OVERHANG` 0.40 m, across to the tyres' outer edges, and from `BODY_CLEARANCE` 0.25 m to
-  `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`, guesses). NGP's own boxes are in `ngp.*`
-  and not read. Later, the car's own collision meshes can replace the box: the boot builds 9 for the car (grids
-  ids 1-9, `collision_mesh_factory` on the car's descriptors). Read as hulls from the pack, they would need a
-  core field for the body's shape. With the floor at the 0.14 m sill height, the box's front and rear bottom edges grazed the road
-  at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box has one floor, so the floor
-  sits at the bumpers' height.
+- The car's shape is the convex hull of its model's collision body (`c_e_body`, mesh id 1 of `car_meshes`, the mesh NGP
+  builds its body grid from; 14 vertices, 17 planes on the three RSF cars checked), in place of a guessed box. The mesh is
+  in the model's frame (origin near the rear axle; the fence cloth draws it at NGP's centre of gravity, which is not
+  where it is). It is put where the viewer draws the model on our car: `physical::fit_body_hull` places and settles the
+  car at the boot's start and moves the mesh by the mean over the four wheels of our settled wheel centre less the
+  model's tyre node (`sgc::wheel_nodes`, shared with the renderer's `wheel_places`; `Playback`'s one rigid offset), then
+  `Car::set_body_hull`. The offset comes out at 0-5 cm (Fiesta 0.01, -0.03, +0.03 m). Settled, the hull's lowest point
+  stands 0.23-0.26 m over the ground (Fiesta 0.24, C2 0.26, Alpine 0.23) and it is 3.5-4.0 m long and 1.72 m wide against
+  wheelbases of 2.3-2.5 m and tracks of 1.54-1.60 m (the tyres' outer edges at 1.8 m): its ends reach 0.6-0.7 m past the
+  axles. `CarPhysics::body_hull` gives the vertices (body frame); `BodyRead.shape` is their bounding box (the broad
+  phase). The aero keeps the guessed box's length and height. A car with no model mesh keeps the box:
+  `BODY_OVERHANG` 0.40 m, `BODY_CLEARANCE` 0.25 m, `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`,
+  guesses). NGP's own boxes are in `ngp.*` and not read. With the floor at the 0.14 m sill height, the box's front and
+  rear bottom edges grazed the road at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box
+  has one floor, so the floor sat at the bumpers' height; the hull has the body's own underside.
 - World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `seg_test` over the
   probe's collision tree, the `.col` ground the wheels' rays hit. The scenery comes from
   `step::read::scenery(runner)`: each entity of kind `Solid` with a grid (+0x64), its held position and
@@ -510,8 +517,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     under 0.25 m deep with no other face in front between, or having crossed it since the last step; the nearest
     face per point, the side it was pushed out by at the last step first) and against the hulls (inside every
     plane, or having crossed one since the last step);
-  - the faces' and hulls' vertices, and their edges clipped to the box, inside the box, pushed out through the
-    box's nearest face.
+  - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
+    shape's nearest plane; the props by `pierce` with the shape as a hull.
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
   non-negative. Each contact's total goes to `apply_impulse`.
   - Restitution follows the closing speed: Antonetti's bumper fit (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8), held

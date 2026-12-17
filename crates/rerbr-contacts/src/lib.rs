@@ -1,13 +1,15 @@
-//! Body contacts (ours, contract item 5; `notes/physical-car.md` "Body contacts"): a car's collision box against
-//! the world's triangles and convex hulls, and the impulses that resolve the contacts. Pure functions over plain
+//! Body contacts (ours, contract item 5; `notes/physical-car.md` "Body contacts"): a car's collision shape (the convex
+//! hull of its model's body, else a box) against the world's triangles and convex hulls, and the impulses that resolve
+//! the contacts. Pure functions over plain
 //! shapes: the world reads its geometry (`rbr-physics`' read side) and the glue (`rbr-standalone`'s
 //! `physics/physical.rs`) hands it here and applies the impulses through `CarPhysics::apply_impulse`; this crate
 //! knows no image, no stage and no car model.
 //!
-//! - [`find`]: the box's 26 surface lattice points against the ground triangles (behind a face, inside its prism,
-//!   either shallow or having crossed it since the last step; the nearest face per point) and against the hulls
-//!   (inside every plane, or having crossed one since the last step); the triangles' and hulls' vertices, and their
-//!   edges clipped to the box, inside the box, pushed out through the box's nearest face.
+//! - [`find`]: the shape's sample points ([`BodyTemplate`]: a box's 26 lattice points, a hull's vertices and points on
+//!   its edges and faces) against the ground triangles (behind a face, inside its prism, either shallow or having
+//!   crossed it since the last step; the nearest face per point) and against the hulls (inside every plane, or having
+//!   crossed one since the last step); the triangles' and hulls' vertices, and their edges clipped to the shape,
+//!   inside the shape, pushed out through its nearest plane; the props by one separating normal.
 //! - [`solve`]: sequential impulses on a copy of the body's velocities: a non-negative normal impulse, restitution by
 //!   closing speed ([`restitution`]), Coulomb friction per contact ([`ground_friction`], [`SCENERY_FRICTION`]), and
 //!   a capped velocity bias that works the penetration off in time, not in steps.
