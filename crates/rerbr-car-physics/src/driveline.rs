@@ -500,13 +500,11 @@ pub struct DriveState {
     /// The clutch's transmitted crank torque this step, N·m (positive engine-to-wheels), for the read.
     pub clutch_torque: f32,
     /// The engine fires. It stops when the clutch drags it under [`defaults::STALL_SPEED_FRACTION`] of idle, and
-    /// starts again only while the engine is free of the wheels (neutral or the clutch's capacity nil: the clutch
-    /// pedal pressed, or the aid's open clutch); the starter's turning is not modelled, the idle hold lifts it. A
+    /// starts again only on the player's ignition (the starter: [`DriveState::step`]); no restart without it. A
     /// dead engine passes no drive and no idle hold, only its own braking (`DriveState::step`).
     pub running: bool,
-    /// The starter turns the engine over: from a start (a dead engine free of the wheels) until it reaches
-    /// [`defaults::CRANKING_SPEED`].
-    cranking: bool,
+    /// How long the ignition has been held without a break, s: 0 while it is clear. NGP's starter times the same hold.
+    ignition_held: f32,
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -534,7 +532,7 @@ impl DriveState {
             throttle: 0.0,
             clutch_torque: 0.0,
             running: true,
-            cranking: false,
+            ignition_held: 0.0,
             shift: None,
             engine,
         }
@@ -552,7 +550,7 @@ impl DriveState {
         self.throttle = 0.0;
         self.clutch_torque = 0.0;
         self.running = true;
-        self.cranking = false;
+        self.ignition_held = 0.0;
         self.shift = None;
         self.engine.restart();
     }
@@ -685,16 +683,22 @@ impl DriveState {
         // (the clutch function below applies the same curve to the capacity it is given).
         self.clutch_engagement = (bite_fraction(control.clutch) * shift_factor).clamp(0.0, 1.0);
         let total_ratio = d.ratio(self.gear);
-        // The engine is free of the wheels in neutral and with no clutch capacity (the pedal in the dead travel);
-        // a dead engine starts again then, as a driver's starter would turn it over: the one way a stall ends.
+        // The engine is free of the wheels in neutral and with no clutch capacity (the pedal in the dead travel).
         let free = self.gear == 0 || total_ratio == 0.0 || bite_fraction(control.clutch) == 0.0;
-        if free && !self.running {
+        // The starter, NGP's rule (`rbr_physics::engine_driveline::starter`, `starter.rs`): it cranks while the
+        // ignition (the control's aux bit) has been held for more than `STARTER_HOLD_FROM` and at most `STARTER_HOLD_TO`,
+        // counted from the ignition last clear; a hold that is let go early, or runs past the window, cranks nothing,
+        // and the ignition clears the count. NGP's has no gear or clutch gate either (the engine is turned over
+        // against whatever drives it). It turns a dead engine over: once it reaches cranking speed the engine fires,
+        // and the engine model's own idle takes it from there. A running engine is not touched: NGP's starter
+        // fades out over the top quarter of its idle band, ours (a pinion that lets go) does it at the catch.
+        self.ignition_held = if control.aux != 0 { self.ignition_held + dt } else { 0.0 };
+        let starter_on =
+            self.ignition_held > defaults::STARTER_HOLD_FROM && self.ignition_held <= defaults::STARTER_HOLD_TO;
+        if !self.running && starter_on && self.engine_speed >= defaults::CRANKING_SPEED {
             self.running = true;
-            self.cranking = true;
         }
-        if self.cranking && self.engine_speed >= defaults::CRANKING_SPEED {
-            self.cranking = false;
-        }
+        let cranking = !self.running && starter_on;
 
         // Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the
         // distribution below applies it; the clutch's equalisation coefficient derives from them.
@@ -737,13 +741,10 @@ impl DriveState {
         // A dead engine has no idle hold and no drive: its own braking is all it passes (the model's idle valve
         // would otherwise lift it again, with the throttle shut, on any clutch state).
         let engine_torque = if running { engine_torque } else { engine_torque.min(0.0) };
-        // The starter, while it turns a restarted engine over to cranking speed (an engine that does not fire below
-        // it, as `realistic` does not under 150 rpm, would stay at rest without it).
-        let engine_torque = if self.cranking {
-            engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque
-        } else {
-            engine_torque
-        };
+        // The starter's torque, while it turns the dead engine over to cranking speed (an engine that does not fire
+        // below it, as `realistic` does not under 150 rpm, would stay at rest without it).
+        let engine_torque =
+            if cranking { engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque } else { engine_torque };
         let engine_pred = (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0);
 
         // The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
