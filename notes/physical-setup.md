@@ -1,0 +1,61 @@
+# Physical car setups (ours, design)
+
+Design for discussion (2026-12-17); nothing here is built. What reaches the physical car today: `physical-car.md`
+"Setups" (the launcher's NGP setup page through the pack import's mapping, pack cars only). Values follow the value
+rule: D cited, G labelled guess, S setup.
+
+## What a setup should do
+
+A setup trades one thing for another per surface, stage and driver: grip against compliance (springs, bars, dampers on
+rough ground), rotation against stability (bias, diffs, toe, bars), traction against top speed (gearing). For the
+physical car:
+
+1. Every key on the page moves the car the way a real car moves, by an amount of the right order.
+2. No key is free: each gain has its real cost, so no setting is an exploit.
+3. Spec cars (the Golf) get setups too, not only pack cars.
+4. The player sees what a change does: figures beside the values before driving, a short report after.
+
+## Per item
+
+| Item | Real effect (source) | Physical car today | Missing |
+| --- | --- | --- | --- |
+| Springs, helpers | Ride frequency and platform; softer keeps the tyre loads steadier on rough ground, costs pitch, roll and travel; the axle's share of roll stiffness sets the balance. Golf II 16V coilovers 90/70 N/mm tarmac, 60/40 gravel (rallye-magazin forum, weak) | Read (`SpringStiffness`, helper rate and span, spring length); ride modes match the textbook (`physical-car-validation.md` R rows) | The compliance side depends on road roughness under the tyre: open whether the stages have any below the mesh |
+| Dampers: bump, rebound, high-speed bump and its knee | Body control against tyre load swing; rebound holds the wheel down; high-speed bump for landings and holes; front against rear bump changes turn-in. ζ about 0.8 bump, 1.1 rebound (kth-2011-wrc-damper-model-ohlins-tpx); i20 R5 damper bulletin | Read, fast rebound too (the core has it, NGP's page has no key) | Damper heat and fade: none (low) |
+| Anti-roll bars | Roll stiffness distribution: a stiffer front understeers more; softer or disconnected on gravel. Rally4 8-47 kN m/rad (evidence note) | Read; the Golf's twist beam is its rear bar (fixed). The front bar 17 -> 24 kN/m cut lift rotation 4.5 -> 3.0 deg/s (`car.json` sources) | None |
+| Ride height (`StrutPlatformHeight`) | CG height: load transfer and roll-over margin; travel left before the stops; roll centre. Tarmac about 25-30 mm under gravel (ford-rs-escort-rally-preparation-manual) | Read; the CG is a body point, so it moves with the body | None measured; check that a lower platform gives the CG drop and the stop gaps it should |
+| Bump and droop stops | End of travel; packers tune roll at the limit | Read (length, rate, damping); not a page key (the ride height sets the gap) | None |
+| Camber | Keeps the loaded tyre flat under roll: a few % of peak cornering grip, optimum about -1 to -3 deg to the road; beyond it braking and traction lose; set by the tread's inner-outer temperature spread. Rally4 tarmac front -2.0, gravel -1.0 to -1.5 (autotecnica-2024-clio-rally4-tecnica, focusrs-forum-rally-alignment-specs) | Geometry honoured, the brush gives camber thrust only. Measured (Golf, ramp steer at 80 km/h): peak 1.246 g at -0.5 deg, 1.245 at -1.75, 1.244 at -3.5, 1.242 at -5.0; a straight stop is the same at every camber. Nearly dead | Camber on peak grip and patch (the camber terms of a rally tyre's fit: data to find); tread temperature across the width (three zones) |
+| Toe | Front toe-out sharpens turn-in, toe-in steadies; rear toe-in steadies; costs drag, heat and wear. Escort manual: 1/8 in total toe-in on forest, 0-1/16 on tarmac | Read (`SteeringRodLength`); slip, drag, heat and tracked wear follow from the tyre | None |
+| Caster, top mount | Self-centring and steering weight, camber gain with steer | `TopMountSlot` moves the geometry; caster and kingpin set the trail the force feedback reads | None |
+| Brake bias, pressure | The rear locks first above the ideal front share `b/L + a h/L` (Golf: 0.624 + 0.2145 a); left-foot braking rotates the car | Read (`MaxBrakePressureFront/Rear`). Golf 0.75 locked the rear from 0.6 g; left-foot braking at 20-30 % pedal adds 15-35 % heading per metre (`physical-car-validation.md`) | Brake temperature and fade: none (low) |
+| Handbrake | Rear lock for hairpins; an AWD centre diff releases with it | Torque from the tarmac setup's percentage; centre release read | Per-surface value (`phys-surface-gears`, in progress) |
+| Diffs: preload, power, coast, maps | Preload and lock give traction and stability against rotation; more lock on gravel; a plated front LSD pulls the car in on power (kloppenborg-2008-race-car-differential, chocholek-1988-torsen-differential, hancock-2006-active-differentials-thesis) | Read: preload, throttle, brake, speed maps | Spec cars' diffs (the Golf's Torsen bias) have no page |
+| Gearing | Final drive and ratios: acceleration against top speed; shorter on gravel | `DropGearId` changes the final drive; the gear rows are not page keys | Gravel and snow drive tarmac's gears without a setup (`phys-surface-gears`, in progress) |
+| Tyre pressure | +0.5 bar from 2.0-2.6 bar at 4 kN: cornering stiffness -11 to -14 %, longitudinal -14 to -17 %, relaxation length -21 to -26 %, peak grip +1.5-2.5 % (MF 6.1); hot pressure rises with tread temperature; lower on gravel (`tyre-model.md`) | On the page (4 keys); the catalogue tyre ignores it. NGP's tyre (and the experimental brush) use NGP's pressure factor | A pressure input to the catalogue tyre: stiffness factors, vertical stiffness and patch, hot rise |
+| Steering lock | More lock for hairpins | `MaxSteeringLock` is not a patching bind: no effect | Add `SteerLock` to `Bind::patches` (small) |
+| Tyre type | Compound and pattern per surface and weather | The race's tyre picks the catalogue type | None |
+| Engine map, anti-lag | Throttle map and anti-lag for turbo response | The `realistic` engine's ECU has anti-lag; no page key | A switch (low) |
+| `LeftFootBrakeThreshold` | NGP's control unit input, read as the active centre diff's release under braking | No core field | Until active AWD control exists (low) |
+
+## Gaps, ranked
+
+1. Spec cars have no setups. The Golf, our reference car, drives only `default-tarmac`/`default-gravel`; the
+   launcher's page edits NGP files, and a spec car has none. Needs a page on the spec's core in physical units
+   (springs, dampers, bars, ride height, camber, toe, bias, diff preload and bias, final drive, pressures) that
+   writes a named setup patch, ranges from the class rules. Product decision: the page's shape and where saved setups
+   live.
+2. Tyre pressure does nothing on the physical car. Needs a pressure input to the catalogue tyre from the table above
+   and a core field (pressure per axle): a spec format decision.
+3. Camber is nearly dead. Needs camber terms on peak grip from a rally or road tyre fit, and three-zone tread
+   temperature so camber can be set the way teams set it.
+4. Per-surface gears and handbrake for pack cars: in progress (`phys-surface-gears`).
+5. `MaxSteeringLock` not mapped: a small mapping change.
+6. Figures beside the values: ride frequencies front and rear, roll stiffness share front, the ideal bias at 0.6,
+   0.8 and 1.0 g against the set bias, CG height and static stability factor, speed at the limiter per gear. All
+   computable from the resolved spec. Optional: a pad test from the page (`rerbr-car-tests`' manoeuvres headless:
+   understeer gradient, lift and brake-in-turn yaw, a straight stop), shown against the default setup.
+7. After a stage: tread temperature and wear per wheel, suspension travel used and stop hits, wheelspin and lock
+   time. The step has the data.
+8. Low: brake temperature and fade, damper fade, an anti-lag switch, the left-foot brake threshold (active AWD).
+9. Open: road roughness under the tyre below the stage mesh, which decides how much soft springs gain on rough
+   ground.
