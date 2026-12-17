@@ -741,7 +741,7 @@ pub(crate) fn parse(
             ("--brake-from", args.brake_from.is_some()),
             ("--manoeuvre", args.manoeuvre.is_some()),
             ("--race", args.race.is_some()),
-            ("--plan", args.plan.is_some()),
+            ("--plan", args.plan.is_some() && args.autopilot.is_none()),
             ("--aim", args.aim.is_some()),
             ("--setup", args.setup.is_some()),
             ("--damage-out/--result-out", args.damage_out.is_some() || args.result_out.is_some()),

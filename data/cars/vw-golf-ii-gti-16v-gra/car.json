@@ -100,7 +100,7 @@
  },
  "brakes": {
   "total_torque": 5257.0,
-  "front_share": 0.75,
+  "front_share": 0.78,
   "disc_radius": [
    0.14,
    0.12

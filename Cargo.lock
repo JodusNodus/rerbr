@@ -2833,6 +2833,7 @@ dependencies = [
  "rbr-ngp-car",
  "rbr-tyre",
  "rerbr-car-contract",
+ "rerbr-car-tests",
  "rerbr-tyre-model",
 ]
 
