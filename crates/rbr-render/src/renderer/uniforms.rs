@@ -323,8 +323,8 @@ impl Renderer {
         // The shadow falls on the stage's draws only, not on the sky or the backdrop.
         let [shadow_matrix, ground_matrix] = shadow_matrices.unwrap_or_default();
         let (shadow, ground) = shadow_matrices.map_or(([0.0; 4], [0.0; 4]), |_| {
-            // Both views have the same width; the ground view's depth scale is its z axis.
-            let [shadow_step, ground_step] = filter_steps(shadow_matrix);
+            // The ground view's depth scale is its z axis.
+            let [shadow_step, ground_step] = filter_steps([shadow_matrix, ground_matrix]);
             let depth = ground_matrix.y_axis.z.abs();
             (
                 [(a.car_shadow * SHADOW_SCALE).min(SHADOW_MOST), 1.0, shadow_step, 0.0],

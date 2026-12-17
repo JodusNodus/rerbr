@@ -344,10 +344,13 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
 
 // The glare chain's first level: in `rgb` the exposed light weighted by the level's glare (`glare_weight`; exposed, so
 // the dim nights' weighted light stays in the half floats' range), in `a` the frame's luminance, which the local
-// exposure reads.
+// exposure reads. A 4 x 4 box of the frame's texels in 4 bilinear taps, not `glare_filter`'s 13 (2026-12-17: the
+// chain 0.27 to 0.17 ms at 1080p, 0.88 to 0.53 on a slow GPU; only a small bright light's glow at night is a little
+// tighter, 580 night frames 0.01% of pixels over 5% apart).
 @fragment
 fn fs_glare_first(v: Out) -> @location(0) vec4<f32> {
-    let sum = glare_filter(v.uv, true);
+    let sum = (glare_tap(v.uv, vec2<f32>(-1.0, -1.0), true) + glare_tap(v.uv, vec2<f32>(1.0, -1.0), true)
+        + glare_tap(v.uv, vec2<f32>(-1.0, 1.0), true) + glare_tap(v.uv, vec2<f32>(1.0, 1.0), true)) * 0.25;
     let height = f32(textureDimensions(source).y / 2u);
     return vec4<f32>(sum.rgb * glare_weight(height, aperture()), sum.a);
 }
