@@ -1,0 +1,329 @@
+//! [`Physical`]: our car with what the game reads of it beside the contract: its step against the world and its
+//! contacts, the brake walls, the outside assistance and the placement, the progress on the drive line.
+
+use rbr_gameplay::control::CarControl;
+use rbr_physics::engine_driveline::line_search::{hermite_point_f32, tangent_lerp_f32};
+use rbr_physics::stage::typed::DriveLine;
+use rbr_recording::particles::CarDamage;
+use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
+use rerbr_car_physics::aids::{Aids, Settings};
+
+use super::ffb::Ffb;
+use super::payload::{car_damage, Gearing};
+use super::place::{at_cg, lane_test, on_ground};
+use crate::physics::contacts::{Contacts, StageObjects, StepContacts};
+use crate::physics::rescue::Rescue;
+use crate::physics::walls::Walls;
+
+/// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
+/// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
+pub const STEP: f32 = rerbr_car_physics::support::STEP;
+/// Seconds of settling at the placement, handbrake and brake on, before the first frame (and at a restart): the
+/// suspension takes the load, so the drive starts from rest rather than from the drop onto the springs.
+pub(super) const SETTLE_SECONDS: f32 = 2.0;
+
+/// The game's control as the physical car's: NGP's live handler's control ([`rbr_gameplay::control::ngp`]) selects a
+/// gear in NGP's numbers (0 reverse, 1 neutral, 2 first); the driveline selects by the drive's (-1, 0, 1; -1 wraps,
+/// and the driveline's cast back to `i32` recovers it).
+pub fn car_control(c: CarControl) -> CarControl {
+    match c.gear {
+        Some(g) if c.flags & 0x04 != 0 => CarControl { gear: Some((g as i32 - 1) as u32), ..c },
+        _ => c,
+    }
+}
+
+/// Our physical car and what the game reads of it beside the contract.
+pub struct Physical {
+    pub car: rerbr_car_physics::Car,
+    line: DriveLine,
+    /// The drive-line parameter after the last step (the progress search's hint).
+    pub(super) hint: f32,
+    /// The start: the placement pose and its progress.
+    start: CarPose,
+    start_hint: f32,
+    pub gearing: Gearing,
+    pub(super) ffb: Option<Ffb>,
+    /// The road's texture (`--ffb-surface`), folded a step at a time ([`Physical::set_texture`]).
+    pub(super) texture: Option<rbr_ffb::surface_ffb::Texture>,
+    /// The control the last step took (the brake lamps, the FMOD block's brake).
+    pub(super) control: CarControl,
+    /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
+    contacts: Option<Contacts>,
+    /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
+    impacts: Vec<CarDamage>,
+    /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
+    pub(super) starter_word: f32,
+    /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`super::game::PhysicalStep`]).
+    pub(super) rescue: Rescue,
+    /// A script character's box was reached since the game's step took it ([`Physical::take_character_hit`]).
+    character_hit: bool,
+    /// The stage's brake walls on the car ([`Walls`]).
+    walls: Walls,
+    /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
+    /// drives and the closeness tests step the bare car).
+    pub(super) aids: Aids,
+}
+
+impl Physical {
+    /// `car` (built from `spec`) on `line`, placed at `start` and settled there (`settle`'s world, at `dt`; none: as
+    /// placed).
+    pub fn new(
+        car: rerbr_car_physics::Car,
+        spec: &rbr_car_spec::car::Car,
+        line: DriveLine,
+        start: CarPose,
+        settle: Option<(&mut dyn WorldQuery, f32)>,
+    ) -> Physical {
+        let body = car.body();
+        let start_hint = line.progress(at_cg(start, body.cg, [0.0; 3]).position, 0.0);
+        let mut physical = Physical {
+            car,
+            line,
+            hint: start_hint,
+            start,
+            start_hint,
+            gearing: Gearing::of(spec),
+            ffb: None,
+            texture: None,
+            control: CarControl::default(),
+            contacts: None,
+            impacts: Vec::new(),
+            starter_word: 0.0,
+            rescue: Rescue::default(),
+            character_hit: false,
+            walls: Walls::default(),
+            aids: Aids::new(Settings::default()),
+        };
+        physical.place(settle);
+        physical
+    }
+
+    /// The player's driver aids (the race's clutch help and automatic gears) work in front of the car from here on.
+    pub fn with_aids(mut self, settings: Settings) -> Physical {
+        self.set_aids(settings);
+        self
+    }
+
+    /// [`Physical::with_aids`] on a car already made.
+    pub fn set_aids(&mut self, settings: Settings) {
+        self.aids = Aids::new(settings);
+    }
+
+    /// The body collides with the stage from here on: `world`'s ground mesh, the fixed scenery and the props
+    /// (`objects`, `scenery`); placed and settled again with them when `settle` is given.
+    pub fn with_contacts(mut self, objects: StageObjects, settle: Option<(&mut dyn WorldQuery, f32)>) -> Physical {
+        self.contacts = Some(Contacts::new(objects));
+        if settle.is_some() {
+            self.place(settle);
+        }
+        self
+    }
+
+    /// The drive line's point at the car's progress (the fall rescue's road), for the tests.
+    #[cfg(test)]
+    pub fn road_point(&self) -> [f32; 3] {
+        let (index, t) = (self.hint.max(0.0).trunc(), self.hint.max(0.0).fract());
+        hermite_point_f32(&self.line, index as i32, t)
+    }
+
+    /// The last step's contacts themselves, for the tests' traces.
+    #[cfg(test)]
+    pub fn found(&self) -> &[rerbr_contacts::Contact] {
+        self.contacts.as_ref().map_or(&[], |c| &c.found)
+    }
+
+    /// The last step's contacts (none without [`Physical::with_contacts`]).
+    pub fn contacts(&self) -> StepContacts {
+        self.contacts.as_ref().map_or_else(StepContacts::default, |c| c.last)
+    }
+
+    /// The props moved since the boot or the last placement, at their poses now (the picture's SCN1 scenery: the
+    /// viewer keeps a prop's last pose and draws the others at their placements).
+    pub fn prop_poses(&self) -> Vec<rbr_physics::step::read::InteractivePose> {
+        self.contacts.as_ref().map_or_else(Vec::new, |c| {
+            c.moved_props()
+                .map(|p| rbr_physics::step::read::InteractivePose {
+                    handle: p.handle,
+                    position: p.position,
+                    orientation: p.orientation,
+                })
+                .collect()
+        })
+    }
+
+    /// Back to the start (a restart): placed, settled with `settle`'s world at its step.
+    pub fn place(&mut self, settle: Option<(&mut dyn WorldQuery, f32)>) {
+        if let Some(contacts) = self.contacts.as_mut() {
+            contacts.reset();
+        }
+        self.rescue = Rescue::default();
+        self.walls = Walls::default();
+        if let Some(texture) = &self.texture {
+            texture.reset();
+        }
+        self.place_at(self.start, self.start_hint, settle);
+        // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
+        self.car.renew_tyres();
+    }
+
+    /// Placed at `pose` (the contract's, at the body origin) near the drive-line parameter `hint`, settled with
+    /// `settle`'s world at its step as at the start; the props stay where they are (an outside assistance).
+    pub fn place_at(&mut self, pose: CarPose, hint: f32, settle: Option<(&mut dyn WorldQuery, f32)>) {
+        self.car.place(pose);
+        if let Some(contacts) = self.contacts.as_mut() {
+            contacts.car_placed();
+        }
+        if let Some((world, dt)) = settle {
+            let hold = CarControl { brake: 1.0, handbrake: 1.0, ..CarControl::default() };
+            // Dropped from the init pose, the wheels scrub across as they rise: the tyres are let go twice on the
+            // way down (`relax_tyres`), as rolling to the start would, so the car stands at its springs' height.
+            let steps = (SETTLE_SECONDS / dt).round() as u32;
+            for k in 0..steps {
+                if k == steps / 2 || k == 3 * steps / 4 {
+                    self.car.relax_tyres();
+                }
+                self.car.step(dt, &hold, world);
+                if let Some(contacts) = self.contacts.as_mut() {
+                    contacts.step(dt, &mut self.car, world);
+                }
+            }
+        }
+        self.hint = self.line.progress(self.pose().position, hint);
+        self.control = CarControl::default();
+        self.aids.reset();
+    }
+
+    /// Steps the car under the game's `control` (NGP's gear numbers) for `dt` against `world`; the progress after.
+    pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
+        self.control = self.aids.control(dt, car_control(control), &self.car);
+        self.car.step(dt, &self.control, world);
+        self.starter_word =
+            if self.car.drive().cranking { STARTER_WORD_HOLD } else { (self.starter_word - dt).max(0.0) };
+        self.fold_texture(dt, world);
+        if let Some(contacts) = self.contacts.as_mut() {
+            let hit = contacts.step(dt, &mut self.car, world);
+            self.character_hit |= hit.character_hit;
+            // A picture takes them; a headless run never does, so the list stops at a record's worth.
+            if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
+                self.impacts.extend(car_damage(&hit, self.car.body().mass));
+            }
+        }
+        // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
+        // on the centre of gravity.
+        let (pose, mass) = (self.pose(), self.car.body().mass);
+        if let Some(impulse) = self.walls.step(dt, &pose, mass, world) {
+            self.car.apply_impulse(pose.position, impulse);
+        }
+        self.hint = self.line.progress(self.pose().position, self.hint);
+    }
+
+    /// The game's `control` before a step through the outside assistance: a call for help asks to stop first or
+    /// starts the assistance ([`Rescue::control`]); the control the car takes.
+    pub fn assisted(&mut self, control: CarControl) -> CarControl {
+        let (pose, line, hint) = (self.pose(), &self.line, self.hint);
+        self.rescue.control(control, pose.speed(), || lane_test(line, hint, &pose))
+    }
+
+    /// The assistance without the stop check (the fall rescue).
+    pub fn assist(&mut self) {
+        let (pose, line, hint) = (self.pose(), &self.line, self.hint);
+        self.rescue.assist(|| lane_test(line, hint, &pose));
+    }
+
+    /// The assistance a script character's box gives when the assistance gate is shut ([`Rescue::assist_held`]).
+    pub fn assist_held(&mut self) {
+        self.rescue.assist_held();
+    }
+
+    /// Whether the last steps reached a script character's box (once for each time), cleared by the call.
+    pub fn take_character_hit(&mut self) -> bool {
+        std::mem::take(&mut self.character_hit)
+    }
+
+    /// After a step of `dt`: the assistance's countdown, and the placement when it runs out ([`Physical::rescue`]).
+    pub fn after_assisted_step(&mut self, dt: f32, world: &mut dyn WorldQuery) {
+        let on_ground = self.car.wheels().iter().filter(|w| w.on_ground).count();
+        if self.rescue.after_step(dt, on_ground) {
+            self.rescue(world, dt);
+        }
+    }
+
+    /// The body's hits since the last picture, as the damage handler would have emitted them (PEV1's kind 1).
+    pub fn take_impacts(&mut self) -> Vec<CarDamage> {
+        std::mem::take(&mut self.impacts)
+    }
+
+    /// The brake walls' state: the wall contact time the game's stuck check reads, and the last step's emit.
+    pub fn walls(&self) -> &Walls {
+        &self.walls
+    }
+
+    /// The wall contact time cleared (the stuck check's assistance, [`rbr_gameplay::stuck`]).
+    pub fn clear_wall_contact(&mut self) {
+        self.walls.clear();
+    }
+
+    /// The outside assistance's code the last steps emitted, for the step's sample.
+    pub fn take_outside_assistance(&mut self) -> Option<u32> {
+        self.rescue.take_code()
+    }
+
+    /// The HUD's signals since the last picture: no stand-still count (NGP's stuck check is not ported), the car
+    /// problem a call for help raised.
+    pub fn take_hud_signals(&mut self) -> (Option<[u32; 2]>, Option<u32>) {
+        (None, self.rescue.take_problem())
+    }
+
+    /// The assistance's placement: on the drive line at the car's progress (NGP's `run_countdown`: the line's
+    /// point and tangent there), facing along the line, on the ground under it and settled at rest as at the start
+    /// (`place_at`; the props it moved onto the road there go back to their places, the others stay). No placement
+    /// where the line has no ground under it.
+    pub fn rescue(&mut self, world: &mut dyn WorldQuery, dt: f32) {
+        let (index, t) = (self.hint.max(0.0).trunc(), self.hint.max(0.0).fract());
+        let point = hermite_point_f32(&self.line, index as i32, t);
+        let tangent = tangent_lerp_f32(&self.line, index as i32, t);
+        match on_ground(&self.car, world, point, tangent) {
+            Some(pose) => {
+                // The road cleared of the props the car moved there, which would hold it up off its wheels.
+                if let Some(contacts) = self.contacts.as_mut() {
+                    contacts.clear_props(&self.car, &pose);
+                }
+                self.place_at(pose, self.hint, Some((world, dt)));
+            }
+            None => {
+                eprintln!("rbr-standalone: no ground under the drive line at {:.2}: the car is not placed", self.hint)
+            }
+        }
+    }
+
+    /// The car's pose as the game reads it: at its centre of gravity, as NGP's car's position is (the frame, the
+    /// HUD, the timing and the progress read it, and the autopilot drives by it).
+    pub fn pose(&self) -> CarPose {
+        let body = self.car.body();
+        at_cg(self.car.pose(), body.cg, body.angular_velocity)
+    }
+
+    /// The wheels' reads with their anchors from the centre of gravity (the frame's car frame, [`Physical::pose`]).
+    pub fn wheels(&self) -> [WheelRead; 4] {
+        let cg = self.car.body().cg;
+        self.car.wheels().map(|mut w| {
+            w.pose.anchor = std::array::from_fn(|i| w.pose.anchor[i] - cg[i]);
+            w
+        })
+    }
+
+    /// The drive-line parameter after the last step.
+    pub fn parameter(&self) -> f32 {
+        self.hint
+    }
+
+    /// The rev limit, rpm.
+    pub fn rev_limit_rpm(&self) -> f32 {
+        self.car.drive().rev_limit * 30.0 / std::f32::consts::PI
+    }
+}
+
+/// Ours (G, presentation): how long the sound's starter word stays up after the starter last turned the engine, s. The
+/// starter spins the dead engine to cranking speed in about 25 ms, shorter than a live frame can be (a picture reads
+/// the word once), so the word would be missed.
+const STARTER_WORD_HOLD: f32 = 0.1;
