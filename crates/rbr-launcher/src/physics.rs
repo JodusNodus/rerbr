@@ -43,7 +43,7 @@ const PHYSICAL_PAGE: &str = "notes/physical-car.md";
 /// What the experimental physics keeps apart or leaves unsaved, shown beside the choice while it is picked.
 pub const NO_RECORDS: &str = "Experimental: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's only.";
 /// What the physical car drives and keeps, shown beside the choice while it is picked.
-pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac or gravel stage in a pack car, manual gears, the Drive page's setup; no times, records, ghosts or replays; championships, circuits and the rally school are NGP's only.";
+pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac, gravel or snow stage in a pack car, the Drive page's setup; times, stage records, personal bests, ghosts and replays are kept apart under its version; championships, circuits and the rally school are NGP's only.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
@@ -77,11 +77,6 @@ impl PhysicsProfile {
             (Experimental | NgpBrush | ExperimentalPathFull | Physical, 1) => 0,
             _ => kind,
         }
-    }
-
-    /// Whether a drive on it logs its time and records a replay and a ghost: all but the physical car's preview.
-    pub fn keeps_records(self) -> bool {
-        self != PhysicsProfile::Physical
     }
 
     /// Why the physical car's preview cannot drive `car` in `page`'s mode, as `rbr-standalone --physics physical
