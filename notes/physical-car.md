@@ -357,9 +357,10 @@ file keys, the core field the setup patch reaches; all those fields are read by 
 | `LeftFootBrakeThreshold` | none: a control-unit input, no core field | no effect |
 | `LFCenterDiff*` (the fourth map, the left-front centre) | none: no such part in the car (one centre diff) | no effect |
 
-Findings: the gear ratios and the final drive are views of the default *tarmac* setup (`derive::fill`): on gravel and snow the
-physical car drives tarmac's gearing without a setup, and with one the surface's own (the change is the player's only);
-fixing the default case is a mapping change, not done here. The edited geometry (top mount, toe, ride height, camber)
+Findings: the gear ratios, the final drive, the reverse ratio and the handbrake torque are views of the surface's own default
+setup and options file (`derive::surface_views`): the base holds the tarmac one, and `default-gravel`/`default-snow` carry
+the others as `Derived` patches where they differ (`patch_surface_views`; ignored on export, no hole reads them), so
+the physical car drives each surface's gearing as NGP does. The `player` setup rebuilds them from the edited text. Headless (RSF 345 gravel, Fiesta Rally2, 9000 steps): the 2 to 3 upshift at 48.5 km/h with tarmac's gearing, 52.9 with gravel's (3 to 4: 78.6, 84.7). Gearing differs by surface in 13 of the installed packs (Fiesta Rally2/3/4, i20 N Rally2, Fabia Rally2, 208 Rally4, Clio Rally3/4/5, Kalina RC2, 911 GT3 RS and others), the handbrake in most. The edited geometry (top mount, toe, ride height, camber)
 also moves the strut rates through the motion ratio (the import's own conversion, `strut_rates`).
 
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
