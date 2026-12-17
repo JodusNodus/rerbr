@@ -87,7 +87,7 @@ pub const STEERING_ARM: f32 = 0.08;
 pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// The clutch pedal's bite-point curve, as pedal-released fractions (1 - pedal): no capacity until the
 /// release passes `CLUTCH_BITE_START`, full capacity by `CLUTCH_BITE_END`; between, a slow onset then a
-/// near-linear rise still climbing at full (`driveline::bite_fraction`). LuK's road clutch: zero torque to about
+/// near-linear rise still climbing at full (`driveline::clutch::bite_fraction`). LuK's road clutch: zero torque to about
 /// 35 % of the release bearing's travel released (the air gap), then the cushion spring's slow rise at the kiss
 /// point turning near-linear to full clamp (`luk-clutch-course`, a maker's measured diagram); torque against
 /// bearing position a third-order polynomial set by the cushion (`linkoping-2014-dry-clutch-modeling`). The window

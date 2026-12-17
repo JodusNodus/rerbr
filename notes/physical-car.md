@@ -859,6 +859,10 @@ median |delta| 12.2 mm); after the body values 51/156 (rest 49/60, the Audi's lo
 
 ## Fidelity round: clutch and shifts (`physics/car-clutch-shift`)
 
+The driveline is a directory module (`crates/rerbr-car-physics/src/driveline/`): `mod.rs` the built `Driveline` and its build, `clutch.rs` the bite curve and
+`clutch`, `diff.rs` `BuiltDiff` and the couplings, `shift.rs` `ShiftPhases`, the request and the phases, `state.rs` `DriveState` and `step`'s stages (shift,
+read inputs, starter, engine, predicted wheels, clutch, drive, diff couplings); `wheel_brake_torque` is in `brakes.rs`, re-exported at `driveline`.
+
 The driveline's clutch is a Karnopp stick-slip friction clutch (`driveline::clutch`): against the
 step's predicted slip (engine and wheel torques of the step already folded in) it passes the impulse
 that would zero the slip, clamped to capacity x dt - sticking inside a 3 rad/s band under capacity,
