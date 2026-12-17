@@ -503,6 +503,8 @@ pub struct DriveState {
     /// starts again only on the player's ignition (the starter: [`DriveState::step`]); no restart without it. A
     /// dead engine passes no drive and no idle hold, only its own braking (`DriveState::step`).
     pub running: bool,
+    /// The starter turned a dead engine over this step, for the read.
+    pub cranking: bool,
     /// How long the ignition has been held without a break, s: 0 while it is clear. NGP's starter times the same hold.
     ignition_held: f32,
     /// A shift in progress.
@@ -532,6 +534,7 @@ impl DriveState {
             throttle: 0.0,
             clutch_torque: 0.0,
             running: true,
+            cranking: false,
             ignition_held: 0.0,
             shift: None,
             engine,
@@ -550,6 +553,7 @@ impl DriveState {
         self.throttle = 0.0;
         self.clutch_torque = 0.0;
         self.running = true;
+        self.cranking = false;
         self.ignition_held = 0.0;
         self.shift = None;
         self.engine.restart();
@@ -699,6 +703,7 @@ impl DriveState {
             self.running = true;
         }
         let cranking = !self.running && starter_on;
+        self.cranking = cranking;
 
         // Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the
         // distribution below applies it; the clutch's equalisation coefficient derives from them.

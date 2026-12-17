@@ -860,6 +860,7 @@ impl CarPhysics for Car {
             clutch: self.drive_state.clutch_engagement,
             rev_limit: self.driveline.rev_limit_rad_s,
             throttle: self.drive_state.throttle,
+            cranking: self.drive_state.cranking,
         }
     }
 

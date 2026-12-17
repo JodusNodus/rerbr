@@ -474,6 +474,8 @@ pub struct Physical {
     contacts: Option<Contacts>,
     /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
     impacts: Vec<CarDamage>,
+    /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
+    starter_word: f32,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`PhysicalStep`]).
     rescue: Rescue,
     /// The stage's brake walls on the car ([`Walls`]).
@@ -507,6 +509,7 @@ impl Physical {
             control: CarControl::default(),
             contacts: None,
             impacts: Vec::new(),
+            starter_word: 0.0,
             rescue: Rescue::default(),
             walls: Walls::default(),
             aids: Aids::new(Settings::default()),
@@ -612,12 +615,14 @@ impl Physical {
     pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
         self.control = self.aids.control(dt, car_control(control), &self.car);
         self.car.step(dt, &self.control, world);
+        self.starter_word =
+            if self.car.drive().cranking { STARTER_WORD_HOLD } else { (self.starter_word - dt).max(0.0) };
         self.fold_texture(dt, world);
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
             if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
-                self.impacts.extend(car_damage(&hit, dt));
+                self.impacts.extend(car_damage(&hit, self.car.body().mass));
             }
         }
         // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
@@ -868,6 +873,10 @@ impl Physical {
         sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
         sound.drivetrain[6] = clutch.abs().to_bits();
         sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
+        // The starter word NGP's drive writes (`speed_factor`, 1 as a crank begins on a full battery, falling as it drains):
+        // ours has no battery, so 1 while the starter turns the engine and a moment after ([`STARTER_WORD_HOLD`]); the
+        // ignition sound reads its rise from 0.
+        sound.drivetrain[9] = if self.starter_word > 0.0 { 1.0f32 } else { 0.0 }.to_bits();
         let (wheels, heard, pose) = (self.car.wheels(), self.car.wheel_sounds(), self.pose());
         for k in 0..4 {
             let at = pose.to_world(wheels[k].pose.anchor);
@@ -906,21 +915,31 @@ impl Physical {
     }
 }
 
-/// The damage handler's emit threshold (1.02's 500; NGP scales it per car), on the scaled force: a lighter touch
-/// emits nothing, as NGP's.
+/// Ours (G, presentation): how long the sound's starter word stays up after the starter last turned the engine, s. The
+/// starter spins the dead engine to cranking speed in about 25 ms, shorter than a live frame can be (a picture reads
+/// the word once), so the word would be missed.
+const STARTER_WORD_HOLD: f32 = 0.1;
+
+/// The emit's force per m/s of speed the hit takes off the car (G). NGP's emit is the penalty force of a contact point
+/// times 0.08 (`rbr_physics::car_body::damage::impact_scale`), which grows with the car's speed loss in the step: the
+/// Corolla's live emits in drive-tanner-damage ran 1030 to 1400 per m/s of speed lost in a step
+/// (`rbr_render::particles::car::FORCE_PER_SPEED_DROP`, 1400), and the scream (8000, `rbr_sound::impact`) comes at a
+/// loss of about 6 m/s (21 km/h) in one step. Ours resolves a hit as an impulse in a step or two, so the same
+/// measure is the strongest contact's impulse over the mass: independent of the step (the impulse over the step,
+/// times 0.08, was 5 times higher at the live 1/720 s than at 7 ms, and 100 to 1000 times NGP's: any hit screamed, and a
+/// body resting on its side emitted every step).
+const EMIT_PER_SPEED_DROP: f32 = 1400.0;
+/// The damage handler's emit threshold (1.02's 500; NGP scales it per car): a lighter hit (under 0.36 m/s of speed
+/// lost) emits nothing, as NGP's.
 const EMIT_IMPACT: f32 = 500.0;
-/// The scale NGP's `impact_scale` (`rbr_physics::car_body::damage`) gives a contact's force: the emit's `force` is
-/// the length of the force the contact step sampled (N, the penalty force of one step) times 0.08.
-const IMPACT_SCALE: f32 = 0.08;
 /// `CSigCarDamage`'s state word at an emit (`apply_impact` stores 2), which the sound plays as a ranged impact.
 const IMPACT_STATE: u32 = 2;
 
-/// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): NGP samples the
-/// force of each contact in N; ours resolves each contact as an impulse over the step, so its force is the impulse
-/// over `dt` (N), times [`IMPACT_SCALE`]. `None` below [`EMIT_IMPACT`]. The window code and index stay 0 (no zone is
-/// raised: the sound reads neither).
-fn car_damage(hit: &StepContacts, dt: f32) -> Option<CarDamage> {
-    let force = hit.strongest / dt * IMPACT_SCALE;
+/// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): the speed the
+/// contact's impulse takes off a car of `mass` kg, times [`EMIT_PER_SPEED_DROP`]. `None` below [`EMIT_IMPACT`]. The
+/// window code and index stay 0 (no zone is raised: the sound reads neither).
+fn car_damage(hit: &StepContacts, mass: f32) -> Option<CarDamage> {
+    let force = hit.strongest / mass.max(1.0) * EMIT_PER_SPEED_DROP;
     (force > EMIT_IMPACT).then_some(CarDamage { code: 0, kind: IMPACT_STATE, index: 0, force, at: hit.strongest_at })
 }
 
@@ -1127,22 +1146,25 @@ mod tests {
         use rbr_recording::particles::{read_events, Event};
         use rbr_sound::impact::Impacts;
         use rbr_sound::voice::{Command, Shot};
-        let dt = 0.007;
-        // A 1200 kg body stopped at 3 m/s in a few steps: about 1000 N s in one step; at 8 m/s about 3000.
-        let soft = super::car_damage(&contacts(1000.0), dt).unwrap();
-        let hard = super::car_damage(&contacts(3000.0), dt).unwrap();
-        assert!(soft.force > 100.0 && hard.force > soft.force, "{soft:?} {hard:?}");
+        // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
+        let soft = super::car_damage(&contacts(3600.0), 1200.0).unwrap();
+        let hard = super::car_damage(&contacts(9600.0), 1200.0).unwrap();
+        assert!((soft.force - 4200.0).abs() < 1.0 && (hard.force - 11200.0).abs() < 1.0, "{soft:?} {hard:?}");
         assert_eq!((soft.kind, soft.at), (2, [1.0, 2.0, 3.0]));
-        // A graze under the emit threshold makes none; no contact none.
-        assert!(
-            super::car_damage(&contacts(10.0), dt).is_none() && super::car_damage(&Default::default(), dt).is_none()
-        );
+        // A body resting on a face (the weight over one 1/720 s step, 16 N s) and a graze make none; no contact none.
+        assert!(super::car_damage(&contacts(16.0), 1200.0).is_none());
+        assert!(super::car_damage(&contacts(300.0), 1200.0).is_none());
+        assert!(super::car_damage(&Default::default(), 1200.0).is_none());
         // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
         let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
         let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };
         assert_eq!(read, soft);
         let out = Impacts::new(1.0, 0.5, 20, 2).step(&[read], 3.0, true, None, || 0);
         assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Ranged(_), .. })), "{out:?}");
+        // Only the hard one screams.
+        assert!(!out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
+        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[hard], 8.0, true, None, || 0);
+        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
     }
 
     #[test]
