@@ -36,6 +36,10 @@ Every type states its curves at its **reference size** and **reference load** (`
 | longitudinal carcass | not moved: `brush::carcass_x` is a constant (450 kN/m) and `BrushCompound` has no field for it | would be +4.2 % (PCFX3 0.21776) | MF 6.1 example | open |
 
 
+## Camber and peak friction (all types, brush on hard ground)
+
+`rerbr-tyre-model` `camber.rs`, `BrushCompound::camber_mu` = [PDY3, PDX3]: MF 6.1's peak frictions `μ_y ∝ 1 - PDY3 γ²`, `μ_x ∝ 1 - PDX3 γ²` (γ the tyre's inclination to the road in rad, held to 10°, the factor to ≥ 0.5; static and kinetic levels alike; the loose tyre on soil is left alone). **G (one set)**: the MF 6.1 example (`mf61-example/source.tir`, 255/55R20) PDY3 2.4957, PDX3 0.94173 (-0.7 % μ_y, -0.26 % μ_x at 3°). Cross-check: TNO 205/60R15 and Continental 225/50R18 state both 0; the MF 5.2 truck example (`mf52-example`) -7.088 and -8.768 in the book's older form `1 + P γ²` (Pacejka, eq. 4.E23 as extracted in `pacejka-book`: the same direction, 1.9 % and 2.4 % at 3°, three to nine times the 6.1 example's). The 6.1 form's sign and the formula itself are from the Delft-Tyre MF 6.1 manual, not in the local library (the library's 6.1 .tir files state only the parameters), consistent with the example's positive values. The NGP-facing tyre (`rbr-tyre`) has 0 for both.
+
 ## Values common to the five types (brush on hard ground)
 
 | Field | Value | Unit | Source / derivation | Grade |

@@ -18,7 +18,42 @@
 use rerbr_car_contract::{CarPhysics, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_tests::manoeuvre::Manoeuvre;
 use rerbr_car_tests::schedules::run_pad;
-use rerbr_tyre_model::wheel::Tyre;
+use rerbr_tyre_model::wheel::{Force, Input, Tyre};
+use std::{cell::RefCell, rc::Rc};
+
+/// A tyre that logs the inclination's sine of each contact it is given (the physical car's, to the ground normal),
+/// to read the outer front wheel's camber at the peak.
+struct Spy {
+    inner: Box<dyn Tyre>,
+    log: Rc<RefCell<Vec<f32>>>,
+}
+impl Tyre for Spy {
+    fn reset(&mut self) {
+        self.inner.reset();
+    }
+    fn contact(&mut self, x: &Input) -> Force {
+        self.log.borrow_mut().push(x.camber_sin);
+        self.inner.contact(x)
+    }
+    fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
+        self.inner.loaded_radius(load, radius)
+    }
+    fn vertical_force(&self, deflection: f32, radius: f32) -> f32 {
+        self.inner.vertical_force(deflection, radius)
+    }
+    fn set_vertical_spring(&mut self, stiffness: f64) {
+        self.inner.set_vertical_spring(stiffness);
+    }
+    fn tread_report(&self) -> Option<rerbr_tyre_model::tread::Report> {
+        self.inner.tread_report()
+    }
+    fn rim_heat(&mut self, watts: f64) {
+        self.inner.rim_heat(watts);
+    }
+    fn renew(&mut self) {
+        self.inner.renew();
+    }
+}
 
 /// A plane through the origin tilted `angle` about the world y axis (the car's roll axis when it faces -y):
 /// the slope falls towards +x, `mu` the friction level scale.
@@ -156,7 +191,11 @@ fn main() {
         return lfb(&spec, a[3].parse().unwrap(), a[4].parse().unwrap(), &list(&a[5]), &list(&a[6]));
     }
     let man: Manoeuvre = a[2..].join(",").parse().unwrap();
-    let tyres = catalogue(&spec, kind_of(), &surface());
+    let logs: [Rc<RefCell<Vec<f32>>>; 4] = std::array::from_fn(|_| Rc::default());
+    let mut spied = catalogue(&spec, kind_of(), &surface()).into_iter().zip(&logs);
+    let tyres: [Box<dyn Tyre>; 4] = std::array::from_fn(|_| {
+        spied.next().map(|(inner, log)| Box::new(Spy { inner, log: log.clone() }) as _).unwrap()
+    });
     let mut car = rerbr_car_physics::build_with(
         &spec,
         rerbr_car_physics::BuildOptions {
@@ -181,7 +220,20 @@ fn main() {
     let mut yaw_dev = 0.0f64;
     // The lateral g at which the lighter rear wheel first falls under 50 N, and the front's, and the loads at 1 g.
     let (mut lift_rear_g, mut lift_front_g, mut at_one_g) = (None::<f64>, None::<f64>, None::<[f64; 4]>);
-    for s in run {
+    // The wheels' inclination to the road at the peak lateral g, deg (the tyre's sign: negative leans in), front outer
+    // and inner, rear outer and inner; the run's samples are the last contacts logged.
+    let mut at_peak = (0.0f64, None::<[f64; 4]>);
+    for (i, s) in run.iter().enumerate() {
+        let log = |w: usize| {
+            let l = logs[w].borrow();
+            l.get((l.len() + i).wrapping_sub(run.len())).map(|c| f64::from(*c).asin().to_degrees())
+        };
+        if s.g.abs() > at_peak.0 {
+            // Left turn: the right wheels are the outer ones.
+            let side = if s.g > 0.0 { [1, 0, 3, 2] } else { [0, 1, 2, 3] };
+            let c: Vec<Option<f64>> = side.iter().map(|&w| log(w)).collect();
+            at_peak = (s.g.abs(), c.iter().all(Option::is_some).then(|| std::array::from_fn(|k| c[k].unwrap())));
+        }
         let gl = s.g.abs();
         if lift_rear_g.is_none() && s.v > 5.0 && s.load[2].min(s.load[3]) < 50.0 {
             lift_rear_g = Some(gl);
@@ -217,7 +269,7 @@ fn main() {
         lift_steps += usize::from(any);
     }
     println!(
-        "{:?} {:.0} km/h amp {}: steps {} peak |g| {:.3}  max roll {:.2} deg  max |beta| {:.1} deg  steps with a wheel unloaded {} (fl fr rl rr {:?})  min loads {:.0} {:.0} {:.0} {:.0}",
+        "{:?} {:.0} km/h amp {}: steps {} peak |g| {:.4}  max roll {:.2} deg  max |beta| {:.1} deg  steps with a wheel unloaded {} (fl fr rl rr {:?})  min loads {:.0} {:.0} {:.0} {:.0}",
         man.kind, man.speed * 3.6, man.amp, run.len(), gmax, roll_max, beta_max, lift_steps, wheels_up,
         min_load[0], min_load[1], min_load[2], min_load[3]
     );
@@ -236,6 +288,26 @@ fn main() {
         lift_front_g.map(|g| (g * 100.0).round() / 100.0),
         at_one_g.map(|l| l.map(|x| x.round()))
     );
+    if let Some([fo, fi, ro, ri]) = at_peak.1 {
+        println!(
+            "camber to the road at the peak |g| {:.3}: front outer {fo:.2} inner {fi:.2} deg, rear outer {ro:.2} inner {ri:.2} deg",
+            at_peak.0
+        );
+    }
+    // The braking: from the first step the pedal is past half to the speed under 1 m/s (or the run's end).
+    let braking = run.iter().enumerate().skip_while(|(_, s)| s.brk <= 0.5).map(|(i, _)| i).next();
+    if let Some(i0) = braking {
+        let stop = run[i0..].iter().position(|s| s.v < 1.0).map_or(run.len() - 1, |p| i0 + p);
+        let distance: f64 = (i0..stop).map(|i| run[i].v * (run[i + 1].t - run[i].t)).sum();
+        println!(
+            "braking from {:.1} m/s: {:.2} s, {:.1} m to {:.1} m/s, peak |g long| {:.3}",
+            run[i0].v,
+            run[stop].t - run[i0].t,
+            distance,
+            run[stop].v,
+            run[i0..=stop].iter().map(|s| s.gl.abs()).fold(0.0, f64::max)
+        );
+    }
     let t = car.tread_reports();
     println!(
         "tread C / grip: {}",

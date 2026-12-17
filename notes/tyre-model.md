@@ -41,6 +41,10 @@ step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the p
   the step's clamp (`grip::clamp_deflection`) holds no force while the offset slip and the sliding disagree (|α| <
   0.1 |γ|). The wheel's frame has its lateral axis outwards on either side and the inclination negative with the top
   in (Fiesta Rally2 at rest -1.6 to -2.2°, map 85 circle probe), so negative camber pushes inwards.
+  ReRBR's catalogue brush (physical car only; `brush-ngp` and experimental carry none) takes MF 6.1's peak-friction term
+  `1 - P γ²` on μ_y and μ_x (`brush::camber_mu_factor`, `camber.rs`: PDY3 2.4957, PDX3 0.94173, the MF 6.1 example; TNO and
+  Continental sets 0, MF 5.2 truck -7.088/-8.768 in the older `1 + P γ²`), γ to the road, held to 10°: -0.7 % μ_y at 3°,
+  -1.9 % at 5°, even in γ; with camber thrust (`CAMBER_OVER_CORNERING`) it makes the static camber that holds the loaded tyre upright the best.
 - Pressure: the stiffness factor (0.5/0.9/1.1/1.2 at 0/1.5/3/5 bar, one table for every tyre) scales Cα, Kx and
   the lateral and torsional carcass alike, and the air pressure the vertical stiffness (patch length). +0.5 bar from
   2.0 at 4 kN: Cα +5.6 %, Kx +4.4 %, σ_y -0.8 % (the ramp's 63 % distance), peak μ 0 (patch length held).
