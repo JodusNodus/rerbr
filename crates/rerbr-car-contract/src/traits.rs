@@ -89,7 +89,8 @@ pub struct BodyRead {
     pub cg: [f32; 3],
     /// Angular velocity, rad/s, components in the pose's body frame (`[about body x, body y, body z]`).
     pub angular_velocity: [f32; 3],
-    /// The collision shape the world's contacts use.
+    /// The collision shape the world's contacts use: the box, or the bounding box of [`CarPhysics::body_hull`]'s
+    /// hull where the car has one (the broad phase, and what a world without hulls falls back to).
     pub shape: CollisionBox,
 }
 
@@ -141,6 +142,12 @@ pub trait CarPhysics {
     fn steering(&self) -> SteerRead;
     /// The rigid body (mass, inertia, centre of gravity, angular velocity, collision shape).
     fn body(&self) -> BodyRead;
+    /// The vertices of the convex hull the body collides as, m, in the pose's body frame relative the body origin (as
+    /// [`BodyRead::shape`]'s centre), where the car has its own shape: the world's contacts then use the hull in place
+    /// of the box. None: the box.
+    fn body_hull(&self) -> Option<&[[f32; 3]]> {
+        None
+    }
     /// The world's contact response: the impulse `impulse` (N s, world) at the world point `at` changes the body's
     /// linear and angular velocity at once (`Δv = J/m`, `Δω = I⁻¹ (r × J)` about the centre of gravity). Nothing
     /// else changes: positions move by the next step's integration.

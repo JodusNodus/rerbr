@@ -496,7 +496,7 @@ pub(crate) fn pierce(a: &Hull, b: &Hull, source: Source) -> Vec<Contact> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BoxShape;
+    use crate::BodyShape;
     use rerbr_car_contract::{GroundHit, SurfaceRead};
 
     /// Flat tarmac at z = `0`, as faces and rays.
@@ -660,11 +660,11 @@ mod tests {
             cg: Vec3::new(0.0, 0.0, 100.0),
         };
         let dt = 0.007;
-        let mut prev: Option<BoxShape> = None;
+        let mut prev: Option<BodyShape> = None;
         let mut touched = 0;
         for _ in 0..100 {
             car.cg += car.v * dt;
-            let now = BoxShape { centre: car.cg, axes: Mat3::IDENTITY, half };
+            let now = BodyShape::boxed(car.cg, Mat3::IDENTITY, half).unwrap();
             let (low, high) = crate::query_bounds(&now, prev.as_ref());
             let near = props.near(low, high);
             let contacts = crate::find(&now, prev.as_ref(), &[], &Scenery::default(), &near);
@@ -701,7 +701,7 @@ mod tests {
     fn a_swallowed_prop_leaves_by_one_normal() {
         let crate_ = block(Vec3::splat(0.3));
         let props = Props::of([prop(1, &crate_, Vec3::new(0.2, -1.0, -0.45), Quat::from_rotation_z(0.4), 10.0)]);
-        let now = BoxShape { centre: Vec3::ZERO, axes: Mat3::IDENTITY, half: Vec3::new(0.9, 2.0, 0.6) };
+        let now = BodyShape::boxed(Vec3::ZERO, Mat3::IDENTITY, Vec3::new(0.9, 2.0, 0.6)).unwrap();
         let near = props.near(Vec3::splat(-3.0), Vec3::splat(3.0));
         let contacts = crate::find(&now, None, &[], &Scenery::default(), &near);
         assert!(!contacts.is_empty());

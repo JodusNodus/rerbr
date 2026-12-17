@@ -90,6 +90,73 @@ pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result
     crate::car_tests::build_physical_car(&chosen.spec, &prepared, engine, race.surface)
 }
 
+/// What [`fit_body_hull`] set: the hull's vertex count, the offset from the model's body frame to ours, and the hull's
+/// bounds in our body frame (for the logs and the tests).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HullFit {
+    pub vertices: usize,
+    pub offset: [f32; 3],
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+}
+
+/// The body hull's vertices in our body frame: `mesh` (the model's collision body, in the model's body frame, whose wheels
+/// rest at `model`) moved by the mean of `ours` less `model` over the four wheels. This is how the viewer places the
+/// model's body meshes on our car (`Playback`: one rigid offset, the mean of our wheel centres less the model's wheel
+/// nodes), applied to the collision body, which the car loader emits in the model's frame: the hull sits where the
+/// drawn car does.
+fn hull_in_our_frame(mesh: &[[f32; 3]], model: &[[f32; 3]; 4], ours: &[[f32; 3]; 4]) -> ([f32; 3], Vec<[f32; 3]>) {
+    let offset: [f32; 3] = std::array::from_fn(|a| (0..4).map(|k| ours[k][a] - model[k][a]).sum::<f32>() / 4.0);
+    (offset, mesh.iter().map(|v| std::array::from_fn(|a| v[a] + offset[a])).collect())
+}
+
+/// Gives `car` the shape of the car model's collision body (`c_e_body`, the mesh NGP's own body grid is built from) to
+/// collide as, in place of its guessed box: the vertices of the convex hull, placed as the viewer places the model
+/// ([`hull_in_our_frame`]; the viewer's first frame has the car settled on its springs at the start, so our wheel
+/// centres are the settled ones: the hubs stand 6 to 12 cm higher in the body there than at their design places). The
+/// car is placed and settled at the boot's start on `runner`'s world for that, and left placed there. Fails (leaving the
+/// box) where the model has no collision body or wheel nodes.
+pub fn fit_body_hull(
+    car: &mut rerbr_car_physics::Car,
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    runner: &rbr_physics::step::runner::Runner,
+) -> Result<HullFit, String> {
+    let body = crate::boot::car_model_body(data, race)?;
+    let start = start_pose(car, runner);
+    car.place(start);
+    car.settle(1.0 / 720.0, &mut StageWorld::new(runner), SETTLE_SECONDS);
+    let ours = car.wheels().map(|w| w.pose.centre());
+    car.place(start);
+    let (offset, vertices) = hull_in_our_frame(&body.vertices, &body.wheels, &ours);
+    let fold = |f: fn(f32, f32) -> f32, init: f32| -> [f32; 3] {
+        std::array::from_fn(|a| vertices.iter().map(|v| v[a]).fold(init, f))
+    };
+    let fit =
+        HullFit { vertices: vertices.len(), offset, low: fold(f32::min, f32::MAX), high: fold(f32::max, f32::MIN) };
+    car.set_body_hull(vertices);
+    Ok(fit)
+}
+
+/// [`fit_body_hull`], reporting on stderr; the box stays where it fails.
+pub fn use_body_hull(
+    car: &mut rerbr_car_physics::Car,
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    runner: &rbr_physics::step::runner::Runner,
+) {
+    match fit_body_hull(car, data, race, runner) {
+        Ok(fit) => eprintln!(
+            "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m)",
+            fit.vertices,
+            fit.high[0] - fit.low[0],
+            fit.high[1] - fit.low[1],
+            fit.high[2] - fit.low[2]
+        ),
+        Err(why) => eprintln!("rbr-standalone: the body keeps its box ({why})"),
+    }
+}
+
 /// The typed drive line of the booted stage: the runner's held one where it holds it, else the line built
 /// from the stage's `.trk` records (the same entries).
 pub fn drive_line(runner: &rbr_physics::step::runner::Runner, track: &[DriveLineRecord]) -> DriveLine {
@@ -600,7 +667,7 @@ impl Physical {
             Some(pose) => {
                 // The road cleared of the props the car moved there, which would hold it up off its wheels.
                 if let Some(contacts) = self.contacts.as_mut() {
-                    contacts.clear_props(&self.car.body(), &pose);
+                    contacts.clear_props(&self.car, &pose);
                 }
                 self.place_at(pose, self.hint, Some((world, dt)));
             }
