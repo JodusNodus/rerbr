@@ -44,6 +44,7 @@ use rerbr_car_tests::trace::Trace;
 
 use crate::args::Args;
 use crate::physics::ngp_car::NgpCar;
+use crate::physics::physical::build_physical_car;
 use crate::physics::{boot_playback, run_guarded, why};
 use crate::stage::StageData;
 
@@ -344,25 +345,6 @@ impl WorldQuery for PhysWorld<'_> {
             PhysWorld::Flat(w) => w.surface(tag),
         }
     }
-}
-
-/// Build our physical car from a spec's core, resolved for `surface` (its variant and default setup:
-/// `build_with`'s defaults pick `default-<variant>`). This is the one place the build is called.
-pub(crate) fn build_physical_car(
-    spec: &rbr_car_spec::car::Car,
-    prepared: &Prepared,
-    engine: &str,
-    surface: &str,
-) -> Result<rerbr_car_physics::Car, String> {
-    rerbr_car_physics::build_with(
-        spec,
-        rerbr_car_physics::BuildOptions {
-            tyres: prepared.boxes(),
-            engine: engine.to_string(),
-            variant: spec.variant_for(surface).map(str::to_owned),
-            ..Default::default()
-        },
-    )
 }
 
 /// One car's prepared tyres under a choice (built once per car and pairing; the brush calibration

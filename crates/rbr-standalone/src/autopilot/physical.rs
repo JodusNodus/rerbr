@@ -1,7 +1,7 @@
 //! Our physical car on a real stage (`--physics physical --autopilot`, slice 4): the stage boots as
 //! today and stays the world — `StageWorld` ground and surfaces for the car, the typed `DriveLine` for its
 //! progress, the stage's `.trk` driveline for the controller — while the car itself is
-//! `rerbr-car-physics`' (built by [`crate::car_tests::build_physical_car`] from the chosen car's spec core),
+//! `rerbr-car-physics`' (built by [`physical::build_physical_car`] from the chosen car's spec core),
 //! placed at the pose the boot gave NGP's car and stepped at its own step (0.007 s) through the contract.
 //! The autopilot drives it through [`SenseCar`]: `pose`, `wheels`, `drive` and `DriveLine::progress`, never
 //! through NGP's image.

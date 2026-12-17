@@ -9,7 +9,7 @@ Sources are in `~/rerbr-dev/references/sources/` (not in git); `tn:` marks one g
 **Built (v1, 2026-12-16, `physics/tyre-catalogue`):** the data is `data/tyres/*.json` with `data/tyres/SOURCES.md`
 (per value, grade, what was carried from NGP-fitted brush values), the code `rerbr-tyre-model/src/catalogue.rs`
 (`Type::build(Size)` → `BrushCompound` + loose tyre; the data is built into the binary), the physical car's default
-(`physics/physical.rs` `build`, `car_tests::catalogue_tyres`), `--ct-tyre catalogue` for the closeness runs
+(`physics/physical/build.rs` `build`, `car_tests::catalogue_tyres`), `--ct-tyre catalogue` for the closeness runs
 (`brush-ngp` stays the closeness default). "Built" below the decisions list; the sections after are the design.
 
 ## Today: the brush ignores size (2026-12-16)
@@ -88,7 +88,7 @@ not in `rbr-tyre`.
 
 ## (c) How the physical car builds its tyre
 
-1. The type from the race's kind by the table above (`physics/physical.rs` `build`, today `race.tyre` into
+1. The type from the race's kind by the table above (`physics/physical/build.rs` `build`, today `race.tyre` into
    `prepare_tyres`); a `--tyre-type` override later.
 2. The size per axle from the spec: `tyres[a]` width, radius, rim_radius, tread_width (fall back to width), and
    `vertical_stiffness` where stated.

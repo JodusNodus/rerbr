@@ -1,0 +1,496 @@
+//! What the physical car writes in the 1.02/NGP record formats: the frame's car block words, the HUD, gearbox, shift
+//! points, FMOD block, sound words, dash and poll reads, made from the contract's reads. Nothing is written into
+//! NGP's image.
+
+use rbr_physics::step::runner::CAR_BYTES;
+use rbr_recording::gearbox::{self, Gearbox};
+use rbr_recording::hud::{Hud, RaceHud};
+use rbr_recording::particles::CarDamage;
+use rbr_recording::shift::{self, ShiftPoints};
+use rbr_recording::sound::{FmodBlock, Sound};
+use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
+use rerbr_car_contract::{CarPhysics, WheelRead};
+
+use super::car::Physical;
+use crate::physics::contacts::StepContacts;
+
+/// The water temperature the dash and the sound read, °C. A placeholder: our car has no cooling model, so it shows a
+/// warm engine's coolant at a thermostat's regulated level (90 °C, a typical opening; not measured, not NGP's).
+pub const WATER: f32 = 90.0;
+/// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
+const CAR_TRACK: usize = 0x17c;
+/// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
+const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
+/// `CCar` +0x15e4, +0x9f0 and +0x1670: the countdown to the outside assistance's placement, its partial-contact flag
+/// and the held control's time, the words the viewer's flip spectators read to see an assistance
+/// (`rbr_render::characters::scripted::Assist`).
+const CAR_ASSIST_COUNTDOWN: usize = 0x15e4;
+const CAR_ASSIST_FLIPPED: usize = 0x9f0;
+const CAR_ASSIST_OVERRIDE: usize = 0x1670;
+
+/// The spec's gearing the reads need beside the contract: the total ratios (gear × final drive) of the forward
+/// gears and of reverse, the driven wheels and the wheels' radii (the engine speed the gear gives, the gearbox
+/// record).
+#[derive(Clone, Debug)]
+pub struct Gearing {
+    forward: Vec<f32>,
+    reverse: f32,
+    driven: Vec<usize>,
+    radii: [f32; 4],
+    /// The sound's tooth counts: each forward gear's and reverse's input pinion, from the nearest whole counts to the
+    /// spec's ratio ([`rbr_ngp_car::fill::teeth`]; the spec has no tooth counts).
+    pinions: Vec<u32>,
+    reverse_pinion: u32,
+}
+
+impl Gearing {
+    pub fn of(spec: &rbr_car_spec::car::Car) -> Gearing {
+        let final_drive = spec.driveline.final_drive.unwrap_or(1.0) as f32;
+        let forward = spec.driveline.gear_ratios.iter().map(|r| *r as f32 * final_drive).collect();
+        let reverse = spec.driveline.reverse_ratio.unwrap_or(0.0).abs() as f32 * final_drive;
+        let driven = match spec.driveline.layout.unwrap_or(rbr_car_spec::Layout::Awd) {
+            rbr_car_spec::Layout::Fwd => vec![0, 1],
+            rbr_car_spec::Layout::Rwd => vec![2, 3],
+            rbr_car_spec::Layout::Awd => vec![0, 1, 2, 3],
+        };
+        let any_radius = spec.tyre_radius.unwrap_or(0.3) as f32;
+        let radii = std::array::from_fn(|i| {
+            spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius)
+        });
+        let pinion = |ratio: f64| rbr_ngp_car::fill::teeth(ratio).0;
+        let pinions = spec.driveline.gear_ratios.iter().map(|r| pinion(*r)).collect();
+        let reverse_pinion = spec.driveline.reverse_ratio.map_or(0, pinion);
+        Gearing { forward, reverse, driven, radii, pinions, reverse_pinion }
+    }
+
+    /// The total ratio (gear × final drive) of `gear` (the drive's numbers: -1 reverse, 0 neutral), 0 out of gear.
+    fn total(&self, gear: i32) -> f32 {
+        match gear {
+            -1 => self.reverse,
+            _ => usize::try_from(gear - 1).ok().and_then(|g| self.forward.get(g)).copied().unwrap_or(0.0),
+        }
+    }
+
+    /// The input pinion's tooth count in `gear` (the drive's numbers), 0 in neutral.
+    fn pinion(&self, gear: i32) -> u32 {
+        match gear {
+            -1 => self.reverse_pinion,
+            _ => usize::try_from(gear - 1).ok().and_then(|g| self.pinions.get(g)).copied().unwrap_or(0),
+        }
+    }
+
+    /// The driven wheels' mean spin, rad/s (their rim speeds over their radii).
+    pub fn drive_speed(&self, wheels: &[WheelRead; 4]) -> f32 {
+        let spin: f32 = self.driven.iter().map(|&i| wheels[i].rim_speed / self.radii[i]).sum();
+        spin / self.driven.len().max(1) as f32
+    }
+
+    /// The engine speed forward gear `gear` gives the wheels' drive speed, rad/s (0 out of a forward gear).
+    pub fn geared(&self, gear: i32, wheels: &[WheelRead; 4]) -> f32 {
+        match usize::try_from(gear - 1).ok().and_then(|g| self.forward.get(g)) {
+            Some(ratio) => ratio * self.drive_speed(wheels),
+            None => 0.0,
+        }
+    }
+
+    /// The GBX1 record: the drive speed and the ratios in the HUD's gear numbers (0 reverse, 1 neutral, 2 first).
+    pub fn gearbox(&self, wheels: &[WheelRead; 4]) -> Gearbox {
+        let mut ratios = [0.0; gearbox::GEARS];
+        ratios[0] = self.reverse;
+        for (slot, ratio) in ratios[2..].iter_mut().zip(&self.forward) {
+            *slot = *ratio;
+        }
+        let count = (2 + self.forward.len()).min(gearbox::GEARS) as u32;
+        Gearbox { drive_speed: self.drive_speed(wheels), count, ratios }
+    }
+}
+
+/// The TYR1 record's tyres from the tread reports (the HUD, `rbr_render::hud::telemetry::tyre_view`), in NGP's own terms.
+/// What NGP's HUD value means is the temperature its grip follows (0.6 of the contact sector's surface and 0.4 of the
+/// tread, its tyre step's weights); ours follows the tread's temperature alone (the makers' windows are probe readings in
+/// the tread, `tread::Tread::grip_temperature`), so `surface` and `tread` both carry the tread's temperature (K): the
+/// HUD shows what the grip reads, not our 0.5 mm skin's slide spikes and cooling (30 to 150 °C over a stage, not what
+/// NGP's sector surface does, which stays within a few kelvin of its tread). `grip` is our factor of that temperature
+/// (NGP's is its `RubMyFct`), `optimum` the middle of the compound's window (NGP's is the temperature of its best
+/// `RubMyFct` entry) and `wear` the share of the tread's depth worn off (NGP's is the mean of its eight sectors'
+/// 0 to 1). The carcass is not in the record, as NGP's is not. A tyre without a temperature is zeros, as NGP's wheel
+/// not built.
+pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4]) -> [rbr_recording::tyre::Tyre; 4] {
+    let kelvin = |celsius: f64| (celsius + 273.15) as f32;
+    reports.map(|r| {
+        r.map_or_else(rbr_recording::tyre::Tyre::default, |r| rbr_recording::tyre::Tyre {
+            surface: kelvin(r.tread),
+            tread: kelvin(r.tread),
+            grip: r.grip as f32,
+            optimum: kelvin(r.optimum),
+            wear: r.worn as f32,
+        })
+    })
+}
+
+impl Physical {
+    /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
+    /// parameter and the brake at the offsets the viewer reads, the rest zero.
+    pub fn frame_bytes(&self) -> Vec<u8> {
+        let mut body = vec![0; CAR_BYTES + WHEELS * WHEEL_BYTES];
+        pose::put_car_pose(&mut body[..CAR_BYTES], &self.pose());
+        body[CAR_TRACK..CAR_TRACK + 4].copy_from_slice(&self.hint.to_le_bytes());
+        body[CAR_DRIVE_BRAKE..CAR_DRIVE_BRAKE + 4].copy_from_slice(&self.control.brake.to_le_bytes());
+        let (countdown, flipped, held) = self.rescue.car_words();
+        body[CAR_ASSIST_COUNTDOWN..CAR_ASSIST_COUNTDOWN + 4].copy_from_slice(&countdown.to_le_bytes());
+        body[CAR_ASSIST_FLIPPED..CAR_ASSIST_FLIPPED + 4].copy_from_slice(&u32::from(flipped).to_le_bytes());
+        body[CAR_ASSIST_OVERRIDE..CAR_ASSIST_OVERRIDE + 4].copy_from_slice(&held.to_le_bytes());
+        for (k, wheel) in self.wheels().iter().enumerate() {
+            let at = CAR_BYTES + k * WHEEL_BYTES;
+            pose::put_wheel_pose(&mut body[at..at + WHEEL_BYTES], &wheel.pose);
+        }
+        body
+    }
+
+    /// The HUD record: the gear in the HUD's numbers (0 reverse, 1 neutral, 2 first), the engine speed (rad/s) and
+    /// the speed (m/s).
+    pub fn hud(&self, race: RaceHud) -> Hud {
+        let drive = self.car.drive();
+        Hud {
+            gear: (drive.gear + 1).max(0) as u32,
+            engine_speed: drive.engine_speed,
+            speed: self.pose().speed(),
+            race: Some(race),
+        }
+    }
+
+    /// The TYR1 record's tyres (the HUD's temperatures and tread worn): see [`tyre_views`].
+    pub fn tyres(&self) -> [rbr_recording::tyre::Tyre; 4] {
+        tyre_views(&self.car.tread_reports())
+    }
+
+    /// The GBX1 record ([`Gearing::gearbox`] at the wheels now).
+    pub fn gearbox(&self) -> Gearbox {
+        self.gearing.gearbox(&self.car.wheels())
+    }
+
+    /// The SHF1 record: each forward gear's race shift point (rpm, HUD gear numbers), no downshift points, the rev
+    /// limit (rpm).
+    pub fn shift_points(&self) -> ShiftPoints {
+        let rpm = |rad_s: f32| rad_s * 30.0 / std::f32::consts::PI;
+        let top = self.car.top_gear();
+        let mut up = [0.0; shift::GEARS];
+        for gear in 1..top {
+            if let Some(slot) = up.get_mut(gear as usize + 1) {
+                *slot = rpm(self.car.shift_rpm(gear));
+            }
+        }
+        ShiftPoints { up, down: [0.0; shift::GEARS], limit: rpm(self.car.drive().rev_limit) }
+    }
+
+    /// The FMB1 record: the gear in NGP's numbers, the brake, the transmission's speed (the driven wheels' mean
+    /// rim speed, m/s) and each wheel's rim speed.
+    pub fn fmod_block(&self) -> FmodBlock {
+        let wheels = self.car.wheels();
+        let driven = &self.gearing.driven;
+        FmodBlock {
+            gear: self.car.drive().gear + 1,
+            brake: self.control.brake,
+            transmission_speed: driven.iter().map(|&i| wheels[i].rim_speed).sum::<f32>() / driven.len().max(1) as f32,
+            wheel_speeds: wheels.map(|w| w.rim_speed),
+        }
+    }
+
+    /// The SND1 record over `idle` (the parked NGP car's: its engine's cylinder and turbo words, its tyres at
+    /// rest, its sensors): ours are the engine speed (rad/s) and its load (the effective throttle), the speed, the
+    /// water ([`WATER`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
+    /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
+    /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
+    /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
+    /// `p[3]` stays the parked car's (its pack's final drive row; the spec has none, and a ring count derived from the
+    /// final drive's ratio alone is arbitrary). The tyre blocks, the dampers and the strut velocities are ours too
+    /// ([`tyre_block`], [`damper_words`]); the parked car's slot and owner ids stay.
+    pub fn sound(&self, idle: Sound) -> Sound {
+        let drive = self.car.drive();
+        let mut sound = Sound { speed: self.pose().speed(), water: WATER, fires: 0, speech: 0, ..idle };
+        sound.engine[0] = drive.engine_speed.to_bits();
+        sound.engine[1] = drive.throttle.to_bits();
+        let clutch = self.car.clutch_torque();
+        sound.drivetrain[0] = drive.engine_speed.to_bits();
+        sound.drivetrain[1] = self.gearing.pinion(drive.gear);
+        sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
+        sound.drivetrain[6] = clutch.abs().to_bits();
+        sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
+        // The starter word NGP's drive writes (`speed_factor`, 1 as a crank begins on a full battery, falling as it drains):
+        // ours has no battery, so 1 while the starter turns the engine and a moment after ([`STARTER_WORD_HOLD`]); the
+        // ignition sound reads its rise from 0.
+        sound.drivetrain[9] = if self.starter_word > 0.0 { 1.0f32 } else { 0.0 }.to_bits();
+        let (wheels, heard, pose) = (self.car.wheels(), self.car.wheel_sounds(), self.pose());
+        for k in 0..4 {
+            let at = pose.to_world(wheels[k].pose.anchor);
+            sound.tyres[k] = tyre_block(idle.tyres[k][0], &wheels[k], &heard[k], at);
+            sound.dampers[k] = damper_words(idle.dampers[k][0], &heard[k]);
+            sound.strut_velocity[k] = heard[k].strut_velocity;
+        }
+        sound
+    }
+
+    /// The dash's inputs over `idle` (the parked NGP car's sensors: brakes, battery): the drive-line parameter, the
+    /// motion, whether the engine runs, the water ([`WATER`]) and the boost are ours. The boost is the engine model's
+    /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
+    pub fn dash_state(&self, idle: rbr_physics::step::read::DashState) -> rbr_physics::step::read::DashState {
+        let pose = self.pose();
+        let (engine, turbo) = self.car.engine_telemetry();
+        let mut state = idle;
+        state.parameter = self.hint;
+        state.motion.position = pose.position;
+        state.motion.orientation = pose.orientation;
+        state.motion.linear_velocity = pose.velocity;
+        state.engine_runs = self.car.drive().engine_speed > 0.0;
+        state.water = WATER;
+        state.boost = if turbo { engine.boost_pressure } else { 0.0 };
+        state
+    }
+
+    /// The input poll's car words: the gear in use in NGP's numbers (2 first); the automatic gearbox the player's
+    /// settings turned on (which, as NGP's, takes the direct gear actions out of the poll).
+    pub fn poll_state(&self) -> rbr_physics::step::read::PollState {
+        rbr_physics::step::read::PollState {
+            car_missing: false,
+            vcu_enabled: u32::from(self.aids.settings().auto_gears),
+            gear_in_use: (self.car.drive().gear + 1).max(0) as u32,
+        }
+    }
+}
+
+/// The emit's force per m/s of speed the hit takes off the car (G). NGP's emit is the penalty force of a contact point
+/// times 0.08 (`rbr_physics::car_body::damage::impact_scale`), which grows with the car's speed loss in the step: the
+/// Corolla's live emits in drive-tanner-damage ran 1030 to 1400 per m/s of speed lost in a step
+/// (`rbr_render::particles::car::FORCE_PER_SPEED_DROP`, 1400), and the scream (8000, `rbr_sound::impact`) comes at a
+/// loss of about 6 m/s (21 km/h) in one step. Ours resolves a hit as an impulse in a step or two, so the same
+/// measure is the strongest contact's impulse over the mass: independent of the step (the impulse over the step,
+/// times 0.08, was 5 times higher at the live 1/720 s than at 7 ms, and 100 to 1000 times NGP's: any hit screamed, and a
+/// body resting on its side emitted every step).
+const EMIT_PER_SPEED_DROP: f32 = 1400.0;
+/// The damage handler's emit threshold (1.02's 500; NGP scales it per car): a lighter hit (under 0.36 m/s of speed
+/// lost) emits nothing, as NGP's.
+const EMIT_IMPACT: f32 = 500.0;
+/// `CSigCarDamage`'s state word at an emit (`apply_impact` stores 2), which the sound plays as a ranged impact.
+const IMPACT_STATE: u32 = 2;
+
+/// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): the speed the
+/// contact's impulse takes off a car of `mass` kg, times [`EMIT_PER_SPEED_DROP`]. `None` below [`EMIT_IMPACT`]. The
+/// window code and index stay 0 (no zone is raised: the sound reads neither).
+pub(super) fn car_damage(hit: &StepContacts, mass: f32) -> Option<CarDamage> {
+    let force = hit.strongest / mass.max(1.0) * EMIT_PER_SPEED_DROP;
+    (force > EMIT_IMPACT).then_some(CarDamage { code: 0, kind: IMPACT_STATE, index: 0, force, at: hit.strongest_at })
+}
+
+/// Ours: NGP's soil flow sum times 1000 (m³/s x 1000, `tyre::noise_signal`) from our patch's drag speeds, m/s, which
+/// it follows closely: NGP's Fiesta Rally2 pack on gravel (RSF stage 101 Autiovaara II, the autopilot, 12000 steps at 0
+/// to 30 m/s, front left wheel under load) gave a least-squares fit `2.92 |R w + v_long| + 4.87 |v_lat|` (corr 0.988,
+/// the long slip velocity alone 0.95, the tyre's force magnitude 0.35: it sits at the friction limit whenever
+/// sliding). Median 2.5 and 90th percentile 12.3 there, so the gravel hits' period `50 / (sum + 0.01)` frames runs from
+/// 4 to 20 frames; a freely rolling wheel (sum 0.3) one every 3 s or so, as NGP's.
+const SOIL_SLIP: f32 = 2.92;
+const SOIL_LATERAL: f32 = 4.87;
+
+/// One wheel's `CSigTyreNoise` block (`rbr_recording::sound`, `tyres`) from our wheel: `slot` is the parked car's word
+/// 0, `at` the wheel's centre in the world. The words `rbr-sound` reads, with NGP's meaning and ours:
+/// `[4]` the scaled grip maximum `0.75 * phase + 0.5`, NGP's slip phase 1 at the friction peak and 2 sliding; ours the
+/// brush's combined slip psi (1 where the patch slides whole, the force's peak for a pure slip), so the skid fades in
+/// from psi 0.5 and is full at 1; `[5]` the tyre factor, the normal force (N); `[8]` the spin slip, rad/s;
+/// `[9]` the contact point's speed over the ground; `[0xc..0xf]` the position; `[0x14..0x16]` the two surface ids
+/// and the blend (NGP's `last_tags`); `[0x17]` the contact flag. Left 0 (the no-contact path's clear, and ours):
+/// `[2]` the soil flow sum times 1000 that sets the gravel hits' rate: ours, a proxy ([`SOIL_SLIP`]). Left 0: `[1]` the
+/// frame's tyre-compression term (the rumble adds 1 to it: it only matters below -1 m/s), `[0x10..]` the contact
+/// velocity (unread).
+fn tyre_block(slot: u32, wheel: &WheelRead, heard: &rerbr_car_physics::WheelSound, at: [f32; 3]) -> [u32; 24] {
+    let mut block = [0u32; 24];
+    block[0] = slot;
+    for (word, v) in block[0xc..].iter_mut().zip(at) {
+        *word = v.to_bits();
+    }
+    if wheel.on_ground {
+        block[4] = (0.75 * heard.slide + 0.5).to_bits();
+        block[2] = (SOIL_SLIP * heard.slip_speed + SOIL_LATERAL * heard.lateral_speed).to_bits();
+        block[5] = wheel.load.to_bits();
+        block[8] = heard.spin_slip.to_bits();
+        block[9] = heard.ground_speed.to_bits();
+        block[0x14] = heard.tags[0];
+        block[0x15] = heard.tags[1];
+        block[0x16] = heard.blend.to_bits();
+        block[0x17] = 1;
+    }
+    block
+}
+
+/// One strut's damper signal words: `owner` the parked car's id, the peak (the strut's velocity, which `rbr-sound`
+/// takes its frame maximum of from `strut_velocity`), the bump (the compression speed while the strut rides its
+/// bump rubber, as NGP's `bump_velocity`), no droop velocity (unread), valid.
+fn damper_words(owner: u32, heard: &rerbr_car_physics::WheelSound) -> [u32; 5] {
+    [owner, heard.strut_velocity.to_bits(), heard.bump.to_bits(), 0, 1]
+}
+
+#[cfg(test)]
+mod tests {
+    use rbr_sound::voice::Material;
+    use rerbr_car_contract::{WheelPose, WheelRead};
+    use rerbr_car_physics::WheelSound;
+
+    #[test]
+    fn the_hud_reads_our_tyres_temperatures_and_wear() {
+        use rerbr_tyre_model::tread::Report;
+        let report = |surface: f64, tread: f64, worn: f64| Report {
+            budget: Default::default(),
+            surface,
+            tread,
+            carcass: 60.0,
+            grip: 0.97,
+            worn,
+            optimum: 70.0,
+        };
+        let views = super::tyre_views(&[Some(report(95.0, 65.0, 0.02)), None, Some(report(30.0, 31.0, 0.0)), None]);
+        // K, as NGP's record, both the tread's (what the grip reads), the worn share as NGP's 0 to 1, a wheel with no
+        // temperature zeros.
+        assert!((views[0].surface - 338.15).abs() < 1e-3 && (views[0].tread - 338.15).abs() < 1e-3);
+        assert_eq!((views[0].grip, views[0].wear, views[0].optimum), (0.97, 0.02, 343.15));
+        assert_eq!(views[1], rbr_recording::tyre::Tyre::default());
+        // Warmer and more worn reads differently: it follows the tyre.
+        assert!(views[0].tread > views[2].tread && views[0].wear > views[2].wear);
+    }
+
+    fn read(load: f32, on_ground: bool) -> WheelRead {
+        WheelRead {
+            pose: WheelPose {
+                anchor: [0.0; 3],
+                orientation: [0.0, 0.0, 0.0, 1.0],
+                axle: [1.0, 0.0, 0.0],
+                hub_offset: 0.0,
+                roll: 0.0,
+                strut_travel: 0.0,
+            },
+            spin: 0.0,
+            rim_speed: 0.0,
+            load,
+            longitudinal_slip: 0.0,
+            lateral_slip: 0.0,
+            surface: None,
+            on_ground,
+            lateral_force: 0.0,
+            longitudinal_force: 0.0,
+            aligning_moment: 0.0,
+            contact_forward_speed: 0.0,
+        }
+    }
+
+    /// The first surface id whose first material is `material`, a road surface of one material.
+    fn surface(material: Material) -> u32 {
+        let probe = |id: u32| {
+            let block = super::tyre_block(
+                0,
+                &read(4000.0, true),
+                &WheelSound { tags: [id; 2], ..Default::default() },
+                [0.0; 3],
+            );
+            rbr_sound::tyre::wheel(&block, &[id]).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
+        };
+        (1..256).find(|&id| probe(id).is_some()).unwrap()
+    }
+
+    fn heard(tag: u32, slide: f32, spin_slip: f32) -> WheelSound {
+        WheelSound { tags: [tag; 2], slide, spin_slip, ground_speed: 25.0, ..Default::default() }
+    }
+
+    #[test]
+    fn a_rolling_wheel_rolls_and_a_sliding_one_screeches_by_its_surface() {
+        let play = |tag: u32, slide: f32, spin_slip: f32| {
+            let block = super::tyre_block(7, &read(4000.0, true), &heard(tag, slide, spin_slip), [1.0, 2.0, 3.0]);
+            assert_eq!((block[0], block[0x17], f32::from_bits(block[0xd])), (7, 1, 2.0));
+            rbr_sound::tyre::wheel(&block, &[tag]).unwrap()
+        };
+        for material in [Material::Tarmac, Material::Gravel] {
+            let tag = surface(material);
+            let rolling = play(tag, 0.0, 0.0);
+            assert_eq!(rolling.materials[0].0, material);
+            assert!(rolling.materials[0].1 > 0.0, "{material:?} rolls");
+            assert_eq!(rolling.skid, 0.0, "{material:?} rolling: no skid");
+            let sliding = play(tag, 1.2, 40.0);
+            assert_eq!(sliding.skid, 1.0, "{material:?} sliding: the skid loops are on");
+            if material == Material::Tarmac {
+                assert!(sliding.squeal[0] > 0.1, "{material:?} squeals {:?}", sliding.squeal);
+            } else {
+                assert!(sliding.skid_level[0] > 0.5, "{material:?} skids {:?}", sliding.skid_level);
+            }
+        }
+        // Each wheel plays the surface it stands on: tarmac and gravel differ in material.
+        assert_ne!(
+            play(surface(Material::Tarmac), 0.0, 0.0).materials[0].0,
+            play(surface(Material::Gravel), 0.0, 0.0).materials[0].0
+        );
+    }
+
+    fn contacts(strongest: f32) -> super::StepContacts {
+        super::StepContacts { strongest, strongest_at: [1.0, 2.0, 3.0], ..Default::default() }
+    }
+
+    #[test]
+    fn a_body_hit_is_a_ranged_impact_and_a_harder_one_is_stronger() {
+        use rbr_recording::particles::{read_events, Event};
+        use rbr_sound::impact::Impacts;
+        use rbr_sound::voice::{Command, Shot};
+        // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
+        let soft = super::car_damage(&contacts(3600.0), 1200.0).unwrap();
+        let hard = super::car_damage(&contacts(9600.0), 1200.0).unwrap();
+        assert!((soft.force - 4200.0).abs() < 1.0 && (hard.force - 11200.0).abs() < 1.0, "{soft:?} {hard:?}");
+        assert_eq!((soft.kind, soft.at), (2, [1.0, 2.0, 3.0]));
+        // A body resting on a face (the weight over one 1/720 s step, 16 N s) and a graze make none; no contact none.
+        assert!(super::car_damage(&contacts(16.0), 1200.0).is_none());
+        assert!(super::car_damage(&contacts(300.0), 1200.0).is_none());
+        assert!(super::car_damage(&Default::default(), 1200.0).is_none());
+        // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
+        let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
+        let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };
+        assert_eq!(read, soft);
+        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[read], 3.0, true, None, || 0);
+        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Ranged(_), .. })), "{out:?}");
+        // Only the hard one screams.
+        assert!(!out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
+        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[hard], 8.0, true, None, || 0);
+        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
+    }
+
+    #[test]
+    fn gravel_hits_come_faster_with_the_slip_and_tarmac_has_none() {
+        let period = |tag: u32, slip: f32| {
+            let h = WheelSound { tags: [tag; 2], slip_speed: slip, ground_speed: 20.0, ..Default::default() };
+            let block = super::tyre_block(0, &read(4000.0, true), &h, [0.0; 3]);
+            rbr_sound::tyre::wheel(&block, &[tag]).unwrap().grus_frames
+        };
+        let gravel = surface(Material::Gravel);
+        let (rolling, spinning, sliding) = (period(gravel, 0.1), period(gravel, 3.0), period(gravel, 10.0));
+        assert!(rolling > spinning && spinning > sliding && sliding >= 1, "{rolling} {spinning} {sliding}");
+        assert_eq!(period(surface(Material::Tarmac), 10.0), 0);
+    }
+
+    #[test]
+    fn a_wheel_in_the_air_has_no_contact_and_keeps_its_place() {
+        let block = super::tyre_block(3, &read(0.0, false), &heard(1, 2.0, 50.0), [1.0, 2.0, 3.0]);
+        assert!(rbr_sound::tyre::wheel(&block, &[1]).is_none());
+        assert_eq!((block[0], f32::from_bits(block[0xc])), (3, 1.0));
+    }
+
+    #[test]
+    fn a_strut_riding_its_bump_rubber_knocks() {
+        use rbr_recording::sound::Sound;
+        let frame = 1.0 / 60.0;
+        let mut s = rbr_sound::suspension::Suspension::new([1.0; 3], [18, 8, 20]);
+        let sound = |bump: f32| {
+            let mut sound = Sound::default();
+            for k in 0..4 {
+                let h = WheelSound { strut_velocity: -bump, bump, ..Default::default() };
+                sound.dampers[k] = super::damper_words(k as u32, &h);
+                sound.strut_velocity[k] = h.strut_velocity;
+            }
+            sound
+        };
+        assert!(s.step(&sound(0.0), true, [0.0; 4], frame, || 0).0.is_empty());
+        let (out, calls) = s.step(&sound(0.3), true, [0.0; 4], frame, || 0);
+        assert!(!out.is_empty() && calls.is_empty(), "{out:?} {calls:?}");
+    }
+}
