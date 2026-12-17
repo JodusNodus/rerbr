@@ -165,7 +165,7 @@ struct Mode {
     // xy a BTB material's factors on the sky and bounce light and on the sun's (`stage::Light`, `own_light`); 1 for none.
     // z 1 for a converted stage's grass ground (`stage::DrawState::grass`, `grass_warmed`).
     tint: vec4<f32>,
-    // A BTB road's dry sheen: x its roughness, zero for none (`stage::Sheen`, `with_sheen`).
+    // A BTB road's dry sheen: x its roughness, zero for none, y its strength (`stage::Sheen`, `with_sheen`).
     sheen: vec4<f32>,
     // A multilayer material (`stage::Layers`, `layered`): x 0 none, 1 details at the world position, 2 at the uv; y magicMult.
     layer: vec4<f32>,
@@ -1093,14 +1093,14 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     let wet = frame.enhance.z != 0.0 && frame.wetness.x > 0.0;
     let wet_road = wet && detail_draw() && v.wet.x > 0.0;
     if (own && specular_draw() && !wet_road) {
-        colour = with_specular(colour, v, front, sun_seen);
+        colour = with_specular(colour, v, front, sun_seen, raised.water);
     }
     // The sheen of a BTB road, where the collision surface under the vertex is tarmac (`v.wet`, `puddles::mark_roads`:
     // tarmac 1, gravel 0.5, snow -1), fading out at the road's edge; it replaces the highlight there.
     if (own && sheen_draw() && !wet_road) {
         let road = smoothstep(0.6, 0.9, v.wet.x);
         if (road > 0.0) {
-            colour = mix(colour, mix(base, with_sheen(base, lit, front, sun_seen), SHEEN_STRENGTH), road);
+            colour = mix(colour, mix(base, with_sheen(base, lit, front, sun_seen, raised.water), mode.sheen.y), road);
         }
     }
     // The game's highlight off the road's specular map: the stones' detail on gravel, so kept beside our reflection.
@@ -2534,7 +2534,7 @@ fn with_highlight(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) -
     return pow(pow(colour, vec3<f32>(2.2)) + frame.day_sun.rgb * shine * sun_seen, vec3<f32>(1.0 / 2.2));
 }
 
-fn with_specular(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) -> vec3<f32> {
+fn with_specular(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32, grain: vec4<f32>) -> vec3<f32> {
     // The maps' texels run about 0 to 0.25.
     let map = dot(textureSample(specular_texture, texture_sampler, v.specular.xy).rgb, vec3<f32>(0.333));
     if (dot(v.normal, v.normal) < 1e-8) {
@@ -2542,19 +2542,34 @@ fn with_specular(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) ->
     }
     let polish = clamp(map * 4.0 * v.specular.z, 0.0, 1.0);
     let roughness = ROAD_ROUGHNESS - ROAD_POLISH * polish - DAMP_ROUGHNESS * min(frame.wetness.x * 2.0, 1.0);
-    return rough_dielectric(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen);
+    return road_reflection(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen, grain);
 }
 
-const SHEEN_STRENGTH: f32 = 0.1;
-
-// A BTB road's dry sheen (`stage::Sheen`, `ReRbrSheen`): the same rough dielectric at the material's roughness, on the
-// bumped normal `v.normal` (`bumped`), damp as the retail roads are.
-fn with_sheen(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) -> vec3<f32> {
+// A BTB road's dry sheen (`stage::Sheen`, `ReRbrSheen`): the same road reflection at the material's roughness, on the
+// bumped normal `v.normal` (`bumped`), damp as the retail roads are; the caller takes its strength of it.
+fn with_sheen(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32, grain: vec4<f32>) -> vec3<f32> {
     if (dot(v.normal, v.normal) < 1e-8) {
         return colour;
     }
     let roughness = mode.sheen.x - DAMP_ROUGHNESS * min(frame.wetness.x * 2.0, 1.0);
-    return rough_dielectric(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen);
+    return road_reflection(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen, grain);
+}
+
+// How much smoother a stone's top is than the road's mean, and its gap rougher, per unit of height from the middle
+// (`road_reflection`).
+const ROAD_GRAIN: f32 = 0.5;
+// The roughness a road's grain reaches at most and at least.
+const ROAD_GRAIN_RANGE: vec2<f32> = vec2<f32>(0.2, 1.0);
+
+// A road's reflection (retail `with_specular` and BTB `with_sheen` alike): a rough dielectric at `roughness`, facing `n`,
+// over the near road's relief (`grain`, `Relief::water`: xy its slope by its share, z its height, w its share): the
+// stones' slopes tilt the reflection and their tops, polished by the tyres, are smoother than the binder in the gaps,
+// so the glare toward a low sun breaks up into the aggregate instead of an even sheet. Without the relief (past it, or
+// switched off) `grain` is `RELIEF_DRY` and the road reflects at its mean.
+fn road_reflection(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, roughness: f32, sun_seen: f32, grain: vec4<f32>) -> vec3<f32> {
+    let bent = normalize(n - vec3<f32>(grain.x, 0.0, grain.y));
+    let rough = clamp(roughness - ROAD_GRAIN * grain.w * (grain.z - 0.5), ROAD_GRAIN_RANGE.x, ROAD_GRAIN_RANGE.y);
+    return rough_dielectric(colour, v, bent, select(roughness, rough, grain.w > 0.0), sun_seen);
 }
 
 // The body of both: the sky's reflection and the sun's GGX highlight of a dielectric of `roughness`, facing `n`.

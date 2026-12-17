@@ -413,8 +413,10 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   `1,1`; `stage::Light`, `mode.tint`, `own_light`). The plain path takes their mean. Retail stages have no key.
 - `ReRbrBumpUv=1` (ReRBR's own, with `ReRbrEffect`): the normal map reads the mesh's second UV set (`scene::Material::bump_uv`;
   an `FVFData` block, `XMesh::uvs2`), for per-tile meshes whose UV set 0 is the tile texture's.
-- `ReRbrSheen=<roughness>` (ReRBR's own, with `ReRbrEffect`; decimal point): the material's dry road sheen
-  (`scene::Material::sheen`, `Surface::sheen`): the retail roads' rough dielectric (sky reflection, GGX sun) on the
+- `ReRbrSheen=<roughness>[,<strength>]` (ReRBR's own, with `ReRbrEffect`; decimal points): the material's dry road sheen
+  (`scene::Material::sheen`, `Surface::sheen`), strength 0 to 1 the share of the way from the diffuse (1 physical, as the
+  retail roads); without one `LEGACY_SHEEN_STRENGTH` 0.1, what the AC import wrote before the key carried it (user
+  decision 2026-12-17: installed imports keep their look unimported; a new writer gives its strength). The retail roads' rough dielectric (sky reflection, GGX sun) on the
   bumped normal, drawn where the collision surface under the vertex is tarmac (`Vertex::wet`, `puddles::mark_roads`), in
   place of the highlight there. Needs the own light; the viewer marks the roads for it without the grass.
 - `ReRbrLayerDiffuse`, `ReRbrLayerMask` (file names), `ReRbrLayerDetail=a,b,c,d` (four names), `ReRbrLayerScale=` (eight numbers, the

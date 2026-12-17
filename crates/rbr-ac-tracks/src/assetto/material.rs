@@ -603,20 +603,25 @@ pub fn normalise_light(materials: &str, areas: &BTreeMap<String, f64>) -> String
     out
 }
 
-/// The roughness of the dry sheen of a material, `None` for a cut-out, blended or foliage one. The renderer draws it
-/// only where the collision surface under the vertex is tarmac. From AC's Blinn-Phong exponent `n`: GGX `alpha = sqrt(2 / (n + 2))`, roughness `sqrt(alpha)` in
-/// 0.45 to 0.85; a material without `ksSpecular` or with `n < 1` takes [`ROAD_ROUGHNESS`]. AC's own fresnel values are
-/// author tuning and not read.
-pub fn sheen(mat: &Material) -> Option<f32> {
+/// The dry sheen of a material, `[roughness, strength]`, `None` for a cut-out, blended or foliage one. The renderer
+/// draws it only where the collision surface under the vertex is tarmac. From AC's Blinn-Phong exponent `n`: GGX
+/// `alpha = sqrt(2 / (n + 2))`, roughness `sqrt(alpha)` in 0.45 to 0.85; a material without `ksSpecular` or with
+/// `n < 1` takes [`ROAD_ROUGHNESS`]. AC's own fresnel values are author tuning and not read. The strength is
+/// [`SHEEN_STRENGTH`].
+pub fn sheen(mat: &Material) -> Option<[f32; 2]> {
     if is_transparent(mat) || mat.shader.contains("Grass") {
         return None;
     }
     let (specular, n) = (mat.property("ksSpecular", 0.), mat.property("ksSpecularEXP", 0.));
-    if specular <= 0. || n < 1. {
-        return Some(ROAD_ROUGHNESS);
-    }
-    Some((2. / (n + 2.)).sqrt().sqrt().clamp(0.45, 0.85))
+    let roughness =
+        if specular <= 0. || n < 1. { ROAD_ROUGHNESS } else { (2. / (n + 2.)).sqrt().sqrt().clamp(0.45, 0.85) };
+    Some([roughness, SHEEN_STRENGTH])
 }
+
+/// How much of the physical sheen AC's roads take: their textures are dark (diffuse alone 7 to 20 of 255 at Sa
+/// Calobra), so at full strength the sky's reflection read as a wet or icy road; 0.1 matched AC's own renders
+/// (`notes/assetto.md`, 2026-11-19).
+const SHEEN_STRENGTH: f32 = 0.1;
 
 /// The sheen roughness of a road without a usable `ksSpecularEXP`.
 const ROAD_ROUGHNESS: f32 = 0.75;
@@ -846,7 +851,7 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "[s]\neffectName=BTB_Diffuse\ntechniqueName=Default\nambient=0.4,0.4,0.4,1.0\nSpecularPower=15.0\nSpecularColor=0.5,0.5,0.5\ndiffuseTexture=ac_diffuse.dds\nnormalTexture={}\nspecularTexture={}\nReRbrEffect=BTB_DiffuseBumpSpecular\nReRbrSheen=0.58566\n\n",
+                "[s]\neffectName=BTB_Diffuse\ntechniqueName=Default\nambient=0.4,0.4,0.4,1.0\nSpecularPower=15.0\nSpecularColor=0.5,0.5,0.5\ndiffuseTexture=ac_diffuse.dds\nnormalTexture={}\nspecularTexture={}\nReRbrEffect=BTB_DiffuseBumpSpecular\nReRbrSheen=0.58566,0.1\n\n",
                 extras.normal.unwrap(),
                 extras.specular.unwrap()
             )
@@ -1009,12 +1014,12 @@ mod tests {
             m.properties.insert("ksSpecularEXP".into(), exp);
             m
         };
-        let rough = |n: f32| sheen(&mat("ksPerPixel", 1., n, false));
+        let rough = |n: f32| sheen(&mat("ksPerPixel", 1., n, false)).map(|[r, _]| r);
         // n 15: alpha 0.343, roughness 0.586; a low n clamps to 0.85, a high one to 0.45.
         assert!((rough(15.).unwrap() - (2f32 / 17.).sqrt().sqrt()).abs() < 1e-6);
         assert_eq!((rough(1.5), rough(5000.)), (Some(0.85), Some(0.45)));
         // No ksSpecular or a tiny exponent: the default.
-        assert_eq!(sheen(&mat("ksPerPixel", 0., 50., false)), Some(ROAD_ROUGHNESS));
+        assert_eq!(sheen(&mat("ksPerPixel", 0., 50., false)), Some([ROAD_ROUGHNESS, SHEEN_STRENGTH]));
         assert_eq!(rough(0.5), Some(ROAD_ROUGHNESS));
         // A cut-out, foliage.
         assert_eq!(sheen(&mat("ksPerPixelAT", 1., 15., true)), None);
@@ -1040,15 +1045,16 @@ mod tests {
         ];
         let (mut bank, path) = bank_for("sheen");
         let marked: Vec<_> = (0..4).map(|i| bank.extras(&model, i).unwrap().sheen).collect();
-        assert_eq!(marked, [Some(ROAD_ROUGHNESS), None, None, None]);
-        assert_eq!(bank.tile_extras(&model, 0).sheen, Some(ROAD_ROUGHNESS));
+        let road = Some([ROAD_ROUGHNESS, SHEEN_STRENGTH]);
+        assert_eq!(marked, [road, None, None, None]);
+        assert_eq!(bank.tile_extras(&model, 0).sheen, road);
         assert_eq!(bank.sheened, 2);
         let extras = bank.extras(&model, 0).unwrap();
         let mut out = String::new();
         section_with(&mut out, "s", "d.dds", false, &extras);
-        assert!(out.contains("ReRbrEffect=BTB_Diffuse\nReRbrSheen=0.75\n"), "{out}");
+        assert!(out.contains("ReRbrEffect=BTB_Diffuse\nReRbrSheen=0.75,0.1\n"), "{out}");
         let line = out.lines().find_map(|l| l.strip_prefix("ReRbrSheen=")).unwrap();
-        assert_eq!(rbr_btb::track::decimal_floats(line), vec![0.75]);
+        assert_eq!(rbr_btb::track::decimal_floats(line), vec![0.75, 0.1]);
         bank.finish().unwrap();
         let _ = std::fs::remove_file(path);
     }

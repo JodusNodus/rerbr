@@ -873,10 +873,20 @@ probably fit the wrong hour.
   retail only): the game's `road_shine` stays beside it (the gravel's stone detail). Frame
   time ~0 (2026-10-24). On all ground it cost 0.5 ms for a few percent; on leaves the crown normals turned the canopy
   white.
-- BTB roads with `ReRbrSheen` (`Surface::sheen`, `with_sheen`) take the same rough dielectric (`rough_dielectric`) at the material's
-  roughness on the bumped normal, weighted `smoothstep(0.6, 0.9, v.wet.x)` (tarmac), `SHEEN_STRENGTH` 0.1 of the way from the diffuse to the reflection, in place of the
+- BTB roads with `ReRbrSheen` (`Surface::sheen`, `with_sheen`) take the same road reflection (`road_reflection`) at the material's
+  roughness on the bumped normal, weighted `smoothstep(0.6, 0.9, v.wet.x)` (tarmac), the material's strength of the way from the diffuse to the reflection (`mode.sheen.y`; 1 physical, the AC import's 0.1, `btb.md`), in place of the
   Blinn-Phong highlight there; the viewer marks the roads (`mark_surfaces(maps, grass)`) for it without the grass. Retail output
   byte-identical (3 reference shots); scene pass +0.04 to 0.07 ms on Roure and Sa Calobra, load +0 to 0.5 s (2026-11-19).
+- One road reflection (2026-12-17, `road_reflection` in `shader.wgsl`): retail `with_specular` and BTB `with_sheen` both
+  reflect over the near road's relief (`Relief::water`): the stones' slopes tilt the normal and the tops are smoother than
+  the gaps (`ROAD_GRAIN` 0.5 of roughness per unit of height from the middle), so the glare toward a low sun keeps the
+  aggregate within the relief's 30 to 60 m; past it, or with the relief off, the road reflects at its mean (the same as
+  the old terms; not rendered). Why: a dry road's glare is physical (CIE R3: into a 27-degree light at the driver's grazing view about
+  12 times the diffuse; GGX at 0.75 gives about 8), but drawn as an even sheet on the smooth normal. 41 at 6000, chase,
+  16:00 into the sun: near road speckled by the aggregate, mean unchanged (151.6 to 149.3); 09:00 sun behind RMSE 0.003;
+  AC imports (0.1) RMSE 0.0007 to 0.0023. `ROAD_GRAIN` 1.5 showed the tile's repeat on Akina. Open: the far glare clips
+  (41 into the sun: 24 % of the mid road and 70 % of the far past 250; diffuse alone 197 there), the exposure and tone
+  curve's, not the reflection's. The game's `road_shine` on tarmac: RMSE 0.004 at noon, ~0 else, kept (gravel's stones).
 - BTB multilayer (`ReRbrLayer*`, `Surface::layers`, `layered` in `shader.wgsl`): the diffuse, mask and four details are bindings 13, 8 and 9..12 of
   the draw's group (separate 2D bindings, not an array: the details differ in size and format; a draw without layers binds the white
   texel and `DRAW_LAYERS` compiles the code out). Fragment sampled textures: 14 before, 20 now (`gpu.rs` asks the adapter's limit, past the default 16). Texture
