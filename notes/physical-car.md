@@ -1310,6 +1310,7 @@ before and after compare. Snow since `physics/snow` ("Snow" below).
   no body touches; RSF 504 tarmac finishes, 42940 steps (42136 before) with 411 body touches (364 on props, deepest
   0.057 m; 11 before): the car runs the mid-stage hairpin wide (4.3 m off the line, nearly stopped at step 21875); not
   diagnosed (likely the lower slip stiffness, 85 kN/rad at 4 kN against `brush-ngp`'s 117 for the same car).
+- Golf handling report (2026-12-17, `notes/physical-car-validation.md` "Golf handling, rear stepping out and tipping"): a full pedal at the Golf's front share 0.75 locked the rear first and spun the car; 0.80 now (S). The headless physical autopilot takes `--plan LAT,BRAKE` and prints per-wheel tread temperature and grip, wheel-off steps by wheel and lateral g, and the body's tilt; `examples/handling_probe.rs` runs the closeness manoeuvres and a tilt table on any spec. Static rollover of the Golf (tilt table): 50-52 deg on tarmac (SSF 1.34, 1.23 g), 46-48 deg on gravel; its peak grip is 1.18 g.
 - Golf `--ct-spec` on gravel (stage test RSF 345, first 5 km, catalogue `rally-gravel-soft`, the spec's 155/90-15 gravel tyre): finishes the 5 km in 408.0 s against the Golf pack's NGP 395.4 s, off-line max 1.45 m (NGP 1.41); was refused before. RSF 504 (tarmac) 246.7 s against 260.0.
 - Validation suite unchanged (it runs `default_tyres`); `scripts/test.sh` on the five crates and `scripts/gate.sh --quick` PASS.
 
