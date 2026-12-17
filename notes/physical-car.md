@@ -428,8 +428,8 @@ Fixes, each with its tests:
   neutral at a standstill; up at the car's race shift point; down under 0.6 of the peak-torque speed, held under 0.9
   of where the upshift below lands the engine; 0.5 s between requests; a gear key of the player goes through and keeps
   the aid quiet for 0.5 s; reverse is the player's; automatic gears imply the clutch help). Every number is the car's
-  own (idle, peak-torque speed, shift points, ratios) or a labelled guess. A stalled engine restarts at once under
-  the aid: its open clutch frees the engine. During a shift the driveline's own phases open the clutch whatever
+  own (idle, peak-torque speed, shift points, ratios) or a labelled guess. A stalled engine stays dead under the aid
+  until the ignition (the starter, "Crashes and the outside assistance"). During a shift the driveline's own phases open the clutch whatever
   the pedal is, so the aid adds nothing there. `tests/aids.rs`.
 - `Physical` takes `aids::Settings` from the race's options (`Live::set_physical_car`), reports `vcu_enabled` for the
   automatic gears as NGP's poll does, and the launcher passes the player's settings (no longer `auto_gears &=
@@ -437,8 +437,8 @@ Fixes, each with its tests:
 - The engine is `realistic` in the live and headless physical car (`Profile::PHYSICAL`, `BuildOptions::default()`; user
   decision), `curve` stays in the closeness tests unless `--ct-engine realistic`. It does not fire under
   `ecu::FIRE_RPM` (150 rpm), so a dead engine needs a starter: `defaults::CRANKING_SPEED` 250 rpm and
-  `STARTER_TORQUE_FRACTION` 0.4 of peak torque, both guesses (a starter spins an engine at 150-250 rpm), while the engine
-  is free of the wheels and not running. The stall rule, the aids and the restart are the driveline's and are tested on
+  `STARTER_TORQUE_FRACTION` 0.4 of peak torque (the speed from a starter's 150-250 rpm, the torque a guess), on the
+  player's ignition ("Crashes and the outside assistance", Starter). The stall rule, the aids and the starter are the driveline's and are tested on
   both models (`tests/stall.rs`, `tests/aids.rs`, `tests/engine_response.rs` run each under `curve` and `realistic`).
   Turbo cars show boost on the dash and in SND1 (`picture::with_physical` reads `engine_telemetry()`;
   `the_players_aids_reach_the_physical_car_live` asserts both over 1.2 bar).
@@ -646,9 +646,22 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   wheels (`on_ground`, `plane`).
 - Sweep, same detector, the rescue on in both: without causes 1, 2 and the prop clearing, 504 broke 15 of 222 and
   345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5).
-- Open: a stalled engine (an engaged car stopped hard or braked to rest) restarts only by chance (a few rpm left); at
-  exactly 0 it stays dead until a placement, since the car has no starter and ignores the ignition (`aux`). NGP's
-  stuck checks (`check_retire`: the stand-still messages, the wall contact's auto-assist) are not ported for our car.
+- Starter (`phys-starter`): a stalled engine restarts only on the player's ignition (the control's aux bit), as NGP's
+  starter takes it (`rbr_physics::engine_driveline::starter`, `WINDOW`): it cranks once the ignition has been held more
+  than 0.5 s and at most 2.5 s from the ignition last clear (`defaults::STARTER_HOLD_FROM/TO`; a longer hold must be let
+  go and pressed again), with no gear or clutch gate. The starter turns the dead engine at 0.4 of peak torque (G) to
+  250 rpm (D, 150-250 rpm, turboford), where it fires and the engine model's own idle takes over (`DriveState::step`).
+  A running engine is untouched (NGP fades its starter out over the top quarter of its idle band; ours lets go at the
+  catch). No automatic restart any more: before, a stalled engine free of the wheels (neutral, clutch pressed, the aid's
+  open clutch) restarted at once, which NGP does not do (its engine stalled in gear with the clutch in stays dead until
+  the ignition). Evidence: `tests/stall.rs` (dead without the ignition, tap under 0.5 s starts nothing, the hold starts
+  and idles it on both engine models, no crank past 2.5 s until pressed again, a running engine undisturbed) and the
+  live test (stalled stop, clutch pressed alone stays dead, ignition starts it, drives off). Not ported: NGP's
+  stuck checks (`check_retire`: the stand-still messages, the wall contact's auto-assist); a push start (the wheels
+  turning a dead engine never fire it).
+  The live test had been skipped on installs with zipped packs (it looked for a folder): it runs again, launches and
+  drives off with a slipped clutch (the bare car stalls under a dump at idle), and no longer asserts the prop on the
+  straight is thrown (the car passes 20 m without moving it on RSF 504's data here; open).
 - Tests: `rerbr-contacts` `a_thin_ground_wall_does_not_pull_the_box_through_it`,
   `clearing_an_area_puts_back_the_props_moved_into_it`; `physics::rescue` (stop first, hold and placement, code 1);
   `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (a call while moving, the crash, the stalled stop, the
