@@ -23,7 +23,7 @@ use crate::game_camera::Follow;
 use crate::head::Head;
 use crate::lights::{self, Inputs, LampPoint, Lamps};
 use crate::renderer::{mesh_bounds, Renderer};
-use crate::stage::{Mesh, Stage, Vertex};
+use crate::stage::{Bounds, Mesh, Stage, Vertex};
 use crate::stage_probe::StageProbe;
 use crate::views::{CarView, Mount, Mounts};
 use glam::{Mat4, Quat, Vec3};
@@ -122,6 +122,10 @@ struct Part {
     /// The renderer holds its model-space vertices with the current damage ([`Renderer::set_car_vertices`]; the
     /// playback is drawn by one renderer).
     in_car: Cell<bool>,
+    /// The renderer places them by a matrix of their own rather than the body ([`Renderer::set_part_matrix`]).
+    own: Cell<bool>,
+    /// For a tyre, its box about its hub as it rolls ([`round_bounds`]), with the vertices the renderer holds.
+    round: Cell<Option<Bounds>>,
 }
 
 impl Part {
@@ -137,6 +141,8 @@ impl Part {
             damage: Vec::new(),
             motion: Mat4::IDENTITY,
             in_car: Cell::new(false),
+            own: Cell::new(false),
+            round: Cell::new(None),
         }
     }
 
@@ -144,6 +150,47 @@ impl Part {
     fn placed(&self, matrix: Mat4) -> Vec<Vertex> {
         placed(&self.rest, &self.damage, matrix)
     }
+
+    /// Gives it to `renderer` in the car's model space, once and again when its damage changes, placed there on the GPU
+    /// by the body (`matrix` `None`) or by `matrix`; a car has some 200,000 vertices, which took milliseconds a frame
+    /// to place and give. A rolling tyre's `matrix` is its `hub` placement after the roll about it: its box is
+    /// [`round_bounds`] placed by `hub`, as tight as its placed vertices' (its rest box rolled grew by up to 40%, and
+    /// with it the car's, which fits the car's shadow map). `matrix` back where the renderer has no slot left for one:
+    /// the part is placed here.
+    fn give(&self, renderer: &mut Renderer, matrix: Option<Mat4>, hub: Option<Mat4>) -> Option<Mat4> {
+        if !self.in_car.replace(true) {
+            let vertices = self.placed(Mat4::IDENTITY);
+            let centre = self.wheel.filter(|_| self.effect.wheel.is_some()).map(|(_, centre)| centre);
+            self.round.set(centre.and_then(|centre| round_bounds(&vertices, centre)));
+            renderer.set_car_vertices(self.stage, &vertices, mesh_bounds(&vertices));
+        }
+        if matrix.is_some() || self.own.get() {
+            let bounds = hub.zip(self.round.get());
+            if !renderer.set_part_matrix(self.stage, matrix, bounds) {
+                self.own.set(false);
+                self.in_car.set(false);
+                return matrix;
+            }
+            self.own.set(matrix.is_some());
+        }
+        None
+    }
+}
+
+/// The box of a tyre's model-space `vertices` that holds them however they roll about the axle through `centre`
+/// ([`WHEEL_ROLL_AXIS`], a model axis), in the hub's frame (`centre` at its origin); `None` for no vertices.
+fn round_bounds(vertices: &[Vertex], centre: Vec3) -> Option<Bounds> {
+    let axis = WHEEL_ROLL_AXIS.abs();
+    let (mut low, mut high, mut radius) = (f32::MAX, f32::MIN, 0.0f32);
+    for v in vertices {
+        let p = Vec3::from(v.position) - centre;
+        let along = p.dot(axis);
+        (low, high, radius) = (low.min(along), high.max(along), radius.max((p - axis * along).length()));
+    }
+    (low <= high).then(|| Bounds {
+        center: axis * (low + high) * 0.5,
+        half_extent: axis * (high - low) * 0.5 + (Vec3::ONE - axis) * radius,
+    })
 }
 
 /// `rest`, dented and scraped by `damage` (per vertex, none when empty), placed by `matrix` ([`Part::placed`]).
@@ -771,46 +818,39 @@ impl Playback {
             let turned = self.turn.filter(|_| steering);
             let detached = part.detach.and_then(|k| self.detached[k]);
             let swung = self.door_matrix(body, part);
-            // The parts that move only with the body are given once, in its model space, and placed on the GPU: a car
-            // has some 200,000 vertices, which took milliseconds a frame to place and give.
-            if part.wheel.is_none()
-                && detached.is_none()
-                && turned.is_none()
-                && swung.is_none()
-                && part.motion == Mat4::IDENTITY
-            {
-                if !part.in_car.replace(true) {
-                    let vertices = part.placed(Mat4::IDENTITY);
-                    renderer.set_car_vertices(part.stage, &vertices, mesh_bounds(&vertices));
+            // The parts that move only with the body are placed by it, the rest by matrices of their own.
+            let own = part.wheel.is_some()
+                || detached.is_some()
+                || turned.is_some()
+                || swung.is_some()
+                || part.motion != Mat4::IDENTITY;
+            // A wheel's hub: its place before its roll.
+            let hub = part.wheel.map(|(k, _)| {
+                let wheel = sample.wheels[k];
+                physics_to_stage()
+                    * physics_pose(&car)
+                    * Mat4::from_translation(Vec3::from(wheel.centre()))
+                    * model_to_body()
+            });
+            let matrix = own.then(|| match (part.wheel, hub) {
+                (Some((k, centre)), Some(hub)) => {
+                    let roll = if part.effect.wheel.is_some() { sample.wheels[k].roll } else { 0.0 };
+                    hub * Mat4::from_axis_angle(WHEEL_ROLL_AXIS, roll) * Mat4::from_translation(-centre)
                 }
-                continue;
-            }
-            part.in_car.set(false);
-            let matrix = match part.wheel {
-                None => match detached {
+                _ => match detached {
                     Some(detach) => detach.placement(),
                     None => match swung {
                         Some(swung) => swung * part.motion,
                         None => turned.map_or(body, |turn| body * turn) * part.motion,
                     },
                 },
-                Some((k, centre)) => {
-                    let wheel = sample.wheels[k];
-                    physics_to_stage()
-                        * physics_pose(&car)
-                        * Mat4::from_translation(Vec3::from(wheel.centre()))
-                        * model_to_body()
-                        * Mat4::from_axis_angle(
-                            WHEEL_ROLL_AXIS,
-                            if part.effect.wheel.is_some() { wheel.roll } else { 0.0 },
-                        )
-                        * Mat4::from_translation(-centre)
-                }
-            };
-            moving.push((part.stage, &part.rest[..], &part.damage[..], matrix));
+            });
+            if let Some(matrix) = part.give(renderer, matrix, hub) {
+                moving.push((part.stage, &part.rest[..], &part.damage[..], matrix));
+            }
         }
-        // The moving parts (wheels, the steering wheel, hung doors: some 40,000 vertices) placed on the CPU each frame,
-        // in parallel: one after the other they took 0.8 ms of the frame.
+        // The moving parts past the renderer's slots placed on the CPU, in parallel: the wheels, the steering wheel and
+        // the hung doors, some 40,000 vertices, took 0.8 ms of the frame one after the other.
         let mut span = crate::perf_log::span("parts: place");
         use rayon::prelude::*;
         let placed: Vec<_> = moving
@@ -866,17 +906,9 @@ impl Playback {
             renderer.set_outside_visible(part.stage, !part.interior && cracked && lamp);
             let detached = part.detach.and_then(|k| self.detached[k]);
             let swung = self.door_matrix(body, part);
-            // As in `apply`: the parts that move only with the body are given once, in its model space. The wheels
-            // ride rigidly with the body here, at their rest pose.
-            if part.wheel.is_none() && detached.is_none() && swung.is_none() && part.motion == Mat4::IDENTITY {
-                if !part.in_car.replace(true) {
-                    let vertices = part.placed(Mat4::IDENTITY);
-                    renderer.set_car_vertices(part.stage, &vertices, mesh_bounds(&vertices));
-                }
-                continue;
-            }
-            part.in_car.set(false);
-            let matrix = match part.wheel {
+            // As in `apply`. The wheels ride rigidly with the body here, at their rest pose.
+            let own = part.wheel.is_some() || detached.is_some() || swung.is_some() || part.motion != Mat4::IDENTITY;
+            let matrix = own.then(|| match part.wheel {
                 None => match detached {
                     Some(detach) => detach.placement(),
                     None => match swung {
@@ -885,9 +917,11 @@ impl Playback {
                     },
                 },
                 Some(_) => body * part.motion,
-            };
-            let vertices = part.placed(matrix);
-            renderer.set_vertices(part.stage, &vertices, mesh_bounds(&vertices));
+            });
+            if let Some(matrix) = part.give(renderer, matrix, None) {
+                let vertices = part.placed(matrix);
+                renderer.set_vertices(part.stage, &vertices, mesh_bounds(&vertices));
+            }
         }
         let (forward, up) =
             (body.transform_vector3(Vec3::NEG_Z).normalize(), body.transform_vector3(Vec3::Y).normalize());

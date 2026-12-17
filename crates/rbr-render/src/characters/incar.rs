@@ -34,7 +34,7 @@ use super::load::{Assets, Model};
 use crate::car::cabin;
 use crate::coords::affine;
 use crate::playback::Sample;
-use crate::renderer::Renderer;
+use crate::renderer::{Renderer, SkinVertex, NO_BONE};
 use crate::stage::{Bounds, Draw, Lod, Mesh, Stage, Vertex};
 use glam::{Mat4, Quat, Vec3};
 use rbr_formats::data::Data;
@@ -172,6 +172,94 @@ struct Part {
     bounds: Option<Bounds>,
     /// The stage mesh ([`Crew::locate`]).
     slot: Option<usize>,
+    /// Its vertices at rest as the GPU skins them ([`Renderer::set_skin`]), and their boxes by what places them
+    /// ([`placer_boxes`]).
+    rest: Vec<SkinVertex>,
+    reach: Vec<(Placer, Bounds)>,
+}
+
+/// What places some of a skinned mesh's vertices: a matrix of its palette (the last the rigid one), or nothing (kept
+/// where they are, without skin data).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Placer {
+    Matrix(usize),
+    Kept,
+}
+
+/// `mesh`'s model `vertices` as the GPU skins them by a palette of `bones` matrices and the rigid one.
+fn skin_vertices(mesh: &super::load::ModelMesh, vertices: &[u32], bones: usize) -> Vec<SkinVertex> {
+    vertices
+        .iter()
+        .map(|&v| {
+            let v = v as usize;
+            let (Some(&p), Some(&n), Some(w)) = (mesh.positions.get(v), mesh.normals.get(v), mesh.weights.get(v))
+            else {
+                let t = &mesh.template.vertices[v];
+                return SkinVertex {
+                    position: t.position,
+                    bones: u32::MAX,
+                    normal: t.normal,
+                    keep: 1,
+                    weights: [0.0; 4],
+                };
+            };
+            let (mut bytes, mut weights) = ([NO_BONE; 4], [0.0; 4]);
+            for (k, (bone, weight)) in w.bones().enumerate() {
+                if let Some(bone) = bone.filter(|&b| b < bones.min(usize::from(NO_BONE))) {
+                    (bytes[k], weights[k]) = (bone as u8, weight);
+                }
+            }
+            SkinVertex {
+                position: p.to_array(),
+                bones: u32::from_le_bytes(bytes),
+                normal: n.to_array(),
+                keep: 0,
+                weights,
+            }
+        })
+        .collect()
+}
+
+/// The boxes of the `rest` positions by what places them ([`Placer`]; the rigid matrix is `bones`): a skinned vertex
+/// is its bones' placements of it weighted to one, inside the box of their placed boxes.
+fn placer_boxes(rest: &[SkinVertex], bones: usize) -> Vec<(Placer, Bounds)> {
+    let mut boxes: std::collections::BTreeMap<Placer, (Vec3, Vec3)> = Default::default();
+    for v in rest {
+        let p = Vec3::from(v.position);
+        let mut add = |placer| {
+            let b = boxes.entry(placer).or_insert((p, p));
+            *b = (b.0.min(p), b.1.max(p));
+        };
+        if v.keep != 0 {
+            add(Placer::Kept);
+            continue;
+        }
+        let weighted = v.bones.to_le_bytes().into_iter().zip(v.weights).filter(|&(b, w)| b != NO_BONE && w != 0.0);
+        let mut any = false;
+        for (bone, _) in weighted {
+            add(Placer::Matrix(usize::from(bone)));
+            any = true;
+        }
+        if !any {
+            add(Placer::Matrix(bones));
+        }
+    }
+    let bounds = |(low, high): (Vec3, Vec3)| Bounds { center: (low + high) * 0.5, half_extent: (high - low) * 0.5 };
+    boxes.into_iter().map(|(placer, b)| (placer, bounds(b))).collect()
+}
+
+/// The box of the vertices of [`placer_boxes`]' `boxes` skinned by `palette`.
+fn skinned_bounds(boxes: &[(Placer, Bounds)], palette: &[Mat4]) -> Option<Bounds> {
+    let placed = boxes.iter().filter_map(|&(placer, b)| {
+        let matrix = match placer {
+            Placer::Matrix(k) => *palette.get(k)?,
+            Placer::Kept => Mat4::IDENTITY,
+        };
+        let (centre, half) = crate::renderer::placed_box(matrix, (b.center, b.half_extent));
+        Some((centre - half, centre + half))
+    });
+    let (low, high) = placed.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+    Some(Bounds { center: (low + high) * 0.5, half_extent: (high - low) * 0.5 })
 }
 
 impl Part {
@@ -262,6 +350,8 @@ pub struct Crew {
     applied: Option<(Mat4, f32, f64, [Drawn; 2])>,
     time: f64,
     frames: usize,
+    /// The renderer holds the parts' rest vertices ([`Renderer::set_skin`]; the crew is drawn by one renderer).
+    given: bool,
 }
 
 /// The nominal wheel's frame: `x` across, `y` up its face, `z = x × y`.
@@ -319,6 +409,9 @@ impl Crew {
                 for kept in [false, true] {
                     if let Some((vertices, indices, draws)) = faces(mesh, &arms, kept) {
                         let posed = vertices.iter().map(|&v| mesh.template.vertices[v as usize]).collect();
+                        let bones = mesh.skin.inverse_bind.len();
+                        let rest = skin_vertices(mesh, &vertices, bones);
+                        let reach = placer_boxes(&rest, bones);
                         parts.push(Part {
                             mesh: k,
                             arms: kept,
@@ -328,6 +421,8 @@ impl Crew {
                             posed,
                             bounds: None,
                             slot: None,
+                            rest,
+                            reach,
                         });
                     }
                 }
@@ -357,6 +452,7 @@ impl Crew {
             applied: None,
             time: 0.0,
             frames: 0,
+            given: false,
         };
         let meshes: Vec<Mesh> = (0..crew.people.len()).flat_map(|i| crew.meshes(i, Mat4::IDENTITY)).collect();
         stage.meshes.extend(meshes);
@@ -525,13 +621,26 @@ impl Crew {
                 }
             }
         }
-        let mut span = crate::perf_log::span("crew: skin");
-        self.skin(body, |i, part| part.shown(shown[i]));
-        span.next("crew: give");
+        if !std::mem::replace(&mut self.given, true) {
+            for person in &self.people {
+                let meshes = &self.models[person.model].meshes;
+                for part in &person.parts {
+                    if let Some(slot) = part.slot {
+                        renderer.set_skin(slot, &part.rest, meshes[part.mesh].skin.inverse_bind.len());
+                    }
+                }
+            }
+        }
+        // Skinned on the GPU: here only the palettes and the boxes.
+        let _span = crate::perf_log::span("crew: skin");
+        let seen = body.transform_vector3(CABIN_SEEN).normalize_or_zero() * CABIN_SKY;
+        let palettes = self.palettes(body, |i, part| part.shown(shown[i]));
         for (i, person) in self.people.iter().enumerate() {
             for part in person.parts.iter().filter(|part| part.shown(shown[i])) {
-                if let Some(slot) = part.slot {
-                    renderer.set_vertices(slot, &part.posed, part.bounds);
+                let skin = &palettes[i][person.skin_of[part.mesh]];
+                if let (Some(slot), Some((palette, rigid))) = (part.slot, skin) {
+                    let palette: Vec<Mat4> = palette.iter().copied().chain([*rigid]).collect();
+                    renderer.skin(slot, &palette, seen, skinned_bounds(&part.reach, &palette));
                 }
             }
         }
@@ -544,25 +653,7 @@ impl Crew {
     fn skin(&mut self, body: Mat4, shown: impl Fn(usize, &Part) -> bool) {
         use rayon::prelude::*;
         let seen = body.transform_vector3(CABIN_SEEN).normalize_or_zero() * CABIN_SKY;
-        // Each shown person's palette and rigid placement per skin (the meshes of a figure share theirs).
-        let palettes: Vec<Vec<Option<Palette>>> = (0..self.people.len())
-            .map(|i| {
-                let person = &self.people[i];
-                let meshes = &self.models[person.model].meshes;
-                let mut palettes = vec![None; meshes.len()];
-                if person.parts.iter().any(|part| shown(i, part)) {
-                    let world = self.pose(i);
-                    let placement = body * person.placement;
-                    for part in person.parts.iter().filter(|part| shown(i, part)) {
-                        let mesh = &meshes[person.skin_of[part.mesh]];
-                        palettes[person.skin_of[part.mesh]].get_or_insert_with(|| {
-                            (mesh.skin.palette(&world, placement), super::anim::rigid(mesh.node, &world, placement))
-                        });
-                    }
-                }
-                palettes
-            })
-            .collect();
+        let palettes = self.palettes(body, &shown);
         let models = &self.models;
         let mut work = Vec::new();
         for (i, person) in self.people.iter_mut().enumerate() {
@@ -597,6 +688,29 @@ impl Crew {
             part.bounds = (!part.posed.is_empty())
                 .then(|| Bounds { center: (low + high) * 0.5, half_extent: (high - low) * 0.5 });
         });
+    }
+
+    /// Each person's palette and rigid placement per skin of the parts `shown` (the meshes of a figure share theirs),
+    /// by the model mesh, placed by `body`.
+    fn palettes(&self, body: Mat4, shown: impl Fn(usize, &Part) -> bool) -> Vec<Vec<Option<Palette>>> {
+        (0..self.people.len())
+            .map(|i| {
+                let person = &self.people[i];
+                let meshes = &self.models[person.model].meshes;
+                let mut palettes = vec![None; meshes.len()];
+                if person.parts.iter().any(|part| shown(i, part)) {
+                    let world = self.pose(i);
+                    let placement = body * person.placement;
+                    for part in person.parts.iter().filter(|part| shown(i, part)) {
+                        let mesh = &meshes[person.skin_of[part.mesh]];
+                        palettes[person.skin_of[part.mesh]].get_or_insert_with(|| {
+                            (mesh.skin.palette(&world, placement), super::anim::rigid(mesh.node, &world, placement))
+                        });
+                    }
+                }
+                palettes
+            })
+            .collect()
     }
 
     /// Person `i`'s parts posed now and placed by `body`, as stage meshes.
@@ -964,6 +1078,60 @@ fn car_nodes(data: &Data, car: &str) -> Result<(HashMap<String, Mat4>, Option<Ri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A vertex as `skinning.wgsl` skins it.
+    fn gpu_skinned(v: &SkinVertex, palette: &[Mat4]) -> (Vec3, Vec3) {
+        if v.keep != 0 {
+            return (Vec3::from(v.position), Vec3::from(v.normal));
+        }
+        let (mut m, mut total) = (Mat4::ZERO, 0.0);
+        for (bone, w) in v.bones.to_le_bytes().into_iter().zip(v.weights).filter(|&(b, _)| b != NO_BONE) {
+            m += palette[usize::from(bone)] * w;
+            total += w;
+        }
+        if total == 0.0 {
+            m = palette[palette.len() - 1];
+        }
+        (m.transform_point3(Vec3::from(v.position)), m.transform_vector3(Vec3::from(v.normal)).normalize_or_zero())
+    }
+
+    /// `RBR_DATA`: the crew's vertices as the GPU is given them skin to where the CPU skins them, inside the boxes the
+    /// GPU's draws are culled by, at the wheel turned each way in a car turned and moved.
+    #[test]
+    fn the_crew_skinned_on_the_gpu_is_where_the_cpu_skins_it_and_inside_its_box() {
+        let Some(data) = Data::from_env() else { return };
+        let mut stage = crate::stage::load(&data.install().join("Maps"), "track-54_E", Default::default()).unwrap();
+        let mut crew = Crew::load(&data, "COROLLA", &mut stage).expect("crew");
+        let body = Mat4::from_rotation_translation(Quat::from_rotation_y(2.3), Vec3::new(1200.0, 40.0, -800.0));
+        let mut checked = 0;
+        for steer in [-1.0, -0.3, 0.0, 0.5, 1.0] {
+            crew.steer_to(steer);
+            crew.skin(body, |_, _| true);
+            let palettes = crew.palettes(body, |_, _| true);
+            for (i, person) in crew.people.iter().enumerate() {
+                for part in &person.parts {
+                    let (palette, rigid) = palettes[i][person.skin_of[part.mesh]].as_ref().expect("a palette");
+                    let palette: Vec<Mat4> = palette.iter().copied().chain([*rigid]).collect();
+                    let bounds = skinned_bounds(&part.reach, &palette).expect("a box");
+                    for (rest, posed) in part.rest.iter().zip(&part.posed) {
+                        assert_eq!(rest.keep, 0, "every crew vertex has its skin");
+                        let (p, n) = gpu_skinned(rest, &palette);
+                        assert!((p - Vec3::from(posed.position)).length() < 1e-3, "{p} {:?}", posed.position);
+                        assert!((n - Vec3::from(posed.normal)).length() < 1e-3, "{n} {:?}", posed.normal);
+                        let off = (p - bounds.center).abs() - bounds.half_extent;
+                        assert!(off.max_element() < 1e-3, "{steer}: {p} outside {bounds:?}");
+                        checked += 1;
+                    }
+                    // The box is not much larger than the vertices'.
+                    let tight = part.bounds.expect("posed");
+                    let grown = bounds.half_extent - tight.half_extent;
+                    assert!(grown.max_element() < 0.15, "{steer}: {bounds:?} about {tight:?}");
+                }
+            }
+        }
+        eprintln!("{checked} vertices skinned");
+        assert!(checked > 10_000);
+    }
 
     /// Both shipped figures parse and have every node the pose moves, and the co-driver his book.
     #[test]

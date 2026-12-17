@@ -1695,7 +1695,7 @@ grip 0.44 to 0.53 m, fiesta_r2 the farthest, reach 0.557 m). Cost (Corolla, rele
 the skin reuses each part's vertices and box, blends each vertex's bone matrices once, runs on rayon, and is skipped
 when the car, steering and time have not moved; the main thread waits 0.06 to 0.08 ms in the cockpit (8k vertices) and
 0.06 to 0.12 ms outside (13k), against 0.19 and 0.31 ms before; one thread does 0.14 to 0.22 and 0.23 to 0.26 ms; 1.02's
-crew 0.04 ms. Not culled: from the cockpit eye the co-driver draws no pixel, but his box stays in the view frustum
+crew 0.04 ms (since 2026-12-17 skinned on the GPU: "The car's moving parts and the crew on the GPU"). Not culled: from the cockpit eye the co-driver draws no pixel, but his box stays in the view frustum
 (behind the dash and door). Evidence: `/tmp/night/crew/README.md`, `/tmp/crew-polish/` (not kept). 1.02's crew (its
 `.sgc`/`.sga` figures, `LM_Driver.ini`, the stage characters' crew textures) is no longer read.
 Our crowd (ours, 2026-12-03; by hand since 2026-12-04, user decision; replaces the retail people, no retail branch):
@@ -1898,14 +1898,16 @@ even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`,
   2048 failed validation). The tiles within reach + 8 m ranked by `seen` (behind the eye 3x), as many as the pool; a
   baked tile takes a free place or the farthest tile's more than 16 m farther (a tile no longer wanted first); 64
   uploads a frame. Joux Verte's grass everywhere fills it: the farthest, thin and fading, go without.
-- Make (GPU, a compute pass per view: main, centre and door mirrors): the CPU culls the resident tiles by box and gives
+- Make (GPU, a compute pass for the main view; the mirrors' until 2026-12-17, below): the CPU culls the resident tiles by box and gives
   each `ceil(min(1, 1.5 x density at its nearest point) x 3072)` candidates; a workgroup a tile walks them (R2
   sequence, ranked by index, so a prefix is an even subset), keeps those ranked under 1.5x the density at their
   distance, under the cell's likelihood, whose footprint the cell's support holds and in view, and appends two cards (64
-  B) through an atomic counter (main 1M, mirrors 256k); a second pass writes the indexed indirect draw's arguments.
+  B) through an atomic counter (1M); a second pass writes the indexed indirect draw's arguments.
 - Draw: `vs_grass` expands a card's corners into the stage's `VertexIn` as the CPU's cards were, so shading, widening
-  and thinning are unchanged; in the main view's prepass and colour pass and each mirror's; no sun shadow, no
-  motion (as before). The grass's one mesh has no vertices: the load's `world_box`, bakes and cubes leave it out.
+  and thinning are unchanged; in the main view's prepass and colour pass; no sun shadow, no motion (as before).
+- No grass in the mirrors (2026-12-17, user decision): on the 580 cockpit replay at 1440p, Ultra, it cost the mirrors'
+  passes 0.15-0.2 ms of GPU and ~0.1 ms of CPU a frame and changed under 0.03% of the frame's pixels; their draw
+  distance cut to 150 m saved 0.04 ms GPU and 0.08 CPU, 100 m 0.06-0.1 and 0.14 (not taken). The grass's one mesh has no vertices: the load's `world_box`, bakes and cubes leave it out.
 - Look against the CPU path (18 reference shots, same band and profile): RMSE 0.014-0.064, the clumps' positions (a new
   sequence) and `world_box`, which the tile meshes' zero vertices had widened (the sun's world layer: 532's tree
   shadows); snow 0, night 0.0006. The chamfer support and the driveline distance by 4x4 cells move edge clumps only
@@ -3024,6 +3026,26 @@ view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-l
   `golden-dr2-north-fork-i20-flyby`.
 - Left: the main view's draw encoding (`scene` 2.2 ms) and `finish scene commands` (1.2 ms) grow with the draws;
   recording static draws once (render bundles) or on several threads is the next step, a larger change.
+
+### The car's moving parts and the crew on the GPU (2026-12-17)
+
+- Moving parts (`renderer/parts.rs`): wheels, discs, steering wheel, hung doors, wipers are given once in the car's model
+  space as the body's parts are (again on new damage); each frame only a matrix, 32 slots in `frame.parts` (580's Porsche
+  uses 14, past 32 the CPU places them). Instance index: bit 0 model space, bit 1 the car (motion pass), above it slot + 1
+  (`placement` in `shader.wgsl`); the motion pass takes the previous frame's matrices (`Motion::drawn`). A rolling tyre's
+  box is its round box about the hub (`round_bounds`): the rest box rolled grew the car's box by up to 0.12 m down and
+  moved its shadow map (a strip in the rear-view mirror). In the model space they leave the sun's maps, as the body's
+  parts do; none of 580's 14 has a draw that cast there.
+- Crew (`renderer/skinning.rs`, `skinning.wgsl`): rest vertices and weights given once; each frame the palettes (CPU,
+  pose and IK unchanged) and a compute pass before the frame's first submission writes the skinned positions, normals
+  and cabin sky into the crew's own vertices, after copying the positions as drawn into the motion's previous ones (or
+  just that, the frame after the last skin). Boxes: per bone the rest box of the vertices it weighs, placed by its
+  matrix (at most 8 cm over the exact box). Test `the_crew_skinned_on_the_gpu_is_where_the_cpu_skins_it_and_inside_its_box`
+  (`RBR_DATA`): the packed vertices skin to the CPU's within 1 mm, inside their box.
+- 580 replay, 2560x1440, `--video-span 60,80`, mean / p99 ms, main -> after: chase `scene update` 1.76 / 3.68 ->
+  0.81 / 1.55 (`car: parts` 0.56 -> 0.12, `car: crew` 0.60 / 1.84 -> 0.14 / 0.19), cockpit 1.60 / 2.49 -> 0.87 / 1.61;
+  GPU frame within noise, the skinning pass 0.06 to 0.09 ms. Frames against main: at most a few hundred pixels over 10%
+  in a frame (a tree's self-shadow, the held cascades' timing), none at the wheels or the crew.
 
 ## Lighting sheet
 

@@ -32,6 +32,9 @@ pub(super) struct GpuMesh {
     /// For the car's parts kept in its model space ([`Renderer::set_car_vertices`]), their bounds there: drawn as
     /// instance 1, which the vertex shader places by the car's body (`placed` in `shader.wgsl`).
     pub(super) in_car: Option<(Vec3, Vec3)>,
+    /// For a car part kept in its model space that moves on its own, 1 more than its slot among the parts' matrices
+    /// ([`Renderer::set_part_matrix`]), which places it instead of the body; else 0.
+    pub(super) part: u32,
     /// One of the car's or its crew's meshes ([`Renderer::set_car`]): the car's own shadow map covers them, so the
     /// sun's cascades leave them out.
     pub(super) car: bool,
@@ -67,6 +70,12 @@ pub(super) fn mesh_flags(draws: &[GpuDraw]) -> (bool, bool, bool) {
 }
 
 impl GpuMesh {
+    /// Its draws' instance index (`placed` in `shader.wgsl`): bit 0 set when kept in the car's model space, and above
+    /// bit 1 its part's slot plus 1 ([`GpuMesh::part`]).
+    pub(super) fn instance(&self) -> u32 {
+        u32::from(self.in_car.is_some()) | self.part << 2
+    }
+
     /// Whether `view` draws the mesh.
     pub(super) fn shown_in(&self, view: super::frame::View) -> bool {
         match view {
@@ -232,7 +241,7 @@ impl<'a> Bound<'a> {
 
     /// Binds `mesh`'s buffers and draws `draw` of it.
     pub(super) fn draw(&mut self, pass: &mut wgpu::RenderPass<'_>, mesh: &GpuMesh, draw: &GpuDraw) {
-        self.draw_instance(pass, mesh, draw, u32::from(mesh.in_car.is_some()));
+        self.draw_instance(pass, mesh, draw, mesh.instance());
     }
 
     /// [`Bound::draw`] as instance `instance`.
@@ -250,7 +259,7 @@ impl<'a> Bound<'a> {
 
     /// What [`Bound::draw`] draws of `mesh`, as an indirect draw's arguments (after [`Bound::bind`]).
     pub(super) fn args(mesh: &GpuMesh, draw: &GpuDraw) -> DrawArgs {
-        let instance = u32::from(mesh.in_car.is_some());
+        let instance = mesh.instance();
         let instances = mesh.instances.clone().unwrap_or(instance..instance + 1);
         DrawArgs {
             index_count: draw.indices.len() as u32,
@@ -347,23 +356,27 @@ impl Renderer {
         mesh.bounds = bounds.map(|b| (b.center, b.half_extent));
         self.mesh_grid.moved(*slot);
         mesh.in_car = None;
+        let slot = *slot;
+        self.unplace(slot);
         if let Some(motion) = &mut self.motion {
-            motion.given(*slot, vertices);
+            motion.given(slot, vertices);
         }
     }
 
     /// Replaces the vertices of stage mesh `index`, a car part that moves only with the car's body, in the body's model
-    /// space with their `bounds` there: the GPU places them by [`Renderer::set_car_body`], so a part is given again only
-    /// when it changes. [`Renderer::set_vertices`] gives it back in stage space.
+    /// space with their `bounds` there: the GPU places them by [`Renderer::set_car_body`], or by the part's own matrix
+    /// ([`Renderer::set_part_matrix`]), so a part is given again only when it changes. [`Renderer::set_vertices`] gives
+    /// it back in stage space.
     pub fn set_car_vertices(&mut self, index: usize, vertices: &[Vertex], bounds: Option<Bounds>) {
         let Some(Some(slot)) = self.slots.get(index) else {
             return;
         };
+        let placing = self.placing(*slot);
         let mesh = &mut self.meshes[*slot];
         self.uploads.write(&self.buffers[mesh.slot.buffer].vertices, vertex_offset(mesh.slot), cast_slice(vertices));
         // An empty part draws nothing wherever it is.
         mesh.in_car = bounds.map(|b| (b.center, b.half_extent));
-        mesh.bounds = mesh.in_car.map(|model| placed_box(self.car_body.unwrap_or_default(), model));
+        mesh.bounds = mesh.in_car.map(|model| placed_box(placing, model));
         self.mesh_grid.moved(*slot);
         if let Some(motion) = &mut self.motion {
             motion.placed(*slot);
@@ -601,7 +614,7 @@ pub(super) fn transformed_vertices(vertices: &[Vertex], transform: Mat4) -> Vec<
 }
 
 /// The stage-space box around the model-space box `(centre, half extent)` placed by `model_to_stage`.
-pub(super) fn placed_box(model_to_stage: Mat4, (centre, half): (Vec3, Vec3)) -> (Vec3, Vec3) {
+pub(crate) fn placed_box(model_to_stage: Mat4, (centre, half): (Vec3, Vec3)) -> (Vec3, Vec3) {
     let m = glam::Mat3::from_mat4(model_to_stage);
     let reach = glam::Mat3::from_cols(m.x_axis.abs(), m.y_axis.abs(), m.z_axis.abs()) * half;
     (model_to_stage.transform_point3(centre), reach)
