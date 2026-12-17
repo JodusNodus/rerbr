@@ -723,7 +723,7 @@ pub(crate) fn parse(
         // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive on tarmac
         // (`notes/physical-live-plan.md`). What needs NGP's car or a part ours lacks is refused: recordings,
         // replays, saves and the rally files (records per line come later), school, laps and championships, the
-        // measurement modes (they drive NGP's car), NGP's set-up and tyre tuning, UDP telemetry, the trial force
+        // measurement modes (they drive NGP's car), tyre tuning, UDP telemetry, the trial force
         // models (their inputs are NGP's), and the automatic gearbox (no aids on our car yet).
         if args.autopilot.is_none() && !args.live {
             return Err("--physics physical needs --autopilot or --live".into());
@@ -743,7 +743,6 @@ pub(crate) fn parse(
             ("--race", args.race.is_some()),
             ("--plan", args.plan.is_some() && args.autopilot.is_none()),
             ("--aim", args.aim.is_some()),
-            ("--setup", args.setup.is_some()),
             ("--damage-out/--result-out", args.damage_out.is_some() || args.result_out.is_some()),
             ("--events-out", args.events_out.is_some()),
             ("--tyre-tuning", !tyre_tuning.is_default()),

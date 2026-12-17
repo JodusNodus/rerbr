@@ -37,12 +37,18 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
     }
 }
 
-/// Builds the physical car for `race` (its surface's variant and default setup) on the catalogue's type for the
-/// race's tyre kind, sized per axle by the spec (a pack's tread width gives the section; what is not stated is the
-/// reference size's), the profile's `engine` model.
+/// Builds the physical car for `race` (its surface's variant, and the player's setup (`--setup`) over its default
+/// setup where the race has one: `rbr_ngp_car::player`) on the catalogue's type for the race's tyre kind, sized per
+/// axle by the spec (a pack's tread width gives the section; what is not stated is the reference size's), the
+/// profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
     let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface)?;
-    build_physical_car(&chosen.spec, &prepared, engine, race.surface)
+    let Some(root) = &race.setup else {
+        return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
+    };
+    let spec = rbr_ngp_car::player::with_player_setup(&chosen.spec, race.surface, root)
+        .map_err(|e| format!("--setup: {e}"))?;
+    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER))
 }
 
 /// What [`fit_body_hull`] set: the hull's vertex count, the offset from the model's body frame to ours, and the hull's
@@ -117,13 +123,15 @@ pub fn aids(race: &crate::boot::Race) -> Settings {
     Settings { clutch_help: race.options.aids.clutch_help, auto_gears: race.options.aids.auto_gears }
 }
 
-/// Build our physical car from a spec's core, resolved for `surface` (its variant and default setup:
-/// `build_with`'s defaults pick `default-<variant>`). This is the one place the build is called.
+/// Build our physical car from a spec's core, resolved for `surface` (its variant, and the named `setup` of the spec
+/// or, without, its default one: `build_with`'s defaults pick `default-<variant>`). This is the one place the build
+/// is called.
 pub(crate) fn build_physical_car(
     spec: &rbr_car_spec::car::Car,
     prepared: &Prepared,
     engine: &str,
     surface: &str,
+    setup: Option<&str>,
 ) -> Result<rerbr_car_physics::Car, String> {
     rerbr_car_physics::build_with(
         spec,
@@ -131,7 +139,93 @@ pub(crate) fn build_physical_car(
             tyres: prepared.boxes(),
             engine: engine.to_string(),
             variant: spec.variant_for(surface).map(str::to_owned),
-            ..Default::default()
+            setup: setup.map(str::to_owned),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbr_gameplay::setup::{CarSetup, Setup, Slot};
+
+    const CAR: &str = "Ford_Fiesta_Rally2_ngp7";
+
+    /// The Fiesta Rally2's spec and its tarmac default setup and ranges, from RSF's pack; `None` (skipped) without it.
+    fn fiesta() -> Option<(rbr_car_spec::car::Car, CarSetup)> {
+        let root = std::env::var_os("RBR_RSF")?;
+        let path = std::path::Path::new(&root).join("rsfdata/cars").join(format!("{CAR}.zip"));
+        let pack = rbr_formats::car_pack::Pack::open(&path).ok()?;
+        let files = pack.files().ok()?;
+        let text = |name: &str| {
+            let bytes = &files.iter().find(|(n, _)| n.eq_ignore_ascii_case(name))?.1;
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        };
+        let setup = CarSetup::parse(&text("setups/d_tarmac.lsp")?, &text("r_tarmac.lsp")?).ok()?;
+        Some((crate::car_spec::from_pack(&pack).ok()?, setup))
+    }
+
+    fn root(setup: &Setup) -> Vec<rbr_formats::lsp::Node> {
+        let file = rbr_formats::lsp::parse(&setup.to_text()).unwrap();
+        rbr_gameplay::setup::root(&file).unwrap().to_vec()
+    }
+
+    fn built(spec: &rbr_car_spec::car::Car, setup: Option<&Setup>) -> rerbr_car_physics::Car {
+        let prepared = crate::car_tests::catalogue_tyres(spec, 0, "tarmac").unwrap();
+        match setup {
+            None => build_physical_car(spec, &prepared, "curve", "tarmac", None).unwrap(),
+            Some(setup) => {
+                let with = rbr_ngp_car::player::with_player_setup(spec, "tarmac", &root(setup)).unwrap();
+                build_physical_car(&with, &prepared, "curve", "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap()
+            }
+        }
+    }
+
+    /// A setup with a changed spring rate and drop gear builds a car that reads them; the default setup's text builds
+    /// the default car.
+    #[test]
+    fn a_changed_setup_builds_a_car_that_reads_it() {
+        let Some((spec, defaults)) = fiesta() else { return eprintln!("RBR_RSF has no {CAR}; skipped") };
+        let plain = built(&spec, None);
+        let same = built(&spec, Some(&defaults.default));
+        assert_eq!(same.corner(0).spring_rate, plain.corner(0).spring_rate);
+        assert_eq!(same.gear_ratio(1), plain.gear_ratio(1));
+        let mut edited = defaults.default;
+        edited.corners[0].spring_stiffness += 5000.0;
+        edited.drop_gear += 1;
+        let car = built(&spec, Some(&edited));
+        assert!(car.corner(0).spring_rate > plain.corner(0).spring_rate);
+        assert_eq!(car.corner(1).spring_rate, plain.corner(1).spring_rate);
+        assert!(car.gear_ratio(1) != plain.gear_ratio(1), "{} {}", car.gear_ratio(1), plain.gear_ratio(1));
+        assert_eq!(car.gear_ratio(1) / car.gear_ratio(2), plain.gear_ratio(1) / plain.gear_ratio(2));
+    }
+
+    /// Every value the setup pages edit, stepped once, against the spec's setup patch: which core paths it reaches.
+    /// Prints the table (`--nocapture`).
+    #[test]
+    fn every_setup_key_against_the_core() {
+        let Some((spec, defaults)) = fiesta() else { return eprintln!("RBR_RSF has no {CAR}; skipped") };
+        let base = &spec.setups["default-tarmac"].patch;
+        let mut index = 0;
+        defaults.default.clone().visit(&mut |_, _| index += 1);
+        for n in 0..index {
+            let (mut edited, mut label) = (defaults.default, String::new());
+            let mut k = 0;
+            edited.visit(&mut |s, slot| {
+                if k == n {
+                    let range = defaults.ranges[n];
+                    label = format!("{} {}{}", s.group, s.key, s.index.map_or(String::new(), |i| format!("[{i}]")));
+                    match slot {
+                        Slot::Real(v) => *v = if range.up(*v) != *v { range.up(*v) } else { range.down(*v) },
+                        Slot::Unsigned(v) => *v += 1,
+                    }
+                }
+                k += 1;
+            });
+            let with = rbr_ngp_car::player::with_player_setup(&spec, "tarmac", &root(&edited)).unwrap();
+            let patch = &with.setups[rbr_ngp_car::player::PLAYER].patch;
+            let paths: Vec<&String> = patch.iter().filter(|(p, v)| base.get(*p) != Some(*v)).map(|(p, _)| p).collect();
+            eprintln!("SETUPKEY {label} -> {paths:?}");
+        }
+    }
 }

@@ -663,8 +663,6 @@ impl Form {
         };
         self.select_setup();
         let setup = match self.setup.current_file(&self.here()) {
-            // The physical car drives the pack's default setup (`rbr-standalone --physics physical` takes no setup).
-            Ok(_) if !self.drive_physics().keeps_records() => None,
             Ok(setup) => setup,
             Err(e) => {
                 self.status = format!("setup: {e}");
@@ -1877,8 +1875,8 @@ mod tests {
     }
 
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
-    /// player's aids and the tyres' force (its trail when the switch is on, else the standalone's), without what it refuses
-    /// (saves, profile, setup, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
+    /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's),
+    /// without what it refuses (saves, profile, the force trials, UDP telemetry, the replay) and without a ghost; it refuses what the
     /// standalone would (a gravel stage, a retail slot car, a circuit or a school lesson) before starting.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
@@ -1919,7 +1917,6 @@ mod tests {
             for refused in [
                 "--saves",
                 "--profile",
-                "--setup",
                 "--telemetry-udp",
                 "--replay-out",
                 "--tyre-tuning",
@@ -1933,6 +1930,18 @@ mod tests {
             for kept in ["--save-replay", "--best-ghost", "--save-ghost", "--ghost"] {
                 assert!(!viewer.contains(&kept.to_owned()), "{kept}: {args:?}");
             }
+            // The default setup sends none; an edited one (`current_file`'s) goes to `--setup` as it does for NGP's car.
+            assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
+            form.setup.setup.corners[0].spring_stiffness += 1000.0;
+            let file = form.setup.current_file(&here).unwrap().expect("an edited setup has a file");
+            let (stage, weather, _) = form.selection_from(&mut CrtRand::srand(1234)).unwrap();
+            let car = form.car().cloned().unwrap();
+            let tyre = form.tyre_id(&weather).ok();
+            let launch = LaunchCar { car, tyre, setup: Some(file.clone()), school: None };
+            let args = form.launch_with(stage, launch, form.options, weather, Vec::new(), Vec::new()).unwrap();
+            let sent = value(standalone_part(&args), "--setup");
+            assert_eq!(sent.as_deref(), file.to_str(), "{args:?}");
+            assert_eq!(value(standalone_part(&args), "--physics").as_deref(), Some("physical"));
             // A snow stage starts too.
             form.map = form.catalog.maps.iter().position(|m| m.surface() == 2).unwrap();
             assert!(form.start_args(&mut CrtRand::srand(1234)).is_some(), "{}", form.status);
