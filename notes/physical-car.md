@@ -38,7 +38,8 @@ stand-still messages and overload retire, push starts. Measured on 3-4 cars only
 Order of work:
 
 1. The refactor (no behaviour change, byte-identical autopilot traces): `rbr-standalone/src/physics/physical.rs`
-   split into build, placement, step and payload; the car builder out of `car_tests.rs`; `DriveState::step` into
+   split into `physical/` (`build`, `place`, `car`, `ffb`, `payload`, `game`; done) and the car builder out of
+   `car_tests.rs` (done, `physical::build::build_physical_car`); `DriveState::step` into
    its stages; `rerbr-contacts`' solver apart from its finder.
 2. Setups: the packs' setup files mapped onto the physical car's spec (springs, dampers, bars, ride height, bias,
    diffs, gearing, camber, toe), through the launcher's setup page as under NGP.
@@ -231,7 +232,7 @@ attribution pairing, our car on the calibrated brush (`brush-ngp`) against NGP o
 `--ct-engine curve|realistic` (default `curve`).
 NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
 the physical car is built from the same pack's spec core by one `build_physical_car` function in
-`car_tests.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
+`physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
 `/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
 subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
 `--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; `data/cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
@@ -313,7 +314,7 @@ make the relative band dominate the worst list; an absolute floor for that metri
 `rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac,
 gravel or snow stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
 Start on any stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
-refusals shown before Start; nothing is kept; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical.rs`, shared with
+refusals shown before Start; nothing is kept; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical/`: `build`, `place`; shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
 live clock's 1/720 s through `PhysicalStep` (a `PhysicsStep`) against a `StageWorld` made each frame.
 Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState::sample`).
