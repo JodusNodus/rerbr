@@ -200,6 +200,34 @@ mod tests {
         assert_eq!(car.gear_ratio(1) / car.gear_ratio(2), plain.gear_ratio(1) / plain.gear_ratio(2));
     }
 
+    /// The setup's steering lock reaches the core's: the rack's travel at full lock, and with it the road wheels' angle
+    /// at full lock, follows it (the default setup's text gives the default's).
+    #[test]
+    fn a_changed_steering_lock_changes_the_road_wheel_angle_at_full_lock() {
+        let Some((spec, defaults)) = fiesta() else { return eprintln!("RBR_RSF has no {CAR}; skipped") };
+        let full_lock = |setup: Option<&Setup>| {
+            let car = built(&spec, setup);
+            let rack = match setup {
+                None => spec.resolve(spec.variant_for("tarmac"), Some("default-tarmac")),
+                Some(setup) => {
+                    let with = rbr_ngp_car::player::with_player_setup(&spec, "tarmac", &root(setup)).unwrap();
+                    with.resolve(with.variant_for("tarmac"), Some(rbr_ngp_car::player::PLAYER))
+                }
+            }
+            .unwrap()
+            .steering
+            .rack_travel_at_full_lock()
+            .unwrap() as f32;
+            (car.kinematics(0).steer_angle(rack).abs(), car.kinematics(1).steer_angle(rack).abs())
+        };
+        let plain = full_lock(None);
+        assert_eq!(full_lock(Some(&defaults.default)), plain);
+        let mut edited = defaults.default;
+        edited.steering_lock *= 0.8;
+        let less = full_lock(Some(&edited));
+        assert!(less.0 < 0.9 * plain.0 && less.1 < 0.9 * plain.1, "{less:?} against {plain:?}");
+    }
+
     /// Every value the setup pages edit, stepped once, against the spec's setup patch: which core paths it reaches.
     /// Prints the table (`--nocapture`).
     #[test]

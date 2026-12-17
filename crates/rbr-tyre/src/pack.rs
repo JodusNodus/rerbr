@@ -164,6 +164,7 @@ pub fn brush_compound(w: &Wheel, tuning: &Tuning) -> Result<BrushCompound, Strin
         class_friction,
         class_wet_slope: w.class_wet_slope.map(f64::from),
         design_wetness: f64::from(w.design_wetness),
+        camber_mu: [0.0; 2],
     })
 }
 

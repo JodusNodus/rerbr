@@ -121,6 +121,13 @@ impl Corner {
         }
     }
 
+    /// Whether the helper spring is in series with the main spring at element travel `q` (positive compression): the
+    /// main spring's force is still under the helper's span force, as [`Corner::static_force`] reads it.
+    pub fn helper_engaged(&self, q: f32) -> bool {
+        let main = self.spring_rate * (self.spring_zero_rel_rest + q);
+        self.helper_span * self.helper_rate > main && self.spring_rate + self.helper_rate > 0.0
+    }
+
     /// Whether the bump rubber is engaged at element travel `q` (positive compression).
     pub fn on_bump_stop(&self, q: f32) -> bool {
         -q < self.bump_stop_rel_rest

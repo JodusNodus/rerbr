@@ -197,3 +197,36 @@ fn a_tyre_s_vertical_stiffness_maps_where_the_pack_states_it() {
     // A pack without the key leaves the field absent.
     assert_eq!(import("t", &pack("1.0", "0.12")).unwrap().car.tyres[0].vertical_stiffness, None);
 }
+
+#[test]
+fn a_surface_default_setup_resolves_its_own_gearing_and_handbrake() {
+    let mut files = pack("1.0", "0.12");
+    let get = |files: &[PackFile], name: &str| {
+        String::from_utf8(files.iter().find(|f| f.name == name).unwrap().bytes.clone()).unwrap()
+    };
+    let options = get(&files, "r_tarmac.lsp");
+    let setup = get(&files, "setups/d_tarmac.lsp");
+    // Gravel: another third gear and final drive, a smaller handbrake share; tarmac keeps the default's.
+    let gravel =
+        setup.replace("GearId3 4", "GearId3 6").replace("FinalDriveId 5", "FinalDriveId 4 HandbrakePercentage_NGP 0.5");
+    let common = get(&files, "common.lsp")
+        .replace("BrakeRadiusEff_LF_NGP 0.12", "MaxHandbrakePressure 1000000 BrakeRadiusEff_LF_NGP 0.12");
+    files.retain(|f| f.name != "common.lsp");
+    files.push(file("common.lsp", &common));
+    files.push(file("r_gravel.lsp", &options));
+    files.push(file("setups/d_gravel.lsp", &gravel));
+    let done = import("t", &files).unwrap();
+    let at = |s: &str| done.car.resolve(Some(s), Some(&format!("default-{s}"))).unwrap();
+    let (tarmac, g) = (at("tarmac"), at("gravel"));
+    assert_ne!(tarmac.driveline.gear_ratios, g.driveline.gear_ratios);
+    assert_eq!(tarmac.driveline.gear_ratios, done.car.driveline.gear_ratios);
+    assert_eq!(g.driveline.gear_ratios.len(), tarmac.driveline.gear_ratios.len());
+    assert!((tarmac.driveline.final_drive.unwrap() - 25.0 / 24.0 * 50.0 / 12.0).abs() < 1e-12);
+    assert!((g.driveline.final_drive.unwrap() - 30.0 / 20.0 * 50.0 / 12.0).abs() < 1e-12);
+    assert_eq!(g.driveline.reverse_ratio, tarmac.driveline.reverse_ratio);
+    // The views are ignored on export: without the patches the pack comes back the same.
+    let mut bare = done.car.clone();
+    bare.setups.get_mut("default-gravel").unwrap().patch.clear();
+    let bytes = |car: &rbr_car_spec::car::Car| export(car).unwrap().into_iter().map(|f| f.bytes).collect::<Vec<_>>();
+    assert_eq!(bytes(&done.car), bytes(&bare));
+}

@@ -92,15 +92,17 @@ fn a_changed_value_reaches_its_core_field_and_nothing_else() {
     let (before, after) = (driven(&car, "tarmac", "default-tarmac"), driven(&with, "tarmac", PLAYER));
     assert_eq!(after.brakes.max_pressure, [Some(5.0e6), before.brakes.max_pressure[1]]);
     assert_eq!(after.corners[0].spring_rate, Some(61000.0));
-    // The setup's steering lock is not a patching bind (`Bind::patches`): the core keeps the body's.
-    assert_eq!(after.steering, before.steering);
+    // The setup's steering lock (0.5 turns) reaches the core's, the rack's travel per turn stays.
+    assert_eq!(after.steering.steering_wheel_lock_rad, Some(std::f64::consts::PI));
+    assert_eq!(after.steering.rack_travel_per_turn, before.steering.rack_travel_per_turn);
     // The drop gear's row 4 (30 / 20) in place of row 6: the final drive is row 5's over the drop gear's ratio.
     assert!((after.driveline.final_drive.unwrap() - 25.0 / 24.0 / 1.5).abs() < 1e-12);
-    // Nothing else moved: put the three values back and the cars are the same.
+    // Nothing else moved: put the four values back and the cars are the same.
     let mut back = after.clone();
     back.brakes.max_pressure = before.brakes.max_pressure;
     back.corners[0].spring_rate = before.corners[0].spring_rate;
     back.driveline.final_drive = before.driveline.final_drive;
+    back.steering = before.steering.clone();
     assert_eq!(back, before);
 }
 

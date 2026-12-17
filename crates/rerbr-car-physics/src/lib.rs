@@ -15,6 +15,7 @@ pub mod build;
 pub mod car;
 pub mod defaults;
 pub mod driveline;
+pub mod figures;
 pub mod kinematics;
 pub mod support;
 pub mod suspension;
