@@ -369,6 +369,8 @@ the others as `Derived` patches where they differ (`patch_surface_views`; ignore
 the physical car drives each surface's gearing as NGP does. The `player` setup rebuilds them from the edited text. Headless (RSF 345 gravel, Fiesta Rally2, 9000 steps): the 2 to 3 upshift at 48.5 km/h with tarmac's gearing, 52.9 with gravel's (3 to 4: 78.6, 84.7). Gearing differs by surface in 13 of the installed packs (Fiesta Rally2/3/4, i20 N Rally2, Fabia Rally2, 208 Rally4, Clio Rally3/4/5, Kalina RC2, 911 GT3 RS and others), the handbrake in most. The edited geometry (top mount, toe, ride height, camber)
 also moves the strut rates through the motion ratio (the import's own conversion, `strut_rates`).
 
+A surface's default setup is `Car::default_setup_for(surface)` (`rbr-car-spec`): its own `default-<surface>` when the spec has one, else `default-<variant_for(surface)>`; the physical build, `with_player_setup` and the tyre catalogue use it (a Golf whose gravel variant covers snow can have its own `default-snow`).
+
 Setups on a filled spec car (the Golf; `every_setup_key_against_the_golfs_core`): the namespace's import is an approximation of the
 hand-written core (front roll bar 25272 against the core's 24000, preload 150 against 10, rest pose 0.2 m apart), so
 `with_player_setup` applies each key as the change between the two imports onto the car's own value, not the import's
