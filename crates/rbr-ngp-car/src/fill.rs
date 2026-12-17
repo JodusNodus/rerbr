@@ -536,22 +536,53 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     // fill gives the geometry, the second writes the rates so (the springs' free lengths with them).
     let stated = source_rates(&source);
     let ours = |f: &str| stated.iter().any(|s| s == f);
-    let mut first = fresh();
-    apply(&source, &mut first)?;
-    let first = pack_files(first);
-    let (factors, ratios) = (crate::strut_rates::factors(&first), crate::strut_rates::motion_ratios(&first));
-    let mut on_strut = source.clone();
-    if let Some(surface) = crate::SURFACES.iter().find(|s| factors.contains_key(*s)) {
-        let (f, r) = (factors[surface], ratios[surface]);
-        let pack_figure: crate::strut_rates::Factors =
-            [(*surface, std::array::from_fn(|w| r[w] * r[w] / f[w]))].into_iter().collect();
-        crate::strut_rates::convert_fields(&mut on_strut, &pack_figure, true, &ours)?;
-    }
-    let mut pack = fresh();
+    // The two fills of one source car: the first gives the strut geometry, the second writes the rates so. The factors
+    // are those of `want` where the pack has them, else of the first surface that does.
+    let filled = |src: &Car, want: Option<&str>| -> Result<PackEdit, String> {
+        let mut first = fresh();
+        apply(src, &mut first)?;
+        let first = pack_files(first);
+        let (factors, ratios) = (crate::strut_rates::factors(&first), crate::strut_rates::motion_ratios(&first));
+        let mut on_strut = src.clone();
+        let has = |s: &&&str| factors.contains_key(**s);
+        let surface =
+            crate::SURFACES.iter().find(|s| Some(**s) == want && has(s)).or_else(|| crate::SURFACES.iter().find(has));
+        if let Some(surface) = surface {
+            let (f, r) = (factors[surface], ratios[surface]);
+            let pack_figure: crate::strut_rates::Factors =
+                [(*surface, std::array::from_fn(|w| r[w] * r[w] / f[w]))].into_iter().collect();
+            crate::strut_rates::convert_fields(&mut on_strut, &pack_figure, true, &ours)?;
+        }
+        let mut pack = fresh();
+        apply(&on_strut, &mut pack)?;
+        Ok(pack)
+    };
+    // A car with variants or setups drives each surface as its own car (its variant with its default setup): each
+    // surface's three files come from a fill of that car, the common file and the rest from the first surface's.
+    let mut pack = if car.variants.is_empty() && car.setups.is_empty() {
+        filled(&source, None)?
+    } else {
+        let mut whole: Option<PackEdit> = None;
+        for s in crate::SURFACES {
+            let resolved =
+                car.resolve(car.variant_for(s), car.default_setup_for(s)).map_err(|e| format!("{s}: {e}"))?;
+            let part = filled(&at_the_wheel(crate::beam_as_bar(&resolved)), Some(s))?;
+            match &mut whole {
+                None => whole = Some(part),
+                Some(whole) => {
+                    for name in [format!("{s}.lsp"), format!("r_{s}.lsp"), format!("setups/d_{s}.lsp")] {
+                        if let Some(bytes) = part.files.get(&name) {
+                            whole.files.insert(name, bytes.clone());
+                        }
+                    }
+                }
+            }
+        }
+        whole.ok_or("no surface")?
+    };
     pack.report
         .notes
-        .push(format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", peer.name));
-    apply(&on_strut, &mut pack)?;
+        .insert(0, format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", peer.name));
     let report = std::mem::take(&mut pack.report);
     let pack_files = pack_files(pack);
     let imported = crate::import(&source.name, &pack_files)?;
@@ -1571,6 +1602,24 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 if let Some(rate) = car.corners[2 * a].bump_stop_rate.or_else(|| car.corners[2 * a + 1].bump_stop_rate)
                 {
                     e.widen(&["DriveOptions"], "BumpStopStiffness", "_NGP", rate)?;
+                }
+            }
+            // The setup's springs, dampers and ride heights, too: a default outside its range clamps on the page.
+            for (i, (_, wheel, damper, _)) in WHEELS.into_iter().enumerate() {
+                let option = damper.replacen("SpringDamper", "SpringDamperOptions", 1);
+                let c = &car.corners[i];
+                for (prefix, value) in [
+                    ("SpringStiffness", c.spring_rate),
+                    ("DampBump", c.bump_damping),
+                    ("DampRebound", c.rebound_damping),
+                ] {
+                    if let Some(value) = value {
+                        e.widen(&[&option], prefix, "", value)?;
+                    }
+                }
+                if let Some(pair) = &axles[i / 2] {
+                    let option = wheel.replacen("Wheel", "WheelOptions", 1);
+                    e.widen(&[&option], "PlatformHeight", "", pair[i % 2].strut_platform_height)?;
                 }
             }
             // The table's peak is the car's, NGP's `MaxTorque_NGP` carries the reference's ratio to it.
