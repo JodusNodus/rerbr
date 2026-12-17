@@ -6,6 +6,9 @@
 //!                                                        a tiny AMP is a straight stop, EXTRA the pedal)
 //!   handling_probe SPEC.json tilt DEGREES MU            (the car parked sideways on a slope, friction x MU: the
 //!                                                        angle it tips over at, a tilt table)
+//!   handling_probe SPEC.json lfb KMH AMP BIASES PEDALS   (left-foot braking: a steady circle at a held throttle,
+//!                                                        then the brake at each pedal with the throttle kept, at
+//!                                                        each brake bias; comma lists)
 //!
 //! `SURFACE=gravel` picks the gravel variant and the catalogue's gravel tyre; the plane is hard (no soil) at the
 //! pad's tarmac friction.
@@ -96,6 +99,10 @@ fn main() {
     let spec = rbr_car_spec::car::Car::from_json(&text).unwrap();
     if a[2] == "tilt" {
         return tilt(&spec, a[3].parse().unwrap(), a[4].parse().unwrap());
+    }
+    if a[2] == "lfb" {
+        let list = |s: &str| s.split(',').map(|x| x.parse().unwrap()).collect::<Vec<f32>>();
+        return lfb(&spec, a[3].parse().unwrap(), a[4].parse().unwrap(), &list(&a[5]), &list(&a[6]));
     }
     let man: Manoeuvre = a[2..].join(",").parse().unwrap();
     let tyres = catalogue(&spec, kind_of(), &surface());
@@ -229,4 +236,106 @@ fn tilt(spec: &rbr_car_spec::car::Car, deg: f32, mu: f32) {
         p.speed(),
         w[0].load, w[1].load, w[2].load, w[3].load, left[2]
     );
+}
+
+/// Left-foot braking: `lift-in-turn`'s steady circle at `kmh` and steering `amp`, then from the run's start the brake
+/// ramped to each pedal over 0.1 s with the circle's throttle held, at each brake bias (front share). Prints the yaw
+/// rate, sideslip, path curvature, lateral g and speed through the run against the same run with no brake.
+fn lfb(spec: &rbr_car_spec::car::Car, kmh: f32, amp: f32, biases: &[f32], pedals: &[f32]) {
+    use rerbr_car_tests::schedules::pedal;
+    use rerbr_car_tests::{Kind, Manoeuvre, Pad, PadSense};
+    let dt = rerbr_car_physics::support::STEP;
+    let per = (0.007 / dt).round().max(1.0) as u32;
+    let marks = [0.0f32, 0.25, 0.5, 1.0, 1.5, 2.0];
+    // `THROTTLE=x`: the throttle goes to x with the brake (0 a plain brake in the turn), else the circle's is kept.
+    let throttle = std::env::var("THROTTLE").ok().map(|x| x.parse::<f32>().unwrap());
+    for &bias in biases {
+        let mut spec = spec.clone();
+        spec.brakes.front_share = Some(f64::from(bias));
+        for &brake in std::iter::once(&0.0).chain(pedals) {
+            let tyres = catalogue(&spec, kind_of(), &surface());
+            let mut car = rerbr_car_physics::build_with(
+                &spec,
+                rerbr_car_physics::BuildOptions {
+                    tyres,
+                    engine: "realistic".into(),
+                    variant: spec.variant_for(&surface()).map(str::to_owned),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let mut world = Plane { angle: 0.0, mu: 1.0 };
+            car.place(rerbr_car_physics::support::placed_pose(&car));
+            car.settle(dt, &mut world, 2.0);
+            let mut pad = Pad::new(Manoeuvre { kind: Kind::LiftInTurn, speed: kmh / 3.6, amp, extra: 1.0 });
+            let (mut held, mut prev) = (None::<f32>, None::<(f32, f32)>);
+            let mut rows = Vec::new();
+            let (mut beta_max, mut r_max, mut rear_ratio) = (0.0f32, 0.0f32, f32::MAX);
+            // The heading turned and the distance run since the run's start.
+            let (mut turned, mut run) = (0.0f32, 0.0f32);
+            for step in (100_000u32..).take((120.0 / dt) as usize) {
+                let drive = car.drive();
+                let sense = PadSense { pose: car.pose(), gear: drive.gear, engine: drive.engine_speed };
+                let limit = if drive.rev_limit > 0.0 { drive.rev_limit } else { f32::INFINITY };
+                let c = pad.control(step, per, limit, &sense);
+                let mut control = rerbr_car_contract::CarControl {
+                    throttle: pedal(c.throttle),
+                    brake: pedal(c.brake),
+                    steering: c.steering,
+                    flags: c.flags,
+                    ..Default::default()
+                };
+                let since = pad.since();
+                if let Some(t) = since {
+                    let h = *held.get_or_insert(c.throttle);
+                    let ramp = (t / 0.1).min(1.0);
+                    control.throttle = pedal(throttle.map_or(h, |x| h + (x - h) * ramp));
+                    control.brake = pedal(brake * ramp);
+                }
+                car.step(dt, &control, &mut world);
+                let p = car.pose();
+                let f = p.forward();
+                let (yaw, course) = (f[1].atan2(f[0]), p.velocity[1].atan2(p.velocity[0]));
+                let wrap = |x: f32| (x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                if let (Some(t), Some((y0, c0))) = (since, prev) {
+                    let v = p.speed();
+                    let r = wrap(yaw - y0) / dt;
+                    let k = wrap(course - c0) / dt / v.max(0.1);
+                    let beta = wrap(yaw - course).to_degrees();
+                    turned += wrap(yaw - y0).abs();
+                    run += v * dt;
+                    beta_max = beta_max.max(beta.abs());
+                    r_max = r_max.max(r.abs().to_degrees());
+                    if v > 5.0 {
+                        let w = car.wheels();
+                        rear_ratio = rear_ratio.min(w[2].rim_speed.abs().min(w[3].rim_speed.abs()) / v);
+                    }
+                    if marks.iter().any(|m| (t - m).abs() < dt / 2.0) {
+                        rows.push(format!(
+                            "{t:.2}s r {:5.1} beta {:5.1} R {:5.1} m g {:.2} v {:4.1}  turned {:5.1} deg in {:4.1} m ({:.2} deg/m)",
+                            r.to_degrees(),
+                            beta,
+                            1.0 / k.abs().max(1e-4),
+                            v * v * k.abs() / 9.81,
+                            v * 3.6,
+                            turned.to_degrees(),
+                            run,
+                            turned.to_degrees() / run.max(0.1)
+                        ));
+                    }
+                }
+                prev = Some((yaw, course));
+                if since.is_some_and(|t| t > 2.05) {
+                    break;
+                }
+            }
+            println!(
+                "bias {bias:.2} brake {brake:.2} throttle {:.2}: peak r {r_max:.1} deg/s peak |beta| {beta_max:.1} deg, rear rim/v low {rear_ratio:.2}",
+                held.unwrap_or(0.0)
+            );
+            for row in rows {
+                println!("    {row}");
+            }
+        }
+    }
 }
