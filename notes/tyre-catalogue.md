@@ -142,11 +142,17 @@ Closeness numbers and the tyre-driven metrics that moved are in `notes/physical-
 
 ## Tyre temperature (2026-12-16, `physics/tyre-temp`)
 
-**Grip effect OFF (user decision 2026-12-16):** the temperatures are tracked and reported (`Tyre::tread_report`, the autopilot's
-print) but the grip factor the brush uses is 1 (`tread::GRIP_FROM_TEMPERATURE`, false), until the heating is validated against
-published tread temperatures. The heating was reviewed on `physics/tyre-heat` ("Heat budget" below): with the corrections
-there the tread reaches 50-72 °C on 9-12 minute tarmac stages, inside RA7's window. The grip curve, its reference temperatures and
-its tests stay; the grip figures are the curve's value, not applied, so closeness and stage times are as without the temperature.
+**Grip effect ON (user decision 2026-12-17), tyres preheated at the start:** the brush's grip is the type's curve of the
+tread's temperature (`tread::GRIP_FROM_TEMPERATURE`, true; off 2026-12-16 until the heating matched Pirelli's window and
+pressure rise, "Tread deformation" below). The tyre starts preheated through to its type's reference temperature (grip
+factor 1): Pirelli's rally tables run tyres "preheated or used cold", Michelin's warmers to 80 °C at most; NGP starts its
+tyres warm too (65 °C dry tarmac, 70 hard gravel, `SOURCES.md` start row). A cold start (30 °C tread, grip 0.90) cost the
+closeness 21 passes (281 → 260) for a start NGP does not have. Results, preheated (Fiesta Rally2 autopilot, 0.5 g): tarmac
+tread at least 51-59 °C on RSF 179, 225, 504 (5-12 minutes), grip 1.000; hard gravel 345 1.000; soft gravel 345 56-72 °C, mean
+0.991 (above its 20-60 window on dry gravel). Closeness (8 cars, plain, flat, noise 0, catalogue): 280/512 off and on, no
+flip, 493 values identical, the rest under 3 % but one (Evo II lift `db1` +12 %, failing either way). A stage long or cool
+enough to bring the RA7 tread under 50 °C loses grip at 0.5 %/K: the one dry tarmac type is the medium; a softer one
+(RA7+ 30-70, RA9 20-60) is not in the catalogue.
 
 The physical car's tyre has a temperature: `rerbr-tyre-model/src/tread.rs` per wheel a skin (0.5 mm), the tread under it and
 the carcass, on `thermal`'s conduction, convection and heat-share functions, with its own capacities (rubber density and
@@ -162,7 +168,7 @@ physical autopilot prints the range.
 Not in it: wear and pressure; the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
 brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
 times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
-and weather (20 °C, as the brakes). Starting temperature: air + 10 K, a guess.
+and weather (20 °C, as the brakes). Starting temperature: preheated to the type's reference (above; was air + 10 K).
 
 ### Heat budget (`physics/tyre-heat`, 2026-12-16)
 
@@ -240,7 +246,7 @@ person's intensity (the autopilot's plan 10, 8 m/s², |a| p95 1.04 g; a recorded
 reaches 68 / 79 / 87 °C at 0.25 / 0.4 / 0.5 against the middle gas temperature 81, so 0.4, a view factor's size (the rim
 barrel sees part of the disc).
 
-Fiesta Rally2, `--physics physical --autopilot`, tread / carcass °C at most, the grip curve's mean (not applied), and the
+Fiesta Rally2, `--physics physical --autopilot`, tread / carcass °C at most, the grip curve's mean (not applied then; a start at 30 °C), and the
 heat in per tyre (deformation + surface friction of the slip power, rim):
 
 | Run | Autopilot (0.5 g) | Driven at a person's 1 g (plan 10,8; test-only, removed) |

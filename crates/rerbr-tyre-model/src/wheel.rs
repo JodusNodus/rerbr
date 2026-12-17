@@ -406,7 +406,7 @@ impl Brush {
 
     /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it.
     pub fn with_thermal(self, params: tread::Params) -> Brush {
-        Brush { thermal: Some((params, tread::Tread::start())), ..self }
+        Brush { thermal: Some((params, tread::Tread::start(&params.data))), ..self }
     }
 
     /// The compound this tyre runs on.
@@ -600,22 +600,28 @@ mod tests {
     }
 
     #[test]
-    fn the_tread_temperature_is_tracked_and_does_not_move_the_grip_while_the_switch_is_off() {
+    fn a_preheated_tyre_gives_the_catalogues_grip_and_a_cold_one_less() {
         let ty = crate::catalogue::for_kind(0);
         let built = ty.build(&ty.reference_size());
-        let mut warm = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        let params = built.thermal.unwrap();
+        let mut warm = Brush::new(built.compound).with_thermal(params);
+        let cold_start = tread::Tread::start(&tread::Data { reference_c: 20.0, ..params.data });
+        let mut cold = Brush { thermal: Some((params, cold_start)), ..Brush::new(built.compound) };
         let mut plain = Brush::new(built.compound);
-        // 8° of slip at 15 m/s for a second: the skin heats, the force is the plain brush's.
+        // 8° of slip at 15 m/s for a second, past the peak: the preheated tyre is the plain brush, the cold one (30 K
+        // under the window at 0.5 %/K) about 15 % short.
         let x = rolling(15.0, 0.14);
-        let (mut f_warm, mut f_plain) = (Force::default(), Force::default());
+        let (mut f_warm, mut f_cold, mut f_plain) = (Force::default(), Force::default(), Force::default());
         for _ in 0..140 {
             f_warm = warm.contact(&x);
+            f_cold = cold.contact(&x);
             f_plain = plain.contact(&x);
         }
-        let report = warm.tread_report().unwrap();
         assert!(plain.tread_report().is_none());
-        assert!(report.surface > report.tread + 3.0, "{report:?}");
+        assert_eq!(warm.tread_report().unwrap().grip, 1.0);
         assert_eq!(f_warm.left, f_plain.left);
+        let ratio = f_cold.left / f_plain.left;
+        assert!(tread::GRIP_FROM_TEMPERATURE && (0.8..0.9).contains(&ratio), "{ratio} {:?}", cold.tread_report());
     }
 
     #[test]
