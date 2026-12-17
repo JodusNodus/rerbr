@@ -543,6 +543,28 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     - Dropped upright from 2 m: the box stays 0.15 m clear.
   - Contact cost per car step: 5-8 µs driving into an object, 8 µs resting on the wheels (the ground faces are
     still fetched), 63-65 µs resting on the roof (every lattice point touching, one material ray per face).
+  - The hull's contact points are its 14 vertices plus points on its edges and faces at `SAMPLE_SPACING` 0.5 m (a
+    guess; 255-317 per car). Cost per step in the test profile on a loaded machine, box → hull: resting on the wheels
+    61 → 58 µs, on the roof 338 → 197 µs, into a tree 60 → 55 µs; no cap on the points was needed (1.0 m spacing gave
+    58 → 47 µs).
+  - `contact_runs::the_physical_car_s_hull_sits_where_the_model_is_drawn` asserts the settled clearance (0.15-0.35 m).
+    Into the tree the Fiesta stops 1.76 m short of the near face (its front reaches 1.80 m).
+- Hull against the box, RSF 504 Fiesta tyre 0 `--autopilot` full stage (main's binary → this): finishes both (301 → 296 s);
+  body touches 727 → 28 steps (deepest 0.039 → 0.074 m), prop touches 629 → 16 steps (4 → 3 props moved). RSF 345 C2
+  tyre 3: both reach the 200000-step cap at 15.96 km of 19.48 km, no touches. RSF 615 Fiesta tyre 6: both fall
+  through the ground at 22.5 km (before this change), touches 2719 → 1917 steps (deepest 0.241 → 0.150 m).
+- Stage closeness (3 cars x 504/345/615, plain pairing, catalogue tyres): 106/135 → 105/135 (bar 90 %), no car x test
+  failing whole. Alpine 504 time 233.2 → 239.5 s (NGP 240.8) and off-line 1.52 → 4.92 m now pass; C2 504 248.5 → 273.5 s
+  (NGP 263.9, fails both ways) and Alpine 615 238 → 255 s, off-line 3.3 → 8.4 m now fail. The C2 on 504 gets wedged for
+  about 3850 steps near the start (step 1200, 2.3 m off the line): its nose rests on props 679 and 690 (0.4-0.7 m
+  tall) under a flat floor 0.23 m up, 5° nose up; the box brushed past. The autopilot's stuck recovery frees it.
+  Judged plausible (beached on a rock); not tuned.
+- Crash sweep with the hull (the sweep's skip check looked for unpacked car dirs and the cars are zips, so the sweep
+  had not been running; now a zip check): 504 222 hits, 0 broken (9 skipped, starting in contact); 345 207 hits, 3
+  broken, all "not rescued, 3 wheels down" after the placement on the crest near progress 2176-2215. Main's code
+  (box) gives 2 broken on 345 (`tree-2176-30kmh-30deg`, `tree-2176-100kmh--60deg`), the hull's code with the box
+  fallback 2 others: the placement on that crest leaves a wheel hanging in some runs (history dependent: they pass
+  run alone), and any change reshuffles which. Not caused by the hull; open (the placement's settle).
 - RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them: after the loose tyre
   the traces were identical up to step 20879, one step touched (1 mm deep) and the run finished in 294.44 s
   against 294.38 s. After the hub kinematics the autopilot leaves the road near step 21470 with or without
@@ -652,7 +674,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   the box's end rested on the ground. Fix: tilted to the least-squares plane through the ground under the four
   wheels (`on_ground`, `plane`).
 - Sweep, same detector, the rescue on in both: without causes 1, 2 and the prop clearing, 504 broke 15 of 222 and
-  345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5).
+  345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5). Measured then; re-run on 2026-12-17 (the sweep had been skipping, see "Body contacts"): 504 0, 345 2 on the box and 3 on the hull, a crest placement quirk.
 - Open: a stalled engine (an engaged car stopped hard or braked to rest) restarts only by chance (a few rpm left); at
   exactly 0 it stays dead until a placement, since the car has no starter and ignores the ignition (`aux`). NGP's
   stuck checks (`check_retire`: the stand-still messages, the wall contact's auto-assist) are not ported for our car.
