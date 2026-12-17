@@ -315,6 +315,12 @@ impl BrushCompound {
         of(surface.class[0]) * (1.0 - b) + of(surface.class[1]) * b
     }
 
+    /// Whether the compound is studded: the only one better on snow than on tarmac (the snow tyre; the experimental
+    /// tyre's rule, `rbr_tyre::Wheel::is_studded`).
+    pub fn is_studded(&self) -> bool {
+        self.class_friction[loose::SNOW_CLASS as usize] > self.class_friction[brush::TARMAC_CLASS as usize]
+    }
+
     /// The blended factor over a hit's two classes.
     pub fn blended_factor(&self, surface: &Surface) -> f64 {
         let b = f64::from(surface.blend.clamp(0.0, 1.0));
@@ -471,6 +477,21 @@ impl Tyre for Brush {
         let width_scale = if x.width > 0.0 && reference > 0.0 { f64::from(x.width) / reference } else { 1.0 };
         let vr = f64::from(x.spin * x.radius);
         let camber_slip = brush::camber_slip_velocity(f64::from(x.camber_sin), vr);
+        let soil = self.loose.is_some() && x.surface.soil_depth > 0.0;
+        let mut surf_static = f64::from(x.surface.friction_static) * factor;
+        let mut surf_kinetic = f64::from(x.surface.friction_kinetic) * factor;
+        // A studded tyre on bare ice (the ice class on hard ground): the studs' level in place of the ice's, its kinetic
+        // in the type's own proportion (`notes/tyre-model.md` "Ice", the experimental tyre's rule).
+        if self.compound.is_studded() && x.surface.soil_depth <= 0.0 {
+            let ice = loose::class_share(x.surface.class, x.surface.blend, crate::tuning::ICE_CLASS);
+            let studs = (brush::STUDDED_ICE - brush::BARE_ICE) * ice;
+            surf_static += studs;
+            surf_kinetic += studs * cal.surf_k_cal / cal.surf_s_cal;
+        }
+        // On hard ground of low friction (ice) the slip stiffnesses fall with it (Svendenius's fits,
+        // `brush::low_mu_stiffness_factor`) on the type's own stiffness; not on soil (snow and gravel are the loose
+        // tyre's, and keep a tarmac tyre's stiffness there as before).
+        let low_mu = if x.surface.soil_depth > 0.0 { 1.0 } else { brush::low_mu_stiffness_factor(surf_static) };
         let e = EvalInput {
             fz,
             half_length: brush::trail_half_length(self.compound.half_length * width_scale, fz, cal.fz0),
@@ -481,18 +502,18 @@ impl Tyre for Brush {
             bulk_temp: cal.t_cal,
             tread_remaining: 1.0,
             pressure: 0.0,
-            pressure_factor: 1.0,
+            pressure_factor: low_mu,
             wetness: f64::from(x.surface.wetness),
             hydroplaning: true,
             temp_grip: match &self.thermal {
                 Some((p, t)) if tread::GRIP_FROM_TEMPERATURE => tread::grip_factor(&p.data, t.grip_temperature()),
                 _ => 1.0,
             },
-            surf_static: f64::from(x.surface.friction_static) * factor,
-            surf_kinetic: f64::from(x.surface.friction_kinetic) * factor,
+            surf_static,
+            surf_kinetic,
         };
         let steady = match &self.loose {
-            Some(l) if x.surface.soil_depth > 0.0 => {
+            Some(l) if soil => {
                 let s = &x.surface;
                 let gravel = loose::class_share(s.class, s.blend, loose::GRAVEL_CLASS);
                 let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
@@ -528,7 +549,7 @@ impl Tyre for Brush {
             // cycle at the slip stiffnesses the steady patch took, and the rolling resistance's power heat the tyre;
             // the next step's grip reads the result.
             let used = match &self.loose {
-                Some(l) if x.surface.soil_depth > 0.0 => &l.cal,
+                Some(l) if soil => &l.cal,
                 _ => cal,
             };
             let stiffness = |c0: f64, m: f64| {
@@ -597,6 +618,41 @@ mod tests {
 
     fn settle(tyre: &mut Brush, x: &Input, steps: usize) -> Force {
         (0..steps).map(|_| tyre.contact(x)).last().unwrap()
+    }
+
+    /// The catalogue type of `kind`'s brush at its reference size on bare ice (NGP's material 116: class 5, 0.10, hard),
+    /// swept in slip angle at 15 m/s: the peak lateral force over the load and the angle (deg) it is reached at.
+    fn ice_sweep(kind: u32) -> (f64, f64) {
+        let ty = crate::catalogue::for_kind(kind);
+        let mut tyre = Brush::new(ty.build(&ty.reference_size()).compound);
+        let ice =
+            Surface { class: [5, 5], friction_static: 0.10, friction_kinetic: 0.10, ..rolling(15.0, 0.0).surface };
+        (1..=60)
+            .map(|i| {
+                let deg = 0.25 * f64::from(i);
+                let x = Input { surface: ice, ..rolling(15.0, deg.to_radians() as f32) };
+                (f64::from(settle(&mut tyre, &x, 300).left.abs() / x.load), deg)
+            })
+            .fold((0.0, 0.0), |best, at| if at.0 > best.0 { at } else { best })
+    }
+
+    #[test]
+    fn a_studded_tyre_grips_bare_ice_at_the_studs_level_and_the_others_at_the_ices() {
+        let built =
+            |kind: u32| crate::catalogue::for_kind(kind).build(&crate::catalogue::for_kind(kind).reference_size());
+        assert!(built(6).compound.is_studded());
+        assert!((0..6).all(|kind| !built(kind).compound.is_studded()));
+        let (studded, _) = ice_sweep(6);
+        let (tarmac, _) = ice_sweep(0);
+        assert!((0.75..0.95).contains(&studded), "{studded}");
+        assert!((0.08..0.11).contains(&tarmac), "{tarmac}");
+    }
+
+    #[test]
+    fn a_tyre_on_bare_ice_peaks_near_the_measured_slip_angle() {
+        // Measured on ice 4-5° (TR0713; SAE 2010-01-0374 Fig. 8); at the tarmac stiffness the brush slid whole by 1°.
+        let (mu, deg) = ice_sweep(0);
+        assert!((3.0..=6.0).contains(&deg), "{mu} at {deg}°");
     }
 
     #[test]

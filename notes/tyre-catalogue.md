@@ -122,7 +122,7 @@ not in `rbr-tyre`.
    by design wetness (0 / 0.6) and a −0.04 wet slope: hard is 2.4 % ahead on dry gravel, soft 1.6-2.4 % on damp and wet,
    crossing at wetness 0.3. Wear is not in the physical car's tyre, so nothing makes soft lose on abrasive
    stages; the temperature window is ("Tyre temperature" below), where soft's window is 20-60 °C and hard's 50-100 °C.
-3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6) is data only (the physical car still refuses snow).
+3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6), studded on the ice under snow stages (`notes/physical-car.md` "Snow").
 4. Pressure is a type value (220 / 200 / 160 / 150 / 120 kPa, G), used for the half length only; no spec field.
 5. `Performance_NGP` is not used: every car grips the same.
 6. No loose-surface width term.
@@ -324,7 +324,7 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
   9.3 m/s², 33.3 against 41.4 m). The default compound's kinetic level is 0.95 over a 0.95 calibration surface, so
   a locked or slipping tread keeps the surface's whole kinetic level (1.04 on the pad); `brush-ngp`'s solved kinetic
   level is 0.81 of it (0.84). Carried unchanged (decision 7), not fitted to NGP.
-- Snow on the physical car (ice under snow stages), the studded flag, and road and rallycross types are later.
+- Road and rallycross types are later (snow and the studded tyre on ice: `notes/physical-car.md` "Snow").
 
 ## Sources
 

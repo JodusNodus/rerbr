@@ -72,14 +72,13 @@ pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -
     Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())
 }
 
-/// Whether our car drives `race` live: tarmac and gravel, on the tyre catalogue's types for the race's tyre kind
-/// (`rerbr_tyre_model::catalogue`: the brush, loose-v1 on soil for the gravel types). Snow is refused: its loose
-/// levels are in the catalogue, but the ice under snow stages (NGP's class 5 hard ground) wants the studded tyre's
-/// level and the low-friction slip stiffnesses, which `rerbr-tyre-model`'s wheel tyre does not have.
+/// Whether our car drives `race` live: tarmac, gravel and snow, on the tyre catalogue's types for the race's tyre
+/// kind (`rerbr_tyre_model::catalogue`: the brush, loose-v1 on soil for the gravel and snow types; on the ice under
+/// snow stages, NGP's class 5 hard ground, the snow tyre's studs and the slip stiffnesses' fall on low friction).
 pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'static str> {
     match race.surface {
-        "tarmac" | "gravel" => Ok(()),
-        _ => Err("the physical car drives tarmac and gravel stages only"),
+        "tarmac" | "gravel" | "snow" => Ok(()),
+        _ => Err("the physical car drives tarmac, gravel and snow stages only"),
     }
 }
 
