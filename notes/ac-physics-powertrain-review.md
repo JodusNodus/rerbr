@@ -38,7 +38,7 @@ fixed before the other work.
 
 ## 2. Clutch
 
-| Item | AC (`drivetrain.rs:step_2wd`) | Ours (`driveline.rs:clutch`) | Verdict | Suggestion |
+| Item | AC (`drivetrain.rs:step_2wd`) | Ours (`driveline/clutch.rs:clutch`) | Verdict | Suggestion |
 | --- | --- | --- | --- | --- |
 | Capacity | pedal_up^1.5 · MAX_TORQUE (0 means 450 N·m) | bite curve (dead to 55 %, cubic x²(2−x) to 85 %) · capacity (core, else 1.6 × peak) | different by design; ours has a published bite shape, AC a power law | none; AC's capacity (median 738 N·m) is converted through the core |
 | Law | smoothed Coulomb −cap·s/(|s|+4), switched by pedal < 1 or |ω_g/ω_e − 1| ≥ 0.1 | Karnopp: sticks inside 3 rad/s if the impulse to zero the slip is under capacity·dt, else slides at capacity, never past zero slip | ours better (true lock, no creep, stable at any step); AC's 4 rad/s smoothing creeps | none |
@@ -59,7 +59,7 @@ fixed before the other work.
 ## 4. Differentials
 
 AC solves explicit friction between shafts (`drivetrain.rs:step_2wd` LSD block, `step_4wd` for AWD); we couple wheels by an impulse
-bounded by the equalising impulse (`driveline.rs:BuiltDiff::impulse`, `couple_pair`, `couple_centre`).
+bounded by the equalising impulse (`driveline/diff.rs:BuiltDiff::impulse`, `couple_pair`, `couple_centre`).
 
 | Item | AC | Ours | Verdict | Suggestion |
 | --- | --- | --- | --- | --- |
@@ -89,12 +89,12 @@ The NGP meaning of the floor is **unverified** (units of NGP's `term` and lock b
 
 ## 6. Brakes
 
-| Item | AC (`car/brakes.rs`) | Ours (`driveline.rs:step`, `build.rs`) | Verdict | Suggestion |
+| Item | AC (`car/brakes.rs`) | Ours (`driveline/state.rs:DriveState::step`, `build.rs`) | Verdict | Suggestion |
 | --- | --- | --- | --- | --- |
 | Torque | MAX_TORQUE · pedal, split by FRONT_SHARE (bias), rear less a correction torque | per-wheel max torque (core, else total × front share) · pedal | equivalent | none |
 | Disc temperature | per disc T: cooling (1 + 0.001·v_kmh·k_cool)·k_transfer·(T_amb − T); heating ω·torque·TORQUE_K·0.001; torque scaled by a PERF_CURVE(T) (`brakes.rs:step_temps`) | per disc lumped T (`brakes.rs`): heat torque·|ω|, Limpert convection and radiation, cast iron c(T); pad µ a rally-chart curve of T | equivalent in structure; ours cites its constants | **done** (rank 1) |
 | Bias adjustment, EBB | cockpit bias clicks; EBB internal (load-based) or controller | none | AC better (gameplay features) | bias as a control input, later |
-| Handbrake | torque = max(service, handbrake) per wheel (`vanilla_tyre.rs:add_tyre_forces_v10`) | max(service, handbrake·total/2) per rear wheel (`driveline.rs:wheel_brake_torque`) | equivalent | **done** (rank 7) |
+| Handbrake | torque = max(service, handbrake) per wheel (`vanilla_tyre.rs:add_tyre_forces_v10`) | max(service, handbrake·total/2) per rear wheel (`brakes.rs:wheel_brake_torque`) | equivalent | **done** (rank 7) |
 | Lock behaviour | `is_locked` flag when the speed changes sign, held while brake torque ≥ tyre torque (`vanilla_tyre.rs:update_locked_state`); driven wheels unlocked when the engine beats the brakes (`step_2wd`) | a wheel the brake holds stays at rest while it can hold the other torques and drive (`held`) | ours cleaner (no sign-change latch) | none |
 | ABS | optional aid scaling `abs_override` per wheel (`aids.rs:Abs`), TC, EDL, stability | none; not in the car by design (`aids.rs` is clutch and gears only) | different by design; rally cars mostly have none | keep out until a car needs it |
 

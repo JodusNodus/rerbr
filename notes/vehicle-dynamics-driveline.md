@@ -68,7 +68,7 @@ mu(s) the friction coefficient, r_i, r_o the lining radii, z the number of frict
   constant of nature. Clutch/disc inertia: a road disc plus cover is of order 0.05-0.15 kg m2 at the
   crank (part of the core's engine inertia today); rally multi-plate units are lighter.
 
-Our car today (`crates/rerbr-car-physics/src/driveline.rs`): clutch torque =
+Our car today (`crates/rerbr-car-physics/src/driveline/`): clutch torque =
 clamp(s * capacity / 25 rad/s, +-capacity), capacity = 1.6 * peak torque * engagement, engagement =
 (1 - pedal) * shift factor, applied instantly. Two faults follow. At launch the slope saturates the
 capacity at about 240 rpm of slip, so with the pedal up the clutch demands up to 1.6x peak torque

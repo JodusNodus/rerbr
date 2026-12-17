@@ -1,0 +1,740 @@
+//! The driveline's dynamic state and its step: the shift, the engine, the clutch against the wheels' predicted
+//! spins, the drive at the wheels and the diffs' couplings (see the module doc of [`super`]).
+
+use super::clutch::{bite_fraction, clutch, ClutchOut};
+use super::diff::{couple_centre, couple_pair};
+use super::shift::{Shift, ShiftInputs};
+use super::Driveline;
+use crate::brakes::wheel_brake_torque;
+use crate::defaults;
+use rbr_car_spec::Layout;
+use rerbr_car_contract::CarControl;
+
+/// The driveline's dynamic state.
+pub struct DriveState {
+    pub gear: i32,
+    pub engine_speed: f32,
+    /// Engagement applied this step (pedal and shift combined), for the read.
+    pub clutch_engagement: f32,
+    /// Effective throttle this step, for the read.
+    pub throttle: f32,
+    /// The clutch's transmitted crank torque this step, N·m (positive engine-to-wheels), for the read.
+    pub clutch_torque: f32,
+    /// The engine fires. It stops when the clutch drags it under [`defaults::STALL_SPEED_FRACTION`] of idle, and
+    /// starts again only on the player's ignition (the starter: [`DriveState::step`]); no restart without it. A
+    /// dead engine passes no drive and no idle hold, only its own braking (`DriveState::step`).
+    pub running: bool,
+    /// The starter turned a dead engine over this step, for the read.
+    pub cranking: bool,
+    /// How long the ignition has been held without a break, s: 0 while it is clear. NGP's starter times the same hold.
+    ignition_held: f32,
+    /// A shift in progress.
+    shift: Option<Shift>,
+    /// The engine model the run chose, stepped once per step with this step's inputs.
+    engine: Box<dyn rbr_engine::Model>,
+}
+
+impl std::fmt::Debug for DriveState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DriveState")
+            .field("gear", &self.gear)
+            .field("engine_speed", &self.engine_speed)
+            .field("clutch_engagement", &self.clutch_engagement)
+            .field("throttle", &self.throttle)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The pedals this step, each clamped to 0..1.
+#[derive(Clone, Copy)]
+struct Pedals {
+    throttle: f32,
+    brake: f32,
+    hand: f32,
+}
+
+/// What `DriveState::step` is given, with the pedals and each driven wheel's share of the shaft torque derived from
+/// it: the facts every stage reads and none changes.
+struct Step<'a> {
+    d: &'a Driveline,
+    dt: f32,
+    control: &'a CarControl,
+    pedals: Pedals,
+    /// Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the distribution
+    /// applies it; the clutch's equalisation coefficient derives from them.
+    shares: [f32; 4],
+    spins: &'a [f32; 4],
+    wheel_inertias: &'a [f32; 4],
+    forward_forces: &'a [f32; 4],
+    rolling_moments: &'a [f32; 4],
+    radii: &'a [f32; 4],
+    brake_max: &'a [f32; 4],
+    handbrake_rear: f32,
+    body_speed: f32,
+}
+
+/// The gearing this step: the engaged gear's signed total ratio and whether the engine is free of the wheels.
+#[derive(Clone, Copy)]
+struct Gearing {
+    ratio: f32,
+    /// A gear is in (not neutral, a nonzero ratio): the clutch couples the engine to the wheels.
+    in_gear: bool,
+    /// Free in neutral and with no clutch capacity (the pedal in the dead travel).
+    free: bool,
+}
+
+/// The wheels without drive: their predicted spins under the tyres' reaction, rolling moments and brakes, and
+/// what the drive stage needs of them.
+struct Predicted {
+    spins: [f32; 4],
+    /// Each wheel's brake torque available.
+    brakes: [f32; 4],
+    /// The other torques on each wheel (tyre reaction and rolling moment).
+    others: [f32; 4],
+    /// A wheel the brake holds at rest: it stays held while the brake can also take the drive's torque.
+    held: [bool; 4],
+}
+
+impl DriveState {
+    /// A drive state at rest in neutral, running `engine` as its engine model.
+    pub fn new(engine: Box<dyn rbr_engine::Model>) -> DriveState {
+        DriveState {
+            gear: 0,
+            engine_speed: 0.0,
+            clutch_engagement: 0.0,
+            throttle: 0.0,
+            clutch_torque: 0.0,
+            running: true,
+            cranking: false,
+            ignition_held: 0.0,
+            shift: None,
+            engine,
+        }
+    }
+
+    /// The engine model's state after the last step ([`rbr_engine::Model::telemetry`]).
+    pub fn telemetry(&self) -> rbr_engine::Telemetry {
+        self.engine.telemetry()
+    }
+
+    pub fn place(&mut self, idle_rad_s: f32) {
+        self.gear = 0;
+        self.engine_speed = idle_rad_s;
+        self.clutch_engagement = 0.0;
+        self.throttle = 0.0;
+        self.clutch_torque = 0.0;
+        self.running = true;
+        self.cranking = false;
+        self.ignition_held = 0.0;
+        self.shift = None;
+        self.engine.restart();
+    }
+
+    /// One step: shift flags, engine, clutch, and the wheels' new spins. `spins` are the wheels' speeds
+    /// (rad/s, positive rolling forward), `forward_forces` the tyres' longitudinal forces on the car (N),
+    /// `rolling_moments` the tyres' rolling-resistance moments on the wheels (N·m, positive in the spin
+    /// direction, so negative rolling forward),
+    /// `radii` the effective radii, `brake_max` the per-wheel brake torques available, `handbrake_rear`
+    /// the rear axle's handbrake torque, `body_speed` the car's forward speed (m/s, for the engine model's
+    /// start-mode signal). Returns the spins after this step.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(
+        &mut self,
+        d: &Driveline,
+        dt: f32,
+        control: &CarControl,
+        spins: &[f32; 4],
+        wheel_inertias: &[f32; 4],
+        forward_forces: &[f32; 4],
+        rolling_moments: &[f32; 4],
+        radii: &[f32; 4],
+        brake_max: &[f32; 4],
+        handbrake_rear: f32,
+        body_speed: f32,
+    ) -> [f32; 4] {
+        let cx = Step {
+            d,
+            dt,
+            control,
+            pedals: Pedals {
+                throttle: control.throttle.clamp(0.0, 1.0),
+                brake: control.brake.clamp(0.0, 1.0),
+                hand: control.handbrake.clamp(0.0, 1.0),
+            },
+            shares: drive_shares(d),
+            spins,
+            wheel_inertias,
+            forward_forces,
+            rolling_moments,
+            radii,
+            brake_max,
+            handbrake_rear,
+            body_speed,
+        };
+        self.request_shift(&cx);
+        let shift = self.run_shift(&cx);
+        let gearing = self.read_inputs(&cx, &shift);
+        let cranking = self.run_starter(&cx);
+        let engine_pred = self.step_engine(&cx, &shift, cranking);
+        let mut wheels = cx.predict_wheels();
+        let (clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
+        self.settle_engine(&cx, gearing, engine_pred, clutch_out);
+        let shaft = clutch_out.torque * gearing.ratio * efficiency;
+        let drive = cx.add_drive(shaft, &mut wheels);
+        cx.couple_diffs(&mut wheels.spins, &drive, shaft);
+        wheels.spins
+    }
+
+    /// Takes a gear request from the payload flags, when no shift is under way.
+    fn request_shift(&mut self, cx: &Step) {
+        if self.shift.is_none() {
+            self.shift = Shift::request(cx.d, self.gear, cx.control);
+        }
+    }
+
+    /// Runs the shift in progress one step through its phase: puts in the gear when it is in, keeps what remains of
+    /// the shift, and returns what it passes the rest of the step (nothing without a shift).
+    fn run_shift(&mut self, cx: &Step) -> ShiftInputs {
+        let pedal_throttle = cx.pedals.throttle;
+        let Some(shift) = self.shift.take() else { return ShiftInputs::none(pedal_throttle) };
+        let blip = shift.blip(cx.d, cx.driven_mean(), self.engine_speed);
+        let step = shift.advance(cx.dt, pedal_throttle, blip);
+        self.shift = step.next;
+        if let Some(gear) = step.gear {
+            self.gear = gear;
+        }
+        step.inputs
+    }
+
+    /// Sets the step's effective throttle and engagement for the read, and gives the gearing.
+    fn read_inputs(&mut self, cx: &Step, shift: &ShiftInputs) -> Gearing {
+        let limited = self.engine_speed > cx.d.rev_limit_rad_s;
+        // The read's effective throttle: what the control unit passed the model this step, nothing over
+        // the limit.
+        self.throttle = if limited { 0.0 } else { shift.throttle };
+        // The read's engagement: the pedal's bite-curve share and the shift's engagement ramp over it
+        // (the clutch function applies the same curve to the capacity it is given).
+        self.clutch_engagement = (bite_fraction(cx.control.clutch) * shift.factor).clamp(0.0, 1.0);
+        let ratio = cx.d.ratio(self.gear);
+        let in_gear = !(self.gear == 0 || ratio == 0.0);
+        // The engine is free of the wheels in neutral and with no clutch capacity (the pedal in the dead travel).
+        let free = !in_gear || bite_fraction(cx.control.clutch) == 0.0;
+        Gearing { ratio, in_gear, free }
+    }
+
+    /// The starter, NGP's rule (`rbr_physics::engine_driveline::starter`, `starter.rs`): it cranks while the
+    /// ignition (the control's aux bit) has been held for more than `STARTER_HOLD_FROM` and at most `STARTER_HOLD_TO`,
+    /// counted from the ignition last clear; a hold that is let go early, or runs past the window, cranks nothing,
+    /// and the ignition clears the count. NGP's has no gear or clutch gate either (the engine is turned over
+    /// against whatever drives it). It turns a dead engine over: once it reaches cranking speed the engine fires,
+    /// and the engine model's own idle takes it from there. A running engine is not touched: NGP's starter
+    /// fades out over the top quarter of its idle band, ours (a pinion that lets go) does it at the catch.
+    /// Returns whether it is cranking.
+    fn run_starter(&mut self, cx: &Step) -> bool {
+        self.ignition_held = if cx.control.aux != 0 { self.ignition_held + cx.dt } else { 0.0 };
+        let starter_on =
+            self.ignition_held > defaults::STARTER_HOLD_FROM && self.ignition_held <= defaults::STARTER_HOLD_TO;
+        if !self.running && starter_on && self.engine_speed >= defaults::CRANKING_SPEED {
+            self.running = true;
+        }
+        let cranking = !self.running && starter_on;
+        self.cranking = cranking;
+        cranking
+    }
+
+    /// The engine: the chosen model's net crank torque, without the clutch's reaction yet (the clutch
+    /// impulse takes it), and the crank speed it predicts. The model's inputs are this step's plain facts: the throttle and
+    /// shift state the phases decided, a standard atmosphere, no damage or extra friction,
+    /// and stalled only at a standstill (the plain flag).
+    fn step_engine(&mut self, cx: &Step, shift: &ShiftInputs, cranking: bool) -> f32 {
+        let (d, dt) = (cx.d, cx.dt);
+        let running = self.running;
+        let engine_torque = self.engine.torque(&rbr_engine::Inputs {
+            dt,
+            speed: self.engine_speed,
+            wheels: std::array::from_fn(|i| (cx.spins[i] * cx.radii[i]).abs()),
+            body_speed: cx.body_speed,
+            throttle: if running { shift.throttle } else { 0.0 },
+            shift_cut: shift.cut,
+            damage: 1.0,
+            pressure: defaults::AIR_PRESSURE,
+            temperature: defaults::AIR_TEMPERATURE,
+            friction: 0.0,
+            stalled: !running,
+            engine_temperature: rbr_engine::friction::T_OIL_REF as f32,
+        });
+        // A dead engine has no idle hold and no drive: its own braking is all it passes (the model's idle valve
+        // would otherwise lift it again, with the throttle shut, on any clutch state).
+        let engine_torque = if running { engine_torque } else { engine_torque.min(0.0) };
+        // The starter's torque, while it turns the dead engine over to cranking speed (an engine that does not fire
+        // below it, as `realistic` does not under 150 rpm, would stay at rest without it).
+        let engine_torque =
+            if cranking { engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque } else { engine_torque };
+        (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0)
+    }
+
+    /// The engine's speed after the clutch's reaction, the engine stalling when an engaged clutch drags it under
+    /// [`defaults::STALL_SPEED_FRACTION`] of idle, and the clutch's torque for the read.
+    fn settle_engine(&mut self, cx: &Step, gearing: Gearing, engine_pred: f32, clutch_out: ClutchOut) {
+        let d = cx.d;
+        self.engine_speed = (engine_pred - clutch_out.torque * cx.dt / d.engine_inertia).max(0.0);
+        if !gearing.free && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
+            self.running = false;
+        }
+        self.clutch_torque = clutch_out.torque;
+    }
+}
+
+/// Each driven wheel's share of the shaft torque by layout (open diffs split an axle's evenly).
+fn drive_shares(d: &Driveline) -> [f32; 4] {
+    let mut shares = [0.0f32; 4];
+    match d.layout {
+        Layout::Fwd => {
+            shares[0] = 0.5;
+            shares[1] = 0.5;
+        }
+        Layout::Rwd => {
+            shares[2] = 0.5;
+            shares[3] = 0.5;
+        }
+        Layout::Awd => {
+            let rear = d.rear_split * 0.5;
+            let front = (1.0 - d.rear_split) * 0.5;
+            shares = [front, front, rear, rear];
+        }
+    }
+    shares
+}
+
+impl Step<'_> {
+    /// The driven wheels' indices.
+    fn driven_indices(&self) -> &'static [usize] {
+        match self.d.layout {
+            Layout::Fwd => &[0, 1],
+            Layout::Rwd => &[2, 3],
+            Layout::Awd => &[0, 1, 2, 3],
+        }
+    }
+
+    /// The driven wheels' mean spin now (open diffs: each axle takes its wheels' mean), for the shift phases'
+    /// target speeds.
+    fn driven_mean(&self) -> f32 {
+        let spins = self.spins;
+        match self.d.layout {
+            Layout::Fwd => 0.5 * (spins[0] + spins[1]),
+            Layout::Rwd => 0.5 * (spins[2] + spins[3]),
+            Layout::Awd => 0.25 * (spins[0] + spins[1] + spins[2] + spins[3]),
+        }
+    }
+
+    /// The driven wheels' mean rim speed now, m/s, for the diffs' speed maps.
+    fn driven_speed(&self) -> f32 {
+        self.driven_indices().iter().map(|&i| (self.spins[i] * self.radii[i]).abs()).sum::<f32>()
+            / match self.d.layout {
+                Layout::Fwd | Layout::Rwd => 2.0,
+                Layout::Awd => 4.0,
+            }
+    }
+
+    /// The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
+    /// A brake that alone would reverse a wheel holds it at rest instead, and a wheel at rest stays
+    /// there while the brake can hold the other torques (static friction at the disc).
+    fn predict_wheels(&self) -> Predicted {
+        let mut wheels = Predicted { spins: [0.0; 4], brakes: [0.0; 4], others: [0.0; 4], held: [false; 4] };
+        for i in 0..4 {
+            let brake =
+                wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear);
+            let other = -self.radii[i] * self.forward_forces[i] + self.rolling_moments[i];
+            (wheels.brakes[i], wheels.others[i]) = (brake, other);
+            let spin = self.spins[i];
+            let brake_torque = if spin > 0.0 {
+                -brake
+            } else if spin < 0.0 {
+                brake
+            } else {
+                -other.clamp(-brake, brake)
+            };
+            let mut next = spin + (other + brake_torque) / self.wheel_inertias[i] * self.dt;
+            if spin != 0.0 && next * spin < 0.0 && other.abs() <= brake {
+                next = 0.0;
+            }
+            wheels.held[i] = next == 0.0 && brake > 0.0 && other.abs() <= brake;
+            wheels.spins[i] = next;
+        }
+        wheels
+    }
+
+    /// The clutch against the predicted slip (engine predicted less the gearbox input the
+    /// predicted driven spins imply), as the pure `clutch` function of slip, pedal, capacity and
+    /// inertias; with the efficiency the shaft's torque takes. The output side's coefficient: the driven mean's
+    /// reflected change per unit
+    /// impulse, ratio^2 x efficiency x the mean of share/inertia over the driven wheels (each
+    /// wheel takes its share of the shaft); the shift's ramp scales the capacity given. The losses
+    /// oppose the power's flow: driving, the wheels get the crank's torque times the efficiency; on
+    /// the overrun (the wheels driving the engine) they must give the crank's torque over it, so the
+    /// gears never pass the engine more power than the wheels gave (times it, the overrun made power).
+    fn run_clutch(
+        &self,
+        gearing: Gearing,
+        engine_pred: f32,
+        shift_factor: f32,
+        wheels: &Predicted,
+    ) -> (ClutchOut, f32) {
+        let d = self.d;
+        let total_ratio = gearing.ratio;
+        let mut efficiency = d.efficiency;
+        let clutch_out = if !gearing.in_gear {
+            ClutchOut { torque: 0.0, locked: false }
+        } else {
+            let driven_indices = self.driven_indices();
+            let mean_pred = driven_indices.iter().map(|&i| wheels.spins[i]).sum::<f32>() / driven_indices.len() as f32;
+            let slip = engine_pred - mean_pred * total_ratio;
+            // The engine faster than the gearbox input (positive slip, in any gear) drives the wheels.
+            if slip < 0.0 && d.efficiency > 0.0 {
+                efficiency = 1.0 / d.efficiency;
+            }
+            // A wheel the brake holds does not turn under the clutch's impulse (static friction at the disc: an
+            // infinite inertia), so it adds nothing; with every driven wheel held the clutch stops the engine.
+            let share_mean = driven_indices
+                .iter()
+                .filter(|&&i| !wheels.held[i])
+                .map(|&i| self.shares[i] / self.wheel_inertias[i])
+                .sum::<f32>()
+                / driven_indices.len() as f32;
+            let output_coeff = total_ratio * total_ratio * efficiency * share_mean;
+            clutch(slip, self.control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, self.dt)
+        };
+        (clutch_out, efficiency)
+    }
+
+    /// The transmitted torque at the wheels (`shaft`), split by layout through the shares (open diffs
+    /// split an axle's evenly), added to the predicted spins; returns each wheel's drive torque.
+    fn add_drive(&self, shaft: f32, wheels: &mut Predicted) -> [f32; 4] {
+        let drive = self.shares.map(|share| shaft * share);
+        for (i, &wheel_drive) in drive.iter().enumerate() {
+            if wheels.held[i] {
+                // The brake holds the wheel at rest while it can take the drive with the other torques; past that it
+                // slides, opposing the net torque with all it has.
+                let net = wheels.others[i] + wheel_drive;
+                let slide = (net.abs() - wheels.brakes[i]).max(0.0);
+                wheels.spins[i] = net.signum() * slide / self.wheel_inertias[i] * self.dt;
+            } else {
+                wheels.spins[i] += wheel_drive / self.wheel_inertias[i] * self.dt;
+            }
+        }
+        drive
+    }
+
+    /// The diffs' couplings, on the predicted spins: each passes torque from its faster output to its
+    /// slower, never more than would equalise them this step (see the module doc). The centre diff
+    /// couples the axles as nodes (their inertia-weighted mean speeds), after the axle diffs, so it
+    /// shifts both wheels of an axle by the same speed and cannot reopen the axle's difference.
+    fn couple_diffs(&self, spins_out: &mut [f32; 4], drive: &[f32; 4], shaft: f32) {
+        let (d, dt, pedals) = (self.d, self.dt, self.pedals);
+        let driven_speed = self.driven_speed();
+        let front_driven = matches!(d.layout, Layout::Fwd | Layout::Awd);
+        let rear_driven = matches!(d.layout, Layout::Rwd | Layout::Awd);
+        if front_driven {
+            couple_pair(
+                spins_out,
+                self.spins,
+                self.wheel_inertias,
+                0,
+                1,
+                &d.diffs[1],
+                drive[0] + drive[1],
+                pedals.throttle,
+                pedals.brake,
+                driven_speed,
+                dt,
+            );
+        }
+        if rear_driven {
+            couple_pair(
+                spins_out,
+                self.spins,
+                self.wheel_inertias,
+                2,
+                3,
+                &d.diffs[2],
+                drive[2] + drive[3],
+                pedals.throttle,
+                pedals.brake,
+                driven_speed,
+                dt,
+            );
+        }
+        // The centre diff, but while the handbrake is pulled to its release (NGP's test).
+        let released = d.centre_release.is_some_and(|release| pedals.hand >= release);
+        if matches!(d.layout, Layout::Awd) && !released {
+            couple_centre(
+                spins_out,
+                self.spins,
+                self.wheel_inertias,
+                &d.diffs[0],
+                shaft,
+                pedals.throttle,
+                pedals.brake,
+                driven_speed,
+                dt,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::diff::fixture as diff;
+    use super::super::ShiftPhases;
+    use super::*;
+    use rbr_car_spec::parts::DiffKind;
+
+    // The clutch and shift round's tests. The driveline under test is a synthetic AWD car: engine
+    // inertia 0.16 kg m2, peak torque 400 N m (capacity 640), ratios 3.2/2.1/... by a 4.0 final drive.
+    fn test_driveline() -> Driveline {
+        let rad = |rpm: f32| rpm * std::f32::consts::TAU / 60.0;
+        let params = rbr_engine::Params {
+            torque_knots: vec![
+                (rad(0.0), 0.5),
+                (rad(1000.0), 0.75),
+                (rad(4000.0), 1.0),
+                (rad(5500.0), 1.0),
+                (rad(7000.0), 0.85),
+            ],
+            max_torque: 400.0,
+            rev_limit: rad(7200.0),
+            idle_speed: rad(1000.0),
+            brake_coefficient: 0.25,
+            turbo: false,
+            cylinder_volume: 0.0,
+            inlet_area: 0.0018,
+            torque_cut: 0.4,
+            inertia: 0.16,
+            car: rbr_engine::Car::default(),
+        };
+        Driveline {
+            torque_curve: vec![[0.0, 200.0], [7000.0, 340.0]],
+            peak_torque: 400.0,
+            idle_rad_s: rad(1000.0),
+            rev_limit_rad_s: rad(7200.0),
+            engine_inertia: 0.16,
+            gearbox_out_inertia: 0.0,
+            gear_ratios: vec![3.2, 2.1, 1.6, 1.3, 1.05, 0.85],
+            reverse_ratio: 3.4,
+            final_drive: 4.0,
+            layout: Layout::Awd,
+            rear_split: 0.5,
+            diffs: [diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0), diff(DiffKind::Open, 0.0, 0.0)],
+            centre_release: None,
+            efficiency: 0.9,
+            clutch_capacity: 640.0,
+            shifts: [ShiftPhases { latency: 0.05, disengage: 0.08, engage: 0.12 }; 2],
+            shift_rpms: Vec::new(),
+            engine_params: params,
+        }
+    }
+
+    fn test_state(d: &Driveline, gear: i32, engine_speed: f32) -> DriveState {
+        let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap());
+        s.gear = gear;
+        s.engine_speed = engine_speed;
+        s
+    }
+
+    fn step_drive(s: &mut DriveState, d: &Driveline, dt: f32, c: &CarControl, spins: &mut [f32; 4]) -> f32 {
+        let body = spins.iter().map(|w| w * 0.31).sum::<f32>() / 4.0;
+        *spins = s.step(d, dt, c, spins, &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.31; 4], &[0.0; 4], 0.0, body);
+        s.engine_speed
+    }
+
+    #[test]
+    fn the_overrun_passes_the_engine_no_more_power_than_the_wheels_give() {
+        // Closed throttle in third, the engine locked to free-rolling wheels: the engine's braking absorbs
+        // `T ω dt` a step, and the gears lose more on top, so the system's kinetic energy falls by at least that.
+        let d = test_driveline();
+        let ratio = d.ratio(3);
+        let (wheel, dt) = (60.0f32, 0.007);
+        let mut s = test_state(&d, 3, wheel * ratio);
+        let mut spins = [wheel; 4];
+        let energy = |s: &DriveState, w: &[f32; 4]| {
+            0.5 * d.engine_inertia * s.engine_speed.powi(2) + w.iter().map(|x| 0.5 * x * x).sum::<f32>()
+        };
+        for _ in 0..20 {
+            let (before, omega) = (energy(&s, &spins), s.engine_speed);
+            let braking = 0.25 * 400.0 * omega / d.rev_limit_rad_s;
+            step_drive(&mut s, &d, dt, &CarControl::default(), &mut spins);
+            let lost = before - energy(&s, &spins);
+            assert!(
+                lost >= braking * omega * dt * 0.999,
+                "lost {lost} J, the engine alone absorbs {}",
+                braking * omega * dt
+            );
+        }
+    }
+
+    #[test]
+    fn braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest() {
+        // First gear, clutch released, the brakes on at rest: the brakes hold the wheels against the idle hold's
+        // torque through the clutch, so the engine stops (0, not a creep speed shared with the wheels) and the
+        // wheels do not turn. Before, the drive was added after the brake's hold: the wheels turned a little each
+        // step and the engine ran at the speed they shared (tens of rpm at 1/720 s).
+        let d = test_driveline();
+        let dt = 1.0 / 720.0;
+        let run = |brake: f32, brake_max: f32, throttle: f32| {
+            let mut s = test_state(&d, 1, d.idle_rad_s);
+            let mut spins = [0.0f32; 4];
+            let c = CarControl { brake, throttle, ..CarControl::default() };
+            let mut most = 0.0f32;
+            for _ in 0..720 {
+                spins =
+                    s.step(&d, dt, &c, &spins, &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.31; 4], &[brake_max; 4], 0.0, 0.0);
+                most = spins.iter().fold(most, |m, w| m.max(w.abs()));
+            }
+            (s.engine_speed, most)
+        };
+        let (engine, most) = run(1.0, 2000.0, 0.0);
+        assert!(engine < 1e-3, "engine {engine} rad/s against held wheels");
+        assert_eq!(most, 0.0, "a held wheel turned");
+        // Full throttle against brakes too weak for it: the wheels slide through the brakes and turn.
+        let (_, most) = run(1.0, 20.0, 1.0);
+        assert!(most > 1.0, "weak brakes held {most}");
+        // No brake: the idle hold drives the wheels.
+        let (_, most) = run(0.0, 2000.0, 0.0);
+        assert!(most > 0.1, "free wheels {most}");
+    }
+
+    #[test]
+    fn the_clutch_locks_under_load_and_holds_at_both_steps() {
+        // Stability check: the lock must arrive and hold (slip inside the band, no chatter) at the
+        // 1/720 s game step and at the 7 ms test step, engine driving free wheels from a slip.
+        for dt in [1.0 / 720.0, 0.007] {
+            let d = test_driveline();
+            let mut s = test_state(&d, 1, 350.0);
+            let mut spins = [0.0f32; 4];
+            let c = CarControl { throttle: 0.5, ..Default::default() };
+            let mut locked_at = None;
+            for step in 0..(3.0 / dt) as usize {
+                step_drive(&mut s, &d, dt, &c, &mut spins);
+                let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
+                if (s.engine_speed - input).abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
+                    locked_at.get_or_insert(step);
+                } else if locked_at.is_some() {
+                    panic!("dt {dt}: lock lost at step {step}, slip {}", s.engine_speed - input);
+                }
+            }
+            assert!(locked_at.is_some(), "dt {dt}: never locked");
+            assert!(s.engine_speed.is_finite() && spins.iter().all(|w| w.is_finite()), "dt {dt}: finite");
+        }
+    }
+
+    #[test]
+    fn the_clutch_slips_at_a_partial_pedal_instead_of_locking() {
+        // Pedal just into the bite window: capacity about 1% of full, so the wheels creep and the
+        // slip stays wide open where the full pedal (above) locks.
+        let d = test_driveline();
+        let mut s = test_state(&d, 1, 400.0);
+        let mut spins = [0.0f32; 4];
+        let c = CarControl { throttle: 1.0, clutch: 0.43, ..Default::default() };
+        assert!(bite_fraction(c.clutch) > 0.0 && bite_fraction(c.clutch) < 0.05);
+        for _ in 0..200 {
+            step_drive(&mut s, &d, 0.007, &c, &mut spins);
+        }
+        let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
+        assert!(spins.iter().all(|w| *w > 0.0), "creeping: {spins:?}");
+        assert!(s.engine_speed - input > 50.0, "still slipping: engine {} input {}", s.engine_speed, input);
+    }
+
+    #[test]
+    fn an_upshift_at_full_throttle_neither_flares_nor_bogs() {
+        // Margins, stated: during the shift the engine may not flare past its pre-shift speed by
+        // more than 20 rad/s (about 190 rpm), nor dip under the road speed's speed in the new gear
+        // by more than 30 rad/s (about 290 rpm) - a real engagement reconciles the remainder. From the
+        // actuator's start: through the latency the old gear drives on (the next test).
+        let mut d = test_driveline();
+        d.shifts[0].latency = 0.0;
+        let pre = 650.0;
+        let mut s = test_state(&d, 1, pre);
+        let mut spins = [pre / d.ratio(1); 4];
+        let sync_next = spins[0] * d.ratio(2);
+        let dt = 1.0 / 720.0;
+        let (mut lo, mut hi) = (pre, pre);
+        for step in 0..(2.0 / dt) as usize {
+            let c = CarControl { throttle: 1.0, flags: if step == 0 { 0x01 } else { 0 }, ..Default::default() };
+            step_drive(&mut s, &d, dt, &c, &mut spins);
+            if s.shift.is_some() {
+                lo = lo.min(s.engine_speed);
+                hi = hi.max(s.engine_speed);
+            }
+        }
+        eprintln!(
+            "upshift: pre {pre:.0}, sync next {sync_next:.0}, engine during shift {lo:.0}..{hi:.0}, gear {}",
+            s.gear
+        );
+        assert_eq!(s.gear, 2);
+        assert!(hi <= pre + 20.0, "flare: {hi:.0} over pre {pre:.0}");
+        assert!(lo >= sync_next - 30.0, "bog: {lo:.0} under sync {sync_next:.0}");
+    }
+
+    #[test]
+    fn through_the_latency_the_old_gear_drives_on() {
+        // Until the actuator starts the request changes nothing: first gear stays in, the throttle
+        // passed is the pedal's and the clutch stays engaged; the gear comes out only after it.
+        let d = test_driveline();
+        let mut s = test_state(&d, 1, 400.0);
+        let mut spins = [400.0 / d.ratio(1); 4];
+        let dt = 1.0 / 720.0;
+        let latency_steps = (d.shifts[0].latency / dt) as usize;
+        for step in 0..latency_steps {
+            let c = CarControl { throttle: 1.0, flags: if step == 0 { 0x01 } else { 0 }, ..Default::default() };
+            step_drive(&mut s, &d, dt, &c, &mut spins);
+            assert_eq!((s.gear, s.throttle, s.clutch_engagement), (1, 1.0, 1.0), "step {step}");
+        }
+        for _ in 0..4 {
+            step_drive(&mut s, &d, dt, &CarControl { throttle: 1.0, ..Default::default() }, &mut spins);
+        }
+        assert_eq!((s.throttle, s.clutch_engagement), (0.0, 0.0), "the gear is out after the latency");
+    }
+
+    #[test]
+    fn a_braked_wheel_at_rest_stays_there() {
+        // A locked wheel under a tyre torque the brake can hold stays at rest every step (it used to
+        // take one free step whenever its spin was exactly zero, chattering between 0 and a creep).
+        let d = test_driveline();
+        let mut s = test_state(&d, 0, 100.0);
+        let mut spins = [0.0f32; 4];
+        let c = CarControl { brake: 1.0, ..Default::default() };
+        for _ in 0..10 {
+            // A braking tyre force of 3 kN on each wheel (torque 930 N m forward at 0.31 m) under 1500 N m.
+            spins =
+                s.step(&d, 0.007, &c, &spins, &[1.0; 4], &[-3000.0; 4], &[0.0; 4], &[0.31; 4], &[1500.0; 4], 0.0, 20.0);
+            assert_eq!(spins, [0.0; 4]);
+        }
+    }
+
+    #[test]
+    fn a_downshift_blips_the_engine_up_to_sync() {
+        // Margins, stated: by the shift's end the engine is within 80 rad/s (about 760 rpm) of the
+        // target gear's speed at the road speed, and never more than 80 past it during the shift.
+        let d = test_driveline();
+        let mut s = test_state(&d, 2, 380.0);
+        let mut spins = [380.0 / d.ratio(2); 4];
+        let sync_next = spins[0] * d.ratio(1);
+        let dt = 1.0 / 720.0;
+        let mut hi = 380.0f32;
+        for step in 0..(2.0 / dt) as usize {
+            let c = CarControl { flags: if step == 0 { 0x02 } else { 0 }, ..Default::default() };
+            step_drive(&mut s, &d, dt, &c, &mut spins);
+            if s.shift.is_some() {
+                hi = hi.max(s.engine_speed);
+            }
+        }
+        eprintln!(
+            "downshift: sync next {sync_next:.0}, engine peak during shift {hi:.0}, end {:.0}, gear {}",
+            s.engine_speed, s.gear
+        );
+        assert_eq!(s.gear, 1);
+        assert!(hi <= sync_next + 80.0, "blip overshoot: {hi:.0} over sync {sync_next:.0}");
+        let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
+        assert!((s.engine_speed - input).abs() <= 80.0, "end {} vs input {}", s.engine_speed, input);
+    }
+}
