@@ -23,6 +23,7 @@
 mod board;
 mod charts;
 mod editor;
+mod figures;
 mod values;
 
 use std::path::{Path, PathBuf};
@@ -292,6 +293,8 @@ pub struct SetupPage {
     area: Area,
     map: usize,
     status: String,
+    /// The Physical car's figures of the edited setup beside the default's (`figures`).
+    figures: figures::Panel,
 }
 
 impl SetupPage {
@@ -318,6 +321,7 @@ impl SetupPage {
             area: Area::Tyres,
             map: 0,
             status: String::new(),
+            figures: figures::Panel::default(),
         }
     }
 
@@ -350,10 +354,16 @@ impl SetupPage {
         let fitted = |key: &str| values::find(&self.fields, key).is_some_and(|i| self.fields[i].range.max > 0.0);
         self.map = torques.iter().position(|k| fitted(k)).unwrap_or(0);
         self.profiles = self.folders.scan(surface);
+        self.figures.select(figures::Source::of(&car.physics), surface);
         self.status.clear();
         self.drive_chosen();
         let chosen = self.chosen().map(str::to_owned);
         self.open(chosen.as_deref());
+    }
+
+    /// Whether the Physical car is the drive's physics: its figures are shown beside the edited setup.
+    pub fn set_physical(&mut self, on: bool) {
+        self.figures.set_on(on);
     }
 
     /// Shows `area` (`--screenshot`).
@@ -575,6 +585,7 @@ impl SetupPage {
         }
         let rect = ui.cursor();
         ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE_BUTTON));
+        self.figures.update(ui.ctx(), &self.draft);
         let (now, base) = (values::values(&self.draft), values::values(&self.base));
         let lines = values::changes(&self.fields, &base, &now, |i, v| self.show(&self.fields[i].spec, v));
         let differs = board::Differs::of(&self.fields, &base, &now);
@@ -595,6 +606,8 @@ impl SetupPage {
                     self.area_ui(ui);
                     ui.add_space(14.0);
                     self.changes_ui(ui, &lines);
+                    ui.add_space(10.0);
+                    self.figures.ui(ui);
                 });
             });
             crate::responsive::check(ui);
@@ -615,11 +628,24 @@ impl SetupPage {
                 });
             },
         );
-        egui::Panel::right("setup-changes")
-            .exact_size(RIGHT)
-            .frame(side(14, 12))
-            .show_separator_line(true)
-            .show(ui, |ui| self.changes_ui(ui, &lines));
+        egui::Panel::right("setup-changes").exact_size(RIGHT).frame(side(14, 12)).show_separator_line(true).show(
+            ui,
+            |ui| {
+                if self.figures.shown() {
+                    egui::Panel::bottom("setup-figures")
+                        .resizable(false)
+                        .show_separator_line(false)
+                        .frame(Frame::new().inner_margin(Margin { top: 8, ..Margin::ZERO }))
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("setup-figures")
+                                .max_height(260.0)
+                                .show(ui, |ui| self.figures.ui(ui));
+                        });
+                }
+                self.changes_ui(ui, &lines);
+            },
+        );
         egui::CentralPanel::default().frame(side(20, 4)).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("setup-area").auto_shrink([false, false]).show(ui, |ui| {
                 ui.vertical(|ui| self.area_ui(ui));
@@ -1104,6 +1130,105 @@ mod tests {
         let file = page.current_file(&here).unwrap().expect("a saved setup that is not the default has a file");
         assert_eq!(std::fs::read_to_string(file).unwrap(), saved.to_text());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Updates `panel` for `values` until its computation is done.
+    fn settle(panel: &mut figures::Panel, values: &Setup) {
+        let ctx = egui::Context::default();
+        let start = std::time::Instant::now();
+        loop {
+            panel.update(&ctx, values);
+            if !panel.pending() {
+                return;
+            }
+            assert!(start.elapsed().as_secs() < 120, "the figures never finished");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// The Fiesta Rally2 of RSF's install (`RBR_RSF`, skipped without it) as a pack car of the page's catalogue.
+    fn fiesta(rsf: &Path) -> Option<Car> {
+        let pack = rsf.join("rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip");
+        pack.is_file().then(|| Car {
+            name: "Ford Fiesta Rally2".into(),
+            slot: rbr_formats::car_pack::SLOT,
+            physics: catalog::Physics::Pack(pack),
+            model: Ok(rbr_formats::car_pack::Model {
+                entry: rbr_formats::car_pack::model_entry("Fiesta_R5", "Fiesta_R5"),
+                fallback: None,
+            }),
+            key: "rsf-fiesta".into(),
+            ..Car::default()
+        })
+    }
+
+    /// On the Physical profile a spring step on the edited setup moves the front ride frequency and nothing moves
+    /// the default's; it is computed once per change, not per update; on NGP's profile there are no figures.
+    #[test]
+    fn the_physical_figures_follow_the_edited_setup() {
+        let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
+        let Some(car) = fiesta(&rsf) else { return };
+        let root = crate::test_dir("setup-figures");
+        let mut page = SetupPage::new(SetupChoices::default());
+        page.select(&root.join("here"), &rsf, &car, &root.join("archive.rbz"), "tarmac");
+        assert!(page.car.is_ok(), "{:?}", page.car.as_ref().err());
+
+        // NGP's profile: nothing is shown or computed.
+        let draft = page.draft;
+        settle(&mut page.figures, &draft);
+        assert!(!page.figures.shown() && page.figures.edited().is_none() && page.figures.computed == 0);
+
+        page.set_physical(true);
+        let start = std::time::Instant::now();
+        settle(&mut page.figures, &draft);
+        eprintln!("figures of the default and the edited setup: {:?}", start.elapsed());
+        let first = page.figures.edited().unwrap().clone().unwrap();
+        assert_eq!(page.figures.computed, 2);
+        assert!(first.axles[0].ride_frequency > 0.5 && first.gear_speed_at_limit_kmh.len() >= 4, "{first:?}");
+        settle(&mut page.figures, &draft);
+        assert_eq!(page.figures.computed, 2, "nothing changed: nothing is computed again");
+
+        // A stiffer front spring: the front ride frequency rises, the rear's does not.
+        for corner in &mut page.draft.corners[..2] {
+            corner.spring_stiffness *= 1.2;
+        }
+        let draft = page.draft;
+        let start = std::time::Instant::now();
+        settle(&mut page.figures, &draft);
+        eprintln!("figures of one edit: {:?}", start.elapsed());
+        let stiffer = page.figures.edited().unwrap().clone().unwrap();
+        assert_eq!(page.figures.computed, 3, "only the edited setup is computed again");
+        assert!(stiffer.axles[0].ride_frequency > first.axles[0].ride_frequency * 1.03, "{stiffer:?} {first:?}");
+        assert!((stiffer.axles[1].ride_frequency - first.axles[1].ride_frequency).abs() < 1e-3);
+        let rows = figures::rows(&first, &stiffer);
+        let front =
+            rows.iter().find(|r| matches!(r, figures::Row::Figure { name, .. } if name == "Ride frequency, front"));
+        let Some(figures::Row::Figure { default, edited, .. }) = front else { panic!("no front row") };
+        assert_ne!(default, edited);
+
+        // The default values give the default's figures.
+        page.draft = page.default_values();
+        let draft = page.draft;
+        settle(&mut page.figures, &draft);
+        let unchanged = page.figures.edited().unwrap().clone().unwrap();
+        assert_eq!(unchanged.axles[0].ride_frequency, first.axles[0].ride_frequency);
+
+        // Back to NGP's profile: nothing is shown.
+        page.set_physical(false);
+        assert!(!page.figures.shown());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A car the physical car cannot build shows why, never a panic: a pack that does not open.
+    #[test]
+    fn a_car_without_figures_says_why() {
+        let root = crate::test_dir("setup-figures-error");
+        let mut panel = figures::Panel::default();
+        panel.set_on(true);
+        panel.select(Some(figures::Source::Pack(root.join("missing.zip"))), "tarmac");
+        settle(&mut panel, &Setup::default());
+        assert!(matches!(panel.edited(), Some(Err(_))));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// Every NGP car pack of the RSF install (`RBR_RSF`) with plain setup files gives the page its defaults and ranges

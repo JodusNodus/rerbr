@@ -114,7 +114,12 @@ impl Figures {
 /// The figures of `spec` as a physical drive builds it for `surface`: its variant and `setup` (the named setup of the
 /// spec, else its default on the surface), on the catalogue's tyres for the tyre `kind` ([`crate::catalogue`]) and the
 /// `realistic` engine.
-pub fn of_spec(spec: &rbr_car_spec::car::Car, surface: &str, setup: Option<&str>, kind: u32) -> Result<Figures, String> {
+pub fn of_spec(
+    spec: &rbr_car_spec::car::Car,
+    surface: &str,
+    setup: Option<&str>,
+    kind: u32,
+) -> Result<Figures, String> {
     let tyres = crate::catalogue::boxes(&crate::catalogue::sized(spec, kind, surface)?);
     let mut car = crate::build_with(
         spec,
