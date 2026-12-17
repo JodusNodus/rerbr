@@ -452,3 +452,42 @@ fn idle_air_wound_up_by_a_clutch_bite_bleeds_off_above_idle() {
         assert!(after.torque < 0.0, "{name}: idle + 150 rpm after the bite: {:.1} N·m", after.torque);
     }
 }
+
+/// The revs of a standing launch in neutral (full pedal from idle, the crank free with `inertia`, the wheels stopped),
+/// after `seconds`, with the engine stepped at `dt`.
+fn launch_revs(m: &Realistic, inertia: f32, dt: f32, seconds: f32) -> f64 {
+    let mut m = m.clone();
+    let mut omega = m.spec().rpm_idle as f32 / RPM as f32;
+    let at =
+        |omega: f32, pedal: f32, dt: f32| Inputs { dt, ..inputs(f64::from(omega), f64::from(pedal), [0.0; 4], 0.0) };
+    // Idle at 1/720 s, so every step starts from the same state.
+    for _ in 0..2160 {
+        omega += m.torque(&at(omega, 0.0, 1.0 / 720.0)) / inertia / 720.0;
+    }
+    for _ in 0..(seconds / dt).round() as usize {
+        omega += m.torque(&at(omega, 1.0, dt)) / inertia * dt;
+    }
+    f64::from(omega) * RPM
+}
+
+/// The boost pipe and the manifold fill as one implicit step, so a launch's revs do not depend on the step: with
+/// each solved on the other's old pressure the throttle's coupling (far faster than a step) held the pair back, a
+/// 7 ms step reaching 0.1 s's revs 8 % late. A turbo car without a class (no anti-lag, a cable throttle): the Fiesta
+/// Rally2's.
+#[test]
+fn a_launch_does_not_depend_on_the_step() {
+    for (name, mut p) in [("turbo", samples::turbo()), ("cable_turbo", samples::cable_turbo())] {
+        p.car = rbr_engine::Car::default();
+        let m = Realistic::new(&p);
+        for seconds in [0.1, 0.3] {
+            let fine = launch_revs(&m, p.inertia, 1.0 / 2880.0, seconds);
+            for dt in [0.007, 1.0 / 720.0, 1.0 / 1440.0] {
+                let revs = launch_revs(&m, p.inertia, dt, seconds);
+                assert!(
+                    (revs - fine).abs() <= 0.02 * fine,
+                    "{name} at {seconds} s: {revs:.0} rpm with a {dt:.5} s step, {fine:.0} with 1/2880 s"
+                );
+            }
+        }
+    }
+}
