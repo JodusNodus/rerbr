@@ -23,6 +23,31 @@ oracles `tools/car_oracle`, `chassis_compare`, `tyre_oracle`) shows how a comple
 (linkage suspension, driveline, tyre, integration), already distilled in the `ac-physics-*` notes. Reference only:
 read it and run its tools beside ours, port no code (`notes/status.md` 2026-12-09).
 
+## Milestone: physical replaces experimental (user, 2026-12-17)
+
+The physical car replaces the experimental profile for players: the launcher's choice becomes NGP or physical, and
+experimental retires (its records, bests and replays stay under their versions; its tyre and engine crates live on in
+the physical car). The bar is the game around the car, not closeness to NGP: the physical car is judged on realism,
+and NGP's closeness stays a cross-check.
+
+What the physical car lacks today (2026-12-17): setups (it drives the pack's default), damage (none: mechanical,
+punctures, parts), saves, records, replays and ghosts (refused), the championship, circuit and school pages (quick
+rallies only, `rbr-launcher` `PhysicsProfile::refusal`), retail slot cars (pack cars only), UDP telemetry, NGP's
+stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
+
+Order of work:
+
+1. The refactor (no behaviour change, byte-identical autopilot traces): `rbr-standalone/src/physics/physical.rs`
+   split into build, placement, step and payload; the car builder out of `car_tests.rs`; `DriveState::step` into
+   its stages; `rerbr-contacts`' solver apart from its finder.
+2. Setups: the packs' setup files mapped onto the physical car's spec (springs, dampers, bars, ride height, bias,
+   diffs, gearing, camber, toe), through the launcher's setup page as under NGP.
+3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's.
+4. Damage, after a design pass: suspension and steering alignment, punctures, engine and radiator first.
+5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): the failing cars listed and fixed.
+6. Championship, circuit and school on the physical car (they need 2-4).
+7. The switch: NGP or physical in the launcher; experimental hidden.
+
 ## Crates and dependency rules
 
 ```

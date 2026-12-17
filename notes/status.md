@@ -143,6 +143,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-17 (user): the physical car is to replace the experimental profile for players: the choice becomes NGP or
+  physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
+  [physical-car.md](physical-car.md) "Milestone: physical replaces experimental".
 - 2026-12-16 (user): the simplification pass stops after the runner's host-call deletion (`simplify/runner`). The
   first slices showed little to delete (solids +138/-133: the original's frame addresses and the stack-keyed caches
   hold the address views in place), and the NGP port freezes as a reference at the physical car's milestone. The
