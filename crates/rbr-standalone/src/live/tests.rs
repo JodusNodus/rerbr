@@ -2110,9 +2110,22 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         }
         assert!(engine_rpm(&live) < 10.0, "it started without the ignition: {:.0} rpm", engine_rpm(&live));
         let cranking = QuantizedControl { aux: 1, ..pressed };
+        // The sound hears the starter: SND1's starter word (drivetrain `p[9]`) rises while the engine is dead, and the
+        // ignition one-shot (`rbr_sound::effects`, the starter cranking) plays once, as under NGP.
+        let mut effects = rbr_sound::effects::Effects::new(Default::default(), 0);
+        let mut ignitions = 0;
         for _ in 0..1440 {
             live.answer(&payload(&cranking.car_control(), 0)).unwrap();
+            let sound = rbr_recording::sound::Sound::from_bytes(&live.last.sound).unwrap();
+            let min_rpm = rbr_recording::sound::NgpSound::from_bytes(&live.last.ngp_sound[8..]).unwrap().min_rpm;
+            let stopped = rbr_sound::engine::EngineNoise::from_payload(&sound.engine, min_rpm).stopped;
+            let out = effects.step(&sound, stopped, true, 0.0, 0.007, || 0);
+            ignitions += out
+                .iter()
+                .filter(|c| matches!(c, rbr_sound::voice::Command::Effect { shot: rbr_sound::voice::Shot::Ignition, .. }))
+                .count();
         }
+        assert_eq!(ignitions, 1, "the ignition sound plays once as the starter turns the engine");
         let idle = live.physical().unwrap().car.idle_speed() * 30.0 / std::f32::consts::PI;
         eprintln!("ignition: {:.0} rpm, idle {idle:.0}", engine_rpm(&live));
         assert!((engine_rpm(&live) - idle).abs() < 0.15 * idle, "the ignition did not start it: {:.0} rpm", engine_rpm(&live));
