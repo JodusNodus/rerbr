@@ -18,7 +18,23 @@ Every type states its curves at its **reference size** and **reference load** (`
 | half length at fz0 | `fz0 / (2 w_tread f p)`, f = 0.65 | m | pressure balance, contact pressure ∝ p; f from 0.07 m at 4 kN, 0.20 m tread, 2.2 bar (the old default); half length ∝ sqrt(Fz/fz0) (`tn:pacejka-book` 4.E1) | D form, G f |
 | lateral carcass stiffness | `Cα(fz0) / (1.5 R)` | N/m | relaxation length σ = R at nominal (Pacejka), MF-Swift 1.0-1.8 (mean 1.43), car tyre bench 0.3-0.9 m (`tyre-model.md` relaxation row); 1.5 kept, its settling length 0.38 m at 4 kN is inside the bench band; follows Cα | G |
 | rolling resistance per class | `wheel::ROLLING_RESISTANCE` | | published figures of the old default compound | D (see `wheel.rs`) |
-| temperature, wear, pressure in the force | temperature: the grip factor of the tread's temperature ("Tyre temperature" below), stiffness at the calibration point; wear: tracked and shown, not in the force (`GRIP_FROM_WEAR` off, "Tyre wear" below), a new tread (factor 1); pressure: none | | | |
+| temperature, wear in the force | temperature: the grip factor of the tread's temperature ("Tyre temperature" below), stiffness at the calibration point; wear: tracked and shown, not in the force (`GRIP_FROM_WEAR` off, "Tyre wear" below), a new tread (factor 1) | | | |
+
+## Running pressure (all types)
+
+`Type::build_at(size, Some(p))` (`rerbr-tyre-model` `pressure.rs`): the type's data hold at its `pressure` (the table above, G); at that pressure the built tyre is bit-identical to `build`'s (test `the_reference_pressure_is_bit_identical_to_the_unpressured_build`). The pressure is the running one (a setup's value as NGP reads it): no gas law, no rise with temperature. `dpi = (p − p0)/p0`, held to ±0.5 (`DPI_LIMIT`). Terms are the MF 6.1 example set's (`mf61-example/source.tir`, 255/55R20, nominal 2.6 bar; the formulas: Besselink, Schmeitz & Pacejka, VSD 48 S1 (2010); MF 6.1 manual); the TNO 205/60R15 (`tno-205-60r15`) and Continental 225/50R18 (`continental-225-50r18`) sets are the cross-check. NGP's factor table (0.5/0.9/1.1/1.2 at 0/1.5/3/5 bar) is a cross-check only and is not used here.
+
+| Quantity | Value | Per +0.5 bar from 2.2 bar (tarmac) | Source / derivation | Grade |
+|---|---|---|---|---|
+| contact half length | `fz0 / (2 w f p)` with the running p | −18 % (× p0/p) | the pressure balance already used for the reference | D form, G f |
+| vertical stiffness | `× (1 + PFZ1 dpi)`, PFZ1 0.88241; a stated `vertical_stiffness` is at p0 and scales the same | +20 % | MF 6.1 example (the other sets 0.71, 0.85); Lee, Yoon & Kim 2021 225/45R17 +0.71 kN/m per kPa (+15 %); Richardson 2017 slick 1.9 → 2.1 bar 239 → 262 kN/m (+9.7 %, MF +9.3 %) | D |
+| cornering stiffness `cy0` | `× (1 + PPY1 dpi) sin(PKY4 atan(x / (PKY2 (1 + PPY2 dpi)))) / (same at dpi 0)`, PPY1 0.34039, PPY2 1.1056, PKY2 3.313, PKY4 2.7364, x = fz0/Fz0_set = 0.5/0.69 | −10 % (the load-dependent form, read at the brush's fz0 and held at every load) | MF 6.1 example; TNO −13.6 %, Continental −6.1 % at 4 kN; Goodyear (arXiv 2305.18422 Fig 9) falls at light loads and rises past ~150 % of nominal, op het Veld −4 %: the set's form is load-dependent and gives the fall below nominal; the rise is not in it | D (one set; sets spread −6 to −14 %); x G (the set's Fz0 over the law's rated load, 0.69, `notes/tyre-catalogue.md`) |
+| longitudinal slip stiffness `cx0` | `× (1 + PPX1 dpi + PPX2 dpi²)`, PPX1 −0.8733, PPX2 0.7035 | −16 % | MF 6.1 example; Continental −15.8 %, TNO −6 % | D (one set) |
+| lateral carcass `carcass_y` | `× (1 + PCFY3 dpi)`, PCFY3 0.69715, on the reference `cy0 / (1.5 R)` (not on the pressure-moved `cy0`), so σ = Cα/c_y shortens ~−21 % | +16 % | MF 6.1 example (TNO 0.25: +5.7 %, Continental 0); op het Veld 2008 measured +9.5 % (σ −12 %); race tyre 325/660R13 d ln k/d ln p lateral 0.36 | D (one set) |
+| peak friction lateral and longitudinal | held (× 1) | 0 | the sets disagree in sign at +0.5 bar: μ_y MF 6.1 example +1.5 % (PPY3 0.098508, PPY4 −0.10018), TNO −2.3 %, Continental +3.3 %; μ_x −1.9 / −1.9 / +2.4 %; Goodyear: no clear trend | G (held for want of agreement) |
+| loose tyre (soil) | levels and slip stiffnesses unchanged; the vertical and the lateral carcass stiffness are the compound's and move | | MF 6.1 is a hard-road model; no published pressure term for a tyre on soil (Wong: lower pressure floats better, no figure to apply) | G (left) |
+| longitudinal carcass | not moved: `brush::carcass_x` is a constant (450 kN/m) and `BrushCompound` has no field for it | would be +4.2 % (PCFX3 0.21776) | MF 6.1 example | open |
+
 
 ## Values common to the five types (brush on hard ground)
 
