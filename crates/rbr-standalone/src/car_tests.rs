@@ -716,7 +716,7 @@ fn run_stage_one(
     let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
         .with_contacts(crate::physics::physical::scenery(live.runner()), None);
     let ours_out =
-        crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, Some(stop));
+        crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, None, Some(stop));
     let ours_samples: Vec<MetricSample> = ours_out
         .samples
         .iter()

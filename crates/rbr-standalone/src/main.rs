@@ -407,6 +407,7 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
             args.steps as u32,
             args.top_speed,
             args.flat_out,
+            args.plan,
             None,
         );
         std::fs::write(out, &drove.trace).map_err(|e| format!("{}: {e}", out.display()))?;

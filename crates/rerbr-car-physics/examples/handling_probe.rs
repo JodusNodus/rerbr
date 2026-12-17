@@ -1,0 +1,232 @@
+//! Handling probe (ours): a spec car on the catalogue's tyre on the flat plane through the closeness tests'
+//! manoeuvres, reporting what the pad metrics leave out: roll, the wheels' loads and the lateral g at which the inner
+//! wheels unload, wheel lock order, sideslip and heading change, the tread temperatures and grip factors.
+//!
+//!   handling_probe SPEC.json KIND KMH AMP [EXTRA]       (`--manoeuvre`'s KIND,KMH,AMP,EXTRA; `brake-in-turn` with
+//!                                                        a tiny AMP is a straight stop, EXTRA the pedal)
+//!   handling_probe SPEC.json tilt DEGREES MU            (the car parked sideways on a slope, friction x MU: the
+//!                                                        angle it tips over at, a tilt table)
+//!
+//! `SURFACE=gravel` picks the gravel variant and the catalogue's gravel tyre; the plane is hard (no soil) at the
+//! pad's tarmac friction.
+use rerbr_car_contract::{CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_tests::manoeuvre::Manoeuvre;
+use rerbr_car_tests::schedules::run_pad;
+use rerbr_tyre_model::wheel::Tyre;
+
+/// A plane through the origin tilted `angle` about the world y axis (the car's roll axis when it faces -y):
+/// the slope falls towards +x, `mu` the friction level scale.
+struct Plane {
+    angle: f32,
+    mu: f32,
+}
+impl WorldQuery for Plane {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+        let n = [self.angle.sin(), 0.0, self.angle.cos()];
+        let denom = dir[0] * n[0] + dir[2] * n[2];
+        if denom >= 0.0 || len < 0.0 {
+            return None;
+        }
+        let t = -(from[0] * n[0] + from[2] * n[2]) / denom;
+        if t < 0.0 || t > len {
+            return None;
+        }
+        Some(GroundHit {
+            point: [from[0] + dir[0] * t, from[1] + dir[1] * t, from[2] + dir[2] * t],
+            normal: n,
+            surface_tags: [37, 37],
+            surface_blend: 0.0,
+            wetness: 0.0,
+            soil_depth: 0.0,
+        })
+    }
+    fn surface(&self, _tag: u32) -> SurfaceRead {
+        SurfaceRead { class: 37, friction_static: 1.3 * self.mu, friction_kinetic: 1.04 * self.mu, wetness: 0.0 }
+    }
+}
+
+fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dyn Tyre>; 4] {
+    let variant = spec.variant_for(surface).map(str::to_owned);
+    let setup =
+        variant.as_ref().filter(|v| spec.setups.contains_key(&format!("default-{v}"))).map(|v| format!("default-{v}"));
+    let spec = spec.resolve(variant.as_deref(), setup.as_deref()).unwrap();
+    let ty = rerbr_tyre_model::catalogue::for_kind(kind);
+    let reference = ty.reference_size();
+    std::array::from_fn(|i| {
+        let axle = &spec.tyres[i / 2];
+        let tread = axle.tread_width.filter(|w| *w > 0.0);
+        let width = axle.width.filter(|w| *w > 0.0).or(tread.map(|t| t / ty.reference.tread_ratio));
+        let radius = axle.radius.or(spec.tyre_radius).filter(|r| *r > 0.0);
+        let size = match (width, radius) {
+            (None, None) => reference,
+            _ => rerbr_tyre_model::catalogue::Size {
+                width: width.unwrap_or(reference.width),
+                radius: radius.unwrap_or(reference.radius),
+                rim_radius: axle.rim_radius,
+                tread_width: tread,
+                vertical_stiffness: axle.vertical_stiffness,
+            },
+        };
+        let t = ty.build(&size);
+        let brush = match &t.loose {
+            Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
+            None => rerbr_tyre_model::wheel::Brush::new(t.compound),
+        };
+        Box::new(match t.thermal {
+            Some(params) => brush.with_thermal(params),
+            None => brush,
+        }) as Box<dyn Tyre>
+    })
+}
+
+fn surface() -> String {
+    std::env::var("SURFACE").unwrap_or_else(|_| "tarmac".into())
+}
+fn kind_of() -> u32 {
+    if surface() == "gravel" {
+        4
+    } else {
+        0
+    }
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let text = std::fs::read_to_string(&a[1]).unwrap();
+    let spec = rbr_car_spec::car::Car::from_json(&text).unwrap();
+    if a[2] == "tilt" {
+        return tilt(&spec, a[3].parse().unwrap(), a[4].parse().unwrap());
+    }
+    let man: Manoeuvre = a[2..].join(",").parse().unwrap();
+    let tyres = catalogue(&spec, kind_of(), &surface());
+    let mut car = rerbr_car_physics::build_with(
+        &spec,
+        rerbr_car_physics::BuildOptions {
+            tyres,
+            engine: "curve".into(),
+            variant: spec.variant_for(&surface()).map(str::to_owned),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let dt = rerbr_car_physics::support::STEP;
+    let mut world = Plane { angle: 0.0, mu: 1.0 };
+    car.place(rerbr_car_physics::support::placed_pose(&car));
+    car.settle(dt, &mut world, 2.0);
+    let trace = run_pad(&mut car, &mut world, dt, man, 0.0);
+    let run = trace.run();
+    let (mut gmax, mut roll_max, mut lift_steps, mut beta_max, mut wheels_up) =
+        (0.0f64, 0.0f64, 0usize, 0.0f64, [0usize; 4]);
+    let mut min_load = [f64::MAX; 4];
+    // The first run-time (s) each wheel's rim speed fell under 15 % of the car's speed (locked), and the lowest ratio.
+    let (mut locked, mut low_ratio) = ([None::<f64>; 4], [f64::MAX; 4]);
+    let mut yaw_dev = 0.0f64;
+    // The lateral g at which the lighter rear wheel first falls under 50 N, and the front's, and the loads at 1 g.
+    let (mut lift_rear_g, mut lift_front_g, mut at_one_g) = (None::<f64>, None::<f64>, None::<[f64; 4]>);
+    for s in run {
+        let gl = s.g.abs();
+        if lift_rear_g.is_none() && s.v > 5.0 && s.load[2].min(s.load[3]) < 50.0 {
+            lift_rear_g = Some(gl);
+        }
+        if lift_front_g.is_none() && s.v > 5.0 && s.load[0].min(s.load[1]) < 50.0 {
+            lift_front_g = Some(gl);
+        }
+        if at_one_g.is_none() && gl >= 1.0 {
+            at_one_g = Some(s.load);
+        }
+        for w in 0..4 {
+            if s.v > 8.0 {
+                let ratio = s.rim[w] / s.v;
+                low_ratio[w] = low_ratio[w].min(ratio);
+                if ratio < 0.15 && locked[w].is_none() {
+                    locked[w] = Some(s.since.unwrap_or(0.0));
+                }
+            }
+        }
+        yaw_dev = yaw_dev.max((s.yaw - run[0].yaw).abs());
+        gmax = gmax.max(s.g.abs());
+        beta_max = beta_max.max(s.beta.abs());
+        let left = s.pose.rotate([1.0, 0.0, 0.0]);
+        roll_max = roll_max.max(f64::from(left[2]).asin().abs().to_degrees());
+        let mut any = false;
+        for w in 0..4 {
+            min_load[w] = min_load[w].min(s.load[w]);
+            if s.load[w] < 1.0 && s.v > 5.0 {
+                wheels_up[w] += 1;
+                any = true;
+            }
+        }
+        lift_steps += usize::from(any);
+    }
+    println!(
+        "{:?} {:.0} km/h amp {}: steps {} peak |g| {:.3}  max roll {:.2} deg  max |beta| {:.1} deg  steps with a wheel unloaded {} (fl fr rl rr {:?})  min loads {:.0} {:.0} {:.0} {:.0}",
+        man.kind, man.speed * 3.6, man.amp, run.len(), gmax, roll_max, beta_max, lift_steps, wheels_up,
+        min_load[0], min_load[1], min_load[2], min_load[3]
+    );
+    println!(
+        "rim/v lowest fl fr rl rr {:.2} {:.2} {:.2} {:.2}; locked (<0.15) at s {:?}  max heading change {:.1} deg",
+        low_ratio[0],
+        low_ratio[1],
+        low_ratio[2],
+        low_ratio[3],
+        locked.map(|l| l.map(|t| (t * 100.0).round() / 100.0)),
+        yaw_dev.to_degrees()
+    );
+    println!(
+        "inner rear unloaded (<50 N) from {:?} g, inner front from {:?} g; loads when 1 g first reached {:?}",
+        lift_rear_g.map(|g| (g * 100.0).round() / 100.0),
+        lift_front_g.map(|g| (g * 100.0).round() / 100.0),
+        at_one_g.map(|l| l.map(|x| x.round()))
+    );
+    let t = car.tread_reports();
+    println!(
+        "tread C / grip: {}",
+        t.iter()
+            .map(|r| r.map_or("-".into(), |r| format!("{:.0}/{:.3}", r.tread, r.grip)))
+            .collect::<Vec<_>>()
+            .join("  ")
+    );
+}
+
+/// The car parked sideways on a slope of `deg` degrees (brakes and handbrake on, friction scaled by `mu`): the roll
+/// angle against the slope after 4 s and whether the uphill wheels carry load.
+fn tilt(spec: &rbr_car_spec::car::Car, deg: f32, mu: f32) {
+    let tyres = catalogue(spec, kind_of(), &surface());
+    let mut car = rerbr_car_physics::build_with(
+        spec,
+        rerbr_car_physics::BuildOptions {
+            tyres,
+            engine: "curve".into(),
+            variant: spec.variant_for(&surface()).map(str::to_owned),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let angle = deg.to_radians();
+    let mut world = Plane { angle, mu };
+    let h = car.origin_height_at_init();
+    let q = [0.0, (angle / 2.0).sin(), 0.0, (angle / 2.0).cos()];
+    let n = [angle.sin(), 0.0, angle.cos()];
+    car.place(rerbr_car_contract::CarPose { position: [n[0] * h, 0.0, n[2] * h], orientation: q, velocity: [0.0; 3] });
+    let hold = rerbr_car_contract::CarControl { brake: 1.0, handbrake: 1.0, ..Default::default() };
+    let dt = rerbr_car_physics::support::STEP;
+    let mut peak_uphill_loss = 0.0f32;
+    for k in 0..(6.0 / dt) as usize {
+        car.step(dt, &hold, &mut world);
+        if k as f32 * dt > 2.0 {
+            let w = car.wheels();
+            peak_uphill_loss = peak_uphill_loss
+                .max(1.0 - (w[1].load + w[3].load) / (w[0].load + w[1].load + w[2].load + w[3].load).max(1.0));
+        }
+    }
+    let p = car.pose();
+    let left = p.rotate([1.0, 0.0, 0.0]);
+    let up = p.rotate([0.0, 0.0, 1.0]);
+    let w = car.wheels();
+    println!(
+        "slope {deg:.0} deg mu x{mu}: body up vector vs slope normal {:.1} deg; speed {:.2} m/s; loads (downhill side first, left wheels are downhill... fl fr rl rr) {:.0} {:.0} {:.0} {:.0}; left axis z {:.2}",
+        (up[0] * n[0] + up[2] * n[2]).clamp(-1.0, 1.0).acos().to_degrees(),
+        p.speed(),
+        w[0].load, w[1].load, w[2].load, w[3].load, left[2]
+    );
+}

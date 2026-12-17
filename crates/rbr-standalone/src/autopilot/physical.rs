@@ -91,6 +91,7 @@ pub struct PhysicalDrove {
 /// ([`TOP_SPEED`] if `None`), stopping at `stop_distance` (m along the driveline) if given, else at the
 /// finish line (the driveline's end without one; a circuit's unrolled line runs to the step limit). `live` supplies only the booted
 /// world and is never stepped.
+#[allow(clippy::too_many_arguments)]
 pub fn drive_physical(
     live: &Live,
     mut car: PhysicalCar,
@@ -98,6 +99,7 @@ pub fn drive_physical(
     steps: u32,
     top: Option<f32>,
     flat_out: bool,
+    plan: Option<super::Plan>,
     stop_distance: Option<f32>,
 ) -> PhysicalDrove {
     let top = top.unwrap_or(TOP_SPEED);
@@ -110,6 +112,9 @@ pub fn drive_physical(
         .with_step(STEP)
         .with_flat_out(flat_out)
         .with_obstacles(&stage.obstacles);
+    if let Some(plan) = plan {
+        driver = driver.with_plan(plan);
+    }
     if let Some(period) = stage.period() {
         driver = driver.with_period(period);
     }
@@ -138,7 +143,13 @@ pub fn drive_physical(
     // The tyres' temperatures (°C: skin and carcass highest, tread lowest and highest) and the grip factor's range.
     let (mut skin_max, mut carcass_max, mut tread_min, mut tread_max) = (f64::MIN, f64::MIN, f64::MAX, f64::MIN);
     let (mut grip_min, mut grip_max, mut grip_sum, mut grip_n) = (f64::MAX, f64::MIN, 0.0, 0u64);
+    // Per wheel (front left, front right, rear left, rear right): the tread's coolest and hottest, the grip factor's lowest.
+    let mut wheel_tread = [(f64::MAX, f64::MIN, f64::MAX); 4];
     let mut airborne = 0u32;
+    // The body's greatest tilt from upright (deg) and the steps with a wheel off the ground at speed.
+    let (mut tilt_max, mut tilt_step, mut wheel_up_steps) = (0.0f32, 0u32, 0u32);
+    // Wheel-off steps per wheel at speed, split by the lateral acceleration (g) under 0.3 / from 0.3 to 0.6 / over 0.6.
+    let mut up_by = [[0u32; 3]; 4];
     let (mut contact_steps, mut deepest, mut deepest_step) = (0u32, 0.0f32, 0u32);
     let (mut props_awake, mut prop_steps) = (0usize, 0u32);
     // The brake walls: steps inside their segments (and the first), steps they clamped the car (and the largest change
@@ -203,6 +214,23 @@ pub fn drive_physical(
             break;
         }
         let wheels = car.car.wheels();
+        let tilt = pose.rotate([0.0, 0.0, 1.0])[2].clamp(-1.0, 1.0).acos().to_degrees();
+        if tilt > tilt_max {
+            (tilt_max, tilt_step) = (tilt, k);
+        }
+        wheel_up_steps += u32::from(pose.speed() > 5.0 && wheels.iter().any(|w| !w.on_ground));
+        if pose.speed() > 5.0 {
+            let band = if glat.abs() < 0.3 {
+                0
+            } else if glat.abs() < 0.6 {
+                1
+            } else {
+                2
+            };
+            for (w, read) in wheels.iter().enumerate() {
+                up_by[w][band] += u32::from(!read.on_ground);
+            }
+        }
         airborne = if wheels.iter().all(|w| !w.on_ground) { airborne + 1 } else { 0 };
         if airborne >= FALL_STEPS && pose.velocity[2] < -3.0 {
             end = format!("fell through the ground at step {k} (airborne, sinking at {:.1} m/s)", pose.velocity[2]);
@@ -211,7 +239,10 @@ pub fn drive_physical(
         let discs = car.car.disc_temperatures();
         peak_disc = discs.into_iter().fold(peak_disc, f32::max);
         coolest_disc = discs.into_iter().fold(coolest_disc, f32::min);
-        for r in car.car.tread_reports().into_iter().flatten() {
+        for (w, r) in car.car.tread_reports().into_iter().enumerate() {
+            let Some(r) = r else { continue };
+            let t = &mut wheel_tread[w];
+            *t = (t.0.min(r.tread), t.1.max(r.tread), t.2.min(r.grip));
             skin_max = skin_max.max(r.surface);
             carcass_max = carcass_max.max(r.carcass);
             (tread_min, tread_max) = (tread_min.min(r.tread), tread_max.max(r.tread));
@@ -298,6 +329,19 @@ pub fn drive_physical(
             grip_sum / grip_n as f64
         );
     }
+    if grip_min <= grip_max {
+        eprintln!(
+            "physical: tread coolest-hottest C and the grip factor's lowest, front left / right, rear left / right: {}",
+            wheel_tread.map(|(lo, hi, g)| format!("{lo:.0}-{hi:.0} {g:.3}")).join(" / ")
+        );
+    }
+    eprintln!(
+        "physical: wheel off the ground at speed by wheel (fl fr rl rr) and lateral g under 0.3 / 0.3-0.6 / over 0.6: {:?}",
+        up_by
+    );
+    eprintln!(
+        "physical: the body's greatest tilt from upright {tilt_max:.1} deg (step {tilt_step}); a wheel off the ground at speed on {wheel_up_steps} of {done} steps"
+    );
     eprintln!(
         "physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m at step \
          {deepest_step}); it touched props on {prop_steps} steps, {} moved, at most {props_awake} awake at once",
