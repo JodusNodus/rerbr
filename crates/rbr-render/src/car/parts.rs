@@ -13,8 +13,7 @@ use rbr_recording::detach;
 /// The tyre class and wheel (0 to 3, `crate::playback`'s order) of an `e_wheel_<class>_<side>` node or of its
 /// `e_wheel_<class>_tyre_<side>` child. The model's `+X` side (`l`) is the body's `+X`, where wheels 0 and 2 are.
 pub(crate) fn wheel_of(name: &str) -> Option<(&str, usize)> {
-    let (class, side) = name.strip_prefix("e_wheel_")?.split_once('_')?;
-    Some((class, wheel_side(side.strip_prefix("tyre_").unwrap_or(side))?))
+    rbr_formats::sgc::wheel_of(name)
 }
 
 /// The wheel (0 to 3) a node name's side suffix `lf`, `rf`, `lb` or `rb` names.

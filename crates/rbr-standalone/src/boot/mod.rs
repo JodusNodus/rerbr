@@ -466,6 +466,42 @@ pub struct Image {
     pub world: rbr_physics::store::typed::BootWorld,
 }
 
+/// The collision meshes the car loader emits from the model file `model` (`bytes`): the body (id 1), then the parts.
+fn car_collision_meshes(model: &str, bytes: &[u8]) -> Result<Vec<car_grids::CarMesh>, String> {
+    let bodies: Vec<sgc::Collision> = sgc::parse(bytes)
+        .map_err(|e| format!("{model}: {e:?}"))?
+        .into_iter()
+        .filter_map(|e| match e {
+            sgc::Element::Collision(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    car_grids::car_meshes(&bodies).ok_or(format!("{model}: no car meshes"))
+}
+
+/// The car's collision body and its wheels as the model has them, both in the physics body's frame (x left, y back, z
+/// up: the model's `(x, y, z)` as `(x, z, y)`, the car loader's own swap of the collision meshes).
+pub(crate) struct ModelBody {
+    /// The vertices of `c_e_body`, the mesh NGP builds its body grid from.
+    pub vertices: Vec<[f32; 3]>,
+    /// The model's four tyre nodes at rest (`sgc::wheel_nodes`), wheels 0 to 3.
+    pub wheels: [[f32; 3]; 4],
+}
+
+pub(crate) fn car_model_body(data: &Data, race: &Race) -> Result<ModelBody, String> {
+    let model = car_files(data, race)?.model;
+    let bytes = read(data, &model)?;
+    let vertices = car_collision_meshes(&model, &bytes)?
+        .into_iter()
+        .find(|m| m.id == 1)
+        .map(|m| m.vertices)
+        .ok_or(format!("{model}: no collision body"))?;
+    let elements = sgc::parse(&bytes).map_err(|e| format!("{model}: {e:?}"))?;
+    let nodes =
+        sgc::wheel_nodes(&elements, &sgc::chained_worlds(&elements)).ok_or(format!("{model}: no wheel nodes"))?;
+    Ok(ModelBody { vertices, wheels: nodes.rest.map(|[x, y, z]| [x, z, y]) })
+}
+
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
     data.read(path).ok_or(format!("{path}: not found"))
 }
@@ -880,15 +916,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     // same offsets from a base) and `E02FireCollisionMesh`'s (grid 9).
     let model = &car_files.model;
     let model_bytes = read(data, model)?;
-    let bodies: Vec<sgc::Collision> = sgc::parse(&model_bytes)
-        .map_err(|e| format!("{model}: {e:?}"))?
-        .into_iter()
-        .filter_map(|e| match e {
-            sgc::Element::Collision(c) => Some(c),
-            _ => None,
-        })
-        .collect();
-    let meshes = car_grids::car_meshes(&bodies).ok_or(format!("{model}: no car meshes"))?;
+    let meshes = car_collision_meshes(model, &model_bytes)?;
     let names = load_layout::CAR_MESH_NAMES;
     let (low, high) = names.iter().fold((u32::MAX, 0), |(lo, hi), &(_, at)| (lo.min(at), hi.max(at)));
     let hh_base = heap.take_built(high - low + 0x20) - low;

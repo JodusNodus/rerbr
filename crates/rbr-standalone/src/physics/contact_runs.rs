@@ -30,21 +30,27 @@ fn energy(car: &dyn CarPhysics) -> f32 {
         + body.mass * rerbr_car_physics::defaults::GRAVITY * cg.z
 }
 
-/// The deepest of the box's 26 lattice points below the ground straight under it, m (negative: all above).
-fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery) -> f32 {
+/// The points of the body the crash detectors look at, in the body frame: the hull's vertices, else the box's 27 lattice
+/// points.
+pub(super) fn body_points(car: &dyn CarPhysics) -> Vec<[f32; 3]> {
+    if let Some(hull) = car.body_hull() {
+        return hull.to_vec();
+    }
     let body = car.body();
+    (-1..=1)
+        .flat_map(|i| (-1..=1).flat_map(move |j| (-1..=1).map(move |k| [i as f32, j as f32, k as f32])))
+        .map(|l| std::array::from_fn(|a| body.shape.centre[a] + l[a] * body.shape.half[a]))
+        .collect()
+}
+
+/// The deepest of the body's points below the ground straight under it, m (negative: all above).
+fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery) -> f32 {
     let pose = car.pose();
     let mut deepest = f32::MIN;
-    for i in -1..=1 {
-        for j in -1..=1 {
-            for k in -1..=1 {
-                let l = [i as f32, j as f32, k as f32];
-                let local: [f32; 3] = std::array::from_fn(|a| body.shape.centre[a] + l[a] * body.shape.half[a]);
-                let p = pose.to_world(local);
-                if let Some(hit) = world.ground([p[0], p[1], p[2] + 3.0], [0.0, 0.0, -1.0], 6.0) {
-                    deepest = deepest.max(hit.point[2] - p[2]);
-                }
-            }
+    for local in body_points(car) {
+        let p = pose.to_world(local);
+        if let Some(hit) = world.ground([p[0], p[1], p[2] + 3.0], [0.0, 0.0, -1.0], 6.0) {
+            deepest = deepest.max(hit.point[2] - p[2]);
         }
     }
     deepest
@@ -222,7 +228,7 @@ fn the_physical_car_s_body_meets_the_stage() {
         return;
     };
     let car_name = "Ford_Fiesta_Rally2_ngp7";
-    if !root.join("rsfdata/cars").join(car_name).is_dir() {
+    if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
         eprintln!("{car_name} not installed; skipped");
         return;
     }
@@ -243,6 +249,7 @@ fn the_physical_car_s_body_meets_the_stage() {
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
         let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        super::physical::use_body_hull(&mut car, &data, &race, runner);
         let t0 = std::time::Instant::now();
         let objects = rbr_physics::step::read::scenery(runner);
         let scenery = super::contacts::scenery(runner);
@@ -360,7 +367,7 @@ fn the_physical_car_throws_props() {
         return;
     };
     let car_name = "Ford_Fiesta_Rally2_ngp7";
-    if !root.join("rsfdata/cars").join(car_name).is_dir() {
+    if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
         eprintln!("{car_name} not installed; skipped");
         return;
     }
@@ -381,6 +388,7 @@ fn the_physical_car_throws_props() {
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
         let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        super::physical::use_body_hull(&mut car, &data, &race, runner);
         let objects = rbr_physics::step::read::scenery(runner);
         let stage_objects = super::contacts::scenery(runner);
         let start = super::physical::start_pose(&car, runner);
@@ -469,4 +477,84 @@ fn the_physical_car_throws_props() {
         std::fs::write(format!("{OUT}/props.txt"), report).unwrap();
     })
     .unwrap();
+}
+
+/// The hull the physical car collides as is the car model's collision body, placed as the viewer places the model on
+/// our car: its lowest point over the wheels' contact level at rest, its length and width against the wheelbase, the
+/// track and the tyres (`notes/physical-car.md` "Body contacts"). Skipped without the data env.
+#[test]
+fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
+    let (Some(_), Some(root), Some(ngp)) = (
+        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    for car_name in ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"] {
+        if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
+            eprintln!("{car_name} not installed; skipped");
+            continue;
+        }
+        let argv = format!(
+            "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
+            ngp.display()
+        );
+        let env = |name| std::env::var_os(name).map(PathBuf::from);
+        let mut args =
+            crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root.clone())).unwrap();
+        on_big_stack(move || {
+            let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
+            let rsf = args.rsf.clone().unwrap();
+            let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+            args.stage = rsf.stage(weather.letter_char());
+            let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+            let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+            let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+            let chosen = super::physical::race_car(&race, None).unwrap();
+            let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+            let box_shape = car.body().shape;
+            let wheels = car.wheels().map(|w| w.pose.centre());
+            let contact_z = -car.origin_height_at_init();
+            let model = crate::boot::car_model_body(&data, &race).unwrap();
+            let mesh = &model.vertices;
+            let design = car.wheels().map(|w| w.pose.centre());
+            assert_eq!(design, wheels);
+            let fit = super::physical::fit_body_hull(&mut car, &data, &race, live.runner()).unwrap();
+            let wheelbase = wheels[0][1].abs().max(wheels[2][1].abs()) + 0.0;
+            let wb = (wheels[0][1] - wheels[2][1]).abs();
+            let track = [(wheels[0][0] - wheels[1][0]).abs(), (wheels[2][0] - wheels[3][0]).abs()];
+            let span = |a: usize| fit.high[a] - fit.low[a];
+            eprintln!(
+                "{car_name}: mesh {} vertices; model wheels {:?}; hull offset {:?}; our wheels {wheels:?}; contact level z {contact_z:.3}\n  \
+                 hull low {:?} high {:?}; lowest over the contact level {:.3} m; length {:.2} (wheelbase {wb:.2}, {wheelbase:.2}), \
+                 width {:.2} (tracks {track:?}), height {:.2}; the box was {:?}",
+                mesh.len(),
+                model.wheels,
+                fit.offset,
+                fit.low,
+                fit.high,
+                fit.low[2] - contact_z,
+                span(1),
+                span(0),
+                span(2),
+                box_shape,
+            );
+            let t = rerbr_contacts::BodyTemplate::of_hull(car.body_hull().unwrap()).unwrap();
+            eprintln!("  template: {} vertices, {} planes, {} samples", t.vertices(), t.planes(), t.samples());
+            // Settled at the start the hull stands this far over the ground under it.
+            let start = super::physical::start_pose(&car, live.runner());
+            let mut world = rbr_physics::step::read::StageWorld::new(live.runner());
+            car.place(start);
+            car.settle(1.0 / 720.0, &mut world, 2.0);
+            let pose = car.pose();
+            let ground = world.ground([pose.position[0], pose.position[1], pose.position[2] + 3.0], [0.0, 0.0, -1.0], 6.0);
+            let lowest = car.body_hull().unwrap().iter().map(|v| v[2]).fold(f32::MAX, f32::min);
+            let clearance = pose.position[2] + lowest - ground.unwrap().point[2];
+            eprintln!("  settled: the hull's lowest point {clearance:.3} m over the ground under the origin");
+            assert!((0.15..0.35).contains(&clearance), "{car_name}: {clearance}");
+        })
+        .unwrap();
+    }
 }
