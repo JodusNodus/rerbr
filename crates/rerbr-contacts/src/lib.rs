@@ -2,7 +2,7 @@
 //! hull of its model's body, else a box) against the world's triangles and convex hulls, and the impulses that resolve
 //! the contacts. Pure functions over plain
 //! shapes: the world reads its geometry (`rbr-physics`' read side) and the glue (`rbr-standalone`'s
-//! `physics/physical.rs`) hands it here and applies the impulses through `CarPhysics::apply_impulse`; this crate
+//! `physics/contacts.rs`) hands it here and applies the impulses through `CarPhysics::apply_impulse`; this crate
 //! knows no image, no stage and no car model.
 //!
 //! - [`find`](fn@find): the shape's sample points ([`BodyTemplate`]: a box's 26 lattice points, a hull's vertices and points on
