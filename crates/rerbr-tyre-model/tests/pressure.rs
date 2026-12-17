@@ -54,7 +54,7 @@ fn half_a_bar_more_moves_the_tarmac_tyre_the_published_way() {
     let (a, b) = (t.build(&size).compound, t.build_at(&size, Some(t.pressure_kpa + 50.0)).compound);
     let ratio = |x: f64, y: f64| y / x - 1.0;
     // MF 6.1 at 4 kN, +0.5 bar from 2.0-2.6 bar (`notes/tyre-model.md`): Kyα -11 to -14 %, Kx -14 to -17 %,
-    // c_y +13-16 %, peak μ +1.5-2.5 %; the pressure balance, half length ∝ 1/p; k_z +0.71 kN/m per kPa (+15 %).
+    // c_y +13-16 %; the pressure balance, half length ∝ 1/p; k_z +0.71 kN/m per kPa (+15 %).
     let cy = ratio(a.calibration.cy0, b.calibration.cy0);
     assert!((-0.14..=-0.08).contains(&cy), "Kyα {cy}");
     let cx = ratio(a.calibration.cx0, b.calibration.cx0);
@@ -62,11 +62,9 @@ fn half_a_bar_more_moves_the_tarmac_tyre_the_published_way() {
     let carcass = ratio(a.carcass_y, b.carcass_y);
     assert!((0.10..=0.18).contains(&carcass), "carcass {carcass}");
     near(b.half_length / a.half_length, t.pressure_kpa / (t.pressure_kpa + 50.0), 1e-12, "half length");
-    let mu = ratio(a.calibration.mu_ys, b.calibration.mu_ys);
-    assert!((0.005..=0.03).contains(&mu), "peak μ_y {mu}");
-    assert_eq!(ratio(a.calibration.mu_yk, b.calibration.mu_yk), mu);
-    // MF 6.1's peak μ_x falls a little (the set's PPX3 and PPX4: the sets differ in sign).
-    assert!(b.calibration.mu_xs < a.calibration.mu_xs);
+    // The peak frictions are held (the sets disagree in sign).
+    assert_eq!((a.calibration.mu_ys, a.calibration.mu_yk), (b.calibration.mu_ys, b.calibration.mu_yk));
+    assert_eq!((a.calibration.mu_xs, a.calibration.mu_xk), (b.calibration.mu_xs, b.calibration.mu_xk));
     let kz = ratio(a.vertical.stiffness, b.vertical.stiffness);
     assert!((0.12..=0.22).contains(&kz), "k_z {kz}");
     // Relaxation length C_y / c_y shortens: MF 6.1 -21 to -26 %, op het Veld -12 %.
@@ -85,7 +83,6 @@ fn a_low_pressure_softens_the_tyre_and_lengthens_the_patch() {
     assert!(b.half_length > 1.25 * a.half_length);
     assert!(b.calibration.cy0 > a.calibration.cy0 && b.calibration.cx0 > a.calibration.cx0);
     assert!(b.carcass_y < a.carcass_y);
-    assert!(b.calibration.mu_ys < a.calibration.mu_ys);
     // A stated vertical stiffness is at the reference pressure and moves the same.
     let stated = Size { vertical_stiffness: Some(250_000.0), ..size };
     let low = t.build_at(&stated, Some(t.pressure_kpa - 50.0)).compound.vertical.stiffness;

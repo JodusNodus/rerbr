@@ -9,9 +9,10 @@
 //! With `dpi = (p - p0) / p0`, p the running pressure and p0 the type's reference (where its data hold), MF 6.1 gives
 //! (Besselink, Schmeitz & Pacejka, VSD 48 S1 (2010); Pacejka, Tyre and Vehicle Dynamics 3rd ed., 4.E and MF 6.1 manual):
 //! `Cz = Cz0 (1 + PFZ1 dpi)`, `Kyα ∝ (1 + PPY1 dpi) sin(PKY4 atan(Fz/Fz0' / ((PKY2) (1 + PPY2 dpi))))`,
-//! `Kxκ ∝ 1 + PPX1 dpi + PPX2 dpi²`, `μy ∝ 1 + PPY3 dpi + PPY4 dpi²`, `μx ∝ 1 + PPX3 dpi + PPX4 dpi²` and the lateral
-//! carcass `c_y ∝ 1 + PCFY3 dpi`. The pressure is the running one (as a setup states it): no gas law, no rise with
-//! temperature. Every factor is exactly 1 at `dpi = 0`.
+//! `Kxκ ∝ 1 + PPX1 dpi + PPX2 dpi²` and the lateral carcass `c_y ∝ 1 + PCFY3 dpi`. The peak frictions are held: the
+//! three sets disagree in sign at +0.5 bar (μ_y: TNO -2.3 %, Continental +3.3 %, the example +1.5 %; μ_x -1.9 /
+//! +2.4 / -1.9 %) and Goodyear (arXiv 2305.18422) finds no clear trend. The pressure is the running one (as a setup
+//! states it): no gas law, no rise with temperature. Every factor is exactly 1 at `dpi = 0`.
 
 /// MF 6.1 example, `VERTICAL_STIFFNESS`'s pressure term (the other sets 0.71, 0.85; Lee, Yoon & Kim 2021's 225/45R17
 /// +0.71 kN/m per kPa is +0.15 per +0.5 bar at ~240 kN/m, MF's 0.88 gives +0.20 at 2.2 bar; Richardson's slick 1.9 →
@@ -29,18 +30,12 @@ pub const LOAD_OVER_SET_LOAD: f64 = 0.5 / 0.69;
 /// Longitudinal slip stiffness against pressure, linear and quadratic (`PPX1`, `PPX2`).
 pub const PPX1: f64 = -0.8733;
 pub const PPX2: f64 = 0.7035;
-/// Peak lateral friction against pressure, linear and quadratic (`PPY3`, `PPY4`).
-pub const PPY3: f64 = 0.098508;
-pub const PPY4: f64 = -0.10018;
-/// Peak longitudinal friction against pressure, linear and quadratic (`PPX3`, `PPX4`).
-pub const PPX3: f64 = -0.0080216;
-pub const PPX4: f64 = -0.47776;
 /// Lateral carcass stiffness against pressure (`PCFY3`; op het Veld's measured +9.5 % per +0.5 bar, MF's +13 %).
 pub const PCFY3: f64 = 0.69715;
 
-/// The range of `dpi` the factors are held to (G): the sets' quadratic terms turn a peak friction factor negative
-/// at about +2 and are fitted within a few tenths of nominal, so ±0.5 (110-330 kPa on the tarmac type, 80-240 on the
-/// hard gravel type).
+/// The range of `dpi` the factors are held to (G): the sets are fitted within a few tenths of nominal and their
+/// quadratic terms leave sense well past it, so ±0.5 (110-330 kPa on the tarmac type, 80-240 on the hard gravel
+/// type).
 pub const DPI_LIMIT: f64 = 0.5;
 
 /// The factors on a type's reference values at one running pressure.
@@ -56,9 +51,6 @@ pub struct Factors {
     pub cx: f64,
     /// Lateral carcass stiffness.
     pub carcass_y: f64,
-    /// Peak lateral and longitudinal friction.
-    pub mu_y: f64,
-    pub mu_x: f64,
 }
 
 impl Factors {
@@ -78,8 +70,6 @@ impl Factors {
             cy: cy_shape(dpi) / cy_shape(0.0),
             cx: 1.0 + PPX1 * dpi + PPX2 * dpi * dpi,
             carcass_y: 1.0 + PCFY3 * dpi,
-            mu_y: 1.0 + PPY3 * dpi + PPY4 * dpi * dpi,
-            mu_x: 1.0 + PPX3 * dpi + PPX4 * dpi * dpi,
         }
     }
 }

@@ -148,8 +148,8 @@ impl Type {
     /// The type on `size` at the running pressure `pressure_kpa` (`None`: the type's reference, where the result is
     /// bit-identical to [`Type::build`]'s of before pressure was an input). The value moves the contact half length
     /// (`p0 / p`), the vertical stiffness (a stated `size.vertical_stiffness` is at the reference pressure and moves
-    /// the same), the cornering and longitudinal slip stiffnesses, the lateral carcass stiffness and the peak
-    /// frictions, each by [`crate::pressure::Factors`] (MF 6.1 example set; grades in `data/tyres/SOURCES.md`). The
+    /// the same), the cornering and longitudinal slip stiffnesses and the lateral carcass stiffness (the peak frictions
+    /// are held), each by [`crate::pressure::Factors`] (MF 6.1 example set; grades in `data/tyres/SOURCES.md`). The
     /// pressure is held to ±50 % of the reference (no panic on any value; non-finite is the reference). The loose
     /// tyre (soil) takes the shared parts only, the vertical and the lateral carcass stiffness: its slip stiffnesses
     /// and levels stay, as no published pressure term is for a tyre on soil (MF 6.1 is a hard-road model).
@@ -177,15 +177,7 @@ impl Type {
             temp_grip_cal: 1.0,
             thin_film_loss: b.thin_film_loss,
         };
-        let calibration = Calibration {
-            cy0: cy0 * f.cy,
-            cx0: reference.cx0 * f.cx,
-            mu_ys: b.mu_ys * f.mu_y,
-            mu_yk: b.mu_yk * f.mu_y,
-            mu_xs: b.mu_xs * f.mu_x,
-            mu_xk: b.mu_xk * f.mu_x,
-            ..reference
-        };
+        let calibration = Calibration { cy0: cy0 * f.cy, cx0: reference.cx0 * f.cx, ..reference };
         let height = (size.radius - rim).max(0.01);
         let stiffness =
             size.vertical_stiffness.filter(|k| *k > 0.0).unwrap_or(VERTICAL_OVER_LOAD_PER_HEIGHT * 2.0 * fz0 / height)
