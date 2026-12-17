@@ -43,10 +43,10 @@ stand-still messages and overload retire, push starts. Measured on 3-4 cars only
 
 Order of work:
 
-1. The refactor (no behaviour change, byte-identical autopilot traces): `rbr-standalone/src/physics/physical.rs`
-   split into `physical/` (`build`, `place`, `car`, `ffb`, `payload`, `game`; done) and the car builder out of
-   `car_tests.rs` (done, `physical::build::build_physical_car`); `DriveState::step` into
-   its stages; `rerbr-contacts`' solver apart from its finder.
+1. The refactor: done 2026-12-17, no behaviour change (physical autopilot traces on RSF 504/345/615 with the Fiesta
+   and 504/345 with the Golf, and a closeness CSV, byte-identical to main before it): `physics/physical/` (`build`,
+   `place`, `car`, `ffb`, `payload`, `game`; the car builder out of `car_tests.rs`), `driveline/` (`clutch`, `diff`,
+   `shift`, `state`; `DriveState::step` in ten stages), `rerbr-contacts` (`scenery`, `find`, `solve`).
 2. Setups: the packs' setup files mapped onto the physical car's spec (springs, dampers, bars, ride height, bias,
    diffs, gearing, camber, toe), through the launcher's setup page as under NGP.
 3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's.
