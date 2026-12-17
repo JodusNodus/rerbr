@@ -12,6 +12,7 @@ pub mod aero;
 pub mod aids;
 pub mod brakes;
 pub mod build;
+pub mod catalogue;
 pub mod car;
 pub mod defaults;
 pub mod driveline;

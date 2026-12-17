@@ -102,6 +102,32 @@ pub struct Figures {
     pub gear_speed_at_limit_kmh: Vec<f32>,
 }
 
+impl Figures {
+    /// The deceleration, in g, above which the set brake split puts more on the rear than the ideal one does (the rear
+    /// locks first): where the ideal front share `w_f + a h / L` rises to the set share. `0` where the set share is
+    /// under the static weight share (the rear leads at any braking).
+    pub fn rear_locks_first_above_g(&self) -> f32 {
+        ((self.brake_front_share - self.front_weight_share) * self.wheelbase / self.cg_height).max(0.0)
+    }
+}
+
+/// The figures of `spec` as a physical drive builds it for `surface`: its variant and `setup` (the named setup of the
+/// spec, else its default on the surface), on the catalogue's tyres for the tyre `kind` ([`crate::catalogue`]) and the
+/// `realistic` engine.
+pub fn of_spec(spec: &rbr_car_spec::car::Car, surface: &str, setup: Option<&str>, kind: u32) -> Result<Figures, String> {
+    let tyres = crate::catalogue::boxes(&crate::catalogue::sized(spec, kind, surface)?);
+    let mut car = crate::build_with(
+        spec,
+        crate::BuildOptions {
+            tyres,
+            engine: "realistic".into(),
+            variant: spec.variant_for(surface).map(str::to_owned),
+            setup: setup.or_else(|| spec.default_setup_for(surface)).map(str::to_owned),
+        },
+    )?;
+    Ok(figures(&mut car))
+}
+
 /// The figures of `car`: placed on the flat plane and settled at rest ([`SETTLE_SECONDS`]), then read. The car is left
 /// at rest on the plane (its state changes: place it again after).
 pub fn figures(car: &mut Car) -> Figures {

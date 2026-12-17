@@ -87,35 +87,7 @@ impl WorldQuery for Plane {
 }
 
 fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dyn Tyre>; 4] {
-    let variant = spec.variant_for(surface).map(str::to_owned);
-    let spec = spec.resolve(variant.as_deref(), spec.default_setup_for(surface)).unwrap();
-    let ty = rerbr_tyre_model::catalogue::for_kind(kind);
-    let reference = ty.reference_size();
-    std::array::from_fn(|i| {
-        let axle = &spec.tyres[i / 2];
-        let tread = axle.tread_width.filter(|w| *w > 0.0);
-        let width = axle.width.filter(|w| *w > 0.0).or(tread.map(|t| t / ty.reference.tread_ratio));
-        let radius = axle.radius.or(spec.tyre_radius).filter(|r| *r > 0.0);
-        let size = match (width, radius) {
-            (None, None) => reference,
-            _ => rerbr_tyre_model::catalogue::Size {
-                width: width.unwrap_or(reference.width),
-                radius: radius.unwrap_or(reference.radius),
-                rim_radius: axle.rim_radius,
-                tread_width: tread,
-                vertical_stiffness: axle.vertical_stiffness,
-            },
-        };
-        let t = ty.build(&size);
-        let brush = match &t.loose {
-            Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
-            None => rerbr_tyre_model::wheel::Brush::new(t.compound),
-        };
-        Box::new(match t.thermal {
-            Some(params) => brush.with_thermal(params),
-            None => brush,
-        }) as Box<dyn Tyre>
-    })
+    rerbr_car_physics::catalogue::boxes(&rerbr_car_physics::catalogue::sized(spec, kind, surface).unwrap())
 }
 
 fn surface() -> String {

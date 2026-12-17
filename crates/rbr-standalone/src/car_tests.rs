@@ -363,17 +363,7 @@ impl Prepared {
     pub(crate) fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
         match self {
             Prepared::Default => rerbr_car_physics::default_tyres(),
-            Prepared::Catalogue(tyres) => std::array::from_fn(|i| {
-                let t = &tyres[i];
-                let brush = match &t.loose {
-                    Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
-                    None => rerbr_tyre_model::wheel::Brush::new(t.compound),
-                };
-                Box::new(match t.thermal {
-                    Some(params) => brush.with_thermal(params),
-                    None => brush,
-                }) as Box<dyn rerbr_tyre_model::wheel::Tyre>
-            }),
+            Prepared::Catalogue(tyres) => rerbr_car_physics::catalogue::boxes(tyres),
             Prepared::BrushNgp(tyres) => std::array::from_fn(|i| {
                 let (compound, loose) = &tyres[i];
                 Box::new(rerbr_tyre_model::wheel::Brush::with_loose(*compound, loose.clone()))
@@ -432,34 +422,9 @@ fn pack_wheels(
     }))
 }
 
-/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind`, the spec resolved for `surface` (its
-/// variant and default setup, as the build resolves it); what an axle does not state comes from the type's
-/// reference size.
+/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind` (`rerbr_car_physics::catalogue`).
 pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
-    let variant = spec.variant_for(surface).map(str::to_owned);
-    let spec = spec.resolve(variant.as_deref(), spec.default_setup_for(surface))?;
-    let ty = rerbr_tyre_model::catalogue::for_kind(kind);
-    let reference = ty.reference_size();
-    let built = std::array::from_fn(|i| {
-        let axle = &spec.tyres[i / 2];
-        // A pack states the tread, not the section: the section from the type's tread ratio. What the axle leaves
-        // out comes from the reference size.
-        let tread = axle.tread_width.filter(|w| *w > 0.0);
-        let width = axle.width.filter(|w| *w > 0.0).or(tread.map(|t| t / ty.reference.tread_ratio));
-        let radius = axle.radius.or(spec.tyre_radius).filter(|r| *r > 0.0);
-        let size = match (width, radius) {
-            (None, None) => reference,
-            _ => rerbr_tyre_model::catalogue::Size {
-                width: width.unwrap_or(reference.width),
-                radius: radius.unwrap_or(reference.radius),
-                rim_radius: axle.rim_radius,
-                tread_width: tread,
-                vertical_stiffness: axle.vertical_stiffness,
-            },
-        };
-        ty.build(&size)
-    });
-    Ok(Prepared::Catalogue(Box::new(built)))
+    Ok(Prepared::Catalogue(Box::new(rerbr_car_physics::catalogue::sized(spec, kind, surface)?)))
 }
 
 /// One car's tyres under `choice` (`catalogue|brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
