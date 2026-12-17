@@ -27,7 +27,7 @@ physical car:
 | Camber | Keeps the loaded tyre flat under roll: a few % of peak cornering grip, optimum about -1 to -3 deg to the road; beyond it braking and traction lose; set by the tread's inner-outer temperature spread. Rally4 tarmac front -2.0, gravel -1.0 to -1.5 (autotecnica-2024-clio-rally4-tecnica, focusrs-forum-rally-alignment-specs) | Geometry honoured, the brush gives camber thrust only. Measured (Golf, ramp steer at 80 km/h): peak 1.246 g at -0.5 deg, 1.245 at -1.75, 1.244 at -3.5, 1.242 at -5.0; a straight stop is the same at every camber. Nearly dead | Camber on peak grip and patch (the camber terms of a rally tyre's fit: data to find); tread temperature across the width (three zones) |
 | Toe | Front toe-out sharpens turn-in, toe-in steadies; rear toe-in steadies; costs drag, heat and wear. Escort manual: 1/8 in total toe-in on forest, 0-1/16 on tarmac | Read (`SteeringRodLength`); slip, drag, heat and tracked wear follow from the tyre | None |
 | Caster, top mount | Self-centring and steering weight, camber gain with steer | `TopMountSlot` moves the geometry; caster and kingpin set the trail the force feedback reads | None |
-| Brake bias, pressure | The rear locks first above the ideal front share `b/L + a h/L` (Golf: 0.624 + 0.2145 a); left-foot braking rotates the car | Read (`MaxBrakePressureFront/Rear`). Golf 0.75 locked the rear from 0.6 g; left-foot braking at 20-30 % pedal adds 15-35 % heading per metre (`physical-car-validation.md`) | Brake temperature and fade: none (low) |
+| Brake bias, pressure | The rear locks first above the ideal front share `b/L + a h/L` (Golf: 0.624 + 0.2145 a); left-foot braking rotates the car | Read (`MaxBrakePressureFront/Rear`). Golf 0.75 locked the rear from 0.6 g; left-foot braking at 20-30 % pedal adds 15-35 % heading per metre (`physical-car-validation.md`); disc heat and pad fade modelled (`brakes.rs`) | Brake ducts or pad choice as setup keys (low) |
 | Handbrake | Rear lock for hairpins; an AWD centre diff releases with it | Torque from the tarmac setup's percentage; centre release read | Per-surface value (`phys-surface-gears`, in progress) |
 | Diffs: preload, power, coast, maps | Preload and lock give traction and stability against rotation; more lock on gravel; a plated front LSD pulls the car in on power (kloppenborg-2008-race-car-differential, chocholek-1988-torsen-differential, hancock-2006-active-differentials-thesis) | Read: preload, throttle, brake, speed maps | Spec cars' diffs (the Golf's Torsen bias) have no page |
 | Gearing | Final drive and ratios: acceleration against top speed; shorter on gravel | `DropGearId` changes the final drive; the gear rows are not page keys | Gravel and snow drive tarmac's gears without a setup (`phys-surface-gears`, in progress) |
@@ -56,6 +56,7 @@ physical car:
    understeer gradient, lift and brake-in-turn yaw, a straight stop), shown against the default setup.
 7. After a stage: tread temperature and wear per wheel, suspension travel used and stop hits, wheelspin and lock
    time. The step has the data.
-8. Low: brake temperature and fade, damper fade, an anti-lag switch, the left-foot brake threshold (active AWD).
+8. Low: brake ducts or pads as keys (disc heat and fade are modelled), damper fade, an anti-lag switch, the left-foot
+   brake threshold (active AWD).
 9. Open: road roughness under the tyre below the stage mesh, which decides how much soft springs gain on rough
    ground.
