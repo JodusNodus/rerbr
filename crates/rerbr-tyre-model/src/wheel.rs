@@ -289,6 +289,9 @@ pub struct BrushCompound {
     pub class_wet_slope: [f64; 6],
     /// The wetness the compound is designed for.
     pub design_wetness: f64,
+    /// The peak frictions' camber terms, `[PDY3, PDX3]` of MF 6.1's `1 - P γ²` ([`brush::camber_mu_factor`]); 0 for
+    /// none (NGP's tyre, the default compound). The brush only: the loose tyre (soil) keeps its levels.
+    pub camber_mu: [f64; 2],
 }
 
 impl BrushCompound {
@@ -371,6 +374,7 @@ pub fn default_compound() -> BrushCompound {
         class_friction: [1.0; 6],
         class_wet_slope: [0.0; 6],
         design_wetness: 0.0,
+        camber_mu: [0.0; 2],
     }
 }
 
@@ -533,7 +537,7 @@ impl Tyre for Brush {
                 let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
                 loose::eval(&e, l, gravel, snow, f64::from(s.soil_depth))
             }
-            _ => brush::eval(&e, cal),
+            _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
         };
         let limit = steady.mu * fz;
         let (fx, fy) = brush::step_dynamic(

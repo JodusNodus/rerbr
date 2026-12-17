@@ -193,6 +193,7 @@ impl Type {
             class_friction: b.class_friction,
             class_wet_slope: b.class_wet_slope,
             design_wetness: b.design_wetness,
+            camber_mu: crate::camber::CAMBER_MU,
         };
         let loose = self.loose.as_ref().map(|l| {
             let cy0 = l.c_alpha * fz0;
