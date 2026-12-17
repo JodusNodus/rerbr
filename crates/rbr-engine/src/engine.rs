@@ -404,17 +404,28 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let mut blow_off = 0.0;
     for _ in 0..n {
         let t_im = s.t_im;
+        let p_im = s.p_im;
+        // The manifold's implicit step against the boost pipe's pressure `p_up` (the intake's, for an NA engine).
+        let manifold = |p_up: f64, t_up: f64| {
+            implicit(p_im, h, |p: f64| {
+                R * t_up / spec.v_im
+                    * (gas::orifice(spec.cda * area, p_up, p, t_up) - spec.cylinder_flow(p, p_em, rpm, t_up))
+            })
+        };
         if let Some(t) = &spec.turbo {
-            let p_im = s.p_im;
             blow_off = if anti_lag {
                 0.0
             } else {
                 ((s.p_boost - p_im - turbo::BOV_OPEN) / (turbo::BOV_FULL - turbo::BOV_OPEN)).clamp(0.0, 1.0)
             };
             let bov = t.a_bov * blow_off;
+            // The boost pipe and the manifold are one implicit step, the pipe's pressure the root over the manifold's
+            // own step: the open throttle couples them in far less than a step, so each solved on the other's old
+            // pressure filled the pair late, the later the longer the step (a standing launch's 0 to 60 took 0.4 s
+            // longer at 7 ms than at 1/1440 s).
             let rate = |p: f64| {
                 let w_c = t.compressor(s.omega_t, p, x.t_a, x.p_a).0;
-                let w_th = gas::orifice(spec.cda * area, p, p_im, t_im);
+                let w_th = gas::orifice(spec.cda * area, p, manifold(p, t_im), t_im);
                 let w_bov = gas::orifice(bov, p, x.p_a, t_im);
                 R * t_im / t.v_boost * (w_c - w_th - w_bov)
             };
@@ -423,16 +434,11 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
             s.w_c = w_c;
             compressor_power += power * h;
             s.t_im = turbo::intercooled(t_out, x.t_a);
+            s.p_im = manifold(s.p_boost, s.t_im);
         } else {
             s.t_im = x.t_a;
+            s.p_im = manifold(x.p_a, x.t_a);
         }
-        let p_up = if spec.turbo.is_some() { s.p_boost } else { x.p_a };
-        let t_up = s.t_im;
-        let rate = |p: f64| {
-            R * t_up / spec.v_im
-                * (gas::orifice(spec.cda * area, p_up, p, t_up) - spec.cylinder_flow(p, p_em, rpm, t_up))
-        };
-        s.p_im = implicit(s.p_im, h, rate);
     }
     let w_cyl = spec.cylinder_flow(s.p_im, p_em, rpm, s.t_im);
     let charge = spec.charge(s.p_im, p_em, rpm, s.t_im);
