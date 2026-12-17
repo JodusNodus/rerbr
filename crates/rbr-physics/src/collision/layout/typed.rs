@@ -1087,6 +1087,33 @@ impl<'a> CollisionView<'a> {
         })
     }
 
+    /// The brake wall at the ground position `at` (the world–car contract, `rerbr_car_contract::BrakeWallHit`): the
+    /// wall manager's raycast without its writes (`collision::wall::wall_read`: the latch stays as it is, nothing is
+    /// emitted), with the velocity clamp's limit and scale from the held physics definition. `None` outside a wall's
+    /// segments, without a wall, or where no definition is held.
+    pub fn brake_wall_hit(
+        &self,
+        typed: Option<&crate::store::typed::Typed>,
+        at: [f32; 2],
+    ) -> Option<rerbr_car_contract::BrakeWallHit> {
+        let def = typed?.defs.physics_def()?;
+        let wall = self.manager_wall(crate::physics_core::layout::wall_manager());
+        if wall == 0 {
+            return None;
+        }
+        let read = crate::collision::wall::wall_read(self, wall, at)?;
+        Some(rerbr_car_contract::BrakeWallHit {
+            normal: read.hit.normal,
+            perpendicular: read.hit.signed_distance,
+            penetration: read.hit.penetration,
+            counts: read.counts,
+            emits: read.emits,
+            crossed: read.latched,
+            clamp_limit: def.clamp_limit,
+            clamp_scale: def.clamp_scale,
+        })
+    }
+
     /// The ground mesh's triangles in the box `low..high` (world, m) into `out` (cleared first): the leaves
     /// `seg_test` walks over the probe's collision system (the tree [`CollisionView::ground_hit`] walks), the
     /// faces whose own bounds meet the box, as `[v0, v1, v2]` wound so that `(v2 - v0) x (v1 - v0)` is the face's outward

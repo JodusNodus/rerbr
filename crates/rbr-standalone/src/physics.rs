@@ -25,6 +25,7 @@ mod layout;
 pub mod ngp_car;
 pub mod physical;
 pub mod rescue;
+pub mod walls;
 
 pub use layout::{load_substeps, payload, torque_knots};
 
@@ -55,6 +56,7 @@ impl CarState {
             velocity: self.velocity,
             wall_inside: false,
             wall_crossed: false,
+            wall_contact: None,
         }
     }
 }

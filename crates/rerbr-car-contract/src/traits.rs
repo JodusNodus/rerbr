@@ -110,6 +110,29 @@ pub struct GroundHit {
     pub soil_depth: f32,
 }
 
+/// What the stage's brake wall (the invisible boundary, the `.col` wall quadtree) holds at the car's position: the
+/// values NGP's car step reads from its raycast and the velocity clamp's two limits. The wall acts on the car's
+/// centre of gravity; its response is the clamp `rbr_physics`' `E46Impulse::Impulse640` runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrakeWallHit {
+    /// The wall's unit normal in the ground plane (x, y), pointing back to the stage.
+    pub normal: [f32; 2],
+    /// The point's signed distance along the normal, m: the factor NGP passes to the clamp.
+    pub perpendicular: f32,
+    /// The penetration fraction (0 where the along-distance is not positive).
+    pub penetration: f32,
+    /// The wall's index flag for the contact timer: the contact counts toward the wall contact time.
+    pub counts: bool,
+    /// The wall only emits the penetration signal: NGP's car gets no impulse and no contact time from it.
+    pub emits: bool,
+    /// The car's edge crossed the wall since the last query (NGP's latch; only NGP's own car sets it).
+    pub crossed: bool,
+    /// The velocity clamp's limit, m (the physics definition's, `BrakeWallBuffer`).
+    pub clamp_limit: f32,
+    /// The velocity clamp's scale (the physics definition's, `BrakeWallFactor`).
+    pub clamp_scale: f32,
+}
+
 /// A surface material as the world gives it: the class and the friction levels a tyre takes there. The second
 /// tag of a blend is the world's to resolve; the tyre blends the reads of both tags.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -159,5 +182,11 @@ pub trait WorldQuery {
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
         let _ = (low, high);
         out.clear();
+    }
+    /// The brake wall at the ground position `at` (x, y; the car's centre of gravity), if the point is inside one of
+    /// its segments. Writes nothing. A world without brake walls gives none.
+    fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+        let _ = at;
+        None
     }
 }
