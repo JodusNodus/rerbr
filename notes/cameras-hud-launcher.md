@@ -659,6 +659,15 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   content brightness and reported peak, else HDR10's 203 and 1000) pass `--hdr-paper-white`, `--hdr-peak`; macOS's EDR
   follows the display's brightness and shows neither. Asked for and unavailable, the viewer draws SDR and its loading
   screen says why (`hdr_output::choose`).
+- Fullscreen resolution (2026-12-17, issue #20): `fullscreen_size` (`native`, the default, or `WxH`) passes
+  `viewer --resolution WxH` on a single screen. Offered: Native, then 2160, 1440, 1080, 900 and 720 lines below the
+  monitor's height at its aspect (`graphics_page::fullscreen_sizes`, labelled "1080p (1663 x 1080)"). The viewer
+  fits it to the window's shape, at most the window (`rbr_render::stretch::fit`), draws the frame offscreen at that
+  size (render scale a share of it), stretches it bilinear over the window and draws the HUD after at the window's
+  size; triple and curved ignore it. Why: TAA and the post pass run at the frame's size, so render scale alone left
+  5K at 28.5 ms against 1080p's 14.5 (scene 1920x1080 both, offscreen, M3 Pro); in the window, 3024x1890 TAA Low
+  20.9 ms native, 8.2 ms at 1080p (1728x1080), about 5 ms at 720p. Unreal's secondary screen percentage is the same
+  design. The stretched image's look is not yet checked by eye.
 - Triple screens (`viewer --triple`, Graphics > Triple screens): `triple` (off), `triple_diagonal` (27 in, 10-65),
   `triple_bezel` (10 mm, 0-60), `triple_distance` (70 cm, 30-200), `triple_angle` (`auto` or 0-90, the side screens'
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;

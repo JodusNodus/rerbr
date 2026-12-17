@@ -172,6 +172,8 @@ pub struct Settings {
     pub reflection_scale: Option<ReflectionScale>,
     /// The driving window fills the monitor (`viewer --fullscreen`).
     pub fullscreen: Option<bool>,
+    /// Fullscreen's resolution (`viewer --resolution`; key `fullscreen_size`, `WxH` or `native`): `Some(None)` native.
+    pub fullscreen_size: Option<Option<(u32, u32)>>,
     /// Triple screens (`viewer --triple`); off by default, the field of view is the centre screen's.
     pub triple: Option<bool>,
     /// Each screen's diagonal, inches (27 by default, 10 to 65).
@@ -551,6 +553,13 @@ impl Settings {
                 .or_else(|| launcher.parsed("mirrors", Rate::parse).filter(|rate| !rate.off())),
             reflection_scale: launcher.parsed("reflection_resolution", ReflectionScale::parse),
             fullscreen: launcher.on_off("fullscreen"),
+            fullscreen_size: launcher.parsed("fullscreen_size", |text| {
+                if text == "native" {
+                    Some(None)
+                } else {
+                    parse_size(text).map(Some)
+                }
+            }),
             triple: launcher.on_off("triple"),
             triple_diagonal: launcher.ranged("triple_diagonal", TRIPLE_DIAGONAL_RANGE),
             triple_bezel: launcher.ranged("triple_bezel", TRIPLE_BEZEL_RANGE),
@@ -682,6 +691,10 @@ impl Settings {
             ("reflection_updates", self.reflection_rate.map(Rate::name)),
             ("reflection_resolution", self.reflection_scale.map(|s| s.name().to_owned())),
             ("fullscreen", on_off_text(self.fullscreen)),
+            (
+                "fullscreen_size",
+                self.fullscreen_size.map(|size| size.map_or("native".to_owned(), |(w, h)| format!("{w}x{h}"))),
+            ),
             ("triple", on_off_text(self.triple)),
             ("triple_diagonal", text(self.triple_diagonal)),
             ("triple_bezel", text(self.triple_bezel)),
@@ -814,6 +827,7 @@ mod tests {
             reflection_rate: Rate::parse("2"),
             reflection_scale: Some(ReflectionScale::ThreeQuarters),
             fullscreen: Some(false),
+            fullscreen_size: Some(Some((2560, 1440))),
             triple: Some(true),
             triple_diagonal: Some(32.0),
             triple_bezel: Some(8.0),
@@ -1149,6 +1163,7 @@ mod tests {
                 "reflection_updates = 2\n",
                 "reflection_resolution = 75\n",
                 "fullscreen = off\n",
+                "fullscreen_size = 2560x1440\n",
                 "triple = on\n",
                 "triple_diagonal = 32\n",
                 "triple_bezel = 8\n",
@@ -1431,6 +1446,17 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, None);
         assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
         assert_eq!(Settings::parse("[launcher]\nsize = 1920x1080\n").size, Some((1920, 1080)));
+        // Fullscreen's resolution: native or a size, anything else unset (native).
+        assert_eq!(Settings::parse("[launcher]\nfullscreen_size = native\n").fullscreen_size, Some(None));
+        assert_eq!(
+            Settings::parse("[launcher]\nfullscreen_size = 1920x1080\n").fullscreen_size,
+            Some(Some((1920, 1080)))
+        );
+        assert_eq!(Settings::parse("[launcher]\nfullscreen_size = big\n").fullscreen_size, None);
+        for size in [None, Some((2560, 1440))] {
+            let text = Settings { fullscreen_size: Some(size), ..Default::default() }.to_text();
+            assert_eq!(Settings::parse(&text).fullscreen_size, Some(size), "{text}");
+        }
         assert_eq!(Settings::parse("[launcher]\nsize = 1920\n").size, None);
         // The weather: empty keeps the default, any other unknown word is a season row.
         assert_eq!(Settings::parse("[launcher]\nweather = \n").weather, None);

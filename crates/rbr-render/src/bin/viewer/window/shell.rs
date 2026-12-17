@@ -82,6 +82,8 @@ impl Viewer {
             screens,
             screen_aspect: args.screen_aspect,
             curved: None,
+            resolution: args.resolution,
+            stretch: None,
             sides,
             hdr,
         };

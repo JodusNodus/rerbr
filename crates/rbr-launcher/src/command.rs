@@ -821,6 +821,11 @@ impl Form {
             self.graphics.reflection_scale.name().to_owned(),
         ];
         let fullscreen = self.fullscreen.then(|| "--fullscreen".to_owned());
+        // A single screen's fullscreen frame at the chosen resolution, stretched over the monitor.
+        let resolution = self
+            .fullscreen_size
+            .filter(|_| self.fullscreen && self.screens() == Screens::Single)
+            .map(|(w, h)| ["--resolution".to_owned(), format!("{w}x{h}")]);
         let triple = triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen);
         let curved = curved_args(self.curved_panel());
         let aspect = screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single);
@@ -852,6 +857,7 @@ impl Form {
             .chain(max_fps.into_iter().flatten())
             .chain(mirrors)
             .chain(fullscreen)
+            .chain(resolution.into_iter().flatten())
             .chain(triple)
             .chain(curved)
             .chain(aspect)
@@ -1077,8 +1083,9 @@ mod tests {
     /// Saved settings and the viewer command Start runs for them (`testdata/commands.txt`): the pages may move,
     /// the command stays. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF` (unsaved, the last two are
     /// the defaults); `{ngp}` and `{rsf}` are theirs. `RBR_LAUNCHER_BLESS=1` writes the file.
-    const COMMAND_CASES: [(&str, &str); 18] = [
+    const COMMAND_CASES: [(&str, &str); 19] = [
         ("defaults", ""),
+        ("fullscreen at a resolution", "[launcher]\nfullscreen = on\nfullscreen_size = 1920x1080\n"),
         (
             "everything changed",
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nweather = bad\nroad_wear = worn\ntyre = 5\n\

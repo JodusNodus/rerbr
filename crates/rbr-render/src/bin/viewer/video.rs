@@ -96,7 +96,7 @@ pub fn render(
     let mut probed = false;
     // `--perf-log`: each rendered frame's passes, as the window's frames log them.
     if rbr_render::perf_log::enabled() {
-        crate::perf::begin(args, &gpu.adapter, size, "video".into(), &mut renderer);
+        crate::perf::begin(args, &gpu.adapter, size, size, "video".into(), &mut renderer);
     }
     let mut rendered_yet = false;
     let started = Instant::now();

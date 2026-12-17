@@ -1,5 +1,6 @@
 //! The Graphics & sound page: the window, the camera, the HUD, the sound and the renderer's quality.
 
+use crate::screen_page::Screens;
 use egui::{ComboBox, DragValue};
 use rbr_render::camera_prefs;
 use rbr_render::coords;
@@ -492,13 +493,19 @@ impl Form {
         let logs = self.logs_dir().display().to_string();
         let can_upscale = crate::upscaler::available();
         kit::panel(ui, |rows| {
-            let tip =
-                "Fills the monitor at its own resolution, borderless: the compositor can show the frames directly";
-            rows.switch_row("Fullscreen at the monitor's resolution", None, &mut self.fullscreen).on_hover_text(tip);
+            let tip = "Fills the monitor, borderless: the compositor can show the frames directly";
+            rows.switch_row("Fullscreen", None, &mut self.fullscreen).on_hover_text(tip);
 
             let fullscreen = self.fullscreen;
-            row_tip(rows, "Resolution", "The driving window's size when not fullscreen", |ui| {
-                ui.add_enabled_ui(!fullscreen, |ui| {
+            let tip = if fullscreen {
+                "The frame's size, stretched to fill the monitor: below Native the frames are cheaper and softer, the \
+                 HUD stays sharp. One screen's only"
+            } else {
+                "The driving window's size"
+            };
+            let single = self.screens() == Screens::Single;
+            row_tip(rows, "Resolution", tip, |ui| {
+                if !fullscreen {
                     ComboBox::from_id_salt("size").height(320.0).selected_text(size_label(self.size)).show_ui(
                         ui,
                         |ui| {
@@ -507,6 +514,22 @@ impl Form {
                             }
                         },
                     );
+                    return;
+                }
+                ui.add_enabled_ui(single, |ui| {
+                    let label = |size: Option<(u32, u32)>| match (size, self.monitor) {
+                        (Some(size), _) => format!("{}p ({})", size.1, size_label(size)),
+                        (None, Some(monitor)) => format!("Native ({})", size_label(monitor)),
+                        (None, None) => "Native".to_owned(),
+                    };
+                    let selected = label(self.fullscreen_size);
+                    let mut chosen = self.fullscreen_size;
+                    ComboBox::from_id_salt("fullscreen size").height(320.0).selected_text(selected).show_ui(ui, |ui| {
+                        for size in std::iter::once(None).chain(fullscreen_sizes(self.monitor).into_iter().map(Some)) {
+                            ui.selectable_value(&mut chosen, size, label(size));
+                        }
+                    });
+                    self.fullscreen_size = chosen;
                 });
             });
 
@@ -874,4 +897,28 @@ impl Form {
 
 fn size_label((w, h): (u32, u32)) -> String {
     format!("{w} x {h}")
+}
+
+/// Fullscreen's resolutions below the monitor's (`viewer --resolution`): the common heights in its shape, largest
+/// first; 16:9 while the monitor is unknown.
+pub fn fullscreen_sizes(monitor: Option<(u32, u32)>) -> Vec<(u32, u32)> {
+    let (width, height) = monitor.unwrap_or((3840, 2160));
+    let width_at =
+        |side: u32| ((u64::from(width) * u64::from(side) + u64::from(height) / 2) / u64::from(height.max(1))) as u32;
+    [2160, 1440, 1080, 900, 720].into_iter().filter(|&side| side < height).map(|side| (width_at(side), side)).collect()
+}
+
+#[cfg(test)]
+mod fullscreen_size_tests {
+    use super::fullscreen_sizes;
+
+    #[test]
+    fn fullscreen_sizes_keep_the_monitor_shape() {
+        assert_eq!(
+            fullscreen_sizes(Some((5120, 2880))),
+            [(3840, 2160), (2560, 1440), (1920, 1080), (1600, 900), (1280, 720)]
+        );
+        assert_eq!(fullscreen_sizes(Some((2560, 1600))), [(2304, 1440), (1728, 1080), (1440, 900), (1152, 720)]);
+        assert_eq!(fullscreen_sizes(None)[0], (2560, 1440));
+    }
 }
