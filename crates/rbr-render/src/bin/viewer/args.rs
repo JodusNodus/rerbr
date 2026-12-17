@@ -20,7 +20,7 @@ use rbr_render::mirrors::Rate;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 use rbr_render::relight;
-use rbr_render::renderer::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 use rbr_render::stage::{Selection, Sky, Wear, Weather};
 use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
@@ -102,7 +102,8 @@ pub struct Args {
     /// `--enhance`: the renderer's options ([`Enhance::NAMES`]); `--mirrors` the cockpit's mirrors; `--reflection-rate`
     /// and `--reflection-res` how often the dynamic reflections update and at what resolution (by `--detail` when not
     /// given: high every 3rd frame at 50 %, ultra every frame at 100 %); `--anti-aliasing` the frame's anti-aliasing;
-    /// `--reflections` the screen-space reflections; `--detail` the additions' detail.
+    /// `--reflections` the screen-space reflections; `--detail` the additions' detail; `--cockpit-lighting` the
+    /// cockpit interior's light.
     pub enhance: Enhance,
     /// `--clock HH:MM`: the sun, its light and the ambient at that local solar time on the stage's rally
     /// (`relight::daylight`); the stage at night (`Atmosphere::night`) once the sun is 6 degrees down. Without it the
@@ -371,7 +372,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -414,6 +415,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut anti_aliasing = AntiAliasing::default();
     let mut reflections = Reflections::default();
     let mut detail = Detail::default();
+    let mut cockpit_lighting = CockpitLighting::default();
     let mut debug_view = DebugView::default();
     let mut choice = rbr_sound::custom_codriver::Choice::default();
     while let Some(arg) = args.next() {
@@ -648,6 +650,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--detail" => {
                 let value = args.next().ok_or("--detail needs low, high or ultra")?;
                 detail = Detail::parse(&value).ok_or(format!("--detail {value}: low, high or ultra"))?;
+            }
+            "--cockpit-lighting" => {
+                let value = args.next().ok_or("--cockpit-lighting needs low or high")?;
+                cockpit_lighting =
+                    CockpitLighting::parse(&value).ok_or(format!("--cockpit-lighting {value}: low or high"))?;
             }
             "--enhance" => {
                 let value = args.next().ok_or("--enhance needs a list")?;
@@ -919,6 +926,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         anti_aliasing,
         reflections,
         detail,
+        cockpit_lighting,
         debug_view,
         ..enhance
     };
@@ -959,6 +967,8 @@ mod tests {
             assert_eq!(Some(args.fov), degrees("--fov"), "{name}");
             assert_eq!(Some(args.chase_fov), degrees("--chase-fov"), "{name}");
             assert_eq!(args.enhance.detail.name(), value("--detail").unwrap(), "{name}");
+            let cockpit = value("--cockpit-lighting").unwrap_or("high");
+            assert_eq!(args.enhance.cockpit_lighting.name(), cockpit, "{name}");
             assert_eq!(args.fullscreen, given("--fullscreen").is_some(), "{name}");
             assert_eq!(args.hud.show, given("--no-hud").is_none(), "{name}");
             assert_eq!(args.codriver, given("--no-codriver").is_none(), "{name}");
@@ -1207,6 +1217,14 @@ mod tests {
         );
         let wet = parse(&format!("track-54_E --enhance {old},wet")).unwrap().enhance;
         assert_eq!(wet, parse("track-54_E --enhance wet").unwrap().enhance);
+    }
+
+    #[test]
+    fn cockpit_lighting_defaults_to_high() {
+        let of = |line: &str| parse(line).map(|a| a.enhance.cockpit_lighting);
+        assert_eq!(of("track-54_E"), Ok(CockpitLighting::High));
+        assert_eq!(of("--cockpit-lighting low"), Ok(CockpitLighting::Low));
+        assert!(of("--cockpit-lighting off").is_err() && of("--cockpit-lighting").is_err());
     }
 
     #[test]

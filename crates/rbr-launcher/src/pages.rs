@@ -607,7 +607,7 @@ mod tests {
     use crate::settings::{load, Clouds, Fog, Rain, Settings};
     use crate::{Start, SETTINGS_FILE};
     use rbr_gameplay::race_options::{DamageLevel, Skill};
-    use rbr_render::renderer::Detail;
+    use rbr_render::renderer::{CockpitLighting, Detail};
 
     #[test]
     fn shortcuts_open_the_pages() {
@@ -678,6 +678,7 @@ mod tests {
         round_trips(DamageLevel::Safe);
         round_trips(Skill::Rookie);
         round_trips(Detail::High);
+        round_trips(CockpitLighting::High);
         round_trips(crate::physics::PhysicsProfile::Ngp);
     }
 

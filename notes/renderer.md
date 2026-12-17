@@ -2357,6 +2357,16 @@ dusk and night frames 0.01-0.14% of pixels over 5% apart. The cheaper upsample t
 more and changed nothing more; not taken. Settings looked at the same day: a mirror resolution below 50% saves
 nothing (a mirror pass costs its draws, not its pixels: 0.53 to 0.50 ms at 25% on the proxy), one mirror alone 0.2 ms;
 no new setting (user: mirrors on or off is enough).
+The car's probes once a frame (2026-12-17, `Probes::cells`, `frame.car_probes`): the cells about the car body, worked
+out per car pixel (`probe_cells`), now on the CPU into the frame. Frames byte-identical (Low cockpit, Ultra cockpit and
+chase); low-end proxy `scene: lit` Low cockpit 3.12 to 2.82 ms, Medium 3.40 to 3.07; Ultra 1440p cockpit 2.11 to 1.96.
+Cockpit lighting (2026-12-17, user decision; launcher "Cockpit lighting", `viewer --cockpit-lighting`,
+`CockpitLighting`): for everyone the contact light one texel (`cabin_contact`, was 3 x 3), the stage's shadow on the
+cabin one cascade compare (`cabin_sun`, was `cabin_stage_lit`), no plastics' sheen (`cabin_sheen` gone); frames 0.1-0.3%
+of pixels over 2% apart. Low (`CABIN_LOW`; the Low and Medium presets) also takes the car's shadow on the interior set in
+one compare (`car_shadow_of`): harder, slightly stepped sun-patch edges, most with a low sun (0.07-0.09% of pixels over
+10% apart). Proxy, Low cockpit, `scene: lit` (before the probes): 3.12 ms; the three for everyone about 0.45 less, Low
+0.26 more (2.39 with all four, frame median 13.48 to 12.36).
 
 Cabin bounce by the day's light (ours, 2026-10-30, `cabin_day_lit`): the constant inside floor and the sun's back share
 are gone. A closed room's interreflection gives the bounce: E = (1 - sky) x rho / (1 - rho) x the mean light the
