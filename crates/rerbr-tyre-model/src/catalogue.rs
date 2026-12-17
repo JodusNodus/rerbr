@@ -7,9 +7,13 @@
 //! load, `fz0 = fz0_ref (V / V_ref)^0.8` (ETRTO's load formula); the slip stiffness at `fz0` is the type's
 //! `c_alpha · fz0`; the vertical stiffness `4.3 · 2 fz0 / h` (h the sidewall with tread); the contact half length
 //! at `fz0` from the pressure balance `fz0 / (2 w f p)`; the lateral carcass stiffness `Cα(fz0) / (1.5 R)`.
+//!
+//! The type's data hold at its `pressure_kpa`; [`Type::build_at`] moves them to another running pressure by MF 6.1's
+//! pressure terms ([`crate::pressure`]), [`Type::build`] stays at the reference.
 
 use crate::brush::{self, Calibration};
 use crate::loose::{Levels, Loose};
+use crate::pressure::Factors;
 use crate::tread;
 use crate::wheel::{BrushCompound, Vertical, ROLLING_RESISTANCE, ROLLING_SPEED};
 use serde::Deserialize;
@@ -136,14 +140,27 @@ impl Type {
         self.reference_load * libm::pow(ratio, LOAD_EXPONENT)
     }
 
-    /// The type on `size`.
+    /// The type on `size` at its reference pressure.
     pub fn build(&self, size: &Size) -> Built {
+        self.build_at(size, None)
+    }
+
+    /// The type on `size` at the running pressure `pressure_kpa` (`None`: the type's reference, where the result is
+    /// bit-identical to [`Type::build`]'s of before pressure was an input). The value moves the contact half length
+    /// (`p0 / p`), the vertical stiffness (a stated `size.vertical_stiffness` is at the reference pressure and moves
+    /// the same), the cornering and longitudinal slip stiffnesses, the lateral carcass stiffness and the peak
+    /// frictions, each by [`crate::pressure::Factors`] (MF 6.1 example set; grades in `data/tyres/SOURCES.md`). The
+    /// pressure is held to ±50 % of the reference (no panic on any value; non-finite is the reference). The loose
+    /// tyre (soil) takes the shared parts only, the vertical and the lateral carcass stiffness: its slip stiffnesses
+    /// and levels stay, as no published pressure term is for a tyre on soil (MF 6.1 is a hard-road model).
+    pub fn build_at(&self, size: &Size, pressure_kpa: Option<f64>) -> Built {
         let b = &self.brush;
+        let f = Factors::at(self.pressure_kpa, pressure_kpa);
         let fz0 = self.fz0(size);
         let rim = self.rim(size);
         let tread = size.tread_width.filter(|w| *w > 0.0).unwrap_or(size.width * self.reference.tread_ratio);
         let cy0 = b.c_alpha * fz0;
-        let calibration = Calibration {
+        let reference = Calibration {
             fz0,
             cy0,
             cx0: CX_OVER_CY * cy0,
@@ -160,13 +177,23 @@ impl Type {
             temp_grip_cal: 1.0,
             thin_film_loss: b.thin_film_loss,
         };
+        let calibration = Calibration {
+            cy0: cy0 * f.cy,
+            cx0: reference.cx0 * f.cx,
+            mu_ys: b.mu_ys * f.mu_y,
+            mu_yk: b.mu_yk * f.mu_y,
+            mu_xs: b.mu_xs * f.mu_x,
+            mu_xk: b.mu_xk * f.mu_x,
+            ..reference
+        };
         let height = (size.radius - rim).max(0.01);
         let stiffness =
-            size.vertical_stiffness.filter(|k| *k > 0.0).unwrap_or(VERTICAL_OVER_LOAD_PER_HEIGHT * 2.0 * fz0 / height);
+            size.vertical_stiffness.filter(|k| *k > 0.0).unwrap_or(VERTICAL_OVER_LOAD_PER_HEIGHT * 2.0 * fz0 / height)
+                * f.vertical;
         let compound = BrushCompound {
             calibration,
-            carcass_y: cy0 / (SIGMA_OVER_RADIUS * size.radius),
-            half_length: fz0 / (2.0 * tread * PATCH_FILL * self.pressure_kpa * 1000.0),
+            carcass_y: cy0 / (SIGMA_OVER_RADIUS * size.radius) * f.carcass_y,
+            half_length: fz0 / (2.0 * tread * PATCH_FILL * f.pressure_kpa * 1000.0),
             half_length_width: 0.0,
             rolling_resistance: ROLLING_RESISTANCE,
             rolling_speed: ROLLING_SPEED,
@@ -184,7 +211,7 @@ impl Type {
                     surf_s_cal: 1.0,
                     surf_k_cal: 1.0,
                     thin_film_loss: brush::THIN_FILM_LOSS,
-                    ..calibration
+                    ..reference
                 },
                 levels: Levels {
                     load: l.x.iter().map(|x| x * fz0).collect(),

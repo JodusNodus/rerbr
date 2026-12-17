@@ -123,7 +123,7 @@ not in `rbr-tyre`.
    crossing at wetness 0.3. Wear is not in the physical car's tyre, so nothing makes soft lose on abrasive
    stages; the temperature window is ("Tyre temperature" below), where soft's window is 20-60 °C and hard's 50-100 °C.
 3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6), studded on the ice under snow stages (`notes/physical-car.md` "Snow").
-4. Pressure is a type value (220 / 200 / 160 / 150 / 120 kPa, G), used for the half length only; no spec field.
+4. Pressure is a type value (220 / 200 / 160 / 150 / 120 kPa, G): the reference at which the type's data hold. A running pressure moves the built tyre (`Type::build_at`, "Pressure" below); the spec field and the setup's wiring are later.
 5. `Performance_NGP` is not used: every car grips the same.
 6. No loose-surface width term.
 7. The brush's NGP-fitted constants (`N_MU_*`, `M_CY`, the default compound's levels, loose-v1's levels from today's
@@ -165,7 +165,7 @@ above, floor 0.6. Values, sources, grades and the NGP cross-check per value: `da
 temperature". `Brush::with_thermal` (the catalogue's `Built.thermal`), `Tyre::tread_report`, `Car::tread_reports`; the
 physical autopilot prints the range.
 
-Not in it: pressure (wear is a separate model, "Tyre wear" below); the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
+Not in it: wear (a separate model, "Tyre wear" below); the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
 brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
 times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
 and weather (20 °C, as the brakes). Starting temperature: preheated to the type's reference (above; was air + 10 K).
@@ -370,6 +370,10 @@ The catalogue's turn-in values come from published data, not from NGP (`crates/r
 | σ/R | 1.5 kept (σ = 0.48 m nominal; carcass stiffness follows Cα, so σ does not move with it); measured settling 0.38 m at 4 kN, 15 m/s | MF sets 1.01 / 1.84 (mean 1.43); car tyre bench 0.3-0.9 m | G, inside the band |
 
 Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.6e-8 Fz² (0.68 m at 15 m/s and 4 kN, 1.0 m at 30), needs a speed-dependent σ in the brush's equations; a per-axle Cα is a car-spec decision. The loose types' `c_alpha` (10.2, 10.9) stay NGP-solved (G, NGP-fit).
+
+## Pressure (2026-12-17, `phys-tyre-pressure`)
+
+`Type::build_at(size, Some(p_kpa))` moves a type's tyre to a running pressure (a setup's value as NGP reads it: no gas law, no rise with temperature); `build` and `None` are the type's reference, bit-identical to before (test). MF 6.1 example set's pressure terms (`crates/rerbr-tyre-model/src/pressure.rs`, values, cross-check sets and grades per term in `data/tyres/SOURCES.md` "Running pressure"): half length ∝ 1/p, k_z `1 + 0.88 dpi`, Cα the load-dependent PPY1/PPY2 form read at the brush's fz0, Kx `1 - 0.87 dpi + 0.70 dpi²`, c_y `1 + 0.70 dpi`, peak μ_y/μ_x PPY3-4/PPX3-4; `dpi` held to ±0.5. Tarmac dry, 4 kN, 1.6 → 2.8 bar (lab: `cargo test -p rerbr-tyre-model --test pressure -- --ignored --nocapture lab_sweep`): Cα/Fz 23.8 → 17.9, Kx/Fz 36.1 → 23.9, peak μ_y 1.082 → 1.129, half length 96 → 55 mm, k_z 278 → 454 kN/m, σ_y 0.72 → 0.35 m. +0.5 bar from 2.2: Cα -10 %, Kx -16 %, c_y +16 %, σ -22 %, μ_y +1.7 %, μ_x -2.6 %, k_z +20 %, half length -18 %. Soil: the loose tyre keeps its slip stiffnesses and levels (no pressure data on soil; the vertical and lateral carcass stiffness move). Not in: the longitudinal carcass (`brush::carcass_x` is a constant, +4.2 % per PCFX3 would need a compound field), the Goodyear rise of Cα past ~150 % of nominal load, a spec field and the setup wiring.
 
 ## Open
 
