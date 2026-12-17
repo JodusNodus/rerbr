@@ -390,6 +390,7 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     // The strut rates in the core's meaning (true element rates, see `strut_rates`).
     strut_rates::convert(&mut car, &strut_rates::factors(pack), true)?;
     derive::fill(&files_view(&files), &mut car);
+    patch_surface_views(&files, &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
     let mut ns = Namespace::default();
     for (f, file) in pack.iter().enumerate() {
@@ -413,6 +414,47 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         car.resolve(entry.variant.as_deref(), Some(name)).map_err(|e| format!("setup {name}: {e}"))?;
     }
     Ok(Imported { car, report })
+}
+
+/// Each surface's own gearing and handbrake, where its default setup (and options) file gives other values than the
+/// base's: derived views like the base's (no hole reads them, so the export ignores them), as that surface's
+/// `default-<surface>` setup patch.
+fn patch_surface_views(files: &Files, car: &mut Car) {
+    for s in SURFACES {
+        let view = derive::View { names: &files.names, texts: &files.texts, entries: &files.entries, surface: Some(s) };
+        let v = derive::surface_views(&view, car);
+        let set = |car: &mut Car, path: &str, differs: bool, value: serde_json::Value| {
+            if differs {
+                insert_patch(car, &PatchDest::Setup(s.to_owned()), path, value);
+            }
+        };
+        if !v.gear_ratios.is_empty() {
+            set(
+                car,
+                "driveline.gear_ratios",
+                v.gear_ratios != car.driveline.gear_ratios,
+                serde_json::json!(v.gear_ratios),
+            );
+            set(
+                car,
+                "driveline.reverse_ratio",
+                v.reverse_ratio != car.driveline.reverse_ratio,
+                serde_json::json!(v.reverse_ratio),
+            );
+            set(
+                car,
+                "driveline.final_drive",
+                v.final_drive != car.driveline.final_drive,
+                serde_json::json!(v.final_drive),
+            );
+        }
+        set(
+            car,
+            "brakes.handbrake_torque",
+            v.handbrake_torque.is_some() && v.handbrake_torque != car.brakes.handbrake_torque,
+            serde_json::json!(v.handbrake_torque),
+        );
+    }
 }
 
 /// The poses of the four wheels at the given strut travels (m; `None`: the rest travel), by the physics' pose function: a
