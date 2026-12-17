@@ -352,7 +352,7 @@ file keys, the core field the setup patch reaches; all those fields are read by 
 | `CenterDiffHandbrakeRelease` | `driveline.diffs.centre.handbrake_release` | mapped |
 | `<Centre/Front/Rear>DiffThrottle_00..10`, `DiffBrake_00..10`, `SpeedMapVelocity_00..10`, `SpeedMapFactor_00..10` | `diffs.<d>.lock_throttle`, `lock_power`, `lock_brake`, `lock_coast`, `lock_speed` curves | mapped |
 | `DropGearId` | `driveline.final_drive` (the final drive row over the drop gear row; gears themselves are not editable) | mapped |
-| `MaxSteeringLock` | none: the setup's value is not a patching bind (`Bind::patches`), the core keeps the body's | no effect |
+| `MaxSteeringLock` | `steering.steering_wheel_lock_rad` (turns x 2π; the rack travel at full lock follows, and with it the road wheels' angle through the linkage; a patching bind since 2026-12-17, no installed pack's default setup differs from its body's, so no default changes) | mapped |
 | `<Tyre>Pressure` | none: no slot maps it; the tyre catalogue ignores pressure | no effect |
 | `LeftFootBrakeThreshold` | none: a control-unit input, no core field | no effect |
 | `LFCenterDiff*` (the fourth map, the left-front centre) | none: no such part in the car (one centre diff) | no effect |

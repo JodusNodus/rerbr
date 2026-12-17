@@ -227,6 +227,7 @@ impl Bind {
                 | LockPower(_)
                 | LockCoast(_)
                 | CentreHandbrakeRelease
+                | SteerLock
         )
     }
 
