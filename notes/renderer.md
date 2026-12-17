@@ -1898,14 +1898,16 @@ even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`,
   2048 failed validation). The tiles within reach + 8 m ranked by `seen` (behind the eye 3x), as many as the pool; a
   baked tile takes a free place or the farthest tile's more than 16 m farther (a tile no longer wanted first); 64
   uploads a frame. Joux Verte's grass everywhere fills it: the farthest, thin and fading, go without.
-- Make (GPU, a compute pass per view: main, centre and door mirrors): the CPU culls the resident tiles by box and gives
+- Make (GPU, a compute pass for the main view; the mirrors' until 2026-12-17, below): the CPU culls the resident tiles by box and gives
   each `ceil(min(1, 1.5 x density at its nearest point) x 3072)` candidates; a workgroup a tile walks them (R2
   sequence, ranked by index, so a prefix is an even subset), keeps those ranked under 1.5x the density at their
   distance, under the cell's likelihood, whose footprint the cell's support holds and in view, and appends two cards (64
-  B) through an atomic counter (main 1M, mirrors 256k); a second pass writes the indexed indirect draw's arguments.
+  B) through an atomic counter (1M); a second pass writes the indexed indirect draw's arguments.
 - Draw: `vs_grass` expands a card's corners into the stage's `VertexIn` as the CPU's cards were, so shading, widening
-  and thinning are unchanged; in the main view's prepass and colour pass and each mirror's; no sun shadow, no
-  motion (as before). The grass's one mesh has no vertices: the load's `world_box`, bakes and cubes leave it out.
+  and thinning are unchanged; in the main view's prepass and colour pass; no sun shadow, no motion (as before).
+- No grass in the mirrors (2026-12-17, user decision): on the 580 cockpit replay at 1440p, Ultra, it cost the mirrors'
+  passes 0.15-0.2 ms of GPU and ~0.1 ms of CPU a frame and changed under 0.03% of the frame's pixels; their draw
+  distance cut to 150 m saved 0.04 ms GPU and 0.08 CPU, 100 m 0.06-0.1 and 0.14 (not taken). The grass's one mesh has no vertices: the load's `world_box`, bakes and cubes leave it out.
 - Look against the CPU path (18 reference shots, same band and profile): RMSE 0.014-0.064, the clumps' positions (a new
   sequence) and `world_box`, which the tile meshes' zero vertices had widened (the sun's world layer: 532's tree
   shadows); snow 0, night 0.0006. The chamfer support and the driveline distance by 4x4 cells move edge clumps only

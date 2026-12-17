@@ -440,10 +440,10 @@ impl Renderer {
         span(profiler, encoder, "car shadow: ground", part);
 
         span(profiler, encoder, "car shadow", t);
-        // The main view's grass made on the GPU (`crate::grass::made`; the mirrors' in their passes).
+        // The main view's grass made on the GPU (`crate::grass::made`; the other views draw none).
         if let Some(made) = &self.grass_made {
             let t = mark(profiler, encoder);
-            made.make(encoder, &self.queue, 0, view_projection, self.depth_size.1);
+            made.make(encoder, &self.queue, view_projection, self.depth_size.1);
             span(profiler, encoder, "grass", t);
         }
 
@@ -608,17 +608,12 @@ impl Renderer {
         }
         // The parts of the main view's frame before its colour pass, each a span within the caller's.
         let mut t = mark(profiler, encoder);
-        // The grass made on the GPU for this view (the main view's before its frame, `Renderer::draw_frame`).
-        let grass_view = match view {
-            View::Main => Some(0),
-            View::Mirror { side } => Some(1 + usize::from(side)),
-            _ => None,
-        };
-        let grass =
-            self.grass_made.as_ref().zip(grass_view).map(|(made, slot)| (made, slot, &self.meshes[made.mesh].draws[0]));
-        if let Some((made, slot, _)) = grass.filter(|_| view != View::Main) {
-            made.make(encoder, &self.queue, slot, view_projection, height);
-        }
+        // The grass made on the GPU, the main view's alone (made before its frame, `Renderer::draw_frame`).
+        let grass = self
+            .grass_made
+            .as_ref()
+            .filter(|_| view == View::Main)
+            .map(|made| (made, &self.meshes[made.mesh].draws[0]));
         let frame = wgpu::RenderPassColorAttachment {
             view: target,
             depth_slice: None,
@@ -738,12 +733,12 @@ impl Renderer {
         let mut args = Runs { first: self.scene_args_used.get(), args: Vec::new(), boxes: Vec::new() };
         prepass.sort_by(|a, b| a.state().cmp(&b.state()));
         self.record(&mut pass, &mut bound, &prepass, &mut args, false);
-        if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
+        if let Some((made, draw)) = grass {
             if let Some([pipeline, _]) = &draw.prepassed {
                 pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &draw.group, &[]);
-                made.draw(&mut pass, slot);
+                made.draw(&mut pass);
                 bound.unbind();
             }
         }
@@ -805,11 +800,11 @@ impl Renderer {
         }
         self.record(&mut pass, &mut bound, &opaque, &mut args, occluded);
         // The grass made on the GPU, with the opaque stage (in the main view over the depth its prepass laid).
-        if let Some((made, slot, draw)) = grass {
+        if let Some((made, draw)) = grass {
             pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
-            pass.set_pipeline(pipeline_of(draw, inside, lamps_light, view == View::Main && draw.prepassed.is_some()));
+            pass.set_pipeline(pipeline_of(draw, inside, lamps_light, draw.prepassed.is_some()));
             pass.set_bind_group(1, &draw.group, &[]);
-            made.draw(&mut pass, slot);
+            made.draw(&mut pass);
             bound.unbind();
         }
         next(&mut pass, "scene: opaque");
@@ -1130,7 +1125,7 @@ impl Renderer {
             }
             // The reflection cube draws what lies in the cells near its centre, and no interactive props, as the
             // game's (`visibility::near_cube`); the meshes without a cell keep the surroundings cube's reach (ours).
-            // Nor the grass (`Lod::Close`, made on the GPU for the main view and the mirrors): under a texel of the cubes.
+            // Nor the grass (`Lod::Close`, made on the GPU for the main view): under a texel of the cubes.
             let grass = mesh.close;
             if (view == View::Reflection && mesh.cell_far_from(eye))
                 || (matches!(view, View::Reflection | View::Probe) && mesh.interactive.is_some())
