@@ -9,7 +9,9 @@ use std::sync::Arc;
 use glam::{DVec3, Mat3, Quat, Vec3};
 use rerbr_car_contract::{BodyRead, CarPose, CollisionBox};
 
-use crate::{lattice, Hull, MARGIN};
+use crate::find::lattice;
+use crate::scenery::Hull;
+use crate::MARGIN;
 
 /// The spacing of the sample points along a hull's edges and over its faces, m (a guess, G): finer than the box
 /// lattice's (a half extent, 0.6 to 2 m), so that a face resting across a ridge of the ground, or a bumper's lip on a
