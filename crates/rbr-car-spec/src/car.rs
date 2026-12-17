@@ -1323,6 +1323,18 @@ impl Car {
         self.variants.iter().find(|(_, v)| v.surfaces.iter().any(|s| s == surface)).map(|(name, _)| name.as_str())
     }
 
+    /// The setup a car drives with on `surface` when the player picks none: its own `default-<surface>` where it has one,
+    /// else its variant's (`default-<variant>`, for a variant built for several surfaces: a gravel variant covers snow
+    /// until the car has a `default-snow`), else none.
+    pub fn default_setup_for(&self, surface: &str) -> Option<&str> {
+        let own = format!("default-{surface}");
+        let variant = self.variant_for(surface).map(|v| format!("default-{v}"));
+        [Some(own), variant]
+            .into_iter()
+            .flatten()
+            .find_map(|name| self.setups.get_key_value(&name).map(|(k, _)| k.as_str()))
+    }
+
     /// The plain car: the core with the variant's patch, then the setup's, applied (variants and setups
     /// emptied in the result). An unknown variant or setup, a setup taken with another variant than its own,
     /// an unknown patch path, or a patch value that does not fit its field is an error.
@@ -1545,6 +1557,30 @@ mod tests {
             values: vec![vec![0.0, 10.0], vec![20.0, 30.0]],
         };
         assert_eq!((c.at(0.5, 1.0), c.at(1.0, 0.0), c.at(5.0, 5.0), c.at(-1.0, 0.0)), (15.0, 10.0, 30.0, 0.0));
+    }
+
+    #[test]
+    fn a_surface_s_default_setup_is_its_own_else_its_variants() {
+        let mut car = Car::new("t");
+        let variant = |surfaces: &[&str]| Variant {
+            surfaces: surfaces.iter().map(|s| (*s).to_owned()).collect(),
+            patch: BTreeMap::new(),
+        };
+        car.variants.insert("tarmac".into(), variant(&["tarmac"]));
+        car.variants.insert("gravel".into(), variant(&["gravel", "snow"]));
+        let setup = |v: &str| Setup { variant: Some(v.into()), patch: BTreeMap::new() };
+        assert_eq!(car.default_setup_for("tarmac"), None);
+        car.setups.insert("default-tarmac".into(), setup("tarmac"));
+        car.setups.insert("default-gravel".into(), setup("gravel"));
+        assert_eq!(car.default_setup_for("tarmac"), Some("default-tarmac"));
+        // Snow takes its variant's (gravel's) until the car has a `default-snow`.
+        assert_eq!(car.default_setup_for("snow"), Some("default-gravel"));
+        car.setups.insert("default-snow".into(), setup("gravel"));
+        assert_eq!(car.default_setup_for("snow"), Some("default-snow"));
+        assert_eq!(car.default_setup_for("gravel"), Some("default-gravel"));
+        assert!(car.resolve(car.variant_for("snow"), car.default_setup_for("snow")).is_ok());
+        // A surface with neither: none.
+        assert_eq!(car.default_setup_for("ice"), None);
     }
 
     #[test]

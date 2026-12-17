@@ -30,7 +30,7 @@ pub const PLAYER: &str = "player";
 /// namespace to read the file over, no setup file for the surface, or a key the file sets that the default lacks.
 pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car, String> {
     let variant = car.variant_for(surface).map(str::to_owned);
-    let default = variant.as_ref().map(|v| format!("default-{v}")).filter(|name| car.setups.contains_key(name));
+    let default = car.default_setup_for(surface).map(str::to_owned);
     let files = export(car).map_err(|e| format!("the car has no NGP files to read a setup over ({e})"))?;
     let name = format!("setups/d_{surface}.lsp");
     let file = files

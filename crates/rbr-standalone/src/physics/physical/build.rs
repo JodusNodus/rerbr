@@ -124,7 +124,7 @@ pub fn aids(race: &crate::boot::Race) -> Settings {
 }
 
 /// Build our physical car from a spec's core, resolved for `surface` (its variant, and the named `setup` of the spec
-/// or, without, its default one: `build_with`'s defaults pick `default-<variant>`). This is the one place the build
+/// or, without, its default one on the surface: `Car::default_setup_for`). This is the one place the build
 /// is called.
 pub(crate) fn build_physical_car(
     spec: &rbr_car_spec::car::Car,
@@ -139,7 +139,7 @@ pub(crate) fn build_physical_car(
             tyres: prepared.boxes(),
             engine: engine.to_string(),
             variant: spec.variant_for(surface).map(str::to_owned),
-            setup: setup.map(str::to_owned),
+            setup: setup.or_else(|| spec.default_setup_for(surface)).map(str::to_owned),
         },
     )
 }
