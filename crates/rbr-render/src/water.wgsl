@@ -84,6 +84,11 @@ const PUDDLE_SHARE: f32 = 0.12;
 const PUDDLE_SHARE_ALL: f32 = 0.7;
 const PUDDLE_SIZE: vec2<f32> = vec2<f32>(0.18, 0.3);
 const PUDDLE_GRADE: vec2<f32> = vec2<f32>(0.08, 0.15);
+// The film lies only on ground near level (ours): rock cuts and banks the collision calls tarmac (retail Joux Plane's
+// and Bisanne's, issue 21) mirrored the sky. From a slope whose cosine is `STEEP_FILM.y` (about 25 degrees) to `x`
+// (about 40) the film gives way to the soaked ground about the road (`GROUND_SOAK`); a part kept (0.35 tried) still
+// hazed the rock.
+const STEEP_FILM: vec2<f32> = vec2<f32>(0.77, 0.9);
 const PUDDLE_DARK: f32 = 0.15;
 const PUDDLE_REFLECT: f32 = 0.55;
 const PUDDLE_CONE: vec3<f32> = vec3<f32>(0.012, 0.006, 2.0);
@@ -343,6 +348,7 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     }
     let low = clamp(length(v.normal) - 1.0, 0.0, 1.0);
     let road = normalize(v.normal);
+    let held = smoothstep(STEEP_FILM.x, STEEP_FILM.y, road.y);
     let level = 1.0 - smoothstep(PUDDLE_GRADE.x, PUDDLE_GRADE.y, length(road.xz) / max(road.y, 1e-3));
     let pooled = clamp(shines * PUDDLE_ROAD, 0.0, 1.0);
     var puddle = select(pooled * level, 0.0, drying);
@@ -427,7 +433,8 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
         f *= 1.0 - PUDDLE_STONES * loose * puddle * shallow * smoothstep(0.35, 0.65, value_noise(v.world / RUT_STONES + vec3<f32>(41.0)));
     }
     let edge = road_edge(v, fray);
-    return Puddled(n, f * max(edge, puddle), puddle, wet, margin, edge, soaked, rough);
+    soaked = mix(GROUND_SOAK * frame.wetness.x, soaked, held);
+    return Puddled(n, f * max(edge, puddle) * held, puddle, wet * held, margin, edge * held, soaked, rough);
 }
 
 // Rain splashing on a wet road (ours, with the rain, `frame.wind.z`): each drop that lands throws up a crown of water a
