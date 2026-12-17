@@ -556,7 +556,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   wheel-face rule); off-road probes at 12 m/s on RSF 504 (4 headings, 8 s) give contact depths at most 0.04 m and the box
   never more than 7 mm under the ground. `deepest` is the depth found before the solve: a crossing at closing speed
   `v` is up to `v dt` deep (0.089 m is 12.7 m/s at 7 ms), worked off by the bias, not a sink.
-- Later: both cars as bodies (car-car), damage and the wall emits (`brake_wall_contact`, the outside-assistance code).
+- Later: both cars as bodies (car-car) and damage. The brake walls are in ("Brake walls" below).
 
 ## Props (contact stage 2, `physics/car-props`)
 
@@ -648,11 +648,42 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5).
 - Open: a stalled engine (an engaged car stopped hard or braked to rest) restarts only by chance (a few rpm left); at
   exactly 0 it stays dead until a placement, since the car has no starter and ignores the ignition (`aux`). NGP's
-  stuck checks (`check_retire`: the stand-still messages, the wall contact's auto-assist) are not ported for our car.
+  stand-still messages and overload retire (`check_retire`) are not ported for our car; its wall-contact branch is
+  ("Brake walls" below).
 - Tests: `rerbr-contacts` `a_thin_ground_wall_does_not_pull_the_box_through_it`,
   `clearing_an_area_puts_back_the_props_moved_into_it`; `physics::rescue` (stop first, hold and placement, code 1);
   `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (a call while moving, the crash, the stalled stop, the
   rescue on the line with its penalty, driving off, the restart, the retire).
+
+## Brake walls (`phys-brake-walls`, 2026-12-17)
+
+- The stage's brake walls (the `.col` wall quadtree: strips about 6.6 m wide along the stage's edge, and across the road
+  past the finish) act on our car as on NGP's, after the body's step, at the centre of gravity: NGP's `step_car`
+  raycasts from the car's position (x, y) and clamps the velocity along the wall's normal (`clamp_velocity_along`,
+  `rigid_body::impulse::contact_impulse`), which `physics/walls.rs` calls (no port of ours), applied as
+  `CarPhysics::apply_impulse` (mass times the velocity change, at the centre of gravity: no torque). The clamp is a
+  distance-keyed brake: with `n` = the signed distance minus `BrakeWallBuffer` (2 m), a car going `d` m/s into the wall
+  loses all of `d` within 0.01 m of the buffer, else `d²/(2n) · BrakeWallFactor (2) · dt` a step (a stop within `n / 2`).
+  No value is ours: the segments, the buffer and the factor are the stage's and the physics definition's.
+- World side: `WorldQuery::brake_wall(at)` (default none) gives `BrakeWallHit` (normal, perpendicular distance,
+  penetration, `counts`, `emits`, `crossed`, the clamp's limit and scale). `StageWorld` answers it with
+  `CollisionView::brake_wall_hit` over `collision::wall::wall_read`, which `wall_raycast` shares: no write (NGP's raycast
+  clears the latch; the query leaves it), NGP's own path unchanged (`gate.sh --quick`). A wall that only emits (index bit
+  14) answers no hit in NGP: no impulse, no contact time, only the school's `wall_inside` / `wall_crossed` sample flags,
+  which `PhysicalStep` now fills. `crossed` is NGP's latch, set by NGP's car-edge crossing: ours never sets it.
+- The wall contact time (`CCar` +0x9ec) is NGP's: steps a counting wall (index bit 15) holds the car deeper than half
+  the strip, unchanged when no wall answers. Its stuck check (`CCar::Update9AF0`'s wall branch, `check_retire`) runs in
+  `Game` for a physics whose sample carries `wall_contact` (`rbr_gameplay::stuck`, on the game's own `TimeKeeper`:
+  the still count every 100th step, 5 s into the timing): 1 s of contact with the assistance gate shut retires with
+  code 4 (off the stage), open calls the outside assistance (`PhysicsStep::assist`, the call for help's words) and clears
+  the time. Tests: `stuck::tests`, `physics::walls::tests`, `live::tests::the_brake_wall_query_finds_the_stage_s_wall`.
+- Evidence (autopilot, Fiesta Rally2, `--physics physical`, release; the traces equal main's up to the finish): inside
+  the stage the car never meets a wall on 504, 615 or 345 (0 steps in a wall's segments). Past the finish line the walls
+  hold the car: RSF 504, driven on to the driveline's end as before, was held at 6677 m (0 m/s, 5432 steps in the
+  segments, 3587 clamped, at most 0.37 m/s a step along the normal) where it used to run on to 7000 m. The autopilot
+  therefore ends at the finish line's key as NGP's does (`drive_physical`; the driveline's end without one): 504 at
+  38111 steps, 615 at 123272 (the old end, 22.5 km, was 2.3 km of run-out past the finish where the car left the
+  ground at 30 m/s: the nearest wall strip there is 18 m off its heading, so no wall would have caught it), 345 unchanged.
 
 ## Loose tyre (`physics/car-loose-tyre`)
 
