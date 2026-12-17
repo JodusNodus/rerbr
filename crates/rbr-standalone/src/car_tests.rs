@@ -1296,6 +1296,31 @@ fn bench_stage_world(runner: &Runner, start: [f32; 3]) -> (f64, Option<GroundHit
 /// NGP's runs with the runner's aids (rest, pace, the handling set); braking/coast belong to the
 /// clutch-off boot (or here when the runner's aids already have clutch help off and `with_brakes`).
 #[allow(clippy::too_many_arguments)]
+/// SCRATCH (yaw-overshoot study, not committed): `CT_STEP_SWEEP=dir` dumps the step steer's yaw rate at several speeds.
+fn scratch_sweep(
+    tag: &str,
+    dt: f32,
+    mut run: impl FnMut(Manoeuvre) -> Trace,
+) {
+    let Ok(dir) = std::env::var("CT_STEP_SWEEP") else { return };
+    let _ = dt;
+    let _ = std::fs::create_dir_all(&dir);
+    for kmh in [60.0, 80.0, 100.0, 120.0, 140.0] {
+        let ramp = analyse_ramp(&run(manoeuvre(Kind::RampSteer, kmh, RAMP_RATE, 1.0)));
+        let Ok(ramp) = ramp else { continue };
+        for (suffix, amp) in [("", ramp.steer04), ("h", ramp.steer09)] {
+            let Some(amp) = amp else { continue };
+            let trace = run(manoeuvre(Kind::StepSteer, kmh, amp, 1.0));
+            let mut out = format!("# amp {amp}\nt,steer,r,g,beta\n");
+            let t0 = trace.run().first().map_or(0.0, |s| s.t);
+            for s in trace.run() {
+                out += &format!("{:.5},{:.5},{:.4},{:.5},{:.4}\n", s.t - t0, s.steer, s.r, s.g, s.beta);
+            }
+            let _ = std::fs::write(format!("{dir}/{tag}{suffix}_{kmh:.0}.csv"), out);
+        }
+    }
+}
+
 fn run_ngp_set(
     ngp: &mut NgpCar,
     snapshot: &RunSnapshot,
@@ -1324,6 +1349,13 @@ fn run_ngp_set(
     // own ramp and reads its steers from it, as `handling.py` does per physics; only the lift
     // probe is nominal-only (a perturbed run reuses the nominal accepted share, pre-seeded).
     let run_ramp = has(want, &["circle", "roll", "step", "lift", "brake-turn"]);
+    if std::env::var("CT_STEP_SWEEP").is_ok() && nominal {
+        scratch_sweep("ngp", dt, |man| {
+            ngp.reset(snapshot);
+            let mut r = Runner2 { car: &mut *ngp, world: &mut *world, dt };
+            r.pad(man, 0.0)
+        });
+    }
     if run_ramp {
         ngp.reset(snapshot);
         let mut r = Runner2 { car: ngp, world, dt };
@@ -1550,6 +1582,13 @@ fn run_physical_set(
             let mut r = Runner2 { car: &mut car, world: &mut world, dt };
             m.coast = r.coast(entry.drag_b, 0.0);
         }
+    }
+    if std::env::var("CT_STEP_SWEEP").is_ok() {
+        scratch_sweep("ours", dt, |man| {
+            let (mut car, mut world) = fresh("sweep").unwrap();
+            let mut r = Runner2 { car: &mut car, world: &mut world, dt };
+            r.pad(man, 0.0)
+        });
     }
     if has(want, &["circle", "roll", "step", "lift", "brake-turn"]) {
         if let Some((mut car, mut world)) = fresh("ramp") {

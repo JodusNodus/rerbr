@@ -552,6 +552,9 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
             row.push_str(&format!(",{:.5}", x.pose.centre()[axis]));
         }
     }
+    for x in &wh {
+        row.push_str(&format!(",{:.5},{:.5}", x.pose.axle[0], x.pose.axle[1]));
+    }
     let _ = writeln!(w, "{row}");
 }
 

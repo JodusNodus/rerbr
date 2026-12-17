@@ -184,7 +184,7 @@ impl Type {
                 * f.vertical;
         let compound = BrushCompound {
             calibration,
-            carcass_y: cy0 / (SIGMA_OVER_RADIUS * size.radius) * f.carcass_y,
+            carcass_y: cy0 / (SIGMA_OVER_RADIUS * std::env::var("YAW_SIGMA").ok().and_then(|x| x.parse::<f64>().ok()).unwrap_or(1.0) * size.radius) * f.carcass_y,
             half_length: fz0 / (2.0 * tread * PATCH_FILL * f.pressure_kpa * 1000.0),
             half_length_width: 0.0,
             rolling_resistance: ROLLING_RESISTANCE,
