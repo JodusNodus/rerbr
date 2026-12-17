@@ -31,6 +31,7 @@ use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::contacts::{Contacts, StageObjects, StepContacts};
 use super::rescue::Rescue;
+use super::walls::Walls;
 
 /// The physical car's own step (its `support::STEP`, 1.02's 7 ms): the headless autopilot's and the pad tests'.
 /// The live game steps it at the game's step (1/720 s under NGP), one car step per game step.
@@ -88,6 +89,73 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
     let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface)?;
     crate::car_tests::build_physical_car(&chosen.spec, &prepared, engine, race.surface)
+}
+
+/// What [`fit_body_hull`] set: the hull's vertex count, the offset from the model's body frame to ours, and the hull's
+/// bounds in our body frame (for the logs and the tests).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HullFit {
+    pub vertices: usize,
+    pub offset: [f32; 3],
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+}
+
+/// The body hull's vertices in our body frame: `mesh` (the model's collision body, in the model's body frame, whose wheels
+/// rest at `model`) moved by the mean of `ours` less `model` over the four wheels. This is how the viewer places the
+/// model's body meshes on our car (`Playback`: one rigid offset, the mean of our wheel centres less the model's wheel
+/// nodes), applied to the collision body, which the car loader emits in the model's frame: the hull sits where the
+/// drawn car does.
+fn hull_in_our_frame(mesh: &[[f32; 3]], model: &[[f32; 3]; 4], ours: &[[f32; 3]; 4]) -> ([f32; 3], Vec<[f32; 3]>) {
+    let offset: [f32; 3] = std::array::from_fn(|a| (0..4).map(|k| ours[k][a] - model[k][a]).sum::<f32>() / 4.0);
+    (offset, mesh.iter().map(|v| std::array::from_fn(|a| v[a] + offset[a])).collect())
+}
+
+/// Gives `car` the shape of the car model's collision body (`c_e_body`, the mesh NGP's own body grid is built from) to
+/// collide as, in place of its guessed box: the vertices of the convex hull, placed as the viewer places the model
+/// ([`hull_in_our_frame`]; the viewer's first frame has the car settled on its springs at the start, so our wheel
+/// centres are the settled ones: the hubs stand 6 to 12 cm higher in the body there than at their design places). The
+/// car is placed and settled at the boot's start on `runner`'s world for that, and left placed there. Fails (leaving the
+/// box) where the model has no collision body or wheel nodes.
+pub fn fit_body_hull(
+    car: &mut rerbr_car_physics::Car,
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    runner: &rbr_physics::step::runner::Runner,
+) -> Result<HullFit, String> {
+    let body = crate::boot::car_model_body(data, race)?;
+    let start = start_pose(car, runner);
+    car.place(start);
+    car.settle(1.0 / 720.0, &mut StageWorld::new(runner), SETTLE_SECONDS);
+    let ours = car.wheels().map(|w| w.pose.centre());
+    car.place(start);
+    let (offset, vertices) = hull_in_our_frame(&body.vertices, &body.wheels, &ours);
+    let fold = |f: fn(f32, f32) -> f32, init: f32| -> [f32; 3] {
+        std::array::from_fn(|a| vertices.iter().map(|v| v[a]).fold(init, f))
+    };
+    let fit =
+        HullFit { vertices: vertices.len(), offset, low: fold(f32::min, f32::MAX), high: fold(f32::max, f32::MIN) };
+    car.set_body_hull(vertices);
+    Ok(fit)
+}
+
+/// [`fit_body_hull`], reporting on stderr; the box stays where it fails.
+pub fn use_body_hull(
+    car: &mut rerbr_car_physics::Car,
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    runner: &rbr_physics::step::runner::Runner,
+) {
+    match fit_body_hull(car, data, race, runner) {
+        Ok(fit) => eprintln!(
+            "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m)",
+            fit.vertices,
+            fit.high[0] - fit.low[0],
+            fit.high[1] - fit.low[1],
+            fit.high[2] - fit.low[2]
+        ),
+        Err(why) => eprintln!("rbr-standalone: the body keeps its box ({why})"),
+    }
 }
 
 /// The typed drive line of the booted stage: the runner's held one where it holds it, else the line built
@@ -408,6 +476,8 @@ pub struct Physical {
     impacts: Vec<CarDamage>,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`PhysicalStep`]).
     rescue: Rescue,
+    /// The stage's brake walls on the car ([`Walls`]).
+    walls: Walls,
     /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
     /// drives and the closeness tests step the bare car).
     aids: Aids,
@@ -438,6 +508,7 @@ impl Physical {
             contacts: None,
             impacts: Vec::new(),
             rescue: Rescue::default(),
+            walls: Walls::default(),
             aids: Aids::new(Settings::default()),
         };
         physical.place(settle);
@@ -503,6 +574,7 @@ impl Physical {
             contacts.reset();
         }
         self.rescue = Rescue::default();
+        self.walls = Walls::default();
         if let Some(texture) = &self.texture {
             texture.reset();
         }
@@ -548,6 +620,12 @@ impl Physical {
                 self.impacts.extend(car_damage(&hit, dt));
             }
         }
+        // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
+        // on the centre of gravity.
+        let (pose, mass) = (self.pose(), self.car.body().mass);
+        if let Some(impulse) = self.walls.step(dt, &pose, mass, world) {
+            self.car.apply_impulse(pose.position, impulse);
+        }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }
 
@@ -577,6 +655,16 @@ impl Physical {
         std::mem::take(&mut self.impacts)
     }
 
+    /// The brake walls' state: the wall contact time the game's stuck check reads, and the last step's emit.
+    pub fn walls(&self) -> &Walls {
+        &self.walls
+    }
+
+    /// The wall contact time cleared (the stuck check's assistance, [`rbr_gameplay::stuck`]).
+    pub fn clear_wall_contact(&mut self) {
+        self.walls.clear();
+    }
+
     /// The outside assistance's code the last steps emitted, for the step's sample.
     pub fn take_outside_assistance(&mut self) -> Option<u32> {
         self.rescue.take_code()
@@ -600,7 +688,7 @@ impl Physical {
             Some(pose) => {
                 // The road cleared of the props the car moved there, which would hold it up off its wheels.
                 if let Some(contacts) = self.contacts.as_mut() {
-                    contacts.clear_props(&self.car.body(), &pose);
+                    contacts.clear_props(&self.car, &pose);
                 }
                 self.place_at(pose, self.hint, Some((world, dt)));
             }
@@ -924,12 +1012,24 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
             },
         }
         .sample(self.track);
-        inside_step(StepSample { outside_assistance, ..sample });
+        // The walls' emit is the school's: inside an emitting wall, or across its edge.
+        let emitted = self.car.walls().emitted();
+        inside_step(StepSample {
+            outside_assistance,
+            wall_inside: emitted == Some(false),
+            wall_crossed: emitted == Some(true),
+            wall_contact: Some(self.car.walls().contact()),
+            ..sample
+        });
     }
 
     /// The fall rescue's assist ([`Physical::assist`]): placed after the countdown, its code with the next sample.
     fn assist(&mut self) {
         self.car.assist();
+    }
+
+    fn clear_wall_contact(&mut self) {
+        self.car.clear_wall_contact();
     }
 
     fn drive_gear(&self) -> Option<u32> {

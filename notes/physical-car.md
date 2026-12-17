@@ -486,14 +486,21 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   `CarPhysics::apply_impulse(at, impulse)` (world point and N s; the car does `Δv = J/m`, `Δω = I⁻¹ r×J`, and
   nothing else). `WorldQuery::ground_triangles(low, high, out)` (default none) gives the ground mesh's faces in a
   box. `NgpCar` returns no shape and panics on `apply_impulse`, since its contacts are the world's own.
-- The car's shape is one box from the core, which has no collision shape. It runs from the tyres' fore and aft
-  edges plus `BODY_OVERHANG` 0.40 m, across to the tyres' outer edges, and from `BODY_CLEARANCE` 0.25 m to
-  `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`, guesses). NGP's own boxes are in `ngp.*`
-  and not read. Later, the car's own collision meshes can replace the box: the boot builds 9 for the car (grids
-  ids 1-9, `collision_mesh_factory` on the car's descriptors). Read as hulls from the pack, they would need a
-  core field for the body's shape. With the floor at the 0.14 m sill height, the box's front and rear bottom edges grazed the road
-  at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box has one floor, so the floor
-  sits at the bumpers' height.
+- The car's shape is the convex hull of its model's collision body (`c_e_body`, mesh id 1 of `car_meshes`, the mesh NGP
+  builds its body grid from; 14 vertices, 17 planes on the three RSF cars checked), in place of a guessed box. The mesh is
+  in the model's frame (origin near the rear axle; the fence cloth draws it at NGP's centre of gravity, which is not
+  where it is). It is put where the viewer draws the model on our car: `physical::fit_body_hull` places and settles the
+  car at the boot's start and moves the mesh by the mean over the four wheels of our settled wheel centre less the
+  model's tyre node (`sgc::wheel_nodes`, shared with the renderer's `wheel_places`; `Playback`'s one rigid offset), then
+  `Car::set_body_hull`. The offset comes out at 0-5 cm (Fiesta 0.01, -0.03, +0.03 m). Settled, the hull's lowest point
+  stands 0.23-0.26 m over the ground (Fiesta 0.24, C2 0.26, Alpine 0.23) and it is 3.5-4.0 m long and 1.72 m wide against
+  wheelbases of 2.3-2.5 m and tracks of 1.54-1.60 m (the tyres' outer edges at 1.8 m): its ends reach 0.6-0.7 m past the
+  axles. `CarPhysics::body_hull` gives the vertices (body frame); `BodyRead.shape` is their bounding box (the broad
+  phase). The aero keeps the guessed box's length and height. A car with no model mesh keeps the box:
+  `BODY_OVERHANG` 0.40 m, `BODY_CLEARANCE` 0.25 m, `BODY_HEIGHT` 1.40 m over the contact level at init (`defaults.rs`,
+  guesses). NGP's own boxes are in `ngp.*` and not read. With the floor at the 0.14 m sill height, the box's front and
+  rear bottom edges grazed the road at slope changes on RSF 504 (8888 of 25917 steps, then the car got stuck). One box
+  has one floor, so the floor sat at the bumpers' height; the hull has the body's own underside.
 - World geometry, read only. The ground comes from `CollisionView::ground_triangles`: `seg_test` over the
   probe's collision tree, the `.col` ground the wheels' rays hit. The scenery comes from
   `step::read::scenery(runner)`: each entity of kind `Solid` with a grid (+0x64), its held position and
@@ -510,8 +517,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     under 0.25 m deep with no other face in front between, or having crossed it since the last step; the nearest
     face per point, the side it was pushed out by at the last step first) and against the hulls (inside every
     plane, or having crossed one since the last step);
-  - the faces' and hulls' vertices, and their edges clipped to the box, inside the box, pushed out through the
-    box's nearest face.
+  - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
+    shape's nearest plane; the props by `pierce` with the shape as a hull.
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
   non-negative. Each contact's total goes to `apply_impulse`.
   - Restitution follows the closing speed: Antonetti's bumper fit (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8), held
@@ -536,6 +543,28 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     - Dropped upright from 2 m: the box stays 0.15 m clear.
   - Contact cost per car step: 5-8 µs driving into an object, 8 µs resting on the wheels (the ground faces are
     still fetched), 63-65 µs resting on the roof (every lattice point touching, one material ray per face).
+  - The hull's contact points are its 14 vertices plus points on its edges and faces at `SAMPLE_SPACING` 0.5 m (a
+    guess; 255-317 per car). Cost per step in the test profile on a loaded machine, box → hull: resting on the wheels
+    61 → 58 µs, on the roof 338 → 197 µs, into a tree 60 → 55 µs; no cap on the points was needed (1.0 m spacing gave
+    58 → 47 µs).
+  - `contact_runs::the_physical_car_s_hull_sits_where_the_model_is_drawn` asserts the settled clearance (0.15-0.35 m).
+    Into the tree the Fiesta stops 1.76 m short of the near face (its front reaches 1.80 m).
+- Hull against the box, RSF 504 Fiesta tyre 0 `--autopilot` full stage (main's binary → this): finishes both (301 → 296 s);
+  body touches 727 → 28 steps (deepest 0.039 → 0.074 m), prop touches 629 → 16 steps (4 → 3 props moved). RSF 345 C2
+  tyre 3: both reach the 200000-step cap at 15.96 km of 19.48 km, no touches. RSF 615 Fiesta tyre 6: both fall
+  through the ground at 22.5 km (before this change), touches 2719 → 1917 steps (deepest 0.241 → 0.150 m).
+- Stage closeness (3 cars x 504/345/615, plain pairing, catalogue tyres): 106/135 → 105/135 (bar 90 %), no car x test
+  failing whole. Alpine 504 time 233.2 → 239.5 s (NGP 240.8) and off-line 1.52 → 4.92 m now pass; C2 504 248.5 → 273.5 s
+  (NGP 263.9, fails both ways) and Alpine 615 238 → 255 s, off-line 3.3 → 8.4 m now fail. The C2 on 504 gets wedged for
+  about 3850 steps near the start (step 1200, 2.3 m off the line): its nose rests on props 679 and 690 (0.4-0.7 m
+  tall) under a flat floor 0.23 m up, 5° nose up; the box brushed past. The autopilot's stuck recovery frees it.
+  Judged plausible (beached on a rock); not tuned.
+- Crash sweep with the hull (the sweep's skip check looked for unpacked car dirs and the cars are zips, so the sweep
+  had not been running; now a zip check): 504 222 hits, 0 broken (9 skipped, starting in contact); 345 207 hits, 3
+  broken, all "not rescued, 3 wheels down" after the placement on the crest near progress 2176-2215. Main's code
+  (box) gives 2 broken on 345 (`tree-2176-30kmh-30deg`, `tree-2176-100kmh--60deg`), the hull's code with the box
+  fallback 2 others: the placement on that crest leaves a wheel hanging in some runs (history dependent: they pass
+  run alone), and any change reshuffles which. Not caused by the hull; open (the placement's settle).
 - RSF 504, Fiesta, `--autopilot` full stage at 7 ms, with contacts against without them: after the loose tyre
   the traces were identical up to step 20879, one step touched (1 mm deep) and the run finished in 294.44 s
   against 294.38 s. After the hub kinematics the autopilot leaves the road near step 21470 with or without
@@ -556,7 +585,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   wheel-face rule); off-road probes at 12 m/s on RSF 504 (4 headings, 8 s) give contact depths at most 0.04 m and the box
   never more than 7 mm under the ground. `deepest` is the depth found before the solve: a crossing at closing speed
   `v` is up to `v dt` deep (0.089 m is 12.7 m/s at 7 ms), worked off by the bias, not a sink.
-- Later: both cars as bodies (car-car), damage and the wall emits (`brake_wall_contact`, the outside-assistance code).
+- Later: both cars as bodies (car-car) and damage. The brake walls are in ("Brake walls" below).
 
 ## Props (contact stage 2, `physics/car-props`)
 
@@ -645,14 +674,45 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   the box's end rested on the ground. Fix: tilted to the least-squares plane through the ground under the four
   wheels (`on_ground`, `plane`).
 - Sweep, same detector, the rescue on in both: without causes 1, 2 and the prop clearing, 504 broke 15 of 222 and
-  345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5).
+  345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5). Measured then; re-run on 2026-12-17 (the sweep had been skipping, see "Body contacts"): 504 0, 345 2 on the box and 3 on the hull, a crest placement quirk.
 - Open: a stalled engine (an engaged car stopped hard or braked to rest) restarts only by chance (a few rpm left); at
   exactly 0 it stays dead until a placement, since the car has no starter and ignores the ignition (`aux`). NGP's
-  stuck checks (`check_retire`: the stand-still messages, the wall contact's auto-assist) are not ported for our car.
+  stand-still messages and overload retire (`check_retire`) are not ported for our car; its wall-contact branch is
+  ("Brake walls" below).
 - Tests: `rerbr-contacts` `a_thin_ground_wall_does_not_pull_the_box_through_it`,
   `clearing_an_area_puts_back_the_props_moved_into_it`; `physics::rescue` (stop first, hold and placement, code 1);
   `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (a call while moving, the crash, the stalled stop, the
   rescue on the line with its penalty, driving off, the restart, the retire).
+
+## Brake walls (`phys-brake-walls`, 2026-12-17)
+
+- The stage's brake walls (the `.col` wall quadtree: strips about 6.6 m wide along the stage's edge, and across the road
+  past the finish) act on our car as on NGP's, after the body's step, at the centre of gravity: NGP's `step_car`
+  raycasts from the car's position (x, y) and clamps the velocity along the wall's normal (`clamp_velocity_along`,
+  `rigid_body::impulse::contact_impulse`), which `physics/walls.rs` calls (no port of ours), applied as
+  `CarPhysics::apply_impulse` (mass times the velocity change, at the centre of gravity: no torque). The clamp is a
+  distance-keyed brake: with `n` = the signed distance minus `BrakeWallBuffer` (2 m), a car going `d` m/s into the wall
+  loses all of `d` within 0.01 m of the buffer, else `d²/(2n) · BrakeWallFactor (2) · dt` a step (a stop within `n / 2`).
+  No value is ours: the segments, the buffer and the factor are the stage's and the physics definition's.
+- World side: `WorldQuery::brake_wall(at)` (default none) gives `BrakeWallHit` (normal, perpendicular distance,
+  penetration, `counts`, `emits`, `crossed`, the clamp's limit and scale). `StageWorld` answers it with
+  `CollisionView::brake_wall_hit` over `collision::wall::wall_read`, which `wall_raycast` shares: no write (NGP's raycast
+  clears the latch; the query leaves it), NGP's own path unchanged (`gate.sh --quick`). A wall that only emits (index bit
+  14) answers no hit in NGP: no impulse, no contact time, only the school's `wall_inside` / `wall_crossed` sample flags,
+  which `PhysicalStep` now fills. `crossed` is NGP's latch, set by NGP's car-edge crossing: ours never sets it.
+- The wall contact time (`CCar` +0x9ec) is NGP's: steps a counting wall (index bit 15) holds the car deeper than half
+  the strip, unchanged when no wall answers. Its stuck check (`CCar::Update9AF0`'s wall branch, `check_retire`) runs in
+  `Game` for a physics whose sample carries `wall_contact` (`rbr_gameplay::stuck`, on the game's own `TimeKeeper`:
+  the still count every 100th step, 5 s into the timing): 1 s of contact with the assistance gate shut retires with
+  code 4 (off the stage), open calls the outside assistance (`PhysicsStep::assist`, the call for help's words) and clears
+  the time. Tests: `stuck::tests`, `physics::walls::tests`, `live::tests::the_brake_wall_query_finds_the_stage_s_wall`.
+- Evidence (autopilot, Fiesta Rally2, `--physics physical`, release; the traces equal main's up to the finish): inside
+  the stage the car never meets a wall on 504, 615 or 345 (0 steps in a wall's segments). Past the finish line the walls
+  hold the car: RSF 504, driven on to the driveline's end as before, was held at 6677 m (0 m/s, 5432 steps in the
+  segments, 3587 clamped, at most 0.37 m/s a step along the normal) where it used to run on to 7000 m. The autopilot
+  therefore ends at the finish line's key as NGP's does (`drive_physical`; the driveline's end without one): 504 at
+  38111 steps, 615 at 123272 (the old end, 22.5 km, was 2.3 km of run-out past the finish where the car left the
+  ground at 30 m/s: the nearest wall strip there is 18 m off its heading, so no wall would have caught it), 345 unchanged.
 
 ## Loose tyre (`physics/car-loose-tyre`)
 

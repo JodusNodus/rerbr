@@ -22,6 +22,7 @@ use crate::markers::{MarkerEvent, MarkerSettings, MarkerTicker, TickInput};
 use crate::race_clock::{AssistSettings, ClockEvents, RaceClock};
 use crate::result::{self, StageResult};
 use crate::stage::{Stage, State};
+use crate::stuck::{self, Stuck};
 use crate::tick::{self, FrameClock};
 use crate::timing::{self, Checkpoint, TimeCard, TimeKeeper, CLOCK_START};
 
@@ -96,6 +97,9 @@ pub struct StepSample {
     /// bit 1) and from a crossing of one (both bits), what the rally school's `Checkpoint` (0x4991c0) reads.
     pub wall_inside: bool,
     pub wall_crossed: bool,
+    /// Ours: the car's wall contact time, s, for a physics that does not run the stuck check itself ([`crate::stuck`]);
+    /// `None` where it does (NGP's step).
+    pub wall_contact: Option<f32>,
 }
 
 /// One `StepForward(1)` in driving, or one part of a load-time
@@ -128,6 +132,10 @@ pub trait PhysicsStep {
     /// without its motion probe, between steps ([`crate::fall`]). Its `CSigOutsideAssistance` comes with the next
     /// step's sample. A host without it does nothing.
     fn assist(&mut self) {}
+
+    /// Ours: the wall contact time cleared, as the stuck check's assistance does ([`crate::stuck`]). A host without
+    /// one does nothing.
+    fn clear_wall_contact(&mut self) {}
 }
 
 /// What one substep emitted or recorded.
@@ -197,6 +205,8 @@ pub struct Game {
     jump_start_forced: bool,
     /// Ours: the fall off the world's latch ([`crate::fall`]).
     fall_rescue: FallRescue,
+    /// Ours: the steps the stuck check ran on ([`crate::stuck`]), for the timekeeper's sample.
+    stuck_steps: u32,
 }
 
 impl Game {
@@ -234,6 +244,7 @@ impl Game {
             finish_zone: FinishZone::load(None),
             jump_start_forced: false,
             fall_rescue: FallRescue::default(),
+            stuck_steps: 0,
         }
     }
 
@@ -727,8 +738,9 @@ impl Game {
             assert!(event.is_none(), "PhysicsStep called its in-step callback more than once");
             event = Some(self.record_step(sample, control));
         });
-        let event = event.expect("PhysicsStep must call its in-step callback once");
+        let mut event = event.expect("PhysicsStep must call its in-step callback once");
         self.rescue_fall(physics, &event);
+        self.wall_stuck(physics, &mut event);
         if let Some(sample) = self.last_sample {
             rules.after_step(&StepView {
                 sample,
@@ -740,6 +752,23 @@ impl Game {
             });
         }
         event
+    }
+
+    /// Ours: a car held against a brake wall retires or is assisted ([`crate::stuck`]), on the sample's wall contact time.
+    fn wall_stuck(&mut self, physics: &mut impl PhysicsStep, event: &mut SubstepEvent) {
+        let Some(contact) = self.last_sample.and_then(|sample| sample.wall_contact) else { return };
+        self.stuck_steps = self.stuck_steps.wrapping_add(1);
+        let gate_open = crate::flow::assistance_gate(self.assist_settings);
+        let (keeper, stuck) = stuck::wall_stuck(self.timekeeper, self.stuck_steps, event.elapsed, contact, gate_open);
+        self.timekeeper = keeper;
+        match stuck {
+            Some(Stuck::Retire(code)) => event.retire = Some(code),
+            Some(Stuck::Assist) => {
+                physics.assist();
+                physics.clear_wall_contact();
+            }
+            None => {}
+        }
     }
 
     /// Ours: a driven car that fell off the world gets the assist once for the fall ([`crate::fall`]).

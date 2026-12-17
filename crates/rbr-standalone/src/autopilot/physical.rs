@@ -11,8 +11,8 @@
 //! (contract item 5), and the ground queries run over the stage's static meshes, as they do under the pad
 //! closeness tests with NGP's car parked beside the physical one. The gameplay loop (countdown, timing,
 //! finish) is not stepped either: the loop holds the handbrake for the race clock's countdown itself, and
-//! the drive ends at the driveline's end, at `stop_distance` (the closeness tests' first 5 km), when the
-//! controller gives up (stuck, rolled), when the car is over `OFF_ROAD` m off the driveline for
+//! the drive ends at the finish line (the driveline's end without one), at `stop_distance` (the closeness tests' first
+//! 5 km), when the controller gives up (stuck, rolled), when the car is over `OFF_ROAD` m off the driveline for
 //! `OFF_ROAD_STEPS` steps, or when it falls (no wheel on the ground, sinking) or its pose goes non-finite.
 //! Saves, records and replays are out of scope (rejected in `args`).
 //!
@@ -79,7 +79,7 @@ fn control_of(q: &QuantizedControl) -> CarControl {
 pub struct PhysicalDrove {
     pub steps: u32,
     pub end: String,
-    /// Reached the driveline's end (or `stop_distance`).
+    /// Reached the finish line (or the driveline's end without one, or `stop_distance`).
     pub reached: bool,
     pub samples: Vec<StageSample>,
     /// The trace text (the `--trace-speed` columns; the ffb column is our tyres' torque before the curve, NGP's
@@ -89,7 +89,7 @@ pub struct PhysicalDrove {
 
 /// Drive the physical car from the stage start for at most `steps` of its steps, at most `top` m/s
 /// ([`TOP_SPEED`] if `None`), stopping at `stop_distance` (m along the driveline) if given, else at the
-/// driveline's end (a circuit's unrolled line runs to the step limit). `live` supplies only the booted
+/// finish line (the driveline's end without one; a circuit's unrolled line runs to the step limit). `live` supplies only the booted
 /// world and is never stepped.
 pub fn drive_physical(
     live: &Live,
@@ -118,7 +118,13 @@ pub fn drive_physical(
         driver = driver.with_limit(rev_limit);
     }
     let total = *line_values.last().unwrap_or(&0.0);
-    let finish_dist = if stage.period().is_some() { f32::INFINITY } else { (total - 1.0).max(0.0) };
+    // The finish line's key, where the stage has one: the brake walls past it stop the car short of the driveline's end,
+    // as they stop NGP's (whose drive ends at the time keeper's finish).
+    let end_dist = match live.game().time_card().finish {
+        line if line > 0.0 => line.min(total - 1.0),
+        _ => total - 1.0,
+    };
+    let finish_dist = if stage.period().is_some() { f32::INFINITY } else { end_dist.max(0.0) };
     let mut world = StageWorld::new(live.runner());
     let mut samples: Vec<StageSample> = Vec::new();
     let mut trace = String::from(TRACE_HEADER);
@@ -135,6 +141,10 @@ pub fn drive_physical(
     let mut airborne = 0u32;
     let (mut contact_steps, mut deepest, mut deepest_step) = (0u32, 0.0f32, 0u32);
     let (mut props_awake, mut prop_steps) = (0usize, 0u32);
+    // The brake walls: steps inside their segments (and the first), steps they clamped the car (and the largest change
+    // along the normal, with its step), the longest contact time.
+    let (mut wall_zone, mut wall_first, mut wall_acted) = (0u32, None::<u32>, 0u32);
+    let (mut wall_dv, mut wall_dv_step, mut wall_contact) = (0.0f32, 0u32, 0.0f32);
     for k in 0..steps {
         done = k + 1;
         let sense = car.sense();
@@ -179,7 +189,7 @@ pub fn drive_physical(
             }
         }
         if at_dist >= finish_dist {
-            end = "the finish (the driveline's end)".to_owned();
+            end = "the finish (the finish line)".to_owned();
             reached = true;
             break;
         }
@@ -245,6 +255,14 @@ pub fn drive_physical(
         }
         props_awake = props_awake.max(touch.props_awake);
         prop_steps += u32::from(touch.prop_impulse > 0.0);
+        let wall = car.walls().last;
+        wall_zone += u32::from(wall.zone);
+        wall_first = wall_first.or(wall.zone.then_some(k));
+        wall_acted += u32::from(wall.acted);
+        if wall.dv > wall_dv {
+            (wall_dv, wall_dv_step) = (wall.dv, k);
+        }
+        wall_contact = wall_contact.max(car.walls().contact());
     }
     eprintln!(
         "physical: the brake discs ranged {coolest_disc:.0} to {peak_disc:.0} C, the pad's lowest friction share {:.2}",
@@ -284,6 +302,10 @@ pub fn drive_physical(
         "physical: the body touched the stage on {contact_steps} of {done} steps (deepest {deepest:.3} m at step \
          {deepest_step}); it touched props on {prop_steps} steps, {} moved, at most {props_awake} awake at once",
         car.prop_poses().len()
+    );
+    eprintln!(
+        "physical: the brake walls held the car's centre on {wall_zone} steps (first at {:?}), clamped its velocity on {wall_acted} (at most {wall_dv:.2} m/s along the normal, at step {wall_dv_step}); the wall contact time reached {wall_contact:.2} s",
+        wall_first
     );
     PhysicalDrove { steps: done, end, reached, samples, trace }
 }

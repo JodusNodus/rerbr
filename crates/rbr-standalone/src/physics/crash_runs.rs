@@ -45,7 +45,7 @@ pub fn on_stage(
         eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
         return false;
     };
-    if !root.join("rsfdata/cars").join(car).is_dir() {
+    if !root.join("rsfdata/cars").join(format!("{car}.zip")).is_file() {
         eprintln!("{car} not installed; skipped");
         return false;
     }
@@ -65,7 +65,8 @@ pub fn on_stage(
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let car = super::physical::build(&race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        super::physical::use_body_hull(&mut car, &data, &race, runner);
         let start = super::physical::start_pose(&car, runner);
         let line = super::physical::drive_line(runner, &stage.track);
         let mut world = StageWorld::new(runner);
@@ -96,59 +97,49 @@ fn standing(p: &Physical, world: &dyn WorldQuery, centre: Vec3, forward: Vec3, s
     Some(CarPose { position: origin.to_array(), orientation: q.to_array(), velocity: (forward * speed).to_array() })
 }
 
-/// The deepest of the box's 27 lattice points under the ground, m (`f32::MIN`: none): a point is under it when the
+/// The deepest of the body's points (the hull's vertices, else the box's 27 lattice points) under the ground, m (`f32::MIN`: none): a point is under it when the
 /// nearest ground face straight over it (within 3 m) shows it its back (the face's outward normal points up, away from
 /// the point); under an overhang or a bridge the face over it faces down to it. Faces covering the point by less than
 /// 5 cm do not count.
 fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery, mut log: Option<&mut String>) -> f32 {
-    let (body, pose) = (car.body(), car.pose());
+    let pose = car.pose();
     const MARGIN: f32 = 0.05;
     let mut deepest = f32::MIN;
     let mut tris = Vec::new();
-    for i in -1..=1 {
-        for j in -1..=1 {
-            for k in -1..=1 {
-                let l = [i as f32, j as f32, k as f32];
-                let local: [f32; 3] = std::array::from_fn(|a| body.shape.centre[a] + l[a] * body.shape.half[a]);
-                let p = Vec3::from_array(pose.to_world(local));
-                world.ground_triangles(
-                    (p - Vec3::new(0.01, 0.01, 0.0)).to_array(),
-                    (p + Vec3::new(0.01, 0.01, 3.0)).to_array(),
-                    &mut tris,
-                );
-                let mut over: Option<(f32, f32, [Vec3; 3])> = None;
-                for t in &tris {
-                    let [a, b, c] = t.map(Vec3::from_array);
-                    let n = (c - a).cross(b - a);
-                    if n.z.abs() < 1e-9 {
-                        continue;
-                    }
-                    let up = n.dot(a - p) / n.z;
-                    // Inside its outline by 5 cm: the top of a thin wall the box touches (a sliver a few cm wide) is
-                    // over a point in the wall's contact depth, not over one under the ground.
-                    let q = Vec2::new(p.x, p.y);
-                    let side = |u: Vec3, v: Vec3| {
-                        let e = v.truncate() - u.truncate();
-                        e.perp_dot(q - u.truncate()) / e.length().max(1e-6)
-                    };
-                    let sides = [side(a, b), side(b, c), side(c, a)];
-                    let inside = sides.iter().all(|s| *s <= -MARGIN) || sides.iter().all(|s| *s >= MARGIN);
-                    if inside && up > 0.0 && up < 3.0 && over.is_none_or(|(d, _, _)| up < d) {
-                        over = Some((up, n.z, [a, b, c]));
-                    }
-                }
-                if let Some((d, _, t)) = over.filter(|(_, nz, _)| *nz > 0.0) {
-                    if let Some(log) = log.as_deref_mut() {
-                        let _ = writeln!(
-                            log,
-                            "## under {l:?} at {:.2?} by {d:.3}: {:.2?}",
-                            p.to_array(),
-                            t.map(|v| v.to_array())
-                        );
-                    }
-                    deepest = deepest.max(d);
-                }
+    for l in super::contact_runs::body_points(car) {
+        let p = Vec3::from_array(pose.to_world(l));
+        world.ground_triangles(
+            (p - Vec3::new(0.01, 0.01, 0.0)).to_array(),
+            (p + Vec3::new(0.01, 0.01, 3.0)).to_array(),
+            &mut tris,
+        );
+        let mut over: Option<(f32, f32, [Vec3; 3])> = None;
+        for t in &tris {
+            let [a, b, c] = t.map(Vec3::from_array);
+            let n = (c - a).cross(b - a);
+            if n.z.abs() < 1e-9 {
+                continue;
             }
+            let up = n.dot(a - p) / n.z;
+            // Inside its outline by 5 cm: the top of a thin wall the box touches (a sliver a few cm wide) is
+            // over a point in the wall's contact depth, not over one under the ground.
+            let q = Vec2::new(p.x, p.y);
+            let side = |u: Vec3, v: Vec3| {
+                let e = v.truncate() - u.truncate();
+                e.perp_dot(q - u.truncate()) / e.length().max(1e-6)
+            };
+            let sides = [side(a, b), side(b, c), side(c, a)];
+            let inside = sides.iter().all(|s| *s <= -MARGIN) || sides.iter().all(|s| *s >= MARGIN);
+            if inside && up > 0.0 && up < 3.0 && over.is_none_or(|(d, _, _)| up < d) {
+                over = Some((up, n.z, [a, b, c]));
+            }
+        }
+        if let Some((d, _, t)) = over.filter(|(_, nz, _)| *nz > 0.0) {
+            if let Some(log) = log.as_deref_mut() {
+                let _ =
+                    writeln!(log, "## under {l:?} at {:.2?} by {d:.3}: {:.2?}", p.to_array(), t.map(|v| v.to_array()));
+            }
+            deepest = deepest.max(d);
         }
     }
     deepest

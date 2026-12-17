@@ -89,7 +89,8 @@ pub struct BodyRead {
     pub cg: [f32; 3],
     /// Angular velocity, rad/s, components in the pose's body frame (`[about body x, body y, body z]`).
     pub angular_velocity: [f32; 3],
-    /// The collision shape the world's contacts use.
+    /// The collision shape the world's contacts use: the box, or the bounding box of [`CarPhysics::body_hull`]'s
+    /// hull where the car has one (the broad phase, and what a world without hulls falls back to).
     pub shape: CollisionBox,
 }
 
@@ -108,6 +109,29 @@ pub struct GroundHit {
     pub wetness: f32,
     /// Soil depth at the hit, m (0 on a hard surface).
     pub soil_depth: f32,
+}
+
+/// What the stage's brake wall (the invisible boundary, the `.col` wall quadtree) holds at the car's position: the
+/// values NGP's car step reads from its raycast and the velocity clamp's two limits. The wall acts on the car's
+/// centre of gravity; its response is the clamp `rbr_physics`' `E46Impulse::Impulse640` runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrakeWallHit {
+    /// The wall's unit normal in the ground plane (x, y), pointing back to the stage.
+    pub normal: [f32; 2],
+    /// The point's signed distance along the normal, m: the factor NGP passes to the clamp.
+    pub perpendicular: f32,
+    /// The penetration fraction (0 where the along-distance is not positive).
+    pub penetration: f32,
+    /// The wall's index flag for the contact timer: the contact counts toward the wall contact time.
+    pub counts: bool,
+    /// The wall only emits the penetration signal: NGP's car gets no impulse and no contact time from it.
+    pub emits: bool,
+    /// The car's edge crossed the wall since the last query (NGP's latch; only NGP's own car sets it).
+    pub crossed: bool,
+    /// The velocity clamp's limit, m (the physics definition's, `BrakeWallBuffer`).
+    pub clamp_limit: f32,
+    /// The velocity clamp's scale (the physics definition's, `BrakeWallFactor`).
+    pub clamp_scale: f32,
 }
 
 /// A surface material as the world gives it: the class and the friction levels a tyre takes there. The second
@@ -141,6 +165,12 @@ pub trait CarPhysics {
     fn steering(&self) -> SteerRead;
     /// The rigid body (mass, inertia, centre of gravity, angular velocity, collision shape).
     fn body(&self) -> BodyRead;
+    /// The vertices of the convex hull the body collides as, m, in the pose's body frame relative the body origin (as
+    /// [`BodyRead::shape`]'s centre), where the car has its own shape: the world's contacts then use the hull in place
+    /// of the box. None: the box.
+    fn body_hull(&self) -> Option<&[[f32; 3]]> {
+        None
+    }
     /// The world's contact response: the impulse `impulse` (N s, world) at the world point `at` changes the body's
     /// linear and angular velocity at once (`Δv = J/m`, `Δω = I⁻¹ (r × J)` about the centre of gravity). Nothing
     /// else changes: positions move by the next step's integration.
@@ -159,5 +189,11 @@ pub trait WorldQuery {
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
         let _ = (low, high);
         out.clear();
+    }
+    /// The brake wall at the ground position `at` (x, y; the car's centre of gravity), if the point is inside one of
+    /// its segments. Writes nothing. A world without brake walls gives none.
+    fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+        let _ = at;
+        None
     }
 }

@@ -3,12 +3,13 @@
 //! ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the props near it go to [`rerbr_contacts::find`],
 //! each ground contact takes the friction of the material under it ([`rerbr_contacts::ground_frictions`]), the props
 //! step with the car's contacts in one solve ([`Props::step`]) and the car takes its impulses through
-//! [`CarPhysics::apply_impulse`].
+//! [`CarPhysics::apply_impulse`]. The body is the convex hull of the car's own shape ([`CarPhysics::body_hull`]), else
+//! its box.
 
 use std::sync::Arc;
 
 use rerbr_car_contract::{CarPhysics, WorldQuery};
-use rerbr_contacts::{BoxShape, Placement, PropObject, PropPose, Props, Scenery};
+use rerbr_contacts::{BodyShape, BodyTemplate, Placement, PropObject, PropPose, Props, Scenery};
 
 /// The booted stage's solids as our contacts take them: the fixed scenery (inverse mass 0) as hulls, the props
 /// (inverse mass above 0) as bodies asleep at their boot poses.
@@ -56,13 +57,15 @@ pub struct StepContacts {
     pub prop_impulse: f32,
 }
 
-/// The contact step for one car: the stage's solids, the box at the last step, and scratch.
+/// The contact step for one car: the stage's solids, the body's shape and its place at the last step, and scratch.
 #[derive(Clone, Debug, Default)]
 pub struct Contacts {
     scenery: Arc<Scenery>,
     props: Props,
-    prev: Option<BoxShape>,
-    /// The normals the box's points were pushed along at the last step: each keeps its side.
+    /// The car's shape (its hull, else its box), built at the first step.
+    template: Option<Arc<BodyTemplate>>,
+    prev: Option<BodyShape>,
+    /// The normals the body's sample points were pushed along at the last step: each keeps its side.
     held: rerbr_contacts::Held,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
@@ -86,15 +89,23 @@ impl Contacts {
     /// Forget the last step's box (the car was placed, it did not travel there); the props stay where they are.
     pub fn car_placed(&mut self) {
         self.prev = None;
-        self.held = [None; 26];
+        self.held = Vec::new();
         self.last = StepContacts::default();
     }
 
-    /// The moved props within [`CLEAR_REACH`] of `body`'s box at `pose` back to their boot poses (the road cleared
+    /// `car`'s shape (built once).
+    fn template(&mut self, car: &dyn CarPhysics) -> Option<Arc<BodyTemplate>> {
+        if self.template.is_none() {
+            self.template = BodyTemplate::of_body(&car.body(), car.body_hull()).map(Arc::new);
+        }
+        self.template.clone()
+    }
+
+    /// The moved props within [`CLEAR_REACH`] of `car`'s shape at `pose` back to their boot poses (the road cleared
     /// where an outside assistance places the car, [`rerbr_contacts::Props::clear`]); how many.
-    pub fn clear_props(&mut self, body: &rerbr_car_contract::BodyRead, pose: &rerbr_car_contract::CarPose) -> usize {
-        let Some(shape) = BoxShape::of(body, pose) else { return 0 };
-        let (low, high) = shape.bounds();
+    pub fn clear_props(&mut self, car: &dyn CarPhysics, pose: &rerbr_car_contract::CarPose) -> usize {
+        let Some(template) = self.template(car) else { return 0 };
+        let (low, high) = BodyShape::of(&template, pose).bounds();
         self.props.clear(low - glam::Vec3::splat(CLEAR_REACH), high + glam::Vec3::splat(CLEAR_REACH))
     }
 
@@ -107,11 +118,12 @@ impl Contacts {
     /// props with them and applies the car's impulses.
     pub fn step(&mut self, dt: f32, car: &mut dyn CarPhysics, world: &dyn WorldQuery) -> StepContacts {
         let (body, pose) = (car.body(), car.pose());
-        let Some(now) = BoxShape::of(&body, &pose) else {
+        let Some(template) = self.template(car) else {
             self.last = StepContacts::default();
             return self.last;
         };
-        // The query box covers the swept box: a crossing since the last step is found too.
+        let now = BodyShape::of(&template, &pose);
+        // The query box covers the swept shape: a crossing since the last step is found too.
         let (low, high) = rerbr_contacts::query_bounds(&now, self.prev.as_ref());
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
         let mut contacts = {
@@ -135,7 +147,7 @@ impl Contacts {
             car.apply_impulse(at.to_array(), j.to_array());
             total += j;
         }
-        // The box after the impulses is where it is now: the next step's crossings start here.
+        // The shape after the impulses is where it is now: the next step's crossings start here.
         self.prev = Some(now);
         self.last = StepContacts {
             count: contacts.len(),

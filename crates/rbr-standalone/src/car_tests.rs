@@ -704,7 +704,8 @@ fn run_stage_one(
         &format!("{surface}.lsp"),
         race.tyre,
     )?;
-    let pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
+    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface)?;
+    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, live.runner());
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
     let hint = line.progress(start_pose.position, 0.0);

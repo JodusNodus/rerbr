@@ -108,6 +108,29 @@ fn first_hit<S: CollisionStore>(store: &S, wall: u32, p: [f32; 2], hits: &[u32])
     })
 }
 
+/// What the wall holds at a point: the first segment's hit and the flags its index word and the latch give.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallRead {
+    pub hit: SegmentHit,
+    /// The index word's bit 15 (the record's flag bit 0): the contact counts toward the wall contact time.
+    pub counts: bool,
+    /// The index word's bit 14 (the record's flag bit 2): the wall emits the penetration signal and gives no hit.
+    pub emits: bool,
+    /// The latch was set by a crossing of an edge since the last raycast (the record's flag bit 1).
+    pub latched: bool,
+}
+
+/// The first wall segment the point is inside of, read without writing (the latch stays as it is): what
+/// [`wall_raycast`] finds before it answers.
+pub fn wall_read<S: CollisionStore>(store: &S, wall: u32, point: [f32; 2]) -> Option<WallRead> {
+    let hits = query_point(store, wall, point);
+    if hits.is_empty() {
+        return None;
+    }
+    let (word, hit) = first_hit(store, wall, point, &hits)?;
+    Some(WallRead { hit, counts: word >> 15 != 0, emits: word & 0x4000 != 0, latched: store.wall_latch(wall) != 0 })
+}
+
 /// The first wall segment the point is inside of answers: `out` gets its normal, perpendicular distance and
 /// penetration, and the flags word (the index's bit 15, bit 1 for the latch, bit 2 when the index's bit 14 emits).
 /// Bit 14 emits the penetration signal and answers 0; otherwise the answer is 1.
@@ -118,23 +141,17 @@ pub fn wall_raycast<S: CollisionStore>(
     point: [f32; 2],
     out: &mut [u32; 7],
 ) -> u32 {
-    let hits = query_point(store, wall, point);
-    if hits.is_empty() {
-        store.set_wall_latch(wall, 0);
-        return 0;
-    }
-    let Some((word, hit)) = first_hit(store, wall, point, &hits) else {
+    let Some(read) = wall_read(store, wall, point) else {
         store.set_wall_latch(wall, 0);
         return 0;
     };
-    let latch = if store.wall_latch(wall) != 0 { 2 } else { 0 };
-    let gate = word >> 15;
-    let flags = latch | gate;
+    let hit = read.hit;
+    let flags = if read.latched { 2 } else { 0 } | u32::from(read.counts);
     // The record's words: the normal, 0.0, the penetration, the signed distance and the flags; word 3 is left as it was.
     out[..3].copy_from_slice(&[hit.normal[0].to_bits(), hit.normal[1].to_bits(), 0.0f32.to_bits()]);
     out[4..].copy_from_slice(&[hit.penetration.to_bits(), hit.signed_distance.to_bits(), flags]);
     store.set_wall_latch(wall, 0);
-    if word & 0x4000 == 0 {
+    if !read.emits {
         return 1;
     }
     out[6] = flags | 4;

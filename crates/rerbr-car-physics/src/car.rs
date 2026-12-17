@@ -125,6 +125,10 @@ pub struct Car {
     rack: f32,
     /// The collision box, ISO car frame relative the spec origin: centre and half extents.
     shape_iso: (Vec3, Vec3),
+    /// The vertices of the convex hull the body collides as, in the contract's body frame, with its bounding box, once
+    /// [`Car::set_body_hull`] gave one. The aero keeps the box's length and height (`shape_iso`): the hull is the
+    /// collision shape only.
+    hull: Option<(Vec<[f32; 3]>, CollisionBox)>,
     wheels: [WheelState; 4],
     tyres: [Box<dyn Tyre>; 4],
     /// The hubs' tyre damping, N s/m (`defaults::TYRE_DAMPING_RATIO` of critical at the tyre's secant rate).
@@ -292,6 +296,7 @@ impl Car {
             ang_vel: Vec3::ZERO,
             rack: 0.0,
             shape_iso: (Vec3::ZERO, Vec3::ZERO),
+            hull: None,
             wheels: [WheelState::default(); 4],
             tyres,
             tyre_damping: [0.0; 4],
@@ -331,6 +336,24 @@ impl Car {
             car.wheels[i].loaded_radius = car.corners[i].radius;
         }
         car
+    }
+
+    /// The body collides as the convex hull of `vertices` (the contract's body frame, m, relative the origin) in place
+    /// of the guessed box: [`BodyRead::shape`] becomes its bounding box and [`CarPhysics::body_hull`] returns it.
+    /// Fewer than four vertices, or a non-finite one, leave the box.
+    pub fn set_body_hull(&mut self, vertices: Vec<[f32; 3]>) {
+        if vertices.len() < 4 || vertices.iter().flatten().any(|c| !c.is_finite()) {
+            return;
+        }
+        let fold = |f: fn(f32, f32) -> f32, init: f32| -> [f32; 3] {
+            std::array::from_fn(|k| vertices.iter().map(|v| v[k]).fold(init, f))
+        };
+        let (low, high) = (fold(f32::min, f32::MAX), fold(f32::max, f32::MIN));
+        let shape = CollisionBox {
+            centre: std::array::from_fn(|k| 0.5 * (low[k] + high[k])),
+            half: std::array::from_fn(|k| 0.5 * (high[k] - low[k])),
+        };
+        self.hull = Some((vertices, shape));
     }
 
     /// The spec-frame origin's height at the `at_init` hubs (the core's reference, 0 where it lacks one):
@@ -860,11 +883,18 @@ impl CarPhysics for Car {
             inertia: self.inertia,
             cg: crate::support::iso_to_body(self.cg_total_iso).to_array(),
             angular_velocity: crate::support::iso_to_body(self.ang_vel).to_array(),
-            shape: CollisionBox {
-                centre: crate::support::iso_to_body(self.shape_iso.0).to_array(),
-                half: [self.shape_iso.1.y, self.shape_iso.1.x, self.shape_iso.1.z],
-            },
+            shape: self.hull.as_ref().map_or_else(
+                || CollisionBox {
+                    centre: crate::support::iso_to_body(self.shape_iso.0).to_array(),
+                    half: [self.shape_iso.1.y, self.shape_iso.1.x, self.shape_iso.1.z],
+                },
+                |(_, shape)| *shape,
+            ),
         }
+    }
+
+    fn body_hull(&self) -> Option<&[[f32; 3]]> {
+        self.hull.as_ref().map(|(vertices, _)| vertices.as_slice())
     }
 
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]) {

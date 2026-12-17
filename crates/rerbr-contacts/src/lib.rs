@@ -1,13 +1,15 @@
-//! Body contacts (ours, contract item 5; `notes/physical-car.md` "Body contacts"): a car's collision box against
-//! the world's triangles and convex hulls, and the impulses that resolve the contacts. Pure functions over plain
+//! Body contacts (ours, contract item 5; `notes/physical-car.md` "Body contacts"): a car's collision shape (the convex
+//! hull of its model's body, else a box) against the world's triangles and convex hulls, and the impulses that resolve
+//! the contacts. Pure functions over plain
 //! shapes: the world reads its geometry (`rbr-physics`' read side) and the glue (`rbr-standalone`'s
 //! `physics/physical.rs`) hands it here and applies the impulses through `CarPhysics::apply_impulse`; this crate
 //! knows no image, no stage and no car model.
 //!
-//! - [`find`]: the box's 26 surface lattice points against the ground triangles (behind a face, inside its prism,
-//!   either shallow or having crossed it since the last step; the nearest face per point) and against the hulls
-//!   (inside every plane, or having crossed one since the last step); the triangles' and hulls' vertices, and their
-//!   edges clipped to the box, inside the box, pushed out through the box's nearest face.
+//! - [`find`]: the shape's sample points ([`BodyTemplate`]: a box's 26 lattice points, a hull's vertices and points on
+//!   its edges and faces) against the ground triangles (behind a face, inside its prism, either shallow or having
+//!   crossed it since the last step; the nearest face per point) and against the hulls (inside every plane, or having
+//!   crossed one since the last step); the triangles' and hulls' vertices, and their edges clipped to the shape,
+//!   inside the shape, pushed out through its nearest plane; the props by one separating normal.
 //! - [`solve`]: sequential impulses on a copy of the body's velocities: a non-negative normal impulse, restitution by
 //!   closing speed ([`restitution`]), Coulomb friction per contact ([`ground_friction`], [`SCENERY_FRICTION`]), and
 //!   a capped velocity bias that works the penetration off in time, not in steps.
@@ -20,7 +22,9 @@
 use glam::{Mat3, Quat, Vec3};
 use rerbr_car_contract::{BodyRead, CarPose, WorldQuery};
 
+mod body;
 mod props;
+pub use body::{BodyShape, BodyTemplate, SAMPLE_SPACING};
 pub use props::{PropObject, PropPose, Props, PropsStats};
 
 /// Restitution below this closing speed is 0 (m/s): resting and grazing contacts do not bounce. The solver's
@@ -251,106 +255,6 @@ fn cell(p: Vec3) -> (i32, i32) {
     ((p.x / CELL).floor() as i32, (p.y / CELL).floor() as i32)
 }
 
-/// The car's box in the world at one step: centre, axes (columns) and half extents.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BoxShape {
-    pub centre: Vec3,
-    pub axes: Mat3,
-    pub half: Vec3,
-}
-
-impl BoxShape {
-    /// The body's collision box at `pose`; none for a body without one.
-    pub fn of(body: &BodyRead, pose: &CarPose) -> Option<BoxShape> {
-        let half = Vec3::from_array(body.shape.half);
-        if half.min_element() <= 0.0 {
-            return None;
-        }
-        let q = Quat::from_array(pose.orientation).normalize();
-        Some(BoxShape { centre: Vec3::from_array(pose.to_world(body.shape.centre)), axes: Mat3::from_quat(q), half })
-    }
-
-    /// The lattice point `(i, j, k)` in `-1..=1`.
-    fn point(&self, l: [i32; 3]) -> Vec3 {
-        self.centre + self.axes * (Vec3::new(l[0] as f32, l[1] as f32, l[2] as f32) * self.half)
-    }
-
-    fn local(&self, p: Vec3) -> Vec3 {
-        self.axes.transpose() * (p - self.centre)
-    }
-
-    /// The box as a hull: its six planes and eight corners (the pairs of corners one axis apart its edges).
-    fn hull(&self) -> Hull {
-        let corners: Vec<[i32; 3]> = lattice().filter(|l| l.iter().all(|v| *v != 0)).collect();
-        let vertices: Vec<Vec3> = corners.iter().map(|&l| self.point(l)).collect();
-        let planes = (0..3)
-            .flat_map(|k| {
-                let n = self.axes.col(k);
-                [(n, n.dot(self.centre) + self.half[k]), (-n, -n.dot(self.centre) + self.half[k])]
-            })
-            .collect();
-        let mut edges = Vec::new();
-        for i in 0..corners.len() {
-            for j in i + 1..corners.len() {
-                if (0..3).filter(|&k| corners[i][k] != corners[j][k]).count() == 1 {
-                    edges.push((i, j));
-                }
-            }
-        }
-        let (low, high) = self.bounds();
-        Hull { planes, vertices, edges, low: low + Vec3::splat(MARGIN), high: high - Vec3::splat(MARGIN) }
-    }
-
-    /// Its world bounds with the query margin.
-    pub fn bounds(&self) -> (Vec3, Vec3) {
-        let reach = self.axes.abs() * self.half + Vec3::splat(MARGIN);
-        (self.centre - reach, self.centre + reach)
-    }
-
-    /// For a point inside the box: the outward normal of its nearest face (world) and its depth below it; none
-    /// outside.
-    fn inside(&self, p: Vec3) -> Option<(Vec3, f32)> {
-        let l = self.local(p);
-        let gap = self.half - l.abs();
-        if gap.min_element() <= 0.0 {
-            return None;
-        }
-        let axis = if gap.x <= gap.y && gap.x <= gap.z {
-            0
-        } else if gap.y <= gap.z {
-            1
-        } else {
-            2
-        };
-        Some((self.axes.col(axis) * l[axis].signum(), gap[axis]))
-    }
-
-    /// The part of the segment `a..b` inside the box, as its middle point; none when it misses.
-    fn clip(&self, a: Vec3, b: Vec3) -> Option<Vec3> {
-        let (la, lb) = (self.local(a), self.local(b));
-        let d = lb - la;
-        let (mut t0, mut t1) = (0.0f32, 1.0f32);
-        for k in 0..3 {
-            if d[k].abs() < 1e-9 {
-                if la[k].abs() >= self.half[k] {
-                    return None;
-                }
-                continue;
-            }
-            let (mut e, mut x) = ((-self.half[k] - la[k]) / d[k], (self.half[k] - la[k]) / d[k]);
-            if e > x {
-                std::mem::swap(&mut e, &mut x);
-            }
-            t0 = t0.max(e);
-            t1 = t1.min(x);
-            if t0 >= t1 {
-                return None;
-            }
-        }
-        Some(a + (b - a) * ((t0 + t1) * 0.5))
-    }
-}
-
 /// The 26 lattice points on the box's surface (the corners, the edges' middles, the faces' centres).
 fn lattice() -> impl Iterator<Item = [i32; 3]> {
     (-1..=1).flat_map(|i| (-1..=1).flat_map(move |j| (-1..=1).map(move |k| [i, j, k]))).filter(|l| *l != [0, 0, 0])
@@ -369,20 +273,24 @@ pub struct Contact {
     pub friction: f32,
     /// The body pushed along the normal: the car (`None`) or a prop (its index in [`Props`]).
     pub body: Option<u32>,
-    /// The box's lattice point it is at (its index in the lattice), for [`held`]; none for the stage's corners and
-    /// edges inside the box and for the props' own contacts.
-    pub lattice: Option<u8>,
+    /// The body's sample point it is at (its index in the template's samples), for [`held`]; none for the stage's
+    /// corners and edges inside the body and for the props' own contacts.
+    pub lattice: Option<u32>,
 }
 
-/// The normal each of the box's 26 lattice points was pushed along at the last step (none: not in contact).
-pub type Held = [Option<Vec3>; 26];
+/// The normal each of the body's sample points was pushed along at the last step (none: not in contact; a point
+/// past the end: none).
+pub type Held = Vec<Option<Vec3>>;
 
-/// The normals `contacts` (one step's [`find_held`]) pushed the lattice points along, for the next step.
+/// The normals `contacts` (one step's [`find_held`]) pushed the sample points along, for the next step.
 pub fn held(contacts: &[Contact]) -> Held {
-    let mut out = [None; 26];
+    let mut out: Held = Vec::new();
     for c in contacts {
         if let (Some(k), None) = (c.lattice, c.body) {
-            out[usize::from(k)] = Some(c.normal);
+            if out.len() <= k as usize {
+                out.resize(k as usize + 1, None);
+            }
+            out[k as usize] = Some(c.normal);
         }
     }
     out
@@ -435,7 +343,7 @@ pub fn ground_frictions(contacts: &mut [Contact], world: &dyn WorldQuery) {
 
 /// The bounds to query the ground and scenery over: the box now and at the last step, with the margin, and
 /// [`SHEET_GAP`] more below (the floor under a ceiling is part of the road's sheet, [`shielded`]).
-pub fn query_bounds(now: &BoxShape, prev: Option<&BoxShape>) -> (Vec3, Vec3) {
+pub fn query_bounds(now: &BodyShape, prev: Option<&BodyShape>) -> (Vec3, Vec3) {
     let (mut low, mut high) = now.bounds();
     if let Some(prev) = prev {
         let (l, h) = prev.bounds();
@@ -448,21 +356,21 @@ pub fn query_bounds(now: &BoxShape, prev: Option<&BoxShape>) -> (Vec3, Vec3) {
 /// `scenery` (`prev`: the box at the last step, for the crossings), and with the `props` near it ([`Props::near`])
 /// this step.
 pub fn find(
-    now: &BoxShape,
-    prev: Option<&BoxShape>,
+    now: &BodyShape,
+    prev: Option<&BodyShape>,
     ground: &[[[f32; 3]; 3]],
     scenery: &Scenery,
     props: &[(u32, &Hull)],
 ) -> Vec<Contact> {
-    find_held(now, prev, &[None; 26], ground, scenery, props)
+    find_held(now, prev, &[], ground, scenery, props)
 }
 
 /// [`find`] with the normals the lattice points were pushed along at the last step ([`held`]): each point keeps its
 /// side of a face or plane ([`HELD_COS`]).
 pub fn find_held(
-    now: &BoxShape,
-    prev: Option<&BoxShape>,
-    held: &Held,
+    now: &BodyShape,
+    prev: Option<&BodyShape>,
+    held: &[Option<Vec3>],
     ground: &[[[f32; 3]; 3]],
     scenery: &Scenery,
     props: &[(u32, &Hull)],
@@ -480,10 +388,10 @@ pub fn find_held(
     }
     // The box's points against the ground faces: the nearest face each is behind.
     let tris = faces(ground);
-    for (k, l) in lattice().enumerate() {
-        let p = now.point(l);
-        let was = prev.map(|b| b.point(l));
-        let h = held[k];
+    for k in 0..now.samples() {
+        let p = now.point(k);
+        let was = prev.filter(|b| b.samples() == now.samples()).map(|b| b.point(k));
+        let h = held.get(k).copied().flatten();
         let mut best = ground_contact(p, was, &tris, SHALLOW, h);
         // ... and against the hulls: the face it is least deep behind (its held side first), or the face it crossed.
         let better = |best: &Option<Contact>, n: Vec3, depth: f32| {
@@ -502,7 +410,7 @@ pub fn find_held(
                 }
             }
         }
-        out.extend(best.map(|c| Contact { lattice: Some(k as u8), ..c }));
+        out.extend(best.map(|c| Contact { lattice: Some(k as u32), ..c }));
     }
     // The stage's corners and edges inside the box, out through the box's nearest face.
     let mut inside = |p: Vec3, source: Source| {
@@ -795,6 +703,12 @@ fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Vec3, Vec3)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    /// An upright box at `centre`.
+    fn boxed(centre: Vec3, half: Vec3) -> BodyShape {
+        BodyShape::boxed(centre, Mat3::IDENTITY, half).unwrap()
+    }
 
     fn cube(at: Vec3, half: f32) -> Vec<Vec3> {
         lattice()
@@ -813,11 +727,8 @@ mod tests {
 
     #[test]
     fn the_box_s_hull_is_its_hull() {
-        let now = BoxShape {
-            centre: Vec3::new(1.0, 2.0, 3.0),
-            axes: Mat3::from_quat(Quat::from_rotation_z(0.3) * Quat::from_rotation_x(0.2)),
-            half: Vec3::new(0.9, 2.0, 0.6),
-        };
+        let axes = Mat3::from_quat(Quat::from_rotation_z(0.3) * Quat::from_rotation_x(0.2));
+        let now = BodyShape::boxed(Vec3::new(1.0, 2.0, 3.0), axes, Vec3::new(0.9, 2.0, 0.6)).unwrap();
         let fast = now.hull();
         let slow = Hull::of(&fast.vertices).unwrap();
         assert_eq!((fast.planes.len(), fast.edges.len()), (slow.planes.len(), slow.edges.len()));
@@ -837,7 +748,7 @@ mod tests {
 
     #[test]
     fn a_box_sunk_in_flat_ground_is_pushed_up_and_a_post_through_it_sideways() {
-        let now = BoxShape { centre: Vec3::new(0.0, 0.0, 0.45), axes: Mat3::IDENTITY, half: Vec3::new(2.0, 1.0, 0.5) };
+        let now = boxed(Vec3::new(0.0, 0.0, 0.45), Vec3::new(2.0, 1.0, 0.5));
         // Ground at z = 0 (two triangles wound so the outward normal is +z).
         let g = [
             [[-10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [10.0, -10.0, 0.0]],
@@ -887,17 +798,17 @@ mod tests {
         let mut g: Vec<[[f32; 3]; 3]> = quad(0.0, -1.0).to_vec();
         g.extend(quad(0.1, 1.0));
         // The box's front face 5 cm short of the near side.
-        let now = BoxShape { centre: Vec3::new(-2.05, 0.0, 0.5), axes: Mat3::IDENTITY, half: Vec3::new(2.0, 1.0, 0.5) };
+        let now = boxed(Vec3::new(-2.05, 0.0, 0.5), Vec3::new(2.0, 1.0, 0.5));
         let contacts = find(&now, None, &g, &Scenery::default(), &[]);
         assert!(contacts.iter().all(|c| c.normal.x < 0.5), "pulled through: {contacts:?}");
         // 4 cm into the near side: pushed back by it.
-        let now = BoxShape { centre: Vec3::new(-1.96, 0.0, 0.5), ..now };
+        let now = boxed(Vec3::new(-1.96, 0.0, 0.5), Vec3::new(2.0, 1.0, 0.5));
         let contacts = find(&now, None, &g, &Scenery::default(), &[]);
         assert!(!contacts.is_empty() && contacts.iter().all(|c| c.normal.x < -0.99), "{contacts:?}");
         // On, 7 cm in (past the wall's middle): the far side is the nearer way out, but the points keep the side they
         // were pushed out by. Without that the car went on through, pinned by both sides (RSF 504's wall by prop 198).
         let held = super::held(&contacts);
-        let now = BoxShape { centre: Vec3::new(-1.93, 0.0, 0.5), ..now };
+        let now = boxed(Vec3::new(-1.93, 0.0, 0.5), Vec3::new(2.0, 1.0, 0.5));
         let fresh = find(&now, None, &g, &Scenery::default(), &[]);
         assert!(fresh.iter().any(|c| c.lattice.is_some() && c.normal.x > 0.99), "the far side, unheld: {fresh:?}");
         let kept = find_held(&now, None, &held, &g, &Scenery::default(), &[]);
@@ -925,8 +836,7 @@ mod tests {
         };
         let mut g: Vec<[[f32; 3]; 3]> = quad(0.0, true).to_vec();
         g.extend(quad(0.016, false));
-        let box_at =
-            |z: f32| BoxShape { centre: Vec3::new(0.0, 0.0, z), axes: Mat3::IDENTITY, half: Vec3::new(2.0, 1.0, 0.5) };
+        let box_at = |z: f32| boxed(Vec3::new(0.0, 0.0, z), Vec3::new(2.0, 1.0, 0.5));
         // Bottom 5 cm over the road: nothing.
         let above = find(&box_at(0.55), None, &g, &Scenery::default(), &[]);
         assert!(above.is_empty(), "{above:?}");
@@ -945,6 +855,111 @@ mod tests {
         let (n, depth) = hit.expect("crossed");
         assert!(n.x < -0.99 && (depth - 0.11).abs() < 1e-5, "{n:?} {depth}");
         assert!(crossed_hull(&wall, Vec3::new(-1.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 0.0)).is_none());
+    }
+
+    /// A car-like hull about the origin: a 1.8 x 4 m floor under a 1.4 x 2.4 m roof, 1 m tall (a frustum).
+    fn frustum() -> Arc<BodyTemplate> {
+        let corner = |x: f32, y: f32, z: f32| [x, y, z];
+        let mut v = Vec::new();
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            v.push(corner(0.9 * sx, 2.0 * sy, -0.5));
+            v.push(corner(0.7 * sx, 1.2 * sy, 0.5));
+        }
+        Arc::new(BodyTemplate::of_hull(&v).unwrap())
+    }
+
+    fn hull_at(template: &Arc<BodyTemplate>, at: Vec3) -> BodyShape {
+        BodyShape::of(
+            template,
+            &CarPose { position: at.to_array(), orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] },
+        )
+    }
+
+    /// A ground ridge along y between x = 0 and 0.9, 10 cm high at x = 0.45, over a flat road at z = 0 (wound so the
+    /// normals point up).
+    fn ridge() -> Vec<[[f32; 3]; 3]> {
+        let (lo, hi) = (-6.0, 6.0);
+        let strip = |x0: f32, z0: f32, x1: f32, z1: f32| {
+            let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z).to_array();
+            [[v(x0, lo, z0), v(x1, lo, z1), v(x1, hi, z1)], [v(x0, lo, z0), v(x1, hi, z1), v(x0, hi, z0)]]
+        };
+        let mut g: Vec<[[f32; 3]; 3]> =
+            [(-9.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.45, 0.1), (0.45, 0.1, 0.9, 0.0), (0.9, 0.0, 11.0, 0.0)]
+                .iter()
+                .flat_map(|&(x0, z0, x1, z1)| strip(x0, z0, x1, z1))
+                .collect();
+        for t in &mut g {
+            let [a, b, c] = t.map(Vec3::from_array);
+            if (c - a).cross(b - a).z < 0.0 {
+                t.swap(1, 2);
+            }
+        }
+        g
+    }
+
+    /// A hull standing on the ground rests on it (every contact up, depth the sink), and a face resting across a ridge
+    /// that falls between the box's lattice points is met by the hull's sample points as well, which the box's lattice
+    /// passes over (the crest's edge inside the shape is found either way).
+    #[test]
+    fn a_hull_rests_on_the_ground_and_across_a_ridge() {
+        let template = frustum();
+        let flat = [
+            [[-10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [10.0, -10.0, 0.0]],
+            [[-10.0, -10.0, 0.0], [-10.0, 10.0, 0.0], [10.0, 10.0, 0.0]],
+        ];
+        // The floor 3 cm under the road.
+        let sunk = find(&hull_at(&template, Vec3::new(0.0, 0.0, 0.47)), None, &flat, &Scenery::default(), &[]);
+        assert!(sunk.len() >= 4, "{sunk:?}");
+        assert!(sunk.iter().all(|c| c.normal.z > 0.99 && (c.depth - 0.03).abs() < 1e-4), "{sunk:?}");
+        // The floor 5 cm over the road and 5 cm under the ridge's crest at x = 0.45, which lies between the box's lattice
+        // points (x = -0.9, 0, 0.9: all on the road) and over the hull's sample points.
+        let over_ridge = hull_at(&template, Vec3::new(0.0, 0.0, 0.55));
+        let found = find(&over_ridge, None, &ridge(), &Scenery::default(), &[]);
+        assert!(!found.is_empty() && found.iter().all(|c| c.normal.z > 0.9), "{found:?}");
+        assert!(
+            found.iter().any(|c| c.lattice.is_some() && c.depth > 0.02),
+            "a sample point meets the crest: {found:?}"
+        );
+        assert!(found.iter().all(|c| c.point.x > 0.0 && c.point.x < 0.9), "{found:?}");
+        let boxed = BodyShape::boxed(Vec3::new(0.0, 0.0, 0.55), Mat3::IDENTITY, Vec3::new(0.9, 2.0, 0.5)).unwrap();
+        let missed = find(&boxed, None, &ridge(), &Scenery::default(), &[]);
+        // The box's points pass over it; only the crest's edge clipped to the box meets it.
+        assert!(missed.iter().all(|c| c.lattice.is_none()), "{missed:?}");
+    }
+
+    /// A hull driven at a wall stops against it: the contacts' normals face back along the way it came, and the solve
+    /// takes the closing speed off.
+    #[test]
+    fn a_hull_sliding_into_a_wall_is_stopped_by_it() {
+        let template = frustum();
+        // A wall 0.4 m thick at x = 1.5 to 1.9, 10 m long and 3 m tall.
+        let wall: Vec<[f32; 3]> = [1.5, 1.9]
+            .iter()
+            .flat_map(|&x| [-5.0, 5.0].iter().flat_map(move |&y| [0.0, 3.0].map(move |z| [x, y, z])))
+            .collect();
+        let scenery =
+            Scenery::of([Placement { key: 1, vertices: &wall, orientation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] }]);
+        // The hull's side is 0.9 wide at the floor: its centre at x = 0.7 puts the side 0.1 m into the wall. Beside it
+        // (x = 0.6 gives 0) nothing touches.
+        let (before, now) =
+            (hull_at(&template, Vec3::new(0.4, 0.0, 1.0)), hull_at(&template, Vec3::new(0.7, 0.0, 1.0)));
+        assert!(find(&hull_at(&template, Vec3::new(0.5, 0.0, 1.0)), None, &[], &scenery, &[]).is_empty());
+        let contacts = find(&now, Some(&before), &[], &scenery, &[]);
+        assert!(
+            !contacts.is_empty() && contacts.iter().all(|c| c.normal.x < -0.99 && c.source == Source::Hull(0)),
+            "{contacts:?}"
+        );
+        let mut body = Body {
+            v: Vec3::new(5.0, 0.0, 0.0),
+            w: Vec3::ZERO,
+            inv_mass: 1.0 / 1200.0,
+            inv_inertia: Mat3::from_diagonal(Vec3::new(1.0 / 2000.0, 1.0 / 600.0, 1.0 / 2200.0)),
+            cg: Vec3::new(0.7, 0.0, 1.0),
+        };
+        let impulses = solve(&mut body, &contacts);
+        let total: Vec3 = impulses.iter().map(|(_, j)| *j).sum();
+        assert!(body.v.x < 0.0 && body.v.x > -restitution(5.0) * 5.0 - 0.2, "{}", body.v.x);
+        assert!(total.x < 0.0 && (total.x / 1200.0 + 5.0 - body.v.x).abs() < 1e-3, "{total:?} {}", body.v.x);
     }
 
     #[test]
