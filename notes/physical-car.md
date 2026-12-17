@@ -663,6 +663,11 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   penalty as under NGP. Ours, not NGP's: the props the car moved within 5 m of the placement go back to their places
   (`Props::clear`, `CLEAR_REACH`, a guess: a 2000 kg post it threw onto the line held the placed car); the others stay.
   A restart resets the assistance.
+  The viewer's car-flip spectators see an assistance in the frame's car block, not in the race clock's events
+  (`rbr_render::characters::scripted::Assist::emitted`: the countdown +0x15e4 armed with 0.5 s, the flag +0x9f0, the
+  held control +0x1670): the physical frame wrote none of them, so no spectators came (the penalty did). Now
+  `Physical::frame_bytes` writes them from the rescue (`Rescue::car_words`), as `Assist8DF0` and the countdown do.
+  Test `the_physical_car_s_call_for_help_raises_the_flip_spectators_words`. Not captured on screen.
 - Cause 5, a road built twice (BTB `TM_spa26_chevron`): the ground mesh holds every road face twice, the up-facing copy
   1.6 cm *under* a down-facing one. A box point above both was behind the upper copy (a ceiling) within `SHALLOW` and
   was pushed down into the road every step (4188 of 5676 steps touching, the car stopped dead at 241 m, 5.8 to 0.4 m/s

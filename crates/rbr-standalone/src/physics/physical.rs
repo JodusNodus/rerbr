@@ -46,6 +46,12 @@ pub const WATER: f32 = 90.0;
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
 const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
+/// `CCar` +0x15e4, +0x9f0 and +0x1670: the countdown to the outside assistance's placement, its partial-contact flag
+/// and the held control's time, the words the viewer's flip spectators read to see an assistance
+/// (`rbr_render::characters::scripted::Assist`).
+const CAR_ASSIST_COUNTDOWN: usize = 0x15e4;
+const CAR_ASSIST_FLIPPED: usize = 0x9f0;
+const CAR_ASSIST_OVERRIDE: usize = 0x1670;
 /// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `scale` over the car's
 /// `SteerRead`, N m): puts our car's torque in the units NGP's curve and the car's sensitivity take. Matched on tarmac
 /// against NGP's own geometry levers (Fiesta Rally2, S 105, headless autopilot over 10 m/s, 2026-12-16, torque per g of
@@ -797,6 +803,10 @@ impl Physical {
         pose::put_car_pose(&mut body[..CAR_BYTES], &self.pose());
         body[CAR_TRACK..CAR_TRACK + 4].copy_from_slice(&self.hint.to_le_bytes());
         body[CAR_DRIVE_BRAKE..CAR_DRIVE_BRAKE + 4].copy_from_slice(&self.control.brake.to_le_bytes());
+        let (countdown, flipped, held) = self.rescue.car_words();
+        body[CAR_ASSIST_COUNTDOWN..CAR_ASSIST_COUNTDOWN + 4].copy_from_slice(&countdown.to_le_bytes());
+        body[CAR_ASSIST_FLIPPED..CAR_ASSIST_FLIPPED + 4].copy_from_slice(&u32::from(flipped).to_le_bytes());
+        body[CAR_ASSIST_OVERRIDE..CAR_ASSIST_OVERRIDE + 4].copy_from_slice(&held.to_le_bytes());
         for (k, wheel) in self.wheels().iter().enumerate() {
             let at = CAR_BYTES + k * WHEEL_BYTES;
             pose::put_wheel_pose(&mut body[at..at + WHEEL_BYTES], &wheel.pose);

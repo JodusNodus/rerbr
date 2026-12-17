@@ -927,6 +927,90 @@ fn the_fall_rescue_s_assist_puts_a_moving_car_back() {
     });
 }
 
+/// `--live --physics physical` on RSF 504 with the Fiesta Rally2 pack, `f` run on the booted live (the car placed and
+/// settled at the start, the player's aids off); skipped without the data.
+fn with_physical_live(f: impl FnOnce(&mut Live) + Send + 'static) {
+    let (Some(_), Some(root), Some(ngp)) = (
+        Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car = "Ford_Fiesta_Rally2_ngp7";
+    let cars = root.join("rsfdata/cars");
+    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
+        eprintln!("{car} not installed; skipped");
+        return;
+    }
+    let argv =
+        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
+        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        f(&mut live);
+    })
+    .unwrap();
+}
+
+/// The physical car's call for help raises what the viewer's car-flip spectators watch, as NGP's does: the race clock
+/// takes the outside assistance (its timer restarts, which the spectators' 1 s start and 4.5 s end follow, and its
+/// penalty), and the frame's car block carries `Assist8DF0`'s words (the countdown +0x15e4 armed with 0.5 s and
+/// falling to the placement, the held control +0x1670 at 4 s, the partial-contact flag +0x9f0 for code 1), which
+/// `rbr_render::characters::scripted::Assist::emitted` turns into the assistance's code.
+#[test]
+fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
+    with_physical_live(|live| {
+        let car_words = |answer: &[u8]| {
+            let car = &answer[HEADER_BYTES + CONTROL_BYTES..];
+            let word = |at| rbr_recording::read_f32(car, at).unwrap();
+            (word(0x15e4), rbr_recording::read_u32(car, 0x9f0).unwrap(), word(0x1670))
+        };
+        let idle = [0; CONTROL_BYTES];
+        let mut last = live.answer(&idle).unwrap();
+        while live.game.race_clock().time < 2.0 {
+            last = live.answer(&idle).unwrap();
+        }
+        assert_eq!(car_words(&last), (0.0, 0, 0.0), "no assistance before the call");
+        assert!(live.game.race_clock().assist_timer > 8.5, "the clock's assistance timer is idle");
+        let help = rbr_gameplay::control::CarControl {
+            flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,
+            ..rbr_gameplay::control::CarControl::default()
+        };
+        let call = live.answer(&payload(&help, 0)).unwrap();
+        let (countdown, flipped, held) = car_words(&call);
+        // The viewer's test of an emit: the countdown armed (over the 0 before) with at most 0.5 s.
+        assert!(countdown > 0.0 && countdown <= 0.5, "the countdown is {countdown}");
+        assert_eq!(flipped, 0, "on its wheels");
+        assert!(held > 3.9 && held <= 4.0, "the held control is {held}");
+        let clock = live.game.race_clock();
+        assert!(clock.assistance_window() && clock.assist_timer < 0.1, "the race clock's assistance: {clock:?}");
+        assert!(matches!(clock.code, 2 | 3), "code {}", clock.code);
+        // The countdown falls with the steps and is 0 once the car is placed, half a second on.
+        let mut previous = countdown;
+        for _ in 0..1080 {
+            last = live.answer(&idle).unwrap();
+            let now = car_words(&last).0;
+            assert!(now <= previous, "the countdown rose from {previous} to {now}");
+            previous = now;
+        }
+        assert_eq!(car_words(&last).0, 0.0, "placed");
+        assert!(live.penalties > 0.0, "no penalty");
+    });
+}
+
 /// The value after `key` in an `.lsp` file's tree, first occurrence.
 fn lsp_value(nodes: &[rbr_formats::lsp::Node], key: &str) -> Option<f32> {
     use rbr_formats::lsp::Node;

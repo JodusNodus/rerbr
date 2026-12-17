@@ -117,7 +117,9 @@ path (`--seed` is the viewer's). Evidence drives: `drive-rcv-help-corolla-34`, `
   25 m/s, `rbr_gameplay::fall`; no jump lands that far below the road) gets the call for help's assist once per fall,
   without the motion probe (`PhysicsStep::assist`, `Playback::assist`): the same respawn and outside-assistance
   penalty. Checks: `a_car_falling_off_the_world_is_assisted_once`, `the_fall_rescue_s_assist_puts_a_moving_car_back`.
-- The flip spectators are five `load_car_flipN.lua`, cosmetic; `run_car_flip.lua` never runs.
+- The flip spectators are five `load_car_flipN.lua`, cosmetic; `run_car_flip.lua` never runs. The viewer starts them
+  from the frame's car block (the countdown +0x15e4, flag +0x9f0, override +0x1670 `Assist8DF0` writes), so a physics
+  that does not fill those words (the physical car's `frame_bytes` does, from its rescue) raises none.
 - Bird strike feeds only the sound. Crash-site scripts are unused in retail.
 
 ## Rally school
