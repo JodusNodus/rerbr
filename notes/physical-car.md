@@ -285,11 +285,10 @@ make the relative band dominate the worst list; an absolute floor for that metri
 
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 
-`rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac
-or gravel stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
-Start on a tarmac or gravel stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
-refusals shown before Start; nothing is kept). Snow is refused, and gravel for a `--car-spec` car
-(`physical::drivable`; "Loose tyre" below). Build and placement are slice 4's (`physics/physical.rs`, shared with
+`rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac,
+gravel or snow stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
+Start on any stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
+refusals shown before Start; nothing is kept; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical.rs`, shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
 live clock's 1/720 s through `PhysicalStep` (a `PhysicsStep`) against a `StageWorld` made each frame.
 Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState::sample`).
@@ -1219,7 +1218,7 @@ width size it (a pack's tread width gives the section by the type's tread ratio;
 spring; what is not stated: the type's reference size), no per-car
 fit to NGP's tables. A `--car-spec` car drives gravel now. `--ct-tyre catalogue` runs the closeness with it
 (plain, experimental and the stage test); the default there stays `brush-ngp` (the `brush` attribution pairing too), so
-before and after compare. Snow is refused still.
+before and after compare. Snow since `physics/snow` ("Snow" below).
 
 - Size bench (`rerbr-tyre-model` `size_response`, rim 0.19 m): peak μ, Cα and k_z now follow size (4 kN, R 0.28: μ_y 1.041 /
   1.067 / 1.094, Cα 63 957 / 68 359 / 73 046 N/rad, k_z 239 / 286 / 341 kN/m at widths 0.16 / 0.20 / 0.25; R 0.31
@@ -1262,6 +1261,33 @@ printed by the physical autopilot with the discs. The tyres start preheated to t
   260 (off: 281). By test: brake-threshold 32 → 13/32 (the pad's tyre starts at 30 °C, grip 0.9: stops longer), brake100 0 → 7/32,
   brake150 12 → 18/40, circle 40 → 25/56, step-high 20 → 16/32, accel 9 → 11/32, rest 69 → 71/80; the rest equal. NGP's
   tyres on the pad start at 337 K (full grip), ours cold: the short pad tests see the start, not the tyre's steady state.
+
+## Snow (`physics/snow`, 2026-12-17)
+
+The physical car drives snow stages (`physical::drivable`, the launcher's refusal gone). Snow is soil: the catalogue's
+`rally-snow` (kind 6) on loose-v1 with its snow share, as on gravel. On hard ground (no soil) the catalogue's brush now
+takes the experimental tyre's two ice rules (`notes/tyre-model.md` "Ice"), in `wheel.rs`:
+
+- A studded compound (`BrushCompound::is_studded`: better on snow than on tarmac, the snow tyre only) gets
+  `brush::STUDDED_ICE` 0.85 in place of the ice's 0.10 on the ice class's share (class 5 on hard ground), its kinetic
+  level in the type's own proportion. G (user decision 2026-11-10; no rally-stud measurement open).
+- Below a static friction of 0.55 the slip stiffnesses fall with it (`brush::low_mu_stiffness_factor`, Svendenius's
+  fits), on the type's own stiffness (the experimental tyre's floor at NGP's slope is not used). Not on soil.
+- Bare ice (0.10, the tyre at its reference size, 15 m/s): the tarmac tyre peaks at 0.0945 at 4° (measured 4-5°; at
+  the tarmac stiffness it slid whole by 1°), the gravel tyre 0.099 at 4°, the studded snow tyre 0.83 at 5.75°
+  (`wheel.rs` tests). No surface reaches 0.55 on tarmac or gravel: 504 and 345 autopilot traces are byte-identical
+  before and after. The ice on the winter tarmac stages (565, 614) is not run on a stage: they do not boot by RSF id.
+
+Results (Fiesta Rally2 unless named, `--physics physical`, tyre 6):
+
+- Stage closeness (`--ct-tests stage` now 504, 345 and 615 Kaihuavaara, first 5 km, `--ct-tyre catalogue`): corner
+  minimum speeds on 615 ours over NGP's median 0.993-1.002 (504 0.990-0.998, 345 0.981-0.996); times Alpine 238.2 s
+  against 246.8, Citroën C2 267.8 (NGP stuck at 3941 m after 4 recoveries), Fiesta 294.9 against 240.4 (a crash at
+  4.2 km, then the autopilot holds second on the limiter for the rest: its learnt-ratio wheelspin hold).
+- Autopilot whole stages: RSF 162, 389 and 531 finish; 615 ends 150 m before the finish, the car going straight
+  off at 30 m/s where the drive line turns and falling past the ground (an autopilot line, not the tyre).
+- The 4.2 km crash on 615: braking at 0.8 locks all four wheels on the snow (no ABS), the locked fronts do not steer,
+  the car runs 2-3 m wide, is thrown off the road's edge (6 g) and lands against a bank.
 
 ## Spec fields per subsystem
 

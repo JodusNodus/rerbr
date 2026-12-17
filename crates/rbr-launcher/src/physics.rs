@@ -30,7 +30,7 @@ pub enum PhysicsProfile {
     ExperimentalPathFull,
     NgpPathFull,
     /// Our physical car (`rerbr-car-physics`) in place of NGP's, a development preview (`notes/physical-car.md`
-    /// "Live drive"): tarmac and gravel stages and pack cars only, the player's clutch help and automatic gears, nothing kept.
+    /// "Live drive"): pack cars only, the player's clutch help and automatic gears, nothing kept.
     Physical,
 }
 
@@ -84,17 +84,15 @@ impl PhysicsProfile {
         self != PhysicsProfile::Physical
     }
 
-    /// Why the physical car's preview cannot drive `car` on a stage of `surface` (`catalog::Map::surface`) in
-    /// `page`'s mode, as `rbr-standalone --physics physical --live` would refuse it; `None` for every other profile.
-    pub fn refusal(self, car: &Car, surface: u32, page: crate::pages::Page) -> Option<&'static str> {
+    /// Why the physical car's preview cannot drive `car` in `page`'s mode, as `rbr-standalone --physics physical
+    /// --live` would refuse it; `None` for every other profile.
+    pub fn refusal(self, car: &Car, page: crate::pages::Page) -> Option<&'static str> {
         use crate::pages::Page;
         if self != PhysicsProfile::Physical {
             return None;
         }
         if matches!(car.physics, crate::catalog::Physics::Archive) {
             Some("the physical car needs a pack car (RSF or added), not a retail slot car")
-        } else if surface == 2 {
-            Some("the physical car drives tarmac and gravel stages only, not snow")
         } else if matches!(page, Page::Circuit | Page::School | Page::Championship) {
             Some("the physical car drives quick rallies only (Rally page)")
         } else {
@@ -205,7 +203,7 @@ pub fn experimental_section(
             experiment(
                 rows,
                 "Physics",
-                "Physical car (dev preview): ReRBR's own car, tarmac and gravel stages, pack cars only",
+                "Physical car (dev preview): ReRBR's own car, pack cars only",
                 &mut physical,
                 PHYSICAL_HELP,
                 PHYSICAL_PAGE,
@@ -250,7 +248,7 @@ const PHYSICS_HELP: &str = "ReRBR's engine model, aero, four-wheel-drive drivetr
                             suspension, not along the strut (cars roll about a fifth less). Its times, stage records \
                             and ghosts are kept apart under its version.";
 const PHYSICAL_HELP: &str = "A development preview of ReRBR's own car physics in place of NGP 7's, built from the \
-                             pack car's data: a quick rally on a tarmac or gravel stage, manual gears (no automatic gearbox or \
+                             pack car's data: a quick rally on any stage, manual gears (no automatic gearbox or \
                              clutch help), the force feedback from its tyres, no contact with objects. Nothing is \
                              kept: no times, records, ghosts or replays.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \

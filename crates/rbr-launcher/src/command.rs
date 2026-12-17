@@ -731,8 +731,7 @@ impl Form {
         let car = &car;
         let physics = self.drive_physics();
         let page = if school.is_some() { crate::pages::Page::School } else { self.page };
-        let surface = self.catalog.map(stage.map).map_or(0, catalog::Map::surface);
-        if let Some(reason) = physics.refusal(car, surface, page) {
+        if let Some(reason) = physics.refusal(car, page) {
             self.status = reason.to_owned();
             return None;
         }
@@ -1884,15 +1883,13 @@ mod tests {
         assert!(!PhysicsProfile::Physical.keeps_records() && !PhysicsProfile::Physical.keeps_championship());
         let pack = Car { physics: catalog::Physics::Pack("/p".into()), ..Car::default() };
         let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
-        assert_eq!(PhysicsProfile::Physical.refusal(&pack, 1, Page::Drive), None);
-        assert_eq!(PhysicsProfile::Physical.refusal(&pack, 0, Page::Drive), None);
-        assert!(PhysicsProfile::Physical.refusal(&pack, 2, Page::Drive).is_some_and(|r| r.contains("snow")));
-        assert!(PhysicsProfile::Physical.refusal(&archive, 1, Page::Drive).is_some_and(|r| r.contains("pack car")));
+        assert_eq!(PhysicsProfile::Physical.refusal(&pack, Page::Drive), None);
+        assert!(PhysicsProfile::Physical.refusal(&archive, Page::Drive).is_some_and(|r| r.contains("pack car")));
         for page in [Page::Circuit, Page::School, Page::Championship] {
-            assert!(PhysicsProfile::Physical.refusal(&pack, 1, page).is_some(), "{page:?}");
+            assert!(PhysicsProfile::Physical.refusal(&pack, page).is_some(), "{page:?}");
         }
         for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
-            assert_eq!(profile.refusal(&archive, 0, Page::Circuit), None);
+            assert_eq!(profile.refusal(&archive, Page::Circuit), None);
         }
 
         // Retail stage 54 in the Fiesta Rally2 pack, every refused option asked for in the settings.
@@ -1930,10 +1927,9 @@ mod tests {
             for kept in ["--save-replay", "--best-ghost", "--save-ghost", "--ghost"] {
                 assert!(!viewer.contains(&kept.to_owned()), "{kept}: {args:?}");
             }
-            // A snow stage does not start, and says why.
+            // A snow stage starts too.
             form.map = form.catalog.maps.iter().position(|m| m.surface() == 2).unwrap();
-            assert_eq!(form.start_args(&mut CrtRand::srand(1234)), None);
-            assert_eq!(form.status, "the physical car drives tarmac and gravel stages only, not snow");
+            assert!(form.start_args(&mut CrtRand::srand(1234)).is_some(), "{}", form.status);
             std::fs::remove_dir_all(&here).unwrap();
         }
     }

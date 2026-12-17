@@ -61,9 +61,9 @@ const BRAKE_TURN_TRIES: usize = 4;
 const BRAKE_TURN_MATCH: f64 = 0.02;
 /// The stage test's cars (`--ct-tests stage` without `--ct-cars`): one per layout, the slice-4 starters.
 const STAGE_CARS: [&str; 3] = ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"];
-/// The stage test's stages and the distance driven from the start line: RSF 504 (tarmac) and 345 (gravel),
-/// the first 5 km (or the finish where shorter).
-const STAGE_IDS: [u32; 2] = [504, 345];
+/// The stage test's stages and the distance driven from the start line: RSF 504 (tarmac), 345 (gravel) and 615
+/// (Kaihuavaara, snow), the first 5 km (or the finish where shorter).
+const STAGE_IDS: [u32; 3] = [504, 345, 615];
 const STAGE_TARGET_M: f64 = 5000.0;
 /// The lift and brake-in-turn bands' absolute floors: yaw rate change (deg/s) and sideslip change (deg) at 1 s.
 const TURN_DR_FLOOR: f64 = 1.0;
@@ -1132,7 +1132,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         if world_note.is_empty() {
             world_note = format!(
                 "stages RSF {} ({} m from the start line): the physical car through StageWorld, NGP's car on the booted stage",
-                STAGE_IDS.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(" and "),
+                STAGE_IDS.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "),
                 STAGE_TARGET_M as i64
             );
         }
