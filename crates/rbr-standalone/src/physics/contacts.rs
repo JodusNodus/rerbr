@@ -17,6 +17,8 @@ use rerbr_contacts::{BodyShape, BodyTemplate, Placement, PropObject, PropPose, P
 pub struct StageObjects {
     pub fixed: Arc<Scenery>,
     pub props: Props,
+    /// The points of the script characters' collision boxes ([`crate::colliders`]).
+    pub characters: Vec<[f32; 3]>,
 }
 
 /// The booted stage's solids ([`StageObjects`]), read once.
@@ -27,6 +29,7 @@ pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
     let objects = rbr_physics::step::read::scenery(runner);
     StageObjects {
         fixed: Arc::new(Scenery::of(objects.iter().filter(|o| o.inverse_mass == 0.0).map(placement))),
+        characters: Vec::new(),
         props: Props::of(objects.iter().filter(|o| o.inverse_mass > 0.0).map(|o| PropObject {
             placement: placement(o),
             inverse_mass: o.inverse_mass,
@@ -42,6 +45,10 @@ pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
 /// placement held the rescued car). A guess, not NGP's (NGP's props are its own).
 pub const CLEAR_REACH: f32 = 5.0;
 
+/// A script character's box: the "animationobject" mesh's sphere (`E02FireCollisionMesh`, 0x440980), its radius the
+/// shape record's first half length, the `.rdata` float 0.3 at `0x72afcc` (`rbr_physics::load::mesh_params`), m.
+pub const CHARACTER_RADIUS: f32 = 0.3;
+
 /// What a step's contacts did, for traces and tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepContacts {
@@ -55,6 +62,8 @@ pub struct StepContacts {
     /// The props awake after the step and the impulse between the car and them (N s).
     pub props_awake: usize,
     pub prop_impulse: f32,
+    /// The body reached a script character's box in this step and not in the one before.
+    pub character_hit: bool,
 }
 
 /// The contact step for one car: the stage's solids, the body's shape and its place at the last step, and scratch.
@@ -62,6 +71,9 @@ pub struct StepContacts {
 pub struct Contacts {
     scenery: Arc<Scenery>,
     props: Props,
+    characters: Vec<glam::Vec3>,
+    /// The body was within a character's box at the last step.
+    touching: bool,
     /// The car's shape (its hull, else its box), built at the first step.
     template: Option<Arc<BodyTemplate>>,
     prev: Option<BodyShape>,
@@ -76,7 +88,8 @@ pub struct Contacts {
 
 impl Contacts {
     pub fn new(objects: StageObjects) -> Contacts {
-        Contacts { scenery: objects.fixed, props: objects.props, ..Contacts::default() }
+        let characters = objects.characters.iter().map(|&c| glam::Vec3::from(c)).collect();
+        Contacts { scenery: objects.fixed, props: objects.props, characters, ..Contacts::default() }
     }
 
     /// Forget the last step's box (after a placement: the car did not travel there); the props back to their boot
@@ -90,6 +103,7 @@ impl Contacts {
     pub fn car_placed(&mut self) {
         self.prev = None;
         self.held = Vec::new();
+        self.touching = false;
         self.last = StepContacts::default();
     }
 
@@ -147,6 +161,10 @@ impl Contacts {
             car.apply_impulse(at.to_array(), j.to_array());
             total += j;
         }
+        // The original's box retires the car in every step of the contact; ours, once for each time it is reached.
+        let touching = self.characters.iter().any(|&c| now.reaches(c, CHARACTER_RADIUS));
+        let character_hit = touching && !self.touching;
+        self.touching = touching;
         // The shape after the impulses is where it is now: the next step's crossings start here.
         self.prev = Some(now);
         self.last = StepContacts {
@@ -157,6 +175,7 @@ impl Contacts {
             strongest_at: strongest_at.to_array(),
             props_awake: self.props.last.awake,
             prop_impulse: self.props.last.car_impulse,
+            character_hit,
         };
         self.last
     }

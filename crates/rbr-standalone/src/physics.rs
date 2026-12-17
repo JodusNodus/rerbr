@@ -57,6 +57,7 @@ impl CarState {
             wall_inside: false,
             wall_crossed: false,
             wall_contact: None,
+            character_hit: false,
         }
     }
 }

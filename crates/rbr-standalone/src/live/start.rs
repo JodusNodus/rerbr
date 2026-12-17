@@ -136,6 +136,7 @@ impl<'a> Live<'a> {
         let mut live =
             Self::with(playback, game, stage, StepClock { step: dt, settle: settled }, settled, image.detach);
         live.wetness = race.weather.wetness;
+        live.characters = crate::colliders::colliders(data, name, race.map, crate::colliders::SEED);
         live.now = now;
         live.boot_now = now;
         live.initial_school.clone_from(&school);
@@ -219,6 +220,7 @@ impl<'a> Live<'a> {
             stopped: false,
             detach,
             track,
+            characters: Vec::new(),
             time_of_day: None,
             initial_time_of_day: None,
             school: None,

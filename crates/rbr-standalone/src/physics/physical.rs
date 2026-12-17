@@ -46,6 +46,12 @@ pub const WATER: f32 = 90.0;
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
 const CAR_DRIVE_BRAKE: usize = 0x4b0 + 0x3c;
+/// `CCar` +0x15e4, +0x9f0 and +0x1670: the countdown to the outside assistance's placement, its partial-contact flag
+/// and the held control's time, the words the viewer's flip spectators read to see an assistance
+/// (`rbr_render::characters::scripted::Assist`).
+const CAR_ASSIST_COUNTDOWN: usize = 0x15e4;
+const CAR_ASSIST_FLIPPED: usize = 0x9f0;
+const CAR_ASSIST_OVERRIDE: usize = 0x1670;
 /// The force feedback's scale on the column torque ([`rbr_ffb::tyre_ffb::physical_torque`]'s `scale` over the car's
 /// `SteerRead`, N m): puts our car's torque in the units NGP's curve and the car's sensitivity take. Matched on tarmac
 /// against NGP's own geometry levers (Fiesta Rally2, S 105, headless autopilot over 10 m/s, 2026-12-16, torque per g of
@@ -499,6 +505,8 @@ pub struct Physical {
     impacts: Vec<CarDamage>,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`PhysicalStep`]).
     rescue: Rescue,
+    /// A script character's box was reached since the game's step took it ([`Physical::take_character_hit`]).
+    character_hit: bool,
     /// The stage's brake walls on the car ([`Walls`]).
     walls: Walls,
     /// The player's driver aids in front of the car ([`rerbr_car_physics::aids`]); none by default (the headless
@@ -531,6 +539,7 @@ impl Physical {
             contacts: None,
             impacts: Vec::new(),
             rescue: Rescue::default(),
+            character_hit: false,
             walls: Walls::default(),
             aids: Aids::new(Settings::default()),
         };
@@ -640,6 +649,7 @@ impl Physical {
         self.fold_texture(dt, world);
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
+            self.character_hit |= hit.character_hit;
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
             if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
                 self.impacts.extend(car_damage(&hit, dt));
@@ -665,6 +675,16 @@ impl Physical {
     pub fn assist(&mut self) {
         let (pose, line, hint) = (self.pose(), &self.line, self.hint);
         self.rescue.assist(|| lane_test(line, hint, &pose));
+    }
+
+    /// The assistance a script character's box gives when the assistance gate is shut ([`Rescue::assist_held`]).
+    pub fn assist_held(&mut self) {
+        self.rescue.assist_held();
+    }
+
+    /// Whether the last steps reached a script character's box (once for each time), cleared by the call.
+    pub fn take_character_hit(&mut self) -> bool {
+        std::mem::take(&mut self.character_hit)
     }
 
     /// After a step of `dt`: the assistance's countdown, and the placement when it runs out ([`Physical::rescue`]).
@@ -822,6 +842,10 @@ impl Physical {
         pose::put_car_pose(&mut body[..CAR_BYTES], &self.pose());
         body[CAR_TRACK..CAR_TRACK + 4].copy_from_slice(&self.hint.to_le_bytes());
         body[CAR_DRIVE_BRAKE..CAR_DRIVE_BRAKE + 4].copy_from_slice(&self.control.brake.to_le_bytes());
+        let (countdown, flipped, held) = self.rescue.car_words();
+        body[CAR_ASSIST_COUNTDOWN..CAR_ASSIST_COUNTDOWN + 4].copy_from_slice(&countdown.to_le_bytes());
+        body[CAR_ASSIST_FLIPPED..CAR_ASSIST_FLIPPED + 4].copy_from_slice(&u32::from(flipped).to_le_bytes());
+        body[CAR_ASSIST_OVERRIDE..CAR_ASSIST_OVERRIDE + 4].copy_from_slice(&held.to_le_bytes());
         for (k, wheel) in self.wheels().iter().enumerate() {
             let at = CAR_BYTES + k * WHEEL_BYTES;
             pose::put_wheel_pose(&mut body[at..at + WHEEL_BYTES], &wheel.pose);
@@ -1046,6 +1070,7 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
         let emitted = self.car.walls().emitted();
         inside_step(StepSample {
             outside_assistance,
+            character_hit: self.car.take_character_hit(),
             wall_inside: emitted == Some(false),
             wall_crossed: emitted == Some(true),
             wall_contact: Some(self.car.walls().contact()),
@@ -1056,6 +1081,10 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
     /// The fall rescue's assist ([`Physical::assist`]): placed after the countdown, its code with the next sample.
     fn assist(&mut self) {
         self.car.assist();
+    }
+
+    fn assist_held(&mut self) {
+        self.car.assist_held();
     }
 
     fn clear_wall_contact(&mut self) {

@@ -59,6 +59,7 @@
 
 #[cfg(test)]
 use crate::boot;
+use crate::physics::contacts::StageObjects;
 use crate::physics::physical::{self, Physical, PhysicalStep};
 use crate::physics::Runner;
 use crate::saves::Saves;
@@ -151,6 +152,8 @@ pub struct Live<'a> {
     detach: Vec<(u32, u32)>,
     /// The `.trk` driveline values (the car's distance in the dash record).
     track: Vec<f32>,
+    /// The points of the stage's script characters' collision boxes ([`crate::colliders`]), for the physical car.
+    characters: Vec<[f32; 3]>,
     /// The rally school's lesson (`--school`), the mode's rules the game runs with, and as it was at the start
     /// ([`Live::restart`]).
     school: Option<SchoolRun>,
@@ -493,9 +496,10 @@ impl<'a> Live<'a> {
         let start = physical::start_pose(&car, runner);
         let line = physical::drive_line(runner, &self.stage.track);
         let mut world = rbr_physics::step::read::StageWorld::new(runner);
-        let mut car = Physical::new(car, spec, line, start, None)
-            .with_aids(aids)
-            .with_contacts(physical::scenery(runner), Some((&mut world, self.clock.step)));
+        let mut car = Physical::new(car, spec, line, start, None).with_aids(aids).with_contacts(
+            StageObjects { characters: self.characters.clone(), ..physical::scenery(runner) },
+            Some((&mut world, self.clock.step)),
+        );
         car.set_ffb(physical::Ffb::of(spec, runner));
         car.set_texture(surface);
         self.physical = Some(car);

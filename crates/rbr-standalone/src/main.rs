@@ -128,6 +128,7 @@ mod autopilot;
 mod boot;
 mod car_spec;
 mod car_tests;
+mod colliders;
 mod events_out;
 mod handles;
 mod headless;

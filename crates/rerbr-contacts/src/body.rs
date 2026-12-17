@@ -302,6 +302,15 @@ impl BodyShape {
         (centre - reach, centre + reach)
     }
 
+    /// Whether a sphere of `radius` at `centre` touches the shape: within `radius` of its bounds and of each of its
+    /// planes (exact against a face, a little generous at an edge or a corner).
+    pub fn reaches(&self, centre: Vec3, radius: f32) -> bool {
+        let l = self.local(centre);
+        let (low, high) = (self.template.hull.low, self.template.hull.high);
+        (low - l).max(l - high).max(Vec3::ZERO).length() <= radius
+            && self.template.hull.planes.iter().all(|&(n, d)| n.dot(l) - d <= radius)
+    }
+
     /// For a point inside the shape: the outward normal of its nearest face (world) and its depth below it; none
     /// outside.
     pub(crate) fn inside(&self, p: Vec3) -> Option<(Vec3, f32)> {
@@ -379,6 +388,15 @@ mod tests {
             .filter(|l| l.iter().all(|v| *v != 0))
             .map(|l| (Vec3::new(l[0] as f32, l[1] as f32, l[2] as f32) * half).to_array())
             .collect()
+    }
+
+    #[test]
+    fn a_sphere_reaches_a_box_by_its_radius() {
+        let shape = BodyShape::boxed(Vec3::new(0.0, 0.0, 1.0), Mat3::IDENTITY, Vec3::new(0.9, 2.0, 0.6)).unwrap();
+        // 0.25 m off a face is within 0.3 m, 0.35 m is not; the body's own centre and the sphere past a corner.
+        assert!(shape.reaches(Vec3::new(1.15, 0.0, 1.0), 0.3) && !shape.reaches(Vec3::new(1.25, 0.0, 1.0), 0.3));
+        assert!(shape.reaches(Vec3::new(0.0, 0.0, 1.0), 0.3));
+        assert!(!shape.reaches(Vec3::new(1.15, 2.25, 1.0), 0.3), "the corner is 0.35 m away");
     }
 
     #[test]
