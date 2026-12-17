@@ -56,6 +56,15 @@ physical car:
    0.8 and 1.0 g against the set bias, CG height and static stability factor, speed at the limiter per gear. All
    computable from the resolved spec. Optional: a pad test from the page (`rerbr-car-tests`' manoeuvres headless:
    understeer gradient, lift and brake-in-turn yaw, a straight stop), shown against the default setup.
+   Figures (done, computation only): `rerbr_car_physics::figures::figures(&mut Car) -> Figures` settles the built car on
+   the flat plane and reads the model's own values (`Car::corner`, kinematics, the built bars and beam, brakes, gears):
+   per wheel load and the front weight share; per axle track, wheel rate (the element's slope at rest over `J^2`, with
+   flags for the helper and the bump rubber), sprung mass, tyre rate, ride rate and frequency, roll stiffness of springs,
+   bar (the twist beam is in the bar) and total, with the front's share; CG height, wheelbase, static stability factor;
+   the set brake share against the ideal `w_f + a h / L` at 0.6, 0.8 and 1.0 g; road speed at the limiter per gear
+   (unloaded radius, driven wheels). `handling_probe SPEC.json figures` prints them (`SURFACE=gravel`); the Golf on
+   tarmac: front 2.20 Hz, rear 2.42 Hz, roll share front 0.64, SSF 1.36, set share 0.78 against ideal 0.795 at 0.8 g.
+   The choices are in the module's doc comment.
 7. After a stage: tread temperature and wear per wheel, suspension travel used and stop hits, wheelspin and lock
    time. The step has the data.
 8. Low: brake ducts or pads as keys (disc heat and fade are modelled), damper fade, an anti-lag switch, the left-foot

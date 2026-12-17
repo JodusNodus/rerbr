@@ -6,6 +6,9 @@
 //!                                                        a tiny AMP is a straight stop, EXTRA the pedal)
 //!   handling_probe SPEC.json tilt DEGREES MU            (the car parked sideways on a slope, friction x MU: the
 //!                                                        angle it tips over at, a tilt table)
+//!   handling_probe SPEC.json figures                    (the engineering figures of the car at rest: loads, ride
+//!                                                        frequencies, roll stiffness, CG, brake split, gears;
+//!                                                        `rerbr_car_physics::figures`)
 //!   handling_probe SPEC.json lfb KMH AMP BIASES PEDALS   (left-foot braking: a steady circle at a held throttle,
 //!                                                        then the brake at each pedal with the throttle kept, at
 //!                                                        each brake bias; comma lists)
@@ -93,10 +96,58 @@ fn kind_of() -> u32 {
     }
 }
 
+/// The car's figures at rest (`figures`): every field, the axles side by side.
+fn print_figures(spec: &rbr_car_spec::car::Car) {
+    let mut car = rerbr_car_physics::build_with(
+        spec,
+        rerbr_car_physics::BuildOptions {
+            tyres: catalogue(spec, kind_of(), &surface()),
+            engine: "curve".into(),
+            variant: spec.variant_for(&surface()).map(str::to_owned),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let f = rerbr_car_physics::figures::figures(&mut car);
+    let [fl, fr, rl, rr] = f.static_load;
+    println!("static load N           LF {fl:.0}  RF {fr:.0}  LR {rl:.0}  RR {rr:.0}");
+    println!("front weight share      {:.4}", f.front_weight_share);
+    println!("CG height m             {:.4}", f.cg_height);
+    println!("wheelbase m             {:.4}", f.wheelbase);
+    println!("static stability factor {:.3}", f.static_stability_factor);
+    let [a, b] = &f.axles;
+    println!("{:<24}{:>12}{:>12}", "", "front", "rear");
+    let row = |name: &str, x: f32, y: f32| println!("{name:<24}{x:>12.3}{y:>12.3}");
+    row("track m", a.track, b.track);
+    row("wheel rate N/m", a.wheel_rate, b.wheel_rate);
+    row("sprung mass kg", a.sprung_mass, b.sprung_mass);
+    row("tyre rate N/m", a.tyre_rate, b.tyre_rate);
+    row("ride rate N/m", a.ride_rate, b.ride_rate);
+    row("ride frequency Hz", a.ride_frequency, b.ride_frequency);
+    row("roll springs N.m/rad", a.roll_stiffness_springs, b.roll_stiffness_springs);
+    row("roll bar N.m/rad", a.roll_stiffness_bar, b.roll_stiffness_bar);
+    row("roll total N.m/rad", a.roll_stiffness, b.roll_stiffness);
+    row("brake torque N.m", a.brake_torque, b.brake_torque);
+    println!(
+        "helper engaged          front {} rear {};  bump stop on: front {} rear {};  twist beam: front {} rear {}",
+        a.helper_engaged, b.helper_engaged, a.bump_stop_engaged, b.bump_stop_engaged, a.twist_beam, b.twist_beam
+    );
+    println!("front roll share        {:.4}", f.front_roll_share);
+    println!("brake front share (set) {:.4}", f.brake_front_share);
+    for (g, share) in rerbr_car_physics::figures::BRAKE_DECELERATIONS_G.iter().zip(f.ideal_brake_front_share) {
+        println!("brake front share ideal {share:.4} at {g} g");
+    }
+    let speeds: Vec<String> = f.gear_speed_at_limit_kmh.iter().map(|v| format!("{v:.1}")).collect();
+    println!("km/h at the limiter     {}", speeds.join(" "));
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let text = std::fs::read_to_string(&a[1]).unwrap();
     let spec = rbr_car_spec::car::Car::from_json(&text).unwrap();
+    if a[2] == "figures" {
+        return print_figures(&spec);
+    }
     if a[2] == "tilt" {
         return tilt(&spec, a[3].parse().unwrap(), a[4].parse().unwrap());
     }

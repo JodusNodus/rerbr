@@ -232,6 +232,41 @@ impl Car {
         &self.corners[corner].kin
     }
 
+    /// Corner `corner`'s pose at its present element travel and the present rack (the second argument of its
+    /// kinematics as the step reads it): where the wheel's centre, spin axis and `J` are now (for reports; at rest, the
+    /// ride the springs hold).
+    pub fn corner_pose(&self, corner: usize) -> crate::kinematics::Pose {
+        let arg = self.kin_arg(corner, self.rack, |j| self.wheels[j].travel);
+        self.corners[corner].kin.at(self.wheels[corner].travel, arg)
+    }
+
+    /// Corner `corner`'s element travel now, m from the init pose (positive compression; for reports).
+    pub fn corner_travel(&self, corner: usize) -> f32 {
+        self.wheels[corner].travel
+    }
+
+    /// The anti-roll bar's built rate on `axle` (0 front, 1 rear), N per metre of element-travel difference between its
+    /// two corners; for a twist-beam axle the beam's stiffness as a bar is in it (for reports).
+    pub fn anti_roll_bar(&self, axle: usize) -> f32 {
+        self.anti_roll_bars[axle]
+    }
+
+    /// The driveline's layout: which wheels the engine drives (for reports).
+    pub fn layout(&self) -> Layout {
+        self.driveline.layout
+    }
+
+    /// The tyre of corner `corner`'s vertical rate at normal load `load`, N/m: the slope of its vertical force over
+    /// the deflection it takes at that load (a central difference over 1 mm of deflection, one-sided at an unloaded tyre; for
+    /// reports).
+    pub fn tyre_vertical_stiffness(&self, corner: usize, load: f32) -> f32 {
+        const H: f32 = 0.5e-3;
+        let (tyre, radius) = (&self.tyres[corner], self.corners[corner].radius);
+        let deflection = radius - tyre.loaded_radius(load.max(0.0), radius);
+        let below = (deflection - H).max(0.0);
+        (tyre.vertical_force(deflection + H, radius) - tyre.vertical_force(below, radius)) / (deflection + H - below)
+    }
+
     /// The clutch's transmitted crank torque in the last step, N·m (positive engine-to-wheels; for presentation).
     pub fn clutch_torque(&self) -> f32 {
         self.drive_state.clutch_torque
