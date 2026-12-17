@@ -2720,6 +2720,7 @@ dependencies = [
  "rbr-sound",
  "rbr-tyre",
  "rerbr-car-contract",
+ "rerbr-car-damage",
  "rerbr-car-physics",
  "rerbr-car-tests",
  "rerbr-contacts",

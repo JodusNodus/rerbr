@@ -18,6 +18,7 @@ rbr-counters = { path = "../rbr-counters" }
 rbr-engine = { path = "../rbr-engine" }
 rbr-ffb = { path = "../rbr-ffb" }
 glam = "0.33"
+rerbr-car-damage = { path = "../rerbr-car-damage" }
 rerbr-contacts = { path = "../rerbr-contacts" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
