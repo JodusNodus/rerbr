@@ -6,9 +6,9 @@
  "source": "guess",
  "mass": 1140.5,
  "inertia": [
-  357.4,
-  1461.6,
-  1575.2
+  366.2,
+  1466.4,
+  1582.8
  ],
  "cg": [
   1.5434,
@@ -179,12 +179,12 @@
    "at_init": {
     "hub": [
      2.475,
-     0.7135,
+     0.723,
      0.2613
     ],
     "contact": [
      2.475,
-     0.7135,
+     0.723,
      -0.0362
     ],
     "spin_axis": [
@@ -253,12 +253,12 @@
    "at_init": {
     "hub": [
      2.475,
-     -0.7135,
+     -0.723,
      0.2613
     ],
     "contact": [
      2.475,
-     -0.7135,
+     -0.723,
      -0.0362
     ],
     "spin_axis": [
@@ -327,12 +327,12 @@
    "at_init": {
     "hub": [
      0.0,
-     0.711,
+     0.725,
      0.2646
     ],
     "contact": [
      0.0,
-     0.711,
+     0.725,
      -0.0329
     ],
     "spin_axis": [
@@ -367,12 +367,12 @@
    "at_init": {
     "hub": [
      0.0,
-     -0.711,
+     -0.725,
      0.2646
     ],
     "contact": [
      0.0,
-     -0.711,
+     -0.725,
      -0.0329
     ],
     "spin_axis": [
@@ -433,10 +433,10 @@
   {
    "kind": "strut",
    "kind_name": "MacPherson strut, lower wishbone",
-   "track": 1.427,
+   "track": 1.446,
    "caster": 0.02618,
    "kingpin_inclination": 0.21642,
-   "scrub_radius": 0.005,
+   "scrub_radius": 0.0145,
    "hardpoints": {
     "lower_pivots": [
      [
@@ -484,7 +484,7 @@
   {
    "kind": "twist_beam",
    "kind_name": "torsion-beam (twist) axle with trailing arms, strut-type spring/damper, anti-roll bar",
-   "track": 1.422,
+   "track": 1.45,
    "beam_torsional_stiffness": 20000.0,
    "beam_shear_centre": [
     0.1,
@@ -509,12 +509,12 @@
     "suspension.LF.at_init": {
      "hub": [
       2.475,
-      0.7135,
+      0.723,
       0.27815
      ],
      "contact": [
       2.475,
-      0.7135,
+      0.723,
       -0.05185
      ],
      "spin_axis": [
@@ -550,12 +550,12 @@
     "suspension.RF.at_init": {
      "hub": [
       2.475,
-      -0.7135,
+      -0.723,
       0.27815
      ],
      "contact": [
       2.475,
-      -0.7135,
+      -0.723,
       -0.05185
      ],
      "spin_axis": [
@@ -591,12 +591,12 @@
     "suspension.LR.at_init": {
      "hub": [
       0.0,
-      0.711,
+      0.725,
       0.2776
      ],
      "contact": [
       0.0,
-      0.711,
+      0.725,
       -0.0524
      ],
      "spin_axis": [
@@ -617,12 +617,12 @@
     "suspension.RR.at_init": {
      "hub": [
       0.0,
-      -0.711,
+      -0.725,
       0.2776
      ],
      "contact": [
       0.0,
-      -0.711,
+      -0.725,
       -0.0524
      ],
      "spin_axis": [
