@@ -88,6 +88,11 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 - W_cyl = η_v·η_res·p·V_d·n/(120RT) and the manifold filling dp/dt = RT/V·(W_in − W_cyl) (generic) [Andersson],
   [Hendricks]. Fully implicit Euler, root-solved per sub-step (inferred: the linearly implicit step overshot a
   per-cylinder tip-in to 2.4 bar).
+  A turbo's boost pipe and manifold are one implicit step (the pipe's pressure the root over the manifold's own step):
+  solved in turn, each on the other's old pressure, the pair filled late through the open throttle's coupling (far
+  faster than a step), more the longer the step. The Fiesta Rally2's standing launch (`--car-tests`, pad-tarmac, plain)
+  gave t60 2.44 / 2.11 / 2.04 s at 7 ms / 1/720 / 1/1440 s, now 2.02 / 2.02 / 2.02 s (`a_launch_does_not_depend_on_the_step`);
+  the turbo's step costs 4.2 µs against 2.5.
 - η_v: turbo 0.95 flat (four-valve heads peak at 0.95–0.99 [Garrett turbo selection]; on the manifold's density at
   full load, air from fuel flow × λ × 14.1, EPA's road DI turbos: Ford 1.6 0.84–0.91, Mazda 2.5T 0.88–0.99, Ford 2.7 0.92–1.00
   at 1500–3500 rpm [EPA]; none over 1, so a value over 1 has no support); NA the WOT table's shape, peak 1
