@@ -121,9 +121,31 @@ impl Disc {
     }
 }
 
+/// A wheel's brake torque, N·m: the service brake's `pedal · max`, and on a rear wheel the handbrake's
+/// `pedal_hand · handbrake_rear / 2` as well, the larger of the two (the calliper takes the larger of the lines'
+/// demands, not their sum: AC's `max(service, handbrake)`).
+pub fn wheel_brake_torque(wheel: usize, pedal: f32, pedal_hand: f32, max: f32, handbrake_rear: f32) -> f32 {
+    let service = pedal * max;
+    if wheel >= 2 {
+        service.max(pedal_hand * handbrake_rear * 0.5)
+    } else {
+        service
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rear_wheel_takes_the_larger_of_service_and_handbrake() {
+        // Service 1000 N·m at the pedal, handbrake 1800 N·m on the axle (900 a wheel).
+        assert_eq!(wheel_brake_torque(2, 1.0, 1.0, 1000.0, 1800.0), 1000.0);
+        assert_eq!(wheel_brake_torque(2, 0.5, 1.0, 1000.0, 1800.0), 900.0);
+        assert_eq!(wheel_brake_torque(3, 0.0, 1.0, 1000.0, 1800.0), 900.0);
+        // The front wheels know no handbrake.
+        assert_eq!(wheel_brake_torque(0, 0.5, 1.0, 1000.0, 1800.0), 500.0);
+    }
 
     #[test]
     fn one_stop_heats_by_the_energy_balance() {
