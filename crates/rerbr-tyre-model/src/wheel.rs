@@ -144,6 +144,8 @@ pub trait Tyre {
     }
     /// The heat (W) the wheel's brake disc radiates onto the rim in this step, for the tyre's carcass (none: ignored).
     fn rim_heat(&mut self, _watts: f64) {}
+    /// A new tyre on the wheel: the temperatures at a stage start and no wear (a restart, or a service; none: ignored).
+    fn renew(&mut self) {}
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -442,6 +444,13 @@ impl Tyre for Brush {
         self.rim_heat = watts.max(0.0);
     }
 
+    fn renew(&mut self) {
+        if let Some((p, t)) = &mut self.thermal {
+            *t = tread::Tread::start(&p.data);
+        }
+        self.reset();
+    }
+
     fn tread_report(&self) -> Option<tread::Report> {
         self.thermal.as_ref().map(|(p, t)| t.report(p))
     }
@@ -500,7 +509,10 @@ impl Tyre for Brush {
             spin: f64::from(x.spin),
             radius: f64::from(x.radius),
             bulk_temp: cal.t_cal,
-            tread_remaining: 1.0,
+            tread_remaining: match &self.thermal {
+                Some((p, t)) if tread::GRIP_FROM_WEAR => 1.0 - t.worn_share(p),
+                _ => 1.0,
+            },
             pressure: 0.0,
             pressure_factor: low_mu,
             wetness: f64::from(x.surface.wetness),
@@ -678,6 +690,34 @@ mod tests {
         assert_eq!(f_warm.left, f_plain.left);
         let ratio = f_cold.left / f_plain.left;
         assert!(tread::GRIP_FROM_TEMPERATURE && (0.8..0.9).contains(&ratio), "{ratio} {:?}", cold.tread_report());
+    }
+
+    #[test]
+    fn a_tyre_wears_when_it_slides_not_when_it_rolls_and_a_new_one_starts_unworn() {
+        let ty = crate::catalogue::for_kind(0);
+        let built = ty.build(&ty.reference_size());
+        let new = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        let (mut rolls, mut slides) = (new.clone(), new.clone());
+        // Free rolling: spin matches the speed, no slip power. A slide at 8°: the slip power wears it.
+        let rolling_x = rolling(15.0, 0.0);
+        let sliding_x = rolling(15.0, 0.14);
+        for _ in 0..300 {
+            rolls.contact(&rolling_x);
+            slides.contact(&sliding_x);
+        }
+        let worn = |t: &Brush| t.tread_report().unwrap().worn;
+        assert!(worn(&rolls) < 1e-9 && worn(&slides) > 10.0 * worn(&rolls), "{} {}", worn(&rolls), worn(&slides));
+        let hot = slides.tread_report().unwrap();
+        // Worn tread does not change the force while the switch is off, and a new tyre brings it back unworn and at
+        // the stage-start temperature.
+        const { assert!(!tread::GRIP_FROM_WEAR) };
+        let (mut a, mut b) = (new.clone(), new.clone());
+        b.thermal.as_mut().unwrap().1.worn = 0.004;
+        assert_eq!(a.contact(&sliding_x).left, b.contact(&sliding_x).left);
+        slides.renew();
+        let fresh = slides.tread_report().unwrap();
+        assert_eq!(fresh.worn, 0.0);
+        assert!(fresh.surface < hot.surface, "{fresh:?} {hot:?}");
     }
 
     #[test]

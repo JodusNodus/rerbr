@@ -254,6 +254,13 @@ impl Car {
         std::array::from_fn(|i| self.tyres[i].tread_report())
     }
 
+    /// New tyres on the car: each tyre's temperatures at a stage start and no wear ([`Tyre::renew`]).
+    pub fn renew_tyres(&mut self) {
+        for tyre in &mut self.tyres {
+            tyre.renew();
+        }
+    }
+
     /// The top forward gear (for test drivers).
     pub fn top_gear(&self) -> i32 {
         self.driveline.top_gear()

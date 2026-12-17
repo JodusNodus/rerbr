@@ -291,6 +291,24 @@ pub fn drive_physical(
             per(|b| b.sidewalls)
         );
     }
+    // Each tyre's state at the end of the run (the finish, or the step limit): the tread worn is the share of its depth
+    // and the distance's share of 20 km is the Sardinia stage the abrasion coefficient is set to
+    // (`rerbr_tyre_model::tread::ABRASION`).
+    let driven = samples.last().map_or(0.0, |s| s.dist - samples.first().map_or(0.0, |f| f.dist));
+    for (name, r) in ["front left", "front right", "rear left", "rear right"].iter().zip(car.car.tread_reports()) {
+        if let Some(r) = r {
+            eprintln!(
+                "physical: {name} tyre after {driven:.0} m: tread {:.1} C, skin {:.1} C, carcass {:.1} C, grip {:.3}, worn {:.2} % of the tread ({:.2} % per 20 km); frictional work {:.2} MJ",
+                r.tread,
+                r.surface,
+                r.carcass,
+                r.grip,
+                100.0 * r.worn,
+                100.0 * r.worn * 20_000.0 / f64::from(driven).max(1.0),
+                (r.budget.slip_long + r.budget.slip_lat) * 1e-6
+            );
+        }
+    }
     if grip_min <= grip_max {
         eprintln!(
             "physical: the tyres' tread ranged {tread_min:.0} to {tread_max:.0} C (skin {skin_max:.0} at most, carcass {carcass_max:.0} at most), the grip curve ({}) {grip_min:.3} to {grip_max:.3}, mean {:.3}",

@@ -378,6 +378,29 @@ impl Gearing {
     }
 }
 
+/// The TYR1 record's tyres from the tread reports (the HUD, `rbr_render::hud::telemetry::tyre_view`), in NGP's own terms.
+/// What NGP's HUD value means is the temperature its grip follows (0.6 of the contact sector's surface and 0.4 of the
+/// tread, its tyre step's weights); ours follows the tread's temperature alone (the makers' windows are probe readings in
+/// the tread, `tread::Tread::grip_temperature`), so `surface` and `tread` both carry the tread's temperature (K): the
+/// HUD shows what the grip reads, not our 0.5 mm skin's slide spikes and cooling (30 to 150 °C over a stage, not what
+/// NGP's sector surface does, which stays within a few kelvin of its tread). `grip` is our factor of that temperature
+/// (NGP's is its `RubMyFct`), `optimum` the middle of the compound's window (NGP's is the temperature of its best
+/// `RubMyFct` entry) and `wear` the share of the tread's depth worn off (NGP's is the mean of its eight sectors'
+/// 0 to 1). The carcass is not in the record, as NGP's is not. A tyre without a temperature is zeros, as NGP's wheel
+/// not built.
+pub fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4]) -> [rbr_recording::tyre::Tyre; 4] {
+    let kelvin = |celsius: f64| (celsius + 273.15) as f32;
+    reports.map(|r| {
+        r.map_or_else(rbr_recording::tyre::Tyre::default, |r| rbr_recording::tyre::Tyre {
+            surface: kelvin(r.tread),
+            tread: kelvin(r.tread),
+            grip: r.grip as f32,
+            optimum: kelvin(r.optimum),
+            wear: r.worn as f32,
+        })
+    })
+}
+
 /// The force feedback from our car's tyres (decision 9: the only one it has): the texture's gain on the column
 /// torque (the steering factor) and NGP's curve's sensitivity for the car (the boot's
 /// setup word after `--ffb-sensitivity`, read once).
@@ -579,6 +602,8 @@ impl Physical {
             texture.reset();
         }
         self.place_at(self.start, self.start_hint, settle);
+        // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
+        self.car.renew_tyres();
     }
 
     /// Placed at `pose` (the contract's, at the body origin) near the drive-line parameter `hint`, settled with
@@ -816,6 +841,11 @@ impl Physical {
         }
     }
 
+    /// The TYR1 record's tyres (the HUD's temperatures and tread worn): see [`tyre_views`].
+    pub fn tyres(&self) -> [rbr_recording::tyre::Tyre; 4] {
+        tyre_views(&self.car.tread_reports())
+    }
+
     /// The GBX1 record ([`Gearing::gearbox`] at the wheels now).
     pub fn gearbox(&self) -> Gearbox {
         self.gearing.gearbox(&self.car.wheels())
@@ -1047,6 +1077,28 @@ mod tests {
     use rbr_sound::voice::Material;
     use rerbr_car_contract::{WheelPose, WheelRead};
     use rerbr_car_physics::WheelSound;
+
+    #[test]
+    fn the_hud_reads_our_tyres_temperatures_and_wear() {
+        use rerbr_tyre_model::tread::Report;
+        let report = |surface: f64, tread: f64, worn: f64| Report {
+            budget: Default::default(),
+            surface,
+            tread,
+            carcass: 60.0,
+            grip: 0.97,
+            worn,
+            optimum: 70.0,
+        };
+        let views = super::tyre_views(&[Some(report(95.0, 65.0, 0.02)), None, Some(report(30.0, 31.0, 0.0)), None]);
+        // K, as NGP's record, both the tread's (what the grip reads), the worn share as NGP's 0 to 1, a wheel with no
+        // temperature zeros.
+        assert!((views[0].surface - 338.15).abs() < 1e-3 && (views[0].tread - 338.15).abs() < 1e-3);
+        assert_eq!((views[0].grip, views[0].wear, views[0].optimum), (0.97, 0.02, 343.15));
+        assert_eq!(views[1], rbr_recording::tyre::Tyre::default());
+        // Warmer and more worn reads differently: it follows the tyre.
+        assert!(views[0].tread > views[2].tread && views[0].wear > views[2].wear);
+    }
 
     fn read(load: f32, on_ground: bool) -> WheelRead {
         WheelRead {
