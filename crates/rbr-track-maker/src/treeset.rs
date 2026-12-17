@@ -222,6 +222,11 @@ pub const FRONT_ROW: f64 = 15.;
 pub const SCREENS: usize = 2;
 pub const SCREEN_RADIUS: f64 = 1.;
 const INNER_KEY: &str = "~inner";
+/// A meshed broadleaf placed under [`SMALL_TREE`] m is drawn as its cards from 0 m, all [`shared::CARDS`] views
+/// ([`starred`]): its mesh costs a big tree's triangles for a small share of the screen, and its card has the most texels a
+/// metre (768 over 8 m: 96, as fine as 3440 x 1440 shows at 20 m). Its cards never swap in view.
+const STAR_KEY: &str = "~star";
+pub const SMALL_TREE: f64 = 8.;
 /// The distances as the writer takes them.
 pub const MESH_BANDS: shared::Bands = shared::Bands { full: MESH_FULL, reduced: MESH_REDUCED, packed: MESH_PACKED };
 /// Vertices in a part: indices are 16 bits.
@@ -1319,7 +1324,7 @@ fn load_shrub(
 }
 
 /// The mesh version of a shrub's near model (`--near-mesh`): its own cache file beside the bush atlas's.
-const SHRUB_MESH_VERSION: u32 = 2;
+const SHRUB_MESH_VERSION: u32 = 4;
 /// A shrub, fern or bramble is its mesh out to this many metres, cards beyond.
 pub const SHRUB_MESH_RANGE: f64 = 60.;
 /// Shrubs are meshes only within this many metres of the paved edge (stand clear of it: the cards stand elsewhere).
@@ -1416,6 +1421,8 @@ struct Entry {
     cuts: Vec<String>,
     /// The key of its screened twin ([`Models::screen`]): its reduced mesh from the first metre; empty for a shrub.
     inner: String,
+    /// The key of its cards twin as a small tree ([`STAR_KEY`]); empty but for a meshed broadleaf.
+    star: String,
 }
 
 /// The placed tree of `entry` (one of a candidate pool's groups) at `t` on ground height `z`: the model scaled to the
@@ -1535,6 +1542,11 @@ fn screened(mut p: Prototype) -> Prototype {
         p.lod.mesh_range = MESH_REDUCED;
     }
     p
+}
+
+/// A small broadleaf ([`STAR_KEY`]): its cards alone, every view of its atlas, from 0 m.
+fn starred(p: &Prototype) -> Prototype {
+    Prototype { parts: Vec::new(), lod: shared::Lod { cards: shared::CARDS, ..shared::Lod::default() }, ..p.clone() }
 }
 
 /// Why a tree that has a near model is drawn as its cards twin ([`Models::cards_because`]).
@@ -2552,6 +2564,11 @@ impl Models {
                 (1..=CUT_MOST).map(|level| format!("{key}{CUT_KEY}{level}")).collect()
             },
             inner: if kind == Kind::Shrub { String::new() } else { format!("{key}{INNER_KEY}") },
+            star: if kind == Kind::Broadleaf && !p.parts.is_empty() {
+                format!("{key}{STAR_KEY}")
+            } else {
+                String::new()
+            },
         });
         self.prototypes.insert(key.to_owned(), p);
     }
@@ -2562,6 +2579,9 @@ impl Models {
     pub fn banded_prototype(&self, key: &str) -> Option<Prototype> {
         if let Some(base) = key.strip_suffix(INNER_KEY) {
             return self.banded_prototype(base).map(screened);
+        }
+        if let Some(base) = key.strip_suffix(STAR_KEY) {
+            return self.prototype(base).map(starred);
         }
         if let Some((entry, level)) = self.cut_of(key) {
             return self.prototype(&entry.key).map(|p| cut(&crossed_pair(p), level));
@@ -2575,17 +2595,24 @@ impl Models {
         }
     }
 
-    /// Swaps each meshed tree of `placed` whose crown stays deeper than [`FRONT_ROW`] from the paved edge (`clearance`) behind
-    /// [`SCREENS`] or more crowns on its way to the road (`toward`: the unit direction to the road from a point) for its
-    /// screened twin ([`screened`]); every placement's crown screens. Returns the trees swapped.
+    /// Swaps each meshed broadleaf of `placed` under [`SMALL_TREE`] m for its cards twin ([`starred`]), and each other meshed
+    /// tree whose crown stays deeper than [`FRONT_ROW`] from the paved edge (`clearance`) behind [`SCREENS`] or more crowns
+    /// on its way to the road (`toward`: the unit direction to the road from a point) for its screened twin ([`screened`]);
+    /// every placement's crown screens. Returns the small trees and the screened ones swapped.
     pub fn screen<'a>(
         &'a self,
         placed: &mut [Placed<'a>],
         clearance: &(dyn Fn(f64, f64) -> f64 + Sync),
         toward: &(dyn Fn([f64; 2]) -> Option<[f64; 2]> + Sync),
-    ) -> usize {
+    ) -> (usize, usize) {
         use rayon::prelude::*;
         const CELL: f64 = 10.;
+        let stars: HashMap<&str, (&'a str, f64)> = self
+            .entries
+            .iter()
+            .filter(|e| !e.star.is_empty())
+            .map(|e| (e.key.as_str(), (e.star.as_str(), e.height)))
+            .collect();
         let twins: HashMap<&str, &'a str> = self
             .entries
             .iter()
@@ -2603,6 +2630,9 @@ impl Models {
             .par_iter()
             .enumerate()
             .map(|(i, p)| {
+                if let Some(&(star, _)) = stars.get(p.model).filter(|(_, height)| height * p.size < SMALL_TREE) {
+                    return Some(star);
+                }
                 let twin = twins.get(p.model)?;
                 let [x, y] = [p.position[0], p.position[1]];
                 let depth = clearance(x, y);
@@ -2635,11 +2665,15 @@ impl Models {
                 (screens >= SCREENS).then_some(*twin)
             })
             .collect();
-        let mut swapped = 0;
+        let mut swapped = (0, 0);
         for (p, twin) in placed.iter_mut().zip(swap) {
             if let Some(twin) = twin {
                 p.model = twin;
-                swapped += 1;
+                if twin.ends_with(STAR_KEY) {
+                    swapped.0 += 1;
+                } else {
+                    swapped.1 += 1;
+                }
             }
         }
         swapped
@@ -4906,6 +4940,7 @@ mod tests {
             cards_only: false,
             cuts: Vec::new(),
             inner: String::new(),
+            star: String::new(),
         };
         let t = tree(0., 0., 15., 3., Kind::Broadleaf);
         // Foliage from 0.5 of the model; wanted from 0.3: scaled by 0.7/0.5, the top still at 15 m.
@@ -5368,11 +5403,39 @@ mod tests {
         let swapped = models.screen(&mut placed, &|_, y| y, &|_| Some([0., -1.]));
         let inner: Vec<_> = placed.iter().map(|p| p.model.ends_with(INNER_KEY)).collect();
         assert_eq!(inner, [true, false, false, false, false, false, false, false, false, false, false, false]);
-        assert_eq!(swapped, 1);
+        assert_eq!(swapped, (0, 1));
         // The twin draws the reduced mesh from the first metre to the reduced band's end, its cards beyond.
         let twin = models.banded_prototype(placed[0].model).unwrap();
         assert_eq!((twin.parts[0].indices.len(), twin.lod.reduced.len()), (3, 0));
         assert_eq!(twin.lod.mesh_range, MESH_REDUCED);
+    }
+
+    #[test]
+    fn a_small_meshed_broadleaf_is_drawn_as_all_its_cards() {
+        let mut models = synthetic();
+        let key = "synthetic/broadleaf";
+        let p = models.prototypes.get_mut(key).unwrap();
+        p.parts = vec![shared::ModelPart {
+            texture: (1, 1, vec![255; 4]),
+            positions: vec![[0., 0., 0.]; 3],
+            normals: vec![[0., 1., 0.]; 3],
+            uvs: vec![[0., 0.]; 3],
+            indices: vec![0, 1, 2],
+        }];
+        let atlas = p.atlas.clone();
+        let mut height = 0.;
+        for e in models.entries.iter_mut().filter(|e| e.key == key) {
+            e.star = format!("{key}{STAR_KEY}");
+            height = e.height;
+        }
+        // At the road's edge (the front row) and alone: only the size decides.
+        let tree = |size: f64| Placed { model: key, position: [0., 2., 100.], size, width: 1., angle: 0. };
+        let mut placed = vec![tree(0.9 * SMALL_TREE / height), tree(1.1 * SMALL_TREE / height)];
+        assert_eq!(models.screen(&mut placed, &|_, y| y, &|_| Some([0., -1.])), (1, 0));
+        assert!(placed[0].model.ends_with(STAR_KEY) && placed[1].model == key);
+        let star = models.banded_prototype(placed[0].model).unwrap();
+        assert!(star.cards_only() && star.lod.reduced.is_empty());
+        assert_eq!((star.lod.cards, star.atlas), (shared::CARDS, atlas));
     }
 
     #[test]
@@ -5398,6 +5461,7 @@ mod tests {
             cards_only: false,
             cuts: Vec::new(),
             inner: String::new(),
+            star: String::new(),
         };
         let proto = |w: u32| Prototype {
             atlas: (2, 2, vec![0; 16]),

@@ -36,6 +36,8 @@ pub struct Method {
     /// The mesh method's foliage budget (triangles) and whether its kept quads grow to cover the dropped ones.
     pub foliage: usize,
     pub grow: bool,
+    /// The triangles a mesh trunk is clustered to when its edge collapse stops short above `trunk_triangles`.
+    pub short_trunk: usize,
 }
 
 impl Method {
@@ -50,6 +52,7 @@ impl Method {
         share: 0.,
         foliage: MESH_FOLIAGE,
         grow: false,
+        short_trunk: CLUSTER_TRUNK,
     };
     /// Bark texture and denser overlapping quads with an inner shade.
     pub const DETAILED: Self = Self {
@@ -62,6 +65,7 @@ impl Method {
         share: 0.,
         foliage: MESH_FOLIAGE,
         grow: false,
+        short_trunk: CLUSTER_TRUNK,
     };
     /// The source's own geometry: decimated solids with bark, decimated leaf cards with their cut-outs.
     pub const MESH: Self = Self {
@@ -74,12 +78,21 @@ impl Method {
         share: 0.,
         foliage: MESH_FOLIAGE,
         grow: false,
+        short_trunk: CLUSTER_TRUNK,
     };
     /// The mesh model at [`REDUCED_SHARE`] of its triangles, for the middle distance (100-300 m).
     pub const REDUCED: Self =
         Self { share: REDUCED_SHARE, grow: true, trunk_triangles: REDUCED_TRUNK_OF, ..Self::MESH };
     /// A shrub, fern or bramble near the road (`--near-mesh`): the source plant's own geometry, light.
-    pub const SHRUB: Self = Self { trunk_triangles: SHRUB_TRUNK, foliage: SHRUB_FOLIAGE, grow: true, ..Self::MESH };
+    /// A stem collapse that stops short clusters to the budget: at the trees' [`CLUSTER_TRUNK`] the golden dewberry's
+    /// bracken kept 10 k stems on 7.8 k placements, 30% of Chevron's near geometry (2026-12-17).
+    pub const SHRUB: Self = Self {
+        trunk_triangles: SHRUB_TRUNK,
+        foliage: SHRUB_FOLIAGE,
+        grow: true,
+        short_trunk: SHRUB_TRUNK,
+        ..Self::MESH
+    };
 }
 
 /// A shrub's mesh: at most this many triangles of stems and of foliage (about 300-1500 a plant).
@@ -110,12 +123,13 @@ pub const DETAIL_REACH: f32 = 2.0;
 /// The mesh method's budgets: decimated solids with bark, decimated leaf cards with cut-outs (low-poly showcase models keep
 /// all of their geometry, scans thin to this). The trunk's edge collapse aims here; clustering twisted slender boles into
 /// blades below 15 k (task 8, Theux s 2800 birch at 6 k), the collapse keeps them and stops short (3-sided twig prisms).
-pub const MESH_TRUNK: usize = 5000;
+/// 3 k since the full meshes were half of Chevron's instanced geometry (5 k before; 2026-12-17).
+pub const MESH_TRUNK: usize = 3000;
 /// The trunk budget the clustering kept the boles at (commit 1), for a collapse that stopped short above it.
 const CLUSTER_TRUNK: usize = 15000;
 /// Leaf cards kept: 15 k reads as 30 k did at 10 m (task 8, Theux s 2650 and Chevron s 12500); 8 k thinned the crowns, and
-/// 5 k grown to cover read as big flakes.
-pub const MESH_FOLIAGE: usize = 15000;
+/// 5 k grown to cover read as big flakes. 10 k since the full meshes were half of Chevron's instanced geometry (2026-12-17).
+pub const MESH_FOLIAGE: usize = 10000;
 /// Side of a cluster's tile in the atlas, texels, and the border of it that is only filler against mip bleed.
 const TILE: u32 = 32;
 const BORDER: u32 = 2;
@@ -162,7 +176,7 @@ pub fn reduce_with(parts: &[SourcePart], width: f64, height: f64, method: Method
         } else {
             method.trunk_triangles
         };
-        let collapsed = method.mesh && method.share == 0.;
+        let collapsed = (method.mesh && method.share == 0.).then_some(method.short_trunk);
         if let Some(p) = trunk_textured(parts, &solid, scale, budget, method.share > 0., collapsed) {
             out.push(p);
         }
@@ -314,7 +328,7 @@ fn trunk_textured(
     scale: V3,
     budget: usize,
     reduced: bool,
-    collapsed: bool,
+    collapsed: Option<usize>,
 ) -> Option<ModelPart> {
     if solid.is_empty() {
         return None;
@@ -408,7 +422,7 @@ fn trunk_textured(
         }
         (positions, normals, uvs, indices)
     };
-    let (positions, normals, uvs, indices) = if collapsed {
+    let (positions, normals, uvs, indices) = if let Some(short) = collapsed {
         // Every part as metres, normals, UVs and triangles (clustered first only past its share of PRECLUSTER), the
         // owning part's tile kept per vertex.
         let (mut points, mut norms, mut maps, mut owner, mut tris) =
@@ -452,9 +466,9 @@ fn trunk_textured(
                 indices.push(id);
             }
         }
-        // Stopped short: commit 1's clustering where it ends lower (it kept the boles at CLUSTER_TRUNK).
+        // Stopped short: clustering to the method's `short_trunk` where it ends lower (commit 1 kept the boles at CLUSTER_TRUNK).
         let mesh = match indices.len() / 3 > budget {
-            true => Some(clustered(CLUSTER_TRUNK)).filter(|c| c.3.len() < indices.len()),
+            true => Some(clustered(short)).filter(|c| c.3.len() < indices.len()),
             false => None,
         }
         .unwrap_or((positions, normals, uvs, indices));
