@@ -384,7 +384,7 @@ two wheels' changes). One step on the Golf (core path, change; the value in the 
 front rebound default 11933 is past the reference range's end, 10000); `FrontRollBarStiffness` step 200 -> `axles.front.anti_roll_bar`
 +223; `RearRollBarStiffness` step 200 -> beam stiffness +315; `FrontDiffMaxTorque` step 10 -> `preload_torque` +10; the diff throttle and
 brake knots 00 -> `lock_power`/`lock_coast` (the other knots and the speed map: no effect, the core has no curves);
-`MaxBrakePressureFront/Rear` step 10 kPa -> total torque +6.3/+2.7 N·m and the front share by +0.0003; `DropGearId` +1 ->
+`MaxSteeringLock` step 0.001 rad (the reference pack's range is 1.624 to 1.626, almost fixed) -> `steering.steering_wheel_lock_rad` x1.0006 (10.210 -> 10.216); `MaxBrakePressureFront/Rear` step 10 kPa -> total torque +6.3/+2.7 N·m and the front share by +0.0003; `DropGearId` +1 ->
 `final_drive` x1.20 (a ratio, 3.667 -> 4.400); `StrutPlatformHeight` step 1 mm -> `platform_height`, the free length +1 mm, the
 pose and the static camber by a sub-degree; `SteeringRodLength` step 10 um -> a pose change of 0.003 degrees (the strut's own
 motion), the rear's static toe by 0.01 degrees; `WheelAxisInclination` step 0.01 degrees -> `static_camber_deg` -0.005; tyre
