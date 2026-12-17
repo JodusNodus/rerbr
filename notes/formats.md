@@ -336,6 +336,10 @@ matrices are zero. A remap holds sibling stages' requests too (416's has 425's);
 another folder's encrypted archive is unavailable (432 into 431's, 558 into 557's, 629 and 630 into 588's: they drew
 without those textures). A variant with a missing, unreadable or encrypted file is `rsf::Stage::broken` and its
 weathers are left out; the stage plays its other variants and is unavailable only when none works.
+Texture order (ours, RSF's plugin not traced; `Stage::load_textures`): the variant's own requests, then its other
+weathers and variants, then its base retail track's (the empty `track-<id>_<base>_<name>` file). The stage's own folders
+come before the base: about 15 snow conversions' `O` (245 Chirdonhead Snow: no remap lines, no plates) drew the summer
+base's plates while `N` holds the snow (issue #24); tarmac conversions (226, 227) the same.
 
 ## RSF ghosts
 
