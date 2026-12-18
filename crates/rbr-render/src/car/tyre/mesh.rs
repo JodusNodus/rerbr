@@ -7,7 +7,7 @@
 
 use super::section::Section;
 use super::shell::Fit;
-use super::tread::Tread;
+use super::tread::{Tread, STUD};
 use super::{TyreMesh, TyreVertex};
 use glam::{Vec2, Vec3};
 use std::f32::consts::TAU;
@@ -26,8 +26,13 @@ const SHOULDER: f32 = 0.78;
 const NO_WALL: f32 = 2e-4;
 const SUNK: f32 = 5e-4;
 /// How open the floor, a wall's top and its foot are (`TyreVertex::open`).
-const FLOOR_OPEN: f32 = 0.5;
+const FLOOR_OPEN: f32 = 0.4;
 const WALL_OPEN: [f32; 2] = [0.85, 0.3];
+/// The share of the shoulder's wrap over which the grooves come up to the wall: under the rest they are at their
+/// depth, so a block that ends short of the band's end ends in a step.
+const TAPER: f32 = 0.5;
+/// A stud's sides.
+const STUD_SIDES: usize = 6;
 
 /// The tyre's frame in the car: round the axle from the top (`angle` 0) towards the front.
 struct Frame {
@@ -59,7 +64,7 @@ pub fn build(fit: &Fit, tread: &Tread) -> TyreMesh {
     let clockwise = if front == side { 1.0 } else { -1.0 };
     let frame = Frame { centre: fit.centre, axle: fit.axle, up, front };
     let pitches = (TAU * fit.radius / tread.pitch).round().max(8.0);
-    let taper = (0.9 * tread.shape.wrap).max(0.003);
+    let taper = (TAPER * tread.shape.wrap).max(0.003);
     let depth = |v: f32| {
         let t = ((1.0 - v.abs()) * section.band_half() / taper).clamp(0.0, 1.0);
         tread.depth * t * t * (3.0 - 2.0 * t)
@@ -155,6 +160,14 @@ pub fn build(fit: &Fit, tread: &Tread) -> TyreMesh {
             }
         }
     }
+    // The studs' pins, standing out of their blocks; each takes the pin's texel of the tread's map.
+    for pitch in 0..pitches as usize {
+        for [u, v] in &tread.studs {
+            let (p, n) = section.at(section.band_at(*v));
+            let angle = (pitch as f32 + u) * step;
+            out.stud(frame.point(p, angle), frame.normal(n, angle), frame.axle, [*u, (v + 1.0) / 2.0]);
+        }
+    }
     out.finish(fit.ccw)
 }
 
@@ -221,6 +234,31 @@ impl Builder {
         self.tread.extend([base, base + 1, base + 2, base + 1, base + 3, base + 2]);
     }
 
+    /// A stud's pin ([`STUD`]) out of the surface at `foot` along `normal`: a cone's stump and its flat tip.
+    fn stud(&mut self, foot: Vec3, normal: Vec3, axle: Vec3, uv: [f32; 2]) {
+        let [wide, narrow, height] = STUD;
+        let across = normal.cross(axle).normalize_or(Vec3::X);
+        let along = normal.cross(across);
+        let base = self.vertices.len() as u32;
+        let sides = STUD_SIDES as u32;
+        for k in 0..STUD_SIDES {
+            let (sin, cos) = (TAU * k as f32 / STUD_SIDES as f32).sin_cos();
+            let out = across * cos + along * sin;
+            let side = (out + normal * 0.2).normalize();
+            let tip = foot + normal * height + out * narrow;
+            self.vertices.push(TyreVertex { position: foot - normal * SUNK + out * wide, normal: side, uv, open: 1.0 });
+            self.vertices.push(TyreVertex { position: tip, normal: side, uv, open: 1.0 });
+            self.vertices.push(TyreVertex { position: tip, normal, uv, open: 1.0 });
+        }
+        for k in 0..sides {
+            let (a, b) = (base + 3 * k, base + 3 * ((k + 1) % sides));
+            self.tread.extend([a, b, a + 1, b, b + 1, a + 1]);
+            if k >= 1 && k + 1 < sides {
+                self.tread.extend([base + 2, a + 2, b + 2]);
+            }
+        }
+    }
+
     /// The mesh, every triangle wound along its vertices' normals (`ccw`) or against them.
     fn finish(mut self, ccw: bool) -> TyreMesh {
         let wall = 0..self.wall.len();
@@ -278,7 +316,9 @@ mod tests {
                 assert!((v.normal.length() - 1.0).abs() < 1e-3, "{kind:?}");
                 assert!((0.0..=1.0).contains(&v.open));
             }
-            assert!((radius - 0.32).abs() < 5e-4, "{kind:?}: radius {radius}");
+            // The studs stand out of the tread.
+            let out = if tread(kind).studs.is_empty() { 0.0 } else { STUD[2] };
+            assert!((radius - 0.32 - out).abs() < 5e-4, "{kind:?}: radius {radius}");
             assert!((high - 0.11).abs() < 1e-3 && (low + 0.11).abs() < 1e-3, "{kind:?}: {low} to {high}");
             // Outwards: each triangle's cross product along its normals, and away from the tyre's inside (the ring
             // through the middle of the section).

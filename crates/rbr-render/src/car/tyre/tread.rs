@@ -4,10 +4,14 @@
 //! tread's edges near 0.9) and `u` along it in pitches, rising towards the front over the top of the tyre. A
 //! directional tread sweeps back from its middle (`u` falls as `|v|` grows), so its point leads over the top, as a
 //! rain tyre is fitted. The designs are generic rally treads, not a maker's: a cut slick, an intermediate and a rain
-//! tyre for tarmac, block treads opening up from the dry to the wet gravel tyre, and a narrow studded snow tyre.
+//! tyre for tarmac, block treads opening up from the dry to the wet gravel tyre, and a narrow studded snow tyre, each
+//! after what such tyres look like (`notes/renderer.md` "Tyres").
 
 use super::section::Shape;
 use super::Kind;
+
+/// A stud's pin: its radius at the rubber and at its tip, and how far it stands out of the block, m.
+pub const STUD: [f32; 3] = [0.0017, 0.0011, 0.004];
 
 /// One raised piece of the tread: its two edges along `u` at rising places `v`, each `[v, u0, u1]`.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +30,9 @@ pub struct Tread {
     pub depth: f32,
     pub shape: Shape,
     pub blocks: Vec<Block>,
+    /// The cuts across the tops, each `[u, v, half its length across]` (m): too fine for pieces of their own, they
+    /// are drawn in the maps.
+    pub cuts: Vec<[f32; 3]>,
     /// The studs' places on the pitch, `[u, v]`.
     pub studs: Vec<[f32; 2]>,
     /// The sipes' spacing across a block, m; 0 none.
@@ -64,15 +71,16 @@ fn ring(v0: f32, v1: f32) -> Block {
     Block { stations: vec![[v0, 0.0, 1.0], [v1, 0.0, 1.0]], ring: true }
 }
 
-/// A block from `v0` to `v1`, `fill` of the pitch long, its middle at `lead(v)` pitches, in `steps` spans.
-fn block(v0: f32, v1: f32, fill: f32, steps: usize, lead: impl Fn(f32) -> f32) -> Block {
-    let stations = (0..=steps)
-        .map(|k| {
-            let v = v0 + (v1 - v0) * k as f32 / steps as f32;
-            [v, lead(v) - fill / 2.0, lead(v) + fill / 2.0]
-        })
-        .collect();
+/// A block through the places `vs`, `fill` of the pitch long, its middle at `lead(v)` pitches.
+fn bar(vs: &[f32], fill: f32, lead: impl Fn(f32) -> f32) -> Block {
+    let stations = vs.iter().map(|&v| [v, lead(v) - fill / 2.0, lead(v) + fill / 2.0]).collect();
     Block { stations, ring: false }
+}
+
+/// A block from `v0` to `v1` in `steps` spans ([`bar`]).
+fn block(v0: f32, v1: f32, fill: f32, steps: usize, lead: impl Fn(f32) -> f32) -> Block {
+    let vs: Vec<f32> = (0..=steps).map(|k| v0 + (v1 - v0) * k as f32 / steps as f32).collect();
+    bar(&vs, fill, lead)
 }
 
 /// `block` and its twin on the tyre's other half, `shift` pitches on.
@@ -82,104 +90,142 @@ fn both(block: Block, shift: f32) -> [Block; 2] {
     [block, twin]
 }
 
+/// The places `[u, v]` on the outer half and their twins on the inner, `shift` pitches on.
+fn mirrored(places: &[[f32; 2]], shift: f32) -> Vec<[f32; 2]> {
+    places.iter().flat_map(|&[u, v]| [[u, v], [u + shift, -v]]).collect()
+}
+
 /// The tread of `kind`.
 pub fn tread(kind: Kind) -> Tread {
     match kind {
-        // A cut slick: three wide ribs between two grooves, and short slots sweeping back through the shoulders.
+        // A cut slick: three wide ribs between two narrow grooves, and rows of short cuts across them.
         Kind::TarmacDry => {
-            let sweep = |v: f32| -0.55 * (v.abs() - 0.6);
-            let mut blocks = vec![ring(-0.25, 0.25)];
-            blocks.extend(both(ring(0.3, 0.6), 0.0));
-            blocks.extend(both(block(0.6, 1.0, 0.9, 2, sweep), 0.5));
+            let mut blocks = vec![ring(-0.3, 0.3)];
+            blocks.extend(both(ring(0.35, 1.0), 0.0));
+            let cuts = mirrored(&[[0.0, 0.14], [0.5, 0.14], [0.25, 0.52], [0.0, 0.8], [0.5, 0.8]], 0.25);
             Tread {
-                pitch: 0.07,
-                depth: 0.0035,
+                pitch: 0.09,
+                depth: 0.004,
                 shape: Shape { tread: 0.86, crown: 0.004, square: 0.5, wrap: 0.012 },
                 blocks,
+                cuts: cuts.into_iter().map(|[u, v]| [u, v, 0.009]).collect(),
                 studs: Vec::new(),
                 sipes: 0.0,
             }
         }
-        // An intermediate: a middle groove and one each side, the ribs between cut into blocks that sweep back.
+        // An intermediate: a middle groove and one each side, the ribs between cut into long blocks that sweep back.
         Kind::TarmacDamp => {
-            let sweep = |v: f32| -0.9 * v.abs().powf(1.2);
+            let sweep = |v: f32| -0.8 * v.abs().powf(1.2);
             let mut blocks = Vec::new();
-            blocks.extend(both(block(0.035, 0.44, 0.84, 3, sweep), 0.5));
-            blocks.extend(both(block(0.5, 1.0, 0.84, 3, sweep), 0.5));
+            blocks.extend(both(block(0.03, 0.42, 0.87, 3, sweep), 0.5));
+            blocks.extend(both(block(0.48, 1.0, 0.87, 3, sweep), 0.5));
+            let cuts = mirrored(&[[sweep(0.23), 0.23], [sweep(0.72), 0.72]], 0.5);
             Tread {
-                pitch: 0.052,
+                pitch: 0.06,
                 depth: 0.005,
                 shape: Shape { tread: 0.86, crown: 0.004, square: 0.5, wrap: 0.012 },
                 blocks,
+                cuts: cuts.into_iter().map(|[u, v]| [u, v, 0.008]).collect(),
                 studs: Vec::new(),
                 sipes: 0.0,
             }
         }
-        // A rain tyre: deep channels sweeping far back from a middle groove.
+        // A rain tyre: three rows of large blocks each side of a middle groove, between deep channels round the tyre
+        // and cross grooves that sweep back as far as the shoulders' blocks.
         Kind::TarmacWet => {
-            let sweep = |v: f32| -1.4 * v.abs().powf(1.3);
+            let sweep = |v: f32| -1.3 * v.abs().min(0.68).powf(1.2);
             let mut blocks = Vec::new();
-            blocks.extend(both(block(0.05, 0.5, 0.66, 4, sweep), 0.5));
-            blocks.extend(both(block(0.57, 1.0, 0.66, 4, sweep), 0.5));
+            for (v0, v1) in [(0.035, 0.29), (0.38, 0.63), (0.72, 1.0)] {
+                blocks.extend(both(block(v0, v1, 0.78, 3, sweep), 0.5));
+            }
             Tread {
-                pitch: 0.044,
+                pitch: 0.052,
                 depth: 0.0075,
-                shape: Shape { tread: 0.86, crown: 0.005, square: 0.45, wrap: 0.014 },
+                shape: Shape { tread: 0.86, crown: 0.005, square: 0.45, wrap: 0.016 },
                 blocks,
-                studs: Vec::new(),
-                sipes: 0.008,
-            }
-        }
-        // Gravel: five rows of blocks, the rows a half pitch apart, tighter for the dry tyre.
-        Kind::GravelDry | Kind::GravelDamp => {
-            let (fill, depth) = if kind == Kind::GravelDry { (0.72, 0.009) } else { (0.64, 0.0105) };
-            let slant = |v: f32| 0.22 * (v.abs() - 0.39);
-            let mut blocks = vec![block(-0.15, 0.15, fill, 1, |_| 0.0)];
-            blocks.extend(both(block(0.23, 0.55, fill, 1, |v| 0.5 + slant(v)), 0.0));
-            blocks.extend(both(block(0.63, 1.0, fill - 0.04, 2, |_| 0.0), 0.0));
-            Tread {
-                pitch: 0.04,
-                depth,
-                shape: Shape { tread: 0.82, crown: 0.006, square: 0.8, wrap: 0.022 },
-                blocks,
+                cuts: Vec::new(),
                 studs: Vec::new(),
                 sipes: 0.0,
             }
         }
-        // The wet gravel tyre: fewer, larger blocks far apart, sweeping back to clear mud.
+        // The dry gravel tyre: close rows of blocks in a zigzag across the tyre, for a hard road.
+        Kind::GravelDry => {
+            let zigzag = |v: f32| 0.42 * triangle(v / 0.8);
+            let mut blocks = vec![bar(&[-0.2, 0.0, 0.2], 0.78, zigzag)];
+            blocks.extend(both(bar(&[0.26, 0.4, 0.6], 0.78, zigzag), 0.0));
+            blocks.extend(both(bar(&[0.66, 0.8, 0.96], 0.78, zigzag), 0.0));
+            Tread {
+                pitch: 0.038,
+                depth: 0.008,
+                shape: Shape { tread: 0.84, crown: 0.005, square: 0.8, wrap: 0.03 },
+                blocks,
+                cuts: Vec::new(),
+                studs: Vec::new(),
+                sipes: 0.0,
+            }
+        }
+        // The gravel tyre: seven rows of small blocks, each row a half pitch from its neighbours and slanted against
+        // them.
+        Kind::GravelDamp => {
+            let mut blocks = vec![bar(&[-0.12, 0.0, 0.12], 0.64, |v: f32| -1.2 * v.abs())];
+            blocks.extend(both(block(0.19, 0.43, 0.64, 1, |v| 0.5 + 0.9 * (v - 0.31)), 0.0));
+            blocks.extend(both(block(0.5, 0.74, 0.64, 1, |v| -0.9 * (v - 0.62)), 0.0));
+            blocks.extend(both(block(0.81, 0.96, 0.58, 2, |_| 0.5), 0.0));
+            Tread {
+                pitch: 0.036,
+                depth: 0.01,
+                shape: Shape { tread: 0.84, crown: 0.006, square: 0.8, wrap: 0.03 },
+                blocks,
+                cuts: Vec::new(),
+                studs: Vec::new(),
+                sipes: 0.0,
+            }
+        }
+        // The wet gravel tyre: five rows of large lugs far apart, to bite into mud and clear it.
         Kind::GravelWet => {
-            let sweep = |v: f32| -0.6 * v.abs();
-            let mut blocks = Vec::new();
-            blocks.extend(both(block(0.04, 0.5, 0.56, 2, sweep), 0.5));
-            blocks.extend(both(block(0.58, 1.0, 0.52, 2, |v| 0.5 + sweep(v)), 0.5));
+            let sweep = |v: f32| -0.35 * v.abs();
+            let mut blocks = vec![bar(&[-0.16, 0.0, 0.16], 0.6, sweep)];
+            blocks.extend(both(block(0.26, 0.58, 0.6, 1, |v| 0.5 + sweep(v)), 0.0));
+            blocks.extend(both(block(0.68, 0.96, 0.56, 2, sweep), 0.0));
             Tread {
-                pitch: 0.05,
-                depth: 0.012,
-                shape: Shape { tread: 0.82, crown: 0.006, square: 0.8, wrap: 0.024 },
+                pitch: 0.045,
+                depth: 0.011,
+                shape: Shape { tread: 0.84, crown: 0.006, square: 0.8, wrap: 0.032 },
                 blocks,
+                cuts: Vec::new(),
                 studs: Vec::new(),
                 sipes: 0.0,
             }
         }
-        // Snow: six rows of small siped blocks in a zigzag, a stud on every second row's.
+        // Snow: six rows of small siped blocks in a zigzag, studded.
         Kind::Snow => {
             let inner = |v: f32| -0.5 * v.abs();
             let middle = |v: f32| 0.32 + 0.6 * (v.abs() - 0.36);
             let mut blocks = Vec::new();
-            blocks.extend(both(block(0.03, 0.3, 0.62, 2, inner), 0.5));
-            blocks.extend(both(block(0.36, 0.63, 0.62, 2, middle), 0.5));
-            blocks.extend(both(block(0.69, 1.0, 0.6, 2, |_| 0.0), 0.5));
-            let studs = vec![[middle(0.5), 0.5], [middle(0.5) + 0.5, -0.5], [0.0, 0.8], [0.5, -0.8]];
+            blocks.extend(both(block(0.03, 0.3, 0.64, 2, inner), 0.5));
+            blocks.extend(both(block(0.36, 0.63, 0.64, 2, middle), 0.5));
+            blocks.extend(both(block(0.69, 0.96, 0.6, 2, |_| 0.0), 0.5));
+            // Off the rows' middles by turns, so the studs do not run in lines round the tyre.
+            let studs = mirrored(
+                &[[inner(0.16) - 0.1, 0.16], [middle(0.44) - 0.14, 0.44], [middle(0.56) + 0.14, 0.56], [0.1, 0.8]],
+                0.5,
+            );
             Tread {
-                pitch: 0.034,
+                pitch: 0.036,
                 depth: 0.01,
-                shape: Shape { tread: 0.8, crown: 0.008, square: 0.6, wrap: 0.018 },
+                shape: Shape { tread: 0.82, crown: 0.007, square: 0.6, wrap: 0.024 },
                 blocks,
+                cuts: Vec::new(),
                 studs,
                 sipes: 0.006,
             }
         }
     }
+}
+
+/// A triangle wave of period 1: 1 at whole `t`, -1 half way between.
+fn triangle(t: f32) -> f32 {
+    1.0 - 4.0 * (t - t.round()).abs()
 }
 
 #[cfg(test)]
@@ -209,11 +255,16 @@ mod tests {
                 }
             }
             let share = top as f32 / (top + floor) as f32;
-            let range = if kind.class() == "tarmac" { 0.55..0.95 } else { 0.3..0.7 };
+            let range = if kind.class() == "tarmac" { 0.55..0.97 } else { 0.3..0.75 };
             assert!(range.contains(&share), "{kind:?}: {share} of the band is raised");
-            // The studs sit on blocks.
+            // The studs and the cuts sit on the tops.
             for [u, v] in &tread.studs {
-                assert!(tread.inside(*u, *v, tread.pitch, 0.11) > 0.002, "{kind:?}: stud at {u} {v}");
+                assert!(tread.inside(*u, *v, tread.pitch, 0.11) > 0.0035, "{kind:?}: stud at {u} {v}");
+            }
+            for [u, v, half] in &tread.cuts {
+                for end in [v - half / 0.11, v + half / 0.11] {
+                    assert!(tread.inside(*u, end, tread.pitch, 0.11) > 0.002, "{kind:?}: cut at {u} {v}");
+                }
             }
         }
     }
