@@ -644,11 +644,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   no air (even a 12 m halo bloomed red over the night sky). Nothing nearer than 3 m marches (the cabin, with a
   margin past the windscreen: a depth threshold flip-flopped on the pillars and dash). Measured at merge
   (`21b322bb`) the cockpit liner lifted +11 and heavy snow read dark; fixed since (below).
-  Fog-open-items (branch `render/fog-open-items`): (1) The analytic fog mixes in display units (`graded(mix(c_disp,
-  haze_disp, cover))`); the march added linear scatter over the linear scene, which over dark ground (far forest) is
-  about 2x the fog (pow 2.2 is convex). Now the air's froxels hold display-unit scatter and `fs_pre_fog` computes
-  `pow(pow(scene,1/2.2)*T + air, 2.2) + own`; dust and lamps stay linear in a second half of the lit map (128
-  layers, `volume_half`). With it the slice read is the correct one (`volume_slice` no longer divides by
+  Fog-open-items (branch `render/fog-open-items`): (1) The analytic fog mixed in display units (`graded(mix(c_disp,
+  haze_disp, cover))`); the march added linear scatter over the linear scene, which over dark ground (far forest) was
+  about 2x the fog (pow 2.2 is convex). Then the air's froxels held display-unit scatter and `fs_pre_fog` computed
+  `pow(pow(scene,1/2.2)*T + air, 2.2) + own`; since 2026-12-18 both are linear (`render/linear-stage`, below): the
+  froxels hold linear scatter, `fs_pre_fog` is `scene*T + air + own`; dust and lamps stay a second half of the lit map
+  (128 layers, `volume_half`: sky pixels take only that half). With it the slice read is the correct one (`volume_slice` no longer divides by
   `VOLUME_SLICES`, as `particles.wgsl`). Evidence: pian road -9.3 -> +1.3, komarov mid/near +4.4/-5.0 -> -0.5/-0.1
   vs off, with the beams out of the off frame. (2) The marched frame is fogged before metering (`fs_pre_fog`), so
   exposure sees it; the glass alpha (TAA mask) dims the added fog, so the liner stays within 2 of off. (3) Clear air
@@ -2099,8 +2100,8 @@ stay for the grass field (`Stage::mark_surfaces`).
 
 Lighting, in pieces (each measured on its own before the merge):
 
-- Sky: Hillaire sky, aerial perspective, height fog, light shafts; the tables are stored in display colours once per sky
-  change (same frame within 1/255, 2026-10-20); under a clear sky the ground haze hides 70% no nearer than 7.7, 4.6 or
+- Sky: Hillaire sky, aerial perspective, height fog, light shafts; the tables are stored once per sky
+  change, in linear light since 2026-12-18 (before in display colours: same frame within 1/255, 2026-10-20); under a clear sky the ground haze hides 70% no nearer than 7.7, 4.6 or
   2.3 km (Koschmieder visibility 25, 15, 7.5 km; 2026-10-27), the day's mist 95% at 33 km.
 - Probes, occlusion, bounce, contact: reflection probes (`renderer/probes.rs`) along the driveline replace both
   per-frame cubes (headless 117 to 256 probes in 0.44 to 1.43 s, up to 67 MB). 41M 1080p drawn only 21.4 to 20.3 ms
@@ -2347,7 +2348,7 @@ Lighting, in pieces (each measured on its own before the merge):
 - Cloud bases unlit by the ground (2026-11-20, `cloud_volume.wgsl` `volume_march`): a sunlit cloud's ambient is the
   sky's light from above only, diffused down by `1 / (1 + VOLUME_DIFFUSION depth to_sun.y)` (the light march's depth,
   `to_sun.y` at least 0.2). The former bounce (albedo 0.15 times the sun's and sky's light) lit a broken deck's bases
-  nearly as bright as the sky between them: the clouds' light goes to display values before the haze is added, so even a
+  nearly as bright as the sky between them: the clouds' light went to display values before the haze was added (linear now, 2026-12-18; the deck below measured then), so even a
   few percent of the sky's light lifts a dark base far (sky_above times 0 to 0.1 to 1: deck luma 108 to 191 to 214).
   Joux Verte, broken, 13:00, the deck 6 to 25 degrees up (luma p10/p50/p90): 199/204/213 to 161/188/210, the CSP shot
   149/177/197; partly's cumulus bases 156/178/209 to 92/167/209. Retail 13:00 start views show little sky: unchanged

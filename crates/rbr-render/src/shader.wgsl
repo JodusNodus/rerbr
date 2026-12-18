@@ -3296,8 +3296,8 @@ fn car_contact(world: vec3<f32>) -> f32 {
     return covered / 36.0;
 }
 
-// What the car reflects along `dir`: the stage around it from the reflection cube, whose texels are already through
-// the tone curve (so they are taken back through its inverse), or the sky before the cube is drawn.
+// What the car reflects along `dir`, in display colours (the car's own light is display-space, `shade_car`): the stage
+// around it from the reflection cube, or the sky before the cube is drawn, both linear and taken through `ungraded`.
 fn reflected(dir: vec3<f32>, level: f32) -> vec3<f32> {
     if (frame.reflection.x == 0.0) {
         return ungraded(sky_reflected(dir, level / 7.0));
@@ -3308,10 +3308,12 @@ fn reflected(dir: vec3<f32>, level: f32) -> vec3<f32> {
     return ungraded(textureSampleLevel(reflection_cube, reflection_sampler, dir, level).rgb);
 }
 
-// Linear fog by the distance to the eye (the haze and the mist over the linear colour of a stage draw), covering at most `frame.fog_color.w`. Under fog (the section's or ours)
-// the height fog alone (`height_fog.rs`), the same over the stage, the backdrop and the sky, so the
-// land fades into the sky as into a volume of fog, thinning with the height, rather than to an edge. The backdrop takes
-// it at its own distance, as the stage does: some of its tree lines stand 50 to 100 m from the road (122 Bruchsal).
+// Fog by the distance to the eye over the linear colour of a draw (every caller converts to linear light before it:
+// the haze and the mist are `colour * transmittance + in-scatter`), covering at most `frame.fog_color.w`. Under fog
+// (the section's or ours) the height fog alone (`height_fog.rs`), the same over the stage, the backdrop and the sky,
+// so the land fades into the sky as into a volume of fog, thinning with the height, rather than to an edge. The
+// backdrop takes it at its own distance, as the stage does: some of its tree lines stand 50 to 100 m from the road
+// (122 Bruchsal).
 fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let volume = frame.skylight.w != 0.0 && frame.height_fog.x > 0.0;
     if (volume) {
