@@ -20,11 +20,6 @@ use serde::Deserialize;
 /// (`notes/tyre-catalogue.md`, "Tyre temperature"). Off, the temperatures are tracked and reported and the factor is 1.
 pub const GRIP_FROM_TEMPERATURE: bool = true;
 
-/// Whether the brush's grip follows the tread's wear (the tread left feeds the brush's `tread_remaining`: the stiffness
-/// and wet-grip factors and the dry wear gain, all NGP-independent published fits in `brush.rs`). Off: the wear is
-/// tracked and reported and the tread is a new one's (factor 1). Design note in `notes/tyre-catalogue.md` "Tyre wear".
-pub const GRIP_FROM_WEAR: bool = false;
-
 /// The abrasion coefficient, m³ of tread rubber worn per J of frictional work in the patch: Archard's law as Schallamach
 /// and Grosch have it for rubber, the volume lost proportional to the energy dissipated (Heinz & Grosch, Rubber Chem.
 /// Technol. 80 (2007) 580, eqs. 1-4: abrasion per distance a power law of the energy, taken at exponent 1 here). The
