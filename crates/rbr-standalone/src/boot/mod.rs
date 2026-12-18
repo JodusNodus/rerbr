@@ -491,20 +491,31 @@ pub(crate) struct ModelBody {
     pub vertices: Vec<[f32; 3]>,
     /// The model's four tyre nodes at rest (`sgc::wheel_nodes`), wheels 0 to 3.
     pub wheels: [[f32; 3]; 4],
+    /// The body's zone maps: the mesh with its samples and the two byte maps the damage probe reads
+    /// (`rerbr_car_damage::zones`).
+    pub zones: rerbr_car_damage::ZoneMap,
 }
 
 pub(crate) fn car_model_body(data: &Data, race: &Race) -> Result<ModelBody, String> {
     let model = car_files(data, race)?.model;
     let bytes = read(data, &model)?;
-    let vertices = car_collision_meshes(&model, &bytes)?
+    let body = car_collision_meshes(&model, &bytes)?
         .into_iter()
         .find(|m| m.id == 1)
-        .map(|m| m.vertices)
         .ok_or(format!("{model}: no collision body"))?;
+    let map = |m: car_grids::SampleMap| (m.size, m.data.unwrap_or_default());
+    let zones = rerbr_car_damage::ZoneMap {
+        vertices: body.vertices.clone(),
+        faces: body.faces,
+        samples: body.samples.unwrap_or_default(),
+        map_a: map(body.map_a),
+        map_b: map(body.map_b),
+    };
+    let vertices = body.vertices;
     let elements = sgc::parse(&bytes).map_err(|e| format!("{model}: {e:?}"))?;
     let nodes =
         sgc::wheel_nodes(&elements, &sgc::chained_worlds(&elements)).ok_or(format!("{model}: no wheel nodes"))?;
-    Ok(ModelBody { vertices, wheels: nodes.rest.map(|[x, y, z]| [x, z, y]) })
+    Ok(ModelBody { vertices, wheels: nodes.rest.map(|[x, y, z]| [x, z, y]), zones })
 }
 
 fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {

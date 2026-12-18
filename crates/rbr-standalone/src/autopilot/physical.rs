@@ -85,6 +85,8 @@ pub struct PhysicalDrove {
     /// The trace text (the `--trace-speed` columns; the ffb column is our tyres' torque before the curve, NGP's
     /// filtered torque's units, 0 without the car's force feedback set).
     pub trace: String,
+    /// The damage the car carries out of the drive (`--damage-out`), where it has any rules.
+    pub damage: Option<rbr_gameplay::car_damage::CarriedDamage>,
 }
 
 /// Drive the physical car from the stage start for at most `steps` of its steps, at most `top` m/s
@@ -369,5 +371,5 @@ pub fn drive_physical(
         "physical: the brake walls held the car's centre on {wall_zone} steps (first at {:?}), clamped its velocity on {wall_acted} (at most {wall_dv:.2} m/s along the normal, at step {wall_dv_step}); the wall contact time reached {wall_contact:.2} s",
         wall_first
     );
-    PhysicalDrove { steps: done, end, reached, samples, trace }
+    PhysicalDrove { steps: done, end, reached, samples, trace, damage: car.damage().map(|d| d.carried()) }
 }

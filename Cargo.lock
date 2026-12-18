@@ -2723,6 +2723,7 @@ dependencies = [
  "rbr-sound",
  "rbr-tyre",
  "rerbr-car-contract",
+ "rerbr-car-damage",
  "rerbr-car-physics",
  "rerbr-car-tests",
  "rerbr-contacts",
@@ -2825,6 +2826,14 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 [[package]]
 name = "rerbr-car-contract"
 version = "0.1.0"
+
+[[package]]
+name = "rerbr-car-damage"
+version = "0.1.0"
+dependencies = [
+ "rbr-gameplay",
+ "rbr-physics",
+]
 
 [[package]]
 name = "rerbr-car-physics"

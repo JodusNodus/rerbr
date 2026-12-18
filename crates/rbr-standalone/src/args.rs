@@ -742,7 +742,9 @@ pub(crate) fn parse(
             ("--race", args.race.is_some()),
             ("--plan", args.plan.is_some() && args.autopilot.is_none()),
             ("--aim", args.aim.is_some()),
-            ("--damage-out/--result-out", args.damage_out.is_some() || args.result_out.is_some()),
+            // The physical car's damage goes out (`--damage-out`), and the live stage's result with it; the headless
+            // drive has no rally flow to give one.
+            ("--result-out", args.result_out.is_some() && !args.live),
             ("--events-out", args.events_out.is_some()),
             ("--tyre-tuning", !tyre_tuning.is_default()),
             ("--aero", matches!(aero, Some(a) if a != "ngp")),
@@ -1032,6 +1034,12 @@ mod tests {
             (format!("{LIVE} --physics physical --saves SV --profile P --replay-out R"), |a| {
                 assert!(a.physics.is_physical() && a.keeps_records() && a.saves.is_some() && a.replay_out.is_some())
             }),
+            (format!("{LIVE} --physics physical --damage-in IN --damage-out OUT --result-out RES"), |a| {
+                assert!(a.physics.is_physical() && a.damage_in.is_some() && a.damage_out.is_some() && a.result_out.is_some())
+            }),
+            (format!("{BOOT} --physics physical --damage-out DMG"), |a| {
+                assert!(a.physics.is_physical() && a.damage_out.is_some())
+            }),
             (format!("{LIVE} --physics physical --replay F"), |a| {
                 assert!(a.physics.is_physical() && !a.keeps_records() && a.replay.is_some())
             }),
@@ -1285,6 +1293,10 @@ mod tests {
             (
                 format!("{BOOT} --physics physical --saves SV"),
                 "--physics physical takes no --saves (not for our physical car yet)",
+            ),
+            (
+                format!("{BOOT} --physics physical --result-out RES"),
+                "--physics physical takes no --result-out (not for our physical car yet)",
             ),
             (
                 format!("{BOOT} --physics physical --circle 0,0,40"),

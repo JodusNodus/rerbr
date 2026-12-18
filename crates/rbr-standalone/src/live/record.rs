@@ -62,7 +62,6 @@
 use super::picture::dash;
 use super::{Live, RallyNext};
 use crate::physics::{chain, why};
-use crate::rally;
 use rbr_gameplay::flow::{EndPage, FlowEvents, Message, StageEnd};
 use rbr_gameplay::markers::PaceCallout;
 use rbr_gameplay::stage::State;
@@ -78,7 +77,7 @@ impl<'a> Live<'a> {
     /// The end page the race's end opens (`CApplication::M00480810`): `Test3B20` on the car as it is now, and the
     /// rally's last stage from `--rally-next`.
     pub(super) fn end_page(&self, end: &StageEnd) -> EndPage {
-        let drivable = rally::drivable(&self.playback.runner);
+        let drivable = self.drivable();
         EndPage::of(self.game.flow().mode(), end, drivable, self.rally_next == RallyNext::End)
     }
 
@@ -89,7 +88,7 @@ impl<'a> Live<'a> {
         eprintln!("step {step}: the race ended: {:?}, {:?}, end page {:#x}", end.cause, end.end_race, page.value());
         if let Some(school) = &self.school {
             // `EvalFilters` on the HUD's time and the car's damage; a lesson's drive keeps no stage record.
-            let damage = rally::stage_out(&self.playback.runner, *end, false).damage;
+            let damage = self.carried_damage();
             let (lesson, verdict) = (school.lesson(), school.verdict(end.end_race.time, &damage));
             eprintln!("step {step}: rally school lesson {} verdict {verdict} of 4", lesson.index());
             self.school_verdict = Some(verdict);
