@@ -113,11 +113,13 @@ pub fn use_body_hull(
 ) {
     match fit_body_hull(car, data, race, runner) {
         Ok(fit) => eprintln!(
-            "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m)",
+            "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m, from {:.2?} to {:.2?} in the body frame)",
             fit.vertices,
             fit.high[0] - fit.low[0],
             fit.high[1] - fit.low[1],
-            fit.high[2] - fit.low[2]
+            fit.high[2] - fit.low[2],
+            fit.low,
+            fit.high
         ),
         Err(why) => eprintln!("rbr-standalone: the body keeps its box ({why})"),
     }
