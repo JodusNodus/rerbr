@@ -385,6 +385,8 @@ pub struct Page {
     opened: Setup,
     pub draft: Setup,
     drive: Option<Setup>,
+    /// The car's figures of the draft beside the default's (`figures`).
+    pub(super) figures: super::figures::Panel,
 }
 
 /// The car's spec for the physical car: a pack imported (`rbr_ngp_car::import`), a spec car as it stands; a retail slot
@@ -401,7 +403,7 @@ impl Page {
     pub fn new(car: &crate::catalog::Car, surface: &'static str) -> Page {
         let model = car_spec(car).and_then(|spec| Physical::new(spec, surface));
         let default = model.as_ref().map(|m| m.default.clone()).unwrap_or_default();
-        Page { model, opened: default.clone(), draft: default, drive: None }
+        Page { model, opened: default.clone(), draft: default, drive: None, figures: Default::default() }
     }
 
     /// The setup file to start with: the setup Start drives with as `setup-current.json`, none for the default.
@@ -413,6 +415,9 @@ impl Page {
         Ok(Some(path))
     }
 }
+
+/// The width of the figures' column.
+const FIGURES: f32 = 290.0;
 
 use super::{valid_name, SetupPage, Source};
 use crate::pages::WARN;
@@ -438,6 +443,13 @@ impl SetupPage {
         model.set(&mut page.draft, row, next);
         page.drive = Some(page.draft.clone());
         Ok(())
+    }
+
+    /// Waits for the figures of the edited setup (`--screenshot`: a capture draws once they are there).
+    pub fn physical_wait_figures(&mut self) {
+        if let Some(Page { model: Ok(model), draft, figures, .. }) = &mut self.phys {
+            figures.wait(model, draft);
+        }
     }
 
     pub(super) fn drive_chosen_physical(&mut self) {
@@ -499,6 +511,17 @@ impl SetupPage {
         };
         let rect = ui.cursor();
         ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE_BUTTON));
+        if let Some(page) = &mut self.phys {
+            page.figures.update(ui.ctx(), &model, &page.draft);
+            let figures = &page.figures;
+            egui::Panel::right("setup-figures")
+                .exact_size(FIGURES)
+                .frame(Frame::new().inner_margin(Margin { left: 14, right: 12, top: 12, bottom: 12 }))
+                .show_separator_line(true)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("setup-figures").show(ui, |ui| figures.ui(ui));
+                });
+        }
         egui::ScrollArea::vertical().id_salt("setup-physical").auto_shrink([false, false]).show(ui, |ui| {
             Frame::new()
                 .inner_margin(Margin { left: kit::PAGE_LEFT, right: kit::PAGE_RIGHT, top: 12, bottom: 12 })
