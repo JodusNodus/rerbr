@@ -422,9 +422,15 @@ fn pack_wheels(
     }))
 }
 
-/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind` (`rerbr_car_physics::catalogue`).
-pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
-    Ok(Prepared::Catalogue(Box::new(rerbr_car_physics::catalogue::sized(spec, kind, surface)?)))
+/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind` (`rerbr_car_physics::catalogue`), the
+/// spec resolved for `surface` and `setup` (or its default setup).
+pub(crate) fn catalogue_tyres(
+    spec: &rbr_car_spec::car::Car,
+    kind: u32,
+    surface: &str,
+    setup: Option<&str>,
+) -> Result<Prepared, String> {
+    Ok(Prepared::Catalogue(Box::new(rerbr_car_physics::catalogue::sized(spec, kind, surface, setup)?)))
 }
 
 /// One car's tyres under `choice` (`catalogue|brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
@@ -441,7 +447,7 @@ pub(crate) fn prepare_tyres(
 ) -> Result<Prepared, String> {
     match choice {
         "brush-default" => Ok(Prepared::Default),
-        "catalogue" => catalogue_tyres(spec, kind, surface_file.trim_end_matches(".lsp")),
+        "catalogue" => catalogue_tyres(spec, kind, surface_file.trim_end_matches(".lsp"), None),
         "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name, surface_file)?;

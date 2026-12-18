@@ -1,54 +1,20 @@
-//! The car's setup figures for the setup being edited, next to the default's: what the Physical car's build makes of
+//! The Physical page's figures of the setup being edited, next to the default's: what the physical car's build makes of
 //! the values (ride frequencies, roll stiffness share, CG height, stability factor, the brake split against the ideal,
-//! the speed at the limiter per gear), from `rerbr_car_physics::figures`. Computed in process when the edited values
-//! change, never per frame: the edited setup goes through `rbr_ngp_car::player::with_player_setup` into the spec, which
-//! is built as a physical drive builds it. A failure shows its reason; nothing here panics into the page.
+//! the speed at the limiter per gear), from `rerbr_car_physics::figures`. The edited setup is laid over the spec as a
+//! drive lays it (`rbr_ngp_car::player::with_spec_setup`) and built on the catalogue's tyres with the realistic engine.
+//! Computed on a thread when the edited values change, never per frame. A failure shows its reason, never a panic.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{RichText, Ui};
-use rbr_car_spec::car::Car as Spec;
-use rbr_gameplay::setup::Setup;
+use rbr_car_spec::car::{Car, Setup};
 use rerbr_car_physics::figures::{Figures, BRAKE_DECELERATIONS_G};
 
 use super::charts::DIFF;
-use crate::catalog;
+use super::physical::Physical;
 use crate::theme;
-
-/// Where the car's spec comes from: a pack's import or a spec car's file.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Source {
-    Pack(PathBuf),
-    Spec(PathBuf),
-}
-
-impl Source {
-    /// The source of a catalogue car; none for an archive (retail slot) car, which the physical car does not drive.
-    pub fn of(physics: &catalog::Physics) -> Option<Source> {
-        match physics {
-            catalog::Physics::Pack(path) => Some(Source::Pack(path.clone())),
-            catalog::Physics::Spec(path) => Some(Source::Spec(path.clone())),
-            catalog::Physics::Archive => None,
-        }
-    }
-
-    fn load(&self) -> Result<Spec, String> {
-        match self {
-            Source::Spec(path) => rbr_ngp_car::read_car(path),
-            Source::Pack(path) => {
-                let pack = rbr_formats::car_pack::Pack::open(path)?;
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let files: Vec<rbr_ngp_car::PackFile> =
-                    pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
-                Ok(rbr_ngp_car::import(&name, &files).map_err(|e| format!("{}: {e}", path.display()))?.car)
-            }
-        }
-    }
-}
 
 /// The tyre kind a drive on `surface` runs (`rbr-standalone`'s `boot::default_tyre`).
 fn tyre_kind(surface: &str) -> u32 {
@@ -59,128 +25,75 @@ fn tyre_kind(surface: &str) -> u32 {
     }
 }
 
-/// The figures of `spec` with `setup`'s values over its default on `surface`; `None` the spec's own default.
-fn compute(spec: &Spec, surface: &str, setup: Option<&Setup>) -> Result<Figures, String> {
+/// The figures of `car` on `surface` with the spec setup `setup` over it; `None` the car's own default setup.
+fn compute(car: &Car, surface: &str, setup: Option<&Setup>) -> Result<Figures, String> {
     let run = || match setup {
-        None => rerbr_car_physics::figures::of_spec(spec, surface, None, tyre_kind(surface)),
+        None => rerbr_car_physics::figures::of_spec(car, surface, None, tyre_kind(surface)),
         Some(setup) => {
-            let file = rbr_formats::lsp::parse(&setup.to_text()).map_err(|e| e.to_string())?;
-            let root = rbr_gameplay::setup::root(&file).ok_or("the setup has no values")?;
-            let with = rbr_ngp_car::player::with_player_setup(spec, surface, root)?;
+            let with = rbr_ngp_car::player::with_spec_setup(car, surface, setup)?;
             rerbr_car_physics::figures::of_spec(&with, surface, Some(rbr_ngp_car::player::PLAYER), tyre_kind(surface))
         }
     };
     catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| Err("the car could not be built".into()))
 }
 
-/// What a computation hands back.
+/// What a computation hands back: the default's figures when they were asked for, the edited setup's with its values.
 struct Done {
-    epoch: u64,
-    spec: Result<Arc<Spec>, String>,
-    /// The default's figures, when they were asked for.
     default: Option<Result<Figures, String>>,
     edited: (Setup, Result<Figures, String>),
 }
 
-/// The page's figures: shown only on the Physical profile, for the car and surface selected. A build and settle of the
-/// car takes a moment, so it runs on a thread, the newest edited values after the one running.
+/// The page's figures for one car and surface (the page is made anew when either changes). A build and settle takes a
+/// moment, so it runs on a thread, the newest edited values after the one running.
 #[derive(Default)]
 pub struct Panel {
-    /// The Physical profile is the drive's (`SetupPage::set_physical`).
-    on: bool,
-    source: Option<Source>,
-    spec: Option<Arc<Spec>>,
-    surface: &'static str,
-    /// Counts the car and surface changes: a result of an earlier one is dropped.
-    epoch: u64,
     default: Option<Result<Figures, String>>,
     /// The values the edited figures were computed for, and the figures.
     edited: Option<(Setup, Result<Figures, String>)>,
     pending: Option<Receiver<Done>>,
-    /// How many times a figure was computed (for the tests).
+    /// How many figures were computed (for the tests).
     pub computed: usize,
 }
 
 impl Panel {
-    pub fn shown(&self) -> bool {
-        self.on && self.source.is_some()
-    }
-
-    pub fn set_on(&mut self, on: bool) {
-        self.on = on;
-    }
-
     /// Whether a computation is running.
     pub fn pending(&self) -> bool {
         self.pending.is_some()
     }
 
-    /// Points the figures at a car and surface: nothing is computed until they are shown.
-    pub fn select(&mut self, source: Option<Source>, surface: &'static str) {
-        if self.source != source {
-            self.spec = None;
-        }
-        self.source = source;
-        self.surface = surface;
-        self.epoch += 1;
-        self.default = None;
-        self.edited = None;
-        self.pending = None;
-    }
-
     /// Takes in a finished computation and starts one for the edited `values` when theirs are not the figures'.
-    /// Does nothing off the Physical profile.
-    pub fn update(&mut self, ctx: &egui::Context, values: &Setup) {
-        if !self.shown() {
-            return;
-        }
+    pub fn update(&mut self, ctx: &egui::Context, model: &Physical, values: &Setup) {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Err(TryRecvError::Empty) => return ctx.request_repaint_after(Duration::from_millis(50)),
                 Err(TryRecvError::Disconnected) => {
                     self.pending = None;
-                    self.edited = Some((*values, Err("the figures stopped".into())));
+                    self.edited = Some((values.clone(), Err("the figures stopped".into())));
                     return;
                 }
                 Ok(done) => {
                     self.pending = None;
-                    if done.epoch == self.epoch {
-                        match done.spec {
-                            Ok(spec) => self.spec = Some(spec),
-                            Err(e) => self.default = Some(Err(e)),
-                        }
-                        if let Some(default) = done.default {
-                            self.default = Some(default);
-                            self.computed += 1;
-                        }
-                        self.edited = Some(done.edited);
+                    if let Some(default) = done.default {
+                        self.default = Some(default);
                         self.computed += 1;
                     }
+                    self.edited = Some(done.edited);
+                    self.computed += 1;
                 }
             }
         }
-        let loaded_wrong = matches!(&self.default, Some(Err(_))) && self.spec.is_none();
-        if loaded_wrong || self.edited.as_ref().is_some_and(|(v, _)| v == values) && self.default.is_some() {
+        if self.default.is_some() && self.edited.as_ref().is_some_and(|(v, _)| v == values) {
             return;
         }
-        let (source, surface, epoch) = (self.source.clone().unwrap(), self.surface, self.epoch);
-        let (spec, want_default, values) = (self.spec.clone(), self.default.is_none(), *values);
+        let (car, surface, values) = (model.car.clone(), model.surface, values.clone());
+        let want_default = self.default.is_none();
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         self.pending = Some(rx);
         std::thread::spawn(move || {
-            let spec = match spec {
-                Some(spec) => Ok(spec),
-                None => source.load().map(Arc::new),
-            };
-            let (default, edited) = match &spec {
-                Ok(spec) => (
-                    want_default.then(|| compute(spec, surface, None)),
-                    (values, compute(spec, surface, Some(&values))),
-                ),
-                Err(e) => (None, (values, Err(e.clone()))),
-            };
-            let _ = tx.send(Done { epoch, spec, default, edited });
+            let default = want_default.then(|| compute(&car, surface, None));
+            let figures = compute(&car, surface, Some(&values));
+            let _ = tx.send(Done { default, edited: (values, figures) });
             ctx.request_repaint();
         });
     }
@@ -190,14 +103,16 @@ impl Panel {
         self.edited.as_ref().map(|(_, f)| f)
     }
 
+    /// The default's figures, once computed.
+    pub fn default(&self) -> Option<&Result<Figures, String>> {
+        self.default.as_ref()
+    }
+
     /// The figures table, or the reason there is none.
     pub fn ui(&self, ui: &mut Ui) {
-        if !self.shown() {
-            return;
-        }
         let title = if self.pending() { "Car figures (updating…)" } else { "Car figures" };
         ui.label(RichText::new(title).color(theme::TEXT_2))
-            .on_hover_text("What the Physical car's build makes of these values, at rest on a flat road");
+            .on_hover_text("What the physical car's build makes of these values, at rest on a flat road");
         let (Some(Ok(default)), Some(Ok(edited))) = (&self.default, self.edited()) else {
             let why = [self.default.as_ref(), self.edited()].into_iter().flatten().find_map(|r| r.as_ref().err());
             ui.label(
@@ -205,10 +120,12 @@ impl Panel {
             );
             return;
         };
-        egui::Grid::new("setup-figures").num_columns(3).spacing([8.0, 2.0]).show(ui, |ui| {
+        ui.label(RichText::new("default, then edited").size(11.0).color(theme::TEXT_2));
+        egui::Grid::new("setup-figures").num_columns(3).spacing([10.0, 2.0]).show(ui, |ui| {
             for row in rows(default, edited) {
                 match row {
                     Row::Section(name) => {
+                        ui.add_space(4.0);
                         ui.label(RichText::new(name).color(theme::TEXT_2));
                         ui.label("");
                         ui.label("");

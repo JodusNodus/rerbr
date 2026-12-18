@@ -120,7 +120,7 @@ pub fn of_spec(
     setup: Option<&str>,
     kind: u32,
 ) -> Result<Figures, String> {
-    let tyres = crate::catalogue::boxes(&crate::catalogue::sized(spec, kind, surface)?);
+    let tyres = crate::catalogue::boxes(&crate::catalogue::sized(spec, kind, surface, setup)?);
     let mut car = crate::build_with(
         spec,
         crate::BuildOptions {

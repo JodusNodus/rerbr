@@ -863,8 +863,8 @@ impl Form {
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());
         if let Some(car) = self.catalog.cars.get(index) {
-            self.setup.select(&here, &root, car, Path::new(&archive), surface);
-            self.setup.set_physical(self.drive_physics() == physics::PhysicsProfile::Physical);
+            let physical = self.drive_physics() == physics::PhysicsProfile::Physical;
+            self.setup.select(&here, &root, car, Path::new(&archive), surface, physical);
         }
     }
 }

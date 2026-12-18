@@ -68,6 +68,67 @@ pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car
     Ok(out)
 }
 
+/// `car` with the spec setup `setup` (a saved `.json` setup: the full patch over the car's core and variant) added
+/// as the setup [`PLAYER`] for `surface`. A setup with no variant takes the surface's; one for another variant, an
+/// unknown patch path or a value that does not fit its field is an error.
+pub fn with_spec_setup(car: &Car, surface: &str, setup: &Setup) -> Result<Car, String> {
+    let variant = car.variant_for(surface).map(str::to_owned);
+    let own = match (&setup.variant, &variant) {
+        (Some(set), Some(run)) if set != run => {
+            return Err(format!("the setup is for the variant {set}, {surface} runs {run}"));
+        }
+        (Some(set), None) => return Err(format!("the setup is for the variant {set}, the car has none on {surface}")),
+        _ => variant,
+    };
+    let mut out = car.clone();
+    out.setups.insert(PLAYER.to_owned(), Setup { variant: own, patch: setup.patch.clone() });
+    out.resolve(out.setups[PLAYER].variant.as_deref(), Some(PLAYER)).map_err(|e| format!("the setup: {e}"))?;
+    Ok(out)
+}
+
+/// The text of the car's `setups/d_<surface>.lsp` with the spec setup `setup` in place of its default setup: what the
+/// NGP boot takes as the player's setup. The setup goes through the export's own mapping, so a path with no key leaves
+/// the namespace's value, and a strut rate is converted at the surface's factor (the patch is completed with the
+/// rate fields the default setup leaves to the car, which the conversion reads from the setup's patch).
+pub fn ngp_setup_text(car: &Car, surface: &str, setup: &Setup) -> Result<String, String> {
+    let with = with_spec_setup(car, surface, setup)?;
+    let variant = with.setups[PLAYER].variant.clone();
+    let resolved = serde_json::to_value(with.resolve(variant.as_deref(), Some(PLAYER))?).map_err(|e| e.to_string())?;
+    let mut patch = setup.patch.clone();
+    for path in crate::strut_rates::FIELDS.iter() {
+        if let Some(value) = core_value(&resolved, path).filter(|v| !v.is_null()) {
+            patch.entry(path.clone()).or_insert_with(|| value.clone());
+        }
+    }
+    let mut ngp = car.clone();
+    ngp.setups.insert(format!("default-{surface}"), Setup { variant, patch });
+    let name = format!("setups/d_{surface}.lsp");
+    let files = export(&ngp).map_err(|e| format!("the car has no NGP files to write a setup over ({e})"))?;
+    let file = files
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case(&name))
+        .ok_or_else(|| format!("the car has no {name} to write a setup over"))?;
+    Ok(decode(&file.bytes).0)
+}
+
+/// The value at a patch path (`corners.LF.spring_rate`) of a car's JSON (`serde_json::to_value(&car)`).
+pub fn core_value<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut at = root;
+    let mut parent = "";
+    for seg in path.split('.') {
+        at = match at {
+            Value::Object(map) => map.get(seg)?,
+            Value::Array(items) => {
+                let index = (0..items.len()).find(|&i| element_name(parent, i).as_deref() == Some(seg))?;
+                items.get(index)?
+            }
+            _ => return None,
+        };
+        parent = seg;
+    }
+    Some(at)
+}
+
 /// `text` (a car's default setup file) with the values of the setup file's root group set where they differ.
 fn edit(text: &str, root: &[Node]) -> Result<String, String> {
     let mut lsp = Lsp::new(text.to_owned());
@@ -178,7 +239,8 @@ fn moved(a: &Value, b: &Value, own: &Value, ratio: bool) -> Option<Value> {
 /// - a twist beam's roll bar (`axles.<a>.anti_roll_bar`, which the import makes of the beam as `rbr_ngp_car::beam_as_bar`
 ///   does): the beam's torsional stiffness moves by the bar's change, back through the same factor;
 /// - the axles' static camber and toe (degrees; the build lays them over the pose, so a changed pose alone changes
-///   nothing): by the mean of the axle's two wheels' change of the pose's camber and toe.
+///   nothing): by the mean of the axle's two wheels' change of the pose's camber and toe;
+/// - a tyre's running pressure (`corners.<w>.tyre_pressure`) where the core states none: the edited value, absolute.
 fn restate(own: &Value, left_out: &[(String, Value, Value)], patch: &mut Patch) {
     let num = |v: Option<&Value>| v.and_then(Value::as_f64);
     let set = |patch: &mut Patch, path: &str, v: f64| {
@@ -189,6 +251,10 @@ fn restate(own: &Value, left_out: &[(String, Value, Value)], patch: &mut Patch) 
     let mut axle_ratio = [1.0; 2];
     for (path, a, b) in left_out {
         let (Some(a), Some(b)) = (a.as_f64(), b.as_f64()) else { continue };
+        // A running pressure the core states none of: the page shows the absolute pressure, so the edited value is it.
+        if path.starts_with("corners.") && path.ends_with(".tyre_pressure") {
+            set(patch, path, b);
+        }
         for (i, axle) in ["front", "rear"].into_iter().enumerate() {
             if *path == format!("brakes.max_pressure.{axle}") && a > 0.0 {
                 axle_ratio[i] = b / a;

@@ -24,6 +24,7 @@ mod board;
 mod charts;
 mod editor;
 mod figures;
+mod physical;
 mod values;
 
 use std::path::{Path, PathBuf};
@@ -70,6 +71,15 @@ fn spec_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
         Ok::<_, String>(String::from_utf8_lossy(&file.bytes).into_owned())
     };
     CarSetup::parse(&text(format!("setups/d_{surface}.lsp"))?, &text(format!("r_{surface}.lsp"))?)
+}
+
+/// The spec of the car pack at `path`, as the physical car reads it (`rbr_ngp_car::import`).
+fn pack_spec(path: &Path) -> Result<rbr_car_spec::car::Car, String> {
+    let pack = rbr_formats::car_pack::Pack::open(path)?;
+    let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let files: Vec<rbr_ngp_car::PackFile> =
+        pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
+    Ok(rbr_ngp_car::import(&name, &files).map_err(|e| format!("{}: {e}", path.display()))?.car)
 }
 
 /// The setups' surfaces by the map's surface (`catalog::Map::surface`), as the files name them.
@@ -122,6 +132,11 @@ impl Profile {
         }
     }
 
+    /// Whether it is a car spec's setup (`.json`) and not an NGP setup file.
+    fn is_json(&self) -> bool {
+        self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    }
+
     /// The setup file's text (a slot file's, `setup_slots::text`).
     fn text(&self) -> Result<String, String> {
         let bytes = std::fs::read(&self.path).map_err(|e| format!("{}: {e}", self.path.display()))?;
@@ -154,6 +169,8 @@ struct Dir {
 struct Folders {
     dirs: Vec<Dir>,
     keys: Vec<String>,
+    /// Whether the car spec's own setups (`<surface>_<name>.json`) are listed beside the NGP files (the Physical page).
+    json: bool,
 }
 
 impl Folders {
@@ -179,12 +196,17 @@ impl Folders {
         }
         dirs.extend(keys.iter().filter_map(physics).map(|p| dir(Source::Earlier, p, false)));
         dirs.push(dir(Source::Slot, here.join(SAVES), false));
-        Folders { dirs, keys }
+        Folders { dirs, keys, json: false }
     }
 
     /// Our file of setup `name` on `surface`.
     fn file(&self, surface: &str, name: &str) -> Option<PathBuf> {
         Some(self.dirs.first()?.path.join(format!("{surface}_{name}.lsp")))
+    }
+
+    /// Our spec setup file of `name` on `surface`.
+    fn json_file(&self, surface: &str, name: &str) -> Option<PathBuf> {
+        Some(self.dirs.first()?.path.join(format!("{surface}_{name}.json")))
     }
 
     /// The surface (`None` when its name has none) and the name of the setup a file named `file` in `dir` is.
@@ -193,7 +215,8 @@ impl Folders {
             let (key, _, name) = setup_slots::parse_name(file)?;
             return self.keys.contains(&key).then_some((None, name));
         }
-        let stem = strip_suffix_ignore_case(file, ".lsp")?;
+        let stem = strip_suffix_ignore_case(file, ".lsp")
+            .or_else(|| strip_suffix_ignore_case(file, ".json").filter(|_| self.json && dir.source == Source::Own))?;
         if !dir.by_surface {
             return Some((None, stem.to_owned()));
         }
@@ -224,7 +247,9 @@ impl Folders {
                 })
                 .filter(|(_, p)| !found.iter().any(|(_, q)| q.id.eq_ignore_ascii_case(&p.id)))
                 .collect();
-            here.sort_by_key(|(_, p)| p.name.to_lowercase());
+            // A name with both files lists the spec setup (`.json`) only.
+            here.sort_by_key(|(_, p)| (p.name.to_lowercase(), !p.is_json()));
+            here.dedup_by(|b, a| a.1.id.eq_ignore_ascii_case(&b.1.id));
             found.extend(here);
         }
         found.sort_by_key(|(group, _)| *group);
@@ -293,8 +318,8 @@ pub struct SetupPage {
     area: Area,
     map: usize,
     status: String,
-    /// The Physical car's figures of the edited setup beside the default's (`figures`).
-    figures: figures::Panel,
+    /// The Physical profile's page (`physical`): the car's values by core path; none on the NGP profiles.
+    phys: Option<physical::Page>,
 }
 
 impl SetupPage {
@@ -321,7 +346,7 @@ impl SetupPage {
             area: Area::Tyres,
             map: 0,
             status: String::new(),
-            figures: figures::Panel::default(),
+            phys: None,
         }
     }
 
@@ -330,8 +355,17 @@ impl SetupPage {
     /// reads them once RSF has copied the pack into the slot; its saved setups are RSF's per pack and its game slots
     /// the slot's. A spec car's come from the files of its `ngp` namespace ([`spec_setup`]), its saved setups
     /// are in its `vehicles/` folder's name. An archive slot's come from NGP's `physics.rbz` (`archive`), which has the NGP car installed in it.
-    pub fn select(&mut self, here: &Path, rsf: &Path, car: &Car, archive: &Path, surface: &'static str) {
-        if self.key == Some((car.key.clone(), surface)) && self.car_name == car.name {
+    pub fn select(
+        &mut self,
+        here: &Path,
+        rsf: &Path,
+        car: &Car,
+        archive: &Path,
+        surface: &'static str,
+        physical: bool,
+    ) {
+        if self.key == Some((car.key.clone(), surface)) && self.car_name == car.name && self.phys.is_some() == physical
+        {
             return;
         }
         self.key = Some((car.key.clone(), surface));
@@ -346,6 +380,8 @@ impl SetupPage {
         };
         self.fields = values::fields(self.car.as_ref().map_or(&[][..], |c| &c.ranges));
         self.folders = Folders::of(here, rsf, car);
+        self.folders.json = physical;
+        self.phys = physical.then(|| physical::Page::new(car, surface));
         if matches!(self.compare, Compare::Saved(_)) {
             self.compare = Compare::Default;
         }
@@ -354,16 +390,10 @@ impl SetupPage {
         let fitted = |key: &str| values::find(&self.fields, key).is_some_and(|i| self.fields[i].range.max > 0.0);
         self.map = torques.iter().position(|k| fitted(k)).unwrap_or(0);
         self.profiles = self.folders.scan(surface);
-        self.figures.select(figures::Source::of(&car.physics), surface);
         self.status.clear();
         self.drive_chosen();
         let chosen = self.chosen().map(str::to_owned);
         self.open(chosen.as_deref());
-    }
-
-    /// Whether the Physical car is the drive's physics: its figures are shown beside the edited setup.
-    pub fn set_physical(&mut self, on: bool) {
-        self.figures.set_on(on);
     }
 
     /// Shows `area` (`--screenshot`).
@@ -427,6 +457,9 @@ impl SetupPage {
     /// Makes the values Start drives with the chosen setup's (the default when it is gone).
     pub fn drive_chosen(&mut self) {
         self.season = false;
+        if self.phys.is_some() {
+            return self.drive_chosen_physical();
+        }
         let chosen = self.chosen().map(str::to_owned);
         self.setup = match chosen.map(|name| self.read(&name)) {
             Some(Ok(setup)) => setup,
@@ -447,6 +480,9 @@ impl SetupPage {
 
     /// Opens saved setup `name` (`None` the default) in the editor.
     fn open(&mut self, name: Option<&str>) {
+        if self.phys.is_some() {
+            return self.open_physical(name);
+        }
         let values = match name {
             Some(n) => match self.read(n) {
                 Ok(values) => values,
@@ -469,6 +505,9 @@ impl SetupPage {
 
     /// The setup file to start with: the values Start drives with, unless they are the default (none then).
     pub fn current_file(&self, here: &Path) -> Result<Option<PathBuf>, String> {
+        if let Some(page) = &self.phys {
+            return page.current_file(here);
+        }
         let car = self.car.as_ref().map_err(|e| e.clone())?;
         if self.setup == car.default {
             return Ok(None);
@@ -498,7 +537,11 @@ impl SetupPage {
     /// The Drive page's Setup field: the default or a saved setup of the car on the surface, and Edit…. Whether
     /// Edit… was pressed.
     pub fn choice_ui(&mut self, ui: &mut Ui, width: f32) -> bool {
-        if let Err(e) = &self.car {
+        let failed = match &self.phys {
+            Some(page) => page.model.as_ref().err(),
+            None => self.car.as_ref().err(),
+        };
+        if let Some(e) = failed {
             // Truncated to the field (the whole reason on hover): a long reason must not run into the next column.
             ui.add(egui::Label::new(RichText::new(format!("no setup for this car: {e}")).color(WARN)).truncate());
             return false;
@@ -524,13 +567,14 @@ impl SetupPage {
             self.status = format!("{name} is already a setup of yours: pick it and Save to replace it");
             return;
         }
-        let Some(path) = self.folders.file(self.surface(), name) else {
+        let (file, text) = match &self.phys {
+            Some(page) => (self.folders.json_file(self.surface(), name), page.draft.to_json()),
+            None => (self.folders.file(self.surface(), name), self.draft.to_text()),
+        };
+        let Some(path) = file else {
             return;
         };
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|_| std::fs::write(&path, self.draft.to_text()));
+        let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&path, text));
         if let Err(e) = written {
             self.status = format!("{}: {e}", path.display());
             return;
@@ -563,6 +607,9 @@ impl SetupPage {
     /// editor and the changes against the compared setup (right); below [`STACKED_AT`] the three stack, each
     /// full width. Whether the way back was clicked.
     pub fn ui(&mut self, ui: &mut Ui, back: &str, subtitle: &str) -> bool {
+        if self.phys.is_some() {
+            return self.physical_ui(ui, back, subtitle);
+        }
         let narrow = ui.available_width() < STACKED_AT;
         let margin = Margin { left: kit::PAGE_LEFT, right: kit::PAGE_RIGHT, top: 16, bottom: 12 };
         let mut went = false;
@@ -585,7 +632,6 @@ impl SetupPage {
         }
         let rect = ui.cursor();
         ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE_BUTTON));
-        self.figures.update(ui.ctx(), &self.draft);
         let (now, base) = (values::values(&self.draft), values::values(&self.base));
         let lines = values::changes(&self.fields, &base, &now, |i, v| self.show(&self.fields[i].spec, v));
         let differs = board::Differs::of(&self.fields, &base, &now);
@@ -606,8 +652,6 @@ impl SetupPage {
                     self.area_ui(ui);
                     ui.add_space(14.0);
                     self.changes_ui(ui, &lines);
-                    ui.add_space(10.0);
-                    self.figures.ui(ui);
                 });
             });
             crate::responsive::check(ui);
@@ -628,24 +672,11 @@ impl SetupPage {
                 });
             },
         );
-        egui::Panel::right("setup-changes").exact_size(RIGHT).frame(side(14, 12)).show_separator_line(true).show(
-            ui,
-            |ui| {
-                if self.figures.shown() {
-                    egui::Panel::bottom("setup-figures")
-                        .resizable(false)
-                        .show_separator_line(false)
-                        .frame(Frame::new().inner_margin(Margin { top: 8, ..Margin::ZERO }))
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt("setup-figures")
-                                .max_height(260.0)
-                                .show(ui, |ui| self.figures.ui(ui));
-                        });
-                }
-                self.changes_ui(ui, &lines);
-            },
-        );
+        egui::Panel::right("setup-changes")
+            .exact_size(RIGHT)
+            .frame(side(14, 12))
+            .show_separator_line(true)
+            .show(ui, |ui| self.changes_ui(ui, &lines));
         egui::CentralPanel::default().frame(side(20, 4)).show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("setup-area").auto_shrink([false, false]).show(ui, |ui| {
                 ui.vertical(|ui| self.area_ui(ui));
@@ -1079,7 +1110,7 @@ mod tests {
         golf().write(&at).unwrap();
         let car = spec_car(&at);
         let mut page = SetupPage::new(SetupChoices::default());
-        page.select(&here, &root.join("rsf"), &car, &root.join("archive.rbz"), "gravel");
+        page.select(&here, &root.join("rsf"), &car, &root.join("archive.rbz"), "gravel", false);
         assert!(page.car.as_ref().unwrap_err().contains("no ngp namespace"), "{:?}", page.car.as_ref().err());
         assert!(page.current_file(&here).is_err());
         std::fs::remove_dir_all(&root).unwrap();
@@ -1108,11 +1139,11 @@ mod tests {
         let mut page = SetupPage::new(SetupChoices::default());
         for surface in SURFACES {
             page.key = None;
-            page.select(&here, &rsf, &car, &root.join("archive.rbz"), surface);
+            page.select(&here, &rsf, &car, &root.join("archive.rbz"), surface, false);
             let setup = page.car.as_ref().unwrap();
             assert!(!page.fields.is_empty() && setup.default.corners[0].spring_stiffness > 0.0, "{surface}");
         }
-        page.select(&here, &rsf, &car, &root.join("archive.rbz"), "gravel");
+        page.select(&here, &rsf, &car, &root.join("archive.rbz"), "gravel", false);
         assert_eq!(page.current_file(&here).unwrap(), None);
         page.setup.corners[0].spring_stiffness += 1000.0;
         let file = page.current_file(&here).unwrap().expect("an edited setup has a file");
@@ -1123,112 +1154,13 @@ mod tests {
         std::fs::create_dir_all(setup_file.parent().unwrap()).unwrap();
         std::fs::write(&setup_file, saved.to_text()).unwrap();
         page.key = None;
-        page.select(&here, &rsf, &car, &root.join("archive.rbz"), "gravel");
+        page.select(&here, &rsf, &car, &root.join("archive.rbz"), "gravel", false);
         page.choices.set("Golf Spec", "gravel", Some("Mine"));
         page.drive_chosen();
         assert_eq!(page.setup, saved);
         let file = page.current_file(&here).unwrap().expect("a saved setup that is not the default has a file");
         assert_eq!(std::fs::read_to_string(file).unwrap(), saved.to_text());
         std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    /// Updates `panel` for `values` until its computation is done.
-    fn settle(panel: &mut figures::Panel, values: &Setup) {
-        let ctx = egui::Context::default();
-        let start = std::time::Instant::now();
-        loop {
-            panel.update(&ctx, values);
-            if !panel.pending() {
-                return;
-            }
-            assert!(start.elapsed().as_secs() < 120, "the figures never finished");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-
-    /// The Fiesta Rally2 of RSF's install (`RBR_RSF`, skipped without it) as a pack car of the page's catalogue.
-    fn fiesta(rsf: &Path) -> Option<Car> {
-        let pack = rsf.join("rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip");
-        pack.is_file().then(|| Car {
-            name: "Ford Fiesta Rally2".into(),
-            slot: rbr_formats::car_pack::SLOT,
-            physics: catalog::Physics::Pack(pack),
-            model: Ok(rbr_formats::car_pack::Model {
-                entry: rbr_formats::car_pack::model_entry("Fiesta_R5", "Fiesta_R5"),
-                fallback: None,
-            }),
-            key: "rsf-fiesta".into(),
-            ..Car::default()
-        })
-    }
-
-    /// On the Physical profile a spring step on the edited setup moves the front ride frequency and nothing moves
-    /// the default's; it is computed once per change, not per update; on NGP's profile there are no figures.
-    #[test]
-    fn the_physical_figures_follow_the_edited_setup() {
-        let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
-        let Some(car) = fiesta(&rsf) else { return };
-        let root = crate::test_dir("setup-figures");
-        let mut page = SetupPage::new(SetupChoices::default());
-        page.select(&root.join("here"), &rsf, &car, &root.join("archive.rbz"), "tarmac");
-        assert!(page.car.is_ok(), "{:?}", page.car.as_ref().err());
-
-        // NGP's profile: nothing is shown or computed.
-        let draft = page.draft;
-        settle(&mut page.figures, &draft);
-        assert!(!page.figures.shown() && page.figures.edited().is_none() && page.figures.computed == 0);
-
-        page.set_physical(true);
-        let start = std::time::Instant::now();
-        settle(&mut page.figures, &draft);
-        eprintln!("figures of the default and the edited setup: {:?}", start.elapsed());
-        let first = page.figures.edited().unwrap().clone().unwrap();
-        assert_eq!(page.figures.computed, 2);
-        assert!(first.axles[0].ride_frequency > 0.5 && first.gear_speed_at_limit_kmh.len() >= 4, "{first:?}");
-        settle(&mut page.figures, &draft);
-        assert_eq!(page.figures.computed, 2, "nothing changed: nothing is computed again");
-
-        // A stiffer front spring: the front ride frequency rises, the rear's does not.
-        for corner in &mut page.draft.corners[..2] {
-            corner.spring_stiffness *= 1.2;
-        }
-        let draft = page.draft;
-        let start = std::time::Instant::now();
-        settle(&mut page.figures, &draft);
-        eprintln!("figures of one edit: {:?}", start.elapsed());
-        let stiffer = page.figures.edited().unwrap().clone().unwrap();
-        assert_eq!(page.figures.computed, 3, "only the edited setup is computed again");
-        assert!(stiffer.axles[0].ride_frequency > first.axles[0].ride_frequency * 1.03, "{stiffer:?} {first:?}");
-        assert!((stiffer.axles[1].ride_frequency - first.axles[1].ride_frequency).abs() < 1e-3);
-        let rows = figures::rows(&first, &stiffer);
-        let front =
-            rows.iter().find(|r| matches!(r, figures::Row::Figure { name, .. } if name == "Ride frequency, front"));
-        let Some(figures::Row::Figure { default, edited, .. }) = front else { panic!("no front row") };
-        assert_ne!(default, edited);
-
-        // The default values give the default's figures.
-        page.draft = page.default_values();
-        let draft = page.draft;
-        settle(&mut page.figures, &draft);
-        let unchanged = page.figures.edited().unwrap().clone().unwrap();
-        assert_eq!(unchanged.axles[0].ride_frequency, first.axles[0].ride_frequency);
-
-        // Back to NGP's profile: nothing is shown.
-        page.set_physical(false);
-        assert!(!page.figures.shown());
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    /// A car the physical car cannot build shows why, never a panic: a pack that does not open.
-    #[test]
-    fn a_car_without_figures_says_why() {
-        let root = crate::test_dir("setup-figures-error");
-        let mut panel = figures::Panel::default();
-        panel.set_on(true);
-        panel.select(Some(figures::Source::Pack(root.join("missing.zip"))), "tarmac");
-        settle(&mut panel, &Setup::default());
-        assert!(matches!(panel.edited(), Some(Err(_))));
-        std::fs::remove_dir_all(&root).ok();
     }
 
     /// Every NGP car pack of the RSF install (`RBR_RSF`) with plain setup files gives the page its defaults and ranges

@@ -87,7 +87,7 @@ impl WorldQuery for Plane {
 }
 
 fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dyn Tyre>; 4] {
-    rerbr_car_physics::catalogue::boxes(&rerbr_car_physics::catalogue::sized(spec, kind, surface).unwrap())
+    rerbr_car_physics::catalogue::boxes(&rerbr_car_physics::catalogue::sized(spec, kind, surface, None).unwrap())
 }
 
 fn surface() -> String {

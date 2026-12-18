@@ -147,6 +147,16 @@ impl Physical {
         body
     }
 
+    /// The digest a drive's log and a replay compare ([`rbr_recording::realtime::digest`]): the frame's blocks and the
+    /// engine's speed and gear after a frame.
+    pub fn digest(&self) -> u64 {
+        let drive = self.car.drive();
+        let mut bytes = self.frame_bytes();
+        bytes.extend(drive.engine_speed.to_le_bytes());
+        bytes.extend(drive.gear.to_le_bytes());
+        rbr_recording::realtime::digest(&bytes)
+    }
+
     /// The HUD record: the gear in the HUD's numbers (0 reverse, 1 neutral, 2 first), the engine speed (rad/s) and
     /// the speed (m/s).
     pub fn hud(&self, race: RaceHud) -> Hud {

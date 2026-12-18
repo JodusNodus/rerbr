@@ -37,7 +37,7 @@ data and rules (setups from the packs' files, NGP's damage rules as the design r
 versioning), not by moving NGP's code or swapping our subsystems into NGP's step (user, 2026-12-17).
 
 What the physical car lacks today (2026-12-17): damage (none: mechanical,
-punctures, parts), saves, records, replays and ghosts (refused), the championship, circuit and school pages (quick
+punctures, parts), the championship, circuit and school pages (quick
 rallies only, `rbr-launcher` `PhysicsProfile::refusal`), retail slot cars (pack cars only), UDP telemetry, NGP's
 stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
 
@@ -48,13 +48,31 @@ Order of work:
    `place`, `car`, `ffb`, `payload`, `game`; the car builder out of `car_tests.rs`), `driveline/` (`clutch`, `diff`,
    `shift`, `state`; `DriveState::step` in ten stages), `rerbr-contacts` (`scenery`, `find`, `solve`).
 2. Setups (done 2026-12-17, "Setups" below): the packs' setup files mapped onto the physical car's spec (springs,
-   dampers, bars, ride height, bias, diffs, gearing, camber, toe), through the launcher's setup page as under NGP.
-3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's.
+   dampers, bars, ride height, bias, diffs, gearing, camber, toe); since 2026-12-18 the launcher's page on the Physical
+   profile edits the spec's own values and saves spec setups (JSON).
+3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's (done 2026-12-18, "Records" below).
 4. Damage, after a design pass (design: `physical-damage.md`): suspension and steering alignment, punctures, engine
    and radiator first.
 5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): the failing cars listed and fixed.
 6. Championship, circuit and school on the physical car (they need 2-4).
 7. The switch: NGP or physical in the launcher; experimental hidden.
+
+### Records (milestone step 3)
+
+`--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
+saves, `--telemetry-udp`, `--frames-out`, school, laps, championships). The launcher's `keeps_records()` is gone: a physical
+drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
+`PhysicsId::current("physical")` (0.1.1 now; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
+rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
+(any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
+each frame's digest: a changed pack, spec or setup differs at the first frame it moves the car and stops the replay with an
+error, as a changed pack does for NGP. Test `live::tests::a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart`
+(Fiesta Rally2, RSF 504, 10 000 steps of launch, swerves, lift and braking): a fresh boot and a restarted one give every
+frame's substeps and digest and the final pose to the bit; a changed input is found at its frame. It found that a restart
+left the brake discs hot (`Physical::place` now restarts them at `START_C`: `Car::restart_discs`), which made a restarted car brake differently.
+Unverified: a finished stage's records through the live drive (the generic path, as experimental's), a replay played back
+through the viewer window.
 
 ## Crates and dependency rules
 
@@ -279,7 +297,7 @@ fidelity rounds, as decision 1 says.
 `--physics physical` (dev profile `physical` 0.1.0, `Profile::car: Physical`) runs our car headless on a
 booted stage: `rbr-standalone --autopilot OUT --boot --rsf-stage 504 --rsf-car Ford_Fiesta_Rally2_ngp7
 --ngp-physics FILE --physics physical --steps N [--top-speed M/S] [--flat-out] [--trace-speed FILE]`.
-`args` refuses it everywhere else but `--live` ("Live drive" below: recordings, replays, saves, school,
+`args` refuses it everywhere else but `--live` ("Live drive" below: recordings, headless saves, school,
 laps, championship, the measurement modes, `--tyre-tuning`, `--aero`), and the headless
 loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/gave-up/off-road/fall ends).
 `OUT` is then the trace text (the `--trace-speed` columns), not a playback. The stage boots as today; the
@@ -316,7 +334,26 @@ than NGP's loose model gives, and the tracking guard does the rest. Full-stage `
 finish too (Fiesta/504: 47037 steps). The near-zero corner minima (a car nearly stopped in a corner)
 make the relative band dominate the worst list; an absolute floor for that metric is a bar decision.
 
-## Setups (`phys-setups`)
+## Setups (`phys-setups`, spec format `phys-spec-setup-files`)
+
+The physical car's own setup format (2026-12-18): a saved setup is a JSON `rbr_car_spec::car::Setup`
+(`{"variant": ..., "patch": {core path: value}}`), the full patch over the car's core and its surface's variant: the
+car's default setup for the surface (`Car::setup_over_default`) with the player's edits on top. Ours are
+`setups/<car folder>/<surface>_<name>.json` beside the `.lsp` ones. `rbr-standalone --setup FILE` takes both: a file
+that starts with `{` (the replay's kept copy has no extension) is a spec setup. `--physics physical` applies it as it
+is (`rbr_ngp_car::player::with_spec_setup`: inserted as the setup `player`, an unknown path or another variant is an
+error message, then built and its tyres prepared as below); NGP and experimental get NGP text from it
+(`player::ngp_setup_text`: the spec with the setup as its `default-<surface>`, exported, its `setups/d_<surface>.lsp`
+parsed as the CarSetup the boot layers; keys the export's mapping does not cover stay the namespace's, the strut-rate
+fields the default setup leaves to the car are added to the patch so the export converts them). `.lsp` setups work as
+below. A spec car whose namespace is frozen text (`--keep-core`, the Golf) has no holes for the core: NGP gets its default
+CarSetup from a spec setup, the physical car reads the core. The launcher's Physical page edits the paths (`notes/cameras-hud-launcher.md`); it also lists and reads `.lsp`
+files (RSF's, ours, earlier) through the import's mapping, which gives the patch. Tests: `rbr-ngp-car` `tests/player.rs`
+(spec setup = the `.lsp` one for a spring, the spring in the NGP text, an unknown path errors),
+`physical::build::tests::a_spec_setup_builds_as_the_lsp_one_and_reaches_the_ngp_setup` (Fiesta), the launcher's
+`setup_page::physical` tests.
+
+What follows is the `.lsp` route (`with_player_setup`), still used for the NGP setup files.
 
 The player's setup (the Drive page's, the editor's saved ones: the launcher writes the values it edits to
 `setup-current.lsp` and passes `--setup`, none for the default) drives the physical car as NGP's. `physical::build`
@@ -391,20 +428,22 @@ brake knots 00 -> `lock_power`/`lock_coast` (the other knots and the speed map: 
 `final_drive` x1.20 (a ratio, 3.667 -> 4.400); `StrutPlatformHeight` step 1 mm -> `platform_height`, the free length +1 mm, the
 pose and the static camber by a sub-degree; `SteeringRodLength` step 10 um -> a pose change of 0.003 degrees (the strut's own
 motion), the rear's static toe by 0.01 degrees; `WheelAxisInclination` step 0.01 degrees -> `static_camber_deg` -0.005; tyre
-`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges are the reference pack's (the Golf's own
-front rebound is outside), a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
+`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges are the reference pack's (widened by the fill since 2026-12-18 where the car's own default is outside: the Golf's front rebound 11933 now has the range's end), a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
 Headless (`--physics physical --autopilot`, RSF 504, 9000 steps, our Golf): front springs 84.8 -> 70 kN/m and the rear brake pressure
 4.30 -> 5.50 MPa against the default: the speeds part at step 1156 (0.2 m/s; the soft car 4.8 m/s against 8.0 at step 1500), the
 positions by 0.5 m at step 1367, the brake pedal at step 2790 (the first braking zone); 1118 m against 1063 m in the 9000 steps. NGP's
-own path takes the file too (`--autopilot` without `--physics`: the car's rest pose and loads differ from the first steps); the
-Golf did not move in 2480 steps there with or without it.
+own path takes the file too (`--autopilot` without `--physics`: the car's rest pose and loads differ from the first steps). The Golf (and
+NGP's own Golf and Fiesta Rally2 packs) "did not move in 2480 steps" there only because the autopilot holds the handbrake until the 1.02
+start countdown is out, about step 6500 from the boot (`drive.rs` `start_pending`): the filled Golf is at 11 m/s by step 9000 on RSF 504, no
+namespace fault. The filled Golf's per-surface files (tarmac/gravel front spring 84808/56717 N/m, front rebound 11933/9774, front bar
+22615/9075) come from each surface's own resolved car (`fill_ngp`).
 
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 
 `rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac,
 gravel or snow stage. The launcher starts it from Settings > Experimental's "Physical car (dev preview)" switch, then Rally >
 Start on any stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
-refusals shown before Start; nothing is kept; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical/`: `build`, `place`; shared with
+refusals shown before Start; times, records, ghosts and replays kept per version, "Records"; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical/`: `build`, `place`; shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
 live clock's 1/720 s through `PhysicalStep` (a `PhysicsStep`) against a `StageWorld` made each frame.
 Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState::sample`).
