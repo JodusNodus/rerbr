@@ -116,12 +116,12 @@ pub fn construct_water(mem: &mut Mem, at: u32, record: u32) -> HeldMesh {
     let (low, high, level) = stage::water_box(corners);
     low.store(mem, at + LOW);
     high.store(mem, at + HIGH);
-    mem.set_f32(at + LEVEL, 0.0);
-    mem.set_f32(at + LEVEL + 4, 0.0);
-    mem.set_u32(at + LEVEL + 8, mem.u32(ONE));
-    mem.set_f32(at + LEVEL + 0xc, level);
+    let tags = [0.0f32.to_bits(), 0.0f32.to_bits(), mem.u32(ONE), level.to_bits()];
+    for (k, tag) in tags.into_iter().enumerate() {
+        mem.set_u32(at + LEVEL + 4 * k as u32, tag);
+    }
     let words = |v: Vec4| [v.x, v.y, v.z, v.w].map(f32::to_bits);
-    HeldMesh { lower: words(low), upper: words(high), vertices: record }
+    HeldMesh { lower: words(low), upper: words(high), vertices: record, tags }
 }
 
 /// `CCollisionMeshWater::Vf15CW` (0x4faf00) on `water`: its link goes to the head of the grid cell under its centre

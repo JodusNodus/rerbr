@@ -173,24 +173,28 @@ fn id_in(starts: &[u32], at: u32) -> Option<EntityId> {
 /// A collision mesh's (`CCollisionMeshOpen` / `CCollisionMeshWater`) held typed fields:
 /// - `bounds`: lower (+0x70..+0x80) and upper (+0x80..+0x90) AABB bounds
 /// - `vertices`: vertex base (+0xa0)
+/// - `tags`: the four words the ray test answers a hit with (+0xb0..+0xc0; a water mesh's 0, 0, 1.0 and its level)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldMesh {
     pub lower: [u32; 4],
     pub upper: [u32; 4],
     pub vertices: u32,
+    pub tags: [u32; 4],
 }
 
 impl HeldMesh {
     const LOWER_AT: u32 = 0x70;
     const UPPER_AT: u32 = 0x80;
     const VERTICES_AT: u32 = 0xa0;
-    const END: u32 = 0xa4;
+    const TAGS_AT: u32 = 0xb0;
+    const END: u32 = 0xc0;
 
     fn lift(mem: &Mem, at: u32) -> Self {
         HeldMesh {
             lower: std::array::from_fn(|k| mem.u32(at + Self::LOWER_AT + 4 * k as u32)),
             upper: std::array::from_fn(|k| mem.u32(at + Self::UPPER_AT + 4 * k as u32)),
             vertices: mem.u32(at + Self::VERTICES_AT),
+            tags: std::array::from_fn(|k| mem.u32(at + Self::TAGS_AT + 4 * k as u32)),
         }
     }
 
@@ -204,6 +208,9 @@ impl HeldMesh {
         if (Self::UPPER_AT..Self::UPPER_AT + 16).contains(&off) {
             return Some(self.upper[((off - Self::UPPER_AT) / 4) as usize]);
         }
+        if (Self::TAGS_AT..Self::END).contains(&off) {
+            return Some(self.tags[((off - Self::TAGS_AT) / 4) as usize]);
+        }
         (off == Self::VERTICES_AT).then_some(self.vertices)
     }
 
@@ -211,6 +218,7 @@ impl HeldMesh {
         self.lower.into_iter().for_each(&mut *mix);
         self.upper.into_iter().for_each(&mut *mix);
         mix(self.vertices);
+        self.tags.into_iter().for_each(&mut *mix);
     }
 }
 
@@ -661,7 +669,11 @@ impl HeldWorld {
             }
             HeldWorld::Mesh(_) => {
                 out.push((at + HeldMesh::LOWER_AT..at + HeldMesh::UPPER_AT + 16, format!("mesh {at:#x} bounds")));
-                out.push((at + HeldMesh::VERTICES_AT..at + HeldMesh::END, format!("mesh {at:#x} vertices")));
+                out.push((
+                    at + HeldMesh::VERTICES_AT..at + HeldMesh::VERTICES_AT + 4,
+                    format!("mesh {at:#x} vertices"),
+                ));
+                out.push((at + HeldMesh::TAGS_AT..at + HeldMesh::END, format!("mesh {at:#x} tags")));
             }
         }
     }
@@ -696,6 +708,9 @@ impl HeldWorld {
                     f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize]);
                 }
                 f(HeldMesh::VERTICES_AT, m.vertices);
+                for k in 0..4 {
+                    f(HeldMesh::TAGS_AT + 4 * k as u32, m.tags[k as usize]);
+                }
             }
         }
     }
