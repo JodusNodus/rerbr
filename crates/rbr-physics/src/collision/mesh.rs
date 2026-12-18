@@ -141,7 +141,9 @@ impl TreeBounds {
             }
             if let Some((l, h)) = union {
                 let (lo, hi) = (Vec3 { x: l[0], y: l[1], z: l[2] }, Vec3 { x: h[0], y: h[1], z: h[2] });
-                bounds.0.insert(node, overlap::SatBox { center: (lo + hi).scale(0.5), half_extent: (hi - lo).scale(0.5) });
+                bounds
+                    .0
+                    .insert(node, overlap::SatBox { center: (lo + hi).scale(0.5), half_extent: (hi - lo).scale(0.5) });
             }
         }
         bounds
