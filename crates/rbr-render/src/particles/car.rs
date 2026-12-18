@@ -72,9 +72,11 @@ const SPARK_SPEED: f32 = 5.0;
 /// Ours: a rim on tarmac. Sparks a second at the full rate (the pool lives 0.35 s, so about 85 alive of the 160; the
 /// impacts' bursts share it): a steel or alloy rim on asphalt is a steady sheet of sparks, a few hundred a second.
 const RIM_SPARKS_PER_SECOND: f32 = 240.0;
-/// The rim's load, N, at which the rate is full (the rate rises linearly from 0): about the weight of a quarter of a
-/// 1200 kg rally car on its tyre (3 kN) with a share for a corner's load transfer; a lightly loaded rim only scrapes.
-const RIM_FULL_LOAD: f32 = 4000.0;
+/// The rim's load, N, at which the rate is full (the rate rises linearly from 0): what the rim carries is only the part
+/// of the corner's load the flat tyre's sidewall does not (the crushed layer, `notes/physical-damage.md` Phase 4). A
+/// Fiesta Rally2 with a flat front on RSF 504, autopilot: 25 % of 10500 steps on the rim, 0.8 kN on average there, 3.6 kN
+/// at most (hard corners and braking); so half the peak (G) is full, a mean grind gives 40 % of the rate.
+const RIM_FULL_LOAD: f32 = 2000.0;
 /// The wheel's speed over the ground, m/s, below which a rim throws nothing and above which the rate is full (a walking
 /// pace drags; the sound's rim grind has the same range, `rbr_sound::cues::damage`).
 const RIM_SPEEDS: [f32; 2] = [1.0, 20.0];
@@ -366,6 +368,8 @@ mod tests {
     fn a_loaded_rim_on_tarmac_throws_sparks_by_its_load_and_speed() {
         const GRAVEL: u32 = 0x11;
         const TARMAC: u32 = 0x25;
+        // The tarmac rows a drive on RSF 504 met under a flat front tyre.
+        assert!([0x25, 0x2d, 0x41, 0x45].iter().all(|&id| ground::material(id).kind == ground::Kind::Tarmac));
         let full = rim_sparks(TARMAC, RIM_FULL_LOAD, 100);
         // 240 a second for 0.7 s, less the pool's 160 slots; fractions carry between steps.
         assert!((100..=168).contains(&full), "{full}");
