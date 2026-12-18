@@ -79,15 +79,13 @@ stage table (materials, gravity, MaxTimeStep).
 2. Our car without NGP's car: for `--physics physical` the boot skips NGP's car parts and its settle; the start pose
    is the stage's `.lbs` StartLocation with our car's own settle; the world is held apart from `CarTyped`; the step
    numbering is ours. A physical version bump (the start pose moves).
-3. The world without NGP's or the retail disc's physics files (user, 2026-12-18: no dependence on 1.02 retail either):
-   our own material table (per material id the stages' faces carry: class, grip, wetness, soil depth, rolling
-   resistance) and prop table (per placed object kind: mass, inertia; the shape stays the stage's own mesh), each
-   value D or G, none copied from NGP.dll or a retail file; gravity and the step as constants. Our car reads today, per
-   material, NGP.dll's stage table values (class, static grip, wetness, soil depth: `physics.lsp` holds placeholders
-   0.3/0.225, `notes/tyre-model.md` "Grip chain"), and the props' mass and inertia from the boot's solid definitions.
-   An evidence table (each material and prop kind: meaning, NGP's value for reference, published value, proposal)
-   comes first; the values are a user decision. What stays from an install is content: the stage (geometry, the
-   faces' material ids, the placements) and the car (pack or spec).
+3. The world without NGP's or the retail disc's physics files at runtime (user, 2026-12-18: no dependence on 1.02
+   retail either; the values copied into our code as generated tables, as `exe_data.rs` and `prime_lsp.rs`): the
+   material table (per material id the stages' faces carry: the words NGP.dll's stage table writes over
+   `physics.lsp`'s placeholders, `notes/tyre-model.md` "Grip chain") and the props' solid definitions (mass, inertia)
+   as generated Rust tables with their generator in `scripts/`; gravity and the step as constants. Same values, so no
+   physics change: the physical traces stay byte-identical. What stays from an install is content: the stage
+   (geometry, the faces' material ids, the placements) and the car (pack or spec).
 4. The launcher and arguments: physical boots without `--ngp-physics`; a spec car without an `ngp` namespace drives
    (`car_spec.rs`); a retail slot car is refused before the boot.
 
