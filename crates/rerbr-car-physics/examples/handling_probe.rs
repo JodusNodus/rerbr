@@ -85,7 +85,12 @@ impl WorldQuery for Plane {
         })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead { class: 37, friction_static: 1.3 * self.mu, friction_kinetic: 1.04 * self.mu, wetness: 0.0 }
+        SurfaceRead {
+            class: if surface() == "gravel" { 1 } else { 2 },
+            friction_static: 1.3 * self.mu,
+            friction_kinetic: 1.04 * self.mu,
+            wetness: 0.0,
+        }
     }
 }
 

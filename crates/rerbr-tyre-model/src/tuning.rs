@@ -53,6 +53,11 @@ pub const RESPONSE: (f64, f64) = (0.5, 2.0);
 /// NGP's surface class of its ice (material 116, hard); its soil materials of the class are grass.
 pub const ICE_CLASS: u32 = 5;
 
+/// NGP's surface classes of a hard, sealed or paved road: 2 tarmac (concrete reads as it) and 4 rock (cobbles, setts). The
+/// others (0 the fallback material, 1 gravel, 3 snow, 5 ice and grass) are loose or slick: a locked wheel builds a wedge of
+/// material in front of it there.
+pub const HARD_CLASSES: [u32; 2] = [2, 4];
+
 impl Tuning {
     /// The keys [`Tuning::parse`] takes, in order, with their ranges.
     pub const KEYS: [(&'static str, (f64, f64)); 7] = [

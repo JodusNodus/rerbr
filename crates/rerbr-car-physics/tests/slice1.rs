@@ -428,7 +428,8 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
 /// The tyre sees one grip: the surface's static level, whatever its kinetic one is, in its own kinetic over static.
 /// The brush's sliding friction is fitted to locked-wheel data, so the material's kinetic over static would count the
 /// slide's loss twice; a tyre calibrated on a surface with a kinetic level under its static one (the catalogue's) is
-/// given the same proportion, not the whole grip as its kinetic level.
+/// given the same proportion on a hard class, not the whole grip as its kinetic level; on a loose class (a locked wheel's
+/// wedge) it is the whole grip.
 #[test]
 fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
     use rerbr_tyre_model::wheel::{Force, Input, Tyre};
@@ -444,13 +445,18 @@ fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
             Force::default()
         }
     }
-    struct Kinetic;
+    struct Kinetic(u32);
     impl rerbr_car_contract::WorldQuery for Kinetic {
         fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
             FlatPlane.ground(from, dir, len)
         }
         fn surface(&self, tag: u32) -> rerbr_car_contract::SurfaceRead {
-            rerbr_car_contract::SurfaceRead { friction_static: 1.3, friction_kinetic: 0.4, ..FlatPlane.surface(tag) }
+            rerbr_car_contract::SurfaceRead {
+                class: self.0,
+                friction_static: 1.3,
+                friction_kinetic: 0.4,
+                ..FlatPlane.surface(tag)
+            }
         }
     }
     let seen = Rc::new(Cell::new((0.0, 0.0)));
@@ -459,13 +465,18 @@ fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
         ..Default::default()
     };
     let mut car = rerbr_car_physics::build_with(&synthetic(), options).unwrap();
-    car.step(STEP, &CarControl::default(), &mut Kinetic);
+    car.step(STEP, &CarControl::default(), &mut Kinetic(2));
     assert_eq!(seen.get(), (1.3, 1.3));
     let options = rerbr_car_physics::BuildOptions {
         tyres: std::array::from_fn(|_| Box::new(Spy(seen.clone(), 0.8)) as Box<dyn Tyre>),
         ..Default::default()
     };
     let mut car = rerbr_car_physics::build_with(&synthetic(), options).unwrap();
-    car.step(STEP, &CarControl::default(), &mut Kinetic);
+    car.step(STEP, &CarControl::default(), &mut Kinetic(2));
     assert_eq!(seen.get(), (1.3, 1.3 * 0.8));
+    // A loose class (gravel 1, snow 3, ice and grass 5) keeps the one grip as both levels, whatever the tyre's proportion.
+    for class in [1, 3, 5] {
+        car.step(STEP, &CarControl::default(), &mut Kinetic(class));
+        assert_eq!(seen.get(), (1.3, 1.3), "class {class}");
+    }
 }

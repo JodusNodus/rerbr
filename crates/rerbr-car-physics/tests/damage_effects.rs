@@ -199,7 +199,9 @@ fn a_wheel_with_its_driveshaft_gone_takes_no_drive_and_an_open_diffs_axle_carrie
 #[test]
 fn a_locked_diff_gives_a_lone_live_wheel_its_axles_drive() {
     let locked = |s: &mut SpecCar| s.driveline.diffs.front.kind = Some(DiffKind::Locked);
-    // Part throttle: the live wheel's doubled drive stays inside its grip, which is lower sliding than gripping.
+    // Part throttle, still the mechanism (the live wheel takes its axle's whole drive through the locked diff): at full
+    // throttle the doubled drive spins the wheel, and on a hard class a spinning tyre sits at its sliding level, under
+    // the grip it holds at the peak.
     let whole = pulling_at(&spec_with(locked), Effects::NONE, 0.5, 0.4);
     let mut fx = Effects::NONE;
     fx.driveshaft_gone[0] = true;

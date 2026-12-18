@@ -130,6 +130,16 @@ pub trait Tyre {
     fn kinetic_over_static(&self) -> f32 {
         1.0
     }
+    /// The kinetic level the car hands this tyre on a surface of `class` (the two blended tags', at `blend`) whose one grip
+    /// is `friction_static`: the grip in the tyre's own kinetic over static on a hard class
+    /// ([`crate::tuning::HARD_CLASSES`]), the grip whole on every loose one, where a locked wheel's wedge of material
+    /// holds the sliding level up to the static one (locked stops as short as or shorter than threshold stops: Macnabb
+    /// et al., ESV 98-S2-W-36, locked 10-38 % over ABS on gravel). `notes/physical-car-validation.md` "Braking and launch".
+    fn kinetic_level(&self, class: [u32; 2], blend: f32, friction_static: f32) -> f32 {
+        let ratio = |c: u32| if crate::tuning::HARD_CLASSES.contains(&c) { self.kinetic_over_static() } else { 1.0 };
+        let (a, b) = (ratio(class[0]), ratio(class[1]));
+        friction_static * (a + (b - a) * blend.clamp(0.0, 1.0))
+    }
     /// The hub's height over the ground under `load` (N) at the unloaded outer `radius` (m): the tyre's
     /// deflection under load, asked before the step so the car can place the hub by it while solving the
     /// corner's travel for that load (the two agree to the iteration's accuracy; [`Force::loaded_radius`]
