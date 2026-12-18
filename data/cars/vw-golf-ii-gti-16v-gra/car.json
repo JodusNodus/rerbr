@@ -493,6 +493,19 @@
    ]
   }
  ],
+ "setup": {
+  "driveline.final_drive": {
+   "values": [
+    3.272,
+    3.389,
+    3.667,
+    3.938,
+    4.2,
+    4.643,
+    5.077
+   ]
+  }
+ },
  "variants": {
   "tarmac": {
    "surfaces": [

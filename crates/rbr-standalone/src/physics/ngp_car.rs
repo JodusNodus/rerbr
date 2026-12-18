@@ -157,6 +157,10 @@ impl CarPhysics for NgpRef<'_> {
             "NgpRef::apply_impulse: NGP's car takes its contacts from the world's own solver ({impulse:?} at {at:?})"
         )
     }
+
+    fn displace(&mut self, shift: [f32; 3], turn: [f32; 3]) {
+        panic!("NgpRef::displace: NGP's car takes its contacts from the world's own solver ({shift:?} {turn:?})")
+    }
 }
 
 impl CarPhysics for NgpCar {
@@ -218,5 +222,9 @@ impl CarPhysics for NgpCar {
         panic!(
             "NgpCar::apply_impulse: NGP's car takes its contacts from the world's own solver ({impulse:?} at {at:?})"
         )
+    }
+
+    fn displace(&mut self, shift: [f32; 3], turn: [f32; 3]) {
+        panic!("NgpCar::displace: NGP's car takes its contacts from the world's own solver ({shift:?} {turn:?})")
     }
 }

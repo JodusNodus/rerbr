@@ -1019,6 +1019,15 @@ impl CarPhysics for Car {
         let moment_body = self.rotation().transpose() * (Vec3::from_array(at) - self.pos_cg).cross(j);
         self.ang_vel += moment_body / Vec3::from_array(self.inertia);
     }
+
+    fn displace(&mut self, shift: [f32; 3], turn: [f32; 3]) {
+        let (shift, turn) = (Vec3::from_array(shift), Vec3::from_array(turn));
+        if !shift.is_finite() || !turn.is_finite() {
+            return;
+        }
+        self.pos_cg += shift;
+        self.quat = (Quat::from_scaled_axis(turn) * self.quat).normalize();
+    }
 }
 
 /// The body's collision box from the wheels at init (ISO frame, the spec origin): fore and aft past the tyres by

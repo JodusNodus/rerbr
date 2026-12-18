@@ -52,6 +52,36 @@ fn ratio(view: &View, id: f64) -> Option<f64> {
     (pinion > 0.0 && gear != 0.0).then_some(gear / pinion)
 }
 
+/// The final drive ratios the setup can choose among: for each of the final drive rows `FinalDriveOptionsMin..=Max` and
+/// each drop gear row `DropGearOptionsMin..=Max` of the options file, the ratio the setup's `FinalDriveId` and `DropGearId`
+/// make of them (as [`surface_views`] reads the default's), ascending, each once. Empty where the file states no rows.
+pub fn final_drive_choices(view: &View) -> Vec<f64> {
+    let rows = |what: &str| -> Vec<f64> {
+        let get = |end: &str| view.number(Role::Options, &["DriveOptions"], &format!("{what}Options{end}"));
+        match (get("Min"), get("Max")) {
+            (Some(lo), Some(hi)) if lo >= 0.0 && hi >= lo && hi - lo < 64.0 => {
+                (lo as u32..=hi as u32).map(f64::from).collect()
+            }
+            _ => Vec::new(),
+        }
+    };
+    let (finals, drops) = (rows("FinalDrive"), rows("DropGear"));
+    let mut out: Vec<f64> = Vec::new();
+    for f in &finals {
+        for d in &drops {
+            if let (Some(a), Some(b)) = (ratio(view, *f), ratio(view, *d).map(f64::recip)) {
+                let r = a * b;
+                if r.is_finite() && r > 0.0 {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    out
+}
+
 pub fn fill(view: &View, car: &mut Car) {
     let derived = |car: &mut Car, field: &str, rule: &str| {
         car.provenance.insert(field.to_owned(), Source::Derived(rule.to_owned()));
@@ -86,6 +116,10 @@ pub fn fill(view: &View, car: &mut Car) {
         car.driveline.final_drive = views.final_drive;
         derived(car, "driveline.gear_ratios", "the default setup's gear ids through the gear list (teeth ratio)");
         derived(car, "driveline.final_drive", "final drive row times the drop gear row inverted, of the default setup");
+    }
+    let choices = final_drive_choices(view);
+    if !choices.is_empty() {
+        car.setup.entry("driveline.final_drive".to_owned()).or_default().values = Some(choices);
     }
     if views.handbrake_torque.is_some() {
         car.brakes.handbrake_torque = views.handbrake_torque;
