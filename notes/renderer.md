@@ -914,7 +914,7 @@ probably fit the wrong hour.
   channel means blend, test `> 0`, no depth write; `CarPlastic` writes depth, two-sided; `CarIntGlass` two-sided,
   and opaque without one (the 911 GT3 RS (2010) RGT's inner door panels, the only installed pack with that, 2026-11-01).
 - Not drawn (`car/`, `CHH_Car::Render`): `ghost_*`, `texture_*`, `Plane_*`, switched parts not in their state,
-  gravel/snow/spare wheels, `k_` and `d_` parts; the interior `i_*` only in the cockpit, the bonnet view draws the
+  the wheels and spare wheels of the tyre classes not fitted (Tyres, below), `k_` and `d_` parts; the interior `i_*` only in the cockpit, the bonnet view draws the
   exterior (user). `--hide-wheel` drops the interior parts the steering turns (one mesh on the 911 SC Grp4 and the
   i20 WRC 2020, dash and gauges kept).
 - The steering wheel is the interior meshes whose node is `i_steeringwheel` (`MeshDamage::steering`), not the meshes
@@ -937,7 +937,36 @@ probably fit the wrong hour.
   whole map shades them (580 cockpit, user-reviewed sheet).
   Tried and dropped (2026-12-16): a 1024 texture cap at Low (foliage and road visibly softer, Pine Ridge) and holding
   the sun's cascades until the slice leaves them (gains only on a still view; characters' shadows go stale).
-- Playback: body and tarmac tyres from the recorded poses; steering is not recorded.
+- Playback: body and the drawn wheels from the recorded poses; steering is not recorded.
+- Tyres (ours, 2026-12-18, `car/tyre/`, `car::load_fitted`, `tests/tyre_data.rs`): the car draws the wheel set of the
+  fitted tyre's class (`e_wheel_<tarmac|gravel|snow>_<side>`; the tarmac set where a model lacks the class's four) and,
+  on it, rubber made for the tyre's kind (the game's 0 to 6) in place of the model's. The viewer takes the tyre from
+  `--tyre N`, else the live command's `--tyre` (the launcher always passes it), else its `--school` lesson's, else 0;
+  `--tyres model` keeps the model's rubber; it prints the set and the count, or why the model's is kept. Other
+  loads (`car::load`: the launcher's preview, the ghost, the interior) are the tarmac wheels as modelled.
+  - Why made: no installed `tire` material has a bump map, the tread is a texture on a cylinder, and one model in
+    116 has its tyre as a node of its own; the class the physics runs (dry, damp, wet) never showed.
+  - The cut (`tyre/shell.rs`): a wheel's triangles joined through welded vertex places (0.2 mm) fall into parts; the
+    carcass is the part that reaches the radius, spans the width and stays clear of the hub. Texels tell the rest
+    (a 256 px mip, `shell::look`): faces of a blended material with no alpha are left out (RSF's `invisible`
+    materials hold other wheels' shapes, Lada VFTS), a rim's lip welded into the carcass stays (bright or coloured
+    rings under the wall's middle, XSARA), and a tyre welded to its rim is cut at that lip where the wheel's face
+    under it shows as a rim. A wheel that fails keeps the model's tyres on all four.
+  - Made tyres, cars of 102 RSF and 8 retail: tarmac 91 + 8, gravel 97 + 8, snow 94 + 8. Kept: dark rims welded to
+    the tyre (the i20s', Fiesta Rally2 and WRC 2019 on tarmac, the quattros, 911 SC RS, Celica TA64, Leon), a tyre
+    in a rim's colours (quattro Grp4 tarmac), one bad size (Wartburg snow).
+  - The tyre (`section.rs`, `tread.rs`, `mesh.rs`): a section on the model's beads, radius and width, lathed in 96
+    facets, and the kind's tread as geometry: a pitch of raised blocks and ribs over a floor, 15 to 18 thousand
+    triangles a tyre. Cut slick, intermediate and rain tyre for tarmac (the directional ones' point leads over the
+    top, mirrored on the right), block treads opening from dry to wet gravel, a narrow studded snow tyre. Generic
+    designs and the name `RERBR` on the wall, no maker's.
+  - Maps (`maps.rs`, drawn once a car and kind): a tread pitch (128 x 512) and half a wall (2048 x 256), each a colour
+    map with the specular strength in its alpha and a normal map from a height in metres: block edges, sipes,
+    studs; rim protector, serrated band, raised lettering (the name painted, under `WHEEL_LUMA` so it stays rubber).
+    Lit as the car's `CarTire` class with `FaceRole::Wheel` (spatter and dust as the wheels).
+  - Cost: none measured (XSARA on track 71, 1080p, 120 frames read back: 10.3 to 10.7 ms with either).
+  - Open: the tyre's size is the model's, not the physics' (`notes/tyre-catalogue.md`); no wet look; a recording's
+    tyre (`--drive`) is not read; the launcher's preview shows the model's tarmac wheels.
 - Tyre place (2026-10-28, `rbr_recording::hub`, `WheelPose::centre`): a tyre goes at `anchor + HubOffset * axle`,
   the live process sending the offsets (HUB1; recordings carry none and keep the anchor). The 208 Rally4's and Clio
   Rally3's (-0.045 tarmac, -0.04 loose) sit 4.5 cm further in: centre 0.750 m against the model's 0.744 m, no longer
