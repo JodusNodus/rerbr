@@ -346,7 +346,8 @@ error message, then built and its tyres prepared as below); NGP and experimental
 (`player::ngp_setup_text`: the spec with the setup as its `default-<surface>`, exported, its `setups/d_<surface>.lsp`
 parsed as the CarSetup the boot layers; keys the export's mapping does not cover stay the namespace's, the strut-rate
 fields the default setup leaves to the car are added to the patch so the export converts them). `.lsp` setups work as
-below. The launcher's Physical page edits the paths (`notes/cameras-hud-launcher.md`); it also lists and reads `.lsp`
+below. A spec car whose namespace is frozen text (`--keep-core`, the Golf) has no holes for the core: NGP gets its default
+CarSetup from a spec setup, the physical car reads the core. The launcher's Physical page edits the paths (`notes/cameras-hud-launcher.md`); it also lists and reads `.lsp`
 files (RSF's, ours, earlier) through the import's mapping, which gives the patch. Tests: `rbr-ngp-car` `tests/player.rs`
 (spec setup = the `.lsp` one for a spring, the spring in the NGP text, an unknown path errors),
 `physical::build::tests::a_spec_setup_builds_as_the_lsp_one_and_reaches_the_ngp_setup` (Fiesta), the launcher's

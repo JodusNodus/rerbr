@@ -268,6 +268,32 @@ mod tests {
         assert!(rbr_ngp_car::player::with_spec_setup(&spec, "tarmac", &bad).is_err());
     }
 
+    /// A spec setup on the Golf, whose namespace is frozen text (`--keep-core`: no holes for the core to fill): NGP gets
+    /// its default CarSetup, the core's values do not reach it, and no path is an error (the physical car reads the
+    /// core).
+    #[test]
+    fn a_spec_setup_on_the_golf_leaves_ngp_s_frozen_setup_as_it_is() {
+        let Some((spec, defaults)) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
+        let rate = spec.resolve(spec.variant_for("tarmac"), spec.default_setup_for("tarmac")).unwrap().corners[0]
+            .spring_rate
+            .unwrap();
+        let edits = [("corners.LF.spring_rate".to_owned(), (rate + 5000.0).into())].into();
+        let json = spec.setup_over_default("tarmac", edits);
+        let text = rbr_ngp_car::player::ngp_setup_text(&spec, "tarmac", &json).unwrap();
+        let file = rbr_formats::lsp::parse(&text).unwrap();
+        let ngp = Setup::parse(rbr_gameplay::setup::root(&file).unwrap()).unwrap();
+        assert_eq!(ngp.corners[0].spring_stiffness, defaults.default.corners[0].spring_stiffness);
+        let camber =
+            spec.setup_over_default("tarmac", [("axles.front.static_camber_deg".to_owned(), (-2.5).into())].into());
+        rbr_ngp_car::player::ngp_setup_text(&spec, "tarmac", &camber).unwrap();
+        // The physical car reads the core: the spring is built.
+        let with = rbr_ngp_car::player::with_spec_setup(&spec, "tarmac", &json).unwrap();
+        let prepared =
+            crate::car_tests::catalogue_tyres(&with, 0, "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap();
+        let car = build_physical_car(&with, &prepared, "curve", "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap();
+        assert!(car.corner(0).spring_rate > built(&spec, None).corner(0).spring_rate);
+    }
+
     /// The setup's steering lock reaches the core's: the rack's travel at full lock, and with it the road wheels' angle
     /// at full lock, follows it (the default setup's text gives the default's).
     #[test]
