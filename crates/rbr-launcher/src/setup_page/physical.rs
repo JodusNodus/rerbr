@@ -3,9 +3,9 @@
 //! core and its surface's variant), saved as `setups/<car>/<surface>_<name>.json` and passed to `rbr-standalone
 //! --setup`; the page's file is the car's default setup for the surface with the player's edits on top.
 //!
-//! The values listed are the spec's own `setup` ranges where it states them, else those of its NGP namespace's import
-//! (`rbr_ngp_car::import` of `rbr_ngp_car::export`, which fills them), restricted to the paths the core has: an
-//! `ngp:<key>` is NGP's only. A value shown is the resolved car's (core, surface variant, default setup); an optional
+//! The values listed are the spec's own `setup` ranges where it states them (our Golf states all of its), else those of
+//! its NGP namespace's import (`rbr_ngp_car::import` of `rbr_ngp_car::export`, which fills them; a car with no namespace
+//! has none), restricted to the paths the core has: an `ngp:<key>` is NGP's only. A value shown is the resolved car's (core, surface variant, default setup); an optional
 //! field the car does not state (`corners.<w>.tyre_pressure`) shows the tyre type's reference and is saved when edited.
 //! [`meta`] is the table that names a path: its group, label, display unit and scale.
 
@@ -403,15 +403,17 @@ fn ride_height_row(
 }
 
 /// A core that states its brakes' most torque and front share (no pads, pistons or radii) does not read the line
-/// pressure: its pressure rows give way to the front share, held to 10 points either side of the default, step 0.5
-/// points (G: the garage's pressure ranges give no share).
+/// pressure: its pressure rows give way to the front share, in the spec's own range where it states one, else held to
+/// 10 points either side of the default, step 0.5 points (G: the garage's pressure ranges give no share).
 fn add_brake_share(rows: &mut Vec<Row>, car: &Car) {
     if (0..4).all(|w| car.brakes.max_torque(w).is_some()) {
         return;
     }
     rows.retain(|r| !r.path.starts_with("brakes.max_pressure"));
-    if let (Some(_), Some(share)) = (car.brakes.total_torque, car.brakes.front_share) {
-        let path = "brakes.front_share".to_owned();
+    let path = "brakes.front_share".to_owned();
+    if let (Some(_), Some(share), false) =
+        (car.brakes.total_torque, car.brakes.front_share, rows.iter().any(|r| r.path == path))
+    {
         rows.push(Row {
             meta: meta(&path),
             path,
@@ -426,17 +428,21 @@ fn add_brake_share(rows: &mut Vec<Row>, car: &Car) {
 
 /// The axles a core gives static camber or toe in degrees (a spec car, whose build lays them over the pose): their
 /// camber and toe rows take the place of the wheels' axle inclination and toe rod rows, which do not move such a car.
-/// The camber's range is the default's either side by half the garage's inclination range (in degrees, at most 5; the range is of
-/// the axle's tilt on its strut, not of the camber, so its ends do not carry over); a toe has none in a core (a rod
-/// length is not a toe), so it is held to a guess of 1.5° either side, step 0.05° (G).
+/// The spec's own range for the axle's figure is the row (the main loop lists it); without one the camber's range is the
+/// default's either side by half the garage's inclination range (in degrees, at most 5; the range is of the axle's tilt
+/// on its strut, not of the camber, so its ends do not carry over) and a toe is held to a guess of 1.5° either side,
+/// step 0.05° (G).
 fn add_axle_figures(rows: &mut Vec<Row>, json: &Value, params: &rbr_car_spec::parts::SetupParams) {
     for (a, axle) in AXLE_NAMES.iter().enumerate() {
         let state = |field: &str| json["axles"][a].get(field).and_then(Value::as_f64);
         let wheels = [WHEELS[2 * a], WHEELS[2 * a + 1]];
+        let own = |field: &str| rows.iter().any(|r| r.path == format!("axles.{axle}.{field}"));
+        let (own_camber, own_toe) = (own("static_camber_deg"), own("static_toe_deg"));
         if let Some(camber) = state("static_camber_deg") {
             let range = wheels.iter().find_map(|w| params.get(&format!("suspension.{w}.axle_inclination")));
             rows.retain(|r| !wheels.iter().any(|w| r.path == format!("suspension.{w}.axle_inclination")));
-            if let Some((min, max, step)) = range.and_then(|p| Some((p.min?, p.max?, p.step?))) {
+            let range = range.and_then(|p| Some((p.min?, p.max?, p.step?))).filter(|_| !own_camber);
+            if let Some((min, max, step)) = range {
                 let half = ((max - min).to_degrees() / 2.0).min(CAMBER_REACH);
                 let path = format!("axles.{axle}.static_camber_deg");
                 rows.push(Row {
@@ -453,15 +459,17 @@ fn add_axle_figures(rows: &mut Vec<Row>, json: &Value, params: &rbr_car_spec::pa
         if let Some(toe) = state("static_toe_deg") {
             rows.retain(|r| !wheels.iter().any(|w| r.path == format!("suspension.{w}.tie_rod_length")));
             let path = format!("axles.{axle}.static_toe_deg");
-            rows.push(Row {
-                meta: meta(&path),
-                path,
-                min: (-1.5f64).min(toe),
-                max: 1.5f64.max(toe),
-                step: 0.05,
-                default: toe,
-                choices: Vec::new(),
-            });
+            if !own_toe {
+                rows.push(Row {
+                    meta: meta(&path),
+                    path,
+                    min: (-1.5f64).min(toe),
+                    max: 1.5f64.max(toe),
+                    step: 0.05,
+                    default: toe,
+                    choices: Vec::new(),
+                });
+            }
         }
     }
 }
@@ -932,6 +940,85 @@ pub mod tests {
         let drive = page.row("driveline.final_drive").expect("a final drive row");
         assert_eq!(drive.choices, [3.272, 3.389, 3.667, 3.938, 4.2, 4.643, 5.077], "{drive:?}");
         assert_eq!(drive.default, 3.667);
+    }
+
+    /// Our Golf as the repository has it (`data/cars`): no `ngp` namespace, so every range on its page is the spec's own.
+    pub fn own_golf() -> Car {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
+        let car = rbr_ngp_car::read_car(&path).unwrap();
+        assert!(!car.namespaces.contains_key(rbr_ngp_car::NAMESPACE));
+        car
+    }
+
+    /// The Golf with no NGP data lists every group from its own `setup` ranges on every surface, each range holding that
+    /// surface's default (the default tarmac, gravel and snow setups), one step stays inside it and a saved setup
+    /// reads back.
+    #[test]
+    fn the_golf_without_ngp_data_lists_its_own_ranges_on_every_surface() {
+        let car = own_golf();
+        for surface in ["tarmac", "gravel", "snow"] {
+            let page = Physical::new(car.clone(), surface).unwrap();
+            let stated = car.resolve(car.variant_for(surface), car.default_setup_for(surface)).unwrap().setup;
+            for group in GROUPS {
+                assert!(page.rows.iter().any(|r| r.meta.group == group), "{surface}: no {group}");
+            }
+            for r in &page.rows {
+                assert!(!r.path.contains(':'), "{}", r.path);
+                // The default is in the range as the spec states it: nothing was widened to hold it.
+                if let (Some(min), Some(max)) = (stated[&r.path].min, stated[&r.path].max) {
+                    assert!(
+                        min <= r.default && r.default <= max,
+                        "{surface} {}: {} not in {min}..{max}",
+                        r.path,
+                        r.default
+                    );
+                    assert_eq!((r.min, r.max), (min, max), "{surface} {}", r.path);
+                }
+                // One step either way stays in the range, moves the value and saves as that path alone.
+                let mut setup = page.default.clone();
+                for direction in [1, -1] {
+                    let next = r.stepped(r.default, direction);
+                    assert!(r.min <= next && next <= r.max, "{surface} {}: {next}", r.path);
+                }
+                page.set(&mut setup, r, r.stepped(r.default, 1));
+                assert_eq!(page.read_json(&setup.to_json()).unwrap(), setup, "{surface} {}", r.path);
+            }
+            // The paths the page listed from the RSF Golf pack's ranges, by the spec's own now.
+            for path in [
+                "corners.LF.spring_rate",
+                "corners.RR.spring_rate",
+                "corners.RF.bump_damping",
+                "corners.LR.rebound_damping",
+                "axles.front.anti_roll_bar",
+                "corners.LF.spring_free_strut_length",
+                "corners.RR.spring_free_strut_length",
+                "axles.front.static_camber_deg",
+                "axles.rear.static_camber_deg",
+                "axles.front.static_toe_deg",
+                "axles.rear.static_toe_deg",
+                "corners.LF.tyre_pressure",
+                "corners.RR.tyre_pressure",
+                "brakes.front_share",
+                "driveline.diffs.front.preload_torque",
+                "driveline.diffs.front.lock_power",
+                "driveline.final_drive",
+            ] {
+                assert!(page.row(path).is_some(), "{surface}: no {path}");
+            }
+            // One row per path, and the camber and toe are the axle's figures (not a wheel's tilt or rod).
+            let mut paths: Vec<&str> = page.rows.iter().map(|r| r.path.as_str()).collect();
+            paths.sort_unstable();
+            let n = paths.len();
+            paths.dedup();
+            assert_eq!(paths.len(), n, "{surface}: a path twice");
+            assert!(page.rows.iter().all(|r| !r.path.starts_with("suspension.")), "{surface}");
+            assert!(page.steering_lock(&page.default).is_some_and(|l| l > 10.0));
+        }
+        // Gravel's and snow's ride heights differ from tarmac's by the variant's own range.
+        let (tarmac, gravel) = (Physical::new(car.clone(), "tarmac").unwrap(), Physical::new(car, "gravel").unwrap());
+        let free = "corners.LF.spring_free_strut_length";
+        assert!(tarmac.row(free).unwrap().max < gravel.row(free).unwrap().max);
     }
 
     #[test]

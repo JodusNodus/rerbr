@@ -36,14 +36,21 @@ fn is_ngp_car(common: &str) -> bool {
     common.contains("_NGP")
 }
 
-/// The cars NGP drives, of `cars` (the archive ones, the RSF ones and the added ones): the archive slots `ngp_cars`
-/// has NGP data for, and every pack car. With RSF's cars, the archive slot 5 is left out: in RallySimFans' archive it
-/// is the RSF car last picked, which the list already has.
+/// The cars the launcher offers, of `cars` (the archive ones, the RSF ones and the added ones): the archive slots
+/// `ngp_cars` has NGP data for, and every pack car. With RSF's cars, the archive slot 5 is left out: in RallySimFans' archive it
+/// is the RSF car last picked, which the list already has. A spec car with no NGP data ([`Car::no_ngp`]) is offered only
+/// where the physical car is ([`crate::physics::physical_enabled`]); hidden, it is a missing car to every list, browser
+/// and saved choice.
 pub fn ngp_offered(cars: &[Car], ngp_cars: &[u32]) -> Vec<Car> {
+    offered(cars, ngp_cars, crate::physics::physical_enabled())
+}
+
+fn offered(cars: &[Car], ngp_cars: &[u32], physical: bool) -> Vec<Car> {
     let rsf = cars.iter().any(|c| matches!(c.physics, Physics::Pack(_)) && !c.added);
     let offered = |c: &&Car| {
-        matches!(c.physics, Physics::Pack(_) | Physics::Spec(_))
-            || ngp_cars.contains(&c.slot) && !(rsf && c.slot == car_pack::SLOT)
+        (!c.no_ngp || physical)
+            && (matches!(c.physics, Physics::Pack(_) | Physics::Spec(_))
+                || ngp_cars.contains(&c.slot) && !(rsf && c.slot == car_pack::SLOT))
     };
     cars.iter().filter(offered).cloned().collect()
 }
@@ -97,6 +104,9 @@ pub struct Car {
     pub added: bool,
     /// The sources that have it, the one it is from first (`crate::sources`; display only, empty when unknown).
     pub found_in: Vec<String>,
+    /// A spec car whose `car.json` has no `ngp` namespace: it has no NGP data, so only the physical car
+    /// ([`crate::physics::PhysicsProfile::Physical`]) drives it.
+    pub no_ngp: bool,
 }
 
 impl Default for Car {
@@ -116,6 +126,7 @@ impl Default for Car {
             missing_bank: None,
             added: false,
             found_in: Vec::new(),
+            no_ngp: false,
         }
     }
 }
@@ -286,6 +297,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 bank,
                 added: false,
                 found_in: Vec::new(),
+                no_ngp: false,
             }
         })
         .collect())
@@ -319,8 +331,9 @@ fn sorted_files(dir: &Path) -> Vec<PathBuf> {
 
 /// The spec car of the folder `folder` (`<player>/vehicles/<id>/`): `car.json` beside its one model
 /// (`Cars/<model>/<file>.sgc`) and its one sound bank (`AudioFMOD/<bank>.bank`), raced in slot 5. A folder
-/// without a readable `car.json`, a spec with no `ngp` namespace, more than one model or bank, or no model
-/// and no retail stand-in (D3, `no_retail`) lists as unavailable with the reason, like a broken stage. Its
+/// without a readable `car.json`, more than one model or bank, or no model and no retail stand-in (D3,
+/// `no_retail`) lists as unavailable with the reason, like a broken stage. A spec with no `ngp` namespace lists
+/// ([`Car::no_ngp`]): the physical car drives it, NGP's physics refuse it ([`crate::physics::PhysicsProfile::refusal`]). Its
 /// name, group, year and drive train come from `car.json` (its drive from the core's driveline layout).
 fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
     let id = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -350,10 +363,8 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
         }
         .to_owned()
     });
-    let car = Car { name, group: spec.group.clone(), year: spec.year, drive_train, ..base };
-    if !spec.namespaces.contains_key("ngp") {
-        return Car { model: Err("car.json has no `ngp` namespace: the faithful physics needs it".into()), ..car };
-    }
+    let no_ngp = !spec.namespaces.contains_key("ngp");
+    let car = Car { name, group: spec.group.clone(), year: spec.year, drive_train, no_ngp, ..base };
     // Exactly one model: `Cars/<model>/<file>.sgc`.
     let mut models: Vec<(String, String)> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(folder.join("Cars")) {
@@ -456,6 +467,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         bank,
         added: true,
         found_in: vec![crate::sources::PLAYER.to_owned()],
+        no_ngp: false,
     }
 }
 
@@ -1275,7 +1287,7 @@ mod tests {
         std::fs::write(good.join("AudioFMOD/evo.strings.bank"), b"strings").unwrap();
         write_spec(&good, "Mitsubishi Lancer Evo X", true);
         model(&good, "evo", "evo");
-        // One folder with no car.json, one with two models, one with no ngp namespace.
+        // One folder with no car.json, one with two models, one with no ngp namespace (it lists).
         std::fs::create_dir_all(vehicles.join("NoSpec")).unwrap();
         let two = vehicles.join("TwoModels");
         std::fs::create_dir_all(&two).unwrap();
@@ -1321,8 +1333,11 @@ mod tests {
         };
         assert!(failed("NoSpec").contains("car.json"), "{}", failed("NoSpec"));
         assert!(failed("Two Models").contains("more than one model"), "{}", failed("Two Models"));
-        assert!(failed("Bare Spec").contains("no `ngp` namespace"), "{}", failed("Bare Spec"));
         assert!(failed("Loud Spec").contains("more than one sound bank"), "{}", failed("Loud Spec"));
+        // A spec with no `ngp` namespace lists as available, marked as having no NGP data (the physical car drives it).
+        let bare = by_name("Bare Spec");
+        assert_eq!((bare.unavailable(), bare.no_ngp), (None, true));
+        assert!(!car.no_ngp);
         // A rescan replaces them (a removed folder goes), and set_community_cars keeps them.
         std::fs::remove_dir_all(&loud).unwrap();
         catalog.set_community_cars(&install, " ", &dir.join("cars"));
@@ -1417,6 +1432,27 @@ mod tests {
         assert!(ngp_offered(&cars, &[]).is_empty());
         let with_rsf: Vec<Car> = cars.into_iter().chain([rsf]).collect();
         assert_eq!(names(ngp_offered(&with_rsf, &[2, 4, 5, 6])), ["RETAIL2", "RETAIL4", "RETAIL6", "RSF"]);
+    }
+
+    /// A spec car with no NGP data is offered with the physical car on and hidden with it off, whatever else the list has.
+    #[test]
+    fn a_car_with_no_ngp_data_is_offered_only_with_the_physical_car() {
+        let spec = |name: &str, no_ngp| Car {
+            name: name.into(),
+            slot: car_pack::SLOT,
+            physics: Physics::Spec(format!("/v/{name}/car.json").into()),
+            key: spec_key(name),
+            no_ngp,
+            ..Car::default()
+        };
+        let cars = [spec("Bare", true), spec("Filled", false)];
+        let names = |cars: Vec<Car>| cars.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names(offered(&cars, &[], true)), ["Bare", "Filled"]);
+        assert_eq!(names(offered(&cars, &[], false)), ["Filled"]);
+        // The public entry follows the switch (on under test), and `Catalog::offer` fills the list from it.
+        let mut catalog = Catalog { all_cars: cars.to_vec(), ..Catalog::default() };
+        catalog.offer(&[]);
+        assert_eq!(names(catalog.cars.clone()), ["Bare", "Filled"]);
     }
 
     /// A car both RSF and the added cars have (by pack folder or by name) is listed once, the added one; the others

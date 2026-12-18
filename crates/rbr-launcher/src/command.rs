@@ -1920,6 +1920,13 @@ mod tests {
         for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
             assert_eq!(profile.refusal(&archive), None);
         }
+        // A spec car with no NGP data drives on the physical car only: every other profile says so before the start.
+        let bare = Car { physics: catalog::Physics::Spec("/v/car.json".into()), no_ngp: true, ..Car::default() };
+        assert_eq!(PhysicsProfile::Physical.refusal(&bare), None);
+        for profile in PhysicsProfile::ALL.iter().filter(|p| **p != PhysicsProfile::Physical) {
+            assert!(profile.refusal(&bare).is_some_and(|r| r.contains("no NGP data")), "{profile:?}");
+            assert_eq!(profile.refusal(&Car { no_ngp: false, ..bare.clone() }), None);
+        }
 
         // Retail stage 54 in the Fiesta Rally2 pack, every refused option asked for in the settings.
         let text =
