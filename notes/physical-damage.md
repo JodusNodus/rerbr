@@ -292,13 +292,20 @@ the tyres whole. Sparks and the rim's sound beyond the burst cue are presentatio
 Checks: `rerbr-tyre-model` flat tests (whole tyre bit-equal, soft, radius, rim force, pinch needs the layer, energy cap, carried); `rerbr-car-physics/tests/flat_tyre.rs` (a cut tyre leaks to 98 % in 70 s, its corner sits lower, the car stays);
 `puncture.rs` (Off never, the level scales, repeats, seed untouched by small pinches); `damage_runs::a_hard_landing_cuts_a_tyre_...` (a drop from 0.15 m cuts none, from 2.5 m one, repeats, Off none, the carried puncture starts the next stage low);
 the NGP gate `scripts/gate.sh --quick`. Undamaged drive, RSF 504 Fiesta Rally2, 2000 steps, `--trace-speed --trace-wheels`: byte-identical to main.
-Normal driving (autopilot, `--damage realistic`, `--steps 60000`; Fiesta Rally2 pack and the Golf spec car filled from the Golf pack, `ngp-car fill --keep-core`): RSF 504 (tarmac) 0 punctures, 0.0 pinch; 615 and 345 (gravel): 0
-punctures, the pinch at most 0.14 to 0.60 of the cutting energy (345: the nearest miss). The wheel-load rules wear on gravel (Fiesta 615: both right wheels' top mounts gone, rods 1.0; 345: 0.17 to 1.0 up, rods up to 0.8; loads at most 3.5 x
-the top mount threshold, 8.6 x the rod's): the car's contacts give such forces where the ground's plane jumps (the same events as above), so a normal gravel autopilot drive damages hubs and rods; tarmac does not (0.46 of the
-threshold at most).
+Normal driving (autopilot, `--damage realistic`, `--steps 60000`; Fiesta Rally2 pack and the Golf spec car filled from the Golf pack, `ngp-car fill --keep-core`; punctures / the pinch's most as a share of the cutting energy):
+
+| Stage | Fiesta Rally2 | Golf |
+| --- | --- | --- |
+| 504 (tarmac) | 0 / 0.00, finished | 0 / 0.00, finished |
+| 345 (gravel) | 0 / 0.25 | 0 / 0.19 |
+| 615 (gravel/snow, the autopilot leaves the road) | 0 / 0.09 (ends at step 9516, "fell through the ground") | 3 tyres, in one landing: it drops 4 m off the road at 8-9 m/s down; all three end flat |
+
+Before the energy cap the same gravel runs cut 2 to 4 tyres each (pinch 46-138 of the limit) from jumps of the contact's plane, not from landings: see the table row above. The wheel-load rules wear on gravel (Fiesta 615: a top mount gone, a rod
+gone; 345: up 0.5 to 1.0, rods up to 0.2; Golf 345: two top mounts gone; loads at most 2.3 x the top mount threshold, 5.6 x the rod's): the car's contacts and bump stops give such forces on rough gravel (the same events as the plane jumps), so a normal gravel
+autopilot drive wears tops mounts and rods; tarmac does not (0.47 of the threshold at most).
 
 **Open (phase 4)**: the contact spikes above (100-250 kN for a step on the ground's plane switches) are the physical car's, not the damage's: they wear the load words in normal gravel driving and want the contact's plane smoothing
-(or the rules' input a force limited by the car's inertia); the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
+(or the rules' input a force limited by the car's inertia; or the stop forces of a 7 ms step); the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
 tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
 
 ## Open
