@@ -868,6 +868,31 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     1300 kg), the stake thrown 8.7-11.8 m;
   - 2000 kg fence pole and log (a pile of 6-8 at -1160,3021): car 14.2 → 2.9-7.6 m/s in 0.1 s, the hit prop moves
     0.5-1.9 m, 6-8 props wake; never faster, no energy made.
+- Hull manifold against the vertex finder (`phys-contact-edges`, before = the split-impulse state `cbe4a07ac`, same
+  machine, both builds side by side):
+  - Yawed stack (upper crate dropped 4 cm on the lower, 1/720 s and 7 ms): before 8 of 12 runs tipped or slid off (yaw 0
+    included, 7 ms: spun to 90-180 deg at 0.05 and 0.1 rad), after 12 of 12 stand (slid under 6 mm, tilt under 0.5 deg).
+  - `contact_runs` (1/720 s | 7 ms, before → after): stake thrown 12.9 | 26.7 → 24.3 | 27.4 m (it varies run to run),
+    post: car 3.69 | 3.72 m/s 0.1 s after the hit → 3.61 | 3.72, post moved 3.50 | 2.84 → 3.08 | 3.11 m, 6-7 props awake;
+    log: car 7.11 | 6.12 → 7.28 | 7.21 m/s, log moved 0.55 | 0.51 → 0.55 | 0.55 m; no energy made in any. The car's total
+    impulse on the pile is higher after (post 34.9k | 38.2k → 54.4k | 52.5k N s: more support points, the pile is
+    pushed longer: car end speed 1.41 | 1.00 → 0.81 | 0.79 m/s). Tree and wall (no props): peak 26228 | 25926 → 26196 | 26382 N s,
+    rest -1.76 | -1.72 → -1.77 | -1.76 m, wall 19740 | 19582 equal, rebound maxima equal, roof 0.006-0.008 m deep, drop 0.24 m clear.
+  - Crash sweep (222 + 207 hits): broken 1 + 2 before, 1 + 1 after (504 heavy-prop-174 140 km/h -60°; 345 light-prop-1247
+    180 km/h): the same "not rescued, 3 wheels down" class as before, a different pick.
+  - Autopilot RSF 504 full stage, `--physics physical`: Fiesta Rally2 finishes both (37049 → 37059 steps), body touches
+    62 → 41 steps (deepest 0.112 → 0.029 m), prop touches 29 → 26. Golf (`--car-spec`, plan LAT,BRAKE): plan 5,4 finishes
+    both (38166 → 38191 steps), touches 1202 → 263 steps (props 1103 → 259: the nose no longer drags the start line's
+    prop for 100 m), 7,5 finishes both (1301 → 361 touches), 11,9 finishes both (1523 → 1105); 8,6 and 9,7 stick at
+    the 4 km hairpin in both; 10,8 finished before (33390 steps) and sticks there after (4006 m, 4 recoveries): chaotic
+    (the hairpin's hull contacts, which this change does not touch; props 1362 → 427 steps there), the same flip as
+    the split-impulse note's. Finishes over the six plans 4 → 3 of 6, over a run set small enough that one flip is that.
+  - Cost: contacts finder per car step on the 504 Fiesta run (release, three runs side by side on a loaded machine):
+    `find_held` 121.3 → 121.1 µs, `Props::step` 0.96 → 0.96 µs (Golf 149.4 → 149.0 and 2.12 → 1.18 µs): the samples against the
+    hulls dominate (307 points), the manifold runs only for a prop in the car's bounds. One manifold call
+    (`manifold`) costs 9-10 µs for two crates or the Fiesta-like hull against a crate (144 edge pairs x 4 spans of 8
+    vertices; the bounds test drops the rest at 0 µs). Against the 1/720 s step (1389 µs) a hit with 6-7 awake props reads
+    113-150 → 172-206 µs a step in `contact_runs`, only while props are touched.
 - Cost per car step (release, machine under load): 808 sleeping props add nothing measurable (the stage-1 test runs
   give the same µs with and without props); during a hit with 6-8 awake props, contacts 13-35 µs against 11-19 µs
   without.
