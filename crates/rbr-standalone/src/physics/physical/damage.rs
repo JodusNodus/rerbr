@@ -103,6 +103,11 @@ impl Damage {
         &self.state
     }
 
+    #[cfg(test)]
+    pub fn state_mut(&mut self) -> &mut DamageState {
+        &mut self.state
+    }
+
     /// The strongest impact since the start.
     #[cfg(test)]
     pub fn peak(&self) -> f32 {

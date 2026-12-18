@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 use rbr_gameplay::car_damage::CarriedDamage;
+use rbr_gameplay::control::CarControl;
 use rbr_physics::stage::typed::DriveLine;
 use rbr_physics::step::read::{SceneryObject, StageWorld};
 use rerbr_car_contract::CarPhysics;
@@ -12,6 +13,7 @@ use rerbr_car_damage::{DamageState, ZoneMap};
 use super::crash_runs::{hits, on_stage, run_hit, Outcome};
 use super::physical::{Damage, Physical, Zones};
 
+const DT: f32 = 1.0 / 720.0;
 const FIESTA: (u32, &str) = (504, "Ford_Fiesta_Rally2_ngp7");
 /// The damage level words.
 const OFF: u32 = 0;
@@ -214,5 +216,38 @@ fn the_impacts_of_head_on_hits_by_speed() {
             );
             eprintln!("    parts {}", parts_hit(&state.to_carried()));
         }
+    });
+}
+
+/// The engine's coolant (K) after `seconds` of the engine revving in neutral at part throttle on the brakes (a stage's
+/// hairpin, stood still: the fan's air only), and what ended it.
+fn rev_in_neutral(
+    p: &mut Physical,
+    world: &mut StageWorld<'_>,
+    seconds: f32,
+) -> (f32, Option<rerbr_car_physics::driveline::heat::Failure>) {
+    let control = CarControl { throttle: 0.6, brake: 1.0, flags: 0x04, gear: Some(1), ..CarControl::default() };
+    for _ in 0..(seconds / DT) as usize {
+        p.step(DT, control, world);
+    }
+    (p.car.engine_heat().coolant(), p.car.engine_heat().failure())
+}
+
+/// A radiator the damage rules hit leaks its coolant and the engine overheats: the same drive that holds the warm start
+/// with a whole radiator ends with the coolant hotter, then the engine dead through the damage's engine word (the HUD, the
+/// drivable gate and `--damage-out` read it).
+#[test]
+fn a_hit_radiator_overheats_the_engine_over_a_drive() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, _, _| {
+        let (whole, failed) = rev_in_neutral(p, world, 40.0);
+        assert!(failed.is_none() && p.damage().unwrap().drivable());
+        p.place(Some((world, DT)));
+        p.damage_mut().unwrap().state_mut().set_f32(rerbr_car_damage::state::at::RADIATOR, 0.9);
+        let (hit, _) = rev_in_neutral(p, world, 40.0);
+        assert!(hit > whole + 5.0, "coolant {hit} K after the hit, {whole} K whole");
+        let (_, failed) = rev_in_neutral(p, world, 240.0);
+        assert!(failed.is_some(), "the engine survived");
+        assert!(!p.damage().unwrap().drivable(), "the damage state does not show the dead engine");
     });
 }

@@ -135,6 +135,11 @@ impl Physical {
         self.damage = Some(damage);
     }
 
+    #[cfg(test)]
+    pub fn damage_mut(&mut self) -> Option<&mut Damage> {
+        self.damage.as_mut()
+    }
+
     /// The car's damage, once it has any rules.
     pub fn damage(&self) -> Option<&Damage> {
         self.damage.as_ref()
