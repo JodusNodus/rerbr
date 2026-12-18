@@ -377,6 +377,15 @@ pub fn drive_physical(
             "physical: the wheel loads at most {:.2} of the top mount's, {:.2} of the hub's and {:.2} of the steering rod's thresholds (1 wears), over them on {:?} wheel-steps; the tyres' pinch {:.2} of the cutting energy at most; {} tyres cut",
             p.top_mount, p.hub, p.rod, p.over, p.pinch, p.punctures
         );
+        let fx = d.effects();
+        let most = |words: &mut dyn Iterator<Item = f32>| words.fold(0.0f32, |m, w| m.max(w.abs()));
+        eprintln!(
+            "physical: the wheel words at the end, the most of the four wheels: top mount {:.3} up / {:.3} side, steering rod {:.3}, hub {:.3}",
+            most(&mut fx.top_mount.iter().map(|w| w[0])),
+            most(&mut fx.top_mount.iter().map(|w| w[1])),
+            most(&mut fx.steering_rod.iter().copied()),
+            most(&mut fx.hub.iter().copied())
+        );
     }
     PhysicalDrove { steps: done, end, reached, samples, trace, damage: car.damage().map(|d| d.carried()) }
 }

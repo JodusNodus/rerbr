@@ -1790,6 +1790,77 @@ Results (Fiesta Rally2 unless named, `--physics physical`, tyre 6):
 - The 4.2 km crash on 615: braking at 0.8 locks all four wheels on the snow (no ABS), the locked fronts do not steer,
   the car runs 2-3 m wide, is thrown off the road's edge (6 g) and lands against a bank.
 
+## Ground steps on gravel: the probe tree and the edge rays (`phys-ground-steps`, 2026-12-18)
+
+Found by damage phase 4 (`notes/physical-damage.md`): on RSF 345 the wheel force spiked at fixed places (RSF 345 at 2477 m,
+x -937 y -1393) at 7 ms and 1/720 s alike. Cause, two things on our side of the query, neither a ledge in the stage:
+
+- **The ground tree's branch boxes do not hold their children.** `node_walk` (the leaf walk of `seg_test`) rejects a child
+  whose box misses the query box; in the stage's probe tree 4.5 % of the child links (RSF 345: 330256 links, 14840 over
+  1 cm, 7427 over 1 m, the worst 59 m) have a child past its parent's box, so a thin query (our ray's box is a vertical
+  segment, 0 wide) loses the leaf under it: a strip of "no ground" (RSF 345 at x -1551.8..-1551.1, 0.7 m wide, 40 m long;
+  at 2477 m a lattice of 1-20 cm cracks) where the faces are (brute force over all 165129 leaves finds the face, 0.62 of the
+  ray down, in a leaf whose own box holds the point). The wheel then sees no ground for 13-19 steps, falls to its droop, and
+  meets the same plane 0.1 m lower: the "ground step". NGP's wheel probe walks a 0.4 m box around the hub (`query_box_faces`,
+  the wheel tuning's `fill`), which hides most of it, so its drive of the same metres was clean. Fix: `TreeBounds`
+  (`collision/mesh.rs`, built once per `StageWorld` at its first ground query, the tree being static) holds every branch's
+  true bounds (the union of its children's; leaves' boxes are exact: 0 of 165129 leaves have a face outside; kept on
+  the `Runner`, so every `StageWorld` (one per frame in a live drive) shares them: 40 ms on RSF 345 once per boot, 14 ms on
+  RSF 504; the live `the_physical_car_drives_live_in_place_of_ngp_s` on RSF 504 answers in 357-360 us against main's
+  359-361 us, 4900 answers), and
+  `node_walk_bounded` walks by them. `ground_hit` and `ground_triangles` (the body's contacts and the props use it) take it;
+  NGP's own `node_walk` is untouched (`gate.sh --quick` PASS). Widening the box instead (0.1, 0.4, 1 m) shrank the strip
+  (14, 6, 0 cells) and was the way the cause was found; exact bounds equal the 1000 m box (same peaks, 0 misses) with no
+  constant.
+- **A wheel whose centre ray finds no face takes its tyre's edge rays' contact** (`suspension::cast`). NGP casts three
+  rays from the hub and the two carcass edges (the hub moved along the axle by half the carcass width) and, with no
+  centre hit, takes the mean of the two edges' contacts (one where one hits) (`ground_probe`). Ours takes the hub centre
+  ray, then the same two edges at half the tread width (our corner's `width`; NGP's `CarcassWidth` is not in the core),
+  mean point and mean normal of both, the one's where one. Costs nothing where the centre ray hits (the pads, the stage's
+  road: byte-identical, below). NGP's half-radius quirk for a single edge hit is not copied.
+
+Evidence (`--physics physical --autopilot --damage realistic`, Fiesta Rally2 pack and our Golf spec car, whole stage or
+60000 steps; "before" is main with the phase-4 summary; peaks as a share of the load rule's thresholds, top mount / hub / rod,
+and wheel-steps over them; tyre and strut peaks and the steps where a wheel's ground vanished then came back come from a
+temporary instrument of `car.rs`, removed):
+
+| Run | Before | After |
+| --- | --- | --- |
+| 345 Fiesta, whole stage (finish reached both) | 2.12 / 0.65 / 2.09, over on [15, 0, 6]; body touched the ground on 1 step | 0.49 / 0.24 / 1.00, over on [0, 0, 1]; 0 touches |
+| 345 Fiesta, 60000 steps | tyre 303 kN, strut 63 kN, 162 vanishes | tyre 31 kN, strut 14 kN, 0 vanishes |
+| 345 Golf, whole stage (finish reached both) | 3.48 / 0.64 / 1.50, over on [15, 0, 3]; 12 touches | 0.66 / 0.27 / 0.71, over on [0, 0, 0]; 0 touches |
+| 345 Golf, 60000 steps | tyre 155 kN, strut 79 kN, 150 vanishes | tyre 20 kN, strut 14 kN, 0 vanishes |
+| 504 Fiesta / Golf (finish reached both) | tyre 17.1 / 14.3 kN, strut 13.9 / 13.1 kN, 2 / 3 vanishes | the same peaks, 1 / 2 vanishes (37121 -> 37117 steps) |
+| 615 Fiesta (the autopilot leaves the road) | 2.91 / 0.79 / 7.33, over on [15, 0, 51]; 2 tyres cut, stuck at 109239 | 1.18 / 0.51 / 2.36, over on [4, 0, 29]; 0 cut, runs the 500000 steps |
+| 615 Golf | ends at step 27244 "fell through the ground" | the same (below) |
+
+NGP's drive of RSF 345's first 4.6 km: 0.30 / 0.32 / 0.28, none over (phase 4). Ours is at 0.49 / 0.24 / 1.00 on the whole
+stage: the top mount's above NGP's by 1.6 times, one rod wheel-step at 1.00. The load rules are on (`WHEEL_LOAD_RULES`;
+`notes/physical-damage.md` "Switched on"): the clean runs end with every wheel word under 0.05. The steps of the plane over 5 cm that remain (615:
+9 of 60000 steps, 0.05-0.23 m, at (-962,-89), (-970,-52)) are the stage's: a ditch a metre deep and a bank at 45 deg
+(`MAP` of the ground by vertical rays there), where a kerb or a rock step must hit. 504 on tarmac: the physical autopilot
+trace, Fiesta Rally2, 2000 steps, `--trace-speed --trace-wheels`: byte-identical to main (the pads' closeness test,
+`--car-tests --stage pad-tarmac --ct-world flat --ct-noise 0`, Fiesta Rally2, Alpine A110, Citroen C2: `car-tests.csv`
+byte-identical to main).
+
+**The Golf's "fell through the ground" on RSF 615 (step 27244) is not the ground query, nor a prop.** The ground is 1.67 m
+under the car at the end (a vertical ray from the centre of gravity down 600 m, and eight rings of rays around it, find faces
+at 246-247.6 against the car at 248.98): the car is in a 2 s flight, and the autopilot's rule (`FALL_STEPS` 300 steps with
+every wheel off the ground and sinking over 3 m/s) names the flight's descent a fall (message left as it is). The launch,
+logged from the contacts at step 26936-26940 (the drive of before the load rules, which change the drive): the body's box
+meets a 45 degree face of the stage's ground mesh at (-199.8, 30.9, 245.46), normal (-0.05, 0.71, 0.70), where the road's
+flat faces (normal z 0.99) lie at the same point (the foot of a bank on the road's edge), at 19.4 m/s along the road (v =
+4.6, -18.8, 1.3). The solver's impulse is (-4184, 14407, 9279) N s, 17.6 kN s on 990 kg: its direction is the normal's plus
+the friction along the face (down the slope), the normal part 20 kN s against a closing speed along the normal of 12.7 m/s
+(restitution about 0.25); the car leaves at vz +7 m/s, and a second face contact (normal z 0.96) adds 1.5 kN s. So the
+launch is a ramp met at speed, and the contact response is consistent with its normal; no prop is involved (the six prop
+touches of the run are 10 kg props at (-940, 607) and (-229, 1164), impulses under 150 N s). Not a contacts bug.
+
+Tests: `rbr-physics` `tests/exact_batch.rs` `the_bounded_walk_finds_a_leaf_a_short_branch_box_hides` (a tree whose branch box
+ends short of its leaf: the plain walk finds none, the bounded walk the leaf, none in the gap, the far leaf);
+`rerbr-car-physics` `tests/ground_cracks.rs` (a crack 8 cm wide under a wheel's centre ray: the wheel stays on the ground at
+its load for a second; a gap 1.2 m wide: off).
+
 ## Spec fields per subsystem
 
 Core has (v5, `rbr_car_spec::car`, `parts`) / missing for the physical car. A "missing" field today sits in `ngp.*`

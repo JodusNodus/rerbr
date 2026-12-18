@@ -48,7 +48,8 @@ impl WorldQuery for StageWorld<'_> {
                     .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            view.ground_hit(held, from, dir, len)
+            let bounds = self.runner.ground_bounds(|| view.ground_bounds());
+            view.ground_hit(held, &bounds, from, dir, len)
         })
     }
 
@@ -64,7 +65,8 @@ impl WorldQuery for StageWorld<'_> {
                     .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            view.ground_triangles(low, high, out)
+            let bounds = self.runner.ground_bounds(|| view.ground_bounds());
+            view.ground_triangles(&bounds, low, high, out)
         })
     }
 
