@@ -2732,7 +2732,7 @@ fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
             let verdict = live.school_verdict.expect("the lesson's verdict");
             let at = live.physical().unwrap().pose().position;
             eprintln!("lesson {lesson}: verdict {verdict} after {steps} steps, car at {at:?}");
-            assert!(verdict <= 4);
+            assert!((1..=4).contains(&verdict), "lesson {lesson} passes: verdict {verdict} of 4");
         });
     }
 }
