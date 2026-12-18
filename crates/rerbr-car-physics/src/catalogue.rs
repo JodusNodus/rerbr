@@ -45,7 +45,8 @@ pub fn boxes(built: &[Built; 4]) -> [Box<dyn Tyre>; 4] {
         let brush = match &t.loose {
             Some(loose) => Brush::with_loose(t.compound, loose.clone()),
             None => Brush::new(t.compound),
-        };
+        }
+        .with_pressure(t.pressure_kpa);
         Box::new(match t.thermal {
             Some(params) => brush.with_thermal(params),
             None => brush,

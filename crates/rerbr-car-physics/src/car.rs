@@ -90,6 +90,21 @@ pub struct WheelSound {
     pub bump: f32,
 }
 
+/// One strut after a step (telemetry): forces along the element, N, positive resisting compression.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StrutRead {
+    /// The strut's length, m (the foot to the body's mount: shorter compressed).
+    pub length: f32,
+    /// The spring with the bump rubber, the damper (with the rubber's damping), the anti-roll bar's share and the
+    /// element's whole force (those and the droop strap's).
+    pub spring: f32,
+    pub damper: f32,
+    pub rollbar: f32,
+    pub total: f32,
+    /// The helper spring is in series with the main one.
+    pub helper_active: bool,
+}
+
 /// Our physical car, built from a spec's core.
 pub struct Car {
     spec_name: String,
@@ -281,6 +296,52 @@ impl Car {
     /// The brake discs' temperatures, °C, `[left front, right front, left rear, right rear]` (telemetry).
     pub fn disc_temperatures(&self) -> [f32; 4] {
         std::array::from_fn(|i| self.corners[i].disc.temp)
+    }
+
+    /// The body's acceleration of its last step, m/s² (the change of the centre's velocity over the step, impulses
+    /// between steps included: gravity not added) and angular acceleration, rad/s², both in the world's axes (telemetry).
+    pub fn body_acceleration(&self) -> ([f32; 3], [f32; 3]) {
+        (self.acc.to_array(), self.alpha_world.to_array())
+    }
+
+    /// Each strut's forces and length now, `[left front, right front, left rear, right rear]` (telemetry; the travel
+    /// and rate of the last step, the anti-roll bars' force at the axle's two travels).
+    pub fn struts(&self) -> [StrutRead; 4] {
+        std::array::from_fn(|i| {
+            let (c, w) = (&self.corners[i], &self.wheels[i]);
+            let axle = i / 2;
+            let bar = match self.anti_roll_bars[axle] {
+                rate if rate > 0.0 => {
+                    let (l, r) = suspension::anti_roll_bar_forces(
+                        rate,
+                        self.wheels[2 * axle].travel,
+                        self.wheels[2 * axle + 1].travel,
+                    );
+                    if i % 2 == 0 {
+                        l
+                    } else {
+                        r
+                    }
+                }
+                _ => 0.0,
+            };
+            let spring = c.static_force(w.travel);
+            let damper = c.damping_force(w.travel, w.rate);
+            StrutRead {
+                length: c.strut_length_rest - w.travel,
+                spring,
+                damper,
+                rollbar: bar,
+                total: spring + damper + c.strap_force(w.travel, w.rate) + bar,
+                helper_active: c.helper_engaged(w.travel),
+            }
+        })
+    }
+
+    /// The tyres' running pressures, Pa, `[left front, right front, left rear, right rear]` (telemetry; the pressure each
+    /// was built at, cold: none rises with the heat; 0 for a tyre built without one).
+    pub fn tyre_pressures(&self) -> [f32; 4] {
+        std::array::from_fn(|i| self.tyres[i].pressure().map_or(0.0, |p| p as f32))
     }
 
     /// The tyres' tread temperatures and grip factors, `[left front, right front, left rear, right rear]` (telemetry;

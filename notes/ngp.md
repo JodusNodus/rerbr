@@ -634,6 +634,9 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
   7). Motion in car axes: surge `-y`, sway `-x`, heave `z`; angular in degrees (x 57.29577791868205), linear
   accelerations (`+0x230`) in g (/ 9.81). Roll and pitch: the signed angle of the world's down (up) in car axes from
   car `x` (`y`) minus pi/2; yaw: car `+y` in the world from world `x` (`FUN_100b6b30`, `FUN_1002e4e0`).
+- Our physical car (`--physics physical`, 2026-12-18) sends the same packet from its own state, not NGP's memory (the
+  parked NGP car): `live/physical_telemetry.rs`, sources per field in its header, neutral fields listed in
+  `notes/physical-car.md` "Live drive". Same units, axes, cadence and rules.
 - Checked: `live::tests::telemetry_packets_follow_the_frames_they_are_sent_after` (12,000 autopilot frames on
   track-11_O: position, gear, rpm and race time equal to the frame's records; wheel over car speed 0.995 at the median).
 - Checked against NGP 7.5.779's own packets (2026-12-08; `harness/telemetry_udp.py exact`, the sessions'

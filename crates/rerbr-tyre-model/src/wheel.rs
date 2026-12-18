@@ -146,6 +146,10 @@ pub trait Tyre {
     fn rim_heat(&mut self, _watts: f64) {}
     /// A new tyre on the wheel: the temperatures at a stage start and no wear (a restart, or a service; none: ignored).
     fn renew(&mut self) {}
+    /// The tyre's running pressure, Pa, where it was built at one (telemetry; none: not stated).
+    fn pressure(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// The tyre's vertical behaviour: how far it deflects under a load, for [`Force::loaded_radius`] and the
@@ -404,16 +408,23 @@ pub struct Brush {
     thermal: Option<(tread::Params, tread::Tread)>,
     /// The brake disc's radiation onto the rim, W, as last given.
     rim_heat: f64,
+    /// The running pressure it was built at, Pa ([`Brush::with_pressure`]).
+    pressure: Option<f64>,
 }
 
 impl Brush {
     pub fn new(compound: BrushCompound) -> Brush {
-        Brush { compound, loose: None, trans: TransState::default(), thermal: None, rim_heat: 0.0 }
+        Brush { compound, loose: None, trans: TransState::default(), thermal: None, rim_heat: 0.0, pressure: None }
     }
 
     /// The brush on `compound` on hard ground and the loose tyre `loose` on soil.
     pub fn with_loose(compound: BrushCompound, loose: Loose) -> Brush {
         Brush { loose: Some(loose), ..Brush::new(compound) }
+    }
+
+    /// The tyre built at the running pressure `kpa` (a label for telemetry: the compound already holds its effect).
+    pub fn with_pressure(self, kpa: f64) -> Brush {
+        Brush { pressure: Some(kpa * 1000.0), ..self }
     }
 
     /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it.
@@ -453,6 +464,10 @@ impl Tyre for Brush {
             *t = tread::Tread::start(&p.data);
         }
         self.reset();
+    }
+
+    fn pressure(&self) -> Option<f64> {
+        self.pressure
     }
 
     fn tread_report(&self) -> Option<tread::Report> {
