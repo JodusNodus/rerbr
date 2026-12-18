@@ -338,6 +338,12 @@ impl Car {
         })
     }
 
+    /// The tyres' running pressures, Pa, `[left front, right front, left rear, right rear]` (telemetry; the pressure each
+    /// was built at, cold: none rises with the heat; 0 for a tyre built without one).
+    pub fn tyre_pressures(&self) -> [f32; 4] {
+        std::array::from_fn(|i| self.tyres[i].pressure().map_or(0.0, |p| p as f32))
+    }
+
     /// The tyres' tread temperatures and grip factors, `[left front, right front, left rear, right rear]` (telemetry;
     /// `None` for a tyre without temperature).
     pub fn tread_reports(&self) -> [Option<rerbr_tyre_model::tread::Report>; 4] {

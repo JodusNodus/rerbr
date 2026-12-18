@@ -543,8 +543,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   the driven wheels' rim speed, rpm, gear, pose, velocities and accelerations (the body's last step, `Car::body_acceleration`)
   in the car's axes, each strut's length, spring, damper, bar and whole force (`Car::struts`), disc and tyre temperatures
   in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, engine temperature, damper fade, disc
-  wear, tyre pressure, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
-  wear); the coolant temperatures are the dash's water. Strut force signs (positive resisting compression) are not
+  wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
+  wear). The tyre pressure (Pa) is the running pressure each tyre was built at (`corners[w].tyre_pressure`, else the
+  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the coolant temperatures are the dash's water. Strut force signs (positive resisting compression) are not
   checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at

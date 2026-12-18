@@ -2256,6 +2256,9 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
                     assert!(f32_at(packet, base) > 0.1, "wheel {w}: the strut's length {}", f32_at(packet, base));
                     assert!(f32_at(packet, base + 16) > 0.0, "wheel {w}: the strut's force");
                     assert!(f32_at(packet, base + 36) > 250.0, "wheel {w}: the disc's temperature");
+                    let built = car.car.tyre_pressures()[w];
+                    assert!(built > 100_000.0 && built < 400_000.0, "wheel {w}: the built pressure {built} Pa");
+                    assert_eq!(f32_at(packet, base + 44), built, "wheel {w}: the tyre's pressure, Pa");
                     assert!(f32_at(packet, base + 48) > 250.0, "wheel {w}: the tyre's temperature");
                     assert!(f32_at(packet, base + 64) > 250.0, "wheel {w}: a tread sector's temperature");
                 }

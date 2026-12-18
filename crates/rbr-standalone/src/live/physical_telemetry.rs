@@ -19,7 +19,7 @@
 //! | strut | each strut's length, spring, damper, anti-roll bar and whole force, the helper spring's engagement and the piston's velocity ([`rerbr_car_physics::Car::struts`]; forces positive resisting compression, NGP's sign unproved) |
 //! | damper damage | none: our dampers do not fade (0) |
 //! | brake disc | the disc's temperature for both temperatures; no wear is modelled (0) |
-//! | tyre | the tread's report: the carcass's temperature for the inner air's and the carcass's, the tread's for the tread's, the skin's and the wear for each of the 8 sectors (our tread is one lump: no sector in contact, 0); no inflation pressure is kept (0) |
+//! | tyre | the tread's report: the carcass's temperature for the inner air's and the carcass's, the tread's for the tread's, the skin's and the wear for each of the 8 sectors (our tread is one lump: no sector in contact, 0); the running pressure it was built at (spec's `tyre_pressure` else the type's reference, Pa; cold: no rise with heat), also where the tread has no temperature report |
 //!
 //! Reads the car and the game; writes neither.
 
@@ -83,6 +83,7 @@ pub fn packet(car: &Physical, game: &Game, frame: &Frame, total_steps: u32) -> P
 /// The four wheel blocks: strut, brake disc and tyre.
 fn wheels(car: &Physical) -> [Suspension; 4] {
     let (struts, sounds) = (car.car.struts(), car.car.wheel_sounds());
+    let pressures = car.car.tyre_pressures();
     let (discs, treads) = (car.car.disc_temperatures(), car.car.tread_reports());
     std::array::from_fn(|i| {
         let strut = &struts[i];
@@ -99,10 +100,10 @@ fn wheels(car: &Physical) -> [Suspension; 4] {
             brake_layer_temperature: disc,
             brake_temperature: disc,
             brake_wear: 0.0,
-            tyre: treads[i].map_or_else(Tyre::default, |t| {
+            tyre: treads[i].map_or(Tyre { pressure: pressures[i], ..Tyre::default() }, |t| {
                 let kelvin = |celsius: f64| celsius as f32 + KELVIN;
                 Tyre {
-                    pressure: 0.0,
+                    pressure: pressures[i],
                     temperature: kelvin(t.carcass),
                     carcass_temperature: kelvin(t.carcass),
                     tread_temperature: kelvin(t.tread),
