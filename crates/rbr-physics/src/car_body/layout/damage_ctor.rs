@@ -1,7 +1,7 @@
 //! The damage objects' constructors and tables: `E36DamageOps`, `E60DamageHost`, the functor and threshold tables
 //! and `Slot4`'s level fractions.
 
-use crate::car_body::damage::ResetDamageCalls;
+use crate::car_body::damage::{self, ResetDamageCalls};
 use crate::car_body::damage_ops::{self, FunctorAppend, BOUND_APPENDS, HANDLER_FILLS, HANDLER_ONES, INLINE_APPENDS};
 use crate::car_body::layout::{VEC4_CLEAR, VEC4_COPY_FROM};
 use crate::car_body::store::CarStore;
@@ -107,6 +107,23 @@ pub fn construct_damage_host(mem: &mut Mem, this: u32) -> u32 {
     }
     mem.set_u32(this + 0x1785c, 0);
     this
+}
+
+/// The host's handlers after the first (slots 1 to 3, as many words as `DAMAGE_OPS_SIZE` bytes each) as the boot leaves
+/// them for the host whose first handler is at `slot0`: constructed with the host, `ResetDamage` once each. Nothing
+/// writes them in a race, but the impact path reads into them: a hit whose zone id is above the table's 64 indexes
+/// the first handler's zones past its end (`Slot1` checks the id for the zone's raise and the functor tables, not for
+/// the zone's own words).
+pub fn damage_host_neighbours(slot0: u32) -> Vec<u32> {
+    let host = slot0 - DAMAGE_HOST_SLOTS;
+    let mut scratch = Mem::new();
+    scratch.map(host, &vec![0; DAMAGE_HOST_SIZE as usize]);
+    construct_damage_host(&mut scratch, host);
+    let slot = |k: u32| host + DAMAGE_HOST_SLOTS + DAMAGE_OPS_SIZE * k;
+    for k in 0..4 {
+        damage::reset_damage(&mut ResetPorts, &mut scratch, slot(k));
+    }
+    (slot(1)..slot(4)).step_by(4).map(|at| scratch.u32(at)).collect()
 }
 
 /// `ResetDamage`'s member calls (`damage::reset_damage`), run by their ports.
@@ -230,5 +247,37 @@ mod tests {
     #[test]
     fn constants_are_the_originals() {
         assert_eq!(0.000_5_f32.to_bits(), 0x3a03_126f);
+    }
+
+    /// A hit with a zone id past the table (the stage 504 prop's 0xf4, the Clio III R3 on NGP) reads the handler's zone
+    /// words in the host's next handler, which the held handler serves (they read from the image, retired, and
+    /// stopped the step with `read of unmapped address`): the boot's words, a fresh reset handler's zones and links
+    /// empty.
+    #[test]
+    fn a_zone_id_past_the_table_reads_the_hosts_next_handler() {
+        use crate::car_body::layout::{DamageHandlerOwn, DAMAGE_OPS_SIZE};
+        let base = 0x10f8_28f0;
+        let handler = DamageHandlerOwn::built(base, Vec::new(), None, 3);
+        let zone = |id: u32| base + 0x2208 + 0x58 * id;
+        for id in [0xf4, 0xfe] {
+            assert!(zone(id) >= base + DAMAGE_OPS_SIZE);
+            for word in (0..0x58).step_by(4) {
+                assert!(handler.word(zone(id) + word).is_some(), "zone {id:#x} +{word:#x}");
+            }
+        }
+        // What the hit reads of zone 0xf4 (`Slot1`: the engine share and the four functor links, which `ZoneIndex`
+        // would skip): empty, so the hit does nothing there, as in the game.
+        let at = zone(0xf4);
+        assert_eq!(handler.word(at), Some(0));
+        for link in 0..4 {
+            assert_eq!([0x38, 0x3c].map(|o| handler.word(at + o + 8 * link)), [Some(0); 2], "link {link}");
+        }
+        // The next handler's index word (+0x3a0c) is 1, the third's 2 (`construct_damage_host`).
+        assert_eq!(handler.word(base + DAMAGE_OPS_SIZE + 0x3a0c), Some(1));
+        assert_eq!(handler.word(base + 2 * DAMAGE_OPS_SIZE + 0x3a0c), Some(2));
+        // Past the host's handlers 1 to 3, and beyond the held words, nothing.
+        assert_eq!(handler.word(base + 4 * DAMAGE_OPS_SIZE), None);
+        assert_eq!(handler.word(base - 4), None);
+        assert!(!handler.set_word(base + DAMAGE_OPS_SIZE, 1));
     }
 }

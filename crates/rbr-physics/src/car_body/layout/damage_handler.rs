@@ -19,6 +19,9 @@ pub struct DamageHandlerOwn {
     words: std::cell::RefCell<Vec<u32>>,
     /// The ranges inside the object another typed home holds.
     elsewhere: std::cell::RefCell<Vec<std::ops::Range<u32>>>,
+    /// The words of the damage host's next handlers after this one, read only ([`damage_host_neighbours`]); the
+    /// zone words an impact reads for an id past the table.
+    neighbours: std::sync::Arc<[u32]>,
 }
 
 impl DamageHandlerOwn {
@@ -31,7 +34,12 @@ impl DamageHandlerOwn {
         let words = (0..DAMAGE_OPS_SIZE / 4).map(|k| mem.u32(base + 4 * k)).collect();
         let span = base..base + DAMAGE_OPS_SIZE;
         let elsewhere: Vec<_> = elsewhere.into_iter().filter(|r| r.start < span.end && span.start < r.end).collect();
-        Some(Self { base, words: std::cell::RefCell::new(words), elsewhere: std::cell::RefCell::new(elsewhere) })
+        Some(Self {
+            base,
+            words: std::cell::RefCell::new(words),
+            elsewhere: std::cell::RefCell::new(elsewhere),
+            neighbours: Default::default(),
+        })
     }
 
     /// The handler at `base` built from values, as the boot's flow leaves the car's slot: the constructor
@@ -50,7 +58,8 @@ impl DamageHandlerOwn {
             scratch.set_u32(base + at, word);
         }
         damage::set_level(&mut scratch, base, level);
-        Self::at(&scratch, base, elsewhere).expect("the scratch holds the whole handler")
+        let held = Self::at(&scratch, base, elsewhere).expect("the scratch holds the whole handler");
+        Self { neighbours: super::damage_host_neighbours(base).into(), ..held }
     }
 
     /// The word index of `at`, where the object holds it.
@@ -69,7 +78,11 @@ impl DamageHandlerOwn {
 
     /// The handler's word at `at`, where `at` is one of its words.
     pub fn word(&self, at: u32) -> Option<u32> {
-        self.index(at).and_then(|k| self.words.borrow().get(k).copied())
+        if let Some(k) = self.index(at) {
+            return self.words.borrow().get(k).copied();
+        }
+        let off = at.wrapping_sub(self.base.wrapping_add(DAMAGE_OPS_SIZE));
+        (off.is_multiple_of(4)).then(|| self.neighbours.get((off / 4) as usize).copied()).flatten()
     }
 
     /// Stores the handler's word at `at`; false outside the object.
