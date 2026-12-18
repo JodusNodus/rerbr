@@ -54,7 +54,7 @@ fn sky_table_uv(dir: vec3<f32>) -> vec2<f32> {
 
 // The sky's light along `dir`, without the sun's disc (`sky_light` under `sky_on`).
 fn sky_table_light(dir: vec3<f32>) -> vec3<f32> {
-    return textureSampleLevel(sky_view_table, reflection_sampler, sky_table_uv(dir), 0.0).rgb;
+    return ungraded(textureSampleLevel(sky_view_table, reflection_sampler, sky_table_uv(dir), 0.0).rgb);
 }
 
 // The sunlight's colour at the eye (`sunlight` under `sky_on`): the transmittance toward the sun, at its true
@@ -67,7 +67,9 @@ fn sky_table_sunlight() -> vec3<f32> {
 // much of the point shows through.
 fn sky_aerial(dir: vec3<f32>, distance: f32) -> vec4<f32> {
     let w = sqrt(clamp(distance * 0.001 / SKY_AERIAL_REACH, 0.0, 1.0));
-    return textureSampleLevel(sky_aerial_table, reflection_sampler, vec3<f32>(sky_table_uv(dir), w), 0.0);
+    let a = textureSampleLevel(sky_aerial_table, reflection_sampler, vec3<f32>(sky_table_uv(dir), w), 0.0);
+    let cover = max(1.0 - a.a, 1e-3);
+    return vec4<f32>(ungraded(a.rgb / cover) * cover, a.a);
 }
 
 // `fogged`'s haze under `sky_on`: the cover and the haze's colour (display) for the point at `world`, by its distance,
@@ -136,7 +138,7 @@ fn sky_ambient(n: vec3<f32>) -> vec3<f32> {
 
 // The sky reflected along `dir`, blurred by `roughness` (0 sharp to 1), from the sky cube (display colour).
 fn sky_reflected(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
-    return textureSampleLevel(sky_cube, reflection_sampler, dir, roughness * SKY_CUBE_TOP).rgb;
+    return ungraded(textureSampleLevel(sky_cube, reflection_sampler, dir, roughness * SKY_CUBE_TOP).rgb);
 }
 
 // The height fog (ours, `height_fog.rs`): a mist whose density falls off exponentially with the height above the

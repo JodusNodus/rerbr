@@ -150,7 +150,7 @@ fn table_uv(dir: vec3<f32>) -> vec2<f32> {
 // forward lobe over this; the march's shadowed sun lobe stands in for both.
 fn haze_table(dir: vec3<f32>) -> vec3<f32> {
     let level = normalize(vec3<f32>(dir.x, clamp(dir.y, 0.02, 0.3), dir.z));
-    return textureSampleLevel(sky_shown_table, linear_sampler, table_uv(level), 0.0).rgb;
+    return ungraded(textureSampleLevel(sky_shown_table, linear_sampler, table_uv(level), 0.0).rgb);
 }
 
 // The aerial table's reach, km (`SKY_AERIAL_REACH` in `sky_lut.wgsl`), and the nearest distance read from it,
@@ -165,7 +165,12 @@ const AERIAL_MIN: f32 = 50.0;
 fn haze_aerial(dir: vec3<f32>, distance: f32) -> vec3<f32> {
     let w = sqrt(clamp(distance * 0.001 / AERIAL_REACH, 0.0, 1.0));
     let a = textureSampleLevel(sky_aerial_table, linear_sampler, vec3<f32>(table_uv(dir), w), 0.0);
-    return a.rgb / max(1.0 - a.a, 1e-3);
+    return ungraded(a.rgb / max(1.0 - a.a, 1e-3));
+}
+
+// Linear light to the display colour the analytic fog mixes in (`ungraded` in `shader.wgsl`).
+fn ungraded(colour: vec3<f32>) -> vec3<f32> {
+    return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
 }
 
 // Henyey-Greenstein's phase at `mu` (the cosine of the scattering angle) with asymmetry `g`.
