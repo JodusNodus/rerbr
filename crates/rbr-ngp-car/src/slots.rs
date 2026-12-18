@@ -162,6 +162,7 @@ pub enum Bind {
     FastBump(usize),
     FastBumpThreshold(usize),
     HelperRate(usize),
+    TyrePressure(usize),
     RollBar(usize),
     LowerPivot(usize),
     LowerAxis(usize),
@@ -219,6 +220,7 @@ impl Bind {
                 | FastBump(_)
                 | FastBumpThreshold(_)
                 | HelperRate(_)
+                | TyrePressure(_)
                 | RollBar(_)
                 | TieRod(_)
                 | TopChoice(_)
@@ -274,6 +276,7 @@ impl Bind {
             FastBump(w) => format!("corners.{}.fast_bump_damping", wheel(w)),
             FastBumpThreshold(w) => format!("corners.{}.fast_bump_threshold", wheel(w)),
             HelperRate(w) => format!("corners.{}.helper_spring_rate", wheel(w)),
+            TyrePressure(w) => format!("corners.{}.tyre_pressure", wheel(w)),
             RollBar(a) => format!("axles.{}.anti_roll_bar", axle(a)),
             LowerPivot(w) => format!("suspension.{}.lower_arm_pivot", wheel(w)),
             LowerAxis(w) => format!("suspension.{}.lower_arm_axis", wheel(w)),
@@ -333,6 +336,7 @@ impl Bind {
             FastBump(w) => car.corners[w].fast_bump_damping.map(Val::N),
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold.map(Val::N),
             HelperRate(w) => car.corners[w].helper_spring_rate.map(Val::N),
+            TyrePressure(w) => car.corners[w].tyre_pressure.map(Val::N),
             RollBar(a) => car.axles[a].anti_roll_bar.map(Val::N),
             LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
             LowerAxis(w) => car.suspension[w].lower_arm_axis.map(|v| Val::V(v.to_vec())),
@@ -404,6 +408,7 @@ impl Bind {
             FastBump(w) => car.corners[w].fast_bump_damping = Some(n(&v)),
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = Some(n(&v)),
             HelperRate(w) => car.corners[w].helper_spring_rate = Some(n(&v)),
+            TyrePressure(w) => car.corners[w].tyre_pressure = Some(n(&v)),
             RollBar(a) => car.axles[a].anti_roll_bar = Some(n(&v)),
             LowerPivot(w) => {
                 car.suspension[w].kind = Some(SuspensionKind::Strut);
@@ -639,6 +644,13 @@ pub fn slots() -> Vec<Slot> {
         ] {
             add(format!("corner.{what}.{b}"), bind, Conv::Id, vec![site(Setup, &damper, key)]);
         }
+        // The tyre's running pressure, Pa (the setup's own value, as NGP reads it: no gas law).
+        add(
+            format!("corner.pressure.{b}"),
+            TyrePressure(w),
+            Conv::Id,
+            vec![site(Setup, &["CarSetup", &format!("Tyre{k}")], "Pressure")],
+        );
         // The spring's free length, the helper spring's lengths and the bump rubber's terms are claimed in
         // `crate` (their conversion needs the wheel's strut geometry and the setup's own values beside each key).
     }
@@ -756,6 +768,8 @@ pub fn param_field(group: &str, stem: &str, kinds: &[Option<DiffKind>; 3]) -> (S
             "DampSpeedBrake" => Some(format!("corners.{}.fast_bump_threshold", corner(w))),
             _ => None,
         }
+    } else if let Some(w) = wheel("TyreOptions") {
+        (stem == "Pressure").then(|| format!("corners.{}.tyre_pressure", corner(w)))
     } else if let Some(w) = wheel("WheelOptions") {
         match stem {
             "WheelAxisIncl" => Some(format!("suspension.{}.axle_inclination", corner(w))),

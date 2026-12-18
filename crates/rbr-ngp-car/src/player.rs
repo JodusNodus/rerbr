@@ -7,6 +7,13 @@
 //! The setup is the difference between that import and the import of the unedited text (both with the text in every
 //! surface's setup file, so the car's derived views, the gear ratios and the final drive, follow the surface's file),
 //! as paths of the spec's setup patch over the car's own default setup. A key the player did not change is not in it.
+//!
+//! The change is applied to the car's own value, not replaced by the import's: a spec whose core is its own (a filled
+//! car: the namespace's import is an approximation of it) moves by what the key changed in the import (a sum; a ratio for
+//! the final drive), and a path the core states none of (a curve, a range, a field the import has and the core has not)
+//! is left out. Three keys the core states differently are mapped by hand ([`restate`]): the brake pressure (the
+//! core's total torque and front share), a twist beam's roll bar (the beam's stiffness), the static camber and toe
+//! (the axle's own figures, which the car's build lays over the pose).
 
 use crate::lsp_patch::Lsp;
 use crate::scan::atof;
@@ -23,7 +30,7 @@ pub const PLAYER: &str = "player";
 /// namespace to read the file over, no setup file for the surface, or a key the file sets that the default lacks.
 pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car, String> {
     let variant = car.variant_for(surface).map(str::to_owned);
-    let default = variant.as_ref().map(|v| format!("default-{v}")).filter(|name| car.setups.contains_key(name));
+    let default = car.default_setup_for(surface).map(str::to_owned);
     let files = export(car).map_err(|e| format!("the car has no NGP files to read a setup over ({e})"))?;
     let name = format!("setups/d_{surface}.lsp");
     let file = files
@@ -47,8 +54,12 @@ pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car
         let plain = imported.resolve(imported.variant_for(surface), setup.as_deref())?;
         serde_json::to_value(plain).map_err(|e| e.to_string())
     };
-    let mut patch = Patch::new();
-    diff(&resolved(&text)?, &resolved(&edited)?, "", "", &mut patch)?;
+    let own =
+        car.resolve(variant.as_deref(), default.as_deref()).map_err(|e| format!("the car's default setup: {e}"))?;
+    let own = serde_json::to_value(&own).map_err(|e| e.to_string())?;
+    let (mut patch, mut left_out) = (Patch::new(), Vec::new());
+    diff(&resolved(&text)?, &resolved(&edited)?, Some(&own), "", "", &mut patch, &mut left_out)?;
+    restate(&own, &left_out, &mut patch);
     let mut out = car.clone();
     let mut full = default.as_ref().map(|d| out.setups[d].patch.clone()).unwrap_or_default();
     full.extend(patch);
@@ -86,18 +97,30 @@ fn element_name(parent: &str, index: usize) -> Option<String> {
     }
 }
 
-/// The patch from `a` to `b`, two cars' JSON: objects by key, arrays the patch paths index by wheel or axle name
-/// element by element, anything else whole.
-fn diff(a: &Value, b: &Value, path: &str, parent: &str, out: &mut Patch) -> Result<(), String> {
+/// The patch from `a` to `b`, two cars' JSON, over `own` (the car's own value at the same place, if it has one):
+/// objects by key, arrays the patch paths index by wheel or axle name element by element, anything else whole. What
+/// the car's core states none of is not in the patch but in `left_out` (path, `a`, `b`).
+fn diff(
+    a: &Value,
+    b: &Value,
+    own: Option<&Value>,
+    path: &str,
+    parent: &str,
+    out: &mut Patch,
+    left_out: &mut Vec<(String, Value, Value)>,
+) -> Result<(), String> {
     let join = |key: &str| if path.is_empty() { key.to_owned() } else { format!("{path}.{key}") };
     match (a, b) {
         (Value::Object(x), Value::Object(y)) => {
             for key in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
-                if path.is_empty() && matches!(key.as_str(), "namespaces" | "variants" | "setups" | "provenance") {
+                // The cars' ranges (`setup`) are the setup page's, not the physics'.
+                if path.is_empty()
+                    && matches!(key.as_str(), "namespaces" | "variants" | "setups" | "provenance" | "setup")
+                {
                     continue;
                 }
                 let (p, q) = (x.get(key).unwrap_or(&Value::Null), y.get(key).unwrap_or(&Value::Null));
-                diff(p, q, &join(key), key, out)?;
+                diff(p, q, own.and_then(|o| o.get(key)), &join(key), key, out, left_out)?;
             }
         }
         (Value::Array(x), Value::Array(y))
@@ -105,13 +128,118 @@ fn diff(a: &Value, b: &Value, path: &str, parent: &str, out: &mut Patch) -> Resu
         {
             for (i, (p, q)) in x.iter().zip(y).enumerate() {
                 let name = element_name(parent, i).ok_or_else(|| format!("{path}: {i} has no name"))?;
-                diff(p, q, &join(&name), &name, out)?;
+                diff(p, q, own.and_then(|o| o.get(i)), &join(&name), &name, out, left_out)?;
             }
         }
-        _ if a != b => {
-            out.insert(path.to_owned(), b.clone());
-        }
+        _ if a != b => match own.filter(|o| !o.is_null()) {
+            None if !a.is_null() => left_out.push((path.to_owned(), a.clone(), b.clone())),
+            None => {
+                out.insert(path.to_owned(), b.clone());
+            }
+            Some(own) if own == a => {
+                out.insert(path.to_owned(), b.clone());
+            }
+            Some(own) => {
+                out.insert(
+                    path.to_owned(),
+                    moved(a, b, own, path.ends_with("final_drive")).unwrap_or_else(|| b.clone()),
+                );
+            }
+        },
         _ => {}
     }
     Ok(())
+}
+
+/// `own` moved as `a` became `b`: by the difference, or by the ratio for a ratio (the final drive); numbers, and arrays
+/// of them of the same shape (a curve's knots); `None` for anything else.
+fn moved(a: &Value, b: &Value, own: &Value, ratio: bool) -> Option<Value> {
+    match (a, b, own) {
+        (Value::Number(a), Value::Number(b), Value::Number(own)) => {
+            let (a, b, own) = (a.as_f64()?, b.as_f64()?, own.as_f64()?);
+            let value = if ratio && a != 0.0 { own * (b / a) } else { own + (b - a) };
+            serde_json::Number::from_f64(value).map(Value::Number)
+        }
+        (Value::Array(a), Value::Array(b), Value::Array(own)) if a.len() == b.len() && a.len() == own.len() => a
+            .iter()
+            .zip(b)
+            .zip(own)
+            .map(|((a, b), own)| if a == b { Some(own.clone()) } else { moved(a, b, own, ratio) })
+            .collect::<Option<Vec<_>>>()
+            .map(Value::Array),
+        _ => None,
+    }
+}
+
+/// The keys the core states differently, from what the import changed (`left_out` of [`diff`], the paths it
+/// moved in `patch`), over the car's own values `own`:
+/// - the brake pressure (`brakes.max_pressure`): a core with only a total torque and its front share (no pads, pistons
+///   or radii) has the axle's torque follow the pressure's ratio;
+/// - a twist beam's roll bar (`axles.<a>.anti_roll_bar`, which the import makes of the beam as `rbr_ngp_car::beam_as_bar`
+///   does): the beam's torsional stiffness moves by the bar's change, back through the same factor;
+/// - the axles' static camber and toe (degrees; the build lays them over the pose, so a changed pose alone changes
+///   nothing): by the mean of the axle's two wheels' change of the pose's camber and toe;
+/// - a tyre's running pressure (`corners.<w>.tyre_pressure`) where the core states none: the edited value, absolute.
+fn restate(own: &Value, left_out: &[(String, Value, Value)], patch: &mut Patch) {
+    let num = |v: Option<&Value>| v.and_then(Value::as_f64);
+    let set = |patch: &mut Patch, path: &str, v: f64| {
+        if let Some(n) = serde_json::Number::from_f64(v) {
+            patch.insert(path.to_owned(), Value::Number(n));
+        }
+    };
+    let mut axle_ratio = [1.0; 2];
+    for (path, a, b) in left_out {
+        let (Some(a), Some(b)) = (a.as_f64(), b.as_f64()) else { continue };
+        // A running pressure the core states none of: the page shows the absolute pressure, so the edited value is it.
+        if path.starts_with("corners.") && path.ends_with(".tyre_pressure") {
+            set(patch, path, b);
+        }
+        for (i, axle) in ["front", "rear"].into_iter().enumerate() {
+            if *path == format!("brakes.max_pressure.{axle}") && a > 0.0 {
+                axle_ratio[i] = b / a;
+            }
+            if *path == format!("axles.{axle}.anti_roll_bar") {
+                let geometry = &own["axle_geometry"][i];
+                let mr: Vec<f64> =
+                    (2 * i..2 * i + 2).filter_map(|w| num(own["suspension"][w].get("motion_ratio_at_init"))).collect();
+                let mr = if mr.is_empty() { 1.0 } else { mr.iter().sum::<f64>() / mr.len() as f64 };
+                if let (Some("twist_beam"), Some(k), Some(track)) = (
+                    geometry.get("kind").and_then(Value::as_str),
+                    num(geometry.get("beam_torsional_stiffness")),
+                    num(geometry.get("track")),
+                ) {
+                    set(
+                        patch,
+                        &format!("axle_geometry.{axle}.beam_torsional_stiffness"),
+                        (k + (b - a) * track * track / (mr * mr)).max(0.0),
+                    );
+                }
+            }
+        }
+    }
+    if axle_ratio != [1.0; 2] {
+        let brakes = &own["brakes"];
+        if let Some(total) = num(brakes.get("total_torque")) {
+            let share = num(brakes.get("front_share")).unwrap_or(0.65);
+            let (front, rear) = (total * share * axle_ratio[0], total * (1.0 - share) * axle_ratio[1]);
+            set(patch, "brakes.total_torque", front + rear);
+            set(patch, "brakes.front_share", front / (front + rear));
+        }
+    }
+    for (i, axle) in ["front", "rear"].into_iter().enumerate() {
+        for (field, pose) in [("static_camber_deg", "camber"), ("static_toe_deg", "toe")] {
+            let Some(static_deg) = num(own["axles"][i].get(field)) else { continue };
+            let change: f64 = (2 * i..2 * i + 2)
+                .map(|w| {
+                    let path = format!("suspension.{}.at_init.{pose}", rbr_car_spec::car::WHEELS[w]);
+                    let was = num(own["suspension"][w]["at_init"].get(pose));
+                    patch.get(&path).and_then(Value::as_f64).zip(was).map_or(0.0, |(new, was)| new - was)
+                })
+                .sum::<f64>()
+                / 2.0;
+            if change != 0.0 {
+                set(patch, &format!("axles.{axle}.{field}"), static_deg + change.to_degrees());
+            }
+        }
+    }
 }
