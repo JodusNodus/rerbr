@@ -113,11 +113,11 @@ impl Damage {
         &self.zones
     }
 
-    /// The impulses the body took in a step of `dt`, as impacts: each (world point, impulse N s) is one, as the game
-    /// takes each contact point of each step. `pose` is the body's (its origin). At the level Off nothing
-    /// is applied.
-    pub fn step(&mut self, pose: &CarPose, impulses: &[([f32; 3], [f32; 3])], dt: f32) -> Option<Strike> {
-        if self.state.level() == Level::Off || impulses.is_empty() {
+    /// The impulses the body took in a step, as impacts: each (world point, impulse N s) is one, as the game
+    /// takes each contact point of each step. `pose` is the body's (its origin). At the level Off the zones are
+    /// raised and no part wears, as the original's.
+    pub fn step(&mut self, pose: &CarPose, impulses: &[([f32; 3], [f32; 3])]) -> Option<Strike> {
+        if impulses.is_empty() {
             return None;
         }
         let [x, y, z, w] = pose.orientation;
@@ -126,7 +126,7 @@ impl Damage {
         for &(at, j) in impulses {
             let from = std::array::from_fn(|a| at[a] - pose.position[a]);
             let (table, zone) = self.zones.probe(inverse.rotate(from));
-            let hit = Hit { table, zone, force: force::contact_impact(j), dt };
+            let hit = Hit { table, zone, force: force::contact_impact(j) };
             let out = collision(&mut self.state, self.tuning, hit);
             self.peak = self.peak.max(out.damage);
             self.fires += u32::from(out.engine_fire);
@@ -167,7 +167,6 @@ impl Damage {
 mod tests {
     use super::*;
 
-    const DT: f32 = 1.0 / 720.0;
     const MASS: f32 = 1200.0;
     const LEVELS: [u32; 4] = [0, 1, 2, 3];
 
@@ -188,7 +187,7 @@ mod tests {
     #[test]
     fn a_hit_raises_the_zone_it_acts_on_and_nothing_else_of_the_body() {
         let mut d = car(3);
-        let strike = d.step(&upright(), &nose_hit(2000.0), DT).expect("the hit emits");
+        let strike = d.step(&upright(), &nose_hit(2000.0)).expect("the hit emits");
         assert!(strike.emit && strike.value > 100.0, "{strike:?}");
         let dents = d.dents();
         assert!(dents[1] > 0.0, "the nose's right zone: {dents:?}");
@@ -197,14 +196,23 @@ mod tests {
     }
 
     #[test]
-    fn the_level_off_applies_nothing_and_a_body_pose_rotates_the_point() {
+    fn the_level_off_dents_but_wears_no_part_and_a_body_pose_rotates_the_point() {
+        // As the original (NGP at each level, `ngp_s_damage_at_each_level`; the port's handler, `tests/port.rs`): the zones
+        // are raised at the level Off, no functor runs.
         let mut off = car(0);
-        assert!(off.step(&upright(), &nose_hit(2000.0), DT).is_none());
-        assert_eq!(off.carried(), car(0).carried());
+        let was = off.carried();
+        let strike = off.step(&upright(), &nose_hit(2000.0)).expect("a raised zone emits");
+        assert_eq!(strike.part, 0);
+        assert!(off.dents()[1] > 0.0);
+        let (now, mut real) = (off.carried(), car(3));
+        real.step(&upright(), &nose_hit(2000.0));
+        let changed =
+            |a: &CarriedDamage, b: &CarriedDamage| a.words().zip(b.words()).filter(|((_, x), (_, y))| x != y).count();
+        assert!(changed(&was, &now) > 0 && changed(&was, &now) < changed(&was, &real.carried()));
         // The same world hit with the car turned half a turn about z lands on the other end of the body: the tail's left.
         let mut turned = car(3);
         let half = CarPose { orientation: [0.0, 0.0, 1.0, 0.0], ..upright() };
-        turned.step(&half, &nose_hit(2000.0), DT);
+        turned.step(&half, &nose_hit(2000.0));
         let dents = turned.dents();
         assert!(dents[1] == 0.0 && dents[30] > 0.0, "{dents:?}");
     }
@@ -214,7 +222,7 @@ mod tests {
         let run = |level| {
             let mut d = car(level);
             for k in 0..20 {
-                d.step(&upright(), &nose_hit(300.0 + 100.0 * k as f32), DT);
+                d.step(&upright(), &nose_hit(300.0 + 100.0 * k as f32));
             }
             d
         };
@@ -225,7 +233,7 @@ mod tests {
         let hard = |level| {
             let mut d = car(level);
             for _ in 0..40 {
-                d.step(&upright(), &nose_hit(5000.0), DT);
+                d.step(&upright(), &nose_hit(5000.0));
             }
             d.carried()
         };
@@ -244,7 +252,7 @@ mod tests {
     fn the_carried_damage_is_the_state_the_stage_starts_with_at_the_stages_level() {
         let mut first = car(3);
         for _ in 0..10 {
-            first.step(&upright(), &nose_hit(4000.0), DT);
+            first.step(&upright(), &nose_hit(4000.0));
         }
         let carried = first.carried();
         let next = Damage::new(3, Some(carried.clone()), MASS, Zones::Octants { centre: [0.0; 3] });
@@ -257,7 +265,7 @@ mod tests {
         assert_eq!(differ, [0x3A14], "only the level-setting count differs");
         // A restart gives the stage's start back, the carried damage included.
         let mut next = next;
-        next.step(&upright(), &nose_hit(4000.0), DT);
+        next.step(&upright(), &nose_hit(4000.0));
         next.restart();
         assert_eq!(next.carried(), Damage::new(3, Some(carried), MASS, Zones::Octants { centre: [0.0; 3] }).carried());
     }

@@ -5,7 +5,6 @@
 //! fails `a > b`) and the clamps are the port's (`rbr-physics` `car_body::damage*`, `layout::damage_handler`), which
 //! `tests/port.rs` runs against this on the same inputs.
 
-use crate::force::GAME_STEP;
 use crate::state::{at, DamageState};
 use crate::tables::{self, Entry, Kind};
 
@@ -55,8 +54,6 @@ pub struct Hit {
     pub table: u8,
     pub zone: u8,
     pub force: f32,
-    /// The step the force was over, s: the growth per application is weighted by `dt / GAME_STEP`.
-    pub dt: f32,
 }
 
 /// What an impact did besides the state's words: the part that was hit (the functor's result and its tag), the ring's
@@ -108,11 +105,10 @@ fn zone_index(i: u32) -> bool {
     i != 0 && i < 64
 }
 
-/// A run of the rule on a state: the tuning, the growth weight, the state and the outcome being built.
+/// A run of the rule on a state: the tuning, the state and the outcome being built.
 struct Run<'a> {
     state: &'a mut DamageState,
     tuning: Tuning,
-    weight: f32,
     out: Outcome,
 }
 
@@ -188,7 +184,7 @@ impl Run<'_> {
     /// One functor entry with the drawn `a`: the entry's threshold (times the car's factor) is `b`, its rate `c`.
     fn run(&mut self, entry: &Entry, a: f32) -> u32 {
         let b = self.tuning.factor * entry.threshold;
-        let (c, tag) = (entry.rate * self.weight, entry.tag);
+        let (c, tag) = (entry.rate, entry.tag);
         let level = self.level();
         let s = &mut *self.state;
         match entry.kind {
@@ -403,7 +399,7 @@ pub fn collision(state: &mut DamageState, tuning: Tuning, hit: Hit) -> Outcome {
 }
 
 fn slot1(state: &mut DamageState, tuning: Tuning, hit: Hit, dmg: f32) -> Outcome {
-    let mut run = Run { state, tuning, weight: hit.dt / GAME_STEP, out: Outcome { damage: dmg, ..Outcome::default() } };
+    let mut run = Run { state, tuning, out: Outcome { damage: dmg, ..Outcome::default() } };
     let mut raised = false;
     if zone_index(hit.zone.into()) {
         raised = run.zone_scaled(hit.zone, dmg);

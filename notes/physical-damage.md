@@ -71,17 +71,19 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
 
 - **Per step**: `Contacts::impulses` (each contact's world point and impulse, N s) go to the body frame, to (functor
   table, zone) by the zone map, and through `rerbr_car_damage::collision` on the state at the race's level word
-  (`Race::damage_level`, so `--damage` and a championship's). Level Off applies nothing (the game's `Slot1` raises zones
-  at Off too; whether the original shows dents at Off is not verified, ours shows none).
+  (`Race::damage_level`, so `--damage` and a championship's). Level Off raises the zones (dents, the emit) and runs no functor, as the original does: NGP's car into the same tree at each level
+  (`ngp_s_damage_at_each_level`, ignored) raises 10 zones and wears no part but 29:1 at Off, 9-11 zones and parts at the
+  other levels; `tests/port.rs` pins the rules against the port at Off (zones raised, no part).
 - **The impact's size is the contact's impulse** (`force.rs`): the game has two hooks, the collision solver's events
   (`Slot1` itself, the event's normal impulse `size`) and the penalty contacts (`ImpactScale`, force x 0.08, at most 5 g of
   mass x 0.08 = 4900 on one point). NGP's tree crash (Fiesta Rally2 1252 kg, 14.2 m/s) emitted a strongest impact of 21380
   = 1.2 m v: the first. The design's "contact length x 0.08" was the second and is dropped. Ours: |j| of each point's
   impulse per step (not divided by the step; no cap). A rigid stop in one of our steps is `m v (1 + e)`: the 30, 60, 100,
   140 km/h head-on tree hits give strongest impacts 12120, 23399, 38722, 53641 against m v of 10.4k, 20.9k, 34.8k, 48.7k.
-  The functor growth is weighted by `dt / 7 ms` (rate-equivalent for a contact that goes on over many of our steps; a
-  one-step hit grows the growth-type parts, radiator, oil pressure, gearbox, top mount, 5x less than a game event would at
-  1/720 s: not verified to matter).
+  The functor growth is the port's, `(a - b) c` per event with no step in it (`apply_impact`): each of our contact impulses
+  is one event, weight 1. NGP's `MaxTimeStep` is 1/720 s, our step (`notes/ngp.md`, Stepping), so a contact makes the
+  events per second the game's does; the 7 ms is 1.02's, not the cars' this runs on (an earlier `dt / 7 ms` weight made a
+  one-step hit grow the growth-type parts 5x less than an event does, and is gone).
 - **The seed** of the draws is 1 (the game's reset leaves it so), so one drive's damage repeats exactly; a carried state
   carries its own.
 - **Zones: the car model's maps** (below), `ModelBody.zones` from `car_model_body` (the collision body `c_e_body`'s faces, its
@@ -90,7 +92,9 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
 - **Outputs**: DMG1 (the 64 zone floats) and CDM1 (the carried words) in `Picture::with_physical` from `Damage`; the end page,
   the school's verdict, `--damage-out` (live, and the headless physical autopilot) read `Live::carried_damage`/`drivable`
   (`Physical`'s damage where it has one, else NGP's handler); `--damage-in` is `Race::damage` into `Damage::new`; a restart
-  restores the stage's start (`Physical::place`). The engine fire and the damage speech (code 8, the co-driver's call) reach
+  restores the stage's start (`Physical::place`). `--damage-out` and (live) `--result-out` are taken by `--physics physical`
+  (`args.rs`), `--damage-in` was; the launcher passes `--damage` for a physical drive (`command.rs`), and the service park
+  and `--damage-in` are the championship's, which the physical car refuses. The engine fire and the damage speech (code 8, the co-driver's call) reach
   SND1's `fires` and `speech` from the same outcome as NGP's; the PEV1 `CSigCarDamage` emit keeps its proxy force (the
   sound is tuned to it) and takes the best part's code and tag from the rules, so the glass cracks, and a hit that cracked
   or chipped a window emits below the sound's threshold too.
@@ -130,6 +134,4 @@ not verified: other speeds and objects on NGP (no NGP teleport exists, so NGP's 
 
 ## Open
 
-- The damage level Off in the original: whether it dents (the port's `Slot1` raises zones at Off).
-- The weight of one-step hits on the growth-type parts (above).
 - Phase 2 onward (effects) unchanged.

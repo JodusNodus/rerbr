@@ -1907,10 +1907,15 @@ mod tests {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
             assert_eq!(form.car().map(|c| c.name.as_str()), Some("Ford Fiesta Rally2"));
             form.ffb.tyres = tyres;
+            form.options.damage = if tyres { DamageLevel::Safe } else { DamageLevel::Off };
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
             let viewer = &args[..args.len() - standalone.len()];
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            // The damage level the player chose reaches the physical car, whose damage rules run at it (the end page and
+            // the HUD follow; the service park and `--damage-in` are the championship's, which it refuses).
+            let level = if tyres { "safe" } else { "off" };
+            assert_eq!(value(standalone, "--damage").as_deref(), Some(level), "{args:?}");
             // The player's automatic gears reach the physical car, whose aids act in front of it.
             assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");

@@ -72,14 +72,15 @@ fn body_centre(map: &ZoneMap) -> Vec3 {
 }
 
 /// A head-on hit into a tree at 100 km/h dents the nose: the dented faces' centre is ahead of the body's (the car
-/// drives along body -y), and at the level Off nothing is damaged, the same hit.
+/// drives along body -y), and at the level Off the zones are dented and no part wears, the same hit.
 #[test]
-fn a_physical_crash_damages_the_struck_side_and_off_damages_nothing() {
+fn a_physical_crash_damages_the_struck_side_and_off_only_dents() {
     let (rsf, car) = FIESTA;
     on_stage(rsf, car, |p, world, objects, line| {
         let Zones::Model { map, .. } = p.damage().unwrap().zones().clone() else { panic!("the Fiesta has zone maps") };
         let hit = crash_into(p, world, objects, line, "tree", 100.0, REALISTIC).expect("a tree to hit");
-        let state = hit.damage.expect("the damage after the rest");
+        let realistic = hit.damage.expect("the damage after the rest");
+        let state = realistic.clone();
         let d = dents(&state);
         assert!(d.iter().any(|&x| x > 0.0), "a 100 km/h tree hit dents no zone: {d:?}");
         let (at, centre) = (dented_at(&map, &state).expect("dented faces"), body_centre(&map));
@@ -88,8 +89,19 @@ fn a_physical_crash_damages_the_struck_side_and_off_damages_nothing() {
 
         let off = crash_into(p, world, objects, line, "tree", 100.0, OFF).expect("a tree to hit");
         let state = off.damage.expect("the damage after the rest");
-        assert!(dents(&state).iter().all(|&x| x == 0.0), "level off dents: {:?}", dents(&state));
-        assert!(state.drivable() && (0..64).all(|z| state.zone(z) == 0.0));
+        // The original's level Off (NGP at each level): the zones are raised, no functor runs (no part wears).
+        assert!(dents(&state).iter().any(|&x| x > 0.0), "level off does not dent: {:?}", dents(&state));
+        assert!(state.drivable());
+        let changed = |s: &rerbr_car_damage::DamageState| {
+            let fresh = Damage::new(OFF, None, p.car.body().mass, p.damage().unwrap().zones().clone()).carried();
+            s.to_carried().words().zip(fresh.words()).filter(|((_, a), (_, b))| a != b).count()
+        };
+        assert!(
+            changed(&state) < changed(&realistic),
+            "off {} words, realistic {}",
+            changed(&state),
+            changed(&realistic)
+        );
     });
 }
 

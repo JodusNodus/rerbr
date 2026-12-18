@@ -8,7 +8,6 @@ use rbr_physics::car_body::layout::{self as port, apply_impact, DamageHitCalls, 
 use rbr_physics::car_body::store::CarStore;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
-use rerbr_car_damage::force::GAME_STEP;
 use rerbr_car_damage::{collision, impact, DamageState, Hit, Level, Tuning};
 
 const LEVELS: [Level; 4] = [Level::Off, Level::Safe, Level::Reduced, Level::Realistic];
@@ -129,7 +128,6 @@ fn run(level: Level, inverse_mass: f32, seed: u32, cases: usize) {
     let mut g = Lcg(u64::from(seed) + 7);
     let mut ring = [(0x1du32, 0u32); 10];
     let mut index = 0usize;
-    let dt = GAME_STEP;
     let mut raised_any = 0;
     let mut parts_any = 0;
     for n in 0..cases {
@@ -149,8 +147,8 @@ fn run(level: Level, inverse_mass: f32, seed: u32, cases: usize) {
             point: Vec4::default(),
         };
         apply_impact(&mut calls, &mut mem, BASE, hit, damage);
-        let out = impact(&mut ours, tuning, Hit { table, zone, force, dt });
-        let again = collision(&mut direct, tuning, Hit { table, zone, force: force * 0.08, dt });
+        let out = impact(&mut ours, tuning, Hit { table, zone, force });
+        let again = collision(&mut direct, tuning, Hit { table, zone, force: force * 0.08 });
         assert_eq!(out, again, "case {n}: the unscaled hook");
         assert_eq!(ours, direct, "case {n}: the unscaled hook's words");
         for &(kind, value) in &out.events {
@@ -180,7 +178,10 @@ fn run(level: Level, inverse_mass: f32, seed: u32, cases: usize) {
         raised_any += usize::from(out.raised);
         parts_any += usize::from(out.part != 0);
     }
-    if level != Level::Off {
+    if level == Level::Off {
+        // The port raises the zones at the level Off and runs no functor: dents, no part.
+        assert!(raised_any > 0 && parts_any == 0, "level Off: zones raised, no part ({raised_any}, {parts_any})");
+    } else {
         assert!(raised_any > 0 && parts_any > 0, "the cases reach zones and parts ({raised_any}, {parts_any})");
     }
 }

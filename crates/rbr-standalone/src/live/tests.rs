@@ -2506,6 +2506,12 @@ fn the_physical_car_s_crash_is_in_the_damage_records() {
         assert_eq!(carried, live.carried_damage(), "the CDM1 record is the car's carried damage");
         let out = live.stage_out(live.game().end_now(), false);
         assert_eq!(out.damage, carried);
+        // `--damage-out`'s file, and `--damage-in`'s read of it, give the damage back.
+        let file = std::env::temp_dir().join(format!("phys-damage-{}.dmg", std::process::id()));
+        crate::rally::write(&out, Some(&file), None).unwrap();
+        let back = crate::rally::read_damage(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(back, carried);
         live.restart();
         let (dents, _) = damage_records(live);
         assert!(dents.iter().all(|&d| d == 0.0), "a restart keeps the dents");
@@ -2577,6 +2583,40 @@ fn the_crash_table_of_both_cars() {
                 crash_table(&label, &live.carried_damage());
             });
         }
+    }
+}
+
+/// NGP's car straight on into the roadside at each damage level, 400 steps after the first emitted `CSigCarDamage`: the
+/// emits, the raised zones and the changed words (what the original does at level Off).
+#[test]
+#[ignore]
+fn ngp_s_damage_at_each_level() {
+    use rbr_gameplay::race_options::DamageLevel::{Off, Realistic, Reduced, Safe};
+    for level in [Off, Safe, Reduced, Realistic] {
+        let fiesta = Fiesta { ngp: true, damage: Some(level), aids: true };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let start = live.carried_damage();
+            let mut emits = 0;
+            let mut first = None;
+            for n in 0..9000 {
+                drive_on(live, n, n + 1, |_| false);
+                let events = rbr_recording::particles::read_events(&live.last.events[8..]).unwrap();
+                emits += events.iter().filter(|e| matches!(e, rbr_recording::particles::Event::CarDamage(_))).count();
+                if emits > 0 && first.is_none() {
+                    first = Some(n);
+                }
+                if first.is_some_and(|f| n > f + 400) {
+                    break;
+                }
+            }
+            let d = live.carried_damage();
+            let zones = d.zones.iter().filter(|&&z| f32::from_bits(z) > 0.0).count();
+            let words = d.to_bytes().iter().zip(start.to_bytes()).filter(|(a, b)| *a != b).count();
+            eprintln!(
+                "NGP {level:?}: first emit {first:?}, emits {emits}, zones raised {zones}, bytes changed {words}"
+            );
+            crash_table(&format!("NGP {level:?}"), &d);
+        });
     }
 }
 

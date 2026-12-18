@@ -230,7 +230,7 @@ impl Physical {
             let hit = contacts.step(dt, &mut self.car, world);
             self.character_hit |= hit.character_hit;
             let (pose, mass) = (self.car.pose(), self.car.body().mass);
-            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.impulses, dt));
+            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.impulses));
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
             if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
                 self.impacts.extend(car_damage(&hit, mass, strike.as_ref()));

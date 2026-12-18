@@ -22,12 +22,10 @@
 //! `sqrt(1 + mu^2)` over the normal's alone), and the penalty path's force x 0.08 is not modelled (a car scraping the
 //! ground takes the impulses its contact gives).
 //!
-//! **Steps.** The game applies the rule once per solver event, a growth `(a - b) x c` per application; a step finer than
-//! the game's 7 ms makes more of them for the same contact: the growth is weighted by `dt / 7 ms` ([`GAME_STEP`]), the
-//! same growth per second.
-
-/// The game's physics step, s (`MaxTimeStep`, `physics.lsp`: 0.007 retail).
-pub const GAME_STEP: f32 = 0.007;
+//! **Steps.** The rule is applied once per solver event, a growth `(a - b) x c` per application, with no step in it
+//! (`rbr_physics::car_body::layout::damage_handler::apply_impact`). NGP's `MaxTimeStep` is 1/720 s (`notes/ngp.md`,
+//! Stepping), our step, so a contact makes the events per second the game's does and each event weighs 1, whatever the
+//! step of a caller. (1.02's 7 ms is not the step of the cars this runs on.)
 
 /// The impact of a contact point whose impulse over a step is `impulse` (N s): its size.
 pub fn contact_impact(impulse: [f32; 3]) -> f32 {
