@@ -337,7 +337,10 @@ lookup in `rsf::stages`. The stage number is only in `Tracks<id>.ini` (section, 
 `.rbz` entry names: no `track-` name in the 4126 plain `.lbs/.col/.trk/.dls/.mat/.fnc/.lb2` of an RSF install, and
 `track-<id>_<L>.ini` has coincidences only. `Surface`: 0 tarmac, 1 gravel, 2 snow (the list's `surface_id` 1, 2, 3 on
 208 stages). The launcher's added classic stages take this shape in `<player folder>/tracks/` ([launcher
-note](cameras-hud-launcher.md)). Quirks: `.col` cells may share a placeholder, `.mat` may end in a `CMAP` block, `(2,11)`
+note](cameras-hud-launcher.md)). Quirks: a night stage's weather sections end in `_night` (126's
+`126o_e_crisp_clear_night`, its only ones; `WeatherRow::parse`, `settings_section`); RSF keeps a folder with only
+`TrackSettings<id>.ini` for a stage it has not downloaded (59 of 468 folders in one install, 2026-12-18: not a stage,
+`scan` reports it and the launcher leaves it out); `.col` cells may share a placeholder, `.mat` may end in a `CMAP` block, `(2,11)`
 matrices are zero. A remap holds sibling stages' requests too (416's has 425's); a stage whose own requests map into
 another folder's encrypted archive is unavailable (432 into 431's, 558 into 557's, 629 and 630 into 588's: they drew
 without those textures). A variant with a missing, unreadable or encrypted file is `rsf::Stage::broken` and its
