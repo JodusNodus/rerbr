@@ -216,3 +216,96 @@ fn the_impacts_of_head_on_hits_by_speed() {
         }
     });
 }
+
+/// A hard hit on the front left: 40000 N s forward at a point 0.3 m inside the left front wheel and ahead of it (the zone of
+/// its top mount, table 20 zone 26), as one impact of the rules. Hits the damage at `level` of `p` (as the test sets it).
+fn front_left_hit(p: &mut Physical) {
+    let pose = p.pose();
+    let wheel = p.car.wheels()[0].pose.centre();
+    let at = pose.to_world([wheel[0] + 0.3, wheel[1] - 0.3, wheel[2] + 0.1]);
+    p.strike(&[(at, pose.rotate([0.0, -40000.0, 0.0]))]);
+}
+
+/// The car coasting 2 s from 15 m/s in neutral, steering centred, from the stage's start: its heading change (rad,
+/// positive to the left), how far it drifted across its first heading (m, positive left) and the left front wheel's axle
+/// (body frame) at the end.
+fn coast(p: &mut Physical, world: &mut StageWorld<'_>) -> (f32, f32, [f32; 3], rerbr_car_contract::CarPose) {
+    let mut pose = p.pose();
+    let forward = pose.rotate([0.0, -1.0, 0.0]);
+    pose.velocity = forward.map(|v| 15.0 * v);
+    p.place_at(pose, 0.0, None);
+    let heading = |q: &rerbr_car_contract::CarPose| {
+        let f = q.rotate([0.0, -1.0, 0.0]);
+        f[1].atan2(f[0])
+    };
+    let (h0, p0) = (heading(&p.pose()), p.pose().position);
+    for _ in 0..(2.0 / DT) as usize {
+        p.step(DT, rbr_gameplay::control::CarControl::default(), world);
+    }
+    let end = p.pose();
+    let d = [end.position[0] - p0[0], end.position[1] - p0[1]];
+    let across = -d[0] * h0.sin() + d[1] * h0.cos();
+    let turn = (heading(&end) - h0 + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    (turn, across, p.car.wheels()[0].pose.axle, end)
+}
+
+const DT: f32 = 1.0 / 720.0;
+
+/// A hard hit on the front left wheel at the top level leaves the car with that wheel's top mount moved (its camber changed
+/// at the wheel) and the car coasting straight off its line; the same drive repeats exactly, and the damage carried out of the
+/// stage gives the same car at the next start (`notes/physical-damage.md`, phase 2).
+#[test]
+fn a_hard_front_left_hit_changes_the_wheels_camber_and_pulls_the_car_and_a_repeat_and_the_carried_damage_agree() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, _objects, _line| {
+        let top = p.damage().unwrap().at_level(REALISTIC);
+        p.set_damage(top);
+        p.place(None);
+        let clean = coast(p, world);
+        assert!(!p.damaged_parts());
+
+        p.place(None);
+        front_left_hit(p);
+        assert!(p.damaged_parts(), "the hit wore no part that acts");
+        let fx = *p.car.damage_effects();
+        eprintln!("the hit's effects: {fx:?}");
+        assert!(fx.top_mount[0][1] > 0.1, "the left front's top mount is not bent: {fx:?}");
+        let hit = coast(p, world);
+        eprintln!(
+            "coasting 2 s from 15 m/s: whole: turn {:.3} rad, across {:.2} m, axle {:?}; hit: turn {:.3} rad, across {:.2} m, axle {:?}",
+            clean.0, clean.1, clean.2, hit.0, hit.1, hit.2
+        );
+        // The axle's lean at the wheel changed (a 5 cm top mount move is several degrees of camber).
+        assert!((hit.2[2] - clean.2[2]).abs() > 0.03, "camber unchanged: {:?} against {:?}", hit.2, clean.2);
+        // The car drifts off the line the whole car held: a wheel with that much camber and toe pulls.
+        assert!(
+            (hit.1 - clean.1).abs() > 0.3 || (hit.0 - clean.0).abs() > 0.01,
+            "no pull: across {} against {}, turn {} against {}",
+            hit.1,
+            clean.1,
+            hit.0,
+            clean.0
+        );
+
+        // The same drive again: the restart clears the damage and its effects, the same hit makes the same car.
+        p.place(None);
+        assert!(!p.damaged_parts(), "a restart leaves the effects");
+        let whole_again = coast(p, world);
+        assert_eq!(whole_again.3, clean.3, "the restarted car is not the undamaged one");
+        p.place(None);
+        front_left_hit(p);
+        let again = coast(p, world);
+        assert_eq!(again.3, hit.3, "a repeat of the hit and the drive differs");
+
+        // The damage carried out of the stage is what the next stage starts with: the same effects, the same drive.
+        let carried = p.damage().unwrap().carried();
+        let zones = p.damage().unwrap().zones().clone();
+        let next = Damage::new(REALISTIC, Some(carried), p.car.body().mass, zones);
+        p.set_damage(next);
+        assert_eq!(*p.car.damage_effects(), fx, "the carried damage gives other effects");
+        p.place(None);
+        assert_eq!(*p.car.damage_effects(), fx, "the start of the next stage lost them");
+        let carried_run = coast(p, world);
+        assert_eq!(carried_run.3, hit.3, "the next stage's car with the carried damage drives otherwise");
+    });
+}
