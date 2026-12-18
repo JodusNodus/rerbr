@@ -322,8 +322,8 @@ tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random 
 evidence for a grip effect is a summer road tyre's rig table and two semi-slick or slick notes, none a rally tyre, none on loose ground, and
 the one effect with a direct physical basis (hydroplaning against tread depth) is nil at the wear a stage gives. `GRIP_FROM_WEAR` is removed
 (`wheel.rs` passes a new tread to the brush); to put the brush's wear terms back, feed `1 - worn_share` to `EvalInput::tread_remaining` there.
-**Decided for now (2026-12-18, the parent agent): wear is not carried between stages and the HUD shows none**, because a tyre's wear does nothing
-to grip today; the options for carrying it are kept in 4 below. (The code still fills TYR1's wear from our tyre, `payload.rs` `tyre_views`: not changed yet.)
+**Decided for now (2026-12-18): wear is not carried between stages and the HUD shows none**, because a tyre's wear does nothing
+to grip today; the options for carrying it are kept in 4 below. TYR1's wear is 0 on the physical car (`payload.rs` `tyre_views`).
 
 **1. What wears, and how fast** (`--physics physical --autopilot`, the 0.5 g plan unless noted, % of the tread's depth over the stage, per 20 km in
 brackets; front left / right, rear left / right; `rbr-standalone` gate build of main 4316f173a; NGP's: its own autopilot over the same stage, the
