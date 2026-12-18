@@ -292,7 +292,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
-       --physics ngp|experimental|experimental-engine|ngp-brush|ngp-path|experimental-path-full|ngp-path-full|physical: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, its brush tyre in place of NGP's sliding model, and the strut's force along the hub's own path), it without the tyre, NGP 7's with the brush tyre alone or the force path alone (ngp-path), either with the full path (-full), or `physical` (dev: our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental keeps its own records per version, apart from NGP's (--saves; a replay only compares)
+       --physics ngp|experimental|experimental-engine|ngp-brush|ngp-path|experimental-path-full|ngp-path-full|physical: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, its brush tyre in place of NGP's sliding model, and the strut's force along the hub's own path), it without the tyre, NGP 7's with the brush tyre alone or the force path alone (ngp-path), either with the full path (-full), or `physical` (dev: our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental and physical keep their own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
@@ -720,20 +720,19 @@ pub(crate) fn parse(
         args.physics.aero = aero;
     }
     if args.physics.is_physical() {
-        // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive on tarmac
-        // (`notes/physical-live-plan.md`). What needs NGP's car or a part ours lacks is refused: recordings,
-        // replays, saves and the rally files (records per line come later), school, laps and championships, the
-        // measurement modes (they drive NGP's car), tyre tuning, UDP telemetry, the trial force
-        // models (their inputs are NGP's), and the automatic gearbox (no aids on our car yet).
+        // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive
+        // (`notes/physical-live-plan.md`). Its times, records, ghosts and replays are kept under its own physics id
+        // (`physical@version`). What needs NGP's car or a part ours lacks is refused: harness recordings, school, laps
+        // and championships, the measurement modes (they drive NGP's car), tyre tuning, UDP telemetry (the packet is
+        // NGP's words: accelerations, strut forces, brake discs) and the trial force models (their inputs are NGP's).
         if args.autopilot.is_none() && !args.live {
             return Err("--physics physical needs --autopilot or --live".into());
         }
         for (flag, present) in [
             ("--recording", args.recording.is_some()),
-            ("--replay", args.replay.is_some()),
-            ("--replay-out", args.replay_out.is_some()),
             ("--frames-out", args.frames_out.is_some()),
-            ("--saves", args.saves.is_some()),
+            // The headless drive writes no records; the live one does.
+            ("--saves", args.saves.is_some() && !args.live),
             ("--school", args.lesson.is_some()),
             ("--laps", args.laps.is_some()),
             ("--championship", skill.is_some()),
@@ -1029,6 +1028,13 @@ mod tests {
             (format!("{LIVE} --physics ngp"), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --physics experimental"), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --replay F"), |a| assert!(!a.keeps_records())),
+            // The physical car keeps its records, replays and saves as every physics.
+            (format!("{LIVE} --physics physical --saves SV --profile P --replay-out R"), |a| {
+                assert!(a.physics.is_physical() && a.keeps_records() && a.saves.is_some() && a.replay_out.is_some())
+            }),
+            (format!("{LIVE} --physics physical --replay F"), |a| {
+                assert!(a.physics.is_physical() && !a.keeps_records() && a.replay.is_some())
+            }),
             (format!("{LIVE} --car-group Rally_2 --car-year 2019"), |a| {
                 assert_eq!((a.car_group.as_deref(), a.car_year), (Some("Rally_2"), Some(2019)))
             }),
@@ -1283,10 +1289,6 @@ mod tests {
             (
                 format!("{BOOT} --physics physical --circle 0,0,40"),
                 "--physics physical takes no --circle (not for our physical car yet)",
-            ),
-            (
-                format!("{LIVE} --physics physical --replay-out R"),
-                "--physics physical takes no --replay-out (not for our physical car yet)",
             ),
             (
                 format!("{LIVE} --physics physical --telemetry-udp 127.0.0.1:20777"),
