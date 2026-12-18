@@ -212,6 +212,30 @@ pub fn wall_crossing<S: CollisionStore, E: Copy>(
     None
 }
 
+/// Whether any segment from `from` to one of `ends` crosses the crossing edge of a wall segment (the edge `wall_crossing`
+/// tests, with [`brake_wall::sweep`] and [`brake_wall::edge_cross`]), the crossing that sets the wall's latch: read
+/// without writing, for a body that is not NGP's (the segments are the body's centre to each vertex of its hull, in
+/// world). The leaves are those of the segments' box.
+pub fn spokes_cross<S: CollisionStore>(store: &S, wall: u32, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
+    let (mut low, mut high) = ([from[0], from[1]], [from[0], from[1]]);
+    for end in ends {
+        for axis in 0..2 {
+            low[axis] = low[axis].min(end[axis]);
+            high[axis] = high[axis].max(end[axis]);
+        }
+    }
+    let bounds = brake_wall::corners_box(low, high);
+    let mesh = store.wall_mesh(wall);
+    query(store, wall, Shape::Box(bounds)).into_iter().any(|seg| {
+        (0..store.leaf_count(seg)).any(|j| {
+            let [_, a, _, b] = store.wall_segment(mesh, store.leaf_word(seg, j) & 0x3fff);
+            ends.iter().any(|&end| {
+                brake_wall::sweep(from, end).is_some_and(|d| brake_wall::edge_cross(from, end, d, a, b).is_some())
+            })
+        })
+    })
+}
+
 /// Raycasts the manager's wall through the point's x and y (`xy`, the words at the point); 0 without a wall. The
 /// original copies the point to a buffer in its frame and collects the leaves below it; nothing else reads either.
 pub fn wall_probe<S: CollisionStore>(

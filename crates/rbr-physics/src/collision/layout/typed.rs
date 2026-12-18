@@ -1123,6 +1123,13 @@ impl<'a> CollisionView<'a> {
         })
     }
 
+    /// Whether a segment from `from` to one of `ends` (world) crosses a brake wall segment's crossing edge
+    /// (`collision::wall::spokes_cross`; the contract's `WorldQuery::brake_wall_crossed`). Writes nothing.
+    pub fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
+        let wall = self.manager_wall(crate::physics_core::layout::wall_manager());
+        wall != 0 && crate::collision::wall::spokes_cross(self, wall, from, ends)
+    }
+
     /// The ground mesh's triangles in the box `low..high` (world, m) into `out` (cleared first): the leaves
     /// `seg_test` walks over the probe's collision system (the tree [`CollisionView::ground_hit`] walks), the
     /// faces whose own bounds meet the box, as `[v0, v1, v2]` wound so that `(v2 - v0) x (v1 - v0)` is the face's outward
