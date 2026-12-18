@@ -331,15 +331,11 @@ stays at its depth for the heat capacities (no feedback) and, by default, for th
   in the memory image (nothing of ours there, `layout.rs` is NGP's), (b) a new record, (c) fill the existing TYR1 record from
   our tyre: (c) chosen, as the physical car already replaces the other records (`Picture::with_physical`); no HUD, record or
   viewer change.
-- **Grip effect of wear, off** (`tread::GRIP_FROM_WEAR = false`, as the temperature's was first). On, it feeds the brush's
-  `tread_remaining` with `1 − worn share` (nothing else): the stiffness factor (Singh & Sivaramakrishnan, 60 % less tread
-  +30 % cornering stiffness: wear stiffens), the dry wear gain (+10 % peak μ at 60 % worn, from the same passenger-tyre table:
-  a worn tread grips more dry) and the wet partial hydroplaning (`wet_loss`: a worn tread loses in the wet, TRR 621, ADAC's
-  17-22 % of v_p at 2 of 8 mm). The two dry terms are a passenger tyre's; on a rally tyre the sign of the dry effect is
-  not known (a team's "too soft" soft tyre on dry gravel, `SOURCES.md` soft/hard row, is wear, not a grip figure). Evidence needed before it goes on: a measured rally or race tyre's friction or stage time against tread
-  depth or distance (Michelin's contact patch shrinking about 20 % over a stage, hotter and less molecular bonding, is
-  temperature as much as wear), and per-surface abrasivity so wear does not fall equally on smooth tarmac and sharp gravel.
-  By those terms a 20 km gravel stage would end with +2 % dry grip (0.167 × 0.135) and +5 % slip stiffness (2.6/(d + 1.6) at d 0.865): small, and unmeasured.
+- **Grip effect of wear: none** (the switch `tread::GRIP_FROM_WEAR` is removed, 2026-12-18; audit and evidence in `notes/physical-damage.md` "Phase 5"). The
+  brush's wear terms (slip stiffness 2.6/(d + 1.6), the dry gain +10 % peak μ at 60 % worn, the wet partial hydroplaning) are a passenger summer tyre's
+  rig table plus TRR 621; on a rally tyre the sign of the dry effect is not known and none is measured on loose ground, over a stage they are 2 % of
+  dry grip and 6 % of stiffness at most, and the wet term is nil under half worn. To put them back: `EvalInput::tread_remaining` takes `1 - worn_share`
+  in `wheel.rs`. Evidence needed first: a measured rally or race tyre's friction or stage time against tread depth or distance, per surface.
 
 ## Sliding level (2026-12-16)
 

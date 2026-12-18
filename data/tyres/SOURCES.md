@@ -18,7 +18,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 | half length at fz0 | `fz0 / (2 w_tread f p)`, f = 0.65 | m | pressure balance, contact pressure ∝ p; f from 0.07 m at 4 kN, 0.20 m tread, 2.2 bar (the old default); half length ∝ sqrt(Fz/fz0) (`tn:pacejka-book` 4.E1) | D form, G f |
 | lateral carcass stiffness | `Cα(fz0) / (1.5 R)` | N/m | relaxation length σ = R at nominal (Pacejka), MF-Swift 1.0-1.8 (mean 1.43), car tyre bench 0.3-0.9 m (`tyre-model.md` relaxation row); 1.5 kept, its settling length 0.38 m at 4 kN is inside the bench band; follows Cα | G |
 | rolling resistance per class | `wheel::ROLLING_RESISTANCE` | | published figures of the old default compound | D (see `wheel.rs`) |
-| temperature, wear in the force | temperature: the grip factor of the tread's temperature ("Tyre temperature" below), stiffness at the calibration point; wear: tracked and shown, not in the force (`GRIP_FROM_WEAR` off, "Tyre wear" below), a new tread (factor 1) | | | |
+| temperature, wear in the force | temperature: the grip factor of the tread's temperature ("Tyre temperature" below), stiffness at the calibration point; wear: tracked and shown, not in the force ("Tyre wear" below, `notes/physical-damage.md` "Phase 5"), a new tread (factor 1) | | | |
 
 ## Running pressure (all types)
 
@@ -131,7 +131,7 @@ Checks against published tyre temperatures: Pirelli's hot pressures at the end o
 
 ## Tyre wear (2026-12-17)
 
-Per wheel the tread's worn depth, from the patch's frictional work (`tread.rs`: `Tread::worn`, `ABRASION`); reported as the share of the type's depth (the HUD's wear). The grip does not follow it (`GRIP_FROM_WEAR` off): the levels above stand for a new tread. Grades as above; NGP's values are a cross-check only.
+Per wheel the tread's worn depth, from the patch's frictional work (`tread.rs`: `Tread::worn`, `ABRASION`); reported as the share of the type's depth (the HUD's wear). The grip does not follow it (audit: `notes/physical-damage.md` "Phase 5"): the levels above stand for a new tread. Grades as above; NGP's values are a cross-check only.
 
 | Value | Used | Source / derivation | Grade | NGP cross-check |
 |---|---|---|---|---|

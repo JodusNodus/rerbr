@@ -1694,7 +1694,7 @@ printed by the physical autopilot with the discs. The tyres start preheated to t
   and ours follows the tread; the grip factor; the middle of the window as the optimum; the worn share as the wear). The tyre
   has a wear (`tread::Tread::worn`, abrasion from the patch's frictional work, coefficient set to match Hankook's 13-14 %
   per WRC gravel stage), shown in the HUD and reset by `Physical::place` (a start or a restart). The grip does not follow
-  it (`tread::GRIP_FROM_WEAR` off). Numbers, design note and sources: `notes/tyre-catalogue.md` "Tyre wear",
+  it (audited 2026-12-18, `notes/physical-damage.md` "Phase 5"). Numbers, design note and sources: `notes/tyre-catalogue.md` "Tyre wear",
   `data/tyres/SOURCES.md`. A restart now resets the tyres' temperature too (they kept it before).
 - Heating (`physics/tyre-heat`): the tarmac tread ran 30-50 °C because a five-minute stage puts 385 kJ into 16 kJ/K, the skin was tied to the
   tread (203 W/K, now 25), the tread to carcass was 13 W/K (now West & Limebeer's fitted 88 W/K) and the brake discs' radiation did not reach the tyre

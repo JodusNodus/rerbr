@@ -672,10 +672,9 @@ impl Tyre for Brush {
             spin: f64::from(x.spin),
             radius: f64::from(x.radius),
             bulk_temp: cal.t_cal,
-            tread_remaining: match &self.thermal {
-                Some((p, t)) if tread::GRIP_FROM_WEAR => 1.0 - t.worn_share(p),
-                _ => 1.0,
-            },
+            // A new tread's, whatever the wear: wear is tracked and reported, not fed back to the grip
+            // (`notes/physical-damage.md` "Phase 5").
+            tread_remaining: 1.0,
             pressure: 0.0,
             pressure_factor: low_mu,
             wetness: f64::from(x.surface.wetness),
@@ -880,9 +879,8 @@ mod tests {
         let worn = |t: &Brush| t.tread_report().unwrap().worn;
         assert!(worn(&rolls) < 1e-9 && worn(&slides) > 10.0 * worn(&rolls), "{} {}", worn(&rolls), worn(&slides));
         let hot = slides.tread_report().unwrap();
-        // Worn tread does not change the force while the switch is off, and a new tyre brings it back unworn and at
+        // Worn tread does not change the force (the wear is not fed back), and a new tyre brings it back unworn and at
         // the stage-start state (the preheated 75 °C, no heat budget run).
-        const { assert!(!tread::GRIP_FROM_WEAR) };
         let (mut a, mut b) = (new.clone(), new.clone());
         b.thermal.as_mut().unwrap().1.worn = 0.004;
         assert_eq!(a.contact(&sliding_x).left, b.contact(&sliding_x).left);
