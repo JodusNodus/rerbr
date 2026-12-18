@@ -210,6 +210,38 @@ impl DamageState {
         (0..4).filter(|k| self.u32(at::DRIVESHAFT + 0xC * k) == 0).count() < 3
     }
 
+    /// The radiator's damage word, 0 whole to 0.9 (`CEngineRadiatorDamage` reads one minus it).
+    pub fn radiator_damage(&self) -> f32 {
+        self.f32(at::RADIATOR)
+    }
+
+    /// The water pump still turns.
+    pub fn water_pump_ok(&self) -> bool {
+        self.u32(at::WATER_PUMP) != 0
+    }
+
+    /// The oil pressure the damage left, 1 whole to 0.
+    pub fn oil_pressure(&self) -> f32 {
+        self.f32(at::OIL_PRESSURE)
+    }
+
+    /// The oil cooler's damage word, 0 whole to 1.
+    pub fn oil_cooler_damage(&self) -> f32 {
+        self.f32(at::OIL_COOLER)
+    }
+
+    /// The engine's gate word is set: the engine runs (the engine kill, an impact's or an overheat's, clears it).
+    pub fn engine_alive(&self) -> bool {
+        self.u32(at::ENGINE_GATE) != 0
+    }
+
+    /// Ends the engine as the engine kill does: the gate word clears, so the car is no longer [`DamageState::drivable`]
+    /// (the HUD's car status, the end page and `--damage-out` read the word). The engine's fire and the starter and
+    /// electrics words are the impact's (`EngineGate`), not touched here.
+    pub fn kill_engine(&mut self) {
+        self.set_u32(at::ENGINE_GATE, 0);
+    }
+
     /// The seed of the draws (stepped by each).
     pub fn seed(&self) -> u32 {
         self.u32(at::SEED)

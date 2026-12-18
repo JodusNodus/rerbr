@@ -163,6 +163,11 @@ impl Physical {
         !self.car.damage_effects().is_none()
     }
 
+    #[cfg(test)]
+    pub fn damage_mut(&mut self) -> Option<&mut Damage> {
+        self.damage.as_mut()
+    }
+
     /// The car's damage, once it has any rules.
     pub fn damage(&self) -> Option<&Damage> {
         self.damage.as_ref()
@@ -217,6 +222,7 @@ impl Physical {
             damage.restart();
         }
         self.apply_damage_effects();
+        self.car.restart_engine_heat();
         self.place_at(self.start, self.start_hint, settle);
         // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
         self.car.renew_tyres();
@@ -252,7 +258,18 @@ impl Physical {
     /// Steps the car under the game's `control` (NGP's gear numbers) for `dt` against `world`; the progress after.
     pub fn step(&mut self, dt: f32, control: CarControl, world: &mut dyn WorldQuery) {
         self.control = self.aids.control(dt, car_control(control), &self.car);
+        if let Some(damage) = &self.damage {
+            self.car.set_cooling(damage.cooling());
+            if !damage.engine_alive() {
+                self.car.kill_engine();
+            }
+        }
         self.car.step(dt, &self.control, world);
+        if self.car.engine_heat().failure().is_some() {
+            if let Some(damage) = self.damage.as_mut() {
+                damage.kill_engine();
+            }
+        }
         self.starter_word =
             if self.car.drive().cranking { STARTER_WORD_HOLD } else { (self.starter_word - dt).max(0.0) };
         self.fold_texture(dt, world);

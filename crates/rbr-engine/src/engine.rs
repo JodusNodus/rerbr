@@ -266,6 +266,8 @@ pub struct Out {
     /// The cylinders' air flow, kg/s, and the charge per cycle, kg.
     pub w_cyl: f64,
     pub charge: f64,
+    /// The fuel flow, kg/s (0 under a cut).
+    pub w_fuel: f64,
     /// The ECU's idle and overrun air, a share of the full throttle's area.
     pub idle_air: f64,
 }
@@ -535,6 +537,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
         p_a: x.p_a,
         w_cyl,
         charge,
+        w_fuel,
         idle_air,
     }
 }

@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 use rbr_gameplay::car_damage::CarriedDamage;
+use rbr_gameplay::control::CarControl;
 use rbr_physics::stage::typed::DriveLine;
 use rbr_physics::step::read::{SceneryObject, StageWorld};
 use rerbr_car_contract::CarPhysics;
@@ -213,6 +214,118 @@ fn the_impacts_of_head_on_hits_by_speed() {
                 zones.join(" ")
             );
             eprintln!("    parts {}", parts_hit(&state.to_carried()));
+        }
+    });
+}
+
+/// The engine's coolant (K) after `seconds` of the engine revving in neutral at part throttle on the brakes (a stage's
+/// hairpin, stood still: the fan's air only), and what ended it.
+fn rev_in_neutral(
+    p: &mut Physical,
+    world: &mut StageWorld<'_>,
+    seconds: f32,
+) -> (f32, Option<rerbr_car_physics::driveline::heat::Failure>) {
+    let control = CarControl { throttle: 0.6, brake: 1.0, flags: 0x04, gear: Some(1), ..CarControl::default() };
+    for _ in 0..(seconds / DT) as usize {
+        p.step(DT, control, world);
+    }
+    (p.car.engine_heat().coolant(), p.car.engine_heat().failure())
+}
+
+/// A radiator the damage rules hit leaks its coolant and the engine overheats: the same drive that holds the warm start
+/// with a whole radiator ends with the coolant hotter, then the engine dead through the damage's engine word (the HUD, the
+/// drivable gate and `--damage-out` read it).
+#[test]
+fn a_hit_radiator_overheats_the_engine_over_a_drive() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, _, _| {
+        let (whole, failed) = rev_in_neutral(p, world, 40.0);
+        assert!(failed.is_none() && p.damage().unwrap().drivable());
+        p.place(Some((world, DT)));
+        p.damage_mut().unwrap().state_mut().set_f32(rerbr_car_damage::state::at::RADIATOR, 0.9);
+        let (hit, _) = rev_in_neutral(p, world, 40.0);
+        assert!(hit > whole + 5.0, "coolant {hit} K after the hit, {whole} K whole");
+        let (_, failed) = rev_in_neutral(p, world, 240.0);
+        assert!(failed.is_some(), "the engine survived");
+        assert!(!p.damage().unwrap().drivable(), "the damage state does not show the dead engine");
+    });
+}
+
+/// The speed (m/s) after `seconds` of a driver's pull-away in first (clutch in for the gear, then out with part throttle),
+/// the ignition held through the first second as a driver does, and whether the starter turned the engine.
+fn pull_away(p: &mut Physical, world: &mut StageWorld<'_>, seconds: f32) -> (f32, bool) {
+    let mut cranked = false;
+    for k in 0..(seconds / DT) as usize {
+        let t = k as f32 * DT;
+        let (clutch, throttle) = match t {
+            t if t < 0.3 => (1.0, 0.0),
+            t if t < 1.0 => (1.0 - (t - 0.3) / 0.7, 0.6),
+            _ => (0.0, 0.8),
+        };
+        let control = CarControl {
+            clutch,
+            throttle,
+            flags: 0x04,
+            gear: Some(2),
+            aux: u32::from(t < 1.0),
+            ..CarControl::default()
+        };
+        p.step(DT, control, world);
+        cranked |= p.car.drive().cranking;
+    }
+    (p.pose().speed(), cranked)
+}
+
+/// The damage rules' engine kill (the gate word cleared at the top level) stops the engine for good, the same path as an
+/// overheat: it fails with the impact's reason, the car does not pull away and the starter turns nothing.
+#[test]
+fn a_killed_engine_does_not_run_or_start() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, _, _| {
+        let (healthy, _) = pull_away(p, world, 6.0);
+        assert!(healthy > 3.0 && p.car.engine_heat().failure().is_none(), "the healthy car pulls away: {healthy} m/s");
+        p.place(Some((world, DT)));
+        p.damage_mut().unwrap().state_mut().kill_engine();
+        let (killed, cranked) = pull_away(p, world, 6.0);
+        assert_eq!(p.car.engine_heat().failure(), Some(rerbr_car_physics::driveline::heat::Failure::Impact));
+        assert!(killed < 0.5 && !cranked, "the killed engine moves the car {killed} m/s, cranked {cranked}");
+        assert!(!p.damage().unwrap().drivable());
+        // A restart gives the engine back.
+        p.place(Some((world, DT)));
+        assert!(p.damage().unwrap().engine_alive());
+        let (again, _) = pull_away(p, world, 6.0);
+        assert!(again > 3.0, "the restarted car pulls away: {again} m/s");
+    });
+}
+
+/// Ours on NGP's drive (`live::tests::ngp_s_radiator_overheat`): the radiator's word at 0, 0.3 and 0.9, revving in neutral
+/// at 60 % throttle on the brakes, the oil's and the coolant's temperatures (K) every 20 s for 300 s, and when the engine
+/// failed; for the comparison of `notes/physical-damage.md`.
+#[test]
+#[ignore]
+fn physical_s_radiator_overheat() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, _, _| {
+        for word in [0.0f32, 0.3, 0.9] {
+            p.place(Some((world, DT)));
+            p.damage_mut().unwrap().state_mut().set_f32(rerbr_car_damage::state::at::RADIATOR, word);
+            let mut line = format!("ours radiator {word}:");
+            let mut failed = None;
+            for k in 0..15 {
+                let (_, f) = rev_in_neutral(p, world, 20.0);
+                let heat = p.car.engine_heat();
+                if failed.is_none() && f.is_some() {
+                    failed = Some(20 * (k + 1));
+                }
+                line += &format!(
+                    " {}s: {:.0}/{:.0} ({:.2} left)",
+                    20 * (k + 1),
+                    heat.oil(),
+                    heat.coolant(),
+                    heat.levels().0
+                );
+            }
+            eprintln!("{line}; failed by {failed:?} s");
         }
     });
 }

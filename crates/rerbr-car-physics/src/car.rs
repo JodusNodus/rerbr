@@ -300,6 +300,27 @@ impl Car {
         (self.drive_state.telemetry(), self.driveline.engine_params.turbo)
     }
 
+    /// The engine's heat: the coolant's and the oil's temperature, the coolant and oil left, what ended the engine
+    /// ([`driveline::heat`]).
+    pub fn engine_heat(&self) -> &crate::driveline::heat::EngineHeat {
+        self.drive_state.heat()
+    }
+
+    /// The cooling parts' damage from now on ([`crate::driveline::heat::Cooling`]).
+    pub fn set_cooling(&mut self, cooling: crate::driveline::heat::Cooling) {
+        self.drive_state.set_cooling(cooling);
+    }
+
+    /// The damage rules killed the engine: it stops and does not run or crank again until a restart.
+    pub fn kill_engine(&mut self) {
+        self.drive_state.kill_engine();
+    }
+
+    /// The engine's heat back to the warm start with the cooling whole (a restart; `place` leaves it, as a rescue does).
+    pub fn restart_engine_heat(&mut self) {
+        self.drive_state.restart_heat();
+    }
+
     /// The brake discs' temperatures, °C, `[left front, right front, left rear, right rear]` (telemetry).
     pub fn disc_temperatures(&self) -> [f32; 4] {
         std::array::from_fn(|i| self.corners[i].disc.temp)
@@ -442,6 +463,7 @@ impl Car {
         handbrake_rear: f32,
         engine_model: Box<dyn rbr_engine::Model>,
     ) -> Car {
+        let peak_power = driveline.peak_power();
         let mut car = Car {
             spec_name,
             mass,
@@ -451,7 +473,7 @@ impl Car {
             corners,
             anti_roll_bars,
             driveline,
-            drive_state: DriveState::new(engine_model),
+            drive_state: DriveState::new(engine_model, peak_power),
             aero,
             rack_full,
             rack_per_turn,

@@ -3,6 +3,7 @@
 
 use super::clutch::{bite_fraction, clutch, ClutchOut};
 use super::diff::{couple_centre, couple_pair};
+use super::heat::{self, Cooling, EngineHeat};
 use super::shift::{Shift, ShiftInputs};
 use super::Driveline;
 use crate::brakes::wheel_brake_torque;
@@ -32,6 +33,8 @@ pub struct DriveState {
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
     engine: Box<dyn rbr_engine::Model>,
+    /// The coolant and oil's heat, and what the cooling parts' damage and an overheat do ([`heat`]).
+    heat: EngineHeat,
 }
 
 impl std::fmt::Debug for DriveState {
@@ -96,8 +99,8 @@ struct Predicted {
 }
 
 impl DriveState {
-    /// A drive state at rest in neutral, running `engine` as its engine model.
-    pub fn new(engine: Box<dyn rbr_engine::Model>) -> DriveState {
+    /// A drive state at rest in neutral, running `engine` as its engine model, cooled for an engine of `peak_power` W.
+    pub fn new(engine: Box<dyn rbr_engine::Model>, peak_power: f32) -> DriveState {
         DriveState {
             gear: 0,
             engine_speed: 0.0,
@@ -109,7 +112,28 @@ impl DriveState {
             ignition_held: 0.0,
             shift: None,
             engine,
+            heat: EngineHeat::new(heat::Params::for_power(peak_power)),
         }
+    }
+
+    /// The engine's heat state.
+    pub fn heat(&self) -> &EngineHeat {
+        &self.heat
+    }
+
+    /// The cooling parts' damage from now on.
+    pub fn set_cooling(&mut self, cooling: Cooling) {
+        self.heat.set_cooling(cooling);
+    }
+
+    /// The damage rules killed the engine ([`EngineHeat::kill`]): it fails as an overheat does.
+    pub fn kill_engine(&mut self) {
+        self.heat.kill();
+    }
+
+    /// The warm start again, the cooling whole (a restart).
+    pub fn restart_heat(&mut self) {
+        self.heat.restart();
     }
 
     /// The engine model's state after the last step ([`rbr_engine::Model::telemetry`]).
@@ -175,6 +199,12 @@ impl DriveState {
         let shift = self.run_shift(&cx);
         let gearing = self.read_inputs(&cx, &shift);
         let cranking = self.run_starter(&cx);
+        // An engine the heat or the oil destroyed does not start again.
+        let dead = self.heat.failure().is_some();
+        if dead {
+            (self.running, self.cranking) = (false, false);
+        }
+        let cranking = cranking && !dead;
         let engine_pred = self.step_engine(&cx, &shift, cranking);
         let mut wheels = cx.predict_wheels();
         let (mut clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
@@ -263,13 +293,15 @@ impl DriveState {
             body_speed: cx.body_speed,
             throttle: if running { shift.throttle } else { 0.0 },
             shift_cut: shift.cut,
-            damage: 1.0,
+            // The overheated engine's derate, the starved crank's friction and the oil's temperature ([`heat`]).
+            damage: self.heat.derate(),
             pressure: defaults::AIR_PRESSURE,
             temperature: defaults::AIR_TEMPERATURE,
-            friction: 0.0,
+            friction: self.heat.starved_friction(d.peak_torque),
             stalled: !running,
-            engine_temperature: rbr_engine::friction::T_OIL_REF as f32,
+            engine_temperature: self.heat.oil(),
         });
+        self.step_heat(cx, engine_torque);
         // A dead engine has no idle hold and no drive: its own braking is all it passes (the model's idle valve
         // would otherwise lift it again, with the throttle shut, on any clutch state).
         let engine_torque = if running { engine_torque } else { engine_torque.min(0.0) };
@@ -278,6 +310,24 @@ impl DriveState {
         let engine_torque =
             if cranking { engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque } else { engine_torque };
         (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0)
+    }
+
+    /// The heat of this step's engine: the fuel's energy flow the model gives (a model with no fuel accounting, as the
+    /// curve engine, which reports no air pressure either, is its brake power at [`heat::BRAKE_EFFICIENCY`]), the net
+    /// crank power, the car's speed.
+    fn step_heat(&mut self, cx: &Step, engine_torque: f32) {
+        let power = engine_torque * self.engine_speed;
+        let model = self.engine.telemetry();
+        let fuel_power =
+            if model.air_pressure > 0.0 { model.fuel_power } else { power.max(0.0) / heat::BRAKE_EFFICIENCY };
+        self.heat.step(&heat::Inputs {
+            dt: cx.dt,
+            fuel_power: if self.running { fuel_power } else { 0.0 },
+            power,
+            speed: cx.body_speed.abs(),
+            air: defaults::AIR_TEMPERATURE,
+            speed_ratio: self.engine_speed / cx.d.rev_limit_rad_s,
+        });
     }
 
     /// The engine's speed after the clutch's reaction, the engine stalling when an engaged clutch drags it under
@@ -573,7 +623,7 @@ mod tests {
     }
 
     fn test_state(d: &Driveline, gear: i32, engine_speed: f32) -> DriveState {
-        let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap());
+        let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap(), d.peak_power());
         s.gear = gear;
         s.engine_speed = engine_speed;
         s
