@@ -476,7 +476,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (`with_spec_setup`), built as the drive builds it (catalogue tyres by `catalogue::sized`, shared with `rbr-standalone`'s
   `catalogue_tyres`, the surface's default tyre kind, the realistic engine), on a thread, only when the edited setup
   changes (the newest after the one running); a failure shows "No figures: <reason>", a panic is caught. A compute takes
-  0.05 s on the Golf spec and 2.2 s on the Fiesta pack (the build's engine, not the settle: ~10 ms).
+  0.05 s on the Golf spec and 2.2 s on the Fiesta pack (all of it in `build_with`, the settle is ~10 ms; not looked into).
 - Car setup page layout (`setup_page/`, redesign 2026-11-18, ours): three columns under the title (back link to the
   opener, car · stage) and the setup header (picker, compare-free buttons Save / Save as… / Revert / Default values /
   Delete…, prompts as before). Left (240): a small overview of the car from above (`board::overview`, parts pick the
