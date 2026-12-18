@@ -332,7 +332,9 @@ mod zones {
 /// same loads, bit for bit, over many steps at every level's share and at two car factors.
 mod wheel_loads {
     use super::*;
-    use rbr_physics::wheel::axes::{apply_hub_torque, steering_damage, top_mount_up_damage, HubDamageIn, Inclination, Trig};
+    use rbr_physics::wheel::axes::{
+        apply_hub_torque, steering_damage, top_mount_up_damage, HubDamageIn, Inclination, Trig,
+    };
     use rerbr_car_damage::state::at;
     use rerbr_car_damage::wheel::WheelLoad;
 

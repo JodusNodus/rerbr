@@ -7,6 +7,7 @@ pub mod brush;
 pub mod calibrate;
 pub mod camber;
 pub mod catalogue;
+pub mod flat;
 pub mod loose;
 pub mod pressure;
 pub mod thermal;

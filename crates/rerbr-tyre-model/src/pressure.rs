@@ -38,6 +38,19 @@ pub const PCFY3: f64 = 0.69715;
 /// type).
 pub const DPI_LIMIT: f64 = 0.5;
 
+/// The zero-pressure share of the vertical stiffness: the carcass alone. MF 6.1's linear term `1 + PFZ1 dpi` is the
+/// carcass plus the air, `(1 - PFZ1) + PFZ1 p / p0`, so its intercept at no pressure is the structure's own stiffness,
+/// 12 % of the nominal one. ETRTO's load formula has the same shape (linear in the pressure with a coefficient `P0` for
+/// "the load capacity of the structure at zero pressure", `etrto-2015-malinverni-standardisation` section 8); a measured
+/// regression of a 225/45R17's vertical stiffness over 186-297 kPa (Lee, Yoon & Kim 2021, `lee-yoon-kim-2021-tire-stiffness-pressure`,
+/// 713.91 N/m per kPa + 60.9 kN/m) puts the intercept at 26-28 %: the bracket, MF's low end taken (G: it is the end that
+/// lets a rally tyre's flat collapse onto its rim under a wheel's load, as a flat does).
+pub const CARCASS_VERTICAL: f64 = 1.0 - PFZ1;
+/// The zero-pressure share of the cornering and longitudinal slip stiffnesses: the lateral carcass stiffness's own
+/// (`1 - PCFY3`, 30 %: the structure that carries the slip force when the air does not; G for using it for the slip
+/// stiffnesses, no published term reaches that low).
+pub const CARCASS_SLIP: f64 = 1.0 - PCFY3;
+
 /// The factors on a type's reference values at one running pressure.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Factors {
@@ -54,6 +67,31 @@ pub struct Factors {
 }
 
 impl Factors {
+    /// The factors at any pressure from no air up (a flat or a leaking tyre). Within the sets' range (`dpi` within
+    /// [`DPI_LIMIT`]) they are [`Factors::at`]'s. Below it the vertical and the lateral carcass stiffness are the
+    /// carcass plus the pressure term (MF's own linear form, whose intercepts are [`CARCASS_VERTICAL`] and `1 - PCFY3`), the
+    /// two slip stiffnesses run in a line from the range's lower edge to [`CARCASS_SLIP`] at no air (the sets' fits are
+    /// not defined there: `PPY2`'s term turns the cornering stiffness negative), and the patch's length holds at the
+    /// edge's (the pressure balance gives the air's share of it; with none the carcass sets it, G).
+    pub fn flat(reference_kpa: f64, pressure_kpa: f64) -> Self {
+        let low = reference_kpa * (1.0 - DPI_LIMIT);
+        if !(reference_kpa > 0.0) || !pressure_kpa.is_finite() || pressure_kpa >= low {
+            return Self::at(reference_kpa, Some(pressure_kpa).filter(|p| p.is_finite()));
+        }
+        let p = pressure_kpa.max(0.0);
+        let edge = Self::at(reference_kpa, Some(low));
+        let t = p / low;
+        let line = |zero: f64, at_edge: f64| zero + (at_edge - zero) * t;
+        let dpi = (p - reference_kpa) / reference_kpa;
+        Self {
+            pressure_kpa: edge.pressure_kpa,
+            vertical: 1.0 + PFZ1 * dpi,
+            cy: line(CARCASS_SLIP, edge.cy),
+            cx: line(CARCASS_SLIP, edge.cx),
+            carcass_y: 1.0 + PCFY3 * dpi,
+        }
+    }
+
     /// The factors at `pressure_kpa` for a type whose data hold at `reference_kpa`. `None`, a non-finite pressure or a
     /// non-positive reference gives the reference (all 1). The pressure is held to `dpi` within [`DPI_LIMIT`] of the
     /// reference: past it the sets are extrapolated and the quadratic terms leave sense.
@@ -71,5 +109,32 @@ impl Factors {
             cx: 1.0 + PPX1 * dpi + PPX2 * dpi * dpi,
             carcass_y: 1.0 + PCFY3 * dpi,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_flat_factors_are_the_sets_in_range_and_continuous_and_falling_below_it() {
+        let p0 = 220.0;
+        for p in [110.0, 150.0, 220.0, 300.0, 330.0] {
+            assert_eq!(Factors::flat(p0, p), Factors::at(p0, Some(p)), "{p}");
+        }
+        let (mut last, edge) = (Factors::flat(p0, 110.0), Factors::flat(p0, 109.999));
+        assert!((edge.vertical - last.vertical).abs() < 1e-4 && (edge.cy - last.cy).abs() < 1e-4);
+        for k in (0..=10).rev() {
+            let now = Factors::flat(p0, 11.0 * k as f64);
+            assert!(
+                now.vertical <= last.vertical + 1e-12 && now.cy <= last.cy + 1e-12 && now.carcass_y <= last.carcass_y
+            );
+            assert!(now.vertical > 0.0 && now.cy > 0.0 && now.cx > 0.0 && now.carcass_y > 0.0);
+            last = now;
+        }
+        let none = Factors::flat(p0, 0.0);
+        assert!((none.vertical - CARCASS_VERTICAL).abs() < 1e-12 && (none.cy - CARCASS_SLIP).abs() < 1e-12);
+        assert!((none.carcass_y - (1.0 - PCFY3)).abs() < 1e-12);
+        assert_eq!(none.pressure_kpa, 110.0);
     }
 }

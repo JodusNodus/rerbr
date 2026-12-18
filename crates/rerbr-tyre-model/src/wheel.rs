@@ -23,6 +23,7 @@
 //! still take the unloaded `radius` (as NGP's effective radius does).
 
 use crate::brush::{self, Calibration, EvalInput, TransState};
+use crate::flat;
 use crate::loose::{self, Loose};
 use crate::tread;
 
@@ -149,6 +150,26 @@ pub trait Tyre {
     /// The tyre's running pressure, Pa, where it was built at one (telemetry; none: not stated).
     fn pressure(&self) -> Option<f64> {
         None
+    }
+    /// A step of `dt` s of a leak (a puncture): the pressure falls and the tyre follows it. None: no leak.
+    fn tick(&mut self, _dt: f32) {}
+    /// The tyre's wall squeezed against its rim at `deflection` (m) of the unloaded outer `radius`: the energy in the
+    /// crushed layer over the limit that cuts it ([`crate::flat`]; 1 cuts). 0 for a tyre with no rim.
+    fn pinch(&self, _deflection: f32, _radius: f32) -> f32 {
+        0.0
+    }
+    /// Cut the tyre by a pinch of `ratio` times the limit: it leaks from here on, faster for a bigger pinch.
+    fn puncture(&mut self, _ratio: f32) {}
+    /// The share of the tyre's pressure lost, 0 whole to 1 flat.
+    fn deflation(&self) -> f32 {
+        0.0
+    }
+    /// The tyre carried at `deflation`, leaking on while it is above 0 (a stage that starts on a low tyre).
+    fn set_deflation(&mut self, _deflation: f32) {}
+    /// The radius the wheel rolls on, m, at the unloaded outer `radius`: the outer radius while the tyre is whole,
+    /// the rim's with the crushed layer once it is flat.
+    fn rolling_radius(&self, radius: f32) -> f32 {
+        radius
     }
 }
 
@@ -408,13 +429,23 @@ pub struct Brush {
     thermal: Option<(tread::Params, tread::Tread)>,
     /// The brake disc's radiation onto the rim, W, as last given.
     rim_heat: f64,
-    /// The running pressure it was built at, Pa ([`Brush::with_pressure`]).
+    /// The running pressure it was built at, Pa ([`Brush::with_pressure`]), and the pressure now once it leaks.
     pressure: Option<f64>,
+    /// The rim and the air: the tyre can be cut, leak and run flat ([`Brush::with_flat`]).
+    flat: Option<flat::Flat>,
 }
 
 impl Brush {
     pub fn new(compound: BrushCompound) -> Brush {
-        Brush { compound, loose: None, trans: TransState::default(), thermal: None, rim_heat: 0.0, pressure: None }
+        Brush {
+            compound,
+            loose: None,
+            trans: TransState::default(),
+            thermal: None,
+            rim_heat: 0.0,
+            pressure: None,
+            flat: None,
+        }
     }
 
     /// The brush on `compound` on hard ground and the loose tyre `loose` on soil.
@@ -425,6 +456,48 @@ impl Brush {
     /// The tyre built at the running pressure `kpa` (a label for telemetry: the compound already holds its effect).
     pub fn with_pressure(self, kpa: f64) -> Brush {
         Brush { pressure: Some(kpa * 1000.0), ..self }
+    }
+
+    /// The tyre on a rim of radius `rim_radius` m, its data holding at `reference_kpa` ([`crate::flat`]): it can be cut by
+    /// the rim's pinch, leak and run flat. Call after [`Brush::with_pressure`] (the pressure it was built at is the
+    /// whole one).
+    pub fn with_flat(self, rim_radius: f64, reference_kpa: f64) -> Brush {
+        let built = self.pressure.map_or(reference_kpa, |p| p / 1000.0);
+        let k = self.compound.vertical.stiffness;
+        Brush { flat: Some(flat::Flat::new(rim_radius, reference_kpa, built, k)), ..self }
+    }
+
+    /// The compound and loose tyre at the pressure now, once it has moved.
+    fn follow_pressure(&mut self) {
+        let Some(f) = self.flat.as_mut() else { return };
+        let (compound, loose) = f.compound_now(&self.compound, self.loose.as_ref());
+        self.compound = compound;
+        if let (Some(l), Some((cy, cx))) = (self.loose.as_mut(), loose) {
+            (l.cal.cy0, l.cal.cx0) = (cy, cx);
+        }
+        self.pressure = Some(f.kpa * 1000.0);
+    }
+
+    /// The hub's penetration under `load` at outer radius `outer`, with the rim's crushed layer once the tyre is squeezed
+    /// to it.
+    fn penetration_under(&self, load: f64, outer: f64) -> f64 {
+        let v = &self.compound.vertical;
+        let pen = penetration(load, outer, v);
+        let Some(f) = self.flat.as_ref().filter(|f| pen > f.bottom(outer)) else { return pen };
+        let total = |d: f64| vertical_force(d, outer, v) + f.rim_force(d, outer);
+        let (mut lo, mut hi) = (f.bottom(outer), outer * 0.5);
+        if total(hi) < load {
+            return hi;
+        }
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if total(mid) < load {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
     }
 
     /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it.
@@ -444,15 +517,57 @@ impl Tyre for Brush {
     }
 
     fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
+        if self.flat.is_some() {
+            let outer = f64::from(radius);
+            return (outer - self.penetration_under(f64::from(load.max(0.0)), outer)) as f32;
+        }
         loaded_radius(f64::from(radius), f64::from(load.max(0.0)), &self.compound.vertical) as f32
     }
 
     fn vertical_force(&self, deflection: f32, radius: f32) -> f32 {
-        vertical_force(f64::from(deflection), f64::from(radius), &self.compound.vertical) as f32
+        let tyre = vertical_force(f64::from(deflection), f64::from(radius), &self.compound.vertical);
+        match &self.flat {
+            Some(f) => (tyre + f.rim_force(f64::from(deflection), f64::from(radius))) as f32,
+            None => tyre as f32,
+        }
     }
 
     fn set_vertical_spring(&mut self, stiffness: f64) {
         self.compound.vertical = Vertical::spring(stiffness);
+        if let Some(f) = self.flat.as_mut() {
+            f.forget_base(stiffness);
+        }
+    }
+
+    fn tick(&mut self, dt: f32) {
+        if self.flat.as_mut().is_some_and(|f| f.tick(f64::from(dt))) {
+            self.follow_pressure();
+        }
+    }
+
+    fn pinch(&self, deflection: f32, radius: f32) -> f32 {
+        self.flat.as_ref().map_or(0.0, |f| f.pinch(f64::from(deflection), f64::from(radius)) as f32)
+    }
+
+    fn puncture(&mut self, ratio: f32) {
+        if let Some(f) = self.flat.as_mut() {
+            f.leak(flat::leak_time_constant(f64::from(ratio)));
+        }
+    }
+
+    fn deflation(&self) -> f32 {
+        self.flat.as_ref().map_or(0.0, |f| f.deflation() as f32)
+    }
+
+    fn set_deflation(&mut self, deflation: f32) {
+        if let Some(f) = self.flat.as_mut() {
+            f.set_deflation(f64::from(deflation));
+            self.follow_pressure();
+        }
+    }
+
+    fn rolling_radius(&self, radius: f32) -> f32 {
+        self.flat.as_ref().map_or(radius, |f| f.rolling_radius(f64::from(radius)) as f32)
     }
 
     fn rim_heat(&mut self, watts: f64) {
@@ -462,6 +577,9 @@ impl Tyre for Brush {
     fn renew(&mut self) {
         if let Some((p, t)) = &mut self.thermal {
             *t = tread::Tread::start(&p.data);
+        }
+        if self.flat.as_ref().is_some_and(|f| f.kpa != f.built_kpa || f.tau != 0.0) {
+            Tyre::set_deflation(self, 0.0);
         }
         self.reset();
     }
@@ -475,8 +593,11 @@ impl Tyre for Brush {
     }
 
     fn contact(&mut self, x: &Input) -> Force {
-        let cal = &self.compound.calibration;
-        let loaded = loaded_radius(f64::from(x.radius), f64::from(x.load), &self.compound.vertical) as f32;
+        let loaded = if self.flat.is_some() {
+            (f64::from(x.radius) - self.penetration_under(f64::from(x.load), f64::from(x.radius))) as f32
+        } else {
+            loaded_radius(f64::from(x.radius), f64::from(x.load), &self.compound.vertical) as f32
+        };
         if x.load <= 1.0 || x.radius <= 0.0 || x.dt <= 0.0 {
             if let Some((p, t)) = &mut self.thermal {
                 // Off the ground it cools in the air at the wheel's own speed.
@@ -499,6 +620,19 @@ impl Tyre for Brush {
             self.reset();
             return Force { loaded_radius: x.radius.max(loaded), ..Force::default() };
         }
+        // A tyre squeezed to its rim shares the load with the rim's edge: the tread carries what the crushed layer does
+        // not, on the radius the wheel rolls on, and the rim drags on the ground by its own friction.
+        let outer = x.radius;
+        let rim = match &self.flat {
+            Some(f) => f.rim_force(f64::from(outer - loaded), f64::from(outer)),
+            None => 0.0,
+        };
+        let x = &Input {
+            load: if rim > 0.0 { (f64::from(x.load) - rim).max(0.0) as f32 } else { x.load },
+            radius: Tyre::rolling_radius(self, outer),
+            ..*x
+        };
+        let cal = &self.compound.calibration;
         let fz = f64::from(x.load);
         let factor = self.compound.blended_factor(&x.surface);
         let reference = self.compound.half_length_width;
@@ -568,8 +702,17 @@ impl Tyre for Brush {
             self.reset();
             return Force { loaded_radius: loaded, ..Force::default() };
         }
-        let forward = -fx as f32;
-        let left = fy as f32;
+        let mut forward = -fx as f32;
+        let mut left = fy as f32;
+        if rim > 0.0 {
+            // The rim's Coulomb friction against the ground's slip under it, smoothed at rest.
+            let mu = flat::rim_friction(&x.surface);
+            let slip = (f64::from(x.v_forward - x.spin * x.radius), f64::from(x.v_left));
+            let speed =
+                (slip.0 * slip.0 + slip.1 * slip.1 + flat::RIM_SLIP_SMOOTHING * flat::RIM_SLIP_SMOOTHING).sqrt();
+            forward -= (mu * rim * slip.0 / speed) as f32;
+            left -= (mu * rim * slip.1 / speed) as f32;
+        }
         // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
         // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
         let spin_speed = x.spin * x.radius;
@@ -945,5 +1088,65 @@ mod tests {
         assert!(
             (on_gravel.rolling_moment / on_tarmac.rolling_moment - 0.018 / (0.0095 + 5.184e-7 * 225.0)).abs() < 1e-3
         );
+    }
+
+    /// The brush of a 235/40R18-like type with a rim, at its reference pressure.
+    fn rimmed() -> Brush {
+        let ty = crate::catalogue::for_kind(0);
+        let built = ty.build_at(&ty.reference_size(), None);
+        Brush::new(built.compound).with_pressure(built.reference_kpa).with_flat(built.rim_radius, built.reference_kpa)
+    }
+
+    #[test]
+    fn a_tyre_with_a_rim_is_the_tyre_it_was_while_it_is_whole() {
+        let ty = crate::catalogue::for_kind(0);
+        let built = ty.build_at(&ty.reference_size(), None);
+        let (mut plain, mut rim) = (Brush::new(built.compound), rimmed());
+        let x = Input { radius: 0.315, ..rolling(20.0, 0.05) };
+        for _ in 0..200 {
+            let (a, b) = (plain.contact(&x), rim.contact(&x));
+            assert_eq!((a.forward, a.left, a.rolling_moment), (b.forward, b.left, b.rolling_moment));
+            rim.tick(0.007);
+        }
+        assert_eq!((rim.deflation(), rim.rolling_radius(0.315)), (0.0, 0.315));
+        assert_eq!(plain.vertical_force(0.02, 0.315), rim.vertical_force(0.02, 0.315));
+    }
+
+    #[test]
+    fn a_leaking_tyre_softens_rolls_on_a_smaller_radius_and_carries_the_load_on_its_rim() {
+        let mut t = rimmed();
+        let whole_k = t.vertical_force(0.02, 0.315);
+        assert_eq!(t.pinch(0.01, 0.315), 0.0);
+        t.puncture(1.5);
+        for _ in 0..(60.0 / 0.007) as usize {
+            t.tick(0.007);
+        }
+        assert!(t.deflation() > 0.9, "{}", t.deflation());
+        assert!(t.vertical_force(0.02, 0.315) < 0.5 * whole_k, "{} {}", t.vertical_force(0.02, 0.315), whole_k);
+        assert!(t.rolling_radius(0.315) < 0.315 - 0.5 * (0.315 - 0.25));
+        // The rim takes what the wall cannot: a load far over the tyre's own stiffness is borne at a finite deflection.
+        let x = Input { load: 8000.0, radius: 0.315, ..rolling(5.0, 0.0) };
+        let f = settle(&mut t, &x, 400);
+        assert!(f.forward.is_finite() && f.left.is_finite());
+        // A locked flat wheel is held back by the rim's friction on the load, below a whole tyre's grip.
+        let mut whole = rimmed();
+        let slide = Input { spin: 0.0, ..x };
+        let (flat_slide, whole_slide) = (settle(&mut t, &slide, 400), settle(&mut whole, &slide, 400));
+        assert!(flat_slide.forward.abs() > 0.4 * x.load && flat_slide.forward.abs() < whole_slide.forward.abs());
+        assert!(flat_slide.loaded_radius < 0.5 * (0.315 + 0.2286));
+    }
+
+    #[test]
+    fn a_pinch_needs_the_crushed_layer_and_a_carried_deflation_starts_low() {
+        let mut t = rimmed();
+        let h = 0.315 - 0.2286;
+        assert_eq!(t.pinch((0.75 * h) as f32 - 0.001, 0.315), 0.0);
+        assert!(t.pinch((0.75 * h) as f32 + 0.02, 0.315) > 1.0);
+        t.set_deflation(0.6);
+        assert!((t.deflation() - 0.6).abs() < 1e-6);
+        t.tick(0.007);
+        assert!(t.deflation() > 0.6, "a carried hole still leaks");
+        t.renew();
+        assert_eq!(t.deflation(), 0.0);
     }
 }

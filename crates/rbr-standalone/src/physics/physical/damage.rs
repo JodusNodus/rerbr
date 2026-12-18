@@ -86,7 +86,16 @@ impl Damage {
             }
         };
         let tuning = Tuning::for_mass(mass);
-        Damage { initial: state.clone(), state, tuning, limits: tuning.wheel_limits(), zones, fires: 0, speech: 0, peak: 0.0 }
+        Damage {
+            initial: state.clone(),
+            state,
+            tuning,
+            limits: tuning.wheel_limits(),
+            zones,
+            fires: 0,
+            speech: 0,
+            peak: 0.0,
+        }
     }
 
     /// A fresh car with this one's zones and factor at the damage level word `level`, for the tests.
@@ -159,7 +168,12 @@ impl Damage {
     /// changed.
     pub fn wheel_loads(&mut self, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
         let loads = loads.map(|l| WheelLoad { strut: l.strut, hub_torque: l.hub_torque, axle_pull: l.axle_pull });
-        rerbr_car_damage::wheel::wheel_loads(&mut self.state, &self.limits, &loads, dt / rerbr_car_damage::wheel::GAME_STEP)
+        rerbr_car_damage::wheel::wheel_loads(
+            &mut self.state,
+            &self.limits,
+            &loads,
+            dt / rerbr_car_damage::wheel::GAME_STEP,
+        )
     }
 
     /// The engine fires and the speech codes since the last call.
