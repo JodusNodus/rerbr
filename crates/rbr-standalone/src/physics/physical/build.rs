@@ -42,12 +42,14 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 /// axle by the spec (a pack's tread width gives the section; what is not stated is the reference size's), the
 /// profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
-    let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface)?;
     let Some(root) = &race.setup else {
+        let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface, None)?;
         return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
     };
     let spec = rbr_ngp_car::player::with_player_setup(&chosen.spec, race.surface, root)
         .map_err(|e| format!("--setup: {e}"))?;
+    let prepared =
+        crate::car_tests::catalogue_tyres(&spec, race.tyre, race.surface, Some(rbr_ngp_car::player::PLAYER))?;
     build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER))
 }
 
@@ -124,7 +126,7 @@ pub fn aids(race: &crate::boot::Race) -> Settings {
 }
 
 /// Build our physical car from a spec's core, resolved for `surface` (its variant, and the named `setup` of the spec
-/// or, without, its default one: `build_with`'s defaults pick `default-<variant>`). This is the one place the build
+/// or, without, its default one on the surface: `Car::default_setup_for`). This is the one place the build
 /// is called.
 pub(crate) fn build_physical_car(
     spec: &rbr_car_spec::car::Car,
@@ -139,7 +141,7 @@ pub(crate) fn build_physical_car(
             tyres: prepared.boxes(),
             engine: engine.to_string(),
             variant: spec.variant_for(surface).map(str::to_owned),
-            setup: setup.map(str::to_owned),
+            setup: setup.or_else(|| spec.default_setup_for(surface)).map(str::to_owned),
         },
     )
 }
@@ -171,14 +173,35 @@ mod tests {
     }
 
     fn built(spec: &rbr_car_spec::car::Car, setup: Option<&Setup>) -> rerbr_car_physics::Car {
-        let prepared = crate::car_tests::catalogue_tyres(spec, 0, "tarmac").unwrap();
         match setup {
-            None => build_physical_car(spec, &prepared, "curve", "tarmac", None).unwrap(),
+            None => {
+                let prepared = crate::car_tests::catalogue_tyres(spec, 0, "tarmac", None).unwrap();
+                build_physical_car(spec, &prepared, "curve", "tarmac", None).unwrap()
+            }
             Some(setup) => {
                 let with = rbr_ngp_car::player::with_player_setup(spec, "tarmac", &root(setup)).unwrap();
+                let player = Some(rbr_ngp_car::player::PLAYER);
+                let prepared = crate::car_tests::catalogue_tyres(&with, 0, "tarmac", player).unwrap();
                 build_physical_car(&with, &prepared, "curve", "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap()
             }
         }
+    }
+
+    /// A wheel's running pressure (the core's `corners[w].tyre_pressure`) reaches its built tyre, as the catalogue's
+    /// pressure terms move it; a wheel without one is the type's reference build.
+    #[test]
+    fn a_running_pressure_reaches_the_built_tyre() {
+        let mut car = rbr_car_spec::car::Car::new("t");
+        car.corners[0].tyre_pressure = Some(250_000.0);
+        car.corners[2].tyre_pressure = Some(190_000.0);
+        let crate::car_tests::Prepared::Catalogue(tyres) =
+            crate::car_tests::catalogue_tyres(&car, 0, "tarmac", None).unwrap()
+        else {
+            panic!("the catalogue's tyres")
+        };
+        let k = |w: usize| tyres[w].compound.vertical.stiffness;
+        assert!(k(0) > k(1) && k(2) < k(1), "{} {} {}", k(0), k(1), k(2));
+        assert_eq!(format!("{:?}", tyres[1]), format!("{:?}", tyres[3]));
     }
 
     /// A setup with a changed spring rate and drop gear builds a car that reads them; the default setup's text builds
@@ -254,6 +277,204 @@ mod tests {
             let patch = &with.setups[rbr_ngp_car::player::PLAYER].patch;
             let paths: Vec<&String> = patch.iter().filter(|(p, v)| base.get(*p) != Some(*v)).map(|(p, _)| p).collect();
             eprintln!("SETUPKEY {label} -> {paths:?}");
+        }
+    }
+
+    /// Our Golf (`data/cars`) filled once from the RSF install's Golf pack, its core kept (`ngp-car fill --keep-core`,
+    /// as `scripts/build-golf-car.sh` does), and its tarmac default setup and ranges from the namespace's files, as the
+    /// launcher's setup page reads them; `None` (skipped) without the pack.
+    fn golf() -> Option<(rbr_car_spec::car::Car, CarSetup)> {
+        let rsf = std::path::PathBuf::from(std::env::var_os("RBR_RSF")?);
+        let (mut peers, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(Some(&rsf)));
+        peers.retain(|p| p.name.replace('_', " ").starts_with("VW Golf II GTI 16V GrpA"));
+        if peers.is_empty() {
+            return None;
+        }
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
+        let mut filled = rbr_ngp_car::read_car(&path).ok()?;
+        rbr_ngp_car::fill::fill_ngp(&mut filled, &peers).ok()?;
+        let mut car = rbr_ngp_car::read_car(&path).ok()?;
+        car.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), rbr_ngp_car::frozen_namespace(&filled).ok()?);
+        let files = rbr_ngp_car::export(&car).ok()?;
+        let text = |name: &str| {
+            let file = files.iter().find(|f| f.name.eq_ignore_ascii_case(name))?;
+            Some(String::from_utf8_lossy(&file.bytes).into_owned())
+        };
+        let setup = CarSetup::parse(&text("setups/d_tarmac.lsp")?, &text("r_tarmac.lsp")?).ok()?;
+        Some((car, setup))
+    }
+
+    /// The numbers that differ between two cars' JSON, by path (`corners.fl.spring_rate`, array items by index).
+    fn leaves(a: &serde_json::Value, b: &serde_json::Value, path: &str, out: &mut Vec<(String, f64, f64)>) {
+        use serde_json::Value::*;
+        match (a, b) {
+            (Object(x), Object(y)) => {
+                for k in x.keys().filter(|k| y.contains_key(*k)) {
+                    leaves(&x[k], &y[k], &if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, out);
+                }
+                // A number the first car states none of (a field serialized only when set).
+                for (k, v) in y.iter().filter(|(k, v)| v.is_number() && !x.contains_key(*k)) {
+                    out.push((format!("{path}.{k}"), f64::NAN, v.as_f64().unwrap()));
+                }
+            }
+            (Array(x), Array(y)) if x.len() == y.len() => {
+                for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                    leaves(p, q, &format!("{path}[{i}]"), out);
+                }
+            }
+            (Number(x), Number(y)) if x != y => out.push((path.to_owned(), x.as_f64().unwrap(), y.as_f64().unwrap())),
+            (x, y) if x != y && !matches!((x, y), (Number(_), Number(_))) => {
+                out.push((path.to_owned(), f64::NAN, f64::NAN))
+            }
+            _ => {}
+        }
+    }
+
+    /// The resolved cars of `spec`'s own default setup and of the player's `edited` setup, and the numbers that differ.
+    fn changed(spec: &rbr_car_spec::car::Car, edited: &Setup) -> Result<Vec<(String, f64, f64)>, String> {
+        let with = rbr_ngp_car::player::with_player_setup(spec, "tarmac", &root(edited))?;
+        let variant = spec.variant_for("tarmac");
+        let json = |car: &rbr_car_spec::car::Car, setup: &str| {
+            let plain = car.resolve(variant, Some(setup).filter(|s| car.setups.contains_key(*s))).unwrap();
+            serde_json::to_value(plain).unwrap()
+        };
+        let mut out = Vec::new();
+        leaves(&json(spec, "default-tarmac"), &json(&with, rbr_ngp_car::player::PLAYER), "", &mut out);
+        out.retain(|(p, _, _)| !p.starts_with("setups") && !p.starts_with("namespaces") && !p.starts_with("variants"));
+        Ok(out)
+    }
+
+    /// The Golf's tarmac default setup, its key `key` of wheel/axle `index` stepped `steps` times (from the range's end
+    /// where the default is past it), as the setup page edits it.
+    fn stepped(defaults: &CarSetup, key: &str, index: Option<usize>, steps: i32) -> Setup {
+        let (mut edited, mut n) = (defaults.default, 0);
+        edited.visit(&mut |s, slot| {
+            if s.key == key && s.index == index {
+                if let Slot::Real(v) = slot {
+                    let range = defaults.ranges[n];
+                    for _ in 0..steps.abs() {
+                        *v = if steps > 0 { range.up(*v) } else { range.down(*v) };
+                    }
+                }
+            }
+            n += 1;
+        });
+        edited
+    }
+
+    /// The unedited default text gives the Golf's own default car: no patch beyond the car's own default setup's, and
+    /// the same built car.
+    #[test]
+    fn the_golfs_default_text_is_its_default_car() {
+        let Some((spec, defaults)) = golf() else { return eprintln!("RBR_RSF has no Golf pack; skipped") };
+        let with = rbr_ngp_car::player::with_player_setup(&spec, "tarmac", &root(&defaults.default)).unwrap();
+        assert_eq!(with.setups[rbr_ngp_car::player::PLAYER].patch, spec.setups["default-tarmac"].patch);
+        let (plain, same) = (built(&spec, None), built(&spec, Some(&defaults.default)));
+        for i in 0..4 {
+            assert_eq!(same.corner(i).spring_rate, plain.corner(i).spring_rate);
+            assert_eq!(same.corner(i).brake_max_torque, plain.corner(i).brake_max_torque);
+        }
+        assert_eq!(same.gear_ratio(1), plain.gear_ratio(1));
+    }
+
+    /// A spring step and a brake pressure step on the Golf change the built car by about the step (the import's own
+    /// conversion to the core's rates), the one wheel or axle only, and nothing else of note.
+    #[test]
+    fn a_golf_spring_step_and_a_brake_step_change_the_built_car() {
+        let Some((spec, defaults)) = golf() else { return eprintln!("RBR_RSF has no Golf pack; skipped") };
+        let plain = built(&spec, None);
+        // 10 steps of 100 N/m on the front left spring.
+        let sprung = built(&spec, Some(&stepped(&defaults, "SpringStiffness", Some(0), 10)));
+        let rise = sprung.corner(0).spring_rate - plain.corner(0).spring_rate;
+        assert!((500.0..2000.0).contains(&rise), "a 1000 N/m step moved the spring by {rise}");
+        for i in 0..4 {
+            assert_eq!(sprung.corner(i).brake_max_torque, plain.corner(i).brake_max_torque);
+            if i > 0 {
+                assert_eq!(sprung.corner(i).spring_rate, plain.corner(i).spring_rate, "corner {i}");
+            }
+        }
+        // 100 steps (1 MPa) more on the rear brake pressure: the rear brakes by about the pressure's ratio, the front's
+        // torque as it was.
+        let rear = stepped(&defaults, "MaxBrakePressureRear", None, 100);
+        let braked = built(&spec, Some(&rear));
+        let factor = braked.corner(2).brake_max_torque / plain.corner(2).brake_max_torque;
+        assert!((1.1..1.5).contains(&factor), "the rear brake torque x{factor}");
+        assert_eq!(braked.corner(0).brake_max_torque, plain.corner(0).brake_max_torque);
+        assert_eq!(braked.corner(0).spring_rate, plain.corner(0).spring_rate);
+    }
+
+    /// A tyre pressure step on the Golf, whose core states none: the wheel's field is the edited absolute value (the
+    /// page shows the running pressure), the built tyre follows it, and no other wheel moves.
+    #[test]
+    fn a_golf_pressure_step_sets_the_wheel_s_running_pressure() {
+        let Some((spec, defaults)) = golf() else { return eprintln!("RBR_RSF has no Golf pack; skipped") };
+        assert_eq!(spec.corners[0].tyre_pressure, None, "the Golf's core states no pressure");
+        let (mut edited, mut shown) = (defaults.default, 0.0);
+        edited.visit(&mut |s, slot| {
+            if let (Some(0), "Pressure", Slot::Real(v)) = (s.index, s.key.as_str(), slot) {
+                shown = *v;
+                *v += 30_000.0;
+            }
+        });
+        assert!(shown > 100_000.0, "the page's pressure is in Pa: {shown}");
+        let with = rbr_ngp_car::player::with_player_setup(&spec, "tarmac", &root(&edited)).unwrap();
+        let patch = &with.setups[rbr_ngp_car::player::PLAYER].patch;
+        assert_eq!(patch["corners.LF.tyre_pressure"], serde_json::json!(f64::from(shown + 30_000.0)));
+        assert_eq!(patch.keys().filter(|k| k.ends_with("tyre_pressure")).count(), 1, "{patch:?}");
+        let player = Some(rbr_ngp_car::player::PLAYER);
+        let crate::car_tests::Prepared::Catalogue(tyres) =
+            crate::car_tests::catalogue_tyres(&with, 0, "tarmac", player).unwrap()
+        else {
+            panic!("the catalogue's tyres")
+        };
+        let stiffness = |w: usize| tyres[w].compound.vertical.stiffness;
+        assert!(stiffness(0) > stiffness(1), "{} {}", stiffness(0), stiffness(1));
+        assert_eq!(format!("{:?}", tyres[1]), format!("{:?}", tyres[2]));
+    }
+
+    /// The Golf's key table: every value the setup page edits, stepped once on the filled Golf, against the resolved core
+    /// of its own default setup: each number that changes, old and new. Prints it (`--nocapture`, `GOLFKEY` lines).
+    #[test]
+    fn every_setup_key_against_the_golfs_core() {
+        let Some((spec, defaults)) = golf() else { return eprintln!("RBR_RSF has no Golf pack; skipped") };
+        let mut index = 0;
+        defaults.default.clone().visit(&mut |_, _| index += 1);
+        for n in 0..index {
+            let (mut edited, mut label) = (defaults.default, String::new());
+            let mut k = 0;
+            edited.visit(&mut |s, slot| {
+                if k == n {
+                    let range = defaults.ranges[n];
+                    label = format!("{} {}{}", s.group, s.key, s.index.map_or(String::new(), |i| format!("[{i}]")));
+                    match slot {
+                        // A default beyond the range's end (the front rebound's) steps down.
+                        Slot::Real(v) => *v = if range.up(*v) > *v { range.up(*v) } else { range.down(*v) },
+                        Slot::Unsigned(v) => *v += 1,
+                    }
+                }
+                k += 1;
+            });
+            let range = defaults.ranges[n];
+            let line = match changed(&spec, &edited) {
+                Ok(moved) => {
+                    let moved: Vec<String> = moved.iter().map(|(p, a, b)| format!("{p} {a:.6} -> {b:.6}")).collect();
+                    format!("{moved:?}")
+                }
+                Err(e) => format!("ERROR {e}"),
+            };
+            let mut now = None;
+            let mut k = 0;
+            edited.clone().visit(&mut |_, slot| {
+                if k == n {
+                    now = Some(match slot {
+                        Slot::Real(v) => f64::from(*v),
+                        Slot::Unsigned(v) => f64::from(*v),
+                    });
+                }
+                k += 1;
+            });
+            eprintln!("GOLFKEY {label} [{}..{} step {}] now {now:?} -> {line}", range.min, range.max, range.step);
         }
     }
 }

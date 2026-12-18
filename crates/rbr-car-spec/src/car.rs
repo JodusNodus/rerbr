@@ -457,6 +457,10 @@ pub struct Corner {
     /// The bump stop's damping in rebound (extension) at the strut, N s/m: the effective one, likewise.
     #[serde(default)]
     pub bump_stop_damping_rebound: Option<f64>,
+    /// The tyre's running (cold, as set) inflation pressure, Pa: the setup's value, taken as it stands (no gas law, no
+    /// rise with temperature). Absent: the tyre model's own reference pressure. Not serialized when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tyre_pressure: Option<f64>,
 }
 
 /// What belongs to a whole axle.
@@ -1323,6 +1327,18 @@ impl Car {
         self.variants.iter().find(|(_, v)| v.surfaces.iter().any(|s| s == surface)).map(|(name, _)| name.as_str())
     }
 
+    /// The setup a car drives with on `surface` when the player picks none: its own `default-<surface>` where it has one,
+    /// else its variant's (`default-<variant>`, for a variant built for several surfaces: a gravel variant covers snow
+    /// until the car has a `default-snow`), else none.
+    pub fn default_setup_for(&self, surface: &str) -> Option<&str> {
+        let own = format!("default-{surface}");
+        let variant = self.variant_for(surface).map(|v| format!("default-{v}"));
+        [Some(own), variant]
+            .into_iter()
+            .flatten()
+            .find_map(|name| self.setups.get_key_value(&name).map(|(k, _)| k.as_str()))
+    }
+
     /// The plain car: the core with the variant's patch, then the setup's, applied (variants and setups
     /// emptied in the result). An unknown variant or setup, a setup taken with another variant than its own,
     /// an unknown patch path, or a patch value that does not fit its field is an error.
@@ -1548,6 +1564,30 @@ mod tests {
     }
 
     #[test]
+    fn a_surface_s_default_setup_is_its_own_else_its_variants() {
+        let mut car = Car::new("t");
+        let variant = |surfaces: &[&str]| Variant {
+            surfaces: surfaces.iter().map(|s| (*s).to_owned()).collect(),
+            patch: BTreeMap::new(),
+        };
+        car.variants.insert("tarmac".into(), variant(&["tarmac"]));
+        car.variants.insert("gravel".into(), variant(&["gravel", "snow"]));
+        let setup = |v: &str| Setup { variant: Some(v.into()), patch: BTreeMap::new() };
+        assert_eq!(car.default_setup_for("tarmac"), None);
+        car.setups.insert("default-tarmac".into(), setup("tarmac"));
+        car.setups.insert("default-gravel".into(), setup("gravel"));
+        assert_eq!(car.default_setup_for("tarmac"), Some("default-tarmac"));
+        // Snow takes its variant's (gravel's) until the car has a `default-snow`.
+        assert_eq!(car.default_setup_for("snow"), Some("default-gravel"));
+        car.setups.insert("default-snow".into(), setup("gravel"));
+        assert_eq!(car.default_setup_for("snow"), Some("default-snow"));
+        assert_eq!(car.default_setup_for("gravel"), Some("default-gravel"));
+        assert!(car.resolve(car.variant_for("snow"), car.default_setup_for("snow")).is_ok());
+        // A surface with neither: none.
+        assert_eq!(car.default_setup_for("ice"), None);
+    }
+
+    #[test]
     fn a_variant_then_a_setup_patch_the_car() {
         let mut car = Car::new("t");
         car.corners[0].spring_rate = Some(50000.0);
@@ -1587,7 +1627,14 @@ mod tests {
         let mut car = Car::new("t");
         // Absent: not written, so a car without them reads and writes as before.
         let text = car.to_json();
-        for key in ["gearbox_kind", "shift_time_up", "clutch_capacity", "road_wheel_lock_rad", "vertical_stiffness"] {
+        for key in [
+            "gearbox_kind",
+            "shift_time_up",
+            "clutch_capacity",
+            "road_wheel_lock_rad",
+            "vertical_stiffness",
+            "tyre_pressure",
+        ] {
             assert!(!text.contains(key), "{key}");
         }
         car.driveline.gearbox_kind = Some(GearboxKind::SequentialPaddle);
@@ -1596,6 +1643,7 @@ mod tests {
         car.driveline.clutch_capacity = Some(650.0);
         car.steering.road_wheel_lock_rad = Some(0.58);
         car.tyres[1].vertical_stiffness = Some(230_000.0);
+        car.corners[2].tyre_pressure = Some(230_000.0);
         car.axle_geometry[0].caster = Some(0.06);
         car.axle_geometry[0].kingpin_inclination = Some(0.23);
         car.axle_geometry[0].scrub_radius = Some(0.012);
@@ -1611,6 +1659,7 @@ mod tests {
                 surfaces: vec!["gravel".into()],
                 patch: BTreeMap::from([
                     ("tyres.front.vertical_stiffness".into(), serde_json::json!(200_000.0)),
+                    ("corners.RF.tyre_pressure".into(), serde_json::json!(190_000.0)),
                     ("driveline.clutch_capacity".into(), serde_json::json!(500.0)),
                     ("driveline.gearbox_kind".into(), serde_json::json!("h_pattern")),
                 ]),
@@ -1618,6 +1667,7 @@ mod tests {
         );
         let gravel = base.resolve(Some("gravel"), None).unwrap();
         assert_eq!(gravel.tyres[0].vertical_stiffness, Some(200_000.0));
+        assert_eq!((gravel.corners[1].tyre_pressure, gravel.corners[0].tyre_pressure), (Some(190_000.0), None));
         assert_eq!(gravel.driveline.clutch_capacity, Some(500.0));
         assert_eq!(gravel.driveline.gearbox_kind, Some(GearboxKind::HPattern));
         assert_eq!(Car::from_json(&base.to_json()).unwrap(), base);

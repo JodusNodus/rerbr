@@ -88,9 +88,7 @@ impl WorldQuery for Plane {
 
 fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dyn Tyre>; 4] {
     let variant = spec.variant_for(surface).map(str::to_owned);
-    let setup =
-        variant.as_ref().filter(|v| spec.setups.contains_key(&format!("default-{v}"))).map(|v| format!("default-{v}"));
-    let spec = spec.resolve(variant.as_deref(), setup.as_deref()).unwrap();
+    let spec = spec.resolve(variant.as_deref(), spec.default_setup_for(surface)).unwrap();
     let ty = rerbr_tyre_model::catalogue::for_kind(kind);
     let reference = ty.reference_size();
     std::array::from_fn(|i| {
@@ -108,7 +106,7 @@ fn catalogue(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> [Box<dy
                 vertical_stiffness: axle.vertical_stiffness,
             },
         };
-        let t = ty.build(&size);
+        let t = ty.build_at(&size, spec.corners[i].tyre_pressure.map(|p| p / 1000.0));
         let brush = match &t.loose {
             Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
             None => rerbr_tyre_model::wheel::Brush::new(t.compound),

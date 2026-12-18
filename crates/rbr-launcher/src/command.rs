@@ -1320,7 +1320,7 @@ mod tests {
             ..Car::default()
         };
         let stage = Stage { name: "track-54_E".into(), map: 54, letter: 'E' };
-        let args = ViewerLaunch { stage, car, ..base() }.args();
+        let args = ViewerLaunch { stage, car: car.clone(), ..base() }.args();
         assert_eq!(value(&args, "--car").as_deref(), Some("evo"));
         assert_eq!(value(&args, "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
         assert_eq!(value(&args, "--car-model").as_deref(), Some("/h/vehicles/evo/Cars/evo/evo.sgc"));
@@ -1332,6 +1332,14 @@ mod tests {
         assert_eq!(value(standalone, "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
         assert!(!standalone.contains(&"--car-pack".to_owned()));
         assert!(!standalone.contains(&"--car".to_owned()), "a spec car races in slot 5");
+        // The setup goes to `--setup` with the car, as for a pack car; none for the default.
+        assert!(!standalone.contains(&"--setup".to_owned()));
+        let setup = Some(PathBuf::from("/h/setup-current.lsp"));
+        let args =
+            ViewerLaunch { stage: Stage { name: "track-54_E".into(), map: 54, letter: 'E' }, car, setup, ..base() }
+                .args();
+        assert_eq!(value(standalone_part(&args), "--setup").as_deref(), Some("/h/setup-current.lsp"));
+        assert_eq!(value(standalone_part(&args), "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
     }
 
     /// A chosen skin goes to the viewer for any car, not to the physics program, and none sends nothing.
