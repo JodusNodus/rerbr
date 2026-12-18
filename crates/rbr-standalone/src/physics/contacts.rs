@@ -151,7 +151,7 @@ impl Contacts {
             self.found = contacts.clone();
         }
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
-        let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
+        let (impulses, push) = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let mut total = glam::Vec3::ZERO;
         let (mut strongest, mut strongest_at) = (0.0f32, glam::Vec3::ZERO);
         for (at, j) in impulses {
@@ -161,6 +161,8 @@ impl Contacts {
             car.apply_impulse(at.to_array(), j.to_array());
             total += j;
         }
+        // The depth is worked off in the pose for this step, not in the velocity.
+        car.displace((push.v * dt).to_array(), (push.w * dt).to_array());
         // The original's box retires the car in every step of the contact; ours, once for each time it is reached.
         let touching = self.characters.iter().any(|&c| now.reaches(c, CHARACTER_RADIUS));
         let character_hit = touching && !self.touching;

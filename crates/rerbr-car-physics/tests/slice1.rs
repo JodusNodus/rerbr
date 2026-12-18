@@ -322,6 +322,37 @@ fn an_impulse_changes_momentum_and_energy_as_a_rigid_body() {
     assert!(v.length() < 1e-4 && w.length() < 1e-5, "back at rest: {v} {w}");
 }
 
+/// A displacement moves the pose and turns it about the centre of gravity, and changes no velocity: the centre of
+/// gravity moves by the shift, the body's turn is the rotation vector, the angular velocity is left as it was.
+#[test]
+fn a_displacement_moves_the_pose_and_not_the_velocity() {
+    use glam::{Quat, Vec3};
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let q = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(0.2);
+    car.place(rerbr_contract_pose(q));
+    car.apply_impulse([0.5, 0.2, 10.4], [200.0, -900.0, 100.0]);
+    let cg = |car: &rerbr_car_physics::Car| Vec3::from_array(car.pose().to_world(car.sprung_cg()));
+    // The centre of gravity's velocity: the pose's is the origin's.
+    let velocity = |car: &rerbr_car_physics::Car| {
+        let pose = car.pose();
+        let w =
+            glam::Mat3::from_quat(Quat::from_array(pose.orientation)) * Vec3::from_array(car.body().angular_velocity);
+        Vec3::from_array(pose.velocity) + w.cross(cg(car) - Vec3::from_array(pose.position))
+    };
+    let (pose, spin, v0) = (car.pose(), car.body().angular_velocity, velocity(&car));
+    let (shift, turn) = (Vec3::new(0.001, -0.002, 0.004), Vec3::new(0.0, 0.0, 0.01));
+    let before = cg(&car);
+    car.displace(shift.to_array(), turn.to_array());
+    let after = car.pose();
+    assert!((cg(&car) - before - shift).length() < 1e-5, "{} vs {shift}", cg(&car) - before);
+    let turned = Quat::from_array(after.orientation) * Quat::from_array(pose.orientation).inverse();
+    let (axis, angle) = turned.to_axis_angle();
+    assert!((axis * angle - turn).length() < 1e-5, "{axis} {angle}");
+    assert!((velocity(&car) - v0).length() < 1e-4, "{} vs {v0}", velocity(&car));
+    assert_eq!(car.body().angular_velocity, spin);
+}
+
 fn rerbr_contract_pose(q: glam::Quat) -> rerbr_car_contract::CarPose {
     rerbr_car_contract::CarPose { position: [0.0, 0.0, 10.0], orientation: q.to_array(), velocity: [0.0; 3] }
 }

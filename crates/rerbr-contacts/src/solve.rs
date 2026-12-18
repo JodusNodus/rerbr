@@ -1,5 +1,6 @@
 //! The impulse solver: sequential impulses on the body's velocities over the contact rows, with restitution by the
-//! closing speed, Coulomb friction and a capped velocity bias on the depth.
+//! closing speed and Coulomb friction, and a second pass that works the depth off as a push on the pose alone (split
+//! impulse: Catto's pseudo-velocities), so the velocities carry only the collision's impulses.
 
 use glam::{Mat3, Quat, Vec3};
 use rerbr_car_contract::{BodyRead, CarPose};
@@ -28,13 +29,12 @@ pub fn restitution(v: f32) -> f32 {
 }
 
 /// Penetration left alone (m), the time over which the rest is worked off (s), and the fastest it is pushed out
-/// (m/s): a velocity bias independent of the step (the solver's settings).
+/// (m/s): the pose's push, independent of the step (the solver's settings).
 const SLOP: f32 = 0.005;
 const PUSH_TIME: f32 = 0.05;
 const PUSH_SPEED: f32 = 1.0;
 /// The speed the solver pushes a contact of depth `depth` out at, m/s: `(depth - SLOP) / PUSH_TIME`, from 0 within the
-/// slop to [`PUSH_SPEED`]. It is the body's real velocity along the normal, so a body held against a surface a little
-/// past the slop reads this speed while it does not move (5.8 mm: 16 mm/s, 0.058 km/h).
+/// slop to [`PUSH_SPEED`]. The pose moves by it for the step and the body's velocity never holds it ([`Push`]).
 pub fn push_speed(depth: f32) -> f32 {
     ((depth - SLOP).max(0.0) / PUSH_TIME).min(PUSH_SPEED)
 }
@@ -86,6 +86,14 @@ impl Body {
     }
 }
 
+/// The push that works the contacts' depth off: a linear (m/s) and an angular (rad/s) velocity about the centre of
+/// gravity that moves the pose for one step and is then dropped. The caller multiplies by the step.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Push {
+    pub v: Vec3,
+    pub w: Vec3,
+}
+
 /// One contact row between two of the solver's bodies: `a` is pushed along the normal, `b` (none: the fixed world)
 /// the other way.
 #[derive(Clone, Copy, Debug)]
@@ -96,19 +104,20 @@ pub(crate) struct Pair {
 }
 
 /// The impulses (point, impulse; world) that resolve `contacts` on `body`, which is left with the velocities they
-/// give it. The bias works off the depth in time, not in steps, so the result does not depend on the step.
-pub fn solve(body: &mut Body, contacts: &[Contact]) -> Vec<(Vec3, Vec3)> {
+/// give it, and the [`Push`] that works the depth off in time, not in steps, so the result does not depend on the step.
+pub fn solve(body: &mut Body, contacts: &[Contact]) -> (Vec<(Vec3, Vec3)>, Push) {
     let mut bodies = [*body];
     let pairs: Vec<Pair> = contacts.iter().map(|&c| Pair { a: 0, b: None, c }).collect();
-    let out = solve_pairs(&mut bodies, &pairs);
+    let (impulses, push) = solve_pairs(&mut bodies, &pairs);
     *body = bodies[0];
-    out.into_iter().map(|(_, p, j)| (p, j)).collect()
+    (impulses.into_iter().map(|(_, p, j)| (p, j)).collect(), push[0])
 }
 
 /// Sequential impulses over `bodies` and the contact `pairs` between them: a non-negative normal impulse on the
-/// relative velocity, restitution by the closing speed, Coulomb friction, the depth's bias. Each pair's total impulse
-/// on its `a` (its `b` took the opposite), with the pair's index.
-pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Vec3, Vec3)> {
+/// relative velocity, restitution by the closing speed, Coulomb friction; then a pass over the depths on pseudo-velocities
+/// that start at rest and are not left in the bodies. Each pair's total impulse on its `a` (its `b` took the
+/// opposite), with the pair's index, and each body's [`Push`].
+pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> (Vec<(usize, Vec3, Vec3)>, Vec<Push>) {
     struct Row {
         p: Pair,
         t: [Vec3; 2],
@@ -137,8 +146,7 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Ve
             });
             let approach = relative(bodies, &p).dot(c.normal);
             let bounce = -restitution(-approach) * approach;
-            let push = push_speed(c.depth);
-            Row { p, t, k, target: bounce.max(push), j: [0.0; 3] }
+            Row { p, t, k, target: bounce, j: [0.0; 3] }
         })
         .collect();
     let apply = |bodies: &mut [Body], p: &Pair, j: Vec3| {
@@ -165,11 +173,38 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Ve
             }
         }
     }
-    rows.iter()
+    let impulses = rows
+        .iter()
         .enumerate()
         .map(|(i, r)| (i, r.p.c.point, r.p.c.normal * r.j[0] + r.t[0] * r.j[1] + r.t[1] * r.j[2]))
         .filter(|(_, _, j)| j.length_squared() > 0.0)
-        .collect()
+        .collect();
+    (impulses, push_pass(bodies, &rows.iter().map(|r| (r.p, r.k[0])).collect::<Vec<_>>()))
+}
+
+/// The split impulse: the bodies' pseudo-velocities that open each row with depth past the slop at its
+/// [`push_speed`] along the normal, a non-negative pseudo-impulse per row, no friction, from rest. `rows` are the
+/// pairs with their normal's effective mass.
+fn push_pass(bodies: &[Body], rows: &[(Pair, f32)]) -> Vec<Push> {
+    let mut pseudo: Vec<Body> = bodies.iter().map(|b| Body { v: Vec3::ZERO, w: Vec3::ZERO, ..*b }).collect();
+    let rows: Vec<(Pair, f32, f32)> =
+        rows.iter().map(|&(p, k)| (p, k, push_speed(p.c.depth))).filter(|r| r.2 > 0.0).collect();
+    let mut j = vec![0.0f32; rows.len()];
+    for _ in 0..ITERATIONS {
+        for (row, (p, k, target)) in rows.iter().enumerate() {
+            let at = p.c.point;
+            let vn =
+                (pseudo[p.a].velocity_at(at) - p.b.map_or(Vec3::ZERO, |b| pseudo[b].velocity_at(at))).dot(p.c.normal);
+            let total = (j[row] + k * (target - vn)).max(0.0);
+            let dj = p.c.normal * (total - j[row]);
+            j[row] = total;
+            pseudo[p.a].apply(at, dj);
+            if let Some(b) = p.b {
+                pseudo[b].apply(at, -dj);
+            }
+        }
+    }
+    pseudo.iter().map(|b| Push { v: b.v, w: b.w }).collect()
 }
 
 #[cfg(test)]
@@ -178,10 +213,11 @@ mod tests {
     use crate::fixtures::{frustum, hull_at};
     use crate::{find, Placement, Scenery, Source};
 
-    /// A body at rest on a plane 5.8 mm deep is left moving along the normal at the push speed, not at rest: the depth's
-    /// bias is its velocity (so a car held by its tyres against scenery reads that speed, `push_speed`).
+    /// A body at rest on a plane 5.8 mm deep stays at rest: the depth is worked off by the push on its pose alone
+    /// (`push_speed` along the normal), not by a velocity it keeps. A deep contact's push is capped, and the
+    /// velocities carry none of it.
     #[test]
-    fn a_body_resting_past_the_slop_keeps_the_push_speed() {
+    fn a_body_resting_past_the_slop_is_pushed_out_without_velocity() {
         let mut body = Body {
             v: Vec3::ZERO,
             w: Vec3::ZERO,
@@ -190,12 +226,19 @@ mod tests {
             cg: Vec3::new(0.0, 0.0, 0.5),
         };
         let at = |depth| Contact::new(Vec3::ZERO, Vec3::Z, depth, Source::Ground(0));
-        solve(&mut body, &[at(0.0058)]);
-        assert!((body.v.z - push_speed(0.0058)).abs() < 1e-4, "{}", body.v.z);
+        let (impulses, push) = solve(&mut body, &[at(0.0058)]);
+        assert_eq!((body.v, body.w), (Vec3::ZERO, Vec3::ZERO));
+        assert!(impulses.is_empty());
+        assert!((push.v.z - push_speed(0.0058)).abs() < 1e-4, "{}", push.v.z);
         assert!((push_speed(0.0058) - 0.016).abs() < 1e-6);
-        let mut body = Body { v: Vec3::ZERO, ..body };
-        solve(&mut body, &[at(0.004)]);
-        assert_eq!(body.v, Vec3::ZERO, "within the slop nothing is pushed");
+        // A point contact: the push opens that point along the normal at the speed (the body also turns).
+        let opened = push.v + push.w.cross(Vec3::ZERO - body.cg);
+        assert!((opened.z - push_speed(0.0058)).abs() < 1e-3, "{opened:?}");
+        let (_, push) = solve(&mut body, &[at(0.004)]);
+        assert_eq!(push, Push::default(), "within the slop nothing is pushed");
+        let (_, push) = solve(&mut body, &[at(0.5)]);
+        assert!(push.v.z <= PUSH_SPEED + 1e-4, "{}", push.v.z);
+        assert_eq!(body.v, Vec3::ZERO, "a deep contact leaves no velocity out of the surface");
     }
 
     /// A hull driven at a wall stops against it: the contacts' normals face back along the way it came, and the solve
@@ -227,7 +270,7 @@ mod tests {
             inv_inertia: Mat3::from_diagonal(Vec3::new(1.0 / 2000.0, 1.0 / 600.0, 1.0 / 2200.0)),
             cg: Vec3::new(0.7, 0.0, 1.0),
         };
-        let impulses = solve(&mut body, &contacts);
+        let (impulses, _) = solve(&mut body, &contacts);
         let total: Vec3 = impulses.iter().map(|(_, j)| *j).sum();
         assert!(body.v.x < 0.0 && body.v.x > -restitution(5.0) * 5.0 - 0.2, "{}", body.v.x);
         assert!(total.x < 0.0 && (total.x / 1200.0 + 5.0 - body.v.x).abs() < 1e-3, "{total:?} {}", body.v.x);
@@ -259,7 +302,7 @@ mod tests {
         let corners = [(-1.0, -2.0), (1.0, -2.0), (-1.0, 2.0), (1.0, 2.0)];
         let contacts: Vec<Contact> =
             corners.iter().map(|&(x, y)| Contact::new(Vec3::new(x, y, 0.0), Vec3::Z, 0.0, Source::Ground(0))).collect();
-        let impulses = solve(&mut body, &contacts);
+        let (impulses, _) = solve(&mut body, &contacts);
         let total: Vec3 = impulses.iter().map(|(_, j)| *j).sum();
         assert!(((body.v - before.v) / body.inv_mass - total).length() < 1e-2);
         assert!((body.v.z - restitution(3.0) * 3.0).abs() < 1e-3, "{}", body.v.z);
