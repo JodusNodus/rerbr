@@ -871,9 +871,7 @@ impl Form {
             args.extend(["--head-gasket-durability".to_owned(), self.head_gasket.to_string()]);
         }
         args.extend(physics.args(car));
-        // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail), and
-        // it takes no UDP telemetry.
-        let physical = physics == crate::physics::PhysicsProfile::Physical;
+        // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail).
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
             if self.ffb.surface {
@@ -882,7 +880,7 @@ impl Form {
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
-        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp).filter(|_| !physical) {
+        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp) {
             args.extend(["--telemetry-udp".to_owned(), to.to_owned()]);
         }
         self.sound_problem = problem;
@@ -1878,8 +1876,8 @@ mod tests {
 
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
     /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's),
-    /// with the saves, the profile, the replay and the ghosts as every physics, without what it refuses (the force trials,
-    /// UDP telemetry); it refuses what the standalone would (a retail slot car, a circuit, a school lesson or a
+    /// with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
+    /// force trials); it refuses what the standalone would (a retail slot car, a circuit, a school lesson or a
     /// championship) before starting.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
@@ -1922,7 +1920,9 @@ mod tests {
             // The road's texture reaches it as it does NGP's car (with the tyres' force, as the standalone asks).
             assert_eq!(value(standalone, "--ffb-surface"), tyres.then(|| SURFACE_WEIGHT.to_owned()), "{args:?}");
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
-            for refused in ["--telemetry-udp", "--tyre-tuning", "--aero", "--laps", "--school", "--championship"] {
+            // The UDP telemetry reaches it (the packet is filled from its own state).
+            assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");
+            for refused in ["--tyre-tuning", "--aero", "--laps", "--school", "--championship"] {
                 assert!(!standalone.contains(&refused.to_owned()), "{refused}: {args:?}");
             }
             // The saves, the replay and the ghosts are kept under the physical car's own physics id.

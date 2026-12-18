@@ -2170,6 +2170,106 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
     .unwrap();
 }
 
+/// `--telemetry-udp` with `--physics physical`: the packets carry our car's own state in NGP's units. A drive off the
+/// start on RSF 504 (the Fiesta Rally2) and a steady left turn, one packet per frame: the speed (km/h) is the driven
+/// wheels' rim speed, the rpm and the gear the HUD's, the yaw rate the body's in degrees a second, and in the turn the
+/// sway is leftward (negative: NGP's sway is to the right) at the car's own lateral acceleration (speed times yaw rate)
+/// in g. The wheel blocks are ours: struts with lengths and loads, discs and tyres above freezing in K.
+#[test]
+fn physical_telemetry_packets_carry_the_cars_own_state() {
+    use rerbr_car_contract::CarPhysics;
+    let (Some(_), Some(root), Some(ngp)) = (
+        Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car = "Ford_Fiesta_Rally2_ngp7";
+    let cars = root.join("rsfdata/cars");
+    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
+        eprintln!("{car} not installed; skipped");
+        return;
+    }
+    let argv =
+        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
+        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        live.set_telemetry(Telemetry::open(socket.local_addr().unwrap()).unwrap());
+        let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+        let first_gear = QuantizedControl { flags: 0x01, ..go };
+        let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
+        let mut bytes = [0; 1024];
+        let (mut sway, mut lateral, mut peak_speed) = (Vec::new(), Vec::new(), 0.0f32);
+        const STEPS: usize = 4900;
+        for k in 0..STEPS {
+            let q = match k {
+                0..700 => QuantizedControl::default(),
+                700 => first_gear,
+                701..4000 => go,
+                _ => left,
+            };
+            // As the physical live test: the driver holds the ignition until the engine runs.
+            let q = QuantizedControl { aux: u8::from(k >= 701 && (k - 701) % 1800 < 1700), ..q };
+            live.answer(&payload(&q.car_control(), 0)).unwrap();
+            let n = socket.recv(&mut bytes).unwrap();
+            assert_eq!(n, 664, "step {k}: the packet's length");
+            let packet = &bytes[..n];
+            let car = live.physical().unwrap();
+            let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+            assert_eq!(u32_at(packet, 0), k as u32 + 1, "step {k}: the step count");
+            assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
+            assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "step {k}: the rpm");
+            assert_eq!(f32_at(packet, 60), car.fmod_block().transmission_speed * 3.6, "step {k}: the speed, km/h");
+            let pose = car.pose();
+            assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), pose.position, "step {k}: the position");
+            let yaw_rate = car.car.body().angular_velocity[2];
+            assert_eq!(f32_at(packet, 108), telemetry::degrees(yaw_rate), "step {k}: the yaw rate, degrees a second");
+            peak_speed = peak_speed.max(f32_at(packet, 60));
+            for at in (60..664).step_by(4).filter(|at| ![44, 56].contains(at)) {
+                assert!(f32::from_bits(u32_at(packet, at)).is_finite(), "step {k}: word at {at}");
+            }
+            if k >= STEPS - 720 {
+                sway.push(f32_at(packet, 116));
+                lateral.push(-pose.speed() * yaw_rate / 9.81);
+            }
+            if k == STEPS - 1 {
+                // Our wheel blocks: the strut's length, a load on every wheel, discs and tyres in K.
+                for (w, base) in [152, 280, 408, 536].into_iter().enumerate() {
+                    assert!(f32_at(packet, base) > 0.1, "wheel {w}: the strut's length {}", f32_at(packet, base));
+                    assert!(f32_at(packet, base + 16) > 0.0, "wheel {w}: the strut's force");
+                    assert!(f32_at(packet, base + 36) > 250.0, "wheel {w}: the disc's temperature");
+                    assert!(f32_at(packet, base + 48) > 250.0, "wheel {w}: the tyre's temperature");
+                    assert!(f32_at(packet, base + 64) > 250.0, "wheel {w}: a tread sector's temperature");
+                }
+            }
+        }
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        let (sway, lateral) = (mean(&sway), mean(&lateral));
+        eprintln!("peak {peak_speed:.0} km/h; in the left turn the sway {sway:.3} g against the car's {lateral:.3} g");
+        assert!(peak_speed > 30.0, "the car did not drive off: {peak_speed} km/h");
+        assert!(lateral < -0.1 && (sway / lateral - 1.0).abs() < 0.3, "sway {sway} g, the car's {lateral} g");
+    })
+    .unwrap();
+}
+
 /// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
 /// (tarmac), placed and settled at the start where the boot put NGP's car; the frame's car and wheels are its pose,
 /// the HUD its drive; it drives off under the payloads, and its wheel force centres the wheel in a steady left turn

@@ -38,7 +38,7 @@ versioning), not by moving NGP's code or swapping our subsystems into NGP's step
 
 What the physical car lacks today (2026-12-17): damage (none: mechanical,
 punctures, parts), the championship, circuit and school pages (quick
-rallies only, `rbr-launcher` `PhysicsProfile::refusal`), retail slot cars (pack cars only), UDP telemetry, NGP's
+rallies only, `rbr-launcher` `PhysicsProfile::refusal`), retail slot cars (pack cars only), NGP's
 stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
 
 Order of work:
@@ -60,7 +60,7 @@ Order of work:
 ### Records (milestone step 3)
 
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
-saves, `--telemetry-udp`, `--frames-out`, school, laps, championships). The launcher's `keeps_records()` is gone: a physical
+saves, `--frames-out`, school, laps, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
 `PhysicsId::current("physical")` (0.1.1 now; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
@@ -530,16 +530,22 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   are within ±0.4 %, braking distances +0.35-0.86 % and the circle within ±0.9 % (β peak to −2.3 %).
   The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
 - Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
-  school, laps, championships, the measurement modes, `--tyre-tuning`, `--aero`,
-  `--telemetry-udp` and `--auto-gears on`. The gearbox is manual
-  only, with no auto gears or clutch help. Call for help and the fall rescue work as NGP's ("Crashes and the outside
+  school, laps, championships, the measurement modes, `--tyre-tuning` and `--aero` (`--ffb-surface` works since
+  2026-12-15; `--telemetry-udp` since 2026-12-18, the next bullet). The player's clutch help and automatic gears
+  work in front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside
   assistance"). In the countdown, with no throttle, the car
-  `--telemetry-udp` (`--ffb-surface` works since 2026-12-15). The player's clutch help and automatic gears work in
-  front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside assistance"). In the countdown, with no throttle, the car
   stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
   jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
   still takes the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
   fence cloth stays frozen and the car passes through it, as in the original.
+- UDP telemetry (`--telemetry-udp`, 2026-12-18): NGP's 664-byte packet, units and sending rules (`notes/ngp.md`
+  "UDP telemetry"), filled from our car (`live/physical_telemetry.rs`, one source per field in its header table): speed
+  the driven wheels' rim speed, rpm, gear, pose, velocities and accelerations (the body's last step, `Car::body_acceleration`)
+  in the car's axes, each strut's length, spring, damper, bar and whole force (`Car::struts`), disc and tyre temperatures
+  in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, engine temperature, damper fade, disc
+  wear, tyre pressure, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
+  wear); the coolant temperatures are the dash's water. Strut force signs (positive resisting compression) are not
+  checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at
   the start with no prop moved and the car still over 1 s).

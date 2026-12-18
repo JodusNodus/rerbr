@@ -21,7 +21,7 @@ pub mod kinematics;
 pub mod support;
 pub mod suspension;
 
-pub use car::{Car, WheelSound};
+pub use car::{Car, StrutRead, WheelSound};
 
 /// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,
 /// right rear]`, any of our tyre models: our brush on any compound), the engine
