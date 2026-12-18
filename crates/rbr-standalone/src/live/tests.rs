@@ -2433,7 +2433,10 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         );
         assert!(word(6).min(caps.gear_load_cap) / caps.gear_load_cap > 0.001, "no gearbox load: {sound:?}");
         assert!(word(0) > 0.0 && word(2) > 0.0 && sound.drivetrain[1] > 0 && sound.drivetrain[3] > 0);
-        assert_eq!((dash.water, sound.water), (crate::physics::physical::WATER, crate::physics::physical::WATER));
+        // The water is the heat model's coolant, °C: a warm engine near its thermostat (88 °C at the start).
+        let water = live.physical().unwrap().water();
+        assert!((80.0..110.0).contains(&water), "water {water} °C");
+        assert_eq!((dash.water, sound.water), (water, water));
         // A call for help while moving asks to stop first (the dash's car problem 4) and changes nothing.
         let help = rbr_gameplay::control::CarControl {
             flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,

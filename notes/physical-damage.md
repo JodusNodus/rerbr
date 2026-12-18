@@ -193,8 +193,8 @@ the engine through the damage state after one.
   again until a restart.
 - **Not modelled**: the engine seizing (it stops as a dead engine does; with the `curve` engine a dead engine in neutral
   has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
-  air stays 288 K); the heat to the cabin, the turbo's oil and water cooling, the dash's and sound's water (still the
-  constant 90 °C).
+  air stays 288 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
+  coolant (°C, `Physical::water`), so the gauge rises and the co-driver calls the heat over 120 °C as under NGP.
 
 ### Values (D cited, G a labelled guess; none fitted to NGP)
 
@@ -251,5 +251,3 @@ start in both.
 
 - Phase 4 onward unchanged; the hub's inclination angle, the load rules of the hub, rod and top-mount-up words, and the live-wheel torque rule after a lost shaft.
 - Backlog: a dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0).
-- The dash's and the sound's water gauge are still the constant 90 °C; showing the model's coolant is a product call (and
-  whether the HUD warns of a temperature).

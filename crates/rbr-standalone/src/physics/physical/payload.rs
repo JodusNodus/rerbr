@@ -15,9 +15,6 @@ use super::car::Physical;
 use super::damage::Strike;
 use crate::physics::contacts::StepContacts;
 
-/// The water temperature the dash and the sound read, °C. A placeholder: our car has no cooling model, so it shows a
-/// warm engine's coolant at a thermostat's regulated level (90 °C, a typical opening; not measured, not NGP's).
-pub const WATER: f32 = 90.0;
 /// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
@@ -209,7 +206,7 @@ impl Physical {
 
     /// The SND1 record over `idle` (the parked NGP car's: its engine's cylinder and turbo words, its tyres at
     /// rest, its sensors): ours are the engine speed (rad/s) and its load (the effective throttle), the speed, the
-    /// water ([`WATER`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
+    /// water ([`Physical::water`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
@@ -218,7 +215,7 @@ impl Physical {
     /// ([`tyre_block`], [`damper_words`]); the parked car's slot and owner ids stay.
     pub fn sound(&self, idle: Sound) -> Sound {
         let drive = self.car.drive();
-        let mut sound = Sound { speed: self.pose().speed(), water: WATER, fires: 0, speech: 0, ..idle };
+        let mut sound = Sound { speed: self.pose().speed(), water: self.water(), fires: 0, speech: 0, ..idle };
         sound.engine[0] = drive.engine_speed.to_bits();
         sound.engine[1] = drive.throttle.to_bits();
         let clutch = self.car.clutch_torque();
@@ -241,8 +238,15 @@ impl Physical {
         sound
     }
 
+    /// The water temperature the dash and the sound read, °C: the engine heat model's coolant
+    /// ([`rerbr_car_physics::driveline::heat`]), so the gauge rises with an overheat and the co-driver's call over 120 °C
+    /// (`rbr_sound::codriver`) comes from it.
+    pub fn water(&self) -> f32 {
+        self.car.engine_heat().coolant() - 273.15
+    }
+
     /// The dash's inputs over `idle` (the parked NGP car's sensors: brakes, battery): the drive-line parameter, the
-    /// motion, whether the engine runs, the water ([`WATER`]) and the boost are ours. The boost is the engine model's
+    /// motion, whether the engine runs, the water ([`Physical::water`]) and the boost are ours. The boost is the engine model's
     /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
     pub fn dash_state(&self, idle: rbr_physics::step::read::DashState) -> rbr_physics::step::read::DashState {
         let pose = self.pose();
@@ -253,7 +257,7 @@ impl Physical {
         state.motion.orientation = pose.orientation;
         state.motion.linear_velocity = pose.velocity;
         state.engine_runs = self.car.drive().engine_speed > 0.0;
-        state.water = WATER;
+        state.water = self.water();
         state.boost = if turbo { engine.boost_pressure } else { 0.0 };
         state
     }

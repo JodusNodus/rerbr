@@ -483,8 +483,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   is the engine and whine words over the parked car's SND1: `p[0]` the engine speed, `p[1]` the gear's pinion teeth
   (nearest counts to the spec's ratio), `p[2]` the driven wheels' spin, `p[6]`/`p[7]` the clutch's torque at the
   crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]`, the diff's
-  teeth, stays the parked car's. Water is `physical::WATER` 90 °C on the dash and in SND1, a placeholder (no cooling
-  model). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
+  teeth, stays the parked car's. Water on the dash and in SND1 is the engine heat model's coolant in °C (`Physical::water`, since
+  2026-12-18; the co-driver's "water temperatures high" over 120 °C comes from it). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
   The tyre blocks, dampers and strut velocities are ours too (`physical::tyre_block`, `damper_words`; `Car::wheel_sounds`):
   grip word `0.75 psi + 0.5` (the brush's combined slip, 1 sliding whole), normal force, spin slip, ground speed, wheel
   position, the two surface tags and blend, contact; the dampers' bump is the compression speed on the bump rubber.
@@ -567,7 +567,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, damper fade, disc
   wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
   wear). The tyre pressure (Pa) is the running pressure each tyre was built at (`corners[w].tyre_pressure`, else the
-  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water stay 90 °C). Strut force signs (positive resisting compression) are not
+  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water are the coolant's too). Strut force signs (positive resisting compression) are not
   checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at

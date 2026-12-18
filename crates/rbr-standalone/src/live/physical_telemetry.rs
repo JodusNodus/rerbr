@@ -15,7 +15,7 @@
 //! | velocities | the pose's velocity and the body's angular velocity, in the car's axes |
 //! | accelerations | the body's last step ([`rerbr_car_physics::Car::body_acceleration`]; NGP's are `(v - v_prev) / dt` as well), g and degrees/s² |
 //! | rpm | the engine speed |
-//! | engine and coolant temperatures | the engine heat model's ([`rerbr_car_physics::driveline::heat`]): the coolant's for both coolant fields (it is one lump: the radiator's own outlet is not kept), the oil's for the engine's (the temperature the engine model's friction reads). The dash's and the sound's water stay [`WATER`] |
+//! | engine and coolant temperatures | the engine heat model's ([`rerbr_car_physics::driveline::heat`]): the coolant's for both coolant fields (it is one lump: the radiator's own outlet is not kept), the oil's for the engine's (the temperature the engine model's friction reads). The dash's and the sound's water are the coolant's too (`Physical::water`, °C) |
 //! | strut | each strut's length, spring, damper, anti-roll bar and whole force, the helper spring's engagement and the piston's velocity ([`rerbr_car_physics::Car::struts`]; forces positive resisting compression, NGP's sign unproved) |
 //! | damper damage | none: our dampers do not fade (0) |
 //! | brake disc | the disc's temperature for both temperatures; no wear is modelled (0) |
