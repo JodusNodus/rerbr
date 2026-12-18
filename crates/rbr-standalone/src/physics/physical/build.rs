@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn a_spec_setup_builds_as_the_lsp_one_and_reaches_the_ngp_setup() {
         let Some((spec, defaults)) = fiesta() else { return eprintln!("RBR_RSF has no {CAR}; skipped") };
-        let mut edited = defaults.default.clone();
+        let mut edited = defaults.default;
         edited.corners[0].spring_stiffness += 5000.0;
         let by_lsp = built(&spec, Some(&edited));
         let rate = by_lsp.corner(0).spring_rate;
