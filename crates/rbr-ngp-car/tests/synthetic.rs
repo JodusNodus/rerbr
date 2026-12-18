@@ -230,3 +230,52 @@ fn a_surface_default_setup_resolves_its_own_gearing_and_handbrake() {
     let bytes = |car: &rbr_car_spec::car::Car| export(car).unwrap().into_iter().map(|f| f.bytes).collect::<Vec<_>>();
     assert_eq!(bytes(&done.car), bytes(&bare));
 }
+
+#[test]
+fn a_tyre_s_running_pressure_maps_per_wheel_with_the_surface_s_setup_and_range() {
+    let mut files = pack("1.0", "0.12");
+    let get = |files: &[PackFile], name: &str| {
+        String::from_utf8(files.iter().find(|f| f.name == name).unwrap().bytes.clone()).unwrap()
+    };
+    let with_tyres = |text: &str, front: u32, rear: u32| {
+        let head = text.trim_end().strip_suffix("))").unwrap();
+        format!(
+            "{head}\nTyreLF (\":-D\" Pressure {front})\nTyreRF (\":-D\" Pressure {front})\n\
+             TyreLB (\":-D\" Pressure {rear})\nTyreRB (\":-D\" Pressure {rear})))"
+        )
+    };
+    let setup = get(&files, "setups/d_tarmac.lsp");
+    files.retain(|f| f.name != "setups/d_tarmac.lsp" && f.name != "r_tarmac.lsp");
+    let range = |w: &str| {
+        format!("TyreOptions{w} (\"(null)\" PressureMax 350000.0 PressureMin 150000.0 PressureStep 1000.0)\n")
+    };
+    let options = format!(
+        "((\"(null)\" CarOptions (\"(null)\" InverseMass 0.001)\n{}{}{}{}))",
+        range("LF"),
+        range("RF"),
+        range("LB"),
+        range("RB")
+    );
+    files.push(file("r_tarmac.lsp", &options));
+    files.push(file("setups/d_tarmac.lsp", &with_tyres(&setup, 200_000, 230_000)));
+    files.push(file("r_gravel.lsp", &options));
+    files.push(file("setups/d_gravel.lsp", &with_tyres(&setup, 220_000, 240_000)));
+    let done = import("t", &files).unwrap();
+    let pressures = |car: &rbr_car_spec::car::Car| car.corners.each_ref().map(|c| c.tyre_pressure);
+    assert_eq!(pressures(&done.car), [Some(200_000.0), Some(200_000.0), Some(230_000.0), Some(230_000.0)]);
+    let at = |s: &str| done.car.resolve(Some(s), Some(&format!("default-{s}"))).unwrap();
+    assert_eq!(pressures(&at("gravel")), [Some(220_000.0), Some(220_000.0), Some(240_000.0), Some(240_000.0)]);
+    assert_eq!(pressures(&at("tarmac")), pressures(&done.car));
+    let range = &done.car.setup["corners.RR.tyre_pressure"];
+    assert_eq!((range.min, range.max, range.step), (Some(150_000.0), Some(350_000.0), Some(1000.0)));
+    // Back: the keys carry the core's values, and the pack imports to the same car.
+    let mut car = done.car.clone();
+    car.corners[1].tyre_pressure = Some(205_000.0);
+    let back = export(&car).unwrap();
+    assert!(get(&back, "setups/d_tarmac.lsp").contains("Pressure 205000"));
+    assert!(get(&back, "setups/d_gravel.lsp").contains("Pressure 220000"));
+    assert_eq!(import("t", &back).unwrap().car, car);
+    assert_eq!(import("t", &export(&done.car).unwrap()).unwrap().car, done.car);
+    // A pack without the keys leaves the fields absent.
+    assert_eq!(pressures(&import("t", &pack("1.0", "0.12")).unwrap().car), [None; 4]);
+}
