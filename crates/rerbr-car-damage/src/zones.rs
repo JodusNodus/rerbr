@@ -104,3 +104,29 @@ impl ZoneMap {
         (0, 0)
     }
 }
+
+/// The zone of each octant of a hull ([`octant`]), by `(x > 0) << 2 | (y > 0) << 1 | (z > 0)` of the point from the hull's
+/// centre in the body frame (x left, y back, z up: the nose is y < 0).
+///
+/// Ours (G), for a car whose model gives no zone maps. Which zones a hit near each corner raises is read off the
+/// Fiesta Rally2's and the C2 S1600's maps (the area-weighted most common zone of each octant of their collision body,
+/// `physics::crash_runs::zone_scan`), then made to agree with the zones' links: the nose's two zones are the ones whose
+/// links run the radiator, the lamps and the engine bay (1 right, 7 left; 11 and 9 for the bonnet and wings above), the
+/// rear's those the maps give (3 and 30 below, 17 and 21 above). The hit's functor table is 0 (a facet's property).
+const OCTANTS: [u8; 8] = [
+    1,  // right, nose, low
+    11, // right, nose, high
+    3,  // right, tail, low
+    17, // right, tail, high
+    7,  // left, nose, low
+    9,  // left, nose, high
+    30, // left, tail, low
+    21, // left, tail, high
+];
+
+/// (functor table, zone) of the point `p`, a body-frame position from the hull's centre, for a car whose model has no zone
+/// maps: the octant's zone ([`OCTANTS`], G), table 0.
+pub fn octant(p: [f32; 3]) -> (u8, u8) {
+    let index = usize::from(p[0] > 0.0) << 2 | usize::from(p[1] > 0.0) << 1 | usize::from(p[2] > 0.0);
+    (0, OCTANTS[index])
+}

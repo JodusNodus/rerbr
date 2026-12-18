@@ -389,10 +389,20 @@ fn speed(a: f32, threshold: f32) -> f32 {
     }
 }
 
-/// `Slot1` on `state`: the impact `hit`. The zone is raised (when `hit.zone` is a zone) whatever the level; the
-/// functors and the engine gate run when the level's threshold is above 0 (the level is not Off).
+/// `Slot1` on `state` through `ImpactScale`: the penalty contacts' hit, whose `force` (the length of the contact's force
+/// vector) the hook scales by 0.08. The zone is raised (when `hit.zone` is a zone) whatever the level; the functors and
+/// the engine gate run when the level's threshold is above 0 (the level is not Off).
 pub fn impact(state: &mut DamageState, tuning: Tuning, hit: Hit) -> Outcome {
-    let dmg = hit.force * IMPACT_SCALE;
+    slot1(state, tuning, hit, hit.force * IMPACT_SCALE)
+}
+
+/// `Slot1` on `state` direct: the collision solver's event, whose impact is its normal impulse (`hit.force`, N s,
+/// [`crate::force`]) unscaled.
+pub fn collision(state: &mut DamageState, tuning: Tuning, hit: Hit) -> Outcome {
+    slot1(state, tuning, hit, hit.force)
+}
+
+fn slot1(state: &mut DamageState, tuning: Tuning, hit: Hit, dmg: f32) -> Outcome {
     let mut run = Run { state, tuning, weight: hit.dt / GAME_STEP, out: Outcome { damage: dmg, ..Outcome::default() } };
     let mut raised = false;
     if zone_index(hit.zone.into()) {

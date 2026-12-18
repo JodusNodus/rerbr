@@ -9,7 +9,7 @@ use rbr_physics::car_body::store::CarStore;
 use rbr_physics::math::vec::Vec4;
 use rbr_physics::mem::Mem;
 use rerbr_car_damage::force::GAME_STEP;
-use rerbr_car_damage::{impact, DamageState, Hit, Level, Tuning};
+use rerbr_car_damage::{collision, impact, DamageState, Hit, Level, Tuning};
 
 const LEVELS: [Level; 4] = [Level::Off, Level::Safe, Level::Reduced, Level::Realistic];
 
@@ -124,6 +124,8 @@ fn run(level: Level, inverse_mass: f32, seed: u32, cases: usize) {
     let mut mem = built(level as u32, seed);
     scale_damage(&mut mem, tuning.factor);
     let mut ours = DamageState::new(level, seed);
+    // The collision solver's events take the same value unscaled: the same words.
+    let mut direct = DamageState::new(level, seed);
     let mut g = Lcg(u64::from(seed) + 7);
     let mut ring = [(0x1du32, 0u32); 10];
     let mut index = 0usize;
@@ -148,6 +150,9 @@ fn run(level: Level, inverse_mass: f32, seed: u32, cases: usize) {
         };
         apply_impact(&mut calls, &mut mem, BASE, hit, damage);
         let out = impact(&mut ours, tuning, Hit { table, zone, force, dt });
+        let again = collision(&mut direct, tuning, Hit { table, zone, force: force * 0.08, dt });
+        assert_eq!(out, again, "case {n}: the unscaled hook");
+        assert_eq!(ours, direct, "case {n}: the unscaled hook's words");
         for &(kind, value) in &out.events {
             index = (index + 1) % 10;
             ring[index] = (kind, value);
@@ -155,6 +160,7 @@ fn run(level: Level, inverse_mass: f32, seed: u32, cases: usize) {
         let port_state = carried(&mem);
         let d = diff(&ours, &port_state);
         assert!(d.is_empty(), "level {level:?} case {n} (table {table} zone {zone} force {force}): {d:x?}");
+        assert_eq!(ours.drivable(), rbr_physics::car_body::damage::drivable(&mem, BASE), "case {n} drivable");
         assert_eq!(out.emit, calls.emitted, "case {n} emit");
         assert_eq!(out.engine_fire, calls.fire, "case {n} fire");
         assert_eq!(out.speech, calls.speech, "case {n} speech");

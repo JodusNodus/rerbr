@@ -200,6 +200,15 @@ impl DamageState {
         Level::of_word(self.u32(at::LEVEL))
     }
 
+    /// Whether the car can still drive (`CCarDamageHandler::Test3B20`, `drivable_with` in the port): the engine's gate
+    /// word and the gearbox's level are not 0, and fewer than three of the four driveshafts are gone.
+    pub fn drivable(&self) -> bool {
+        if self.u32(at::ENGINE_GATE) == 0 || self.f32(at::GEARBOX) == 0.0 {
+            return false;
+        }
+        (0..4).filter(|k| self.u32(at::DRIVESHAFT + 0xC * k) == 0).count() < 3
+    }
+
     /// The seed of the draws (stepped by each).
     pub fn seed(&self) -> u32 {
         self.u32(at::SEED)
