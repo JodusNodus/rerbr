@@ -287,7 +287,15 @@ spec rim size) runs as before (bit for bit) until it is cut:
 State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the share of the pressure lost (`DamageState::tyre_deflation`), so the HUD (the part's level counts thresholds
 0.2 to 1.0 of the mean, 4 = lost), the sound's burst (when the level reaches lost) and the rim sound on tarmac, `--damage-out` and the end page see it; a service repair zeroes
 them. `--damage-in`: a carried deflation starts that tyre low and leaking on at 20 s; a restart gives the stage's start state back (carried or whole); level Off leaves the words and
-the tyres whole. Sparks and the rim's sound beyond the burst cue are presentation: not built.
+the tyres whole. Sparks (built, below) and the rim's sound beyond the burst cue are presentation.
+
+**Rim sparks** (`Car::rim_reads` -> `RimRead { load, point, velocity }`, `payload.rs` `rim_grinds`, PEV1 kind 7 `RimGrind`, `rbr-render` `particles/car.rs` `CarEffects::rim`). The wheel's rim load is the crushed layer's mean force over the step's
+hub substeps (`Tyre::rim_force`, summed only while the layer is squeezed, so a whole tyre costs nothing; capped at the wheel's normal load), 0 for a whole tyre and a wheel in the air; the contact point and its velocity over the ground
+(world, z up) come with it. The live picture sends one PEV1 event per wheel whose rim carries load (the physical car's PTC1 stays empty, so the viewer's dust and marks keep coming from the poses; NGP never emits kind 7). The renderer
+throws sparks from the contact while it carries load on tarmac (`wheel_spray::ground` kind Tarmac; none on gravel, dirt, snow, grass, water), at `240/s x min(load / 2 kN, 1) x smoothstep(1..20 m/s)` (G: a mean grind of 0.8 kN and the
+3.6 kN peak of a flat-front Fiesta Rally2 on RSF 504, autopilot, 25 % of 10500 steps on the rim), 0.3 of the contact's velocity plus 3 m/s backwards along the ground. Evidence: `flat_tyre.rs` (a flat tyre under a 3.2 t car's corner
+carries load, a 1.2 t car's sags on its sidewall and carries none: the rim touches only where the corner's weight beats the flat tyre's sidewall, about 2.5-3 kN here, so a flat Fiesta sparks in corners and braking, not on a straight),
+`payload.rs` (a whole tyre makes no event), `particles/car.rs` (tarmac yes; gravel, grass, snow, water and a whole tyre none; load and speed set the rate; the sparks trail the wheel).
 
 Checks: `rerbr-tyre-model` flat tests (whole tyre bit-equal, soft, radius, rim force, pinch needs the layer, energy cap, carried); `rerbr-car-physics/tests/flat_tyre.rs` (a cut tyre leaks to 98 % in 70 s, its corner sits lower, the car stays);
 `puncture.rs` (Off never, the level scales, repeats, seed untouched by small pinches); `damage_runs::a_hard_landing_cuts_a_tyre_...` (a drop from 0.15 m cuts none, from 2.5 m one, repeats, Off none, the carried puncture starts the next stage low);
