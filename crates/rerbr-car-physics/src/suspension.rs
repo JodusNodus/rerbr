@@ -271,8 +271,8 @@ pub fn cast(
             .filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS)
     };
     ray(origin).or_else(|| {
-        // The centre ray found no face: a crack between two faces or two meshes (RSF 345 has them, 1 to 20 cm wide,
-        // 1 m long) is not a gap under a tyre. NGP's probe casts three rays, the hub's and the carcass's two edges
+        // The centre ray found no face: a crack between two faces or two meshes, narrower than the tyre, is not a gap
+        // under it (RSF 615's off-road ground has them). NGP's probe casts three rays, the hub's and the carcass's two edges
         // (the hub moved along the axle by half the carcass width), and with no centre hit takes the edges' contact:
         // the mean of the two where both hit, the one where one does (`wheel::layout::probe::ground_probe`).
         let axle = *r * corner.kin.at(q_max, rack).spin_axis;

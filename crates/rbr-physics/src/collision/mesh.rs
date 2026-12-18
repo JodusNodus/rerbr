@@ -97,6 +97,99 @@ pub fn node_walk<S: CollisionStore>(store: &S, center: Vec3, extent: Vec3, root:
     leaves
 }
 
+/// The bounds of every subtree of a collision tree: for a branch, the union of its children's (a leaf's own box is
+/// exact), the stored box of a branch is not. The stage trees carry branch boxes that do not hold their children
+/// (RSF 345's probe tree: 4.5 % of the child links, a child's box past its parent's by up to 59 m, 3 % by over a
+/// metre), so [`node_walk`] over a box a few centimetres wide drops leaves under a branch whose box ends short of them:
+/// a ray that finds no face where one lies. The original's wheel probe walks a box of 0.4 m around the hub, which
+/// hides most of it. Built once per tree ([`TreeBounds::of`]); the trees are static.
+#[derive(Default)]
+pub struct TreeBounds(std::collections::HashMap<u32, overlap::SatBox>);
+
+impl TreeBounds {
+    /// The bounds of the branches under `root` (leaves keep their stored boxes, which are exact). A child the walk
+    /// skips (flag `0x20_0000`) or a branch with no link adds nothing.
+    pub fn of<S: CollisionStore>(store: &S, root: u32) -> TreeBounds {
+        let mut bounds = TreeBounds::default();
+        if root == 0 {
+            return bounds;
+        }
+        // Post-order: a branch is revisited (`true`) once its children have their bounds.
+        let mut stack = vec![(root, false)];
+        while let Some((node, done)) = stack.pop() {
+            let tree = store.tree_node(node);
+            if tree.faces() != 0 || tree.link == 0 {
+                continue;
+            }
+            let children = store.child_pair(tree.link).into_iter().filter(|(_, word)| word & 0x20_0000 == 0);
+            if !done {
+                stack.push((node, true));
+                stack.extend(children.map(|(child, _)| (child, false)));
+                continue;
+            }
+            let mut union: Option<([f32; 3], [f32; 3])> = None;
+            for (child, _) in children {
+                let Some(b) = bounds.of_node(store, child) else { continue };
+                let (lo, hi) = (b.center - b.half_extent, b.center + b.half_extent);
+                union = Some(match union {
+                    None => ([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]),
+                    Some((l, h)) => (
+                        [l[0].min(lo.x), l[1].min(lo.y), l[2].min(lo.z)],
+                        [h[0].max(hi.x), h[1].max(hi.y), h[2].max(hi.z)],
+                    ),
+                });
+            }
+            if let Some((l, h)) = union {
+                let (lo, hi) = (Vec3 { x: l[0], y: l[1], z: l[2] }, Vec3 { x: h[0], y: h[1], z: h[2] });
+                bounds.0.insert(node, overlap::SatBox { center: (lo + hi).scale(0.5), half_extent: (hi - lo).scale(0.5) });
+            }
+        }
+        bounds
+    }
+
+    /// The bounds of the subtree at `node`: a leaf's box, a branch's union, none for an empty node.
+    fn of_node<S: CollisionStore>(&self, store: &S, node: u32) -> Option<overlap::SatBox> {
+        if store.tree_node(node).faces() != 0 {
+            Some(store.sat_box(node))
+        } else {
+            self.0.get(&node).copied()
+        }
+    }
+}
+
+/// [`node_walk`] over the true subtree bounds: the leaves under `root` whose boxes overlap the query box, in the
+/// walk's order, with no leaf lost to a branch box that ends short of its children.
+pub fn node_walk_bounded<S: CollisionStore>(
+    store: &S,
+    bounds: &TreeBounds,
+    center: Vec3,
+    extent: Vec3,
+    root: u32,
+) -> Vec<u32> {
+    let mut pending = Pending::new();
+    if root != 0 {
+        pending.push(root);
+    }
+    let mut leaves = Vec::new();
+    while let Some(node) = pending.pop() {
+        let tree = store.tree_node(node);
+        if tree.faces() != 0 {
+            leaves.push(node);
+            continue;
+        }
+        if tree.link == 0 {
+            continue;
+        }
+        for (child, word) in store.child_pair(tree.link) {
+            let reaches = bounds.of_node(store, child).is_some_and(|b| overlap::world_axes_overlap(b, center, extent));
+            if word & 0x20_0000 == 0 && reaches {
+                pending.push(child);
+            }
+        }
+    }
+    leaves
+}
+
 /// The half-width of the segment sweep's query box around the segment start.
 const SWEEP_MARGIN: f32 = 0.1;
 
