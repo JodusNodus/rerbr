@@ -3,6 +3,7 @@
 use crate::calibrate::{self, Calibration};
 use crate::engine::{self, Out, Spec, State, Step};
 use crate::{Inputs, Model, Params, Telemetry};
+use std::sync::{Mutex, PoisonError};
 
 /// One car's engine and its state.
 #[derive(Clone, Debug)]
@@ -13,10 +14,32 @@ pub struct Realistic {
     last: Out,
 }
 
+/// The calibrations of this process by their params, newest last: a calibration is a pure function of its params and
+/// takes up to a couple of seconds on a turbo (3.8 million engine steps on the Fiesta Rally2), so a car built again
+/// (the setup page's figures, the closeness tests' scenarios) takes the earlier one, bit for bit.
+static CALIBRATED: Mutex<Vec<(Params, (Spec, Calibration))>> = Mutex::new(Vec::new());
+/// The most calibrations kept.
+const KEPT: usize = 64;
+
+fn calibrated(params: &Params) -> (Spec, Calibration) {
+    let kept = || CALIBRATED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, done)) = kept().iter().find(|(p, _)| p == params) {
+        return done.clone();
+    }
+    let done = calibrate::calibrate(params);
+    let mut cache = kept();
+    if cache.len() >= KEPT {
+        cache.remove(0);
+    }
+    cache.push((params.clone(), done.clone()));
+    done
+}
+
 impl Realistic {
-    /// Calibrates the engine for `params` (a fraction of a second) and starts it at rest in the reference air.
+    /// Calibrates the engine for `params` (up to a couple of seconds on a turbo, once per process and params) and starts
+    /// it at rest in the reference air.
     pub fn new(params: &Params) -> Self {
-        let (spec, calibration) = calibrate::calibrate(params);
+        let (spec, calibration) = calibrated(params);
         Self { spec, calibration, state: State::new(), last: Out::default() }
     }
 
