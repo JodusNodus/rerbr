@@ -264,9 +264,31 @@ pub fn cast(
     let (high, low) = (world_of(corner.kin.at(q_max, rack).centre), world_of(corner.kin.at(q_min, rack).centre));
     let origin = high + up_world * 0.10;
     let len = 0.10 + (high - low).dot(up_world).max(0.0) + loaded_radius + 0.05;
-    world
-        .ground(origin.to_array(), (-up_world).to_array(), len)
-        .filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS)
+    let down = (-up_world).to_array();
+    let ray = |from: Vec3| {
+        world
+            .ground(from.to_array(), down, len)
+            .filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS)
+    };
+    ray(origin).or_else(|| {
+        // The centre ray found no face: a crack between two faces or two meshes (RSF 345 has them, 1 to 20 cm wide,
+        // 1 m long) is not a gap under a tyre. NGP's probe casts three rays, the hub's and the carcass's two edges
+        // (the hub moved along the axle by half the carcass width), and with no centre hit takes the edges' contact:
+        // the mean of the two where both hit, the one where one does (`wheel::layout::probe::ground_probe`).
+        let axle = *r * corner.kin.at(q_max, rack).spin_axis;
+        let reach = axle * (0.5 * corner.width);
+        let (minus, plus) = (ray(origin - reach), ray(origin + reach));
+        let mean = |a: GroundHit, b: GroundHit| {
+            let mid = |k: usize| 0.5 * (a.point[k] + b.point[k]);
+            let n = Vec3::from_array(a.normal) + Vec3::from_array(b.normal);
+            let n = if n.length() > 1e-3 { n.normalize() } else { Vec3::from_array(a.normal) };
+            GroundHit { point: [mid(0), mid(1), mid(2)], normal: n.to_array(), ..a }
+        };
+        match (minus, plus) {
+            (Some(a), Some(b)) => Some(mean(a, b)),
+            (a, b) => a.or(b),
+        }
+    })
 }
 
 /// The corner at element travel `travel` (rate `rate`) against `ground`: the table's read, the paths and the element's
