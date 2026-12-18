@@ -88,8 +88,8 @@ stage table (materials, gravity, MaxTimeStep).
    frames over a standing sample (`Standing`, the 1.02 count of 150 substeps, not NGP's 1500); restart restores only our
    car. Start pose: the `.lbs` StartLocation, our car's own settle. Test
    `a_stage_without_a_car_answers_as_the_boot_with_one`: 1599 of 1600 rays hit, equal in every field with the NGP boot's
-   world, the 6199 scenery objects and every surface tag's values equal. Still read from NGP's data: `physics.lsp`
-   and the stage table of NGP.dll (step 3's tables replace them). Start pose against the NGP boot's settled car (Fiesta,
+   world, the 6199 scenery objects and every surface tag's values equal. The car-less boot walks the embedded world
+   trees (`prime_lsp::nodes`, `world::nodes`) and loads no NGP data: nothing of NGP's archive or DLL. Start pose against the NGP boot's settled car (Fiesta,
    trace step 0): 504 x -0.05 m, z -0.08 m, yaw +0.004 rad; 345 z -0.01 m; 615 z -0.01 m, yaw -0.0003 rad. The autopilot's
    drives diverge from there (a drive is chaotic): finish at 37589 to 37255 steps (504), 238258 to 238262 (345); 615
    (123704 steps before) rolled over at step 111866 and ended stuck at 112517.
@@ -100,8 +100,12 @@ stage table (materials, gravity, MaxTimeStep).
    as generated Rust tables with their generator in `scripts/`; gravity and the step as constants. Same values, so no
    physics change: the physical traces stay byte-identical. What stays from an install is content: the stage
    (geometry, the faces' material ids, the placements) and the car (pack or spec).
-4. The launcher and arguments: physical boots without `--ngp-physics`; a spec car without an `ngp` namespace drives
-   (`car_spec.rs`); a retail slot car is refused before the boot.
+4. The launcher and arguments (done 2026-12-18): `--physics physical` boots without `--ngp-physics` (NGP's path still
+   requires it; `Race::ngp_physics` is empty and never read); a spec car without an `ngp` namespace drives
+   (`car_spec::from_spec` asks for it on NGP's boot only; a spec setup is not turned into NGP text); a retail slot car is
+   refused before the boot (`main.rs`); the launcher passes no `--ngp-physics` and asks for no NGP.dll for the physical
+   profile. RSF 504, Fiesta Rally2, no `--ngp-physics`, `RBR_NGP_PHYSICS` unset: the 6000-frame live capture (4114
+   pictures) is byte-identical to the same drive with it set, and the 20000-step autopilot trace is too.
 
 Step 3 state (2026-12-18, branch `phys-world-tables`): generated, none of it read at runtime from a game file.
 `rbr_formats::world_tables` (`scripts/gen-world-tables.py [--write]`, which runs the example

@@ -177,7 +177,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
   x.y" (the old experimental's "ReRBR on NGP x.y", `PhysicsId::label`), and its championships on their own season line
   (`keeps_championship`, `season_physics`). `PhysicsProfile::refusal` disables Start for a retail slot car (the footer,
-  as the other blockers). The sidebar dot reads "ReRBR experimental physics".
+  as the other blockers). The sidebar dot reads "ReRBR experimental physics". The physical car boots the stage alone: the
+  command has no `--ngp-physics` and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the car list
+  still comes from NGP's archive until the catalog offers pack cars without it.
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).

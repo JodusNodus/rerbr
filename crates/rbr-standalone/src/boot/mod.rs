@@ -341,6 +341,16 @@ fn tyre_brand(race: &Race) -> &'static str {
     }
 }
 
+/// The car's model file (`Cars/Cars.ini`'s slot of the race's car, where a pack or spec car's is put).
+fn car_model(data: &Data, race: &Race) -> Result<String, String> {
+    let ini = String::from_utf8_lossy(&read(data, "Cars/Cars.ini")?).into_owned();
+    data.car_slots(cars::parse(&ini).map_err(|e| e.to_string())?)
+        .into_iter()
+        .find(|c| c.index == race.car as usize)
+        .map(|c| c.file_name)
+        .ok_or(format!("Cars.ini: no [Car{:02}]", race.car))
+}
+
 pub(crate) fn car_files(data: &Data, race: &Race) -> Result<CarFiles, String> {
     if race.car > 7 {
         return Err(format!("car {}: not a retail car", race.car));
@@ -350,13 +360,7 @@ pub(crate) fn car_files(data: &Data, race: &Race) -> Result<CarFiles, String> {
         .ok_or("the exe's car folder is not text")?;
     let surface = race.surface;
     let brand = tyre_brand(race);
-    let ini = String::from_utf8_lossy(&read(data, "Cars/Cars.ini")?).into_owned();
-    let model = data
-        .car_slots(cars::parse(&ini).map_err(|e| e.to_string())?)
-        .into_iter()
-        .find(|c| c.index == race.car as usize)
-        .ok_or(format!("Cars.ini: no [Car{:02}]", race.car))?
-        .file_name;
+    let model = car_model(data, race)?;
     Ok(CarFiles {
         physics: [
             ("Root/misc.rbz", "Misc/prime.lsp".into()),
@@ -499,7 +503,7 @@ pub(crate) struct ModelBody {
 }
 
 pub(crate) fn car_model_body(data: &Data, race: &Race) -> Result<ModelBody, String> {
-    let model = car_files(data, race)?.model;
+    let model = car_model(data, race)?;
     let bytes = read(data, &model)?;
     let body = car_collision_meshes(&model, &bytes)?
         .into_iter()
