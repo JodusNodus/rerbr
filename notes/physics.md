@@ -900,8 +900,10 @@ Stages, each bit-exact and on the poison build; after the dispatch round (slots 
    `store_vec4`), `reset_bounds`, `sync_grid_at`, `body_vf_cc_direct`, `body_box_direct`, and `kernel_entity`.
    Done for world entities (2026-12-10, `refactor/entity-world-kinds`): `Entities` holds per-kind world fields
    (`HeldWorld`: `HeldWall` brake-wall bounds `+0x80..+0xa0` & enabled `+0xc0`, `HeldDummy` fence links `+0x64/+0x68`,
-   pos `+0x6c..+0x78`, segments `+0x7c/+0x80`, radius `+0x84`, group `+0xb0`, `HeldMesh` collision mesh `+0x68` and
-   bounds `+0x80..+0xa0`), owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
+   pos `+0x6c..+0x78`, segments `+0x7c/+0x80`, radius `+0x84`, group `+0xb0`, `HeldMesh` collision mesh bounds
+   `+0x70..+0x90`, vertex base `+0xa0` and the ray test's tags `+0xb0..+0xc0`, which `CollisionView::mesh_tag` reads
+   through the table since the boot store's blocks retired (issue 25: the step failed on a wheel crossing a stream)),
+   owned, poisoned, and lowered when dirty; `CGround` has no extra fields beyond flags/grid.
    Stage 4 complete.
 5. Boot builds the world from the game files; the lift from the image goes.
    Done (2026-12-10): `Stage`, `Core`, `CarCollision` (`CellTable` + `CellLinks`), `Entities`, and all seven
