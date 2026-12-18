@@ -698,8 +698,16 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     from the world): tarmac 0.4, gravel 0.55, grass on soil 0.5, snow 0.2. Ice 0.1, rock and the fallback are
     guesses. Scenery takes 0.4 (concrete's 0.3-0.4; bark and rock are guesses). Sources:
     `notes/vehicle-dynamics-evidence.md`.
-  - A velocity bias works off the depth beyond 5 mm of slop at depth/0.05 s, capped at 1 m/s, so it does not
-    depend on the step (the solver's settings).
+  - The depth is worked off by a push on the pose, not by velocity (split impulse, Catto's pseudo-velocities,
+    `phys-split-impulse`): the velocity pass's target is the bounce alone (the non-penetration row at zero), then a
+    second pass from rest solves non-negative pseudo-impulses that open each row deeper than the 5 mm slop at
+    `(depth - slop) / 0.05 s`, capped at 1 m/s (the solver's settings, as the old bias), no friction. The result is a
+    `Push` (linear m/s, angular rad/s per body) that the caller multiplies by the step and applies to the pose for that
+    step only (`CarPhysics::displace(shift, turn)`: the centre of gravity moves, the body turns about it, no velocity
+    changes; a prop's `integrate` adds it to its own step). Before, the bias was real velocity: a car held against
+    scenery 5.8 mm deep read 16 mm/s while not moving, and a deep hit left up to 1 m/s out of the surface (energy the
+    crash did not have). The step does not matter (time-based, as before). Props' two-body rows push both bodies by
+    inverse mass. `Contacts::prev` stays the shape before the push.
 - Tests:
   - `rerbr-contacts`' tests: hulls, a thin post through the box's side, a crossing, the restitution curve, a flat
     landing (rebound by e, friction at most μ, energy lost).
@@ -719,6 +727,32 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     58 → 47 µs).
   - `contact_runs::the_physical_car_s_hull_sits_where_the_model_is_drawn` asserts the settled clearance (0.15-0.35 m).
     Into the tree the Fiesta stops 1.76 m short of the near face (its front reaches 1.80 m).
+- Split impulse against the velocity bias (`phys-split-impulse`, 2026-12-18, both builds side by side, debug profile):
+  - Unit and live: a body 5.8 mm deep stays at zero velocity (`a_body_resting_past_the_slop_is_pushed_out_without_velocity`),
+    a hull dropped on or sunk 3 cm into the ground rests 0.4-5 mm deep with under 1e-3 m/s at 1/720 s and 7 ms
+    (`a_hull_on_the_ground_rests_within_the_slop_without_velocity`), `displace` moves the pose and leaves the velocity
+    (`a_displacement_moves_the_pose_and_not_the_velocity`). The live braked car read up to 1.25 x `push_speed` before
+    (0.0545 km/h at 5.8 mm); now 0.0017 km/h with 5 mm/s of push active, drift 0.29 mm in 1 s; the test's bound is
+    the 0.05 km/h creep alone.
+  - Crash runs (`contact_runs`, 1/720 s and 7 ms): peak impulses equal to 0.1-1.2 % (tree 26260 → 26228, wall 19740, 19582
+    unchanged), rebound maxima equal (tree 18.93 → 18.94 m/s, wall 5.62 → 5.62), rest within 5 cm of before (tree
+    centre -1.76 → -1.76 m, wall -1.90 → -1.87), roof rest 0.006-0.009 m deep, drop 0.24 m clear; energy rise
+    identical. Props: stake thrown 9.1 → 12.9 m at 1/720 s (34 → 27 m at 7 ms: it varies run to run, as the car's
+    trajectory after the first hit does), 2000 kg post car 14.2 → 3.7 m/s in 0.1 s (4.0 before), pile 6-8 props awake.
+  - Crash sweep (`crash_runs`, 222 + 207 hits): broken 1 + 1 before, 1 + 2 after (before: 504 heavy-prop-174 140 km/h
+    -60°, 345 light-prop-2215 100 km/h 30°; after: 504 heavy-prop-174 100 km/h -60°, 345 heavy-prop-1379 180 km/h 0°
+    rolling for 15 s on the bank, 345 light-prop-1247 180 km/h: the same "not rescued, 3 wheels down" class, a different
+    pick of runs as before). Hit speeds, spin maxima, heights reached equal in the mean (504 spin -0.04 rad/s, highest +0.01 m;
+    345 +0.03, -0.03 m): no launch. Runs left standing after the crash 504 9 → 9, 345 20 → 28 with "fell off the mesh"
+    90 → 76 (the runs change class: 12 of the 345 runs swap stuck for fell-off or back).
+  - Autopilot, full stage, `--physics physical`: Fiesta Rally2 504 finishes 37013 → 37049 steps, touches 34 → 62 steps
+    (deepest 0.082 → 0.112 m, the off-road event at step 20990, 4.4 m/s); 345 at the 110000-step cap 1 touch both. Golf
+    (`--car-spec`, gravel/tarmac defaults) 504 plan 5,4: before stuck at step 26672 after 4 recoveries (5793 touches, 5591
+    on props), after finishes in 38874 steps (1618 touches, 1485 on props); 504 plan 10,8: before stuck at 23467 (the
+    hairpin), after finishes (33390 steps); 345 plan 5,4 no touches, 110000 steps both; 345 plan 8,6 (the crest at
+    step ~100800, 12.3 km) 67 → 43 touches, deepest 0.021 → 0.007 m, no beaching, no jitter. A run at the limit is
+    chaotic (see "Golf" in the validation note): single runs, but the two Golf tarmac runs that jammed on props at
+    the start and the hairpin no longer do.
 - Hull against the box, RSF 504 Fiesta tyre 0 `--autopilot` full stage (main's binary → this): finishes both (301 → 296 s);
   body touches 727 → 28 steps (deepest 0.039 → 0.074 m), prop touches 629 → 16 steps (4 → 3 props moved). RSF 345 C2
   tyre 3: both reach the 200000-step cap at 15.96 km of 19.48 km, no touches. RSF 615 Fiesta tyre 6: both fall

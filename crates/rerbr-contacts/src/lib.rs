@@ -12,7 +12,8 @@
 //!   inside the shape, pushed out through its nearest plane; the props by one separating normal.
 //! - [`solve`](fn@solve): sequential impulses on a copy of the body's velocities: a non-negative normal impulse, restitution by
 //!   closing speed ([`restitution`]), Coulomb friction per contact ([`ground_friction`], [`SCENERY_FRICTION`]), and
-//!   a capped velocity bias that works the penetration off in time, not in steps.
+//!   the penetration worked off in time, not in steps, by a [`Push`] on the pose alone (split impulse), not by
+//!   velocity.
 //!
 //! - [`Props`] (`props`): the movable props as bodies of their own, stepped with the car's contacts in one solve.
 //!
@@ -30,7 +31,7 @@ pub use body::{BodyShape, BodyTemplate, SAMPLE_SPACING};
 pub use find::{find, find_held, ground_friction, ground_frictions, held, query_bounds, Contact, Held, Source};
 pub use props::{PropObject, PropPose, Props, PropsStats};
 pub use scenery::{Hull, Placement, Scenery};
-pub use solve::{push_speed, restitution, solve, Body};
+pub use solve::{push_speed, restitution, solve, Body, Push};
 
 /// The body's sliding friction on the scenery (trees, rocks, posts, walls): concrete by the side-slide analogy
 /// 0.3-0.4 (`tn:warner-1983-sae830612`); bark and rock are not measured there, so the upper end stands for them, a
