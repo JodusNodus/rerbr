@@ -251,7 +251,7 @@ pub fn wheel_of(name: &str) -> Option<(&str, usize)> {
 /// A model's tyre nodes, wheels 0 to 3, in the model frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelNodes {
-    /// The drawn (tarmac) wheels' nodes, where their meshes are modelled.
+    /// The drawn wheels' nodes (the tarmac ones, or [`wheel_nodes_of`]'s class's), where their meshes are modelled.
     pub drawn: [[f32; 3]; 4],
     /// Where each wheel sits at rest: the first class's (tarmac, gravel, snow) whose four nodes are apart, each taken by
     /// the hub point nearest it (the i20 WRC 2020's gravel `lb` and `rf` are at each other's corners), else
@@ -262,6 +262,12 @@ pub struct WheelNodes {
 
 /// The [`WheelNodes`] of a parsed model (`chained` its [`chained_worlds`]), or `None` without four tarmac wheel meshes.
 pub fn wheel_nodes(model: &[Element], chained: &HashMap<i32, [[f32; 4]; 3]>) -> Option<WheelNodes> {
+    wheel_nodes_of(model, chained, DRAWN_TYRE_CLASS)
+}
+
+/// [`wheel_nodes`] with the wheels of `drawn` (`tarmac`, `gravel`, `snow`) as the drawn ones, or `None` without four
+/// wheel meshes of that class.
+pub fn wheel_nodes_of(model: &[Element], chained: &HashMap<i32, [[f32; 4]; 3]>, drawn: &str) -> Option<WheelNodes> {
     let at = |node: &Node| {
         let world = chained.get(&node.id).copied().unwrap_or(node.world);
         [world[0][3], world[1][3], world[2][3]]
@@ -290,7 +296,7 @@ pub fn wheel_nodes(model: &[Element], chained: &HashMap<i32, [[f32; 4]; 3]>) -> 
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .and_then(|hubs| hubs.try_into().ok());
-    let drawn = class(DRAWN_TYRE_CLASS)?;
+    let drawn = class(drawn)?;
     let distance = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
     let apart = |n: &[[f32; 3]; 4]| (0..4).all(|i| (i + 1..4).all(|j| distance(n[i], n[j]) > STACKED_METRES));
     let rest = TYRE_CLASSES.into_iter().filter_map(class).find(apart).map_or(drawn, |nodes| match hubs {
