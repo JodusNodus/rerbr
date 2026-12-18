@@ -37,11 +37,31 @@ struct Plane {
 struct HubStep {
     tyre: f32,
     element: f32,
+    /// The element's force without the anti-roll bar's: the force the strut puts through its top mount.
+    strut: f32,
+}
+
+/// The loads a wheel carries that the game's damage rules read ([`Car::wheel_loads`]; all N or N m, the strut's alone for
+/// a wheel in the air).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelLoads {
+    /// The strut's force through its top mount (spring, bump rubber, damper and droop strap; not the anti-roll bar's),
+    /// positive resisting compression, averaged over the step's substeps.
+    pub strut: f32,
+    /// The torque of the tyre's contact on the hub about the wheel's longitudinal axis: the contact's force (the tyre's
+    /// in-plane forces and its vertical force) about the hub centre, with the aligning moment, along the axis taken
+    /// to the car's left for a left wheel and to the right for a right one, so positive is the tyre pushing the wheel
+    /// in below its centre.
+    pub hub_torque: f32,
+    /// The tyre's force on the hub along the wheel's axle, positive pushing the hub in.
+    pub axle_pull: f32,
 }
 
 /// A wheel's per-step cached read.
 #[derive(Clone, Copy, Debug, Default)]
 struct WheelState {
+    /// The loads the damage rules read, from the last step.
+    loads: WheelLoads,
     travel: f32,
     rate: f32,
     load: f32,
@@ -345,6 +365,11 @@ impl Car {
         })
     }
 
+    /// The loads each wheel carried in the last step that the game's damage rules read ([`WheelLoads`]).
+    pub fn wheel_loads(&self) -> [WheelLoads; 4] {
+        std::array::from_fn(|i| self.wheels[i].loads)
+    }
+
     /// The tyres' running pressures, Pa, `[left front, right front, left rear, right rear]` (telemetry; the pressure each
     /// was built at, cold: none rises with the heat; 0 for a tyre built without one).
     pub fn tyre_pressures(&self) -> [f32; 4] {
@@ -638,6 +663,7 @@ impl Car {
                 let accel = (push - element + inertial) / (c.unsprung_mass * j.length_squared().max(1e-3));
                 sums[i].tyre += tyre;
                 sums[i].element += element;
+                sums[i].strut += element - bars[i];
                 let rate = qd[i] + accel * h;
                 next[i] = (q[i] + rate * h, rate);
             }
@@ -660,6 +686,7 @@ impl Car {
             self.wheels[i].rate = qd[i];
             sums[i].tyre /= HUB_SUBSTEPS as f32;
             sums[i].element /= HUB_SUBSTEPS as f32;
+            sums[i].strut /= HUB_SUBSTEPS as f32;
         }
         sums
     }
@@ -769,6 +796,7 @@ impl CarPhysics for Car {
         for (i, probe) in probes.iter().enumerate() {
             let tyre_load = steps[i].tyre;
             self.wheels[i].load = if probe.on_ground { tyre_load } else { 0.0 };
+            self.wheels[i].loads = WheelLoads { strut: steps[i].strut, ..WheelLoads::default() };
             if !probe.on_ground {
                 self.tyres[i].reset();
                 self.wheels[i].surface = None;
@@ -854,6 +882,14 @@ impl CarPhysics for Car {
             };
             let tangential = fwd_w * contact_force.forward + left_w * contact_force.left;
             self.wheels[i].traction = if tyre_load > 1.0 { tangential / tyre_load } else { Vec3::ZERO };
+            // The loads the damage rules read: the contact's force on the wheel about the hub's centre (with the aligning
+            // moment), along the wheel's longitudinal axis (up crossed with the axle out of the car), and the force
+            // along the axle.
+            let on_wheel = tangential + n * tyre_load;
+            let moment = (contact - probe.centre_world).cross(on_wheel) + n * contact_force.moment_up;
+            let longitudinal = (r * Vec3::Z).cross(spin_world).normalize_or_zero();
+            self.wheels[i].loads.hub_torque = moment.dot(longitudinal);
+            self.wheels[i].loads.axle_pull = -spin_world.dot(on_wheel);
         }
 
         // Body forces and torques about the centre of gravity: each corner's force at its contact point (the linkage

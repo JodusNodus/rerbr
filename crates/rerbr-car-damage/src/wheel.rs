@@ -22,6 +22,11 @@
 use crate::rules::Tuning;
 use crate::state::{at, DamageState};
 
+/// The game's physics step (`MaxTimeStep`, 1/720 s, `notes/ngp.md` "Stepping"): the rules below are one application per game
+/// step; a caller stepping at `dt` applies them `dt / GAME_STEP` times (a load held over the step grows the words as the
+/// game's many steps would).
+pub const GAME_STEP: f32 = 1.0 / 720.0;
+
 /// The wheel definition's defaults (`CWheel::CDef::CDef`): the strut force at which the top mount starts to deform and
 /// at which it is gone, N; the hub's torque, N m.
 pub const TOP_MOUNT_THRESHOLD: f32 = 32_000.0;
@@ -87,9 +92,9 @@ fn clamp_unit(x: f32) -> f32 {
     }
 }
 
-/// The three rules on wheel `w`'s record for one step's `load`; true when a word changed (a top mount's or a rod's
-/// word is rewritten above its threshold, as the step does, so it counts then).
-pub fn wheel_load(state: &mut DamageState, limits: &Limits, w: usize, load: WheelLoad) -> bool {
+/// The three rules on wheel `w`'s record for one step's `load`, applied `steps` times (1 for one game step: the port's;
+/// `dt / GAME_STEP` for a caller's step of `dt`); true when a word changed.
+pub fn wheel_load(state: &mut DamageState, limits: &Limits, w: usize, load: WheelLoad, steps: f32) -> bool {
     let share = state.f32(at::WHEEL_SHARES[w]);
     let mut changed = false;
 
@@ -99,7 +104,7 @@ pub fn wheel_load(state: &mut DamageState, limits: &Limits, w: usize, load: Whee
     let (threshold, max_force) = limits.top_mount;
     if v > threshold {
         let w2 = (v - threshold) / (max_force - threshold);
-        let grown = w2 * w2 + state.f32(up(w));
+        let grown = w2 * w2 * steps + state.f32(up(w));
         let new = if grown > 1.0 { 1.0 } else { grown };
         changed |= new.to_bits() != state.u32(up(w));
         state.set_f32(up(w), new);
@@ -110,7 +115,7 @@ pub fn wheel_load(state: &mut DamageState, limits: &Limits, w: usize, load: Whee
     let (threshold, max_torque) = limits.hub;
     if v > threshold {
         let step = (v - threshold) / (max_torque - threshold);
-        let new = clamp_unit((0.0 - step) + state.f32(hub(w)));
+        let new = clamp_unit((0.0 - step * steps) + state.f32(hub(w)));
         changed |= new.to_bits() != state.u32(hub(w));
         state.set_f32(hub(w), new);
     }
@@ -138,10 +143,10 @@ pub fn wheel_load(state: &mut DamageState, limits: &Limits, w: usize, load: Whee
 }
 
 /// The four wheels' rules, in the wheels' order `[LF, RF, LR, RR]`; true when any word changed.
-pub fn wheel_loads(state: &mut DamageState, limits: &Limits, loads: &[WheelLoad; 4]) -> bool {
+pub fn wheel_loads(state: &mut DamageState, limits: &Limits, loads: &[WheelLoad; 4], steps: f32) -> bool {
     let mut changed = false;
     for (w, load) in loads.iter().enumerate() {
-        changed |= wheel_load(state, limits, w, *load);
+        changed |= wheel_load(state, limits, w, *load, steps);
     }
     changed
 }
@@ -160,7 +165,7 @@ mod tests {
         let mut s = DamageState::new(Level::Realistic, 1);
         let was = s.clone();
         let load = WheelLoad { strut: 31_000.0, hub_torque: 7_900.0, axle_pull: 27_000.0 };
-        assert!(!wheel_loads(&mut s, &limits(), &[load; 4]));
+        assert!(!wheel_loads(&mut s, &limits(), &[load; 4], 1.0));
         assert_eq!(s, was);
     }
 
@@ -168,16 +173,30 @@ mod tests {
     fn a_load_over_a_limit_wears_that_word_and_the_level_scales_it() {
         let load = WheelLoad { strut: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0 };
         let mut s = DamageState::new(Level::Realistic, 1);
-        assert!(wheel_load(&mut s, &limits(), 1, load));
+        assert!(wheel_load(&mut s, &limits(), 1, load, 1.0));
         let word = |s: &DamageState, w: u32, k: u32| s.f32(at::WHEEL_RECORD + 0x38 * w + k);
         assert!(word(&s, 1, 0) > 0.0 && word(&s, 1, 8) > 0.0 && word(&s, 1, 0x10) < 0.0);
         assert_eq!(word(&s, 0, 0), 0.0, "another wheel's record is its own");
         // At Reduced (share 0.8) the same load is 0.8 of itself; at Off (share 0) it reaches nothing.
         let mut reduced = DamageState::new(Level::Reduced, 1);
-        wheel_load(&mut reduced, &limits(), 1, load);
+        wheel_load(&mut reduced, &limits(), 1, load, 1.0);
         assert!(word(&reduced, 1, 0) < word(&s, 1, 0));
         let mut off = DamageState::new(Level::Off, 1);
-        assert!(!wheel_load(&mut off, &limits(), 1, load));
+        assert!(!wheel_load(&mut off, &limits(), 1, load, 1.0));
+    }
+
+    #[test]
+    fn a_step_of_many_game_steps_grows_a_word_as_the_game_steps_do() {
+        let load = WheelLoad { strut: 40_000.0, hub_torque: 20_000.0, axle_pull: 0.0 };
+        let (mut once, mut five) = (DamageState::new(Level::Realistic, 1), DamageState::new(Level::Realistic, 1));
+        for _ in 0..5 {
+            wheel_load(&mut once, &limits(), 0, load, 1.0);
+        }
+        wheel_load(&mut five, &limits(), 0, load, 5.0);
+        for k in [0, 0x10] {
+            let (a, b) = (once.f32(at::WHEEL_RECORD + k), five.f32(at::WHEEL_RECORD + k));
+            assert!((a - b).abs() < 1e-5 * a.abs().max(1e-3), "{a} against {b}");
+        }
     }
 
     #[test]
@@ -185,7 +204,7 @@ mod tests {
         let mut s = DamageState::new(Level::Realistic, 1);
         let huge = WheelLoad { strut: 1e9, hub_torque: 1e9, axle_pull: 1e9 };
         for _ in 0..5 {
-            wheel_load(&mut s, &limits(), 0, huge);
+            wheel_load(&mut s, &limits(), 0, huge, 1.0);
         }
         let word = |k| s.f32(at::WHEEL_RECORD + k);
         assert_eq!((word(0), word(8), word(0x10)), (1.0, 1.0, -1.0));

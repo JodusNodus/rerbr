@@ -22,5 +22,5 @@ pub mod zones;
 
 pub use rules::{collision, impact, Hit, Outcome, Tuning};
 pub use state::{DamageState, Level};
-pub use wheel::{WheelLoad, Limits};
+pub use wheel::{Limits, WheelLoad};
 pub use zones::ZoneMap;

@@ -7,7 +7,7 @@
 use rbr_gameplay::car_damage::CarriedDamage;
 use rerbr_car_contract::CarPose;
 use rerbr_car_damage::state::at;
-use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Tuning, ZoneMap};
+use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Limits, Tuning, WheelLoad, ZoneMap};
 use rerbr_car_physics::Effects;
 
 /// How a body point finds its zone and functor table.
@@ -57,6 +57,8 @@ pub struct Damage {
     state: DamageState,
     initial: DamageState,
     tuning: Tuning,
+    /// The wheel-load rules' limits at the car's factor.
+    limits: Limits,
     zones: Zones,
     /// The engine fires and the speech codes (a bit per code) since the last picture.
     fires: u32,
@@ -83,7 +85,8 @@ impl Damage {
                 state
             }
         };
-        Damage { initial: state.clone(), state, tuning: Tuning::for_mass(mass), zones, fires: 0, speech: 0, peak: 0.0 }
+        let tuning = Tuning::for_mass(mass);
+        Damage { initial: state.clone(), state, tuning, limits: tuning.wheel_limits(), zones, fires: 0, speech: 0, peak: 0.0 }
     }
 
     /// A fresh car with this one's zones and factor at the damage level word `level`, for the tests.
@@ -148,6 +151,15 @@ impl Damage {
             }
         }
         strike.filter(|s| s.emit)
+    }
+
+    /// The wheels' loads of a step (the strut's force, the hub's torque and the force along the axle,
+    /// [`rerbr_car_physics::WheelLoads`]) through the game's wheel-load rules ([`rerbr_car_damage::wheel`]): the top
+    /// mounts', steering rods' and hubs' words, for a step of `dt` (the rules are the game's per 1/720 s). True when a word
+    /// changed.
+    pub fn wheel_loads(&mut self, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
+        let loads = loads.map(|l| WheelLoad { strut: l.strut, hub_torque: l.hub_torque, axle_pull: l.axle_pull });
+        rerbr_car_damage::wheel::wheel_loads(&mut self.state, &self.limits, &loads, dt / rerbr_car_damage::wheel::GAME_STEP)
     }
 
     /// The engine fires and the speech codes since the last call.

@@ -269,6 +269,12 @@ impl Physical {
                 self.impacts.extend(car_damage(&hit, mass, strike.as_ref()));
             }
         }
+        // The wheels' loads wear the top mounts, rods and hubs, as the game's wheel step does every step.
+        if let Some(damage) = self.damage.as_mut() {
+            if damage.wheel_loads(&self.car.wheel_loads(), dt) {
+                self.apply_damage_effects();
+            }
+        }
         // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
         // on the centre of gravity.
         let (pose, mass) = (self.pose(), self.car.body().mass);

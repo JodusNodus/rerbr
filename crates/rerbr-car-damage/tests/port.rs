@@ -399,7 +399,7 @@ mod wheel_loads {
                         axle_pull: scale(70_000.0 * tuning.factor),
                     };
                     let want = port_step(&mut port[w], factor, &limits, load);
-                    let got = rerbr_car_damage::wheel::wheel_load(&mut state, &limits, w, load);
+                    let got = rerbr_car_damage::wheel::wheel_load(&mut state, &limits, w, load, 1.0);
                     let at_w = |k| state.f32(at::WHEEL_RECORD + 0x38 * w as u32 + k).to_bits();
                     assert_eq!(
                         (at_w(0), at_w(8), at_w(0x10)),
