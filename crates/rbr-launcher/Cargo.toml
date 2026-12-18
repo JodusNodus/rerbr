@@ -26,6 +26,7 @@ rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-sound = { path = "../rbr-sound" }
+rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
 egui-wgpu = { version = "0.37", default-features = false, features = ["winit"] }
 # The system clipboard (copy and paste with other programs); not its links, which open through `crash::open`.

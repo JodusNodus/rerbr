@@ -172,6 +172,20 @@ pub struct Setup {
     pub patch: Patch,
 }
 
+impl Setup {
+    /// A saved setup (`setups/<car>/<surface>_<name>.json`): the setup's JSON as it is written by [`Setup::to_json`].
+    pub fn from_json(text: &str) -> Result<Setup, String> {
+        serde_json::from_str(text).map_err(|e| format!("setup: {e}"))
+    }
+
+    /// The setup as the launcher saves it: pretty JSON, paths in order, a final newline.
+    pub fn to_json(&self) -> String {
+        let mut text = serde_json::to_string_pretty(self).expect("a setup is JSON");
+        text.push('\n');
+        text
+    }
+}
+
 /// One simulator's own files: verbatim text with a hole where the core owns a value.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Namespace {
@@ -1339,6 +1353,14 @@ impl Car {
             .find_map(|name| self.setups.get_key_value(&name).map(|(k, _)| k.as_str()))
     }
 
+    /// A player's setup for `surface`: the car's default setup there ([`Car::default_setup_for`]) with `edits` on top,
+    /// on the surface's variant. This is the full patch a saved setup carries.
+    pub fn setup_over_default(&self, surface: &str, edits: Patch) -> Setup {
+        let mut patch = self.default_setup_for(surface).map(|name| self.setups[name].patch.clone()).unwrap_or_default();
+        patch.extend(edits);
+        Setup { variant: self.variant_for(surface).map(str::to_owned), patch }
+    }
+
     /// The plain car: the core with the variant's patch, then the setup's, applied (variants and setups
     /// emptied in the result). An unknown variant or setup, a setup taken with another variant than its own,
     /// an unknown patch path, or a patch value that does not fit its field is an error.
@@ -1561,6 +1583,27 @@ mod tests {
             values: vec![vec![0.0, 10.0], vec![20.0, 30.0]],
         };
         assert_eq!((c.at(0.5, 1.0), c.at(1.0, 0.0), c.at(5.0, 5.0), c.at(-1.0, 0.0)), (15.0, 10.0, 30.0, 0.0));
+    }
+
+    /// A saved setup is the car's default setup with the player's edits on top, on the surface's variant, and its JSON
+    /// round trips.
+    #[test]
+    fn a_saved_setup_is_the_default_with_the_edits_and_round_trips() {
+        let mut car = Car::new("t");
+        let variant = Variant { surfaces: vec!["gravel".into()], patch: BTreeMap::new() };
+        car.variants.insert("gravel".into(), variant);
+        let default = Setup {
+            variant: Some("gravel".into()),
+            patch: BTreeMap::from([("corners.LF.spring_rate".to_owned(), serde_json::json!(40000.0))]),
+        };
+        car.setups.insert("default-gravel".into(), default);
+        let edits = Patch::from([("axles.front.anti_roll_bar".to_owned(), serde_json::json!(9000.0))]);
+        let saved = car.setup_over_default("gravel", edits);
+        assert_eq!(saved.variant.as_deref(), Some("gravel"));
+        assert_eq!(saved.patch.len(), 2);
+        assert_eq!(saved.patch["corners.LF.spring_rate"], 40000.0);
+        assert_eq!(Setup::from_json(&saved.to_json()).unwrap(), saved);
+        assert!(Setup::from_json("{\"patch\": 3}").is_err());
     }
 
     #[test]

@@ -68,6 +68,67 @@ pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car
     Ok(out)
 }
 
+/// `car` with the spec setup `setup` (a saved `.json` setup: the full patch over the car's core and variant) added
+/// as the setup [`PLAYER`] for `surface`. A setup with no variant takes the surface's; one for another variant, an
+/// unknown patch path or a value that does not fit its field is an error.
+pub fn with_spec_setup(car: &Car, surface: &str, setup: &Setup) -> Result<Car, String> {
+    let variant = car.variant_for(surface).map(str::to_owned);
+    let own = match (&setup.variant, &variant) {
+        (Some(set), Some(run)) if set != run => {
+            return Err(format!("the setup is for the variant {set}, {surface} runs {run}"));
+        }
+        (Some(set), None) => return Err(format!("the setup is for the variant {set}, the car has none on {surface}")),
+        _ => variant,
+    };
+    let mut out = car.clone();
+    out.setups.insert(PLAYER.to_owned(), Setup { variant: own, patch: setup.patch.clone() });
+    out.resolve(out.setups[PLAYER].variant.as_deref(), Some(PLAYER)).map_err(|e| format!("the setup: {e}"))?;
+    Ok(out)
+}
+
+/// The text of the car's `setups/d_<surface>.lsp` with the spec setup `setup` in place of its default setup: what the
+/// NGP boot takes as the player's setup. The setup goes through the export's own mapping, so a path with no key leaves
+/// the namespace's value, and a strut rate is converted at the surface's factor (the patch is completed with the
+/// rate fields the default setup leaves to the car, which the conversion reads from the setup's patch).
+pub fn ngp_setup_text(car: &Car, surface: &str, setup: &Setup) -> Result<String, String> {
+    let with = with_spec_setup(car, surface, setup)?;
+    let variant = with.setups[PLAYER].variant.clone();
+    let resolved = serde_json::to_value(with.resolve(variant.as_deref(), Some(PLAYER))?).map_err(|e| e.to_string())?;
+    let mut patch = setup.patch.clone();
+    for path in crate::strut_rates::FIELDS.iter() {
+        if let Some(value) = core_value(&resolved, path).filter(|v| !v.is_null()) {
+            patch.entry(path.clone()).or_insert_with(|| value.clone());
+        }
+    }
+    let mut ngp = car.clone();
+    ngp.setups.insert(format!("default-{surface}"), Setup { variant, patch });
+    let name = format!("setups/d_{surface}.lsp");
+    let files = export(&ngp).map_err(|e| format!("the car has no NGP files to write a setup over ({e})"))?;
+    let file = files
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case(&name))
+        .ok_or_else(|| format!("the car has no {name} to write a setup over"))?;
+    Ok(decode(&file.bytes).0)
+}
+
+/// The value at a patch path (`corners.LF.spring_rate`) of a car's JSON (`serde_json::to_value(&car)`).
+pub fn core_value<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut at = root;
+    let mut parent = "";
+    for seg in path.split('.') {
+        at = match at {
+            Value::Object(map) => map.get(seg)?,
+            Value::Array(items) => {
+                let index = (0..items.len()).find(|&i| element_name(parent, i).as_deref() == Some(seg))?;
+                items.get(index)?
+            }
+            _ => return None,
+        };
+        parent = seg;
+    }
+    Some(at)
+}
+
 /// `text` (a car's default setup file) with the values of the setup file's root group set where they differ.
 fn edit(text: &str, root: &[Node]) -> Result<String, String> {
     let mut lsp = Lsp::new(text.to_owned());

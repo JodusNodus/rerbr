@@ -30,7 +30,7 @@ pub use body::{BodyShape, BodyTemplate, SAMPLE_SPACING};
 pub use find::{find, find_held, ground_friction, ground_frictions, held, query_bounds, Contact, Held, Source};
 pub use props::{PropObject, PropPose, Props, PropsStats};
 pub use scenery::{Hull, Placement, Scenery};
-pub use solve::{restitution, solve, Body};
+pub use solve::{push_speed, restitution, solve, Body};
 
 /// The body's sliding friction on the scenery (trees, rocks, posts, walls): concrete by the side-slide analogy
 /// 0.3-0.4 (`tn:warner-1983-sae830612`); bark and rock are not measured there, so the upper end stands for them, a
