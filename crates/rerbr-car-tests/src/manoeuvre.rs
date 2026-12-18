@@ -49,6 +49,8 @@ const DWELL: f32 = 0.5;
 const RUN: f32 = 4.5;
 /// Full lock as the payload holds it (the largest 8-bit steering, 127 of 127.5: the step takes no more).
 const LOCK: f32 = 127.0 / 127.5;
+/// The continuous sine steer's run, s.
+const SINE_RUN: f32 = 8.0;
 /// The ramp steer's longest run, s.
 const RAMP_RUN: f32 = 60.0;
 /// The shift points (engine speed, rad/s) the approach shifts at: up at the lower of `SHIFT_UP` and
@@ -84,6 +86,8 @@ pub enum Kind {
     RampSteer,
     StepSteer,
     SineDwell,
+    /// A continuous sine of `EXTRA` Hz (default 1) for `SINE_RUN` s, the throttle held (measurement tooling: `ffb`).
+    SineSteer,
     LiftInTurn,
     BrakeInTurn,
     PowerInTurn,
@@ -114,6 +118,7 @@ impl std::str::FromStr for Manoeuvre {
             "ramp-steer" => Kind::RampSteer,
             "step-steer" => Kind::StepSteer,
             "sine-dwell" => Kind::SineDwell,
+            "sine-steer" => Kind::SineSteer,
             "lift-in-turn" => Kind::LiftInTurn,
             "brake-in-turn" => Kind::BrakeInTurn,
             "power-in-turn" => Kind::PowerInTurn,
@@ -247,6 +252,7 @@ impl Pad {
                 ((a * t).min(self.man.extra.min(1.0)), (self.man.extra.min(1.0) / a + 1.0).min(RAMP_RUN))
             }
             Kind::StepSteer => (a * (t / STEP_RAMP).min(1.0), RUN),
+            Kind::SineSteer => (a * (std::f32::consts::TAU * self.man.extra * t).sin(), SINE_RUN),
             Kind::SineDwell | Kind::Catch => {
                 let period = 1.0 / SINE_HZ;
                 let phase = if t < 0.75 * period {
@@ -348,7 +354,7 @@ impl Pad {
                 let ramp = (t / PEDAL_RAMP).min(1.0);
                 match kind {
                     Kind::RampSteer => {}
-                    Kind::StepSteer => (throttle, brake) = (self.held, 0.0),
+                    Kind::StepSteer | Kind::SineSteer => (throttle, brake) = (self.held, 0.0),
                     Kind::SineDwell | Kind::Catch => (throttle, brake) = (0.0, 0.0),
                     Kind::LiftInTurn => (throttle, brake) = (self.held * (1.0 - ramp), 0.0),
                     Kind::BrakeInTurn => (throttle, brake) = (self.held * (1.0 - ramp), self.man.extra * ramp),
@@ -409,6 +415,8 @@ mod tests {
         let m: Manoeuvre = "catch,80,0.75".parse().unwrap();
         assert_eq!((m.kind, m.amp, m.extra), (Kind::Catch, 0.75, REACTION));
         assert!("brake-in-turn,80,0.2".parse::<Manoeuvre>().is_err());
+        let m: Manoeuvre = "sine-steer,80,0.15,2".parse().unwrap();
+        assert_eq!((m.kind, m.amp, m.extra), (Kind::SineSteer, 0.15, 2.0));
     }
 
     fn sense(speed: f32, gear: i32, engine: f32) -> PadSense {

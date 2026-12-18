@@ -35,6 +35,16 @@ impl NgpCar {
         self.dt
     }
 
+    /// Keeps the steering torque adds for [`Self::take_steer_torques`] (measurement tooling: `--ct-tests ffb`).
+    pub fn keep_steer_torques(&mut self) {
+        self.playback.runner.keep_steer_torques = true;
+    }
+
+    /// The steering torque adds kept since the last call.
+    pub fn take_steer_torques(&self) -> Vec<rbr_physics::wheel::layout::SteerTorque> {
+        self.playback.runner.take_steer_torques()
+    }
+
     /// A snapshot of the runner at the stage start (for an in-process restart between runs).
     pub fn snapshot(&self) -> rbr_physics::step::runner::RunSnapshot {
         self.playback.runner.snapshot()

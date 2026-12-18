@@ -825,6 +825,64 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   dash and in SND1 under `realistic` ("Live engine round"). Cost per step and frame: "Step and frame cost" below
   (this round's 153-170 µs against NGP's 420-617 are superseded).
 
+## Force feedback against the reference (`ffb-compare`, 2026-12-18)
+
+Reference (user, 2026-12-18): NGP + experimental physics with the tyre FFB (`--ffb-tyres 25`, `rbr_ffb::tyre_ffb`, each
+car's own levers, wheel linearity 100 = a line, surface texture off), the user's felt-great setting (strength 1,
+smoothing 0, rate 1000, per-car sensitivity: Fiesta 500 %, Golf 180/280 % tarmac/gravel). The physical car must not be
+worse. Tool: `rbr-standalone --car-tests --boot --stage pad-tarmac|pad-gravel --ct-tests ffb` (`car_tests/ffb.rs`; ramp,
+step, `sine-steer`, circle, brake and a standstill run per physics; `RERBR_FFB_ONLY=a,b` picks schedules), read by
+`scripts/ffb-compare.py` (tables, plots, the stage-trace report). Cars: Fiesta Rally2 (pack, spec from `ngp-car`), Golf
+(pack geometry, and "Golf ours" = `scripts/build-golf-car.sh` spec).
+
+| stage | NGP | experimental | reference (exp + tyre FFB) | physical |
+| --- | --- | --- | --- | --- |
+| torque | sum of the steered wheels' torques, `filtered_torque` (rack ratio, 0.5-0.7 blend per step, about 1-2 ms) | same, brush tyre's force and Mz | `Levers`: pneumatic part + lateral force x the car's own caster lever, tyre part faded under 1 m/s | `Car::steering`: per wheel `steer_moment` x `steer_gain_at(rack)` x rack per turn, unfiltered; weight lever not faded |
+| curve | `ffb_curve::curve(T, S)`, S = `ForceFeedbackSensitivity_NGP` x per-surface % | same | `rbr_input::ffb::shape` linearity 100: a line, `T x 156.7 / (S x %)`, capped at 1 | `curve(T, S)` in `Physical::wheel_force`; the wheel's linearity 100 (tyres bit) then makes the line |
+| record | FFB1 force | same | FFB1 from `Live::wheel_force` | `Live::wheel_force` returns the car's; `--ffb-tyres` only switches (texture bit, linearity), the force is always the car's tyres' |
+| wheel side | strength, dead zone, smoothing, per-surface % | same | same | same |
+
+Same units (2 pi x N m at the rim, with the car's own lock): no scale mismatch; `FFB_SCALE` 1.0 stays.
+
+Measured (pad, 100 km/h ramp; torque before the curve, reference / physical):
+
+| | Fiesta tarmac | Fiesta gravel | Golf (pack geometry) tarmac | Golf ours tarmac |
+| --- | --- | --- | --- | --- |
+| peak torque | 279 / 224 (0.80) | 223 / 156 (0.70) | 101 / 73 (0.72) | 101 / 45 (0.45) |
+| end / peak | 0.55 / 0.60 | 0.77 / 0.67 | 0.31 / 0.31 | 0.31 / -0.33 |
+
+Stage drives (RSF 504 and 345, autopilot, line force at the user's settings, physical / reference): force rms 0.223 /
+0.227 (Fiesta 504), 0.145 / 0.171 (345); corner torque 126 / 132; 10-71 Hz rms 0.009 / 0.014 (504), 0.030 / 0.041 (345).
+NGP's own curve at the Fiesta's S is saturated 90-95 % of a ramp (rms 0.70 on 504): the user's 500 % is what makes the
+line usable, so the percentages are per car, not per physics.
+
+Ways the physical force is worse than the reference, cause, proposal (proposals only; nothing is fitted to NGP):
+
+1. Sign reversal and no force at the limit and at lock on Golf ours (torque -15 past 8.9 deg front slip; negative 72 %
+   of the time above 0.3 g). Cause: the spec's caster 1.5 deg (G, about 8 mm mechanical trail; the pack's 3.4 deg gives
+   19 mm), the brush's Mz going to 0 past about 8 deg, and the scrub x sin(steer) term netting negative at lock.
+   Caster experiment: 1.5 deg peak 45 / end -15; 3.4 deg 56 / -0.5; 5.0 deg 66 / +12. Proposal: (D) the Golf II's
+   hardpoints or published caster instead of the guess; the pack's 3.4 deg is the nearest number we have. (G) Keep a
+   small pneumatic trail past the sliding point in `rerbr-tyre-model` brush `aligning` (real tyres' trail falls to a
+   small positive; Hsu 2009, Figs 2.12-2.14: 0.023 m at the peak on a road tyre), or it needs a cited source first.
+2. 0.7-0.8x the reference's level with matched geometry. Not the tyre model: brush-ngp gives the same peak (Fiesta 229
+   against 224) at 1.05 g against 1.125 g, 3.8 against 4.7 deg of front slip. Proposal: none in the FFB code
+   (`FFB_SCALE` stays 1.0, matched per g on RSF 107); the per-car sensitivity (S) absorbs it.
+3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: loose-v1's cornering stiffness and
+   trail (open in `notes/tyre-model.md`). Proposal: a tyre-model fix, not an FFB one.
+4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28-43 ms against 10-21). Cause: the catalogue
+   tyre's relaxation; with `--ct-tyre brush-ngp` it is 7 ms against the reference's 10 (tarmac), 46 against 46 (gravel).
+   Proposal: check the catalogue's relaxation length against a published one (D) before touching the FFB.
+5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
+   through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. Proposal: leave it.
+6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
+
+Richer than the reference: weight centring at standstill (0.11-0.23 of the force at full lock; the reference has none,
+and NGP's own torque latches and creeps there), the torque about each wheel's own steering line (scrub pulls under
+braking, jacking), unfiltered torque. Unverified: no wheel hardware; the physical stage traces are at 7 ms (to 71 Hz);
+the physical Golf ours 10 km/h `slow05` never ran; "Golf ours" is our spec with a guessed caster; the reference's
+stage force uses the `--steer-breakdown` levers column.
+
 ## Step and frame cost (`phys-step-cost`, 2026-12-18)
 
 Method: release `rbr-standalone --live --boot --rsf-stage S --rsf-car Ford_Fiesta_Rally2_ngp7 --physics physical|ngp
