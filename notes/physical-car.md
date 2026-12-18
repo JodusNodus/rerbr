@@ -848,8 +848,8 @@ Measured (pad, 100 km/h ramp; torque before the curve, reference / physical):
 
 | | Fiesta tarmac | Fiesta gravel | Golf (pack geometry) tarmac | Golf ours tarmac |
 | --- | --- | --- | --- | --- |
-| peak torque | 279 / 224 (0.80) | 223 / 156 (0.70) | 101 / 73 (0.72) | 101 / 45 (0.45) |
-| end / peak | 0.55 / 0.60 | 0.77 / 0.67 | 0.31 / 0.31 | 0.31 / -0.33 |
+| peak torque | 279 / 224 (0.80) | 223 / 130 (0.58; 156 before the pad fix) | 101 / 73 (0.72) | 101 / 45 (0.45) |
+| end / peak | 0.55 / 0.60 | 0.77 / 0.75 | 0.31 / 0.31 | 0.31 / -0.33 |
 
 Stage drives (RSF 504 and 345, autopilot, line force at the user's settings, physical / reference): force rms 0.223 /
 0.227 (Fiesta 504), 0.145 / 0.171 (345); corner torque 126 / 132; 10-71 Hz rms 0.009 / 0.014 (504), 0.030 / 0.041 (345).
@@ -868,11 +868,20 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
 2. 0.7-0.8x the reference's level with matched geometry. Not the tyre model: brush-ngp gives the same peak (Fiesta 229
    against 224) at 1.05 g against 1.125 g, 3.8 against 4.7 deg of front slip. Proposal: none in the FFB code
    (`FFB_SCALE` stays 1.0, matched per g on RSF 107); the per-car sensitivity (S) absorbs it.
-3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: loose-v1's cornering stiffness and
-   trail (open in `notes/tyre-model.md`). Proposal: a tyre-model fix, not an FFB one.
-4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28-43 ms against 10-21). Cause: the catalogue
-   tyre's relaxation; with `--ct-tyre brush-ngp` it is 7 ms against the reference's 10 (tarmac), 46 against 46 (gravel).
-   Proposal: check the catalogue's relaxation length against a published one (D) before touching the FFB.
+3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: a harness bug, not the tyre. The pad's
+   ground ray in `bench_stage_world` ran along the mesh edge at x = 0 and missed, so `PadPlane.soil` was 0 and the
+   physical car ran the hard-ground brush (22.9 /rad) on gravel-class friction, never loose-v1. Fixed (the ray 0.3 m over
+   when the first misses; every `--car-tests` run on a soil pad was affected). With loose-v1 on 9 mm gravel (ramp100,
+   tyre mu_y at 1.5 / 2.5 / 3.5 / 4.5 / 5.5 / 8.5 deg): 0.36 / 0.52 / 0.65 / 0.73 / 0.80 / 0.89 (before 0.55 / 0.78 / 0.90
+   / 0.94 / 0.95 at 1-5 deg, flat after 4 deg); the torque peaks at 5.2 deg (the experimental brush 4.9, the reference's
+   line 7.1 with its caster lever on top), 130 N m against 223 (0.58x; the tyre's Mz is 0.75-0.8x the brush's at the same
+   slip, the rest is the steering geometry). The curve is inside the published gravel data (`notes/tyre-model.md` "Gravel
+   on the pad against measurements"): no tyre change.
+4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28 ms against the benchmark's 10; `brush-ngp`
+   7; NGP's own filtered torque 26; gravel 49 against 46 after the pad fix). Checked against published relaxation
+   lengths (`notes/tyre-catalogue.md` "Slip stiffness and relaxation"): the catalogue's sigma 1.5 R (0.5 m at 4 kN) is
+   inside Higuchi's 0.62 m at 4 kN and small slip (Pacejka Fig 7.8), and 0.5 m / 22 m/s is the 23 ms seen. No change; the
+   benchmark's short lag is the short end of the evidence.
 5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
    through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. Proposal: leave it.
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.

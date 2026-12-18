@@ -1436,6 +1436,29 @@ Published: locked 0.47-0.66 g (gravel), 0.31-0.35 g (snow); locked over ABS 1.12
   isotropic s0 on both axes (the soil's K alike, Cx/Cy = μx/μy): locked over ABS K 0.15 1.67 at 50 km/h (band ≤ 1.59),
   1.44 at 80, everything else as adopted.
 
+### Gravel on the pad against measurements (2026-12-18, `tyre-gravel-slip`; no model change)
+
+A force-feedback comparison (`notes/physical-car.md` "Force feedback against the reference") read the physical car's gravel
+front force peaking at 3.1° of slip against NGP's 7.1°. That run never used loose-v1: the pad's ground ray missed
+(`bench_stage_world`, x = 0 is a mesh edge), so `PadPlane.soil` was 0 and the car ran the hard brush on gravel-class
+friction; the ray is nudged 0.3 m now (every soil pad's `--car-tests` run read it). With soil on (Fiesta Rally2, catalogue
+tyre, pad-gravel = material 17, 9 mm, ramp 100 km/h, left front, tyre μ_y = Fy/Fz in 1° bins from 1°): 0.36 / 0.52 / 0.65 /
+0.73 / 0.80 / 0.84 / 0.87 / 0.89 at 1.5-8.5°, 0.91 plateau at 10-14°, 0.88 at 18°; NGP 0.23 / 0.39 / 0.54 / 0.65 / 0.75 /
+0.82 / 0.86 / 0.88 (peak 0.90 at 12°); the experimental brush 0.33 / 0.50 / 0.62 / 0.71 / 0.78 / 0.83 / 0.86 / 0.89.
+- Against the data: Hsu's P1 on a loose gravel lot (Stanford PhD 2009 Fig 4.21, ramp steer at 8 m/s, axle level, front
+  actual slip, read off the figure: ±0.3 m/s² lateral acceleration, ±1°) reaches 0.30 / 0.68 / 0.89 / 1.0 of its peak
+  lateral acceleration at 1.2 / 3.8 / 6.5 / 11° (peak about 0.54 g, the front saturating first); loose-v1 at 9 mm over its
+  plateau 0.40 / 0.71 / 0.92 / 1.0 at 1.5 / 3.5 / 6.5 / 12° (inferred). Hsu & Gerdes (IEEE TCST 18:4, 2010, §II-A): on dry
+  gravel the curve "does not reach a distinct peak and simply levels off" (cited from experiments, no numbers), as the shear
+  law does. The stage-speed 90 % angles stay as in [Gravel at stage speed](#loose-surfaces-loose-v1): firm lot 2.6-3.3°,
+  CW's WRC 9-22°, Metz 7.5-12.1°, pea stone 14.5°; the car-level ramp reads 90 % of the plateau at 5-6°
+  (the outer wheel's load transfer sharpens it against the 7.8° of the tyre alone at one load).
+- Aligning moment: no measured Mz or pneumatic trail on gravel exists in the library (Hsu & Gerdes: the trail falls to 0
+  at the full-slide angle, a model; El-Razaz ch. 7: a computed Mz that peaks and falls on soil). loose-v1's Mz is the
+  brush's at the loose cornering stiffness (a/3 trail, 0 near 8-10°), Fy the shear law's; the tyre's Mz is 0.75-0.8x the
+  experimental brush's at the same slip (the catalogue's patch against NGP's) and its torque peak sits at 5.2° against the
+  brush's 4.9°. Nothing measures it, so it stays.
+
 ### The soil's depth: NGP's materials and the surface across the road
 
 2026-11-08. NGP's soil materials (lab `materials`, NGP 7.4.778's stage init, dry; damp / wet take μ × 0.925 / 0.845-0.8525,

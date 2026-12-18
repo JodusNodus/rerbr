@@ -365,6 +365,8 @@ The catalogue's turn-in values come from published data, not from NGP (`crates/r
 | Cx/Cy at fz0 | 1.4 (was 1.54), `catalogue::CX_OVER_CY` | mean of the MF and TMeasy sets' 1.62 and 1.15; gives Kx/Fz 32 at Cα/Fz 22.9, inside the slick's 29-36 | D |
 | σ/R | 1.5 kept (σ = 0.48 m nominal; carcass stiffness follows Cα, so σ does not move with it); measured settling 0.38 m at 4 kN, 15 m/s | MF sets 1.01 / 1.84 (mean 1.43); car tyre bench 0.3-0.9 m | G, inside the band |
 
+Relaxation against the steering force's lag (2026-12-18, `tyre-gravel-slip`; no change): Higuchi's 205/60R15 on the flat plank (Pacejka, Tyre and Vehicle Dynamics, Fig 7.8, read off ±0.03 m) has σα 0.62 m at 4 kN, 0.5° of slip, falling to 0.55 / 0.34 / 0.20 / 0.12 / 0.07 m at 1 / 1.5 / 2 / 3 / 4° and rising with load (0.38 m at 2 kN, 0.87 m at 6 kN): the catalogue's 0.5 m at 4 kN (secant, falling as the patch slides) is inside it, and Pacejka's text puts it at about the wheel radius. The steering force's lag after the steering at 1 Hz, 80 km/h, tarmac, Fiesta Rally2: catalogue 28 ms, `brush-ngp` 7, NGP's own filtered torque 26, the benchmark (experimental brush with the tyre force's levers) 10-14. The catalogue's lag is what published σ/V gives (0.5 m / 22 m/s = 23 ms) and NGP's own; the 7-10 ms are the short end (σ about 0.2 m), so the length stays.
+
 Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.6e-8 Fz² (0.68 m at 15 m/s and 4 kN, 1.0 m at 30), needs a speed-dependent σ in the brush's equations; a per-axle Cα is a car-spec decision. The loose types' `c_alpha` (10.2, 10.9) stay NGP-solved (G, NGP-fit).
 
 ## Pressure (2026-12-17, `phys-tyre-pressure`)
