@@ -41,6 +41,8 @@ struct HubStep {
     strut: f32,
     /// The most the tyre's wall was squeezed against its rim over the substeps ([`Tyre::pinch`]).
     pinch: f32,
+    /// The mean force the rim's crushed layer carried over the substeps, N (0 for a whole tyre).
+    rim: f32,
 }
 
 /// The loads a wheel carries that the game's damage rules read ([`Car::wheel_loads`]; all N or N m, the strut's alone for
@@ -66,6 +68,8 @@ struct WheelState {
     loads: WheelLoads,
     /// How far the tyre's wall was squeezed against its rim, as a share of the energy that cuts it (the last step's most).
     pinch: f32,
+    /// The rim's grind on the ground from the last step ([`Car::rim_reads`]).
+    rim: RimRead,
     /// The fastest the wheel closed on the ground since its tyre was last clear of the rim's crushed layer, m/s.
     closing: f32,
     travel: f32,
@@ -116,6 +120,18 @@ pub struct WheelSound {
     pub strut_velocity: f32,
     /// The compression speed, m/s, while the strut rides its bump rubber, else 0.
     pub bump: f32,
+}
+
+/// A wheel's rim on the ground after a step (presentation's sparks): the load the rim's edge carries through the
+/// flat tyre's crushed layer and the contact point's place and velocity, world. All 0 for a whole tyre or a wheel in the
+/// air.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RimRead {
+    /// The rim's load, N (at most the wheel's normal load).
+    pub load: f32,
+    pub point: [f32; 3],
+    /// The contact point's velocity over the ground, m/s.
+    pub velocity: [f32; 3],
 }
 
 /// One strut after a step (telemetry): forces along the element, N, positive resisting compression.
@@ -407,6 +423,11 @@ impl Car {
     /// (the crushed layer's, [`rerbr_tyre_model::flat`]; the most of the step's substeps; 1 cuts).
     pub fn tyre_pinch(&self) -> [f32; 4] {
         std::array::from_fn(|i| self.wheels[i].pinch)
+    }
+
+    /// Each wheel's rim on the ground in the last step ([`RimRead`]).
+    pub fn rim_reads(&self) -> [RimRead; 4] {
+        std::array::from_fn(|i| self.wheels[i].rim)
     }
 
     /// Cut tyre `wheel` by a pinch of `ratio` times the cutting limit: it leaks from here on ([`Tyre::puncture`]).
@@ -721,6 +742,7 @@ impl Car {
                         // the wheel's motion, takes none).
                         if self.tyres[i].pinch(deflection, c.radius, f32::INFINITY) > 0.0 {
                             crushed = true;
+                            sums[i].rim += self.tyres[i].rim_force(deflection, c.radius);
                             closing[i] = closing[i].max(-plane.normal.dot(v));
                             let brought = 0.5 * c.unsprung_mass * closing[i] * closing[i];
                             sums[i].pinch = sums[i].pinch.max(self.tyres[i].pinch(deflection, c.radius, brought));
@@ -765,6 +787,7 @@ impl Car {
             sums[i].tyre /= HUB_SUBSTEPS as f32;
             sums[i].element /= HUB_SUBSTEPS as f32;
             sums[i].strut /= HUB_SUBSTEPS as f32;
+            sums[i].rim /= HUB_SUBSTEPS as f32;
         }
         sums
     }
@@ -880,6 +903,7 @@ impl CarPhysics for Car {
             self.wheels[i].load = if probe.on_ground { tyre_load } else { 0.0 };
             self.wheels[i].loads = WheelLoads { strut: steps[i].strut, ..WheelLoads::default() };
             self.wheels[i].pinch = steps[i].pinch;
+            self.wheels[i].rim = RimRead::default();
             if !probe.on_ground {
                 self.tyres[i].reset();
                 self.wheels[i].surface = None;
@@ -910,6 +934,13 @@ impl CarPhysics for Car {
             let contact = probe.centre_world - n * self.wheels[i].loaded_radius;
             let arm = contact - self.pos_cg;
             let v_contact = self.vel_cg + omega_world.cross(arm) + probe.j_contact * probe.rate;
+            if steps[i].rim > 0.0 {
+                self.wheels[i].rim = RimRead {
+                    load: steps[i].rim.min(tyre_load),
+                    point: contact.to_array(),
+                    velocity: v_contact.to_array(),
+                };
+            }
             let spin_world = r * probe.pose.spin_axis;
             let (fwd_w, left_w) = self.ground_frame(i, spin_world, n);
             frames[i] = (fwd_w, left_w);

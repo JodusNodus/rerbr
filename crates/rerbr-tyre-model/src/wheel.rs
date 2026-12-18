@@ -159,6 +159,11 @@ pub trait Tyre {
     fn pinch(&self, _deflection: f32, _radius: f32, _energy: f32) -> f32 {
         0.0
     }
+    /// The force the rim's edge carries through the crushed layer at `deflection` (m) of the unloaded outer `radius`, N:
+    /// the part of the vertical force the tyre's air does not take. 0 for a whole tyre and for a tyre with no rim.
+    fn rim_force(&self, _deflection: f32, _radius: f32) -> f32 {
+        0.0
+    }
     /// Cut the tyre by a pinch of `ratio` times the limit: it leaks from here on, faster for a bigger pinch.
     fn puncture(&mut self, _ratio: f32) {}
     /// The share of the tyre's pressure lost, 0 whole to 1 flat.
@@ -553,6 +558,10 @@ impl Tyre for Brush {
 
     fn pinch(&self, deflection: f32, radius: f32, energy: f32) -> f32 {
         self.flat.as_ref().map_or(0.0, |f| f.pinch(f64::from(deflection), f64::from(radius), f64::from(energy)) as f32)
+    }
+
+    fn rim_force(&self, deflection: f32, radius: f32) -> f32 {
+        self.flat.as_ref().map_or(0.0, |f| f.rim_force(f64::from(deflection), f64::from(radius)) as f32)
     }
 
     fn puncture(&mut self, ratio: f32) {

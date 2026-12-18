@@ -333,13 +333,22 @@ impl Particles {
         for i in first..=index {
             // The camera moved once over the frames since the last draw: spread its motion over them.
             let eye_now = self.eye.lerp(eye, (i + 1 - first) as f32 / frames);
-            let live = self.live.pop_front().filter(|_| self.live_tyres);
+            let live = self.live.pop_front();
+            // The physical car sends no tyre payloads (the poses make them) but its rims on the ground: take them from
+            // a live step the payloads' rule drops.
+            let rims = match &live {
+                Some((_, events)) if !self.live_tyres => {
+                    events.iter().filter(|e| matches!(e, Event::Rim(_))).copied().collect()
+                }
+                _ => Vec::new(),
+            };
+            let live = live.filter(|_| self.live_tyres);
             let step = live.or_else(|| self.recorded.get(&samples[i].step).cloned());
             let previous = i.checked_sub(1).map(|p| &samples[p]);
             self.throw_smoke(i);
             let dt = STEP * playback.periods(i) as f32;
             let model = playback.model_to_physics(&samples[i]);
-            let spray = self.frame(&samples[i], previous, step, model, eye_now, dt);
+            let spray = self.frame(&samples[i], previous, step, rims, model, eye_now, dt);
             self.spray.record(i, samples[i].step, spray);
         }
         self.eye = eye;
@@ -368,6 +377,7 @@ impl Particles {
         sample: &Sample,
         previous: Option<&Sample>,
         step: Option<Step>,
+        rims: Vec<Event>,
         model: Mat4,
         eye: Vec3,
         dt: f32,
@@ -390,7 +400,10 @@ impl Particles {
         }
         self.brush = crate::verge::brush(&payloads);
         let exhausts = events.iter().filter(|e| matches!(e, Event::Exhaust { .. })).count();
-        for event in events {
+        for event in events.into_iter().chain(rims) {
+            if let Event::Rim(grind) = &event {
+                self.car.rim(&mut self.sim, grind, dt);
+            }
             self.event(event, &pose);
         }
         self.car.step(&mut self.sim, &pose, dt);
@@ -452,7 +465,8 @@ impl Particles {
             Event::EngineFire(level) => self.car.engine_fire(level),
             Event::EngineNoise { misfire, steam } => self.car.engine_noise(&mut self.sim, misfire, steam, pose),
             Event::Exhaust { flow, broken } => self.car.exhaust(&mut self.sim, flow, broken, pose),
-            Event::Lights { .. } => {}
+            // The rim's sparks need the frame's time ([`Particles::frame`]).
+            Event::Lights { .. } | Event::Rim(_) => {}
         }
     }
 
