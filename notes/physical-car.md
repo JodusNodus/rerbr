@@ -62,6 +62,29 @@ Order of work:
    experimental switch, "ReRBR experimental physics", drives the physical car with the gate and the experimental
    physics without ([cameras-hud-launcher.md](cameras-hud-launcher.md)); the release step left is removing the gate.
 
+### Milestone: no NGP at runtime (planned 2026-12-18)
+
+The physical car boots and drives without NGP's `physics.rbz` or NGP's car (user, 2026-12-18). The shared world
+collision code in `rbr-physics` stays; NGP stays as the player's other choice and the reference the closeness tests
+boot by design. Today (map of 2026-12-18): `--boot` refuses without `--ngp-physics` (`args.rs`); `Live::boot` builds
+NGP's car (car files, damage host, meshes, tyre copies, `car_init`), runs UpdateA720 and the 1500-substep load settle
+on it (`live/start.rs`), and only then builds ours, placed at the settled NGP car's pose (`place.rs`); the world is
+reached through NGP's car state (`StageWorld` via `CarTyped.collision`); the frame is `Picture::parked` with ours
+written over it, and DET1, DOR1, NSD1, the SND1 base, the dash's idle words and the FFB surface index stay the parked
+car's; the world's definitions come from NGP's `physics.lsp` (Ground, material manager, solver, registry) and NGP.dll's
+stage table (materials, gravity, MaxTimeStep).
+
+1. The frame from our car alone: every record `Picture` and the payloads keep from the parked car comes from our car
+   or its pack/spec data, while NGP still boots (no physics change).
+2. Our car without NGP's car: for `--physics physical` the boot skips NGP's car parts and its settle; the start pose
+   is the stage's `.lbs` StartLocation with our car's own settle; the world is held apart from `CarTyped`; the step
+   numbering is ours. A physical version bump (the start pose moves).
+3. The world without NGP's files: physics.lsp's world definitions and NGP.dll's stage table from the retail disc's
+   files or generated tables of small functional data; first establish what each value is and whether our car reads
+   NGP's per-material values (if it does, our own per-class surface values, D/G, are a decision).
+4. The launcher and arguments: physical boots without `--ngp-physics`; a spec car without an `ngp` namespace drives
+   (`car_spec.rs`); a retail slot car is refused before the boot.
+
 ### Circuit and school (milestone step 6, first part)
 
 `--physics physical --live` takes `--laps N|open` (a closed drive line, `notes/session.md`) and `--school 0-16`; the
