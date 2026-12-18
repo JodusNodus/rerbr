@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 
 use crate::collision::layout::CollisionView;
-use crate::collision::mesh::TreeBounds;
 use crate::mem::Mem;
 use crate::step::runner::Runner;
 use rerbr_car_contract::{BrakeWallHit, GroundHit, SurfaceRead, WorldQuery};
@@ -18,15 +17,12 @@ use rerbr_car_contract::{BrakeWallHit, GroundHit, SurfaceRead, WorldQuery};
 pub struct StageWorld<'a> {
     runner: &'a Runner,
     mem: RefCell<Option<Mem>>,
-    /// The probe tree's subtree bounds, built on the first ground query (`TreeBounds`: the stored branch boxes do not
-    /// hold their children).
-    bounds: std::cell::OnceCell<TreeBounds>,
 }
 
 impl<'a> StageWorld<'a> {
     /// The stage of `runner` as a queryable world, its image clone taken on the first query.
     pub fn new(runner: &'a Runner) -> Self {
-        StageWorld { runner, mem: RefCell::new(None), bounds: std::cell::OnceCell::new() }
+        StageWorld { runner, mem: RefCell::new(None) }
     }
 
     /// The held image clone, refreshed when it no longer shares its bytes with the runner's image.
@@ -52,8 +48,8 @@ impl WorldQuery for StageWorld<'_> {
                     .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            let bounds = self.bounds.get_or_init(|| view.ground_bounds());
-            view.ground_hit(held, bounds, from, dir, len)
+            let bounds = self.runner.ground_bounds(|| view.ground_bounds());
+            view.ground_hit(held, &bounds, from, dir, len)
         })
     }
 
@@ -69,8 +65,8 @@ impl WorldQuery for StageWorld<'_> {
                     .with_stage_blocks(Some(&t.stage_blocks)),
                 None => CollisionView::image(&mut mem),
             };
-            let bounds = self.bounds.get_or_init(|| view.ground_bounds());
-            view.ground_triangles(bounds, low, high, out)
+            let bounds = self.runner.ground_bounds(|| view.ground_bounds());
+            view.ground_triangles(&bounds, low, high, out)
         })
     }
 

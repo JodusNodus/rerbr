@@ -104,7 +104,27 @@ pub fn node_walk<S: CollisionStore>(store: &S, center: Vec3, extent: Vec3, root:
 /// a ray that finds no face where one lies. The original's wheel probe walks a box of 0.4 m around the hub, which
 /// hides most of it. Built once per tree ([`TreeBounds::of`]); the trees are static.
 #[derive(Default)]
-pub struct TreeBounds(std::collections::HashMap<u32, overlap::SatBox>);
+pub struct TreeBounds(std::collections::HashMap<u32, overlap::SatBox, std::hash::BuildHasherDefault<NodeHash>>);
+
+/// The hash of a node address: a multiplicative mix (the keys are the tree's own addresses, no one else's, so the
+/// default hasher's flooding guard buys nothing and costs a walk's worth of time).
+#[derive(Default)]
+pub struct NodeHash(u64);
+
+impl std::hash::Hasher for NodeHash {
+    fn finish(&self) -> u64 {
+        // The product's low bits stay zero for addresses on a 32-byte grid; the table indexes by them.
+        self.0 ^ (self.0 >> 32)
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+    fn write_u32(&mut self, word: u32) {
+        self.0 = (u64::from(word) | 1 << 32).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
 
 impl TreeBounds {
     /// The bounds of the branches under `root` (leaves keep their stored boxes, which are exact). A child the walk
@@ -151,10 +171,9 @@ impl TreeBounds {
 
     /// The bounds of the subtree at `node`: a leaf's box, a branch's union, none for an empty node.
     fn of_node<S: CollisionStore>(&self, store: &S, node: u32) -> Option<overlap::SatBox> {
-        if store.tree_node(node).faces() != 0 {
-            Some(store.sat_box(node))
-        } else {
-            self.0.get(&node).copied()
+        match self.0.get(&node) {
+            Some(b) => Some(*b),
+            None => (store.tree_node(node).faces() != 0).then(|| store.sat_box(node)),
         }
     }
 }
