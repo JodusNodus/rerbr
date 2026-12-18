@@ -121,7 +121,10 @@ NGP's `sweep` and `edge_cross` over the leaves under their box, ORed into `cross
 from their size and place) and the latch word itself. The car's motion is untouched. Test
 `a_lesson_s_lane_walls_latch_on_the_physical_car`. Latches, ours against NGP's with the same pilot: lesson 1 (201.3, 936.9)
 against (201.2, 936.8); 6 (-248.9, 72.8) against (-248.9, 72.6); 3 (416.2, 746.6) against (414.9, 742.0), the paths differing
-before the corner. Every other lesson ends as in the table's earlier run (0, 2, 4 to 5, 7 to 16: same ends and verdicts).
+before the corner. Every other lesson ends as in the table's earlier run (0, 2, 4 to 5, 7 to 16: same ends and verdicts). The gate is not
+immune: a pilot flat out from the standstill (`a_lesson_s_speed_band_trips_on_the_physical_car`, now flat only past x 225) drives the
+physical car 1 m toward the gate's tested long edge and latches at (220, 912) by the same rule, where NGP's flat pilot hugs the other
+side and reaches the lane; a line difference of the cars, not of the rule.
 
 NGP's lessons 4 and 16 (the 2.5 km stage, maps 80 and 74) stopped at about 250 m (-34, 275), on a quick race on track-80_M
 too, with any car (`read of unmapped address` in `StepForward`): the wheel's ground probe hit a water mesh and
