@@ -385,15 +385,25 @@ impl App {
                 if spanned {
                     triple::clear(&mut encoder, &view);
                 }
+                // A single screen at `--resolution` below the window's: drawn offscreen, stretched over the window.
+                let stretched = Some(running.frame_size()).filter(|&size| size != (width, height));
+                if stretched != running.stretch.as_ref().map(rbr_render::stretch::Stretch::size) {
+                    running.stretch = stretched
+                        .map(|size| rbr_render::stretch::Stretch::new(&running.gpu.device, &running.renderer, size));
+                }
+                let stretch_view = running.stretch.as_ref().map(rbr_render::stretch::Stretch::view);
                 let target = |index: usize| match (spanned, index.cmp(&centre)) {
                     (true, _) => (&view, Some(triple::spanned_at(index, screen, width))),
                     (false, std::cmp::Ordering::Less) => (&side_views[0], None),
                     (false, std::cmp::Ordering::Greater) => (&side_views[1], None),
-                    (false, std::cmp::Ordering::Equal) => (&view, None),
+                    (false, std::cmp::Ordering::Equal) => (stretch_view.as_ref().unwrap_or(&view), None),
                 };
                 let (target_view, at) = target(centre);
                 let frame_view = FrameView { views: &views, index: centre, first: true, at };
-                running.renderer.render_view(&mut encoder, target_view, screen, frame_view);
+                running.renderer.render_view(&mut encoder, target_view, stretched.unwrap_or(screen), frame_view);
+                if let Some(stretch) = &running.stretch {
+                    stretch.draw(&running.gpu.device, &mut encoder, &view);
+                }
                 span.next("submit");
                 running.gpu.queue.submit([encoder.finish()]);
                 for index in triple::order(views.len()).skip(1) {

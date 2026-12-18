@@ -71,6 +71,7 @@ mod stage_lamps_pass;
 pub mod stage_picture;
 pub mod stage_probe;
 pub mod start_board;
+pub mod stretch;
 mod sun;
 mod sun_cut;
 pub mod sunlit;

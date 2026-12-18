@@ -112,11 +112,23 @@ pub(super) struct Running {
     screen_aspect: Option<f32>,
     /// A curved panel's warp and flat texture (`None` until its first frame).
     curved: Option<CurvedCache>,
+    /// `--resolution`: a single screen's frame at most this size, stretched over the window; and its frame and pass
+    /// (`None` until a frame below the window's size).
+    resolution: Option<(u32, u32)>,
+    stretch: Option<rbr_render::stretch::Stretch>,
     sides: Vec<Side>,
     hdr: shell::Hdr,
 }
 
 impl Running {
+    /// The frame's size before the render scale: `--resolution`'s in the window on a single screen, else the window's.
+    fn frame_size(&self) -> (u32, u32) {
+        let window = (self.config.width, self.config.height);
+        self.resolution
+            .filter(|_| self.screens.is_none())
+            .map_or(window, |resolution| rbr_render::stretch::fit(resolution, window))
+    }
+
     /// Whether the window holds the three views (a triple rig's; a curved panel warps one view across it).
     fn spanned(&self) -> bool {
         matches!(self.screens, Some(Screens::Triple(_))) && self.sides.is_empty()
@@ -338,13 +350,8 @@ impl App {
             let running = &mut app.running;
             let (config, asked) = (&running.config, args.present.name());
             let present = format!("{:?} (asked for {asked})", config.present_mode);
-            crate::perf::begin(
-                args,
-                &running.gpu.adapter,
-                (config.width, config.height),
-                present,
-                &mut running.renderer,
-            );
+            let (window, frame) = ((config.width, config.height), running.frame_size());
+            crate::perf::begin(args, &running.gpu.adapter, window, frame, present, &mut running.renderer);
         }
         app
     }
