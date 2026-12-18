@@ -123,6 +123,41 @@ Tool: `crates/rerbr-car-physics/examples/handling_probe.rs` (the closeness manoe
 - Hull against the box (same autopilot, RSF 504 and 345, Golf): the box gives the same run: 504 plan 5,4 hull 1764 touch steps, tilt 13.2 deg, 747 wheel-off steps; box 958, 13.1 deg, 613; plan 10,8 hull stuck at the hairpin (3998 m) after 5903 touches, box finishes; 345 plan 8,6 stuck (hull: at 12304 m, wheels hopping over a crest at 4 m/s, the belly resting on it) with both. The Golf's body touches the stage far more than the Fiesta Rally2's on the same stage and plan (504 plan 5,4: 1764 against 6 steps; 345 plan 8,6 4729 against 29), with the box too: lower and shorter-sprung (hull bottom 0.18 m at the nose, 0.27 at the tail over the ground; the Fiesta 0.23-0.26) and a lower tarmac ride (bump gaps 50 / 55 mm). Not a bug in the hull; open: whether the Golf's tarmac and gravel bump gaps (G) are too small for stages.
 - On RSF 504 at plan 12,8 the Golf crashes into the bank at 1650 m (18.6 to 9 m/s in 6 steps, an 11 kN s hull impulse) and rolls to 55 deg; at plan 10,8 it gets beached with all four wheels off the ground at 28 deg at the hairpin (3998 m), which the Fiesta passes with 16 deg. No tip over from tyre force alone in any run.
 
+## Step-steer yaw overshoot, Golf and Fiesta (2026-12-18)
+
+Question: does the physical car overshoot its yaw rate more than NGP in a step steer at speed? Closeness `step` (ISO 7401: ramp 0.15 s, then held), pad-tarmac, flat, catalogue tyre, plain pairing, noise 0, Golf (`data/cars/vw-golf-ii-gti-16v-gra`) and Fiesta Rally2 (pack car); overshoot = (peak - steady) / steady of the yaw rate, steady over 3-4 s. `step-low` is the steer at 0.4 g, `step-high` the steer at 0.9 of the ramp's peak g (steady g 1.03-1.08 ours, 1.01-1.15 NGP).
+
+| Overshoot, % | 80 | 100 | 120 | 140 km/h |
+| --- | --- | --- | --- | --- |
+| Golf step-low, ours / NGP | 3.1 / 4.5 | 6.8 / 9.5 | 12.3 / 11.3 | 15.4 / 19.0 |
+| Golf step-high, ours / NGP | 8.6 / 7.8 | 15.8 / 10.9 | 22.9 / 15.2 | 32.9 / 23.4 |
+| Fiesta Rally2 step-low, ours / NGP | 2.8 / 9.0 | 3.9 / 9.2 | 4.4 / 6.7 | 6.5 / 9.4 |
+| Fiesta Rally2 step-high, ours / NGP | 11.8 / 11.8 | 19.8 / 17.5 | 19.4 / 21.9 | 23.4 / 25.0 |
+
+So low amplitude is not worse than NGP on either car, and the Fiesta's step-high matches NGP within noise. Only the Golf at the high amplitude exceeds it (+0.8, +4.9, +7.7, +9.5 points).
+
+Isolation on the Golf (spec variants run side by side, the steer re-derived per variant from its own ramp; step-high / step-low at 80-100-120-140 km/h):
+
+| Variant | step-high | step-low |
+| --- | --- | --- |
+| base | 8.6 / 15.8 / 22.9 / 32.9 | 3.1 / 6.8 / 12.3 / 15.4 |
+| relaxation length x0.5 / x2 | 8.5 / 15.4 / 22.3 / 32.4; 9.4 / 17.0 / 24.4 / 34.2 | 2.8 / 6.4 / 11.8 / 14.9; 4.9 / 8.4 / 13.9 / 16.7 |
+| yaw inertia x0.8 / x1.25 | 9.1 / 17.0 / 24.9 / 35.5; 8.1 / 14.4 / 20.6 / 30.2 | 3.1 / 7.5 / 13.7 / 17.3; 2.8 / 5.8 / 10.6 / 13.3 |
+| roll inertia x0.5 / x2 | 9.1 / 16.4 / 23.6 / 33.3; 7.1 / 14.0 / 21.2 / 32.1 | 3.5 / 7.1 / 12.6 / 15.6; 1.6 / 5.5 / 11.1 / 14.9 |
+| dampers x0.5 / x2 | 8.0 / 14.8 / 21.3 / 31.4; 9.7 / 17.4 / 25.0 / 34.9 | 2.4 / 5.4 / 10.5 / 13.5; 4.6 / 8.7 / 14.5 / 17.6 |
+| roll bar x0.01 / x2 | 8.8 / 15.5 / 22.7 / 32.9; 8.6 / 15.8 / 22.7 / 32.4 | 4.2 / 8.7 / 15.0 / 18.9; 2.9 / 6.2 / 11.3 / 14.0 |
+| no drag | 8.8 / 15.4 / 24.4 / 35.9 | 3.1 / 6.5 / 11.7 / 18.3 |
+| CG 0.10 m forward / 0.09 m back | 8.7 / 14.4 / 20.3 / 26.9; 9.1 / 17.8 / 25.4 / 39.5 | 2.8 / 6.2 / 11.5 / 14.7; 3.6 / 7.4 / 12.9 / 15.6 |
+| step 3.4 / 1.39 / 0.69 ms (game 7 ms) | 9.0 / 16.4 / 24.0 / 33.7; 9.1 / 16.6 / 24.3 / 34.1; 9.2 / 16.7 / 24.5 / 34.3 | 3.5 / 7.3 / 13.0 / 16.1; 3.7 / 7.6 / 13.4 / 16.4; 3.8 / 7.7 / 13.5 / 16.5 |
+| tyre slip stiffness x1.3 / x0.85 / x0.7 | 5.4 / 10.9 / 17.2 / 24.3; 10.7 / 19.2 / 26.6 / 39.1; 13.2 / 23.7 / 30.8 / 46.8 | 1.7 / 4.2 / 8.3 / 11.9; 4.3 / 8.7 / 15.1 / 18.4; 5.7 / 11.3 / 17.5 / 22.6 |
+| tyre fall past the peak off / x2 (`LATERAL_FALL` 0 / 1.3) | 8.7 / 15.7 / 22.7 / 32.9; 8.6 / 15.8 / 23.0 / 33.0 | unchanged |
+
+- No car parameter moves the step-high overshoot by more than 15 % of itself (the extremes: CG forward -6 points at 140 km/h, yaw inertia x0.8 +2.6), so no inertia, damper, roll bar, CG or aero value is the cause. The step is not either: the game's 7 ms is 0.6-1.4 points *under* the converged 0.69 ms value (the numerical damping of Finding 1), the other way from the gap. The carcass's relaxation length matters by under 2 points.
+- The fall past the peak is not the cause: with it off (or 1.3x) the overshoot and the ramp's peak g and steering (1.178 g at 0.224, against 1.169 at 0.217) are the same. At these operating points the tyre never gets to its sliding branch; the axle runs at 6-7 deg front, 4-5 deg rear, on the rounded top of the curve, with the inner wheels (850 / 450 N of 3490 / 2103 static) near zero load.
+- The tyre's slip stiffness is the one factor with a large effect (stiffer: less overshoot, as in the linear bicycle's natural frequency), but the stiffness is the tyre catalogue's (published range, `notes/tyre-model.md`) and x1.3 undershoots NGP at step-low (1.7-11.9 against 4.5-19.0): no stiffness fits both amplitudes.
+- Nonlinear single-track model (scratch, not kept): the tyre's own saturating `Fy(Fz, alpha)` table (a flat-plane sweep of the catalogue tyre), the car's mass, inertia, axle loads, load transfer from `m a h / t` split 61 / 39 front, instant. At the step-high steers it gives 26 / 38 / 54 / 70 % (static; 27.7-71.9 with a 0.28 m relaxation lag), at step-low 1.7 / 4.6 / 9.2 / 14.7: the near-limit overshoot of a car whose axles run on a falling tangent stiffness is large, and ours (8.6-32.9) is under what its own tyre curves allow, not over; step-low matches ours (3.1-15.4) within the model's lack of roll. A Magic Formula fit of the same table (Cα/Fz 15.6 at 4 kN, Fz^0.47, peak force Fz^0.825) and of NGP's published numbers (`notes/tyre-model.md`: Cα/Fz 17.6, Fz^0.36, peak Fz^0.878, 0.992 / 0.968 of the peak at 12 / 17 deg) in the same model gives 23 / 35 / 52 / 72 against 18 / 28 / 43 / 59 %: NGP's published curve alone takes 5-13 points off, the same size as the observed gap (0.8-9.5). Of its parts, the peak force's load exponent (0.825 fit, ours 0.86-0.87 by T2 against 0.878) takes the most (0.8 / 1.8 / 4.9 / 11.4 points), the stiffness's own exponent (0.47 against 0.36) 1.5-4.7, the stiffness level and the curve's shape under 1.
+- Verdict: **no model defect found, nothing changed.** The Golf's step-high overshoot is what its tyre's axle curves give at the near-limit operating point (the car rides its inner wheels at near zero load at 1.05 g), more so than NGP's tyre because the catalogue tyre loses more peak force with load transfer than NGP's does (the load exponents of the peak force and of the stiffness, both inside the published ranges: peak force 0.70-0.84 racing, 0.92 road; stiffness 0.47-0.69). It is a G-grade tyre parameter and not a mechanics defect; the one published lever (a lower peak-force exponent `N_MU_Y`, already listed in the tyre note as low priority) would raise the overshoot, not lower it, and the evidence for it points the same way as ours (racing 0.70-0.84), so no value is moved. Unverified: the static model's absolute values are about twice the car's (no roll lag, no tyre vertical dynamics), so only its differences are used; NGP's real curves were not re-swept for this (the published numbers are), and the Golf-only gap (the Fiesta matches) is not explained car by car.
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it
