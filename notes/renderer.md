@@ -956,17 +956,32 @@ probably fit the wrong hour.
     the tyre (the i20s', Fiesta Rally2 and WRC 2019 on tarmac, the quattros, 911 SC RS, Celica TA64, Leon), a tyre
     in a rim's colours (quattro Grp4 tarmac), one bad size (Wartburg snow).
   - The tyre (`section.rs`, `tread.rs`, `mesh.rs`): a section on the model's beads, radius and width, lathed in 96
-    facets, and the kind's tread as geometry: a pitch of raised blocks and ribs over a floor, 15 to 18 thousand
-    triangles a tyre. Cut slick, intermediate and rain tyre for tarmac (the directional ones' point leads over the
-    top, mirrored on the right), block treads opening from dry to wet gravel, a narrow studded snow tyre. Generic
-    designs and the name `RERBR` on the wall, no maker's.
+    facets, and the kind's tread as geometry: a pitch of raised blocks and ribs over a floor, 15 to 17 thousand
+    triangles a tyre (the snow tyre 26 thousand with its studs). The treads are after rally tyres of each kind
+    (Pirelli's catalogue pictures of the P Zero RA, Cinturato RW, Scorpion XR, K and KM and the Sottozero Ice J1
+    side by side with ours), generic and with the name `RERBR` on the wall, no maker's: a slick with two narrow
+    grooves and rows of short cuts (the cuts only in the maps), an intermediate of long swept blocks, a rain tyre
+    of three rows of blocks a side between channels (the directional ones' point leads over the top, mirrored on
+    the right), a zigzag of close blocks for dry gravel, seven rows of small slanted blocks for gravel, five of
+    large lugs for wet gravel, and siped snow blocks with eight studs a pitch whose pins are geometry (4 mm out).
+    The gravel and snow bands run 24 to 32 mm down the shoulders and their blocks end short of the band's end, in
+    a step (`mesh::TAPER`), for the knobbly outline.
   - Maps (`maps.rs`, drawn once a car and kind): a tread pitch (128 x 512) and half a wall (2048 x 256), each a colour
-    map with the specular strength in its alpha and a normal map from a height in metres: block edges, sipes,
-    studs; rim protector, serrated band, raised lettering (the name painted, under `WHEEL_LUMA` so it stays rubber).
-    Lit as the car's `CarTire` class with `FaceRole::Wheel` (spatter and dust as the wheels).
-  - Cost: none measured (XSARA on track 71, 1080p, 120 frames read back: 10.3 to 10.7 ms with either).
-  - Open: the tyre's size is the model's, not the physics' (`notes/tyre-catalogue.md`); no wet look; a recording's
-    tyre (`--drive`) is not read; the launcher's preview shows the model's tarmac wheels.
+    map with the specular strength in its alpha and a normal map from a height in metres: block edges, cuts, sipes,
+    studs; rim protector, serrated band, raised lettering painted white (the name large under the shoulder, the
+    kind's small over the rim). The rubber is 5 of 255 bluer than grey: the stages' light is warm, and neutral
+    rubber came out brown (as the models' own tyres do). Lit as the car's `CarTire` class with `FaceRole::Wheel`
+    (spatter and dust as the wheels).
+  - Wet rubber (`shader.wgsl` `WET_RUBBER`, every wheel's rubber, the models' too): by the stage's wetness 0.72 of
+    its albedo and a specular strength of at least 0.7.
+  - Cost: 0.1 ms of 2.2 drawn only with the snow tyre (XSARA on track 71, 1080p, 120 frames; 10.2 to 10.9 ms read
+    back with either).
+  - Tried and dropped: taking a wheel's faces of another class than `CarTire` as its rim, to cut tyres welded to a
+    dark rim: cars of 102 with made tyres fell from 91, 97, 94 to 87, 92, 88 (many models draw part of the tyre in
+    another class), and none of the welded ones was gained.
+  - Open: the tyre's size is the model's, not the physics' (`notes/tyre-catalogue.md`); tyres welded to a dark rim
+    keep the model's; a recording carries no tyre (`--drive` takes `--tyre`); the launcher's preview shows the
+    model's tarmac wheels (at its size the tyres do not show).
 - Tyre place (2026-10-28, `rbr_recording::hub`, `WheelPose::centre`): a tyre goes at `anchor + HubOffset * axle`,
   the live process sending the offsets (HUB1; recordings carry none and keep the anchor). The 208 Rally4's and Clio
   Rally3's (-0.045 tarmac, -0.04 loose) sit 4.5 cm further in: centre 0.750 m against the model's 0.744 m, no longer
