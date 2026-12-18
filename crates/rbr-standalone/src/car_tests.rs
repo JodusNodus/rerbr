@@ -363,17 +363,7 @@ impl Prepared {
     pub(crate) fn boxes(&self) -> [Box<dyn rerbr_tyre_model::wheel::Tyre>; 4] {
         match self {
             Prepared::Default => rerbr_car_physics::default_tyres(),
-            Prepared::Catalogue(tyres) => std::array::from_fn(|i| {
-                let t = &tyres[i];
-                let brush = match &t.loose {
-                    Some(loose) => rerbr_tyre_model::wheel::Brush::with_loose(t.compound, loose.clone()),
-                    None => rerbr_tyre_model::wheel::Brush::new(t.compound),
-                };
-                Box::new(match t.thermal {
-                    Some(params) => brush.with_thermal(params),
-                    None => brush,
-                }) as Box<dyn rerbr_tyre_model::wheel::Tyre>
-            }),
+            Prepared::Catalogue(tyres) => rerbr_car_physics::catalogue::boxes(tyres),
             Prepared::BrushNgp(tyres) => std::array::from_fn(|i| {
                 let (compound, loose) = &tyres[i];
                 Box::new(rerbr_tyre_model::wheel::Brush::with_loose(*compound, loose.clone()))
@@ -432,40 +422,15 @@ fn pack_wheels(
     }))
 }
 
-/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind`, the spec resolved for `surface` (its
-/// variant and `setup`, or its default setup, as the build resolves it); what an axle does not state comes from the
-/// type's reference size, and a wheel's running pressure (`corners[w].tyre_pressure`, Pa) from the type's reference
-/// pressure.
+/// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind` (`rerbr_car_physics::catalogue`), the
+/// spec resolved for `surface` and `setup` (or its default setup).
 pub(crate) fn catalogue_tyres(
     spec: &rbr_car_spec::car::Car,
     kind: u32,
     surface: &str,
     setup: Option<&str>,
 ) -> Result<Prepared, String> {
-    let variant = spec.variant_for(surface).map(str::to_owned);
-    let spec = spec.resolve(variant.as_deref(), setup.or_else(|| spec.default_setup_for(surface)))?;
-    let ty = rerbr_tyre_model::catalogue::for_kind(kind);
-    let reference = ty.reference_size();
-    let built = std::array::from_fn(|i| {
-        let axle = &spec.tyres[i / 2];
-        // A pack states the tread, not the section: the section from the type's tread ratio. What the axle leaves
-        // out comes from the reference size.
-        let tread = axle.tread_width.filter(|w| *w > 0.0);
-        let width = axle.width.filter(|w| *w > 0.0).or(tread.map(|t| t / ty.reference.tread_ratio));
-        let radius = axle.radius.or(spec.tyre_radius).filter(|r| *r > 0.0);
-        let size = match (width, radius) {
-            (None, None) => reference,
-            _ => rerbr_tyre_model::catalogue::Size {
-                width: width.unwrap_or(reference.width),
-                radius: radius.unwrap_or(reference.radius),
-                rim_radius: axle.rim_radius,
-                tread_width: tread,
-                vertical_stiffness: axle.vertical_stiffness,
-            },
-        };
-        ty.build_at(&size, spec.corners[i].tyre_pressure.map(|p| p / 1000.0))
-    });
-    Ok(Prepared::Catalogue(Box::new(built)))
+    Ok(Prepared::Catalogue(Box::new(rerbr_car_physics::catalogue::sized(spec, kind, surface, setup)?)))
 }
 
 /// One car's tyres under `choice` (`catalogue|brush-default|brush-ngp`, `pace.rs`'s choices), the pack wheels read
@@ -576,7 +541,10 @@ fn run_stage_phase(
     let (orig_stage, orig_rsf, orig_surface, orig_btb, orig_car) =
         (args.stage.clone(), args.rsf.clone(), args.surface, args.btb, args.rsf_car.clone());
     let mut rows: Vec<Row> = Vec::new();
-    for id in STAGE_IDS {
+    // `RBR_CT_STAGES=504,345`: a subset of the stages.
+    let only: Option<Vec<u32>> =
+        std::env::var("RBR_CT_STAGES").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect());
+    for id in STAGE_IDS.into_iter().filter(|i| only.as_ref().is_none_or(|o| o.contains(i))) {
         let rsf_stage = match rbr_formats::rsf::find(&rsf_root, id) {
             Ok(s) => s,
             Err(e) => {
@@ -719,8 +687,13 @@ fn run_stage_one(
         target,
         &corners.iter().map(|&(a, b)| (f64::from(a), f64::from(b))).collect::<Vec<_>>(),
     );
-    // NGP's car on the same boot, through the autopilot's drive (its playback to the out dir, for keeping).
-    let playback = out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number));
+    // NGP's car on the same boot, through the autopilot's drive. Its playback (about 3 GB a car and stage)
+    // goes nowhere unless `RBR_CT_KEEP_PLAYBACK` is set, then to the out dir.
+    let playback = if std::env::var_os("RBR_CT_KEEP_PLAYBACK").is_some() {
+        out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number))
+    } else {
+        PathBuf::from(if cfg!(windows) { "NUL" } else { "/dev/null" })
+    };
     let neutral = crate::physics::payload(&rbr_gameplay::control::QuantizedControl::default().car_control(), 0);
     let measure = crate::autopilot::Measure { stop_distance: Some(stop), ..Default::default() };
     let drove = crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, None, None, &measure, &playback)?;

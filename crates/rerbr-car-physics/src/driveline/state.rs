@@ -3,6 +3,7 @@
 
 use super::clutch::{bite_fraction, clutch, ClutchOut};
 use super::diff::{couple_centre, couple_pair};
+use super::heat::{self, Cooling, EngineHeat};
 use super::shift::{Shift, ShiftInputs};
 use super::Driveline;
 use crate::brakes::wheel_brake_torque;
@@ -32,6 +33,8 @@ pub struct DriveState {
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
     engine: Box<dyn rbr_engine::Model>,
+    /// The coolant and oil's heat, and what the cooling parts' damage and an overheat do ([`heat`]).
+    heat: EngineHeat,
 }
 
 impl std::fmt::Debug for DriveState {
@@ -96,8 +99,8 @@ struct Predicted {
 }
 
 impl DriveState {
-    /// A drive state at rest in neutral, running `engine` as its engine model.
-    pub fn new(engine: Box<dyn rbr_engine::Model>) -> DriveState {
+    /// A drive state at rest in neutral, running `engine` as its engine model, cooled for an engine of `peak_power` W.
+    pub fn new(engine: Box<dyn rbr_engine::Model>, peak_power: f32) -> DriveState {
         DriveState {
             gear: 0,
             engine_speed: 0.0,
@@ -109,7 +112,28 @@ impl DriveState {
             ignition_held: 0.0,
             shift: None,
             engine,
+            heat: EngineHeat::new(heat::Params::for_power(peak_power)),
         }
+    }
+
+    /// The engine's heat state.
+    pub fn heat(&self) -> &EngineHeat {
+        &self.heat
+    }
+
+    /// The cooling parts' damage from now on.
+    pub fn set_cooling(&mut self, cooling: Cooling) {
+        self.heat.set_cooling(cooling);
+    }
+
+    /// The damage rules killed the engine ([`EngineHeat::kill`]): it fails as an overheat does.
+    pub fn kill_engine(&mut self) {
+        self.heat.kill();
+    }
+
+    /// The warm start again, the cooling whole (a restart).
+    pub fn restart_heat(&mut self) {
+        self.heat.restart();
     }
 
     /// The engine model's state after the last step ([`rbr_engine::Model::telemetry`]).
@@ -175,9 +199,21 @@ impl DriveState {
         let shift = self.run_shift(&cx);
         let gearing = self.read_inputs(&cx, &shift);
         let cranking = self.run_starter(&cx);
+        // An engine the heat or the oil destroyed does not start again.
+        let dead = self.heat.failure().is_some();
+        if dead {
+            (self.running, self.cranking) = (false, false);
+        }
+        let cranking = cranking && !dead;
         let engine_pred = self.step_engine(&cx, &shift, cranking);
         let mut wheels = cx.predict_wheels();
-        let (clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
+        let (mut clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
+        // A worn gearbox holds a gear against no more than its limit: above it the gear drops out (neutral until the
+        // next one is selected) and the drive's torque is gone with it.
+        if gearing.in_gear && clutch_out.torque.abs() > d.fx.gearbox_limit {
+            (self.gear, self.shift) = (0, None);
+            clutch_out = ClutchOut { torque: 0.0, locked: false };
+        }
         self.settle_engine(&cx, gearing, engine_pred, clutch_out);
         let shaft = clutch_out.torque * gearing.ratio * efficiency;
         let drive = cx.add_drive(shaft, &mut wheels);
@@ -187,7 +223,7 @@ impl DriveState {
 
     /// Takes a gear request from the payload flags, when no shift is under way.
     fn request_shift(&mut self, cx: &Step) {
-        if self.shift.is_none() {
+        if self.shift.is_none() && !cx.d.fx.actuator_gone {
             self.shift = Shift::request(cx.d, self.gear, cx.control);
         }
     }
@@ -232,8 +268,9 @@ impl DriveState {
     /// Returns whether it is cranking.
     fn run_starter(&mut self, cx: &Step) -> bool {
         self.ignition_held = if cx.control.aux != 0 { self.ignition_held + cx.dt } else { 0.0 };
-        let starter_on =
-            self.ignition_held > defaults::STARTER_HOLD_FROM && self.ignition_held <= defaults::STARTER_HOLD_TO;
+        let starter_on = !cx.d.fx.starter_gone
+            && self.ignition_held > defaults::STARTER_HOLD_FROM
+            && self.ignition_held <= defaults::STARTER_HOLD_TO;
         if !self.running && starter_on && self.engine_speed >= defaults::CRANKING_SPEED {
             self.running = true;
         }
@@ -256,13 +293,15 @@ impl DriveState {
             body_speed: cx.body_speed,
             throttle: if running { shift.throttle } else { 0.0 },
             shift_cut: shift.cut,
-            damage: 1.0,
+            // The overheated engine's derate, the starved crank's friction and the oil's temperature ([`heat`]).
+            damage: self.heat.derate(),
             pressure: defaults::AIR_PRESSURE,
             temperature: defaults::AIR_TEMPERATURE,
-            friction: 0.0,
+            friction: self.heat.starved_friction(d.peak_torque),
             stalled: !running,
-            engine_temperature: rbr_engine::friction::T_OIL_REF as f32,
+            engine_temperature: self.heat.oil(),
         });
+        self.step_heat(cx, engine_torque);
         // A dead engine has no idle hold and no drive: its own braking is all it passes (the model's idle valve
         // would otherwise lift it again, with the throttle shut, on any clutch state).
         let engine_torque = if running { engine_torque } else { engine_torque.min(0.0) };
@@ -271,6 +310,24 @@ impl DriveState {
         let engine_torque =
             if cranking { engine_torque + defaults::STARTER_TORQUE_FRACTION * d.peak_torque } else { engine_torque };
         (self.engine_speed + engine_torque / d.engine_inertia * dt).max(0.0)
+    }
+
+    /// The heat of this step's engine: the fuel's energy flow the model gives (a model with no fuel accounting, as the
+    /// curve engine, which reports no air pressure either, is its brake power at [`heat::BRAKE_EFFICIENCY`]), the net
+    /// crank power, the car's speed.
+    fn step_heat(&mut self, cx: &Step, engine_torque: f32) {
+        let power = engine_torque * self.engine_speed;
+        let model = self.engine.telemetry();
+        let fuel_power =
+            if model.air_pressure > 0.0 { model.fuel_power } else { power.max(0.0) / heat::BRAKE_EFFICIENCY };
+        self.heat.step(&heat::Inputs {
+            dt: cx.dt,
+            fuel_power: if self.running { fuel_power } else { 0.0 },
+            power,
+            speed: cx.body_speed.abs(),
+            air: defaults::AIR_TEMPERATURE,
+            speed_ratio: self.engine_speed / cx.d.rev_limit_rad_s,
+        });
     }
 
     /// The engine's speed after the clutch's reaction, the engine stalling when an engaged clutch drags it under
@@ -287,6 +344,28 @@ impl DriveState {
 
 /// Each driven wheel's share of the shaft torque by layout (open diffs split an axle's evenly).
 fn drive_shares(d: &Driveline) -> [f32; 4] {
+    let mut shares = base_shares(d);
+    // An axle with a driveshaft gone gives its drive to the wheels that still take it ([`Driveline::live_mask`]).
+    if d.fx.shaft_gone.iter().any(|&gone| gone) {
+        let live = d.live_mask();
+        for pair in [[0usize, 1], [2, 3]] {
+            let (axle, alive) = (shares[pair[0]] + shares[pair[1]], pair.map(|w| live >> w & 1 == 1));
+            for (w, on) in pair.into_iter().zip(alive) {
+                shares[w] = if !on {
+                    0.0
+                } else if alive[0] && alive[1] {
+                    shares[w]
+                } else {
+                    axle
+                };
+            }
+        }
+    }
+    shares
+}
+
+/// Each driven wheel's share of the shaft torque by layout, shafts whole.
+fn base_shares(d: &Driveline) -> [f32; 4] {
     let mut shares = [0.0f32; 4];
     match d.layout {
         Layout::Fwd => {
@@ -308,12 +387,9 @@ fn drive_shares(d: &Driveline) -> [f32; 4] {
 
 impl Step<'_> {
     /// The driven wheels' indices.
+    /// The driven wheels that still take drive (the layout's, less those a gone driveshaft cut off).
     fn driven_indices(&self) -> &'static [usize] {
-        match self.d.layout {
-            Layout::Fwd => &[0, 1],
-            Layout::Rwd => &[2, 3],
-            Layout::Awd => &[0, 1, 2, 3],
-        }
+        self.d.live()
     }
 
     /// The driven wheels' mean spin now (open diffs: each axle takes its wheels' mean), for the shift phases'
@@ -383,10 +459,11 @@ impl Step<'_> {
         let d = self.d;
         let total_ratio = gearing.ratio;
         let mut efficiency = d.efficiency;
-        let clutch_out = if !gearing.in_gear {
+        let driven_indices = self.driven_indices();
+        // With no wheel on the drive the engine is free of them.
+        let clutch_out = if !gearing.in_gear || driven_indices.is_empty() {
             ClutchOut { torque: 0.0, locked: false }
         } else {
-            let driven_indices = self.driven_indices();
             let mean_pred = driven_indices.iter().map(|&i| wheels.spins[i]).sum::<f32>() / driven_indices.len() as f32;
             let slip = engine_pred - mean_pred * total_ratio;
             // The engine faster than the gearbox input (positive slip, in any gear) drives the wheels.
@@ -402,7 +479,14 @@ impl Step<'_> {
                 .sum::<f32>()
                 / driven_indices.len() as f32;
             let output_coeff = total_ratio * total_ratio * efficiency * share_mean;
-            clutch(slip, self.control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, self.dt)
+            clutch(
+                slip,
+                self.control.clutch,
+                d.clutch_capacity * d.fx.clutch * shift_factor,
+                d.engine_inertia,
+                output_coeff,
+                self.dt,
+            )
         };
         (clutch_out, efficiency)
     }
@@ -434,14 +518,16 @@ impl Step<'_> {
         let driven_speed = self.driven_speed();
         let front_driven = matches!(d.layout, Layout::Fwd | Layout::Awd);
         let rear_driven = matches!(d.layout, Layout::Rwd | Layout::Awd);
-        if front_driven {
+        // A side whose driveshaft is gone is not joined to the other through the differential.
+        let shaft_gone = d.fx.shaft_gone;
+        if front_driven && !(shaft_gone[0] || shaft_gone[1]) {
             couple_pair(
                 spins_out,
                 self.spins,
                 self.wheel_inertias,
                 0,
                 1,
-                &d.diffs[1],
+                d.diff(1),
                 drive[0] + drive[1],
                 pedals.throttle,
                 pedals.brake,
@@ -449,14 +535,14 @@ impl Step<'_> {
                 dt,
             );
         }
-        if rear_driven {
+        if rear_driven && !(shaft_gone[2] || shaft_gone[3]) {
             couple_pair(
                 spins_out,
                 self.spins,
                 self.wheel_inertias,
                 2,
                 3,
-                &d.diffs[2],
+                d.diff(2),
                 drive[2] + drive[3],
                 pedals.throttle,
                 pedals.brake,
@@ -466,12 +552,13 @@ impl Step<'_> {
         }
         // The centre diff, but while the handbrake is pulled to its release (NGP's test).
         let released = d.centre_release.is_some_and(|release| pedals.hand >= release);
-        if matches!(d.layout, Layout::Awd) && !released {
+        let axles_live = d.live().iter().any(|&w| w < 2) && d.live().iter().any(|&w| w >= 2);
+        if matches!(d.layout, Layout::Awd) && !released && axles_live {
             couple_centre(
                 spins_out,
                 self.spins,
                 self.wheel_inertias,
-                &d.diffs[0],
+                d.diff(0),
                 shaft,
                 pedals.throttle,
                 pedals.brake,
@@ -531,11 +618,12 @@ mod tests {
             shifts: [ShiftPhases { latency: 0.05, disengage: 0.08, engage: 0.12 }; 2],
             shift_rpms: Vec::new(),
             engine_params: params,
+            fx: super::super::DriveFx::NONE,
         }
     }
 
     fn test_state(d: &Driveline, gear: i32, engine_speed: f32) -> DriveState {
-        let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap());
+        let mut s = DriveState::new(rbr_engine::model("curve", &d.engine_params).unwrap().unwrap(), d.peak_power());
         s.gear = gear;
         s.engine_speed = engine_speed;
         s

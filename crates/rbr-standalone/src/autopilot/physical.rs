@@ -85,6 +85,8 @@ pub struct PhysicalDrove {
     /// The trace text (the `--trace-speed` columns; the ffb column is our tyres' torque before the curve, NGP's
     /// filtered torque's units, 0 without the car's force feedback set).
     pub trace: String,
+    /// The damage the car carries out of the drive (`--damage-out`), where it has any rules.
+    pub damage: Option<rbr_gameplay::car_damage::CarriedDamage>,
 }
 
 /// Drive the physical car from the stage start for at most `steps` of its steps, at most `top` m/s
@@ -369,5 +371,21 @@ pub fn drive_physical(
         "physical: the brake walls held the car's centre on {wall_zone} steps (first at {:?}), clamped its velocity on {wall_acted} (at most {wall_dv:.2} m/s along the normal, at step {wall_dv_step}); the wall contact time reached {wall_contact:.2} s",
         wall_first
     );
-    PhysicalDrove { steps: done, end, reached, samples, trace }
+    if let Some(d) = car.damage() {
+        let p = d.peaks();
+        eprintln!(
+            "physical: the wheel loads at most {:.2} of the top mount's, {:.2} of the hub's and {:.2} of the steering rod's thresholds (1 wears), over them on {:?} wheel-steps; the tyres' pinch {:.2} of the cutting energy at most; {} tyres cut",
+            p.top_mount, p.hub, p.rod, p.over, p.pinch, p.punctures
+        );
+        let fx = d.effects();
+        let most = |words: &mut dyn Iterator<Item = f32>| words.fold(0.0f32, |m, w| m.max(w.abs()));
+        eprintln!(
+            "physical: the wheel words at the end, the most of the four wheels: top mount {:.3} up / {:.3} side, steering rod {:.3}, hub {:.3}",
+            most(&mut fx.top_mount.iter().map(|w| w[0])),
+            most(&mut fx.top_mount.iter().map(|w| w[1])),
+            most(&mut fx.steering_rod.iter().copied()),
+            most(&mut fx.hub.iter().copied())
+        );
+    }
+    PhysicalDrove { steps: done, end, reached, samples, trace, damage: car.damage().map(|d| d.carried()) }
 }

@@ -173,24 +173,28 @@ fn id_in(starts: &[u32], at: u32) -> Option<EntityId> {
 /// A collision mesh's (`CCollisionMeshOpen` / `CCollisionMeshWater`) held typed fields:
 /// - `bounds`: lower (+0x70..+0x80) and upper (+0x80..+0x90) AABB bounds
 /// - `vertices`: vertex base (+0xa0)
+/// - `tags`: the four words at +0xb0 (a hit's tags `mesh_tag` reads: the water mesh's level words)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldMesh {
     pub lower: [u32; 4],
     pub upper: [u32; 4],
     pub vertices: u32,
+    pub tags: [u32; 4],
 }
 
 impl HeldMesh {
     const LOWER_AT: u32 = 0x70;
     const UPPER_AT: u32 = 0x80;
     const VERTICES_AT: u32 = 0xa0;
-    const END: u32 = 0xa4;
+    const TAGS_AT: u32 = 0xb0;
+    const END: u32 = 0xc0;
 
     fn lift(mem: &Mem, at: u32) -> Self {
         HeldMesh {
             lower: std::array::from_fn(|k| mem.u32(at + Self::LOWER_AT + 4 * k as u32)),
             upper: std::array::from_fn(|k| mem.u32(at + Self::UPPER_AT + 4 * k as u32)),
             vertices: mem.u32(at + Self::VERTICES_AT),
+            tags: std::array::from_fn(|k| mem.u32(at + Self::TAGS_AT + 4 * k as u32)),
         }
     }
 
@@ -204,6 +208,9 @@ impl HeldMesh {
         if (Self::UPPER_AT..Self::UPPER_AT + 16).contains(&off) {
             return Some(self.upper[((off - Self::UPPER_AT) / 4) as usize]);
         }
+        if (Self::TAGS_AT..Self::END).contains(&off) {
+            return Some(self.tags[((off - Self::TAGS_AT) / 4) as usize]);
+        }
         (off == Self::VERTICES_AT).then_some(self.vertices)
     }
 
@@ -211,6 +218,7 @@ impl HeldMesh {
         self.lower.into_iter().for_each(&mut *mix);
         self.upper.into_iter().for_each(&mut *mix);
         mix(self.vertices);
+        self.tags.into_iter().for_each(&mut *mix);
     }
 }
 
@@ -661,7 +669,11 @@ impl HeldWorld {
             }
             HeldWorld::Mesh(_) => {
                 out.push((at + HeldMesh::LOWER_AT..at + HeldMesh::UPPER_AT + 16, format!("mesh {at:#x} bounds")));
-                out.push((at + HeldMesh::VERTICES_AT..at + HeldMesh::END, format!("mesh {at:#x} vertices")));
+                out.push((
+                    at + HeldMesh::VERTICES_AT..at + HeldMesh::VERTICES_AT + 4,
+                    format!("mesh {at:#x} vertices"),
+                ));
+                out.push((at + HeldMesh::TAGS_AT..at + HeldMesh::END, format!("mesh {at:#x} tags")));
             }
         }
     }
@@ -696,6 +708,9 @@ impl HeldWorld {
                     f(HeldMesh::UPPER_AT + 4 * k as u32, m.upper[k as usize]);
                 }
                 f(HeldMesh::VERTICES_AT, m.vertices);
+                for k in 0..4 {
+                    f(HeldMesh::TAGS_AT + 4 * k as u32, m.tags[k as usize]);
+                }
             }
         }
     }
@@ -1959,5 +1974,20 @@ impl Entities {
     /// The child after `child` in its parent's list (its link's next, +0x10).
     pub fn next_sibling(&self, child: u32) -> Option<u32> {
         self.node_next(child)
+    }
+}
+
+#[cfg(test)]
+mod mesh_tests {
+    use super::HeldMesh;
+
+    /// A water mesh's four words at +0xb0 (its level words, the tags a ray hit on it reads) are held with the mesh: a
+    /// ground probe through a puddle read them from the retired image and failed on an unmapped word.
+    #[test]
+    fn a_held_mesh_answers_the_tag_words_and_owns_them() {
+        let mesh = HeldMesh { lower: [0; 4], upper: [0; 4], vertices: 0x100d_6460, tags: [1, 2, 3, 4] };
+        let read = |off| mesh.read(off);
+        assert_eq!([0xb0, 0xb4, 0xb8, 0xbc].map(read), [Some(1), Some(2), Some(3), Some(4)]);
+        assert_eq!((read(0xa0), read(0xc0), read(0xa4)), (Some(0x100d_6460), None, None));
     }
 }

@@ -66,11 +66,13 @@ pub fn on_stage(
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
         let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
-        super::physical::use_body_hull(&mut car, &data, &race, runner);
+        let fit = super::physical::use_body_hull(&mut car, &data, &race, runner);
+        let damage = super::physical::race_damage(&data, &race, &car, fit);
         let start = super::physical::start_pose(&car, runner);
         let line = super::physical::drive_line(runner, &stage.track);
         let mut world = StageWorld::new(runner);
         let mut physical = Physical::new(car, &chosen.spec, line.clone(), start, None)
+            .with_damage(damage)
             .with_contacts(super::physical::scenery(runner), Some((&mut world, DT)));
         let objects = rbr_physics::step::read::scenery(runner);
         f(&mut physical, &mut world, &objects, &line);
@@ -176,6 +178,8 @@ pub struct Outcome {
     pub up: f32,
     /// The damage emits the sound hears, with the time of the step that made them (s) and their force.
     pub emits: Vec<(f32, f32)>,
+    /// The damage after the hit and the rest (before the drive away), where the car has the rules.
+    pub damage: Option<rerbr_car_damage::DamageState>,
 }
 
 impl Outcome {
@@ -265,6 +269,7 @@ pub fn crash(
         Some((a.parse().ok()?, b.parse().ok()?))
     });
     let mut k = 0u32;
+    let mut peak_seen = 0.0f32;
     loop {
         let t = k as f32 * DT;
         let control = match phase {
@@ -352,6 +357,17 @@ pub fn crash(
             out.hit_speed = Some(pose.speed());
         }
         // The hit and the rest (the drive away adds the engine's work).
+        if let (Some(d), true) = (p.damage(), std::env::var_os("CRASH_DAMAGE").is_some()) {
+            if d.peak() > peak_seen * 1.5 && d.peak() > 500.0 {
+                peak_seen = d.peak();
+                eprintln!(
+                    "  t {t:.3} phase {phase}: speed {:.2} m/s, contacts {}, strongest impact {:.0}",
+                    pose.speed(),
+                    c.count,
+                    d.peak()
+                );
+            }
+        }
         if contact_at.is_some() && phase <= 1 {
             out.max_spin = out.max_spin.max(spin);
             out.energy_rise = out.energy_rise.max(energy(&p.car) - e0);
@@ -414,6 +430,9 @@ pub fn crash(
             4 => called_at.map_or(phase_t >= 6.0, |c| phase_t >= c + HOLD_SECONDS + 0.5),
             _ => phase_t >= 3.0,
         };
+        if next && phase == 1 {
+            out.damage = p.damage().map(|d| d.state().clone());
+        }
         if next {
             match phase {
                 1 => {
@@ -859,4 +878,50 @@ fn crash_sound() {
             );
         }
     });
+}
+
+/// Per octant (signs of x, y, z), the area of each (functor table, zone).
+type Histogram = std::collections::BTreeMap<(i8, i8, i8), std::collections::BTreeMap<(u8, u8), u32>>;
+
+/// The zone and functor table the car model's maps give by octant of the surface points (the collision body's faces,
+/// area-weighted) from the hull's centre (x left, y back, z up): the histogram per octant, for the octant fallback's table
+/// (`rerbr_car_damage::zones::octant`).
+#[test]
+#[ignore]
+fn zone_scan() {
+    for (rsf, car) in [(504, "Ford_Fiesta_Rally2_ngp7"), (345, "Citroen_C2_GT_S1600_ngp6")] {
+        on_stage(rsf, car, |p, _, _, _| {
+            let zones = p.damage().unwrap().zones();
+            let super::physical::Zones::Model { map, .. } = zones else { return eprintln!("{car}: octants") };
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for v in &map.vertices {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(v[a]);
+                    hi[a] = hi[a].max(v[a]);
+                }
+            }
+            let c: [f32; 3] = std::array::from_fn(|a| 0.5 * (lo[a] + hi[a]));
+            eprintln!("{car}: bounds {lo:.2?} {hi:.2?}");
+            let mut hist: Histogram = Default::default();
+            for f in &map.faces {
+                if f[3] == 0xFF {
+                    continue;
+                }
+                let v: Vec<Vec3> = (0..3).map(|k| Vec3::from_array(map.vertices[f[k] as usize])).collect();
+                let area = (v[1] - v[0]).cross(v[2] - v[0]).length() * 0.5;
+                let m = (v[0] + v[1] + v[2]) / 3.0;
+                let q = [m.x - c[0], m.y - c[1], m.z - c[2]];
+                let key = (q[0].signum() as i8, q[1].signum() as i8, q[2].signum() as i8);
+                *hist.entry(key).or_default().entry(map.probe(m.to_array())).or_default() += (area * 1e4) as u32;
+            }
+            for (k, h) in hist {
+                let mut v: Vec<_> = h.into_iter().collect();
+                v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+                let total: u32 = v.iter().map(|(_, n)| n).sum();
+                let top: Vec<String> =
+                    v.iter().take(6).map(|((t, z), n)| format!("t{t}/z{z}:{}%", n * 100 / total.max(1))).collect();
+                eprintln!("{car} x{:+} y{:+} z{:+}: {}", k.0, k.1, k.2, top.join(" "));
+            }
+        });
+    }
 }

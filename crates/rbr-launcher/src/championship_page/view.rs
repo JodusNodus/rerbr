@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use egui::Ui;
+use rbr_recording::physics::PhysicsId;
 use rbr_season::event::{run_stages, Conditions, Event, PlayerResult, Standing, Turn};
 use rbr_season::field::AiResult;
 
@@ -27,12 +28,26 @@ pub struct Env<'a> {
     pub blocker: Option<&'a Issue>,
     /// Whether the drive runs on physics a championship is not kept for (`PhysicsProfile::keeps_championship`).
     pub ngp_only: bool,
+    /// The physics line a season started now is stamped with and the only one it continues on
+    /// (`PhysicsProfile::season_physics`).
+    pub physics: PhysicsId,
     /// A new builder's seed.
     pub seed: u32,
     /// NGP's `physics.rbz`: the archive cars' physics, for the field's pace.
     pub archive: &'a Path,
     /// The pack cars' earlier keys and theirs now (`Catalog::renamed`), for a championship saved before.
     pub renamed: &'a [(String, String)],
+}
+
+impl Env<'_> {
+    /// Why a season stamped `season` is not continued or driven on the drive's physics now: its line is another's (a
+    /// season is stepped on the line it started on only, never silently switched), or the physics keeps no championship.
+    pub fn refusal(&self, season: &PhysicsId) -> Option<String> {
+        if season.line() != self.physics {
+            return Some(super::launch::other_line(season, &self.physics));
+        }
+        self.ngp_only.then(|| super::launch::NO_CHAMPIONSHIP.to_owned())
+    }
 }
 
 /// The step of the championship's turn: "Before the start", "Stage 3 of 6", "Service before stage 3 of 6", ...

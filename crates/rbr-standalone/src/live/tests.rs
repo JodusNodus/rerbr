@@ -945,6 +945,59 @@ fn with_physical_lives(
     (count, auto_gears): (usize, bool),
     f: impl FnOnce(Vec<Live>) + Send + 'static,
 ) {
+    let fiesta = Fiesta { aids: auto_gears, ..Fiesta::default() };
+    with_fiesta_lives(fiesta, count, retail, boxes, f);
+}
+
+/// What [`with_fiesta_lives`] sets up: our physical car (else NGP's, the booted one), the damage level it races at (with
+/// our car: its damage rules on the model's zones, the hull fitted), and the player's automatic gears.
+#[derive(Default)]
+struct Fiesta {
+    ngp: bool,
+    damage: Option<rbr_gameplay::race_options::DamageLevel>,
+    aids: bool,
+    /// A rally school lesson (`--school N`, on its map's stage, `retail` ignored).
+    school: Option<u32>,
+    /// A circuit session (`--laps N|open`) on a ring made of the tarmac pad (`circuit_stage`), `retail` ignored.
+    laps: Option<&'static str>,
+    /// A championship stage (`--championship rookie`, flow mode 3, Realistic damage) with the damage the stage before
+    /// carried (`--damage-in`, a file).
+    championship: Option<Option<PathBuf>>,
+    /// The damage the car starts with (`--damage-in`'s words).
+    carried: Option<rbr_gameplay::car_damage::CarriedDamage>,
+    /// Our Golf II GTI Group A spec car (`golf_car`) in place of the Fiesta Rally2 pack.
+    golf: bool,
+}
+
+/// The installed Golf spec car folder (`scripts/build-golf-car.sh`'s output in the player's `vehicles/`, else
+/// `RBR_GOLF_CAR`): its `car.json` and model.
+fn golf_car() -> Option<(PathBuf, PathBuf)> {
+    let dir = std::env::var_os("RBR_GOLF_CAR").map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(".local/share/rerbr/vehicles/vw-golf-ii-gti-16v-gra-ours"))
+    })?;
+    let (spec, model) = (dir.join("car.json"), dir.join("Cars/vw_golf_86/vw_golf_86.sgc"));
+    (spec.is_file() && model.is_file()).then_some((spec, model))
+}
+
+/// [`with_physical_live`] with `fiesta`'s choices.
+fn with_fiesta_live(
+    fiesta: Fiesta,
+    retail: Option<&'static str>,
+    boxes: Option<Boxes>,
+    f: impl FnOnce(&mut Live) + Send + 'static,
+) {
+    with_fiesta_lives(fiesta, 1, retail, boxes, |mut lives| f(&mut lives[0]));
+}
+
+/// `count` lives of the Fiesta Rally2 on RSF 504 (or `retail`) with `fiesta`'s choices.
+fn with_fiesta_lives(
+    fiesta: Fiesta,
+    count: usize,
+    retail: Option<&'static str>,
+    boxes: Option<Boxes>,
+    f: impl FnOnce(Vec<Live>) + Send + 'static,
+) {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -955,43 +1008,86 @@ fn with_physical_lives(
     };
     let car = "Ford_Fiesta_Rally2_ngp7";
     let cars = root.join("rsfdata/cars");
-    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
+    let golf = if fiesta.golf { golf_car() } else { None };
+    if fiesta.golf && golf.is_none() {
+        eprintln!("the Golf spec car is not installed; skipped");
+        return;
+    }
+    if golf.is_none() && !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
         eprintln!("{car} not installed; skipped");
         return;
     }
-    let stage_args = retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}"));
-    let argv = format!("--live --boot {stage_args} --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let car_args = match &golf {
+        Some((spec, model)) => format!("--car-spec {} --car-model {}", spec.display(), model.display()),
+        None => format!("--rsf-car {car}"),
+    };
+    let ring = fiesta
+        .laps
+        .map(|laps| (laps, circuit_stage(&std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())))));
+    let stage_args = match (fiesta.school, &ring, retail) {
+        (Some(lesson), ..) => format!("--school {lesson}"),
+        (None, Some((laps, name)), _) => {
+            format!("--stage {name} --btb {} --surface tarmac --laps {laps}", rbr_btb::stage::SKY_MAP)
+        }
+        (None, None, retail) => retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}")),
+    };
+    let rally = match &fiesta.championship {
+        None => String::new(),
+        Some(None) => " --championship rookie --rally-next service".to_owned(),
+        Some(Some(path)) => format!(" --championship rookie --rally-next service --damage-in {}", path.display()),
+    };
+    let argv =
+        format!("--live --boot {stage_args} {car_args} --physics physical --ngp-physics {}{rally}", ngp.display());
     let env = |name| std::env::var_os(name).map(PathBuf::from);
     let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
     on_big_stack(move || {
         let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        match args.rsf.clone() {
+        match args.rsf.clone().filter(|_| args.lesson.is_none() && args.laps.is_none()) {
             Some(rsf) => {
                 let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
                 args.stage = rsf.stage(weather.letter_char());
             }
             None => {
                 let (map, _) = rbr_formats::stage_files::parts(&args.stage).expect("a track-NN_L stage");
-                crate::race::race_weather(&args, map).unwrap();
+                crate::race::race_weather(&args, args.btb.unwrap_or(map)).unwrap();
             }
         }
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let stage = StageData { btb: args.btb.is_some(), ..stage_data(&data, &args.stage, car_pack::SLOT).unwrap() };
         let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, auto_gears);
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, fiesta.aids);
+        if let Some(level) = fiesta.damage {
+            race.options.damage = level;
+        }
+        if fiesta.carried.is_some() {
+            race.damage = fiesta.carried.clone();
+        }
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let lives: Vec<Live> = (0..count)
             .map(|_| {
-                let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
-                let engine = crate::profile::Profile::PHYSICAL.engine;
-                let built = crate::physics::physical::build(&race, &chosen, engine).unwrap();
+                // A championship stage waits for the player's confirm: the camera's start orbit, as `--live` boots it.
+                let camera_go = fiesta.championship.is_some();
+                let mut live =
+                    Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), camera_go).unwrap();
                 if let Some(boxes) = boxes {
                     live.characters = boxes(&live);
                 }
-                live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+                if !fiesta.ngp {
+                    let engine = crate::profile::Profile::PHYSICAL.engine;
+                    let mut built = crate::physics::physical::build(&race, &chosen, engine).unwrap();
+                    let damage = fiesta.damage.map(|_| {
+                        let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, live.runner());
+                        crate::physics::physical::race_damage(&data, &race, &built, fit)
+                    });
+                    live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+                    if let Some(damage) = damage {
+                        live.set_physical_damage(damage);
+                    }
+                }
                 live
             })
             .collect();
         f(lives);
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())));
     })
     .unwrap();
 }
@@ -2127,6 +2223,114 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
     .unwrap();
 }
 
+/// `--telemetry-udp` with `--physics physical`: the packets carry our car's own state in NGP's units. A drive off the
+/// start on RSF 504 (the Fiesta Rally2) and a steady left turn, one packet per frame: the speed (km/h) is the driven
+/// wheels' rim speed, the rpm and the gear the HUD's, the yaw rate the body's in degrees a second, and in the turn the
+/// sway is leftward (negative: NGP's sway is to the right) at the car's own lateral acceleration (speed times yaw rate)
+/// in g. The wheel blocks are ours: struts with lengths and loads, discs and tyres above freezing in K.
+#[test]
+fn physical_telemetry_packets_carry_the_cars_own_state() {
+    use rerbr_car_contract::CarPhysics;
+    let (Some(_), Some(root), Some(ngp)) = (
+        Data::from_env().filter(|d| d.patch().is_some()),
+        std::env::var_os("RBR_RSF").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let car = "Ford_Fiesta_Rally2_ngp7";
+    let cars = root.join("rsfdata/cars");
+    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
+        eprintln!("{car} not installed; skipped");
+        return;
+    }
+    let argv =
+        format!("--live --boot --rsf-stage 504 --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
+    on_big_stack(move || {
+        let data = Data::new(args.data.clone(), env("RBR_PATCH"));
+        let rsf = args.rsf.clone().unwrap();
+        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+        args.stage = rsf.stage(weather.letter_char());
+        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
+        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        live.set_telemetry(Telemetry::open(socket.local_addr().unwrap()).unwrap());
+        let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+        let first_gear = QuantizedControl { flags: 0x01, ..go };
+        let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
+        let mut bytes = [0; 1024];
+        let (mut sway, mut lateral, mut peak_speed) = (Vec::new(), Vec::new(), 0.0f32);
+        const STEPS: usize = 4900;
+        for k in 0..STEPS {
+            let q = match k {
+                0..700 => QuantizedControl::default(),
+                700 => first_gear,
+                701..4000 => go,
+                _ => left,
+            };
+            // As the physical live test: the driver holds the ignition until the engine runs.
+            let q = QuantizedControl { aux: u8::from(k >= 701 && (k - 701) % 1800 < 1700), ..q };
+            live.answer(&payload(&q.car_control(), 0)).unwrap();
+            let n = socket.recv(&mut bytes).unwrap();
+            assert_eq!(n, 664, "step {k}: the packet's length");
+            let packet = &bytes[..n];
+            let car = live.physical().unwrap();
+            let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+            assert_eq!(u32_at(packet, 0), k as u32 + 1, "step {k}: the step count");
+            assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
+            assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "step {k}: the rpm");
+            assert_eq!(f32_at(packet, 60), car.fmod_block().transmission_speed * 3.6, "step {k}: the speed, km/h");
+            let pose = car.pose();
+            assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), pose.position, "step {k}: the position");
+            let yaw_rate = car.car.body().angular_velocity[2];
+            assert_eq!(f32_at(packet, 108), telemetry::degrees(yaw_rate), "step {k}: the yaw rate, degrees a second");
+            peak_speed = peak_speed.max(f32_at(packet, 60));
+            for at in (60..664).step_by(4).filter(|at| ![44, 56].contains(at)) {
+                assert!(f32::from_bits(u32_at(packet, at)).is_finite(), "step {k}: word at {at}");
+            }
+            if k >= STEPS - 720 {
+                sway.push(f32_at(packet, 116));
+                lateral.push(-pose.speed() * yaw_rate / 9.81);
+            }
+            if k == STEPS - 1 {
+                // The engine heat model's temperatures: the coolant in both coolant words, the oil in the engine's, at a
+                // warm start's temperatures after a few seconds' drive.
+                let heat = car.car.engine_heat();
+                assert_eq!([140, 144, 148].map(|at| f32_at(packet, at)), [heat.coolant(), heat.coolant(), heat.oil()]);
+                assert!((350.0..380.0).contains(&heat.coolant()) && (350.0..385.0).contains(&heat.oil()), "{heat:?}");
+                // Our wheel blocks: the strut's length, a load on every wheel, discs and tyres in K.
+                for (w, base) in [152, 280, 408, 536].into_iter().enumerate() {
+                    assert!(f32_at(packet, base) > 0.1, "wheel {w}: the strut's length {}", f32_at(packet, base));
+                    assert!(f32_at(packet, base + 16) > 0.0, "wheel {w}: the strut's force");
+                    assert!(f32_at(packet, base + 36) > 250.0, "wheel {w}: the disc's temperature");
+                    let built = car.car.tyre_pressures()[w];
+                    assert!(built > 100_000.0 && built < 400_000.0, "wheel {w}: the built pressure {built} Pa");
+                    assert_eq!(f32_at(packet, base + 44), built, "wheel {w}: the tyre's pressure, Pa");
+                    assert!(f32_at(packet, base + 48) > 250.0, "wheel {w}: the tyre's temperature");
+                    assert!(f32_at(packet, base + 64) > 250.0, "wheel {w}: a tread sector's temperature");
+                }
+            }
+        }
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        let (sway, lateral) = (mean(&sway), mean(&lateral));
+        eprintln!("peak {peak_speed:.0} km/h; in the left turn the sway {sway:.3} g against the car's {lateral:.3} g");
+        assert!(peak_speed > 30.0, "the car did not drive off: {peak_speed} km/h");
+        assert!(lateral < -0.1 && (sway / lateral - 1.0).abs() < 0.3, "sway {sway} g, the car's {lateral} g");
+    })
+    .unwrap();
+}
+
 /// `--live --physics physical` (`notes/physical-live-plan.md`): our physical car steps in place of NGP's on RSF 504
 /// (tarmac), placed and settled at the start where the boot put NGP's car; the frame's car and wheels are its pose,
 /// the HUD its drive; it drives off under the payloads, and its wheel force centres the wheel in a steady left turn
@@ -2263,7 +2467,10 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         );
         assert!(word(6).min(caps.gear_load_cap) / caps.gear_load_cap > 0.001, "no gearbox load: {sound:?}");
         assert!(word(0) > 0.0 && word(2) > 0.0 && sound.drivetrain[1] > 0 && sound.drivetrain[3] > 0);
-        assert_eq!((dash.water, sound.water), (crate::physics::physical::WATER, crate::physics::physical::WATER));
+        // The water is the heat model's coolant, °C: a warm engine near its thermostat (88 °C at the start).
+        let water = live.physical().unwrap().water();
+        assert!((80.0..110.0).contains(&water), "water {water} °C");
+        assert_eq!((dash.water, sound.water), (water, water));
         // A call for help while moving asks to stop first (the dash's car problem 4) and changes nothing.
         let help = rbr_gameplay::control::CarControl {
             flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,
@@ -2291,12 +2498,11 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
         eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
         // The dead engine stands at the creep of its wheels times the ratio, far from the idle it would hold. The car
-        // stands: where the crash ended it leans on scenery, and the contact solver pushes a contact past its slop out
-        // at (depth - slop) / push time, its velocity along the normal (`rerbr_contacts::push_speed`), which the
-        // held car reads as its speed without moving (position still to the millimetre over the next second: the
-        // tyres hold it, 7.7 deg of slope). The speed is therefore bounded by the deepest contact's push (G: 1.25
-        // for the point's lever about the origin; measured 0.0395 km/h at 5.5 mm, 0.0545 at 5.8 mm); with none it is
-        // the creep of the wheels alone, under 0.05 km/h.
+        // stands: where the crash ended it may lean on scenery past the solver's slop, and the contact works that depth
+        // off in the pose (`rerbr_contacts::Push`), not in its velocity, so it reads the creep of the wheels alone,
+        // under 0.05 km/h, with the push active (it was up to 1.25 x `push_speed` when the bias was a velocity:
+        // 0.0545 km/h at 5.8 mm), and its position holds to the millimetre over the next second (the tyres hold it, 7.7
+        // deg of slope).
         let before = live.physical().unwrap().pose().position;
         let push = live.physical().unwrap().found().iter().map(|c| rerbr_contacts::push_speed(c.depth)).fold(0.0, f32::max);
         for _ in 0..720 {
@@ -2304,9 +2510,8 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         }
         let after = live.physical().unwrap().pose().position;
         let drift = (0..3).map(|i| (after[i] - before[i]).powi(2)).sum::<f32>().sqrt();
-        let allowed = if push > 0.0 { 1.25 * push * 3.6 } else { 0.05 };
         eprintln!("held: push {:.1} mm/s, drift {:.2} mm in 1 s", push * 1000.0, drift * 1000.0);
-        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < allowed, "{hud:?}: allowed {allowed} km/h");
+        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
         assert!(drift < 0.005, "the braked car drifts {drift} m in a second");
         // The dead engine restarts only on the ignition (the payload's aux bit), held as NGP's starter takes it: the
         // clutch pressed alone does nothing, the ignition held with it cranks the engine to idle, and the car drives
@@ -2418,6 +2623,204 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
     .unwrap();
 }
 
+/// The car straight on at full throttle (the aids shift its gears) for the answers `from..to` of a drive (700 answers
+/// of the countdown first), stopping at the first answer in which `done` is true; the answer it stopped at.
+fn drive_on(live: &mut Live, from: u32, to: u32, mut done: impl FnMut(&Live) -> bool) -> u32 {
+    let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+    for n in from..to {
+        let q = match n {
+            0..700 => QuantizedControl::default(),
+            700 => QuantizedControl { flags: 0x01, ..go },
+            _ => go,
+        };
+        live.answer(&payload(&q.car_control(), 0)).unwrap();
+        if n > 701 && done(live) {
+            return n;
+        }
+    }
+    to
+}
+
+/// The dents the answer's DMG1 record carries and the carried words of its CDM1 record.
+fn damage_records(live: &Live) -> ([f32; 64], rbr_gameplay::car_damage::CarriedDamage) {
+    let dents = rbr_recording::damage::Damage::read(&mut live.last.damage.as_slice()).unwrap().zones;
+    let body = &live.last.carried[8..];
+    (dents, rbr_gameplay::car_damage::CarriedDamage::from_bytes(body).expect("the CDM1 record's words"))
+}
+
+/// The physical car driven straight on from the start of RSF 504 leaves the road and hits the roadside: its damage state
+/// (not the parked NGP car's) is what the answer's DMG1 and CDM1 records carry, the HUD's repair parts and the stage's
+/// end read it, and a restart gives the car back whole.
+#[test]
+fn the_physical_car_s_crash_is_in_the_damage_records() {
+    let fiesta =
+        Fiesta { damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic), aids: true, ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        let (dents, carried) = damage_records(live);
+        assert!(dents.iter().all(|&d| d == 0.0), "dented before anything drove");
+        assert!(live.drivable() && carried == live.carried_damage());
+        let stopped = drive_on(live, 0, 7000, |live| damage_records(live).0.iter().any(|&d| d > 0.0));
+        let (dents, carried) = damage_records(live);
+        eprintln!(
+            "first dent at step {stopped}: {:?}",
+            dents.iter().enumerate().filter(|(_, d)| **d > 0.0).collect::<Vec<_>>()
+        );
+        assert!(dents.iter().any(|&d| d > 0.0), "no damage after {stopped} steps straight on");
+        assert_eq!(carried, live.carried_damage(), "the CDM1 record is the car's carried damage");
+        let out = live.stage_out(live.game().end_now(), false);
+        assert_eq!(out.damage, carried);
+        // `--damage-out`'s file, and `--damage-in`'s read of it, give the damage back.
+        let file = std::env::temp_dir().join(format!("phys-damage-{}.dmg", std::process::id()));
+        crate::rally::write(&out, Some(&file), None).unwrap();
+        let back = crate::rally::read_damage(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(back, carried);
+        live.restart();
+        let (dents, _) = damage_records(live);
+        assert!(dents.iter().all(|&d| d == 0.0), "a restart keeps the dents");
+        assert!(live.carried_damage().to_bytes() == live.physical().unwrap().damage().unwrap().carried().to_bytes());
+    });
+}
+
+/// The repair part ids the HUD's car status and the service park read (`rbr_gameplay::car_damage::severity`).
+const PART_IDS: [u32; 38] = [
+    10, 11, 12, 13, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52, 90,
+    91, 92, 101, 102, 103, 109, 110, 121, 122,
+];
+
+/// A crash's zone and part levels as a line each: the zones above 0 (the zone's level, its dent) and the parts' severities
+/// above 0 (NGP's rules for the wheels), for `notes/physical-damage.md`'s comparison.
+fn crash_table(label: &str, d: &rbr_gameplay::car_damage::CarriedDamage) {
+    use rbr_gameplay::car_damage::{level, Rules, ZONES};
+    let zones: Vec<String> = (0..ZONES)
+        .filter(|&z| d.zones[z] != 0 && f32::from_bits(d.zones[z]) > 0.0)
+        .map(|z| format!("{z}:{:.2}", f32::from_bits(d.zones[z])))
+        .collect();
+    let parts: Vec<String> = (10..=171u32)
+        .filter(|id| PART_IDS.contains(id) || (101..=171).contains(id) && (id - 101) % 20 <= 10)
+        .map(|id| (id, level(d, id, Rules::Ngp)))
+        .filter(|&(_, s)| s > 0)
+        .map(|(id, s)| format!("{id}:{s}"))
+        .collect();
+    eprintln!("{label}: zones [{}] parts [{}]", zones.join(" "), parts.join(" "));
+}
+
+/// `--ignored`: the Fiesta Rally2 driven straight on from the start of RSF 504 at full throttle, under NGP's car and under
+/// ours, to the first damage and 3 s on; the zone and part levels of each (the check of `notes/physical-damage.md` phase 1).
+#[test]
+#[ignore]
+fn the_crash_table_of_both_cars() {
+    for ngp in [true, false] {
+        {
+            let level = rbr_gameplay::race_options::DamageLevel::Realistic;
+            let fiesta = Fiesta { ngp, damage: Some(level), aids: true, ..Fiesta::default() };
+            with_fiesta_live(fiesta, None, None, move |live| {
+                let dented = |live: &Live| live.carried_damage().floats.iter().any(|&f| f32::from_bits(f) > 0.0);
+                // NGP's strongest impact is its strongest `CSigCarDamage` emit's (+0x10); ours the rules' peak.
+                let mut peak = 0.0f32;
+                let mut watch = |live: &Live| {
+                    let events = rbr_recording::particles::read_events(&live.last.events[8..]).unwrap();
+                    for e in events {
+                        if let rbr_recording::particles::Event::CarDamage(d) = e {
+                            peak = peak.max(d.force);
+                        }
+                    }
+                    dented(live)
+                };
+                let first = drive_on(live, 0, 9000, &mut watch);
+                let speed = match live.physical() {
+                    Some(p) => p.pose().speed(),
+                    None => rbr_physics::step::read::car_pose(live.runner()).speed(),
+                };
+                let more = drive_on(live, first + 1, first + 401, |live| {
+                    watch(live);
+                    false
+                }) - first;
+                if let Some(d) = live.physical().and_then(|p| p.damage()) {
+                    peak = d.peak();
+                }
+                let label = format!(
+                    "{} {level:?} first damage at step {first} ({speed:.1} m/s), +{more} steps, strongest impact {peak:.0}",
+                    if ngp { "NGP" } else { "physical" }
+                );
+                crash_table(&label, &live.carried_damage());
+            });
+        }
+    }
+}
+
+/// NGP's car straight on into the roadside at each damage level, 400 steps after the first emitted `CSigCarDamage`: the
+/// emits, the raised zones and the changed words (what the original does at level Off).
+#[test]
+#[ignore]
+fn ngp_s_damage_at_each_level() {
+    use rbr_gameplay::race_options::DamageLevel::{Off, Realistic, Reduced, Safe};
+    for level in [Off, Safe, Reduced, Realistic] {
+        let fiesta = Fiesta { ngp: true, damage: Some(level), aids: true, ..Fiesta::default() };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let start = live.carried_damage();
+            let mut emits = 0;
+            let mut first = None;
+            for n in 0..9000 {
+                drive_on(live, n, n + 1, |_| false);
+                let events = rbr_recording::particles::read_events(&live.last.events[8..]).unwrap();
+                emits += events.iter().filter(|e| matches!(e, rbr_recording::particles::Event::CarDamage(_))).count();
+                if emits > 0 && first.is_none() {
+                    first = Some(n);
+                }
+                if first.is_some_and(|f| n > f + 400) {
+                    break;
+                }
+            }
+            let d = live.carried_damage();
+            let zones = d.zones.iter().filter(|&&z| f32::from_bits(z) > 0.0).count();
+            let words = d.to_bytes().iter().zip(start.to_bytes()).filter(|(a, b)| *a != b).count();
+            eprintln!(
+                "NGP {level:?}: first emit {first:?}, emits {emits}, zones raised {zones}, bytes changed {words}"
+            );
+            crash_table(&format!("NGP {level:?}"), &d);
+        });
+    }
+}
+
+/// NGP's car with the radiator's damage word at each of 0, 0.3 and 0.9 (`--damage-in`'s 0x3B00; the game's cap is 0.9),
+/// revving in neutral at 60 % throttle on the brakes (the drive `a_hit_radiator_overheats_the_engine_over_a_drive` runs on
+/// ours): the engine's, the engine coolant's and the radiator's temperatures (K) every 20 s, for the comparison of
+/// `notes/physical-damage.md`.
+#[test]
+#[ignore]
+fn ngp_s_radiator_overheat() {
+    for word in [0.0f32, 0.3, 0.9] {
+        let mut state = rerbr_car_damage::DamageState::new(rerbr_car_damage::Level::Realistic, 1);
+        state.set_f32(rerbr_car_damage::state::at::RADIATOR, word);
+        let fiesta = Fiesta {
+            ngp: true,
+            damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic),
+            carried: Some(state.to_carried()),
+            ..Fiesta::default()
+        };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let rev = QuantizedControl { throttle: 153, brake: 255, clutch: 255, ..QuantizedControl::default() };
+            let mut line = format!("NGP radiator {word}:");
+            for n in 0..700 + 720 * 300 {
+                let q = if n < 700 { QuantizedControl::default() } else { rev };
+                live.answer(&payload(&q.car_control(), 0)).unwrap();
+                if n >= 700 && (n - 700) % (720 * 20) == 0 {
+                    let e = rbr_physics::step::read::telemetry_state(live.runner()).engine;
+                    line += &format!(
+                        " {}s: {:.0}/{:.0}/{:.0}",
+                        (n - 700) / 720,
+                        e.engine_temperature,
+                        e.engine_coolant,
+                        e.radiator_coolant
+                    );
+                }
+            }
+            eprintln!("{line}");
+        });
+    }
+}
+
 /// A physical car's drive replays bit for bit: the frames of a drive on the clock (the viewer's inputs, 5 or 6 steps a
 /// frame and a late frame of ten now and then, the digest of the car and wheels after each), run again on a
 /// fresh boot (`--replay`'s and `--frames`' [`serve_frames`]) or on the same one after a restart, give every frame's
@@ -2488,4 +2891,399 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
 /// The steps a drive's frames ran.
 fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
     frames.iter().map(|f| f.substeps).sum()
+}
+
+/// A rally school lesson on the physical car (`--school N --physics physical`, the player's pack car with its own
+/// setup: the lesson's car-5 setup is NGP's): the lesson's judging reads the physical car's velocity, position and wall
+/// emits (the step's sample) and the player's control, never NGP's parked car, so the pilot drives it to the lesson's
+/// end and the verdict is read from the physical car's damage (with the automatic gears and the clutch help, as the
+/// pilot has no restart for a stalled engine and a lesson has no countdown to rev in). Lessons 0 (stand in the box), 1 and 2 (the stop box).
+#[test]
+fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
+    for lesson in [0, 1, 2] {
+        let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let end = drive_lesson(live, lesson, 60_000);
+            eprintln!("lesson {lesson}: {}", end.line());
+            assert_eq!(end.state, State::Ended, "lesson {lesson} ended in {} steps", end.steps);
+            assert!(
+                (1..=4).contains(&end.verdict.expect("the lesson's verdict")),
+                "lesson {lesson} passes: {}",
+                end.line()
+            );
+        });
+    }
+}
+
+/// How a lesson's drive ended: the stage's state, the school's verdict, the end's cause, the steps driven and the car's
+/// position.
+#[derive(Debug)]
+struct LessonEnd {
+    state: State,
+    verdict: Option<u32>,
+    cause: String,
+    steps: u32,
+    at: [f32; 3],
+    /// The bank's two latches: a trip (a no-go check) and a retire (the car's own retire, a wall or a character).
+    latches: (bool, bool),
+    stopped: bool,
+}
+
+impl LessonEnd {
+    /// One line: the state, the verdict, the end's cause, the steps and where the car stood.
+    fn line(&self) -> String {
+        let [x, y, z] = self.at;
+        format!(
+            "{:?}, verdict {:?}, ended by {}, {} steps, car at ({x:.1}, {y:.1}, {z:.1}), latches {:?}{}",
+            self.state,
+            self.verdict,
+            self.cause,
+            self.steps,
+            self.latches,
+            if self.stopped { ", THE DRIVE STOPPED" } else { "" }
+        )
+    }
+}
+
+/// Lesson `lesson` booted on `live`: the brief and its confirm, then the pilot (the autopilot, no lesson driver) drives
+/// up to `max_steps` steps or to the lesson's end.
+fn drive_lesson(live: &mut Live, lesson: u32, max_steps: u32) -> LessonEnd {
+    live.pace(f64::from(rbr_recording::STEP_SECONDS));
+    assert!(live.school().is_some_and(|s| s.lesson().index() == lesson), "lesson {lesson} boots");
+    let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+    // The brief waits for the confirm; the pilot drives after it.
+    live.answer(&input(0)).unwrap();
+    let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
+    let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+    let start = live.next_step();
+    while live.game().stage().state() != State::Ended && live.next_step() - start < max_steps && !live.stopped {
+        let payload = pilot.payload(live, last.as_deref()).unwrap();
+        last = Some(live.answer(&payload).unwrap());
+    }
+    LessonEnd {
+        state: live.game().stage().state(),
+        verdict: live.school_verdict,
+        cause: live.game.flow().end().map_or("no end".to_owned(), |e| format!("{:?}", e.cause)),
+        steps: live.next_step() - start,
+        at: live
+            .physical()
+            .map_or_else(|| rbr_physics::step::read::car_pose(live.runner()).position, |p| p.pose().position),
+        latches: live.school().map_or((false, false), |s| (s.bank().latched_a, s.bank().latched_b)),
+        stopped: live.stopped,
+    }
+}
+
+/// A lesson's speed check fires on the physical car: lesson 3 judges the speed in bands (233.9 m to 234.9 m under
+/// 100 km/h and two more), the school reads the step's velocity and the drive-line distance (`SchoolIncident`), so a
+/// pilot that holds its speed through the first band trips the check (its state), which fails the verdict at the end.
+#[test]
+fn a_lesson_s_speed_band_trips_on_the_physical_car() {
+    let fiesta = Fiesta { school: Some(3), aids: true, ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+        live.answer(&input(0)).unwrap();
+        let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+        if let crate::autopilot::Pilot::Autopilot { driver, .. } = &mut pilot {
+            driver.flat_through_the_bands();
+        }
+        let tripped = |live: &Live| {
+            live.school().unwrap().bank().checks.iter().any(|c| c.hi != 0.0 && c.lo != 0.0 && c.state != 0)
+        };
+        let start = live.next_step();
+        while !tripped(live) && live.next_step() - start < 20_000 {
+            let payload = pilot.payload(live, last.as_deref()).unwrap();
+            last = Some(live.answer(&payload).unwrap());
+            assert!(!live.stopped, "the physical drive stopped");
+        }
+        let car = live.physical().unwrap();
+        assert!(
+            tripped(live),
+            "no band tripped in {} steps; the car at {:?}",
+            live.next_step() - start,
+            car.pose().position
+        );
+        let speed = car.pose().speed();
+        assert!(speed > 100.0 / 3.6, "tripped at {speed} m/s");
+    });
+}
+
+/// Lessons the pilot does not pass end by the school's rules too, on the pack car and on the Golf spec car: lesson 3 at
+/// its finish (a failed verdict), 5 (the ride, at once), 6 at its finish, 11 in its box. The full sweep
+/// (`every_school_lesson_runs_on_the_physical_car`) runs all seventeen.
+#[test]
+fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
+    for (golf, lesson, cause, passes) in [
+        (false, 3, "Marker", false),
+        (false, 5, "Format", true),
+        (false, 6, "Marker", false),
+        (false, 11, "Format", true),
+        (true, 3, "Marker", false),
+        (true, 11, "Format", true),
+    ] {
+        let fiesta = Fiesta { school: Some(lesson), aids: true, golf, ..Fiesta::default() };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let end = drive_lesson(live, lesson, 60_000);
+            let (car, line) = (if golf { "Golf" } else { "Fiesta" }, end.line());
+            assert!(!end.stopped && end.state == State::Ended, "lesson {lesson}, {car}: {line}");
+            assert_eq!(end.cause, cause, "lesson {lesson}, {car}: {line}");
+            assert_eq!(end.verdict.is_some_and(|v| v > 0), passes, "lesson {lesson}, {car}: {line}");
+        });
+    }
+}
+
+/// NGP's car drives through the water of lessons 4 and 16's long stage (a puddle at about 250 m, east 34, north 285): the
+/// ground probe's hit on a water mesh reads its tag words (+0xb0, the level words), which the held mesh keeps, where it
+/// read them from the retired image and stopped the step (`read of unmapped address` in `StepForward`).
+#[test]
+fn ngp_s_car_drives_through_the_water_of_the_long_school_stage() {
+    let fiesta = Fiesta { school: Some(4), aids: true, ngp: true, ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        let end = drive_lesson(live, 4, 22_000);
+        assert!(!end.stopped, "lesson 4 on NGP's car: {}", end.line());
+        let at = live.next_step();
+        assert!(at > 20_000, "drove {at} steps");
+    });
+}
+
+/// Every lesson (0-16) on the physical car, on the Fiesta Rally2 pack and on the Golf spec car: one line each of how
+/// the drive ended (`notes/physical-car.md` "School sweep"). The pilot is no lesson driver, so a lesson may fail on its
+/// time or line; what must hold is that it ends by the school's own rules, never by the physical drive stopping.
+/// `RBR_SWEEP_LESSONS` (comma-separated) narrows it, `RBR_SWEEP_NGP=1` runs the same pilot on NGP's car in the same
+/// harness (the Fiesta pack), `RBR_SWEEP_STEPS` sets the step cap (default 150 000, as `scripts/school-sweep.sh`).
+#[test]
+#[ignore]
+fn every_school_lesson_runs_on_the_physical_car() {
+    let lessons: Vec<u32> = std::env::var("RBR_SWEEP_LESSONS")
+        .map(|l| l.split(',').map(|n| n.trim().parse().unwrap()).collect())
+        .unwrap_or_else(|_| (0..=16).collect());
+    let ngp = std::env::var_os("RBR_SWEEP_NGP").is_some();
+    let steps: u32 = std::env::var("RBR_SWEEP_STEPS").map_or(150_000, |s| s.parse().unwrap());
+    for golf in [false, true] {
+        if ngp && golf {
+            continue;
+        }
+        let car = if golf { "golf" } else { "fiesta" };
+        for &lesson in &lessons {
+            let fiesta = Fiesta { school: Some(lesson), aids: true, golf, ngp, ..Fiesta::default() };
+            with_fiesta_live(fiesta, None, None, move |live| {
+                let end = drive_lesson(live, lesson, steps);
+                let physics = if ngp { "ngp" } else { "physical" };
+                eprintln!("SWEEP lesson {lesson:2} {car:6} {physics:8} {}", end.line());
+                assert!(!end.stopped, "lesson {lesson} on the {car}: the drive stopped");
+            });
+        }
+    }
+}
+
+/// A circuit for the session tests: the tarmac pad's 2 km square with a ring of 100 m radius (a lap of 628 m, turning
+/// left) as its drive line, the spawn at the ring's start facing along it, played as a circuit
+/// (`Track::into_auto_circuit`: the ring closed over its gap, the start, finish and end keys far past the lap).
+/// Prepared under `base` (removed first); returns the stage's name for `--stage`.
+fn circuit_stage(base: &std::path::Path) -> String {
+    use rbr_btb::{pad, stage, track::Track};
+    let data = Data::from_env().expect("RBR_DATA");
+    let _ = std::fs::remove_dir_all(base);
+    pad::prepare_in(base, 37, &data).unwrap();
+    let folder = base.join(format!("{}-b{}", pad::dir_name(37), pad::BUILD)).join("track");
+    // The drive line: x, y (forward), z (up), the tangent and the distance; the pad's start is x 0, y -500.
+    const RADIUS: f32 = 100.0;
+    let points = 62;
+    let mut line = format!("[DRIVELINE]\ncount={points}\n");
+    for k in 0..points {
+        let angle = k as f32 * std::f32::consts::TAU / 63.0;
+        let (sin, cos) = angle.sin_cos();
+        let d = k as f32 * RADIUS * std::f32::consts::TAU / 63.0;
+        line += &format!(
+            "K{k}={:.2}, {:.2}, 0, {:.4}, {:.4}, 0, {d:.2}, 0\n",
+            -RADIUS + RADIUS * cos,
+            -500.0 + RADIUS * sin,
+            -sin,
+            cos
+        );
+    }
+    std::fs::write(folder.join("driveline.ini"), line).unwrap();
+    let track = Track::open(&folder).unwrap().into_auto_circuit();
+    stage::prepare(&track, pad::number(37), &data, &base.join("circuit")).unwrap()
+}
+
+/// A circuit session on the physical car (`--laps 2 --physics physical`): the session's lap line, sectors and end rule
+/// read the step's position, the drive-line distance and the clock (the physical car's own, wrapping at the seam as
+/// NGP's closed-line search does), so the pilot completes two laps with lap times, the session ends on the second and
+/// the lap record (LAP1) reports them; free practice (`open`) never ends.
+#[test]
+fn a_circuit_session_completes_laps_on_the_physical_car() {
+    let fiesta = Fiesta { laps: Some("2"), ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        assert!(live.laps().is_some(), "the circuit session boots");
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+        let mut last = None;
+        let mut events = Vec::new();
+        let start = live.next_step();
+        while live.game().stage().state() != State::Ended && live.next_step() - start < 90_000 {
+            let payload = pilot.payload(live, last.as_deref()).unwrap();
+            last = Some(live.answer(&payload).unwrap());
+            assert!(!live.stopped, "the physical drive stopped");
+            events.extend(live.take_lap_events());
+        }
+        eprintln!("{} steps, events {events:?}", live.next_step() - start);
+        let laps: Vec<f32> = events
+            .iter()
+            .filter_map(|e| match e {
+                rbr_session::TimingEvent::Lap { time, .. } => Some(*time),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(laps.len(), 2, "two laps: {events:?}");
+        assert!(laps.iter().all(|t| (15.0..120.0).contains(t)), "lap times {laps:?}");
+        assert_eq!(live.game().stage().state(), State::Ended, "the session ends after its second lap");
+    });
+}
+
+/// A championship stage's answers: the confirm that arms the countdown, then the car straight on at full throttle (the
+/// aids shift) until `done` in an answer after the go, at most `to` answers.
+fn drive_stage_on(live: &mut Live, to: u32, mut done: impl FnMut(&Live) -> bool) -> u32 {
+    let input = |flags, throttle| Input { flags, throttle, ..Input::default() }.to_bytes();
+    live.answer(&input(ACCEPT_MESSAGE, 0.0)).unwrap();
+    for n in 0..to {
+        live.answer(&input(0, 1.0)).unwrap();
+        if live.game().stage().state() == State::Driving && done(live) {
+            return n;
+        }
+    }
+    to
+}
+
+/// A championship stage on the physical car, the rally's files in and out (milestone step 6): the stage runs in flow mode 3
+/// (the start waits for the confirm), a crash puts parts in its damage state, the stage's end writes the result
+/// (`--result-out`) and the carried words (`--damage-out`), the next stage starts from them (`--damage-in`: the
+/// damaged part's effect acts, the carried words are the car's own at the start), a service park's repairs of those
+/// parts edit the words, and the stage after that starts whole.
+#[test]
+fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service() {
+    use rbr_gameplay::car_damage::{self, Rules};
+    let (Some(rsf), Some(ngp)) = (std::env::var_os("RBR_RSF").map(PathBuf::from), std::env::var_os("RBR_NGP_PHYSICS"))
+    else {
+        eprintln!("RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("phys-championship-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (damage_file, result_file) = (dir.join("out.dmg"), dir.join("result.txt"));
+    let realistic = rbr_gameplay::race_options::DamageLevel::Realistic;
+    let rally = |damage_in: Option<PathBuf>| Fiesta {
+        damage: Some(realistic),
+        aids: true,
+        championship: Some(damage_in),
+        ..Fiesta::default()
+    };
+
+    // SS1: the start waits for the confirm, a crash, the retire; the files go out.
+    let (out, result) = (damage_file.clone(), result_file.clone());
+    with_fiesta_live(rally(None), None, None, move |live| {
+        assert_eq!(live.game().flow().mode(), rbr_gameplay::flow::FlowMode::CHAMPIONSHIP);
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        // The countdown holds for the confirm.
+        for _ in 0..1000 {
+            live.answer(&Input::default().to_bytes()).unwrap();
+        }
+        let start = live.next_step();
+        for _ in 0..300 {
+            live.answer(&Input::default().to_bytes()).unwrap();
+        }
+        assert_eq!(
+            (live.next_step(), live.game().stage().state()),
+            (start, State::Countdown),
+            "no go without the confirm"
+        );
+        let stopped = drive_stage_on(live, 9000, |live| damage_records(live).0.iter().any(|&d| d > 0.0));
+        assert!(stopped < 9000, "no damage after {stopped} answers straight on");
+        // A bit longer: the crash's parts settle.
+        drive_stage_on(live, 200, |_| false);
+        live.answer(&Input { flags: RETIRE, ..Input::default() }.to_bytes()).unwrap();
+        let end = live.game().end_now();
+        assert!(!end.finished(), "retired: {end:?}");
+        crate::rally::write(&live.stage_out(end, false), Some(&out), Some(&result)).unwrap();
+    });
+    let report = rbr_season::rally::StageReport::parse(&std::fs::read_to_string(&result_file).unwrap());
+    assert!(!report.end.finished() && report.end.end_race.time > 0.0, "{report:?}");
+    let carried = crate::rally::read_damage(&damage_file).unwrap();
+    let worn: Vec<u32> = (10..=171u32)
+        .filter(|&id| car_damage::level(&carried, id, Rules::Ngp) > 0 && (id < 101 || (id - 101) % 20 <= 10))
+        .collect();
+    eprintln!("SS1 left the parts {worn:?}, drivable {}", report.drivable);
+    assert!(!worn.is_empty(), "the crash wore no part");
+
+    // SS2: the same words in, the car stands on them.
+    let effects = {
+        let (file, out) = (damage_file.clone(), carried.clone());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let sink = seen.clone();
+        with_fiesta_live(rally(Some(file)), None, None, move |live| {
+            let damage = live.physical().unwrap().damage().unwrap();
+            // The zones, the floats and every part's level are the words that came in (a status word of the tail, the
+            // stage's end, is not).
+            let (now, ids) = (damage.carried(), (10..=171u32));
+            assert_eq!((now.zones, now.floats), (out.zones, out.floats), "the zones are the car's at the start");
+            assert!(ids
+                .into_iter()
+                .all(|id| car_damage::level(&now, id, Rules::Ngp) == car_damage::level(&out, id, Rules::Ngp)));
+            *sink.lock().unwrap() = Some((live.physical().unwrap().damaged_parts(), damage.effects()));
+        });
+        let seen = seen.lock().unwrap().take();
+        seen.expect("SS2 booted")
+    };
+    eprintln!("SS2 starts with effects {:?}", effects.1);
+
+    // The service park: every worn part ordered, repaired, the words saved.
+    let pack = ["Ford_Fiesta_Rally2_ngp7", "Ford_Fiesta_Rally2_ngp7.zip"]
+        .iter()
+        .map(|n| rsf.join("rsfdata/cars").join(n))
+        .find(|p| p.exists())
+        .unwrap();
+    let parts = rbr_season::service::repair_parts_of(&rbr_formats::car_pack::Pack::open(&pack).unwrap())
+        .unwrap_or_else(|| rbr_season::service::repair_parts_in(std::path::Path::new(&ngp), 5))
+        .unwrap();
+    let mut rand = rbr_gameplay::crt::CrtRand::srand(7);
+    let mut park = rbr_season::service::ServicePark::open(
+        rbr_season::service::ServiceKind::Long,
+        &parts,
+        Default::default(),
+        Rules::Ngp,
+        &mut rand,
+        carried.clone(),
+    );
+    for row in park.rows() {
+        park.toggle(row);
+    }
+    assert!(park.start(), "the park has orders");
+    for _ in 0..200_000 {
+        park.tick(0.5);
+        if matches!(park.state, rbr_season::service::ParkState::Closed { .. }) {
+            break;
+        }
+    }
+    assert!(matches!(park.state, rbr_season::service::ParkState::Closed { .. }), "the park closes");
+    let repaired = park.damage.clone();
+    let left: Vec<u32> = worn.iter().copied().filter(|&id| car_damage::level(&repaired, id, Rules::Ngp) > 0).collect();
+    eprintln!("the service left {left:?} of {worn:?}");
+    assert!(left.len() < worn.len(), "the repairs mended nothing");
+    let repaired_file = dir.join("repaired.dmg");
+    std::fs::write(&repaired_file, repaired.to_bytes()).unwrap();
+
+    // SS3: the repaired words in: no effect from a mended part.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let sink = seen.clone();
+    with_fiesta_live(rally(Some(repaired_file)), None, None, move |live| {
+        let damage = live.physical().unwrap().damage().unwrap();
+        *sink.lock().unwrap() = Some((live.physical().unwrap().damaged_parts(), damage.effects()));
+    });
+    let after = seen.lock().unwrap().take().expect("SS3 booted");
+    eprintln!("SS3 starts with effects {:?}", after.1);
+    assert!(effects.0 && effects.1.starter_gone, "the crash's starter acts at SS2: {:?}", effects.1);
+    assert!(left.is_empty() && !after.0, "the mended parts still act: {:?}", after.1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

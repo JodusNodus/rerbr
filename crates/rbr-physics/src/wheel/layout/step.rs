@@ -12,6 +12,7 @@ use crate::math::vec::{Vec3, Vec4};
 use crate::rigid_body::layout::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::spring_damper::{StepInput, StepOutput};
 use crate::tyre::layout::{StepArgs, StepOut};
+use crate::wheel::axes;
 use crate::wheel::refresh::PathUse;
 
 /// The calls of `wheel_step`, one method per original callee, values in and values out. Where a callee still runs
@@ -414,14 +415,10 @@ fn spring_and_slip<S: WheelStore>(
     let damage_on = mem.world_flags() & FLAG_DAMAGE != 0;
     if damage_on {
         let v = mem.f32(damage + DAMAGE_FACTOR) * damper_sum;
-        if v > mem.wheel_def(def).top_mount_damage_threshold {
-            let w = (v - mem.wheel_def(def).top_mount_damage_threshold)
-                / (mem.wheel_def(def).top_mount_damage_max_force - mem.wheel_def(def).top_mount_damage_threshold);
-            let sq = w * w + mem.f32(damage + DAMAGE_TOP_MOUNT_UP);
-            mem.set_f32(damage + DAMAGE_TOP_MOUNT_UP, sq);
-            if mem.f32(damage + DAMAGE_TOP_MOUNT_UP) > 1.0 {
-                mem.set_f32(damage + DAMAGE_TOP_MOUNT_UP, 1.0);
-            }
+        let (threshold, max_force) =
+            (mem.wheel_def(def).top_mount_damage_threshold, mem.wheel_def(def).top_mount_damage_max_force);
+        if let Some(up) = axes::top_mount_up_damage(v, threshold, max_force, mem.f32(damage + DAMAGE_TOP_MOUNT_UP)) {
+            mem.set_f32(damage + DAMAGE_TOP_MOUNT_UP, up);
             calls.deform_top_mount(this);
             mem.set(this, slot::damage_changed, 1);
         }
@@ -431,15 +428,8 @@ fn spring_and_slip<S: WheelStore>(
         let s = axle.z * hub_force.z + axle.y * hub_force.y;
         let s = s + hub_force.x * axle.x;
         let x = 0.0 - s * mem.f32(damage + DAMAGE_FACTOR);
-        if x > slip_lo {
-            if x > slip_hi {
-                mem.set_f32(damage + DAMAGE_STEERING, 1.0);
-            } else {
-                let v = (x - slip_lo) * slip_k;
-                if v > mem.f32(damage + DAMAGE_STEERING) {
-                    mem.set_f32(damage + DAMAGE_STEERING, v);
-                }
-            }
+        if let Some(rod) = axes::steering_damage(x, slip_lo, slip_hi, slip_k, mem.f32(damage + DAMAGE_STEERING)) {
+            mem.set_f32(damage + DAMAGE_STEERING, rod);
             mem.set(this, slot::damage_changed, 1);
         }
     }

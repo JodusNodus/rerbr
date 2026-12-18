@@ -71,7 +71,7 @@ fn page_on(here: &Path, preset: Preset) -> ChampionshipPage {
     page.ai = Ok(fixture::ai());
     let cars = [car("rsf-1", "Rally2")];
     page.open_builder(preset, &cars, 0, 3);
-    page.start_event(here, "tester", &cars, &fixture::stages(), Path::new(""));
+    page.start_event(here, "tester", &cars, &fixture::stages(), Path::new(""), rbr_season::event::ngp_physics());
     page
 }
 
@@ -318,7 +318,7 @@ fn the_players_own_itinerary_and_field_models_start_the_championship() {
     assert!(page.plan.own());
     // Only the first model in the field.
     page.left_out = vec!["rsf-2".into(), "rsf-3".into()];
-    page.start_event(&here, "tester", &cars, &stages, Path::new(""));
+    page.start_event(&here, "tester", &cars, &stages, Path::new(""), rbr_season::event::ngp_physics());
     let event = &page.run.as_ref().unwrap().event;
     assert_eq!(event.rallies[0].stages[0].stage.name, "Pirka Menoko");
     assert_eq!(event.rallies[0].stages.len(), 6);
@@ -337,4 +337,63 @@ fn a_car_listed_twice_is_one_model_of_the_field() {
     let spec =
         Car { physics: crate::catalog::Physics::Spec("/h/vehicles/a2/car.json".into()), ..car("spec-a2", "Group B") };
     assert_eq!(super::words::class_cars(&[cars[0].clone(), spec], "Group B"), ["pack-a2"]);
+}
+
+/// A season keeps the physics line it started on: its save is stamped (NGP's is not, and a save without a stamp is NGP's),
+/// Continue reads the stamp back, and the drive's physics may continue or drive it only on that line.
+#[test]
+fn a_season_keeps_the_physics_line_it_started_on() {
+    use super::view::Env;
+    use crate::physics::PhysicsProfile::{Experimental, Ngp, Physical};
+    let here = crate::test_dir("championship-physics-line");
+    let cars = [car("rsf-1", "Rally2")];
+    let start = |profile: &str, physics| {
+        let mut page = ChampionshipPage::new();
+        page.ai = Ok(fixture::ai());
+        page.open_builder(Preset::QuickRally, &cars, 0, 3);
+        page.start_event(&here, profile, &cars, &fixture::stages(), Path::new(""), physics);
+        page
+    };
+    let (physical, ngp) = (Physical.season_physics(), Ngp.season_physics());
+    start("ngp", ngp.clone());
+    start("phys", physical.clone());
+    let text = |profile| std::fs::read_to_string(ChampionshipPage::files(&here, profile).0).unwrap();
+    assert!(!text("ngp").lines().any(|l| l.starts_with("L|")), "NGP's save is as before the stamp");
+    assert!(text("phys").lines().any(|l| l == "L|physical@0.1.0"));
+    let mut again = ChampionshipPage::new();
+    again.ai = Ok(fixture::ai());
+    let saved = again.saved_event(&here, "phys").unwrap().unwrap();
+    assert_eq!(saved.physics, physical);
+    again.continue_event(&here, "phys", &[]);
+    assert_eq!(again.run.as_ref().unwrap().event.physics, physical);
+    again.continue_event(&here, "ngp", &[]);
+    assert_eq!(again.run.as_ref().unwrap().event.physics, ngp);
+
+    // What each drive may do with each season: its own line's, else refused with the line named.
+    let mut profile = String::new();
+    let refusal = |drive: crate::physics::PhysicsProfile, season: &rbr_recording::physics::PhysicsId| {
+        let env = Env {
+            here: &here,
+            profile: &mut profile.clone(),
+            cars: &[],
+            default_car: 0,
+            car_info: &|_| None,
+            saved: &|_| Vec::new(),
+            blocker: None,
+            ngp_only: !drive.keeps_championship(),
+            physics: drive.season_physics(),
+            seed: 0,
+            archive: Path::new(""),
+            renamed: &[],
+        };
+        env.refusal(season)
+    };
+    assert_eq!((refusal(Ngp, &ngp), refusal(Physical, &physical)), (None, None));
+    assert!(refusal(Physical, &ngp).is_some_and(|r| r.contains("NGP 7.4.778") && r.contains("ReRBR experimental 0.1")));
+    assert!(refusal(Ngp, &physical).is_some_and(|r| r.contains("ReRBR experimental 0.1") && r.contains("NGP 7.4.778")));
+    // The experimental physics keeps none of it: NGP's season is refused as a championship, the physical one by its line.
+    assert_eq!(refusal(Experimental, &ngp).as_deref(), Some(launch::NO_CHAMPIONSHIP));
+    assert_eq!(refusal(Experimental, &physical), Some(launch::other_line(&physical, &ngp)));
+    profile.clear();
+    std::fs::remove_dir_all(&here).unwrap();
 }

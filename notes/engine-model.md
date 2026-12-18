@@ -15,9 +15,25 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 - f64 inside, f32 at the interface; `libm` for every transcendental; no allocation, hashing, time or randomness per
   step (inferred: bit-identical on every platform). `tests/model.rs` checks two runs give the same bits and any input
   (NaN, infinities, 0 or negative dt and speed) gives finite torque.
-- Calibration about 1.3 s per turbo car (its steady runs on threads, each independent, so the bits do not depend on
-  them), 30 ms per NA car (release); a step about 2.4 µs (measured). Steady means the pressures and the turbo's speed
+- Calibration about 1.3-2.2 s per turbo car (3.8 million engine steps on the Fiesta Rally2, 23 s of CPU; its steady runs
+  on threads, each independent, so the bits do not depend on them; the turbine scan's 13 points, the golden section's
+  first pair, `retarget`'s knots and the final report's knots run side by side since 2026-12-18, the golden section's
+  later steps are sequential: 3.2 s -> 2.0 s on a loaded 32-thread machine, `Spec` and `Calibration` Debug dumps of the
+  Fiesta and the Golf byte-identical, the physical autopilot's RSF 504 trace of 2000 steps byte-identical), 30 ms per NA
+  car (release); a step about 2.4 µs (measured). A calibration is kept per process by its params
+  (`realistic::calibrated`, up to 64), so a car built again takes it (6 ms). Steady means the pressures and the turbo's speed
   move under 1e-4 of themselves over 0.25 s (inferred).
+- Calibrations on disk (`cache.rs`): every drive is a new `rbr-standalone`, so with `--engine-cache DIR` (the launcher
+  passes `<ReRBR home>/cache/engine` for every physics but NGP's own; headless runs and tests pass none and touch no
+  disk) a calibration is read from `DIR/<FNV-1a of the params' bits>.cal` or made and written. A file holds the version
+  (`CALIBRATION_VERSION`: raise it with any change to `calibrate`, its constants or what it produces;
+  `the_calibration_is_pinned` hashes the bits of a turbo's and an NA's result and fails on such a change), the params'
+  exact encoding (compared on a read, so a hash collision is a miss), the `(Spec, Calibration)` with every f64 as its
+  bits, and a checksum. A missing, short, corrupt, other-version or other-params file is a miss that is calibrated and
+  rewritten (temporary file renamed into place: two starts at once never read half a file). 2.3-3.6 KB per car and
+  setup, never cleaned. Fiesta Rally2 headless start (`--boot --autopilot --steps 60`, release, load 20-47 on the machine):
+  4.2-8.1 s without, 1.8 s with a warm file. A `Spec` or `Calibration` field without a line in `cache.rs`'s `record!` does
+  not compile.
 
 ## Class (`class.rs`)
 

@@ -12,11 +12,9 @@ use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, WheelRead};
 
 use super::car::Physical;
+use super::damage::Strike;
 use crate::physics::contacts::StepContacts;
 
-/// The water temperature the dash and the sound read, °C. A placeholder: our car has no cooling model, so it shows a
-/// warm engine's coolant at a thermostat's regulated level (90 °C, a typical opening; not measured, not NGP's).
-pub const WATER: f32 = 90.0;
 /// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
 const CAR_TRACK: usize = 0x17c;
 /// `CCar` +0x4b0 +0x3c, the drive's brake the viewer's brake lamps follow (`playback/drive.rs`).
@@ -112,8 +110,9 @@ impl Gearing {
 /// HUD shows what the grip reads, not our 0.5 mm skin's slide spikes and cooling (30 to 150 °C over a stage, not what
 /// NGP's sector surface does, which stays within a few kelvin of its tread). `grip` is our factor of that temperature
 /// (NGP's is its `RubMyFct`), `optimum` the middle of the compound's window (NGP's is the temperature of its best
-/// `RubMyFct` entry) and `wear` the share of the tread's depth worn off (NGP's is the mean of its eight sectors'
-/// 0 to 1). The carcass is not in the record, as NGP's is not. A tyre without a temperature is zeros, as NGP's wheel
+/// `RubMyFct` entry). `wear` is 0: our tread's wear acts on nothing (`notes/physical-damage.md` "Phase 5": no grip
+/// effect and no carry, a decision for now), so the HUD shows none rather than a figure the tyre does not feel (NGP's is
+/// the mean of its eight sectors' 0 to 1). The carcass is not in the record, as NGP's is not. A tyre without a temperature is zeros, as NGP's wheel
 /// not built.
 pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4]) -> [rbr_recording::tyre::Tyre; 4] {
     let kelvin = |celsius: f64| (celsius + 273.15) as f32;
@@ -123,7 +122,7 @@ pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4])
             tread: kelvin(r.tread),
             grip: r.grip as f32,
             optimum: kelvin(r.optimum),
-            wear: r.worn as f32,
+            wear: 0.0,
         })
     })
 }
@@ -208,7 +207,7 @@ impl Physical {
 
     /// The SND1 record over `idle` (the parked NGP car's: its engine's cylinder and turbo words, its tyres at
     /// rest, its sensors): ours are the engine speed (rad/s) and its load (the effective throttle), the speed, the
-    /// water ([`WATER`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
+    /// water ([`Physical::water`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
@@ -217,7 +216,7 @@ impl Physical {
     /// ([`tyre_block`], [`damper_words`]); the parked car's slot and owner ids stay.
     pub fn sound(&self, idle: Sound) -> Sound {
         let drive = self.car.drive();
-        let mut sound = Sound { speed: self.pose().speed(), water: WATER, fires: 0, speech: 0, ..idle };
+        let mut sound = Sound { speed: self.pose().speed(), water: self.water(), fires: 0, speech: 0, ..idle };
         sound.engine[0] = drive.engine_speed.to_bits();
         sound.engine[1] = drive.throttle.to_bits();
         let clutch = self.car.clutch_torque();
@@ -240,8 +239,15 @@ impl Physical {
         sound
     }
 
+    /// The water temperature the dash and the sound read, °C: the engine heat model's coolant
+    /// ([`rerbr_car_physics::driveline::heat`]), so the gauge rises with an overheat and the co-driver's call over 120 °C
+    /// (`rbr_sound::codriver`) comes from it.
+    pub fn water(&self) -> f32 {
+        self.car.engine_heat().coolant() - 273.15
+    }
+
     /// The dash's inputs over `idle` (the parked NGP car's sensors: brakes, battery): the drive-line parameter, the
-    /// motion, whether the engine runs, the water ([`WATER`]) and the boost are ours. The boost is the engine model's
+    /// motion, whether the engine runs, the water ([`Physical::water`]) and the boost are ours. The boost is the engine model's
     /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
     pub fn dash_state(&self, idle: rbr_physics::step::read::DashState) -> rbr_physics::step::read::DashState {
         let pose = self.pose();
@@ -252,7 +258,7 @@ impl Physical {
         state.motion.orientation = pose.orientation;
         state.motion.linear_velocity = pose.velocity;
         state.engine_runs = self.car.drive().engine_speed > 0.0;
-        state.water = WATER;
+        state.water = self.water();
         state.boost = if turbo { engine.boost_pressure } else { 0.0 };
         state
     }
@@ -285,10 +291,20 @@ const IMPACT_STATE: u32 = 2;
 
 /// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): the speed the
 /// contact's impulse takes off a car of `mass` kg, times [`EMIT_PER_SPEED_DROP`]. `None` below [`EMIT_IMPACT`]. The
-/// window code and index stay 0 (no zone is raised: the sound reads neither).
-pub(super) fn car_damage(hit: &StepContacts, mass: f32) -> Option<CarDamage> {
+/// window code and index are the damage rules' best part and its tag where `strike` (the step's impacts on the damage
+/// state) hit one, which the viewer's glass cracks read; a hit that cracked or chipped a window emits whatever its force,
+/// as NGP's emit follows the raised zone.
+pub(super) fn car_damage(hit: &StepContacts, mass: f32, strike: Option<&Strike>) -> Option<CarDamage> {
     let force = hit.strongest / mass.max(1.0) * EMIT_PER_SPEED_DROP;
-    (force > EMIT_IMPACT).then_some(CarDamage { code: 0, kind: IMPACT_STATE, index: 0, force, at: hit.strongest_at })
+    let (code, index) = strike.map_or((0, 0), |s| (s.part, s.tag));
+    match strike {
+        Some(s) if s.part != 0 && force <= EMIT_IMPACT => {
+            Some(CarDamage { code, kind: IMPACT_STATE, index, force: s.value, at: s.at })
+        }
+        _ => {
+            (force > EMIT_IMPACT).then_some(CarDamage { code, kind: IMPACT_STATE, index, force, at: hit.strongest_at })
+        }
+    }
 }
 
 /// Ours: NGP's soil flow sum times 1000 (m³/s x 1000, `tyre::noise_signal`) from our patch's drag speeds, m/s, which
@@ -344,7 +360,7 @@ mod tests {
     use rerbr_car_physics::WheelSound;
 
     #[test]
-    fn the_hud_reads_our_tyres_temperatures_and_wear() {
+    fn the_hud_reads_our_tyres_temperatures_and_no_wear() {
         use rerbr_tyre_model::tread::Report;
         let report = |surface: f64, tread: f64, worn: f64| Report {
             budget: Default::default(),
@@ -356,13 +372,13 @@ mod tests {
             optimum: 70.0,
         };
         let views = super::tyre_views(&[Some(report(95.0, 65.0, 0.02)), None, Some(report(30.0, 31.0, 0.0)), None]);
-        // K, as NGP's record, both the tread's (what the grip reads), the worn share as NGP's 0 to 1, a wheel with no
+        // K, as NGP's record, both the tread's (what the grip reads), no wear (it acts on nothing), a wheel with no
         // temperature zeros.
         assert!((views[0].surface - 338.15).abs() < 1e-3 && (views[0].tread - 338.15).abs() < 1e-3);
-        assert_eq!((views[0].grip, views[0].wear, views[0].optimum), (0.97, 0.02, 343.15));
+        assert_eq!((views[0].grip, views[0].wear, views[0].optimum), (0.97, 0.0, 343.15));
         assert_eq!(views[1], rbr_recording::tyre::Tyre::default());
-        // Warmer and more worn reads differently: it follows the tyre.
-        assert!(views[0].tread > views[2].tread && views[0].wear > views[2].wear);
+        // Warmer reads differently: it follows the tyre.
+        assert!(views[0].tread > views[2].tread && views[2].wear == 0.0);
     }
 
     fn read(load: f32, on_ground: bool) -> WheelRead {
@@ -445,14 +461,14 @@ mod tests {
         use rbr_sound::impact::Impacts;
         use rbr_sound::voice::{Command, Shot};
         // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
-        let soft = super::car_damage(&contacts(3600.0), 1200.0).unwrap();
-        let hard = super::car_damage(&contacts(9600.0), 1200.0).unwrap();
+        let soft = super::car_damage(&contacts(3600.0), 1200.0, None).unwrap();
+        let hard = super::car_damage(&contacts(9600.0), 1200.0, None).unwrap();
         assert!((soft.force - 4200.0).abs() < 1.0 && (hard.force - 11200.0).abs() < 1.0, "{soft:?} {hard:?}");
         assert_eq!((soft.kind, soft.at), (2, [1.0, 2.0, 3.0]));
         // A body resting on a face (the weight over one 1/720 s step, 16 N s) and a graze make none; no contact none.
-        assert!(super::car_damage(&contacts(16.0), 1200.0).is_none());
-        assert!(super::car_damage(&contacts(300.0), 1200.0).is_none());
-        assert!(super::car_damage(&Default::default(), 1200.0).is_none());
+        assert!(super::car_damage(&contacts(16.0), 1200.0, None).is_none());
+        assert!(super::car_damage(&contacts(300.0), 1200.0, None).is_none());
+        assert!(super::car_damage(&Default::default(), 1200.0, None).is_none());
         // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
         let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
         let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };

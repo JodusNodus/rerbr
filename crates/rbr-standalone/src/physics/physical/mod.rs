@@ -11,6 +11,7 @@
 //! - `place`: the drive line, the start pose, the ground under a placement, the pose at the centre of gravity;
 //! - `car`: [`Physical`], the car with what the game reads beside the contract (its progress, its step, contacts,
 //!   walls, outside assistance and placement);
+//! - `damage`: the damage the body's impacts do (phase 1, no effect on the physics: the state, zones and outputs);
 //! - `ffb`: its force feedback (the front tyres' torque and the road's texture);
 //! - `payload`: everything presentation needs, made from the contract's reads in the record formats (the frame's car
 //!   and wheel blocks, HUD, gearbox, shift points, FMOD block, sound words, dash, damage emits); nothing is written
@@ -20,6 +21,7 @@
 
 mod build;
 mod car;
+mod damage;
 mod ffb;
 mod game;
 mod payload;
@@ -27,12 +29,13 @@ mod place;
 
 #[cfg(test)]
 pub use build::fit_body_hull;
-pub use build::{aids, build, drivable, race_car, use_body_hull};
+pub use build::{aids, build, drivable, race_car, race_damage, use_body_hull};
 pub use car::{car_control, Physical, STEP};
+pub use damage::Damage;
+#[cfg(test)]
+pub use damage::Zones;
 pub use ffb::Ffb;
 pub use game::PhysicalStep;
-#[cfg(test)]
-pub use payload::WATER;
 pub use place::{drive_line, start_pose};
 
 pub use super::contacts::scenery;

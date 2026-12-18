@@ -23,6 +23,7 @@
 mod board;
 mod charts;
 mod editor;
+mod figures;
 mod physical;
 mod values;
 
@@ -523,6 +524,9 @@ impl SetupPage {
 
     /// Makes the setup of `CSeasonChooseSetupUI`'s row `choice` the one Start drives with.
     pub fn choose(&mut self, choice: &SeasonSetup) -> Result<(), String> {
+        if self.phys.is_some() {
+            return self.choose_physical(choice);
+        }
         let car = self.car.as_ref().map_err(|_| "no setup for this car".to_owned())?;
         let text = match choice {
             SeasonSetup::Saved(name) => Some(self.text(name)?),

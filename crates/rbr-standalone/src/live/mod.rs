@@ -62,6 +62,7 @@ use crate::boot;
 use crate::physics::contacts::StageObjects;
 use crate::physics::physical::{self, Physical, PhysicalStep};
 use crate::physics::Runner;
+use crate::rally;
 use crate::saves::Saves;
 use crate::stage::StageData;
 #[cfg(test)]
@@ -106,6 +107,7 @@ use std::panic::{self, AssertUnwindSafe};
 mod picture;
 mod picture_hash;
 pub(crate) use picture::hud_gear;
+mod physical_telemetry;
 mod realtime;
 mod record;
 mod start;
@@ -506,6 +508,42 @@ impl<'a> Live<'a> {
         self.last = self.first_physical_picture();
     }
 
+    /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::race_damage`]).
+    pub fn set_physical_damage(&mut self, damage: physical::Damage) {
+        if let Some(car) = self.physical.take() {
+            let mut car = car.with_damage(damage);
+            // Parts damaged at the start (a championship's carried damage) change the car's linkage and drive: it
+            // stands on them, settled again as at the build.
+            if car.damaged_parts() {
+                let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+                car.place(Some((&mut world, self.clock.step)));
+            }
+            self.physical = Some(car);
+            self.last = self.first_physical_picture();
+        }
+    }
+
+    /// The damage the car carries out of the stage ([`rally::stage_out`]): the physical car's, else NGP's handler's.
+    pub fn carried_damage(&self) -> rbr_gameplay::car_damage::CarriedDamage {
+        match self.physical.as_ref().and_then(Physical::damage) {
+            Some(damage) => damage.carried(),
+            None => rbr_physics::step::read::carried_damage(&self.playback.runner),
+        }
+    }
+
+    /// Whether the car can still drive (`CCarDamageHandler::Test3B20`), by the physical car's damage where it has any.
+    pub fn drivable(&self) -> bool {
+        match self.physical.as_ref().and_then(Physical::damage) {
+            Some(damage) => damage.drivable(),
+            None => rally::drivable(&self.playback.runner),
+        }
+    }
+
+    /// The stage's end as the rally takes it ([`rally::stage_out`] on this car).
+    pub fn stage_out(&self, end: rbr_gameplay::flow::StageEnd, false_start: bool) -> rally::StageOut {
+        rally::stage_out(self.carried_damage(), self.drivable(), end, false_start)
+    }
+
     /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
     /// NGP's.
     fn first_physical_picture(&self) -> Picture {
@@ -523,7 +561,7 @@ impl<'a> Live<'a> {
         let car = self.physical.as_ref().expect("the physical car");
         let dampers = picture::damper_frame(runner, &[]);
         let handles = self.stage.interactive_handle_end;
-        Picture::of(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
+        Picture::parked(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
     }
 
     /// `--replay-tyre`: the tyre model `name` on the loaded car from this step on ([`crate::physics::switch_tyre_model`]).
@@ -705,7 +743,11 @@ impl<'a> Live<'a> {
                 track: &self.track,
                 control: &self.control,
             };
-            telemetry.send(&self.playback.runner, &self.game, driving, &frame);
+            let (runner, game, physical) = (&self.playback.runner, &self.game, self.physical.as_ref());
+            telemetry.send(driving, |steps| match physical {
+                Some(car) => physical_telemetry::packet(car, game, &frame, steps),
+                None => telemetry::packet(&rbr_physics::step::read::telemetry_state(runner), game, &frame, steps),
+            });
         }
         Ok(substeps)
     }
@@ -731,6 +773,10 @@ impl<'a> Live<'a> {
                 .map(|hit| (particles::CAR_DAMAGE, hit.payload()))
                 .collect();
             self.last.events = particles::events_record(&hits);
+            // The damage rules' engine fires and speech codes (the co-driver's damage calls), as NGP's emits are.
+            if let Some((fires, speech)) = self.physical.as_mut().map(Physical::take_damage_emits) {
+                self.last.sound = picture::with_damage_emits(&self.last.sound, fires, speech);
+            }
         } else {
             let mut tyres = self.playback.runner.take_tyre_particles();
             if pending.substeps > 1 {

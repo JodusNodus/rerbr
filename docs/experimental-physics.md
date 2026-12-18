@@ -1,5 +1,11 @@
 # ReRBR experimental physics
 
+For developers, behind `RBR_PHYSICAL=1`: the same Settings > Experimental "Physics" switch drives ReRBR's own
+physical car in NGP's place instead of what this page describes (its design, validation and limits:
+[notes/physical-car.md](../notes/physical-car.md)). It drives pack and spec cars, not the retail slot cars, on tarmac,
+gravel and snow, and keeps its times, records, ghosts and replays on their own line ("ReRBR experimental x.y"; the
+physics below shows as "ReRBR on NGP x.y").
+
 ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch (or
 `--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces five. A mean-value
 engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce
@@ -16,8 +22,8 @@ wheel's force from the front tyres instead of NGP's steering torque and changes 
 
 While it is experimental, a run on it keeps its times, stage records, personal bests, circuit laps and best ghosts
 apart from NGP's, per version (below); the game's own save files stay NGP's. Championships and the rally school are
-NGP's only: a championship stage does not start on it, and a lesson's verdict is not saved. Its replays carry the
-choice and play back with it.
+NGP's and the physical car's only: a championship stage does not start on it, and a lesson's verdict is not saved.
+Its replays carry the choice and play back with it.
 
 Each ReRBR profile has a version number, and times, records and ghosts are kept per major and minor: a run on
 `experimental@0.2.0` ranks with one on 0.2.1, never with one on 0.3.0. A patch raise keeps the players' records, a minor or

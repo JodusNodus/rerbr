@@ -15,7 +15,7 @@ pub const VERSIONS: [(&str, &str); 8] = [
     ("ngp-path", "0.2.0"),
     ("experimental-path-full", "0.1.2"),
     ("ngp-path-full", "0.1.0"),
-    ("physical", "0.1.1"),
+    ("physical", "0.1.3"),
 ];
 
 /// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its
@@ -115,7 +115,8 @@ impl PhysicsId {
         }
     }
 
-    /// The player's name for it: `NGP 7.4.778`, `ReRBR 0.3.0`, `ReRBR engine 0.2.0`,
+    /// The player's name for it: `NGP 7.4.778`, `ReRBR experimental 0.1.3` (the physical car), `ReRBR on NGP 0.3.0`
+    /// (the old experimental physics), `ReRBR engine 0.2.0`,
     /// `NGP 7.4.778 with ReRBR tyre 0.1.0`; an unversioned one says "before versioning". An `experimental` of 0.1.0
     /// or before versioning was the engine alone.
     pub fn label(&self) -> String {
@@ -128,7 +129,7 @@ impl PhysicsId {
             "experimental" if matches!(self.version.as_str(), "0.1.0" | "0.1" | UNVERSIONED) => {
                 format!("ReRBR engine {version}")
             }
-            "experimental" => format!("ReRBR {version}"),
+            "experimental" => format!("ReRBR on NGP {version}"),
             "experimental-engine" => format!("ReRBR engine {version}"),
             RETIRED_BRUSH => format!("ReRBR engine and tyre {version}"),
             "ngp-brush" => format!("NGP {NGP_VERSION} with ReRBR tyre {version}"),
@@ -136,7 +137,7 @@ impl PhysicsId {
             "ngp-path" => format!("NGP {NGP_VERSION} with ReRBR hub force path {version}"),
             "experimental-path-full" => format!("ReRBR with full hub force path {version}"),
             "ngp-path-full" => format!("NGP {NGP_VERSION} with ReRBR full hub force path {version}"),
-            "physical" => format!("ReRBR physical car {version}"),
+            "physical" => format!("ReRBR experimental {version}"),
             other => format!("{other} {version}"),
         }
     }
@@ -173,7 +174,7 @@ mod tests {
         assert_eq!(PhysicsId::parse("experimental-brush@0.1.0").unwrap().label(), "ReRBR engine and tyre 0.1.0");
         assert_eq!(PhysicsId::current("experimental-path"), PhysicsId::current("experimental"));
         assert_eq!(PhysicsId::parse("experimental-path@0.2.0").unwrap().label(), "ReRBR with hub force path 0.2.0");
-        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR 0.3.2");
+        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR on NGP 0.3.2");
         assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.2.1");
         assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
     }
@@ -186,7 +187,7 @@ mod tests {
         assert_eq!(first.line(), first);
         assert_ne!(id("experimental@0.4.0").line(), first);
         assert_ne!(id("experimental@1.3.0").line(), first);
-        assert_eq!(patch.line_label(), "ReRBR 0.3");
+        assert_eq!(patch.line_label(), "ReRBR on NGP 0.3");
         assert_eq!(id("experimental@0.1.4").line_label(), "ReRBR engine 0.1");
         // NGP's and the unversioned are their own line.
         let ngp = PhysicsId::current("ngp").unwrap();

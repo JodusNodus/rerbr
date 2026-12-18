@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(options.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), ["ReRBR engine 0.1", "NGP 7.4.778"]);
     }
 
-    /// The physical car's runs are their own line, `physical@0.1.0` for every 0.1 release, named "ReRBR physical car 0.1",
+    /// The physical car's runs are their own line, `physical@0.1.0` for every 0.1 release, named "ReRBR experimental 0.1",
     /// apart from NGP's and experimental's, as a drive logs them (`Physical.id()` is the current release).
     #[test]
     fn the_physical_car_s_runs_are_their_own_line_on_the_page() {
@@ -560,7 +560,7 @@ mod tests {
         assert_eq!(shown, physical.line());
         assert_eq!(
             options.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(),
-            ["NGP 7.4.778", "ReRBR physical car 0.1"]
+            ["NGP 7.4.778", "ReRBR experimental 0.1"]
         );
     }
 }

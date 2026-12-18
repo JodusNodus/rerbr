@@ -121,7 +121,8 @@ pub fn construct_water(mem: &mut Mem, at: u32, record: u32) -> HeldMesh {
     mem.set_u32(at + LEVEL + 8, mem.u32(ONE));
     mem.set_f32(at + LEVEL + 0xc, level);
     let words = |v: Vec4| [v.x, v.y, v.z, v.w].map(f32::to_bits);
-    HeldMesh { lower: words(low), upper: words(high), vertices: record }
+    let tags = [0.0f32.to_bits(), 0.0f32.to_bits(), mem.u32(at + LEVEL + 8), level.to_bits()];
+    HeldMesh { lower: words(low), upper: words(high), vertices: record, tags }
 }
 
 /// `CCollisionMeshWater::Vf15CW` (0x4faf00) on `water`: its link goes to the head of the grid cell under its centre

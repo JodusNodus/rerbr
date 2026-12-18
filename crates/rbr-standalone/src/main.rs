@@ -164,6 +164,9 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(dir) = &args.engine_cache {
+        rbr_engine::set_calibration_cache(dir);
+    }
     let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
     let data = Data::new(args.data.clone(), patch);
     if let (Some(rsf), true) = (&args.rsf, args.stage.is_empty()) {
@@ -264,8 +267,10 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             physical::drivable(race, &chosen)
                 .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
             let mut car = physical::build(race, &chosen, args.physics.engine)?;
-            physical::use_body_hull(&mut car, data, race, live.runner());
+            let fit = physical::use_body_hull(&mut car, data, race, live.runner());
+            let damage = physical::race_damage(data, race, &car, fit);
             live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race));
+            live.set_physical_damage(damage);
             eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
         } else {
             live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
@@ -347,7 +352,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         };
         // The stage's end when the viewer closes: the rally's files (ours).
         rally::write(
-            &rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped),
+            &live.stage_out(live.game().end_now(), live.game().race_clock().jumped),
             args.damage_out.as_deref(),
             args.result_out.as_deref(),
         )
@@ -394,10 +399,12 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
         let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
         let mut car = physical::build(race, &chosen, args.physics.engine)?;
-        physical::use_body_hull(&mut car, data, race, live.runner());
+        let fit = physical::use_body_hull(&mut car, data, race, live.runner());
+        let damage = physical::race_damage(data, race, &car, fit);
         let start = physical::start_pose(&car, live.runner());
         let line = physical::drive_line(live.runner(), &stage.track);
         let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
+            .with_damage(damage)
             .with_contacts(physical::scenery(live.runner()), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
         physical.set_ffb(physical::Ffb::of(&chosen.spec, live.runner()));
@@ -414,6 +421,9 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
         std::fs::write(out, &drove.trace).map_err(|e| format!("{}: {e}", out.display()))?;
         if let Some(path) = &args.trace_speed {
             std::fs::write(path, &drove.trace).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        if let (Some(path), Some(damage)) = (&args.damage_out, &drove.damage) {
+            rally::write_damage(damage, path)?;
         }
         Ok(drove)
     });

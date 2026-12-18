@@ -21,6 +21,7 @@
 
 mod clutch;
 mod diff;
+pub mod heat;
 mod shift;
 mod state;
 
@@ -32,6 +33,7 @@ pub use state::DriveState;
 
 use crate::defaults;
 use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::parts::DiffKind;
 use rbr_car_spec::Layout;
 
 /// The built driveline parameters.
@@ -68,7 +70,71 @@ pub struct Driveline {
     pub shift_rpms: Vec<f32>,
     /// The car's engine as the chosen model reads it, built from the core (`engine_params` in `build`).
     pub engine_params: rbr_engine::Params,
+    /// What damage has done to the drive ([`DriveFx`]); none as built.
+    pub fx: DriveFx,
 }
+
+/// What damaged parts do to the drive (`notes/physical-damage.md` phase 2), set by [`crate::Car::set_damage_effects`]. None
+/// as built: every field then leaves the drive as the core built it, to the bit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DriveFx {
+    /// A driveshaft is gone: its wheel is off the drive (wheels `[LF, RF, LR, RR]`).
+    pub shaft_gone: [bool; 4],
+    /// A differential is open whatever it was built as, unless it was built locked (centre, front, rear).
+    pub diff_open: [bool; 3],
+    /// The clutch's capacity as a fraction of the built one.
+    pub clutch: f32,
+    /// The most crank torque the gearbox holds a gear against, N·m; the gear drops out above it.
+    pub gearbox_limit: f32,
+    /// The gear actuator is gone: no new gear is selected.
+    pub actuator_gone: bool,
+    /// The starter is gone: the dead engine is not turned over.
+    pub starter_gone: bool,
+}
+
+impl DriveFx {
+    pub const NONE: DriveFx = DriveFx {
+        shaft_gone: [false; 4],
+        diff_open: [false; 3],
+        clutch: 1.0,
+        gearbox_limit: f32::INFINITY,
+        actuator_gone: false,
+        starter_gone: false,
+    };
+}
+
+/// A differential damage left open.
+static OPEN_DIFF: BuiltDiff = BuiltDiff {
+    kind: DiffKind::Open,
+    preload: 0.0,
+    scale_torque: 0.0,
+    lock_power: 0.0,
+    lock_coast: 0.0,
+    throttle_map: Vec::new(),
+    brake_map: Vec::new(),
+    speed_map: Vec::new(),
+    viscous_coeff: 0.0,
+};
+
+/// The driven-wheel subsets by bit (wheel `i` is bit `i`), as the slices the step sums over.
+const SUBSETS: [&[usize]; 16] = [
+    &[],
+    &[0],
+    &[1],
+    &[0, 1],
+    &[2],
+    &[0, 2],
+    &[1, 2],
+    &[0, 1, 2],
+    &[3],
+    &[0, 3],
+    &[1, 3],
+    &[0, 1, 3],
+    &[2, 3],
+    &[0, 2, 3],
+    &[1, 2, 3],
+    &[0, 1, 2, 3],
+];
 
 impl Driveline {
     pub fn build(spec: &SpecCar) -> Result<Driveline, String> {
@@ -170,6 +236,7 @@ impl Driveline {
             shifts: [ShiftPhases::from_core(&spec.driveline, false), ShiftPhases::from_core(&spec.driveline, true)],
             shift_rpms: Vec::new(),
             engine_params,
+            fx: DriveFx::NONE,
         };
         d.shift_rpms = (1..=d.top_gear()).map(|g| d.race_shift_rpm(g)).collect();
         Ok(d)
@@ -204,6 +271,18 @@ impl Driveline {
         self.shift_rpms.get((gear - 1).max(0) as usize).copied().unwrap_or(self.rev_limit_rad_s)
     }
 
+    /// The curve's peak power, W (what the engine's cooling is sized to, [`heat::Params::for_power`]).
+    pub fn peak_power(&self) -> f32 {
+        let step = 50.0 * std::f32::consts::TAU / 60.0;
+        let mut rad_s = self.idle_rad_s.max(step);
+        let mut peak = 0.0f32;
+        while rad_s <= self.rev_limit_rad_s {
+            peak = peak.max(self.torque_at(rad_s) * rad_s);
+            rad_s += step;
+        }
+        peak
+    }
+
     /// Full-throttle torque, N·m, at the crank speed, rad/s (the curve's ends held).
     pub fn torque_at(&self, rad_s: f32) -> f32 {
         if rad_s <= 0.0 {
@@ -233,6 +312,44 @@ impl Driveline {
             _ => Some(*k),
         });
         peak.map_or(self.idle_rad_s, |k| (k[0] * std::f64::consts::TAU / 60.0) as f32)
+    }
+
+    /// Differential `g` (0 centre, 1 front, 2 rear) as it works now: as built, or open where damage opened it (a differential
+    /// built locked stays locked: nothing in it to wear).
+    pub(super) fn diff(&self, g: usize) -> &BuiltDiff {
+        if self.fx.diff_open[g] && self.diffs[g].kind != DiffKind::Locked {
+            &OPEN_DIFF
+        } else {
+            &self.diffs[g]
+        }
+    }
+
+    /// The wheels that take drive, as a bit each (wheel `i` is bit `i`): the layout's driven wheels, less those a
+    /// gone driveshaft cut off. A wheel whose shaft is gone takes none; the wheel on the other side of its axle takes
+    /// the axle's drive only through a locked differential: an open one gives torque to the side that resists
+    /// least, which is the side with no shaft, so the axle carries none (a locking differential's bias needs the
+    /// slow side's torque, which is none).
+    pub(super) fn live_mask(&self) -> usize {
+        let mut mask: usize = match self.layout {
+            Layout::Fwd => 0b0011,
+            Layout::Rwd => 0b1100,
+            Layout::Awd => 0b1111,
+        };
+        for (diff, wheels) in [(1, [0usize, 1]), (2, [2, 3])] {
+            let gone = wheels.map(|w| self.fx.shaft_gone[w]);
+            let locked = self.diff(diff).kind == DiffKind::Locked;
+            for (k, w) in wheels.into_iter().enumerate() {
+                if gone[k] || (gone[1 - k] && !locked) {
+                    mask &= !(1 << w);
+                }
+            }
+        }
+        mask
+    }
+
+    /// The wheels that take drive ([`Driveline::live_mask`]) as the slice the step sums over.
+    pub(super) fn live(&self) -> &'static [usize] {
+        SUBSETS[self.live_mask()]
     }
 
     /// The signed total ratio (gear × final drive) of `gear` (negative reverse).
