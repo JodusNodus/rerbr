@@ -311,6 +311,11 @@ impl Car {
         self.drive_state.set_cooling(cooling);
     }
 
+    /// The damage rules killed the engine: it stops and does not run or crank again until a restart.
+    pub fn kill_engine(&mut self) {
+        self.drive_state.kill_engine();
+    }
+
     /// The engine's heat back to the warm start with the cooling whole (a restart; `place` leaves it, as a rescue does).
     pub fn restart_engine_heat(&mut self) {
         self.drive_state.restart_heat();

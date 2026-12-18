@@ -126,6 +126,11 @@ impl DriveState {
         self.heat.set_cooling(cooling);
     }
 
+    /// The damage rules killed the engine ([`EngineHeat::kill`]): it fails as an overheat does.
+    pub fn kill_engine(&mut self) {
+        self.heat.kill();
+    }
+
     /// The warm start again, the cooling whole (a restart).
     pub fn restart_heat(&mut self) {
         self.heat.restart();

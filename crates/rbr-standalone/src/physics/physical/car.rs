@@ -260,6 +260,9 @@ impl Physical {
         self.control = self.aids.control(dt, car_control(control), &self.car);
         if let Some(damage) = &self.damage {
             self.car.set_cooling(damage.cooling());
+            if !damage.engine_alive() {
+                self.car.kill_engine();
+            }
         }
         self.car.step(dt, &self.control, world);
         if self.car.engine_heat().failure().is_some() {

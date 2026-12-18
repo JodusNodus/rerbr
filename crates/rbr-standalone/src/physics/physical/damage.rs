@@ -171,6 +171,11 @@ impl Damage {
         }
     }
 
+    /// The engine's gate word is set (the rules' engine kill at the top level, or an overheat, clears it).
+    pub fn engine_alive(&self) -> bool {
+        self.state.engine_alive()
+    }
+
     /// The engine is gone (an overheat, a dry crank): the damage's engine word clears, as the engine kill does.
     pub fn kill_engine(&mut self) {
         self.state.kill_engine();

@@ -153,7 +153,7 @@ physical autopilot trace on RSF 504, 2000 steps, is byte-identical before and af
 | Brake circuit (`0x3A98`) | released = front axle and word 0: pressure 0 (`brake.rs` `brake_step`) | front brake torque 0 | rule from the port |
 
 Left without effect (reported, not invented): control arm (wheel part 2, `+0xC`, no reader in the port), damper fade pair
-(part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`; an impact's engine kill is not applied, only phase 3's overheat clears the gate), radiator,
+(part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`; the gate stops the engine in phase 3), radiator,
 water pump, oil (phase 3, built below), head gasket, tyres (phase 4/5). Hub, steering rod and top-mount up words are raised in NGP by wheel loads, not by impact
 functors; phase 1 raises only the top mount's side word, so these act only from carried NGP damage until the load rules are built.
 A twist-beam or straight-table car has no strut recipe: top mount and rod effects are refused with a message, the rest applies.
@@ -182,13 +182,15 @@ the engine through the damage state after one.
   that temperature, so a stage starts at its operating point and rises only as the fan and ram air let it.
 - **Reads**: the oil's temperature is the realistic engine's `engine_temperature` (was `T_OIL_REF`, 363 K); the ECU
   derate (`Inputs::damage`) from the coolant's; the starved crank's friction torque (`Inputs::friction`).
-- **Damage to physics**: radiator word (0 to 0.9): the leak's share of a 0.3 cm2 hole and the share of the core's NTU
-  lost; water pump word 0: the radiator's rejection is 0, only the engine's outside (convection) takes heat; oil pressure
+- **Damage to physics**: radiator word (0 to 0.9): the share of the core's NTU lost, and over 0.3 (`RADIATOR_SPLIT`, G, the product's call:
+  a bent core runs hot and holds as NGP's word does, a split one leaks) a leak of the share (word - 0.3) / 0.7 of a 0.3 cm2 hole; water pump word 0: the radiator's rejection is 0, only the engine's outside (convection) takes heat; oil pressure
   word (1 whole): the oil leaks at (1 - word) x 0.075 kg/s and the bearings' supply is the lower of the word and the
   sump's level; oil cooler word: its conductance lost. Overheat: the coolant over 423 K or the oil over 453 K, or the
   bearings dry for 60 s, ends the engine (a `Failure`): the engine stops and does not restart, and the damage's engine
   gate word clears (`DamageState::kill_engine`), so the HUD's car status, the drivable gate, `--damage-out` and the end page
-  show it as the engine kill does.
+  show it as the engine kill does. The other way too: the gate word cleared by the rules' engine kill (level 3, an impact)
+  fails the engine the same way (`Failure::Impact`, `Physical::step` before each car step): it stops, does not run or crank
+  again until a restart.
 - **Not modelled**: the engine seizing (it stops as a dead engine does; with the `curve` engine a dead engine in neutral
   has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
   air stays 288 K); the heat to the cabin, the turbo's oil and water cooling, the dash's and sound's water (still the
@@ -206,7 +208,7 @@ the engine through the damage state after one.
 | Engine's outside | 0.12 W/K per kW | G (textbook convection, 20 W/m2K on 0.006 m2/kW) |
 | Oil cooler | 1.0 W/K per kW at 10 m/s, thermostat 85-100 °C; oil-water exchanger 0.6 W/K per kW | G |
 | System pressure, boil | 1.1 bar cap, 129 °C boil, 2.1 MJ/kg | D (50/50 glycol at 15 psi), the latent heat G |
-| Radiator hole | 0.3 cm2 at word 1, Cd 0.6 | G size, D orifice |
+| Radiator hole | 0.3 cm2 at word 1, Cd 0.6; none under word 0.3, linear to the full hole at 1 (0.9 gives 6/7) | G size and split point, D orifice |
 | Oil leak | 0.075 kg/s at pressure word 0 | D orifice (2.5 mm at 4 bar), G size |
 | ECU derate | from 110 °C, 60 % of the torque lost at 150 °C | G |
 | Failure | coolant 150 °C, oil 180 °C, dry bearings 60 s | G |
@@ -215,10 +217,12 @@ the engine through the damage state after one.
 ### Check
 
 Tests: `heat.rs` (the warm start holds through a stage of 45/85/5 % loads, the thermostat band and the fan, a leaking
-radiator's time to boil and fail, small against large leaks, the dead pump, the dry bearings, the oil cooler, the
+radiator's time to boil and fail (word 0.6), small against large leaks (0.4, 0.9), a bent core (word 0.3) that runs hot without
+leaking, an impact's kill, the dead pump, the dry bearings, the oil cooler, the
 restart); `damage_runs::a_hit_radiator_overheats_the_engine_over_a_drive` (the same neutral rev on the Fiesta: whole it
 holds, a radiator word of 0.9 runs 12 K hotter in 40 s and the engine fails inside 240 s, the damage state not drivable);
-the telemetry packet's temperature words (`physical_telemetry_packets_carry_the_cars_own_state`).
+`damage_runs::a_killed_engine_does_not_run_or_start` (the gate word cleared: the Fiesta does not pull away, the starter turns
+nothing, a restart gives the engine back); the telemetry packet's temperature words (`physical_telemetry_packets_carry_the_cars_own_state`).
 
 Closeness (8 cars, plain, flat, noise 0, pad-tarmac, `--ct-engine realistic`; `curve` ignores the oil's temperature, its
 `car-tests.csv` is byte-identical): the oil input at the model's temperature (361 K at the start, a few kelvin up over
@@ -246,8 +250,6 @@ word 1, G) is the one number to move if that is too harsh (open question). A who
 ## Open
 
 - Phase 4 onward unchanged; the hub's inclination angle, the load rules of the hub, rod and top-mount-up words, and the live-wheel torque rule after a lost shaft.
-- How harsh a radiator word should be (above): NGP never loses the coolant; ours does.
-- A dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0): not heat's, but a
-  failed engine shows it.
+- Backlog: a dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0).
 - The dash's and the sound's water gauge are still the constant 90 °C; showing the model's coolant is a product call (and
   whether the HUD warns of a temperature).

@@ -92,6 +92,10 @@ const CAP_PRESSURE: f32 = 1.1e5;
 /// A radiator hole at the full damage word's area, m2 (G: a 6 mm by 5 mm split), and the coolant's density, kg/m3,
 /// and the orifice's discharge coefficient (D: 0.6, a sharp edge).
 const RADIATOR_HOLE: f32 = 3.0e-5;
+/// The radiator's damage word under which the core is bent, not split, and loses rejection only (the NTU's); over it the
+/// tubes split and the hole's share grows from 0 here to 1 at the word's 1 (G, the product's call: fins and tubes
+/// bent by a moderate hit run hot and hold, as NGP's word does; a split core leaks).
+pub const RADIATOR_SPLIT: f32 = 0.3;
 const COOLANT_DENSITY: f32 = 1070.0;
 const DISCHARGE: f32 = 0.6;
 /// The coolant's boiling point at the cap's pressure, K (D: a 50/50 mix at 2.1 bar absolute boils at 129 °C), and what
@@ -149,6 +153,8 @@ pub enum Failure {
     Overheat,
     /// The bearings ran dry for [`DRY_SECONDS`].
     Oil,
+    /// The damage rules killed the engine (an impact; [`EngineHeat::kill`]).
+    Impact,
 }
 
 /// One step's facts.
@@ -244,6 +250,11 @@ impl EngineHeat {
         (self.coolant_level, self.oil_level)
     }
 
+    /// The engine is gone by the damage rules (an impact's engine kill): as a [`Failure`], it does not run again.
+    pub fn kill(&mut self) {
+        self.failure.get_or_insert(Failure::Impact);
+    }
+
     /// Why the engine is gone, once it is.
     pub fn failure(&self) -> Option<Failure> {
         self.failure
@@ -310,7 +321,8 @@ impl EngineHeat {
         // The leaks: the radiator's hole under the system's pressure (which builds as the coolant warms), the oil's.
         let pressure = CAP_PRESSURE * ramp(self.coolant, x.air, T_OPEN + 20.0);
         let coolant_charge = COOLANT_MASS * kw;
-        let leak = DISCHARGE * RADIATOR_HOLE * t.radiator * (2.0 * pressure * COOLANT_DENSITY).sqrt();
+        let hole = ramp(t.radiator, RADIATOR_SPLIT, 1.0);
+        let leak = DISCHARGE * RADIATOR_HOLE * hole * (2.0 * pressure * COOLANT_DENSITY).sqrt();
         self.coolant_level = (self.coolant_level - leak * dt / coolant_charge).max(0.0);
         let oil_charge = OIL_MASS * kw;
         self.oil_level = (self.oil_level - OIL_LEAK * (1.0 - t.oil_pressure) * dt / oil_charge).max(0.0);
@@ -436,10 +448,10 @@ mod tests {
 
     #[test]
     fn a_leaking_radiator_overheats_in_the_expected_time() {
-        // A radiator at 0.3 of the word, the car at 45 % load: the coolant leaks away over a minute or two and the
+        // A radiator at 0.6 of the word, the car at 45 % load: the coolant leaks away over a minute or two and the
         // engine boils and fails inside a few minutes.
         let mut h = new();
-        h.set_cooling(Cooling { radiator: 0.3, ..Cooling::WHOLE });
+        h.set_cooling(Cooling { radiator: 0.6, ..Cooling::WHOLE });
         let input = at(0.45, 25.0);
         let boil = time_to(&mut h, 600.0, input, |h| h.coolant() >= T_BOIL - 0.5).expect("it boils");
         assert!((20.0..400.0).contains(&boil), "boils at {boil} s");
@@ -453,13 +465,35 @@ mod tests {
     }
 
     #[test]
+    fn a_bent_core_runs_hot_and_holds_without_leaking() {
+        let mut h = new();
+        h.set_cooling(Cooling { radiator: RADIATOR_SPLIT, ..Cooling::WHOLE });
+        let input = at(0.45, 25.0);
+        run(&mut h, 900.0, input);
+        assert_eq!(h.levels().0, 1.0, "the coolant leaked");
+        assert!(h.failure().is_none() && h.coolant() < T_DERATE, "{}", h.coolant());
+        let mut whole = new();
+        run(&mut whole, 900.0, input);
+        assert!(h.coolant() > whole.coolant(), "{} {}", h.coolant(), whole.coolant());
+    }
+
+    #[test]
+    fn a_killed_engine_stays_failed() {
+        let mut h = new();
+        h.kill();
+        assert_eq!(h.failure(), Some(Failure::Impact));
+        h.kill();
+        assert_eq!(h.failure(), Some(Failure::Impact));
+    }
+
+    #[test]
     fn a_small_leak_is_slower_than_a_large_one() {
         let time = |r: f32| {
             let mut h = new();
             h.set_cooling(Cooling { radiator: r, ..Cooling::WHOLE });
             time_to(&mut h, 1800.0, at(0.45, 25.0), |h| h.failure().is_some()).unwrap_or(f32::MAX)
         };
-        let (small, large) = (time(0.1), time(0.6));
+        let (small, large) = (time(0.4), time(0.9));
         assert!(large < small, "{large} {small}");
     }
 

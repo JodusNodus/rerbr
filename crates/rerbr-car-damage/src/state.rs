@@ -230,6 +230,11 @@ impl DamageState {
         self.f32(at::OIL_COOLER)
     }
 
+    /// The engine's gate word is set: the engine runs (the engine kill, an impact's or an overheat's, clears it).
+    pub fn engine_alive(&self) -> bool {
+        self.u32(at::ENGINE_GATE) != 0
+    }
+
     /// Ends the engine as the engine kill does: the gate word clears, so the car is no longer [`DamageState::drivable`]
     /// (the HUD's car status, the end page and `--damage-out` read the word). The engine's fire and the starter and
     /// electrics words are the impact's (`EngineGate`), not touched here.
