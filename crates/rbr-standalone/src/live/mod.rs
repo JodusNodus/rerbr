@@ -764,7 +764,7 @@ impl<'a> Live<'a> {
             self.last = self.physical_picture(race_hud(race_clock, self.penalties), &splits);
             // The body's hits since the last picture, as PEV1's `CSigCarDamage` events (the NGP car's come from the
             // runner's particle state).
-            let hits: Vec<_> = self
+            let mut hits: Vec<_> = self
                 .physical
                 .as_mut()
                 .map(Physical::take_impacts)
@@ -772,6 +772,8 @@ impl<'a> Live<'a> {
                 .iter()
                 .map(|hit| (particles::CAR_DAMAGE, hit.payload()))
                 .collect();
+            // The rims on the ground now (a flat tyre's), which throw sparks.
+            hits.extend(self.physical.iter().flat_map(Physical::rim_grinds).map(|r| (particles::RIM, r.payload())));
             self.last.events = particles::events_record(&hits);
             // The damage rules' engine fires and speech codes (the co-driver's damage calls), as NGP's emits are.
             if let Some((fires, speech)) = self.physical.as_mut().map(Physical::take_damage_emits) {

@@ -118,8 +118,8 @@ pub fn read_body(body: &[u8]) -> io::Result<Vec<TyreParticles>> {
 /// frame update `CCar::Vf28x` turns into `CSigExhaust` through `E43EngineSim::Sim8CF0` 0x518cf0 for
 /// `E83System::EmitExhaust` 0x5dea10; the standalone does not run that frame update), 6 the car's lamps after the frame
 /// (`CCarLightSystem` at the car's +0x838: its state's switch per kind 1 to 6, the light block's master word and each
-/// kind's lamp words, which `CCarLightSystem::Update` 0x4f2150 sends as `CSigCarLight`). Readers skip kinds they do not
-/// know.
+/// kind's lamp words, which `CCarLightSystem::Update` 0x4f2150 sends as `CSigCarLight`), 7 a wheel's rim on the ground
+/// (ours, the physical car's alone: [`RimGrind`]; NGP's step never emits it). Readers skip kinds they do not know.
 pub const PEV1: [u8; 4] = *b"PEV1";
 /// The payload bytes of one event, and of one event with its kind.
 pub const EVENT_PAYLOAD_BYTES: usize = 0x40;
@@ -133,6 +133,35 @@ pub const ENGINE_FIRE: u32 = 3;
 pub const ENGINE_NOISE: u32 = 4;
 pub const EXHAUST: u32 = 5;
 pub const LIGHTS: u32 = 6;
+pub const RIM: u32 = 7;
+
+/// A flat tyre's rim carrying load on the ground this step (ours: the physical car's, one per wheel, none for a whole tyre
+/// or a wheel in the air): the sparks' source. Payload: the wheel (+0), the surface id under it (+4), the rim's load,
+/// N (+8), the contact point, world z up (+0x10) and its velocity over the ground (+0x20).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RimGrind {
+    pub wheel: u32,
+    pub surface: u32,
+    pub load: f32,
+    pub at: [f32; 3],
+    pub velocity: [f32; 3],
+}
+
+impl RimGrind {
+    /// The emit's payload as [`events_record`] carries it.
+    pub fn payload(&self) -> [u8; EVENT_PAYLOAD_BYTES] {
+        let mut payload = [0u8; EVENT_PAYLOAD_BYTES];
+        let mut put = |at: usize, word: u32| payload[at..at + 4].copy_from_slice(&word.to_le_bytes());
+        put(0, self.wheel);
+        put(4, self.surface);
+        put(8, self.load.to_bits());
+        for k in 0..3 {
+            put(0x10 + 4 * k, self.at[k].to_bits());
+            put(0x20 + 4 * k, self.velocity[k].to_bits());
+        }
+        payload
+    }
+}
 
 /// A `CSigCarDamage` emit: the damage handler's record (+0x3e60) as `E36DamageOps::Slot1` sends it. The handler
 /// keeps the record after the emit, and its functors rewrite the code and the index on calls that emit nothing, so
@@ -186,6 +215,8 @@ pub enum Event {
     /// which the engine's electrical damage clears), and per kind its lamps' works (bits 0 to 3) and glass (bits 8 to
     /// 11) flags (words 7 to 12).
     Lights { switches: [u32; 6], master: u32, lamps: [u32; 6] },
+    /// A wheel's rim on the ground ([`RimGrind`]).
+    Rim(RimGrind),
 }
 
 impl Event {
@@ -213,6 +244,13 @@ impl Event {
                 master: word(24),
                 lamps: std::array::from_fn(|k| word(28 + 4 * k)),
             }),
+            RIM => Some(Event::Rim(RimGrind {
+                wheel: word(0),
+                surface: word(4),
+                load: float(8),
+                at: vec3(0x10),
+                velocity: vec3(0x20),
+            })),
             _ => None,
         }
     }
@@ -288,5 +326,12 @@ mod tests {
             ]
         );
         assert!(read_events(&bytes[9..]).is_err());
+    }
+
+    #[test]
+    fn a_rim_grind_round_trips() {
+        let grind = RimGrind { wheel: 1, surface: 37, load: 4200.0, at: [1.0, 2.0, 3.0], velocity: [-9.0, 0.5, 0.0] };
+        let bytes = events_record(&[(RIM, grind.payload())]);
+        assert_eq!(read_events(&bytes[8..]).unwrap(), [Event::Rim(grind)]);
     }
 }

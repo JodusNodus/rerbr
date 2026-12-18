@@ -5,7 +5,7 @@
 use rbr_physics::step::runner::CAR_BYTES;
 use rbr_recording::gearbox::{self, Gearbox};
 use rbr_recording::hud::{Hud, RaceHud};
-use rbr_recording::particles::CarDamage;
+use rbr_recording::particles::{CarDamage, RimGrind};
 use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
@@ -239,6 +239,11 @@ impl Physical {
         sound
     }
 
+    /// The rims on the ground this step, for the sparks (PEV1's kind 7, [`rim_grinds`]).
+    pub fn rim_grinds(&self) -> Vec<RimGrind> {
+        rim_grinds(&self.car.rim_reads(), &self.car.wheel_sounds())
+    }
+
     /// The water temperature the dash and the sound read, °C: the engine heat model's coolant
     /// ([`rerbr_car_physics::driveline::heat`]), so the gauge rises with an overheat and the co-driver's call over 120 °C
     /// (`rbr_sound::codriver`) comes from it.
@@ -346,6 +351,26 @@ fn tyre_block(slot: u32, wheel: &WheelRead, heard: &rerbr_car_physics::WheelSoun
     block
 }
 
+/// The wheels whose rim carries load now, as PEV1's rim events ([`RimGrind`]): the rim's load, its contact point and
+/// velocity from the car's step ([`rerbr_car_physics::Car::rim_reads`]), the surface the sound's pick of the two tags
+/// under the wheel (the first below a blend of 0.5, as the tyre particles' `surface`). A whole tyre, a wheel in the air
+/// and a rim that carries nothing make none.
+pub(super) fn rim_grinds(
+    rims: &[rerbr_car_physics::RimRead; 4],
+    heard: &[rerbr_car_physics::WheelSound; 4],
+) -> Vec<RimGrind> {
+    (0..4)
+        .filter(|&k| rims[k].load > 0.0)
+        .map(|k| RimGrind {
+            wheel: k as u32,
+            surface: heard[k].tags[usize::from(heard[k].blend >= 0.5)],
+            load: rims[k].load,
+            at: rims[k].point,
+            velocity: rims[k].velocity,
+        })
+        .collect()
+}
+
 /// One strut's damper signal words: `owner` the parked car's id, the peak (the strut's velocity, which `rbr-sound`
 /// takes its frame maximum of from `strut_velocity`), the bump (the compression speed while the strut rides its
 /// bump rubber, as NGP's `bump_velocity`), no droop velocity (unread), valid.
@@ -379,6 +404,23 @@ mod tests {
         assert_eq!(views[1], rbr_recording::tyre::Tyre::default());
         // Warmer reads differently: it follows the tyre.
         assert!(views[0].tread > views[2].tread && views[2].wear == 0.0);
+    }
+
+    #[test]
+    fn only_a_rim_that_carries_load_makes_a_grind() {
+        use rerbr_car_physics::{RimRead, WheelSound};
+        let rim = RimRead { load: 5200.0, point: [1.0, 2.0, 3.0], velocity: [-12.0, 0.5, 0.0] };
+        let rims = [RimRead::default(), rim, RimRead::default(), RimRead::default()];
+        let sound = WheelSound { tags: [37, 17], blend: 0.2, ..WheelSound::default() };
+        let heard = [sound, sound, sound, sound];
+        let grinds = super::rim_grinds(&rims, &heard);
+        assert_eq!(grinds.len(), 1, "a whole tyre's rim reads 0: no grind");
+        assert_eq!((grinds[0].wheel, grinds[0].surface, grinds[0].load), (1, 37, 5200.0));
+        assert_eq!((grinds[0].at, grinds[0].velocity), (rim.point, rim.velocity));
+        // The second tag from a blend of 0.5.
+        let late = [WheelSound { blend: 0.5, ..sound }; 4];
+        assert_eq!(super::rim_grinds(&rims, &late)[0].surface, 17);
+        assert!(super::rim_grinds(&[RimRead::default(); 4], &heard).is_empty());
     }
 
     fn read(load: f32, on_ground: bool) -> WheelRead {
