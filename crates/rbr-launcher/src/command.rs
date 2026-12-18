@@ -872,7 +872,7 @@ impl Form {
         }
         args.extend(physics.args(car));
         // The realistic engine's calibrations are kept between drives (`rbr_engine::set_calibration_cache`).
-        if physics != PhysicsProfile::Ngp {
+        if physics != crate::physics::PhysicsProfile::Ngp {
             args.extend([
                 "--engine-cache".to_owned(),
                 self.here().join(crate::home::CACHE).join("engine").display().to_string(),
