@@ -84,7 +84,7 @@ end rule); the args and launcher refusal tests.
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.1 now; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.2 since damage phases 2-3 and the prop manifold, 2026-12-18; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -564,10 +564,10 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   "UDP telemetry"), filled from our car (`live/physical_telemetry.rs`, one source per field in its header table): speed
   the driven wheels' rim speed, rpm, gear, pose, velocities and accelerations (the body's last step, `Car::body_acceleration`)
   in the car's axes, each strut's length, spring, damper, bar and whole force (`Car::struts`), disc and tyre temperatures
-  in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, engine temperature, damper fade, disc
+  in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, damper fade, disc
   wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
   wear). The tyre pressure (Pa) is the running pressure each tyre was built at (`corners[w].tyre_pressure`, else the
-  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the coolant temperatures are the dash's water. Strut force signs (positive resisting compression) are not
+  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water stay 90 °C). Strut force signs (positive resisting compression) are not
   checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at

@@ -88,6 +88,7 @@ impl Model for Realistic {
             anti_lag: self.last.anti_lag,
             blow_off: self.last.blow_off as f32,
             air_pressure: self.last.p_a as f32,
+            fuel_power: (self.last.w_fuel * crate::gas::LHV) as f32,
         }
     }
 }
