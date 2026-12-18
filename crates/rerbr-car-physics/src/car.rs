@@ -289,6 +289,14 @@ impl Car {
         std::array::from_fn(|i| self.tyres[i].tread_report())
     }
 
+    /// The brake discs back to the start's heat (a restart; `place` leaves them as they are, so the validation's repeated
+    /// stops heat them).
+    pub fn restart_discs(&mut self) {
+        for corner in &mut self.corners {
+            corner.disc.restart();
+        }
+    }
+
     /// New tyres on the car: each tyre's temperatures at a stage start and no wear ([`Tyre::renew`]).
     pub fn renew_tyres(&mut self) {
         for tyre in &mut self.tyres {
@@ -853,7 +861,6 @@ impl CarPhysics for Car {
         for i in 0..4 {
             self.wheels[i] = WheelState { travel: 0.0, loaded_radius: self.corners[i].radius, ..Default::default() };
             self.tyres[i].reset();
-            self.corners[i].disc.restart();
         }
         self.acc = Vec3::ZERO;
         self.alpha_world = Vec3::ZERO;

@@ -69,7 +69,7 @@ each frame's digest: a changed pack, spec or setup differs at the first frame it
 error, as a changed pack does for NGP. Test `live::tests::a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart`
 (Fiesta Rally2, RSF 504, 10 000 steps of launch, swerves, lift and braking): a fresh boot and a restarted one give every
 frame's substeps and digest and the final pose to the bit; a changed input is found at its frame. It found that a restart
-left the brake discs hot (`Car::place` now restarts them at `START_C`), which made a restarted car brake differently.
+left the brake discs hot (`Physical::place` now restarts them at `START_C`: `Car::restart_discs`), which made a restarted car brake differently.
 Unverified: a finished stage's records through the live drive (the generic path, as experimental's), a replay played back
 through the viewer window.
 

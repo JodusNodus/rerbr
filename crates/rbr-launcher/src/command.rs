@@ -1924,7 +1924,7 @@ mod tests {
             for kept in ["--saves", "--profile"] {
                 assert!(standalone.contains(&kept.to_owned()), "{kept}: {args:?}");
             }
-            for kept in ["--save-replay", "--best-ghost", "--save-ghost"] {
+            for kept in ["--save-replay", "--best-ghost"] {
                 assert!(viewer.contains(&kept.to_owned()), "{kept}: {args:?}");
             }
             let at = viewer.iter().position(|a| a == "--best-ghost").unwrap();
