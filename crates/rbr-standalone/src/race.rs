@@ -94,12 +94,35 @@ fn rsf_car(data: Data, key: &str) -> Result<(Data, boot::CarSource), String> {
 }
 
 /// The root group of a setup file (`--setup`), checked as a setup (`rbr_gameplay::setup`).
-fn setup_root(path: &Path) -> Result<Vec<Node>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file = lsp::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+fn setup_root_of(path: &Path, text: &str) -> Result<Vec<Node>, String> {
+    let file = lsp::parse(text).map_err(|e| format!("{}: {e}", path.display()))?;
     let root = setup::root(&file).ok_or(format!("{}: no root group", path.display()))?;
     Setup::default().layer(root).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(root.to_vec())
+}
+
+/// The player's setup file (`--setup`), by what it holds: a car spec's setup (JSON, `rbr_car_spec::car::Setup`) or an
+/// NGP setup file's root group. A spec setup is checked against the car (an unknown path or another variant is an
+/// error) and also gives its NGP text for the boot (`rbr_ngp_car::player::ngp_setup_text`).
+fn read_setup(
+    path: &Path,
+    car: Option<&rbr_car_spec::car::Car>,
+    surface: &str,
+) -> Result<(Option<Vec<Node>>, Option<rbr_car_spec::car::Setup>), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !text.trim_start().starts_with('{') {
+        return Ok((Some(setup_root_of(path, &text)?), None));
+    }
+    let car = car.ok_or_else(|| {
+        format!(
+            "{}: a spec setup (.json) needs a pack car or a spec car (--rsf-car, --car-pack, --car-spec)",
+            path.display()
+        )
+    })?;
+    let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ngp =
+        rbr_ngp_car::player::ngp_setup_text(car, surface, &spec).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((Some(setup_root_of(path, &ngp)?), Some(spec)))
 }
 
 /// The data the run loads (with `--rsf-car`'s model in RSF's slot) and, with `--boot`, the race on `stage`.
@@ -147,7 +170,10 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     // A replay runs on the setup its drive kept beside it (`replay::setup_path`): `--setup`'s file is the launcher's
     // current setup, which a later drive overwrote. Replays from before the drives kept theirs have `--setup`'s only.
     let kept = args.replay.as_deref().map(rbr_recording::replay::setup_path).filter(|kept| kept.exists());
-    let setup = kept.as_deref().or(args.setup.as_deref()).map(setup_root).transpose()?;
+    let (setup, spec_setup) = match kept.as_deref().or(args.setup.as_deref()) {
+        Some(path) => read_setup(path, car_source.as_ref().map(|source| &source.car), surface)?,
+        None => (None, None),
+    };
     // A replay plays only on the physics' version that drove it (`replay::physics_path`); one from before they were kept
     // is its profile's from before versioning, which plays on NGP only.
     let physics = PhysicsId::current(args.physics.name);
@@ -179,6 +205,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     let ngp_physics = args.ngp_physics.clone().ok_or("--boot needs --ngp-physics (ReRBR steps NGP physics only)")?;
     let race = boot::Race {
         setup,
+        spec_setup,
         ffb_sensitivity: args.ffb_sensitivity.unwrap_or([100; 3]),
         head_gasket_durability: args.head_gasket_durability.unwrap_or(1),
         keep_tyre_image: args.tyre_image.is_some(),
@@ -298,5 +325,20 @@ mod tests {
         let args = Args { car_group: Some("Group N".into()), ..Args::default() };
         let slot = rbr_engine::Car { folder: "s_i2003".into(), group: Some("Group N".into()), year: None };
         assert_eq!(engine_car(&args, None, 5), slot);
+    }
+
+    /// A `.json` setup is a car spec's: it needs a spec car, and says so; an NGP setup file reads as before.
+    #[test]
+    fn a_json_setup_needs_a_spec_car() {
+        let dir = std::env::temp_dir().join("phys-spec-setup-files-race");
+        std::fs::create_dir_all(&dir).unwrap();
+        let json = dir.join("tarmac_x.json");
+        std::fs::write(&json, "{\"variant\": null, \"patch\": {}}").unwrap();
+        let err = read_setup(&json, None, "tarmac").unwrap_err();
+        assert!(err.contains("spec setup"), "{err}");
+        let lsp = dir.join("tarmac_x.lsp");
+        std::fs::write(&lsp, "((\"CarSetup\"))").unwrap();
+        assert!(read_setup(&lsp, None, "tarmac").is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

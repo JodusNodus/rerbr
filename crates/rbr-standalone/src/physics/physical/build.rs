@@ -37,17 +37,20 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
     }
 }
 
-/// Builds the physical car for `race` (its surface's variant, and the player's setup (`--setup`) over its default
-/// setup where the race has one: `rbr_ngp_car::player`) on the catalogue's type for the race's tyre kind, sized per
+/// Builds the physical car for `race` (its surface's variant, and the player's setup (`--setup`: a spec setup as it
+/// is, an NGP setup file through the import's mapping, `rbr_ngp_car::player`) over its default setup where the race has one) on the catalogue's type for the race's tyre kind, sized per
 /// axle by the spec (a pack's tread width gives the section; what is not stated is the reference size's), the
 /// profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
-    let Some(root) = &race.setup else {
-        let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface, None)?;
-        return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
-    };
-    let spec = rbr_ngp_car::player::with_player_setup(&chosen.spec, race.surface, root)
-        .map_err(|e| format!("--setup: {e}"))?;
+    let spec = match (&race.spec_setup, &race.setup) {
+        (Some(setup), _) => rbr_ngp_car::player::with_spec_setup(&chosen.spec, race.surface, setup),
+        (None, Some(root)) => rbr_ngp_car::player::with_player_setup(&chosen.spec, race.surface, root),
+        (None, None) => {
+            let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface, None)?;
+            return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
+        }
+    }
+    .map_err(|e| format!("--setup: {e}"))?;
     let prepared =
         crate::car_tests::catalogue_tyres(&spec, race.tyre, race.surface, Some(rbr_ngp_car::player::PLAYER))?;
     build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER))
@@ -221,6 +224,48 @@ mod tests {
         assert_eq!(car.corner(1).spring_rate, plain.corner(1).spring_rate);
         assert!(car.gear_ratio(1) != plain.gear_ratio(1), "{} {}", car.gear_ratio(1), plain.gear_ratio(1));
         assert_eq!(car.gear_ratio(1) / car.gear_ratio(2), plain.gear_ratio(1) / plain.gear_ratio(2));
+    }
+
+    /// A `--setup x.json` spring on the physical build gives the same car as the `.lsp` that sets the same spring, and
+    /// on NGP's boot the `.json` spring reaches the CarSetup (the text the boot walks); the rest of the car is the
+    /// default's.
+    #[test]
+    fn a_spec_setup_builds_as_the_lsp_one_and_reaches_the_ngp_setup() {
+        let Some((spec, defaults)) = fiesta() else { return eprintln!("RBR_RSF has no {CAR}; skipped") };
+        let mut edited = defaults.default.clone();
+        edited.corners[0].spring_stiffness += 5000.0;
+        let by_lsp = built(&spec, Some(&edited));
+        let rate = by_lsp.corner(0).spring_rate;
+        let want = rbr_ngp_car::player::with_player_setup(&spec, "tarmac", &root(&edited)).unwrap().setups
+            [rbr_ngp_car::player::PLAYER]
+            .patch["corners.LF.spring_rate"]
+            .clone();
+        let json = spec.setup_over_default("tarmac", [("corners.LF.spring_rate".to_owned(), want)].into());
+        let with = rbr_ngp_car::player::with_spec_setup(
+            &spec,
+            "tarmac",
+            &rbr_car_spec::car::Setup::from_json(&json.to_json()).unwrap(),
+        )
+        .unwrap();
+        let prepared =
+            crate::car_tests::catalogue_tyres(&with, 0, "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap();
+        let by_json =
+            build_physical_car(&with, &prepared, "curve", "tarmac", Some(rbr_ngp_car::player::PLAYER)).unwrap();
+        assert_eq!(by_json.corner(0).spring_rate, rate);
+        assert!(rate > built(&spec, None).corner(0).spring_rate);
+        for w in 1..4 {
+            assert_eq!(by_json.corner(w).spring_rate, by_lsp.corner(w).spring_rate);
+        }
+        assert_eq!(by_json.gear_ratio(1), by_lsp.gear_ratio(1));
+        // NGP: the text is the car's default CarSetup with the spring in place.
+        let text = rbr_ngp_car::player::ngp_setup_text(&spec, "tarmac", &json).unwrap();
+        let file = rbr_formats::lsp::parse(&text).unwrap();
+        let ngp = Setup::parse(rbr_gameplay::setup::root(&file).unwrap()).unwrap();
+        assert!((ngp.corners[0].spring_stiffness - edited.corners[0].spring_stiffness).abs() < 1.0);
+        assert_eq!(ngp.corners[1].spring_stiffness, defaults.default.corners[1].spring_stiffness);
+        // A path the car does not have is refused with a message.
+        let bad = spec.setup_over_default("tarmac", [("corners.LF.nope".to_owned(), 1.0.into())].into());
+        assert!(rbr_ngp_car::player::with_spec_setup(&spec, "tarmac", &bad).is_err());
     }
 
     /// The setup's steering lock reaches the core's: the rack's travel at full lock, and with it the road wheels' angle
