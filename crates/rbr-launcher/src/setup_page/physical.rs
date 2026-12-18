@@ -224,19 +224,19 @@ impl Physical {
         let variant = car.variant_for(surface).map(str::to_owned);
         let default_name = car.default_setup_for(surface).map(str::to_owned);
         let resolved = car.resolve(variant.as_deref(), default_name.as_deref())?;
-        let mut params = resolved.setup.clone();
-        if params.is_empty() {
-            // The namespace's pack read back: its import states the garage's ranges.
-            if let Some(imported) =
-                rbr_ngp_car::export(&car).ok().and_then(|files| rbr_ngp_car::import(&car.name, &files).ok())
-            {
-                let imported = imported.car;
-                let setup = imported.default_setup_for(surface).map(str::to_owned);
-                if let Ok(plain) = imported.resolve(imported.variant_for(surface), setup.as_deref()) {
-                    params = plain.setup;
-                }
+        // The namespace's pack read back states the garage's ranges; the spec's own params win, path by path (a spec
+        // car may state only the few it has data for, such as its homologated final drives).
+        let mut params = rbr_car_spec::parts::SetupParams::new();
+        if let Some(imported) =
+            rbr_ngp_car::export(&car).ok().and_then(|files| rbr_ngp_car::import(&car.name, &files).ok())
+        {
+            let imported = imported.car;
+            let setup = imported.default_setup_for(surface).map(str::to_owned);
+            if let Ok(plain) = imported.resolve(imported.variant_for(surface), setup.as_deref()) {
+                params = plain.setup;
             }
         }
+        params.extend(resolved.setup.clone());
         let json = serde_json::to_value(&resolved).map_err(|e| e.to_string())?;
         let reference = rerbr_tyre_model::catalogue::for_kind(reference_kind(surface)).pressure_kpa * 1000.0;
         let value = |path: &str| rbr_ngp_car::player::core_value(&json, path).and_then(Value::as_f64);
@@ -891,9 +891,11 @@ pub mod tests {
         let page = Physical::new(car, "tarmac").unwrap();
         assert!(page.row("axles.front.static_camber_deg").is_some());
         assert!(page.row("brakes.max_pressure.front").is_none() && page.row("brakes.front_share").is_some());
-        // The final drive is a choice among the pack's sets, the Golf's own among them.
+        // The final drive is a choice among the Golf's own homologated sets (its spec's `setup` values win over the
+        // reference pack's), its own among them.
         let drive = page.row("driveline.final_drive").expect("a final drive row");
-        assert!(drive.choices.len() >= 2 && drive.choices.contains(&drive.default), "{drive:?}");
+        assert_eq!(drive.choices, [3.272, 3.389, 3.667, 3.938, 4.2, 4.643, 5.077], "{drive:?}");
+        assert_eq!(drive.default, 3.667);
     }
 
     #[test]
