@@ -38,6 +38,7 @@ fn a_whole_car_reports_no_pinch_and_no_leak_and_a_cut_tyre_sinks_to_its_rim() {
     let height = |car: &Car| car.pose().position[2];
     let whole_height = height(&car);
     let whole_radius = car.rolling_radius(0);
+    assert!(car.rim_reads().iter().all(|r| r.load == 0.0), "a whole tyre's rim carries nothing");
 
     // The front left is cut: it leaks over seconds and the others do not.
     car.puncture_tyre(0, 1.5);
@@ -61,4 +62,27 @@ fn a_whole_car_reports_no_pinch_and_no_leak_and_a_cut_tyre_sinks_to_its_rim() {
     assert!((other.tyre_deflation()[1] - 0.6).abs() < 1e-6 && other.tyre_leaking()[1]);
     other.set_tyre_deflation([0.0; 4]);
     assert_eq!(other.tyre_leaking(), [false; 4]);
+}
+
+/// A flat tyre's rim carries load once the corner's weight squeezes the tyre to the crushed layer (the sparks' source,
+/// `CarPhysics`'s presentation read [`Car::rim_reads`]): a light corner sags on its sidewall (the rim carries nothing), a
+/// heavy one rides on the rim's edge, with the contact on the ground; the whole tyres' rims read 0 on both.
+#[test]
+fn a_flat_tyre_under_a_heavy_corner_runs_on_its_rim() {
+    let rim = |mass: f64| {
+        let mut spec = common::synthetic();
+        spec.mass = Some(mass);
+        let mut car = build(&spec);
+        car.settle(DT, &mut FlatPlane, 1.5);
+        car.puncture_tyre(0, 1.5);
+        run(&mut car, 70.0);
+        assert!(car.tyre_deflation()[0] > 0.97);
+        (car.rim_reads(), car.wheels()[0].load)
+    };
+    let (light, _) = rim(1200.0);
+    assert_eq!(light[0].load, 0.0, "a 1.2 t car's flat corner sags on its sidewall");
+    let (heavy, wheel_load) = rim(3200.0);
+    assert!(heavy[0].load > 0.0 && heavy[0].load <= wheel_load, "{} of {wheel_load}", heavy[0].load);
+    assert!(heavy[0].point[2].abs() < 0.05, "the contact is on the ground: {:?}", heavy[0].point);
+    assert!(heavy[1..].iter().all(|r| r.load == 0.0), "the whole tyres' rims carry nothing: {heavy:?}");
 }
