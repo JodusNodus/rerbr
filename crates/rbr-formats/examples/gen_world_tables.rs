@@ -260,7 +260,10 @@ fn main() -> R<()> {
     o.push_str("];\n\n");
     o.push_str("/// The material manager's 256 entries by material id, after NGP.dll's stage table: the words the world reads\n");
     o.push_str("/// and the ones it carries. An id the file does not define is all zero (flags 0, so it reads as the first).\n");
-    o.push_str("pub const MATERIALS: [Material; 256] = [\n");
+    o.push_str(
+        "#[allow(clippy::approx_constant)] // a real that is nearly pi/6 is a friction angle, not the constant\n",
+    );
+    o.push_str("pub static MATERIALS: [Material; 256] = [\n");
     for (id, m) in materials.iter().enumerate() {
         let reals: Vec<String> = m.reals.iter().map(|&b| lit(b)).collect();
         writeln!(
@@ -369,7 +372,7 @@ fn emit(out: &mut String, node: &Node) {
         Node::Atom(s) => write!(out, "A({s:?})").unwrap(),
         Node::Quoted(s) => write!(out, "Q({s:?})").unwrap(),
         Node::List(items) => {
-            out.push_str("O");
+            out.push('O');
             for item in items {
                 out.push_str(", ");
                 emit(out, item);

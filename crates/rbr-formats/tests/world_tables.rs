@@ -74,18 +74,11 @@ fn the_embedded_tree_is_physics_lsp_with_the_tables_values() {
     let mut same = 0;
     for (name, body) in &want {
         let keys = |b: &[Node]| -> Vec<String> {
-            b.iter()
-                .filter_map(|n| {
-                    matches!(n, Node::Atom(a) if a.parse::<f64>().is_err() && !a.starts_with(['+', '-'])).then(|| {
-                        match n {
-                            Node::Atom(a) => a.clone(),
-                            _ => unreachable!(),
-                        }
-                    })
-                })
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect()
+            let names = b.iter().filter_map(|n| match n {
+                Node::Atom(a) if a.parse::<f64>().is_err() && !a.starts_with(['+', '-']) => Some(a.clone()),
+                _ => None,
+            });
+            names.collect::<BTreeSet<_>>().into_iter().collect()
         };
         assert_eq!(keys(body), keys(&got[name]), "{name}: keys");
         let id = ngp_key_offset(Class::MaterialManager, name);

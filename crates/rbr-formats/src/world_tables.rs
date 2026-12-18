@@ -51,7 +51,8 @@ pub const SOLIDS: &[SolidDef] = &[
 
 /// The material manager's 256 entries by material id, after NGP.dll's stage table: the words the world reads
 /// and the ones it carries. An id the file does not define is all zero (flags 0, so it reads as the first).
-pub const MATERIALS: [Material; 256] = [
+#[allow(clippy::approx_constant)] // a real that is nearly pi/6 is a friction angle, not the constant
+pub static MATERIALS: [Material; 256] = [
     Material { name: "Undefined", reals: [0.0, 0.0, 0.0, 0.95, 0.87875, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.001, 0.5, 0.0, 0.1, 0.8, 0.3, 0.05, 0.02], class: 0, flags: 5 }, // 0
     Material { name: "Gravel_Fine_Deeper_Dry", reals: [-0.016667, 0.0, 0.0, 0.8725, 0.7329, 0.811425, 0.630477, 0.00000025, 1300.0, 0.0, 0.025, 0.004167, 0.8, 0.0, 0.07, 0.8, 0.3, 0.05, 0.02], class: 1, flags: 5 }, // 1
     Material { name: "Gravel_Fine_Deeper_Damp", reals: [-0.016667, 0.5, 0.0, 0.807063, 0.661791, 0.750568, 0.569306, 0.00000025, 1400.0, 0.0, 0.025, 0.004167, 0.8, 0.25, 0.07, 0.9, 0.3, 0.05, 0.02], class: 1, flags: 5 }, // 2
