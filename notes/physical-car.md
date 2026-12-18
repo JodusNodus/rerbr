@@ -38,7 +38,7 @@ versioning), not by moving NGP's code or swapping our subsystems into NGP's step
 
 What the physical car lacks today (2026-12-17; circuit and school since 2026-12-18, "Circuit and school" below; UDP
 telemetry since 2026-12-18): damage's effects (phase 1 keeps the game's damage state, `notes/physical-damage.md`; no
-mechanical effects, punctures or parts yet), the championship (`rbr-launcher` `PhysicsProfile::refusal`), retail slot
+mechanical effects, punctures or parts yet; the championship since 2026-12-18, "Championship" below), retail slot
 cars (pack cars only), NGP's
 stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
 
@@ -55,14 +55,14 @@ Order of work:
 4. Damage, after a design pass (design: `physical-damage.md`): suspension and steering alignment, punctures, engine
    and radiator first.
 5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): the failing cars listed and fixed.
-6. Circuit and school on the physical car (done 2026-12-18, "Circuit and school" below); the championship (it needs
-   damage phases 2-4 and the service park) still refused.
+6. Circuit, school and championship on the physical car (done 2026-12-18, "Circuit and school" and "Championship"
+   below; the championship runs on the damage words phases 1-2 carry, and phases 3-4's parts ride the same words).
 7. The switch: NGP or physical in the launcher; experimental hidden.
 
 ### Circuit and school (milestone step 6, first part)
 
 `--physics physical --live` takes `--laps N|open` (a closed drive line, `notes/session.md`) and `--school 0-16`; the
-headless `--autopilot` trace still refuses both, the championship every way. No physics change: the session's and the
+headless `--autopilot` trace still refuses both and the championship. No physics change: the session's and the
 lesson's rules are `Format`s on the gameplay loop, and read only what `PhysicalStep` hands the step's sample: the pose's
 position and velocity (speed), the drive-line parameter (`Physical::parameter`, from `DriveLine::progress`, which wraps
 at the seam of a closed line as NGP's search does), the walls' emit flags (`Physical::walls`), the elapsed clock and the
@@ -78,6 +78,36 @@ Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`
 `a_school_lesson_runs_on_the_physical_car_to_its_verdict` (lessons 0, 1 and 2 on the live pilot to the lesson's end),
 `a_circuit_session_completes_laps_on_the_physical_car` (a 628 m ring built on the tarmac pad, two laps with times and the
 end rule); the args and launcher refusal tests.
+
+### Championship (milestone step 6, second part)
+
+`--physics physical --live --championship ...` runs a championship stage (flow mode 3, the start waits for the confirm) on
+the physical car; the headless trace still refuses it. No physics change. The stage's result (`--result-out`) and its
+carried damage (`--damage-out`) are read from the physical car (`Live::stage_out`: `Physical`'s damage state, its drivable
+gate); `--damage-in` is `Race::damage` into `Damage::new` and `Live::set_physical_damage` re-settles the car on damaged
+parts, so a carried top mount, rod, hub, driveshaft or starter acts at the next stage, and the words of phases 3-4 ride
+the same file (nothing is special-cased). The field's times are the pace model's, physics-independent.
+- **Service**: the park (`rbr-season` `service`, NGP's rules, the pack's `repair.ini` or the archive's slot tree) edits the
+  carried words; a part repaired there is whole at the next start. Test
+  `live::tests::a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service` (Fiesta Rally2, RSF 504,
+  Realistic): SS1 straight on into the roadside, retired (parts 10, 11, 29, 33, 36, 41, 50 worn, not drivable, result and
+  damage files written); SS2 started from the file has the same zones, floats and part levels and the starter gone; the
+  park repaired every worn part; SS3 started from the repaired words has no effect. Not verified: a finished stage's
+  result (the retire is the result checked; the finish path is the generic one), the launcher driving the whole rally in
+  a window.
+- **Setup**: the stage's setup is the Physical page's, per the stage's surface: `SetupPage::choose` on the Physical page takes
+  the season's Default (no `--setup`: `Car::default_setup_for(surface)`), Current (what Start drives with) or a saved
+  setup (`<surface>_<name>.json`, an NGP file through the import) and `current_file` hands it to `--setup` as JSON.
+- **Saves**: a season keeps the physics line it started on. `rbr_season::event::Event::physics` (a `PhysicsId` line) is
+  saved as an `L|physical@0.1.0` line; NGP's season writes none (its save is as before) and a save without one reads as
+  NGP's. The launcher stamps a new season with `PhysicsProfile::season_physics` (the physical car's line, else NGP's: a
+  season built on the experimental profile is NGP's, since that profile drives none). Continue is disabled, and a stage
+  does not start, when the season's line is not the drive's (`championship_page::launch::other_line`: a message on the
+  page, the season is never switched); a trial (practice, not recorded) is not gated. `keeps_championship` is NGP's and the
+  physical car's; the experimental profile stays NGP-only (a user decision). A patch release of the physical car keeps the
+  season (the line is `major.minor.0`); a minor one starts a new line, so a season of the old one is refused.
+- Tests: `args` (allowed with `--live`, refused headless), the launcher's refusal, command, setup choice and season line
+  tests, `rbr-season`'s save round trip with the stamp.
 
 ### Records (milestone step 3)
 
@@ -320,7 +350,7 @@ fidelity rounds, as decision 1 says.
 booted stage: `rbr-standalone --autopilot OUT --boot --rsf-stage 504 --rsf-car Ford_Fiesta_Rally2_ngp7
 --ngp-physics FILE --physics physical --steps N [--top-speed M/S] [--flat-out] [--trace-speed FILE]`.
 `args` refuses it everywhere else but `--live` ("Live drive" below: recordings, headless saves, school and
-laps (live only), championship, the measurement modes, `--tyre-tuning`, `--aero`), and the headless
+laps and championship (live only), the measurement modes, `--tyre-tuning`, `--aero`), and the headless
 loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/gave-up/off-road/fall ends).
 `OUT` is then the trace text (the `--trace-speed` columns), not a playback. The stage boots as today; the
 car is built pack -> spec -> core (`--rsf-car`/`--car-pack` or `--car-spec`; a retail slot car is refused) with the surface's variant
@@ -552,7 +582,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   are within ±0.4 %, braking distances +0.35-0.86 % and the circle within ±0.9 % (β peak to −2.3 %).
   The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
 - Refused with `--physics physical`: recordings, `--frames-out`, headless saves, school and laps off the live drive,
-  championships, the measurement modes, `--tyre-tuning` and `--aero` (`--ffb-surface` works since
+  championships (headless), the measurement modes, `--tyre-tuning` and `--aero` (`--ffb-surface` works since
   2026-12-15; `--telemetry-udp` since 2026-12-18, the next bullet). The player's clutch help and automatic gears
   work in front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside
   assistance"). In the countdown, with no throttle, the car

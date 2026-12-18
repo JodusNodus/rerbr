@@ -254,6 +254,7 @@ Mechanics in the `rbr-season` crate: `rally` (the `--result-out` file `StageRepo
 - The launcher owns the built events' rally turns (`championship_page`); each stage is a `rbr-standalone --championship` run
   whose stage rules are flow mode 3's tests in `rbr-gameplay` (`FlowMode::CHAMPIONSHIP`), so it needs no
   `rbr_gameplay::format::Format` hook.
+- A stage runs on NGP's car or the physical car (`--physics physical --live`, the season's line, `season.md`); the files, the park and the carried words are the same.
 - `rbr_gameplay::car_damage::Rules` (1.02 or NGP) picks the damage objects for the HUD and the service park.
 
 ## Damage
@@ -276,8 +277,7 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
   replay requires) and `.rrp.setup` (a byte copy of the drive's `--setup` file, of whatever kind; the replay builds its car from
   this copy, not from the launcher's current setup). A replay runs the drive's frames on a fresh boot and compares each frame's
   digest (the physical car's own, `Physical::digest`: its car and wheel blocks, engine speed and gear), so a changed car, spec file,
-  setup, build or install stops it at the first frame that differs. Not served: UDP telemetry (the packet is NGP's words),
-  championships. Circuit sessions and school lessons run on it (live, since 2026-12-18; `physical-car.md`, "Circuit and
-  school"): they read the physical car's sample, never NGP's parked car, and the lesson drives the player's pack car with
+  setup, build or install stops it at the first frame that differs. Circuit sessions, school lessons and championship stages run on it (live, since 2026-12-18; `physical-car.md`, "Circuit and
+  school", "Championship"): they read the physical car's sample, never NGP's parked car, and the lesson drives the player's pack car with
   its own setup.
 - The submit rule is not checked against the original.

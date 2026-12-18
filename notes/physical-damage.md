@@ -94,7 +94,7 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
   (`Physical`'s damage where it has one, else NGP's handler); `--damage-in` is `Race::damage` into `Damage::new`; a restart
   restores the stage's start (`Physical::place`). `--damage-out` and (live) `--result-out` are taken by `--physics physical`
   (`args.rs`), `--damage-in` was; the launcher passes `--damage` for a physical drive (`command.rs`), and the service park
-  and `--damage-in` are the championship's, which the physical car refuses. The engine fire and the damage speech (code 8, the co-driver's call) reach
+  and `--damage-in` are the championship's, which the physical car runs since 2026-12-18 (`physical-car.md`, "Championship"). The engine fire and the damage speech (code 8, the co-driver's call) reach
   SND1's `fires` and `speech` from the same outcome as NGP's; the PEV1 `CSigCarDamage` emit keeps its proxy force (the
   sound is tuned to it) and takes the best part's code and tag from the rules, so the glass cracks, and a hit that cracked
   or chipped a window emits below the sound's threshold too.
