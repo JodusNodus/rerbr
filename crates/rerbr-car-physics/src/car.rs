@@ -8,8 +8,10 @@
 //! per vector. Gravity is world -z.
 
 use crate::aero::Aero;
+use crate::damage::Effects;
 use crate::defaults;
 use crate::driveline::{wheel_brake_torque, DriveState, Driveline};
+use crate::kinematics::{Kinematics, StrutDamage};
 use crate::suspension::{self, Corner, Probe};
 use glam::{Mat3, Quat, Vec3};
 use rbr_car_spec::Layout;
@@ -159,6 +161,11 @@ pub struct Car {
     ang_last: Vec3,
     /// A hub with no state yet (after a placement) takes the geometric travel under the ground at its first step.
     hub_fresh: bool,
+    /// What damaged parts do to the car now ([`Car::set_damage_effects`]).
+    effects: Effects,
+    /// Each strut's damage as its table has it, and the table as built where damage has changed it.
+    strut_fx: [StrutDamage; 4],
+    kin_clean: [Option<Kinematics>; 4],
 }
 
 impl Car {
@@ -381,6 +388,54 @@ impl Car {
         }
     }
 
+    /// The damaged parts' effects on the car's physics, from here on ([`Effects`]): struts rebuilt with the top mounts moved and
+    /// the rods shortened, the drive's, the brakes' and the starter's changes, the hubs' wobble. Setting what is set is
+    /// nothing; setting [`Effects::NONE`] gives the car back as built. A strut that cannot be built with its parts moved
+    /// (no points to move: a twist beam, a straight table; or a linkage that no longer closes) keeps its table, and the
+    /// error names it; everything else is applied.
+    pub fn set_damage_effects(&mut self, fx: Effects) -> Result<(), String> {
+        if fx == self.effects {
+            return Ok(());
+        }
+        let mut failed = Vec::new();
+        for i in 0..4 {
+            let want = fx.strut(i, self.corners[i].side);
+            if want == self.strut_fx[i] {
+                continue;
+            }
+            if want == StrutDamage::default() {
+                if let Some(clean) = self.kin_clean[i].take() {
+                    self.corners[i].kin = clean;
+                }
+            } else {
+                let clean = self.kin_clean[i].as_ref().unwrap_or(&self.corners[i].kin);
+                match clean.damaged(&want) {
+                    Ok(table) => {
+                        let clean = self.kin_clean[i].take().unwrap_or_else(|| self.corners[i].kin.clone());
+                        (self.kin_clean[i], self.corners[i].kin) = (Some(clean), table);
+                    }
+                    Err(e) => {
+                        failed.push(format!("corner {i}: {e}"));
+                        continue;
+                    }
+                }
+            }
+            self.strut_fx[i] = want;
+        }
+        self.driveline.fx = fx.drive();
+        self.effects = fx;
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join("; "))
+        }
+    }
+
+    /// The damaged parts' effects now.
+    pub fn damage_effects(&self) -> &Effects {
+        &self.effects
+    }
+
     /// The top forward gear (for test drivers).
     pub fn top_gear(&self) -> i32 {
         self.driveline.top_gear()
@@ -434,6 +489,9 @@ impl Car {
             vel_last: Vec3::ZERO,
             ang_last: Vec3::ZERO,
             hub_fresh: true,
+            effects: Effects::NONE,
+            strut_fx: [StrutDamage::default(); 4],
+            kin_clean: [None, None, None, None],
         };
         // The sprung body: the spec's centre of gravity and inertia are the whole car's, hubs at the wheel centres of
         // the init pose included, so the body's are what is left of them.
@@ -700,6 +758,7 @@ impl CarPhysics for Car {
                 loaded,
             );
             p.element_force = steps[i].element;
+            p.pose.spin_axis = crate::damage::wobbled(p.pose.spin_axis, self.effects.hub[i], self.wheels[i].roll);
             p
         });
         for (i, probe) in probes.iter().enumerate() {
@@ -885,6 +944,9 @@ impl CarPhysics for Car {
             inertias[i] = self.corners[i].wheel_inertia;
             radii[i] = self.corners[i].radius;
             brake_max[i] = self.corners[i].brake_max_torque * self.corners[i].disc.mu_scale();
+            if i < 2 && self.effects.front_brake_circuit_gone {
+                brake_max[i] = 0.0;
+            }
             forward_forces[i] = contacts[i].forward;
             rolling_moments[i] = contacts[i].rolling_moment;
             let driven = match self.driveline.layout {

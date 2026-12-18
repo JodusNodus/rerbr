@@ -364,8 +364,8 @@ impl Run<'_> {
             Kind::Speech => {
                 // `RingStore`: at level 2 or more the speech word clears, the ring takes (2, tag) and the speech
                 // emits.
-                if level >= 2 && a > b && s.u32(at::SPEECH) != 0 {
-                    s.set_u32(at::SPEECH, 0);
+                if level >= 2 && a > b && s.u32(at::GEAR_ACTUATOR) != 0 {
+                    s.set_u32(at::GEAR_ACTUATOR, 0);
                     self.out.events.push((2, tag));
                     self.out.speech = true;
                 }

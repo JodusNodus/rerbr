@@ -202,7 +202,13 @@ impl DriveState {
         let cranking = cranking && !dead;
         let engine_pred = self.step_engine(&cx, &shift, cranking);
         let mut wheels = cx.predict_wheels();
-        let (clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
+        let (mut clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
+        // A worn gearbox holds a gear against no more than its limit: above it the gear drops out (neutral until the
+        // next one is selected) and the drive's torque is gone with it.
+        if gearing.in_gear && clutch_out.torque.abs() > d.fx.gearbox_limit {
+            (self.gear, self.shift) = (0, None);
+            clutch_out = ClutchOut { torque: 0.0, locked: false };
+        }
         self.settle_engine(&cx, gearing, engine_pred, clutch_out);
         let shaft = clutch_out.torque * gearing.ratio * efficiency;
         let drive = cx.add_drive(shaft, &mut wheels);
@@ -212,7 +218,7 @@ impl DriveState {
 
     /// Takes a gear request from the payload flags, when no shift is under way.
     fn request_shift(&mut self, cx: &Step) {
-        if self.shift.is_none() {
+        if self.shift.is_none() && !cx.d.fx.actuator_gone {
             self.shift = Shift::request(cx.d, self.gear, cx.control);
         }
     }
@@ -257,8 +263,9 @@ impl DriveState {
     /// Returns whether it is cranking.
     fn run_starter(&mut self, cx: &Step) -> bool {
         self.ignition_held = if cx.control.aux != 0 { self.ignition_held + cx.dt } else { 0.0 };
-        let starter_on =
-            self.ignition_held > defaults::STARTER_HOLD_FROM && self.ignition_held <= defaults::STARTER_HOLD_TO;
+        let starter_on = !cx.d.fx.starter_gone
+            && self.ignition_held > defaults::STARTER_HOLD_FROM
+            && self.ignition_held <= defaults::STARTER_HOLD_TO;
         if !self.running && starter_on && self.engine_speed >= defaults::CRANKING_SPEED {
             self.running = true;
         }
@@ -332,6 +339,28 @@ impl DriveState {
 
 /// Each driven wheel's share of the shaft torque by layout (open diffs split an axle's evenly).
 fn drive_shares(d: &Driveline) -> [f32; 4] {
+    let mut shares = base_shares(d);
+    // An axle with a driveshaft gone gives its drive to the wheels that still take it ([`Driveline::live_mask`]).
+    if d.fx.shaft_gone.iter().any(|&gone| gone) {
+        let live = d.live_mask();
+        for pair in [[0usize, 1], [2, 3]] {
+            let (axle, alive) = (shares[pair[0]] + shares[pair[1]], pair.map(|w| live >> w & 1 == 1));
+            for (w, on) in pair.into_iter().zip(alive) {
+                shares[w] = if !on {
+                    0.0
+                } else if alive[0] && alive[1] {
+                    shares[w]
+                } else {
+                    axle
+                };
+            }
+        }
+    }
+    shares
+}
+
+/// Each driven wheel's share of the shaft torque by layout, shafts whole.
+fn base_shares(d: &Driveline) -> [f32; 4] {
     let mut shares = [0.0f32; 4];
     match d.layout {
         Layout::Fwd => {
@@ -353,12 +382,9 @@ fn drive_shares(d: &Driveline) -> [f32; 4] {
 
 impl Step<'_> {
     /// The driven wheels' indices.
+    /// The driven wheels that still take drive (the layout's, less those a gone driveshaft cut off).
     fn driven_indices(&self) -> &'static [usize] {
-        match self.d.layout {
-            Layout::Fwd => &[0, 1],
-            Layout::Rwd => &[2, 3],
-            Layout::Awd => &[0, 1, 2, 3],
-        }
+        self.d.live()
     }
 
     /// The driven wheels' mean spin now (open diffs: each axle takes its wheels' mean), for the shift phases'
@@ -428,10 +454,11 @@ impl Step<'_> {
         let d = self.d;
         let total_ratio = gearing.ratio;
         let mut efficiency = d.efficiency;
-        let clutch_out = if !gearing.in_gear {
+        let driven_indices = self.driven_indices();
+        // With no wheel on the drive the engine is free of them.
+        let clutch_out = if !gearing.in_gear || driven_indices.is_empty() {
             ClutchOut { torque: 0.0, locked: false }
         } else {
-            let driven_indices = self.driven_indices();
             let mean_pred = driven_indices.iter().map(|&i| wheels.spins[i]).sum::<f32>() / driven_indices.len() as f32;
             let slip = engine_pred - mean_pred * total_ratio;
             // The engine faster than the gearbox input (positive slip, in any gear) drives the wheels.
@@ -447,7 +474,14 @@ impl Step<'_> {
                 .sum::<f32>()
                 / driven_indices.len() as f32;
             let output_coeff = total_ratio * total_ratio * efficiency * share_mean;
-            clutch(slip, self.control.clutch, d.clutch_capacity * shift_factor, d.engine_inertia, output_coeff, self.dt)
+            clutch(
+                slip,
+                self.control.clutch,
+                d.clutch_capacity * d.fx.clutch * shift_factor,
+                d.engine_inertia,
+                output_coeff,
+                self.dt,
+            )
         };
         (clutch_out, efficiency)
     }
@@ -479,14 +513,16 @@ impl Step<'_> {
         let driven_speed = self.driven_speed();
         let front_driven = matches!(d.layout, Layout::Fwd | Layout::Awd);
         let rear_driven = matches!(d.layout, Layout::Rwd | Layout::Awd);
-        if front_driven {
+        // A side whose driveshaft is gone is not joined to the other through the differential.
+        let shaft_gone = d.fx.shaft_gone;
+        if front_driven && !(shaft_gone[0] || shaft_gone[1]) {
             couple_pair(
                 spins_out,
                 self.spins,
                 self.wheel_inertias,
                 0,
                 1,
-                &d.diffs[1],
+                d.diff(1),
                 drive[0] + drive[1],
                 pedals.throttle,
                 pedals.brake,
@@ -494,14 +530,14 @@ impl Step<'_> {
                 dt,
             );
         }
-        if rear_driven {
+        if rear_driven && !(shaft_gone[2] || shaft_gone[3]) {
             couple_pair(
                 spins_out,
                 self.spins,
                 self.wheel_inertias,
                 2,
                 3,
-                &d.diffs[2],
+                d.diff(2),
                 drive[2] + drive[3],
                 pedals.throttle,
                 pedals.brake,
@@ -511,12 +547,13 @@ impl Step<'_> {
         }
         // The centre diff, but while the handbrake is pulled to its release (NGP's test).
         let released = d.centre_release.is_some_and(|release| pedals.hand >= release);
-        if matches!(d.layout, Layout::Awd) && !released {
+        let axles_live = d.live().iter().any(|&w| w < 2) && d.live().iter().any(|&w| w >= 2);
+        if matches!(d.layout, Layout::Awd) && !released && axles_live {
             couple_centre(
                 spins_out,
                 self.spins,
                 self.wheel_inertias,
-                &d.diffs[0],
+                d.diff(0),
                 shaft,
                 pedals.throttle,
                 pedals.brake,
@@ -576,6 +613,7 @@ mod tests {
             shifts: [ShiftPhases { latency: 0.05, disengage: 0.08, engage: 0.12 }; 2],
             shift_rpms: Vec::new(),
             engine_params: params,
+            fx: super::super::DriveFx::NONE,
         }
     }
 

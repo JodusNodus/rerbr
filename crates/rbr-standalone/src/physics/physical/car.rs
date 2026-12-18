@@ -52,8 +52,8 @@ pub struct Physical {
     contacts: Option<Contacts>,
     /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
     impacts: Vec<CarDamage>,
-    /// The damage the body's impacts do ([`Damage`]), once [`Physical::with_damage`] gave the car its rules; no effect on
-    /// the car's physics.
+    /// The damage the body's impacts do ([`Damage`]), once [`Physical::with_damage`] gave the car its rules, and what
+    /// the damaged parts do to the car's physics ([`Damage::effects`], [`Physical::apply_damage_effects`]).
     damage: Option<Damage>,
     /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
     pub(super) starter_word: f32,
@@ -133,6 +133,34 @@ impl Physical {
     /// [`Physical::with_damage`] on a car already made.
     pub fn set_damage(&mut self, damage: Damage) {
         self.damage = Some(damage);
+        self.apply_damage_effects();
+    }
+
+    /// The damaged parts' effects on the car's physics ([`Damage::effects`]): given to the car where they changed (a part
+    /// wore in the last step, a restart, a stage's carried damage).
+    fn apply_damage_effects(&mut self) {
+        let fx = self.damage.as_ref().map_or(rerbr_car_physics::Effects::NONE, Damage::effects);
+        if fx != *self.car.damage_effects() {
+            if let Err(e) = self.car.set_damage_effects(fx) {
+                eprintln!("rbr-standalone: a damaged part has no effect on the physical car: {e}");
+            }
+        }
+    }
+
+    /// A hit the contacts did not make (impulses at world points, as [`Contacts::impulses`]), for the tests: the damage's
+    /// rules on it and the parts' effects after.
+    #[cfg(test)]
+    pub fn strike(&mut self, impulses: &[([f32; 3], [f32; 3])]) {
+        let pose = self.car.pose();
+        if let Some(damage) = self.damage.as_mut() {
+            damage.step(&pose, impulses);
+        }
+        self.apply_damage_effects();
+    }
+
+    /// Whether any damaged part changes the car's physics now.
+    pub fn damaged_parts(&self) -> bool {
+        !self.car.damage_effects().is_none()
     }
 
     #[cfg(test)]
@@ -189,13 +217,15 @@ impl Physical {
         }
         // The discs at the start's heat as the build made them, whatever the last drive heated.
         self.car.restart_discs();
+        // The damage as the stage started it, and the car's parts with it, before the settle.
+        if let Some(damage) = self.damage.as_mut() {
+            damage.restart();
+        }
+        self.apply_damage_effects();
         self.car.restart_engine_heat();
         self.place_at(self.start, self.start_hint, settle);
         // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
         self.car.renew_tyres();
-        if let Some(damage) = self.damage.as_mut() {
-            damage.restart();
-        }
     }
 
     /// Placed at `pose` (the contract's, at the body origin) near the drive-line parameter `hint`, settled with
@@ -245,6 +275,9 @@ impl Physical {
             self.character_hit |= hit.character_hit;
             let (pose, mass) = (self.car.pose(), self.car.body().mass);
             let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.impulses));
+            if !contacts.impulses.is_empty() {
+                self.apply_damage_effects();
+            }
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
             if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
                 self.impacts.extend(car_damage(&hit, mass, strike.as_ref()));

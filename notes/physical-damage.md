@@ -1,6 +1,6 @@
 # Physical car damage (ours, design)
 
-Design (2026-12-18); milestone step 4 of `physical-car.md`. Phase 1 is built (below, "Phase 1: built"); the rest is design. Value rule as elsewhere: D cited, G
+Design (2026-12-18); milestone step 4 of `physical-car.md`. Phases 1 and 2 are built (below); the rest is design. Value rule as elsewhere: D cited, G
 labelled guess, S setup; the game's damage rules are taken as data and rules (the convergence decision), not as
 physics to fit.
 
@@ -54,7 +54,7 @@ physics to fit.
 1. State, impacts, zones, rules and outputs, with the level setting: the HUD, dents, sounds, service park and saves
    work on the physical car; no effect on its physics yet. Check: a crash run's zone and part levels against NGP's on
    the same crash (same order of severity, not equal). **Done 2026-12-18**, below.
-2. Alignment, drive, brakes and starter effects.
+2. Alignment, drive, brakes and starter effects. **Done 2026-12-18**, below.
 3. Engine heat and the cooling parts. **Built 2026-12-18**, below.
 4. Punctures and rim running.
 5. Tyre wear on grip (`GRIP_FROM_WEAR`, now off) once it is validated.
@@ -131,6 +131,39 @@ Same order: the nose's engine-bay zone 8 saturates in both, the radiator (10), s
 parts break; the windscreen and body state (28, 50) only in NGP's and the water pump (11) only in ours (other hits, other
 objects), and the gearbox wear (30) rises with speed in ours (1 to 3 over 60 to 140 km/h; NGP's 4 at 14 m/s: not the same hit). Not equal, as designed;
 not verified: other speeds and objects on NGP (no NGP teleport exists, so NGP's crashes are the ones its drive reaches).
+
+## Phase 2: built
+
+Effects of the words on `rerbr-car-physics` (`damage::Effects`, set by the glue's `Damage::effects()` through
+`Car::set_damage_effects` after each step with a contact and at `place`; `Effects::NONE` leaves the car bit-identical: the
+physical autopilot trace on RSF 504, 2000 steps, is byte-identical before and after). Level Off: no part wears, `Effects::NONE`.
+`Physical::place` clears damage and effects; `--damage-in` effects apply at the next start (`live::set_physical_damage` re-settles).
+
+| Part (id, word) | Severity / word → NGP's effect (port) | Ours | Value |
+| --- | --- | --- | --- |
+| Top mount (wheel part 9; side word `0x3C08 + 0x38w`, tagged by functor tables 16/19/20/23; up word `+0x3C04`) | `deformed_top_mount`: mount + up axis x 0.05 m x up + side axis x 0.05 m x side (`wheel/axes.rs`); the side axis points inboard on all four wheels of every installed pack | strut table rebuilt from the original recipe with the body-side top point moved (`Kinematics::damaged`): camber, and toe/steer follow; Golf LF full side: -1.75 → -7.77 deg | 0.05 m D (`TopMountMaxDeformUp/Side`, all 102 packs) |
+| Steering rod (part 3, `+8`) | rod shortened by 0.015 m x word (`wheel/refresh.rs` `STEERING_DAMAGE_SCALE`) | rod length less 0.015 x word; the rack's nodes beyond reach copy the nearest (the shortened rod binds the lock); Golf toe 0 → -7.98 deg at 1 | 0.015 D |
+| Hub (part 10, `+0x10`, ±1) | axle wobble tilt 0.07 x clamp(2 x word) (`wheel/axes.rs` `WOBBLE_TILT`); inclined by word x `AxisInclinationDamageAngle` | the same wobble tilt on the spin axis, turning with the wheel | 0.07 D; the angle: **no effect** (key `AxisInclinationDamageAngle_NGP` absent in every installed pack, no default found in the port) |
+| Driveshaft (4 words `0x3A30 + 0xC w`) | wheel's enable 0: latch bound and offset zeroed, free wheel step (`drive_leaf.rs`, `drive_wheels.rs`, `axle.rs`) | that wheel gets no drive; the axle's other wheel gets the axle's drive only through a locked diff, else the axle carries none; the engine runs free with no live driven wheel | G (NGP's live-wheel torque split is not derivable from the port) |
+| Differential (3 words `0x3A1C + 8 g`, centre/front/rear) | enable 0 and type not locked: lock scale 0, open (`diff.rs`) | the diff is open (a built Locked diff is kept) | rule from the port |
+| Clutch (float `0x3A9C`) | drive block `torque_gain` multiplies the clutch capacity (`drive_step.rs` `clutch_input`) | clutch capacity x the word (test: peak torque ≤ 0.3 x capacity at 0.3) | rule from the port |
+| Gearbox (float `0x3AA0`) | gear drops out when the clutch torque leaves ±10000 x the word (`drive_worker.rs` `gear_band_guard`, band from `layout/construct.rs`) | gear to neutral at the same band, 10000 x the word | 10000 D |
+| Gear actuator (`0x3A90`, repair id 31, "speech" in the handler's naming) | enable 0: no gear trim, no shift (`drive_worker.rs` line 109) | no shift while 0 | rule from the port |
+| Starter (`0x3A94`) | ready 0: the starter turns nothing (`starter.rs`) | no restart after a stall | rule from the port |
+| Brake circuit (`0x3A98`) | released = front axle and word 0: pressure 0 (`brake.rs` `brake_step`) | front brake torque 0 | rule from the port |
+
+Left without effect (reported, not invented): control arm (wheel part 2, `+0xC`, no reader in the port), damper fade pair
+(part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`; an impact's engine kill is not applied, only phase 3's overheat clears the gate), radiator,
+water pump, oil (phase 3, built below), head gasket, tyres (phase 4/5). Hub, steering rod and top-mount up words are raised in NGP by wheel loads, not by impact
+functors; phase 1 raises only the top mount's side word, so these act only from carried NGP damage until the load rules are built.
+A twist-beam or straight-table car has no strut recipe: top mount and rod effects are refused with a message, the rest applies.
+
+Checks: one unit test per effect in `rerbr-car-physics/tests/damage_effects.rs` and `damage.rs`; glue tests in `physical/damage.rs`
+(words → effects, Level Off none, carried damage gives the same effects); `damage_runs::a_hard_front_left_hit_...` (Fiesta Rally2 on
+RSF 504, Realistic, 40000 N s at the left front's top mount zone, then 2 s coasting at 15 m/s in neutral): the undamaged car turns
+-0.001 rad and drifts -0.01 m, the hit car -0.123 rad and -1.55 m, the left front axle's z (camber lean) 0.023 → 0.101; the repeat and
+the carried-damage start end at the identical pose. Not checked: against an NGP crash (no NGP teleport), effects at Safe/Reduced, a gearbox word
+that only bites near full wear (the band edge at 10000 x word).
 
 ## Phase 3: built (engine heat)
 
@@ -212,7 +245,7 @@ word 1, G) is the one number to move if that is too harsh (open question). A who
 
 ## Open
 
-- Phase 2 onward (effects) unchanged.
+- Phase 4 onward unchanged; the hub's inclination angle, the load rules of the hub, rod and top-mount-up words, and the live-wheel torque rule after a lost shaft.
 - How harsh a radiator word should be (above): NGP never loses the coolant; ours does.
 - A dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0): not heat's, but a
   failed engine shows it.

@@ -14,6 +14,7 @@ pub mod brakes;
 pub mod build;
 pub mod car;
 pub mod catalogue;
+pub mod damage;
 pub mod defaults;
 pub mod driveline;
 pub mod figures;
@@ -22,6 +23,7 @@ pub mod support;
 pub mod suspension;
 
 pub use car::{Car, StrutRead, WheelSound};
+pub use damage::Effects;
 
 /// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,
 /// right rear]`, any of our tyre models: our brush on any compound), the engine
