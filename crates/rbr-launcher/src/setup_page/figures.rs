@@ -196,7 +196,7 @@ pub fn rows(default: &Figures, edited: &Figures) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::physical::tests::{fiesta, golf, small_car};
+    use super::super::physical::tests::{fiesta, golf, pack, small_car};
     use super::*;
 
     fn settle(panel: &mut Panel, model: &Physical, values: &Setup) {
@@ -257,6 +257,142 @@ mod tests {
     fn the_golf_s_figures_follow_its_spring() {
         let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
         follows_the_spring("golf", car);
+    }
+
+    /// The ride height rows (the corners' spring free length: the core's platform height alone sinks the car): a +10 mm
+    /// step on every corner raises the built car's static ride by about the step times the strut's ratio, and the panel
+    /// shows the CG height moved.
+    fn ride_height_raises_the_car(name: &str, car: Car, range: (f64, f64)) {
+        let model = Physical::new(car, "tarmac").unwrap();
+        let mut setup = model.default.clone();
+        for w in rbr_car_spec::car::WHEELS {
+            assert!(model.row(&format!("suspension.{w}.platform_height")).is_none(), "{name} {w}");
+            let row = model.row(&format!("corners.{w}.spring_free_strut_length")).expect("a ride height row");
+            assert_eq!(row.meta.group, "Ride height");
+            let reach = |v: f64| ((v - row.default) * 1e6).round() / 1e6;
+            assert_eq!((reach(row.min), reach(row.max), row.step), (range.0, range.1, 1e-3), "{name} {w}");
+            let mut now = model.value(&setup, row);
+            for _ in 0..10 {
+                now = row.stepped(now, 1);
+            }
+            model.set(&mut setup, row, now);
+            assert!((model.value(&setup, row) - row.default - 0.010).abs() < 1e-9);
+        }
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &setup);
+        let (base, raised) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+        let rise = raised.cg_height - base.cg_height;
+        eprintln!("{name}: CG height {} -> {} (+{rise})", base.cg_height, raised.cg_height);
+        // The strut's travel by the wheel's rise per metre of strut (1.05 to 1.30 on the packs) with the tyre's give: 8-13 mm.
+        assert!(rise > 0.008 && rise < 0.013, "{name}: +10 mm of ride height moved the CG by {rise} m");
+        let table = rows(&base, &raised);
+        let cg = table.iter().find(|r| matches!(r, Row::Figure { name, .. } if name.starts_with("CG"))).unwrap();
+        let Row::Figure { default, edited, .. } = cg else { unreachable!() };
+        assert_ne!(default, edited);
+    }
+
+    /// The final drive row chooses among the pack's sets: a choice saves into the JSON patch (that path alone) and the
+    /// figures' speeds at the limiter change by the ratio.
+    fn final_drive_choice_scales_the_limiter_speeds(name: &str, car: Car) {
+        let model = Physical::new(car, "tarmac").unwrap();
+        let row = model.row("driveline.final_drive").expect("a final drive row").clone();
+        eprintln!("{name}: final drive default {} choices {:?}", row.default, row.choices);
+        assert!(row.choices.len() >= 2 && row.choices.contains(&row.default), "{name}: {row:?}");
+        assert!(row.choices.windows(2).all(|w| w[0] < w[1]));
+        // One step down is a longer gearing (a smaller ratio) where there is one, else one up.
+        let direction = if row.default > row.min { -1 } else { 1 };
+        let chosen = row.stepped(row.default, direction);
+        assert!(row.choices.contains(&chosen) && chosen != row.default);
+        let mut setup = model.default.clone();
+        model.set(&mut setup, &row, chosen);
+        let moved: Vec<&String> =
+            setup.patch.iter().filter(|(p, v)| model.default.patch.get(*p) != Some(*v)).map(|(p, _)| p).collect();
+        assert_eq!(moved, ["driveline.final_drive"], "{name}");
+        assert_eq!(setup.patch["driveline.final_drive"], serde_json::json!(chosen));
+        assert_eq!(model.read_json(&setup.to_json()).unwrap(), setup);
+        // A value between two sets goes to the nearest.
+        let mut between = model.default.clone();
+        model.set(&mut between, &row, chosen + 0.1 * (row.default - chosen));
+        assert_eq!(between.patch["driveline.final_drive"], serde_json::json!(chosen), "{name}");
+
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &setup);
+        let (base, edited) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+        assert_eq!(base.gear_speed_at_limit_kmh.len(), edited.gear_speed_at_limit_kmh.len());
+        for (g, (a, b)) in base.gear_speed_at_limit_kmh.iter().zip(&edited.gear_speed_at_limit_kmh).enumerate() {
+            let want = a * (row.default / chosen) as f32;
+            assert!((b - want).abs() < 2e-4 * want, "{name} gear {}: {b} against {want} (from {a})", g + 1);
+        }
+    }
+
+    #[test]
+    fn the_golf_s_final_drive_choice_scales_the_limiter_speeds() {
+        let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
+        final_drive_choice_scales_the_limiter_speeds("golf", car);
+    }
+
+    /// A pack with a drop gear choice (the Grande Punto's two rows); the Fiesta's final drive is one set, so no row.
+    #[test]
+    fn a_pack_s_final_drive_choice_scales_the_limiter_speeds() {
+        let Some(car) = pack("Abarth_Grande_Punto_S2000_ngp6.zip") else {
+            return eprintln!("no Grande Punto; skipped");
+        };
+        final_drive_choice_scales_the_limiter_speeds("grande punto", car);
+        let fiesta = Physical::new(fiesta().unwrap(), "tarmac").unwrap();
+        assert!(fiesta.row("driveline.final_drive").is_none());
+    }
+
+    #[test]
+    fn the_golf_s_ride_height_row_raises_the_car() {
+        let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
+        // Its platform datum (0) is outside the pack's range (25 to 50 mm): the guessed 25 mm either side.
+        ride_height_raises_the_car("golf", car, (-0.025, 0.025));
+    }
+
+    #[test]
+    fn the_fiesta_s_ride_height_row_raises_the_car() {
+        let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
+        // The pack's own platform range (15 to 50 mm, default 15) as the extent.
+        ride_height_raises_the_car("fiesta", car, (0.0, 0.035));
+    }
+
+    /// An NGP setup file's `StrutPlatformHeight` step (the legacy route, through the pack import: the platform and the
+    /// re-derived init pose move together) raises our built car as it raises NGP's own rest pose: the hubs sit lower in
+    /// the body by about the step times the strut's ratio, and the CG rises by that and the loaded car's give.
+    #[test]
+    fn an_lsp_platform_height_step_raises_the_car_as_ngps_rest_pose_does() {
+        let Some(rsf) = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from) else { return };
+        let pack = rsf.join("rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip");
+        let Some(text) = rbr_formats::car_pack::Pack::open(&pack)
+            .ok()
+            .and_then(|p| p.read("setups/d_tarmac.lsp").ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+        else {
+            return;
+        };
+        let platform = text.lines().filter(|l| l.contains("StrutPlatformHeight")).count();
+        assert_eq!(platform, 4);
+        let edited = text
+            .lines()
+            .map(|l| if l.contains("StrutPlatformHeight") { l.replace("0.015000", "0.025000") } else { l.to_owned() })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let model = Physical::new(fiesta().unwrap(), "tarmac").unwrap();
+        let setup = model.read_lsp(&edited).unwrap();
+        // The pose's own rise: the hubs' mean drop in the body between the default and the edited import.
+        let hub_z = |car: &Car, name: &str| -> f64 {
+            let resolved = car.resolve(car.variant_for("tarmac"), Some(name)).unwrap();
+            (0..4).map(|w| resolved.suspension[w].at_init.as_ref().unwrap().hub[2]).sum::<f64>() / 4.0
+        };
+        let with = rbr_ngp_car::player::with_spec_setup(&model.car, "tarmac", &setup).unwrap();
+        let pose_rise = hub_z(&model.car, "default-tarmac") - hub_z(&with, rbr_ngp_car::player::PLAYER);
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &setup);
+        let (base, raised) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+        let rise = f64::from(raised.cg_height - base.cg_height);
+        eprintln!("+10 mm PlatformHeight: NGP's rest pose rises {pose_rise:.4} m, our CG {rise:.4} m");
+        assert!(pose_rise > 0.009 && pose_rise < 0.014, "the rest pose moved {pose_rise} m");
+        assert!((rise - pose_rise).abs() < 0.002, "CG rose {rise} m, NGP's rest pose {pose_rise} m");
     }
 
     /// The figures are the Physical page's alone: the NGP profile's page has no Physical state to compute them for.

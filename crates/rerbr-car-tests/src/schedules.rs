@@ -750,6 +750,7 @@ mod tests {
             }
         }
         fn apply_impulse(&mut self, _at: [f32; 3], _impulse: [f32; 3]) {}
+        fn displace(&mut self, _shift: [f32; 3], _turn: [f32; 3]) {}
     }
 
     struct Empty;

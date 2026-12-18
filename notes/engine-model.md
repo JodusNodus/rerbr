@@ -15,8 +15,13 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 - f64 inside, f32 at the interface; `libm` for every transcendental; no allocation, hashing, time or randomness per
   step (inferred: bit-identical on every platform). `tests/model.rs` checks two runs give the same bits and any input
   (NaN, infinities, 0 or negative dt and speed) gives finite torque.
-- Calibration about 1.3 s per turbo car (its steady runs on threads, each independent, so the bits do not depend on
-  them), 30 ms per NA car (release); a step about 2.4 µs (measured). Steady means the pressures and the turbo's speed
+- Calibration about 1.3-2.2 s per turbo car (3.8 million engine steps on the Fiesta Rally2, 23 s of CPU; its steady runs
+  on threads, each independent, so the bits do not depend on them; the turbine scan's 13 points, the golden section's
+  first pair, `retarget`'s knots and the final report's knots run side by side since 2026-12-18, the golden section's
+  later steps are sequential: 3.2 s -> 2.0 s on a loaded 32-thread machine, `Spec` and `Calibration` Debug dumps of the
+  Fiesta and the Golf byte-identical, the physical autopilot's RSF 504 trace of 2000 steps byte-identical), 30 ms per NA
+  car (release); a step about 2.4 µs (measured). A calibration is kept per process by its params
+  (`realistic::calibrated`, up to 64), so a car built again takes it (6 ms). Steady means the pressures and the turbo's speed
   move under 1e-4 of themselves over 0.25 s (inferred).
 
 ## Class (`class.rs`)
