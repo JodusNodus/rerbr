@@ -682,7 +682,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     face per point, the side it was pushed out by at the last step first) and against the hulls (inside every
     plane, or having crossed one since the last step);
   - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
-    shape's nearest plane; the props by `pierce` with the shape as a hull.
+    shape's nearest plane; the props by `manifold` with the shape as a hull ("Props").
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
   non-negative. Each contact's total goes to `apply_impulse`.
   - Restitution follows the closing speed: Antonetti's bumper fit (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8), held
@@ -798,22 +798,40 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   after the car's (`Props::step`, called by `physics/contacts.rs`):
   - the props the car's contacts touch wake; each awake prop takes gravity, its vertices against the ground faces
     (`world.ground_triangles` over its swept bounds; a vertex counts to its own size deep, so a sunk prop is pushed
-    out when woken), and the fixed hulls and other props by one separating normal per pair (`pierce`: the least
-    overlap over both hulls' face normals; the vertices inside either hull at their depth past the other's extent;
-    none inside: one contact between the deepest vertices);
+    out when woken), and the fixed hulls and other props by a hull manifold (`manifold.rs`, below);
   - a sleeping prop touched by an awake one wakes only if that one is faster than its sleep speeds, else it holds
     as fixed (a stack falls asleep together);
-  - the car's contacts (props by `pierce` against the box as a hull) and all the props' rows are solved together
+  - the car's contacts (props by `manifold` against the shape's hull) and all the props' rows are solved together
     (sequential impulses on relative velocity, the same restitution curve, friction 0.4 on hulls and props, the
     ground's by material per face); with no prop involved the car's solve is the stage-1 solve;
   - awake props move (semi-implicit Euler, quaternion step) and sleep after their delay while touching something
     under both sleep speeds; one 30 m under its boot height is frozen out of the world.
-- No edge-edge contacts beyond `pierce`'s fallback; prop-prop contact is in (it is the same `pierce`).
+- The hull manifold (`manifold.rs`, `phys-contact-edges`, 2026-12-18; Gregorius GDC 2013 "The Separating Axis Test
+  between convex polyhedra", GDC 2015 "Robust contact creation", Catto's Box2D, Bullet's box-box), in place of the
+  vertex-based `pierce` (the vertices inside the other hull, one separating normal) for props against props, props
+  against the fixed hulls and a prop against the car's hull:
+  - SAT over both hulls' face normals and the cross products of their support edges (a pair counts only when both edges
+    are the hulls' extremes along the axis); a face wins unless an edge axis is under 0.95 of its overlap less 0.1 mm
+    (the sources' relative rule, G; `b`'s face on a tie, so it does not flicker);
+  - a face contact: the incident face (most against the reference normal) clipped to the reference face's side planes,
+    the points under the reference plane kept at their depth, put half-way to it; that is the support polygon
+    (a yawed crate on a crate stands on the overlap polygon, which vertices alone leave one-sided or short);
+  - an edge contact: one point, the closest points of the two edges, along their cross product;
+  - at most 4 points of a polygon (the deepest, the farthest from it, the two spanning the largest triangles; Bullet's and
+    ODE's reduction, G): with the 8 points of a yawed face the sequential solver's order rocked the crate at the landing
+    (a bounce at about 1 m/s read 0.07 rad/s of spin and it tipped off at 0.4 rad at 1/720 s and 0.7 rad at 7 ms); with 4
+    the stack stays at every yaw.
+  Not applied to the car hull against the fixed scenery: that path is the sample points (held normals per point, the
+  crossing of a thin hull since the last step, the stage's vertices and edges inside the shape), which a one-axis
+  manifold would lose (a car in a thin wall would leave by its nearest side, not the one it came by); the vertex finder's
+  defect there (a car resting yawed on a scenery edge) was not seen in the runs and stays open.
 - Picture: `Physical::prop_poses` (the props moved since the boot or the last placement) replaces SCN1's list in
   `Picture::with_physical`; the viewer keeps a prop's last pose and redraws all at their placements on a restart.
   Nothing is written to the image.
 - Tests: `rerbr-contacts` (a post and a stack of two crates dropped at 1/720 s and 7 ms come to rest and sleep, under
-  5 cm transient and 1 cm at rest, no energy made; a 1200 kg box at 10 m/s into a 10 kg crate: momentum conserved
+  5 cm transient and 1 cm at rest, no energy made; the upper crate of a stack yawed 0, 0.05, 0.1, 0.2, 0.4, 0.7 rad stays
+  (slid under 1 cm, tilt under 0.5 deg, at both steps; before the manifold 8 of 12 tipped or slid off) and an overhanging
+  crate stays at 0.1 and 0.2 m of 0.6 m and falls off at 0.4 m; `manifold.rs`: overlap polygon, yawed support, crossed edges; a 1200 kg box at 10 m/s into a 10 kg crate: momentum conserved
   within 1 %, no energy made, the crate thrown ahead, the car keeps over 9.6 m/s; a swallowed crate leaves by one
   normal; 808 asleep 0.16 µs a step). `physics::contact_runs::the_physical_car_throws_props` (RSF 504 Fiesta coasting at
   15 m/s, traces `/tmp/rerbr-contacts/prop-*.txt`):
