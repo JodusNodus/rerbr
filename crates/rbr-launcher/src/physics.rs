@@ -243,9 +243,10 @@ const PHYSICS_HELP: &str = "ReRBR's engine model, aero, four-wheel-drive drivetr
                             suspension, not along the strut (cars roll about a fifth less). Its times, stage records \
                             and ghosts are kept apart under its version.";
 const PHYSICAL_HELP: &str = "A development preview of ReRBR's own car physics in place of NGP 7's, built from the \
-                             pack car's data: a quick rally on any stage, manual gears (no automatic gearbox or \
-                             clutch help), the force feedback from its tyres, no contact with objects. Times, \
-                             stage records, personal bests, ghosts and replays are kept apart under its version.";
+                             car's data (a pack car or a car spec): a quick rally on any stage, your gearbox and \
+                             clutch aids, the force feedback from its tyres, contact with the stage's scenery and \
+                             objects. Times, stage records, personal bests, ghosts and replays are kept apart under \
+                             its version.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
                         goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
                         geometry, moving with the suspension and the steering angle, so it goes lighter at big \
