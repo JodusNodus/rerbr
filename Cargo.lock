@@ -2564,6 +2564,7 @@ dependencies = [
  "rbr-formats",
  "rbr-gameplay",
  "rbr-input",
+ "rbr-ngp-car",
  "rbr-recording",
  "rbr-render",
  "rbr-school",
@@ -2725,6 +2726,7 @@ dependencies = [
  "rerbr-car-tests",
  "rerbr-contacts",
  "rerbr-tyre-model",
+ "serde_json",
 ]
 
 [[package]]
