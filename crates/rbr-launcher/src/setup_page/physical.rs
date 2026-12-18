@@ -67,7 +67,7 @@ pub fn meta(path: &str) -> Meta {
                 "fast_bump_damping" => ("Dampers", "Fast bump", "N s/mm", s, 2, 2),
                 "fast_rebound_damping" => ("Dampers", "Fast rebound", "N s/mm", s, 2, 3),
                 "fast_bump_threshold" => ("Dampers", "Fast bump from", "m/s", n, 2, 4),
-                "spring_free_strut_length" => ("Ride height", "Ride height (spring seat)", "mm", mm, 1, 0),
+                "spring_free_strut_length" => ("Ride height", "Spring free length (ride height)", "mm", mm, 1, 0),
                 "tyre_pressure" => ("Tyres", "Pressure", "kPa", pa_to_kpa, 0, 0),
                 _ => return None,
             };
