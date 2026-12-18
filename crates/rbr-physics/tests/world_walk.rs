@@ -66,13 +66,15 @@ fn the_embedded_trees_walk_to_the_tables_words() {
     // the DLL: their entries stay zero here, and the tables' (not the manager) are what the world reads.
     let (mut named, mut ngp_only) = (0, 0);
     for (tag, m) in world::MATERIALS.iter().enumerate() {
-        let m = &if rbr_formats::lsp_keys::key_offset(Class::MaterialManager, m.name).is_some() {
+        let entry = def + MANAGER + FIRST_ENTRY + tag as u32 * ENTRY;
+        // An NGP-only surface is walked where the NGP.dll key table is installed (`RBR_NGP_DLL`), else skipped.
+        let stock = rbr_formats::lsp_keys::key_offset(Class::MaterialManager, m.name).is_some();
+        let m = &if stock || records.u32(entry + 0x158) != 0 {
             *m
         } else {
             ngp_only += usize::from(!m.name.is_empty());
             world::Material { name: "", ..*m }
         };
-        let entry = def + MANAGER + FIRST_ENTRY + tag as u32 * ENTRY;
         for (k, real) in m.reals.iter().enumerate() {
             let walked = records.u32(entry + 0x18 + 16 * k as u32);
             let want = if m.name.is_empty() || world::REAL_KEYS[k].is_none() { 0 } else { real.to_bits() };
