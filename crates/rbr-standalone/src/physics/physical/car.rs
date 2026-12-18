@@ -134,6 +134,13 @@ impl Physical {
     pub fn set_damage(&mut self, damage: Damage) {
         self.damage = Some(damage);
         self.apply_damage_effects();
+        self.apply_tyre_state();
+    }
+
+    /// The tyres as the stage starts them: a carried puncture is a tyre low and leaking on ([`Damage::tyres_at_start`]).
+    fn apply_tyre_state(&mut self) {
+        let start = self.damage.as_ref().map_or([0.0; 4], Damage::tyres_at_start);
+        self.car.set_tyre_deflation(start);
     }
 
     /// The damaged parts' effects on the car's physics ([`Damage::effects`]): given to the car where they changed (a part
@@ -217,9 +224,11 @@ impl Physical {
             damage.restart();
         }
         self.apply_damage_effects();
+        self.apply_tyre_state();
         self.place_at(self.start, self.start_hint, settle);
         // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
         self.car.renew_tyres();
+        self.apply_tyre_state();
     }
 
     /// Placed at `pose` (the contract's, at the body origin) near the drive-line parameter `hint`, settled with
@@ -271,7 +280,15 @@ impl Physical {
         }
         // The wheels' loads wear the top mounts, rods and hubs, as the game's wheel step does every step.
         if let Some(damage) = self.damage.as_mut() {
-            if damage.wheel_loads(&self.car.wheel_loads(), dt) {
+            let changed = damage.wheel_loads(&self.car.wheel_loads(), dt);
+            // The rim's pinch cuts a tyre, or not, by the level; the tyres' air is the part words.
+            for (w, cut) in damage.punctures(self.car.tyre_pinch(), self.car.tyre_leaking()).into_iter().enumerate() {
+                if let Some(pinch) = cut {
+                    self.car.puncture_tyre(w, pinch);
+                }
+            }
+            damage.set_tyres(self.car.tyre_deflation());
+            if changed {
                 self.apply_damage_effects();
             }
         }

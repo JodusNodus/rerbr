@@ -14,6 +14,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::double_comparisons, clippy::manual_clamp)]
 
 pub mod force;
+pub mod puncture;
 pub mod rules;
 pub mod state;
 pub mod tables;

@@ -154,8 +154,9 @@ pub trait Tyre {
     /// A step of `dt` s of a leak (a puncture): the pressure falls and the tyre follows it. None: no leak.
     fn tick(&mut self, _dt: f32) {}
     /// The tyre's wall squeezed against its rim at `deflection` (m) of the unloaded outer `radius`: the energy in the
-    /// crushed layer over the limit that cuts it ([`crate::flat`]; 1 cuts). 0 for a tyre with no rim.
-    fn pinch(&self, _deflection: f32, _radius: f32) -> f32 {
+    /// crushed layer over the limit that cuts it ([`crate::flat`]; 1 cuts), held to the `energy` (J) the wheel brings to it.
+    /// 0 for a tyre with no rim.
+    fn pinch(&self, _deflection: f32, _radius: f32, _energy: f32) -> f32 {
         0.0
     }
     /// Cut the tyre by a pinch of `ratio` times the limit: it leaks from here on, faster for a bigger pinch.
@@ -166,6 +167,11 @@ pub trait Tyre {
     }
     /// The tyre carried at `deflation`, leaking on while it is above 0 (a stage that starts on a low tyre).
     fn set_deflation(&mut self, _deflation: f32) {}
+
+    /// Whether the tyre is leaking (cut, or carried in low): a cut tyre is not cut again.
+    fn leaking(&self) -> bool {
+        false
+    }
     /// The radius the wheel rolls on, m, at the unloaded outer `radius`: the outer radius while the tyre is whole,
     /// the rim's with the crushed layer once it is flat.
     fn rolling_radius(&self, radius: f32) -> f32 {
@@ -545,8 +551,8 @@ impl Tyre for Brush {
         }
     }
 
-    fn pinch(&self, deflection: f32, radius: f32) -> f32 {
-        self.flat.as_ref().map_or(0.0, |f| f.pinch(f64::from(deflection), f64::from(radius)) as f32)
+    fn pinch(&self, deflection: f32, radius: f32, energy: f32) -> f32 {
+        self.flat.as_ref().map_or(0.0, |f| f.pinch(f64::from(deflection), f64::from(radius), f64::from(energy)) as f32)
     }
 
     fn puncture(&mut self, ratio: f32) {
@@ -564,6 +570,10 @@ impl Tyre for Brush {
             f.set_deflation(f64::from(deflation));
             self.follow_pressure();
         }
+    }
+
+    fn leaking(&self) -> bool {
+        self.flat.as_ref().is_some_and(|f| f.tau > 0.0)
     }
 
     fn rolling_radius(&self, radius: f32) -> f32 {
@@ -1116,7 +1126,7 @@ mod tests {
     fn a_leaking_tyre_softens_rolls_on_a_smaller_radius_and_carries_the_load_on_its_rim() {
         let mut t = rimmed();
         let whole_k = t.vertical_force(0.02, 0.315);
-        assert_eq!(t.pinch(0.01, 0.315), 0.0);
+        assert_eq!(t.pinch(0.01, 0.315, f32::INFINITY), 0.0);
         t.puncture(1.5);
         for _ in 0..(60.0 / 0.007) as usize {
             t.tick(0.007);
@@ -1140,8 +1150,8 @@ mod tests {
     fn a_pinch_needs_the_crushed_layer_and_a_carried_deflation_starts_low() {
         let mut t = rimmed();
         let h = 0.315 - 0.2286;
-        assert_eq!(t.pinch((0.75 * h) as f32 - 0.001, 0.315), 0.0);
-        assert!(t.pinch((0.75 * h) as f32 + 0.02, 0.315) > 1.0);
+        assert_eq!(t.pinch((0.75 * h) as f32 - 0.001, 0.315, f32::INFINITY), 0.0);
+        assert!(t.pinch((0.75 * h) as f32 + 0.02, 0.315, f32::INFINITY) > 1.0);
         t.set_deflation(0.6);
         assert!((t.deflation() - 0.6).abs() < 1e-6);
         t.tick(0.007);

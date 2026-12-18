@@ -50,6 +50,18 @@ pub struct Strike {
     pub emit: bool,
 }
 
+/// The most the wheel-load rules and the rim's pinch saw since the start, each as a multiple of the limit where its rule
+/// starts (1 acts: the top mount's and hub's thresholds, the steering rod's low force, the pinch's energy), and the
+/// tyres cut (`--autopilot`'s summary).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Peaks {
+    pub top_mount: f32,
+    pub hub: f32,
+    pub rod: f32,
+    pub pinch: f32,
+    pub punctures: u32,
+}
+
 /// The car's damage: the state, where it started (a restart), the zones, the car's factor and what the sound has to
 /// hear.
 #[derive(Debug, Clone)]
@@ -65,6 +77,7 @@ pub struct Damage {
     speech: u32,
     /// The strongest impact since the start (the handler's peak, +0x3e00: force x 0.08).
     peak: f32,
+    peaks: Peaks,
 }
 
 /// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
@@ -95,6 +108,7 @@ impl Damage {
             fires: 0,
             speech: 0,
             peak: 0.0,
+            peaks: Peaks::default(),
         }
     }
 
@@ -102,13 +116,21 @@ impl Damage {
     #[cfg(test)]
     pub fn at_level(&self, level: u32) -> Damage {
         let state = DamageState::new(Level::of_word(level), SEED);
-        Damage { initial: state.clone(), state, fires: 0, speech: 0, peak: 0.0, ..self.clone() }
+        Damage {
+            initial: state.clone(),
+            state,
+            fires: 0,
+            speech: 0,
+            peak: 0.0,
+            peaks: Peaks::default(),
+            ..self.clone()
+        }
     }
 
     /// Back to the stage's start (a restart).
     pub fn restart(&mut self) {
         self.state = self.initial.clone();
-        (self.fires, self.speech, self.peak) = (0, 0, 0.0);
+        (self.fires, self.speech, self.peak, self.peaks) = (0, 0, 0.0, Peaks::default());
     }
 
     #[cfg(test)]
@@ -167,6 +189,13 @@ impl Damage {
     /// mounts', steering rods' and hubs' words, for a step of `dt` (the rules are the game's per 1/720 s). True when a word
     /// changed.
     pub fn wheel_loads(&mut self, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
+        let share = self.state.f32(at::WHEEL_SHARES[0]);
+        for l in loads {
+            let p = &mut self.peaks;
+            p.top_mount = p.top_mount.max(share * l.strut / self.limits.top_mount.0);
+            p.hub = p.hub.max(share * l.hub_torque / self.limits.hub.0);
+            p.rod = p.rod.max(share * l.axle_pull / self.limits.steering.0);
+        }
         let loads = loads.map(|l| WheelLoad { strut: l.strut, hub_torque: l.hub_torque, axle_pull: l.axle_pull });
         rerbr_car_damage::wheel::wheel_loads(
             &mut self.state,
@@ -174,6 +203,41 @@ impl Damage {
             &loads,
             dt / rerbr_car_damage::wheel::GAME_STEP,
         )
+    }
+
+    /// The tyres' pinches of a step (each as a multiple of the energy that cuts it, [`rerbr_car_physics::Car::tyre_pinch`])
+    /// through the puncture rule ([`rerbr_car_damage::puncture`]): the wheels cut, with the pinch to leak by.
+    pub fn punctures(&mut self, pinch: [f32; 4], leaking: [bool; 4]) -> [Option<f32>; 4] {
+        let cut = std::array::from_fn(|w| rerbr_car_damage::puncture::pinch(&mut self.state, leaking[w], pinch[w]));
+        self.peaks.pinch = pinch.into_iter().fold(self.peaks.pinch, f32::max);
+        self.peaks.punctures += cut.iter().flatten().count() as u32;
+        cut
+    }
+
+    /// The tyres' deflation into the part words ([`DamageState::set_tyre_deflation`]); the level Off leaves them (a
+    /// carried puncture passes through it).
+    pub fn set_tyres(&mut self, deflation: [f32; 4]) {
+        if self.state.level() == Level::Off {
+            return;
+        }
+        for (w, d) in deflation.into_iter().enumerate() {
+            if d != self.state.tyre_deflation(w) {
+                self.state.set_tyre_deflation(w, d);
+            }
+        }
+    }
+
+    /// The tyres' deflation the stage starts with: the carried puncture's, none at the level Off.
+    pub fn tyres_at_start(&self) -> [f32; 4] {
+        if self.initial.level() == Level::Off {
+            return [0.0; 4];
+        }
+        std::array::from_fn(|w| self.initial.tyre_deflation(w))
+    }
+
+    /// The most the loads and the pinch were since the start.
+    pub fn peaks(&self) -> Peaks {
+        self.peaks
     }
 
     /// The engine fires and the speech codes since the last call.

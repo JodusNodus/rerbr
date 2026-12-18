@@ -371,5 +371,12 @@ pub fn drive_physical(
         "physical: the brake walls held the car's centre on {wall_zone} steps (first at {:?}), clamped its velocity on {wall_acted} (at most {wall_dv:.2} m/s along the normal, at step {wall_dv_step}); the wall contact time reached {wall_contact:.2} s",
         wall_first
     );
+    if let Some(d) = car.damage() {
+        let p = d.peaks();
+        eprintln!(
+            "physical: the wheel loads at most {:.2} of the top mount's, {:.2} of the hub's and {:.2} of the steering rod's thresholds (1 wears); the tyres' pinch {:.2} of the cutting energy at most; {} tyres cut",
+            p.top_mount, p.hub, p.rod, p.pinch, p.punctures
+        );
+    }
     PhysicalDrove { steps: done, end, reached, samples, trace, damage: car.damage().map(|d| d.carried()) }
 }

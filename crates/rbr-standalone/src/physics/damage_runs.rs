@@ -9,7 +9,7 @@ use rbr_physics::step::read::{SceneryObject, StageWorld};
 use rerbr_car_contract::CarPhysics;
 use rerbr_car_damage::{DamageState, ZoneMap};
 
-use super::crash_runs::{hits, on_stage, run_hit, Outcome};
+use super::crash_runs::{hits, on_stage, run_hit, Hit, Outcome};
 use super::physical::{Damage, Physical, Zones};
 
 const FIESTA: (u32, &str) = (504, "Ford_Fiesta_Rally2_ngp7");
@@ -126,6 +126,59 @@ fn a_repeated_crash_repeats_its_damage_and_the_carried_damage_round_trips() {
             x.words().zip(y.words()).filter(|((_, u), (_, v))| u != v).map(|((at, _), _)| at).collect();
         assert_eq!(differ, [0x3A14], "words differing after the round trip");
         assert_eq!(next.drivable(), a.drivable());
+    });
+}
+
+/// A car dropped wheels first onto the road (`notes/physical-damage.md`, phase 4): from a kerb's height the tyres hold, from
+/// 2.5 m the wheels' own energy at the rim cuts one at the top level, never at the level Off; the same drop cuts the same
+/// tyre; the puncture is the tyre's part words, carried out of the stage, and the next stage starts that tyre flat.
+#[test]
+fn a_hard_landing_cuts_a_tyre_a_kerb_does_not_and_the_carried_puncture_starts_the_next_stage_low() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, objects, line| {
+        let site = hits(world, objects, line, &[0.0], &[0.0], 1)
+            .into_iter()
+            .find(|h| h.drop.is_some())
+            .expect("a site to drop on");
+        let mut drop_from = |level: u32, height: f32| {
+            let at = p.damage().expect("the car has damage rules").at_level(level);
+            p.set_damage(at);
+            let hit = Hit {
+                name: String::new(),
+                from: site.from,
+                forward: site.forward,
+                speed: site.speed,
+                drop: Some((0.0, 0.0, height)),
+                hint: site.hint,
+            };
+            let out =
+                run_hit(p, world, &hit, &format!("landing-{level}-{height}"), false).expect("a drop that starts clear");
+            let state = out.damage.expect("the damage after the rest");
+            let tyres: Vec<f32> = (0..4).map(|w| state.tyre_deflation(w)).collect();
+            eprintln!("level {level}, dropped from {height} m: tyres lost {tyres:?}");
+            (state, tyres)
+        };
+        let (_, kerb) = drop_from(REALISTIC, 0.15);
+        assert!(kerb.iter().all(|d| *d == 0.0), "a kerb's drop cut a tyre: {kerb:?}");
+        let (state, hard) = drop_from(REALISTIC, 2.5);
+        assert!(hard.iter().any(|d| *d > 0.0), "a 2.5 m drop cut no tyre: {hard:?}");
+        let (again, repeat) = drop_from(REALISTIC, 2.5);
+        assert_eq!((hard, state.to_carried()), (repeat, again.to_carried()), "a repeat of the drop differs");
+        let (_, off) = drop_from(OFF, 2.5);
+        assert!(off.iter().all(|d| *d == 0.0), "the level Off cut a tyre: {off:?}");
+
+        // The puncture carried into the next stage: that tyre starts low, and leaks on.
+        let carried = again.to_carried();
+        let zones = p.damage().unwrap().zones().clone();
+        let next = Damage::new(REALISTIC, Some(carried), p.car.body().mass, zones);
+        let start = next.tyres_at_start();
+        assert!(start.iter().zip(&repeat).all(|(a, b)| (a - b).abs() < 1e-6), "{start:?} against {repeat:?}");
+        p.set_damage(next);
+        p.place(None);
+        assert!(p.car.tyre_leaking().iter().zip(&repeat).all(|(l, d)| *l == (*d > 0.0)));
+        // A restart gives the stage's start back: its own state, the carried puncture and not the drive's.
+        p.place(None);
+        assert!(p.car.tyre_deflation().iter().zip(&repeat).all(|(a, b)| (a - b).abs() < 0.02));
     });
 }
 

@@ -96,10 +96,11 @@ impl Flat {
         self.rim_stiffness() * self.crush(deflection, radius)
     }
 
-    /// The energy in the crushed layer over the pinch limit.
-    pub fn pinch(&self, deflection: f64, radius: f64) -> f64 {
+    /// The energy in the crushed layer over the pinch limit, the layer's stored energy held to the `energy` (J) the wheel
+    /// brings to it: a layer squeezed by the ground's jump takes no more than the wheel's motion gives.
+    pub fn pinch(&self, deflection: f64, radius: f64, energy: f64) -> f64 {
         let crush = self.crush(deflection, radius);
-        0.5 * self.rim_stiffness() * crush * crush / PINCH_ENERGY
+        (0.5 * self.rim_stiffness() * crush * crush).min(energy.max(0.0)) / PINCH_ENERGY
     }
 
     /// The share of the pressure lost, 0 whole to 1 flat.
@@ -205,12 +206,18 @@ mod tests {
         let f = flat();
         let (radius, h) = (0.3226, 0.094);
         assert!((f.bottom(radius) - 0.75 * h).abs() < 1e-12);
-        assert_eq!((f.rim_force(0.05, radius), f.pinch(0.05, radius)), (0.0, 0.0));
-        let (a, b) = (f.pinch(f.bottom(radius) + 0.01, radius), f.pinch(f.bottom(radius) + 0.02, radius));
+        assert_eq!((f.rim_force(0.05, radius), f.pinch(0.05, radius, f64::INFINITY)), (0.0, 0.0));
+        let (a, b) = (
+            f.pinch(f.bottom(radius) + 0.01, radius, f64::INFINITY),
+            f.pinch(f.bottom(radius) + 0.02, radius, f64::INFINITY),
+        );
         assert!(a > 0.0 && (b / a - 4.0).abs() < 1e-9, "{a} {b}");
         // 220 J at 15.5 mm of crush: the limit.
         let at_limit = f.bottom(radius) + (2.0 * PINCH_ENERGY / f.rim_stiffness()).sqrt();
-        assert!((f.pinch(at_limit, radius) - 1.0).abs() < 1e-9);
+        assert!((f.pinch(at_limit, radius, f64::INFINITY) - 1.0).abs() < 1e-9);
+        // A layer deeper than the wheel's own energy gives (the ground's jump, not the wheel's motion) is held to it.
+        assert!((f.pinch(at_limit + 0.1, radius, 110.0) - 0.5).abs() < 1e-9);
+        assert_eq!(f.pinch(at_limit + 0.1, radius, 0.0), 0.0);
     }
 
     #[test]

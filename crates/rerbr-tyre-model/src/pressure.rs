@@ -75,7 +75,7 @@ impl Factors {
     /// edge's (the pressure balance gives the air's share of it; with none the carcass sets it, G).
     pub fn flat(reference_kpa: f64, pressure_kpa: f64) -> Self {
         let low = reference_kpa * (1.0 - DPI_LIMIT);
-        if !(reference_kpa > 0.0) || !pressure_kpa.is_finite() || pressure_kpa >= low {
+        if reference_kpa.is_nan() || reference_kpa <= 0.0 || !pressure_kpa.is_finite() || pressure_kpa >= low {
             return Self::at(reference_kpa, Some(pressure_kpa).filter(|p| p.is_finite()));
         }
         let p = pressure_kpa.max(0.0);
