@@ -42,7 +42,10 @@ physical car:
 1. Spec cars have setups: done through the `ngp` namespace (`phys-spec-setups`), the same page and mapping as pack cars
    (`notes/physical-car.md`, "Setups"); a spec car with no namespace has none. The ranges are the namespace's (the
    reference pack's), not class rules, and the keys the Golf's core states differently are mapped in
-   `rbr_ngp_car::player::restate`.
+   `rbr_ngp_car::player::restate`. The Golf's own defaults (`default-tarmac`/`-gravel`/`-snow`, reviewed 2026-12-18 on
+   whole stages and the pads, `physical-car-validation.md` "Golf surface setups": tarmac as it was, gravel and snow ride
+   +20 mm for the 345 crest, snow's front share 0.78 is the pad's optimum, not lower; running pressures front 220 /
+   rear 200 kPa, 230 / 210 on snow).
 2. Tyre pressure: done (2026-12-18, `phys-pressure-wire`). The core field is `corners.<w>.tyre_pressure` (Pa, optional,
    absent = the type's reference), `rbr-ngp-car` maps the four `Pressure` keys (per surface setup, with the garage's
    `TyreOptions<w>` range) and exports them back, the physical build passes it to `Type::build_at`, and

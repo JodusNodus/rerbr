@@ -1621,6 +1621,10 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     let option = wheel.replacen("Wheel", "WheelOptions", 1);
                     e.widen(&[&option], "PlatformHeight", "", pair[i % 2].strut_platform_height)?;
                 }
+                if let Some(pressure) = c.tyre_pressure {
+                    let option = damper.replacen("SpringDamper", "TyreOptions", 1);
+                    e.widen(&[&option], "Pressure", "", pressure)?;
+                }
             }
             // The table's peak is the car's, NGP's `MaxTorque_NGP` carries the reference's ratio to it.
             e.num_ref(&["EngineOptions"], "MaxTorque_NGP", (peak * torque_scale).round())?;
@@ -1735,6 +1739,10 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                     }
                 }
                 e.num(&[damper], "SpringStiffness", spring)?;
+                // The running pressure the core states (Pa, the setup's own value as NGP reads it).
+                if let Some(p) = car.corners[i].tyre_pressure {
+                    e.num(&[&damper.replacen("SpringDamper", "Tyre", 1)], "Pressure", p)?;
+                }
                 if let Some(d) = car.corners[i].bump_damping {
                     e.num(&[damper], "DampingBump", d)?;
                 }
