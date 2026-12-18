@@ -1,8 +1,8 @@
 # Physical car setups (ours, design)
 
-Design for discussion (2026-12-17); nothing here is built. What reaches the physical car today: `physical-car.md`
-"Setups" (the launcher's NGP setup page through the pack import's mapping, pack cars only). Values follow the value
-rule: D cited, G labelled guess, S setup.
+Design for discussion (2026-12-17). What reaches the physical car today: `physical-car.md` "Setups" (the launcher's
+Physical page edits the car spec's own values by core path and saves a spec setup, JSON; NGP setup files are read
+through the pack import's mapping). Values follow the value rule: D cited, G labelled guess, S setup.
 
 ## What a setup should do
 
@@ -39,13 +39,14 @@ physical car:
 
 ## Gaps, ranked
 
-1. Spec cars have setups: done through the `ngp` namespace (`phys-spec-setups`), the same page and mapping as pack cars
-   (`notes/physical-car.md`, "Setups"); a spec car with no namespace has none. The ranges are the namespace's (the
-   reference pack's), not class rules, and the keys the Golf's core states differently are mapped in
-   `rbr_ngp_car::player::restate`. The Golf's own defaults (`default-tarmac`/`-gravel`/`-snow`, reviewed 2026-12-18 on
-   whole stages and the pads, `physical-car-validation.md` "Golf surface setups": tarmac as it was, gravel and snow ride
-   +20 mm for the 345 crest, snow's front share 0.78 is the pad's optimum, not lower; running pressures front 220 /
-   rear 200 kPa, 230 / 210 on snow).
+1. Spec cars have setups: done (`phys-spec-setup-files`). The Physical page lists the car's values by core path with
+   the spec's own `setup` ranges, else its namespace's import's (`notes/physical-car.md`, "Setups"); a spec car with no
+   ranges lists none. The ranges are the namespace's (the reference pack's), not class rules; where the core states a
+   value differently from its import (the Golf's brakes by total torque and front share, camber and toe by the axle's
+   degrees) the row is the core's own field, with a guessed range (G). The Golf's own defaults
+   (`default-tarmac`/`-gravel`/`-snow`, reviewed 2026-12-18 on whole stages and the pads, `physical-car-validation.md`
+   "Golf surface setups": tarmac as it was, gravel and snow ride +20 mm for the 345 crest, snow's front share 0.78 is
+   the pad's optimum, not lower; running pressures front 220 / rear 200 kPa, 230 / 210 on snow).
 2. Tyre pressure: done (2026-12-18, `phys-pressure-wire`). The core field is `corners.<w>.tyre_pressure` (Pa, optional,
    absent = the type's reference), `rbr-ngp-car` maps the four `Pressure` keys (per surface setup, with the garage's
    `TyreOptions<w>` range) and exports them back, the physical build passes it to `Type::build_at`, and

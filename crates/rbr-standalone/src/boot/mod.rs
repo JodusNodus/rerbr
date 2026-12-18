@@ -127,6 +127,10 @@ pub struct Race {
     /// The player's setup file's root group (`%sSetups/<name>.lsp`, `rbr_gameplay::setup`), walked on the setup after
     /// the default file as the game's loader layers it; none for the default setup.
     pub setup: Option<Vec<Node>>,
+    /// The player's setup as the car spec's own (`--setup FILE.json`: a patch over the car's core and variant): the
+    /// physical car applies it directly; `setup` then holds its NGP text (`rbr_ngp_car::player::ngp_setup_text`), which
+    /// NGP's boot and the experimental physics take.
+    pub spec_setup: Option<rbr_car_spec::car::Setup>,
     /// The damage a championship carries into this stage (`rbr_gameplay::car_damage`); none for a fresh car.
     pub damage: Option<CarriedDamage>,
     /// A championship stage: the player's false starts so far in the rally (the jump-start penalty's index).
@@ -173,6 +177,7 @@ impl Race {
             laps: None,
             frequency: 10_000_000,
             setup: None,
+            spec_setup: None,
             ngp_physics,
             car_source: None,
             damage: None,
