@@ -24,6 +24,7 @@ mod body;
 mod find;
 #[cfg(test)]
 mod fixtures;
+mod manifold;
 mod props;
 mod scenery;
 mod solve;
