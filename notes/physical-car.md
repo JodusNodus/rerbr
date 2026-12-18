@@ -1749,7 +1749,10 @@ x -937 y -1393) at 7 ms and 1/720 s alike. Cause, two things on our side of the 
   meets the same plane 0.1 m lower: the "ground step". NGP's wheel probe walks a 0.4 m box around the hub (`query_box_faces`,
   the wheel tuning's `fill`), which hides most of it, so its drive of the same metres was clean. Fix: `TreeBounds`
   (`collision/mesh.rs`, built once per `StageWorld` at its first ground query, the tree being static) holds every branch's
-  true bounds (the union of its children's; leaves' boxes are exact: 0 of 165129 leaves have a face outside), and
+  true bounds (the union of its children's; leaves' boxes are exact: 0 of 165129 leaves have a face outside; kept on
+  the `Runner`, so every `StageWorld` (one per frame in a live drive) shares them: 40 ms on RSF 345 once per boot, 14 ms on
+  RSF 504; the live `the_physical_car_drives_live_in_place_of_ngp_s` on RSF 504 answers in 357-360 us against main's
+  359-361 us, 4900 answers), and
   `node_walk_bounded` walks by them. `ground_hit` and `ground_triangles` (the body's contacts and the props use it) take it;
   NGP's own `node_walk` is untouched (`gate.sh --quick` PASS). Widening the box instead (0.1, 0.4, 1 m) shrank the strip
   (14, 6, 0 cells) and was the way the cause was found; exact bounds equal the 1000 m box (same peaks, 0 misses) with no
@@ -1777,21 +1780,26 @@ temporary instrument of `car.rs`, removed):
 | 615 Golf | ends at step 27244 "fell through the ground" | the same (below) |
 
 NGP's drive of RSF 345's first 4.6 km: 0.30 / 0.32 / 0.28, none over (phase 4). Ours is at 0.49 / 0.24 / 1.00 on the whole
-stage: the top mount's above NGP's by 1.6 times, one rod wheel-step at 1.00, where the load rules (still off,
-`WHEEL_LOAD_RULES`) would have wheel-steps over on a gravel drive before. The steps of the plane over 5 cm that remain (615:
+stage: the top mount's above NGP's by 1.6 times, one rod wheel-step at 1.00. The load rules are on (`WHEEL_LOAD_RULES`;
+`notes/physical-damage.md` "Switched on"): the clean runs end with every wheel word under 0.05. The steps of the plane over 5 cm that remain (615:
 9 of 60000 steps, 0.05-0.23 m, at (-962,-89), (-970,-52)) are the stage's: a ditch a metre deep and a bank at 45 deg
 (`MAP` of the ground by vertical rays there), where a kerb or a rock step must hit. 504 on tarmac: the physical autopilot
 trace, Fiesta Rally2, 2000 steps, `--trace-speed --trace-wheels`: byte-identical to main (the pads' closeness test,
 `--car-tests --stage pad-tarmac --ct-world flat --ct-noise 0`, Fiesta Rally2, Alpine A110, Citroen C2: `car-tests.csv`
 byte-identical to main).
 
-**The Golf's "fell through the ground" on RSF 615 (step 27244) is not the ground query.** The ground is 1.67 m under the car
-at the end (a vertical ray from the centre of gravity down 600 m, and eight rays around it, find faces at 246-247.6 against
-the car at 248.98). The car is in a 2 s flight: at step 26936-26940 it hits a prop at 30 m/s (`touched props on 6 steps, 2
-moved`, speed 30 to 18.6 m/s in four steps, vertical speed +7 m/s, z 245.9 to 252.1) at (-200.2, 32.6), and the autopilot's
-rule (`FALL_STEPS` 300 steps with every wheel off the ground and sinking over 3 m/s) names the flight's descent a fall. It is
-the same with and without both fixes. Open: whether a prop hit at 30 m/s should throw a car up at 7 m/s (the props' impulse,
-`rerbr-contacts`), and the autopilot's end message ("airborne" over a ground that is there).
+**The Golf's "fell through the ground" on RSF 615 (step 27244) is not the ground query, nor a prop.** The ground is 1.67 m
+under the car at the end (a vertical ray from the centre of gravity down 600 m, and eight rings of rays around it, find faces
+at 246-247.6 against the car at 248.98): the car is in a 2 s flight, and the autopilot's rule (`FALL_STEPS` 300 steps with
+every wheel off the ground and sinking over 3 m/s) names the flight's descent a fall (message left as it is). The launch,
+logged from the contacts at step 26936-26940 (the drive of before the load rules, which change the drive): the body's box
+meets a 45 degree face of the stage's ground mesh at (-199.8, 30.9, 245.46), normal (-0.05, 0.71, 0.70), where the road's
+flat faces (normal z 0.99) lie at the same point (the foot of a bank on the road's edge), at 19.4 m/s along the road (v =
+4.6, -18.8, 1.3). The solver's impulse is (-4184, 14407, 9279) N s, 17.6 kN s on 990 kg: its direction is the normal's plus
+the friction along the face (down the slope), the normal part 20 kN s against a closing speed along the normal of 12.7 m/s
+(restitution about 0.25); the car leaves at vz +7 m/s, and a second face contact (normal z 0.96) adds 1.5 kN s. So the
+launch is a ramp met at speed, and the contact response is consistent with its normal; no prop is involved (the six prop
+touches of the run are 10 kg props at (-940, 607) and (-229, 1164), impulses under 150 N s). Not a contacts bug.
 
 Tests: `rbr-physics` `tests/exact_batch.rs` `the_bounded_walk_finds_a_leaf_a_short_branch_box_hides` (a tree whose branch box
 ends short of its leaf: the plain walk finds none, the bounded walk the leaf, none in the gap, the far leaf);
