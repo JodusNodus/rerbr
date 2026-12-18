@@ -871,6 +871,13 @@ impl Form {
             args.extend(["--head-gasket-durability".to_owned(), self.head_gasket.to_string()]);
         }
         args.extend(physics.args(car));
+        // The realistic engine's calibrations are kept between drives (`rbr_engine::set_calibration_cache`).
+        if physics != PhysicsProfile::Ngp {
+            args.extend([
+                "--engine-cache".to_owned(),
+                self.here().join(crate::home::CACHE).join("engine").display().to_string(),
+            ]);
+        }
         // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail).
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
@@ -1853,6 +1860,10 @@ mod tests {
                 assert_eq!(value(&args[live..], "--car-year"), year, "{text}: {args:?}");
                 assert!(!args[..live].contains(&"--physics".to_owned()), "{args:?}");
                 assert!(!args.contains(&"--tyre-tuning".to_owned()), "{text}: {args:?}");
+                // The calibrations are kept in the player's cache folder for every physics but NGP's own.
+                let cache = value(&args[live..], "--engine-cache");
+                assert_eq!(cache.is_some(), wanted.is_some(), "{text}: {args:?}");
+                assert!(cache.is_none_or(|c| c.ends_with("cache/engine") || c.ends_with("cache\\engine")), "{args:?}");
             }
         }
         std::fs::remove_dir_all(&here).unwrap();
