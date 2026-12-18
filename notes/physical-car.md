@@ -859,12 +859,34 @@ line usable, so the percentages are per car, not per physics.
 Ways the physical force is worse than the reference, cause, proposal (proposals only; nothing is fitted to NGP):
 
 1. Sign reversal and no force at the limit and at lock on Golf ours (torque -15 past 8.9 deg front slip; negative 72 %
-   of the time above 0.3 g). Cause: the spec's caster 1.5 deg (G, about 8 mm mechanical trail; the pack's 3.4 deg gives
-   19 mm), the brush's Mz going to 0 past about 8 deg, and the scrub x sin(steer) term netting negative at lock.
-   Caster experiment: 1.5 deg peak 45 / end -15; 3.4 deg 56 / -0.5; 5.0 deg 66 / +12. Proposal: (D) the Golf II's
-   hardpoints or published caster instead of the guess; the pack's 3.4 deg is the nearest number we have. (G) Keep a
-   small pneumatic trail past the sliding point in `rerbr-tyre-model` brush `aligning` (real tyres' trail falls to a
-   small positive; Hsu 2009, Figs 2.12-2.14: 0.023 m at the peak on a road tyre), or it needs a cited source first.
+   of the time above 0.3 g). Cause (`phys-ffb-centring`, checked term by term; no sign or size error in
+   `Car::step`'s moment): the geometry of an inclined axis. A wheel turned by theta about a line with caster e and
+   kingpin inclination s has its patch on a circle of radius `scrub + R tan s` about it, so the lateral force's lever is
+   `R (tan e cos(theta) +- tan s sin(theta))`: the inclination turns into caster as the wheel steers, the outside wheel
+   losing trail (zero at `atan(tan e / tan s)`: 6.9 deg of wheel angle for the Golf's 1.5 / 12.4 deg, 15.2 deg for the pack's
+   3.4 deg with the same inclination), the inside one gaining it. The outside wheel carries 80 % of the front's lateral force (7.5 against 1.5
+   kN at 1 g), the brush's Mz is nil past 8.6 deg of slip, the jacking is only 57 N m of moment at lock against -86 of the
+   lateral force, so the sum reverses at 9-12 deg. The earlier "scrub x sin(steer)" was wrong: the longitudinal force's
+   moment is about 1 N m (the lever `scrub + R tan s (1 - cos theta)`); the 65 mm lever is `R tan s`. The pack Golf
+   (caster 3.4 deg) centres for the same reason (end/peak +0.31). Pinned by `car::tests::the_moments_about_the_inclined_axis_follow_the_steered_patch`
+   (lateral, longitudinal and load levers against the closed forms, both wheels, both ways, caster 6 / kingpin 12 deg
+   on the plain table). Scrub: the Golf's front is built from its hardpoints (ball joint 38 mm inboard of the hub), which give
+   about +3 mm at the patch (`sources.md`'s +5 mm G); `axle_geometry[0].scrub_radius` 0.0145 is read only by the
+   no-hardpoint fallback (the straight table). Scrub does not enter the lateral force's lever. Options (none taken:
+   caster 1.5 deg is D, kingpin 12.4 deg G; ramp100 on the tarmac pad, physical torque, benchmark 101 peak,
+   end/peak +0.31, never negative):
+
+   | | peak | end / peak | share negative | first negative at |
+   | --- | --- | --- | --- | --- |
+   | caster 1.5 (the spec, D) | 45 | -0.33 | 72 % | 8.9 deg |
+   | caster 3.0 (S: Group A cars' adjustable top mounts; strut slide axis and top mount moved together) | 54 | -0.06 | 54 % | 12.7 deg |
+   | caster 5.0 (S) | 66 | +0.20 | 0 | |
+   | kingpin 9 deg (the low end of G 9-15) | 46 | -0.27 | 72 % | 9.1 deg |
+
+   (G) A small positive pneumatic trail kept past the brush's sliding point in `rerbr-tyre-model` brush `aligning`
+   (the outside wheel needs about 25 mm at lock to hold its sum; Hsu 2009's road tyre has 23 mm at the peak; a cited
+   figure for its value past the peak is still needed): a tyre-side change, not made here. The kingpin inclination
+   alone does not fix it (9 deg: the same reversal 0.2 deg later).
 2. 0.7-0.8x the reference's level with matched geometry. Not the tyre model: brush-ngp gives the same peak (Fiesta 229
    against 224) at 1.05 g against 1.125 g, 3.8 against 4.7 deg of front slip. Proposal: none in the FFB code
    (`FFB_SCALE` stays 1.0, matched per g on RSF 107); the per-car sensitivity (S) absorbs it.
