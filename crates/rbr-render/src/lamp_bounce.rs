@@ -7,10 +7,10 @@
 //! `flux cosα cosβ / (π d² + area)` of it (a disc's form factor: bounded by the patch's own exitance near it).
 //! Four patches stand for the headlights, in bands of distance ahead of the lamp ([`BANDS`]), one for the rear lamps.
 //!
-//! Energy check, dipped beam from lamps 0.7 m up (the test `a_white_face_beside_the_hot_spot_takes_what_the_model_says`):
-//! the road at the hot spot's middle (35 m) is lit at 0.3 lux, so the patch there gives `0.15 * 0.3` lux of
-//! exitance; a white vertical face 2 m beside it, turned to it, takes about 0.01 lux, against 0.1 to 0.3 lux of
-//! moonlight.
+//! Energy check (the tests below): two dipped lamps (20000 cd) 0.7 m up light the road at the hot spot's middle, 35 m
+//! out, with 0.66 lux; a white vertical face 2 m beside that spot, a metre up and turned to the car, takes 0.044 lux of
+//! the patches (0.053 from the ground summed cell by cell), 0.09 lux on main beam (0.13), against 0.1 to 0.3 lux of
+//! moonlight. The rear lamps' 100 cd give a rear bumper 0.004 lux of red (0.009 from the road behind).
 
 use crate::renderer::LampUniform;
 use glam::Vec3;
@@ -33,6 +33,8 @@ pub(crate) type Uniform = [[f32; 4]; 2 * PATCHES + 1];
 const BANDS: [f32; HEAD] = [10.0, 22.0, 45.0, f32::INFINITY];
 /// The ground the lamps' light is worked out to, metres ahead of the lamp (the main beam's reach is about 130).
 const REACH: f32 = 160.0;
+/// The same for the rear lamps, whose light spreads wide (the patch would sit far out in a tail of weak light).
+const REAR_REACH: f32 = 25.0;
 /// The nearest ground it counts, metres.
 const NEAR: f32 = 1.2;
 /// The ground's steps ahead in the throw: geometric, by this ratio; and the rays across, to this tangent each side, in
@@ -156,8 +158,9 @@ fn throw(lamp: &LampUniform, ground: &Ground, headlight: bool, edges: &[f32]) ->
         p.dot(lamp_up) / p.dot(forward).max(0.05)
     };
     let mut bands = [Band::default(); HEAD];
+    let reach = if headlight { REACH } else { REAR_REACH };
     let mut lo = NEAR;
-    while lo < REACH {
+    while lo < reach {
         // A step of the ground ahead, geometric in its distance (`RATIO`), as a step of the vertical tangent.
         let hi = lo * RATIO;
         let (b, db) = (tangent(lo * RATIO.sqrt()), (tangent(lo) - tangent(hi)).abs());
@@ -487,5 +490,68 @@ mod tests {
         let bumper = received(&uniform, Vec3::new(-2.0, 0.5, 0.0), -Vec3::X);
         println!("tail patch {patch:?}, bumper {:.5} lux", bumper * LUX);
         assert!(bumper > 0.0);
+    }
+
+    #[test]
+    fn the_rear_patch_gives_what_the_road_behind_would() {
+        // Two brake lamps (100 cd each) 2 m behind the origin: the road they light behind, summed cell by cell, against the patch.
+        let tail = LampUniform {
+            position: [-2.0, 0.7, 0.5, 1.0],
+            forward: [-1.0, 0.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0, 4.0],
+            colour: [15.0, 0.0, 0.0, 0.0],
+        };
+        let lamps = [tail, LampUniform { position: [-2.0, 0.7, -0.5, 1.0], ..tail }];
+        let uniform = Patches::default().uniform(&lamps, Vec3::Y, Vec3::ZERO, 0.0);
+        println!("tail patch {:?} flux {:?}", uniform[2 * HEAD], uniform[2 * HEAD + 1]);
+        for (name, at, n) in [
+            ("bumper", Vec3::new(-2.0, 0.5, 0.0), -Vec3::X),
+            ("road level 3m behind facing back", Vec3::new(-5.0, 0.6, 0.0), Vec3::X),
+            ("wall 8m behind", Vec3::new(-10.0, 1.5, 3.0), Vec3::X),
+            ("underside", Vec3::new(-1.0, 0.3, 0.0), -Vec3::Y),
+        ] {
+            let mut sum = 0.0;
+            let mut x = -80.0;
+            while x < 5.0 {
+                let mut z = -40.0;
+                while z < 40.0 {
+                    let p = Vec3::new(x, 0.0, z);
+                    let e: f32 = lamps
+                        .iter()
+                        .map(|l| {
+                            let to = p - v3(l.position);
+                            let d = to.length();
+                            l.colour[0] * signal(l, to / d) / (d * d + 0.25) * (0.7 / d)
+                        })
+                        .sum();
+                    let r = at - p;
+                    let d2 = r.length_squared();
+                    let away = r / d2.sqrt();
+                    sum += ALBEDO * e * 0.25 * away.y.max(0.0) * n.dot(-away).max(0.0)
+                        / (std::f32::consts::PI * d2 + 0.25);
+                    z += 0.5;
+                }
+                x += 0.5;
+            }
+            let model = {
+                let up = v3(uniform[2 * PATCHES]);
+                let patch = uniform[2 * HEAD];
+                let pi = std::f32::consts::PI;
+                let to = at - v3(patch);
+                let d2 = to.length_squared();
+                let away = to / d2.sqrt();
+                let above = away.dot(up).max(0.0);
+                let near = patch[3] / (patch[3] + pi * d2);
+                let toward = n.dot(-away);
+                uniform[2 * HEAD + 1][0]
+                    * (above * toward.max(0.0) * (1.0 - near)
+                        + near * 0.5 * (1.0 - n.dot(up)) * (smoothstep(-0.3, 0.2, toward) * (1.0 - near) + near))
+                    / (pi * d2 + patch[3])
+            };
+            println!("{name}: model {:.5} lux, road {:.5} lux", model * LUX, sum * LUX);
+            if name == "bumper" || name.starts_with("wall") {
+                assert!(model > 0.3 * sum && model < 1.3 * sum, "{name}: {} against {}", model * LUX, sum * LUX);
+            }
+        }
     }
 }
