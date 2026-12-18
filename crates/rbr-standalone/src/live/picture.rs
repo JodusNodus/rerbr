@@ -187,50 +187,50 @@ impl Picture {
 }
 
 impl Picture {
-    /// This picture (the parked NGP car's, for its static records) with our physical car's own records in place:
-    /// the frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force (the surface index kept), the sound's engine,
-    /// whine, water and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
-    /// tyres' centres) and our tyres' temperatures and wear (TYR1, [`crate::physics::physical::Physical::tyres`]).
-    pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
+    /// The picture of our physical car: every record from the car, the race's clock and the splits, none from NGP's car.
+    /// The frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force and the race's surface
+    /// index, the sound (the engine's turbo words from the model), the gearbox and shift points, the FMOD block, the
+    /// healthy sensors, no hub offsets (our wheel anchors are the tyres' centres), the tyres' temperatures and wear (TYR1,
+    /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
+    /// without any), no detached part (none detaches) and both doors attached at their rest angle.
+    pub fn physical(car: &crate::physics::physical::Physical, race: RaceHud, splits: &Splits) -> Self {
         let no_offsets = hub::record([0.0; 4]);
         let hub = [no_offsets, tyre::record(car.tyres())].concat();
-        let surface = Steering::from_record(&self.steering).ok().and_then(|s| s.surface);
-        // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry: the parked NGP car's
-        // would hold the whistle still.
-        let sound = Sound::from_bytes(&self.sound).map_or_else(
-            || self.sound.clone(),
-            |idle| {
-                let mut sound = car.sound(idle);
-                let (telemetry, turbo) = car.car.engine_telemetry();
-                if turbo {
-                    model_turbo(&mut sound, &telemetry);
-                }
-                sound.to_bytes()
-            },
-        );
+        // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
+        let mut sound = car.sound();
+        let (telemetry, turbo) = car.car.engine_telemetry();
+        if turbo {
+            model_turbo(&mut sound, &telemetry);
+        }
         let mut fmod_block = Vec::new();
         records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
-        // The dents and the carried words from the car's own damage, where it has any (else the parked car's, healthy).
-        let (damage, carried) = match car.damage() {
-            Some(d) => {
-                let mut carried = Vec::new();
-                records::write_record(&mut carried, damage::CDM1, &d.carried().to_bytes());
-                (Damage { zones: d.dents() }.to_bytes(), carried)
-            }
-            None => (self.damage.clone(), self.carried.clone()),
+        let (zones, carried) = match car.damage() {
+            Some(d) => (d.dents(), d.carried()),
+            None => ([0.0; rbr_recording::damage::ZONES], Default::default()),
         };
+        let mut carried_record = Vec::new();
+        records::write_record(&mut carried_record, damage::CDM1, &carried.to_bytes());
+        let doors: Vec<_> = (0..2).map(|part| detach::DoorAngle { part, angle: detach::DOOR_REST_ANGLE }).collect();
         Self {
-            damage,
-            carried,
             body: car.frame_bytes(),
-            scenery: car.prop_poses(),
             hud: car.hud(race).to_bytes(),
-            steering: Steering { force: car.wheel_force(), surface }.to_bytes(),
-            sound,
+            damage: Damage { zones }.to_bytes(),
+            tyres: particles::record(&[]),
+            events: particles::events_record(&[]),
+            detached: detach::to_bytes(&[]),
+            doors: detach::door_angles_to_bytes(&doors),
+            splits: splits.to_bytes(),
+            steering: car.steering(),
+            scenery: car.prop_poses(),
+            sound: sound.to_bytes(),
+            pace: pacenote::to_bytes(&[]),
+            dash: Dash::default().to_bytes(),
+            flow: Flow::default().to_bytes(),
+            ngp_sound: car.ngp_sound(),
             gearbox: [car.gearbox().to_bytes(), car.shift_points().to_bytes()].concat(),
-            fmod_block,
             hub,
-            ..self
+            fmod_block,
+            carried: carried_record,
         }
     }
 }

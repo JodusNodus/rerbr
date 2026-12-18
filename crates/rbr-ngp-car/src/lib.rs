@@ -1462,6 +1462,15 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     Ok(out)
 }
 
+/// The number the car's `ngp` namespace holds for `key` (a key kept verbatim: `ForceFeedbackSensitivity_NGP`), if any.
+pub fn key_value(car: &Car, key: &str) -> Option<f64> {
+    let files = &car.namespaces.get(NAMESPACE)?.files;
+    files.iter().flat_map(|f| &f.lines).find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(key)).then(|| words.next()?.parse().ok()).flatten()
+    })
+}
+
 /// A car from its JSON, any version. A version 4 or older car with an `ngp` namespace holds its strut rates in the
 /// old meaning (`rbr_car_spec::car::VERSION_5`); its pack (the namespace's text with the core's values, written as
 /// it stands) gives the exact factors, so it is converted in place: a rate from AC (provenance `ac`, the wheel's rate

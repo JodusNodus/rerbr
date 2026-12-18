@@ -1078,7 +1078,13 @@ fn with_fiesta_lives(
                         let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, live.runner());
                         crate::physics::physical::race_damage(&data, &race, &built, fit)
                     });
-                    live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+                    live.set_physical_car(
+                        built,
+                        &chosen.spec,
+                        None,
+                        crate::physics::physical::aids(&race),
+                        crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
+                    );
                     if let Some(damage) = damage {
                         live.set_physical_damage(damage);
                     }
@@ -2173,7 +2179,13 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        live.set_physical_car(
+            built,
+            &chosen.spec,
+            None,
+            crate::physics::physical::aids(&race),
+            crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
+        );
         let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
         let first_gear = QuantizedControl { flags: 0x01, ..go };
@@ -2260,7 +2272,13 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        live.set_physical_car(
+            built,
+            &chosen.spec,
+            None,
+            crate::physics::physical::aids(&race),
+            crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
+        );
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         live.set_telemetry(Telemetry::open(socket.local_addr().unwrap()).unwrap());
@@ -2375,7 +2393,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
             crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race), crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();

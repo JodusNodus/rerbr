@@ -55,6 +55,9 @@ pub struct PartPose {
 pub const DOR1: [u8; 4] = *b"DOR1";
 /// The bytes of one door-angle entry.
 pub const DOOR_ENTRY_BYTES: usize = 8;
+/// The hinge angle of a door at rest, rad: the angle `rbr_render`'s `HINGE_DEFAULT_ANGLE` hangs a door by when no
+/// entry names it, and what a parked car's attached doors read.
+pub const DOOR_REST_ANGLE: f32 = 0.01;
 
 /// One attached door's hinge angle.
 #[derive(Debug, Clone, Copy, PartialEq)]
