@@ -50,8 +50,9 @@ physical car:
    running pressure as NGP's (no gas law); a car with none runs the type's reference. Installed packs (RSF, 102 zips):
    97 state it (the five NGP7 Rally2 cars, the Fiesta among them, do not, so they do not move), tarmac 200-260 kPa
    (median 200), gravel 200-250 (median 220), snow 260-310 (median 280), garage range 150-350 kPa step 1 on every
-   car, no left/right difference. The gravel and snow types' references were re-based to the packs' medians (220 and
-   280, `data/tyres/SOURCES.md`; snow 280 is above the real 1.6-2.3 bar). Effect (handling probe, 80 km/h step steer
+   car, no left/right difference. The gravel and snow types' references were re-based: gravel 220 (the packs'
+   median, inside the real 2.0-2.4 bar hot), snow 230 (a studded tyre's hot pressure; the packs' 280 is above it, so
+   a pack car on snow runs its 280 as a setting), `data/tyres/SOURCES.md`. Effect (handling probe, 80 km/h step steer
    peak lateral g at 0.06 / 0.12 / 0.25 of lock; stops unchanged, peak mu held): Golf front pressure -0.3 bar from
    220 kPa +5.6 / +5.2 / +1.0 %, +0.3 bar -4.8 / -4.5 / -1.4 %, stop 31.6 m throughout; pack cars at their own
    pressures against none: Abarth Grande Punto S2000 (200/200 front/rear) +0.7 / +1.6 / +0.9 %, Citroen DS3 R3-MAX
