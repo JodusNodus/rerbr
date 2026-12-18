@@ -186,7 +186,7 @@ impl Damage {
         }
         fx.clutch = fraction(s.f32(at::CLUTCH));
         fx.gearbox = fraction(s.f32(at::GEARBOX));
-        fx.gear_actuator_gone = s.u32(at::SPEECH) == 0;
+        fx.gear_actuator_gone = s.u32(at::GEAR_ACTUATOR) == 0;
         fx.front_brake_circuit_gone = s.u32(at::BRAKE_CIRCUIT) == 0;
         fx.starter_gone = s.u32(at::STARTER) == 0;
         fx
@@ -301,7 +301,7 @@ mod tests {
         s.set_u32(at::DIFFERENTIAL + 8 * 2, 0);
         s.set_f32(at::CLUTCH, 0.3);
         s.set_f32(at::GEARBOX, 0.4);
-        s.set_u32(at::SPEECH, 0);
+        s.set_u32(at::GEAR_ACTUATOR, 0);
         s.set_u32(at::BRAKE_CIRCUIT, 0);
         s.set_u32(at::STARTER, 0);
         let fx = d.effects();

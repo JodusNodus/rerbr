@@ -17,7 +17,7 @@ pub mod at {
     /// The set-by-damage flag (driveshaft and gearbox events).
     pub const DRIVE_EVENT: u32 = 0x3A88;
     /// The gear actuator's enable (the drive block's `enable`, repair id 31): 0 stops the gear trim and shifts.
-    pub const SPEECH: u32 = 0x3A90;
+    pub const GEAR_ACTUATOR: u32 = 0x3A90;
     pub const STARTER: u32 = 0x3A94;
     pub const BRAKE_CIRCUIT: u32 = 0x3A98;
     pub const CLUTCH: u32 = 0x3A9C;
