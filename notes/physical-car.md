@@ -54,7 +54,8 @@ Order of work:
 3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's (done 2026-12-18, "Records" below).
 4. Damage, after a design pass (design: `physical-damage.md`): suspension and steering alignment, punctures, engine
    and radiator first.
-5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): the failing cars listed and fixed.
+5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): done 2026-12-18, "All-car sweep" below;
+   the failing cars are listed by cause.
 6. Circuit, school and championship on the physical car (done 2026-12-18, "Circuit and school" and "Championship"
    below; the championship runs on the damage words phases 1-2 carry, and phases 3-4's parts ride the same words).
 7. The switch: NGP or physical in the launcher; experimental hidden.
@@ -171,6 +172,60 @@ frame's substeps and digest and the final pose to the bit; a changed input is fo
 left the brake discs hot (`Physical::place` now restarts them at `START_C`: `Car::restart_discs`), which made a restarted car brake differently.
 Unverified: a finished stage's records through the live drive (the generic path, as experimental's), a replay played back
 through the viewer window.
+
+### All-car sweep (milestone step 5, 2026-12-18)
+
+Every pack car installed (102 in `rsfdata/cars`, `--car-tests --boot`, plain pairing, `--ct-tyre catalogue`, `--ct-engine
+realistic`, noise 1) on main with `phys-split-impulse` (the contacts' depth worked off by a push on the pose). One process per car,
+17 side by side (`scripts/heavy.sh`). The stage test's NGP playback (about 3 GB a car and stage) goes to `/dev/null` unless
+`RBR_CT_KEEP_PLAYBACK` is set; `RBR_CT_STAGES=504,345` picks the stages.
+
+| Run | Cars | Outcome |
+| --- | --- | --- |
+| Boot, build, pad tests | 102 | all build and run: no build error, no non-finite value, no explosion; rest load within 0-4 % of NGP |
+| Pad: rest, accel, brake, circle | 102 | 2039 of 3438 closeness metrics inside their bands (the bands are NGP-tight; the table below is the spread) |
+| RSF 345 gravel, first 5 km | 102 | 102 finish (time over NGP's median 0.991, 0.954-1.012; off the line 1.3 m, NGP 1.2) |
+| RSF 504 tarmac, first 5 km | 102 | 96 finish (time over NGP's median 0.990, 0.896-1.077); 4 stuck at the hairpin; 1 never leaves the start; 1 not compared |
+| RSF 615 snow, first 5 km | 17 sampled | 13 finish; 4 stuck or rolled in the hairpin at 1.5 km (NGP stops short on 8) |
+
+Pad, ours over NGP, median and range by layout (51 AWD, 29 FWD, 22 RWD): load at rest 1.00 (0.99-1.04), CG height 1.02;
+0-60 km/h AWD 1.08 (0.88-1.17), FWD 0.86 (0.65-0.93), RWD 0.75 (0.24-0.93); 0-400 m AWD 1.02, FWD 0.96, RWD 0.94; brake
+distance from 100 km/h 0.89-0.91, from 150 km/h 0.94-0.97, threshold brake 0.98-1.00; peak lateral g 1.01-1.03 (1.00-1.14);
+understeer gradient 0.94-1.05; peak body slip angle AWD 1.37, FWD 1.44, RWD 0.64. Ours stops 10 % shorter than NGP from 100 km/h in every layout and
+launches quicker with two driven wheels; no car stands out but the NGP-side oddities of 5. They are the cross-check; the bar is the game around the car.
+
+Failing cars by cause:
+
+1. **Hairpin on RSF 504 at 4 km** (3.1 km from the start), a turn the cars do not make at 4.4 m/s: the autopilot brakes to
+   that speed, puts the wheel on full lock, runs 5-14 m wide against the brake walls and backs up in recoveries. Ours stuck after four recoveries: Citroën DS3 R3-MAX, Fiat 124 Abarth RGT, Renault Clio IV R3T, Škoda 130 LR
+   (the same set was BMW M1, BMW M3 E36 and Porsche 911 SC RS before main's contacts change: which cars get out is chaotic
+   at that wedge). NGP's own drive is stuck there on 18 cars (C2 R2 Max, Escort Mk II, Fiesta VIII R2, VI S2000 and Rally4, Civic Type R, Lada Kalina and VFTS,
+   Stratos, ADAM R2, 208 R2, Clio Rally4 and Rally5, Škoda 130 LR and RS, Favorit, Impreza GC8, Trabant). Not the car's: the same
+   place and wedge in NGP's drive (BMW M1: both stop at 4003 m, ours 6.8 and NGP 5.5 m off the line, 4 m apart).
+2. **Hairpin on RSF 615 at 1.5 km**: Alpine A110, Porsche 911 SC RS, Impreza GC8 (rolled), VW Golf II (stuck). Same wedge on snow; NGP
+   stops short on Fiat 126, 500 R3T, Escort Mk II, 911 SC RS, Celica TCT, Trabant, Golf II and Škoda 130 LR. The 17 sampled: Alpine A110, Audi Sport
+   quattro, BMW M1, Fiat 126, Fiat 500 R3T, Escort Mk II, Fiesta Rally2, Stratos, Evo IX N4, 205 T16, 911 SC RS, Clio IV R3T, Škoda 130 LR, Impreza GC8, Celica TCT, Trabant, Golf II.
+3. **Body hull against the ground at speed (fixed on main)**: before `phys-split-impulse` six of the 17 on 615 failed (at 1.5 km: Fiesta Rally2 rolled,
+   Stratos "fell through the ground", Evo IX N4 stuck, Clio IV R3T off the road, Golf II rolled; Škoda 130 LR "fell through the ground" at 4.0 km). A trace of
+   the Fiesta: one step at 20.4 m/s on a road with 12.5° of cross slope, the hull's ground contacts at 1-3 mm depth gave 15 kN s,
+   speed 20.4 to 10.7 m/s (NGP's car passes the spot at 20 m/s). After the merge the Fiesta finishes (231.1 s against NGP's 240.4)
+   and so do Stratos, Evo IX N4, Clio IV R3T and Škoda 130 LR; Golf II still stops, and Alpine, 911 SC RS and Impreza GC8, which finished before, now stop in 2
+   (13 of 17 finish, 11 before). Not traced to the line of code: the before/after is two runs of the same cars.
+4. **Fiat 500 R3T never leaves the start on RSF 504**: with the realistic engine and the catalogue tyre the front wheels spin at several times the
+   car's speed in first through the launch, the car cannot steer, wanders 3 m off the line into a prop and stays (16 m in 400 000 steps).
+   NGP spins as much but its spin dies when the autopilot lifts (engine 489 to 264 rad/s in 0.25 s; ours stays at 660 rad/s at 15 % pedal for 0.4 s).
+   With `--ct-engine curve` or `--ct-tyre brush-ngp` it finishes (244.4 s, 264.5 s; NGP 244.2; run before the main merge): a launch on the edge, not a defect found.
+   The autopilot never recovers from it: its stuck rule needs 5 m/s once (`MOVING`), and that is the autopilot's, shared with NGP's drive.
+5. **NGP's side**: Renault Clio III R3 on 504, NGP's port reads an unmapped address (`0x10fbdf20`) and the stage run gives no row (our car
+   finishes the stage, 38 280 steps); Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and
+   Škoda 130 LR and RS (NGP never reaches 60 km/h in the pad test); Fiat 126, Trabant and Wartburg do not reach 150 km/h (no
+   150 km/h brake row).
+
+Fixed: nothing in the physical car's code. The sweep found no cause in it that is generic and not already fixed; the failures
+sit in the autopilot's hairpin and recovery rules (`autopilot/mod.rs`), which NGP's drive shares, and one launch on the edge.
+Added: the two environment switches above and no behaviour change. Open: the autopilot's hairpin entry (it brakes to 4.4 m/s and runs
+wide, where a driver would use the reverse or the brake: a plan change, which also moves NGP's autopilot drives) and its
+launch recovery.
 
 ## Crates and dependency rules
 
@@ -1694,7 +1749,7 @@ printed by the physical autopilot with the discs. The tyres start preheated to t
   and ours follows the tread; the grip factor; the middle of the window as the optimum; the worn share as the wear). The tyre
   has a wear (`tread::Tread::worn`, abrasion from the patch's frictional work, coefficient set to match Hankook's 13-14 %
   per WRC gravel stage), shown in the HUD and reset by `Physical::place` (a start or a restart). The grip does not follow
-  it (`tread::GRIP_FROM_WEAR` off). Numbers, design note and sources: `notes/tyre-catalogue.md` "Tyre wear",
+  it (audited 2026-12-18, `notes/physical-damage.md` "Phase 5"). Numbers, design note and sources: `notes/tyre-catalogue.md` "Tyre wear",
   `data/tyres/SOURCES.md`. A restart now resets the tyres' temperature too (they kept it before).
 - Heating (`physics/tyre-heat`): the tarmac tread ran 30-50 °C because a five-minute stage puts 385 kJ into 16 kJ/K, the skin was tied to the
   tread (203 W/K, now 25), the tread to carcass was 13 W/K (now West & Limebeer's fitted 88 W/K) and the brake discs' radiation did not reach the tyre

@@ -541,7 +541,10 @@ fn run_stage_phase(
     let (orig_stage, orig_rsf, orig_surface, orig_btb, orig_car) =
         (args.stage.clone(), args.rsf.clone(), args.surface, args.btb, args.rsf_car.clone());
     let mut rows: Vec<Row> = Vec::new();
-    for id in STAGE_IDS {
+    // `RBR_CT_STAGES=504,345`: a subset of the stages.
+    let only: Option<Vec<u32>> =
+        std::env::var("RBR_CT_STAGES").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect());
+    for id in STAGE_IDS.into_iter().filter(|i| only.as_ref().is_none_or(|o| o.contains(i))) {
         let rsf_stage = match rbr_formats::rsf::find(&rsf_root, id) {
             Ok(s) => s,
             Err(e) => {
@@ -684,8 +687,13 @@ fn run_stage_one(
         target,
         &corners.iter().map(|&(a, b)| (f64::from(a), f64::from(b))).collect::<Vec<_>>(),
     );
-    // NGP's car on the same boot, through the autopilot's drive (its playback to the out dir, for keeping).
-    let playback = out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number));
+    // NGP's car on the same boot, through the autopilot's drive. Its playback (about 3 GB a car and stage)
+    // goes nowhere unless `RBR_CT_KEEP_PLAYBACK` is set, then to the out dir.
+    let playback = if std::env::var_os("RBR_CT_KEEP_PLAYBACK").is_some() {
+        out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number))
+    } else {
+        PathBuf::from(if cfg!(windows) { "NUL" } else { "/dev/null" })
+    };
     let neutral = crate::physics::payload(&rbr_gameplay::control::QuantizedControl::default().car_control(), 0);
     let measure = crate::autopilot::Measure { stop_distance: Some(stop), ..Default::default() };
     let drove = crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, None, None, &measure, &playback)?;
