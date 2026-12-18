@@ -500,6 +500,7 @@ use super::{valid_name, SetupPage, Source};
 use crate::pages::WARN;
 use crate::{kit, theme};
 use egui::{Align, Frame, Layout, Margin, RichText, Ui};
+use rbr_gameplay::setup::SeasonSetup;
 
 impl SetupPage {
     /// Reads the saved setup `name` on the Physical page: a spec setup as it is, an NGP file through the import.
@@ -542,6 +543,19 @@ impl SetupPage {
         if let Some(page) = &mut self.phys {
             page.drive = drive;
         }
+    }
+
+    /// A championship stage's setup on the Physical page: the surface's default (none is sent, the build takes the car's
+    /// default for the surface), the one Start drives with now, or a saved setup of the car on the surface (a spec
+    /// setup as it is, an NGP file through the import), as the Drive page's own choice.
+    pub(super) fn choose_physical(&mut self, choice: &SeasonSetup) -> Result<(), String> {
+        let drive = match choice {
+            SeasonSetup::Default => None,
+            SeasonSetup::Current => return Ok(()),
+            SeasonSetup::Saved(name) => Some(self.read_physical(name)?),
+        };
+        self.phys.as_mut().ok_or("not the Physical page")?.drive = drive;
+        Ok(())
     }
 
     pub(super) fn open_physical(&mut self, name: Option<&str>) {
@@ -1021,6 +1035,18 @@ pub mod tests {
         let sent = page.current_file(&here).unwrap().expect("a saved setup that is not the default has a file");
         assert_eq!(sent, here.join("setup-current.json"));
         assert_eq!(rbr_car_spec::car::Setup::from_json(&std::fs::read_to_string(sent).unwrap()).unwrap(), saved);
+        // A championship stage's choice (`SeasonSetup`, per the stage's surface) takes the same path: the surface's default
+        // sends no file, a saved setup its JSON, the current one what Start drives with.
+        page.choose(&SeasonSetup::Default).unwrap();
+        assert_eq!(page.current_file(&here).unwrap(), None);
+        page.choose(&SeasonSetup::Current).unwrap();
+        assert_eq!(page.current_file(&here).unwrap(), None, "the current setup is the default");
+        page.choose(&SeasonSetup::Saved("Mine".into())).unwrap();
+        let sent = page.current_file(&here).unwrap().expect("a saved setup has a file");
+        assert_eq!(rbr_car_spec::car::Setup::from_json(&std::fs::read_to_string(sent).unwrap()).unwrap(), saved);
+        page.choose(&SeasonSetup::Current).unwrap();
+        assert!(page.current_file(&here).unwrap().is_some(), "the current setup stays the saved one");
+        assert!(page.choose(&SeasonSetup::Saved("Gone".into())).is_err());
         // The NGP page is as before: the JSON is not its setup.
         page.key = None;
         page.select(&here, &rsf, &car, &archive, "tarmac", false);

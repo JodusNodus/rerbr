@@ -149,6 +149,10 @@ impl Event {
                 out.push_str(&format!("N|{rally}|{}\n", esc(line)));
             }
         }
+        // A season of NGP's line writes no line, as before the stamp existed: an old save reads as NGP's.
+        if !self.physics.is_ngp() {
+            out.push_str(&format!("L|{}\n", self.physics.text()));
+        }
         out.push_str(&format!("U|{}\n", turn_save(&self.turn)));
         out
     }
@@ -179,6 +183,7 @@ impl Event {
         let mut news: Vec<Vec<String>> = Vec::new();
         let mut results: Vec<Vec<(Option<PlayerResult>, Vec<AiResult>)>> = Vec::new();
         let mut turn: Option<Turn> = None;
+        let mut physics = ngp_physics();
         for line in lines {
             if line.is_empty() {
                 continue;
@@ -370,6 +375,11 @@ impl Event {
                     let rally: usize = f.num("news rally")?;
                     news.get_mut(rally).ok_or("news outside the itinerary".to_owned())?.push(f.text()?);
                 }
+                "L" => {
+                    f.expect(1, "physics")?;
+                    let text = f.raw()?;
+                    physics = PhysicsId::parse(text).ok_or(format!("bad physics line: {text}"))?;
+                }
                 "U" => {
                     f.expect(1, "turn")?;
                     turn = Some(turn_load(f.raw()?)?);
@@ -392,6 +402,7 @@ impl Event {
             penalties,
             news,
             turn: turn.ok_or("no turn".to_owned())?,
+            physics,
         })
     }
 }

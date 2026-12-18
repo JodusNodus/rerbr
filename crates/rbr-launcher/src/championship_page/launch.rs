@@ -7,6 +7,7 @@ use rbr_formats::saves::SaveDir;
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::race_options::{DamageLevel, RaceOptions};
 use rbr_gameplay::weather::{Draws, Preset, Weather};
+use rbr_recording::physics::PhysicsId;
 use rbr_season::config::Damage;
 use rbr_season::event::{Conditions, Turn};
 
@@ -100,6 +101,7 @@ impl Form {
             saved: &saved,
             blocker: blocker.as_ref(),
             ngp_only: !self.drive_physics().keeps_championship(),
+            physics: self.drive_physics().season_physics(),
             seed,
             archive: Path::new(&archive),
             renamed: &self.catalog.renamed,
@@ -117,6 +119,17 @@ impl Form {
                 self.stage_browser.open_for(car_browser::Target::Championship, self.map, &self.favourite_maps);
             }
             None => {}
+        }
+    }
+
+    /// Why a championship stage does not start on the drive's physics: the season under way started on another line,
+    /// or the physics keeps no championship.
+    fn stage_refusal(&self) -> Option<String> {
+        let drive = self.drive_physics();
+        let season = self.championship.run.as_ref().map(|r| &r.event.physics);
+        match season.filter(|s| s.line() != drive.season_physics()) {
+            Some(season) => Some(other_line(season, &drive.season_physics())),
+            None => (!drive.keeps_championship()).then(|| NO_CHAMPIONSHIP.to_owned()),
         }
     }
 
@@ -149,11 +162,12 @@ impl Form {
     /// picked, the championship's damage and the files `stage_start` named.
     pub fn start_championship_stage(&mut self, start: StageStart) {
         let StageStart { map, conditions, clock, tyre, setup, damage, args: mut extra } = start;
-        // The experimental physics keeps no championship results: its stages don't start (a trial still does).
+        // A stage is driven on the season's own physics line, and the experimental physics keeps no championship
+        // results: such a stage doesn't start (a trial, practice that is not recorded, still does).
         let recorded = extra.iter().any(|a| a == "--championship");
-        let weather = match self.drive_physics().keeps_championship() || !recorded {
-            true => self.championship_weather(map, conditions),
-            false => Err(CHAMPIONSHIP_NGP_ONLY.to_owned()),
+        let weather = match self.stage_refusal().filter(|_| recorded) {
+            None => self.championship_weather(map, conditions),
+            Some(why) => Err(why),
         };
         match weather {
             Ok((stage, weather, off)) => {
@@ -198,8 +212,19 @@ impl Form {
 }
 
 /// Why a championship stage does not start with the experimental physics.
-pub const CHAMPIONSHIP_NGP_ONLY: &str = "Championship stages need NGP 7 physics (Settings page): the experimental \
-     physics saves no championship results.";
+pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 or the physical car (Settings page): the \
+     experimental physics saves no championship results.";
+
+/// Why a season of the physics line `season` is not continued on `drive`'s: a season is driven on the line it started
+/// on, never switched.
+pub fn other_line(season: &PhysicsId, drive: &PhysicsId) -> String {
+    format!(
+        "This championship runs on {}, and the Settings page drives {} now: switch the physics back to continue it, or \
+         abandon it.",
+        season.line_label(),
+        drive.line_label()
+    )
+}
 
 /// `--screenshot`: the Championship tab on a championship built from the fixture's stages ([`super::fixture`]): the presets without and with a saved
 /// championship, the builder, and a season's welcome, a stage, a service (on the car of `damage`, a damage file),

@@ -41,9 +41,9 @@ const FFB_PAGE: &str = "docs/force-feedback.md";
 const PHYSICAL_PAGE: &str = "notes/physical-car.md";
 
 /// What the experimental physics keeps apart or leaves unsaved, shown beside the choice while it is picked.
-pub const NO_RECORDS: &str = "Experimental: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's only.";
+pub const NO_RECORDS: &str = "Experimental: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's and the physical car's.";
 /// What the physical car drives and keeps, shown beside the choice while it is picked.
-pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac, gravel or snow stage in a pack car, the Drive page's setup; times, stage records, personal bests, ghosts and replays are kept apart under its version; championships, circuits and the rally school are NGP's only.";
+pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): quick rallies, circuits, the rally school and championships in a pack car, with the Car setup page's setup; times, stage records, personal bests, ghosts, replays and its own championships are kept apart under its version.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
@@ -57,10 +57,21 @@ impl PhysicsProfile {
         ["--physics".to_owned(), self.name().to_owned()].into_iter().chain(group).chain(year).collect()
     }
 
-    /// Whether a run on it keeps championship results: NGP 7's only, while ReRBR's is experimental (a user decision).
-    /// Its times, stage records, personal bests and ghosts are kept per version (`rbr_recording::physics`).
+    /// Whether a run on it keeps championship results: NGP 7's and the physical car's, which keeps its seasons under its
+    /// own line ([`PhysicsProfile::season_physics`]); the experimental physics' stays NGP-only (a user decision). Its
+    /// times, stage records, personal bests and ghosts are kept per version (`rbr_recording::physics`).
     pub fn keeps_championship(self) -> bool {
-        self == PhysicsProfile::Ngp
+        matches!(self, PhysicsProfile::Ngp | PhysicsProfile::Physical)
+    }
+
+    /// The physics line a season started on this profile runs on (`rbr_season::event::Event::physics`): the physical
+    /// car's line for it, NGP's for every other profile (the others keep no season of their own, so a season built on
+    /// them is NGP's).
+    pub fn season_physics(self) -> rbr_recording::physics::PhysicsId {
+        match self {
+            PhysicsProfile::Physical => self.id().line(),
+            _ => rbr_season::event::ngp_physics(),
+        }
     }
 
     /// The physics a run on it steps now, with its version (`rbr_recording::physics`): what times and ghosts are kept
@@ -79,20 +90,11 @@ impl PhysicsProfile {
         }
     }
 
-    /// Why the physical car's preview cannot drive `car` in `page`'s mode, as `rbr-standalone --physics physical
-    /// --live` would refuse it; `None` for every other profile.
-    pub fn refusal(self, car: &Car, page: crate::pages::Page) -> Option<&'static str> {
-        use crate::pages::Page;
-        if self != PhysicsProfile::Physical {
-            return None;
-        }
-        if matches!(car.physics, crate::catalog::Physics::Archive) {
-            Some("the physical car needs a pack car (RSF or added), not a retail slot car")
-        } else if matches!(page, Page::Championship) {
-            Some("the physical car drives quick rallies, circuits and the rally school, not championships yet")
-        } else {
-            None
-        }
+    /// Why the physical car cannot drive `car`, as `rbr-standalone --physics physical --live` would refuse it (in every
+    /// mode: quick rally, circuit, school and championship); `None` for every other profile.
+    pub fn refusal(self, car: &Car) -> Option<&'static str> {
+        (self == PhysicsProfile::Physical && matches!(car.physics, crate::catalog::Physics::Archive))
+            .then_some("the physical car needs a pack car (RSF or added), not a retail slot car")
     }
 
     /// `rerbr --physics NAME`'s profile.
@@ -269,7 +271,7 @@ mod tests {
             assert_eq!(PhysicsProfile::from_flag(profile.name()), Some(profile));
             assert_eq!(PhysicsProfile::parse(profile.name()), Some(profile));
             assert_eq!(profile.offered(true), profile);
-            assert_eq!(profile.keeps_championship(), profile == PhysicsProfile::Ngp);
+            assert_eq!(profile.keeps_championship(), matches!(profile, PhysicsProfile::Ngp | PhysicsProfile::Physical));
             assert_eq!(profile.id().profile, profile.name());
             assert_eq!([0, 2, 3, 4, 5, 6].map(|kind| profile.tyre_kind(kind)), [0, 2, 3, 4, 5, 6]);
         }
