@@ -1048,6 +1048,7 @@ fn with_fiesta_lives(
             })
             .collect();
         f(lives);
+        let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())));
     })
     .unwrap();
 }
