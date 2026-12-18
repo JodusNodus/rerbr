@@ -90,6 +90,12 @@ impl Disc {
         Disc { temp, mass, radius, area: 2.0 * ring + edge, radiated: 0.0 }
     }
 
+    /// Back to the start's heat (a restart): the stage starts on discs at [`START_C`], as the car was built.
+    pub fn restart(&mut self) {
+        self.temp = START_C;
+        self.radiated = 0.0;
+    }
+
     /// The pad's friction share at this temperature.
     pub fn mu_scale(&self) -> f32 {
         pad_mu_scale(self.temp)

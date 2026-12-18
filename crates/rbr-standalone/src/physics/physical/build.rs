@@ -449,12 +449,14 @@ mod tests {
         assert_eq!(braked.corner(0).spring_rate, plain.corner(0).spring_rate);
     }
 
-    /// A tyre pressure step on the Golf, whose core states none: the wheel's field is the edited absolute value (the
-    /// page shows the running pressure), the built tyre follows it, and no other wheel moves.
+    /// A tyre pressure step on the Golf, whose default setups state its running pressures (its core none): the page
+    /// shows the default setup's, the stepped wheel's field is the edited absolute value, the built tyre follows it,
+    /// and the other wheels keep the default setup's.
     #[test]
     fn a_golf_pressure_step_sets_the_wheel_s_running_pressure() {
         let Some((spec, defaults)) = golf() else { return eprintln!("RBR_RSF has no Golf pack; skipped") };
         assert_eq!(spec.corners[0].tyre_pressure, None, "the Golf's core states no pressure");
+        let own = &spec.setups["default-tarmac"].patch;
         let (mut edited, mut shown) = (defaults.default, 0.0);
         edited.visit(&mut |s, slot| {
             if let (Some(0), "Pressure", Slot::Real(v)) = (s.index, s.key.as_str(), slot) {
@@ -462,20 +464,25 @@ mod tests {
                 *v += 30_000.0;
             }
         });
-        assert!(shown > 100_000.0, "the page's pressure is in Pa: {shown}");
+        assert_eq!(serde_json::json!(f64::from(shown)), own["corners.LF.tyre_pressure"], "the page shows the setup's");
         let with = rbr_ngp_car::player::with_player_setup(&spec, "tarmac", &root(&edited)).unwrap();
         let patch = &with.setups[rbr_ngp_car::player::PLAYER].patch;
         assert_eq!(patch["corners.LF.tyre_pressure"], serde_json::json!(f64::from(shown + 30_000.0)));
-        assert_eq!(patch.keys().filter(|k| k.ends_with("tyre_pressure")).count(), 1, "{patch:?}");
+        for w in ["RF", "LR", "RR"] {
+            let path = format!("corners.{w}.tyre_pressure");
+            assert_eq!(patch.get(&path), own.get(&path), "{w}");
+        }
         let player = Some(rbr_ngp_car::player::PLAYER);
-        let crate::car_tests::Prepared::Catalogue(tyres) =
-            crate::car_tests::catalogue_tyres(&with, 0, "tarmac", player).unwrap()
-        else {
-            panic!("the catalogue's tyres")
+        let built = |car, setup| match crate::car_tests::catalogue_tyres(car, 0, "tarmac", setup).unwrap() {
+            crate::car_tests::Prepared::Catalogue(tyres) => tyres,
+            _ => panic!("the catalogue's tyres"),
         };
+        let (tyres, default) = (built(&with, player), built(&spec, None));
         let stiffness = |w: usize| tyres[w].compound.vertical.stiffness;
         assert!(stiffness(0) > stiffness(1), "{} {}", stiffness(0), stiffness(1));
-        assert_eq!(format!("{:?}", tyres[1]), format!("{:?}", tyres[2]));
+        for w in 1..4 {
+            assert_eq!(format!("{:?}", tyres[w]), format!("{:?}", default[w]), "wheel {w}");
+        }
     }
 
     /// The Golf's key table: every value the setup page edits, stepped once on the filled Golf, against the resolved core

@@ -934,6 +934,17 @@ type Boxes = fn(&Live) -> Vec<[f32; 3]>;
 /// `f` run on the booted live (the car placed and settled at the start, the player's aids off); skipped without the
 /// data.
 fn with_physical_live(retail: Option<&'static str>, boxes: Option<Boxes>, f: impl FnOnce(&mut Live) + Send + 'static) {
+    with_physical_lives(retail, boxes, (1, false), |mut lives| f(&mut lives[0]));
+}
+
+/// [`with_physical_live`] with `count` lives booted one after the other from the same race, the player's automatic
+/// gears on when `auto_gears`.
+fn with_physical_lives(
+    retail: Option<&'static str>,
+    boxes: Option<Boxes>,
+    (count, auto_gears): (usize, bool),
+    f: impl FnOnce(Vec<Live>) + Send + 'static,
+) {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -966,15 +977,21 @@ fn with_physical_live(retail: Option<&'static str>, boxes: Option<Boxes>, f: imp
         }
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
         let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
-        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, auto_gears);
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        if let Some(boxes) = boxes {
-            live.characters = boxes(&live);
-        }
-        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
-        f(&mut live);
+        let lives: Vec<Live> = (0..count)
+            .map(|_| {
+                let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+                let engine = crate::profile::Profile::PHYSICAL.engine;
+                let built = crate::physics::physical::build(&race, &chosen, engine).unwrap();
+                if let Some(boxes) = boxes {
+                    live.characters = boxes(&live);
+                }
+                live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+                live
+            })
+            .collect();
+        f(lives);
     })
     .unwrap();
 }
@@ -2384,4 +2401,76 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         assert_eq!((end.cause, end.finished()), (rbr_gameplay::flow::EndCause::Retired, false));
     })
     .unwrap();
+}
+
+/// A physical car's drive replays bit for bit: the frames of a drive on the clock (the viewer's inputs, 5 or 6 steps a
+/// frame and a late frame of ten now and then, the digest of the car and wheels after each), run again on a
+/// fresh boot (`--replay`'s and `--frames`' [`serve_frames`]) or on the same one after a restart, give every frame's
+/// substeps and digest again; a changed input is caught. The digest is the physical car's own (`Physical::digest`).
+#[test]
+fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
+    use rbr_recording::realtime::{Logged, LOG_MAGIC};
+    with_physical_lives(None, None, (3, true), |lives| {
+        let [mut first, fresh, tampered]: [Live; 3] = lives.try_into().unwrap_or_else(|_| unreachable!("three lives"));
+        let ahead = |throttle: f32, steering: f32, brake: f32| Input { throttle, steering, brake, ..Input::default() };
+        let start = first.physical().unwrap().pose().position;
+        // The start's frame (the first input), the countdown, then a launch, a swerve, a lift and the brakes.
+        let mut frames = vec![];
+        let mut log = |live: &mut Live, input: Input, start: bool| {
+            let periods = u32::from(input.frames.max(1));
+            let payload = input.to_bytes();
+            let substeps = if start {
+                live.answer(&payload).unwrap();
+                live.next_step() - live.start
+            } else {
+                live.run(&payload, periods, false).unwrap().1
+            };
+            frames.push(Logged { payload, periods, substeps, digest: super::realtime::digest(live) });
+        };
+        log(&mut first, ahead(0.0, 0.0, 0.0), true);
+        for n in 0..376 + 1500u32 {
+            let driving = n.saturating_sub(376);
+            let input = match driving {
+                0..60 => ahead(0.0, 0.0, 0.0),
+                60..700 => ahead(1.0, 0.0, 0.0),
+                700..1000 => ahead(0.6, if (driving / 100) % 2 == 0 { 0.4 } else { -0.4 }, 0.0),
+                1000..1100 => ahead(0.0, 0.0, 0.0),
+                _ => ahead(0.0, 0.1, 0.7),
+            };
+            // A frame is 5 or 6 steps of the clock's 1/720 s (the viewer's 7 ms); a late wake now and then, ten.
+            let frames = if n % 97 == 96 { 10 } else { 5 + u8::from(n % 3 == 0) };
+            log(&mut first, Input { frames, ..input }, false);
+        }
+        assert!(!first.stopped, "the drive stopped");
+        let ended = first.physical().unwrap().pose();
+        let end = ended.position;
+        let moved = ((end[0] - start[0]).powi(2) + (end[1] - start[1]).powi(2)).sqrt();
+        assert!(moved > 50.0, "the car drove {moved:.1} m");
+        assert!(frames.iter().all(Logged::checked));
+        let stream = |frames: &[Logged]| {
+            let mut bytes = LOG_MAGIC.to_vec();
+            frames.iter().for_each(|f| bytes.extend(f.to_bytes()));
+            bytes
+        };
+        // A fresh boot runs the same frames and finds each frame's substep count and digest equal.
+        let (fresh, line) = serve_frames(fresh, &stream(&frames)[..], std::io::sink(), None).unwrap();
+        assert_eq!(line, format!("{0} frames ({1} steps), {0} compared, all equal", frames.len(), steps(&frames)));
+        // ... and ends on the same pose, to the bit.
+        assert_eq!(format!("{:?}", fresh.physical().unwrap().pose()), format!("{ended:?}"));
+        // The same boot, restarted as the viewer's restart does, runs them again equal.
+        let restarted =
+            [LOG_MAGIC.to_vec(), Logged::RESTART.to_bytes().to_vec(), stream(&frames)[4..].to_vec()].concat();
+        let (_, line) = serve_frames(first, &restarted[..], std::io::sink(), None).unwrap();
+        assert!(line.ends_with("all equal"), "{line}");
+        // The digest sees the car: one input changed 1000 frames in is found at the first frame it moves the car.
+        let mut changed = frames.clone();
+        changed[1100].payload = ahead(1.0, -0.3, 0.0).to_bytes();
+        let e = serve_frames(tampered, &stream(&changed)[..], std::io::sink(), None).err().expect("a changed input");
+        assert!(e.starts_with("frame 11"), "{e}");
+    });
+}
+
+/// The steps a drive's frames ran.
+fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
+    frames.iter().map(|f| f.substeps).sum()
 }

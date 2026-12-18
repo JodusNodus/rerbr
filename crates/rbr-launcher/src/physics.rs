@@ -1,7 +1,7 @@
 //! The physics the launcher drives with (Settings page, Experimental): NGP 7's, or ReRBR's experimental physics over it
 //! (its engine, brush tyre and suspension force path together, one switch; `rbr-standalone --physics`);
 //! `rerbr --physics NAME` drives one for a session, unsaved, the dev profiles with a part alone among them. Its own
-//! switch picks the physical car's development preview (`rbr-standalone --physics physical`), which keeps nothing.
+//! switch picks the physical car's development preview (`rbr-standalone --physics physical`), whose times, records, ghosts and replays are kept under its own version.
 
 use egui::Ui;
 
@@ -30,7 +30,7 @@ pub enum PhysicsProfile {
     ExperimentalPathFull,
     NgpPathFull,
     /// Our physical car (`rerbr-car-physics`) in place of NGP's, a development preview (`notes/physical-car.md`
-    /// "Live drive"): pack cars only, the player's clutch help and automatic gears, nothing kept.
+    /// "Live drive"): pack cars only, the player's clutch help and automatic gears; times, records, ghosts and replays kept per version.
     Physical,
 }
 
@@ -43,7 +43,7 @@ const PHYSICAL_PAGE: &str = "notes/physical-car.md";
 /// What the experimental physics keeps apart or leaves unsaved, shown beside the choice while it is picked.
 pub const NO_RECORDS: &str = "Experimental: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's only.";
 /// What the physical car drives and keeps, shown beside the choice while it is picked.
-pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac or gravel stage in a pack car, manual gears, the Drive page's setup; no times, records, ghosts or replays; championships, circuits and the rally school are NGP's only.";
+pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac, gravel or snow stage in a pack car, the Drive page's setup; times, stage records, personal bests, ghosts and replays are kept apart under its version; championships, circuits and the rally school are NGP's only.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
@@ -77,11 +77,6 @@ impl PhysicsProfile {
             (Experimental | NgpBrush | ExperimentalPathFull | Physical, 1) => 0,
             _ => kind,
         }
-    }
-
-    /// Whether a drive on it logs its time and records a replay and a ghost: all but the physical car's preview.
-    pub fn keeps_records(self) -> bool {
-        self != PhysicsProfile::Physical
     }
 
     /// Why the physical car's preview cannot drive `car` in `page`'s mode, as `rbr-standalone --physics physical
@@ -248,9 +243,10 @@ const PHYSICS_HELP: &str = "ReRBR's engine model, aero, four-wheel-drive drivetr
                             suspension, not along the strut (cars roll about a fifth less). Its times, stage records \
                             and ghosts are kept apart under its version.";
 const PHYSICAL_HELP: &str = "A development preview of ReRBR's own car physics in place of NGP 7's, built from the \
-                             pack car's data: a quick rally on any stage, manual gears (no automatic gearbox or \
-                             clutch help), the force feedback from its tyres, no contact with objects. Nothing is \
-                             kept: no times, records, ghosts or replays.";
+                             car's data (a pack car or a car spec): a quick rally on any stage, your gearbox and \
+                             clutch aids, the force feedback from its tyres, contact with the stage's scenery and \
+                             objects. Times, stage records, personal bests, ghosts and replays are kept apart under \
+                             its version.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
                         goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
                         geometry, moving with the suspension and the steering angle, so it goes lighter at big \
