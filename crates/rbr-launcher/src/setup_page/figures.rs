@@ -196,7 +196,7 @@ pub fn rows(default: &Figures, edited: &Figures) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::physical::tests::{fiesta, golf, small_car};
+    use super::super::physical::tests::{fiesta, golf, pack, small_car};
     use super::*;
 
     fn settle(panel: &mut Panel, model: &Physical, values: &Setup) {
@@ -289,6 +289,57 @@ mod tests {
         let cg = table.iter().find(|r| matches!(r, Row::Figure { name, .. } if name.starts_with("CG"))).unwrap();
         let Row::Figure { default, edited, .. } = cg else { unreachable!() };
         assert_ne!(default, edited);
+    }
+
+    /// The final drive row chooses among the pack's sets: a choice saves into the JSON patch (that path alone) and the
+    /// figures' speeds at the limiter change by the ratio.
+    fn final_drive_choice_scales_the_limiter_speeds(name: &str, car: Car) {
+        let model = Physical::new(car, "tarmac").unwrap();
+        let row = model.row("driveline.final_drive").expect("a final drive row").clone();
+        eprintln!("{name}: final drive default {} choices {:?}", row.default, row.choices);
+        assert!(row.choices.len() >= 2 && row.choices.contains(&row.default), "{name}: {row:?}");
+        assert!(row.choices.windows(2).all(|w| w[0] < w[1]));
+        // One step down is a longer gearing (a smaller ratio) where there is one, else one up.
+        let direction = if row.default > row.min { -1 } else { 1 };
+        let chosen = row.stepped(row.default, direction);
+        assert!(row.choices.contains(&chosen) && chosen != row.default);
+        let mut setup = model.default.clone();
+        model.set(&mut setup, &row, chosen);
+        let moved: Vec<&String> =
+            setup.patch.iter().filter(|(p, v)| model.default.patch.get(*p) != Some(*v)).map(|(p, _)| p).collect();
+        assert_eq!(moved, ["driveline.final_drive"], "{name}");
+        assert_eq!(setup.patch["driveline.final_drive"], serde_json::json!(chosen));
+        assert_eq!(model.read_json(&setup.to_json()).unwrap(), setup);
+        // A value between two sets goes to the nearest.
+        let mut between = model.default.clone();
+        model.set(&mut between, &row, chosen + 0.1 * (row.default - chosen));
+        assert_eq!(between.patch["driveline.final_drive"], serde_json::json!(chosen), "{name}");
+
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &setup);
+        let (base, edited) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+        assert_eq!(base.gear_speed_at_limit_kmh.len(), edited.gear_speed_at_limit_kmh.len());
+        for (g, (a, b)) in base.gear_speed_at_limit_kmh.iter().zip(&edited.gear_speed_at_limit_kmh).enumerate() {
+            let want = a * (row.default / chosen) as f32;
+            assert!((b - want).abs() < 2e-4 * want, "{name} gear {}: {b} against {want} (from {a})", g + 1);
+        }
+    }
+
+    #[test]
+    fn the_golf_s_final_drive_choice_scales_the_limiter_speeds() {
+        let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
+        final_drive_choice_scales_the_limiter_speeds("golf", car);
+    }
+
+    /// A pack with a drop gear choice (the Grande Punto's two rows); the Fiesta's final drive is one set, so no row.
+    #[test]
+    fn a_pack_s_final_drive_choice_scales_the_limiter_speeds() {
+        let Some(car) = pack("Abarth_Grande_Punto_S2000_ngp6.zip") else {
+            return eprintln!("no Grande Punto; skipped");
+        };
+        final_drive_choice_scales_the_limiter_speeds("grande punto", car);
+        let fiesta = Physical::new(fiesta().unwrap(), "tarmac").unwrap();
+        assert!(fiesta.row("driveline.final_drive").is_none());
     }
 
     #[test]
