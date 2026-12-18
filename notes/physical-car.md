@@ -717,8 +717,57 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   hold, so the braked wheels turned a little each step and the engine ran with them (59 rpm, 0.54 km/h creep: the HUD's
   1 km/h). A braked wheel at rest now holds the drive too while the brake can, and the clutch sees it as fixed, so the
   engine stops (0 rpm, 0.005 km/h; `braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest`). Boost on the
-  dash and in SND1 under `realistic` ("Live engine round"). Lockstep step + picture + viewer parse
-  per frame (autopilot, 30000 frames): ours 153-170 µs, NGP 420-617 µs on both stages.
+  dash and in SND1 under `realistic` ("Live engine round"). Cost per step and frame: "Step and frame cost" below
+  (this round's 153-170 µs against NGP's 420-617 are superseded).
+
+## Step and frame cost (`phys-step-cost`, 2026-12-18)
+
+Method: release `rbr-standalone --live --boot --rsf-stage S --rsf-car Ford_Fiesta_Rally2_ngp7 --physics physical|ngp
+--frames - --pilot autopilot`, fed an RTF1 stream of 30000 one-period frames (magic `RTF1`, then per frame 32 zero
+payload bytes, `u32` 1 and 12 zero bytes), so each run is the live loop's frame (step + picture + the answer's bytes)
+on the stage's first 28114 steps (1886 countdown frames included), the Golf as `--car-spec` (filled by `ngp-car fill`)
+with the Fiesta's model. Wall time per part from `Instant` laps in `Car::step`, `Physical::step`, `Contacts::step`
+and `find_held` (temporary, removed), the lowest of three runs, one at a time through `scripts/heavy.sh`; the machine's
+load average (32 cores) at the runs was 6-22 (the first run of a series 15-22, the rest 6-14: a loaded run reads
+10-40 % high, the lowest is kept). The autopilot's own cost (about 75 µs a frame) is left out; a profile of the whole
+run came from `samply record --save-only --unstable-presymbolicate` (a script folds the stacks by symbol).
+
+µs per car step (frame: per frame, 28114 steps over 30000 frames):
+
+| | 504 Fiesta | 504 Fiesta | 345 Fiesta | 345 Fiesta | 504 Golf | 504 Golf | 345 Golf | 345 Golf |
+|---|---|---|---|---|---|---|---|---|
+| | before | after | before | after | before | after | before | after |
+| `Car::step` | 61.7 | 60.5 | 42.8 | 41.9 | 53.5 | 50.3 | 40.6 | 39.4 |
+| of it the wheels' 4 ground rays | 53.8 | 52.8 | 35.6 | 34.5 | 49.1 | 46.5 | 37.1 | 36.5 |
+| contacts (`Contacts::step`) | 130.6 | 70.4 | 52.3 | 25.7 | 220.7 | 128.2 | 57.3 | 27.5 |
+| of it `ground_triangles` | 43.4 | 43.3 | 10.8 | 10.6 | 46.0 | 44.4 | 12.4 | 12.2 |
+| of it `find_held` | 94.4 | 29.5 | 41.7 | 15.1 | 139.9 | 42.2 | 46.9 | 15.9 |
+| of it `Props::step` | 1.8 | 1.7 | 0.2 | 0.2 | 48.5 | 46.6 | 0.2 | 0.2 |
+| walls and drive-line progress | 6.2 | 5.7 | 0.7 | 0.7 | 7.0 | 6.4 | 0.8 | 0.8 |
+| frame, ours | 396 | 148 | 254 | 84 | 485 | 193 | 262 | 84 |
+| frame, NGP's car (Fiesta) | 528 | | 382 | | | | | |
+
+The rest of `Car::step` is small (504 Fiesta, µs): the tyres 3.2 and the surface reads 1.0, the driveline 5.3 with the
+engine model and heat (the Golf's 1.6), the hubs' travel 1.8, the probes 0.5, aero 0.35, discs and heat 0.1, the
+body's integration 0.07; the damage, the aids and the starter 0.5 together. Findings:
+- The ground (`ground_triangles` 43 µs on RSF 504, 11 on RSF 345: 8-9 leaves and about 78 faces read a step on 504,
+  0.5 µs a face through the view's layered word reads) and the four wheel rays (13 µs a ray on 504) are now over half
+  of the car's step and contacts. Both are the collision walk in `rbr-physics`; left for after `phys-ground-steps`
+  merges. A cache of the faces of a larger box does not give the same faces: the leaf walk tests oriented boxes on the
+  world axes, so a face of a leaf the smaller box's walk skips can still meet the box (tried: 1 face in 46 differs); an
+  exact cache needs the walk's tree path per leaf.
+- `find_held`'s samples against the faces (307 points x the faces, each a dot product) were 90 of its 94 µs: a face's
+  bounds grown by the shallow reach and the float margin (`reaches`, `scan`) skip the faces a point or its last place
+  cannot reach, 94 → 30 µs; same contacts (the plain scan against it over random faces and points is a test).
+- The frame was 60 % picture: `Picture::of` read the parked NGP car's body words (`frame_bytes`, 37 % of the whole
+  run, `Blocks::slice` and `CellLinks::image_words`) to lay our car's body over them. `Picture::parked` leaves them
+  out (`physical_picture`): 148 µs a frame on 504, 84 on 345, the answers' bytes equal.
+- `Props::step` is 47 µs a step in the Golf's start only (its nose against the start line's prop); `manifold` and the
+  hull samples cost as in "Props".
+
+Checks: the physical autopilot trace (`--steps 20000 --trace-speed F --trace-wheels`, Fiesta Rally2, RSF 504 and 345)
+and its playback byte-identical before and after; the lockstep answers of all four runs (30000 frames, Fiesta and
+Golf, both stages) equal in md5.
 
 ## Live engine round (`physics/car-live-engine`)
 
@@ -1021,7 +1070,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     the 4 km hairpin in both; 10,8 finished before (33390 steps) and sticks there after (4006 m, 4 recoveries): chaotic
     (the hairpin's hull contacts, which this change does not touch; props 1362 → 427 steps there), the same flip as
     the split-impulse note's. Finishes over the six plans 4 → 3 of 6, over a run set small enough that one flip is that.
-  - Cost: contacts finder per car step on the 504 Fiesta run (release, three runs side by side on a loaded machine):
+  - Cost: contacts finder per car step on the 504 Fiesta run (release, three runs side by side on a loaded machine; the
+    figures then, the current ones are in "Step and frame cost"):
     `find_held` 121.3 → 121.1 µs, `Props::step` 0.96 → 0.96 µs (Golf 149.4 → 149.0 and 2.12 → 1.18 µs): the samples against the
     hulls dominate (307 points), the manifold runs only for a prop in the car's bounds. One manifold call
     (`manifold`) costs 9-10 µs for two crates or the Fiesta-like hull against a crate (144 edge pairs x 4 spans of 8
