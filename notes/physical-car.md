@@ -193,6 +193,9 @@ Pad, ours over NGP, median and range by layout (51 AWD, 29 FWD, 22 RWD): load at
 distance from 100 km/h 0.89-0.91, from 150 km/h 0.94-0.97, threshold brake 0.98-1.00; peak lateral g 1.01-1.03 (1.00-1.14);
 understeer gradient 0.94-1.05; peak body slip angle AWD 1.37, FWD 1.44, RWD 0.64. Ours stops 10 % shorter than NGP from 100 km/h in every layout and
 launches quicker with two driven wheels; no car stands out but the NGP-side oddities of 5. They are the cross-check; the bar is the game around the car.
+Both read in `notes/physical-car-validation.md` "Braking and launch against NGP and the evidence": the stop is the locked wheel's
+sliding level (threshold stops agree within 3 %; the car feeds the catalogue types a kinetic level 21 % over their fitted one), and the
+launch split by layout was the test driver's 4 s clock running out while NGP's gearbox was still in neutral (fixed in `rerbr-car-tests`; the 0-60 figures above are the old driver's).
 
 Failing cars by cause:
 
