@@ -73,6 +73,27 @@ pub struct Kinematics {
     /// A twist-beam corner's roll steer: the axle's yaw (rad) per metre its own element travel exceeds the other
     /// wheel's. Its table's second argument is then the other wheel's travel, not a rack.
     roll_steer: Option<f64>,
+    /// What a strut table was built from, to build it again with a part moved ([`Kinematics::damaged`]).
+    recipe: Option<Recipe>,
+}
+
+/// The arguments a strut table was built with: its points as given, the travel range and rack it was tabulated over,
+/// and the travel scale applied after ([`Kinematics::with_travel_scale`]).
+#[derive(Clone, Copy, Debug)]
+struct Recipe {
+    points: StrutPoints,
+    q_range: (f32, f32),
+    rack_full: f32,
+    steered: bool,
+    scale: Option<f64>,
+}
+
+/// What damage did to a strut's parts, in metres: the top mount's move on the body (ISO frame) and the tie rod's
+/// shortening ([`Kinematics::damaged`]).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct StrutDamage {
+    pub top_mount_move: [f64; 3],
+    pub rod_shorter: f64,
 }
 
 /// The table's step in element travel, m.
@@ -297,12 +318,27 @@ impl Kinematics {
                 nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), steer: dir, steer_point });
             }
         }
-        Kinematics { source: Source::Straight, q0, dq, nq, s0, ds, ns, nodes, extrapolated: 0, roll_steer: None }
+        Kinematics {
+            source: Source::Straight,
+            q0,
+            dq,
+            nq,
+            s0,
+            ds,
+            ns,
+            nodes,
+            extrapolated: 0,
+            roll_steer: None,
+            recipe: None,
+        }
     }
 
     /// The same linkage with its travel counted in another element's metres: `scale` of them per metre of this
     /// table's travel (`J` divided by it). For a source whose rates are along an element the linkage is not.
     pub fn with_travel_scale(mut self, scale: f64) -> Kinematics {
+        if let Some(recipe) = self.recipe.as_mut() {
+            recipe.scale = Some(scale);
+        }
         self.q0 *= scale;
         self.dq *= scale;
         // The yaw per metre of travel difference: a metre of the new travel is `1 / scale` of the old.
@@ -405,6 +441,7 @@ impl Kinematics {
             nodes,
             extrapolated,
             roll_steer: Some(roll_steer),
+            recipe: None,
         };
         // The coefficient is per metre of the table's own travel; `with_travel_scale` rescales it.
         k.roll_steer = Some(roll_steer);
@@ -427,6 +464,37 @@ impl Kinematics {
         if miss > if points.rod_trim == 0.0 { 1e-6 } else { 5e-3 } {
             return Err(format!("the linkage misses the init wheel centre by {miss:.2e} m"));
         }
+        let recipe = Recipe { points, q_range, rack_full, steered, scale: None };
+        Self::tabulate(&strut, init, q_range, rack_full, steered, recipe, false)
+    }
+
+    /// This strut's table built again with its parts as damage left them: the top mount moved on the body and the tie rod
+    /// shortened, the knuckle's own geometry (its strut offset and free length, the rod's length) as it was built. The
+    /// table of a strut that has no damage is the one built first; a table that is not a strut's, or that no longer
+    /// closes with the parts moved, is an error. The change is from the undamaged parts, whatever damage the table has now.
+    pub fn damaged(&self, damage: &StrutDamage) -> Result<Kinematics, String> {
+        let recipe = self.recipe.ok_or("only a strut with its points has parts to damage")?;
+        let mut strut = Strut::new(recipe.points)?;
+        strut.p.top_mount += DVec3::from_array(damage.top_mount_move);
+        strut.rod_length -= damage.rod_shorter;
+        let init = strut.solve(0.0, 0.0, (0.0, 0.0)).ok_or("the damaged linkage does not close at init")?;
+        let table = Self::tabulate(&strut, init, recipe.q_range, recipe.rack_full, recipe.steered, recipe, true)?;
+        Ok(match recipe.scale {
+            Some(scale) => table.with_travel_scale(scale),
+            None => table,
+        })
+    }
+
+    /// The table over the travel range and the rack from the strut's init solution.
+    fn tabulate(
+        strut: &Strut,
+        init: Solved,
+        q_range: (f32, f32),
+        rack_full: f32,
+        steered: bool,
+        recipe: Recipe,
+        lenient: bool,
+    ) -> Result<Kinematics, String> {
         // The rack's sign that steers right: a small rack travel turning the wheel's front to the right.
         let mut sign = 1.0;
         if steered {
@@ -448,19 +516,31 @@ impl Kinematics {
         let is0 = ns / 2;
         // Sweep outward from the init pose: along the rack at q = 0, then along q from each rack node.
         let mut along_rack = vec![(init.arm, init.turn); ns];
+        // The rack nodes the linkage reaches (a damaged one may not reach the rack's ends: the tie rod binds there and the
+        // wheel stays where it stopped).
+        let mut reach = (0usize, ns - 1);
         for dir in [1isize, -1] {
             let mut near = (init.arm, init.turn);
             let mut is = is0 as isize;
             while is >= 0 && (is as usize) < ns {
                 let s = (s0 + ds * is as f64) * sign;
                 let at_zero = q0 + dq * iq0 as f64;
-                let solved = strut.solve(at_zero, s, near).ok_or("the linkage does not close across the rack")?;
+                let Some(solved) = strut.solve(at_zero, s, near) else {
+                    if !lenient {
+                        return Err("the linkage does not close across the rack".into());
+                    }
+                    match dir {
+                        1 => reach.1 = (is - 1) as usize,
+                        _ => reach.0 = (is + 1) as usize,
+                    }
+                    break;
+                };
                 near = (solved.arm, solved.turn);
                 along_rack[is as usize] = near;
                 is += dir;
             }
         }
-        for is in 0..ns {
+        for is in reach.0..=reach.1 {
             let s = (s0 + ds * is as f64) * sign;
             for dir in [1isize, -1] {
                 let mut near = along_rack[is];
@@ -505,8 +585,27 @@ impl Kinematics {
                 }
             }
         }
+        // Past the reach the wheel is where the last rack node left it.
+        for is in (0..reach.0).chain(reach.1 + 1..ns) {
+            let edge = is.clamp(reach.0, reach.1);
+            for iq in 0..nq {
+                nodes[is * nq + iq] = nodes[edge * nq + iq];
+            }
+        }
         let nodes = nodes.into_iter().map(|n| n.expect("every node solved")).collect();
-        Ok(Kinematics { source: Source::Strut, q0, dq, nq, s0, ds, ns, nodes, extrapolated, roll_steer: None })
+        Ok(Kinematics {
+            source: Source::Strut,
+            q0,
+            dq,
+            nq,
+            s0,
+            ds,
+            ns,
+            nodes,
+            extrapolated,
+            roll_steer: None,
+            recipe: Some(recipe),
+        })
     }
 
     /// The pose at element compression `q` and rightward rack travel `rack` (clamped to the table). A twist-beam

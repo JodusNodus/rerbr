@@ -1,12 +1,14 @@
-//! The physical car's damage, phase 1 (`notes/physical-damage.md`): the game's damage state on our car's contacts, with no
-//! effect on its physics. Each step's contact impulses on the body ([`crate::physics::contacts::Contacts::impulses`]) are
+//! The physical car's damage (`notes/physical-damage.md`): the game's damage state on our car's contacts, and (phase 2) what
+//! the damaged parts do to its physics ([`Damage::effects`]). Each step's contact impulses on the body ([`crate::physics::contacts::Contacts::impulses`]) are
 //! the game's impacts: the contact's force ([`rerbr_car_damage::force`]), the zone and functor table of the body point it
 //! acts on ([`Zones`]) and the rules at the race's damage level ([`rerbr_car_damage::impact`]) on the state the HUD (CDM1),
 //! the dents (DMG1), the sounds, the end page, the service park and `--damage-out` read.
 
 use rbr_gameplay::car_damage::CarriedDamage;
 use rerbr_car_contract::CarPose;
+use rerbr_car_damage::state::at;
 use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Tuning, ZoneMap};
+use rerbr_car_physics::Effects;
 
 /// How a body point finds its zone and functor table.
 #[derive(Debug, Clone)]
@@ -102,6 +104,11 @@ impl Damage {
         &self.state
     }
 
+    #[cfg(test)]
+    pub fn state_mut(&mut self) -> &mut DamageState {
+        &mut self.state
+    }
+
     /// The strongest impact since the start.
     #[cfg(test)]
     pub fn peak(&self) -> f32 {
@@ -151,6 +158,38 @@ impl Damage {
     /// The dents: the 64 zones' floats, as DMG1 carries them.
     pub fn dents(&self) -> [f32; rbr_recording::damage::ZONES] {
         std::array::from_fn(|z| self.state.dent(z))
+    }
+
+    /// What the damaged parts do to the car's physics (phase 2): the parts' words as [`Effects`], by the part tables of
+    /// `notes/physical-damage.md`. The level Off wears no part (the original's, phase 1), so it has no effect either.
+    pub fn effects(&self) -> Effects {
+        if self.state.level() == Level::Off {
+            return Effects::NONE;
+        }
+        let s = &self.state;
+        let record = |w: u32, word: u32| 0x38 * w + word;
+        // The wheel damage records' floats, by wheel (`LF, RF, LR, RR`): top mount up and side, steering rod, hub.
+        let unit = |x: f32| if x.is_finite() { x.abs().min(1.0) } else { 0.0 };
+        let signed = |x: f32| if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
+        let fraction = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 1.0 };
+        let mut fx = Effects::NONE;
+        for w in 0..4u32 {
+            let i = w as usize;
+            fx.top_mount[i] =
+                [unit(s.f32(at::WHEEL_RECORD + record(w, 0))), unit(s.f32(at::WHEEL_RECORD + record(w, 4)))];
+            fx.steering_rod[i] = unit(s.f32(at::WHEEL_RECORD + record(w, 8)));
+            fx.hub[i] = signed(s.f32(at::WHEEL_RECORD + record(w, 0x10)));
+            fx.driveshaft_gone[i] = s.u32(at::DRIVESHAFT + 0xC * w) == 0;
+        }
+        for (g, open) in fx.diff_open.iter_mut().enumerate() {
+            *open = s.u32(at::DIFFERENTIAL + 8 * g as u32) == 0;
+        }
+        fx.clutch = fraction(s.f32(at::CLUTCH));
+        fx.gearbox = fraction(s.f32(at::GEARBOX));
+        fx.gear_actuator_gone = s.u32(at::GEAR_ACTUATOR) == 0;
+        fx.front_brake_circuit_gone = s.u32(at::BRAKE_CIRCUIT) == 0;
+        fx.starter_gone = s.u32(at::STARTER) == 0;
+        fx
     }
 
     /// The damage the car carries out of the stage.
@@ -246,6 +285,64 @@ mod tests {
         };
         assert_eq!(changed(0), 0);
         assert!(changed(3) > changed(0), "{} words", changed(3));
+    }
+
+    #[test]
+    fn the_parts_words_are_the_effects_and_the_level_off_has_none() {
+        let mut d = car(3);
+        assert!(d.effects().is_none());
+        let s = d.state_mut();
+        s.set_f32(at::WHEEL_RECORD + 0x38, 0.0);
+        s.set_f32(at::TOP_MOUNT_SIDE, 0.6);
+        s.set_f32(at::WHEEL_RECORD + 0x38 * 2 + 4, 0.25);
+        s.set_f32(at::WHEEL_RECORD + 0x38 + 8, 0.5);
+        s.set_f32(at::WHEEL_RECORD + 0x38 * 3 + 0x10, -0.75);
+        s.set_u32(at::DRIVESHAFT + 0xC * 3, 0);
+        s.set_u32(at::DIFFERENTIAL + 8 * 2, 0);
+        s.set_f32(at::CLUTCH, 0.3);
+        s.set_f32(at::GEARBOX, 0.4);
+        s.set_u32(at::GEAR_ACTUATOR, 0);
+        s.set_u32(at::BRAKE_CIRCUIT, 0);
+        s.set_u32(at::STARTER, 0);
+        let fx = d.effects();
+        let mut want = Effects::NONE;
+        want.top_mount[0][1] = 0.6;
+        want.top_mount[2][1] = 0.25;
+        want.steering_rod[1] = 0.5;
+        want.hub[3] = -0.75;
+        want.driveshaft_gone[3] = true;
+        want.diff_open[2] = true;
+        (want.clutch, want.gearbox) = (0.3, 0.4);
+        (want.gear_actuator_gone, want.front_brake_circuit_gone, want.starter_gone) = (true, true, true);
+        assert_eq!(fx, want);
+        // Where the original wears no part, nothing acts: the same words at the level Off.
+        let mut off = car(0);
+        for (at, word) in d.carried().words() {
+            if at >= 0x3A00 {
+                off.state_mut().set_u32(at, word);
+            }
+        }
+        off.state_mut().set_u32(at::LEVEL, 0);
+        assert!(off.effects().is_none());
+    }
+
+    #[test]
+    fn a_hit_wears_parts_and_the_carried_damage_gives_the_same_effects_at_the_next_start() {
+        let mut first = car(3);
+        for _ in 0..40 {
+            first.step(&upright(), &nose_hit(30000.0));
+        }
+        let fx = first.effects();
+        assert!(!fx.is_none(), "40 hard hits wore no part that acts");
+        let next = Damage::new(3, Some(first.carried()), MASS, Zones::Octants { centre: [0.0; 3] });
+        assert_eq!(next.effects(), fx);
+        // And through the file's bytes, as `--damage-out` and `--damage-in` carry it.
+        let bytes = first.carried().to_bytes();
+        let read = CarriedDamage::from_bytes(&bytes).expect("reads");
+        assert_eq!(Damage::new(3, Some(read), MASS, Zones::Octants { centre: [0.0; 3] }).effects(), fx);
+        // A restart gives the stage's start back: none for a fresh car.
+        first.restart();
+        assert!(first.effects().is_none());
     }
 
     #[test]
