@@ -16,8 +16,8 @@
 //! or restart path places the car at an arbitrary pose), so each run restarts from the boot
 //! snapshot at the pad start (bit-exact), and the noise floor's start-pose perturbation is omitted
 //! (its steering perturbation alone is reported). The physical car is placed at the pad start pose
-//! header each run. Braking and coast run NGP with clutch help off, as `harness/brake_test.py`
-//! drives them (the pedal must declutch); the other tests run with the runner's aids (the pad
+//! header each run. The launch (accel, top), braking and coast run NGP with clutch help off, as `harness/brake_test.py`
+//! drives them (the pedal must declutch, and launch under the same clutch law as ours); the other tests run with the runner's aids (the pad
 //! runs' defaults unless `--clutch-help` and friends say otherwise), recorded in the report.
 
 use std::collections::HashSet;
@@ -983,12 +983,19 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     }
                 }
             }
-            // --- NGP, clutch help off for braking/coast when the runner's aids have it on ---
-            if orig_clutch_help && has(&want, &["brake", "coast"]) {
+            // --- NGP, clutch help off for the launch, braking and coast when the runner's aids have it on: the clutch
+            // pedal does nothing under the aid, so the launch driver's clutch law (the same one ours is driven by)
+            // reaches NGP only without it (`notes/physical-car-validation.md` "Braking and launch") ---
+            if orig_clutch_help && has(&want, &["brake", "coast", "accel", "top"]) {
                 if let Some((mut ngp2, snapshot2)) = attempt("boot (clutch help off)", &entry.name, || {
                     boot_ngp(args, data, stage, entry, false, pairing.profile)
                 }) {
                     let mut no_world = NoWorld;
+                    if has(&want, &["accel", "top"]) {
+                        let dt = ngp2.dt();
+                        ngp2.reset(&snapshot2);
+                        ngp_m.pace = Runner2 { car: &mut ngp2, world: &mut no_world, dt }.pace(0.0);
+                    }
                     let mut brakes = CarMetrics::default();
                     run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut brakes, 0.0, &want, entry.drag_b);
                     ngp_m.brake100 = brakes.brake100;
@@ -1001,8 +1008,14 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                         for k in 0..noise_runs {
                             let perturb = if k % 2 == 0 { STEER_STEP } else { -STEER_STEP };
                             let mut bm = CarMetrics::default();
+                            if has(&want, &["accel", "top"]) {
+                                let dt = ngp2.dt();
+                                ngp2.reset(&snapshot2);
+                                bm.pace = Runner2 { car: &mut ngp2, world: &mut no_world, dt }.pace(perturb);
+                            }
                             run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut bm, perturb, &want, entry.drag_b);
                             if let Some((_, _, slot)) = perturbed.get_mut(base + k as usize) {
+                                slot.pace = bm.pace.clone();
                                 slot.brake100 = bm.brake100;
                                 slot.brake150 = bm.brake150;
                                 slot.brake100t = bm.brake100t;
