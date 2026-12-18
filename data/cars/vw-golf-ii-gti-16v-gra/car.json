@@ -667,7 +667,12 @@
  "setups": {
   "default-tarmac": {
    "variant": "tarmac",
-   "patch": {}
+   "patch": {
+    "corners.LF.tyre_pressure": 220000.0,
+    "corners.RF.tyre_pressure": 220000.0,
+    "corners.LR.tyre_pressure": 200000.0,
+    "corners.RR.tyre_pressure": 200000.0
+   }
   },
   "default-gravel": {
    "variant": "gravel",
@@ -692,7 +697,11 @@
     "axles.front.static_camber_deg": -1.25,
     "axles.rear.static_camber_deg": -0.8,
     "axles.front.static_toe_deg": 0.07,
-    "axles.rear.static_toe_deg": 0.30
+    "axles.rear.static_toe_deg": 0.30,
+    "corners.LF.tyre_pressure": 220000.0,
+    "corners.RF.tyre_pressure": 220000.0,
+    "corners.LR.tyre_pressure": 200000.0,
+    "corners.RR.tyre_pressure": 200000.0
    }
   },
   "default-snow": {
@@ -718,7 +727,11 @@
     "axles.front.static_camber_deg": -1.25,
     "axles.rear.static_camber_deg": -0.8,
     "axles.front.static_toe_deg": 0.07,
-    "axles.rear.static_toe_deg": 0.30
+    "axles.rear.static_toe_deg": 0.30,
+    "corners.LF.tyre_pressure": 230000.0,
+    "corners.RF.tyre_pressure": 230000.0,
+    "corners.LR.tyre_pressure": 210000.0,
+    "corners.RR.tyre_pressure": 210000.0
    }
   }
  },
