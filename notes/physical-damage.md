@@ -55,7 +55,7 @@ physics to fit.
    work on the physical car; no effect on its physics yet. Check: a crash run's zone and part levels against NGP's on
    the same crash (same order of severity, not equal). **Done 2026-12-18**, below.
 2. Alignment, drive, brakes and starter effects.
-3. Engine heat and the cooling parts.
+3. Engine heat and the cooling parts. **Built 2026-12-18**, below.
 4. Punctures and rim running.
 5. Tyre wear on grip (`GRIP_FROM_WEAR`, now off) once it is validated.
 
@@ -132,6 +132,59 @@ parts break; the windscreen and body state (28, 50) only in NGP's and the water 
 objects), and the gearbox wear (30) rises with speed in ours (1 to 3 over 60 to 140 km/h; NGP's 4 at 14 m/s: not the same hit). Not equal, as designed;
 not verified: other speeds and objects on NGP (no NGP teleport exists, so NGP's crashes are the ones its drive reaches).
 
+## Phase 3: built (engine heat)
+
+`rerbr-car-physics` `driveline/heat.rs` (pure; `EngineHeat`, `Cooling`, `Failure`), held by `DriveState` and stepped with the
+engine; the glue (`physics/physical/car.rs`, `damage.rs`) sets the damage's cooling words before each car step and kills
+the engine through the damage state after one.
+
+- **Model**: the coolant with the block's metal (one lump) and the oil (another), each heated by the engine and cooled
+  by the radiator (coolant) or the oil cooler (oil) and the engine's outside; an oil-water exchanger between them. The
+  radiator is a crossflow core by effectiveness-NTU at the air's flow (the car's speed through a duct, or the fan), behind
+  the thermostat's opening; a leak drains the coolant (orifice flow under the system's pressure), the level takes the
+  core's circulation and the lump's capacity with it, a boil holds the coolant at its boiling point and boils it away.
+  The engine model's fuel energy flow is the input (`rbr_engine::Telemetry::fuel_power`, fuel flow x LHV; a model with no
+  fuel accounting, the `curve` engine, is its brake power over an efficiency).
+- **Start**: both lumps at the thermostat's rating, 361 K (88 °C; NGP's engine runs 358-363 K); the radiator is shut at
+  that temperature, so a stage starts at its operating point and rises only as the fan and ram air let it.
+- **Reads**: the oil's temperature is the realistic engine's `engine_temperature` (was `T_OIL_REF`, 363 K); the ECU
+  derate (`Inputs::damage`) from the coolant's; the starved crank's friction torque (`Inputs::friction`).
+- **Damage to physics**: radiator word (0 to 0.9): the leak's share of a 0.3 cm2 hole and the share of the core's NTU
+  lost; water pump word 0: the radiator's rejection is 0, only the engine's outside (convection) takes heat; oil pressure
+  word (1 whole): the oil leaks at (1 - word) x 0.075 kg/s and the bearings' supply is the lower of the word and the
+  sump's level; oil cooler word: its conductance lost. Overheat: the coolant over 423 K or the oil over 453 K, or the
+  bearings dry for 60 s, ends the engine (a `Failure`): the engine stops and does not restart, and the damage's engine
+  gate word clears (`DamageState::kill_engine`), so the HUD's car status, the drivable gate, `--damage-out` and the end page
+  show it as the engine kill does.
+- **Not modelled**: the engine seizing (it stops as a dead engine does; with the `curve` engine a dead engine in neutral
+  has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
+  air stays 288 K); the heat to the cabin, the turbo's oil and water cooling, the dash's and sound's water (still the
+  constant 90 °C).
+
+### Values (D cited, G a labelled guess; none fitted to NGP)
+
+| Value | Number | Basis |
+| --- | --- | --- |
+| Share of fuel energy to coolant and oil | 0.27 (oil's tenth) | D: 16-35 % (Heywood p. 674-675 as tabulated in COBEM 2009), 27.2 % for a 1.5 L at full load (zenodo 24663169); oil share G |
+| Thermostat | opens 88 °C, full 101 °C | D: 82/88/92 °C ratings, fully open 12-15 K above |
+| Fan | on 98-103 °C, 3 m/s through the core | G |
+| Sizes per kW of peak power | metal 200 J/K, coolant 30 g (3.4 kJ/kgK D), oil 25 g (2.0 kJ/kgK D) + 100 J/K, core face 2.0 cm2 | G (a 200 kW car: 6 L, 5 kg oil, 0.4 m2) |
+| Core | NTU 0.75 at 10 m/s, UA ~ flow^0.6; air = 0.3 x the car's speed | NTU range D (Kays and London); the 0.6 exponent D (compact-core film); the rest G |
+| Engine's outside | 0.12 W/K per kW | G (textbook convection, 20 W/m2K on 0.006 m2/kW) |
+| Oil cooler | 1.0 W/K per kW at 10 m/s, thermostat 85-100 °C; oil-water exchanger 0.6 W/K per kW | G |
+| System pressure, boil | 1.1 bar cap, 129 °C boil, 2.1 MJ/kg | D (50/50 glycol at 15 psi), the latent heat G |
+| Radiator hole | 0.3 cm2 at word 1, Cd 0.6 | G size, D orifice |
+| Oil leak | 0.075 kg/s at pressure word 0 | D orifice (2.5 mm at 4 bar), G size |
+| ECU derate | from 110 °C, 60 % of the torque lost at 150 °C | G |
+| Failure | coolant 150 °C, oil 180 °C, dry bearings 60 s | G |
+| Starved friction | 15 % of the peak torque at dry | G |
+
+### Check
+
+RESULTS
+
 ## Open
 
 - Phase 2 onward (effects) unchanged.
+- The dash's and the sound's water gauge are still the constant 90 °C; showing the model's coolant is a product call (and
+  whether the HUD warns of a temperature).
