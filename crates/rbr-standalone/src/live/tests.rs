@@ -1037,7 +1037,10 @@ fn with_fiesta_lives(
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let lives: Vec<Live> = (0..count)
             .map(|_| {
-                let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+                // A championship stage waits for the player's confirm: the camera's start orbit, as `--live` boots it.
+                let camera_go = fiesta.championship.is_some();
+                let mut live =
+                    Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), camera_go).unwrap();
                 if let Some(boxes) = boxes {
                     live.characters = boxes(&live);
                 }
@@ -2957,13 +2960,21 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     // SS1: the start waits for the confirm, a crash, the retire; the files go out.
     let (out, result) = (damage_file.clone(), result_file.clone());
     with_fiesta_live(rally(None), None, None, move |live| {
-        assert_eq!(live.game().flow().mode(), rbr_gameplay::flow::FlowMode::CHAMPIONSHIP.value());
+        assert_eq!(live.game().flow().mode(), rbr_gameplay::flow::FlowMode::CHAMPIONSHIP);
         live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        // The countdown holds for the confirm.
+        for _ in 0..1000 {
+            live.answer(&Input::default().to_bytes()).unwrap();
+        }
         let start = live.next_step();
         for _ in 0..300 {
             live.answer(&Input::default().to_bytes()).unwrap();
         }
-        assert_eq!(live.next_step(), start, "no go without the confirm");
+        assert_eq!(
+            (live.next_step(), live.game().stage().state()),
+            (start, State::Countdown),
+            "no go without the confirm"
+        );
         let stopped = drive_stage_on(live, 9000, |live| damage_records(live).0.iter().any(|&d| d > 0.0));
         assert!(stopped < 9000, "no damage after {stopped} answers straight on");
         // A bit longer: the crash's parts settle.
@@ -2989,7 +3000,13 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
         let sink = seen.clone();
         with_fiesta_live(rally(Some(file)), None, None, move |live| {
             let damage = live.physical().unwrap().damage().unwrap();
-            assert_eq!(damage.carried(), out, "the carried words are the car's at the start");
+            // The zones, the floats and every part's level are the words that came in (a status word of the tail, the
+            // stage's end, is not).
+            let (now, ids) = (damage.carried(), (10..=171u32));
+            assert_eq!((now.zones, now.floats), (out.zones, out.floats), "the zones are the car's at the start");
+            assert!(ids
+                .into_iter()
+                .all(|id| car_damage::level(&now, id, Rules::Ngp) == car_damage::level(&out, id, Rules::Ngp)));
             *sink.lock().unwrap() = Some((live.physical().unwrap().damaged_parts(), damage.effects()));
         });
         let seen = seen.lock().unwrap().take();
@@ -3042,8 +3059,7 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     });
     let after = seen.lock().unwrap().take().expect("SS3 booted");
     eprintln!("SS3 starts with effects {:?}", after.1);
-    if effects.0 {
-        assert!(after.1 != effects.1, "the mended parts still act");
-    }
+    assert!(effects.0 && effects.1.starter_gone, "the crash's starter acts at SS2: {:?}", effects.1);
+    assert!(left.is_empty() && !after.0, "the mended parts still act: {:?}", after.1);
     let _ = std::fs::remove_dir_all(&dir);
 }
