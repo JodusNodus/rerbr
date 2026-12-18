@@ -1940,8 +1940,11 @@ mod tests {
             }
             // The default setup sends none; an edited one (`current_file`'s) goes to `--setup` as it does for NGP's car.
             assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
-            form.setup.setup.corners[0].spring_stiffness += 1000.0;
+            form.setup.physical_step("corners.LF.spring_rate", 1).unwrap();
             let file = form.setup.current_file(&here).unwrap().expect("an edited setup has a file");
+            // The physical car's setup is the spec's own JSON.
+            assert_eq!(file, here.join("setup-current.json"));
+            assert!(rbr_car_spec::car::Setup::from_json(&std::fs::read_to_string(&file).unwrap()).is_ok());
             let (stage, weather, _) = form.selection_from(&mut CrtRand::srand(1234)).unwrap();
             let car = form.car().cloned().unwrap();
             let tyre = form.tyre_id(&weather).ok();

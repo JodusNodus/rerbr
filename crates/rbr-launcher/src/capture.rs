@@ -214,6 +214,22 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         form.setup.show_area(area);
         shot(&dir.join(format!("setup-changed-{n}.png")), |ctx| form.ui(ctx))?;
     }
+    // The Physical profile's setup page: the car's values by core path, then with some stepped (needs `RBR_PHYSICAL`).
+    if crate::physics::physical_enabled() {
+        let ngp = form.physics;
+        form.physics = crate::physics::PhysicsProfile::Physical;
+        form.page = Page::Setup;
+        shot(&dir.join("setup-physical.png"), |ctx| form.ui(ctx))?;
+        for (path, direction) in
+            [("corners.LF.spring_rate", 1), ("corners.RF.spring_rate", 1), ("axles.front.anti_roll_bar", -1)]
+        {
+            for _ in 0..3 {
+                form.setup.physical_step(path, direction).ok();
+            }
+        }
+        shot(&dir.join("setup-physical-changed.png"), |ctx| form.ui(ctx))?;
+        form.physics = ngp;
+    }
     // The Championship tab: the presets, the builder and an event's turns (with the damage file's car in its service).
     crate::championship_page::shots(form, dir, rally_damage.as_deref())?;
     // The first start's last step, as it opens after the first two.

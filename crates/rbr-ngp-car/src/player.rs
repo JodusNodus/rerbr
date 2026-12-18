@@ -111,8 +111,8 @@ pub fn ngp_setup_text(car: &Car, surface: &str, setup: &Setup) -> Result<String,
     Ok(decode(&file.bytes).0)
 }
 
-/// The value at a patch path (`corners.LF.spring_rate`) of a car's JSON.
-fn core_value<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
+/// The value at a patch path (`corners.LF.spring_rate`) of a car's JSON (`serde_json::to_value(&car)`).
+pub fn core_value<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
     let mut at = root;
     let mut parent = "";
     for seg in path.split('.') {

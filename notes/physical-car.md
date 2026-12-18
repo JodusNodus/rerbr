@@ -48,7 +48,8 @@ Order of work:
    `place`, `car`, `ffb`, `payload`, `game`; the car builder out of `car_tests.rs`), `driveline/` (`clutch`, `diff`,
    `shift`, `state`; `DriveState::step` in ten stages), `rerbr-contacts` (`scenery`, `find`, `solve`).
 2. Setups (done 2026-12-17, "Setups" below): the packs' setup files mapped onto the physical car's spec (springs,
-   dampers, bars, ride height, bias, diffs, gearing, camber, toe), through the launcher's setup page as under NGP.
+   dampers, bars, ride height, bias, diffs, gearing, camber, toe); since 2026-12-18 the launcher's page on the Physical
+   profile edits the spec's own values and saves spec setups (JSON).
 3. Saves, records, replays and ghosts, versioned per `physical@version` as experimental's.
 4. Damage, after a design pass (design: `physical-damage.md`): suspension and steering alignment, punctures, engine
    and radiator first.
@@ -316,7 +317,25 @@ than NGP's loose model gives, and the tracking guard does the rest. Full-stage `
 finish too (Fiesta/504: 47037 steps). The near-zero corner minima (a car nearly stopped in a corner)
 make the relative band dominate the worst list; an absolute floor for that metric is a bar decision.
 
-## Setups (`phys-setups`)
+## Setups (`phys-setups`, spec format `phys-spec-setup-files`)
+
+The physical car's own setup format (2026-12-18): a saved setup is a JSON `rbr_car_spec::car::Setup`
+(`{"variant": ..., "patch": {core path: value}}`), the full patch over the car's core and its surface's variant: the
+car's default setup for the surface (`Car::setup_over_default`) with the player's edits on top. Ours are
+`setups/<car folder>/<surface>_<name>.json` beside the `.lsp` ones. `rbr-standalone --setup FILE` takes both: a file
+that starts with `{` (the replay's kept copy has no extension) is a spec setup. `--physics physical` applies it as it
+is (`rbr_ngp_car::player::with_spec_setup`: inserted as the setup `player`, an unknown path or another variant is an
+error message, then built and its tyres prepared as below); NGP and experimental get NGP text from it
+(`player::ngp_setup_text`: the spec with the setup as its `default-<surface>`, exported, its `setups/d_<surface>.lsp`
+parsed as the CarSetup the boot layers; keys the export's mapping does not cover stay the namespace's, the strut-rate
+fields the default setup leaves to the car are added to the patch so the export converts them). `.lsp` setups work as
+below. The launcher's Physical page edits the paths (`notes/cameras-hud-launcher.md`); it also lists and reads `.lsp`
+files (RSF's, ours, earlier) through the import's mapping, which gives the patch. Tests: `rbr-ngp-car` `tests/player.rs`
+(spec setup = the `.lsp` one for a spring, the spring in the NGP text, an unknown path errors),
+`physical::build::tests::a_spec_setup_builds_as_the_lsp_one_and_reaches_the_ngp_setup` (Fiesta), the launcher's
+`setup_page::physical` tests.
+
+What follows is the `.lsp` route (`with_player_setup`), still used for the NGP setup files.
 
 The player's setup (the Drive page's, the editor's saved ones: the launcher writes the values it edits to
 `setup-current.lsp` and passes `--setup`, none for the default) drives the physical car as NGP's. `physical::build`
