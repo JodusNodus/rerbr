@@ -956,6 +956,13 @@ impl<'a> Driver<'a> {
         Self { bands, ..self }
     }
 
+    /// The driver ignoring the lesson's judged speed bands and never braking for them (a test's way to trip a check).
+    #[cfg(test)]
+    pub(crate) fn flat_through_the_bands(&mut self) {
+        self.bands.clear();
+        self.flat_out = true;
+    }
+
     /// The driver in a rally school lesson.
     pub fn in_lesson(self) -> Self {
         Self { lesson: true, ..self }
