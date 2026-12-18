@@ -391,13 +391,15 @@ brake knots 00 -> `lock_power`/`lock_coast` (the other knots and the speed map: 
 `final_drive` x1.20 (a ratio, 3.667 -> 4.400); `StrutPlatformHeight` step 1 mm -> `platform_height`, the free length +1 mm, the
 pose and the static camber by a sub-degree; `SteeringRodLength` step 10 um -> a pose change of 0.003 degrees (the strut's own
 motion), the rear's static toe by 0.01 degrees; `WheelAxisInclination` step 0.01 degrees -> `static_camber_deg` -0.005; tyre
-`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges are the reference pack's (the Golf's own
-front rebound is outside), a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
+`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges are the reference pack's (widened by the fill since 2026-12-18 where the car's own default is outside: the Golf's front rebound 11933 now has the range's end), a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
 Headless (`--physics physical --autopilot`, RSF 504, 9000 steps, our Golf): front springs 84.8 -> 70 kN/m and the rear brake pressure
 4.30 -> 5.50 MPa against the default: the speeds part at step 1156 (0.2 m/s; the soft car 4.8 m/s against 8.0 at step 1500), the
 positions by 0.5 m at step 1367, the brake pedal at step 2790 (the first braking zone); 1118 m against 1063 m in the 9000 steps. NGP's
-own path takes the file too (`--autopilot` without `--physics`: the car's rest pose and loads differ from the first steps); the
-Golf did not move in 2480 steps there with or without it.
+own path takes the file too (`--autopilot` without `--physics`: the car's rest pose and loads differ from the first steps). The Golf (and
+NGP's own Golf and Fiesta Rally2 packs) "did not move in 2480 steps" there only because the autopilot holds the handbrake until the 1.02
+start countdown is out, about step 6500 from the boot (`drive.rs` `start_pending`): the filled Golf is at 11 m/s by step 9000 on RSF 504, no
+namespace fault. The filled Golf's per-surface files (tarmac/gravel front spring 84808/56717 N/m, front rebound 11933/9774, front bar
+22615/9075) come from each surface's own resolved car (`fill_ngp`).
 
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 

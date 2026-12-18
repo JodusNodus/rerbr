@@ -370,7 +370,7 @@ hardpoints by `rbr_ngp_car::geometry`; the centre of gravity's forward component
 the result is imported through the slot table, and the source core is overlaid where the import could not claim a
 value. A car that already has an `ngp` namespace is refused. `ngp-car fill CAR.json OUT.json [--corpus DIR...]`
 exposes it. The suspension fit moved here from the AC converter; `--donor` is a fill whose peers are prefiltered
-to the donor pack. The AC converter now only imports: AC data -> core (+ provenance), in `rbr-ac-cars::spec`.
+to the donor pack. A car with variants or setups is filled per surface (2026-12-18): each surface's `{s}.lsp`, `r_{s}.lsp` and `setups/d_{s}.lsp` come from a fill of `resolve(variant_for(s), default_setup_for(s))`, the common file from the first surface's, so the Golf's gravel and snow files carry gravel's springs, bars, ride and camber (tarmac front spring 84808, gravel 56717 N/m); a car with none is filled as before. `r_{s}.lsp`'s spring, damper and ride-height ranges widen (end only, step kept) to hold the car's own default (`tests/golf_fill.rs`). The AC converter now only imports: AC data -> core (+ provenance), in `rbr-ac-cars::spec`.
 
 Core additions (physical, all optional; `Car::from_v1` fills them from a v1 file): per-axle hardpoints, kind, kind
 name and track (`parts::AxleGeometry`, left wheel); per-axle tyre width, radius and rim (`tyres`); disc outer
