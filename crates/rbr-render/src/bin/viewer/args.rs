@@ -36,6 +36,12 @@ pub struct Args {
     pub rsf_car: Option<String>,
     /// `--car-year`, or the `--rsf-car`'s year from RSF's car data: headlamp type, `Car::set_headlamp_year`).
     pub car_year: Option<u32>,
+    /// `--tyre N`: the fitted tyre (the game's 0 to 6), which picks the car's wheel set and its tyres' tread
+    /// (`scene::fitted`); without it the `--live` command's `--tyre`.
+    pub tyre: Option<u32>,
+    /// `--tyres ours|model`: the car's rubber, ours made for the fitted tyre (`rbr_render::car::tyre`, the default)
+    /// or the model's own.
+    pub tyres_ours: bool,
     /// A pack car in slot 5, read in place ([`car_pack::Flags`]). The launcher resolves every pack car to these;
     /// `--rsf-car` stays as the developer entry for an RSF install.
     pub pack_car: car_pack::Flags,
@@ -269,6 +275,8 @@ impl Default for Args {
             car: None,
             rsf_car: None,
             car_year: None,
+            tyre: None,
+            tyres_ours: true,
             pack_car: car_pack::Flags::default(),
             drive: None,
             at: None,
@@ -359,7 +367,7 @@ impl Default for Args {
 pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [STAGE] [OPTIONS] [--live COMMAND...]
   STAGE: track-NN_X (default track-10_O), a RallySimFans stage folder, or the path of its files without the extension
   car:        --car NAME [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes M,E,T,X,G,B,F,I,W,D] [--car-key KEY]] [--car-skin DIR|none]
-              [--car-year YEAR]
+              [--car-year YEAR]  --tyre 0..6  --tyres ours|model
               --damage ZONE:VALUE,...  --crack CODE:INDEX,...
   drive:      --drive RECORDING  --at STEP  --at-periods N  --at-drive RECORDING  --live COMMAND... (the rest of the line)
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
@@ -576,6 +584,18 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--car-year" => {
                 let value = args.next().ok_or("--car-year needs a year")?;
                 a.car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
+            }
+            "--tyre" => {
+                let value = args.next().ok_or("--tyre needs a tyre, 0 to 6")?;
+                let tyre = value.parse().ok().filter(|tyre| *tyre <= 6);
+                a.tyre = Some(tyre.ok_or_else(|| format!("--tyre {value}: needs 0 to 6"))?);
+            }
+            "--tyres" => {
+                a.tyres_ours = match args.next().as_deref() {
+                    Some("ours") => true,
+                    Some("model") => false,
+                    other => return Err(format!("--tyres {}: needs ours or model", other.unwrap_or_default())),
+                };
             }
             flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key"
             | "--car-skin") => {

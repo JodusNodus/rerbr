@@ -251,7 +251,9 @@ fn load_scene<'scope, 'env>(
     match (&args.stage, &args.car) {
         (None, Some(name)) => {
             progress(Step::Car);
-            let mut car = car::load(data, name, car::placement_at(None), car::Set::Exterior, false).map_err(error)?;
+            let mut car =
+                car::load_fitted(data, name, car::placement_at(None), car::Set::Exterior, false, fitted(args))
+                    .map_err(error)?;
             car.add_inner_glass();
             damage_static(&mut car, args);
             let car = car.at_rest();
@@ -326,12 +328,13 @@ fn load_scene<'scope, 'env>(
                 match (&args.drive, &args.live) {
                     (None, None) => {
                         progress(Step::Car);
-                        let mut car = car::load(
+                        let mut car = car::load_fitted(
                             data,
                             car_name,
                             car::placement_at(stage.start),
                             car::Set::Exterior,
                             lit(&day_clock),
+                            fitted(args),
                         )
                         .map_err(error)?;
                         car.set_headlamp_year(args.car_year);
@@ -355,9 +358,15 @@ fn load_scene<'scope, 'env>(
                             (None, None) => unreachable!(),
                         });
                         progress(Step::Car);
-                        let mut car =
-                            car::load(data, car_name, car::placement_at(None), car::Set::Exterior, lit(&day_clock))
-                                .map_err(error)?;
+                        let mut car = car::load_fitted(
+                            data,
+                            car_name,
+                            car::placement_at(None),
+                            car::Set::Exterior,
+                            lit(&day_clock),
+                            fitted(args),
+                        )
+                        .map_err(error)?;
                         car.set_headlamp_year(args.car_year);
                         car.add_inner_glass();
                         let (model, damage) = (car.meshes.clone(), car.damage.clone());
@@ -859,6 +868,18 @@ fn mark_gauges(root: &Path, car_name: &str, stage: &mut Stage, interior: &mut [M
     }
 }
 
+/// The tyres the car is drawn with: `--tyre`'s, else the live command's (`rbr-standalone --tyre`, or its `--school`
+/// lesson's), else the dry tarmac tyre; ours unless `--tyres model`.
+fn fitted(args: &Args) -> Option<car::tyre::Fitted> {
+    let told = |name: &str| -> Option<u32> {
+        let command = args.live.as_deref()?;
+        command.get(command.iter().position(|word| word == name)? + 1)?.parse().ok()
+    };
+    let lesson = || rbr_school::Lesson::new(told("--school")?).map(rbr_school::Lesson::tyre);
+    let kind = car::tyre::Kind::of_id(args.tyre.or_else(|| told("--tyre")).or_else(lesson).unwrap_or(0))?;
+    Some(car::tyre::Fitted { kind, ours: args.tyres_ours })
+}
+
 fn report_car(report: &CarReport) {
     eprintln!(
         "car: {} meshes drawn, {} skipped, {} missing textures, {} bad triangles",
@@ -867,6 +888,7 @@ fn report_car(report: &CarReport) {
         report.missing_textures.len(),
         report.bad_triangles
     );
+    eprintln!("car wheels: the {} set, {} of 4 tyres ours", report.wheel_class, report.tyres_made);
     if !report.night_options.is_empty() {
         eprintln!("car night options: {}", report.night_options.join(", "));
     }

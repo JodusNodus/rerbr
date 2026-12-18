@@ -35,7 +35,7 @@ fn every_installed_model_draws_four_wheels_at_its_corners_facing_out() {
         let file = path.file_name().unwrap().to_string_lossy().into_owned();
         let Ok(model) = sgc::parse(&std::fs::read(path).expect("model")) else { continue };
         let chained = sgc::chained_worlds(&model);
-        let Some(places) = car::wheel_places(&model, &chained) else { continue };
+        let Some(places) = car::wheel_places(&model, &chained, sgc::DRAWN_TYRE_CLASS) else { continue };
         checked += 1;
         if places.rest != places.drawn {
             eprintln!("{file}: moved, turned {:?}", places.turned);

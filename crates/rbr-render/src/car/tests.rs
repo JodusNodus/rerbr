@@ -268,23 +268,23 @@ fn passes_and_lists_follow_class_and_opacity() {
 fn skip_reasons_follow_name_and_part() {
     let parts = ini::parse("[e_wheel_gravel_lf]\r\nFaceBlock0_Shader = CarTire\r\nFaceBlock0_Material = m\r\n[e_light_lf]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = on\r\n[e_light_lf_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = off\r\n[e_box_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = horn\r\nPredicate = off\r\n[e_sparewheelstrap_snow]\r\nFaceBlock0_Shader = CarTextureNoDirt\r\nFaceBlock0_Material = m\r\n[e_empty]\r\nSwitch = false\r\n[e_body]\r\nFaceBlock0_Shader = CarPaint\r\nFaceBlock0_Material = m\r\n")
         .unwrap();
-    assert_eq!(part_for("ghost_external", &parts).unwrap_err(), Skip::Ghost);
-    assert_eq!(part_for("texture_dirtmap", &parts).unwrap_err(), Skip::Overlay);
-    assert_eq!(part_for("Plane_body", &parts).unwrap_err(), Skip::Plane);
-    assert_eq!(part_for("i_bumper_f", &parts).unwrap_err(), Skip::LoaderDrops);
-    assert_eq!(part_for("k_windscreen", &parts).unwrap_err(), Skip::LoaderDrops);
-    assert_eq!(part_for("pc_e_premove", &parts).unwrap_err(), Skip::LoaderDrops);
-    assert_eq!(part_for("i_body", &parts).unwrap_err(), Skip::Interior);
-    assert_eq!(part_for("i_drivers", &parts).unwrap_err(), Skip::BakedCrew);
-    assert_eq!(interior_part_for("i_drivers", &parts).unwrap_err(), Skip::BakedCrew);
-    assert_eq!(part_for("e_missing", &parts).unwrap_err(), Skip::NoSection);
-    assert!(part_for("e_light_lf", &parts).is_ok());
-    assert!(part_for("e_light_lf_off", &parts).is_ok());
-    assert_eq!(part_for("e_box_off", &parts).unwrap_err(), Skip::Switched);
-    assert_eq!(part_for("e_wheel_gravel_lf", &parts).unwrap_err(), Skip::SurfaceWheel);
-    assert_eq!(part_for("e_sparewheelstrap_snow", &parts).unwrap_err(), Skip::SurfaceWheel);
-    assert_eq!(part_for("e_empty", &parts).unwrap_err(), Skip::NoShaderSlots);
-    assert!(part_for("e_body", &parts).is_ok());
+    assert_eq!(part_for("ghost_external", &parts, SURFACE).unwrap_err(), Skip::Ghost);
+    assert_eq!(part_for("texture_dirtmap", &parts, SURFACE).unwrap_err(), Skip::Overlay);
+    assert_eq!(part_for("Plane_body", &parts, SURFACE).unwrap_err(), Skip::Plane);
+    assert_eq!(part_for("i_bumper_f", &parts, SURFACE).unwrap_err(), Skip::LoaderDrops);
+    assert_eq!(part_for("k_windscreen", &parts, SURFACE).unwrap_err(), Skip::LoaderDrops);
+    assert_eq!(part_for("pc_e_premove", &parts, SURFACE).unwrap_err(), Skip::LoaderDrops);
+    assert_eq!(part_for("i_body", &parts, SURFACE).unwrap_err(), Skip::Interior);
+    assert_eq!(part_for("i_drivers", &parts, SURFACE).unwrap_err(), Skip::BakedCrew);
+    assert_eq!(interior_part_for("i_drivers", &parts, SURFACE).unwrap_err(), Skip::BakedCrew);
+    assert_eq!(part_for("e_missing", &parts, SURFACE).unwrap_err(), Skip::NoSection);
+    assert!(part_for("e_light_lf", &parts, SURFACE).is_ok());
+    assert!(part_for("e_light_lf_off", &parts, SURFACE).is_ok());
+    assert_eq!(part_for("e_box_off", &parts, SURFACE).unwrap_err(), Skip::Switched);
+    assert_eq!(part_for("e_wheel_gravel_lf", &parts, SURFACE).unwrap_err(), Skip::SurfaceWheel);
+    assert_eq!(part_for("e_sparewheelstrap_snow", &parts, SURFACE).unwrap_err(), Skip::SurfaceWheel);
+    assert_eq!(part_for("e_empty", &parts, SURFACE).unwrap_err(), Skip::NoShaderSlots);
+    assert!(part_for("e_body", &parts, SURFACE).is_ok());
 }
 
 #[test]

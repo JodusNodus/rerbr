@@ -10,13 +10,13 @@ use rbr_recording::WHEELS;
 use std::collections::HashMap;
 use std::f32::consts::PI;
 
-use super::{wheel_of, SURFACE};
+use super::wheel_of;
 use crate::coords;
 
 /// The car's tyre nodes, wheels 0 to 3, in the model frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelPlaces {
-    /// The drawn (tarmac) wheels' nodes, where their meshes are modelled.
+    /// The drawn class's wheels' nodes, where their meshes are modelled.
     pub drawn: [Vec3; WHEELS],
     /// Where each wheel sits at rest: the first class's (tarmac, gravel, snow) whose four nodes are apart, each taken
     /// by the hub point nearest it (the i20 WRC 2020's gravel `lb` and `rf` are at each other's corners), else
@@ -30,17 +30,17 @@ pub struct WheelPlaces {
     pub turned: [bool; WHEELS],
 }
 
-/// The [`WheelPlaces`] of a parsed model (`chained` its [`sgc::chained_worlds`]), or `None` without four tarmac tyre
-/// nodes.
-pub fn wheel_places(model: &[sgc::Element], chained: &HashMap<i32, [[f32; 4]; 3]>) -> Option<WheelPlaces> {
-    let nodes = sgc::wheel_nodes(model, chained)?;
+/// The [`WheelPlaces`] of a parsed model (`chained` its [`sgc::chained_worlds`]) drawn with its wheels of `class`
+/// (`tarmac`, `gravel`, `snow`), or `None` without four tyre nodes of that class.
+pub fn wheel_places(model: &[sgc::Element], chained: &HashMap<i32, [[f32; 4]; 3]>, class: &str) -> Option<WheelPlaces> {
+    let nodes = sgc::wheel_nodes_of(model, chained, class)?;
     let (drawn, rest) = (nodes.drawn.map(Vec3::from), nodes.rest.map(Vec3::from));
     // The drawn class's wheel meshes (not their `_tyre_` children), wheels 0 to 3.
     let mut wheels = [None; WHEELS];
     for element in model {
         if let sgc::Element::Mesh(mesh) = element {
             match wheel_of(&mesh.node.name) {
-                Some((c, k)) if c == SURFACE && !mesh.node.name.contains("_tyre_") => wheels[k] = Some(mesh),
+                Some((c, k)) if c == class && !mesh.node.name.contains("_tyre_") => wheels[k] = Some(mesh),
                 _ => {}
             }
         }

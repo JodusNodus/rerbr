@@ -2,7 +2,7 @@
 //! sections of the exterior, interior and ghost sets ([`Skip`] for the rest).
 
 use super::{
-    Skip, BAKED_CREW, GHOST_PREFIX, INTERIOR_PREFIX, LOADER_DROPS, OVERLAY_PREFIX, PLANE_PREFIX, PREMOVE_PART, SURFACE,
+    Skip, BAKED_CREW, GHOST_PREFIX, INTERIOR_PREFIX, LOADER_DROPS, OVERLAY_PREFIX, PLANE_PREFIX, PREMOVE_PART,
     SURFACE_PARTS, UNBUILT_PREFIXES,
 };
 use crate::lights;
@@ -49,24 +49,26 @@ pub(super) fn hinge_side(name: &str) -> Option<(&'static str, f32)> {
     }
 }
 
-pub(super) fn part_for<'a>(name: &str, parts: &'a [Section]) -> Result<&'a Section, Skip> {
-    part_in_set(name, parts, false)
+/// Why the mesh `name` is not drawn in the exterior set with the wheels of `class`, or the part section it is drawn
+/// with.
+pub(super) fn part_for<'a>(name: &str, parts: &'a [Section], class: &str) -> Result<&'a Section, Skip> {
+    part_in_set(name, parts, false, class)
 }
 
 /// [`part_for`] for the interior set: the `i_` parts it skips, and none of the others.
-pub(super) fn interior_part_for<'a>(name: &str, parts: &'a [Section]) -> Result<&'a Section, Skip> {
-    part_in_set(name, parts, true)
+pub(super) fn interior_part_for<'a>(name: &str, parts: &'a [Section], class: &str) -> Result<&'a Section, Skip> {
+    part_in_set(name, parts, true, class)
 }
 
 /// [`part_for`] for the ghost set: only the `ghost_` parts.
-pub(super) fn ghost_part_for<'a>(name: &str, parts: &'a [Section]) -> Result<&'a Section, Skip> {
+pub(super) fn ghost_part_for<'a>(name: &str, parts: &'a [Section], _class: &str) -> Result<&'a Section, Skip> {
     if !name.starts_with(GHOST_PREFIX) {
         return Err(Skip::NotGhost);
     }
     car_parts::section(parts, name).ok_or(Skip::NoSection)
 }
 
-fn part_in_set<'a>(name: &str, parts: &'a [Section], interior: bool) -> Result<&'a Section, Skip> {
+fn part_in_set<'a>(name: &str, parts: &'a [Section], interior: bool, class: &str) -> Result<&'a Section, Skip> {
     if name.starts_with(GHOST_PREFIX) {
         return Err(Skip::Ghost);
     }
@@ -93,7 +95,7 @@ fn part_in_set<'a>(name: &str, parts: &'a [Section], interior: bool) -> Result<&
     if lights::Switch::of_part(part, parts).is_none() && !lights::shown_at_start(part) {
         return Err(Skip::Switched);
     }
-    if SURFACE_PARTS.iter().any(|p| name.contains(p)) && !name.contains(SURFACE) {
+    if SURFACE_PARTS.iter().any(|p| name.contains(p)) && !name.contains(class) {
         return Err(Skip::SurfaceWheel);
     }
     if car_parts::face_blocks(part).is_empty() {

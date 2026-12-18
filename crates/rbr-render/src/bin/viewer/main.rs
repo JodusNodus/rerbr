@@ -63,6 +63,9 @@
 //! drive then plays the car's own FMOD bank (`AudioFMOD/<audio>.bank`, `rbr_sound::fmod`) when it has one.
 //! Without a stage the car is shown alone under an orbit camera: drag with the left button to turn
 //! around it, W/S to zoom.
+//! `--tyre N` (0 to 6: tarmac dry, damp, wet, gravel dry, damp, wet, snow) is the tyre the car is drawn on: its wheel
+//! set of that class and rubber made for the kind (ours, `rbr_render::car::tyre`); without it the `--live` command's
+//! `--tyre`, else its `--school` lesson's, else 0. `--tyres model` keeps the model's own rubber.
 //!
 //! `--drive <recording>` (with `--car` and a stage) plays a recorded drive back: the body and the tyres follow the
 //! recorded poses and a chase camera follows the car. Keys: P pauses, Left and Right step a frame, Up and Down halve

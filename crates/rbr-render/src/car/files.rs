@@ -50,7 +50,7 @@ impl<'a> Textures<'a> {
     }
 
     /// A texture made by `make` (once per car) rather than read.
-    pub(super) fn generated(&mut self, name: &str, make: fn() -> Vec<u8>) -> TextureRef {
+    pub(super) fn generated(&mut self, name: &str, make: impl FnOnce() -> Vec<u8>) -> TextureRef {
         if let Some(&key) = self.keys.get(name) {
             return key;
         }
@@ -60,10 +60,44 @@ impl<'a> Textures<'a> {
         key
     }
 
+    /// The colours of the texture at `key` at a low mip ([`Tones`]); `None` where it was not read.
+    pub(super) fn tones(&self, key: TextureRef) -> Option<Tones> {
+        let Some(Image::Dds(bytes)) = self.loaded.get(&key)?.image.as_ref() else { return None };
+        let file = dds::parse(bytes).ok()?;
+        let levels = file.levels();
+        let level = levels.iter().find(|level| level.width.max(level.height) <= Tones::WIDEST).or(levels.last())?;
+        // The block formats' levels under a block are stored as one block.
+        let (width, height) = match file.format {
+            dds::Format::Rgba8 => (level.width, level.height),
+            _ => (level.width.max(4), level.height.max(4)),
+        };
+        let rgba = rbr_image::dds_level_rgba(file.format, level.data, width, height);
+        Some(Tones { width: width as usize, height: height as usize, rgba })
+    }
+
     pub(super) fn finish(self, report: &mut CarReport) -> BTreeMap<TextureRef, StageTexture> {
         report.missing_textures =
             self.loaded.values().filter(|t| t.image.is_none()).map(|t| t.request.clone()).collect();
         self.loaded
+    }
+}
+
+/// A texture's colours at a low mip, to tell what a face shows (a wheel's rubber from its rim, `tyre::shell`).
+pub(super) struct Tones {
+    width: usize,
+    height: usize,
+    rgba: Vec<u8>,
+}
+
+impl Tones {
+    /// The widest level read, texels.
+    const WIDEST: u32 = 256;
+
+    /// The colour and alpha at `uv` (wrapped), sRGB, 0 to 1.
+    pub(super) fn at(&self, uv: [f32; 2]) -> [f32; 4] {
+        let texel = |x: f32, size: usize| ((x - x.floor()) * size as f32) as usize % size;
+        let at = 4 * (texel(uv[1], self.height) * self.width + texel(uv[0], self.width));
+        std::array::from_fn(|c| self.rgba.get(at + c).map_or(0.0, |byte| f32::from(*byte) / 255.0))
     }
 }
 

@@ -35,7 +35,7 @@ use rbr_formats::data::Data;
 use rbr_formats::ini::Section;
 use rbr_formats::sgc;
 use rbr_formats::{car_parts, cars, rsf};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Display, Formatter};
 use std::path::{Path, PathBuf};
 
@@ -45,6 +45,7 @@ pub mod finish;
 mod meshes;
 mod parts;
 mod shading;
+pub mod tyre;
 mod wheels;
 
 use files::{folder, read_bytes, read_ini, resolve, Textures};
@@ -83,9 +84,9 @@ const INTERIOR_PREFIX: &str = "i_";
 /// helmet, and the cockpit has the game's own crew ([`crate::views::CarView::crew`]).
 const BAKED_CREW: &str = "i_drivers";
 /// Wheels and spare wheels (and their straps) come in surface variants. The loader builds those whose name has
-/// its surface; only tarmac is drawn, as the surface choice is not traced.
+/// its surface; the fitted tyre's are drawn ([`load_fitted`]), the tarmac ones where none is given.
 const SURFACE_PARTS: [&str; 2] = ["_wheel_", "sparewheel"];
-const SURFACE: &str = "tarmac";
+const SURFACE: &str = rbr_formats::sgc::DRAWN_TYRE_CLASS;
 /// The crack texture's name in reports, and the class whose shaders draw it (`CHH_Car::InitDamage`, HH 0x10017f50:
 /// VS 0x2e and PS 0x11, `CarTextureNoDirt`). The texture is ours ([`crate::crack_decal`]), in place of the game's
 /// `Textures\WS_Broken.dds`.
@@ -116,7 +117,7 @@ pub enum Skip {
     /// A switch part (`Switch = true`) whose box is not in its `Predicate` state at the start ([`lights::shown_at_start`]):
     /// the lit lights and the like.
     Switched,
-    /// A gravel or snow wheel or spare wheel.
+    /// A wheel or spare wheel of another tyre class than the fitted one's.
     SurfaceWheel,
     /// No `FaceBlock` keys, so no shader slot: planes, premove parts and the like.
     NoShaderSlots,
@@ -135,7 +136,7 @@ impl Display for Skip {
             Skip::Switched => "switch part hidden at the start (Switch = true)",
             Skip::Interior => "interior set (in-car views only)",
             Skip::Exterior => "exterior set (outside views only)",
-            Skip::SurfaceWheel => "surface wheel (gravel or snow)",
+            Skip::SurfaceWheel => "wheel of another tyre class",
             Skip::NoShaderSlots => "no FaceBlock keys",
         })
     }
@@ -197,6 +198,13 @@ pub struct CarReport {
     pub base_only_shaders: BTreeSet<String>,
     /// Shader classes of drawn faces that the car's shader settings do not define.
     pub unknown_shaders: BTreeSet<String>,
+    /// The tyre class of the wheels drawn (`tarmac`, `gravel`, `snow`): the fitted tyre's where the model has its
+    /// four wheels, else the tarmac ones.
+    pub wheel_class: String,
+    /// The wheels whose rubber is ours ([`tyre`]): the four, or none.
+    pub tyres_made: usize,
+    /// Why the model's own tyres are kept, where ours were asked for: the first wheel that cannot be cut, and why.
+    pub tyres_kept: Option<String>,
 }
 
 /// A car's meshes in stage space, and its textures. The textures are in [`TextureSet::Car`], so they
@@ -264,10 +272,25 @@ pub enum Set {
 /// over the model, in memory: for a stage the lamps light (dusk and night). A vetoed car, or one with no night option,
 /// loads as unlit. The ghost set ignores `lit`.
 pub fn load(data: &Data, name: &str, placement: Mat4, set: Set, lit: bool) -> Result<Car, Error> {
+    load_fitted(data, name, placement, set, lit, None)
+}
+
+/// [`load`] with the tyres `fitted` (ours, [`tyre`]): the exterior set draws the model's wheels of the tyre's class
+/// (its tarmac, gravel or snow set; the tarmac one where the model lacks the class's four), and with
+/// [`tyre::Fitted::ours`] each wheel whose rubber can be cut from the model takes a tyre made for the kind. `None`
+/// is the tarmac wheels as modelled.
+pub fn load_fitted(
+    data: &Data,
+    name: &str,
+    placement: Mat4,
+    set: Set,
+    lit: bool,
+    fitted: Option<tyre::Fitted>,
+) -> Result<Car, Error> {
     match set {
-        Set::Exterior => load_set(data, name, placement, part_for, true, lit),
-        Set::Interior => load_set(data, name, placement, interior_part_for, false, lit),
-        Set::Ghost => load_set(data, name, placement, ghost_part_for, false, false),
+        Set::Exterior => load_set(data, name, placement, part_for, true, lit, fitted),
+        Set::Interior => load_set(data, name, placement, interior_part_for, false, lit, None),
+        Set::Ghost => load_set(data, name, placement, ghost_part_for, false, false, None),
     }
 }
 
@@ -383,15 +406,26 @@ fn load_set(
     data: &Data,
     name: &str,
     placement: Mat4,
-    part: for<'a> fn(&str, &'a [Section]) -> Result<&'a Section, Skip>,
+    part: for<'a> fn(&str, &'a [Section], &str) -> Result<&'a Section, Skip>,
     exterior: bool,
     lit: bool,
+    fitted: Option<tyre::Fitted>,
 ) -> Result<Car, Error> {
     let Source { model, needles, parts, shaders, settings, classes, lamp_points, night } =
         read_source(data, name, exterior, lit)?;
 
     let chained = sgc::chained_worlds(&model);
-    let places = wheel_places(&model, &chained);
+    // The fitted tyre's wheels, where the model has the four with their parts; else its tarmac ones.
+    let class = fitted
+        .map(|fitted| fitted.kind.class())
+        .filter(|class| {
+            ["lf", "rf", "lb", "rb"].iter().all(|side| part(&format!("e_wheel_{class}_{side}"), &parts, class).is_ok())
+        })
+        .and_then(|class| Some((class, wheel_places(&model, &chained, class)?)));
+    let (class, places) = match class {
+        Some((class, places)) => (class, Some(places)),
+        None => (SURFACE, wheel_places(&model, &chained, SURFACE)),
+    };
     // The side doors' hinge point: the exterior door's node translation.
     let hinge = |side: &str| {
         let door = format!("e_door_{side}");
@@ -414,17 +448,100 @@ fn load_set(
     // (`FUN_1001e430`). Each list draws its shaders in that order.
     let mut ranks: Vec<(String, String)> = Vec::new();
     let mut groups: Vec<(Order, Mesh, MeshDamage)> = Vec::new();
+    // A mesh's placement in the car: its node's world matrix after its transform block (`coords::part_to_car`). The
+    // side doors are hinged bodies at rest (`coords::hinged_panel_to_car`); their hinge point and side also hang them
+    // open by the hinge angle (`MeshDamage::hinge`). A drawn wheel sits at its rest place.
+    let placed = |mesh: &sgc::Mesh| {
+        let world = chained.get(&mesh.node.id).copied().unwrap_or(mesh.node.world);
+        let block = mesh.node.transform.words();
+        let swung = hinge_side(&mesh.node.name).and_then(|(s, side)| Some((hinge(s)?, side)));
+        let transform = match swung {
+            Some((hinge, side)) => coords::hinged_panel_to_car(world, block, hinge, side),
+            None => coords::part_to_car(world, block),
+        };
+        let wheel = wheel_of(&mesh.node.name).filter(|(c, _)| *c == class).map(|(_, k)| k);
+        let transform = match (wheel, places) {
+            (Some(k), Some(places)) => wheel_at_rest(k, &places, transform),
+            _ => transform,
+        };
+        (transform, swung, wheel)
+    };
+    // Ours: the rubber each drawn wheel holds, to cut from its meshes, and the tyre's fit for the one made in its
+    // place (`tyre::shell`).
+    let mut cuts: HashMap<i32, Vec<bool>> = HashMap::new();
+    let mut fits: [Option<(tyre::shell::Fit, &str)>; 4] = [None; 4];
+    if fitted.is_some_and(|fitted| fitted.ours) && exterior {
+        for (k, fit) in fits.iter_mut().enumerate() {
+            let wheel: Vec<(&sgc::Mesh, Mat4, &Section)> = model
+                .iter()
+                .filter_map(|element| match element {
+                    sgc::Element::Mesh(mesh) => Some(mesh),
+                    _ => None,
+                })
+                .filter(|mesh| placed(mesh).2 == Some(k))
+                .filter_map(|mesh| Some((mesh, placed(mesh).0, part(&mesh.node.name, &parts, class).ok()?)))
+                .collect();
+            let meshes: Vec<(&sgc::Mesh, Mat4)> = wheel.iter().map(|(mesh, matrix, _)| (*mesh, *matrix)).collect();
+            // Each face's texture at a low mip and whether its alpha is its opacity, for what its triangles show.
+            let tones: Vec<Vec<(Option<files::Tones>, bool)>> = wheel
+                .iter()
+                .map(|(_, _, part)| {
+                    car_parts::face_blocks(part)
+                        .iter()
+                        .map(|face| {
+                            let tones = car_parts::diffuse_path(&shaders, &face.material).and_then(|path| {
+                                let key = textures.key(path);
+                                textures.tones(key)
+                            });
+                            (tones, car_parts::opacity_channel(&shaders, &face.material))
+                        })
+                        .collect()
+                })
+                .collect();
+            let look = |m: usize, triangle: usize| {
+                let mesh = meshes[m].0;
+                let face = mesh.faces.iter().position(|face| {
+                    let first = face.start_index as usize / 3;
+                    (first..first + face.prim_count as usize).contains(&triangle)
+                });
+                let Some((Some(tones), blended)) = face.and_then(|face| tones[m].get(face)) else {
+                    return tyre::shell::Look::Dark;
+                };
+                let uv = |corner: usize| mesh.uvs.get(usize::from(mesh.triangles[triangle][corner])).copied();
+                let (Some(a), Some(b), Some(c)) = (uv(0), uv(1), uv(2)) else { return tyre::shell::Look::Dark };
+                tyre::shell::look([a, b, c], &|uv| tones.at(uv), *blended)
+            };
+            let rubber = match tyre::shell::find(&meshes, &look) {
+                Ok(rubber) => rubber,
+                Err(why) => {
+                    report.tyres_kept = Some(format!("{class} wheel {}: {why}", ["lf", "rf", "lb", "rb"][k]));
+                    break;
+                }
+            };
+            // The class the wheel's first face is lit as, for a car with no tyre class.
+            let lit_as = wheel.iter().find_map(|(_, _, part)| car_parts::face_blocks(part).into_iter().next());
+            *fit = Some((rubber.fit, lit_as.map_or("", |face| classes.get(&face.shader).map_or("", String::as_str))));
+            cuts.extend(wheel.iter().zip(rubber.cut).map(|((mesh, _, _), cut)| (mesh.node.id, cut)));
+        }
+        // The four are made or kept together, so that a car's tyres match.
+        if report.tyres_kept.is_some() {
+            (cuts, fits) = (HashMap::new(), [None; 4]);
+        }
+    }
     for element in &model {
         let sgc::Element::Mesh(mesh) = element else {
             continue;
         };
-        let part = match part(&mesh.node.name, &parts) {
+        let part = match part(&mesh.node.name, &parts, class) {
             Ok(part) => part,
             Err(reason) => {
                 report.skipped.push((mesh.node.name.clone(), reason));
                 continue;
             }
         };
+        let (transform, swung, wheel) = placed(mesh);
+        let cut = cuts.get(&mesh.node.id).map(|cut| tyre::shell::without(mesh, cut));
+        let mesh = cut.as_ref().unwrap_or(mesh);
         let faces = car_parts::face_blocks(part);
         for face in &faces {
             if !classes.contains(&face.shader) {
@@ -433,21 +550,6 @@ fn load_set(
             report.base_only_shaders.insert(face.shader.clone());
         }
         let face_styles = face_styles(mesh, &faces, &shaders, &settings, &mut textures, &mut ranks);
-        let world = chained.get(&mesh.node.id).copied().unwrap_or(mesh.node.world);
-        // The node's world matrix after its transform block (`coords::part_to_car`). The side doors are hinged
-        // bodies at rest (`coords::hinged_panel_to_car`); their hinge point and side also hang them open by
-        // the hinge angle (`MeshDamage::hinge`).
-        let block = mesh.node.transform.words();
-        let swung = hinge_side(&mesh.node.name).and_then(|(s, side)| Some((hinge(s)?, side)));
-        let transform = match swung {
-            Some((hinge, side)) => coords::hinged_panel_to_car(world, block, hinge, side),
-            None => coords::part_to_car(world, block),
-        };
-        let wheel = wheel_of(&mesh.node.name).filter(|(class, _)| *class == SURFACE).map(|(_, k)| k);
-        let transform = match (wheel, places) {
-            (Some(k), Some(places)) => wheel_at_rest(k, &places, transform),
-            _ => transform,
-        };
         let built = build_meshes(mesh, placement * transform, &face_styles);
         report.bad_triangles += built.bad_triangles;
         if !built.meshes.is_empty() {
@@ -481,6 +583,14 @@ fn load_set(
         }
     }
     light_lenses(&mut groups, &ranks, &lamp_points, placement);
+    if let Some(fitted) = fitted {
+        for (k, (fit, lit_as)) in fits.iter().enumerate().filter_map(|(k, fit)| Some((k, fit.as_ref()?))) {
+            let shade = tyre::shade(&settings, lit_as);
+            groups.push(tyre::drawn(fitted.kind, k, fit, placement, shade, &mut textures, &mut ranks));
+            report.tyres_made += 1;
+        }
+    }
+    report.wheel_class = class.to_owned();
     let (meshes, damage) = in_draw_order(groups).into_iter().unzip();
 
     Ok(Car { name: name.to_owned(), meshes, damage, lamp_points, textures: textures.finish(&mut report), report })

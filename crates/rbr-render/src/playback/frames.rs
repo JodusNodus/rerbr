@@ -43,7 +43,7 @@ pub(super) fn tyre_nodes(data: &Data, car: &str) -> Result<[Vec3; WHEELS], Strin
     let path = model_path(data, car)?;
     let model = sgc::parse(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
         .map_err(|e| format!("{}: {e:?}", path.display()))?;
-    crate::car::wheel_places(&model, &sgc::chained_worlds(&model))
+    crate::car::wheel_places(&model, &sgc::chained_worlds(&model), sgc::DRAWN_TYRE_CLASS)
         .map(|places| places.rest)
         .ok_or_else(|| format!("{}: not four tarmac tyre nodes", path.display()))
 }
