@@ -7,7 +7,8 @@ use rerbr_car_contract::{BrakeWallHit, GroundHit, SurfaceRead, WorldQuery};
 
 /// The stage as a [`WorldQuery`] (contract item 2): the ground query on the typed collision state
 /// (`CollisionView::ground_hit` over the unheld image, the held collision state where the runner holds it) and
-/// the material read from the stage definition's material entries, the values NGP's wheel blends.
+/// the material read from the generated table of NGP's materials (`rbr_formats::world`), the values NGP's wheel blends
+/// (the stage boot's material manager holds the same words, `tests/world_tables.rs` in `rbr-standalone`).
 ///
 /// A query context, built once and reused across calls and steps: it holds one clone of the runner's unheld
 /// image (re-taken only when that clone no longer shares its bytes with the runner's image: a replaced image, or
@@ -49,7 +50,7 @@ impl WorldQuery for StageWorld<'_> {
                 None => CollisionView::image(&mut mem),
             };
             let bounds = self.runner.ground_bounds(|| view.ground_bounds());
-            view.ground_hit(held, &bounds, from, dir, len)
+            view.ground_hit(held, &bounds, from, dir, len).map(with_table_surface)
         })
     }
 
@@ -87,24 +88,34 @@ impl WorldQuery for StageWorld<'_> {
     }
 
     fn surface(&self, tag: u32) -> SurfaceRead {
-        use crate::physics_core::layout::material;
-        let mem = &*self.image();
-        // The material manager's words are the held stage blocks' (retired from the image), else the image's.
-        self.runner.with_held(|held| {
-            if crate::exe_view::physics_def(mem) == 0 {
-                return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
-            }
-            let word = |at: u32| held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
-            let byte = |at: u32| (word(at & !3) >> (8 * (at & 3))) as u8;
-            let entry = material::tag_entry_with(material::manager(mem), tag, byte);
-            SurfaceRead {
-                class: word(entry + material::CLASS_AT),
-                friction_static: f32::from_bits(word(entry + material::STATIC_AT)),
-                friction_kinetic: f32::from_bits(word(entry + material::KINETIC_AT)),
-                wetness: f32::from_bits(word(entry + material::WATER_FACTOR_AT)),
-            }
-        })
+        surface_read(tag)
     }
+}
+
+/// Material `tag`'s read from the generated table (`rbr_formats::world`), the words the stage boot's material manager
+/// holds after NGP's stage table: the world needs no `physics.rbz` and no NGP.dll for them.
+fn surface_read(tag: u32) -> SurfaceRead {
+    let m = rbr_formats::world::material(tag);
+    SurfaceRead {
+        class: m.class,
+        friction_static: m.friction_static(),
+        friction_kinetic: m.friction_kinetic(),
+        wetness: m.water_factor(),
+    }
+}
+
+/// A ground hit's wetness and soil depth: the blend of its two tags' table entries by the hit's weight, as the probe
+/// blends the manager's (`CollisionView::ground_hit`).
+fn with_table_surface(mut hit: GroundHit) -> GroundHit {
+    use rbr_formats::world::{material, Material};
+    let blended = |read: fn(&Material) -> f32| {
+        let first = read(material(hit.surface_tags[0]));
+        let second = read(material(hit.surface_tags[1]));
+        first * (1.0 - hit.surface_blend) + second * hit.surface_blend
+    };
+    hit.wetness = blended(Material::water_factor);
+    hit.soil_depth = blended(Material::soil_thickness);
+    hit
 }
 
 /// The time keeper after the step, for the autopilot's finish check.
