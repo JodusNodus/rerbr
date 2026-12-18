@@ -61,6 +61,8 @@ pub struct Peaks {
     pub rod: f32,
     pub pinch: f32,
     pub punctures: u32,
+    /// Wheel-steps over the top mount's, the hub's and the rod's thresholds.
+    pub over: [u32; 3],
 }
 
 /// The car's damage: the state, where it started (a restart), the zones, the car's factor and what the sound has to
@@ -80,6 +82,12 @@ pub struct Damage {
     peak: f32,
     peaks: Peaks,
 }
+
+/// Whether the wheel-load rules (top mount up, steering rod, hub: [`rerbr_car_damage::wheel`]) act on the physical car's
+/// damage words. OFF, open (`notes/physical-damage.md` "Phase 4"): on rough gravel our contact gives force spikes at a few
+/// places (RSF 345 at 2477 m, at 7 ms and at 1/720 s alike) that NGP's own drive of the same stage does not reach, so a clean
+/// gravel drive would wear parts NGP's does not. The rules are built and tested; the loads and the peaks are still read.
+pub const WHEEL_LOAD_RULES: bool = false;
 
 /// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
 /// them), and the draws follow from it, so one drive's damage repeats.
@@ -185,17 +193,28 @@ impl Damage {
         strike.filter(|s| s.emit)
     }
 
+    /// [`Damage::wheel_loads_acting`] with the switch [`WHEEL_LOAD_RULES`].
+    pub fn wheel_loads(&mut self, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
+        self.wheel_loads_acting(WHEEL_LOAD_RULES, loads, dt)
+    }
+
     /// The wheels' loads of a step (the strut's force, the hub's torque and the force along the axle,
     /// [`rerbr_car_physics::WheelLoads`]) through the game's wheel-load rules ([`rerbr_car_damage::wheel`]): the top
     /// mounts', steering rods' and hubs' words, for a step of `dt` (the rules are the game's per 1/720 s). True when a word
-    /// changed.
-    pub fn wheel_loads(&mut self, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
+    /// changed, and always false (the words untouched) when `acting` is off; the peaks are kept either way.
+    pub fn wheel_loads_acting(&mut self, acting: bool, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
         let share = self.state.f32(at::WHEEL_SHARES[0]);
         for l in loads {
             let p = &mut self.peaks;
             p.top_mount = p.top_mount.max(share * l.strut / self.limits.top_mount.0);
             p.hub = p.hub.max(share * l.hub_torque / self.limits.hub.0);
             p.rod = p.rod.max(share * l.axle_pull / self.limits.steering.0);
+            p.over[0] += u32::from(share * l.strut > self.limits.top_mount.0);
+            p.over[1] += u32::from(share * l.hub_torque > self.limits.hub.0);
+            p.over[2] += u32::from(share * l.axle_pull > self.limits.steering.0);
+        }
+        if !acting {
+            return false;
         }
         let loads = loads.map(|l| WheelLoad { strut: l.strut, hub_torque: l.hub_torque, axle_pull: l.axle_pull });
         rerbr_car_damage::wheel::wheel_loads(
@@ -396,6 +415,28 @@ mod tests {
         };
         assert_eq!(changed(0), 0);
         assert!(changed(3) > changed(0), "{} words", changed(3));
+    }
+
+    #[test]
+    fn the_wheel_load_rules_wear_the_words_when_they_act_and_not_when_switched_off() {
+        use rerbr_car_physics::WheelLoads;
+        let over = WheelLoads { strut: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0 };
+        let loads = [over, WheelLoads::default(), WheelLoads::default(), WheelLoads::default()];
+        let (mut on, mut off) = (car(3), car(3));
+        assert!(on.wheel_loads_acting(true, &loads, 0.007));
+        assert!(!off.wheel_loads_acting(false, &loads, 0.007));
+        assert_eq!(off.carried(), car(3).carried(), "a switched off rule touched the words");
+        assert_eq!(off.peaks(), on.peaks());
+        assert!(off.peaks().top_mount > 1.0 && off.peaks().over == [1, 1, 1]);
+        let s = on.state();
+        assert!(
+            s.f32(at::WHEEL_RECORD) > 0.0 && s.f32(at::WHEEL_RECORD + 8) > 0.0 && s.f32(at::WHEEL_RECORD + 0x10) < 0.0
+        );
+        assert!(!on.effects().is_none());
+        // The level Off: no load reaches a limit.
+        let mut none = car(0);
+        assert!(!none.wheel_loads_acting(true, &loads, 0.007));
+        assert!(!WHEEL_LOAD_RULES, "the switch is documented as off in the notes");
     }
 
     #[test]
