@@ -124,6 +124,12 @@ pub struct Force {
 pub trait Tyre {
     fn reset(&mut self);
     fn contact(&mut self, x: &Input) -> Force;
+    /// The kinetic over the static friction of the surface this tyre was calibrated on: the car scales a surface's one
+    /// grip by it into the kinetic level, so the tyre's own sliding proportion (fitted to published locked-wheel
+    /// data) holds on any surface. 1 for a tyre calibrated on a unit surface, which takes one grip as both.
+    fn kinetic_over_static(&self) -> f32 {
+        1.0
+    }
     /// The hub's height over the ground under `load` (N) at the unloaded outer `radius` (m): the tyre's
     /// deflection under load, asked before the step so the car can place the hub by it while solving the
     /// corner's travel for that load (the two agree to the iteration's accuracy; [`Force::loaded_radius`]
@@ -520,6 +526,11 @@ impl Brush {
 impl Tyre for Brush {
     fn reset(&mut self) {
         self.trans = TransState::default();
+    }
+
+    fn kinetic_over_static(&self) -> f32 {
+        let cal = &self.compound.calibration;
+        (cal.surf_k_cal / cal.surf_s_cal) as f32
     }
 
     fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
