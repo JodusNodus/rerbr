@@ -148,8 +148,8 @@ impl Form {
             }
             match self.drive_physics() {
                 PhysicsProfile::Ngp => {}
-                PhysicsProfile::Physical => kit::status_dot(ui, WARN, "Physical car (dev preview)"),
-                _ => kit::status_dot(ui, WARN, "Experimental physics"),
+                PhysicsProfile::Physical => kit::status_dot(ui, WARN, "Physical car"),
+                _ => kit::status_dot(ui, WARN, "Developer physics"),
             }
             match &readiness {
                 Some(issue) => {

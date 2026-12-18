@@ -1789,7 +1789,7 @@ mod tests {
         std::fs::remove_dir_all(&here).unwrap();
     }
 
-    /// The experimental physics reaches `rbr-standalone` (after `--live`) in a quick race, a championship stage
+    /// A dev profile reaches `rbr-standalone` (after `--live`) in a quick race, a championship stage
     /// and a school lesson; NGP's, the default, adds nothing.
     #[test]
     fn the_physics_reaches_the_stepping_process() {
@@ -1798,11 +1798,14 @@ mod tests {
         let rsf = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };
         let added = Car { group: Some("Group A8".into()), added: true, ..Car::default() };
         assert!(PhysicsProfile::Ngp.args(&rsf).is_empty());
-        let realistic = ["--physics", "experimental"];
+        let realistic = ["--physics", "experimental-engine"];
         let with = |extra: &[&str]| realistic.iter().chain(extra).map(|a| a.to_string()).collect::<Vec<_>>();
-        assert_eq!(PhysicsProfile::Experimental.args(&rsf), with(&["--car-group", "Rally 2", "--car-year", "2019"]));
-        assert_eq!(PhysicsProfile::Experimental.args(&added), with(&["--car-group", "Group A8"]));
-        assert_eq!(PhysicsProfile::Experimental.args(&Car::default()), with(&[]));
+        assert_eq!(
+            PhysicsProfile::ExperimentalEngine.args(&rsf),
+            with(&["--car-group", "Rally 2", "--car-year", "2019"])
+        );
+        assert_eq!(PhysicsProfile::ExperimentalEngine.args(&added), with(&["--car-group", "Group A8"]));
+        assert_eq!(PhysicsProfile::ExperimentalEngine.args(&Car::default()), with(&[]));
         let (Some(data), Some(patch), Some(_)) = (env("RBR_DATA"), env("RBR_PATCH"), env("RBR_RSF")) else {
             return;
         };
@@ -1814,13 +1817,12 @@ mod tests {
         for (line, session, wanted) in [
             ("", None, None),
             ("physics = ngp\n", None, None),
-            ("physics = experimental\n", None, Some("experimental")),
-            ("physics = experimental\ntyre_tuning = gravel=0.9\n", None, Some("experimental")),
-            ("physics = experimental-brush\n", None, Some("experimental")),
+            ("physics = experimental-engine\n", None, Some("experimental-engine")),
+            ("physics = experimental-engine\ntyre_tuning = gravel=0.9\n", None, Some("experimental-engine")),
+            ("physics = experimental-path-full\n", None, Some("experimental-path-full")),
             ("physics = ngp\n", engine, Some("experimental-engine")),
             (tuned, engine, Some("experimental-engine")),
-            ("physics = experimental-path\n", None, Some("experimental")),
-            // The retired switch's key is not read: the force path is the experimental's.
+            // The retired switch's key is not read.
             ("physics = ngp\nforce_path = on\n", None, None),
         ] {
             let text = format!("[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nghost = best\n{line}");
@@ -1893,24 +1895,24 @@ mod tests {
         let rsf = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };
         let args = ["--physics", "physical", "--car-group", "Rally 2", "--car-year", "2019"];
         assert_eq!(PhysicsProfile::Physical.args(&rsf), args.map(String::from));
-        // It keeps its own seasons, under its own line; NGP's and the experimental's seasons are NGP's.
+        // It keeps its own seasons, under its own line; NGP's and the dev profiles' seasons are NGP's.
         assert!(PhysicsProfile::Physical.keeps_championship());
         assert_eq!(PhysicsProfile::Physical.season_physics().text(), "physical@0.1.0");
         assert_eq!(PhysicsProfile::Ngp.season_physics(), rbr_season::event::ngp_physics());
-        assert_eq!(PhysicsProfile::Experimental.season_physics(), rbr_season::event::ngp_physics());
+        assert_eq!(PhysicsProfile::ExperimentalEngine.season_physics(), rbr_season::event::ngp_physics());
         let pack = Car { physics: catalog::Physics::Pack("/p".into()), ..Car::default() };
         let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
         // Every mode (a quick rally, a circuit, the school, a championship) drives the pack car and refuses a retail slot
         // car; no other profile refuses a car.
         assert_eq!(PhysicsProfile::Physical.refusal(&pack), None);
         assert!(PhysicsProfile::Physical.refusal(&archive).is_some_and(|r| r.contains("pack car")));
-        for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
+        for profile in [PhysicsProfile::Ngp, PhysicsProfile::ExperimentalEngine] {
             assert_eq!(profile.refusal(&archive), None);
         }
 
         // Retail stage 54 in the Fiesta Rally2 pack, every refused option asked for in the settings.
         let text =
-            "[launcher]\ncar = Ford Fiesta Rally2\nmap = 54\nghost = best\nauto_gears = on\nphysics = physical\n\
+            "[launcher]\ncar = Ford Fiesta Rally2\nmap = 54\nghost = best\nauto_gears = on\nphysics = experimental\n\
              [ffb]\ntyres = 1\nsurface = 1\n[telemetry]\nudp = 127.0.0.1:6776\n";
         for tyres in [true, false] {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
@@ -2034,7 +2036,7 @@ mod tests {
         }
     }
 
-    /// With the experimental physics a championship stage does not start, and says why (no results would be saved);
+    /// With a dev profile a championship stage does not start, and says why (no results would be saved);
     /// the championship is left as it was.
     #[test]
     fn a_championship_stage_needs_ngp_7_physics() {
@@ -2043,7 +2045,7 @@ mod tests {
         };
         let here = crate::test_dir("command-physics-championship");
         let start = start(here.join(SETTINGS_FILE), Some(PathBuf::from(&data)), Some(PathBuf::from(&patch)));
-        let mut form = load(&start, Settings::parse("[launcher]\nphysics = experimental\n")).unwrap();
+        let mut form = load(&start, Settings::parse("[launcher]\nphysics = experimental-engine\n")).unwrap();
         form.read_only = true;
         assert!(!form.physics.keeps_championship());
         let stage = crate::championship_page::StageStart {

@@ -344,7 +344,7 @@ fn a_car_listed_twice_is_one_model_of_the_field() {
 #[test]
 fn a_season_keeps_the_physics_line_it_started_on() {
     use super::view::Env;
-    use crate::physics::PhysicsProfile::{Experimental, Ngp, Physical};
+    use crate::physics::PhysicsProfile::{ExperimentalEngine, Ngp, Physical};
     let here = crate::test_dir("championship-physics-line");
     let cars = [car("rsf-1", "Rally2")];
     let start = |profile: &str, physics| {
@@ -391,9 +391,9 @@ fn a_season_keeps_the_physics_line_it_started_on() {
     assert_eq!((refusal(Ngp, &ngp), refusal(Physical, &physical)), (None, None));
     assert!(refusal(Physical, &ngp).is_some_and(|r| r.contains("NGP 7.4.778") && r.contains("physical car 0.1")));
     assert!(refusal(Ngp, &physical).is_some_and(|r| r.contains("physical car 0.1") && r.contains("NGP 7.4.778")));
-    // The experimental physics keeps none of it: NGP's season is refused as a championship, the physical one by its line.
-    assert_eq!(refusal(Experimental, &ngp).as_deref(), Some(launch::NO_CHAMPIONSHIP));
-    assert_eq!(refusal(Experimental, &physical), Some(launch::other_line(&physical, &ngp)));
+    // A dev profile keeps none of it: NGP's season is refused as a championship, the physical one by its line.
+    assert_eq!(refusal(ExperimentalEngine, &ngp).as_deref(), Some(launch::NO_CHAMPIONSHIP));
+    assert_eq!(refusal(ExperimentalEngine, &physical), Some(launch::other_line(&physical, &ngp)));
     profile.clear();
     std::fs::remove_dir_all(&here).unwrap();
 }

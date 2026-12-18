@@ -850,7 +850,7 @@ mod tests {
             ngp_physics: Some("/games/rbr-ngp/physics.rbz".into()),
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),
-            physics: Some(PhysicsProfile::Experimental),
+            physics: Some(PhysicsProfile::Physical),
             bindings: Bindings { input_rate: 500, ..Default::default() },
             ffb: ffb::Options { rate: 500, ..Default::default() },
             ffb_cars: ffb::CarSensitivity {
@@ -1144,7 +1144,7 @@ mod tests {
                 "ngp_physics = /games/rbr-ngp/physics.rbz\n",
                 "ngp_dll = /games/ngp/Plugins/NGP.dll\n",
                 "head_gasket = 10\n",
-                "physics = experimental\n",
+                "physics = physical\n",
                 "render_scale = 75\n",
                 "anti_aliasing = off\n",
                 "wet_roads = low\n",
@@ -1318,6 +1318,14 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nhead_gasket = 1\n").head_gasket, Some(1));
         assert_eq!(Settings::parse("[launcher]\nphysics = ngp\n").physics, Some(PhysicsProfile::Ngp));
         assert_eq!(Settings::parse("[launcher]\nphysics = turbo\n").physics, None);
+        // The experimental physics is the physical car now; the dev profiles still parse.
+        for name in ["experimental", "experimental-brush", "experimental-path", "physical"] {
+            assert_eq!(
+                Settings::parse(&format!("[launcher]\nphysics = {name}\n")).physics,
+                Some(PhysicsProfile::Physical)
+            );
+        }
+        assert_eq!(Settings::parse("[launcher]\nphysics = ngp-brush\n").physics, Some(PhysicsProfile::NgpBrush));
         assert_eq!(Settings::parse("[launcher]\ntyre = 6\n").tyre, Some(TyreChoice::Fixed(6)));
         assert_eq!(Settings::parse("[launcher]\ntyre = 7\n").tyre, None);
         assert_eq!(Settings::parse("[launcher]\nmap = abc\n").map, None);
