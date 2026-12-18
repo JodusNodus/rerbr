@@ -147,9 +147,8 @@ impl Volume {
     }
 
     /// The latest lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
-    /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering in the analytic
-    /// fog's display units, a the extinction), the next the dust's and the lamps' linear in-scattering
-    /// (`volume_half` in `volume.wgsl`).
+    /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering, linear, a the
+    /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `volume.wgsl`).
     pub(crate) fn lit(&self) -> &wgpu::TextureView {
         &self.lit[self.read]
     }

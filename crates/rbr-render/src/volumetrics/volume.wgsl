@@ -71,8 +71,9 @@ fn slice_span(i: u32) -> f32 {
 }
 
 // The lit map's depth coordinate of the slice coordinate `s` (0 to 1 over the slices): the map stacks the air's
-// slices (display units, `own` false) under the dust's and the lamps' (linear, `own` true), each held to its own
-// half so the filtering never blends the two.
+// slices (`own` false) under the dust's and the lamps' (`own` true), each held to its own half so the filtering never
+// blends the two. Both hold linear light; they stay apart because a sky pixel takes the second alone (`volume_march`
+// in `post.wgsl`: the sky carries its own mist).
 fn volume_half(s: f32, own: bool) -> f32 {
     let c = clamp(s * f32(VOLUME_SLICES), 0.5, f32(VOLUME_SLICES) - 0.5) / f32(VOLUME_SLICES);
     return 0.5 * (c + select(0.0, 1.0, own));
@@ -143,14 +144,14 @@ fn table_uv(dir: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(azimuth / 3.14159265, 0.5 + 0.5 * sign(elevation) * sqrt(abs(elevation) / (0.5 * 3.14159265)));
 }
 
-// The haze's display colour along `dir` (`sky_table_light` in `sky_lut.wgsl`): what the analytic fog mixes at
+// The haze's colour along `dir`, linear (`sky_table_light` in `sky_lut.wgsl`): what the analytic fog scatters at
 // the pixel this froxel shades, so the march starts from the same light, at the elevation `haze_colour` takes it
 // (`shader.wgsl`: the sky just over the horizon, never below it; the table's lower half is the ground's light, and
 // read there the fog turned cold blue under the horizon with a hard seam along it). The analytic haze adds its own
 // forward lobe over this; the march's shadowed sun lobe stands in for both.
 fn haze_table(dir: vec3<f32>) -> vec3<f32> {
     let level = normalize(vec3<f32>(dir.x, clamp(dir.y, 0.02, 0.3), dir.z));
-    return ungraded(textureSampleLevel(sky_shown_table, linear_sampler, table_uv(level), 0.0).rgb);
+    return textureSampleLevel(sky_shown_table, linear_sampler, table_uv(level), 0.0).rgb;
 }
 
 // The aerial table's reach, km (`SKY_AERIAL_REACH` in `sky_lut.wgsl`), and the nearest distance read from it,
@@ -159,18 +160,13 @@ fn haze_table(dir: vec3<f32>) -> vec3<f32> {
 const AERIAL_REACH: f32 = 12.0;
 const AERIAL_MIN: f32 = 50.0;
 
-// The clear air's haze colour (display) along `dir` at `distance` metres (`sky_haze` in `sky_lut.wgsl`): the light
+// The clear air's haze colour (linear) along `dir` at `distance` metres (`sky_haze` in `sky_lut.wgsl`): the light
 // the analytic height fog mixes under a clear sky (`fogged` lights the mist with the aerial haze's colour there, the
 // sky's table only under a fog volume).
 fn haze_aerial(dir: vec3<f32>, distance: f32) -> vec3<f32> {
     let w = sqrt(clamp(distance * 0.001 / AERIAL_REACH, 0.0, 1.0));
     let a = textureSampleLevel(sky_aerial_table, linear_sampler, vec3<f32>(table_uv(dir), w), 0.0);
-    return ungraded(a.rgb / max(1.0 - a.a, 1e-3));
-}
-
-// Linear light to the display colour the analytic fog mixes in (`ungraded` in `shader.wgsl`).
-fn ungraded(colour: vec3<f32>) -> vec3<f32> {
-    return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+    return a.rgb / max(1.0 - a.a, 1e-3);
 }
 
 // Henyey-Greenstein's phase at `mu` (the cosine of the scattering angle) with asymmetry `g`.
@@ -306,8 +302,8 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>, air: f32, extinction: f32) -> ve
 @group(0) @binding(6) var cloud_map: texture_2d<f32>;
 @group(0) @binding(7) var sun_map: texture_depth_2d_array;
 @group(0) @binding(8) var sun_sampler: sampler_comparison;
-// The sky's shown table (`skylight`, `sky_table_light` in `sky_lut.wgsl`): the haze's display colour along each
-// direction, the same texels the analytic fog mixes in, so the volume scatters the same light per froxel instead
+// The sky's shown table (`skylight`, `sky_table_light` in `sky_lut.wgsl`): the haze's linear colour along each
+// direction, the same texels the analytic fog scatters, so the volume scatters the same light per froxel instead
 // of the fitted uniform (`v.haze`, kept where the tables hold no day sky).
 @group(0) @binding(9) var sky_shown_table: texture_2d<f32>;
 @group(0) @binding(10) var sky_aerial_table: texture_3d<f32>;
@@ -336,22 +332,21 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let sun_phase = min(phase(mu, SUN_G), SUN_CAP);
     let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
     // The sky's light the air scatters, with the shadowed sun's lobe over it. Where the tables hold the day's sky
-    // (`v.haze.w`) it is the haze's display colour along this froxel's ray (under a clear sky the aerial haze's at
+    // (`v.haze.w`) it is the haze's linear colour along this froxel's ray (under a clear sky the aerial haze's at
     // its depth, under a fog volume the sky's table, as `fogged` lights the mist) times the mist's and the sun's
-    // shares (`height_fog_light`), to linear; else the fitted uniform (`v.haze.rgb`), which already carries the
+    // shares (`height_fog_light`); else the fitted uniform (`v.haze.rgb`), which already carries the
     // mist's share while the lobe scatters the whole horizon's light. The dust's scatter rides its extinction, as its transmittance does: raw
     // density is not per metre.
     let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
     let base = select(haze_table(ray), haze_aerial(ray, max(depth, AERIAL_MIN)), v.mist_sky < 0.99);
-    let table_sky = pow(base * (v.mist_sky + lobe), vec3<f32>(2.2));
+    let table_sky = base * (v.mist_sky + lobe);
     let whole = v.haze.rgb / max(v.mist_sky, 1e-3);
     let air_sun = whole * lobe;
     let fitted_sky = air_sun + v.haze.rgb;
     let sky = select(fitted_sky, table_sky, v.haze.w > 0.5);
-    // The air's in-scatter in the analytic fog's display units (its colour times its density): the composite mixes
-    // it over the scene's display colour as `fogged` mixes the height fog (`fs_pre_fog` in `post.wgsl`). The dust
-    // and the lamps are the volume's own and keep their linear light, added as the beams' pass adds its.
-    var air_lit = vec4<f32>(pow(max(sky, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)) * air, extinction);
+    // The air's in-scatter, linear (its colour times its density): the composite takes `scene * transmittance + light`
+    // (`fs_pre_fog` in `post.wgsl`), as `fogged` takes the height fog. The dust and the lamps are the volume's own.
+    var air_lit = vec4<f32>(max(sky, vec3<f32>(0.0)) * air, extinction);
     let own = sky * v.dust_colour.rgb * dust * v.dust_extinction + lamp_light(world, ray, air, extinction) * extinction;
     var own_lit = vec4<f32>(own, 0.0);
     // The history, reprojected: the froxel's world point through last frame's view, at its slices.

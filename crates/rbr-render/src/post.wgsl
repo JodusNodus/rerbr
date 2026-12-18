@@ -553,11 +553,9 @@ fn volume_half(s: f32, own: bool) -> f32 {
     return 0.5 * (c + select(0.0, 1.0, own));
 }
 
-// The march's result: the air's in-scattering in the analytic fog's display units, the dust's and the lamps'
-// linear in-scattering, and the transmittance.
+// The march's result: the in-scattered light (linear: the air's, the dust's and the lamps') and the transmittance.
 struct Fog {
-    air: vec3<f32>,
-    own: vec3<f32>,
+    light: vec3<f32>,
     transmittance: f32,
 }
 
@@ -586,7 +584,7 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
     let dist = select(min(volume_depth(uv, depth), VOLUME_FAR), VOLUME_FAR, sky);
     if (dist < CABIN_MARGIN) {
-        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+        return Fog(vec3<f32>(0.0), 1.0);
     }
     var air = vec3<f32>(0.0);
     var own = vec3<f32>(0.0);
@@ -612,23 +610,20 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // behind it, so the march neither fogs it nor dims it by the air beyond.
     let glass = clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0);
     if (sky) {
-        return Fog(vec3<f32>(0.0), own * (1.0 - glass), 1.0);
+        return Fog(own * (1.0 - glass), 1.0);
     }
-    return Fog(air * (1.0 - glass), own * (1.0 - glass), mix(transmittance, 1.0, glass));
+    return Fog((air + own) * (1.0 - glass), mix(transmittance, 1.0, glass));
 }
 
 // The fogged scene (`volumetrics`, ours): the volume marched into the frame before the metering, the glare and the
-// composite read it, exactly as the analytic fog's frame without it. The air mixes over the scene's display colour
-// (the stage's colours are display colours graded to linear, `graded` in `shader.wgsl`), as `fogged` mixes the
-// height fog there: adding it to the linear scene instead fogged dark ground about twice as much (the tone curve is
-// convex). The dust and the lamps add their linear light over it, as the beams' pass adds its. Cabin and sky pixels
-// march to no fog, as there.
+// composite read it, exactly as the analytic fog's frame without it: the scene's linear light times the volume's
+// transmittance, plus its in-scatter (the air's, the dust's and the lamps'), as `fogged` takes the haze and the mist.
+// Cabin and sky pixels march to no fog, as there.
 @fragment
 fn fs_pre_fog(v: Out) -> @location(0) vec4<f32> {
     let scene = max(textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb, vec3<f32>(0.0));
     let fog = volume_march(v.uv);
-    let shown = pow(scene, vec3<f32>(1.0 / 2.2)) * fog.transmittance + fog.air;
-    return vec4<f32>(pow(shown, vec3<f32>(2.2)) + fog.own, 1.0);
+    return vec4<f32>(scene * fog.transmittance + fog.light, 1.0);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {
