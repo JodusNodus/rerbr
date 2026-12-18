@@ -234,6 +234,12 @@ starting `((` is XOR-decoded (key 0x7d12c8). Car load order: `physics.lsp`, `com
 raw (`atof`/`atoi`) at the member offset of the key table: [`data/physics-lsp-fields.md`](../data/physics-lsp-fields.md),
 typed in `lsp_keys.rs`.
 
+The world part of NGP's `physics.lsp` is also a generated table, `world_tables.rs` (`scripts/gen-world-tables.py`) with
+its reader `world.rs`: the 256 manager entries with NGP.dll's `stage[0]` words over them (a real is a `CReal` at `key + 0xc`,
+the class and the flags words at `+0x148` and `+0x158`), the scenery solids' definitions in `prime.lsp`'s order, gravity
+and the time step, and the file's root group as tokens (`world::nodes()`, which `load::physics_file` walks in place of the
+file). `notes/physical-car.md` "Milestone: no NGP at runtime".
+
 ## Textures and sprites
 
 `.dds`: standard header, no DX10. Retail is DXT1/DXT3 with 4 mips (count stored without its flag); levels are
