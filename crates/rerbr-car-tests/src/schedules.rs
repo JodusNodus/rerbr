@@ -171,13 +171,12 @@ const LAUNCH_REV_FRACTION: f32 = 0.72;
 /// throttle full to the launch revs and a part throttle holding them, the clutch pedal releasing at a
 /// base rate growing with the rev error over the target (pressing back in when the engine is dragged
 /// under), so the clutch slips at the bite point holding the engine by its peak instead of bogging it.
-/// Returns `(throttle, clutch)` and whether the launch is done (pedal fully out, or 4 s elapsed in gear: NGP takes
+/// Returns `(throttle, clutch)` and whether the launch is done (pedal fully out, or 4 s `elapsed` in gear: NGP takes
 /// 3.5 s to engage first from neutral, and a clock from the start dumped its clutch half a second after it did).
 fn launch_pedals(
     pedal: &mut f32,
     done: &mut bool,
-    elapsed: &mut f64,
-    in_gear: bool,
+    elapsed: f64,
     engine_speed: f32,
     rev_limit: f32,
     slip: f32,
@@ -186,9 +185,6 @@ fn launch_pedals(
     if *done {
         return (1.0, 0.0);
     }
-    if in_gear {
-        *elapsed += f64::from(dt);
-    }
     let target = LAUNCH_REV_FRACTION * rev_limit.max(1.0);
     let throttle = if engine_speed < target { 1.0 } else { (1.0 - (engine_speed - target) / 30.0).clamp(0.0, 1.0) };
     let mut rate = (0.8 + 0.02 * (engine_speed - target)).clamp(-2.0, 2.5);
@@ -196,7 +192,7 @@ fn launch_pedals(
     // presses back in in proportion, settling the slip near the guard.
     rate -= 6.0 * (slip - 0.2).max(0.0);
     *pedal = (*pedal - rate * dt).clamp(0.0, 1.0);
-    if *pedal <= 0.0 || *elapsed > 4.0 {
+    if *pedal <= 0.0 || elapsed > 4.0 {
         *done = true;
         (1.0, 0.0)
     } else {
@@ -305,6 +301,10 @@ impl Straight {
     }
 
     fn control(&mut self, car: &dyn CarPhysics, dt: f32, step: u32, t: f64) -> CarControl {
+        // The launch's clock runs in gear: NGP takes 3.5 s to engage first, where ours takes 0.15 s.
+        if car.drive().gear >= 1 {
+            self.launch_elapsed += f64::from(dt);
+        }
         if self.start_yaw.is_none() {
             self.start_pos = car.pose().position;
         }
@@ -332,8 +332,7 @@ impl Straight {
                 let (t, c) = launch_pedals(
                     &mut self.launch_pedal,
                     &mut self.launch_done,
-                    &mut self.launch_elapsed,
-                    drive.gear >= 1,
+                    self.launch_elapsed,
                     drive.engine_speed,
                     drive.rev_limit,
                     drive_slip(car),
@@ -357,8 +356,7 @@ impl Straight {
                     let (t, c) = launch_pedals(
                         &mut self.launch_pedal,
                         &mut self.launch_done,
-                        &mut self.launch_elapsed,
-                        drive.gear >= 1,
+                        self.launch_elapsed,
                         drive.engine_speed,
                         drive.rev_limit,
                         drive_slip(car),
@@ -397,8 +395,7 @@ impl Straight {
                     let (t, c) = launch_pedals(
                         &mut self.launch_pedal,
                         &mut self.launch_done,
-                        &mut self.launch_elapsed,
-                        drive.gear >= 1,
+                        self.launch_elapsed,
                         drive.engine_speed,
                         drive.rev_limit,
                         drive_slip(car),
