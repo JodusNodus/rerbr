@@ -268,18 +268,19 @@ impl Form {
             })
     }
 
-    /// What the install lacks, on every page's status line: a missing program, NGP's archive or DLL, or a car NGP
-    /// drives; with the fix when there is one.
+    /// What the install lacks, on every page's status line: a missing program, NGP's archive or DLL (not for the
+    /// physical car, which drives without NGP), or a car to drive; with the fix when there is one.
     pub fn readiness(&self) -> Option<Issue> {
         if self.missing_programs().next().is_some() {
             return Some(Issue { text: INCOMPLETE.into(), fix: None });
         }
         // NGP's archive or DLL missing: its download when the game folder takes one.
         let fix = Some(if self.can_download_ngp() { Fix::DownloadNgp } else { Fix::Settings });
-        if self.ngp_revision.is_none() {
+        let ngp = self.drive_physics() != crate::physics::PhysicsProfile::Physical;
+        if ngp && self.ngp_revision.is_none() {
             return Some(Issue { text: NO_NGP.into(), fix });
         }
-        if let Some(text) = self.ngp_dll.problem(&self.data, &self.game_root()) {
+        if let Some(text) = self.ngp_dll.problem(&self.data, &self.game_root()).filter(|_| ngp) {
             return Some(Issue { text, fix });
         }
         self.catalog.cars.is_empty().then(|| Issue { text: NO_CARS.into(), fix: Some(Fix::DownloadCars) })
@@ -712,6 +713,10 @@ mod tests {
         assert_eq!(page(&form(&ngp, true)), (Page::Drive, None));
         let no_ngp = (Page::Settings, Some((NO_NGP.to_owned(), Some(Fix::Settings))));
         assert_eq!(page(&form(&retail, true)), no_ngp);
+        // The physical car drives without NGP: no NGP issue (its cars are the pack and spec cars).
+        let mut physical = form(&retail, true);
+        physical.physics = crate::physics::PhysicsProfile::Physical;
+        assert!(physical.readiness().is_none_or(|i| i.text != NO_NGP), "{:?}", physical.readiness().map(|i| i.text));
         assert_eq!(page(&form(&ngp, false)), (Page::Settings, Some((INCOMPLETE.to_owned(), None))));
         let mut no_cars = form(&ngp, true);
         no_cars.catalog.cars.clear();
