@@ -1376,6 +1376,10 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (car_role() == ROLE_WHEEL && day_lit() && car_look()) {
         metal = smoothstep(WHEEL_LUMA.x, WHEEL_LUMA.y, dot(surface, vec3<f32>(0.2126, 0.7152, 0.0722)));
         colour = colour * mix(RUBBER_ALBEDO, 1.0, metal);
+        // On a damp or wet stage the rubber is wet (ours, `WET_RUBBER`): darker, with more of the sun's highlight.
+        let wet = min(frame.wetness.x, 1.0) * (1.0 - metal);
+        colour = colour * mix(1.0, WET_RUBBER.x, wet);
+        gloss = mix(gloss, max(gloss, WET_RUBBER.y), wet);
         // The dust sits low on the tyre: the rubber higher up keeps `RUBBER_DIRT_HIGH` of its dirt.
         let low = 1.0 - smoothstep(TYRE_BAND.x, TYRE_BAND.y, world_height(v.world));
         dirt_share = mix(mix(RUBBER_DIRT_HIGH, 1.0, low), 1.0, metal);
@@ -1952,6 +1956,8 @@ const SPATTER_SPOTS: f32 = 0.35;
 const WHEEL_LUMA: vec2<f32> = vec2<f32>(0.3, 0.55);
 const RUBBER_ALBEDO: f32 = 0.6;
 const RUBBER_SPATTER: f32 = 0.5;
+// Wet rubber (ours, by the stage's wetness): its albedo of the dry rubber's, and the least of its specular strength.
+const WET_RUBBER: vec2<f32> = vec2<f32>(0.72, 0.7);
 const RIM_METAL: f32 = 0.55;
 // The specular of a wheel's rubber and of its metal as DiRT Rally's wheel maps hold it (the texture's alpha over its
 // brightness: the Impreza's, Escort's and 306's, 0.0 to 0.25 on the dark texels, 0.5 to 0.6 on the bright), for a
