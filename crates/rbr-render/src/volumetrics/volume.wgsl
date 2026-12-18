@@ -339,7 +339,8 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // density is not per metre.
     let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
     let base = select(haze_table(ray), haze_aerial(ray, max(depth, AERIAL_MIN)), v.mist_sky < 0.99);
-    let table_sky = base * (v.mist_sky + lobe);
+    // The shares were set on the display colour (`display_gain` in `shader.wgsl`): the mist keeps the colour it showed.
+    let table_sky = base * pow(v.mist_sky + lobe, 2.2);
     let whole = v.haze.rgb / max(v.mist_sky, 1e-3);
     let air_sun = whole * lobe;
     let fitted_sky = air_sun + v.haze.rgb;

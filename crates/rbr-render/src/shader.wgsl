@@ -3355,7 +3355,8 @@ fn haze_colour(dir: vec3<f32>) -> vec3<f32> {
         let light = sunlight();
         // With the physically based sky, none once the sun has set: `frame.sun` is then toward the moon.
         let up = smoothstep(-0.02, 0.03, frame.skylight.y);
-        colour = colour + 0.25 * min(phase, 2.0) * up * light / max(max(light.r, light.g), light.b);
+        // The lobe's share was set on the display colour: the same colour, so added there.
+        colour = graded(ungraded(colour) + 0.25 * min(phase, 2.0) * up * light / max(max(light.r, light.g), light.b));
     }
     return colour;
 }

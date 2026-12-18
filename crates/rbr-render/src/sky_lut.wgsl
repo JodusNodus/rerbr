@@ -162,7 +162,8 @@ fn height_fog_cover_at(height: f32, distance: f32) -> f32 {
 
 // The mist's light along `dir` (linear), from the haze's light `sky` there: the mist scatters the sun forward
 // in the haze's colour (warm toward a low sun), so the lobe needs no lookup of its own. Once the sun has set (its true
-// elevation) the moon's lobe while it is up (`frame.sun` is then toward it, and the sky its moonlit sky).
+// elevation) the moon's lobe while it is up (`frame.sun` is then toward it, and the sky its moonlit sky). The shares
+// were set on the display colour, so they take the linear gain that gives the colour the display showed (`display_gain`).
 fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
     var scatter = select(MIST_SKY.x, MIST_SKY.y, frame.skylight.w != 0.0);
     if (frame.sun.w != 0.0) {
@@ -172,7 +173,7 @@ fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
         let up = select(smoothstep(-0.02, 0.03, frame.skylight.y), frame.moon_disc.w, moon_up());
         scatter = scatter + MIST_SUN * min(phase, 4.0) * up;
     }
-    return sky * scatter;
+    return sky * display_gain(scatter);
 }
 
 // The volume's range, metres: the post pass's apply holds the mist nearer than this, the shader past it
