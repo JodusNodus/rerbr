@@ -33,6 +33,8 @@ rerbr-car-tests = { path = "../rerbr-car-tests" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 
 [dev-dependencies]
+# The advanced H-shifter runs over the records a live answer carries (`live::tests::reverse`).
+rbr-input = { path = "../rbr-input" }
 # The sound model hears the records the physical car builds (`physics::physical` tests).
 rbr-sound = { path = "../rbr-sound" }
 # The Golf's key table compares resolved specs as JSON (`physics::physical::build` tests).
