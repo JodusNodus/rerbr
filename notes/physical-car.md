@@ -608,7 +608,7 @@ and mapping as pack cars (`phys-spec-setups`): their installed copies carry a fi
 for the Golf), the page reads its defaults and ranges from the namespace's `setups/d_<surface>.lsp` and `r_<surface>.lsp`
 (`rbr_ngp_car::export`, `setup_page::spec_setup`), saves under `setups/<vehicles folder>/`, and `--setup` goes to both physics
 (`--physics physical` through `with_player_setup`; NGP's boot layers it over the namespace's `d_<surface>.lsp` as for a pack
-car; a spec car with no namespace shows an error on the page and does not start). Tests: the launcher's `setup_page` and `command`
+car; a spec car with no namespace has no NGP page, see "Setup ranges of a car with no NGP data" below). Tests: the launcher's `setup_page` and `command`
 tests, the Golf's `physical::build::tests` (default text = default car, spring and brake steps, the key table), `rbr-ngp-car`'s
 `tests/player.rs`. Tests (pack cars): `rbr-ngp-car`
 `tests/player.rs` (synthetic), `physical::build::tests` (Fiesta from RSF: a spring rate and a drop gear read from the built
@@ -617,6 +617,26 @@ physical command test. Headless (`--physics physical --autopilot`, RSF 504, 9000
 in place of 11 (final drive x 37/8 over 37/9) upshifts 3 to 4 at 83.6 km/h in place of 92.8 (x0.90, the ratio is 0.89);
 Fiesta with the front brake pressure 3.0 MPa (6.84) and the front left spring 70 kN/m (54.4) diverges from the default at step
 1112 (the first braking zone), the autopilot's peak pedal 0.39 -> 0.49.
+
+### Setup ranges of a car with no NGP data (`golf-ship-physical`, 2026-12-18)
+
+A spec car with no `ngp` namespace (our Golf as `data/cars/vw-golf-ii-gti-16v-gra/car.json` has it; `scripts/build-golf-car.sh --no-ngp OUT` builds
+its folder) gets its Physical page from the spec's own `setup` table: `Physical::new` takes the import of a namespace only where there is one, and
+the spec's ranges win path by path. The Golf states all 29 rows (springs, the four dampers' bump and rebound, the front bar, the spring free length
+(ride height) per variant, camber, toe, pressures, the front share, the front diff's preload and power lock, the final drives), every range **S**, from
+the hardware and the library's parts catalogues, none from a pack (`sources.md` "Setup ranges", the table with the reasoning; test
+`the_golf_without_ngp_data_lists_its_own_ranges_on_every_surface`: each range holds the default of tarmac, gravel and snow, nothing widened). The
+spec's own range for an axle's camber or toe or the front share is the row (before, a camber came from a namespace's axle inclination range and a toe
+and the share were ±1.5° and ±10 points guesses). The catalogue lists such a car (`Car::no_ngp`); NGP and the older experimental profile refuse it
+before the start with "This car has no NGP data: it drives on ReRBR experimental physics only" (`PhysicsProfile::refusal`).
+
+What the physical car reads of the namespace: nothing of the core (`rerbr_car_physics::build_with` drops it before the build); the frame's two words
+`Rest::of` (`rbr-standalone` `physics/physical/rest.rs`): `ForceFeedbackSensitivity_NGP` (the wheel force curve's sensitivity; 100 without) and
+`MaxTorque_NGP` (NSD1's gear and diff load caps, 1.3 and 13 times it; the core's peak torque without: 217 against 200 on the RSF-filled Golf). Nothing
+else on the physical path reads it (`rbr_ngp_car::key_value` has the one caller; `player::with_player_setup`, the NGP `.lsp` setup mapping, needs a
+namespace and is refused without; a spec `--setup` JSON goes through `with_spec_setup`, which does not read one). Headless (`--physics physical
+--autopilot`, the Golf, the installed model): RSF 504 38102 steps (266.7 s) and retail 54_E 41985 steps (293.9 s), the trace text byte-identical for
+the filled folder, the same folder with its namespace removed and the spec as the repository has it. Test `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
 
 What a setup key does on the physical car (Fiesta Rally2, `every_setup_key_against_the_core`; the page's values, by their
 file keys, the core field the setup patch reaches; all those fields are read by `rerbr-car-physics`):
@@ -669,7 +689,7 @@ brake knots 00 -> `lock_power`/`lock_coast` (the other knots and the speed map: 
 `final_drive` x1.20 (a ratio, 3.667 -> 4.400); `StrutPlatformHeight` step 1 mm -> `platform_height`, the free length +1 mm, the
 pose and the static camber by a sub-degree; `SteeringRodLength` step 10 um -> a pose change of 0.003 degrees (the strut's own
 motion), the rear's static toe by 0.01 degrees; `WheelAxisInclination` step 0.01 degrees -> `static_camber_deg` -0.005; tyre
-`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges are the reference pack's (widened by the fill since 2026-12-18 where the car's own default is outside: the Golf's front rebound 11933 now has the range's end), a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
+`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges were the reference pack's (widened by the fill since 2026-12-18 where the car's own default is outside: the Golf's front rebound 11933 now has the range's end); the Golf states its own now (below, "Setup ranges of a car with no NGP data"), the fill keeps them and writes them into the namespace's range files, a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
 Headless (`--physics physical --autopilot`, RSF 504, 9000 steps, our Golf): front springs 84.8 -> 70 kN/m and the rear brake pressure
 4.30 -> 5.50 MPa against the default: the speeds part at step 1156 (0.2 m/s; the soft car 4.8 m/s against 8.0 at step 1500), the
 positions by 0.5 m at step 1367, the brake pedal at step 2790 (the first braking zone); 1118 m against 1063 m in the 9000 steps. NGP's
