@@ -148,42 +148,36 @@ the same `dials` toggle. A recording without a live process has no rpm: its tach
 Pages and policy in `crates/rbr-launcher/src/` (`main.rs` doc: command line, weather rules, volumes, co-driver
 sources). Start runs the viewer with `rbr-standalone --live --boot` as child processes (`command.rs`).
 
-- Settings page, Experimental group (milestone step 7, `phys-switch`, 2026-12-18, waiting for the user's drive): the
-  two force feedback switches and one Physics switch, "ReRBR experimental physics", which drives the physical car (user
-  decision 2026-12-18: the experimental switch is reused, so its players get the physical car; NGP 7 is the default, off), with
-  a "What is this?" link to `docs/experimental-physics.md` on GitHub (`physics::PhysicsProfile`, `[launcher] physics =
-  ngp | physical`). No environment variable gates it (`RBR_PHYSICAL` is gone). The experimental physics (engine, brush
-  tyre and suspension force path over NGP) has no switch: its name `experimental`, and the retired `experimental-brush`
-  and `experimental-path`, parse as the physical car, in a settings file and in `rerbr --physics` (a saved
-  `physics = experimental` drives the physical car and is saved back as `physical`). The dev profiles
-  `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full` and `ngp-path-full` stay reachable by
-  `rerbr --physics NAME` and `[launcher] physics = NAME` (`PhysicsProfile::Experimental` is gone; `rbr-standalone
-  --physics experimental` is unchanged), for the session over the saved choice, never saved; the Settings page says so
-  under the choice (the sidebar dot reads "Developer physics"). A dev profile keeps no championship results
+- Settings page, Physics (after the co-driver): NGP 7 (original) or ReRBR experimental (built on NGP 7), with a "What
+  is this?" link to `docs/experimental-physics.md` on GitHub (`physics::PhysicsProfile`, `[launcher] physics = ngp |
+  experimental`), passed after `--live` as `--physics experimental` to quick races, championship stages and lessons,
+  with the car's `--car-group` and `--car-year` where the catalog has them (an RSF car both, an added
+  car its group); NGP's adds nothing. A replay's header keeps it (the stepping command). `rerbr --physics NAME`
+  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full` or `ngp-path-full` (all but the first two not offered
+  on the page; `[launcher] physics = NAME` in `launcher-settings.ini` takes them too) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
+  has one Physics switch for ReRBR experimental physics, the engine, the brush tyre and the suspension force path
+  together (users 2026-12-09, 2026-12-10; `experimental-brush` and `experimental-path` in a settings file or `--physics`
+  read as `experimental`; the former `[launcher] force_path` switch is no longer read). It keeps no championship results
   (championship stages refuse to start, trials still run) and no school verdicts (`PhysicsProfile::keeps_championship`);
-  `.rrp` replays work. A physics other than NGP's passes `--physics NAME` after `--live` to quick races, championship
-  stages and lessons, with the car's `--car-group` and `--car-year` where the catalog has them (an RSF car both, an
-  added car its group); NGP's adds nothing. A replay's header keeps it (the stepping command). The records of the
-  experimental profile (`experimental@x.y`) stay readable under their own version lines (times page, records, ghosts,
-  replays: nothing renamed). A dev profile's stage records, personal bests and circuit laps are kept per line (major.minor, a patch keeps
+  `.rrp` replays work. Its stage records, personal bests and circuit laps are kept per line (major.minor, a patch keeps
   them; `PhysicsId::line`) in their own folder of `SavedGames` (`SavedGames/physics/<profile>@<major.minor.0>/`, `rbr_standalone::saves`; the player's input filter is still
   read from the profile file in `SavedGames`; the Circuit and Stages pages read the folder of the physics a drive
   steps, `Form::physics_saves`), a replay's finish only compares. Its times and best ghost are kept apart under its version: the quick race's Best ghost is
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
   (`ghosts::best_ghost`), passed as `--best-ghost` for every physics. The old `GhostCars/Best_<map>.ghc` is no longer
   written; it lists as "Best (before classes)".
-- The physical car (`PhysicsProfile::Physical`, `physics = physical`, `rerbr --physics physical`) drives our physical
-  car ([physical-car.md](physical-car.md) "Live drive"). The command is
-  the quick race's with `--physics physical` (and the car's group/year), the player's `--auto-gears` and `--clutch-help` (the car's aids, [physical-car.md](physical-car.md) "Live engine round"), `--ffb-tyres 25` only
-  with From the tyres on (else the standalone's suggested trail), the Drive page's `--setup` (none for the default; the
-  physical car reads it through `rbr_ngp_car::player`, [physical-car.md](physical-car.md) "Setups"), and without what it
-  refuses: `--saves`/`--profile`, `--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
-  and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
-  Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
-  car, a snow stage (`Map::surface` 2; tarmac and gravel drive), a circuit, a lesson; its championships are its own line
-  (`keeps_championship`, `season_physics`). The sidebar dot reads "ReRBR experimental physics"; the records line is labelled "ReRBR experimental x.y" and the old
-  experimental's "ReRBR on NGP x.y" (`PhysicsId::label`). Checked 2026-12-12: `rerbr
-  --command` for RSF 504 in the Fiesta Rally2, its standalone part run as is boots and builds our car.
+- Behind `RBR_PHYSICAL=1` (`physics::physical_enabled`; `scripts/launcher.sh` sets it; not for the public yet) the
+  Experimental group's one Physics switch is "ReRBR experimental physics" and drives our physical car
+  ([physical-car.md](physical-car.md) "Live drive"); without it the same switch drives the experimental physics over
+  NGP, as before (user decision 2026-12-18: the experimental switch is reused, so its players get the physical car when
+  the gate goes). The switch saves `physics = experimental`; `PhysicsProfile::offered` maps `experimental` and
+  `physical` (a settings file or `rerbr --physics`) to the physical car with the gate and to the experimental physics
+  without; the dev profiles stay theirs. The command is the quick race's with `--physics physical` (and the car's
+  group/year), the player's `--auto-gears` and `--clutch-help`, `--ffb-tyres 25` only with From the tyres on, the Car
+  setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
+  x.y" (the old experimental's "ReRBR on NGP x.y", `PhysicsId::label`), and its championships on their own season line
+  (`keeps_championship`, `season_physics`). `PhysicsProfile::refusal` disables Start for a retail slot car (the footer,
+  as the other blockers). The sidebar dot reads "ReRBR experimental physics".
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
@@ -323,7 +317,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Settings and Co-drivers pages (2026-11-18, the redesign; `settings_page.rs`, `controls_page.rs`, `graphics_page.rs`,
   `codriver_page.rs`): grouped row panels (`kit::panel`, `Rows::row` / `switch_row`), two columns under the Settings
   tabs, each page scrolling (`kit::body`). General: status rows (✔, or ⚠ in the warning colour with its fix button) for
-  the folder, NGP, cars and wheel (named from `ControlsPage::pad_names`); the Experimental group is the two force feedback switches and the physical car, each with its help and "What is this?" link; Advanced
+  the folder, NGP, cars and wheel (named from `ControlsPage::pad_names`); the Experimental group is main's three switches
+  (force feedback from the tyres, engine, brush tyre), each with its help and "What is this?" link; Advanced
   collapses; the files folder and its Open link are the pinned footer. Controls: every action a row ("Not set" + Bind,
   or the input as a button that rebinds, a live meter, Clear), gears each their own row, aids/head gasket/force
   feedback as switch rows. Graphics & sound: Display, Camera and HUD on the left, Quality and Sound on the right.
@@ -482,7 +477,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (G)) in place of the line pressures. Saving writes `setups/<car>/<surface>_<name>.json` (`rbr_car_spec::car::Setup`); Start
   writes the setup it drives with to `setup-current.json` and passes `--setup`. `.lsp` files stay listed (ours, RSF's, earlier)
   and are read through `rbr_ngp_car::player::with_player_setup`; the NGP page lists no `.json`. `--screenshot` with
-  writes `setup-physical.png` and `setup-physical-changed.png`.
+  `RBR_PHYSICAL=1` writes `setup-physical.png` and `setup-physical-changed.png`.
   A right column, "Car figures" (`setup_page/figures.rs`, Physical page only), shows the default setup's figures beside
   the edited one's, differences orange: front and rear ride frequency, front roll stiffness share, CG height, static
   stability factor; the set brake front share against the ideal at 0.6, 0.8 and 1.0 g and "rear locks first above X g"

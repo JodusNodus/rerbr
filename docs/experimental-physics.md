@@ -1,20 +1,13 @@
 # ReRBR experimental physics
 
-ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch, "ReRBR
-experimental physics" (`rerbr --physics experimental` or `physical`, `physics = physical` in the settings file), drives
-ReRBR's own physical car in its place: no NGP physics runs, the car is built from its own data: its own tyres, suspension, engine and damage, your
-clutch and gearbox aids and the force feedback from its tyres. It drives pack cars and spec cars (RallySimFans, added
-and converted cars), not the retail slot cars, on tarmac, gravel and snow stages in a quick rally, a circuit, the rally school
-and a championship (which has its own line of seasons). Its times, stage records, personal bests, ghosts and replays are
-kept on their own line, per version, apart from NGP's. The Car setup page edits its own setup values. The design, its
-validation and its limits are in [notes/physical-car.md](../notes/physical-car.md).
+For developers, behind `RBR_PHYSICAL=1`: the same Settings > Experimental "Physics" switch drives ReRBR's own
+physical car in NGP's place instead of what this page describes (its design, validation and limits:
+[notes/physical-car.md](../notes/physical-car.md)). It drives pack and spec cars, not the retail slot cars, on tarmac,
+gravel and snow, and keeps its times, records, ghosts and replays on their own line ("ReRBR experimental x.y"; the
+physics below shows as "ReRBR on NGP x.y").
 
-The rest of this page is the earlier experimental physics, which the same switch drove before: NGP 7 with some of its
-systems replaced by ours. It is a developer profile now, not on the page. A settings file or `--physics` naming
-`experimental` (or the retired `experimental-brush` and `experimental-path`) gives the physical car; the parts stay reachable by their names
-(`experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full`, `ngp-path-full`), and `rbr-standalone
---physics experimental` still runs the whole. Its earlier times, records, ghosts and replays stay readable under their
-`experimental@version` lines, shown as "ReRBR on NGP x.y" (the physical car's as "ReRBR experimental x.y"). Today it replaces five systems. A mean-value
+ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch (or
+`--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces five. A mean-value
 engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce
 and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in the drivetrain, where its file
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
@@ -22,12 +15,12 @@ sliding model of the contact patch: see [ReRBR experimental tyre model](tyre-mod
 spring along the wheel's real path through the suspension, not along the strut: see
 [Suspension force path](#suspension-force-path). The clutch, gearbox,
 differentials and damage stay NGP's, but for the clutch help's band, which starts at the engine model's idle (0.2.1). (`--physics experimental-engine` runs it without the tyre and `--physics
-ngp-brush` NGP with the tyre alone, `--physics ngp-path` NGP with the force path alone, and the `-full` two either with the full path, without keeping the pack's wheel rate (see [`notes/physics.md`](../notes/physics.md), "Force path"), for comparisons; the launcher's page does not offer them.) "Force feedback: From the
+ngp-brush` NGP with the tyre alone, `--physics ngp-path` NGP with the force path alone, and the `-full` two either with the full path, without keeping the pack's wheel rate (see [`notes/physics.md`](../notes/physics.md), "Force path"), for comparisons; the launcher does not offer them.) "Force feedback: From the
 tyres" builds the
 wheel's force from the front tyres instead of NGP's steering torque and changes no physics: see
 [Force feedback from the tyres](force-feedback.md).
 
-A run on it keeps its times, stage records, personal bests, circuit laps and best ghosts
+While it is experimental, a run on it keeps its times, stage records, personal bests, circuit laps and best ghosts
 apart from NGP's, per version (below); the game's own save files stay NGP's. Championships and the rally school are
 NGP's and the physical car's only: a championship stage does not start on it, and a lesson's verdict is not saved.
 Its replays carry the choice and play back with it.

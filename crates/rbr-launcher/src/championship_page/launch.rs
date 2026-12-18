@@ -162,7 +162,7 @@ impl Form {
     /// picked, the championship's damage and the files `stage_start` named.
     pub fn start_championship_stage(&mut self, start: StageStart) {
         let StageStart { map, conditions, clock, tyre, setup, damage, args: mut extra } = start;
-        // A stage is driven on the season's own physics line, and a developer physics profile keeps no championship
+        // A stage is driven on the season's own physics line, and the experimental physics keeps no championship
         // results: such a stage doesn't start (a trial, practice that is not recorded, still does).
         let recorded = extra.iter().any(|a| a == "--championship");
         let weather = match self.stage_refusal().filter(|_| recorded) {
@@ -211,9 +211,9 @@ impl Form {
     }
 }
 
-/// Why a championship stage does not start with a developer physics profile.
-pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 or ReRBR experimental physics (Settings page): the \
-     developer physics saves no championship results.";
+/// Why a championship stage does not start with the experimental physics.
+pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 physics (Settings page): \
+     this physics saves no championship results.";
 
 /// Why a season of the physics line `season` is not continued on `drive`'s: a season is driven on the line it started
 /// on, never switched.

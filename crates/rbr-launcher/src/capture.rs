@@ -214,8 +214,8 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         form.setup.show_area(area);
         shot(&dir.join(format!("setup-changed-{n}.png")), |ctx| form.ui(ctx))?;
     }
-    // The Physical profile's setup page: the car's values by core path, then with some stepped .
-    {
+    // The Physical profile's setup page: the car's values by core path, then with some stepped (needs `RBR_PHYSICAL`).
+    if crate::physics::physical_enabled() {
         let ngp = form.physics;
         form.physics = crate::physics::PhysicsProfile::Physical;
         form.page = Page::Setup;
