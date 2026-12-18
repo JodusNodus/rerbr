@@ -177,6 +177,10 @@ pub trait CarPhysics {
     /// linear and angular velocity at once (`Δv = J/m`, `Δω = I⁻¹ (r × J)` about the centre of gravity). Nothing
     /// else changes: positions move by the next step's integration.
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]);
+    /// The world's position correction for this step: the body's pose moves by `shift` (m, world) and turns by `turn`
+    /// (rotation vector about the centre of gravity, rad, world), and no velocity changes: a penetration is worked
+    /// off in the pose, not as speed the body would keep (split impulse).
+    fn displace(&mut self, shift: [f32; 3], turn: [f32; 3]);
 }
 
 /// What the world can be asked by a car: the ground under a ray, and a material's read.
