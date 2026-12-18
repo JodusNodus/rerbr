@@ -84,10 +84,10 @@ pub struct Damage {
 }
 
 /// Whether the wheel-load rules (top mount up, steering rod, hub: [`rerbr_car_damage::wheel`]) act on the physical car's
-/// damage words. OFF, open (`notes/physical-damage.md` "Phase 4"): on rough gravel our contact gives force spikes at a few
-/// places (RSF 345 at 2477 m, at 7 ms and at 1/720 s alike) that NGP's own drive of the same stage does not reach, so a clean
-/// gravel drive would wear parts NGP's does not. The rules are built and tested; the loads and the peaks are still read.
-pub const WHEEL_LOAD_RULES: bool = false;
+/// damage words. ON (`notes/physical-damage.md` "Phase 4", `notes/physical-car.md` "Ground steps on gravel"): with the
+/// ground query's two faults fixed, whole clean stages on tarmac and gravel stay under the thresholds, so only the car's
+/// hits wear its parts.
+pub const WHEEL_LOAD_RULES: bool = true;
 
 /// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
 /// them), and the draws follow from it, so one drive's damage repeats.
@@ -436,7 +436,7 @@ mod tests {
         // The level Off: no load reaches a limit.
         let mut none = car(0);
         assert!(!none.wheel_loads_acting(true, &loads, 0.007));
-        const { assert!(!WHEEL_LOAD_RULES, "the switch is documented as off in the notes") };
+        const { assert!(WHEEL_LOAD_RULES, "the switch is documented as on in the notes") };
     }
 
     #[test]

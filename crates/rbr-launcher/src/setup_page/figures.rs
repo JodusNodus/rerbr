@@ -125,7 +125,7 @@ impl Panel {
     pub fn ui(&self, ui: &mut Ui) {
         let title = if self.pending() { "Car figures (updating…)" } else { "Car figures" };
         ui.label(RichText::new(title).color(theme::TEXT_2))
-            .on_hover_text("What the physical car's build makes of these values, at rest on a flat road");
+            .on_hover_text("What ReRBR experimental physics makes of these values, at rest on a flat road");
         let (Some(Ok(default)), Some(Ok(edited))) = (self.baseline(), self.edited()) else {
             let why = [self.baseline(), self.edited()].into_iter().flatten().find_map(|r| r.as_ref().err());
             ui.label(

@@ -1,5 +1,11 @@
 # ReRBR experimental physics
 
+For developers, behind `RBR_PHYSICAL=1`: the same Settings > Experimental "Physics" switch drives ReRBR's own
+physical car in NGP's place instead of what this page describes (its design, validation and limits:
+[notes/physical-car.md](../notes/physical-car.md)). It drives pack and spec cars, not the retail slot cars, on tarmac,
+gravel and snow, and keeps its times, records, ghosts and replays on their own line ("ReRBR experimental x.y"; the
+physics below shows as "ReRBR on NGP x.y").
+
 ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch (or
 `--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces five. A mean-value
 engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce

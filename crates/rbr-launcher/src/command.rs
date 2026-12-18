@@ -1814,12 +1814,14 @@ mod tests {
         for (line, session, wanted) in [
             ("", None, None),
             ("physics = ngp\n", None, None),
-            ("physics = experimental\n", None, Some("experimental")),
-            ("physics = experimental\ntyre_tuning = gravel=0.9\n", None, Some("experimental")),
-            ("physics = experimental-brush\n", None, Some("experimental")),
+            // The experimental switch drives the physical car behind `RBR_PHYSICAL` (on in the tests).
+            ("physics = experimental\n", None, Some("physical")),
+            ("physics = experimental\ntyre_tuning = gravel=0.9\n", None, Some("physical")),
+            ("physics = experimental-brush\n", None, Some("physical")),
+            ("physics = experimental-path-full\n", None, Some("experimental-path-full")),
             ("physics = ngp\n", engine, Some("experimental-engine")),
             (tuned, engine, Some("experimental-engine")),
-            ("physics = experimental-path\n", None, Some("experimental")),
+            ("physics = experimental-path\n", None, Some("physical")),
             // The retired switch's key is not read: the force path is the experimental's.
             ("physics = ngp\nforce_path = on\n", None, None),
         ] {
@@ -2034,7 +2036,7 @@ mod tests {
         }
     }
 
-    /// With the experimental physics a championship stage does not start, and says why (no results would be saved);
+    /// With a dev profile a championship stage does not start, and says why (no results would be saved);
     /// the championship is left as it was.
     #[test]
     fn a_championship_stage_needs_ngp_7_physics() {
@@ -2043,9 +2045,9 @@ mod tests {
         };
         let here = crate::test_dir("command-physics-championship");
         let start = start(here.join(SETTINGS_FILE), Some(PathBuf::from(&data)), Some(PathBuf::from(&patch)));
-        let mut form = load(&start, Settings::parse("[launcher]\nphysics = experimental\n")).unwrap();
+        let mut form = load(&start, Settings::parse("[launcher]\nphysics = experimental-engine\n")).unwrap();
         form.read_only = true;
-        assert!(!form.physics.keeps_championship());
+        assert!(!form.drive_physics().keeps_championship());
         let stage = crate::championship_page::StageStart {
             map: 54,
             conditions: rbr_season::event::Conditions::Dry,

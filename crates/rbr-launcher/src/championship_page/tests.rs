@@ -389,8 +389,8 @@ fn a_season_keeps_the_physics_line_it_started_on() {
         env.refusal(season)
     };
     assert_eq!((refusal(Ngp, &ngp), refusal(Physical, &physical)), (None, None));
-    assert!(refusal(Physical, &ngp).is_some_and(|r| r.contains("NGP 7.4.778") && r.contains("physical car 0.1")));
-    assert!(refusal(Ngp, &physical).is_some_and(|r| r.contains("physical car 0.1") && r.contains("NGP 7.4.778")));
+    assert!(refusal(Physical, &ngp).is_some_and(|r| r.contains("NGP 7.4.778") && r.contains("ReRBR experimental 0.1")));
+    assert!(refusal(Ngp, &physical).is_some_and(|r| r.contains("ReRBR experimental 0.1") && r.contains("NGP 7.4.778")));
     // The experimental physics keeps none of it: NGP's season is refused as a championship, the physical one by its line.
     assert_eq!(refusal(Experimental, &ngp).as_deref(), Some(launch::NO_CHAMPIONSHIP));
     assert_eq!(refusal(Experimental, &physical), Some(launch::other_line(&physical, &ngp)));

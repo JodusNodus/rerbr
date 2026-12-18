@@ -249,7 +249,7 @@ start in both.
 
 ## Phase 4: built (wheel-load rules, punctures, rim running)
 
-**A. The wheel-load rules: built, tested, switched off** (`physical/damage.rs` `WHEEL_LOAD_RULES = false`; open). (`rerbr-car-damage/src/wheel.rs`; the pure functions are NGP's own, `rbr_physics::wheel::axes::{top_mount_up_damage, steering_damage}`
+**A. The wheel-load rules: built, tested, switched on 2026-12-18** (`physical/damage.rs` `WHEEL_LOAD_RULES = true`, after the ground fixes: "Why the load rules were off" and "Switched on" below). (`rerbr-car-damage/src/wheel.rs`; the pure functions are NGP's own, `rbr_physics::wheel::axes::{top_mount_up_damage, steering_damage}`
 and `apply_hub_torque`, which `wheel_step`'s tail now calls: same operations, test `tests/port.rs` `wheel_loads`: bit-equal over 4000 random loads,
 four levels, two car factors). Per wheel and step: top mount up `min(((v-t)/(m-t))^2 + up, 1)` for `v = share x strut` above `t`; hub `clamp(-(v-t)/(m-t) + hub)`
 for `v = share x torque`; steering rod `max(old, (x-low) slope)`, 1 above `high`, `x = share x axle pull`; share = the level's wheel share (0 / 0.5 / 0.8 / 1).
@@ -310,7 +310,7 @@ Normal driving (autopilot, `--damage realistic`, `--steps 60000`; Fiesta Rally2 
 
 Earlier runs (rules on, the drive differs): 615 Golf cut 3 tyres in one landing (4 m drop at 8-9 m/s down). Before the energy cap the same gravel runs cut 2 to 4 tyres each (pinch 46-138 of the limit) from jumps of the contact's plane (row 3 of the table).
 
-**Why the load rules are off.** NGP's own quantity on the same drive (`wheel_step`'s `damper_sum`, `torque_dot` and the axle force, peaks and steps over the thresholds, Fiesta Rally2, Realistic, NGP's autopilot; temporary instrument, not committed):
+**Why the load rules were off (until the ground fixes).** NGP's own quantity on the same drive (`wheel_step`'s `damper_sum`, `torque_dot` and the axle force, peaks and steps over the thresholds, Fiesta Rally2, Realistic, NGP's autopilot; temporary instrument, not committed):
 
 | Stage | NGP: top mount, hub torque, rod (peak as a share of the threshold; steps over) | Ours at 7 ms (peak; wheel-steps over) | Ours at 1/720 s |
 | --- | --- | --- | --- |
@@ -319,9 +319,20 @@ Earlier runs (rules on, the drive differs): 615 Golf cut 3 tyres in one landing 
 
 On tarmac ours is below NGP's (the quantities are the same, even smaller); on gravel ours has rare spikes (6 to 34 wheel-steps in a drive, the top mount's 10 times the threshold at 1/720 s) where NGP's peak is 0.3. They are at fixed places: RSF 345 at 2477 m (x -937, y -1393), the same at both step sizes, so not the step size: the ground under the wheel steps up by about 0.15 m in one step with the car at 7 m/s (deflection 0.02 to 0.17 m on a flat plane); the tyre force rises to 70-150 kN, the wheel is thrown up at 7-14 m/s relative to the body, and the damper makes the strut force
 (31-63 kN). NGP's drive of the same metres has no such step (its wheel contact does not see it, or rolls over it). A spike one game step long saturates a word (`w^2` times 5 at 7 ms). The cause is our contact's ground, not the quantity's definition (the strut force is the same physical quantity; NGP applies no filter: `MAX_STRUT_VEL` 100 m/s), and no definition by which the input
-becomes NGP's was found; so the rules stay off rather than scale their input. To turn them on: set `WHEEL_LOAD_RULES`, after the contact's step on gravel is explained (the ground's query under the wheel at those places; whether the mesh there has a ledge NGP's tyre rolls over).
+becomes NGP's was found; so the rules stayed off rather than scale their input, until the step on gravel was explained: the ground's query (below).
 
-**Open (phase 4)**: the load rules are off (above): the ground step under the wheel at places on gravel (RSF 345 at 2477 m) is the physical car's contact, 100-250 kN where NGP's drive of the same metres reaches a third of the threshold; the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
+**Switched on** (`notes/physical-car.md` "Ground steps on gravel"). The ground steps were the query's, not the contact's: the probe tree's branch boxes lost the leaves under a wheel's ray, and the centre ray had no edge rays to fall back on. Whole-stage autopilot runs at Realistic with the rules acting (`--damage realistic`, Fiesta Rally2 pack and the Golf spec car), the peaks as shares of the thresholds (top mount / hub / rod) and the wheel words at the finish (the most of the four wheels; `physical: the wheel words at the end`):
+
+| Stage | Fiesta Rally2 | Golf |
+| --- | --- | --- |
+| 504 (finished) | 0.47 / 0.35 / 0.35, none over; words 0.000 | 0.57 / 0.36 / 0.38, none over; 0.000 |
+| 345 (finished) | 0.49 / 0.24 / 1.00, over [0, 0, 1]; rod 0.004, the others 0.000 | 0.66 / 0.27 / 0.71, none over; 0.000 |
+| 615 (snow, 500000 steps, not finished) | 1.02 / 0.51 / 2.66, over [1, 0, 16]; top mount side 0.76, rod 1.00, 0 tyres cut | 2.29 / 0.57 / 2.84, over [7, 0, 6]; top mount up 1.00, rod 1.00, 2 tyres cut |
+
+Clean drives end with every word under 0.05 (the Fiesta's one rod step on 345: 0.004). On 615 the autopilot drives its line at 18-24 m/s (0.3-1 m off it; at (-964, -74) no body contact yet in the run) into the ledges the plane steps list (a ditch about 1 m wide and 0.3 m deep across the line near (-964, -74) and (-970, -53), a step at (-982, 63): 0.09-0.23 m), and lands from the air (vertical speed 3.6 to 8.8 m/s at (-983, 117) and (-978, 102)): wear from the car meeting real ledges and landings, not from driving on the surface. NGP's own wheel quantities on 615 were not measured.
+
+
+**Open (phase 4)**: the load rules are on (above); our top mount on RSF 345 is 0.49 against NGP's 0.30 on its first 4.6 km (NGP's 615 not measured); the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
 tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
 
 ## Phase 5: tyre wear on grip (audit, nothing built)

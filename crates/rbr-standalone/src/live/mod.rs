@@ -561,7 +561,7 @@ impl<'a> Live<'a> {
         let car = self.physical.as_ref().expect("the physical car");
         let dampers = picture::damper_frame(runner, &[]);
         let handles = self.stage.interactive_handle_end;
-        Picture::of(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
+        Picture::parked(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
     }
 
     /// `--replay-tyre`: the tyre model `name` on the loaded car from this step on ([`crate::physics::switch_tyre_model`]).

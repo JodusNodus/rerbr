@@ -167,11 +167,12 @@ pub fn find_held(
     }
     // The box's points against the ground faces: the nearest face each is behind.
     let tris = faces(ground);
+    let reach = reaches(&tris, SHALLOW);
     for k in 0..now.samples() {
         let p = now.point(k);
         let was = prev.filter(|b| b.samples() == now.samples()).map(|b| b.point(k));
         let h = held.get(k).copied().flatten();
-        let mut best = ground_contact(p, was, &tris, SHALLOW, h);
+        let mut best = scan(p, was, &tris, Some(&reach), SHALLOW, h);
         // ... and against the hulls: the face it is least deep behind (its held side first), or the face it crossed.
         let better = |best: &Option<Contact>, n: Vec3, depth: f32| {
             best.is_none_or(|q| before(rank(n, depth, h), rank(q.normal, q.depth, h)))
@@ -246,8 +247,34 @@ pub(crate) fn ground_contact(
     shallow: f32,
     held: Option<Vec3>,
 ) -> Option<Contact> {
+    scan(p, was, tris, None, shallow, held)
+}
+
+/// Each face's bounds grown by `shallow` and a margin for the float error of the tests below: where a point behind the
+/// face, within `shallow`, inside its prism (or the line from its last place to its place crossing it) can be.
+pub(crate) fn reaches(tris: &[Face], shallow: f32) -> Vec<(Vec3, Vec3)> {
+    let grow = Vec3::splat(shallow + 0.01);
+    tris.iter().map(|&(a, b, c, ..)| (a.min(b).min(c) - grow, a.max(b).max(c) + grow)).collect()
+}
+
+/// [`ground_contact`] over `tris`, those whose `reach` box (`reaches`) the point's and its last place's bounds miss
+/// skipped: they could not have been a hit (a miss changes nothing), so the result is the same, found faster.
+fn scan(
+    p: Vec3,
+    was: Option<Vec3>,
+    tris: &[Face],
+    reach: Option<&[(Vec3, Vec3)]>,
+    shallow: f32,
+    held: Option<Vec3>,
+) -> Option<Contact> {
+    let (low, high) = was.map_or((p, p), |w| (p.min(w), p.max(w)));
     let mut best: Option<Contact> = None;
-    for &(a, b, c, n, source) in tris {
+    for (k, &(a, b, c, n, source)) in tris.iter().enumerate() {
+        if let Some(&(l, h)) = reach.map(|r| &r[k]) {
+            if low.z > h.z || high.z < l.z || low.x > h.x || high.x < l.x || low.y > h.y || high.y < l.y {
+                continue;
+            }
+        }
         let d = n.dot(p - a);
         if d >= 0.0 || best.is_some_and(|q| !before(rank(n, -d, held), rank(q.normal, q.depth, held))) {
             continue;
@@ -362,6 +389,38 @@ mod tests {
     use crate::fixtures::{boxed, cube, frustum, hull_at};
     use crate::{BodyShape, Placement};
     use glam::Mat3;
+
+    /// The reach boxes only skip faces that cannot be hit: over many faces (up, down, slanted, thin) and points with
+    /// and without a last place, the boxed scan finds what the plain one does.
+    #[test]
+    fn the_reach_boxes_do_not_change_what_a_point_finds() {
+        let mut seed = 12345u32;
+        let mut next = move |range: f32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            ((seed >> 8) as f32 / (1 << 24) as f32 - 0.5) * range
+        };
+        let mut found = 0;
+        for _ in 0..40 {
+            let ground: Vec<[[f32; 3]; 3]> = (0..24)
+                .map(|_| {
+                    let a = Vec3::new(next(8.0), next(8.0), next(1.0));
+                    [a, a + Vec3::new(next(3.0), next(3.0), next(0.6)), a + Vec3::new(next(3.0), next(3.0), next(0.6))]
+                        .map(|v| v.to_array())
+                })
+                .collect();
+            let tris = faces(&ground);
+            let reach = reaches(&tris, SHALLOW);
+            for k in 0..200 {
+                let p = Vec3::new(next(10.0), next(10.0), next(1.5));
+                let was = (k % 2 == 0).then(|| p + Vec3::new(next(0.6), next(0.6), next(0.6)));
+                let held = (k % 3 == 0).then_some(Vec3::Z);
+                let plain = scan(p, was, &tris, None, SHALLOW, held);
+                assert_eq!(scan(p, was, &tris, Some(&reach), SHALLOW, held), plain, "{p:?} {was:?}");
+                found += usize::from(plain.is_some());
+            }
+        }
+        assert!(found > 100, "only {found} points met a face: the test says little");
+    }
 
     #[test]
     fn a_box_sunk_in_flat_ground_is_pushed_up_and_a_post_through_it_sideways() {
