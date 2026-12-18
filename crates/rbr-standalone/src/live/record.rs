@@ -236,12 +236,12 @@ impl<'a> Live<'a> {
     /// The dash record now (`dash`), with the step's signals and callouts.
     pub(super) fn dash(&self, signals: (Option<[u32; 2]>, Option<u32>), pace: &[&PaceCallout]) -> Vec<u8> {
         let jumped = self.game.race_clock().jumped;
-        let state = rbr_physics::step::read::dash_state(&self.playback.runner);
+        let state = match &self.physical {
+            Some(car) => car.dash_state(),
+            None => rbr_physics::step::read::dash_state(&self.playback.runner),
+        };
         dash(
-            &match &self.physical {
-                Some(car) => car.dash_state(state),
-                None => state,
-            },
+            &state,
             &self.stage.track,
             &self.track,
             self.game.markers().keys(),

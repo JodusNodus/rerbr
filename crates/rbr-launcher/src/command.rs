@@ -647,7 +647,9 @@ impl Form {
         viewer_extra: Vec<String>,
     ) -> Option<Vec<String>> {
         let (stage, extra) = self.btb_launch(stage, extra)?;
-        if let Some(problem) = self.ngp_dll.problem(&self.data, &self.game_root()) {
+        // Our physical car boots the stage alone: it needs neither NGP's DLL nor its archive.
+        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        if let Some(problem) = self.ngp_dll.problem(&self.data, &self.game_root()).filter(|_| !physical) {
             self.status = problem;
             return None;
         }
@@ -860,7 +862,9 @@ impl Form {
             .chain(car_lock);
         args.splice(live..live, viewer_extra);
         args.extend(extra);
-        args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
+        if physics != crate::physics::PhysicsProfile::Physical {
+            args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
+        }
         let sensitivity = self.ffb_cars.of(Some(&car.key), self.ffb.sensitivity);
         if sensitivity != [100; 3] {
             let [gravel, tarmac, snow] = sensitivity;
@@ -1923,6 +1927,8 @@ mod tests {
             let standalone = standalone_part(&args);
             let viewer = &args[..args.len() - standalone.len()];
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            // It boots the stage alone: no NGP archive (and no NGP.dll, which the form here has none of).
+            assert!(!standalone.contains(&"--ngp-physics".to_owned()), "{args:?}");
             // The damage level the player chose reaches the physical car, whose damage rules run at it (the end page and
             // the HUD follow; the service park and `--damage-in` are the championship's, which it refuses).
             let level = if tyres { "safe" } else { "off" };

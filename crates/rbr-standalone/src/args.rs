@@ -293,7 +293,7 @@ fn on_off(flag: &str, value: &str) -> Result<bool, String> {
 pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot [--boot-digest FILE (the finished boot's typed sections and the first 120 steps' typed hashes, for scripts/same-boot.sh)] [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE [--ffb-settings E,S,I,DZ,T]] [--telemetry-out FILE (our UDP telemetry packet after each driving step, for harness/telemetry_udp.py)] [--steer-breakdown FILE (what the steering torque is made of, a CSV row per step)] [WEATHER]
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE (an NGP setup .lsp, or a car spec setup .json)]
-       NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
+       NGP (required with --boot unless --physics physical): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
        --physics ngp|experimental|experimental-engine|ngp-brush|ngp-path|experimental-path-full|ngp-path-full|physical: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, its brush tyre in place of NGP's sliding model, and the strut's force along the hub's own path), it without the tyre, NGP 7's with the brush tyre alone or the force path alone (ngp-path), either with the full path (-full), or `physical` (dev: our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--engine-cache DIR (the realistic engine's calibrations kept there, one file of about 3 KB per car and setup, so a car's later starts skip its up to 2 s calibration; none by default)] [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental and physical keep their own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
@@ -647,8 +647,8 @@ pub(crate) fn parse(
     if args.autopilot.is_some() && args.live {
         return Err("--autopilot takes no --live".into());
     }
-    if args.ngp_physics.is_none() {
-        return Err("--boot needs --ngp-physics FILE (NGP's physics.rbz): ReRBR steps NGP physics only".into());
+    if args.ngp_physics.is_none() && !args.physics.is_physical() {
+        return Err("--boot needs --ngp-physics FILE (NGP's physics.rbz) unless --physics physical".into());
     }
     if (args.damage_out.is_some() || args.result_out.is_some()) && args.autopilot.is_none() && !args.live {
         return Err("--damage-out and --result-out need --autopilot or --live".into());
@@ -1052,6 +1052,10 @@ mod tests {
             ("--live --boot --school 2 --rsf-car P --physics physical --data D --ngp-physics N".into(), |a| {
                 assert!(a.physics.is_physical() && a.lesson.is_some())
             }),
+            // Our physical car boots the stage alone: no NGP archive.
+            ("--live --boot --stage track-54_E --data D --rsf-car P --physics physical".into(), |a| {
+                assert!(a.physics.is_physical() && a.ngp_physics.is_none())
+            }),
             (format!("{LIVE} --physics physical --replay F"), |a| {
                 assert!(a.physics.is_physical() && !a.keeps_records() && a.replay.is_some())
             }),
@@ -1396,7 +1400,7 @@ mod tests {
             (format!("{LIVE} --autopilot OUT"), "--autopilot takes no --live"),
             (
                 "--boot --stage track-54_E --data D --autopilot OUT".into(),
-                "--boot needs --ngp-physics FILE (NGP's physics.rbz): ReRBR steps NGP physics only",
+                "--boot needs --ngp-physics FILE (NGP's physics.rbz) unless --physics physical",
             ),
             (format!("{BOOT} --car 5 --rsf-car PACK"), "--rsf-car replaces --car"),
             (format!("{REC} --damage-out OUT"), "--damage-out and --result-out need --autopilot or --live"),

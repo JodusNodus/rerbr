@@ -13,6 +13,7 @@ use rerbr_car_contract::{CarPhysics, WheelRead};
 
 use super::car::Physical;
 use super::damage::Strike;
+use super::rest::{CYLINDER_FIRES, SENSOR_BRAKES, SENSOR_SCALE};
 use crate::physics::contacts::StepContacts;
 
 /// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
@@ -205,18 +206,26 @@ impl Physical {
         }
     }
 
-    /// The SND1 record over `idle` (the parked NGP car's: its engine's cylinder and turbo words, its tyres at
-    /// rest, its sensors): ours are the engine speed (rad/s) and its load (the effective throttle), the speed, the
+    /// The SND1 record: the engine speed (rad/s) and its load (the effective throttle), the speed, the
     /// water ([`Physical::water`]) and the gear and diff whine's words as NGP's drive fills them (`rbr_recording::sound`; a
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
-    /// `p[3]` stays the parked car's (its pack's final drive row; the spec has none, and a ring count derived from the
-    /// final drive's ratio alone is arbitrary). The tyre blocks, the dampers and the strut velocities are ours too
-    /// ([`tyre_block`], [`damper_words`]); the parked car's slot and owner ids stay.
-    pub fn sound(&self, idle: Sound) -> Sound {
+    /// `p[3]` is the final drive's pinion teeth from its ratio ([`Rest`]: the spec has no tooth counts, as for the
+    /// gears'). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
+    /// engine model's, set by the picture), the sensors a healthy car's. The tyre blocks, the dampers
+    /// and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
+    pub fn sound(&self) -> Sound {
         let drive = self.car.drive();
-        let mut sound = Sound { speed: self.pose().speed(), water: self.water(), fires: 0, speech: 0, ..idle };
+        let mut sound = Sound {
+            speed: self.pose().speed(),
+            water: self.water(),
+            battery: SENSOR_SCALE * rbr_recording::sound::BATTERY_SCALE,
+            brakes: SENSOR_BRAKES,
+            ..Sound::default()
+        };
+        sound.engine[8..].fill(CYLINDER_FIRES);
+        sound.drivetrain[3] = self.rest.diff_teeth;
         sound.engine[0] = drive.engine_speed.to_bits();
         sound.engine[1] = drive.throttle.to_bits();
         let clutch = self.car.clutch_torque();
@@ -232,8 +241,8 @@ impl Physical {
         let (wheels, heard, pose) = (self.car.wheels(), self.car.wheel_sounds(), self.pose());
         for k in 0..4 {
             let at = pose.to_world(wheels[k].pose.anchor);
-            sound.tyres[k] = tyre_block(idle.tyres[k][0], &wheels[k], &heard[k], at);
-            sound.dampers[k] = damper_words(idle.dampers[k][0], &heard[k]);
+            sound.tyres[k] = tyre_block(k as u32, &wheels[k], &heard[k], at);
+            sound.dampers[k] = damper_words(k as u32, &heard[k]);
             sound.strut_velocity[k] = heard[k].strut_velocity;
         }
         sound
@@ -251,21 +260,41 @@ impl Physical {
         self.car.engine_heat().coolant() - 273.15
     }
 
-    /// The dash's inputs over `idle` (the parked NGP car's sensors: brakes, battery): the drive-line parameter, the
-    /// motion, whether the engine runs, the water ([`Physical::water`]) and the boost are ours. The boost is the engine model's
+    /// The dash's inputs: the drive-line parameter, the motion, whether the engine runs, the water
+    /// ([`Physical::water`]) and the boost are ours; the sensors (brakes, engine gate, battery) a healthy car's. The boost is the engine model's
     /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
-    pub fn dash_state(&self, idle: rbr_physics::step::read::DashState) -> rbr_physics::step::read::DashState {
+    pub fn dash_state(&self) -> rbr_physics::step::read::DashState {
         let pose = self.pose();
         let (engine, turbo) = self.car.engine_telemetry();
-        let mut state = idle;
-        state.parameter = self.hint;
-        state.motion.position = pose.position;
-        state.motion.orientation = pose.orientation;
-        state.motion.linear_velocity = pose.velocity;
-        state.engine_runs = self.car.drive().engine_speed > 0.0;
-        state.water = self.water();
-        state.boost = if turbo { engine.boost_pressure } else { 0.0 };
-        state
+        rbr_physics::step::read::DashState {
+            parameter: self.hint,
+            motion: rbr_physics::rigid_body::layout::CarMotion {
+                position: pose.position,
+                orientation: pose.orientation,
+                linear_velocity: pose.velocity,
+                angular_velocity: [0.0; 3],
+                linear_acceleration: [0.0; 3],
+                angular_acceleration: [0.0; 3],
+            },
+            water: self.water(),
+            brakes: SENSOR_BRAKES,
+            engine: 1.0,
+            battery: SENSOR_SCALE,
+            boost: if turbo { engine.boost_pressure } else { 0.0 },
+            engine_runs: self.car.drive().engine_speed > 0.0,
+        }
+    }
+
+    /// The NSD1 record's payload ([`Rest`]: the whine caps, the engine voice's low rpm and the idle).
+    pub fn ngp_sound(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        rbr_recording::live::write_record(&mut out, rbr_recording::sound::NSD1, &self.rest.sound.to_bytes());
+        out
+    }
+
+    /// The FFB1 record: the wheel force and the race's surface index.
+    pub fn steering(&self) -> Vec<u8> {
+        rbr_recording::ffb::Steering { force: self.wheel_force(), surface: Some(self.rest.surface) }.to_bytes()
     }
 
     /// The input poll's car words: the gear in use in NGP's numbers (2 first); the automatic gearbox the player's

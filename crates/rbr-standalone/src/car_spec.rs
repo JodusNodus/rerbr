@@ -1,27 +1,23 @@
 //! The car's spec, the boot walk's input for the car's files (C5, `notes/car-model.md`): from `--car-spec`, from a
 //! pack (pack -> spec), or from a retail slot's physics folder in NGP's `physics.rbz`. The walk builds the car's files
 //! for the surface from it (`rbr_ngp_car::init_nodes`, inside the boot). No pack text is rendered or written. A spec
-//! without an `ngp` namespace is refused: the faithful init needs it.
+//! without an `ngp` namespace is refused for NGP's boot (the faithful init needs it), not for our physical car.
 
 use rbr_car_spec::car::Car;
 use rbr_formats::car_pack;
 use std::path::Path;
 
-/// A v2 spec with an `ngp` namespace, as [`rbr_ngp_car::init_nodes`] needs.
-fn spec(path: &Path) -> Result<Car, String> {
+/// The car spec at `path` (`--car-spec`); with `ngp` (NGP's boot) it needs its `ngp` namespace, as
+/// [`rbr_ngp_car::init_nodes`] needs it; our physical car's build does not.
+pub fn from_spec(path: &Path, ngp: bool) -> Result<Car, String> {
     let car = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;
-    if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
+    if ngp && !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
         return Err(format!(
             "--car-spec {}: the spec has no `ngp` namespace; the faithful physics needs it (import a pack with `ngp-car import`)",
             path.display()
         ));
     }
     Ok(car)
-}
-
-/// The car spec at `path` (`--car-spec`).
-pub fn from_spec(path: &Path) -> Result<Car, String> {
-    spec(path)
 }
 
 /// `pack` as a spec (`rbr_ngp_car::import`): normal pack loading, so the gate drives the spec path.

@@ -512,6 +512,20 @@ fn boot_ngp(
     Ok((ngp, snapshot))
 }
 
+/// The stage of one pack car's race without NGP's car: the physical side's world (`boot_world`).
+fn boot_stage_world(
+    args: &mut Args,
+    data: &Data,
+    stage: &StageData,
+    entry: &Entry,
+) -> Result<rbr_physics::step::runner::Playback, String> {
+    args.rsf_car = Some(entry.name.clone());
+    args.pack_car.pack = None;
+    args.pack_car.spec = None;
+    let (data, race) = crate::race::race(args, data.clone(), stage, car_pack::SLOT)?;
+    Ok(crate::physics::boot_world(&data, stage, &args.stage, &race)?.0)
+}
+
 /// The stage test (`--ct-tests stage`): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start
 /// line (or the finish), closed loop under the autopilot — our car through `autopilot::physical`, NGP's
 /// car through the autopilot's own drive on the same boot (the physical run first: `live` is never stepped
@@ -1083,7 +1097,6 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                             &prepared,
                             pad_surface,
                             &pairing.engine,
-                            pairing.profile,
                             &mut our_m,
                             &want,
                             ngp_share,
@@ -1473,7 +1486,6 @@ fn run_physical_set(
     prepared: &Prepared,
     surface: &str,
     engine: &str,
-    profile: crate::profile::Profile,
     m: &mut CarMetrics,
     want: &HashSet<String>,
     ngp_share: Option<f64>,
@@ -1481,11 +1493,9 @@ fn run_physical_set(
 ) {
     // `--ct-step`: the physical car's step (its own 7 ms unless given; the live game steps it at 1/720 s).
     let dt = args.ct_step.unwrap_or(PHYS_STEP);
-    // In stage mode the world borrows a booted runner: boot one dedicated runner for this car
-    // (its snapshot is only the stage; the physical car never steps it).
+    // In stage mode the world is the stage alone, without NGP's car (never stepped).
     let stage_car = if use_stage {
-        attempt("boot (stage world)", &entry.name, || boot_ngp(args, data, stage, entry, false, profile))
-            .map(|(c, _)| c)
+        attempt("boot (stage world)", &entry.name, || boot_stage_world(args, data, stage, entry))
     } else {
         None
     };
@@ -1497,7 +1507,7 @@ fn run_physical_set(
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let mut world = match (&stage_car, use_stage) {
-            (Some(ngp), true) => PhysWorld::Stage(StageWorld::new(ngp.runner())),
+            (Some(world), true) => PhysWorld::Stage(StageWorld::new(&world.runner)),
             _ => PhysWorld::Flat(plane.clone()),
         };
         // Lowered from the init pose the tyres keep their scrub as side force, which holds the car up: every

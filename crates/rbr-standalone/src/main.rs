@@ -260,18 +260,27 @@ fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
-        let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
-        if args.physics.is_physical() {
-            // Our physical car in place of NGP's; its force is its tyres' (decision 9).
-            let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
-            physical::drivable(race, &chosen)
-                .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
+        // Our physical car builds from a spec: a retail slot car is refused before the boot.
+        let chosen = match args.physics.is_physical() {
+            true => {
+                let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+                physical::drivable(race, &chosen)
+                    .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
+                Some(chosen)
+            }
+            false => None,
+        };
+        let boot = if chosen.is_some() { live::Live::boot_physical } else { live::Live::boot };
+        let mut live = boot(data, &args.stage, race, stage, args.marker_settings, true)?;
+        if let Some(chosen) = chosen {
+            // Our physical car on the stage alone, no NGP car; its force is its tyres' (decision 9).
             let mut car = physical::build(race, &chosen, args.physics.engine)?;
             let fit = physical::use_body_hull(&mut car, data, race, live.runner());
             let damage = physical::race_damage(data, race, &car, fit);
-            live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race));
+            let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
+            live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race), rest);
             live.set_physical_damage(damage);
-            eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
+            eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {
             live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
             if args.ffb_tyres.is_some() {
@@ -396,8 +405,8 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
 /// trace, not a playback: no FRM1 frames exist for a car outside the image. NGP's car is never stepped.
 fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the physical autopilot", || {
-        let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+        let live = live::Live::boot_physical(data, &args.stage, race, stage, args.marker_settings, false)?;
         let mut car = physical::build(race, &chosen, args.physics.engine)?;
         let fit = physical::use_body_hull(&mut car, data, race, live.runner());
         let damage = physical::race_damage(data, race, &car, fit);
@@ -407,7 +416,10 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
             .with_damage(damage)
             .with_contacts(physical::scenery(live.runner()), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
-        physical.set_ffb(physical::Ffb::of(&chosen.spec, live.runner()));
+        physical.set_ffb(physical::Ffb::of(
+            &chosen.spec,
+            &physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
+        ));
         let drove = autopilot::physical::drive_physical(
             &live,
             physical,

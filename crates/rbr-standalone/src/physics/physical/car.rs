@@ -12,6 +12,7 @@ use super::damage::Damage;
 use super::ffb::Ffb;
 use super::payload::{car_damage, Gearing};
 use super::place::{at_cg, lane_test, on_ground};
+use super::rest::Rest;
 use crate::physics::contacts::{Contacts, StageObjects, StepContacts};
 use crate::physics::rescue::Rescue;
 use crate::physics::walls::Walls;
@@ -44,6 +45,8 @@ pub struct Physical {
     start_hint: f32,
     pub gearing: Gearing,
     pub(super) ffb: Option<Ffb>,
+    /// The frame words the race and the car fix ([`Rest`]).
+    pub(super) rest: Rest,
     /// The road's texture (`--ffb-surface`), folded a step at a time ([`Physical::set_texture`]).
     pub(super) texture: Option<rbr_ffb::surface_ffb::Texture>,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
@@ -88,6 +91,7 @@ impl Physical {
             start_hint,
             gearing: Gearing::of(spec),
             ffb: None,
+            rest: Rest::default(),
             texture: None,
             control: CarControl::default(),
             contacts: None,
@@ -101,6 +105,11 @@ impl Physical {
         };
         physical.place(settle);
         physical
+    }
+
+    /// The frame words of this race ([`Rest`]).
+    pub fn set_rest(&mut self, rest: Rest) {
+        self.rest = rest;
     }
 
     /// The player's driver aids (the race's clutch help and automatic gears) work in front of the car from here on.

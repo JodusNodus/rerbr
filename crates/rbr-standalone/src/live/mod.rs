@@ -492,6 +492,7 @@ impl<'a> Live<'a> {
         spec: &rbr_car_spec::car::Car,
         surface: Option<f32>,
         aids: rerbr_car_physics::aids::Settings,
+        rest: physical::Rest,
     ) {
         self.ffb_weight = surface.unwrap_or(self.ffb_weight);
         let runner = &self.playback.runner;
@@ -502,7 +503,8 @@ impl<'a> Live<'a> {
             StageObjects { characters: self.characters.clone(), ..physical::scenery(runner) },
             Some((&mut world, self.clock.step)),
         );
-        car.set_ffb(physical::Ffb::of(spec, runner));
+        car.set_ffb(physical::Ffb::of(spec, &rest));
+        car.set_rest(rest);
         car.set_texture(surface);
         self.physical = Some(car);
         self.last = self.first_physical_picture();
@@ -553,15 +555,9 @@ impl<'a> Live<'a> {
         last
     }
 
-    /// The answer's records for the physical car: the parked NGP car's static records (scenery, damage, sensors,
-    /// NGP's sound words, tyre temperatures) with the car's own in place of its frame, HUD, force, sound, gearbox and
-    /// FMOD block.
+    /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
     fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: &rbr_recording::splits::Splits) -> Picture {
-        let runner = &self.playback.runner;
-        let car = self.physical.as_ref().expect("the physical car");
-        let dampers = picture::damper_frame(runner, &[]);
-        let handles = self.stage.interactive_handle_end;
-        Picture::parked(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
+        Picture::physical(self.physical.as_ref().expect("the physical car"), race, splits)
     }
 
     /// `--replay-tyre`: the tyre model `name` on the loaded car from this step on ([`crate::physics::switch_tyre_model`]).

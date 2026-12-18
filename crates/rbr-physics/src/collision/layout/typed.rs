@@ -1013,7 +1013,7 @@ impl<'a> CollisionView<'a> {
     /// outside a step: it writes nothing. The probe's path is untouched.
     pub fn ground_hit(
         &mut self,
-        typed: Option<&crate::store::typed::Typed>,
+        stage: Option<&crate::stage::typed::Stage>,
         bounds: &crate::collision::mesh::TreeBounds,
         from: [f32; 3],
         dir: [f32; 3],
@@ -1028,12 +1028,12 @@ impl<'a> CollisionView<'a> {
 
         /// The material samples, as the step's direct samples take them: the stage table's texel, else 0. The table is
         /// the held stage's where one is held (retired from the image).
-        struct GroundSamples<'a>(Mem, Option<&'a crate::store::typed::Typed>);
+        struct GroundSamples<'a>(Mem, Option<&'a crate::stage::typed::Stage>);
         impl SampleHost for GroundSamples<'_> {
             fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
                 let found = match self.1 {
-                    Some(t) => {
-                        let view = crate::stage::layout::StageView::new(Some(&t.stage), &self.0).typed_only();
+                    Some(stage) => {
+                        let view = crate::stage::layout::StageView::new(Some(stage), &self.0).typed_only();
                         sample_indexed(&view, MATERIAL_TABLE, byte as u8, low, high)
                     }
                     None => sample_indexed(&self.0, MATERIAL_TABLE, byte as u8, low, high),
@@ -1062,7 +1062,7 @@ impl<'a> CollisionView<'a> {
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
         let leaves = node_walk_bounded(self, bounds, centre, half, self.tree_root(grid));
-        let mut samples = GroundSamples(self.mem.clone(), typed);
+        let mut samples = GroundSamples(self.mem.clone(), stage);
         let start = crate::math::vec::Vec3 { x: from[0], y: from[1], z: from[2] };
         let end = crate::math::vec::Vec3 { x: end[0], y: end[1], z: end[2] };
         let record = mesh_ray_query(&mut samples, self, grid, start, end, &leaves)?;
@@ -1102,10 +1102,10 @@ impl<'a> CollisionView<'a> {
     /// segments, without a wall, or where no definition is held.
     pub fn brake_wall_hit(
         &self,
-        typed: Option<&crate::store::typed::Typed>,
+        def: Option<crate::physics_core::layout::PhysicsDef>,
         at: [f32; 2],
     ) -> Option<rerbr_car_contract::BrakeWallHit> {
-        let def = typed?.defs.physics_def()?;
+        let def = def?;
         let wall = self.manager_wall(crate::physics_core::layout::wall_manager());
         if wall == 0 {
             return None;

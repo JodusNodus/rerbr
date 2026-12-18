@@ -62,12 +62,13 @@
 use super::picture::{damper_frame, dash, race_hud, split_record, Picture};
 use super::{Live, Pending};
 use crate::boot;
-use crate::physics::{boot_playback, load_substeps, why, Runner};
+use crate::physics::physical::Standing;
+use crate::physics::{boot_playback, boot_world, load_substeps, why, Runner};
 use crate::stage::StageData;
 use rbr_formats::data::Data;
 use rbr_gameplay::filter::Grid;
 use rbr_gameplay::format::Format;
-use rbr_gameplay::game::{FrameInput, Game};
+use rbr_gameplay::game::{FrameInput, Game, PhysicsStep};
 use rbr_gameplay::ini::Ini;
 use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::stage::{Stage, State};
@@ -111,7 +112,37 @@ impl<'a> Live<'a> {
         settings: MarkerSettings,
         camera_go: bool,
     ) -> Result<Self, String> {
-        let (playback, image) = boot_playback(data, stage, name, race, false)?;
+        Self::boot_with(data, name, race, stage, settings, camera_go, false)
+    }
+
+    /// [`Live::boot`] for our physical car (`--physics physical`): the stage alone ([`boot_world`]), no NGP car. The
+    /// load's settle runs the game's frames with a standing sample at the stage's start; our car comes with
+    /// [`Live::set_physical_car`].
+    pub fn boot_physical(
+        data: &Data,
+        name: &str,
+        race: &boot::Race,
+        stage: &'a StageData,
+        settings: MarkerSettings,
+        camera_go: bool,
+    ) -> Result<Self, String> {
+        Self::boot_with(data, name, race, stage, settings, camera_go, true)
+    }
+
+    fn boot_with(
+        data: &Data,
+        name: &str,
+        race: &boot::Race,
+        stage: &'a StageData,
+        settings: MarkerSettings,
+        camera_go: bool,
+        physical: bool,
+    ) -> Result<Self, String> {
+        let (playback, image) = if physical {
+            boot_world(data, stage, name, race)?
+        } else {
+            boot_playback(data, stage, name, race, false)?
+        };
         let built: Vec<String> = image.built.iter().map(|(what, n)| format!("{what} {n}")).collect();
         eprintln!("rbr-standalone: boot built {}", built.join(", "));
         let dt = rbr_physics::step::read::max_time_step(&playback.runner);
@@ -132,7 +163,21 @@ impl<'a> Live<'a> {
         // ride's end at once, run through the answers as on the viewer.
         let go = !camera_go && !game.assist_settings().school();
         let now = if go { f64::from(dt) } else { 0.0 };
-        let settled = settle(&playback, &mut game, &mut (&mut school, &mut laps), stage, go, now)?;
+        let rules = &mut (&mut school, &mut laps);
+        let settled = if physical {
+            let mut standing = Standing::at(image.start.0, &stage.track);
+            settle(&mut standing, &mut game, rules, go, now)?
+        } else {
+            let mut physics = Runner {
+                playback: &playback,
+                track: &stage.track,
+                own_step: true,
+                word6: 0,
+                substeps: SETTLE_SUBSTEPS[0],
+                tyre_max: TyreMax::default(),
+            };
+            settle(&mut physics, &mut game, rules, go, now)?
+        };
         let mut live =
             Self::with(playback, game, stage, StepClock { step: dt, settle: settled }, settled, image.detach);
         live.wetness = race.weather.wetness;
@@ -200,7 +245,11 @@ impl<'a> Live<'a> {
         playback.runner.take_damper_signals();
         let initial = playback.runner.snapshot();
         let initial_game = game.clone();
-        let last = Self::first_picture(&playback, &game, stage, &detach);
+        // A stage without NGP's car has no picture before our car's ([`Live::set_physical_car`]).
+        let last = match playback.runner.world() {
+            Some(_) => Picture::default(),
+            None => Self::first_picture(&playback, &game, stage, &detach),
+        };
         let track = stage.track_values.clone();
         Self {
             playback,
@@ -248,7 +297,10 @@ impl<'a> Live<'a> {
     /// rally choice) stays, but the saves are re-armed (the next finish writes again, against the record as it now
     /// stands) and the start clock is restored to the stage's start.
     pub fn restart(&mut self) {
-        self.playback.runner.restore(&self.initial);
+        // A stage without NGP's car has no memory to restore: its world is never stepped.
+        if self.playback.runner.world().is_none() {
+            self.playback.runner.restore(&self.initial);
+        }
         self.game = self.initial_game.clone();
         // The models' state is their own, not in the memory: back to the stage start's, the car's calibration kept.
         self.playback.runner.models.restart_engine();
@@ -285,7 +337,9 @@ impl<'a> Live<'a> {
         self.stopped = false;
         self.school_verdict = None;
         self.school_state = None;
-        self.last = Self::first_picture(&self.playback, &self.game, self.stage, &self.detach);
+        if self.playback.runner.world().is_none() {
+            self.last = Self::first_picture(&self.playback, &self.game, self.stage, &self.detach);
+        }
         if self.physical.is_some() {
             // Our car back at the start, settled again (its own state is not in the restored memory).
             let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
@@ -303,30 +357,21 @@ impl<'a> Live<'a> {
 /// The load settle the boot runs: the game from `Load` to the countdown, then with `go` the go's frames as the
 /// headless boot runs them (the second at `now`, a step's time). Returns the settled steps, the live start's step.
 fn settle(
-    playback: &Playback,
+    physics: &mut impl PhysicsStep,
     game: &mut Game,
     school: &mut impl Format,
-    stage: &StageData,
     go: bool,
     now: f64,
 ) -> Result<u32, String> {
-    let mut physics = Runner {
-        playback,
-        track: &stage.track,
-        own_step: true,
-        word6: 0,
-        substeps: SETTLE_SUBSTEPS[0],
-        tyre_max: TyreMax::default(),
-    };
     let mut settled = 0;
     panic::catch_unwind(AssertUnwindSafe(|| {
         while game.stage().state() == State::Load {
-            settled += game.frame_with(0.0, FrameInput::default(), &mut physics, school).substeps.len() as u32;
+            settled += game.frame_with(0.0, FrameInput::default(), physics, school).substeps.len() as u32;
         }
         if go {
             let go = FrameInput { camera_go: true, ..FrameInput::default() };
-            game.frame_with(0.0, go, &mut physics, school);
-            game.frame_with(now, FrameInput::default(), &mut physics, school);
+            game.frame_with(0.0, go, physics, school);
+            game.frame_with(now, FrameInput::default(), physics, school);
         }
     }))
     .map_err(|e| format!("the settle, step {settled}: {}", why(e.as_ref())))?;
