@@ -17,8 +17,10 @@ pub mod force;
 pub mod rules;
 pub mod state;
 pub mod tables;
+pub mod wheel;
 pub mod zones;
 
 pub use rules::{collision, impact, Hit, Outcome, Tuning};
 pub use state::{DamageState, Level};
+pub use wheel::{WheelLoad, Limits};
 pub use zones::ZoneMap;
