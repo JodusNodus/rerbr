@@ -1015,7 +1015,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                             }
                             run_ngp_brakes(&mut ngp2, &snapshot2, &mut no_world, &mut bm, perturb, &want, entry.drag_b);
                             if let Some((_, _, slot)) = perturbed.get_mut(base + k as usize) {
-                                slot.pace = bm.pace.clone();
+                                slot.pace = bm.pace;
                                 slot.brake100 = bm.brake100;
                                 slot.brake150 = bm.brake150;
                                 slot.brake100t = bm.brake100t;
