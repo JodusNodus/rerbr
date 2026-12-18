@@ -21,6 +21,7 @@
 
 mod clutch;
 mod diff;
+pub mod heat;
 mod shift;
 mod state;
 
@@ -202,6 +203,18 @@ impl Driveline {
     /// The race shift point out of `gear`, rad/s.
     pub fn shift_rpm(&self, gear: i32) -> f32 {
         self.shift_rpms.get((gear - 1).max(0) as usize).copied().unwrap_or(self.rev_limit_rad_s)
+    }
+
+    /// The curve's peak power, W (what the engine's cooling is sized to, [`heat::Params::for_power`]).
+    pub fn peak_power(&self) -> f32 {
+        let step = 50.0 * std::f32::consts::TAU / 60.0;
+        let mut rad_s = self.idle_rad_s.max(step);
+        let mut peak = 0.0f32;
+        while rad_s <= self.rev_limit_rad_s {
+            peak = peak.max(self.torque_at(rad_s) * rad_s);
+            rad_s += step;
+        }
+        peak
     }
 
     /// Full-throttle torque, N·m, at the crank speed, rad/s (the curve's ends held).

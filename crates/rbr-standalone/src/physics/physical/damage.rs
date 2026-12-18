@@ -7,6 +7,7 @@
 use rbr_gameplay::car_damage::CarriedDamage;
 use rerbr_car_contract::CarPose;
 use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Tuning, ZoneMap};
+use rerbr_car_physics::driveline::heat::Cooling;
 
 /// How a body point finds its zone and functor table.
 #[derive(Debug, Clone)]
@@ -151,6 +152,21 @@ impl Damage {
     /// The dents: the 64 zones' floats, as DMG1 carries them.
     pub fn dents(&self) -> [f32; rbr_recording::damage::ZONES] {
         std::array::from_fn(|z| self.state.dent(z))
+    }
+
+    /// The cooling parts' state the engine's heat reads ([`rerbr_car_physics::driveline::heat`]).
+    pub fn cooling(&self) -> Cooling {
+        Cooling {
+            radiator: self.state.radiator_damage(),
+            pump: self.state.water_pump_ok(),
+            oil_pressure: self.state.oil_pressure(),
+            oil_cooler: self.state.oil_cooler_damage(),
+        }
+    }
+
+    /// The engine is gone (an overheat, a dry crank): the damage's engine word clears, as the engine kill does.
+    pub fn kill_engine(&mut self) {
+        self.state.kill_engine();
     }
 
     /// The damage the car carries out of the stage.

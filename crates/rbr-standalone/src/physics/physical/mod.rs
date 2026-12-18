@@ -36,6 +36,7 @@ pub use damage::Damage;
 pub use damage::Zones;
 pub use ffb::Ffb;
 pub use game::PhysicalStep;
+#[cfg(test)]
 pub use payload::WATER;
 pub use place::{drive_line, start_pose};
 
