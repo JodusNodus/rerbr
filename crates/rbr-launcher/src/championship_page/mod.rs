@@ -29,6 +29,7 @@ use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::flow::{EndCause, EndRace, StageEnd};
 use rbr_gameplay::setup::SeasonSetup;
+use rbr_recording::physics::PhysicsId;
 use rbr_season::config::{Damage, EventConfig, Length, Preset, StageRef, Surface};
 use rbr_season::event::{Conditions, Event, ItineraryStage, PlayerResult, Turn};
 use rbr_season::pace;
@@ -55,6 +56,13 @@ mod words;
 
 use pool::Pool;
 use words::*;
+
+/// A saved championship as the Continue card shows it: where it stands, and the physics line it was started on.
+#[derive(Debug, Clone, PartialEq)]
+struct Saved {
+    place: String,
+    physics: PhysicsId,
+}
 
 /// What the Championship tab shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,7 +140,7 @@ pub struct ChampionshipPage {
     /// The installed stages, read once the tab opens.
     pub pool: Option<Pool>,
     /// The profile's saved championship, read once per profile name: its summary, or why it does not read.
-    saved: Option<(String, Option<Result<String, String>>)>,
+    saved: Option<(String, Option<Result<Saved, String>>)>,
     pub park: Option<ServicePark>,
     strings: Option<Strings>,
     rand: CrtRand,
@@ -207,11 +215,13 @@ impl ChampionshipPage {
     }
 
     /// The profile's saved championship's summary, read once per profile name; none without one.
-    fn saved_event(&mut self, here: &Path, profile: &str) -> Option<Result<String, String>> {
+    fn saved_event(&mut self, here: &Path, profile: &str) -> Option<Result<Saved, String>> {
         if self.saved.as_ref().is_none_or(|(name, _)| name != profile) {
             let (save, _, _) = Self::files(here, profile);
             let found = is_file_name_part(profile).then(|| std::fs::read_to_string(&save).ok()).flatten();
-            let summary = found.map(|text| Event::load(&text).map(|event| place_line(&event)));
+            let summary = found.map(|text| {
+                Event::load(&text).map(|event| Saved { place: place_line(&event), physics: event.physics.clone() })
+            });
             self.saved = Some((profile.to_owned(), summary));
         }
         self.saved.as_ref().and_then(|(_, s)| s.clone())
@@ -220,7 +230,8 @@ impl ChampionshipPage {
     /// `--screenshot`: the entry with or without a saved championship.
     pub fn screenshot_saved(&mut self, profile: &str, saved: Option<String>) {
         (self.run, self.view, self.park) = (None, View::Entry, None);
-        self.saved = Some((profile.to_owned(), saved.map(Ok)));
+        let ngp = rbr_season::event::ngp_physics();
+        self.saved = Some((profile.to_owned(), saved.map(|place| Ok(Saved { place, physics: ngp }))));
     }
 
     /// `--screenshot`: `play` under way, unsaved.
@@ -276,7 +287,15 @@ impl ChampionshipPage {
     }
 
     /// Start: the championship built on the pool, saved under the profile, at its welcome.
-    pub fn start_event(&mut self, here: &Path, profile: &str, cars: &[Car], stages: &[StageRef], archive: &Path) {
+    pub fn start_event(
+        &mut self,
+        here: &Path,
+        profile: &str,
+        cars: &[Car],
+        stages: &[StageRef],
+        archive: &Path,
+        physics: PhysicsId,
+    ) {
         let Some(config) = self.config.clone() else { return };
         let field = self.field_models(cars, &config.class);
         let cache = here.join(pool::CACHE);
@@ -291,6 +310,8 @@ impl ChampionshipPage {
         };
         match built {
             Ok(mut event) => {
+                // The season's stages run on the physics line it starts on.
+                event.physics = physics;
                 // Each model as quick as its physics, within the class.
                 event.set_car_factors(&car_pace::factors(&cache, class, &field, cars, archive));
                 self.run_on(Run { event, damage: None, penalty: 0.0, tyre: 3 });
@@ -349,7 +370,8 @@ impl ChampionshipPage {
         if let Err(e) = write() {
             self.status = format!("{}: {e}", save.display());
         }
-        self.saved = Some((profile.to_owned(), Some(Ok(place_line(&run.event)))));
+        let saved = Saved { place: place_line(&run.event), physics: run.event.physics.clone() };
+        self.saved = Some((profile.to_owned(), Some(Ok(saved))));
     }
 
     /// The championship over and left: its files removed, back to the presets.

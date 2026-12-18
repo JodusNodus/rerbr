@@ -723,7 +723,7 @@ pub(crate) fn parse(
         // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive
         // (`notes/physical-live-plan.md`). Its times, records, ghosts and replays are kept under its own physics id
         // (`physical@version`). What needs NGP's car or a part ours lacks is refused: harness recordings, school and laps
-        // off the live drive, championships, the measurement modes (they drive NGP's car), tyre tuning and the trial
+        // off the live drive, a championship the same, the measurement modes (they drive NGP's car), tyre tuning and the trial
         // force models (their inputs are NGP's).
         if args.autopilot.is_none() && !args.live {
             return Err("--physics physical needs --autopilot or --live".into());
@@ -736,7 +736,9 @@ pub(crate) fn parse(
             // A lesson and a circuit session run on the live drive (the headless autopilot's trace has no rally flow).
             ("--school", args.lesson.is_some() && !args.live),
             ("--laps", args.laps.is_some() && !args.live),
-            ("--championship", skill.is_some()),
+            // A championship stage runs on the live drive: its result and damage go out and the carried damage comes in
+            // (`--result-out`, `--damage-out`, `--damage-in`); the headless trace has no rally flow.
+            ("--championship", skill.is_some() && !args.live),
             ("--circle", args.circle.is_some()),
             ("--brake-from", args.brake_from.is_some()),
             ("--manoeuvre", args.manoeuvre.is_some()),
@@ -1229,6 +1231,20 @@ mod tests {
                 assert!(a.physics.is_physical());
                 assert_eq!(a.telemetry_udp, Some(([127, 0, 0, 1], 20777).into()))
             }),
+            // A championship stage on the physical car: the live drive's, with the rally's files.
+            (
+                format!(
+                    "{LIVE} --physics physical --championship rookie --rally-next service --damage-in D --damage-out O \
+                     --result-out R"
+                ),
+                |a| {
+                    assert!(a.physics.is_physical());
+                    assert!(a.championship.is_some());
+                    assert_eq!(a.damage_in, Some(PathBuf::from("D")));
+                    assert_eq!(a.damage_out, Some(PathBuf::from("O")));
+                    assert_eq!(a.result_out, Some(PathBuf::from("R")));
+                },
+            ),
             (format!("{LIVE} --stick-steering 3,5,100 --key-steering 2.5,5"), |a| {
                 let stick = Stick { rates: Rates { rise: 3.0, fall: 5.0 }, curve: 1.0 };
                 assert_eq!(a.steering, Steering { stick: Some(stick), keys: Some(Rates { rise: 2.5, fall: 5.0 }) });
@@ -1309,7 +1325,7 @@ mod tests {
                 format!("{BOOT} --physics physical --result-out RES"),
                 "--physics physical takes no --result-out (not for our physical car yet)",
             ),
-            // The headless trace has no session or lesson; the championship waits for the damage phases.
+            // The headless trace has no session, lesson or championship stage.
             (
                 format!("{BOOT} --physics physical --laps 2"),
                 "--physics physical takes no --laps (not for our physical car yet)",
@@ -1319,7 +1335,7 @@ mod tests {
                 "--physics physical takes no --school (not for our physical car yet)",
             ),
             (
-                format!("{LIVE} --physics physical --championship rookie"),
+                format!("{BOOT} --physics physical --championship rookie"),
                 "--physics physical takes no --championship (not for our physical car yet)",
             ),
             (

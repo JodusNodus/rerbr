@@ -960,6 +960,9 @@ struct Fiesta {
     school: Option<u32>,
     /// A circuit session (`--laps N|open`) on a ring made of the tarmac pad (`circuit_stage`), `retail` ignored.
     laps: Option<&'static str>,
+    /// A championship stage (`--championship rookie`, flow mode 3, Realistic damage) with the damage the stage before
+    /// carried (`--damage-in`, a file).
+    championship: Option<Option<PathBuf>>,
     /// The damage the car starts with (`--damage-in`'s words).
     carried: Option<rbr_gameplay::car_damage::CarriedDamage>,
     /// Our Golf II GTI Group A spec car (`golf_car`) in place of the Fiesta Rally2 pack.
@@ -1028,7 +1031,13 @@ fn with_fiesta_lives(
         }
         (None, None, retail) => retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}")),
     };
-    let argv = format!("--live --boot {stage_args} {car_args} --physics physical --ngp-physics {}", ngp.display());
+    let rally = match &fiesta.championship {
+        None => String::new(),
+        Some(None) => " --championship rookie --rally-next service".to_owned(),
+        Some(Some(path)) => format!(" --championship rookie --rally-next service --damage-in {}", path.display()),
+    };
+    let argv =
+        format!("--live --boot {stage_args} {car_args} --physics physical --ngp-physics {}{rally}", ngp.display());
     let env = |name| std::env::var_os(name).map(PathBuf::from);
     let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
     on_big_stack(move || {
@@ -1055,7 +1064,10 @@ fn with_fiesta_lives(
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let lives: Vec<Live> = (0..count)
             .map(|_| {
-                let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+                // A championship stage waits for the player's confirm: the camera's start orbit, as `--live` boots it.
+                let camera_go = fiesta.championship.is_some();
+                let mut live =
+                    Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), camera_go).unwrap();
                 if let Some(boxes) = boxes {
                     live.characters = boxes(&live);
                 }
@@ -3128,4 +3140,150 @@ fn a_circuit_session_completes_laps_on_the_physical_car() {
         assert!(laps.iter().all(|t| (15.0..120.0).contains(t)), "lap times {laps:?}");
         assert_eq!(live.game().stage().state(), State::Ended, "the session ends after its second lap");
     });
+}
+
+/// A championship stage's answers: the confirm that arms the countdown, then the car straight on at full throttle (the
+/// aids shift) until `done` in an answer after the go, at most `to` answers.
+fn drive_stage_on(live: &mut Live, to: u32, mut done: impl FnMut(&Live) -> bool) -> u32 {
+    let input = |flags, throttle| Input { flags, throttle, ..Input::default() }.to_bytes();
+    live.answer(&input(ACCEPT_MESSAGE, 0.0)).unwrap();
+    for n in 0..to {
+        live.answer(&input(0, 1.0)).unwrap();
+        if live.game().stage().state() == State::Driving && done(live) {
+            return n;
+        }
+    }
+    to
+}
+
+/// A championship stage on the physical car, the rally's files in and out (milestone step 6): the stage runs in flow mode 3
+/// (the start waits for the confirm), a crash puts parts in its damage state, the stage's end writes the result
+/// (`--result-out`) and the carried words (`--damage-out`), the next stage starts from them (`--damage-in`: the
+/// damaged part's effect acts, the carried words are the car's own at the start), a service park's repairs of those
+/// parts edit the words, and the stage after that starts whole.
+#[test]
+fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service() {
+    use rbr_gameplay::car_damage::{self, Rules};
+    let (Some(rsf), Some(ngp)) = (std::env::var_os("RBR_RSF").map(PathBuf::from), std::env::var_os("RBR_NGP_PHYSICS"))
+    else {
+        eprintln!("RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("phys-championship-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (damage_file, result_file) = (dir.join("out.dmg"), dir.join("result.txt"));
+    let realistic = rbr_gameplay::race_options::DamageLevel::Realistic;
+    let rally = |damage_in: Option<PathBuf>| Fiesta {
+        damage: Some(realistic),
+        aids: true,
+        championship: Some(damage_in),
+        ..Fiesta::default()
+    };
+
+    // SS1: the start waits for the confirm, a crash, the retire; the files go out.
+    let (out, result) = (damage_file.clone(), result_file.clone());
+    with_fiesta_live(rally(None), None, None, move |live| {
+        assert_eq!(live.game().flow().mode(), rbr_gameplay::flow::FlowMode::CHAMPIONSHIP);
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        // The countdown holds for the confirm.
+        for _ in 0..1000 {
+            live.answer(&Input::default().to_bytes()).unwrap();
+        }
+        let start = live.next_step();
+        for _ in 0..300 {
+            live.answer(&Input::default().to_bytes()).unwrap();
+        }
+        assert_eq!(
+            (live.next_step(), live.game().stage().state()),
+            (start, State::Countdown),
+            "no go without the confirm"
+        );
+        let stopped = drive_stage_on(live, 9000, |live| damage_records(live).0.iter().any(|&d| d > 0.0));
+        assert!(stopped < 9000, "no damage after {stopped} answers straight on");
+        // A bit longer: the crash's parts settle.
+        drive_stage_on(live, 200, |_| false);
+        live.answer(&Input { flags: RETIRE, ..Input::default() }.to_bytes()).unwrap();
+        let end = live.game().end_now();
+        assert!(!end.finished(), "retired: {end:?}");
+        crate::rally::write(&live.stage_out(end, false), Some(&out), Some(&result)).unwrap();
+    });
+    let report = rbr_season::rally::StageReport::parse(&std::fs::read_to_string(&result_file).unwrap());
+    assert!(!report.end.finished() && report.end.end_race.time > 0.0, "{report:?}");
+    let carried = crate::rally::read_damage(&damage_file).unwrap();
+    let worn: Vec<u32> = (10..=171u32)
+        .filter(|&id| car_damage::level(&carried, id, Rules::Ngp) > 0 && (id < 101 || (id - 101) % 20 <= 10))
+        .collect();
+    eprintln!("SS1 left the parts {worn:?}, drivable {}", report.drivable);
+    assert!(!worn.is_empty(), "the crash wore no part");
+
+    // SS2: the same words in, the car stands on them.
+    let effects = {
+        let (file, out) = (damage_file.clone(), carried.clone());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let sink = seen.clone();
+        with_fiesta_live(rally(Some(file)), None, None, move |live| {
+            let damage = live.physical().unwrap().damage().unwrap();
+            // The zones, the floats and every part's level are the words that came in (a status word of the tail, the
+            // stage's end, is not).
+            let (now, ids) = (damage.carried(), (10..=171u32));
+            assert_eq!((now.zones, now.floats), (out.zones, out.floats), "the zones are the car's at the start");
+            assert!(ids
+                .into_iter()
+                .all(|id| car_damage::level(&now, id, Rules::Ngp) == car_damage::level(&out, id, Rules::Ngp)));
+            *sink.lock().unwrap() = Some((live.physical().unwrap().damaged_parts(), damage.effects()));
+        });
+        let seen = seen.lock().unwrap().take();
+        seen.expect("SS2 booted")
+    };
+    eprintln!("SS2 starts with effects {:?}", effects.1);
+
+    // The service park: every worn part ordered, repaired, the words saved.
+    let pack = ["Ford_Fiesta_Rally2_ngp7", "Ford_Fiesta_Rally2_ngp7.zip"]
+        .iter()
+        .map(|n| rsf.join("rsfdata/cars").join(n))
+        .find(|p| p.exists())
+        .unwrap();
+    let parts = rbr_season::service::repair_parts_of(&rbr_formats::car_pack::Pack::open(&pack).unwrap())
+        .unwrap_or_else(|| rbr_season::service::repair_parts_in(std::path::Path::new(&ngp), 5))
+        .unwrap();
+    let mut rand = rbr_gameplay::crt::CrtRand::srand(7);
+    let mut park = rbr_season::service::ServicePark::open(
+        rbr_season::service::ServiceKind::Long,
+        &parts,
+        Default::default(),
+        Rules::Ngp,
+        &mut rand,
+        carried.clone(),
+    );
+    for row in park.rows() {
+        park.toggle(row);
+    }
+    assert!(park.start(), "the park has orders");
+    for _ in 0..200_000 {
+        park.tick(0.5);
+        if matches!(park.state, rbr_season::service::ParkState::Closed { .. }) {
+            break;
+        }
+    }
+    assert!(matches!(park.state, rbr_season::service::ParkState::Closed { .. }), "the park closes");
+    let repaired = park.damage.clone();
+    let left: Vec<u32> = worn.iter().copied().filter(|&id| car_damage::level(&repaired, id, Rules::Ngp) > 0).collect();
+    eprintln!("the service left {left:?} of {worn:?}");
+    assert!(left.len() < worn.len(), "the repairs mended nothing");
+    let repaired_file = dir.join("repaired.dmg");
+    std::fs::write(&repaired_file, repaired.to_bytes()).unwrap();
+
+    // SS3: the repaired words in: no effect from a mended part.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let sink = seen.clone();
+    with_fiesta_live(rally(Some(repaired_file)), None, None, move |live| {
+        let damage = live.physical().unwrap().damage().unwrap();
+        *sink.lock().unwrap() = Some((live.physical().unwrap().damaged_parts(), damage.effects()));
+    });
+    let after = seen.lock().unwrap().take().expect("SS3 booted");
+    eprintln!("SS3 starts with effects {:?}", after.1);
+    assert!(effects.0 && effects.1.starter_gone, "the crash's starter acts at SS2: {:?}", effects.1);
+    assert!(left.is_empty() && !after.0, "the mended parts still act: {:?}", after.1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

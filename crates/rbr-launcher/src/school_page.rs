@@ -389,7 +389,7 @@ impl Form {
         let Some(car) = self.car() else {
             return Some(Issue { text: "no car on the Drive page".into(), fix: None });
         };
-        self.drive_physics().refusal(car, crate::pages::Page::School).map(|text| Issue { text: text.into(), fix: None })
+        self.drive_physics().refusal(car).map(|text| Issue { text: text.into(), fix: None })
     }
 }
 
