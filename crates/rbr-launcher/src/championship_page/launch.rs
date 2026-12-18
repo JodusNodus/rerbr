@@ -212,8 +212,8 @@ impl Form {
 }
 
 /// Why a championship stage does not start with the experimental physics.
-pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 or the physical car (Settings page): the \
-     experimental physics saves no championship results.";
+pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 physics (Settings page): \
+     this physics saves no championship results.";
 
 /// Why a season of the physics line `season` is not continued on `drive`'s: a season is driven on the line it started
 /// on, never switched.

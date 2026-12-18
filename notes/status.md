@@ -147,6 +147,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
   [physical-car.md](physical-car.md) "Milestone: physical replaces experimental".
   Step 5, the all-car sweep, is done (2026-12-18): [physical-car.md](physical-car.md) "All-car sweep".
+  Step 7, the switch (user, 2026-12-18): the experimental physics switch is reused for the physical car, named "ReRBR
+  experimental physics", behind `RBR_PHYSICAL=1` on main until the user lifts the gate; without it the switch drives
+  the experimental physics as before.
 - 2026-12-16 (user): the simplification pass stops after the runner's host-call deletion (`simplify/runner`). The
   first slices showed little to delete (solids +138/-133: the original's frame addresses and the stack-keyed caches
   hold the address views in place), and the NGP port freezes as a reference at the physical car's milestone. The
