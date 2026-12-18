@@ -251,3 +251,35 @@ fn a_hit_radiator_overheats_the_engine_over_a_drive() {
         assert!(!p.damage().unwrap().drivable(), "the damage state does not show the dead engine");
     });
 }
+
+/// Ours on NGP's drive (`live::tests::ngp_s_radiator_overheat`): the radiator's word at 0, 0.3 and 0.9, revving in neutral
+/// at 60 % throttle on the brakes, the oil's and the coolant's temperatures (K) every 20 s for 300 s, and when the engine
+/// failed; for the comparison of `notes/physical-damage.md`.
+#[test]
+#[ignore]
+fn physical_s_radiator_overheat() {
+    let (rsf, car) = FIESTA;
+    on_stage(rsf, car, |p, world, _, _| {
+        for word in [0.0f32, 0.3, 0.9] {
+            p.place(Some((world, DT)));
+            p.damage_mut().unwrap().state_mut().set_f32(rerbr_car_damage::state::at::RADIATOR, word);
+            let mut line = format!("ours radiator {word}:");
+            let mut failed = None;
+            for k in 0..15 {
+                let (_, f) = rev_in_neutral(p, world, 20.0);
+                let heat = p.car.engine_heat();
+                if failed.is_none() && f.is_some() {
+                    failed = Some(20 * (k + 1));
+                }
+                line += &format!(
+                    " {}s: {:.0}/{:.0} ({:.2} left)",
+                    20 * (k + 1),
+                    heat.oil(),
+                    heat.coolant(),
+                    heat.levels().0
+                );
+            }
+            eprintln!("{line}; failed by {failed:?} s");
+        }
+    });
+}

@@ -181,10 +181,40 @@ the engine through the damage state after one.
 
 ### Check
 
-RESULTS
+Tests: `heat.rs` (the warm start holds through a stage of 45/85/5 % loads, the thermostat band and the fan, a leaking
+radiator's time to boil and fail, small against large leaks, the dead pump, the dry bearings, the oil cooler, the
+restart); `damage_runs::a_hit_radiator_overheats_the_engine_over_a_drive` (the same neutral rev on the Fiesta: whole it
+holds, a radiator word of 0.9 runs 12 K hotter in 40 s and the engine fails inside 240 s, the damage state not drivable);
+the telemetry packet's temperature words (`physical_telemetry_packets_carry_the_cars_own_state`).
+
+Closeness (8 cars, plain, flat, noise 0, pad-tarmac, `--ct-engine realistic`; `curve` ignores the oil's temperature, its
+`car-tests.csv` is byte-identical): the oil input at the model's temperature (361 K at the start, a few kelvin up over
+the manoeuvres) against the constant 363 K: pass 280 -> 281/512, 336 of 512 metrics move by a median of 0.1 % of their
+tolerance, at most 8.6 % (the Escort's understeer gradient, 0.1434 -> 0.1448, fail -> pass at its edge), none over 10 %. No
+noise-floor run (noise 0 is this table's protocol); the moves are far under any tolerance.
+
+### Against NGP (order of magnitude)
+
+The same drive on both cars, the Fiesta Rally2 stood still on the brakes revving in neutral at 60 % throttle (the fan's
+air only), the radiator's damage word at 0, 0.3, 0.9 (NGP: `--damage-in`'s word, `live::tests::ngp_s_radiator_overheat`;
+ours `damage_runs::physical_s_radiator_overheat`, both `--ignored`); temperatures in K:
+
+| Word | NGP engine / coolant | Ours oil / coolant |
+| --- | --- | --- |
+| 0 | 380 / 353 held from 20 s | 363 -> 377 / 373 held from 40 s (the fan's band) |
+| 0.3 | 384 -> 401 / 358 -> 373 over 280 s, then flat: no failure | 371 / 394 at 80 s, dry at 80 s, over 413 at 100 s, engine failed at 200 s |
+| 0.9 | 441 / 413 by 60-80 s; the engine's temperature runs away from 240 s (470, 543, 617) | 372 / 406 at 80 s, dry at 40 s, engine failed at 160 s |
+
+Same order: at the top word both reach 130-140 °C coolant within a minute or two and the engine is lost in a few minutes.
+Different: NGP's damage word only costs rejection (a 0.3 word settles 20 K hotter and holds), ours also drains the
+coolant, so a radiator word that is a plateau in NGP is fatal in minutes under load in ours. The leak's hole (0.3 cm2 at
+word 1, G) is the one number to move if that is too harsh (open question). A whole radiator holds the warm start in both.
 
 ## Open
 
 - Phase 2 onward (effects) unchanged.
+- How harsh a radiator word should be (above): NGP never loses the coolant; ours does.
+- A dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0): not heat's, but a
+  failed engine shows it.
 - The dash's and the sound's water gauge are still the constant 90 °C; showing the model's coolant is a product call (and
   whether the HUD warns of a temperature).
