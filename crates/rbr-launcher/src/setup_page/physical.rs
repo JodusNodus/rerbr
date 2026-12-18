@@ -445,6 +445,13 @@ impl SetupPage {
         Ok(())
     }
 
+    /// Waits for the figures of the edited setup (`--screenshot`: a capture draws once they are there).
+    pub fn physical_wait_figures(&mut self) {
+        if let Some(Page { model: Ok(model), draft, figures, .. }) = &mut self.phys {
+            figures.wait(model, draft);
+        }
+    }
+
     pub(super) fn drive_chosen_physical(&mut self) {
         let chosen = self.chosen().map(str::to_owned);
         let drive = match chosen.map(|name| self.read_physical(&name)) {

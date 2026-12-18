@@ -219,6 +219,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         let ngp = form.physics;
         form.physics = crate::physics::PhysicsProfile::Physical;
         form.page = Page::Setup;
+        form.setup.physical_wait_figures();
         shot(&dir.join("setup-physical.png"), |ctx| form.ui(ctx))?;
         for (path, direction) in
             [("corners.LF.spring_rate", 1), ("corners.RF.spring_rate", 1), ("axles.front.anti_roll_bar", -1)]
@@ -227,6 +228,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
                 form.setup.physical_step(path, direction).ok();
             }
         }
+        form.setup.physical_wait_figures();
         shot(&dir.join("setup-physical-changed.png"), |ctx| form.ui(ctx))?;
         form.physics = ngp;
     }

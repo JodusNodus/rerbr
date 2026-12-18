@@ -98,13 +98,26 @@ impl Panel {
         });
     }
 
+    /// Updates until the figures are those of `values` (`--screenshot` and the tests).
+    pub fn wait(&mut self, model: &Physical, values: &Setup) {
+        let ctx = egui::Context::default();
+        let start = std::time::Instant::now();
+        loop {
+            self.update(&ctx, model, values);
+            if !self.pending() || start.elapsed().as_secs() > 300 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// The edited setup's figures, once computed.
     pub fn edited(&self) -> Option<&Result<Figures, String>> {
         self.edited.as_ref().map(|(_, f)| f)
     }
 
     /// The default's figures, once computed.
-    pub fn default(&self) -> Option<&Result<Figures, String>> {
+    pub fn baseline(&self) -> Option<&Result<Figures, String>> {
         self.default.as_ref()
     }
 
@@ -113,8 +126,8 @@ impl Panel {
         let title = if self.pending() { "Car figures (updating…)" } else { "Car figures" };
         ui.label(RichText::new(title).color(theme::TEXT_2))
             .on_hover_text("What the physical car's build makes of these values, at rest on a flat road");
-        let (Some(Ok(default)), Some(Ok(edited))) = (&self.default, self.edited()) else {
-            let why = [self.default.as_ref(), self.edited()].into_iter().flatten().find_map(|r| r.as_ref().err());
+        let (Some(Ok(default)), Some(Ok(edited))) = (self.baseline(), self.edited()) else {
+            let why = [self.baseline(), self.edited()].into_iter().flatten().find_map(|r| r.as_ref().err());
             ui.label(
                 RichText::new(format!("No figures: {}", why.map_or("computing", |e| e.as_str()))).color(theme::WARN),
             );
@@ -125,7 +138,6 @@ impl Panel {
             for row in rows(default, edited) {
                 match row {
                     Row::Section(name) => {
-                        ui.add_space(4.0);
                         ui.label(RichText::new(name).color(theme::TEXT_2));
                         ui.label("");
                         ui.label("");
@@ -184,7 +196,100 @@ pub fn rows(default: &Figures, edited: &Figures) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::physical::tests::{fiesta, golf, small_car};
     use super::*;
+
+    fn settle(panel: &mut Panel, model: &Physical, values: &Setup) {
+        panel.wait(model, values);
+    }
+
+    /// A spring step on the edited setup moves the front ride frequency and nothing else's default; it is computed
+    /// once per change, not per update; the default values give the default's figures.
+    fn follows_the_spring(name: &str, car: Car) {
+        let model = Physical::new(car, "tarmac").unwrap();
+        let mut panel = Panel::default();
+        let start = std::time::Instant::now();
+        settle(&mut panel, &model, &model.default);
+        eprintln!("{name}: figures of the default and the edited setup: {:?}", start.elapsed());
+        let base = panel.baseline().unwrap().clone().unwrap();
+        let first = panel.edited().unwrap().clone().unwrap();
+        assert_eq!(panel.computed, 2);
+        assert!(base.axles[0].ride_frequency > 0.5 && base.gear_speed_at_limit_kmh.len() >= 4, "{name}: {base:?}");
+        assert_eq!(base.axles[0].ride_frequency, first.axles[0].ride_frequency, "{name}: the default is the default");
+        settle(&mut panel, &model, &model.default);
+        assert_eq!(panel.computed, 2, "{name}: nothing changed, nothing is computed again");
+
+        // A stiffer front spring: the front ride frequency rises, the rear's does not.
+        let mut setup = model.default.clone();
+        for path in ["corners.LF.spring_rate", "corners.RF.spring_rate"] {
+            let row = model.row(path).unwrap();
+            let now = model.value(&setup, row);
+            model.set(&mut setup, row, now * 1.2);
+        }
+        let start = std::time::Instant::now();
+        settle(&mut panel, &model, &setup);
+        eprintln!("{name}: figures of one edit: {:?}", start.elapsed());
+        let stiffer = panel.edited().unwrap().clone().unwrap();
+        assert_eq!(panel.computed, 3, "{name}: only the edited setup is computed again");
+        assert!(stiffer.axles[0].ride_frequency > base.axles[0].ride_frequency * 1.03, "{name}: {stiffer:?}");
+        assert!((stiffer.axles[1].ride_frequency - base.axles[1].ride_frequency).abs() < 1e-3, "{name}");
+        let table = rows(&base, &stiffer);
+        let front = table
+            .iter()
+            .find(|r| matches!(r, Row::Figure { name, .. } if name == "Ride frequency, front"))
+            .expect("a front row");
+        let Row::Figure { default, edited, .. } = front else { unreachable!() };
+        assert_ne!(default, edited);
+
+        // Back at the default values: the default's figures.
+        settle(&mut panel, &model, &model.default);
+        let unchanged = panel.edited().unwrap().clone().unwrap();
+        assert_eq!(unchanged.axles[0].ride_frequency, base.axles[0].ride_frequency, "{name}");
+    }
+
+    #[test]
+    fn the_fiesta_s_figures_follow_its_spring() {
+        let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
+        follows_the_spring("fiesta", car);
+    }
+
+    #[test]
+    fn the_golf_s_figures_follow_its_spring() {
+        let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
+        follows_the_spring("golf", car);
+    }
+
+    /// The figures are the Physical page's alone: the NGP profile's page has no Physical state to compute them for.
+    #[test]
+    fn the_ngp_page_has_no_figures() {
+        let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
+        let root = crate::test_dir("setup-figures-ngp");
+        let rsf = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).unwrap();
+        let entry = crate::catalog::Car {
+            name: "Ford Fiesta Rally2".into(),
+            slot: rbr_formats::car_pack::SLOT,
+            physics: crate::catalog::Physics::Pack(rsf.join("rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip")),
+            key: "rsf-fiesta".into(),
+            ..Default::default()
+        };
+        let mut page = super::super::SetupPage::new(Default::default());
+        page.select(&root.join("here"), &rsf, &entry, &root.join("archive.rbz"), "tarmac", false);
+        assert!(page.phys.is_none());
+        page.select(&root.join("here"), &rsf, &entry, &root.join("archive.rbz"), "tarmac", true);
+        assert!(page.phys.as_ref().is_some_and(|p| p.model.is_ok()));
+        drop(car);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A car the physical car cannot build shows why, never a panic.
+    #[test]
+    fn a_car_that_does_not_build_says_why() {
+        let model = Physical::new(small_car(), "tarmac").unwrap();
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &model.default);
+        let both = [panel.baseline().unwrap(), panel.edited().unwrap()];
+        assert!(both.iter().all(|r| r.is_ok()) || both.iter().any(|r| r.as_ref().is_err_and(|e| !e.is_empty())));
+    }
 
     #[test]
     fn the_rows_mark_what_the_shown_figures_differ_by() {

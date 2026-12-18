@@ -468,6 +468,15 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   writes the setup it drives with to `setup-current.json` and passes `--setup`. `.lsp` files stay listed (ours, RSF's, earlier)
   and are read through `rbr_ngp_car::player::with_player_setup`; the NGP page lists no `.json`. `--screenshot` with
   `RBR_PHYSICAL=1` writes `setup-physical.png` and `setup-physical-changed.png`.
+  A right column, "Car figures" (`setup_page/figures.rs`, Physical page only), shows the default setup's figures beside
+  the edited one's, differences orange: front and rear ride frequency, front roll stiffness share, CG height, static
+  stability factor; the set brake front share against the ideal at 0.6, 0.8 and 1.0 g and "rear locks first above X g"
+  (`Figures::rear_locks_first_above_g`, "any braking" where the set share is under the static weight share); the speed at
+  the limiter per gear, km/h. They are `rerbr_car_physics::figures::of_spec` of the spec with the edited setup laid over it
+  (`with_spec_setup`), built as the drive builds it (catalogue tyres by `catalogue::sized`, shared with `rbr-standalone`'s
+  `catalogue_tyres`, the surface's default tyre kind, the realistic engine), on a thread, only when the edited setup
+  changes (the newest after the one running); a failure shows "No figures: <reason>", a panic is caught. A compute takes
+  0.05 s on the Golf spec and 2.2 s on the Fiesta pack (the build's engine, not the settle: ~10 ms).
 - Car setup page layout (`setup_page/`, redesign 2026-11-18, ours): three columns under the title (back link to the
   opener, car · stage) and the setup header (picker, compare-free buttons Save / Save as… / Revert / Default values /
   Delete…, prompts as before). Left (240): a small overview of the car from above (`board::overview`, parts pick the
