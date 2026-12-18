@@ -433,11 +433,17 @@ fn pack_wheels(
 }
 
 /// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind`, the spec resolved for `surface` (its
-/// variant and default setup, as the build resolves it); what an axle does not state comes from the type's
-/// reference size.
-pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
+/// variant and `setup`, or its default setup, as the build resolves it); what an axle does not state comes from the
+/// type's reference size, and a wheel's running pressure (`corners[w].tyre_pressure`, Pa) from the type's reference
+/// pressure.
+pub(crate) fn catalogue_tyres(
+    spec: &rbr_car_spec::car::Car,
+    kind: u32,
+    surface: &str,
+    setup: Option<&str>,
+) -> Result<Prepared, String> {
     let variant = spec.variant_for(surface).map(str::to_owned);
-    let spec = spec.resolve(variant.as_deref(), spec.default_setup_for(surface))?;
+    let spec = spec.resolve(variant.as_deref(), setup.or_else(|| spec.default_setup_for(surface)))?;
     let ty = rerbr_tyre_model::catalogue::for_kind(kind);
     let reference = ty.reference_size();
     let built = std::array::from_fn(|i| {
@@ -457,7 +463,7 @@ pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface:
                 vertical_stiffness: axle.vertical_stiffness,
             },
         };
-        ty.build(&size)
+        ty.build_at(&size, spec.corners[i].tyre_pressure.map(|p| p / 1000.0))
     });
     Ok(Prepared::Catalogue(Box::new(built)))
 }
@@ -476,7 +482,7 @@ pub(crate) fn prepare_tyres(
 ) -> Result<Prepared, String> {
     match choice {
         "brush-default" => Ok(Prepared::Default),
-        "catalogue" => catalogue_tyres(spec, kind, surface_file.trim_end_matches(".lsp")),
+        "catalogue" => catalogue_tyres(spec, kind, surface_file.trim_end_matches(".lsp"), None),
         "brush-ngp" => {
             let tables = tables.ok_or("the NGP tables were not loaded")?;
             let pack = pack_wheels(files, name, surface_file)?;

@@ -178,7 +178,8 @@ fn moved(a: &Value, b: &Value, own: &Value, ratio: bool) -> Option<Value> {
 /// - a twist beam's roll bar (`axles.<a>.anti_roll_bar`, which the import makes of the beam as `rbr_ngp_car::beam_as_bar`
 ///   does): the beam's torsional stiffness moves by the bar's change, back through the same factor;
 /// - the axles' static camber and toe (degrees; the build lays them over the pose, so a changed pose alone changes
-///   nothing): by the mean of the axle's two wheels' change of the pose's camber and toe.
+///   nothing): by the mean of the axle's two wheels' change of the pose's camber and toe;
+/// - a tyre's running pressure (`corners.<w>.tyre_pressure`) where the core states none: the edited value, absolute.
 fn restate(own: &Value, left_out: &[(String, Value, Value)], patch: &mut Patch) {
     let num = |v: Option<&Value>| v.and_then(Value::as_f64);
     let set = |patch: &mut Patch, path: &str, v: f64| {
@@ -189,6 +190,10 @@ fn restate(own: &Value, left_out: &[(String, Value, Value)], patch: &mut Patch) 
     let mut axle_ratio = [1.0; 2];
     for (path, a, b) in left_out {
         let (Some(a), Some(b)) = (a.as_f64(), b.as_f64()) else { continue };
+        // A running pressure the core states none of: the page shows the absolute pressure, so the edited value is it.
+        if path.starts_with("corners.") && path.ends_with(".tyre_pressure") {
+            set(patch, path, b);
+        }
         for (i, axle) in ["front", "rear"].into_iter().enumerate() {
             if *path == format!("brakes.max_pressure.{axle}") && a > 0.0 {
                 axle_ratio[i] = b / a;
