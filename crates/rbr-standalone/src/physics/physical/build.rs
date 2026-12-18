@@ -6,6 +6,7 @@ use rerbr_car_contract::CarPhysics;
 use rerbr_car_physics::aids::Settings;
 
 use super::car::SETTLE_SECONDS;
+use super::damage::{Damage, Zones};
 use super::place::start_pose;
 use crate::car_tests::Prepared;
 
@@ -104,25 +105,55 @@ pub fn fit_body_hull(
     Ok(fit)
 }
 
-/// [`fit_body_hull`], reporting on stderr; the box stays where it fails.
+/// [`fit_body_hull`], reporting on stderr; the box stays where it fails. The fit, where there was one.
 pub fn use_body_hull(
     car: &mut rerbr_car_physics::Car,
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
     runner: &rbr_physics::step::runner::Runner,
-) {
+) -> Option<HullFit> {
     match fit_body_hull(car, data, race, runner) {
-        Ok(fit) => eprintln!(
-            "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m, from {:.2?} to {:.2?} in the body frame)",
-            fit.vertices,
-            fit.high[0] - fit.low[0],
-            fit.high[1] - fit.low[1],
-            fit.high[2] - fit.low[2],
-            fit.low,
-            fit.high
-        ),
-        Err(why) => eprintln!("rbr-standalone: the body keeps its box ({why})"),
+        Ok(fit) => {
+            eprintln!(
+                "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m)",
+                fit.vertices,
+                fit.high[0] - fit.low[0],
+                fit.high[1] - fit.low[1],
+                fit.high[2] - fit.low[2]
+            );
+            Some(fit)
+        }
+        Err(why) => {
+            eprintln!("rbr-standalone: the body keeps its box ({why})");
+            None
+        }
     }
+}
+
+/// The damage `race` gives `car` (`notes/physical-damage.md`): the race's level and the damage a championship carried
+/// in, the zones of the car model's collision body (`fit`, where [`use_body_hull`] found it) when its maps are there,
+/// else the hull's octants (labelled G, [`rerbr_car_damage::zones::octant`]).
+pub fn race_damage(
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    car: &rerbr_car_physics::Car,
+    fit: Option<HullFit>,
+) -> Damage {
+    let zones = match (crate::boot::car_model_body(data, race), fit) {
+        (Ok(body), Some(fit)) if body.zones.has_maps() => Zones::Model { map: body.zones, offset: fit.offset },
+        (_, Some(fit)) => Zones::Octants { centre: std::array::from_fn(|a| 0.5 * (fit.low[a] + fit.high[a])) },
+        (_, None) => Zones::Octants { centre: [0.0; 3] },
+    };
+    eprintln!(
+        "rbr-standalone: the damage ({}) takes its zones from {}",
+        rbr_gameplay::race_options::DamageLevel::from_word(race.damage_level()).name(),
+        if zones.is_model() {
+            "the car model's collision body"
+        } else {
+            "the hull's octants (the model has no zone maps)"
+        }
+    );
+    Damage::new(race.damage_level(), race.damage.clone(), car.body().mass, zones)
 }
 
 /// The aids the race's settings ask for (`race.options.aids`: the player's clutch help and automatic gears).

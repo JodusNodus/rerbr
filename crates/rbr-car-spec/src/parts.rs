@@ -205,6 +205,10 @@ pub struct SetupParam {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub step: Option<f64>,
+    /// The discrete values the field chooses among (a car's crown-wheel-and-pinion sets), ascending, where it is not a
+    /// range: absent for a continuous one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<f64>>,
 }
 
 /// The setup parameters by the field they adjust: a path in the car (`corners.LF.spring_rate`), or `<namespace>:<key>`

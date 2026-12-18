@@ -23,6 +23,7 @@
 mod board;
 mod charts;
 mod editor;
+mod figures;
 mod physical;
 mod values;
 

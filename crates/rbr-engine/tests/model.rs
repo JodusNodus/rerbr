@@ -491,3 +491,18 @@ fn a_launch_does_not_depend_on_the_step() {
         }
     }
 }
+
+/// An engine built again for the same params takes the first one's calibration, bit for bit, and it is the
+/// calibration itself (a direct run, whose scans run side by side) that it equals; another params calibrate on their own.
+#[test]
+fn a_second_engine_of_the_same_params_has_the_first_calibration() {
+    let p = samples::turbo();
+    let (first, second) = (Realistic::new(&p), Realistic::new(&p));
+    assert_eq!(format!("{:?}", first.spec()), format!("{:?}", second.spec()));
+    assert_eq!(format!("{:?}", first.calibration()), format!("{:?}", second.calibration()));
+    let (spec, calibration) = calibrate::calibrate(&p);
+    assert_eq!(format!("{:?}", first.spec()), format!("{spec:?}"));
+    assert_eq!(format!("{:?}", first.calibration()), format!("{calibration:?}"));
+    let other = Realistic::new(&Params { max_torque: p.max_torque * 1.1, ..p });
+    assert_ne!(format!("{:?}", first.spec()), format!("{:?}", other.spec()));
+}

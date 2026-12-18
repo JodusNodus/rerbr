@@ -147,6 +147,9 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
   stage's own, never the install's). A candidate is both: a stage on the Drive page (its files untouched) and a circuit
   on the Circuit page, where Start prepares the ring. A circuit by its files (`circuit = 1`) is a circuit only. The
   Nordschleife's original lines through it: lap 944.52 s on the autopilot against 944.45 s from the hand-made ring.
+- The physical car (`--physics physical --live`) plays circuits and lessons since 2026-12-18 (`physical-car.md`, "Circuit and
+  school"): `LapRules` reads the step's position, the drive-line distance (wrapping at the closed line's seam) and the
+  clock, as for NGP's car; test `a_circuit_session_completes_laps_on_the_physical_car` (two laps of a ring on the tarmac pad).
 - Not yet: the per-lap ghost, `SessionKey` and the stage records' own keying (a circuit has the lap book instead); the
   converters write the closed ring (step 6).
 - Open: the season's pace plan on a closed line (it reads the progress as an open one); per-lap re-arming of the marker keys and the scripted events; a circuit's start and end in the 1.02 loop (its timekeeper's start and finish

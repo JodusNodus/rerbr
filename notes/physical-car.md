@@ -36,9 +36,10 @@ physics goes to the physical car. The convergence runs the other way: the physic
 data and rules (setups from the packs' files, NGP's damage rules as the design reference, the profiles' record
 versioning), not by moving NGP's code or swapping our subsystems into NGP's step (user, 2026-12-17).
 
-What the physical car lacks today (2026-12-17): damage (none: mechanical,
-punctures, parts), the championship, circuit and school pages (quick
-rallies only, `rbr-launcher` `PhysicsProfile::refusal`), retail slot cars (pack cars only), UDP telemetry, NGP's
+What the physical car lacks today (2026-12-17; circuit and school since 2026-12-18, "Circuit and school" below; UDP
+telemetry since 2026-12-18): damage's effects (phase 1 keeps the game's damage state, `notes/physical-damage.md`; no
+mechanical effects, punctures or parts yet), the championship (`rbr-launcher` `PhysicsProfile::refusal`), retail slot
+cars (pack cars only), NGP's
 stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
 
 Order of work:
@@ -54,13 +55,34 @@ Order of work:
 4. Damage, after a design pass (design: `physical-damage.md`): suspension and steering alignment, punctures, engine
    and radiator first.
 5. A sweep over every installed pack car (closeness, stage autopilot, crash runs): the failing cars listed and fixed.
-6. Championship, circuit and school on the physical car (they need 2-4).
+6. Circuit and school on the physical car (done 2026-12-18, "Circuit and school" below); the championship (it needs
+   damage phases 2-4 and the service park) still refused.
 7. The switch: NGP or physical in the launcher; experimental hidden.
+
+### Circuit and school (milestone step 6, first part)
+
+`--physics physical --live` takes `--laps N|open` (a closed drive line, `notes/session.md`) and `--school 0-16`; the
+headless `--autopilot` trace still refuses both, the championship every way. No physics change: the session's and the
+lesson's rules are `Format`s on the gameplay loop, and read only what `PhysicalStep` hands the step's sample: the pose's
+position and velocity (speed), the drive-line parameter (`Physical::parameter`, from `DriveLine::progress`, which wraps
+at the seam of a closed line as NGP's search does), the walls' emit flags (`Physical::walls`), the elapsed clock and the
+player's control (the filter bank's inputs). Nothing is read from NGP's parked car: the lesson's verdict takes the
+physical car's damage (`Live::carried_damage`), the pilot's sense is `physical::sense`.
+The lesson's car: `--school` keeps car 5 with the lesson's setup only for the retail car 5 (`Race::school_setup`); the
+physical car needs a pack or spec car (a retail slot car is refused as for a quick rally), so it drives the lesson in the
+player's chosen pack/spec car with its own default setup (the lesson's setups are NGP's `.lsp` files, made for car 5).
+The launcher's Circuit and School pages start with the Drive page's car and refuse a retail slot car only. Verdicts and
+lap times are the profile's per physics line: a circuit's best lap is kept under `physical@version`; a lesson's result
+is not written to the player's profile (as experimental's: `Saves::school` writes the game's profile file only).
+Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`; the Fiesta Rally2 pack):
+`a_school_lesson_runs_on_the_physical_car_to_its_verdict` (lessons 0, 1 and 2 on the live pilot to the lesson's end),
+`a_circuit_session_completes_laps_on_the_physical_car` (a 628 m ring built on the tarmac pad, two laps with times and the
+end rule); the args and launcher refusal tests.
 
 ### Records (milestone step 3)
 
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
-saves, `--telemetry-udp`, `--frames-out`, school, laps, championships). The launcher's `keeps_records()` is gone: a physical
+saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
 `PhysicsId::current("physical")` (0.1.1 now; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
@@ -297,8 +319,8 @@ fidelity rounds, as decision 1 says.
 `--physics physical` (dev profile `physical` 0.1.0, `Profile::car: Physical`) runs our car headless on a
 booted stage: `rbr-standalone --autopilot OUT --boot --rsf-stage 504 --rsf-car Ford_Fiesta_Rally2_ngp7
 --ngp-physics FILE --physics physical --steps N [--top-speed M/S] [--flat-out] [--trace-speed FILE]`.
-`args` refuses it everywhere else but `--live` ("Live drive" below: recordings, headless saves, school,
-laps, championship, the measurement modes, `--tyre-tuning`, `--aero`), and the headless
+`args` refuses it everywhere else but `--live` ("Live drive" below: recordings, headless saves, school and
+laps (live only), championship, the measurement modes, `--tyre-tuning`, `--aero`), and the headless
 loop steps no `Game` (its own 7 s countdown hold, driveline-end/stop-distance/gave-up/off-road/fall ends).
 `OUT` is then the trace text (the `--trace-speed` columns), not a playback. The stage boots as today; the
 car is built pack -> spec -> core (`--rsf-car`/`--car-pack` or `--car-spec`; a retail slot car is refused) with the surface's variant
@@ -529,17 +551,24 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   Rally2, C2, Alpine; plain, noise 0), the car is stable. Rest metrics are equal. Acceleration times
   are within ±0.4 %, braking distances +0.35-0.86 % and the circle within ±0.9 % (β peak to −2.3 %).
   The circle's g rate is +3.7-4.5 %. In release, a step and a picture cost about 35 µs.
-- Refused with `--physics physical`: recordings, replays, `--replay-out`, `--frames-out`, saves,
-  school, laps, championships, the measurement modes, `--tyre-tuning`, `--aero`,
-  `--telemetry-udp` and `--auto-gears on`. The gearbox is manual
-  only, with no auto gears or clutch help. Call for help and the fall rescue work as NGP's ("Crashes and the outside
+- Refused with `--physics physical`: recordings, `--frames-out`, headless saves, school and laps off the live drive,
+  championships, the measurement modes, `--tyre-tuning` and `--aero` (`--ffb-surface` works since
+  2026-12-15; `--telemetry-udp` since 2026-12-18, the next bullet). The player's clutch help and automatic gears
+  work in front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside
   assistance"). In the countdown, with no throttle, the car
-  `--telemetry-udp` (`--ffb-surface` works since 2026-12-15). The player's clutch help and automatic gears work in
-  front of the car ("Live engine round"). Call for help and the fall rescue work ("Crashes and the outside assistance"). In the countdown, with no throttle, the car
   stands on foot brake and handbrake (`physical::start_hold`): without it, it rolled off RSF 504's start slope into the
   jump start (11 km/h, +10 s) while NGP's car stood; with throttle the control is the player's, so an early launch
   still takes the penalty. The body collides with the ground, the fixed scenery and the props ("Body contacts", "Props");
   fence cloth stays frozen and the car passes through it, as in the original.
+- UDP telemetry (`--telemetry-udp`, 2026-12-18): NGP's 664-byte packet, units and sending rules (`notes/ngp.md`
+  "UDP telemetry"), filled from our car (`live/physical_telemetry.rs`, one source per field in its header table): speed
+  the driven wheels' rim speed, rpm, gear, pose, velocities and accelerations (the body's last step, `Car::body_acceleration`)
+  in the car's axes, each strut's length, spring, damper, bar and whole force (`Car::struts`), disc and tyre temperatures
+  in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, engine temperature, damper fade, disc
+  wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
+  wear). The tyre pressure (Pa) is the running pressure each tyre was built at (`corners[w].tyre_pressure`, else the
+  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the coolant temperatures are the dash's water. Strut force signs (positive resisting compression) are not
+  checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at
   the start with no prop moved and the car still over 1 s).
@@ -692,8 +721,16 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     from the world): tarmac 0.4, gravel 0.55, grass on soil 0.5, snow 0.2. Ice 0.1, rock and the fallback are
     guesses. Scenery takes 0.4 (concrete's 0.3-0.4; bark and rock are guesses). Sources:
     `notes/vehicle-dynamics-evidence.md`.
-  - A velocity bias works off the depth beyond 5 mm of slop at depth/0.05 s, capped at 1 m/s, so it does not
-    depend on the step (the solver's settings).
+  - The depth is worked off by a push on the pose, not by velocity (split impulse, Catto's pseudo-velocities,
+    `phys-split-impulse`): the velocity pass's target is the bounce alone (the non-penetration row at zero), then a
+    second pass from rest solves non-negative pseudo-impulses that open each row deeper than the 5 mm slop at
+    `(depth - slop) / 0.05 s`, capped at 1 m/s (the solver's settings, as the old bias), no friction. The result is a
+    `Push` (linear m/s, angular rad/s per body) that the caller multiplies by the step and applies to the pose for that
+    step only (`CarPhysics::displace(shift, turn)`: the centre of gravity moves, the body turns about it, no velocity
+    changes; a prop's `integrate` adds it to its own step). Before, the bias was real velocity: a car held against
+    scenery 5.8 mm deep read 16 mm/s while not moving, and a deep hit left up to 1 m/s out of the surface (energy the
+    crash did not have). The step does not matter (time-based, as before). Props' two-body rows push both bodies by
+    inverse mass. `Contacts::prev` stays the shape before the push.
 - Tests:
   - `rerbr-contacts`' tests: hulls, a thin post through the box's side, a crossing, the restitution curve, a flat
     landing (rebound by e, friction at most μ, energy lost).
@@ -713,6 +750,32 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     58 → 47 µs).
   - `contact_runs::the_physical_car_s_hull_sits_where_the_model_is_drawn` asserts the settled clearance (0.15-0.35 m).
     Into the tree the Fiesta stops 1.76 m short of the near face (its front reaches 1.80 m).
+- Split impulse against the velocity bias (`phys-split-impulse`, 2026-12-18, both builds side by side, debug profile):
+  - Unit and live: a body 5.8 mm deep stays at zero velocity (`a_body_resting_past_the_slop_is_pushed_out_without_velocity`),
+    a hull dropped on or sunk 3 cm into the ground rests 0.4-5 mm deep with under 1e-3 m/s at 1/720 s and 7 ms
+    (`a_hull_on_the_ground_rests_within_the_slop_without_velocity`), `displace` moves the pose and leaves the velocity
+    (`a_displacement_moves_the_pose_and_not_the_velocity`). The live braked car read up to 1.25 x `push_speed` before
+    (0.0545 km/h at 5.8 mm); now 0.0017 km/h with 5 mm/s of push active, drift 0.29 mm in 1 s; the test's bound is
+    the 0.05 km/h creep alone.
+  - Crash runs (`contact_runs`, 1/720 s and 7 ms): peak impulses equal to 0.1-1.2 % (tree 26260 → 26228, wall 19740, 19582
+    unchanged), rebound maxima equal (tree 18.93 → 18.94 m/s, wall 5.62 → 5.62), rest within 5 cm of before (tree
+    centre -1.76 → -1.76 m, wall -1.90 → -1.87), roof rest 0.006-0.009 m deep, drop 0.24 m clear; energy rise
+    identical. Props: stake thrown 9.1 → 12.9 m at 1/720 s (34 → 27 m at 7 ms: it varies run to run, as the car's
+    trajectory after the first hit does), 2000 kg post car 14.2 → 3.7 m/s in 0.1 s (4.0 before), pile 6-8 props awake.
+  - Crash sweep (`crash_runs`, 222 + 207 hits): broken 1 + 1 before, 1 + 2 after (before: 504 heavy-prop-174 140 km/h
+    -60°, 345 light-prop-2215 100 km/h 30°; after: 504 heavy-prop-174 100 km/h -60°, 345 heavy-prop-1379 180 km/h 0°
+    rolling for 15 s on the bank, 345 light-prop-1247 180 km/h: the same "not rescued, 3 wheels down" class, a different
+    pick of runs as before). Hit speeds, spin maxima, heights reached equal in the mean (504 spin -0.04 rad/s, highest +0.01 m;
+    345 +0.03, -0.03 m): no launch. Runs left standing after the crash 504 9 → 9, 345 20 → 28 with "fell off the mesh"
+    90 → 76 (the runs change class: 12 of the 345 runs swap stuck for fell-off or back).
+  - Autopilot, full stage, `--physics physical`: Fiesta Rally2 504 finishes 37013 → 37049 steps, touches 34 → 62 steps
+    (deepest 0.082 → 0.112 m, the off-road event at step 20990, 4.4 m/s); 345 at the 110000-step cap 1 touch both. Golf
+    (`--car-spec`, gravel/tarmac defaults) 504 plan 5,4: before stuck at step 26672 after 4 recoveries (5793 touches, 5591
+    on props), after finishes in 38874 steps (1618 touches, 1485 on props); 504 plan 10,8: before stuck at 23467 (the
+    hairpin), after finishes (33390 steps); 345 plan 5,4 no touches, 110000 steps both; 345 plan 8,6 (the crest at
+    step ~100800, 12.3 km) 67 → 43 touches, deepest 0.021 → 0.007 m, no beaching, no jitter. A run at the limit is
+    chaotic (see "Golf" in the validation note): single runs, but the two Golf tarmac runs that jammed on props at
+    the start and the hairpin no longer do.
 - Hull against the box, RSF 504 Fiesta tyre 0 `--autopilot` full stage (main's binary → this): finishes both (301 → 296 s);
   body touches 727 → 28 steps (deepest 0.039 → 0.074 m), prop touches 629 → 16 steps (4 → 3 props moved). RSF 345 C2
   tyre 3: both reach the 200000-step cap at 15.96 km of 19.48 km, no touches. RSF 615 Fiesta tyre 6: both fall

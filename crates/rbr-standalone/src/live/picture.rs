@@ -190,7 +190,18 @@ impl Picture {
         );
         let mut fmod_block = Vec::new();
         records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
+        // The dents and the carried words from the car's own damage, where it has any (else the parked car's, healthy).
+        let (damage, carried) = match car.damage() {
+            Some(d) => {
+                let mut carried = Vec::new();
+                records::write_record(&mut carried, damage::CDM1, &d.carried().to_bytes());
+                (Damage { zones: d.dents() }.to_bytes(), carried)
+            }
+            None => (self.damage.clone(), self.carried.clone()),
+        };
         Self {
+            damage,
+            carried,
             body: car.frame_bytes(),
             scenery: car.prop_poses(),
             hud: car.hud(race).to_bytes(),
@@ -266,6 +277,15 @@ pub fn with_emits(sound: &[u8], fires: u32, speech: u32, tyre_max: TyreMax) -> V
             tyre_max.apply(&mut sound);
             sound.to_bytes()
         }
+        None => sound.to_vec(),
+    }
+}
+
+/// The SND1 payload `sound` with the physical car's damage emits: its engine fires and speech codes added to the
+/// record's (the tyre block's word 1 stays as the physical car's sound made it).
+pub fn with_damage_emits(sound: &[u8], fires: u32, speech: u32) -> Vec<u8> {
+    match Sound::from_bytes(sound) {
+        Some(sound) => Sound { fires: sound.fires + fires, speech: sound.speech | speech, ..sound }.to_bytes(),
         None => sound.to_vec(),
     }
 }

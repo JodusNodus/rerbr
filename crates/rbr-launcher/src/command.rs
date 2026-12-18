@@ -871,9 +871,7 @@ impl Form {
             args.extend(["--head-gasket-durability".to_owned(), self.head_gasket.to_string()]);
         }
         args.extend(physics.args(car));
-        // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail), and
-        // it takes no UDP telemetry.
-        let physical = physics == crate::physics::PhysicsProfile::Physical;
+        // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail).
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
             if self.ffb.surface {
@@ -882,7 +880,7 @@ impl Form {
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
-        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp).filter(|_| !physical) {
+        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp) {
             args.extend(["--telemetry-udp".to_owned(), to.to_owned()]);
         }
         self.sound_problem = problem;
@@ -1878,9 +1876,8 @@ mod tests {
 
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
     /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's),
-    /// with the saves, the profile, the replay and the ghosts as every physics, without what it refuses (the force trials,
-    /// UDP telemetry); it refuses what the standalone would (a retail slot car, a circuit, a school lesson or a
-    /// championship) before starting.
+    /// with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
+    /// force trials); it refuses what the standalone would (a retail slot car or a championship) before starting.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
         use crate::pages::Page;
@@ -1892,9 +1889,15 @@ mod tests {
         let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
         assert_eq!(PhysicsProfile::Physical.refusal(&pack, Page::Drive), None);
         assert!(PhysicsProfile::Physical.refusal(&archive, Page::Drive).is_some_and(|r| r.contains("pack car")));
-        for page in [Page::Circuit, Page::School, Page::Championship] {
-            assert!(PhysicsProfile::Physical.refusal(&pack, page).is_some(), "{page:?}");
+        // A circuit session and a school lesson drive the pack car; the championship waits for the damage phases.
+        for page in [Page::Circuit, Page::School] {
+            assert_eq!(PhysicsProfile::Physical.refusal(&pack, page), None, "{page:?}");
+            assert!(
+                PhysicsProfile::Physical.refusal(&archive, page).is_some_and(|r| r.contains("pack car")),
+                "{page:?}"
+            );
         }
+        assert!(PhysicsProfile::Physical.refusal(&pack, Page::Championship).is_some());
         for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
             assert_eq!(profile.refusal(&archive, Page::Circuit), None);
         }
@@ -1907,17 +1910,24 @@ mod tests {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
             assert_eq!(form.car().map(|c| c.name.as_str()), Some("Ford Fiesta Rally2"));
             form.ffb.tyres = tyres;
+            form.options.damage = if tyres { DamageLevel::Safe } else { DamageLevel::Off };
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
             let viewer = &args[..args.len() - standalone.len()];
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            // The damage level the player chose reaches the physical car, whose damage rules run at it (the end page and
+            // the HUD follow; the service park and `--damage-in` are the championship's, which it refuses).
+            let level = if tyres { "safe" } else { "off" };
+            assert_eq!(value(standalone, "--damage").as_deref(), Some(level), "{args:?}");
             // The player's automatic gears reach the physical car, whose aids act in front of it.
             assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
             // The road's texture reaches it as it does NGP's car (with the tyres' force, as the standalone asks).
             assert_eq!(value(standalone, "--ffb-surface"), tyres.then(|| SURFACE_WEIGHT.to_owned()), "{args:?}");
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
-            for refused in ["--telemetry-udp", "--tyre-tuning", "--aero", "--laps", "--school", "--championship"] {
+            // The UDP telemetry reaches it (the packet is filled from its own state).
+            assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");
+            for refused in ["--tyre-tuning", "--aero", "--laps", "--school", "--championship"] {
                 assert!(!standalone.contains(&refused.to_owned()), "{refused}: {args:?}");
             }
             // The saves, the replay and the ghosts are kept under the physical car's own physics id.
@@ -1947,6 +1957,18 @@ mod tests {
             // A snow stage starts too.
             form.map = form.catalog.maps.iter().position(|m| m.surface() == 2).unwrap();
             assert!(form.start_args(&mut CrtRand::srand(1234)).is_some(), "{}", form.status);
+            // A school lesson starts in the same pack car: its own `--school`, the physical profile, the pack's car, and
+            // none of the lesson's refused flags (the lesson's car-5 setup is NGP's, so the car keeps its own).
+            let lesson = rbr_school::Lesson::new(2).unwrap();
+            let draws = Draws { row: None, wear: 0 };
+            let (stage, weather) = form.catalog.stage_weather(&form.season, lesson.map(), Preset::Good, draws).unwrap();
+            let launch = LaunchCar { car: form.car().cloned().unwrap(), tyre: None, setup: None, school: Some(lesson) };
+            let args = form.launch_with(stage, launch, form.options, weather, Vec::new(), Vec::new()).unwrap();
+            let standalone = standalone_part(&args);
+            assert_eq!(value(standalone, "--school").as_deref(), Some("2"), "{args:?}");
+            assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")), "{args:?}");
+            assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
             std::fs::remove_dir_all(&here).unwrap();
         }
     }

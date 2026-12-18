@@ -67,7 +67,7 @@ pub fn meta(path: &str) -> Meta {
                 "fast_bump_damping" => ("Dampers", "Fast bump", "N s/mm", s, 2, 2),
                 "fast_rebound_damping" => ("Dampers", "Fast rebound", "N s/mm", s, 2, 3),
                 "fast_bump_threshold" => ("Dampers", "Fast bump from", "m/s", n, 2, 4),
-                "spring_free_strut_length" => ("Ride height", "Spring free length", "mm", mm, 1, 2),
+                "spring_free_strut_length" => ("Ride height", "Spring free length (ride height)", "mm", mm, 1, 0),
                 "tyre_pressure" => ("Tyres", "Pressure", "kPa", pa_to_kpa, 0, 0),
                 _ => return None,
             };
@@ -86,7 +86,6 @@ pub fn meta(path: &str) -> Meta {
         ["suspension", w, field] => wheel(w).and_then(|i| {
             let on = WHEEL_LABELS[i];
             let (group, name, unit, scale, decimals, rank) = match *field {
-                "platform_height" => ("Ride height", "Platform height", "mm", mm, 1, 0),
                 "axle_inclination" => ("Alignment", "Camber (axle tilt)", "°", deg, 2, 1),
                 "tie_rod_length" => ("Alignment", "Toe rod length", "mm", mm, 2, 3),
                 "top_mount_choice" => ("Alignment", "Top mount", "", n, 0, 4),
@@ -136,6 +135,10 @@ use rbr_car_spec::car::WHEELS;
 /// The widest camber either side of its default the page offers, degrees (G: a rally setting is within -5 to 0).
 const CAMBER_REACH: f64 = 5.0;
 
+/// How far either side of its default the page offers a ride height where the namespace's platform range does not
+/// bracket the core's value, m (G: a rally car's ride height is set within a few centimetres).
+const RIDE_HEIGHT_REACH: f64 = 0.025;
+
 /// A value the page lists.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
@@ -147,6 +150,9 @@ pub struct Row {
     pub step: f64,
     /// The resolved car's value on the surface (the type's reference for an optional field the car leaves out).
     pub default: f64,
+    /// The values a discrete field chooses among, ascending (the final drive's sets), the default among them; none for
+    /// a range, where `min`, `max` and `step` rule.
+    pub choices: Vec<f64>,
 }
 
 impl Row {
@@ -160,14 +166,25 @@ impl Row {
         clean(shown / self.meta.scale)
     }
 
-    /// `si` one step up (`1`) or down (`-1`), held to the range.
-    pub fn stepped(&self, si: f64, direction: i32) -> f64 {
-        clean((si + f64::from(direction) * self.step).clamp(self.min, self.max))
+    /// The choice nearest `si`, where the field is discrete.
+    fn nearest(&self, si: f64) -> Option<usize> {
+        (0..self.choices.len()).min_by(|a, b| (self.choices[*a] - si).abs().total_cmp(&(self.choices[*b] - si).abs()))
     }
 
-    /// `si` held to the range.
+    /// `si` one step up (`1`) or down (`-1`), held to the range: the next choice where the field is discrete.
+    pub fn stepped(&self, si: f64, direction: i32) -> f64 {
+        match self.nearest(si) {
+            Some(i) => self.choices[(i as i64 + i64::from(direction)).clamp(0, self.choices.len() as i64 - 1) as usize],
+            None => clean((si + f64::from(direction) * self.step).clamp(self.min, self.max)),
+        }
+    }
+
+    /// `si` held to the range: the nearest choice where the field is discrete.
     pub fn held(&self, si: f64) -> f64 {
-        clean(si.clamp(self.min, self.max))
+        match self.nearest(si) {
+            Some(i) => self.choices[i],
+            None => clean(si.clamp(self.min, self.max)),
+        }
     }
 
     /// A value as the page prints it, with its unit.
@@ -207,19 +224,19 @@ impl Physical {
         let variant = car.variant_for(surface).map(str::to_owned);
         let default_name = car.default_setup_for(surface).map(str::to_owned);
         let resolved = car.resolve(variant.as_deref(), default_name.as_deref())?;
-        let mut params = resolved.setup.clone();
-        if params.is_empty() {
-            // The namespace's pack read back: its import states the garage's ranges.
-            if let Some(imported) =
-                rbr_ngp_car::export(&car).ok().and_then(|files| rbr_ngp_car::import(&car.name, &files).ok())
-            {
-                let imported = imported.car;
-                let setup = imported.default_setup_for(surface).map(str::to_owned);
-                if let Ok(plain) = imported.resolve(imported.variant_for(surface), setup.as_deref()) {
-                    params = plain.setup;
-                }
+        // The namespace's pack read back states the garage's ranges; the spec's own params win, path by path (a spec
+        // car may state only the few it has data for, such as its homologated final drives).
+        let mut params = rbr_car_spec::parts::SetupParams::new();
+        if let Some(imported) =
+            rbr_ngp_car::export(&car).ok().and_then(|files| rbr_ngp_car::import(&car.name, &files).ok())
+        {
+            let imported = imported.car;
+            let setup = imported.default_setup_for(surface).map(str::to_owned);
+            if let Ok(plain) = imported.resolve(imported.variant_for(surface), setup.as_deref()) {
+                params = plain.setup;
             }
         }
+        params.extend(resolved.setup.clone());
         let json = serde_json::to_value(&resolved).map_err(|e| e.to_string())?;
         let reference = rerbr_tyre_model::catalogue::for_kind(reference_kind(surface)).pressure_kpa * 1000.0;
         let value = |path: &str| rbr_ngp_car::player::core_value(&json, path).and_then(Value::as_f64);
@@ -228,11 +245,20 @@ impl Physical {
             if path.contains(':') {
                 continue;
             }
+            if path.ends_with(".platform_height") {
+                rows.extend(ride_height_row(path, param, &params, &value));
+                continue;
+            }
             let default = match value(path) {
                 Some(v) => v,
                 None if path.ends_with(".tyre_pressure") => reference,
                 None => continue,
             };
+            if let Some(values) = &param.values {
+                // One set is not a choice.
+                rows.extend(Some(choice_row(path, values, default)).filter(|r| r.choices.len() > 1));
+                continue;
+            }
             let (Some(min), Some(max)) = (param.min, param.max) else { continue };
             let table = meta(path);
             // Without a step in the car's range: the last decimal the page shows.
@@ -248,7 +274,7 @@ impl Physical {
             if max - min < step {
                 continue;
             }
-            rows.push(Row { path: path.clone(), meta: table, min, max, step, default });
+            rows.push(Row { path: path.clone(), meta: table, min, max, step, default, choices: Vec::new() });
         }
         add_axle_figures(&mut rows, &json, &params);
         add_brake_share(&mut rows, &resolved);
@@ -317,6 +343,54 @@ impl Physical {
     }
 }
 
+/// The row of a discrete field (the final drive's sets): the car's `values` and its own `default`, ascending.
+fn choice_row(path: &str, values: &[f64], default: f64) -> Row {
+    // The car's own value stands for a set within half a percent of it (G: a filled car's own ratio, rounded to the
+    // teeth of its pack's row; real sets differ by more).
+    let mut choices: Vec<f64> = values.iter().copied().filter(|v| (v / default - 1.0).abs() >= 0.005).collect();
+    choices.push(default);
+    choices.sort_by(f64::total_cmp);
+    let (min, max) = (choices[0], choices[choices.len() - 1]);
+    let step = choices.windows(2).map(|w| w[1] - w[0]).fold(f64::INFINITY, f64::min);
+    Row { path: path.to_owned(), meta: meta(path), min, max, step, default, choices }
+}
+
+/// The ride height row of the wheel whose platform height range is `platform` (`suspension.<w>.platform_height`): the
+/// corner's spring free length, `corners.<w>.spring_free_strut_length`. The core's `platform_height` is not a ride
+/// height: the build takes it as part of the strut's rest length, so a higher platform alone sinks the car by about the
+/// step (the Golf's CG 532 -> 521 mm for +10 mm), as the free length alone raises it by about the step; NGP's own
+/// platform step also moves the free length and re-derives the init pose, which a core path edit does not. The free
+/// length is the spring seat's position along the strut (a longer free length is more preload, a higher car). Its range
+/// is the platform's extent about the platform's default where the imported range brackets it, else the default
+/// [`RIDE_HEIGHT_REACH`] either side (G, as camber and toe), in 1 mm steps unless the range states one. `None` where the
+/// car has the free length's own range, or no free length or platform value.
+fn ride_height_row(
+    platform: &str,
+    param: &rbr_car_spec::parts::SetupParam,
+    params: &rbr_car_spec::parts::SetupParams,
+    value: &dyn Fn(&str) -> Option<f64>,
+) -> Option<Row> {
+    let corner = platform.strip_prefix("suspension.")?.strip_suffix(".platform_height")?;
+    let path = format!("corners.{corner}.spring_free_strut_length");
+    if params.contains_key(&path) {
+        return None;
+    }
+    let (default, rest) = (value(&path)?, value(platform)?);
+    let (min, max) = (param.min?, param.max?);
+    let (below, above) =
+        if min <= rest && rest <= max { (rest - min, max - rest) } else { (RIDE_HEIGHT_REACH, RIDE_HEIGHT_REACH) };
+    let step = param.step.filter(|s| *s > 0.0).unwrap_or(1e-3);
+    (below + above >= step).then(|| Row {
+        meta: meta(&path),
+        path,
+        min: default - below,
+        max: default + above,
+        step,
+        default,
+        choices: Vec::new(),
+    })
+}
+
 /// A core that states its brakes' most torque and front share (no pads, pistons or radii) does not read the line
 /// pressure: its pressure rows give way to the front share, held to 10 points either side of the default, step 0.5
 /// points (G: the garage's pressure ranges give no share).
@@ -334,6 +408,7 @@ fn add_brake_share(rows: &mut Vec<Row>, car: &Car) {
             max: (share + 0.1).min(0.95),
             step: 0.005,
             default: share,
+            choices: Vec::new(),
         });
     }
 }
@@ -360,6 +435,7 @@ fn add_axle_figures(rows: &mut Vec<Row>, json: &Value, params: &rbr_car_spec::pa
                     max: camber + half,
                     step: step.to_degrees(),
                     default: camber,
+                    choices: Vec::new(),
                 });
             }
         }
@@ -373,6 +449,7 @@ fn add_axle_figures(rows: &mut Vec<Row>, json: &Value, params: &rbr_car_spec::pa
                 max: 1.5f64.max(toe),
                 step: 0.05,
                 default: toe,
+                choices: Vec::new(),
             });
         }
     }
@@ -385,6 +462,8 @@ pub struct Page {
     opened: Setup,
     pub draft: Setup,
     drive: Option<Setup>,
+    /// The car's figures of the draft beside the default's (`figures`).
+    pub(super) figures: super::figures::Panel,
 }
 
 /// The car's spec for the physical car: a pack imported (`rbr_ngp_car::import`), a spec car as it stands; a retail slot
@@ -401,7 +480,7 @@ impl Page {
     pub fn new(car: &crate::catalog::Car, surface: &'static str) -> Page {
         let model = car_spec(car).and_then(|spec| Physical::new(spec, surface));
         let default = model.as_ref().map(|m| m.default.clone()).unwrap_or_default();
-        Page { model, opened: default.clone(), draft: default, drive: None }
+        Page { model, opened: default.clone(), draft: default, drive: None, figures: Default::default() }
     }
 
     /// The setup file to start with: the setup Start drives with as `setup-current.json`, none for the default.
@@ -413,6 +492,9 @@ impl Page {
         Ok(Some(path))
     }
 }
+
+/// The width of the figures' column.
+const FIGURES: f32 = 290.0;
 
 use super::{valid_name, SetupPage, Source};
 use crate::pages::WARN;
@@ -438,6 +520,13 @@ impl SetupPage {
         model.set(&mut page.draft, row, next);
         page.drive = Some(page.draft.clone());
         Ok(())
+    }
+
+    /// Waits for the figures of the edited setup (`--screenshot`: a capture draws once they are there).
+    pub fn physical_wait_figures(&mut self) {
+        if let Some(Page { model: Ok(model), draft, figures, .. }) = &mut self.phys {
+            figures.wait(model, draft);
+        }
     }
 
     pub(super) fn drive_chosen_physical(&mut self) {
@@ -499,6 +588,17 @@ impl SetupPage {
         };
         let rect = ui.cursor();
         ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE_BUTTON));
+        if let Some(page) = &mut self.phys {
+            page.figures.update(ui.ctx(), &model, &page.draft);
+            let figures = &page.figures;
+            egui::Panel::right("setup-figures")
+                .exact_size(FIGURES)
+                .frame(Frame::new().inner_margin(Margin { left: 14, right: 12, top: 12, bottom: 12 }))
+                .show_separator_line(true)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("setup-figures").show(ui, |ui| figures.ui(ui));
+                });
+        }
         egui::ScrollArea::vertical().id_salt("setup-physical").auto_shrink([false, false]).show(ui, |ui| {
             Frame::new()
                 .inner_margin(Margin { left: kit::PAGE_LEFT, right: kit::PAGE_RIGHT, top: 12, bottom: 12 })
@@ -537,16 +637,20 @@ impl SetupPage {
                         if ui.add_enabled(now < row.max, egui::Button::new("+")).clicked() {
                             next = Some(row.stepped(now, 1));
                         }
-                        let mut shown = row.shown(now);
-                        let mut drag = egui::DragValue::new(&mut shown)
-                            .speed(row.shown(row.step))
-                            .range(row.shown(row.min)..=row.shown(row.max))
-                            .fixed_decimals(row.meta.decimals);
-                        if !row.meta.unit.is_empty() {
-                            drag = drag.suffix(format!(" {}", row.meta.unit));
-                        }
-                        if ui.add_sized(egui::vec2(110.0, 22.0), drag).changed() {
-                            next = Some(row.value_of_shown(shown));
+                        if row.choices.is_empty() {
+                            let mut shown = row.shown(now);
+                            let mut drag = egui::DragValue::new(&mut shown)
+                                .speed(row.shown(row.step))
+                                .range(row.shown(row.min)..=row.shown(row.max))
+                                .fixed_decimals(row.meta.decimals);
+                            if !row.meta.unit.is_empty() {
+                                drag = drag.suffix(format!(" {}", row.meta.unit));
+                            }
+                            if ui.add_sized(egui::vec2(110.0, 22.0), drag).changed() {
+                                next = Some(row.value_of_shown(shown));
+                            }
+                        } else {
+                            ui.add_sized(egui::vec2(110.0, 22.0), egui::Label::new(row.text(now)));
                         }
                         if ui.add_enabled(now > row.min, egui::Button::new("−")).clicked() {
                             next = Some(row.stepped(now, -1));
@@ -690,8 +794,12 @@ pub mod tests {
             c.bump_damping = Some(3_000.0);
         }
         car.axles[0].anti_roll_bar = Some(9_000.0);
-        let range =
-            |min, max, step| rbr_car_spec::parts::SetupParam { min: Some(min), max: Some(max), step: Some(step) };
+        let range = |min, max, step| rbr_car_spec::parts::SetupParam {
+            min: Some(min),
+            max: Some(max),
+            step: Some(step),
+            ..Default::default()
+        };
         for w in WHEELS {
             car.setup.insert(format!("corners.{w}.spring_rate"), range(30_000.0, 60_000.0, 500.0));
             car.setup.insert(format!("corners.{w}.bump_damping"), range(1_000.0, 6_000.0, 100.0));
@@ -703,11 +811,16 @@ pub mod tests {
         car
     }
 
+    /// The RSF install's pack `name` (a zip of `rsfdata/cars`) as a spec; `None` (skipped) without it.
+    pub fn pack(name: &str) -> Option<Car> {
+        let root = std::env::var_os("RBR_RSF")?;
+        let path = std::path::Path::new(&root).join("rsfdata/cars").join(name);
+        crate::setup_page::pack_spec(&path).ok()
+    }
+
     /// The Fiesta Rally2 of the RSF install as a spec; `None` (skipped) without it.
     pub fn fiesta() -> Option<Car> {
-        let root = std::env::var_os("RBR_RSF")?;
-        let path = std::path::Path::new(&root).join("rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip");
-        crate::setup_page::pack_spec(&path).ok()
+        pack("Ford_Fiesta_Rally2_ngp7.zip")
     }
 
     /// Our Golf (`data/cars`) with the namespace filled from the RSF install's Golf pack, its core kept (as the build
@@ -778,6 +891,11 @@ pub mod tests {
         let page = Physical::new(car, "tarmac").unwrap();
         assert!(page.row("axles.front.static_camber_deg").is_some());
         assert!(page.row("brakes.max_pressure.front").is_none() && page.row("brakes.front_share").is_some());
+        // The final drive is a choice among the Golf's own homologated sets (its spec's `setup` values win over the
+        // reference pack's), its own among them.
+        let drive = page.row("driveline.final_drive").expect("a final drive row");
+        assert_eq!(drive.choices, [3.272, 3.389, 3.667, 3.938, 4.2, 4.643, 5.077], "{drive:?}");
+        assert_eq!(drive.default, 3.667);
     }
 
     #[test]
@@ -794,6 +912,8 @@ pub mod tests {
         // NGP-only keys and a path the core has no value for are not listed.
         assert!(page.rows.iter().all(|r| !r.path.contains(':')));
         assert!(page.row("corners.LF.helper_spring_rate").is_none());
+        // A spec with no list of sets has no final drive row (no ratios are invented).
+        assert!(page.row("driveline.final_drive").is_none());
         // An optional field left out shows the tyre type's reference (tarmac 0: kPa), and is not in the patch.
         let pressure = page.row("corners.LF.tyre_pressure").unwrap();
         assert!(pressure.default > 100_000.0 && pressure.default < 400_000.0, "{}", pressure.default);

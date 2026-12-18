@@ -1,6 +1,6 @@
 # Physical car damage (ours, design)
 
-Design (2026-12-18); milestone step 4 of `physical-car.md`. Nothing here is built. Value rule as elsewhere: D cited, G
+Design (2026-12-18); milestone step 4 of `physical-car.md`. Phases 1 and 2 are built (below); the rest is design. Value rule as elsewhere: D cited, G
 labelled guess, S setup; the game's damage rules are taken as data and rules (the convergence decision), not as
 physics to fit.
 
@@ -16,9 +16,9 @@ physics to fit.
 - Gameplay reads the handler's carried words (`rbr_gameplay::car_damage`: 64 zones, the part words, severities 0-5
   by part id, wheel parts `101 + 20 w + part`): the HUD's car status (CDM1), the dents (DMG1), the damage sounds, the
   service park's repairs (`repair.ini` times), `--damage-in/out`, the season save, the drivable gate.
-- Physical car: none. Hits become sound and particle emits only (`physical/payload.rs`, 1400 per m/s of speed drop);
-  CDM1 and DMG1 read the parked NGP car (always healthy). The Drive page's damage level reaches the run but changes
-  only the call-for-help penalty.
+- Physical car, before phase 1: none. Hits became sound and particle emits only (`physical/payload.rs`, 1400 per m/s of
+  speed drop); CDM1 and DMG1 read the parked NGP car (always healthy). The Drive page's damage level reached the run but
+  changed only the call-for-help penalty.
 
 ## Design
 
@@ -53,8 +53,8 @@ physics to fit.
 
 1. State, impacts, zones, rules and outputs, with the level setting: the HUD, dents, sounds, service park and saves
    work on the physical car; no effect on its physics yet. Check: a crash run's zone and part levels against NGP's on
-   the same crash (same order of severity, not equal).
-2. Alignment, drive, brakes and starter effects.
+   the same crash (same order of severity, not equal). **Done 2026-12-18**, below.
+2. Alignment, drive, brakes and starter effects. **Done 2026-12-18**, below.
 3. Engine heat and the cooling parts.
 4. Punctures and rim running.
 5. Tyre wear on grip (`GRIP_FROM_WEAR`, now off) once it is validated.
@@ -63,6 +63,108 @@ physics to fit.
 
 - Punctures from impacts only: no random cuts (user, 2026-12-18).
 
+## Phase 1: built
+
+`crates/rerbr-car-damage` (pure; state, tables, rules, zones, impact, all against the port: `tests/port.rs` runs the state
+at every level, 24000 impacts at two car factors with the unscaled hook too, `drivable`, the zone probe) and
+`rbr-standalone` `physics/physical/damage.rs` (`Damage`, on `Physical` like the contacts).
+
+- **Per step**: `Contacts::impulses` (each contact's world point and impulse, N s) go to the body frame, to (functor
+  table, zone) by the zone map, and through `rerbr_car_damage::collision` on the state at the race's level word
+  (`Race::damage_level`, so `--damage` and a championship's). Level Off raises the zones (dents, the emit) and runs no functor, as the original does: NGP's car into the same tree at each level
+  (`ngp_s_damage_at_each_level`, ignored) raises 10 zones and wears no part but 29:1 at Off, 9-11 zones and parts at the
+  other levels; `tests/port.rs` pins the rules against the port at Off (zones raised, no part).
+- **The impact's size is the contact's impulse** (`force.rs`): the game has two hooks, the collision solver's events
+  (`Slot1` itself, the event's normal impulse `size`) and the penalty contacts (`ImpactScale`, force x 0.08, at most 5 g of
+  mass x 0.08 = 4900 on one point). NGP's tree crash (Fiesta Rally2 1252 kg, 14.2 m/s) emitted a strongest impact of 21380
+  = 1.2 m v: the first. The design's "contact length x 0.08" was the second and is dropped. Ours: |j| of each point's
+  impulse per step (not divided by the step; no cap). A rigid stop in one of our steps is `m v (1 + e)`: the 30, 60, 100,
+  140 km/h head-on tree hits give strongest impacts 12120, 23399, 38722, 53641 against m v of 10.4k, 20.9k, 34.8k, 48.7k.
+  The functor growth is the port's, `(a - b) c` per event with no step in it (`apply_impact`): each of our contact impulses
+  is one event, weight 1. NGP's `MaxTimeStep` is 1/720 s, our step (`notes/ngp.md`, Stepping), so a contact makes the
+  events per second the game's does; the 7 ms is 1.02's, not the cars' this runs on (an earlier `dt / 7 ms` weight made a
+  one-step hit grow the growth-type parts 5x less than an event does, and is gone).
+- **The seed** of the draws is 1 (the game's reset leaves it so), so one drive's damage repeats exactly; a carried state
+  carries its own.
+- **Zones: the car model's maps** (below), `ModelBody.zones` from `car_model_body` (the collision body `c_e_body`'s faces, its
+  vertex samples and the two byte maps); the point goes to the model's frame by the hull fit's offset
+  (`HullFit::offset`). The hull fit is the physical car's body already.
+- **Outputs**: DMG1 (the 64 zone floats) and CDM1 (the carried words) in `Picture::with_physical` from `Damage`; the end page,
+  the school's verdict, `--damage-out` (live, and the headless physical autopilot) read `Live::carried_damage`/`drivable`
+  (`Physical`'s damage where it has one, else NGP's handler); `--damage-in` is `Race::damage` into `Damage::new`; a restart
+  restores the stage's start (`Physical::place`). `--damage-out` and (live) `--result-out` are taken by `--physics physical`
+  (`args.rs`), `--damage-in` was; the launcher passes `--damage` for a physical drive (`command.rs`), and the service park
+  and `--damage-in` are the championship's, which the physical car refuses. The engine fire and the damage speech (code 8, the co-driver's call) reach
+  SND1's `fires` and `speech` from the same outcome as NGP's; the PEV1 `CSigCarDamage` emit keeps its proxy force (the
+  sound is tuned to it) and takes the best part's code and tag from the rules, so the glass cracks, and a hit that cracked
+  or chipped a window emits below the sound's threshold too.
+- **Not carried**: the tyres' wear words (+0x3d04) and wheels' (+0x3c18) in `CarriedDamage` stay as they came in (the physical
+  car's wear is its tyre model's, not the handler's); NGP's over-rev health, head gasket, hub and top-mount loads and gear wear per
+  shift are NGP's engine and wheel code, not the impact rules.
+
+### Where the zone tables live (answer)
+
+In the car's model, not in a table of ours: the `.sgc`'s collision body carries the two byte maps and the vertex samples
+(`rerbr_car_damage::zones`). A scan of all 102 installed RSF packs (`damage_runs::the_zone_maps_of_every_installed_car`,
+`--ignored`) found maps in all of them (a 24-face body, 32 for the Escort Mk V). A pack car uses its pack's model; a spec car
+(`--car-spec FILE --car-model PATH`) the model it is given, so it has zones whenever that model does (the RSF Golf's does). Only a model with no collision body falls back (it already keeps the box hull): the hull's
+octants about its centre, `zones::OCTANTS` (G: each octant's zone read off the Fiesta Rally2's and the C2's maps and made to
+agree with the zones' links, table 0), so the nose's two zones carry the radiator and lamp links. No installed car takes the
+fallback.
+
+### The check against NGP
+
+The Fiesta Rally2 (RSF 504, Realistic, auto gears) driven straight on from the start at full throttle, under NGP's car and
+under ours (`live::tests::the_crash_table_of_both_cars`, `--ignored`), and ours head-on into the sweep's trees at fixed
+speeds (`damage_runs::the_impacts_of_head_on_hits_by_speed`, `--ignored`). The straight drives leave the road at different
+places (NGP into the front, ours glancing a bank at 28.7 m/s), so the zone and part rows are not the same hit:
+
+| Crash | Strongest impact | Zones (level; dent is min(level, 1)) | Parts (id:severity 0-5) |
+| --- | --- | --- | --- |
+| NGP, straight on, first damage at 14.2 m/s + 401 steps | 21380 | 8:10.47 13:0.85 9:0.45 3:0.42 14:0.42 7:0.31 10:0.22 26:0.22 | 10:4 28:2 29:1 30:4 31:4 33:4 36:3 50:5 |
+| ours, tree head-on, 60 km/h (16.7 m/s) | 23399 | 8:13.09 14:0.69 27:0.41 1:0.01 7:0.01 10:0.05 | 10:4 11:4 29:1 30:1 31:4 33:4 36:3 |
+| ours, tree head-on, 100 km/h | 38722 | 8:21.66 14:0.73 10:0.07 7:0.01 | 10:4 29:1 30:2 31:4 33:4 36:3 |
+| ours, tree head-on, 140 km/h | 53641 | 8:30.00 14:0.78 10:0.07 7:0.02 | 10:4 11:4 29:1 30:3 31:4 33:4 36:3 |
+| ours, straight on, first damage at 28.7 m/s + 401 steps (a bank, glancing) | 1544 | 27:0.86 15:0.38 | 28:2 29:1 |
+
+Same order: the nose's engine-bay zone 8 saturates in both, the radiator (10), speech (31), starter (33) and electrics (36)
+parts break; the windscreen and body state (28, 50) only in NGP's and the water pump (11) only in ours (other hits, other
+objects), and the gearbox wear (30) rises with speed in ours (1 to 3 over 60 to 140 km/h; NGP's 4 at 14 m/s: not the same hit). Not equal, as designed;
+not verified: other speeds and objects on NGP (no NGP teleport exists, so NGP's crashes are the ones its drive reaches).
+
+## Phase 2: built
+
+Effects of the words on `rerbr-car-physics` (`damage::Effects`, set by the glue's `Damage::effects()` through
+`Car::set_damage_effects` after each step with a contact and at `place`; `Effects::NONE` leaves the car bit-identical: the
+physical autopilot trace on RSF 504, 2000 steps, is byte-identical before and after). Level Off: no part wears, `Effects::NONE`.
+`Physical::place` clears damage and effects; `--damage-in` effects apply at the next start (`live::set_physical_damage` re-settles).
+
+| Part (id, word) | Severity / word → NGP's effect (port) | Ours | Value |
+| --- | --- | --- | --- |
+| Top mount (wheel part 9; side word `0x3C08 + 0x38w`, tagged by functor tables 16/19/20/23; up word `+0x3C04`) | `deformed_top_mount`: mount + up axis x 0.05 m x up + side axis x 0.05 m x side (`wheel/axes.rs`); the side axis points inboard on all four wheels of every installed pack | strut table rebuilt from the original recipe with the body-side top point moved (`Kinematics::damaged`): camber, and toe/steer follow; Golf LF full side: -1.75 → -7.77 deg | 0.05 m D (`TopMountMaxDeformUp/Side`, all 102 packs) |
+| Steering rod (part 3, `+8`) | rod shortened by 0.015 m x word (`wheel/refresh.rs` `STEERING_DAMAGE_SCALE`) | rod length less 0.015 x word; the rack's nodes beyond reach copy the nearest (the shortened rod binds the lock); Golf toe 0 → -7.98 deg at 1 | 0.015 D |
+| Hub (part 10, `+0x10`, ±1) | axle wobble tilt 0.07 x clamp(2 x word) (`wheel/axes.rs` `WOBBLE_TILT`); inclined by word x `AxisInclinationDamageAngle` | the same wobble tilt on the spin axis, turning with the wheel | 0.07 D; the angle: **no effect** (key `AxisInclinationDamageAngle_NGP` absent in every installed pack, no default found in the port) |
+| Driveshaft (4 words `0x3A30 + 0xC w`) | wheel's enable 0: latch bound and offset zeroed, free wheel step (`drive_leaf.rs`, `drive_wheels.rs`, `axle.rs`) | that wheel gets no drive; the axle's other wheel gets the axle's drive only through a locked diff, else the axle carries none; the engine runs free with no live driven wheel | G (NGP's live-wheel torque split is not derivable from the port) |
+| Differential (3 words `0x3A1C + 8 g`, centre/front/rear) | enable 0 and type not locked: lock scale 0, open (`diff.rs`) | the diff is open (a built Locked diff is kept) | rule from the port |
+| Clutch (float `0x3A9C`) | drive block `torque_gain` multiplies the clutch capacity (`drive_step.rs` `clutch_input`) | clutch capacity x the word (test: peak torque ≤ 0.3 x capacity at 0.3) | rule from the port |
+| Gearbox (float `0x3AA0`) | gear drops out when the clutch torque leaves ±10000 x the word (`drive_worker.rs` `gear_band_guard`, band from `layout/construct.rs`) | gear to neutral at the same band, 10000 x the word | 10000 D |
+| Gear actuator (`0x3A90`, repair id 31, "speech" in the handler's naming) | enable 0: no gear trim, no shift (`drive_worker.rs` line 109) | no shift while 0 | rule from the port |
+| Starter (`0x3A94`) | ready 0: the starter turns nothing (`starter.rs`) | no restart after a stall | rule from the port |
+| Brake circuit (`0x3A98`) | released = front axle and word 0: pressure 0 (`brake.rs` `brake_step`) | front brake torque 0 | rule from the port |
+
+Left without effect (reported, not invented): control arm (wheel part 2, `+0xC`, no reader in the port), damper fade pair
+(part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`), radiator, water pump, oil,
+head gasket (phase 3), tyres (phase 4/5). Hub, steering rod and top-mount up words are raised in NGP by wheel loads, not by impact
+functors; phase 1 raises only the top mount's side word, so these act only from carried NGP damage until the load rules are built.
+A twist-beam or straight-table car has no strut recipe: top mount and rod effects are refused with a message, the rest applies.
+
+Checks: one unit test per effect in `rerbr-car-physics/tests/damage_effects.rs` and `damage.rs`; glue tests in `physical/damage.rs`
+(words → effects, Level Off none, carried damage gives the same effects); `damage_runs::a_hard_front_left_hit_...` (Fiesta Rally2 on
+RSF 504, Realistic, 40000 N s at the left front's top mount zone, then 2 s coasting at 15 m/s in neutral): the undamaged car turns
+-0.001 rad and drifts -0.01 m, the hit car -0.123 rad and -1.55 m, the left front axle's z (camber lean) 0.023 → 0.101; the repeat and
+the carried-damage start end at the identical pose. Not checked: against an NGP crash (no NGP teleport), effects at Safe/Reduced, a gearbox word
+that only bites near full wear (the band edge at 10000 x word).
+
 ## Open
 
-- Where the per-car zone tables live for pack and spec cars (phase 1 finds out).
+- Phase 3 onward unchanged; the hub's inclination angle, the load rules of the hub, rod and top-mount-up words, and the live-wheel torque rule after a lost shaft.

@@ -458,8 +458,20 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
   only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
   `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold
-  the default, a default far outside (past half the range) has no row (the Golf's platform height 0 against 25 to 50 mm), a range
-  with no room for a step has none (a fixed steering lock). `meta` is the table that names a path (group, label, unit, scale):
+  the default, a default far outside (past half the range) has no row, a range
+  with no room for a step has none (a fixed steering lock). The Ride height group's rows are the corners' spring free length
+  (`corners.<w>.spring_free_strut_length`, labelled so), not the core's `platform_height`: the build takes the platform as part
+  of the strut's rest length, so +10 mm of it alone sinks the car (Golf CG 532 -> 521 mm; the Fiesta's old platform row was
+  backwards too), while +10 mm of free length raises it (Golf +10.7 mm, Fiesta +10.2 mm, the strut's ratio and the tyre's
+  give; a test); NGP's own platform step also moves the free length and re-derives the init pose, which a core path edit
+  can't. Its range is the namespace's platform range's extent about the platform's default (the Fiesta 0 to +35 mm), else the
+  default ±25 mm in 1 mm steps (G, as camber and toe; the Golf, whose platform datum 0 is outside the pack's 25 to 50 mm). A
+  spec's setup param may list discrete `values` (`SetupParam.values`, filled by `rbr-ngp-car` from the rows
+  `FinalDriveOptionsMin..Max` x `DropGearOptionsMin..Max` select, per surface where the options file differs): the page shows
+  it as a choice (−/+ step through the list, the car's own value among them, a set within 0.5 % of it standing for it (G); one
+  set is no row): the final drive (90 of the 102 RSF packs offer 2 to 3 sets; the Fiesta Rally2 one, so no row; the Golf's
+  are its own 3.667, 4.410 and 5.331, the reference pack's drop rows, so shorter sets than its own). A spec with no list has
+  no final drive row. `meta` is the table that names a path (group, label, unit, scale):
   springs and bars N/mm, dampers N s/mm, ride heights mm, camber and toe degrees, pressures kPa, brake pressure bar, a front
   brake share %, diffs N m and %, steering wheel lock degrees; an unknown path shows raw in SI. Left and right are separate.
   A core that states camber or toe as an axle's degrees (the Golf) lists those fields (camber ±half the garage's range, at
@@ -468,6 +480,19 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   writes the setup it drives with to `setup-current.json` and passes `--setup`. `.lsp` files stay listed (ours, RSF's, earlier)
   and are read through `rbr_ngp_car::player::with_player_setup`; the NGP page lists no `.json`. `--screenshot` with
   `RBR_PHYSICAL=1` writes `setup-physical.png` and `setup-physical-changed.png`.
+  A right column, "Car figures" (`setup_page/figures.rs`, Physical page only), shows the default setup's figures beside
+  the edited one's, differences orange: front and rear ride frequency, front roll stiffness share, CG height, static
+  stability factor; the set brake front share against the ideal at 0.6, 0.8 and 1.0 g and "rear locks first above X g"
+  (`Figures::rear_locks_first_above_g`, "any braking" where the set share is under the static weight share); the speed at
+  the limiter per gear, km/h. They are `rerbr_car_physics::figures::of_spec` of the spec with the edited setup laid over it
+  (`with_spec_setup`), built as the drive builds it (catalogue tyres by `catalogue::sized`, shared with `rbr-standalone`'s
+  `catalogue_tyres`, the surface's default tyre kind, the realistic engine), on a thread, only when the edited setup
+  changes (the newest after the one running); a failure shows "No figures: <reason>", a panic is caught. A compute takes
+  0.05 s on the Golf spec and 2.2 s on the Fiesta pack the first time: the cost is the `realistic` engine's calibration
+  (`rbr_engine::calibrate`, 3.8 million engine steps on a turbo, 0.2 million on the Golf; the car's own build is 3 ms and the
+  settle ~10 ms). The calibration is a pure function of the engine's params, so it is kept per process
+  (`realistic::calibrated`) and later builds of the car (the edited setup's, the closeness tests' scenarios) take it
+  (6 ms); `notes/engine-model.md`.
 - Car setup page layout (`setup_page/`, redesign 2026-11-18, ours): three columns under the title (back link to the
   opener, car · stage) and the setup header (picker, compare-free buttons Save / Save as… / Revert / Default values /
   Delete…, prompts as before). Left (240): a small overview of the car from above (`board::overview`, parts pick the
