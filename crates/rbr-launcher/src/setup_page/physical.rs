@@ -206,7 +206,12 @@ pub struct Physical {
     pub rows: Vec<Row>,
     /// The car's default setup for the surface, as a saved setup (its patch is the default's).
     pub default: Setup,
+    /// The core's steering wheel lock each way, rad (`STEERING_LOCK`), where it states one.
+    steering_lock: Option<f64>,
 }
+
+/// The core path of the steering wheel's lock each way, rad.
+const STEERING_LOCK: &str = "steering.steering_wheel_lock_rad";
 
 /// The tyre kind a stage of `surface` runs by default (`boot::default_tyre`): the catalogue type whose reference
 /// pressure an unstated pressure shows.
@@ -279,8 +284,14 @@ impl Physical {
         add_axle_figures(&mut rows, &json, &params);
         add_brake_share(&mut rows, &resolved);
         rows.sort_by(|a, b| a.meta.order.cmp(&b.meta.order).then(a.path.cmp(&b.path)));
+        let steering_lock = value(STEERING_LOCK);
         let default = car.setup_over_default(surface, Patch::new());
-        Ok(Physical { car, surface, rows, default })
+        Ok(Physical { car, surface, rows, default, steering_lock })
+    }
+
+    /// The steering wheel's lock each way in `setup`, rad: its patch's, else the core's.
+    pub fn steering_lock(&self, setup: &Setup) -> Option<f64> {
+        setup.patch.get(STEERING_LOCK).and_then(Value::as_f64).or(self.steering_lock)
     }
 
     /// The row of `path`.
@@ -521,6 +532,15 @@ impl SetupPage {
         model.set(&mut page.draft, row, next);
         page.drive = Some(page.draft.clone());
         Ok(())
+    }
+
+    /// The steering wheel's lock each way in the setup Start drives with on the Physical page, in turns (NGP's
+    /// `MaxSteeringLock`); `None` off the page or for a car whose core states none.
+    pub(super) fn physical_steering_lock(&self) -> Option<f32> {
+        let page = self.phys.as_ref()?;
+        let model = page.model.as_ref().ok()?;
+        let setup = page.drive.as_ref().unwrap_or(&model.default);
+        model.steering_lock(setup).map(|rad| (rad / std::f64::consts::TAU) as f32)
     }
 
     /// Waits for the figures of the edited setup (`--screenshot`: a capture draws once they are there).
@@ -972,6 +992,20 @@ pub mod tests {
         assert_eq!(row.value_of_shown(row.shown(40_500.0)), 40_500.0);
     }
 
+    /// The steering wheel's lock is the core's, or the setup's where its patch sets one.
+    #[test]
+    fn the_steering_lock_is_the_setups_else_the_cores() {
+        let page = Physical::new(small_car(), "tarmac").unwrap();
+        assert_eq!(page.steering_lock(&page.default), None);
+        let mut car = small_car();
+        car.steering.steering_wheel_lock_rad = Some(10.2102);
+        let page = Physical::new(car, "tarmac").unwrap();
+        assert_eq!(page.steering_lock(&page.default), Some(10.2102));
+        let mut setup = page.default.clone();
+        setup.patch.insert(STEERING_LOCK.into(), serde_json::json!(9.0));
+        assert_eq!(page.steering_lock(&setup), Some(9.0));
+    }
+
     #[test]
     fn a_saved_setup_round_trips_and_the_default_is_the_default() {
         let page = Physical::new(small_car(), "tarmac").unwrap();
@@ -1003,7 +1037,7 @@ pub mod tests {
         let car = crate::catalog::Car {
             name: "Ford Fiesta Rally2".into(),
             slot: rbr_formats::car_pack::SLOT,
-            physics: catalog::Physics::Pack(pack),
+            physics: catalog::Physics::Pack(pack.clone()),
             key: "rsf-test".into(),
             ..crate::catalog::Car::default()
         };
@@ -1019,6 +1053,8 @@ pub mod tests {
             page.phys.as_ref().map(|p| p.model.as_ref().err().cloned())
         );
         assert_eq!(own(&page), ["Old"]);
+        // The wheel's lock (`--car-lock`) is the car's, not the unloaded NGP setup's 0 (the wheel set to 90 degrees).
+        let physical_lock = page.steering_lock().expect("the pack's steering lock");
         // The pack's own default text, as an NGP setup file, is the default setup.
         page.drive_with(Some("Old"));
         assert_eq!(page.current_file(&here).unwrap(), None, "{}", page.status);
@@ -1054,6 +1090,8 @@ pub mod tests {
         page.select(&here, &rsf, &car, &archive, "tarmac", false);
         assert!(page.phys.is_none());
         assert_eq!(own(&page), ["Old"]);
+        let ngp_lock = crate::setup_page::pack_setup(&pack, "tarmac").unwrap().default.steering_lock;
+        assert!((physical_lock - ngp_lock).abs() < 1e-4, "physical {physical_lock}, NGP {ngp_lock}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
