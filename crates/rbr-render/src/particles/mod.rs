@@ -372,6 +372,7 @@ impl Particles {
     /// One frame of `dt` seconds: the tyres, the car's events, the exhaust, then the motion. `step` is the
     /// game's own payloads and events (live, or recorded), else they come from the poses. Gives the payloads' summed
     /// mass and what they throw at the windscreen ([`dirt::frame_spray`], with the splats over the bonnet). A frame of several periods has each wheel's last payload (the standalone's), which emits for all of them.
+    #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
         sample: &Sample,
