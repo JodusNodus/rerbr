@@ -356,6 +356,45 @@ mod tests {
         ride_height_raises_the_car("fiesta", car, (0.0, 0.035));
     }
 
+    /// An NGP setup file's `StrutPlatformHeight` step (the legacy route, through the pack import: the platform and the
+    /// re-derived init pose move together) raises our built car as it raises NGP's own rest pose: the hubs sit lower in
+    /// the body by about the step times the strut's ratio, and the CG rises by that and the loaded car's give.
+    #[test]
+    fn an_lsp_platform_height_step_raises_the_car_as_ngps_rest_pose_does() {
+        let Some(rsf) = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from) else { return };
+        let pack = rsf.join("rsfdata/cars/Ford_Fiesta_Rally2_ngp7.zip");
+        let Some(text) = rbr_formats::car_pack::Pack::open(&pack)
+            .ok()
+            .and_then(|p| p.read("setups/d_tarmac.lsp").ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+        else {
+            return;
+        };
+        let platform = text.lines().filter(|l| l.contains("StrutPlatformHeight")).count();
+        assert_eq!(platform, 4);
+        let edited = text
+            .lines()
+            .map(|l| if l.contains("StrutPlatformHeight") { l.replace("0.015000", "0.025000") } else { l.to_owned() })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let model = Physical::new(fiesta().unwrap(), "tarmac").unwrap();
+        let setup = model.read_lsp(&edited).unwrap();
+        // The pose's own rise: the hubs' mean drop in the body between the default and the edited import.
+        let hub_z = |car: &Car, name: &str| -> f64 {
+            let resolved = car.resolve(car.variant_for("tarmac"), Some(name)).unwrap();
+            (0..4).map(|w| resolved.suspension[w].at_init.as_ref().unwrap().hub[2]).sum::<f64>() / 4.0
+        };
+        let with = rbr_ngp_car::player::with_spec_setup(&model.car, "tarmac", &setup).unwrap();
+        let pose_rise = hub_z(&model.car, "default-tarmac") - hub_z(&with, rbr_ngp_car::player::PLAYER);
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &setup);
+        let (base, raised) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+        let rise = f64::from(raised.cg_height - base.cg_height);
+        eprintln!("+10 mm PlatformHeight: NGP's rest pose rises {pose_rise:.4} m, our CG {rise:.4} m");
+        assert!(pose_rise > 0.009 && pose_rise < 0.014, "the rest pose moved {pose_rise} m");
+        assert!((rise - pose_rise).abs() < 0.002, "CG rose {rise} m, NGP's rest pose {pose_rise} m");
+    }
+
     /// The figures are the Physical page's alone: the NGP profile's page has no Physical state to compute them for.
     #[test]
     fn the_ngp_page_has_no_figures() {
