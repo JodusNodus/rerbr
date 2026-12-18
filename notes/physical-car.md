@@ -1213,6 +1213,11 @@ vs NGP): coast crr -20.8 % -> +11.4 % (0.0063 -> 0.0089 vs 0.0082), threshold di
   1.3-2.8 kN of lateral scrub a side at standstill, and the heavier wheels hold more; NGP's settles to its springs.
   The live start already lets the tyres go (`relax_tyres`); the car-tests rest settle does not (a test-side change in
   `rbr-standalone`, not made). Some packs creep back at 3 cm/s on the held scrub (Impreza 555, 911 SC 3.0).
+- The live test's braked "creep" (0.0395 -> 0.0545 km/h, over its 0.05 limit, after dca37bf02's camber on the peak
+  friction moved the crash 2 m on, tilt 6.5 -> 7.7 deg) is the contact solver's depth bias, not the tyre: the car
+  leans on a hull 5.5-5.8 mm deep and reads `(depth - 5 mm) / 50 ms` along the normal (`rerbr_contacts::push_speed`,
+  16 mm/s = 0.058 km/h at 5.8 mm) while its position holds to 0.01 mm over 4 s; the wheels hold at 0 rpm. The test
+  asserts the speed against that push and the drift under 5 mm in a second.
 - Heave at 7 ms (Lada VFTS, loads ±1-2 %): two causes. The diff gate above (anti-phase rear spins) and a step-period
   spin/fore-aft cycle of light wheels on the brush at standstill (explicit spin step against the tyre's stiff
   low-speed force; at the old 0.56 kg m² every 2 steps ±1.7 rad/s, at 0.79 none; Golf II and C2 cycle too at the old
