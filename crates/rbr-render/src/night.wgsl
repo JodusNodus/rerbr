@@ -101,8 +101,10 @@ fn lamp_ground(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
             continue;
         }
         let near = spot.w / (spot.w + SKY_PI * d2);
-        let point = above * select(max(dot(n, -away), 0.0), mix(abs(dot(n, away)), 1.0, 0.5), two_sided);
-        let ground = select(0.5 * (1.0 - dot(n, up)), 0.5, two_sided);
+        let toward = dot(n, -away);
+        let point = above * select(max(toward, 0.0), mix(abs(toward), 1.0, 0.5), two_sided);
+        // Turned from the patch (a rear face, the far side of a trunk) it sees the lit ground only inside the patch's own reach.
+        let ground = select(0.5 * (1.0 - dot(n, up)) * mix(smoothstep(-0.3, 0.2, toward), 1.0, near), 0.5, two_sided);
         sum += frame.bounce[2 * k + 1].rgb * (mix(point, ground, near) / (SKY_PI * d2 + spot.w));
     }
     return sum;

@@ -348,8 +348,9 @@ mod tests {
             let away = to / d2.sqrt();
             let above = away.dot(up).max(0.0);
             let near = patch[3] / (patch[3] + pi * d2);
-            let point = above * normal.dot(-away).max(0.0);
-            let ground = 0.5 * (1.0 - normal.dot(up)) * f32::from(u8::from(above > 0.0));
+            let toward = normal.dot(-away);
+            let point = above * toward.max(0.0);
+            let ground = 0.5 * (1.0 - normal.dot(up)) * (smoothstep(-0.3, 0.2, toward) * (1.0 - near) + near);
             sum += uniform[2 * k + 1][0] * (point * (1.0 - near) + near * ground) / (pi * d2 + patch[3]);
         }
         sum
@@ -443,6 +444,10 @@ mod tests {
         assert!((0.03..0.09).contains(&face), "{face}");
         // None of it reaches a face under the ground, and a face level with the road only the form's near field.
         assert_eq!(received(&uniform, Vec3::new(35.0, -0.3, 2.0), Vec3::Y), 0.0);
+        // The back of the car, turned from every patch, takes next to none of the headlights' (about 2.5 % of the face's).
+        let rear = received(&uniform, Vec3::new(-4.0, 0.6, 0.0), -Vec3::X) * LUX;
+        println!("rear face {rear:.5} lux");
+        assert!(rear < 0.1 * face, "{rear}");
     }
 
     #[test]
