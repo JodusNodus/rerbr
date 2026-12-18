@@ -164,6 +164,9 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(dir) = &args.engine_cache {
+        rbr_engine::set_calibration_cache(dir);
+    }
     let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
     let data = Data::new(args.data.clone(), patch);
     if let (Some(rsf), true) = (&args.rsf, args.stage.is_empty()) {

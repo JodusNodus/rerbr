@@ -1,6 +1,6 @@
 //! The `realistic` model: the calibrated mean-value engine behind the [`Model`] interface (`notes/engine-model.md`).
 
-use crate::calibrate::{self, Calibration};
+use crate::calibrate::Calibration;
 use crate::engine::{self, Out, Spec, State, Step};
 use crate::{Inputs, Model, Params, Telemetry};
 use std::sync::{Mutex, PoisonError};
@@ -26,7 +26,7 @@ fn calibrated(params: &Params) -> (Spec, Calibration) {
     if let Some((_, done)) = kept().iter().find(|(p, _)| p == params) {
         return done.clone();
     }
-    let done = calibrate::calibrate(params);
+    let done = crate::cache::calibrated_on_disk(params);
     let mut cache = kept();
     if cache.len() >= KEPT {
         cache.remove(0);
@@ -39,7 +39,10 @@ impl Realistic {
     /// Calibrates the engine for `params` (up to a couple of seconds on a turbo, once per process and params) and starts
     /// it at rest in the reference air.
     pub fn new(params: &Params) -> Self {
-        let (spec, calibration) = calibrated(params);
+        Self::from_calibrated(calibrated(params))
+    }
+
+    pub(crate) fn from_calibrated((spec, calibration): (Spec, Calibration)) -> Self {
         Self { spec, calibration, state: State::new(), last: Out::default() }
     }
 

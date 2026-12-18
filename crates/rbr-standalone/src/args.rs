@@ -252,6 +252,8 @@ pub struct Args {
     pub car_year: Option<u32>,
     /// `--telemetry-udp ADDR:PORT` (with `--live`): NGP's UDP telemetry packet to this address (`live::Telemetry`); the physical car fills it from its own state (`live/physical_telemetry.rs`).
     pub telemetry_udp: Option<std::net::SocketAddr>,
+    /// `--engine-cache DIR`: where the realistic engine keeps its calibrations between runs (`rbr_engine::set_calibration_cache`).
+    pub engine_cache: Option<PathBuf>,
 }
 
 impl Args {
@@ -292,7 +294,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE (an NGP setup .lsp, or a car spec setup .json)]
        NGP (required with --boot): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
-       --physics ngp|experimental|experimental-engine|ngp-brush|ngp-path|experimental-path-full|ngp-path-full|physical: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, its brush tyre in place of NGP's sliding model, and the strut's force along the hub's own path), it without the tyre, NGP 7's with the brush tyre alone or the force path alone (ngp-path), either with the full path (-full), or `physical` (dev: our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental and physical keep their own records per version, apart from NGP's (--saves; a replay only compares)
+       --physics ngp|experimental|experimental-engine|ngp-brush|ngp-path|experimental-path-full|ngp-path-full|physical: NGP 7's physics (the default), ReRBR experimental physics built on NGP 7 (its engine model in place of NGP's torque formula, its aero and its four-wheel-drive drivetrain loss, its brush tyre in place of NGP's sliding model, and the strut's force along the hub's own path), it without the tyre, NGP 7's with the brush tyre alone or the force path alone (ngp-path), either with the full path (-full), or `physical` (dev: our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP) [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--engine-cache DIR (the realistic engine's calibrations kept there, one file of about 3 KB per car and setup, so a car's later starts skip its up to 2 s calibration; none by default)] [--tyre-tuning KEY=VALUE,... (experimental: slide-grip 0.70-0.95, tarmac, gravel, snow, ice 0.70-1.30, stiffness 0.70-1.30, response 0.5-2.0)] [--aero ngp|wings|downforce|yaw or sums joined by + (with an experimental profile, whose own is wings+downforce; ngp: the car file's downforce and drag; wings: the drag of the downforce devices on top of the file's; downforce: half the file's downforce; yaw: the front downforce and the drag with the car's sideslip)]; experimental and physical keep their own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
@@ -458,6 +460,7 @@ pub(crate) fn parse(
             "--rsf-car" => args.rsf_car = Some(value),
             "--car-group" => args.car_group = Some(value),
             "--car-year" => args.car_year = Some(parsed("--car-year", &value)?),
+            "--engine-cache" => args.engine_cache = Some(PathBuf::from(value)),
             "--physics" => {
                 let names = Profile::ALL.map(|p| p.name).join(", ");
                 args.physics = Profile::named(&value).ok_or(format!("--physics {value}: one of {names}"))?
@@ -1051,6 +1054,9 @@ mod tests {
             }),
             (format!("{LIVE} --physics physical --replay F"), |a| {
                 assert!(a.physics.is_physical() && !a.keeps_records() && a.replay.is_some())
+            }),
+            (format!("{LIVE} --physics experimental --engine-cache /c/engine"), |a| {
+                assert_eq!(a.engine_cache, Some(PathBuf::from("/c/engine")))
             }),
             (format!("{LIVE} --car-group Rally_2 --car-year 2019"), |a| {
                 assert_eq!((a.car_group.as_deref(), a.car_year), (Some("Rally_2"), Some(2019)))

@@ -4,6 +4,7 @@
 //! that step's [`Inputs`].
 
 pub mod bench;
+pub mod cache;
 pub mod calibrate;
 pub mod class;
 pub mod curve;
@@ -16,6 +17,8 @@ pub mod realistic;
 pub mod samples;
 pub mod solve;
 pub mod turbo;
+
+pub use cache::{set_calibration_cache, CALIBRATION_VERSION};
 
 /// The car's engine in physical units, as NGP holds it after its car init, and what the car's metadata tells.
 #[derive(Clone, Debug, Default, PartialEq)]
