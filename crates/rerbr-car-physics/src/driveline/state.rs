@@ -195,10 +195,11 @@ impl DriveState {
         let gearing = self.read_inputs(&cx, &shift);
         let cranking = self.run_starter(&cx);
         // An engine the heat or the oil destroyed does not start again.
-        let cranking = cranking && self.heat.failure().is_none();
-        if self.heat.failure().is_some() {
-            self.running = false;
+        let dead = self.heat.failure().is_some();
+        if dead {
+            (self.running, self.cranking) = (false, false);
         }
+        let cranking = cranking && !dead;
         let engine_pred = self.step_engine(&cx, &shift, cranking);
         let mut wheels = cx.predict_wheels();
         let (clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
@@ -300,7 +301,8 @@ impl DriveState {
     }
 
     /// The heat of this step's engine: the fuel's energy flow the model gives (a model with no fuel accounting, as the
-    /// curve engine, is its brake power at [`heat::BRAKE_EFFICIENCY`]), the net crank power, the car's speed.
+    /// curve engine, which reports no air pressure either, is its brake power at [`heat::BRAKE_EFFICIENCY`]), the net
+    /// crank power, the car's speed.
     fn step_heat(&mut self, cx: &Step, engine_torque: f32) {
         let power = engine_torque * self.engine_speed;
         let model = self.engine.telemetry();
