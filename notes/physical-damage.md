@@ -202,7 +202,7 @@ ours `damage_runs::physical_s_radiator_overheat`, both `--ignored`); temperature
 | Word | NGP engine / coolant | Ours oil / coolant |
 | --- | --- | --- |
 | 0 | 380 / 353 held from 20 s | 363 -> 377 / 373 held from 40 s (the fan's band) |
-| 0.3 | 384 -> 401 / 358 -> 373 over 280 s, then flat: no failure | 371 / 394 at 80 s, dry at 80 s, over 413 at 100 s, engine failed at 200 s |
+| 0.3 | 384 -> 401 / 358 -> 373 over 280 s, then flat: no failure | 371 / 394 at 80 s, dry at 80 s, 417 at 140 s, engine failed at 200 s |
 | 0.9 | 441 / 413 by 60-80 s; the engine's temperature runs away from 240 s (470, 543, 617) | 372 / 406 at 80 s, dry at 40 s, engine failed at 160 s |
 
 Same order: at the top word both reach 130-140 °C coolant within a minute or two and the engine is lost in a few minutes.
