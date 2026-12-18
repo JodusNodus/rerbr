@@ -1978,7 +1978,17 @@ mod tests {
                 assert_eq!(value(standalone, flag).as_deref(), Some(want), "{args:?}");
             }
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")), "{args:?}");
-            assert!(value(standalone, "--setup").is_some_and(|p| p.ends_with("setup-current.json")), "{args:?}");
+            // The setup is per surface: the tarmac edit does not reach this snow stage (the car's snow default is sent as none),
+            // an edit on the snow page does.
+            assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
+            form.setup.physical_step("corners.LF.spring_rate", 1).unwrap();
+            let (stage, weather) = form.selection().unwrap();
+            let rally = vec!["--championship".to_owned(), "rookie".to_owned()];
+            let args = form.launch_args(stage, form.options, weather, rally, Vec::new()).unwrap();
+            assert!(
+                value(standalone_part(&args), "--setup").is_some_and(|p| p.ends_with("setup-current.json")),
+                "{args:?}"
+            );
             std::fs::remove_dir_all(&here).unwrap();
         }
     }
