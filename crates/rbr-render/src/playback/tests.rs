@@ -46,6 +46,7 @@ fn playback(frames: &[Vec<u8>]) -> Playback {
         drive: Drive::parse(&bytes).unwrap(),
         parts: Vec::new(),
         offset: Vec3::ZERO,
+        wheel_shift: [Vec3::ZERO; WHEELS],
         clock: 0.0,
         paused: false,
         rate: 1.0,
