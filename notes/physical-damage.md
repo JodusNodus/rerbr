@@ -57,7 +57,7 @@ physics to fit.
 2. Alignment, drive, brakes and starter effects. **Done 2026-12-18**, below.
 3. Engine heat and the cooling parts. **Built 2026-12-18**, below.
 4. Punctures and rim running, and the wheel-load rules. **Done 2026-12-18**, below.
-5. Tyre wear on grip (`GRIP_FROM_WEAR`, now off) once it is validated.
+5. Tyre wear on grip: **audited 2026-12-18, nothing built** (the evidence does not support a grip effect; the switch is gone), below.
 
 ## Decisions
 
@@ -316,7 +316,82 @@ becomes NGP's was found; so the rules stay off rather than scale their input. To
 **Open (phase 4)**: the load rules are off (above): the ground step under the wheel at places on gravel (RSF 345 at 2477 m) is the physical car's contact, 100-250 kN where NGP's drive of the same metres reaches a third of the threshold; the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
 tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
 
+## Phase 5: tyre wear on grip (audit, nothing built)
+
+**Verdict**: the physical tyre tracks and reports its wear (`tread::Tread::worn`, the HUD's wear) and the grip does not follow it. The published
+evidence for a grip effect is a summer road tyre's rig table and two semi-slick or slick notes, none a rally tyre, none on loose ground, and
+the one effect with a direct physical basis (hydroplaning against tread depth) is nil at the wear a stage gives. `GRIP_FROM_WEAR` is removed
+(`wheel.rs` passes a new tread to the brush); to put the brush's wear terms back, feed `1 - worn_share` to `EvalInput::tread_remaining` there.
+Wear is not carried between stages (below): without a grip effect it would only change the HUD and the service's tyre row.
+
+**1. What wears, and how fast** (`--physics physical --autopilot`, the 0.5 g plan unless noted, % of the tread's depth over the stage, per 20 km in
+brackets; front left / right, rear left / right; `rbr-standalone` gate build of main 4316f173a; NGP's: its own autopilot over the same stage, the
+game's tyre wear words at its finish, `autopilot: NGP's ... tyre: ... worn`):
+
+| Stage, car | Ours | NGP's (its length) | Published |
+|---|---|---|---|
+| RSF 504 tarmac, Fiesta Rally2 | 1.47 / 1.48 / 1.16 / 1.22 (5.5 / 5.5 / 4.3 / 4.5) over 5.4 km | 0.75 / 0.74 / 0.49 / 0.50 over 7.0 km (2.1 / 2.1 / 1.4 / 1.4) | none for tarmac |
+| RSF 504, Fiesta, `--plan 10,8` (a person's pace) | 2.20 / 2.27 / 1.39 / 1.49 (8.2 / 8.4 / 5.2 / 5.6) | | |
+| RSF 504 tarmac, Golf spec car (FWD) | 3.74 / 3.62 / 0.43 / 0.51 (13.9 / 13.4 / 1.6 / 1.9) | not run (no Golf NGP drive) | |
+| RSF 111 gravel, Fiesta | 2.14 / 2.15 / 1.96 / 1.95 (8.4 / 8.4 / 7.7 / 7.6) over 5.1 km | 0.34 / 0.31 / 0.33 / 0.32 over 5.3 km (1.3 / 1.2 / 1.2 / 1.2) | |
+| RSF 345 gravel, Fiesta | 14.8 / 14.8 / 13.0 / 13.0 (15.4 / 15.4 / 13.5 / 13.6) over 19.2 km | 0.23 / 0.23 / 0.25 / 0.25 over 19.5 km (`tyre-catalogue.md`, 2026-12-17) | Hankook, Sardinia (abrasive gravel, stages averaging 20 km): "usually around 13 to 14 percent per stage" |
+| RSF 345 gravel, Golf spec car | **73.6 / 74.4 / 5.4 / 5.5** (76.6 / 77.4 / 5.7 / 5.7), the fronts 10.6 MJ of frictional work against the Fiesta's 3.1 | not run | |
+| RSF 615, 389 snow, both cars | none: the snow type (`rally-snow`, studded) has no thermal state, so no wear (`catalogue.rs` test) | | studs' wear: not modelled (`tyre-model.md` "Ice") |
+
+(RSF 615 is a snow stage, tyre 6, not gravel.) Reading it: the abrasion coefficient is set to the one published figure (Fiesta, 345), so that row is by
+construction. NGP's wear is a cosmetic scale (1.8e-8 per unit of its work: a quarter of a percent over 345, 60 times smaller than ours, 2.6 to 6.5 times
+smaller on the shorter stages), so it is no cross-check of ours. The Golf's front tyres on gravel are the finding: the same coefficient on a front-drive car puts 3.4
+times the Fiesta's work through each front tyre (3009 W of longitudinal slip power per tyre on average against 1499) and wears them out in about one
+stage, about 6 times Hankook's rate (a four-wheel-drive Rally1 or Rally2 car's). Whether a front-drive car's fronts wear that much is not known (no
+published figure; the autopilot's throttle ignores wheelspin), so the coefficient's one-car set is the weakest link of this model. It does not matter
+today (the wear feeds nothing); it would the day wear carries or feeds grip.
+
+**2. What grip depends on wear in our tyre today**: nothing (the brush gets `tread_remaining` 1.0). The brush's own terms, which the removed switch
+turned on, are three, all one table's fits (`brush.rs`): the slip stiffnesses × 2.6 / (d + 1.6), the dry peak and sliding friction × (1 + 0.167 (1 - d) (1 - W))
+and the wet partial hydroplaning against new (`wet_loss`). All three read the one tread-left value `d` (1 new): the removed switch was not an extra
+`1 - worn` factor on top, it was `d` itself, so there was nothing to double inside the brush: the dry gain fades with wetness as the wet loss takes over.
+Against NGP's `WearFtr` (grip × (1 - 0.025 to 0.05 × sector wear), tyre type's own, `tyre-model.md`) the sign is opposite, and NGP's tyre is not in the
+physical car. Values at the wear a stage gives, from `brush.rs`:
+
+| Tread left d | Slip stiffness | Dry μ | Wet factor against new, 100 / 130 / 160 km/h (W 1) |
+|---|---|---|---|
+| 0.95 (a tarmac stage) | +2.0 % | +0.8 % | 1.000 / 1.000 / 1.000 |
+| 0.85 (a gravel stage) | +6.1 % | +2.5 % | 1.000 / 1.000 / 1.000 |
+| 0.70 (three tarmac stages carried) | +13 % | +5.0 % | 1.000 / 1.000 / 1.000 |
+| 0.50 | +24 % | +8.4 % | 1.000 / 1.000 / 0.98 |
+| 0.30 | +37 % | +11.7 % | 1.000 / 0.91 / 0.81 |
+
+The loose (gravel and snow) tyre takes only the stiffness term; its friction has no wear gain. The wet term is nil to half the tread worn, then only
+past 130 km/h (the brush's 8 mm groove for a new tyre; a rally tarmac tyre's is 5.5 mm, Hankook Z215 sheet, so the real loss starts earlier: not
+modelled, `wet_loss` is relative to the same tyre new, `wet_speed_factor` has no absolute depth).
+
+**3. What the evidence says wear does to grip**
+
+| Surface | Evidence | Verdict |
+|---|---|---|
+| Tarmac dry | Singh & Sivaramakrishnan (Goodyear 2023, a high-performance summer tyre on a rig, constant temperature): 60 % less tread, cornering stiffness +30 %, peak friction +10 %; the paper says other constructions can differ (net-to-gross, patch pressure). Richardson (Chalmers 2017, WTCC slick): Cα +6 % per 0.75 mm worn, "abrasive wear probably insignificant for stiffness" in motorsport, degradation 0.1-0.2 s/lap from rubber change, not abrasion. A track-day article (Grassroots Motorsports, search extract only, page not opened): a semi-slick quickest at 3/32-4/32 in of tread, 0.7 s over new, by less squirm and heat. All dry, hard-surface and pointing the same way (a little more grip, stiffer, from less tread); none a rally tyre, none past 60 % worn. | not built: the sign is supported, the size for a rally tyre is not; over a stage (0.8-2.5 % of dry grip) it is inside the guessed values' bands |
+| Tarmac wet | Hydroplaning speed falls with tread depth (TRR 621, ADAC, Horne; already in `wet_loss`); our wear is nil in it until half worn | nothing to add |
+| Gravel | none quantified. Qualitative only: Hankook (Paraguay 2026) had soft gravel tyres "fail because of wear" and delaminate in heat on an abrasive stage: wear costing the tyre its life at the end, not a smooth grip curve; a forum post that a gravel tyre run on tarmac loses its block corners and its gravel grip (anecdote). The stiffness term is a hard-road tyre's. | left out |
+| Snow | none; the studded tyre has no wear state | left out |
+
+NGP's wear (cosmetic scale, `WearFtr` the opposite sign) and our brush's terms (the passenger tyre's) disagree in sign and both are small at a
+stage's wear; neither is evidence of a rally tyre. The brush's tuning and the catalogue's values are untouched.
+
+**4. Wear between stages: not carried, and why.** NGP's tyre wear is the damage handler's eight floats per tyre at `+0x3D04` (`attach.rs`: the
+tyre's eight sector wears are that table, mean = the part's level, 4 above 0.8); they are what a stage hands the next, and the service's refresh clears
+them (the tyres and wheels take no time in the repair tree, so a service always gives new tyres). Phase 4 uses the same eight floats for the
+puncture's deflation, all eight equal. One mean cannot hold both a worn tread and a leak, so carrying the physical car's wear needs a decision:
+(a) put the wear in the eight words and the deflation elsewhere (a physical-car tail in the damage file), (b) keep a puncture in them and carry the
+wear in a tail, (c) carry only the larger of the two. And carrying changes what a player sees at a scale the game never had: ours wears 13 to 77 % a
+gravel stage where NGP's wear is a quarter of a percent, so the part's level (0.2 steps of the mean) would rise to "lost" (above 0.8) after 6 gravel
+stages on the Fiesta, about one on the Golf's fronts. Tyre wear at that scale is a product decision (HUD wear, a tyre row in the service, tyre allocation), not a
+detail; with the grip effect off it has no physics. A quick rally or a restart starts on new tyres, as now.
+
+Open (phase 5): the front-drive wear rate (the Golf's fronts) and the abrasion coefficient's single-car set; a rally tyre's wear-to-grip data (none
+found; a measured moulded rally or gravel tyre's stage times or friction against tread depth would start it); carrying the wear (above); whether the
+HUD should show the wear of a tyre that does nothing.
+
 ## Open
 
-- Phase 5 unchanged; the hub's inclination angle and the live-wheel torque rule after a lost shaft. Phase 4's open items are at the end of its section.
+- Phase 5: the audit above (nothing built); also the hub's inclination angle and the live-wheel torque rule after a lost shaft. Phase 4's open items are at the end of its section.
 - Backlog: a dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0).
