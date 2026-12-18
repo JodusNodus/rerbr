@@ -17,6 +17,7 @@ use std::sync::Arc;
 use rbr_recording::particles::PAYLOAD_BYTES;
 
 mod launch;
+mod world_tables;
 
 /// One answer without its HUD and damage records: the header, the payload and the car and wheels.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * WHEEL_BYTES;

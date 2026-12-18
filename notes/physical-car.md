@@ -89,6 +89,33 @@ stage table (materials, gravity, MaxTimeStep).
 4. The launcher and arguments: physical boots without `--ngp-physics`; a spec car without an `ngp` namespace drives
    (`car_spec.rs`); a retail slot car is refused before the boot.
 
+Step 3 state (2026-12-18, branch `phys-world-tables`): generated, none of it read at runtime from a game file.
+`rbr_formats::world_tables` (`scripts/gen-world-tables.py [--write]`, which runs the example
+`rbr-formats/examples/gen_world_tables.rs` on `$RBR_NGP_PHYSICS`, NGP's `physics.rbz`, and `$RBR_NGP_DLL`, 7.4.778's DLL;
+778's and RSF's 779 `physics.lsp` differ in the revision line only) holds: `MATERIALS`, all 256 manager entries after
+the DLL's `stage[0]` (what `stage_init` writes over `physics.lsp` for revisions 778 and 779): the 19 reals, the surface
+class and the flags, with the entry's `physics.lsp` name (`REAL_KEYS` names the reals; the unnamed ones, entry 254 and
+the 15 surfaces NGP appends to the key table, `Bendable_01_NGP` among them, have values the stage table gives and no
+`physics.lsp` key); `SOLIDS`, the scenery solids' definitions in `prime.lsp`'s order (mass, inertia, sleep, `VerySoft`;
+0 where the file has no tweak); `GRAVITY` and `MAX_TIME_STEP` (1/720); and `TOKENS`, `physics.lsp`'s root group as
+tokens with the manager's entries left to `MATERIALS`. `rbr_formats::world` (hand written) is the reader:
+`material(tag)` (`Tag520940`'s lookup: flag bit 0, tag 0 and out of range read entry 0), `solids()` and
+`nodes()`, the tree for `load::physics_file` in place of `physics.lsp` (final values in the manager, `MaxTimeStep` as
+the table has it, the car group and everything else as in the file). `StageWorld::surface` and the ground hit's
+wetness and soil depth (`world.rs`) and `read::scenery` (mass, inertia, sleep of a placed prop) read the tables:
+the manager and the registry's solids are no longer read by our car, NGP's step is untouched. A prop's table row is
+its definition's position among the held solid definitions plus one (`GROUND`'s entry is the Ground factory's), which the
+equality test pins.
+Tests: `rbr-physics/tests/world_walk.rs` (no game file: `prime_lsp::nodes()` and `world::nodes()` walked on a new
+physics definition give the tables' words and solids, the time step and gravity); `rbr-formats/tests/world_tables.rs`
+(`nodes()` is `physics.lsp` but for `MaxTimeStep` and the manager's values, the unwritten entries' values equal);
+`live::tests::world_tables` (`the_generated_world_tables_equal_the_booted_stage`: every manager word of the 256 entries
+and every scenery solid's words, gravity and the time step, on NGP 778's `physics.rbz` and RSF's 779, tracks 11 and 54
+in good and bad weather, equal the booted stage's). For a stage boot with no `physics.rbz`: the walk takes
+`world::nodes()` as `physics.lsp`'s root group, and NGP.dll's `stage_init` is not needed for the world (its material,
+time step and gravity words are in the tree; the manager's unnamed words and the 15 NGP-only surfaces are not, and our
+world reads the tables, not the manager).
+
 ### Circuit and school (milestone step 6, first part)
 
 `--physics physical --live` takes `--laps N|open` (a closed drive line, `notes/session.md`) and `--school 0-16`; the
