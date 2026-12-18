@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use glam::{Mat3, Quat, Vec3, Vec4};
 use rerbr_car_contract::WorldQuery;
 
-use crate::find::{faces, ground_contact, ground_frictions, inside_hull, Contact, Source, SHALLOW};
+use crate::find::{faces, ground_contact, ground_frictions, Contact, Source, SHALLOW};
+use crate::manifold::manifold;
 use crate::scenery::{cell, Hull, Placement, Scenery};
 use crate::solve::{solve_pairs, Body, Pair, Push};
 use crate::MARGIN;
@@ -393,14 +394,14 @@ impl Props {
             out.extend(ground_contact(now, Some(p.prev[v]), &tris, p.reach, None).map(on));
         }
         for (index, hull) in scenery.near(low, high) {
-            out.extend(pierce(&p.hull, hull, Source::Hull(index)).into_iter().map(on));
+            out.extend(manifold(&p.hull, hull, Source::Hull(index)).into_iter().map(on));
         }
         for j in self.near_ids(low, high) {
             let q = &self.props[j as usize];
             if j as usize == k || q.lost || (q.awake && q.slot != usize::MAX && q.slot < p.slot) {
                 continue;
             }
-            out.extend(pierce(&p.hull, &q.hull, Source::Prop(j)).into_iter().map(on));
+            out.extend(manifold(&p.hull, &q.hull, Source::Prop(j)).into_iter().map(on));
         }
         out
     }
@@ -448,52 +449,6 @@ impl Props {
             }
         }
     }
-}
-
-/// The contacts between the moving hull `a` and `b`, along the face normal (of either) that separates them by the
-/// least: `a`'s vertices inside `b` and `b`'s inside `a`, each as deep as it is past the other's extent along it (none
-/// inside: one contact between the two deepest vertices). `a` is pushed along the normal. One normal for the pair
-/// keeps a box resting on another's face up when the vertices sit near the other's side faces.
-pub(crate) fn pierce(a: &Hull, b: &Hull, source: Source) -> Vec<Contact> {
-    if !(a.low.cmple(b.high).all() && a.high.cmpge(b.low).all()) {
-        return Vec::new();
-    }
-    let span = |h: &Hull, n: Vec3| {
-        h.vertices.iter().fold((f32::MAX, f32::MIN), |(l, u), v| (l.min(n.dot(*v)), u.max(n.dot(*v))))
-    };
-    // The push on `a` along each candidate and the overlap it must clear.
-    let mut best: Option<(Vec3, f32)> = None;
-    for n in b.planes.iter().map(|p| p.0).chain(a.planes.iter().map(|p| -p.0)) {
-        let ((_, b_high), (a_low, _)) = (span(b, n), span(a, n));
-        let overlap = b_high - a_low;
-        if overlap <= 0.0 {
-            return Vec::new();
-        }
-        if best.is_none_or(|(_, o)| overlap < o) {
-            best = Some((n, overlap));
-        }
-    }
-    let Some((n, overlap)) = best else { return Vec::new() };
-    let ((_, b_high), (a_low, _)) = (span(b, n), span(a, n));
-    let mut out: Vec<Contact> = Vec::new();
-    for &p in &a.vertices {
-        if inside_hull(b, p, None).is_some() {
-            out.push(Contact::new(p, n, (b_high - n.dot(p)).max(0.0), source));
-        }
-    }
-    for &p in &b.vertices {
-        if inside_hull(a, p, None).is_some() {
-            out.push(Contact::new(p, n, (n.dot(p) - a_low).max(0.0), source));
-        }
-    }
-    if out.is_empty() {
-        let deepest =
-            |h: &Hull, s: f32| h.vertices.iter().copied().min_by(|x, y| (s * n.dot(*x)).total_cmp(&(s * n.dot(*y))));
-        if let (Some(p), Some(q)) = (deepest(a, 1.0), deepest(b, -1.0)) {
-            out.push(Contact::new((p + q) * 0.5, n, overlap, source));
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -567,9 +522,7 @@ mod tests {
     }
 
     /// A post (0.1 × 0.1 × 1 m, 20 kg) dropped tilted from 0.5 m and a stack of two crates: they come to rest on the
-    /// ground and fall asleep, never sink more than a few centimetres, never gain energy; at both steps. The crates are
-    /// aligned: a yawed stack tips and slides off (vertex contacts only, the same with the old velocity bias at 4 of 5
-    /// yaws tried: 0.05, 0.1, 0.4 and 0.7 rad fail, 0.2 passes), an open limit of the finder.
+    /// ground and fall asleep, never sink more than a few centimetres, never gain energy; at both steps.
     #[test]
     fn props_dropped_on_the_ground_come_to_rest_and_sleep() {
         for dt in [1.0 / 720.0, 0.007] {
@@ -617,6 +570,65 @@ mod tests {
                 high.position
             );
             assert!(props.moved().count() == 3);
+        }
+    }
+
+    /// The upper crate of a stack of two yawed against the lower one stays on it: it rests on the overlap of the two
+    /// faces, its centre over the support, and neither tips nor slides, at both steps and at yaws from 0.05 to 0.7 rad
+    /// (the finder gave the vertices alone, too few and one-sided support points there; `notes/physical-car.md`).
+    #[test]
+    fn a_yawed_stack_of_crates_stays_up() {
+        let mut failed = Vec::new();
+        for dt in [1.0 / 720.0, 0.007] {
+            for yaw in [0.0f32, 0.05, 0.1, 0.2, 0.4, 0.7] {
+                let crate_ = block(Vec3::splat(0.3));
+                let mut props = Props::of([
+                    prop(2, &crate_, Vec3::new(3.0, 0.0, 0.31), Quat::IDENTITY, 30.0),
+                    prop(2, &crate_, Vec3::new(3.0, 0.0, 0.95), Quat::from_rotation_z(yaw), 30.0),
+                ]);
+                for k in 0..2 {
+                    props.wake(k);
+                }
+                for _ in 0..(6.0 / dt) as usize {
+                    props.step(dt, None, &Plane, &Scenery::default());
+                }
+                let [low, high] = [0, 1].map(|k| &props.props[k]);
+                let slid = (high.position - Vec3::new(3.0, 0.0, high.position.z)).length();
+                let tilt = (high.orientation * Vec3::Z).dot(Vec3::Z).clamp(-1.0, 1.0).acos().to_degrees();
+                let ok = props.awake.is_empty()
+                    && slid < 0.01
+                    && (high.position.z - 0.9).abs() < 0.03
+                    && (low.position.z - 0.3).abs() < 0.02
+                    && tilt < 0.5;
+                if !ok {
+                    failed.push((dt, yaw));
+                }
+            }
+        }
+        assert!(failed.is_empty(), "tipped or slid: {failed:?}");
+    }
+
+    /// A yawed crate overhanging the one under it stays while its centre is over the overlap and falls off when it is
+    /// not (the support polygon's edge is where it tips): offset 0.2 m of a 0.6 m crate stays, 0.4 m goes.
+    #[test]
+    fn an_overhanging_crate_stays_while_its_centre_is_over_the_support() {
+        for dt in [1.0 / 720.0, 0.007] {
+            for (offset, stays) in [(0.1f32, true), (0.2, true), (0.4, false)] {
+                let crate_ = block(Vec3::splat(0.3));
+                let mut props = Props::of([
+                    prop(2, &crate_, Vec3::new(3.0, 0.0, 0.3), Quat::IDENTITY, 30.0),
+                    prop(2, &crate_, Vec3::new(3.0 + offset, 0.0, 0.902), Quat::from_rotation_z(0.3), 30.0),
+                ]);
+                for k in 0..2 {
+                    props.wake(k);
+                }
+                for _ in 0..(6.0 / dt) as usize {
+                    props.step(dt, None, &Plane, &Scenery::default());
+                }
+                let high = &props.props[1];
+                let on_top = (high.position.z - 0.9).abs() < 0.03 && (high.position.x - 3.0 - offset).abs() < 0.01;
+                assert_eq!(on_top, stays, "{dt} offset {offset}: {:?}", high.position);
+            }
         }
     }
 
