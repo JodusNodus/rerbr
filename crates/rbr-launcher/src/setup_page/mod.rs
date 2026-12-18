@@ -517,8 +517,12 @@ impl SetupPage {
         Ok(Some(path))
     }
 
-    /// The current setup's `MaxSteeringLock`, when the car's setups loaded.
+    /// The current setup's `MaxSteeringLock`, when the car's setups loaded; on the Physical page the lock of the spec
+    /// setup Start drives with (the NGP setup is not loaded there).
     pub fn steering_lock(&self) -> Option<f32> {
+        if self.phys.is_some() {
+            return self.physical_steering_lock();
+        }
         self.car.as_ref().ok().map(|_| self.setup.steering_lock)
     }
 
