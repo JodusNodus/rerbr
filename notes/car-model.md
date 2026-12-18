@@ -437,3 +437,9 @@ strut, cg height) holds NGP's own figures, which a filled core would put in plac
   shift times, brake pads, tyre grip, lights.
 `frozen_namespace` renders the namespace once and the folder's `car.json` keeps it as plain text.
 
+Shipping on the physical car alone (2026-12-18, `golf-ship-physical`): the folder needs no namespace. `scripts/build-golf-car.sh --no-ngp OUT` copies the
+spec as it is; the Physical setup page's ranges are the spec's own (`sources.md` "Setup ranges", grade S); the physical car reads the namespace for
+two frame words only (the force feedback's sensitivity, NSD1's torque caps; `notes/physical-car.md` "Setup ranges of a car with no NGP data"). The
+catalogue lists the car, and NGP and the old experimental profile refuse it with a plain reason. Open: its sound bank (the RSF Golf's), its 3D model
+(another branch), how a player gets the folder.
+
