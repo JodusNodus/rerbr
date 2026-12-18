@@ -88,8 +88,8 @@ impl PhysicsProfile {
         }
         if matches!(car.physics, crate::catalog::Physics::Archive) {
             Some("the physical car needs a pack car (RSF or added), not a retail slot car")
-        } else if matches!(page, Page::Circuit | Page::School | Page::Championship) {
-            Some("the physical car drives quick rallies only (Rally page)")
+        } else if matches!(page, Page::Championship) {
+            Some("the physical car drives quick rallies, circuits and the rally school, not championships yet")
         } else {
             None
         }

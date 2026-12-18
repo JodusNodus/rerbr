@@ -107,6 +107,7 @@ use std::panic::{self, AssertUnwindSafe};
 mod picture;
 mod picture_hash;
 pub(crate) use picture::hud_gear;
+mod physical_telemetry;
 mod realtime;
 mod record;
 mod start;
@@ -735,7 +736,11 @@ impl<'a> Live<'a> {
                 track: &self.track,
                 control: &self.control,
             };
-            telemetry.send(&self.playback.runner, &self.game, driving, &frame);
+            let (runner, game, physical) = (&self.playback.runner, &self.game, self.physical.as_ref());
+            telemetry.send(driving, |steps| match physical {
+                Some(car) => physical_telemetry::packet(car, game, &frame, steps),
+                None => telemetry::packet(&rbr_physics::step::read::telemetry_state(runner), game, &frame, steps),
+            });
         }
         Ok(substeps)
     }

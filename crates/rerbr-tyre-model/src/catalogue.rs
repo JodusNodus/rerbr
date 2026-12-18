@@ -106,6 +106,9 @@ pub struct Built {
     pub loose: Option<Loose>,
     /// The tyre's temperature parameters on this size (`None`: no temperature, the type's grip whole).
     pub thermal: Option<tread::Params>,
+    /// The running pressure the tyre was built at, kPa: the stated one held to the catalogue's range, else the type's
+    /// reference ([`Factors::pressure_kpa`]).
+    pub pressure_kpa: f64,
 }
 
 fn volume(width: f64, radius: f64, rim: f64) -> f64 {
@@ -215,7 +218,7 @@ impl Type {
             }
         });
         let thermal = self.thermal.map(|d| tread::Params::new(d, size.radius, rim, tread));
-        Built { compound, loose, thermal }
+        Built { compound, loose, thermal, pressure_kpa: f.pressure_kpa }
     }
 }
 
