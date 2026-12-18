@@ -103,6 +103,33 @@ stage table (materials, gravity, MaxTimeStep).
 4. The launcher and arguments: physical boots without `--ngp-physics`; a spec car without an `ngp` namespace drives
    (`car_spec.rs`); a retail slot car is refused before the boot.
 
+Step 3 state (2026-12-18, branch `phys-world-tables`): generated, none of it read at runtime from a game file.
+`rbr_formats::world_tables` (`scripts/gen-world-tables.py [--write]`, which runs the example
+`rbr-formats/examples/gen_world_tables.rs` on `$RBR_NGP_PHYSICS`, NGP's `physics.rbz`, and `$RBR_NGP_DLL`, 7.4.778's DLL;
+778's and RSF's 779 `physics.lsp` differ in the revision line only) holds: `MATERIALS`, all 256 manager entries after
+the DLL's `stage[0]` (what `stage_init` writes over `physics.lsp` for revisions 778 and 779): the 19 reals, the surface
+class and the flags, with the entry's `physics.lsp` name (`REAL_KEYS` names the reals; the unnamed ones, entry 254 and
+the 15 surfaces NGP appends to the key table, `Bendable_01_NGP` among them, have values the stage table gives and no
+`physics.lsp` key); `SOLIDS`, the scenery solids' definitions in `prime.lsp`'s order (mass, inertia, sleep, `VerySoft`;
+0 where the file has no tweak); `GRAVITY` and `MAX_TIME_STEP` (1/720); and `TOKENS`, `physics.lsp`'s root group as
+tokens with the manager's entries left to `MATERIALS`. `rbr_formats::world` (hand written) is the reader:
+`material(tag)` (`Tag520940`'s lookup: flag bit 0, tag 0 and out of range read entry 0), `solids()` and
+`nodes()`, the tree for `load::physics_file` in place of `physics.lsp` (final values in the manager, `MaxTimeStep` as
+the table has it, the car group and everything else as in the file). `StageWorld::surface` and the ground hit's
+wetness and soil depth (`world.rs`) and `read::scenery` (mass, inertia, sleep of a placed prop) read the tables:
+the manager and the registry's solids are no longer read by our car, NGP's step is untouched. A prop's table row is
+its definition's position among the held solid definitions plus one (`GROUND`'s entry is the Ground factory's), which the
+equality test pins.
+Tests: `rbr-physics/tests/world_walk.rs` (no game file: `prime_lsp::nodes()` and `world::nodes()` walked on a new
+physics definition give the tables' words and solids, the time step and gravity); `rbr-formats/tests/world_tables.rs`
+(`nodes()` is `physics.lsp` but for `MaxTimeStep` and the manager's values, the unwritten entries' values equal);
+`live::tests::world_tables` (`the_generated_world_tables_equal_the_booted_stage`: every manager word of the 256 entries
+and every scenery solid's words, gravity and the time step, on NGP 778's `physics.rbz` and RSF's 779, tracks 11 and 54
+in good and bad weather, equal the booted stage's). For a stage boot with no `physics.rbz`: the walk takes
+`world::nodes()` as `physics.lsp`'s root group, and NGP.dll's `stage_init` is not needed for the world (its material,
+time step and gravity words are in the tree; the manager's unnamed words and the 15 NGP-only surfaces are not, and our
+world reads the tables, not the manager).
+
 ### Circuit and school (milestone step 6, first part)
 
 `--physics physical --live` takes `--laps N|open` (a closed drive line, `notes/session.md`) and `--school 0-16`; the
@@ -119,8 +146,8 @@ The launcher's Circuit and School pages start with the Drive page's car and refu
 lap times are the profile's per physics line: a circuit's best lap is kept under `physical@version`; a lesson's result
 is not written to the player's profile (as experimental's: `Saves::school` writes the game's profile file only).
 Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`; the Fiesta Rally2 pack):
-`a_school_lesson_runs_on_the_physical_car_to_its_verdict` (lessons 0, 1 and 2 on the live pilot to the lesson's end),
-`lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car` (lessons 3, 5, 6, 11 on the pack and the Golf), `a_lesson_s_speed_band_trips_on_the_physical_car`,
+`a_school_lesson_runs_on_the_physical_car_to_its_verdict` (lessons 0 and 2 on the live pilot to the lesson's end),
+`lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car` (lessons 5 and 11 on the pack and the Golf), `a_lesson_s_lane_walls_latch_on_the_physical_car` (lessons 1, 3, 6), `a_lesson_s_speed_band_trips_on_the_physical_car`,
 `a_circuit_session_completes_laps_on_the_physical_car` (a 628 m ring built on the tarmac pad, two laps with times and the
 end rule); the args and launcher refusal tests.
 
@@ -135,33 +162,39 @@ Ends (Marker = the finish line, Format = the school's own end: the box, the stop
 | Lesson | Fiesta (ours) | Golf (ours) | NGP, Fiesta, same pilot |
 | --- | --- | --- | --- |
 | 0, 10 | box, 4 | box, 4 | box, 4 |
-| 1 | finish, 4 | finish, 4 | latch at 51 s (201, 937), 0 |
+| 1 | latch (201.3, 936.9), 0 | not re-run (spec car absent) | latch at 51 s (201, 937), 0 |
 | 2 | stop box, 4 | stop box, 3 | stop box, 4 (3 in the test harness) |
-| 3 | finish, 0 | finish, 0 | latch at 14 s (415, 742), 0 |
+| 3 | latch (416.2, 746.6), 0 | not re-run (spec car absent) | latch at 14 s (415, 742), 0 |
 | 4, 16 | finish, 0 | finish, 0 | finish, 0 (NGP's step stopped at ~250 m, a water mesh's tag words read from the retired image; fixed, below) |
 | 5 | the ride, 4 | the ride, 4 | the ride, 4 |
-| 6 | finish, 0 | finish, 0 | latch at 18.6 s (-249, 73), 0 |
+| 6 | latch (-248.9, 72.8), 0 | not re-run (spec car absent) | latch at 18.6 s (-249, 73), 0 |
 | 7, 8, 9, 12, 13, 14, 15 | finish, 0 | finish, 0 | finish, 0 |
 | 11 | box, 4 | box, 3 | box, 4 |
 
-What differs from NGP is the pilot's driving, except one gap. Lessons 1, 3 and 6 end on NGP by the bank's trip latch
-(`latched_a`, set by `Checkpoint` on a wall's crossed emit, flags 6), the pilot's NGP car leaving the lesson's lane; ours
-reaches the finish. Lesson 3's lane is two thin emitting brake walls (a corridor 5 m wide, east of the start by 290 m
-along); ours at full throttle (the pilot told to ignore the speed bands) overshoots the corner and drives on through the
-right wall 12 m, never latched (`a_lesson_s_speed_band_trips_on_the_physical_car`: the speed checks do fire, so the
-control, speed and drive-line wiring is sound). Cause: `WorldQuery::brake_wall` gives `crossed` from the wall's latch word (`wall_read`, read only), which NGP's own
-collision pass sets (`wall_crossing`: the car's grid points, `VfD8`'s `twin` and `desc`, swept across a wall segment's edge)
-and the physical car never does, so `Walls::emitted` only ever says "inside" and the lesson's lane and stop-cone rule (a car
-crossing a lesson wall fails it) is dead on the physical car; the inside emits (the start's gates) work. Open, not fixed.
-Tried and reverted: (1) the car's centre entering an emitting wall from outside as the crossing reproduces NGP's latches in
-lessons 1 and 6 to 0.2 m, but latches the proper pilot at lesson 3's start gate (12 m/s, a transverse emitting wall NGP's
-car crosses without latching) and in lesson 13; (2) NGP's own rule fed with our hull: `brake_wall::sweep` and `edge_cross`
-over the wall's leaves, the body hull's vertices from the last step to this one, the latch read by the next step's centre
-raycast: zero latches, because `sweep` drops a segment under 0.32 m (`SWEEP_MIN_SQ` 0.1) and a hull vertex moves 0.04 m in a
-1/720 s step. Latches appear only when the sweep spans 36 to 60 steps (lessons 3 and 6 within 1 to 5 m of NGP's positions,
-lesson 1 at 60), a fitted window with nothing behind it. What NGP sweeps over (the old placement's cadence behind `twin`,
-the other body's "second frame") is not readable from the port alone; it needs a trace of `grid_hit`'s ends in NGP's own
-run on lesson 3.
+What differs from NGP is the pilot's driving. Lessons 1, 3 and 6 end on both by the bank's trip latch (`latched_a`, set by
+`Checkpoint` on a wall's crossed emit, flags 6): the pilot's car leaves the lesson's lane (lesson 3's: two thin emitting brake
+walls, a corridor 5 m wide, 290 m along from the start). NGP's rule, traced in its own run of lessons 1, 3 and 6 (`wall_crossing`'s
+two ends, one body's collision ray each: its box centre and a vertex of the collision body, the same ray over the whole
+`VfD8` loop, at the body's current placement; no step-to-step history):
+- the wall's latch word (+0x214) is set in the step's collision pass when a ray straddles the crossing edge of a wall segment
+  (`v1`-`v3` of its quad, one long side only; `sweep` drops a ray under 0.32 m in the ground plane, `edge_cross` needs its ends
+  strictly either side and the crossing within the edge);
+- the next raycast of the centre of gravity reads it and clears it (every raycast does), and `flags` 2 plus the emit bit 4 is
+  the trip, only where that point is inside an emitting segment: the word is the wall's, not the segment's (lesson 3's trip
+  was a 0.33 m ray at the front crossing one quad's edge while the centre stood in the neighbouring quad);
+- the start's gates are quads 6.5 m by 2.3 m along the road: the car drives through their short ends, no ray straddles the
+  tested long side, they never latch (the centre entering any emitting wall, tried first, latched them and lesson 13's).
+Ours (`Walls::lane`, `WorldQuery::brake_wall_crossed`, `collision::wall::spokes_cross`, read only): the same rays from our body's
+centre (the collision box's) to each vertex of our hull (the box's corners without one), in world at the step's pose, through
+NGP's `sweep` and `edge_cross` over the leaves under their box, ORed into `crossed` at the centre's read of the same step
+(NGP's reads one step later). Not carried: the small boxes' rays (0.3 to 0.4 m, near the 0.32 m floor; the wheels', taken so
+from their size and place) and the latch word itself. The car's motion is untouched. Test
+`a_lesson_s_lane_walls_latch_on_the_physical_car`. Latches, ours against NGP's with the same pilot: lesson 1 (201.3, 936.9)
+against (201.2, 936.8); 6 (-248.9, 72.8) against (-248.9, 72.6); 3 (416.2, 746.6) against (414.9, 742.0), the paths differing
+before the corner. Every other lesson ends as in the table's earlier run (0, 2, 4 to 5, 7 to 16: same ends and verdicts). The gate is not
+immune: a pilot flat out from the standstill (`a_lesson_s_speed_band_trips_on_the_physical_car`, now flat only past x 225) drives the
+physical car 1 m toward the gate's tested long edge and latches at (220, 912) by the same rule, where NGP's flat pilot hugs the other
+side and reaches the lane; a line difference of the cars, not of the rule.
 
 NGP's lessons 4 and 16 (the 2.5 km stage, maps 80 and 74) stopped at about 250 m (-34, 275), on a quick race on track-80_M
 too, with any car (`read of unmapped address` in `StepForward`): the wheel's ground probe hit a water mesh and
@@ -262,8 +295,9 @@ Failing cars by cause:
    NGP spins as much but its spin dies when the autopilot lifts (engine 489 to 264 rad/s in 0.25 s; ours stays at 660 rad/s at 15 % pedal for 0.4 s).
    With `--ct-engine curve` or `--ct-tyre brush-ngp` it finishes (244.4 s, 264.5 s; NGP 244.2; run before the main merge): a launch on the edge, not a defect found.
    The autopilot never recovers from it: its stuck rule needs 5 m/s once (`MOVING`), and that is the autopilot's, shared with NGP's drive.
-5. **NGP's side**: Renault Clio III R3 on 504, NGP's port reads an unmapped address (`0x10fbdf20`) and the stage run gives no row (our car
-   finishes the stage, 38 280 steps); Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and
+5. **NGP's side**: Renault Clio III R3 on 504: fixed. A stage prop's hit (zone id 0xf4, step 110 719) made `Slot1` read the zone's words past
+   the 64-zone table, in the damage host's next handler, which the held handler did not hold (`DamageHandlerOwn` now holds the host's handlers 1-3
+   read only; NGP's run now ends at 5000 m, 264.7 s). Still open: Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and
    Škoda 130 LR and RS (NGP never reaches 60 km/h in the pad test); Fiat 126, Trabant and Wartburg do not reach 150 km/h (no
    150 km/h brake row).
 

@@ -443,6 +443,11 @@ impl Defs {
         self.solids.iter().find(|held| held.at == at).map(|held| &held.def)
     }
 
+    /// The position of the solid definition at `at` among the held ones, in the registry's order.
+    pub fn solid_position(&self, at: u32) -> Option<usize> {
+        self.solids.iter().position(|held| held.at == at)
+    }
+
     /// The strut definition at `at`, if held.
     #[inline]
     pub fn strut(&self, at: u32) -> Option<&Definition> {

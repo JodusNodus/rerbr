@@ -17,6 +17,7 @@ use std::sync::Arc;
 use rbr_recording::particles::PAYLOAD_BYTES;
 
 mod launch;
+mod world_tables;
 
 /// One answer without its HUD and damage records: the header, the payload and the car and wheels.
 const FRAME_BYTES: usize = HEADER_BYTES + CONTROL_BYTES + CAR_BYTES + WHEELS * WHEEL_BYTES;
@@ -2915,10 +2916,10 @@ fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
 /// setup: the lesson's car-5 setup is NGP's): the lesson's judging reads the physical car's velocity, position and wall
 /// emits (the step's sample) and the player's control, never NGP's parked car, so the pilot drives it to the lesson's
 /// end and the verdict is read from the physical car's damage (with the automatic gears and the clutch help, as the
-/// pilot has no restart for a stalled engine and a lesson has no countdown to rev in). Lessons 0 (stand in the box), 1 and 2 (the stop box).
+/// pilot has no restart for a stalled engine and a lesson has no countdown to rev in). Lessons 0 (stand in the box) and 2 (the stop box); lesson 1 ends on its lane latch (`a_lesson_s_lane_walls_latch_on_the_physical_car`).
 #[test]
 fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
-    for lesson in [0, 1, 2] {
+    for lesson in [0, 2] {
         let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
             let end = drive_lesson(live, lesson, 60_000);
@@ -3003,14 +3004,20 @@ fn a_lesson_s_speed_band_trips_on_the_physical_car() {
         live.answer(&input(0)).unwrap();
         let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
         let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
-        if let crate::autopilot::Pilot::Autopilot { driver, .. } = &mut pilot {
-            driver.flat_through_the_bands();
-        }
+        let mut flat = false;
         let tripped = |live: &Live| {
             live.school().unwrap().bank().checks.iter().any(|c| c.hi != 0.0 && c.lo != 0.0 && c.state != 0)
         };
         let start = live.next_step();
         while !tripped(live) && live.next_step() - start < 20_000 {
+            // Flat out from past the start's gate (a quad 2.3 m wide along the road, x 214 to 221): a body straddling its
+            // long edge fails the lesson by the lane latch, as on NGP, before the first band.
+            if !flat && live.physical().is_some_and(|car| car.pose().position[0] > 225.0) {
+                if let crate::autopilot::Pilot::Autopilot { driver, .. } = &mut pilot {
+                    driver.flat_through_the_bands();
+                }
+                flat = true;
+            }
             let payload = pilot.payload(live, last.as_deref()).unwrap();
             last = Some(live.answer(&payload).unwrap());
             assert!(!live.stopped, "the physical drive stopped");
@@ -3018,28 +3025,24 @@ fn a_lesson_s_speed_band_trips_on_the_physical_car() {
         let car = live.physical().unwrap();
         assert!(
             tripped(live),
-            "no band tripped in {} steps; the car at {:?}",
+            "no band tripped in {} steps; the car at {:?}, {:?}, latches {:?}",
             live.next_step() - start,
-            car.pose().position
+            car.pose().position,
+            live.game().stage().state(),
+            live.school().map(|s| (s.bank().latched_a, s.bank().latched_b))
         );
         let speed = car.pose().speed();
         assert!(speed > 100.0 / 3.6, "tripped at {speed} m/s");
     });
 }
 
-/// Lessons the pilot does not pass end by the school's rules too, on the pack car and on the Golf spec car: lesson 3 at
-/// its finish (a failed verdict), 5 (the ride, at once), 6 at its finish, 11 in its box. The full sweep
-/// (`every_school_lesson_runs_on_the_physical_car`) runs all seventeen.
+/// Lessons the pilot does not pass end by the school's rules too, on the pack car and on the Golf spec car: 5 (the ride,
+/// at once), 11 in its box. The full sweep (`every_school_lesson_runs_on_the_physical_car`) runs all seventeen.
 #[test]
 fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
-    for (golf, lesson, cause, passes) in [
-        (false, 3, "Marker", false),
-        (false, 5, "Format", true),
-        (false, 6, "Marker", false),
-        (false, 11, "Format", true),
-        (true, 3, "Marker", false),
-        (true, 11, "Format", true),
-    ] {
+    for (golf, lesson, cause, passes) in
+        [(false, 5, "Format", true), (false, 11, "Format", true), (true, 11, "Format", true)]
+    {
         let fiesta = Fiesta { school: Some(lesson), aids: true, golf, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
             let end = drive_lesson(live, lesson, 60_000);
@@ -3047,6 +3050,34 @@ fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
             assert!(!end.stopped && end.state == State::Ended, "lesson {lesson}, {car}: {line}");
             assert_eq!(end.cause, cause, "lesson {lesson}, {car}: {line}");
             assert_eq!(end.verdict.is_some_and(|v| v > 0), passes, "lesson {lesson}, {car}: {line}");
+        });
+    }
+}
+
+/// The lane walls of lessons 1, 3 and 6 end the lesson on the physical car as on NGP's: a segment from the body's centre to
+/// a vertex of its hull straddling a wall segment's crossing edge sets the latch (NGP's `wall_crossing` over the car's
+/// collision rays) that the centre of gravity reads inside the emitting wall, and the school's trip ends the lesson. The
+/// pilot (no lesson driver) leaves the lane where NGP's car with the same pilot does (`notes/physical-car.md` "Circuit and
+/// school": NGP's latches at (201, 937), (415, 742) and (-249, 73)); the start's gates, crossed along their length, never
+/// latch (lesson 3 reaches the lane far from its start).
+#[test]
+fn a_lesson_s_lane_walls_latch_on_the_physical_car() {
+    for (lesson, ngp_latch, steps_over) in
+        [(1, [201.2, 936.8], 20_000), (3, [414.9, 742.0], 8_000), (6, [-248.9, 72.6], 8_000)]
+    {
+        let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let end = drive_lesson(live, lesson, 60_000);
+            let line = end.line();
+            assert!(!end.stopped && end.state == State::Ended, "lesson {lesson}: {line}");
+            assert_eq!(
+                (end.cause.as_str(), end.latches.0, end.verdict),
+                ("Format", true, Some(0)),
+                "lesson {lesson}: {line}"
+            );
+            let gap = ((end.at[0] - ngp_latch[0]).powi(2) + (end.at[1] - ngp_latch[1]).powi(2)).sqrt();
+            assert!(gap < 8.0, "lesson {lesson} latched {gap:.1} m from NGP's latch: {line}");
+            assert!(end.steps > steps_over, "lesson {lesson} latched at its start: {line}");
         });
     }
 }

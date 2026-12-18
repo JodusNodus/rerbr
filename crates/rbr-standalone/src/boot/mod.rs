@@ -24,7 +24,7 @@ use std::rc::Rc;
 use crate::StageData;
 use rbr_formats::data::Data;
 use rbr_formats::lsp::{self, Node};
-use rbr_formats::{car_pack, cars, fnc, lbs, markers, rbz, sgc, stage_files, trk};
+use rbr_formats::{car_pack, cars, fnc, lbs, markers, prime_lsp, rbz, sgc, stage_files, trk, world};
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::race_clock::AssistSettings;
@@ -705,16 +705,16 @@ pub(crate) fn walk(
 }
 
 /// The world's physics files' walk alone (prime and `physics.lsp`: the physics definition and the registry's
-/// definitions), for a boot without a car: no setup, no options.
-fn walk_world(data: &Data, race: &Race, next: &Rc<Cell<u32>>) -> Result<Walked, String> {
+/// definitions), for a boot without a car: no setup, no options, and no game file: the embedded trees
+/// (`rbr_formats::prime_lsp::nodes`, `rbr_formats::world::nodes`).
+fn walk_world(next: &Rc<Cell<u32>>) -> Result<Walked, String> {
     let mut records = rbr_physics::store::records::Records::default();
     let mut files = Files(next.clone());
     let mut registry = Registry::default();
     let def = load::new_physics_def(&mut records, &mut files);
-    for (archive, file) in [("Root/misc.rbz", "Misc/prime.lsp"), ("Root/physics.rbz", "Physics/physics.lsp")] {
-        let root = archive_root(data, race, archive, file)?;
-        load::physics_file(&mut records, &mut files, &mut registry, def, &root)
-            .map_err(|e| format!("{file}: {e:?}"))?;
+    for (file, tree) in [("Misc/prime.lsp", prime_lsp::nodes()), ("Physics/physics.lsp", world::nodes())] {
+        let root = load::root(&tree).ok_or(format!("{file}: no root group"))?;
+        load::physics_file(&mut records, &mut files, &mut registry, def, root).map_err(|e| format!("{file}: {e:?}"))?;
     }
     Ok(Walked { records, registry, def, complete: 0, options: 0 })
 }
@@ -748,7 +748,7 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
         Mem::with_pages_around(pages.clone(), STACK_LO..NGP.at(NGP_DATA.0) + NGP_DATA.1 as u32, store.clone());
     let mut built = Vec::new();
 
-    let ngp_tables = rbr_formats::ngp::load(data)?;
+    let ngp_tables = if with_car { Some(rbr_formats::ngp::load(data)?) } else { None };
 
     // The exe's `.data` (its initial globals and fixed objects, `exe_data`'s runs over zeros) as fixed-address store
     // blocks, the car's grids' (ids 0 to 9, below the stage's, which the car's meshes are built in, setup adoption
@@ -768,11 +768,13 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
         mem.map(at, &words.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>());
     }
     rbr_physics::mem::exe_reads::start();
-    // NGP's image: its `.rdata` and its `.data`, fixed-address blocks above the heap.
-    let ngp_rdata = NGP.at(ngp_tables.rdata.address);
-    store.add(ngp_rdata, ngp_tables.rdata.bytes.len() as u32);
-    mem.map(ngp_rdata, &ngp_tables.rdata.bytes);
-    store.add(NGP.at(NGP_DATA.0), NGP_DATA.1 as u32);
+    // NGP's image: its `.rdata` and its `.data`, fixed-address blocks above the heap (with NGP's car alone).
+    if let Some(tables) = &ngp_tables {
+        let ngp_rdata = NGP.at(tables.rdata.address);
+        store.add(ngp_rdata, tables.rdata.bytes.len() as u32);
+        mem.map(ngp_rdata, &tables.rdata.bytes);
+        store.add(NGP.at(NGP_DATA.0), NGP_DATA.1 as u32);
+    }
     let heap =
         BootHeap { mem: mem.clone(), next: Rc::new(Cell::new(HEAP_BASE)), store: store.clone(), built: Rc::default() };
 
@@ -809,7 +811,7 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     let items = files.as_ref().map(|files| car_items(data, race, files)).transpose()?;
     let Walked { records, registry, def, complete, options } = match (&files, &items) {
         (Some(files), Some(items)) => walk(data, race, files, &from_items(items), &heap.next)?,
-        _ => walk_world(data, race, &heap.next)?,
+        _ => walk_world(&heap.next)?,
     };
     built.push(("registry entries", registry.entries().len() as u64));
     store.absorb(records);
@@ -1243,18 +1245,6 @@ pub fn ngp_init(
         setup_options: image.setup_options.clone(),
         store: image.store.clone(),
     }
-}
-
-/// The stage init of a boot without a car: NGP's material table over the stage's (`stage_init`; the replay manager out
-/// of its way, as in [`ngp_init`]), left in the image where the world's queries read it.
-pub fn world_init(mem: &mut Mem, image: &Image) {
-    let tables = rbr_formats::ngp::current().expect("boot loaded NGP data");
-    let replay = mem.u32(physics::TELEMETRY_GLOBAL);
-    mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
-    let (manager, entries) = stage_init(mem, physics::def_global(mem), tables);
-    mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
-    image.store.cut(manager, entries.len() as u32);
-    image.store.hold(manager, &entries, "material manager");
 }
 
 /// The stage of a boot without a car as the runner holds it: the entities and the definitions the queries read.

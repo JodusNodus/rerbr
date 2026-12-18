@@ -128,7 +128,7 @@ pub struct BrakeWallHit {
     pub counts: bool,
     /// The wall only emits the penetration signal: NGP's car gets no impulse and no contact time from it.
     pub emits: bool,
-    /// The car's edge crossed the wall since the last query (NGP's latch; only NGP's own car sets it).
+    /// The car's edge crossed the wall since the last query (NGP's latch; the wall's own word, which only NGP's car sets: ours is [`WorldQuery::brake_wall_crossed`]).
     pub crossed: bool,
     /// The velocity clamp's limit, m (the physics definition's, `BrakeWallBuffer`).
     pub clamp_limit: f32,
@@ -201,5 +201,12 @@ pub trait WorldQuery {
     fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
         let _ = at;
         None
+    }
+    /// Whether a segment from `from` to one of `ends` (world, m: a body's centre to the vertices of its hull) crosses a
+    /// brake wall segment's crossing edge, the crossing that sets NGP's latch (`BrakeWallHit::crossed`). Writes
+    /// nothing. A world without brake walls says no.
+    fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
+        let _ = (from, ends);
+        false
     }
 }

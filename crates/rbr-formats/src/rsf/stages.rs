@@ -43,14 +43,18 @@ pub struct WeatherRow {
 }
 
 impl WeatherRow {
-    /// Parses a section name `<id><letter>_[<cloud letter>_]<preset>_<cloud>` of stage `id`, in any case (Autiovaara II
-    /// writes `101m_crisp_clear` and `101o_m_norain_heavycloud`).
+    /// Parses a section name `<id><letter>_[<cloud letter>_]<preset>_<cloud>[_night]` of stage `id`, in any case
+    /// (Autiovaara II writes `101m_crisp_clear` and `101o_m_norain_heavycloud`; Sardian Night, 126, names every one
+    /// `126o_e_crisp_clear_night`).
     pub fn parse(id: u32, section: &str) -> Option<WeatherRow> {
         let rest = section.trim().strip_prefix(&id.to_string())?;
         let mut chars = rest.chars();
         let letter_at = |c: char| index(&LETTERS, &c.to_ascii_uppercase());
         let letter = letter_at(chars.next()?)?;
-        let words: Vec<&str> = chars.as_str().strip_prefix('_')?.split('_').collect();
+        let mut words: Vec<&str> = chars.as_str().strip_prefix('_')?.split('_').collect();
+        if words.len() > 2 && words.last().is_some_and(|w| w.eq_ignore_ascii_case(NIGHT)) {
+            words.pop();
+        }
         let (cloud_letter, preset, cloud) = match words[..] {
             [l, p, c] if l.len() == 1 => (letter_at(l.chars().next()?)?, p, c),
             [p, c] => (0, p, c),
@@ -355,11 +359,18 @@ pub fn settings_text(folder: &Path, id: u32) -> Option<String> {
     (!stage_files::encrypted(&bytes)).then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The section `section` of the stage's `TrackSettings<id>.ini` (case ignored): the author's own weather (its fog
-/// and `Comment`, which the renderer keeps as the stage's content).
+/// The section `section` of the stage's `TrackSettings<id>.ini` (case ignored), else its `_night` one (a night stage
+/// names only those, [`WeatherRow::parse`]): the author's own weather (its fog and `Comment`, which the renderer keeps
+/// as the stage's content).
 pub fn settings_section(folder: &Path, id: u32, section: &str) -> Option<ini::Section> {
-    ini::parse(&settings_text(folder, id)?).ok()?.into_iter().find(|s| s.name.eq_ignore_ascii_case(section))
+    let sections = ini::parse(&settings_text(folder, id)?).ok()?;
+    let night = format!("{section}_{NIGHT}");
+    let find = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name)).cloned();
+    find(section).or_else(|| find(&night))
 }
+
+/// The last word of a night stage's weather sections.
+const NIGHT: &str = "night";
 
 /// The folder's `TextureFilenameMap<id>.ini` remap, empty when it has none.
 pub fn texture_map(folder: &Path, id: u32) -> Result<FilenameMap, String> {
@@ -476,6 +487,11 @@ mod tests {
         assert_eq!((lower.letter_char(), lower.cloud_letter, lower.preset, lower.cloud), ('O', 0, 2, 3));
         assert_eq!(lower.section, "101o_m_norain_heavycloud");
         assert_eq!(WeatherRow::parse(101, "101m_crisp_clear").map(|w| w.letter_char()), Some('M'));
+        // A night stage's sections end in `_night`.
+        let night = WeatherRow::parse(126, "126o_e_crisp_clear_night").unwrap();
+        assert_eq!((night.letter_char(), night.cloud_letter, night.preset, night.cloud), ('O', 2, 0, 0));
+        assert_eq!(night.section, "126o_e_crisp_clear_night");
+        assert_eq!(WeatherRow::parse(126, "126o_e_crisp_night"), None);
         assert_eq!(WeatherRow::parse(101, "10O_E_hazy_partcloud"), None);
         assert_eq!(WeatherRow::parse(101, "101O_E_sunny_partcloud"), None);
         for section in ["101O_E_hazy_partcloud", "129M_crisp_clear", "69S_E_lightfog_heavycloud"] {

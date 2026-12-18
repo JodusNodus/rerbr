@@ -320,8 +320,9 @@ impl Physical {
         }
         // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
         // on the centre of gravity.
-        let (pose, mass) = (self.pose(), self.car.body().mass);
-        if let Some(impulse) = self.walls.step(dt, &pose, mass, world) {
+        let (pose, body) = (self.pose(), self.car.body());
+        self.walls.lane(&pose, &body.shape, self.car.body_hull(), world);
+        if let Some(impulse) = self.walls.step(dt, &pose, body.mass, world) {
             self.car.apply_impulse(pose.position, impulse);
         }
         self.hint = self.line.progress(self.pose().position, self.hint);

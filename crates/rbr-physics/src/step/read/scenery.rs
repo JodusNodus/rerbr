@@ -42,7 +42,8 @@ pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
     })
 }
 
-/// The solids of `e` with a collision grid, their grids' bytes from `grid_bytes`.
+/// The solids of `e` with a collision grid, their grids' bytes from `grid_bytes` and their definitions from the
+/// generated table.
 fn objects<B: AsRef<[u8]>>(
     e: &crate::entities::layout::Entities,
     defs: &crate::store::defs::Defs,
@@ -64,18 +65,13 @@ fn objects<B: AsRef<[u8]>>(
                 return None;
             }
             let p = solid.get(Solid::position);
-            let def = defs.solid(e.definition(id)).expect("the solid's definition is held");
-            let i = def.local_inverse_inertia;
+            let def = table_def(defs, e.definition(id));
             Some(SceneryObject {
                 position: [p[0], p[1], p[2]],
                 orientation: solid.get(Solid::orientation),
                 inverse_mass: def.inverse_mass,
-                inverse_inertia: [i.x, i.y, i.z],
-                sleep: (def.sleepable != 0).then_some([
-                    def.sleep_delay,
-                    def.linear_sleep_velocity,
-                    def.angular_sleep_velocity,
-                ]),
+                inverse_inertia: def.inverse_inertia,
+                sleep: def.sleep(),
                 // The key the entity table holds at `CSolid+0x30`.
                 handle: e.key(id),
                 grid,
@@ -85,4 +81,14 @@ fn objects<B: AsRef<[u8]>>(
             })
         })
         .collect()
+}
+
+/// The generated definition (`rbr_formats::world`) of the solid definition at `at`: the held solid definitions are
+/// the registry's `Solid` entries in its order, which is `prime.lsp`'s, but for `GROUND`, whose entry `physics.lsp`'s
+/// `Ground` replaces (`tests/world_tables.rs` in `rbr-standalone` pins the table to the booted words).
+fn table_def(defs: &crate::store::defs::Defs, at: u32) -> rbr_formats::world::SolidDef {
+    let position = defs.solid_position(at).expect("the solid's definition is held");
+    *rbr_formats::world::solids()
+        .get(1 + position)
+        .unwrap_or_else(|| panic!("solid definition {position} is no scenery solid of prime.lsp"))
 }
