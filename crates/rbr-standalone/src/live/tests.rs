@@ -934,11 +934,23 @@ type Boxes = fn(&Live) -> Vec<[f32; 3]>;
 /// `f` run on the booted live (the car placed and settled at the start, the player's aids off); skipped without the
 /// data.
 fn with_physical_live(retail: Option<&'static str>, boxes: Option<Boxes>, f: impl FnOnce(&mut Live) + Send + 'static) {
-    with_fiesta_live(Fiesta::default(), retail, boxes, f);
+    with_physical_lives(retail, boxes, (1, false), |mut lives| f(&mut lives[0]));
 }
 
-/// What [`with_fiesta_live`] sets up: our physical car (else NGP's, the booted one), the damage level it races at (with
-/// our car: its damage rules on the model's zones, the hull fitted), and the player's aids.
+/// [`with_physical_live`] with `count` lives booted one after the other from the same race, the player's automatic
+/// gears on when `auto_gears`.
+fn with_physical_lives(
+    retail: Option<&'static str>,
+    boxes: Option<Boxes>,
+    (count, auto_gears): (usize, bool),
+    f: impl FnOnce(Vec<Live>) + Send + 'static,
+) {
+    let fiesta = Fiesta { aids: auto_gears, ..Fiesta::default() };
+    with_fiesta_lives(fiesta, count, retail, boxes, f);
+}
+
+/// What [`with_fiesta_lives`] sets up: our physical car (else NGP's, the booted one), the damage level it races at (with
+/// our car: its damage rules on the model's zones, the hull fitted), and the player's automatic gears.
 #[derive(Default)]
 struct Fiesta {
     ngp: bool,
@@ -952,6 +964,17 @@ fn with_fiesta_live(
     retail: Option<&'static str>,
     boxes: Option<Boxes>,
     f: impl FnOnce(&mut Live) + Send + 'static,
+) {
+    with_fiesta_lives(fiesta, 1, retail, boxes, |mut lives| f(&mut lives[0]));
+}
+
+/// `count` lives of the Fiesta Rally2 on RSF 504 (or `retail`) with `fiesta`'s choices.
+fn with_fiesta_lives(
+    fiesta: Fiesta,
+    count: usize,
+    retail: Option<&'static str>,
+    boxes: Option<Boxes>,
+    f: impl FnOnce(Vec<Live>) + Send + 'static,
 ) {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
@@ -985,28 +1008,33 @@ fn with_fiesta_live(
         }
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
         let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (fiesta.aids, fiesta.aids);
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, fiesta.aids);
         if let Some(level) = fiesta.damage {
             race.options.damage = level;
         }
-        let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
-        if let Some(boxes) = boxes {
-            live.characters = boxes(&live);
-        }
-        if !fiesta.ngp {
-            let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-            let mut built =
-                crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-            let damage = fiesta.damage.map(|_| {
-                let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, live.runner());
-                crate::physics::physical::race_damage(&data, &race, &built, fit)
-            });
-            live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
-            if let Some(damage) = damage {
-                live.set_physical_damage(damage);
-            }
-        }
-        f(&mut live);
+        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+        let lives: Vec<Live> = (0..count)
+            .map(|_| {
+                let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
+                if let Some(boxes) = boxes {
+                    live.characters = boxes(&live);
+                }
+                if !fiesta.ngp {
+                    let engine = crate::profile::Profile::PHYSICAL.engine;
+                    let mut built = crate::physics::physical::build(&race, &chosen, engine).unwrap();
+                    let damage = fiesta.damage.map(|_| {
+                        let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, live.runner());
+                        crate::physics::physical::race_damage(&data, &race, &built, fit)
+                    });
+                    live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+                    if let Some(damage) = damage {
+                        live.set_physical_damage(damage);
+                    }
+                }
+                live
+            })
+            .collect();
+        f(lives);
     })
     .unwrap();
 }
@@ -2305,9 +2333,24 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
         let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
         eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
-        // The dead engine stands at the creep of its wheels times the ratio (0.2 rad/s at the start slope's 5 mm/s),
-        // far from the idle it would hold.
-        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
+        // The dead engine stands at the creep of its wheels times the ratio, far from the idle it would hold. The car
+        // stands: where the crash ended it leans on scenery, and the contact solver pushes a contact past its slop out
+        // at (depth - slop) / push time, its velocity along the normal (`rerbr_contacts::push_speed`), which the
+        // held car reads as its speed without moving (position still to the millimetre over the next second: the
+        // tyres hold it, 7.7 deg of slope). The speed is therefore bounded by the deepest contact's push (G: 1.25
+        // for the point's lever about the origin; measured 0.0395 km/h at 5.5 mm, 0.0545 at 5.8 mm); with none it is
+        // the creep of the wheels alone, under 0.05 km/h.
+        let before = live.physical().unwrap().pose().position;
+        let push = live.physical().unwrap().found().iter().map(|c| rerbr_contacts::push_speed(c.depth)).fold(0.0, f32::max);
+        for _ in 0..720 {
+            live.answer(&payload(&brake.car_control(), 0)).unwrap();
+        }
+        let after = live.physical().unwrap().pose().position;
+        let drift = (0..3).map(|i| (after[i] - before[i]).powi(2)).sum::<f32>().sqrt();
+        let allowed = if push > 0.0 { 1.25 * push * 3.6 } else { 0.05 };
+        eprintln!("held: push {:.1} mm/s, drift {:.2} mm in 1 s", push * 1000.0, drift * 1000.0);
+        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < allowed, "{hud:?}: allowed {allowed} km/h");
+        assert!(drift < 0.005, "the braked car drifts {drift} m in a second");
         // The dead engine restarts only on the ignition (the payload's aux bit), held as NGP's starter takes it: the
         // clutch pressed alone does nothing, the ignition held with it cranks the engine to idle, and the car drives
         // off from there. The brakes stay on until it runs.
@@ -2535,4 +2578,76 @@ fn the_crash_table_of_both_cars() {
             });
         }
     }
+}
+
+/// A physical car's drive replays bit for bit: the frames of a drive on the clock (the viewer's inputs, 5 or 6 steps a
+/// frame and a late frame of ten now and then, the digest of the car and wheels after each), run again on a
+/// fresh boot (`--replay`'s and `--frames`' [`serve_frames`]) or on the same one after a restart, give every frame's
+/// substeps and digest again; a changed input is caught. The digest is the physical car's own (`Physical::digest`).
+#[test]
+fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
+    use rbr_recording::realtime::{Logged, LOG_MAGIC};
+    with_physical_lives(None, None, (3, true), |lives| {
+        let [mut first, fresh, tampered]: [Live; 3] = lives.try_into().unwrap_or_else(|_| unreachable!("three lives"));
+        let ahead = |throttle: f32, steering: f32, brake: f32| Input { throttle, steering, brake, ..Input::default() };
+        let start = first.physical().unwrap().pose().position;
+        // The start's frame (the first input), the countdown, then a launch, a swerve, a lift and the brakes.
+        let mut frames = vec![];
+        let mut log = |live: &mut Live, input: Input, start: bool| {
+            let periods = u32::from(input.frames.max(1));
+            let payload = input.to_bytes();
+            let substeps = if start {
+                live.answer(&payload).unwrap();
+                live.next_step() - live.start
+            } else {
+                live.run(&payload, periods, false).unwrap().1
+            };
+            frames.push(Logged { payload, periods, substeps, digest: super::realtime::digest(live) });
+        };
+        log(&mut first, ahead(0.0, 0.0, 0.0), true);
+        for n in 0..376 + 1500u32 {
+            let driving = n.saturating_sub(376);
+            let input = match driving {
+                0..60 => ahead(0.0, 0.0, 0.0),
+                60..700 => ahead(1.0, 0.0, 0.0),
+                700..1000 => ahead(0.6, if (driving / 100) % 2 == 0 { 0.4 } else { -0.4 }, 0.0),
+                1000..1100 => ahead(0.0, 0.0, 0.0),
+                _ => ahead(0.0, 0.1, 0.7),
+            };
+            // A frame is 5 or 6 steps of the clock's 1/720 s (the viewer's 7 ms); a late wake now and then, ten.
+            let frames = if n % 97 == 96 { 10 } else { 5 + u8::from(n % 3 == 0) };
+            log(&mut first, Input { frames, ..input }, false);
+        }
+        assert!(!first.stopped, "the drive stopped");
+        let ended = first.physical().unwrap().pose();
+        let end = ended.position;
+        let moved = ((end[0] - start[0]).powi(2) + (end[1] - start[1]).powi(2)).sqrt();
+        assert!(moved > 50.0, "the car drove {moved:.1} m");
+        assert!(frames.iter().all(Logged::checked));
+        let stream = |frames: &[Logged]| {
+            let mut bytes = LOG_MAGIC.to_vec();
+            frames.iter().for_each(|f| bytes.extend(f.to_bytes()));
+            bytes
+        };
+        // A fresh boot runs the same frames and finds each frame's substep count and digest equal.
+        let (fresh, line) = serve_frames(fresh, &stream(&frames)[..], std::io::sink(), None).unwrap();
+        assert_eq!(line, format!("{0} frames ({1} steps), {0} compared, all equal", frames.len(), steps(&frames)));
+        // ... and ends on the same pose, to the bit.
+        assert_eq!(format!("{:?}", fresh.physical().unwrap().pose()), format!("{ended:?}"));
+        // The same boot, restarted as the viewer's restart does, runs them again equal.
+        let restarted =
+            [LOG_MAGIC.to_vec(), Logged::RESTART.to_bytes().to_vec(), stream(&frames)[4..].to_vec()].concat();
+        let (_, line) = serve_frames(first, &restarted[..], std::io::sink(), None).unwrap();
+        assert!(line.ends_with("all equal"), "{line}");
+        // The digest sees the car: one input changed 1000 frames in is found at the first frame it moves the car.
+        let mut changed = frames.clone();
+        changed[1100].payload = ahead(1.0, -0.3, 0.0).to_bytes();
+        let e = serve_frames(tampered, &stream(&changed)[..], std::io::sink(), None).err().expect("a changed input");
+        assert!(e.starts_with("frame 11"), "{e}");
+    });
+}
+
+/// The steps a drive's frames ran.
+fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
+    frames.iter().map(|f| f.substeps).sum()
 }

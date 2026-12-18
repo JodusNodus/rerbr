@@ -158,6 +158,68 @@ Isolation on the Golf (spec variants run side by side, the steer re-derived per 
 - Nonlinear single-track model (scratch, not kept): the tyre's own saturating `Fy(Fz, alpha)` table (a flat-plane sweep of the catalogue tyre), the car's mass, inertia, axle loads, load transfer from `m a h / t` split 61 / 39 front, instant. At the step-high steers it gives 26 / 38 / 54 / 70 % (static; 27.7-71.9 with a 0.28 m relaxation lag), at step-low 1.7 / 4.6 / 9.2 / 14.7: the near-limit overshoot of a car whose axles run on a falling tangent stiffness is large, and ours (8.6-32.9) is under what its own tyre curves allow, not over; step-low matches ours (3.1-15.4) within the model's lack of roll. A Magic Formula fit of the same table (Cα/Fz 15.6 at 4 kN, Fz^0.47, peak force Fz^0.825) and of NGP's published numbers (`notes/tyre-model.md`: Cα/Fz 17.6, Fz^0.36, peak Fz^0.878, 0.992 / 0.968 of the peak at 12 / 17 deg) in the same model gives 23 / 35 / 52 / 72 against 18 / 28 / 43 / 59 %: NGP's published curve alone takes 5-13 points off, the same size as the observed gap (0.8-9.5). Of its parts, the peak force's load exponent (0.825 fit, ours 0.86-0.87 by T2 against 0.878) takes the most (0.8 / 1.8 / 4.9 / 11.4 points), the stiffness's own exponent (0.47 against 0.36) 1.5-4.7, the stiffness level and the curve's shape under 1.
 - Verdict: **no model defect found, nothing changed.** The Golf's step-high overshoot is what its tyre's axle curves give at the near-limit operating point (the car rides its inner wheels at near zero load at 1.05 g), more so than NGP's tyre because the catalogue tyre loses more peak force with load transfer than NGP's does (the load exponents of the peak force and of the stiffness, both inside the published ranges: peak force 0.70-0.84 racing, 0.92 road; stiffness 0.47-0.69). It is a G-grade tyre parameter and not a mechanics defect; the one published lever (a lower peak-force exponent `N_MU_Y`, already listed in the tyre note as low priority) would raise the overshoot, not lower it, and the evidence for it points the same way as ours (racing 0.70-0.84), so no value is moved. Unverified: the static model's absolute values are about twice the car's (no roll lag, no tyre vertical dynamics), so only its differences are used; NGP's real curves were not re-swept for this (the published numbers are), and the Golf-only gap (the Fiesta matches) is not explained car by car.
 
+**Against NGP on the experimental profile (2026-12-18, same sweep, `--ct-pairing experimental` and `both`).** Overshoot % at 80 / 100 / 120 / 140 km/h, with the steady lateral g (the 140 km/h value, 3-4 s mean) in brackets. `ours` is the catalogue tyre in every row (`--ct-tyre catalogue`); `NGP exp.` is NGP on `Profile::EXPERIMENTAL` (our brush tyre at the model's tuning, the realistic engine); `brush` is the attribution pairing (ours on the calibrated brush against NGP on `NGP_BRUSH`).
+
+| Car, test | Ours (catalogue) | NGP plain | NGP exp. | Ours on brush | NGP brush |
+| --- | --- | --- | --- | --- | --- |
+| Golf step-low | 3.1 / 7.0 / 12.8 / 16.4 (0.44 g) | 4.5 / 9.5 / 11.3 / 19.0 (0.48 g) | 2.4 / 9.3 / 6.6 / 10.8 (0.44 g) | 1.9 / 4.6 / 9.0 / 13.9 | 2.1 / 9.4 / 9.9 / 10.8 |
+| Golf step-high | 8.0 / 15.4 / 22.9 / 33.4 (1.08 g) | 7.8 / 10.9 / 15.2 / 23.4 (1.15 g) | 6.5 / 10.2 / 14.8 / 22.0 (1.07 g) | 5.9 / 11.9 / 18.7 / 25.2 (1.05 g) | 6.4 / 9.9 / 12.1 / 17.1 (1.11 g) |
+| Fiesta Rally2 step-low | 2.9 / 3.8 / 5.4 / 6.3 (0.45 g) | 9.0 / 9.2 / 6.7 / 9.4 (0.45 g) | 8.6 / 9.3 / 9.7 / 9.6 (0.44 g) | 1.8 / 2.8 / 3.9 / 4.4 | 2.2 / 9.3 / 9.6 / 4.3 |
+| Fiesta Rally2 step-high | 11.2 / 19.4 / 20.3 / 23.0 (1.15 g) | 11.8 / 17.5 / 21.9 / 25.0 (1.27 g) | 7.4 / 15.4 / 22.9 / 22.9 (1.13 g) | 6.2 / 14.3 / 19.4 / 19.5 | 8.3 / 14.3 / 22.6 / 26.7 |
+
+- The experimental NGP stays at bare NGP's overshoot (Golf step-high 22.0 against 23.4 at 140 km/h, the same g, 1.07 against 1.15): the brush tyre family does not make NGP's chassis overshoot more. So the Golf's excess is not the family; it is in our chassis or in the catalogue tyre's values.
+- Splitting the two with the brush pairing: our chassis on the calibrated brush still overshoots more than NGP on the brush (Golf step-high 5.9 / 11.9 / 18.7 / 25.2 against 6.4 / 9.9 / 12.1 / 17.1, +8 points at 140 km/h), and the catalogue tyre adds about 8 more on top (33.4). About half the gap is the chassis (what the car does with a given tyre), half the catalogue tyre's curve. The Fiesta shows neither (ours on the brush 19.5 against NGP 26.7).
+- Low amplitude: NGP's own overshoot is not smooth in speed (Fiesta step-low 9.0 / 9.2 / 6.7 / 9.4 plain, 2.2 / 9.3 / 9.6 / 4.3 on the brush; Golf 100 km/h 9.3-9.5 against 2.1 at 80), so differences of a few points at step-low are noise of NGP's run, not of ours.
+- The numbers of `ours` plain differ by up to 1 point from the table above (8.0 / 15.4 / 22.9 / 33.4 against 8.6 / 15.8 / 22.9 / 32.9; step-low 16.4 against 15.4 at 140) because main moved since; NGP plain reproduces to the digit.
+- Verdict: **the cause is not the brush tyre family; it is split between our physical chassis (about half of the Golf's excess at 140 km/h) and the catalogue tyre's own values (the rest).** The chassis half was not isolated by a parameter in the spec-variant table above (no single variant moves it by more than 20 %); not pursued further.
+
+## Golf surface setups (`physics/golf-surface-setups`, 2026-12-18)
+
+The Golf's three defaults, `default-tarmac`, `default-gravel`, `default-snow` (`data/cars/vw-golf-ii-gti-16v-gra`, rows in `sources.md` "Surface setups"). Method: `rbr-standalone --autopilot --boot --rsf-stage ID --car-spec (ngp-car fill --keep-core) --physics physical --plan LAT,BRAKE` over whole stages (tarmac 504, 179, 159, 189, 191, 164; gravel 345, 158, 180, 181, 128; snow 162, 389, 531, 615), the pads through `--car-tests --stage pad-X --ct-spec --ct-pairing plain --ct-tyre catalogue --ct-noise 0`. The committed autopilot prints no stop hits and does not say what the body touched, so the runs used a local, uncommitted instrument (per-wheel steps on the bump and droop stop, the contact's source: stage ground, scenery hull or prop, touch steps per 100 m; `Contacts.found` made non-test); the numbers below come from it. A stage at the limit is chaotic: a 10 mm or a spring change flips which stage jams, so sums over many runs decide, not one run.
+
+**Findings.**
+- The Golf's tarmac "touches" are not the ground: RSF 504 plan 5,4 1908 touch steps = 1806 on a prop at the start line (the nose drags it for 100 m; +10 / +20 mm ride: 564 / 461 prop steps) + 102 more; ground-face steps 0. At plans 7,5 and 8,6 the 504 run ends stuck at the 4 km hairpin on hull (scenery) contacts at mid body height after the overshoot (the autopilot overshoots this hairpin in every car; the Fiesta Rally2 passes it at 10,8 where the Golf did not). 179, 159, 189, 191 at 5,4 to 8,6: 0 to 17 ground steps. RSF 164 at 7,5 beaches on a ground slope at 1913 m for the Golf (4724 steps) and the Fiesta alike (3074). Bump stops on tarmac: 0-92 steps per stage on 504, 179, 159, 189, 130-200 on RSF 191 (a bumpy tarmac stage, 0.3 % of its steps); droop stop never. So the stop gaps (G) are not what scrapes it.
+- Gravel: RSF 345 at plan 8,6 got stuck at 12303 m with the belly on a crest (4578 ground steps, 0.019 m deep; the Fiesta passes with 4 touches), 158 at 8,6 366 steps, 5,4 to 7,5 no touches. A ride +20 mm clears the 345 crest (26 steps; +10 mm: 4754 steps, still finishes; +30 mm 84), halves the ground steps over 345, 158, 162, 389, 615 at 5,4 to 8,6 (7007 -> 2460), costs the numbers in the figures table. Other gravel stages (180, 181, 128) swap which one jams (base: 180 at 8,6 on walls; lift: 180 at 5,4 on walls, 181 at 8,6 on the ground): no net change.
+- Springs 50/35 to 80/55 N/mm and bars 6 to 14 kN/m on gravel: no setting beat 60/40 + 9.6 kN/m at the stage level (see `sources.md`); softer springs hit the bump stop more (772 steps at 50/35 against 145 at 80/55 over 16 runs). Left as they are.
+- Snow: RSF 531 rolls the Golf at 5,4 at 16.3 km (tilt 151 deg) and the Fiesta Rally2 at the same place (169 deg), RSF 615 rolls both at 8,6; 615 at 4,3 to 7,5 rolls or not by run to run noise in every setup tried (not a test of a setup). 162 and 389 finish at 5,4 to 7,5 in every setup. The studded tyre peaks at 0.70 g on the pad, so plan 8 m/s2 on snow is over the limit: the 162 run at 8,6 sometimes rolls (base no, +20 mm yes).
+- Brake share is not lower on snow in this model: pad-snow stops from 100 km/h at 6.77 m/s2 (0.69 g), the ideal front share at 0.65-0.70 g is 0.776-0.786 (CG 0.5875, front weight 62.2 %), so 0.74 over-brakes the rear. Measured (pad, brake-threshold stop m / brake-turn rotation deg/s): snow 0.70 69.1 / 6.55, 0.74 63.2 / 3.88, 0.76 60.3 / 2.88, 0.78 59.8 / 1.31, 0.80 61.5 / -0.84, 0.82 63.3 / -2.40; gravel 0.70 61.6 / 3.96, 0.74 56.4 / 3.81, 0.76 53.9 / 3.53, 0.78 51.7 / 3.24, 0.80 50.2 / 3.17, 0.82 51.6 / 3.06. A full pedal stop (brake100) does not move with the share (all four lock: 57.0 m on snow, 46.6 m on gravel). The autopilot's hard-pedal stops reach 0.57-0.69 g on snow, 0.63-0.81 g on gravel. The 615 crash (all four wheels locking at pedal 0.8, no ABS) is a demand of 1.4 g on a 0.7 g surface: no share cures it.
+- Snow single levers on pad-snow (diff power lock 0.3 / 0.6, preload 30 N m, front or rear toe, springs, bars): peak g, 0-100 time within 1 %, understeer gradient within 4 %; coast lock 0.6 cuts lift rotation 2.29 -> 1.59 deg/s alone (not taken: the Golf's front diff is a helical gear, its lock a hardware value, not a surface setting).
+
+**Before and after, whole stages** (stage clock s, steps with the body's ground contact / scenery hull, bump-stop steps FL FR RL RR, droop-stop steps, peak tilt; after = the committed values; tarmac is unchanged and byte-identical after):
+
+| Stage, plan | Before | After |
+| --- | --- | --- |
+| tarmac 504, 5,4 | 268 s finish; ground 0, props 1806; bump 8 0 0 0; droop 0; tilt 13.2 | same |
+| tarmac 504, 8,6 | stuck at the hairpin (4 km) after 164 s; ground 2, hull 1846; bump 17 3 0 0; tilt 15.0 | same |
+| tarmac 179, 5,4 / 8,6 | 663 / 554 s; ground 0 / 0; bump 6 0 0 0 / 0 0 0 3; tilt 12.6 / 12.5 | same |
+| gravel 345, 5,4 | 1722 s; ground 0; bump 0 0 5 0; tilt 18.4 | 1722 s; 0; 0 0 5 0; 18.4 |
+| gravel 345, 8,6 | stuck at 12303 m (924 s); ground 4578; bump 8 0 7 11; tilt 18.0 | 1415 s finish; ground 26; bump 0 0 7 26; tilt 18.9 |
+| gravel 158, 5,4 / 8,6 | 511 / 435 s; ground 0 / 323; bump 0 0 0 0 / 0 36 0 0; tilt 17.3 / 17.6 | 511 / 435 s; 0 / 366; 0 0 0 0 / 5 12 0 0; 17.3 / 17.6 |
+| snow 389, 5,4 / 8,6 | 191 / 163 s; ground 0; bump 0; tilt 11.1 / 10.8 | 191 / 163 s; 0; 0; 11.1 / 10.8 |
+| snow 162, 5,4 | 165 s; ground 2; bump 3 0 15 14; tilt 15.7 | 165 s; 2; 5 0 15 14; 15.7 |
+| snow 162, 8,6 | 145 s; ground 19; bump 0 0 22 38; tilt 18.5 | rolled at step 17979 (tilt 160); 1101 |
+| snow 615, 5,4 | 864 s; ground 225; bump 6 24 76 49; tilt 35.4 | fell through the ground after a roll (tilt 162) |
+| snow 615, 8,6 | rolled (tilt 175), ground 1358 | rolled (tilt 175), 383 |
+
+Wheel-off steps (all four wheels, one stage) are within noise: 345 at 5,4 5637 -> 5697 (8,6: 5732 stuck at 12.3 km -> 9294 to the finish), tarmac unchanged (179: 1156 / 2461). No droop-stop hit in any whole-stage run of gravel 345/158, snow 389/162 or tarmac; 615 8,6 rolled runs only. The two snow rows that got worse (162 8,6 and 615 5,4) are the rolling runs named above: 615 5,4 is a roll in 3 of 5 setups tried (+10, +20 mm and the platform variants) and survives in the others, 162 at 8,6 rolled with +20 mm and not with 0, +10 or +30 mm.
+
+**Figures** (`handling_probe SPEC figures`, pad runs; Golf running mass, CG as the car rests):
+
+| | tarmac | gravel before | gravel / snow after |
+| --- | --- | --- | --- |
+| ride frequency front / rear Hz | 2.20 / 2.42 | 1.86 / 1.87 | 1.84 / 1.86 |
+| roll stiffness share front | 0.638 | 0.603 | 0.602 |
+| CG height m, static stability factor | 0.532, 1.36 | 0.5875, 1.231 | 0.609, 1.190 |
+| tilt-table tip, g (tyre peak, margin) | 1.28 (1.17-1.19, 9 %) | 1.105 (0.84, 31 %) | 1.077 (0.83, 30 %; snow 0.70, 54 %) |
+| set front share / ideal at 0.6, 0.8, 1.0 g | 0.78 / 0.752, 0.795, 0.838 | 0.78 / 0.764, 0.812, 0.859 | 0.78 / 0.770, 0.819, 0.868 |
+| speed at the limiter, 5th gear km/h | 194 | 188 | 188 |
+| pad peak g, understeer gradient | 1.186, 0.177 | 0.840, 0.245 | 0.829, 0.246 (snow 0.702, 0.257) |
+| step-high overshoot %, lift dr1 deg/s | 8.6, 2.93 | 20.4, 3.34 | 22.0, 2.83 (snow 22.2, 1.85) |
+| brake-turn dr1, db1 | -5.38, -0.60 | 3.24, 4.74 | 3.63, 5.00 (snow 1.24, 4.62) |
+| stop 100 km/h at pedal 1.0, threshold stop m | 34.5, 41.7 | 46.6, 51.7 | 46.7, 52.4 (snow 57.0, 59.3) |
+
+Open: the committed autopilot should print stop hits and the touch source (the local instrument is 35 lines); the Golf's hull clearance is the car model's (0.18 m under the nose), not a spec value; a snow ride or snow-specific values need a surface that ranks them (road roughness below the mesh, `physical-setup.md` gap 9; a deterministic snow drive, the autopilot rolls on 531 and 615 in every car).
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it

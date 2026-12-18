@@ -99,4 +99,12 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
         assert!(range_end(s) >= rebound(s), "{s}: range end {} under the default {}", range_end(s), rebound(s));
     }
     assert!(range_end("tarmac") < 15000.0, "a range is widened only for its own surface's default");
+    // Each surface's running pressures are the spec's own (its default setups state them), so the page shows what the
+    // car runs.
+    let pressure = |s: &str, tyre: &str| get(&format!("setups/d_{s}.lsp"), tyre, "Pressure");
+    for s in ["tarmac", "gravel", "snow"] {
+        let own = car.resolve(car.variant_for(s), car.default_setup_for(s)).unwrap();
+        assert_eq!(pressure(s, "TyreLF"), own.corners[0].tyre_pressure.unwrap(), "{s}");
+        assert_eq!(pressure(s, "TyreLB"), own.corners[2].tyre_pressure.unwrap(), "{s}");
+    }
 }

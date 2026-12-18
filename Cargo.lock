@@ -2571,6 +2571,7 @@ dependencies = [
  "rbr-season",
  "rbr-session",
  "rbr-sound",
+ "rerbr-tyre-model",
  "rustix 1.1.5",
  "serde_json",
  "sevenz-rust2",
