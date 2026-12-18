@@ -68,9 +68,6 @@ pub struct Fit {
     pub rim_radius: f32,
     /// The outer and the inner bead's place along the axle from `centre`.
     pub beads: [f32; 2],
-    /// Whether the model's triangles wind counter-clockwise seen from outside (their cross product points out of
-    /// the tyre), which the made tyre's follow.
-    pub ccw: bool,
 }
 
 /// A wheel's rubber: per mesh given, per triangle, whether it is the tyre's; and the tyre's fit.
@@ -271,20 +268,15 @@ pub fn find(meshes: &[(&sgc::Mesh, Mat4)], look: &dyn Fn(usize, usize) -> Look) 
         .map(|(id, _)| *id)
         .collect();
 
-    // The cut, and the model's winding from its rubber's triangles: each one's cross product against the way out of
-    // the tyre there, from the ring through the middle of its section (the normals point in on two installed models).
-    let ring = (reach + start) / 2.0;
     let mut cut: Vec<Vec<bool>> = meshes.iter().map(|(mesh, _)| vec![false; mesh.triangles.len()]).collect();
-    let mut winding = 0.0;
     // The tyre spans the vertices cut, and shows from the rim's edge: the highest of what is left on the outer half,
     // where that is not something past the wall's lower half (a flap, a cover).
     let (mut radii, mut along, mut rim_radius) = ([f32::MAX, 0.0f32], [f32::MAX, f32::MIN], 0.0f32);
     for triangle in &triangles {
         let [a, b, c] = corners(triangle);
-        let middle = (a + b + c) / 3.0;
-        let (side, radius) = about(middle, centre, axle);
+        let (side, _) = about((a + b + c) / 3.0, centre, axle);
         let spots = [a, b, c].map(|p| about(p, centre, axle));
-        if !rubber.contains(&root(&mut parent, triangle.ids[0])) || radius < lip_radius {
+        if !rubber.contains(&root(&mut parent, triangle.ids[0])) || mid_radius([a, b, c], centre, axle) < lip_radius {
             if side > 0.0 {
                 rim_radius = spots.iter().fold(rim_radius, |high, spot| high.max(spot.1));
             }
@@ -295,10 +287,6 @@ pub fn find(meshes: &[(&sgc::Mesh, Mat4)], look: &dyn Fn(usize, usize) -> Look) 
             radii = [radii[0].min(r), radii[1].max(r)];
             along = [along[0].min(x), along[1].max(x)];
         }
-        let from_axle = middle - centre;
-        let radial = from_axle - axle * from_axle.dot(axle);
-        let out = from_axle - radial.normalize_or_zero() * ring;
-        winding += (b - a).cross(c - a).dot(out);
     }
     let radius = radii[1];
     let width = along[1] - along[0];
@@ -319,7 +307,7 @@ pub fn find(meshes: &[(&sgc::Mesh, Mat4)], look: &dyn Fn(usize, usize) -> Look) 
     let rim_radius =
         if rim_radius < bead_radius + 0.5 * (radius - bead_radius) { rim_radius.max(bead_radius) } else { bead_radius };
 
-    let fit = Fit { centre, axle, radius, width, bead_radius, rim_radius, beads, ccw: winding >= 0.0 };
+    let fit = Fit { centre, axle, radius, width, bead_radius, rim_radius, beads };
     let sane = (0.2..0.5).contains(&radius)
         && (0.1..0.45).contains(&width)
         && radius - bead_radius > 0.03
@@ -384,6 +372,14 @@ fn about(p: Vec3, centre: Vec3, axle: Vec3) -> (f32, f32) {
     let d = p - centre;
     let along = d.dot(axle);
     (along, (d - axle * along).length())
+}
+
+/// The radius halfway between a triangle's lowest and highest corner about the axle. The two triangles of a ring's
+/// quad share it, so a cut at a radius takes the ring whole; their middles lie a third of the ring apart, and a cut
+/// between them leaves teeth.
+fn mid_radius(corners: [Vec3; 3], centre: Vec3, axle: Vec3) -> f32 {
+    let radii = corners.map(|p| about(p, centre, axle).1);
+    (radii.into_iter().fold(f32::MAX, f32::min) + radii.into_iter().fold(0.0, f32::max)) / 2.0
 }
 
 /// The middle of `points`' box across the axle (two axes square to it), on the axle's plane through `origin`.

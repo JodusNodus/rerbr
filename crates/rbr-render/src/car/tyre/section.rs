@@ -162,7 +162,6 @@ mod tests {
             bead_radius: 0.2,
             rim_radius: 0.2,
             beads: [0.09, -0.09],
-            ccw: true,
         }
     }
 

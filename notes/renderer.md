@@ -951,7 +951,9 @@ probably fit the wrong hour.
     (a 256 px mip, `shell::look`): faces of a blended material with no alpha are left out (RSF's `invisible`
     materials hold other wheels' shapes, Lada VFTS), a rim's lip welded into the carcass stays (bright or coloured
     rings under the wall's middle, XSARA), and a tyre welded to its rim is cut at that lip where the wheel's face
-    under it shows as a rim. A wheel that fails keeps the model's tyres on all four.
+    under it shows as a rim. A wheel that fails keeps the model's tyres on all four. The cut at the lip goes by the
+    middle of a triangle's radii, which a ring's two triangles share: by their centroids it left teeth of the
+    tyre's wall on the rim (Lancer Evo II and Xsara WRC snow, Manta tarmac).
   - Made tyres, cars of 102 RSF and 8 retail: tarmac 91 + 8, gravel 97 + 8, snow 94 + 8. Kept: dark rims welded to
     the tyre (the i20s', Fiesta Rally2 and WRC 2019 on tarmac, the quattros, 911 SC RS, Celica TA64, Leon), a tyre
     in a rim's colours (quattro Grp4 tarmac), one bad size (Wartburg snow).
@@ -965,7 +967,9 @@ probably fit the wrong hour.
     the right), a zigzag of close blocks for dry gravel, seven rows of small slanted blocks for gravel, five of
     large lugs for wet gravel, and siped snow blocks with eight studs a pitch whose pins are geometry (4 mm out).
     The gravel and snow bands run 24 to 32 mm down the shoulders and their blocks end short of the band's end, in
-    a step (`mesh::TAPER`), for the knobbly outline.
+    a step (`mesh::TAPER`), for the knobbly outline. Its triangles wind along their normals, the face the car's
+    one-sided draws show; following the model's winding drew the Escort Cosworth's front tyres inside out (their
+    model's wind the other way and are drawn two-sided), the only such wheels of the 110 cars.
   - Maps (`maps.rs`, drawn once a car and kind): a tread pitch (128 x 512) and half a wall (2048 x 256), each a colour
     map with the specular strength in its alpha and a normal map from a height in metres: block edges, cuts, sipes,
     studs; rim protector, serrated band, raised lettering painted white (the name large under the shoulder, the
@@ -976,6 +980,10 @@ probably fit the wrong hour.
     its albedo and a specular strength of at least 0.7.
   - Cost: 0.1 ms of 2.2 drawn only with the snow tyre (XSARA on track 71, 1080p, 120 frames; 10.2 to 10.9 ms read
     back with either).
+  - Seen on every car (2026-12-18): both right wheels of the 102 RSF cars on each class, 564 close shots with the
+    whole car drawn, read as sheets. Left: thin points of the M3 E30's snow rim stand over the wall.
+  - Tried and dropped: giving the lip's ring whole to the model or the tyre by what its upper triangles show: the
+    306 Maxi, Impreza GC8, Clio III and R5 GT lost their rim's edge.
   - Tried and dropped: taking a wheel's faces of another class than `CarTire` as its rim, to cut tyres welded to a
     dark rim: cars of 102 with made tyres fell from 91, 97, 94 to 87, 92, 88 (many models draw part of the tyre in
     another class), and none of the welded ones was gained.

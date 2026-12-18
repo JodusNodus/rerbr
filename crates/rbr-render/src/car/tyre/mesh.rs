@@ -168,7 +168,7 @@ pub fn build(fit: &Fit, tread: &Tread) -> TyreMesh {
             out.stud(frame.point(p, angle), frame.normal(n, angle), frame.axle, [*u, (v + 1.0) / 2.0]);
         }
     }
-    out.finish(fit.ccw)
+    out.finish()
 }
 
 /// `stations` with spans no wider than the crown's and the shoulders' most.
@@ -259,8 +259,9 @@ impl Builder {
         }
     }
 
-    /// The mesh, every triangle wound along its vertices' normals (`ccw`) or against them.
-    fn finish(mut self, ccw: bool) -> TyreMesh {
+    /// The mesh, every triangle wound along its vertices' normals: the front face the car's opaque draws show
+    /// (every installed tyre drawn one-sided winds so; the Escort Cosworth's front ones, drawn two-sided, do not).
+    fn finish(mut self) -> TyreMesh {
         let wall = 0..self.wall.len();
         let tread = self.wall.len()..self.wall.len() + self.tread.len();
         let mut indices = self.wall;
@@ -268,7 +269,7 @@ impl Builder {
         for triangle in indices.chunks_exact_mut(3) {
             let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(|i| self.vertices[i as usize]);
             let along = (b.position - a.position).cross(c.position - a.position).dot(a.normal + b.normal + c.normal);
-            if (along >= 0.0) != ccw {
+            if along < 0.0 {
                 triangle.swap(1, 2);
             }
         }
@@ -291,7 +292,6 @@ mod tests {
             bead_radius: 0.2,
             rim_radius: 0.2,
             beads: [0.09, -0.09],
-            ccw: true,
         }
     }
 
