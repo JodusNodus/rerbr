@@ -871,7 +871,9 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
 3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: a harness bug, not the tyre. The pad's
    ground ray in `bench_stage_world` ran along the mesh edge at x = 0 and missed, so `PadPlane.soil` was 0 and the
    physical car ran the hard-ground brush (22.9 /rad) on gravel-class friction, never loose-v1. Fixed (the ray 0.3 m over
-   when the first misses; every `--car-tests` run on a soil pad was affected). With loose-v1 on 9 mm gravel (ramp100,
+   when the first misses). Only the ffb test's start (0, -500) was on the edge: the closeness tests' own pad probe starts
+   elsewhere and found the soil (`--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn`, pad-gravel,
+   catalogue tyre: every metric equal before and after, 25/64 pass both). With loose-v1 on 9 mm gravel (ramp100,
    tyre mu_y at 1.5 / 2.5 / 3.5 / 4.5 / 5.5 / 8.5 deg): 0.36 / 0.52 / 0.65 / 0.73 / 0.80 / 0.89 (before 0.55 / 0.78 / 0.90
    / 0.94 / 0.95 at 1-5 deg, flat after 4 deg); the torque peaks at 5.2 deg (the experimental brush 4.9, the reference's
    line 7.1 with its caster lever on top), 130 N m against 223 (0.58x; the tyre's Mz is 0.75-0.8x the brush's at the same

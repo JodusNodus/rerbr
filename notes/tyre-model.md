@@ -1441,7 +1441,7 @@ Published: locked 0.47-0.66 g (gravel), 0.31-0.35 g (snow); locked over ABS 1.12
 A force-feedback comparison (`notes/physical-car.md` "Force feedback against the reference") read the physical car's gravel
 front force peaking at 3.1° of slip against NGP's 7.1°. That run never used loose-v1: the pad's ground ray missed
 (`bench_stage_world`, x = 0 is a mesh edge), so `PadPlane.soil` was 0 and the car ran the hard brush on gravel-class
-friction; the ray is nudged 0.3 m now (every soil pad's `--car-tests` run read it). With soil on (Fiesta Rally2, catalogue
+friction; the ray is nudged 0.3 m now (only the ffb test started on the edge; the other closeness tests were unaffected, their gravel-pad metrics equal before and after). With soil on (Fiesta Rally2, catalogue
 tyre, pad-gravel = material 17, 9 mm, ramp 100 km/h, left front, tyre μ_y = Fy/Fz in 1° bins from 1°): 0.36 / 0.52 / 0.65 /
 0.73 / 0.80 / 0.84 / 0.87 / 0.89 at 1.5-8.5°, 0.91 plateau at 10-14°, 0.88 at 18°; NGP 0.23 / 0.39 / 0.54 / 0.65 / 0.75 /
 0.82 / 0.86 / 0.88 (peak 0.90 at 12°); the experimental brush 0.33 / 0.50 / 0.62 / 0.71 / 0.78 / 0.83 / 0.86 / 0.89.
