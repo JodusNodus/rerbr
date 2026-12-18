@@ -254,8 +254,9 @@ Failing cars by cause:
    NGP spins as much but its spin dies when the autopilot lifts (engine 489 to 264 rad/s in 0.25 s; ours stays at 660 rad/s at 15 % pedal for 0.4 s).
    With `--ct-engine curve` or `--ct-tyre brush-ngp` it finishes (244.4 s, 264.5 s; NGP 244.2; run before the main merge): a launch on the edge, not a defect found.
    The autopilot never recovers from it: its stuck rule needs 5 m/s once (`MOVING`), and that is the autopilot's, shared with NGP's drive.
-5. **NGP's side**: Renault Clio III R3 on 504, NGP's port reads an unmapped address (`0x10fbdf20`) and the stage run gives no row (our car
-   finishes the stage, 38 280 steps); Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and
+5. **NGP's side**: Renault Clio III R3 on 504: fixed. A stage prop's hit (zone id 0xf4, step 110 719) made `Slot1` read the zone's words past
+   the 64-zone table, in the damage host's next handler, which the held handler did not hold (`DamageHandlerOwn` now holds the host's handlers 1-3
+   read only; NGP's run now ends at 5000 m, 264.7 s). Still open: Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and
    Škoda 130 LR and RS (NGP never reaches 60 km/h in the pad test); Fiat 126, Trabant and Wartburg do not reach 150 km/h (no
    150 km/h brake row).
 
