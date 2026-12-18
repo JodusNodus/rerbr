@@ -956,6 +956,10 @@ struct Fiesta {
     ngp: bool,
     damage: Option<rbr_gameplay::race_options::DamageLevel>,
     aids: bool,
+    /// A rally school lesson (`--school N`, on its map's stage, `retail` ignored).
+    school: Option<u32>,
+    /// A circuit session (`--laps N|open`) on a ring made of the tarmac pad (`circuit_stage`), `retail` ignored.
+    laps: Option<&'static str>,
 }
 
 /// [`with_physical_live`] with `fiesta`'s choices.
@@ -990,23 +994,32 @@ fn with_fiesta_lives(
         eprintln!("{car} not installed; skipped");
         return;
     }
-    let stage_args = retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}"));
+    let ring = fiesta
+        .laps
+        .map(|laps| (laps, circuit_stage(&std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())))));
+    let stage_args = match (fiesta.school, &ring, retail) {
+        (Some(lesson), ..) => format!("--school {lesson}"),
+        (None, Some((laps, name)), _) => {
+            format!("--stage {name} --btb {} --surface tarmac --laps {laps}", rbr_btb::stage::SKY_MAP)
+        }
+        (None, None, retail) => retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}")),
+    };
     let argv = format!("--live --boot {stage_args} --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
     let env = |name| std::env::var_os(name).map(PathBuf::from);
     let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
     on_big_stack(move || {
         let data = Data::new(args.data.clone(), env("RBR_PATCH"));
-        match args.rsf.clone() {
+        match args.rsf.clone().filter(|_| args.lesson.is_none() && args.laps.is_none()) {
             Some(rsf) => {
                 let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
                 args.stage = rsf.stage(weather.letter_char());
             }
             None => {
                 let (map, _) = rbr_formats::stage_files::parts(&args.stage).expect("a track-NN_L stage");
-                crate::race::race_weather(&args, map).unwrap();
+                crate::race::race_weather(&args, args.btb.unwrap_or(map)).unwrap();
             }
         }
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
+        let stage = StageData { btb: args.btb.is_some(), ..stage_data(&data, &args.stage, car_pack::SLOT).unwrap() };
         let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
         (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, fiesta.aids);
         if let Some(level) = fiesta.damage {
@@ -2491,7 +2504,8 @@ fn damage_records(live: &Live) -> ([f32; 64], rbr_gameplay::car_damage::CarriedD
 /// end read it, and a restart gives the car back whole.
 #[test]
 fn the_physical_car_s_crash_is_in_the_damage_records() {
-    let fiesta = Fiesta { damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic), aids: true, ngp: false };
+    let fiesta =
+        Fiesta { damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic), aids: true, ..Fiesta::default() };
     with_fiesta_live(fiesta, None, None, |live| {
         let (dents, carried) = damage_records(live);
         assert!(dents.iter().all(|&d| d == 0.0), "dented before anything drove");
@@ -2550,7 +2564,7 @@ fn the_crash_table_of_both_cars() {
     for ngp in [true, false] {
         {
             let level = rbr_gameplay::race_options::DamageLevel::Realistic;
-            let fiesta = Fiesta { ngp, damage: Some(level), aids: true };
+            let fiesta = Fiesta { ngp, damage: Some(level), aids: true, ..Fiesta::default() };
             with_fiesta_live(fiesta, None, None, move |live| {
                 let dented = |live: &Live| live.carried_damage().floats.iter().any(|&f| f32::from_bits(f) > 0.0);
                 // NGP's strongest impact is its strongest `CSigCarDamage` emit's (+0x10); ours the rules' peak.
@@ -2593,7 +2607,7 @@ fn the_crash_table_of_both_cars() {
 fn ngp_s_damage_at_each_level() {
     use rbr_gameplay::race_options::DamageLevel::{Off, Realistic, Reduced, Safe};
     for level in [Off, Safe, Reduced, Realistic] {
-        let fiesta = Fiesta { ngp: true, damage: Some(level), aids: true };
+        let fiesta = Fiesta { ngp: true, damage: Some(level), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
             let start = live.carried_damage();
             let mut emits = 0;
@@ -2690,4 +2704,102 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
 /// The steps a drive's frames ran.
 fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
     frames.iter().map(|f| f.substeps).sum()
+}
+
+/// A rally school lesson on the physical car (`--school N --physics physical`, the player's pack car with its own
+/// setup: the lesson's car-5 setup is NGP's): the lesson's judging reads the physical car's velocity, position and wall
+/// emits (the step's sample) and the player's control, never NGP's parked car, so the pilot drives it to the lesson's
+/// end and the verdict is read from the physical car's damage. Lessons 0 (stand in the box), 1 and 2 (the stop box).
+#[test]
+fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
+    for lesson in [0, 1, 2] {
+        let fiesta = Fiesta { school: Some(lesson), ..Fiesta::default() };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            live.pace(f64::from(rbr_recording::STEP_SECONDS));
+            assert!(live.school().is_some_and(|s| s.lesson().index() == lesson), "lesson {lesson} boots");
+            let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+            // The brief waits for the confirm; the pilot drives after it.
+            live.answer(&input(0)).unwrap();
+            live.answer(&input(ACCEPT_MESSAGE)).unwrap();
+            let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+            let mut last = None;
+            let start = live.next_step();
+            while live.game().stage().state() != State::Ended && live.next_step() - start < 60_000 {
+                let payload = pilot.payload(live, last.as_deref()).unwrap();
+                last = Some(live.answer(&payload).unwrap());
+                assert!(!live.stopped, "lesson {lesson}: the physical drive stopped");
+            }
+            let steps = live.next_step() - start;
+            assert_eq!(live.game().stage().state(), State::Ended, "lesson {lesson} ended in {steps} steps");
+            let verdict = live.school_verdict.expect("the lesson's verdict");
+            let at = live.physical().unwrap().pose().position;
+            eprintln!("lesson {lesson}: verdict {verdict} after {steps} steps, car at {at:?}");
+            assert!(verdict <= 4);
+        });
+    }
+}
+
+/// A circuit for the session tests: the tarmac pad's 2 km square with a ring of 100 m radius (a lap of 628 m, turning
+/// left) as its drive line, the spawn at the ring's start facing along it, played as a circuit
+/// (`Track::into_auto_circuit`: the ring closed over its gap, the start, finish and end keys far past the lap).
+/// Prepared under `base` (removed first); returns the stage's name for `--stage`.
+fn circuit_stage(base: &std::path::Path) -> String {
+    use rbr_btb::{pad, stage, track::Track};
+    let data = Data::from_env().expect("RBR_DATA");
+    let _ = std::fs::remove_dir_all(base);
+    pad::prepare_in(base, 37, &data).unwrap();
+    let folder = base.join(format!("{}-b{}", pad::dir_name(37), pad::BUILD)).join("track");
+    // The drive line: x, y (forward), z (up), the tangent and the distance; the pad's start is x 0, y -500.
+    const RADIUS: f32 = 100.0;
+    let points = 62;
+    let mut line = format!("[DRIVELINE]\ncount={points}\n");
+    for k in 0..points {
+        let angle = k as f32 * std::f32::consts::TAU / 63.0;
+        let (sin, cos) = angle.sin_cos();
+        let d = k as f32 * RADIUS * std::f32::consts::TAU / 63.0;
+        line += &format!(
+            "K{k}={:.2}, {:.2}, 0, {:.4}, {:.4}, 0, {d:.2}, 0\n",
+            -RADIUS + RADIUS * cos,
+            -500.0 + RADIUS * sin,
+            -sin,
+            cos
+        );
+    }
+    std::fs::write(folder.join("driveline.ini"), line).unwrap();
+    let track = Track::open(&folder).unwrap().into_auto_circuit();
+    stage::prepare(&track, pad::number(37), &data, &base.join("circuit")).unwrap()
+}
+
+/// A circuit session on the physical car (`--laps 2 --physics physical`): the session's lap line, sectors and end rule
+/// read the step's position, the drive-line distance and the clock (the physical car's own, wrapping at the seam as
+/// NGP's closed-line search does), so the pilot completes two laps with lap times, the session ends on the second and
+/// the lap record (LAP1) reports them; free practice (`open`) never ends.
+#[test]
+fn a_circuit_session_completes_laps_on_the_physical_car() {
+    let fiesta = Fiesta { laps: Some("2"), ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        assert!(live.laps().is_some(), "the circuit session boots");
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+        let mut last = None;
+        let mut events = Vec::new();
+        let start = live.next_step();
+        while live.game().stage().state() != State::Ended && live.next_step() - start < 90_000 {
+            let payload = pilot.payload(live, last.as_deref()).unwrap();
+            last = Some(live.answer(&payload).unwrap());
+            assert!(!live.stopped, "the physical drive stopped");
+            events.extend(live.take_lap_events());
+        }
+        eprintln!("{} steps, events {events:?}", live.next_step() - start);
+        let laps: Vec<f32> = events
+            .iter()
+            .filter_map(|e| match e {
+                rbr_session::TimingEvent::Lap { time, .. } => Some(*time),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(laps.len(), 2, "two laps: {events:?}");
+        assert!(laps.iter().all(|t| (15.0..120.0).contains(t)), "lap times {laps:?}");
+        assert_eq!(live.game().stage().state(), State::Ended, "the session ends after its second lap");
+    });
 }
