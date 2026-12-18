@@ -1153,8 +1153,27 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   body classes (ADAM R2's pods, 208 R2's and Rally4's bumper lamps: `CarPaint` bulbs, not told from a housing),
   points off their mesh (Clio Rally3's pods), the Fiesta WRC 2014's tails (no lamp faces at them), no brake part on
   the Evo II (the 306 Maxi's brake glows through its unlit tail faces, so by day only). The Delta's four centre pods have no lamp record (dark in the game too).
-- Ours: the headlights' light back off the road (`lamp_bounce` in `lamps.wgsl`): two Lambertian patches facing up, 15
-  and 55 m ahead; scene +0.15 ms at night (45O chase and cockpit).
+- Ours: the lamps' first bounce off the ground (2026-12-18, `lamp_bounce.rs`, `lamp_ground` in `night.wgsl`; replaces
+  `lamp_bounce`, two soft road patches per lamp, which only the stage and the cabin took): once a frame the CPU
+  integrates the lamps' pattern (`beam`, `signal`, copies of `lamps.wgsl`'s, a test holds the constants) over the rays
+  that meet the ground (a plane through the car's lowest point along its up; cached per lamp kind, tilt, height) into
+  four headlight patches (bands 0-10, 10-22, 22-45, 45+ m ahead of the lamp) and one for the rear lamps (reach 25 m):
+  flux times the ground albedo 0.15 (0.7 of it wet, `WET_DARKEN`), position, area (`Frame::bounce`). A face takes
+  `flux G / (pi d2 + area)`, `G` the point form's two cosines far off and, by the patch's disc form factor, what a face
+  takes from the lit ground about it (`(1 - n.up) / 2`) inside its reach (the point form alone gave 0.1-0.3 of the
+  ground summed cell by cell near the beam). Only faces above the ground take it; Lambert, unshadowed, no air, no
+  specular. Receivers: the stage (`lamp_sum`), the cabin (`cabin_irradiance`, still times `CABIN_LAMP_LIGHT` 40 and
+  the face's sky share), `lit()` (car, crowd, characters; no `LAMPS` variant there, so a uniform gate, `Frame::bounce[10].w`,
+  not the override). Off: `RERBR_NO_LAMP_BOUNCE=1` (pipeline override `LAMP_BOUNCE` and the CPU patches). Energy
+  (tests in `lamp_bounce.rs`): dipped road at the hot spot (35 m) 0.66 lux; a white vertical face 2 m beside it, 1 m up,
+  turned to the car 0.044 lux (ground summed: 0.053), main beam 0.09 (0.13), against 0.1-0.3 lux of moon; car front
+  0.04 (ground 0.15, the worst receiver); rear lamps' 100 cd on a rear bumper 0.004 lux of red (road behind: 0.009).
+  Shots (1080p, 7 shots): day Gabiria M3 and Luceram Fiesta RMSE 0, golden Gabiria Escort 3.1 %, night Gabiria Fiesta
+  chase 1.7 %, Luceram 131 cockpit 2.3 %, Sardian Clio cockpit 2.4 %, Sardian M3 chase 0.16 %; scene pass 2.92 to 2.89
+  (Gabiria chase) and 2.75 to 2.74 ms (Clio cockpit). Seen: the car's rear (plates, bumper, livery, the crew's helmets)
+  and the trunks beside the beam take light, the rear lamps' red stays on the plate and bumper only (no red on the road
+  behind: 0.01-0.03 lux). The cabin without the old x40: RMSE 0.4-0.7 % against before, nothing visible (honest value
+  invisible); with it the cage, pillars and dash forms show, lit through the roof (no shadowing).
 - Tried for the beam's white look (2026-10-25) and dropped: pulling the meter toward the 97th percentile, and local
   exposure from 1.5 stops (halos, day highlights down). The road under the beam at 1 to 5 lux against ~50x dimmer
   moonlight is physical.
