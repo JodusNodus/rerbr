@@ -773,6 +773,7 @@ pass on bit 3 of `bodyA+0x60`).
 offsets and widths of `load_mesh_desc` (`layout::grid_elems::desc_*`). `CColGrid` names its vertices (+0x40) `edge`,
 its edges (+0x484) `pair` and its vertex count (+0x68d) `edge_count` (`layout::ColGrid`, the stores); `MeshGrid` and
 `grid_elems` say vertices and edges.
+A mesh with vertices and no faces (Pascoenea, RSF 643, `.trk` mesh `Cube.004`, 12 vertices, 0 faces) builds a grid with no BSP: `Build9CD0` (0x4f9cd0) still runs its tree test, on the bytes where a zero-length face array would be (a NaN plane, the back child, false), so `mesh_grid::build` skips the test and its status stays 0. The test only sets the build's error word `+0x67c`, which the penetration detectors read; unproven which bytes the original's heap held there.
 The body-contact walks (`VfD0`, `VfDC`, `VfD8`) hold their frame grids (the point/edge walk's two, the pair walk's three, VfD8's
 two rays) as `GridCopy` values (`collision/grid_copy.rs`): a snapshot of the source's words, its points carried by
 `copy_blocks`/`fetch_grid` and rebounded where the copy rebounds; the hit bytes are the value's. A query's end (the
