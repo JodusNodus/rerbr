@@ -32,6 +32,13 @@ pub fn restitution(v: f32) -> f32 {
 const SLOP: f32 = 0.005;
 const PUSH_TIME: f32 = 0.05;
 const PUSH_SPEED: f32 = 1.0;
+/// The speed the solver pushes a contact of depth `depth` out at, m/s: `(depth - SLOP) / PUSH_TIME`, from 0 within the
+/// slop to [`PUSH_SPEED`]. It is the body's real velocity along the normal, so a body held against a surface a little
+/// past the slop reads this speed while it does not move (5.8 mm: 16 mm/s, 0.058 km/h).
+pub fn push_speed(depth: f32) -> f32 {
+    ((depth - SLOP).max(0.0) / PUSH_TIME).min(PUSH_SPEED)
+}
+
 /// Solver iterations per step (the solver's setting).
 const ITERATIONS: usize = 10;
 
@@ -130,7 +137,7 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> Vec<(usize, Ve
             });
             let approach = relative(bodies, &p).dot(c.normal);
             let bounce = -restitution(-approach) * approach;
-            let push = ((c.depth - SLOP).max(0.0) / PUSH_TIME).min(PUSH_SPEED);
+            let push = push_speed(c.depth);
             Row { p, t, k, target: bounce.max(push), j: [0.0; 3] }
         })
         .collect();
@@ -170,6 +177,26 @@ mod tests {
     use super::*;
     use crate::fixtures::{frustum, hull_at};
     use crate::{find, Placement, Scenery, Source};
+
+    /// A body at rest on a plane 5.8 mm deep is left moving along the normal at the push speed, not at rest: the depth's
+    /// bias is its velocity (so a car held by its tyres against scenery reads that speed, `push_speed`).
+    #[test]
+    fn a_body_resting_past_the_slop_keeps_the_push_speed() {
+        let mut body = Body {
+            v: Vec3::ZERO,
+            w: Vec3::ZERO,
+            inv_mass: 1.0 / 1200.0,
+            inv_inertia: Mat3::from_diagonal(Vec3::new(1.0 / 2000.0, 1.0 / 600.0, 1.0 / 2200.0)),
+            cg: Vec3::new(0.0, 0.0, 0.5),
+        };
+        let at = |depth| Contact::new(Vec3::ZERO, Vec3::Z, depth, Source::Ground(0));
+        solve(&mut body, &[at(0.0058)]);
+        assert!((body.v.z - push_speed(0.0058)).abs() < 1e-4, "{}", body.v.z);
+        assert!((push_speed(0.0058) - 0.016).abs() < 1e-6);
+        let mut body = Body { v: Vec3::ZERO, ..body };
+        solve(&mut body, &[at(0.004)]);
+        assert_eq!(body.v, Vec3::ZERO, "within the slop nothing is pushed");
+    }
 
     /// A hull driven at a wall stops against it: the contacts' normals face back along the way it came, and the solve
     /// takes the closing speed off.
