@@ -39,7 +39,7 @@ physical car:
 
 ## Gaps, ranked
 
-1. Spec cars have no setups. The Golf, our reference car, drives only `default-tarmac`/`default-gravel`; the
+1. Spec cars have no setups. The Golf, our reference car, drives only `default-tarmac`/`default-gravel`/`default-snow` (reviewed 2026-12-18 on whole stages and the pads, `physical-car-validation.md` "Golf surface setups": tarmac as it was, gravel and snow ride +20 mm for the 345 crest, snow's front share 0.78 is the pad's optimum, not lower); the
    launcher's page edits NGP files, and a spec car has none. Needs a page on the spec's core in physical units
    (springs, dampers, bars, ride height, camber, toe, bias, diff preload and bias, final drive, pressures) that
    writes a named setup patch, ranges from the class rules. Product decision: the page's shape and where saved setups

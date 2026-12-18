@@ -510,12 +510,12 @@
      "hub": [
       2.475,
       0.723,
-      0.27815
+      0.25815
      ],
      "contact": [
       2.475,
       0.723,
-      -0.05185
+      -0.07185
      ],
      "spin_axis": [
       0.0,
@@ -532,12 +532,12 @@
      "lower_ball_joint": [
       2.47765,
       0.67442,
-      0.17735
+      0.15735
      ],
      "tie_rod_outer": [
       2.36258,
       0.6554,
-      0.2076
+      0.1876
      ],
      "strut_slide_axis": [
       -0.02557,
@@ -551,12 +551,12 @@
      "hub": [
       2.475,
       -0.723,
-      0.27815
+      0.25815
      ],
      "contact": [
       2.475,
       -0.723,
-      -0.05185
+      -0.07185
      ],
      "spin_axis": [
       0.0,
@@ -573,12 +573,12 @@
      "lower_ball_joint": [
       2.47765,
       -0.67442,
-      0.17735
+      0.15735
      ],
      "tie_rod_outer": [
       2.36258,
       -0.6554,
-      0.2076
+      0.1876
      ],
      "strut_slide_axis": [
       -0.02557,
@@ -592,12 +592,12 @@
      "hub": [
       0.0,
       0.725,
-      0.2776
+      0.2576
      ],
      "contact": [
       0.0,
       0.725,
-      -0.0524
+      -0.0724
      ],
      "spin_axis": [
       0.0,
@@ -618,12 +618,12 @@
      "hub": [
       0.0,
       -0.725,
-      0.2776
+      0.2576
      ],
      "contact": [
       0.0,
       -0.725,
-      -0.0524
+      -0.0724
      ],
      "spin_axis": [
       0.0,
@@ -670,6 +670,32 @@
    "patch": {}
   },
   "default-gravel": {
+   "variant": "gravel",
+   "patch": {
+    "corners.LF.spring_rate": 60000.0,
+    "corners.LF.bump_damping": 7519.7,
+    "corners.LF.rebound_damping": 10339.5,
+    "corners.LF.spring_free_strut_length": 0.42979,
+    "corners.RF.spring_rate": 60000.0,
+    "corners.RF.bump_damping": 7519.7,
+    "corners.RF.rebound_damping": 10339.5,
+    "corners.RF.spring_free_strut_length": 0.42979,
+    "corners.LR.spring_rate": 40000.0,
+    "corners.LR.bump_damping": 5060.8,
+    "corners.LR.rebound_damping": 6958.6,
+    "corners.LR.spring_free_strut_length": 0.424,
+    "corners.RR.spring_rate": 40000.0,
+    "corners.RR.bump_damping": 5060.8,
+    "corners.RR.rebound_damping": 6958.6,
+    "corners.RR.spring_free_strut_length": 0.424,
+    "axles.front.anti_roll_bar": 9600.0,
+    "axles.front.static_camber_deg": -1.25,
+    "axles.rear.static_camber_deg": -0.8,
+    "axles.front.static_toe_deg": 0.07,
+    "axles.rear.static_toe_deg": 0.30
+   }
+  },
+  "default-snow": {
    "variant": "gravel",
    "patch": {
     "corners.LF.spring_rate": 60000.0,
