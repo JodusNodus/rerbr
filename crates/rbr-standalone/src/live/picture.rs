@@ -112,6 +112,26 @@ impl Picture {
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
         engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
+        Self {
+            body: rbr_physics::step::read::frame_bytes(runner),
+            ..Self::parked(runner, race, splits, interactive_handle_end, tyres, detach, dampers, engine)
+        }
+    }
+
+    /// [`Picture::of`] without the body record (empty): the picture [`Picture::with_physical`] takes, which lays its
+    /// car's own body over the parked NGP car's, so reading the NGP car's body words (the largest part of a picture)
+    /// would be thrown away.
+    #[allow(clippy::too_many_arguments)]
+    pub fn parked(
+        runner: &rbr_physics::step::runner::Runner,
+        race: RaceHud,
+        splits: &Splits,
+        interactive_handle_end: u32,
+        tyres: &[[u8; PAYLOAD_BYTES]],
+        detach: &[(u32, u32)],
+        dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
+        engine: Option<rbr_engine::Telemetry>,
+    ) -> Self {
         let hud = Hud {
             gear: hud_gear(runner),
             engine_speed: rbr_physics::step::read::hud_engine_speed(runner),
@@ -120,7 +140,7 @@ impl Picture {
         };
         let damage = Damage { zones: rbr_physics::step::read::damage_zones(runner) };
         Self {
-            body: rbr_physics::step::read::frame_bytes(runner),
+            body: Vec::new(),
             hud: hud.to_bytes(),
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
