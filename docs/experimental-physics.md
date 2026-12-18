@@ -4,7 +4,7 @@ ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Exp
 switch, "Physical car: ReRBR's own car" (`rerbr --physics physical`, `physics = physical` in the settings file). It
 replaces NGP's physics with ours, built from the car's own data: its own tyres, suspension, engine and damage, your
 clutch and gearbox aids and the force feedback from its tyres. It drives pack cars and spec cars (RallySimFans, added
-and converted cars), not the retail slot cars, on tarmac and gravel stages in a quick rally, a circuit, the rally school
+and converted cars), not the retail slot cars, on tarmac, gravel and snow stages in a quick rally, a circuit, the rally school
 and a championship (which has its own line of seasons). Its times, stage records, personal bests, ghosts and replays are
 kept on their own line, per version, apart from NGP's. The Car setup page edits its own setup values. The design, its
 validation and its limits are in [notes/physical-car.md](../notes/physical-car.md).
