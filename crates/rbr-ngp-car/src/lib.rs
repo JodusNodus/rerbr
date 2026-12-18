@@ -428,6 +428,17 @@ fn patch_surface_views(files: &Files, car: &mut Car) {
                 insert_patch(car, &PatchDest::Setup(s.to_owned()), path, value);
             }
         };
+        // The choices come from the options file: a surface's differing list is its variant's, as the ranges are.
+        let choices = derive::final_drive_choices(&view);
+        let base = car.setup.get("driveline.final_drive").and_then(|p| p.values.clone()).unwrap_or_default();
+        if !choices.is_empty() && choices != base {
+            insert_patch(
+                car,
+                &PatchDest::Variant(s.to_owned()),
+                "setup.driveline.final_drive.values",
+                serde_json::json!(choices),
+            );
+        }
         if !v.gear_ratios.is_empty() {
             set(
                 car,

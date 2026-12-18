@@ -1215,7 +1215,7 @@ fn migrate_v3(text: &str) -> Result<Car, String> {
 }
 
 /// Sets one patch entry in the car's JSON: a value at a field path (the names provenance uses). An unknown
-/// path is an error; a `setup.<parameter>.<min|max|step>` entry may open a parameter the car does not list.
+/// path is an error; a `setup.<parameter>.<min|max|step|values>` entry may open a parameter the car does not list.
 /// Sets `path` in the car's JSON. `Ok(true)` when the path's last key was absent (a field serialized only when set):
 /// the caller checks that the field exists ([`Car::resolve`]).
 fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::Value) -> Result<bool, String> {
@@ -1223,7 +1223,7 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
     let unknown = || format!("patch path {path}: unknown");
     let segs: Vec<&str> = path.split('.').collect();
     if segs.first() == Some(&"setup") {
-        if segs.len() < 3 || !["min", "max", "step"].contains(segs.last().unwrap()) {
+        if segs.len() < 3 || !["min", "max", "step", "values"].contains(segs.last().unwrap()) {
             return Err(unknown());
         }
         let param = segs[1..segs.len() - 1].join(".");
@@ -1750,6 +1750,34 @@ mod tests {
         let text = car.to_json();
         assert!(text.contains("\"version\": 5"), "{text}");
         assert_eq!(Car::from_json(&text).unwrap(), car);
+    }
+
+    /// A discrete setup parameter (`values`) is written and read back, patched by a variant, and absent from a range's
+    /// JSON (existing files are unchanged).
+    #[test]
+    fn a_setup_parameter_may_list_discrete_values() {
+        let mut car = Car::new("t");
+        car.setup.insert(
+            "driveline.final_drive".into(),
+            crate::parts::SetupParam { values: Some(vec![3.7, 4.4]), ..Default::default() },
+        );
+        car.setup.insert(
+            "corners.LF.spring_rate".into(),
+            crate::parts::SetupParam { min: Some(1.0), max: Some(2.0), step: Some(0.5), values: None },
+        );
+        car.variants.insert(
+            "gravel".into(),
+            Variant {
+                surfaces: vec!["gravel".into()],
+                patch: BTreeMap::from([("setup.driveline.final_drive.values".into(), serde_json::json!([4.4, 5.1]))]),
+            },
+        );
+        let text = car.to_json();
+        assert_eq!(text.matches("\"values\"").count(), 1, "{text}");
+        assert_eq!(Car::from_json(&text).unwrap(), car);
+        let gravel = car.resolve(Some("gravel"), None).unwrap();
+        assert_eq!(gravel.setup["driveline.final_drive"].values, Some(vec![4.4, 5.1]));
+        assert_eq!(car.resolve(None, None).unwrap().setup["driveline.final_drive"].values, Some(vec![3.7, 4.4]));
     }
 
     #[test]

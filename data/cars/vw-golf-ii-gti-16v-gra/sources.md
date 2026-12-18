@@ -33,6 +33,7 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | driveline.reverse_ratio | 3.167 | - | fia-1986-homologation-a5295-golf-gti-16v item 603e (38:12) | M | official |  |
 | driveline.final_drive tarmac | 3.667 | - | fia-1986-homologation-a5295-golf-gti-16v item 605b (66:18) | M | official |  |
 | driveline.final_drive gravel | 4.2 | - | techracingcars-vw-golf-mk2-gti-16v-group-a final drive list (63:15) of the homologated options; choice a guess | M | secondary | value from the form via a digest |
+| setup.driveline.final_drive.values | 3.272, 3.389, 3.667, 3.938, 4.200, 4.643, 5.077 | - | techracingcars-vw-golf-mk2-gti-16v-group-a differential ratios of the homologation (72:22 1988+, 61:18, 66:18, 63:16, 63:15, 65:14, 66:13); the setup page offers them on the Physical profile | M | secondary | values from the form via a digest |
 | driveline.efficiency | 0.92 | - | manual gearbox + CV joints 0.925-0.975 gearbox only (patel-2012-manual-transmission-power-losses, evidence note); less joints and a straight-cut-like race box | G | weak |  |
 | driveline.gearbox_kind | h_pattern | - | H gate (form 603f) | M | official |  |
 | driveline.diffs.front | torque_biasing preload 10, power 0.43, coast 0.4 (S: coast tuned for drivability; sourced 0.25) | N m, - | techracingcars-vw-golf-mk2-gti-16v-group-a: helical-gear limited-slip front differential (the form's item 605d is blank in the OCR); bias ratio 2.5:1 power (0.43), 1.7:1 coast a guess | G | secondary | kind from a digest, values guesses |
