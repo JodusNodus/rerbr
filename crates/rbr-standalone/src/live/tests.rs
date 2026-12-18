@@ -3018,6 +3018,20 @@ fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
     }
 }
 
+/// NGP's car drives through the water of lessons 4 and 16's long stage (a puddle at about 250 m, east 34, north 285): the
+/// ground probe's hit on a water mesh reads its tag words (+0xb0, the level words), which the held mesh keeps, where it
+/// read them from the retired image and stopped the step (`read of unmapped address` in `StepForward`).
+#[test]
+fn ngp_s_car_drives_through_the_water_of_the_long_school_stage() {
+    let fiesta = Fiesta { school: Some(4), aids: true, ngp: true, ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        let end = drive_lesson(live, 4, 22_000);
+        assert!(!end.stopped, "lesson 4 on NGP's car: {}", end.line());
+        let at = live.next_step();
+        assert!(at > 20_000, "drove {at} steps");
+    });
+}
+
 /// Every lesson (0-16) on the physical car, on the Fiesta Rally2 pack and on the Golf spec car: one line each of how
 /// the drive ended (`notes/physical-car.md` "School sweep"). The pilot is no lesson driver, so a lesson may fail on its
 /// time or line; what must hold is that it ends by the school's own rules, never by the physical drive stopping.

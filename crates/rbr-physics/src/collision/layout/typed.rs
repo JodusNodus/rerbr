@@ -1509,6 +1509,11 @@ impl CollisionStore for CollisionView<'_> {
         self.held_word(object + 0xa0)
     }
 
+    /// The mesh's tag words (+0xb0): a water mesh's are held with it ([`HeldMesh`]), not in the image.
+    fn mesh_tag(&self, object: u32, index: u32) -> u32 {
+        self.held_word(object + 0xb0 + 4 * index)
+    }
+
     fn wall_latch(&self, wall: u32) -> u32 {
         self.body_word(wall + 0x214)
     }

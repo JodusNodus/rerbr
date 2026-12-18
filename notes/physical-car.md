@@ -94,7 +94,7 @@ Ends (Marker = the finish line, Format = the school's own end: the box, the stop
 | 1 | finish, 4 | finish, 4 | latch at 51 s (201, 937), 0 |
 | 2 | stop box, 4 | stop box, 3 | stop box, 4 (3 in the test harness) |
 | 3 | finish, 0 | finish, 0 | latch at 14 s (415, 742), 0 |
-| 4, 16 | finish, 0 | finish, 0 | NGP's own port fails at step ~14 900 (`read of unmapped address 0x1026bdf0 in 0x5273a0`, also on the headless autopilot) |
+| 4, 16 | finish, 0 | finish, 0 | finish, 0 (NGP's step stopped at ~250 m, a water mesh's tag words read from the retired image; fixed, below) |
 | 5 | the ride, 4 | the ride, 4 | the ride, 4 |
 | 6 | finish, 0 | finish, 0 | latch at 18.6 s (-249, 73), 0 |
 | 7, 8, 9, 12, 13, 14, 15 | finish, 0 | finish, 0 | finish, 0 |
@@ -105,16 +105,25 @@ What differs from NGP is the pilot's driving, except one gap. Lessons 1, 3 and 6
 reaches the finish. Lesson 3's lane is two thin emitting brake walls (a corridor 5 m wide, east of the start by 290 m
 along); ours at full throttle (the pilot told to ignore the speed bands) overshoots the corner and drives on through the
 right wall 12 m, never latched (`a_lesson_s_speed_band_trips_on_the_physical_car`: the speed checks do fire, so the
-control, speed and drive-line wiring is sound). Cause: `WorldQuery::brake_wall` gives `crossed` from the wall's latch word
-(`wall_read`, read only), which NGP's own collision pass sets (`wall_crossing`, a swept contact between the car's grid and a
-wall edge, `step/collision/contacts.rs` `grid_hit`) and the physical car's body contacts never do, so `Walls::emitted`
-only ever says "inside" and the lesson's lane and stop-cone rule (a car crossing a lesson wall fails it) is dead on the
-physical car; the inside emits (the start's gates) work. Open, not fixed: taking the car's centre entering an emitting
-wall from outside as the crossing reproduces NGP's latches in lessons 1 and 6 to 0.2 m (the position and the lesson end),
-but latches the proper pilot at lesson 3's start gate (12 m/s, 14 m from the start, a transverse emitting wall NGP's car
-crosses without latching) and in lesson 13, so it was not kept. A faithful fix needs the contact finder's pairs
-(which grid points and edges `grid_hit` sweeps against `wall_crossing`, and the old placement's cadence; `SWEEP_MIN_SQ`
-0.1 gates a sweep) on our hull: the world's brake-wall query takes a swept hull edge, a world-contract item.
+control, speed and drive-line wiring is sound). Cause: `WorldQuery::brake_wall` gives `crossed` from the wall's latch word (`wall_read`, read only), which NGP's own
+collision pass sets (`wall_crossing`: the car's grid points, `VfD8`'s `twin` and `desc`, swept across a wall segment's edge)
+and the physical car never does, so `Walls::emitted` only ever says "inside" and the lesson's lane and stop-cone rule (a car
+crossing a lesson wall fails it) is dead on the physical car; the inside emits (the start's gates) work. Open, not fixed.
+Tried and reverted: (1) the car's centre entering an emitting wall from outside as the crossing reproduces NGP's latches in
+lessons 1 and 6 to 0.2 m, but latches the proper pilot at lesson 3's start gate (12 m/s, a transverse emitting wall NGP's
+car crosses without latching) and in lesson 13; (2) NGP's own rule fed with our hull: `brake_wall::sweep` and `edge_cross`
+over the wall's leaves, the body hull's vertices from the last step to this one, the latch read by the next step's centre
+raycast: zero latches, because `sweep` drops a segment under 0.32 m (`SWEEP_MIN_SQ` 0.1) and a hull vertex moves 0.04 m in a
+1/720 s step. Latches appear only when the sweep spans 36 to 60 steps (lessons 3 and 6 within 1 to 5 m of NGP's positions,
+lesson 1 at 60), a fitted window with nothing behind it. What NGP sweeps over (the old placement's cadence behind `twin`,
+the other body's "second frame") is not readable from the port alone; it needs a trace of `grid_hit`'s ends in NGP's own
+run on lesson 3.
+
+NGP's lessons 4 and 16 (the 2.5 km stage, maps 80 and 74) stopped at about 250 m (-34, 275), on a quick race on track-80_M
+too, with any car (`read of unmapped address` in `StepForward`): the wheel's ground probe hit a water mesh and
+`mesh_tag` read its +0xb0 words (the level words `construct_water` writes) from the image, where the held mesh
+(`HeldMesh`, bounds and vertices only) had retired them. `HeldMesh` holds the tag words now and the collision view's
+`mesh_tag` reads them through it. Test `ngp_s_car_drives_through_the_water_of_the_long_school_stage`.
 
 ### Records (milestone step 3)
 
