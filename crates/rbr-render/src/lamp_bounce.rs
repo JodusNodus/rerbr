@@ -336,12 +336,12 @@ mod tests {
         assert_eq!(pair("SIGNAL_SPREAD"), SIGNAL_SPREAD);
     }
 
-    /// What `lamp_ground` of `night.wgsl` gives a face at `at` turned `normal`, in lamp units.
-    fn received(uniform: &Uniform, at: Vec3, normal: Vec3) -> f32 {
+    /// What `lamp_ground` of `night.wgsl` gives a face at `at` turned `normal`, in lamp units, from the patches `slots`.
+    fn received_from(uniform: &Uniform, slots: std::ops::Range<usize>, at: Vec3, normal: Vec3) -> f32 {
         let up = v3(uniform[2 * PATCHES]);
         let pi = std::f32::consts::PI;
         let mut sum = 0.0;
-        for k in 0..PATCHES {
+        for k in slots {
             let patch = uniform[2 * k];
             if patch[3] == 0.0 {
                 continue;
@@ -349,14 +349,27 @@ mod tests {
             let to = at - v3(patch);
             let d2 = to.length_squared();
             let away = to / d2.sqrt();
-            let above = away.dot(up).max(0.0);
+            let above = away.dot(up);
+            if above <= 0.0 {
+                continue;
+            }
             let near = patch[3] / (patch[3] + pi * d2);
             let toward = normal.dot(-away);
             let point = above * toward.max(0.0);
-            let ground = 0.5 * (1.0 - normal.dot(up)) * (smoothstep(-0.3, 0.2, toward) * (1.0 - near) + near);
+            // A face turned from the patch sees the lit ground only inside the patch's footprint.
+            let radius = (patch[3] / pi).sqrt();
+            let across = (to - up * to.dot(up)).length();
+            let footprint = 1.0 - smoothstep(radius, 1.2 * radius + 0.5, across);
+            let turned = 1.0 - smoothstep(0.0, 0.1, toward);
+            let facing = smoothstep(-0.3, 0.2, toward) * (1.0 - near) + near;
+            let ground = 0.5 * (1.0 - normal.dot(up)) * (facing * (1.0 - turned) + footprint * turned);
             sum += uniform[2 * k + 1][0] * (point * (1.0 - near) + near * ground) / (pi * d2 + patch[3]);
         }
         sum
+    }
+
+    fn received(uniform: &Uniform, at: Vec3, normal: Vec3) -> f32 {
+        received_from(uniform, 0..PATCHES, at, normal)
     }
 
     /// The light the lit ground itself would give `at` turned `normal`, in lamp units: its illuminance from `lamps`
@@ -533,24 +546,23 @@ mod tests {
                 }
                 x += 0.5;
             }
-            let model = {
-                let up = v3(uniform[2 * PATCHES]);
-                let patch = uniform[2 * HEAD];
-                let pi = std::f32::consts::PI;
-                let to = at - v3(patch);
-                let d2 = to.length_squared();
-                let away = to / d2.sqrt();
-                let above = away.dot(up).max(0.0);
-                let near = patch[3] / (patch[3] + pi * d2);
-                let toward = n.dot(-away);
-                uniform[2 * HEAD + 1][0]
-                    * (above * toward.max(0.0) * (1.0 - near)
-                        + near * 0.5 * (1.0 - n.dot(up)) * (smoothstep(-0.3, 0.2, toward) * (1.0 - near) + near))
-                    / (pi * d2 + patch[3])
-            };
+            let model = received_from(&uniform, HEAD..PATCHES, at, n);
             println!("{name}: model {:.5} lux, road {:.5} lux", model * LUX, sum * LUX);
             if name == "bumper" || name.starts_with("wall") {
                 assert!(model > 0.3 * sum && model < 1.3 * sum, "{name}: {} against {}", model * LUX, sum * LUX);
+            }
+        }
+    }
+
+    #[test]
+    fn the_back_of_the_car_takes_nothing_from_the_patches_ahead() {
+        // A vertical face a metre up on the rear bumper, turned backwards: the body is between it and all the ground the
+        // headlights light, on dipped and on main beam.
+        for main in [false, true] {
+            let lamps = [lamp(1, main, -0.6), lamp(1, main, 0.6)];
+            let uniform = Patches::default().uniform(&lamps, Vec3::Y, Vec3::ZERO, 0.0);
+            for at in [Vec3::new(-4.2, 1.0, 0.0), Vec3::new(-4.2, 1.0, 0.8), Vec3::new(-2.5, 1.0, -0.8)] {
+                assert_eq!(received_from(&uniform, 0..HEAD, at, -Vec3::X), 0.0, "main {main} at {at}");
             }
         }
     }
